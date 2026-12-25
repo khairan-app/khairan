@@ -7,7 +7,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'agent', label: tk('Agent IA'), icon: 'agent' },
   { id: 'repos', label: tk('Dépôts'), icon: 'folder' },
   { id: 'connectors', label: tk('Connecteurs'), icon: 'plug' },
-  { id: 'correlation', label: tk('Corrélation'), icon: 'link2' },
+  { id: 'correlation', label: tk('Vérification du code'), title: tk('Vérification avec le code et les outils'), icon: 'link2' },
   { id: 'reports', label: tk('Comptes rendus'), icon: 'note' },
   { id: 'voice', label: tk('Voix'), icon: 'mic' },
   { id: 'audio', label: tk('Audio & transcription'), icon: 'wave' },
@@ -17,6 +17,9 @@ export const SETTINGS_SECTIONS = [
   { id: 'updates', label: tk('Mises à jour'), icon: 'download' },
   { id: 'profile', label: tk('Profil'), icon: 'user' },
   { id: 'import', label: tk('Import / export'), icon: 'swap' },
+  // Its address dates from when it only held the folders on disk: the core's notifications open it.
+  { id: 'notes-sync', label: tk('Synchronisation'), icon: 'refresh' },
+  { id: 'help', label: tk('Aide'), icon: 'info' },
 ] as const;
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id'];
 

@@ -18,6 +18,9 @@ impl Core {
         let Some(mut d) = self.inner.db.meeting_detail(id)? else { return Ok(None) };
         d.requests = d.requests.into_iter().map(|r| self.inner.localized_request(r)).collect();
         d.people = self.meeting_people(id)?;
+        d.translations = super::report_translations::of(&self.inner, &d)?;
+        d.transcript_translations = super::transcript_translations::of(&self.inner, &d)?;
+        d.point_states = self.inner.db.note_points(id)?;
         Ok(Some(d))
     }
 
@@ -137,7 +140,7 @@ impl Core {
         else {
             bail!("identifiant de réunion invalide");
         };
-        let session = self.inner.db.get_meeting(id)?.map(|m| (m.agent_provider, m.agent_session_id));
+        let session = self.inner.db.any_meeting(id)?.map(|m| (m.agent_provider, m.agent_session_id));
         let withdrawn = self.inner.db.delete_meeting(id)?;
         crate::maintenance::backups_outdated(&self.inner.db);
         self.inner.settle(&withdrawn);
@@ -146,6 +149,33 @@ impl Core {
         let _ = std::fs::remove_dir_all(run);
         let _ = std::fs::remove_dir_all(cache);
         Ok(())
+    }
+
+    /// What [`Core::remove_meeting`] removes outside the database, for meetings already deleted
+    /// from it: run and cache folders, the agent's session, kept audio. Marks the backups outdated.
+    pub(crate) fn forget_deleted_meetings(&self, runs: &[crate::db::TrashedRun]) {
+        crate::maintenance::backups_outdated(&self.inner.db);
+        Self::forget_runs(runs);
+    }
+
+    /// The files and agent sessions of meetings deleted from the database.
+    pub(super) fn forget_runs(runs: &[crate::db::TrashedRun]) {
+        let traces: Vec<_> = runs
+            .iter()
+            .filter_map(|r| {
+                let dir = crate::paths::meeting_subdir(&crate::paths::runs_dir(), &r.id)?;
+                Some(agents::RunTrace::new(dir, r.agent.as_deref(), r.session_id.as_deref()))
+            })
+            .collect();
+        agents::forget_sessions(&traces);
+        for r in runs {
+            crate::meeting_audio::remove_files(&r.id);
+            for root in [crate::paths::runs_dir(), crate::paths::cache_dir()] {
+                if let Some(dir) = crate::paths::meeting_subdir(&root, &r.id) {
+                    let _ = std::fs::remove_dir_all(dir);
+                }
+            }
+        }
     }
 
     /// "Delete everything": removes what the agent CLIs kept of every run folder (meetings, and
@@ -200,9 +230,12 @@ impl Core {
         Ok(())
     }
 
-    /// « Utiliser Codex pour ce compte rendu ? », confirmed by the user: the summary (or the
-    /// correlation) waiting for the agent's quota runs now with `agent`, this once. Only an
-    /// installed agent other than the one out of quota (`custom` excepted), never for a
+    /// « Utiliser Codex pour ce compte rendu ? », confirmed by the user, this once:
+    /// - the summary (or the correlation) waiting for the agent's quota runs now with `agent`;
+    /// - or the summary that failed while the agent it would use is not installed is queued again
+    ///   for `agent` (#1310).
+    ///
+    /// Only an installed agent other than the one replaced (`custom` excepted), never for a
     /// confidential meeting or project; the run keeps the read-only policy of any run.
     pub async fn retry_with_agent(&self, id: &str, agent: &str) -> Result<()> {
         let m = self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
@@ -213,21 +246,50 @@ impl Core {
         if m.confidential || project_confidential {
             bail!("réunion confidentielle : aucun appel IA");
         }
-        let wait = self.inner.db.quota_wait(id)?.context("rien n'attend le quota de l'agent")?;
+        let unavailable = || anyhow::anyhow!("agent indisponible : {}", crate::prompts::sanitize_inline(agent, 40));
+        let wait = self.inner.db.quota_wait(id)?;
+        let (kind, failing) = match &wait {
+            Some(w) => (w.kind, w.agent.as_str()),
+            None => {
+                if !self.summary_lacks_its_agent(&m).await? {
+                    bail!("rien n'attend le quota de l'agent");
+                }
+                // The missing agent cannot be picked: it is not installed.
+                (JobKind::Report, "")
+            }
+        };
         // The local AI only writes summaries, and only with its chosen model downloaded.
-        if !crate::quota::backup_takes(agent, wait.kind) || (agent == crate::local_model::AGENT_ID && !self.inner.local_ready()) {
-            bail!("agent indisponible : {}", crate::prompts::sanitize_inline(agent, 40));
+        if !crate::quota::backup_takes(agent, kind) || (agent == crate::local_model::AGENT_ID && !self.inner.local_ready()) {
+            return Err(unavailable());
         }
-        if !crate::quota::usable_agent(agent, &wait.agent).await {
-            bail!("agent indisponible : {}", crate::prompts::sanitize_inline(agent, 40));
+        if !crate::quota::usable_agent(agent, failing).await {
+            return Err(unavailable());
         }
-        if !self.inner.db.hand_job_to(wait.kind, id, agent)? {
+        let taken = match wait {
+            Some(_) => self.inner.db.hand_job_to(kind, id, agent)?,
+            None => self.inner.db.queue_summary_for(id, agent)?,
+        };
+        if !taken {
             bail!("rien n'attend le quota de l'agent");
         }
-        tracing::info!(meeting = id, kind = %wait.kind, agent, "waiting job handed to the agent the user chose");
+        tracing::info!(meeting = id, %kind, agent, "job handed to the agent the user chose");
         self.inner.jobs_notify.notify_one();
         self.inner.emit(CoreEvent::MeetingsChanged);
         Ok(())
+    }
+
+    /// The meeting's last summary or correlation is a failed summary, and the agent a summary
+    /// would use now is not installed. The error's text plays no part.
+    async fn summary_lacks_its_agent(&self, meeting: &Meeting) -> Result<bool> {
+        if !matches!(self.inner.db.last_job_failure(&meeting.id)?, Some((JobKind::Report, _))) {
+            return Ok(false);
+        }
+        let configured = crate::report::origin(&self.inner, meeting)?.agent;
+        let custom = self.settings().agent.custom_command;
+        Ok(match agents::adapter_for(&configured, &custom) {
+            Some(adapter) => !adapter.detect().await.installed,
+            None => true,
+        })
     }
 
     // ---------- Contexte et documents ----------
@@ -259,11 +321,13 @@ impl Core {
         Ok(c)
     }
 
-    /// Texte libre et modèle de compte rendu (`None` = modèle par défaut des réglages).
+    /// Texte libre et modèle de compte rendu (`None` = modèle par défaut des réglages). The template it has may be
+    /// another computer's (sync): it stays, whether these settings know it or not.
     pub fn set_meeting_context(&self, id: &str, text: &str, template: Option<&str>) -> Result<crate::context::MeetingContext> {
         self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
         let template = template.map(str::trim).filter(|t| !t.is_empty());
-        if let Some(t) = template {
+        let old = self.inner.db.meeting_context(id)?.template;
+        if let Some(t) = template.filter(|_| template != old.as_deref()) {
             crate::report::template(&self.settings(), t).with_context(|| format!("modèle de compte rendu inconnu : {t}"))?;
         }
         let (text, _) = crate::context::cap(text.trim(), crate::context::MAX_FILE_CHARS);
@@ -350,13 +414,13 @@ impl Core {
             bail!("la réunion est encore en cours");
         }
         if let Some(r) = crate::correlate::blocked_reason(&self.inner, &m) {
-            bail!("Corrélation impossible : {r}");
+            bail!("Vérification avec le code et les outils impossible : {r}");
         }
         if self.inner.db.get_report(id)?.is_none() {
-            bail!("aucun compte rendu à corréler");
+            bail!("aucun compte rendu à vérifier avec le code");
         }
         if self.inner.db.has_job(JobKind::Correlate, id, &["pending", "running"])? {
-            bail!("une corrélation est déjà en cours");
+            bail!("une vérification avec le code et les outils est déjà en cours");
         }
         crate::correlate::enqueue(&self.inner, &m)?;
         // Every window showing the meeting sees it in progress (`MeetingContext.in_progress`).
@@ -364,9 +428,14 @@ impl Core {
         Ok(())
     }
 
-    /// Export au format demandé (`markdown`, `txt`, `srt`, `vtt`).
+    /// Export au format demandé (`markdown`, `txt`, `srt`, `vtt` ; `docx` en base64).
     pub fn export_meeting_as(&self, id: &str, format: &str) -> Result<String> {
         crate::export::meeting_export(&self.inner.db, id, format, self.inner.lang())
+    }
+
+    /// [`Core::export_meeting_as`] as the file holds it: a Word file (`docx`) is binary.
+    pub fn export_meeting_bytes(&self, id: &str, format: &str) -> Result<Vec<u8>> {
+        crate::export::meeting_export_bytes(&self.inner.db, id, format, self.inner.lang())
     }
 
     /// Nom de fichier proposé pour un export.
@@ -376,7 +445,7 @@ impl Core {
 
     /// Écrit l'export dans `path` (choisi par l'utilisateur dans la fenêtre d'enregistrement).
     pub fn write_export(&self, id: &str, format: &str, path: &std::path::Path) -> Result<()> {
-        std::fs::write(path, self.export_meeting_as(id, format)?).with_context(|| format!("écriture de {}", path.display()))
+        std::fs::write(path, self.export_meeting_bytes(id, format)?).with_context(|| format!("écriture de {}", path.display()))
     }
 
     /// Adds a line to a meeting's notepad. While the meeting is being listened to, the line takes
@@ -387,6 +456,54 @@ impl Core {
         }
         let n = self.inner.add_live_note(meeting_id, text.trim(), "user", NOTE_TEXT)?;
         Ok(n)
+    }
+
+    /// [`Core::add_note`], right before the line `next` in the notepad of a planned meeting
+    /// (#1173). Once listening has started, or when that line is gone, the line is added at the end
+    /// like any other.
+    pub fn add_note_before(&self, meeting_id: &str, text: &str, next: i64) -> Result<Note> {
+        if text.trim().is_empty() {
+            bail!("la note est vide");
+        }
+        match self.inner.db.insert_note_before(meeting_id, text.trim(), next)? {
+            Some(n) => {
+                self.inner.emit(CoreEvent::Notes { meeting_id: meeting_id.into() });
+                Ok(n)
+            }
+            None => self.add_note(meeting_id, text),
+        }
+    }
+
+    /// « Associer à une réunion prévue… » (#1173): cites the note `memo_id` in the first line of the
+    /// notepad of a planned meeting, as a reference (#1092): the note stays where it is, and a
+    /// confidential one leaves the computer only as « (élément confidentiel) ». A note the notepad
+    /// already cites is not cited twice: the line that does is returned.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note, an unknown meeting and one that is not planned.
+    pub fn attach_memo_to_meeting(&self, memo_id: i64, meeting_id: &str) -> Result<Note> {
+        use crate::inbound::links;
+        let memo = self.memo(memo_id)?;
+        let m = self.inner.db.get_meeting(meeting_id)?.context("réunion introuvable")?;
+        if m.status != "planned" {
+            bail!("cette réunion n'est pas une réunion prévue");
+        }
+        let link = LinkRef { kind: LinkKind::Note, target: memo_id.to_string() };
+        let lines = self.inner.db.notes(meeting_id)?;
+        if let Some(cited) = lines.iter().find(|n| links::references(&n.text).iter().any(|r| r.link == link)) {
+            return Ok(cited.clone());
+        }
+        let title = match memo.title.trim() {
+            "" => self.inner.db.memo_summary(memo_id)?.map(|s| s.first_line).unwrap_or_default(),
+            t => t.to_string(),
+        };
+        let title = if title.trim().is_empty() { self.inner.tr("Note sans titre", "Untitled note") } else { title };
+        let text = format!("[{}]({})", links::escape_label(&crate::text::truncate(title.trim(), 200)), links::address(&link));
+        match lines.first() {
+            Some(first) => self.add_note_before(meeting_id, &text, first.id),
+            None => self.add_note(meeting_id, &text),
+        }
     }
 
     /// Puts back a notepad line the user removed in the notepad and brought back with Undo: its
@@ -564,6 +681,20 @@ mod tests {
             std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         names
+    }
+
+    /// The editor sends all it shows: a format made on another computer does not keep the text from being saved.
+    #[test]
+    fn a_meeting_keeps_a_format_these_settings_do_not_have() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = exported(dir.path(), &["m1"]);
+        core.db().set_meeting_context("m1", "", Some("perso-hublot")).unwrap();
+        let changed = core.set_meeting_context("m1", "Complété ici", Some("perso-hublot")).unwrap();
+        assert_eq!((changed.text.as_str(), changed.template.as_deref()), ("Complété ici", Some("perso-hublot")));
+        // Another one is refused as before.
+        assert!(core.set_meeting_context("m1", "", Some("perso-cygne")).is_err());
+        assert_eq!(core.set_meeting_context("m1", "", None).unwrap().template, None);
+        assert!(core.set_meeting_context("m1", "", Some("perso-hublot")).is_err());
     }
 
     #[tokio::test]

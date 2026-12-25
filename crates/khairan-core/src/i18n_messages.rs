@@ -26,7 +26,7 @@ static TABLE: &[(&str, &str)] = &[
     ),
     ("Ce raccourci est déjà utilisé par « Démarrer / arrêter l’écoute »", "This shortcut is already used by “Start / stop listening”"),
     ("Ce raccourci est déjà utilisé par « Aparté (maintenir) »", "This shortcut is already used by “Aside (hold)”"),
-    ("Ce raccourci est déjà utilisé par « Note rapide »", "This shortcut is already used by “Quick note”"),
+    ("Ce raccourci est déjà utilisé par « Demande rapide »", "This shortcut is already used by “Quick request”"),
     ("Ce raccourci est déjà utilisé par « Marquer ce moment »", "This shortcut is already used by “Mark this moment”"),
     ("Ce raccourci est déjà utilisé par « Dicter une note (maintenir) »", "This shortcut is already used by “Dictate a note (hold)”"),
     ("Ce raccourci est déjà utilisé par « Nouvelle note »", "This shortcut is already used by “New note”"),
@@ -90,6 +90,7 @@ static TABLE: &[(&str, &str)] = &[
     ),
     ("aucune reformulation en attente", "no rewrite waiting"),
     ("la reformulation est vide", "the rewrite is empty"),
+    ("version illisible", "this version cannot be read"),
     ("type de note inconnu", "unknown note kind"),
     ("horodatage invalide", "invalid time"),
     // Extracts (issue #947).
@@ -119,6 +120,11 @@ static TABLE: &[(&str, &str)] = &[
     ("un dossier ne peut pas aller dans l'un de ses sous-dossiers", "a folder cannot go into one of its own sub-folders"),
     ("dossiers trop imbriqués ({} niveaux au plus)", "folders nested too deeply ({} levels at most)"),
     ("le nom du dossier est vide", "the folder name is empty"),
+    ("le nom du modèle est vide", "the template name is empty"),
+    ("un modèle porte déjà ce nom", "a template already has this name"),
+    ("un modèle fourni ne se modifie pas", "a built-in template cannot be changed"),
+    ("modèle introuvable", "template not found"),
+    ("cette note n’a pas de texte à garder", "this note has no text to keep"),
     ("le nom d'un dossier ne contient pas de « / »", "a folder name cannot contain “/”"),
     ("nom du dossier trop long (plus de {} caractères)", "folder name too long (over {} characters)"),
     // Files attached to notes (#1095).
@@ -141,6 +147,12 @@ static TABLE: &[(&str, &str)] = &[
     ("dépôt introuvable", "repository not found"),
     ("ce dossier est déjà dans la liste des dépôts", "this folder is already in the repository list"),
     ("cette réunion n'est pas une réunion prévue", "this meeting is not a planned meeting"),
+    ("cette ligne n'est pas un point à aborder", "this line is not a point to raise"),
+    ("état de point inconnu", "unknown point state"),
+    (
+        "les points d'une réunion confidentielle ne se reportent que vers une réunion confidentielle",
+        "the points of a confidential meeting can only be carried over to a confidential meeting",
+    ),
     ("une autre réunion a été démarrée ({})", "another meeting was started ({})"),
     ("aucune écoute en cours", "not listening"),
     ("une écoute est déjà en cours", "already listening"),
@@ -163,7 +175,52 @@ static TABLE: &[(&str, &str)] = &[
     ("c'est déjà la même personne", "this is already the same person"),
     // A summary edited by hand (issue #1026).
     ("le compte rendu est vide", "the summary is empty"),
+    ("le texte est vide", "the text is empty"),
+    ("échéance attendue sous la forme AAAA-MM-JJ", "the due date must be written YYYY-MM-DD"),
+    (
+        "réunion en cours d'écoute : corrigez les actions et les décisions une fois l'écoute arrêtée",
+        "the meeting is being listened to: correct actions and decisions once listening stops",
+    ),
     ("pas encore de compte rendu à modifier", "there is no summary to edit yet"),
+    ("ce format ne contient pas le compte rendu", "this format does not hold the summary"),
+    ("la réunion n'est pas terminée", "the meeting is not over"),
+    ("aucune phrase à traduire", "there is no sentence to translate"),
+    ("la transcription est déjà traduite dans cette langue", "the transcript is already translated into this language"),
+    ("une traduction de cette transcription est déjà en cours", "a translation of this transcript is already in progress"),
+    ("la traduction reçue ne correspond pas aux phrases envoyées", "the translation received does not match the sentences sent"),
+    (
+        "phrase trop longue pour l'IA locale : sa traduction serait coupée",
+        "sentence too long for the local AI: its translation would be cut off",
+    ),
+    ("langue de traduction inconnue", "unknown translation language"),
+    ("le compte rendu est déjà dans cette langue", "the summary is already in that language"),
+    ("pas encore de compte rendu à traduire", "there is no summary to translate yet"),
+    (
+        "réunion confidentielle : « Compte rendu local pour les réunions confidentielles » est désactivé, aucune traduction",
+        "confidential meeting: “Local summary for confidential meetings” is turned off, no translation",
+    ),
+    (
+        "réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour la traduire",
+        "confidential meeting: install a local model in Settings → AI agent to translate it",
+    ),
+    ("une traduction de ce compte rendu est déjà en cours", "a translation of this summary is already in progress"),
+    (
+        "compte rendu trop long pour l'IA locale : une de ses sections dépasse ce qu'elle peut traduire",
+        "summary too long for the local AI: one of its sections is more than it can translate",
+    ),
+    (
+        "compte rendu trop long pour l'IA locale : sa traduction serait coupée, rien n'est remplacé",
+        "summary too long for the local AI: its translation would be cut off, nothing is replaced",
+    ),
+    (
+        "la traduction a abîmé la mise en forme du compte rendu : rien n'a été remplacé, réessayez",
+        "the translation damaged the summary's layout: nothing was replaced, try again",
+    ),
+    (
+        "la réunion est devenue confidentielle pendant la traduction : redemandez-la, seule l'IA locale peut la faire",
+        "the meeting became confidential during the translation: ask again, only the local AI can do it",
+    ),
+    ("aucune traduction dans cette langue", "no translation in that language"),
     (
         "réunion en cours d'écoute : modifiez le compte rendu une fois l'écoute arrêtée",
         "the meeting is being listened to: edit the summary once listening has stopped",
@@ -175,12 +232,15 @@ static TABLE: &[(&str, &str)] = &[
     ("exemple trop court : collez un compte rendu complet", "example too short: paste a complete summary"),
     ("l'agent n'a pas proposé de format", "the agent did not suggest a format"),
     (
-        "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
-        "“khairan” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
+        "application en ligne de commande « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
+        "“khairan” command-line app not found: reinstall Khairan (install script, or “make install” if it is built from source)",
     ),
     ("aucun agent compatible trouvé (Claude Code, Codex…)", "no compatible agent found (Claude Code, Codex…)"),
     ("disponible sur macOS uniquement", "only available on macOS"),
-    ("pas de CLI « khairan » dans l'app : réinstallez Khairan", "no “khairan” CLI in the app: reinstall Khairan"),
+    (
+        "pas d'application en ligne de commande « khairan » dans l'app : réinstallez Khairan",
+        "no “khairan” command-line app in the app: reinstall Khairan",
+    ),
     (
         "Khairan tourne depuis l'image disque : glissez-le dans Applications, ouvrez-le de là, puis réessayez",
         "Khairan runs from the disk image: drag it to Applications, open it from there, then try again",
@@ -188,10 +248,10 @@ static TABLE: &[(&str, &str)] = &[
     ("nom de fichier manquant", "missing file name"),
     ("contenu du fichier illisible (base64 attendu)", "unreadable file content (base64 expected)"),
     ("document introuvable", "document not found"),
-    ("Corrélation impossible : {}", "Cannot correlate: {}"),
-    ("corrélation impossible : {}", "cannot correlate: {}"),
-    ("aucun compte rendu à corréler", "no summary to correlate"),
-    ("une corrélation est déjà en cours", "a correlation is already in progress"),
+    ("Vérification avec le code et les outils impossible : {}", "Cannot check against the code and tools: {}"),
+    ("vérification avec le code et les outils impossible : {}", "cannot check against the code and tools: {}"),
+    ("aucun compte rendu à vérifier avec le code", "no summary to check against the code"),
+    ("une vérification avec le code et les outils est déjà en cours", "a check against the code and tools is already in progress"),
     ("un compte rendu est déjà en cours de rédaction", "a summary is already being written"),
     ("écriture de {}", "writing {}"),
     ("aucune réunion en cours pour cette note", "no meeting in progress for this note"),
@@ -225,6 +285,8 @@ static TABLE: &[(&str, &str)] = &[
     ("le nom du projet est vide", "the project name is empty"),
     ("modèle de projet trop volumineux (plus de {} Ko)", "project template too large (over {} KB)"),
     ("ce projet est archivé", "this project is archived"),
+    ("le projet de la note du jour est archivé", "the project of today’s note is archived"),
+    ("la note du jour est pleine (1 Mio au plus)", "today’s note is full (1 MiB at most)"),
     // ------------------------------------------------------------ recording_import
     ("chemin de l'enregistrement invalide", "invalid recording path"),
     ("enregistrement introuvable", "recording not found"),
@@ -256,6 +318,56 @@ static TABLE: &[(&str, &str)] = &[
         "unsupported file (Markdown, text, .zip archive or folder expected)",
     ),
     ("le fichier dépasse 1 Mo", "file exceeds 1 MB"),
+    // The sync between the user's devices (`device_sync`).
+    ("la synchronisation est arrêtée", "the sync is off"),
+    ("état de la synchronisation illisible", "unreadable sync state"),
+    ("aucun ordinateur n'est relié à cet appareil", "no computer is linked to this device"),
+    ("rien n'a été dit dans cette réunion", "nothing was said in this meeting"),
+    (
+        "mettez à jour Khairan sur « {} » : sa version n'écrit pas encore les comptes rendus demandés d'un autre appareil",
+        "update Khairan on “{}”: its version does not write the summaries asked for from another device yet",
+    ),
+    ("la numérotation de l'autre appareil n'avance pas", "the other device's numbering does not move"),
+    ("un élément supprimé ici entre-temps est à relire en entier", "something deleted here meanwhile is to be read again whole"),
+    ("{} objets reçus pour {} demandés", "{} objects received for {} asked"),
+    ("un objet qui n'était pas demandé a été reçu", "an object that was not asked for was received"),
+    ("Éléments reçus qui n'ont pas pu être enregistrés : {}", "Items received that could not be saved: {}"),
+    // The online space of the sync between devices (`device_sync::space`).
+    ("chiffrement impossible : {}", "cannot encrypt: {}"),
+    (
+        "Le dossier de l'espace en ligne n'est pas accessible. Vérifiez que l'application de cet espace est lancée.",
+        "The online space's folder cannot be reached. Check that its app is running.",
+    ),
+    (
+        "L'espace en ligne n'a pas encore envoyé tous ses fichiers à cet ordinateur.",
+        "The online space has not sent all its files to this computer yet.",
+    ),
+    (
+        "Khairan n'a pas le droit de lire le dossier de l'espace en ligne. Sur un Mac, autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Fichiers et dossiers.",
+        "Khairan is not allowed to read the online space's folder. On a Mac, allow Khairan in System Settings › Privacy & Security › Files & Folders.",
+    ),
+    (
+        "Ce dossier sert déjà à la synchronisation d'autres ordinateurs. Reliez plutôt cet ordinateur à l'un d'eux.",
+        "This folder is already used to sync other computers. Link this computer to one of them instead.",
+    ),
+    (
+        "Ce dossier a été écrit par une version plus récente de Khairan. Mettez Khairan à jour.",
+        "This folder was written by a later version of Khairan. Update Khairan.",
+    ),
+    ("Khairan ne peut pas écrire dans le dossier de l'espace en ligne.", "Khairan cannot write to the online space's folder."),
+    (
+        "Une copie des données de Khairan se synchronise déjà au nom de cet ordinateur. Quittez la synchronisation dans l'une des deux.",
+        "A copy of Khairan's data already syncs in the name of this computer. Leave the sync in one of the two.",
+    ),
+    (
+        "L'autre ordinateur n'a pas répondu. Vérifiez qu'il affiche encore le code, qu'il utilise le même dossier, et que les deux sont connectés à Internet.",
+        "The other computer did not answer. Check that it still shows the code, that it uses the same folder, and that both are connected to the Internet.",
+    ),
+    (
+        "Ce code a déjà servi. Faites-en un nouveau sur l'autre ordinateur.",
+        "This code was already used. Make a new one on the other computer.",
+    ),
+    ("La réponse ne vient pas de l'ordinateur qui affiche le code.", "The answer does not come from the computer that shows the code."),
     // Notes synced with a folder on disk (`memo_sync`).
     ("dossier synchronisé introuvable", "synced folder not found"),
     ("le chemin du dossier doit être absolu", "the folder path must be absolute"),
@@ -266,8 +378,14 @@ static TABLE: &[(&str, &str)] = &[
     ("impossible de renommer {}", "cannot rename {}"),
     ("impossible de supprimer {}", "cannot delete {}"),
     ("le fichier a changé sur le disque pendant la synchronisation", "the file changed on disk during the sync"),
+    ("les fichiers n'ont pas pu être écrits sur le disque", "the files could not be written to the disk"),
+    ("note non créée", "note not created"),
     ("ce dossier est déjà synchronisé", "this folder is already synced"),
     ("ce dossier est dans un dossier déjà synchronisé, ou en contient un", "this folder is inside a synced folder, or contains one"),
+    (
+        "ce dossier contient les fichiers chiffrés de votre espace en ligne, ou en fait partie",
+        "this folder contains the encrypted files of your online space, or is part of them",
+    ),
     ("un projet confidentiel ne peut pas être synchronisé", "a confidential project cannot be synced"),
     (
         "ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un",
@@ -283,6 +401,79 @@ static TABLE: &[(&str, &str)] = &[
     ("pièce jointe hors du dossier importé", "attachment outside the imported folder"),
     ("archive zip introuvable", "zip archive not found"),
     ("le dossier dépasse 512 Mo au total", "the folder exceeds 512 MB in total"),
+    // The direct link between devices (`device_sync::direct`), and the key of this one.
+    (
+        "Ce n'est pas un code de Khairan. Copiez-le à nouveau sur l'autre ordinateur.",
+        "This is not a Khairan code. Copy it again on the other computer.",
+    ),
+    ("Ce code est celui de cet ordinateur. Collez-le sur l'autre.", "This code is this computer's own. Paste it on the other one."),
+    (
+        "Ce code n'est plus valable. Faites-en un nouveau sur l'autre ordinateur.",
+        "This code is no longer valid. Make a new one on the other computer.",
+    ),
+    (
+        "Ce code passe par l'espace en ligne de l'autre ordinateur. Choisissez d'abord le même dossier ici.",
+        "This code goes through the other computer's online space. Choose the same folder here first.",
+    ),
+    (
+        "L'autre appareil ne répond pas. Vérifiez qu'il est allumé, que Khairan y est ouvert, et que les deux sont sur le même réseau ou sur Tailscale.",
+        "The other device does not answer. Check that it is turned on, that Khairan is open on it, and that both are on the same network or on Tailscale.",
+    ),
+    ("L'autre appareil ne connaît pas encore celui-ci.", "The other device does not know this one yet."),
+    ("Cet ordinateur a été retiré du groupe depuis un autre appareil.", "This computer was taken out of the group from another device."),
+    (
+        "L'autre appareil a une version plus récente de Khairan. Mettez à jour celui-ci.",
+        "The other device has a newer version of Khairan. Update this one.",
+    ),
+    (
+        "L'autre appareil a une version plus ancienne de Khairan. Mettez-le à jour.",
+        "The other device has an older version of Khairan. Update it.",
+    ),
+    ("Un échange avec l'autre appareil est déjà en cours.", "The other device is already being synced."),
+    ("L'autre appareil a rencontré une erreur.", "The other device ran into an error."),
+    ("Khairan n'a pas pu lire ou écrire ses données.", "Khairan could not read or write its data."),
+    (
+        "Khairan est ouvert deux fois sur cet ordinateur : réglez la synchronisation dans celui qui a été ouvert en premier.",
+        "Khairan is open twice on this computer: set up the sync in the one that was opened first.",
+    ),
+    (
+        "Activez d'abord « En direct entre vos appareils », ou choisissez votre espace en ligne.",
+        "Turn on “Directly between your devices” first, or choose your online space.",
+    ),
+    ("Le dossier de données de Khairan ne peut pas servir d'espace en ligne.", "Khairan's data folder cannot be used as an online space."),
+    (
+        "Ce dossier est dans un dossier synchronisé avec vos notes, ou en contient un. Choisissez-en un autre.",
+        "This folder is inside a folder synced with your notes, or contains one. Choose another one.",
+    ),
+    ("Choisissez au moins une adresse.", "Choose at least one address."),
+    ("Appareil introuvable.", "Device not found."),
+    ("Aucun appareil relié.", "No device is linked."),
+    ("Aucune suppression n'attend votre réponse.", "No deletion is waiting for your answer."),
+    ("échange interrompu", "exchange interrupted"),
+    ("adresses illisibles", "unreadable addresses"),
+    ("impossible d'effacer {}", "cannot erase {}"),
+    ("la clé est endommagée", "the key is damaged"),
+    ("identifiant d'appareil illisible", "unreadable device id"),
+    ("identifiant illisible", "unreadable id"),
+    ("la clé de cet appareil n'a pas de partie publique", "this device's key has no public part"),
+    ("aucun port n'a pu être ouvert pour les autres appareils", "no port could be opened for the other devices"),
+    ("aucun QR code ne peut contenir {} octets : {}", "no QR code can hold {} bytes: {}"),
+    ("adresses essayées en vain ({})", "addresses tried in vain ({})"),
+    ("l'autre appareil a mis trop de temps à répondre", "the other device took too long to answer"),
+    ("l'autre appareil a fermé la connexion", "the other device closed the connection"),
+    ("l'autre appareil ne parle pas ce protocole", "the other device does not speak this protocol"),
+    ("l'autre appareil n'a prouvé aucune clé", "the other device proved no key"),
+    ("réponse inattendue à `{}` : `{}`", "unexpected answer to `{}`: `{}`"),
+    ("message inattendu : `{}`", "unexpected message: `{}`"),
+    ("message illisible ({} à l'octet {})", "unreadable message ({} at byte {})"),
+    ("message compressé illisible", "unreadable compressed message"),
+    ("message `{}` trop volumineux pour être envoyé", "message `{}` too large to be sent"),
+    ("un objet est trop volumineux pour être envoyé", "an object is too large to be sent"),
+    ("pièce jointe demandée autrement que par son SHA-256", "attachment asked for by something else than its SHA-256"),
+    ("trame de {} octets, pour {} au plus", "frame of {} bytes, for {} at most"),
+    ("trame coupée au début", "frame cut at its start"),
+    ("trame coupée après {} octets sur {}", "frame cut after {} bytes of {}"),
+    ("trame d'un type inconnu ({})", "frame of an unknown type ({})"),
     // Note ✨ assist (issue #1101).
     (
         "l'assistant de note nécessite un agent IA configuré (pas l'IA locale)",
@@ -309,7 +500,7 @@ static TABLE: &[(&str, &str)] = &[
     ("projet illisible", "unreadable project"),
     ("tâche illisible", "unreadable job"),
     ("réglages du projet {} illisibles", "unreadable settings of project {}"),
-    ("la corrélation est désactivée", "correlation is disabled"),
+    ("la vérification avec le code et les outils est désactivée", "the check against the code and tools is disabled"),
     ("le titre contient un mot d'exclusion", "the title contains an exclusion word"),
     ("les réunions utilisées ont changé entre-temps", "the meetings used have changed in the meantime"),
     ("l'agent n'a pas renvoyé de vérification lisible", "the agent returned no readable check"),
@@ -325,7 +516,7 @@ static TABLE: &[(&str, &str)] = &[
     ("les documents fusionnés dépasseraient {} caractères", "the merged documents would exceed {} characters"),
     ("suggestions de projets écartées illisibles", "unreadable dismissed project suggestions"),
     ("langue inconnue : {}", "unknown language: {}"),
-    ("mode de corrélation inconnu : {}", "unknown correlation mode: {}"),
+    ("mode inconnu de vérification avec le code et les outils : {}", "unknown mode for the check against the code and tools: {}"),
     ("durée de conservation invalide", "invalid retention period"),
     (
         "la conservation d'un projet ne peut pas dépasser celle des réglages ({} jours)",
@@ -413,6 +604,7 @@ static TABLE: &[(&str, &str)] = &[
     ("project.json absent", "project.json missing"),
     ("nom du projet vide", "empty project name"),
     ("projet confidentiel : partage impossible", "confidential project: it cannot be shared"),
+    ("trop de liens à la fois (500 au plus)", "too many links at once (500 at most)"),
     ("trop de références à la fois (500 au plus)", "too many references at once (500 at most)"),
     ("référence invalide", "invalid reference"),
     ("trop de réunions pour un seul fichier Khairan (plus de {})", "too many meetings for one Khairan file (over {})"),
@@ -425,6 +617,7 @@ static TABLE: &[(&str, &str)] = &[
     ("ce fichier est déjà cette réunion", "this file already is this meeting"),
     ("ce fichier est déjà une autre réunion : ouvrez-la", "this file already is another meeting: open it"),
     ("ce fichier a déjà été fusionné dans une autre réunion", "this file was already merged into another meeting"),
+    ("ce fichier est une réunion de la corbeille : restaurez-la d'abord", "this file is a meeting in the trash: restore it first"),
     (
         "ce fichier serait confidentiel (mot exclu dans son titre) : fusionnez-le dans une réunion confidentielle",
         "this file would be confidential (excluded word in its title): merge it into a confidential meeting",
@@ -619,13 +812,13 @@ static TABLE: &[(&str, &str)] = &[
         "unreadable Claude Code version: on Windows, Khairan needs version {} or later to enforce its policy",
     ),
     (
-        "« {} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Khairan sans risque ; installez la version native (.exe) de ce CLI",
-        "“{}” is a .cmd or .bat script (installed by npm): Windows cannot pass Khairan's arguments to it safely; install the native (.exe) version of this CLI",
+        "« {} » est un script .cmd ou .bat (installé par npm) : Windows ne peut pas lui passer les arguments de Khairan sans risque ; installez la version native (.exe) de cet agent",
+        "“{}” is a .cmd or .bat script (installed by npm): Windows cannot pass Khairan's arguments to it safely; install the native (.exe) version of this agent",
     ),
     // ------------------------------------------------------------ local model (local_model.rs, agents/local.rs)
     (
-        "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, corréler avec le code ou vérifier les actions",
-        "unavailable with the local AI: it only writes summaries. Choose an AI agent in Settings → Agent to ask questions, correlate with the code or check actions",
+        "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, vérifier un compte rendu avec le code ou vérifier les actions",
+        "unavailable with the local AI: it only writes summaries. Choose an AI agent in Settings → Agent to ask questions, check a summary against the code or check actions",
     ),
     (
         "l'IA locale ne rédige que les comptes rendus : choisissez un autre agent pour les questions et les recherches",
@@ -688,6 +881,8 @@ static TABLE: &[(&str, &str)] = &[
     ("impossible d'ouvrir la base {} en lecture", "cannot open database {} for reading"),
     ("sauvegarde avant migration", "backup before migration"),
     ("migration de la base", "database migration"),
+    ("indexation des liens [[…]] des notes", "indexing the notes' [[…]] links"),
+    ("indexation des images des notes", "indexing the notes' images"),
     ("indexation des références des notes", "indexing the notes' references"),
     (
         "la base est ouverte par un autre programme : fermez-le puis relancez « Tout supprimer »",
@@ -855,6 +1050,13 @@ static TABLE: &[(&str, &str)] = &[
     ("sidecar khairan-audio introuvable", "khairan-audio sidecar not found"),
     ("sidecar en cours de démarrage", "sidecar starting"),
     ("sidecar : {}", "sidecar: {}"),
+    ("état de la capture illisible : {}", "unreadable capture state: {}"),
+    ("Khairan n'est pas lancé : la capture démarre avec l'application", "Khairan is not running: capture starts with the app"),
+    (
+        "le Khairan lancé (khairan serve ou daemon) fonctionne sans capture audio : la capture démarre avec l'application",
+        "the running Khairan (khairan serve or daemon) has no audio capture: capture starts with the app",
+    ),
+    ("état inconnu : le Khairan lancé ne l'indique pas", "unknown state: the running Khairan does not report it"),
     ("autorisé", "granted"),
     ("refusé", "denied"),
     ("état inconnu (vérifié au premier appel)", "unknown status (checked on the first call)"),
@@ -911,8 +1113,8 @@ static TABLE: &[(&str, &str)] = &[
         "Install PipeWire with pipewire-pulse (`sudo apt install pipewire-pulse`) or PulseAudio, then log in again.",
     ),
     (
-        "Paramètres → Clavier → Raccourcis personnalisés : « {} --toggle » (démarrer/arrêter l'écoute), « {} --aside » (aparté), « {} --note » (note rapide).",
-        "Settings → Keyboard → Custom Shortcuts: “{} --toggle” (start/stop listening), “{} --aside” (aside), “{} --note” (quick note).",
+        "Paramètres → Clavier → Raccourcis personnalisés : « {} --toggle » (démarrer/arrêter l'écoute), « {} --aside » (aparté), « {} --note » (demande rapide).",
+        "Settings → Keyboard → Custom Shortcuts: “{} --toggle” (start/stop listening), “{} --aside” (aside), “{} --note” (quick request).",
     ),
     (
         "Vérifier la connexion à Internet puis démarrer l'écoute (le modèle se télécharge à ce moment-là), ou indiquer le dossier des modèles avec KHAIRAN_MODELS_DIR.",
@@ -943,12 +1145,12 @@ static TABLE: &[(&str, &str)] = &[
         "System Settings → Privacy & Security → Accessibility → turn on Khairan (Teams meeting title).",
     ),
     (
-        "Installer le CLI de l'agent et s'y connecter, ou en choisir un autre dans Réglages → Agent IA.",
-        "Install the agent's CLI and sign in, or choose another one in Settings → AI agent.",
+        "Installer l'agent et s'y connecter, ou en choisir un autre dans Réglages → Agent IA.",
+        "Install the agent and sign in, or choose another one in Settings → AI agent.",
     ),
     (
-        "Le CLI de l'agent ne démarre pas : le réinstaller ou le mettre à jour (et Node.js s'il en dépend), ou en choisir un autre dans Réglages → Agent IA.",
-        "The agent's CLI does not start: reinstall or update it (and Node.js if it needs it), or choose another one in Settings → AI agent.",
+        "L'agent ne démarre pas : le réinstaller ou le mettre à jour (et Node.js s'il en dépend), ou en choisir un autre dans Réglages → Agent IA.",
+        "The agent does not start: reinstall or update it (and Node.js if it needs it), or choose another one in Settings → AI agent.",
     ),
     ("Réglages → Connecteurs → Rafraîchir.", "Settings → Connectors → Refresh."),
     ("Vérifier {}.", "Check {}."),
@@ -1065,7 +1267,12 @@ static TABLE: &[(&str, &str)] = &[
     ("fichier protégé : précisez --password-file", "protected file: give --password-file"),
     ("--transcript ne s'applique qu'au format khairan", "--transcript only applies to the khairan format"),
     ("--password-file ne s'applique qu'au format khairan", "--password-file only applies to the khairan format"),
-    ("format non pris en charge : {} (md, txt, srt, vtt ou khairan)", "unsupported format: {} (md, txt, srt, vtt or khairan)"),
+    ("écriture du document Word", "writing the Word document"),
+    (
+        "un document Word ne s'affiche pas dans un terminal : précisez --out <dossier> ou redirigez la sortie",
+        "a Word document cannot be shown in a terminal: give --out <folder> or redirect the output",
+    ),
+    ("format non pris en charge : {} (md, txt, srt, vtt, docx ou khairan)", "unsupported format: {} (md, txt, srt, vtt, docx or khairan)"),
     ("--all demande --out <dossier>", "--all needs --out <folder>"),
     ("base Khairan introuvable ({}) : lancez Khairan une première fois", "Khairan database not found ({}): start Khairan once first"),
     ("l'app Khairan tourne : c'est elle qui traite la file", "the Khairan app is running: it processes the queue"),
@@ -1282,9 +1489,9 @@ pub(crate) mod tests {
         assert_eq!(
             localize(
                 "en",
-                "Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l'écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (note rapide)."
+                "Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l'écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (demande rapide)."
             ),
-            "Settings → Keyboard → Custom Shortcuts: “/usr/bin/khairan-app --toggle” (start/stop listening), “/usr/bin/khairan-app --aside” (aside), “/usr/bin/khairan-app --note” (quick note)."
+            "Settings → Keyboard → Custom Shortcuts: “/usr/bin/khairan-app --toggle” (start/stop listening), “/usr/bin/khairan-app --aside” (aside), “/usr/bin/khairan-app --note” (quick request)."
         );
     }
 
@@ -1298,8 +1505,8 @@ pub(crate) mod tests {
         assert_eq!(localize("en", "session en direct arrêtée: channel closed"), "live session stopped: channel closed");
         // Message imbriqué traduit lui aussi.
         assert_eq!(
-            localize("en", "Corrélation impossible : réunion confidentielle : aucun appel IA"),
-            "Cannot correlate: confidential meeting: no AI calls"
+            localize("en", "Vérification avec le code et les outils impossible : réunion confidentielle : aucun appel IA"),
+            "Cannot check against the code and tools: confidential meeting: no AI calls"
         );
         // Erreur du sidecar : « code : message ».
         assert_eq!(
@@ -1478,11 +1685,14 @@ pub(crate) mod tests {
         let mut check = |m: &Meeting, en: &str| {
             let fr = crate::correlate::blocked_reason(&core.inner, m).unwrap();
             assert_eq!(localize("en", &fr), en);
-            assert_eq!(localize("en", &format!("Corrélation impossible : {fr}")), format!("Cannot correlate: {en}"));
+            assert_eq!(
+                localize("en", &format!("Vérification avec le code et les outils impossible : {fr}")),
+                format!("Cannot check against the code and tools: {en}")
+            );
             seen.push(fr);
         };
         check(&Meeting { confidential: true, ..m.clone() }, "confidential meeting: no AI calls");
-        check(&Meeting { correlation: Some(CorrelationMode::Off), ..m.clone() }, "correlation is disabled");
+        check(&Meeting { correlation: Some(CorrelationMode::Off), ..m.clone() }, "the check against the code and tools is disabled");
         check(&Meeting { project_id: Some(9999), ..m.clone() }, "unreadable project");
         let mut s = core.settings();
         s.correlation.mode = CorrelationMode::OnDemand;
@@ -1582,8 +1792,8 @@ pub(crate) mod tests {
                 "Reinstall Khairan (khairan-audio must be next to khairan-app): run the install script again, or `make install` if Khairan is built from source.",
             ),
             (
-                "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
-                "“khairan” CLI not found: reinstall Khairan (install script, or “make install” if it is built from source)",
+                "application en ligne de commande « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)",
+                "“khairan” command-line app not found: reinstall Khairan (install script, or “make install” if it is built from source)",
             ),
         ] {
             assert_eq!(localize("en", fr), en);

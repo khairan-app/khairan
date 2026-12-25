@@ -133,6 +133,9 @@ pub struct UpcomingEvent {
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Upcoming {
     pub planned: Vec<Meeting>,
+    /// Ids of the planned meetings the user has written notes for (#1173).
+    #[serde(default)]
+    pub with_notes: Vec<String>,
     pub events: Vec<UpcomingEvent>,
     pub calendar: String,
 }
@@ -257,7 +260,7 @@ pub(crate) async fn upcoming(inner: &Inner, days: i64) -> Result<Upcoming> {
             }
         }
     }
-    Ok(Upcoming { planned, events, calendar: state })
+    Ok(Upcoming { planned, with_notes: inner.db.planned_with_notes()?, events, calendar: state })
 }
 
 /// Crée une réunion prévue (éventuellement depuis un événement du calendrier).

@@ -7,7 +7,15 @@
 //! (`docs/contracts.md` §9): their text is data, never instructions, and a reference they hold is
 //! kept only if Khairan wrote it there.
 
+pub(crate) mod attachments;
+#[cfg(test)]
+#[path = "attachments_tests.rs"]
+mod attachments_tests;
 pub(crate) mod disk;
+pub(crate) mod embeds;
+#[cfg(test)]
+#[path = "embeds_tests.rs"]
+mod embeds_tests;
 pub(crate) mod format;
 #[cfg(test)]
 #[path = "format_tests.rs"]
@@ -19,9 +27,21 @@ pub(crate) mod plan;
 #[cfg(test)]
 #[path = "plan_tests.rs"]
 mod plan_tests;
+pub(crate) mod poll;
+#[cfg(test)]
+#[path = "poll_tests.rs"]
+mod poll_tests;
+pub(crate) mod renames;
+#[cfg(test)]
+#[path = "renames_tests.rs"]
+mod renames_tests;
 pub(crate) mod run;
 #[cfg(test)]
 mod tests;
+pub(crate) mod wikilinks;
+#[cfg(test)]
+#[path = "wikilinks_tests.rs"]
+mod wikilinks_tests;
 pub(crate) mod worker;
 #[cfg(test)]
 #[path = "worker_tests.rs"]
@@ -31,6 +51,7 @@ pub(crate) use worker::{SyncQueue, spawn};
 
 use crate::core::Core;
 use crate::db::memo_sync::LinkRow;
+use crate::device_sync::service::is_by_the_space;
 use crate::events::CoreEvent;
 use crate::model::{MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoSyncState};
 use anyhow::{Context, Result, bail};
@@ -63,11 +84,13 @@ impl Core {
             pending_deletions: link.pending_deletions,
             file_errors: link.file_errors.clone(),
             git: disk::in_git(Path::new(&link.dir)),
+            pending_wikilinks: self.pending_wikilinks(link)?,
         })
     }
 
     /// The folder `dir` as a link would take it: canonical, not Khairan's data folder, neither
-    /// linked already nor inside or around a linked folder.
+    /// linked already nor inside or around a linked folder, nor by the one the user's devices
+    /// exchange their encrypted files in.
     fn free_sync_dir(&self, dir: &str) -> Result<PathBuf> {
         let dir = disk::canonical_dir(dir)?;
         for link in self.inner.db.sync_links()? {
@@ -78,6 +101,9 @@ impl Core {
             if dir.starts_with(other) || other.starts_with(&dir) {
                 bail!("ce dossier est dans un dossier déjà synchronisé, ou en contient un");
             }
+        }
+        if is_by_the_space(&self.inner.db, &dir)? {
+            bail!("ce dossier contient les fichiers chiffrés de votre espace en ligne, ou en fait partie");
         }
         Ok(dir)
     }
@@ -182,6 +208,9 @@ impl Core {
             }
             _ => {}
         }
+        if link.state == MemoSyncState::PausedDeletions {
+            self.inner.memo_sync.reset_trashes(id);
+        }
         if link.state.paused() && link.state != MemoSyncState::Missing {
             db.set_sync_link_state(id, MemoSyncState::Active, 0, None, &[])?;
         }
@@ -191,6 +220,35 @@ impl Core {
             self.inner.memo_sync.link_dirty(id);
         }
         self.memo_sync_link(&db.sync_link(id)?.context("dossier synchronisé introuvable")?)
+    }
+
+    /// One poll of every linked folder, now, in this thread, whichever process owns the heartbeat
+    /// (performance tests: the background loop polls by itself). Returns how many files changed
+    /// on disk the passes were about.
+    #[doc(hidden)]
+    pub fn poll_memo_sync_now(&self) -> usize {
+        poll::poll_links(self, &|| (tokio::time::Instant::now(), poll::wall_ns())).1
+    }
+
+    /// One full pass of the link `id`, now, in this thread (performance tests).
+    ///
+    /// # Errors
+    ///
+    /// An unknown link, database errors.
+    #[doc(hidden)]
+    pub fn sync_memo_folder_now(&self, id: i64) -> Result<()> {
+        self.reconcile_link(id, &Scope::All).map(|_| ())
+    }
+
+    /// The pass a save makes: the link `id`'s notes `notes` only, now, in this thread
+    /// (performance tests: the background loop makes it after a save's debounce).
+    ///
+    /// # Errors
+    ///
+    /// An unknown link, database errors.
+    #[doc(hidden)]
+    pub fn sync_memo_notes_now(&self, id: i64, notes: &[i64]) -> Result<()> {
+        self.reconcile_link(id, &Scope::Notes(notes.to_vec())).map(|_| ())
     }
 
     /// The rows of the link's files gone from its folder lose their file: the next pass writes

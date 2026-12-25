@@ -4,7 +4,8 @@
 import { expect, test } from '@playwright/test';
 
 async function openPath(page: import('@playwright/test').Page, path: string) {
-  await page.getByRole('button', { name: 'Importer une transcription…', exact: true }).click();
+  await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('button', { name: 'Importer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Une transcription (VTT, SRT, texte, Markdown)…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer une transcription' });
   await dialog.getByRole('textbox', { name: 'Chemin du fichier de transcription' }).fill(path);
   await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();

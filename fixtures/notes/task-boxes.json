@@ -1,0 +1,13 @@
+[
+  { "name": "list markers", "body": "- [ ] a\n* [x] b\n+ [X] c\n1. [ ] d\n2) [x] e", "lines": [1, 2, 3, 4, 5] },
+  { "name": "nested", "body": "- a\n  - [ ] b\n      - [ ] deeper\n- [ ] c\n  1. [ ] d", "lines": [2, 3, 4, 5] },
+  { "name": "tab indented", "body": "- [ ] a\n\t- [ ] b\n\t\t- [x] c", "lines": [1, 2, 3] },
+  { "name": "in a quote", "body": "> - [ ] a\n> > * [x] b\n\n- > - [ ] c", "lines": [1, 2, 4] },
+  { "name": "fenced code", "body": "```\n- [ ] no\n```\n- [ ] yes\n\n~~~md\n- [ ] no\n~~~\n\n> ```\n> - [ ] no\n> ```", "lines": [4] },
+  { "name": "fence in a list item", "body": "- a\n\n  ```\n  - [ ] no\n  ```\n\n- [ ] yes", "lines": [7] },
+  { "name": "unclosed fence", "body": "```\n- [ ] no\n- [ ] no", "lines": [] },
+  { "name": "indented code", "body": "Texte\n\n    - [ ] no\n\n- a\n\n      - [ ] no", "lines": [] },
+  { "name": "not a box", "body": "[ ] a\n> [ ] b\n- [] c\n- [y] d\n- [ ]e\n-[ ] f\n- text [ ] g\n- a\n  [ ] h\n# [ ] i\n-     [ ] j", "lines": [] },
+  { "name": "tabs around the box", "body": "-\t[ ] a\n- [ ]\tb", "lines": [1, 2] },
+  { "name": "heading and code span", "body": "# Courses\n`- [ ] no`\n- [ ] `yes`", "lines": [3] }
+]

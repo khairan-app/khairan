@@ -9,7 +9,7 @@ impl Session {
             SidecarEvent::Ready { version, asr } => {
                 tracing::info!("sidecar prêt (v{version}, {asr})");
                 self.backoff = Duration::from_secs(2);
-                self.send_watch();
+                self.send_watch(true);
                 self.send_hotkeys(true);
                 // A new process knows nothing of a key the old one saw go down.
                 self.release_hotkeys();
@@ -40,6 +40,7 @@ impl Session {
             SidecarEvent::Devices { inputs, outputs } => {
                 *self.inner.audio_devices.lock().unwrap_or_else(|e| e.into_inner()) = crate::sidecar::AudioDevices { inputs, outputs };
             }
+            SidecarEvent::Aside { on, t } => self.on_aside(on, t),
             SidecarEvent::Level { me, them } => {
                 self.levels = Levels { me, them };
                 if self.last_level_emit.elapsed() >= Duration::from_millis(250) {
@@ -270,6 +271,7 @@ impl Session {
             self.calls.retain(|(a, _)| a != app);
         }
         self.publish_call_state();
+        self.update_call_end(Instant::now());
         match &self.meeting {
             Some(m) if active && m.call_app.as_deref() == Some(app) => {
                 // Le titre de la fenêtre d'appel remplace un titre déduit (jamais celui saisi).
@@ -416,6 +418,18 @@ impl Session {
         Ok(())
     }
 
+    /// Notes next to the recording when the aside started or ended in it: what was said meanwhile
+    /// is left out of the kept audio, written or not (#1449).
+    fn on_aside(&mut self, on: bool, t: f64) {
+        let Some(m) = &self.meeting else { return };
+        let Some(dir) = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id) else { return };
+        if self.accepting_segments
+            && let Err(e) = recording::note_aside(&dir, t + self.t_offset, on)
+        {
+            tracing::warn!("aside of meeting {} not noted next to its recording: {e}", m.id);
+        }
+    }
+
     pub(super) fn handle_assembled(&mut self, a: Assembled) {
         if a.segment_ids.iter().any(|id| self.echo_ids.contains(id)) {
             return;
@@ -462,6 +476,7 @@ impl Session {
         {
             tracing::error!("fin de réunion : {e:#}");
         }
+        self.update_call_end(now);
         self.expire_calendar_request(now);
         self.check_dictation_cap(now);
         if self.restart_at.map(|t| now >= t).unwrap_or(false) && self.sidecar.is_none() {

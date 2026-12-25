@@ -8,14 +8,16 @@
 #     confidential, a project holding the daily (from v0.6.0), team settings changed from their
 #     defaults (`team-settings.toml`);
 #   - `daily.steno` (`daily.khairan` from v2.0.0): the daily exported as a shared file with its
-#     transcript (from v0.9.0).
+#     transcript (from v0.9.0);
+#   - `device-sync.json` (from v2.0.0): what its devices say to the user's other devices, the fixture
+#     of that tag (`docs/contracts.md` §10, Between versions).
 #
 #   fixtures/data-folders/generate.sh v0.12.0 [v0.13.0 …]
 #
 # Run it for each release (RELEASING.md), from a clone that has the tag, on macOS or Linux, with
 # `sqlite3`, `curl` and `python3`. A folder is written once and never regenerated: it stands for
 # what users of that version have on disk. `crates/khairan-cli/tests/data_folders.rs` opens every
-# folder here with the current core.
+# folder here with the current core, and `versions_tests` (khairan-core) reads every `device-sync.json`.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -119,5 +121,8 @@ for tag in "$@"; do
   fi
   # One file, without the write-ahead log, its free pages dropped, under the version's own name.
   sqlite3 "$db" "VACUUM INTO '$dest/$(basename "$db")'"
+  if [ -f "$src/fixtures/device-sync.json" ]; then
+    cp "$src/fixtures/device-sync.json" "$dest/device-sync.json"
+  fi
   echo "$dest: schema $(sqlite3 "$dest/$(basename "$db")" 'PRAGMA user_version')" >&2
 done

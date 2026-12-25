@@ -120,7 +120,7 @@ else
 	  echo "❌ meson $$v is too old (it builds the echo cancellation): version 0.63 or later is needed."; \
 	  echo "   Install a newer one: pipx install meson   (sudo apt install pipx), then open a new terminal."; exit 1; }
 	@{ [ -S "$$XDG_RUNTIME_DIR/pulse/native" ] || command -v pactl >/dev/null; } \
-	  || echo "⚠️  No sound server found: Sténo needs PipeWire (with pipewire-pulse) or PulseAudio."
+	  || echo "⚠️  No sound server found: Khairan needs PipeWire (with pipewire-pulse) or PulseAudio."
 endif
 	@echo "✅ Prerequisites present"
 
@@ -292,8 +292,8 @@ else
 endif
 
 # Removes what `make install` installed, after the skill and MCP server `khairan skill install`
-# added to the agents. Your data, models and logs stay: README, "Uninstalling", says where they
-# are. Quit Khairan first, and untick Settings → Profile → At login.
+# added to the agents. Your data, models and logs stay: docs/guide/installation.md, "Uninstalling",
+# says where they are. Quit Khairan first, and untick Settings → Profile → At login.
 uninstall:
 	-@[ -x "$(BIN_DIR)/khairan" ] && "$(BIN_DIR)/khairan" skill uninstall || ([ -x "$(BIN_DIR)/steno" ] && "$(BIN_DIR)/steno" skill uninstall)
 ifeq ($(UNAME),Darwin)
@@ -312,7 +312,7 @@ else
 	-command -v update-desktop-database >/dev/null && update-desktop-database -q $(DATA_DIR)/applications
 	-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t $(DATA_DIR)/icons/hicolor
 endif
-	@echo "✅ Sténo removed. Your data is kept: see README, \"Uninstalling\", to erase it too."
+	@echo "✅ Khairan removed. Your data is kept: see docs/guide/installation.md, \"Uninstalling\", to erase it too."
 
 # Linux: Debian / Ubuntu package (app, sidecar, local AI helper, CLI, desktop entry). The audio
 # models are downloaded by scripts/install.sh after the package (`khairan-audio --prefetch-models`),
@@ -345,7 +345,7 @@ swift-resolved:
 # Rust: unit, functional (CLI as a subprocess), acceptance (fake agent), perf.
 test-rust: sidecar-placeholder ui $(if $(filter Linux,$(UNAME)),$(SHERPA_ARCHIVE))
 	SHERPA_ONNX_ARCHIVE_DIR=$(SHERPA_ARCHIVE_DIR) cargo test --workspace
-	cargo test -p khairan-core --release --test perf -- --ignored
+	cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1
 
 # The UI is built once (`ui`) however many of these targets one `make` runs.
 test-ui: ui

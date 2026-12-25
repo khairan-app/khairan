@@ -13,6 +13,9 @@
   const list = $derived([...detail.requests].sort((a, b) => b.created_at.localeCompare(a.created_at)));
   let query = $state('');
   let sending = $state(false);
+  // In a narrow panel the whole question does not fit in the field: a shorter one.
+  let width = $state(0);
+  const hint = $derived(width && width < 340 ? t('Poser une question…') : t('Poser une question sur cette réunion…'));
 
   async function ask(e: SubmitEvent) {
     e.preventDefault();
@@ -33,12 +36,12 @@
 
 <div class="wrap">
   {#if !m.confidential}
-    <form class="ask row" onsubmit={ask}>
+    <form class="ask row" onsubmit={ask} bind:clientWidth={width}>
       <Icon name="ask" size={16} />
       <AgentGate block align="start">
         {#snippet children(off)}
-          <input class="grow" bind:value={query} disabled={off} placeholder={t('Poser une question sur cette réunion…')} aria-label={t('Demander à Khairan à propos de cette réunion')} />
-          <button class="btn sm primary" disabled={off || !query.trim() || sending}>{t('Demander')}</button>
+          <input class="grow" bind:value={query} disabled={off} placeholder={hint} aria-label={t('Demander à Khairan à propos de cette réunion')} />
+          <button class="btn sm primary send" disabled={off || !query.trim() || sending}>{t('Demander')}</button>
         {/snippet}
       </AgentGate>
     </form>
@@ -62,6 +65,7 @@
 <style>
   .wrap { padding: 18px 32px 48px; max-width: calc(72ch + 64px); }
   .ask {
+    flex-wrap: wrap;
     gap: 10px;
     padding: 4px 4px 4px 12px;
     border: 1px solid var(--field-border);
@@ -73,7 +77,10 @@
     transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease), color var(--t-fast) var(--ease);
   }
   .ask:focus-within { border-color: var(--focus); box-shadow: var(--field-ring); color: var(--accent-text); }
-  .ask input { border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; height: 32px; }
+  /* In a narrow panel « Demander » goes under the field. */
+  .ask :global(.gate) { flex: 1 1 9em; flex-wrap: wrap; min-width: 0; }
+  .send { margin-left: auto; }
+  .ask input { flex: 1 1 9em; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; height: 32px; }
   .ask input::placeholder { color: var(--text-3); }
   .list { gap: 12px; }
 </style>

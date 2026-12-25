@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { indentMore, undo } from '@codemirror/commands';
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import type { EditorView } from '@codemirror/view';
-import { createNoteEditor, minimalChange, replaceDoc } from '../editor/noteEditor';
+import { createNoteEditor, minimalChange, minimalChanges, replaceDoc } from '../editor/noteEditor';
 import NoteEditor from '../components/NoteEditor.svelte';
 
 let view: EditorView | undefined;
@@ -111,6 +111,28 @@ describe('note editor core', () => {
     v.dispatch({ selection: { anchor: 13 } });
     replaceDoc(v, 'zéro un deux trois');
     expect(v.state.selection.main.head).toBe(18);
+  });
+
+  it('replaceDoc keeps the caret between two names replaced elsewhere (#1279)', () => {
+    const v = make('Voir [[Budget]].\nTrois postes.\nEncore [[Budget]].');
+    v.dispatch({ selection: { anchor: 22 } });
+    replaceDoc(v, 'Voir [[Budget 2027]].\nTrois postes.\nEncore [[Budget 2027]].');
+    expect(v.state.doc.toString()).toBe('Voir [[Budget 2027]].\nTrois postes.\nEncore [[Budget 2027]].');
+    expect(v.state.selection.main.head).toBe(27);
+  });
+
+  it('minimalChanges splits by line only when the lines still match', () => {
+    expect(minimalChanges('a\nb\nc', 'a\nb\nc')).toEqual([]);
+    expect(minimalChanges('x1\nb\ny1', 'x2\nb\ny2')).toEqual([
+      { from: 1, to: 2, insert: '2' },
+      { from: 6, to: 7, insert: '2' },
+    ]);
+    expect(minimalChanges('x1\nb\ny1', 'x2\ny2')).toHaveLength(1);
+    for (const [a, b] of [['😀\nb\n😀', '😁\nb\n😁'], ['a\n\nb', '\n\n'], ['', '\n'], ['un\ndeux', 'deux\nun']]) {
+      let out = a;
+      for (const c of [...minimalChanges(a, b)].reverse()) out = out.slice(0, c.from) + c.insert + out.slice(c.to);
+      expect(out).toBe(b);
+    }
   });
 
   it('minimalChange covers only what differs, in linear time, without splitting a surrogate pair', () => {

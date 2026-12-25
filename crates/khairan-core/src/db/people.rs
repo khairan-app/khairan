@@ -47,18 +47,18 @@ pub(crate) struct NameSeen {
 /// A speaker counts once named; an action owner is read as its speaker's name when it is a speaker
 /// label of its meeting, and left out when that label has no name.
 const NAMES_SEEN: &str = "\
-    SELECT m.id, p.name, 0, NULL, unixepoch(m.started_at) AS t FROM meeting_participants p JOIN meetings m ON m.id = p.meeting_id \
+    SELECT m.id, p.name, 0, NULL, unixepoch(m.started_at) AS t FROM live_meeting_participants p JOIN live_meetings m ON m.id = p.meeting_id \
       WHERE m.status <> 'planned' AND (?1 IS NULL OR m.id = ?1) \
     UNION ALL \
-    SELECT m.id, s.display_name, 1, NULL, unixepoch(m.started_at) FROM speakers s JOIN meetings m ON m.id = s.meeting_id \
+    SELECT m.id, s.display_name, 1, NULL, unixepoch(m.started_at) FROM live_speakers s JOIN live_meetings m ON m.id = s.meeting_id \
       WHERE m.status <> 'planned' AND (?1 IS NULL OR m.id = ?1) AND COALESCE(s.display_name, '') <> '' \
     UNION ALL \
-    SELECT m.id, COALESCE(NULLIF(s.display_name, ''), a.owner), 2, a.id, unixepoch(m.started_at) FROM actions a \
-      JOIN meetings m ON m.id = a.meeting_id \
-      LEFT JOIN speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
+    SELECT m.id, COALESCE(NULLIF(s.display_name, ''), a.owner), 2, a.id, unixepoch(m.started_at) FROM live_actions a \
+      JOIN live_meetings m ON m.id = a.meeting_id \
+      LEFT JOIN live_speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
       WHERE m.status <> 'planned' AND (?1 IS NULL OR m.id = ?1) AND COALESCE(a.owner, '') <> '' \
         AND (COALESCE(s.display_name, '') <> '' \
-             OR NOT EXISTS (SELECT 1 FROM segments g WHERE g.meeting_id = a.meeting_id AND g.speaker = a.owner)) \
+             OR NOT EXISTS (SELECT 1 FROM live_segments g WHERE g.meeting_id = a.meeting_id AND g.speaker = a.owner)) \
     ORDER BY t DESC, 1, 3, 4";
 
 /// Counts, on the connection that runs it, the writes that can change what [`NAMES_SEEN`] or
@@ -86,7 +86,7 @@ pub(super) fn track_people(c: &rusqlite::Connection) -> rusqlite::Result<()> {
         ("actions_i", "AFTER INSERT ON actions".into()),
         ("actions_u", "AFTER UPDATE OF owner, meeting_id ON actions".into()),
         ("actions_d", "AFTER DELETE ON actions".into()),
-        ("meetings_u", "AFTER UPDATE OF id, status, started_at ON meetings".into()),
+        ("meetings_u", "AFTER UPDATE OF id, status, started_at, deleted_at ON meetings".into()),
         ("meetings_d", "AFTER DELETE ON meetings".into()),
         ("merges_i", "AFTER INSERT ON person_merges".into()),
         ("merges_u", "AFTER UPDATE ON person_merges".into()),
@@ -173,7 +173,7 @@ impl Db {
         let ids = serde_json::to_string(ids)?;
         self.with(|c| {
             let mut st = c.prepare(&format!(
-                "SELECT {MEETING_COLS} FROM meetings WHERE id IN (SELECT value FROM json_each(?1)) \
+                "SELECT {MEETING_COLS} FROM live_meetings WHERE id IN (SELECT value FROM json_each(?1)) \
                  ORDER BY unixepoch(started_at) DESC, id"
             ))?;
             let rows = st.query_map([&ids], meeting_row)?;
@@ -190,8 +190,8 @@ impl Db {
             let mut st = c.prepare(&format!(
                 "SELECT a.id, a.meeting_id, a.owner, a.text, a.due, a.status, a.check_status, a.check_evidence, a.check_url, a.checked_at, \
                  m.title, m.started_at, s.display_name, {col} \
-                 FROM actions a JOIN meetings m ON m.id = a.meeting_id \
-                 LEFT JOIN speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
+                 FROM live_actions a JOIN live_meetings m ON m.id = a.meeting_id \
+                 LEFT JOIN live_speakers s ON s.meeting_id = a.meeting_id AND s.label = a.owner \
                  WHERE a.id IN (SELECT value FROM json_each(?1)) AND COALESCE(a.status, 'open') = 'open' \
                  ORDER BY unixepoch(m.started_at) DESC, a.id"
             ))?;
@@ -211,8 +211,8 @@ impl Db {
         let ids = serde_json::to_string(ids)?;
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT d.id, d.meeting_id, d.text, m.started_at, d.replaced_in, d.replaced_by, m.title FROM decisions d \
-                 JOIN meetings m ON m.id = d.meeting_id \
+                "SELECT d.id, d.meeting_id, d.text, m.started_at, d.replaced_in, d.replaced_by, m.title FROM live_decisions d \
+                 JOIN live_meetings m ON m.id = d.meeting_id \
                  WHERE m.id IN (SELECT value FROM json_each(?1)) AND COALESCE(d.text, '') <> '' \
                  ORDER BY unixepoch(m.started_at) DESC, d.id",
             )?;

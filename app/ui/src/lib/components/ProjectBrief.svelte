@@ -6,13 +6,22 @@
   import type { ActionCheck, ProjectBrief } from '../types';
   import { href } from '../router.svelte';
   import { dayLabel, shortDate } from '../format';
-  import { isOverdue } from '../group';
+  import { isOverdue, overdueFirst } from '../group';
   import { t, tk, tn } from '../i18n.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
   import { ownerName } from './speakers';
 
-  let { projectId, meetingId }: { projectId: number; meetingId?: string } = $props();
+  let {
+    projectId,
+    meetingId,
+    lists = true,
+  }: {
+    projectId: number;
+    meetingId?: string;
+    /** The open actions and last decisions. The project's overview shows its own (#1295). */
+    lists?: boolean;
+  } = $props();
 
   const CHECK_LABEL: Record<ActionCheck['status'], string> = {
     done: tk('Semble faite'),
@@ -35,18 +44,19 @@
   });
 
   const actions = $derived(
-    (brief?.actions ?? []).slice().sort((a, b) => Number(isOverdue(b)) - Number(isOverdue(a))),
+    overdueFirst(brief?.actions ?? []),
   );
   const overdue = $derived(actions.filter((a) => isOverdue(a)).length);
   const dueLabel = (due: string) => (/^\d{4}-\d{2}-\d{2}/.test(due) ? shortDate(due) : due);
-  const empty = $derived(!!brief && !brief.last_meeting && !brief.actions.length);
+  // Without the lists, the open actions are not something this card says.
+  const empty = $derived(!!brief && !brief.last_meeting && !(lists && brief.actions.length));
 </script>
 
 <section class="brief" aria-label={t('Brief avant la réunion')}>
   {#if !brief}
     <p class="small faint">{t('Chargement…')}</p>
   {:else if empty}
-    <p class="small faint">{t('Rien à préparer : pas encore de réunion passée ni d’action ouverte dans ce projet.')}</p>
+    <p class="small faint">{lists ? t('Rien à préparer : pas encore de réunion passée ni d’action ouverte dans ce projet.') : t('Rien à reprendre d’une réunion passée.')}</p>
   {:else}
     {#if brief.last_meeting}
       <p class="small faint since">
@@ -56,31 +66,33 @@
       </p>
     {/if}
 
-    <h3 class="bh">
-      {t('Actions ouvertes')}
-      {#if overdue}<span class="late">{tn(overdue, '{n} en retard', '{n} en retard')}</span>{/if}
-    </h3>
-    {#if actions.length}
-      <ul class="items">
-        {#each actions as a (a.id)}
-          <li class:late={isOverdue(a)}>
-            <span class="grow">{#if a.owner}<b>{ownerName(a)}</b> — {/if}{a.text}</span>
-            {#if a.check}<span class="chk {a.check.status}" title={a.check.evidence}>{t(CHECK_LABEL[a.check.status])}</span>{/if}
-            {#if a.due}<span class="due">{#if isOverdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{dueLabel(a.due)}</span>{/if}
-          </li>
-        {/each}
-      </ul>
-    {:else}
-      <p class="small faint">{t('Aucune action en attente.')}</p>
-    {/if}
+    {#if lists}
+      <h3 class="bh">
+        {t('Actions ouvertes')}
+        {#if overdue}<span class="late">{tn(overdue, '{n} en retard', '{n} en retard')}</span>{/if}
+      </h3>
+      {#if actions.length}
+        <ul class="items">
+          {#each actions as a (a.id)}
+            <li class:late={isOverdue(a)}>
+              <span class="grow">{#if a.owner}<b>{ownerName(a)}</b> — {/if}{a.text}</span>
+              {#if a.check}<span class="chk {a.check.status}" title={a.check.evidence}>{t(CHECK_LABEL[a.check.status])}</span>{/if}
+              {#if a.due}<span class="due">{#if isOverdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{dueLabel(a.due)}</span>{/if}
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="small faint">{t('Aucune action en attente.')}</p>
+      {/if}
 
-    {#if brief.decisions.length}
-      <h3 class="bh">{t('Décidé la dernière fois')}</h3>
-      <ul class="items">
-        {#each brief.decisions as d (d.id)}
-          <li><Icon name="check" size={12} /><span class="grow">{d.text}</span></li>
-        {/each}
-      </ul>
+      {#if brief.decisions.length}
+        <h3 class="bh">{t('Décidé la dernière fois')}</h3>
+        <ul class="items">
+          {#each brief.decisions as d (d.id)}
+            <li><Icon name="check" size={12} /><span class="grow">{d.text}</span></li>
+          {/each}
+        </ul>
+      {/if}
     {/if}
 
     {#if brief.questions.trim()}

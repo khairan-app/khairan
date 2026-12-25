@@ -60,6 +60,11 @@ describe('buildGroups', () => {
     expect(flatten(g).map((x) => x.id)).toEqual(['start', 'search-all']);
   });
 
+  it('keeps four settings at most, after the actions', () => {
+    const settings = Array.from({ length: 6 }, (_, i) => it_(`set:${i}`, `Réglage ${i}`));
+    const g = buildGroups({ query: 'brindille', recent: [], meetings: [], actions, settings });
+    expect(flatten(g).map((x) => x.id)).toEqual(['set:0', 'set:1', 'set:2', 'set:3']);
+  });
   it('limite la taille des groupes', () => {
     const many = Array.from({ length: 30 }, (_, i) => it_(`a${i}`, `Action ${i}`));
     const g = buildGroups({ query: 'action', recent: [], meetings: [], actions: many, limits: { actions: 5 } });

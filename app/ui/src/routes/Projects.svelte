@@ -3,7 +3,9 @@
   import { onMount, untrack } from 'svelte';
   import { router, href, navigate } from '../lib/router.svelte';
   import { api, onEvent } from '../lib/api';
-  import type { ProjectSuggestion } from '../lib/types';
+  import type { ProjectSuggestion, ProjectSummary } from '../lib/types';
+  import { openContextMenu } from '../lib/contextMenu.svelte';
+  import { projectMenu } from '../lib/projectActions';
   import SuggestionDialog from '../lib/components/SuggestionDialog.svelte';
   import { projects, loadProjects } from '../lib/projects.svelte';
   import { relDay, upcomingDay } from '../lib/format';
@@ -33,11 +35,27 @@
   function askDelete() {
     bulk = { kind: 'projects', ids: [...selection.ids], names: selectedNames() };
   }
+  /** Right-click on a row: the project's actions, or those of the whole selection when it is one of several checked. */
+  function openRowContext(e: MouseEvent, p: ProjectSummary) {
+    const n = selection.size;
+    if (n > 1 && selection.has(p.id)) {
+      openContextMenu(e, tn(n, '{n} projet sélectionné', '{n} projets sélectionnés'), [
+        { label: t('Partager…'), icon: 'share', action: askShare },
+        { label: tn(n, 'Supprimer {n} projet…', 'Supprimer {n} projets…'), icon: 'trash', action: askDelete, separatorBefore: true, danger: true },
+        { label: t('Annuler la sélection'), icon: 'x', action: selection.clear, separatorBefore: true },
+      ]);
+      return;
+    }
+    const select = { selected: selection.has(p.id), toggle: () => selection.toggle(p.id, !selection.has(p.id)) };
+    const ondelete = () => void (bulk = { kind: 'projects', ids: [p.id], names: { [String(p.id)]: p.name } });
+    openContextMenu(e, t('Actions sur « {name} »', { name: p.name }), projectMenu(p, { select, ondelete }));
+  }
   function askShare() {
     askShareSelection({ projectIds: [...selection.ids] }, selectedNames());
   }
   async function deleted(ids: (string | number)[]) {
-    selection.clear();
+    // Not after a right-click on a project outside the selection.
+    if (ids.some((x) => selection.has(Number(x)))) selection.clear();
     if (selected !== null && ids.includes(selected)) navigate('/projects');
     await loadProjects();
   }
@@ -73,7 +91,9 @@
       const p = await api.importProject(await f.text());
       await loadProjects();
       toast(t('Projet « {name} » créé à partir du modèle.', { name: p.name }));
-      navigate(`/projects/${p.id}?tab=context`);
+      // A template's base context is someone else's text that the agent reads: shown on arrival.
+      // Nothing else of the Context tab comes from a template (never documents).
+      navigate(`/projects/${p.id}${p.context.trim() ? '?tab=context' : ''}`);
     } catch (e) {
       toastError(e);
     } finally {
@@ -93,7 +113,7 @@
     try {
       const p = await api.createProject(name.trim());
       await loadProjects();
-      navigate(`/projects/${p.id}?tab=context`);
+      navigate(`/projects/${p.id}`);
     } catch (e) {
       toastError(e);
     }
@@ -187,9 +207,12 @@
             onchange={(e) => selection.toggle(p.id, e.currentTarget.checked)}
             aria-label={t('Sélectionner « {title} »', { title: p.name })}
           />
-          <a class="pitem" class:sel={selected === p.id} href={href(`/projects/${p.id}`)} aria-current={selected === p.id ? 'true' : undefined}>
+          <a class="pitem" class:sel={selected === p.id} href={href(`/projects/${p.id}`)} aria-current={selected === p.id ? 'true' : undefined} oncontextmenu={(e) => openRowContext(e, p)}>
             <div class="row top">
-              <span class="title grow ellipsis">{p.name}</span>
+              <span class="name grow">
+                <span class="title ellipsis">{p.name}</span>
+                {#if p.confidential}<span class="lock" title={t('Confidentiel')}><Icon name="lock" size={12} /><span class="sr-only">{t('Confidentiel')}</span></span>{/if}
+              </span>
               {#if p.last_meeting_at}<span class="when" title={t('Dernière réunion')}><span class="sr-only">{t('Dernière réunion :')}</span> {relDay(p.last_meeting_at)}</span>{/if}
             </div>
             <div class="row meta">
@@ -215,7 +238,7 @@
     {:else}
       <div class="empty full">
         <Icon name="project" size={26} stroke={1.5} />
-        <h2>{t('Sélectionnez un projet')}</h2>
+        <h2>{t('Choisissez un projet')}</h2>
         <p class="small">{t('Ses réunions, comptes rendus, actions en attente et son contexte de base.')}</p>
       </div>
     {/if}
@@ -252,6 +275,8 @@
   .pitem.sel::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
   .pitem:focus-visible { outline-offset: -2px; }
   .title { font-weight: 600; font-size: 13.5px; }
+  .name { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .lock { display: inline-flex; flex: none; color: var(--text-3); }
   .when { font-size: var(--fs-meta); color: var(--text-3); }
   .top { gap: 8px; }
   .meta { gap: 6px; color: var(--text-3); font-size: var(--fs-meta); margin-top: 4px; flex-wrap: wrap; align-items: center; }

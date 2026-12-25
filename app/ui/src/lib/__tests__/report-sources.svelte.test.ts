@@ -141,19 +141,20 @@ describe('ReportTab: sources of decisions and actions', () => {
     expect(show(DECISION)).not.toBeNull();
   });
 
-  it('a reworded decision has no controls, and a summary without sources renders its decisions as before', () => {
+  it('a reworded decision has no controls, and without sources a decision only has its pencil', () => {
     open(detail());
     const reworded = [...target.querySelectorAll('.dec ul.dec-items > li')][1];
     expect(reworded.textContent).toContain('Garder Postgres (remplace : passer à SQLite)');
     expect(reworded.querySelector('button, a')).toBeNull();
     unmount(app!);
 
+    // Listed item by item so that each decision that matches a row can be corrected (#1290).
     open(detail({ sources: false }));
-    expect(target.querySelector('.dec ul.dec-items')).toBeNull();
-    const body = target.querySelector('.dec .rc-body')!;
-    expect(body.children).toHaveLength(1);
-    expect(body.firstElementChild!.matches('div.md')).toBe(true);
-    expect(body.querySelectorAll('.md > ul > li')).toHaveLength(2);
+    const items = [...target.querySelectorAll('.dec ul.dec-items > li')];
+    expect(items).toHaveLength(2);
+    expect(items[0].querySelector('strong')?.textContent).toBe('pagination par 500');
+    expect(items[0].querySelectorAll('button, a')).toHaveLength(1);
+    expect(items[0].querySelector('button[data-edit^="decision-"]')).not.toBeNull();
     expect(target.querySelector('button[aria-label^="Écouter le passage"], button[aria-label^="Voir dans la transcription"]')).toBeNull();
   });
 

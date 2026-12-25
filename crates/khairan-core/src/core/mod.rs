@@ -9,6 +9,12 @@ mod capabilities;
 mod chapters;
 #[cfg(test)]
 mod chapters_tests;
+mod corrections;
+#[cfg(test)]
+mod corrections_tests;
+mod day_notes;
+#[cfg(test)]
+mod day_notes_tests;
 mod extracts;
 #[cfg(test)]
 mod extracts_tests;
@@ -16,13 +22,23 @@ mod link_match;
 mod links;
 #[cfg(test)]
 mod links_tests;
+mod meeting_trash;
+#[cfg(test)]
+mod meeting_trash_tests;
 mod meetings;
 mod memo_folders;
-pub(crate) use memo_folders::imported_folder_name;
+#[cfg(test)]
+mod memo_versions_tests;
+pub(crate) use memo_folders::{MAX_FOLDER_NAME_CHARS, imported_folder_name};
 #[cfg(test)]
 mod memo_folders_tests;
 mod memos;
+mod note_boxes;
+#[cfg(test)]
+mod note_boxes_tests;
 pub(crate) use memos::MAX_BODY_BYTES;
+mod note_templates;
+pub use note_templates::{NoteTemplate, NoteTemplateText};
 #[cfg(test)]
 mod memos_tests;
 #[cfg(test)]
@@ -32,17 +48,26 @@ mod notepad_tests;
 mod people;
 #[cfg(test)]
 mod people_tests;
+mod planned_notes_tests;
+mod points;
+#[cfg(test)]
+mod points_tests;
 #[cfg(test)]
 mod privacy_tests;
 mod projects;
 mod report_edits;
 #[cfg(test)]
 mod report_edits_tests;
+mod report_translations;
+#[cfg(test)]
+mod report_translations_tests;
 mod requests;
 mod run_scope;
 #[cfg(test)]
 mod segment_edits_tests;
 mod session;
+mod transcript_translations;
+mod transcript_translations_tests;
 pub(crate) use session::RESUMABLE;
 mod share;
 mod share_selection;
@@ -55,15 +80,18 @@ mod tags_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use crate::device_sync::service::SpaceOfOthers;
 pub(crate) use agent_run::{AgentCall, reads_notes};
 pub use bulk::{BulkOutcome, MAX_BULK_IDS, SkipReason, Skipped};
 pub(crate) use bulk::{checked_meeting_ids, checked_memo_ids, checked_project_ids};
 pub(crate) use capabilities::LOCAL_ONLY;
 pub use capabilities::{AgentCapabilities, LocalOnly};
+pub(crate) use day_notes::DayNoteRefusal;
 pub use extracts::{EXTRACT_FORMATS, MARK_AFTER_S, MARK_BEFORE_S};
 pub(crate) use link_match::LinkQuery;
 pub(crate) use links::MAX_TITLE_CHARS;
-pub(crate) use memos::{MAX_BODY_BYTES as MEMO_MAX_BODY_BYTES, invalid_created_from};
+pub use meeting_trash::MEETING_TRASH_DAYS;
+pub(crate) use memos::{MAX_BODY_BYTES as MEMO_MAX_BODY_BYTES, checked_body, invalid_created_from};
 pub use memos::{MEMO_TRASH_DAYS, MemoConflict, MemoInput};
 pub(crate) use projects::{MAX_NAME_CHARS as MAX_PROJECT_NAME_CHARS, join_series_project};
 pub(crate) use requests::{create_request, run_control};
@@ -175,6 +203,8 @@ pub(crate) struct Inner {
     pub(crate) tasks: TaskTracker,
     /// Notes saved and links to check, for the background sync of linked folders (`memo_sync`).
     pub(crate) memo_sync: crate::memo_sync::SyncQueue,
+    /// The sync between the user's own devices.
+    pub(crate) device_sync: crate::device_sync::service::Service,
 }
 
 impl Inner {
@@ -285,6 +315,7 @@ impl Inner {
         if owner && !was {
             tracing::info!("this process now owns the heartbeat and runs the job queue");
             self.jobs_notify.notify_one();
+            self.device_sync.group_changed();
         } else if !owner && was {
             tracing::warn!("another Khairan process took the heartbeat over; this one stops claiming jobs");
         }
@@ -541,6 +572,10 @@ impl std::fmt::Debug for Core {
 
 impl Core {
     pub fn new(db: Db, opts: CoreOptions) -> Result<Core> {
+        Self::with_sync(db, opts, crate::device_sync::service::Service::new(crate::paths::home()))
+    }
+
+    pub(crate) fn with_sync(db: Db, opts: CoreOptions, device_sync: crate::device_sync::service::Service) -> Result<Core> {
         if let Err(e) = Settings::upgrade(&db) {
             tracing::warn!("saved settings not upgraded: {e:#}");
         }
@@ -581,6 +616,7 @@ impl Core {
                 stop_jobs: CancellationToken::new(),
                 tasks: TaskTracker::new(),
                 memo_sync: crate::memo_sync::SyncQueue::default(),
+                device_sync,
             }),
         })
     }
@@ -634,6 +670,7 @@ impl Core {
         crate::recording_import::sweep_leftovers();
         crate::maintenance::spawn(self.inner.clone());
         crate::memo_sync::spawn(self.inner.clone());
+        crate::device_sync::service::spawn(self.inner.clone());
         crate::updates::spawn(self.inner.clone());
     }
 
@@ -747,6 +784,10 @@ impl Core {
     pub fn delete_all_data(&self) -> Result<()> {
         let _no_backup = self.inner.backups.lock().unwrap_or_else(|e| e.into_inner());
         let sessions = self.inner.db.agent_sessions()?;
+        // Refused below while a meeting is listened to: nothing is left then.
+        if self.inner.db.live_meeting()?.is_none() {
+            self.device_sync_forget();
+        }
         let deleted = self.inner.db.delete_all()?;
         self.inner.stop_all_runs();
         self.inner.remove_auto_exports(&deleted);

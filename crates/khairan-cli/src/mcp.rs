@@ -365,6 +365,7 @@ pub(crate) fn call_tool(db: &Db, name: &str, a: &Value) -> Result<Value> {
             }
             if let Some(o) = d.as_object_mut() {
                 o.remove("report");
+                o.remove("corrected_report");
             }
             d
         }
@@ -857,6 +858,26 @@ mod tests {
         // Only the user makes it public again.
         core.update_memo(hidden.id, khairan_core::core::MemoInput { confidential: Some(false), ..Default::default() }).unwrap();
         assert_eq!(call_tool(&db, "get_note", &json!({"id": hidden.id})).unwrap()["title"], "Plan secret");
+    }
+
+    /// #1097: `get_note` reads an action's status into its box, on the connection `khairan mcp`
+    /// opens to read.
+    #[test]
+    fn get_note_writes_an_actions_status_in_its_box() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("khairan.db");
+        let db = Db::open(&path).unwrap();
+        let core = khairan_core::core::Core::new(db.clone(), Default::default()).unwrap();
+        db.insert_meeting(&meeting("m1", "Point Cygne")).unwrap();
+        db.replace_decisions_actions("m1", &[], &[NewAction { owner: None, text: "Envoyer le devis".into(), due: None }]).unwrap();
+        let action = db.actions("m1").unwrap()[0].id;
+        let body = format!("- [ ] [devis](steno:action/m1/{action})");
+        let note = memo(&core, "Semaine", &body);
+        db.set_action_status(action, "done").unwrap();
+
+        let read_only = Db::open_read_only(&path).unwrap();
+        let got = call_tool(&read_only, "get_note", &json!({"id": note.id})).unwrap();
+        assert_eq!(got["body"], format!("- [x] [Envoyer le devis](steno:action/m1/{action})"));
     }
 
     #[test]

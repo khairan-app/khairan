@@ -1,15 +1,15 @@
 // Formatage des dates, durées et libellés (langue de l'interface).
 
-import { locale, t, tk } from './i18n.svelte';
+import { locale, t, tk, type Lang } from './i18n.svelte';
 import { plainText } from './markdown';
 import type { Request } from './types';
 
 /** Formateurs `Intl` mis en cache par locale et par options. */
 const cache = new Map<string, Intl.DateTimeFormat>();
-const dtf = (o: Intl.DateTimeFormatOptions) => {
-  const k = locale() + JSON.stringify(o);
+const dtf = (o: Intl.DateTimeFormatOptions, lang?: Lang) => {
+  const k = locale(lang) + JSON.stringify(o);
   let f = cache.get(k);
-  if (!f) cache.set(k, (f = new Intl.DateTimeFormat(locale(), o)));
+  if (!f) cache.set(k, (f = new Intl.DateTimeFormat(locale(lang), o)));
   return f;
 };
 const O_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
@@ -35,18 +35,18 @@ export function calendarDate(s: string): Date {
 }
 
 /** Formate une date ISO ; une valeur qui n'est pas une date (ex. « vendredi ») est rendue telle quelle. */
-function safe(o: Intl.DateTimeFormatOptions, iso: string | null | undefined): string {
+function safe(o: Intl.DateTimeFormatOptions, iso: string | null | undefined, lang?: Lang): string {
   if (!iso) return '';
   const d = calendarDate(iso);
-  return Number.isFinite(d.getTime()) ? dtf(o).format(d) : String(iso);
+  return Number.isFinite(d.getTime()) ? dtf(o, lang).format(d) : String(iso);
 }
 
-export const time = (iso: string | null | undefined) => safe(O_TIME, iso);
+export const time = (iso: string | null | undefined, lang?: Lang) => safe(O_TIME, iso, lang);
 export const timeS = (iso: string | null | undefined) => safe(O_TIME_S, iso);
 /** A date of another year than the current one shows its year (#429). */
 const otherYear = (d: Date) => d.getFullYear() !== new Date().getFullYear();
 /** « 24 nov. », « 24 nov. 2025 » for another year. */
-export const shortDate = (iso: string) => safe(otherYear(calendarDate(iso)) ? O_SHORT_Y : O_SHORT, iso);
+export const shortDate = (iso: string, lang?: Lang) => safe(otherYear(calendarDate(iso)) ? O_SHORT_Y : O_SHORT, iso, lang);
 export const fullDate = (iso: string) => cap(safe(O_FULL, iso));
 /** « 24 novembre 2026 », within a sentence. */
 export const longDate = (iso: string) => safe(O_LONG, iso);
@@ -80,6 +80,17 @@ export function relDay(iso: string): string {
   if (diff === 1) return t('Hier');
   if (diff < 7) return shortWeekday(d);
   return shortDate(iso);
+}
+
+/** A past instant after « depuis »: « 14:32 » today, « hier », « lundi » within the week, « le 12 déc. » beyond. */
+export function sinceDay(iso: string): string {
+  const d = new Date(iso);
+  if (!Number.isFinite(d.getTime())) return iso;
+  const diff = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000);
+  if (diff <= 0) return time(iso);
+  if (diff === 1) return t('hier');
+  if (diff < 7) return dtf({ weekday: 'long' }).format(d);
+  return t('le {date}', { date: shortDate(iso) });
 }
 
 /**
@@ -182,7 +193,7 @@ export const ORIGIN_LABEL: Record<string, string> = {
   voice: tk('à la voix'),
   text: tk('tapée'),
   hotkey: tk('raccourci'),
-  cli: tk('CLI'),
+  cli: tk('en ligne de commande'),
 };
 export const MEETING_STATUS: Record<string, string> = {
   planned: tk('Prévue'),
@@ -193,12 +204,14 @@ export const MEETING_STATUS: Record<string, string> = {
   error: tk('Erreur'),
 };
 
-export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number): (...a: A) => void {
+/** Calls `fn` once `ms` have passed without another call; `cancel` drops the call still waiting. */
+export function debounce<A extends unknown[]>(fn: (...a: A) => void, ms: number): ((...a: A) => void) & { cancel: () => void } {
   let t: ReturnType<typeof setTimeout> | undefined;
-  return (...a: A) => {
+  const later = (...a: A) => {
     clearTimeout(t);
     t = setTimeout(() => fn(...a), ms);
   };
+  return Object.assign(later, { cancel: () => clearTimeout(t) });
 }
 
 const escapeHtml = (s: string) =>

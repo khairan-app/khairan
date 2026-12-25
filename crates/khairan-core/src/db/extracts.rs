@@ -73,7 +73,7 @@ pub(super) fn sentence_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<ExtractSen
 }
 
 pub(super) const SENTENCE_COLS: &str = "s.id, s.ts, s.t0, s.t1, s.speaker, sp.display_name, s.text";
-pub(super) const SPEAKER_JOIN: &str = "LEFT JOIN speakers sp ON sp.meeting_id = s.meeting_id AND sp.label = s.speaker";
+pub(super) const SPEAKER_JOIN: &str = "LEFT JOIN live_speakers sp ON sp.meeting_id = s.meeting_id AND sp.label = s.speaker";
 pub(super) const SENTENCE_ORDER: &str = "ORDER BY COALESCE(s.t0, 0), s.seq";
 
 /// The sentences of an extract as the transcript holds them now (see the module's doc).
@@ -81,7 +81,7 @@ fn sentences(c: &Connection, e: &Extract) -> rusqlite::Result<Vec<ExtractSentenc
     let pointers: i64 = c.query_row("SELECT COUNT(*) FROM extract_segments WHERE extract_id=?1", [e.id], |r| r.get(0))?;
     if pointers > 0 {
         let mut st = c.prepare_cached(&format!(
-            "SELECT {SENTENCE_COLS} FROM extract_segments x JOIN segments s ON s.id = x.segment_id {SPEAKER_JOIN} \
+            "SELECT {SENTENCE_COLS} FROM extract_segments x JOIN live_segments s ON s.id = x.segment_id {SPEAKER_JOIN} \
              WHERE x.extract_id = ?1 AND s.private = 0 AND s.is_echo = 0 {SENTENCE_ORDER}"
         ))?;
         let rows = st.query_map([e.id], sentence_row)?;
@@ -89,7 +89,7 @@ fn sentences(c: &Connection, e: &Extract) -> rusqlite::Result<Vec<ExtractSentenc
     }
     let (Some(t0), Some(t1)) = (e.t0, e.t1) else { return Ok(vec![]) };
     let mut st = c.prepare_cached(&format!(
-        "SELECT {SENTENCE_COLS} FROM segments s {SPEAKER_JOIN} \
+        "SELECT {SENTENCE_COLS} FROM live_segments s {SPEAKER_JOIN} \
          WHERE s.meeting_id = ?1 AND s.private = 0 AND s.is_echo = 0 AND s.t0 IS NOT NULL \
            AND s.t0 >= ?2 AND COALESCE(s.t1, s.t0) <= ?3 {SENTENCE_ORDER}"
     ))?;
@@ -103,7 +103,7 @@ fn sentences(c: &Connection, e: &Extract) -> rusqlite::Result<Vec<ExtractSentenc
 pub(super) fn remap_extracts(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<()> {
     let orphans: Vec<(i64, f64, f64)> = {
         let mut st = t.prepare(
-            "SELECT e.id, e.t0, e.t1 FROM extracts e WHERE e.meeting_id=?1 AND e.t0 IS NOT NULL AND e.t1 IS NOT NULL \
+            "SELECT e.id, e.t0, e.t1 FROM live_extracts e WHERE e.meeting_id=?1 AND e.t0 IS NOT NULL AND e.t1 IS NOT NULL \
              AND NOT EXISTS (SELECT 1 FROM extract_segments x WHERE x.extract_id = e.id)",
         )?;
         let rows = st.query_map([meeting_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
@@ -112,7 +112,7 @@ pub(super) fn remap_extracts(t: &Transaction<'_>, meeting_id: &str) -> rusqlite:
     for (id, t0, t1) in orphans {
         t.execute(
             "INSERT OR IGNORE INTO extract_segments (extract_id, segment_id) \
-             SELECT ?1, s.id FROM segments s WHERE s.meeting_id=?2 AND s.private=0 AND s.is_echo=0 AND s.t0 IS NOT NULL \
+             SELECT ?1, s.id FROM live_segments s WHERE s.meeting_id=?2 AND s.private=0 AND s.is_echo=0 AND s.t0 IS NOT NULL \
                AND s.t0 >= ?3 AND COALESCE(s.t1, s.t0) <= ?4",
             params![id, meeting_id, t0 - RANGE_SLACK_S, t1 + RANGE_SLACK_S],
         )?;
@@ -133,7 +133,7 @@ pub(super) fn insert_extract(t: &Transaction<'_>, meeting_id: &str, segment_ids:
         bail!("un extrait a au plus {MAX_EXTRACT_SENTENCES} phrases");
     }
     let confidential: Option<bool> =
-        t.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [meeting_id], |r| r.get(0)).optional()?;
+        t.query_row("SELECT confidential <> 0 FROM live_meetings WHERE id=?1", [meeting_id], |r| r.get(0)).optional()?;
     match confidential {
         None => bail!("réunion introuvable"),
         Some(true) => bail!("réunion confidentielle : pas d'extrait"),
@@ -141,7 +141,7 @@ pub(super) fn insert_extract(t: &Transaction<'_>, meeting_id: &str, segment_ids:
     }
     let (mut start, mut end) = (None::<f64>, None::<f64>);
     {
-        let mut st = t.prepare("SELECT meeting_id, private <> 0, is_echo <> 0, t0, t1 FROM segments WHERE id=?1")?;
+        let mut st = t.prepare("SELECT meeting_id, private <> 0, is_echo <> 0, t0, t1 FROM live_segments WHERE id=?1")?;
         for id in &ids {
             let row: Option<SentenceCheck> =
                 st.query_row([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))).optional()?;
@@ -192,7 +192,7 @@ impl Db {
         self.with(|c| {
             let e = c
                 .query_row(
-                    &format!("SELECT {EXTRACT_COLS} FROM extracts e JOIN meetings m ON m.id = e.meeting_id WHERE e.id=?1"),
+                    &format!("SELECT {EXTRACT_COLS} FROM live_extracts e JOIN live_meetings m ON m.id = e.meeting_id WHERE e.id=?1"),
                     [id],
                     extract_row,
                 )
@@ -207,7 +207,7 @@ impl Db {
     pub fn extracts(&self, f: &ExtractFilter<'_>) -> Result<Vec<Extract>> {
         self.with(|c| {
             let mut st = c.prepare(&format!(
-                "SELECT {EXTRACT_COLS} FROM extracts e JOIN meetings m ON m.id = e.meeting_id \
+                "SELECT {EXTRACT_COLS} FROM live_extracts e JOIN live_meetings m ON m.id = e.meeting_id \
                  WHERE (?1 IS NULL OR e.meeting_id = ?1) AND (?2 IS NULL OR m.project_id = ?2) AND (NOT ?3 OR m.confidential = 0) \
                  ORDER BY unixepoch(m.started_at) DESC, m.id DESC, COALESCE(e.t0, 0), e.id LIMIT ?4"
             ))?;
@@ -223,7 +223,10 @@ impl Db {
     /// Changes an extract's title or comment (`None`: none). Returns `false` for an unknown one.
     pub(crate) fn rename_extract(&self, id: i64, title: Option<&str>) -> Result<bool> {
         let n = self.with(|c| {
-            c.execute("UPDATE extracts SET title=?2, updated_at=?3 WHERE id=?1", params![id, title.filter(|t| !t.is_empty()), now_iso()])
+            c.execute(
+                "UPDATE extracts SET title=?2, updated_at=?3 WHERE id=?1 AND EXISTS (SELECT 1 FROM live_extracts WHERE id=?1)",
+                params![id, title.filter(|t| !t.is_empty()), now_iso()],
+            )
         })?;
         Ok(n > 0)
     }
@@ -231,8 +234,8 @@ impl Db {
     /// Deletes an extract (never its sentences). Returns its meeting, `None` for an unknown one.
     pub(crate) fn delete_extract(&self, id: i64) -> Result<Option<String>> {
         self.tx(|t| {
-            let mid: Option<String> = t.query_row("SELECT meeting_id FROM extracts WHERE id=?1", [id], |r| r.get(0)).optional()?;
-            t.execute("DELETE FROM extracts WHERE id=?1", [id])?;
+            let mid: Option<String> = t.query_row("SELECT meeting_id FROM live_extracts WHERE id=?1", [id], |r| r.get(0)).optional()?;
+            t.execute("DELETE FROM extracts WHERE id=?1 AND EXISTS (SELECT 1 FROM live_extracts WHERE id=?1)", [id])?;
             Ok(mid)
         })
     }
@@ -242,7 +245,7 @@ impl Db {
         let fresh = uuid::Uuid::new_v4().to_string();
         self.tx(|t| {
             t.execute("UPDATE extracts SET share_id=?2 WHERE id=?1 AND share_id IS NULL", params![id, fresh])?;
-            t.query_row("SELECT share_id FROM extracts WHERE id=?1", [id], |r| r.get(0))
+            t.query_row("SELECT share_id FROM live_extracts WHERE id=?1", [id], |r| r.get(0))
         })
     }
 
@@ -255,9 +258,9 @@ impl Db {
         self.with(|c| {
             let mut st = c.prepare(&format!(
                 "SELECT {EXTRACT_COLS}, snippet(extracts_fts, 0, '', '', '…', 16) \
-                 FROM extracts_fts JOIN extracts e ON e.id = extracts_fts.rowid JOIN meetings m ON m.id = e.meeting_id \
+                 FROM extracts_fts JOIN live_extracts e ON e.id = extracts_fts.rowid JOIN live_meetings m ON m.id = e.meeting_id \
                  WHERE extracts_fts MATCH ?1 AND (?3 IS NULL OR m.project_id = ?3) \
-                   AND (?4 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?4)) \
+                   AND (?4 IS NULL OR EXISTS (SELECT 1 FROM live_meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?4)) \
                  ORDER BY bm25(extracts_fts) LIMIT ?2"
             ))?;
             let rows = st.query_map(params![q, limit, project_id, tag], |r| Ok((extract_row(r)?, r.get::<_, String>(10)?)))?;

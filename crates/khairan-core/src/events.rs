@@ -31,6 +31,10 @@ pub struct LiveState {
     pub pending_requests: i64,
     /// Appel détecté (l'écoute ne démarre jamais toute seule).
     pub call: CallState,
+    /// The call the meeting started from has ended and listening goes on: the message « L’appel est
+    /// terminé. Khairan écoute toujours. » stays on the Live screen and the island until the user
+    /// stops listening or closes it (#1291).
+    pub call_ended: bool,
     /// The meeting being listened to keeps its audio once it ends (D-004): shown while on.
     pub keep_audio: bool,
 }
@@ -47,6 +51,7 @@ impl Default for LiveState {
             last_error: None,
             pending_requests: 0,
             call: CallState::default(),
+            call_ended: false,
             keep_audio: false,
         }
     }
@@ -186,6 +191,13 @@ pub enum CoreEvent {
         body: String,
         route: Option<String>,
     },
+    /// The call the meeting started from ended while listening goes on (#1291): a notification
+    /// with a « Arrêter l’écoute » button, which stops listening only for the notice `notice`.
+    CallEndNotify {
+        notice: u64,
+        title: String,
+        body: String,
+    },
     /// Une commande vocale vient d'être détectée. `played` : le sidecar a déjà joué le signal
     /// (sinon l'app peut le jouer elle-même).
     CommandDetected {
@@ -205,9 +217,17 @@ pub enum CoreEvent {
     Notes {
         meeting_id: String,
     },
+    /// Sentences of a meeting were corrected, hidden, deleted or added on another of the user's devices:
+    /// its transcript, when it is on screen, is read again.
+    Transcript {
+        meeting_id: String,
+    },
     /// A link between notes and a folder on disk changed state, or a pass of it synced something
     /// (`steno://memo-sync`, main window only, #1245).
     MemoSync(crate::model::MemoSyncLink),
+    /// The sync between the user's own devices changed: the whole state (`steno://device-sync`, main
+    /// window only: it names the user's devices and their addresses).
+    DeviceSync(Box<crate::model::DeviceSyncStatus>),
 }
 
 impl CoreEvent {
@@ -233,8 +253,12 @@ impl CoreEvent {
             CoreEvent::LocalModel(d) => ("steno://local-model", serde_json::to_value(d).ok()?),
             CoreEvent::RecordingImport(r) => ("steno://recording-import", serde_json::to_value(r).ok()?),
             CoreEvent::Notes { meeting_id } => ("steno://notes", serde_json::json!({ "meeting_id": meeting_id })),
+            CoreEvent::Transcript { meeting_id } => ("steno://transcript", serde_json::json!({ "meeting_id": meeting_id })),
             CoreEvent::MemoSync(l) => ("steno://memo-sync", serde_json::to_value(l).ok()?),
-            CoreEvent::Notify { .. } | CoreEvent::CommandDetected { .. } | CoreEvent::Hotkey { .. } => return None,
+            CoreEvent::DeviceSync(s) => ("steno://device-sync", serde_json::to_value(s).ok()?),
+            CoreEvent::Notify { .. } | CoreEvent::CallEndNotify { .. } | CoreEvent::CommandDetected { .. } | CoreEvent::Hotkey { .. } => {
+                return None;
+            }
         })
     }
 }

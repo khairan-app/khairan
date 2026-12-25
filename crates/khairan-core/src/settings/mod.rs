@@ -79,6 +79,9 @@ pub struct ReportSettings {
     /// Automatic writing only: delay (s) between the end of the meeting and the writing, to add
     /// context and documents. 0 = immediate.
     pub context_delay_s: u32,
+    /// The user said whether summaries are written automatically, in the window after a stop or in
+    /// Settings: that window does not ask again (#1292).
+    pub summary_choice_made: bool,
     pub templates: Vec<CustomTemplate>,
 }
 
@@ -89,6 +92,7 @@ impl Default for ReportSettings {
             ask_context_on_stop: true,
             auto_summary: false,
             context_delay_s: OLD_DEFAULT_DELAY_S,
+            summary_choice_made: false,
             templates: vec![],
         }
     }

@@ -5,6 +5,8 @@
   // first character, never written empty, deleted when left emptied, never written over a change
   // made elsewhere (#1152: each save carries the revision it was made on).
   import { onDestroy, onMount, tick, untrack } from 'svelte';
+  import { attachToPlannedMeeting } from '../../lib/attachToMeeting';
+  import { pickTemplateText, saveAsTemplate } from '../../lib/noteTemplates.svelte';
   import { api, isHttp, isTauri, MAX_DOCUMENT_BYTES, onEvent } from '../../lib/api';
   import { ApiError } from '../../lib/errors';
   import type {
@@ -13,26 +15,32 @@
     DictationStatus,
     LinkRef,
     Memo,
+    AgentInfo,
     MemoAssist,
     MemoAssistAction,
     MemoFile,
     MemoRewrite,
+    Settings,
     MemosChanged,
+    MemoVersionReason,
   } from '../../lib/types';
   import { appendExtractedActions, applySelectedLinks, replaceAnchored } from '../../lib/assistDiff';
   import { capabilities } from '../../lib/capabilities.svelte';
   import { MEMO_MAX_BODY_BYTES, MEMO_NEAR_FULL_BYTES, MemoAutosave, memoFirstLine, memoLabel, type MemoField, type MemoMeta } from '../../lib/memos';
   import { confirmDialog, copyText, downloadText, slug, toast, toastError } from '../../lib/ui.svelte';
-  import { navigate, setLeaveGuard, type Route } from '../../lib/router.svelte';
+  import { navigate, openedId, setLeaveGuard, type Route } from '../../lib/router.svelte';
   import { noteHost } from '../../lib/editor/noteHost';
   import type { AttachmentHost } from '../../lib/editor/attachments';
+  import { withFilesLast } from '../../lib/editor/filePlace';
   import type { ExtractEmbedHost } from '../../lib/editor/extractEmbeds';
   import { extractAudio } from '../../lib/extractAudio.svelte';
   import { extractRoute } from '../../lib/extracts';
-  import { registerMemoDrop } from '../../lib/memoDrop.svelte';
+  import { registerMemoDrop, type DropPoint } from '../../lib/memoDrop.svelte';
+  import { copyNote, printNote } from '../../lib/noteExport';
   import { announceMemoDeletion } from '../../lib/memoDeletion';
-  import { fileMarkdown, refKey, scanExternalLinks, scanReferences, type ExternalLink } from '../../lib/references';
+  import { fileMarkdown, refKey, scanExternalLinks, scanFileReferences, scanReferences, type ExternalLink } from '../../lib/references';
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
+  import { shortDate, time } from '../../lib/format';
   import { i18n, t, tn } from '../../lib/i18n.svelte';
   import { pickable, projects } from '../../lib/projects.svelte';
   import { placeOptions } from '../../lib/memoFolders';
@@ -44,7 +52,10 @@
   import MemoTags from '../../lib/components/MemoTags.svelte';
   import NoteEditor from '../../lib/components/NoteEditor.svelte';
   import FormatBar from '../../lib/components/FormatBar.svelte';
+  import type { AiGroup } from '../../lib/components/AiMenu.svelte';
+  import { agentName, resolveTierAgent } from '../../lib/agents';
   import MemoAssistPanel from './MemoAssistPanel.svelte';
+  import MemoHistory from './MemoHistory.svelte';
   import NoteFindBar from './NoteFindBar.svelte';
   import NoteOutline from './NoteOutline.svelte';
   import {
@@ -123,7 +134,7 @@
   const draftProject = $derived(chosenProject !== undefined ? chosenProject : wantedProject);
   const draftFolder = $derived(chosenFolder !== undefined ? chosenFolder : chosenProject !== undefined ? null : (wantedFolder?.id ?? null));
   let draftConfidential = $state(false);
-  let titleField: HTMLInputElement | undefined = $state();
+  let titleField: HTMLTextAreaElement | undefined = $state();
   let bodyEditor: NoteEditor | undefined = $state();
   let bodyView = $state<EditorView | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
@@ -157,6 +168,8 @@
   let findCapped = $state(false);
   let findActive = $state(-1);
   let outlineOpen = $state(false);
+  /** The note's earlier texts (#1168). */
+  let historyOpen = $state(false);
   let headings = $state.raw<NoteHeading[]>([]);
   let docStats = $state<TextStats>({ words: 0, chars: 0 });
   let selStats = $state<TextStats | null>(null);
@@ -165,8 +178,10 @@
   /** The body editor, kept past `bind:this`, which forgets it as the page goes: the note is saved after that. */
   let keptEditor: NoteEditor | undefined;
   const editorNow = () => bodyEditor ?? keptEditor;
+  /** The text once files were written in it after the editor was gone ([`storeFiles`]). */
+  let leftBody: string | null = null;
   /** The body's text: copied for a save, the label, an export or the confidentiality notice. */
-  const bodyText = () => editorNow()?.getValue() ?? initialBody;
+  const bodyText = () => leftBody ?? editorNow()?.getValue() ?? initialBody;
 
   /**
    * The `writeId`s of this editor's saves: their `steno://memos` is its own write, not read back.
@@ -178,6 +193,30 @@
     ownWrites.add(id);
     if (ownWrites.size > 16) ownWrites.delete(ownWrites.values().next().value as number);
     return id;
+  }
+
+  /**
+   * What the next body saved is, when the user did not type it: the text it replaces is then always
+   * kept in the note's history (#1168). Until a save carries it.
+   */
+  let replacing: MemoVersionReason | undefined;
+  async function update(memoId: number, patch: { title?: string; body?: string }, baseRevision?: number) {
+    const why = patch.body === undefined ? undefined : replacing;
+    const m = await api.updateMemo(memoId, { ...patch, baseRevision, writeId: ownWrite(), ...(why ? { replacing: why } : {}) });
+    if (why) replacing = undefined;
+    return m;
+  }
+
+  /**
+   * Replaces the whole text by `text`, as one undoable edit, then saves it. What was typed must be
+   * saved before `text` is made from it ([`MemoAutosave.save`]): the history gets it whole.
+   */
+  async function replaceText(text: string, why: MemoVersionReason) {
+    replacing = why;
+    bodyEditor?.applyRewrite(text);
+    await saver.save();
+    // Written, or nothing to write (the same text): what is typed next is typed.
+    if (!saver.failing) replacing = undefined;
   }
 
   const saver = new MemoAutosave(
@@ -192,7 +231,7 @@
           confidential: draftConfidential,
           writeId: ownWrite(),
         }),
-      update: (memoId, patch, baseRevision) => api.updateMemo(memoId, { ...patch, baseRevision, writeId: ownWrite() }),
+      update,
       get: (memoId) => api.getMemo(memoId),
       remove: (memoId) => api.deleteMemo(memoId),
       stored: (m, created, fields) => {
@@ -496,29 +535,78 @@
     if (findOpen) refreshFindSoon('keep');
   }
 
-  const needsLocalModelForRewrite = $derived((confidential || capabilities.local_only) && !capabilities.local_ready);
-  const rewriteReason = $derived(
-    needsLocalModelForRewrite
-      ? confidential
-        ? t('Installez un modèle local dans Réglages → Agent IA pour reformuler une note confidentielle.')
-        : t('Installez un modèle local dans Réglages → Agent IA pour reformuler cette note.')
-      : !hasBody
-        ? t('Écrivez du texte avant de reformuler.')
-        : undefined,
+  // Who reads the note for the « IA » menu (#1323). The core enforces it (`rewrite::target`,
+  // `assist::target`); this only says it beforehand.
+  let settings = $state.raw<Settings | null>(null);
+  let agents = $state.raw<AgentInfo[]>([]);
+  const readSettings = () => api.getSettings().then((s) => void (settings = s)).catch(() => {});
+  // Looking for the agents starts every agent's command: once for this editor, then again only while
+  // the note's agent is not known as installed, or when it changed.
+  let detectedFor: string | null | undefined;
+  let detecting = false;
+  async function aiMenuOpened() {
+    await readSettings();
+    const agent = quickAgent;
+    const known = agent === 'local' || !!agents.find((a) => a.id === agent)?.installed;
+    if (detecting || (agent === detectedFor && known)) return;
+    detecting = true;
+    try {
+      agents = (await api.detectAgents()) ?? [];
+      detectedFor = agent;
+    } catch {
+      // Looked for again at the next opening.
+      detectedFor = undefined;
+    } finally {
+      detecting = false;
+    }
+  }
+  const projectAgent = $derived(projects.list.find((p) => p.id === projectId)?.agent?.quick.agent.trim() ?? '');
+  const quickAgent = $derived(
+    projectAgent ||
+      (settings?.agent && resolveTierAgent(settings.agent.tiers?.quick, settings.agent.provider)) ||
+      null,
   );
-  const rewriteDisabled = $derived(startingRewrite || rewritePending || !hasBody || needsLocalModelForRewrite);
+  function readBy(agent: string | null): AiGroup {
+    if (!agent) return { blocked: false };
+    const name = agentName(agent, agents);
+    if (agents.find((a) => a.id === agent)?.installed === false) {
+      return {
+        blocked: true,
+        line: projectAgent
+          ? t('{agent} n’est pas installé : choisissez un autre agent IA dans les réglages du projet.', { agent: name })
+          : t('{agent} n’est pas installé : choisissez un agent IA dans Réglages → Agent IA.', { agent: name }),
+      };
+    }
+    return { blocked: false, line: t('Lu par {agent}, votre agent IA : le texte quitte cet ordinateur.', { agent: name }) };
+  }
+  const nothingToRead = (): AiGroup => ({ blocked: true, line: t('Écrivez du texte pour utiliser ces actions.') });
+  const rewriteGroup = $derived.by<AiGroup>(() => {
+    const local = confidential || quickAgent === 'local';
+    if (local && !capabilities.local_ready) {
+      return {
+        blocked: true,
+        line: confidential
+          ? t('Installez un modèle local dans Réglages → Agent IA pour reformuler une note confidentielle.')
+          : t('Installez un modèle local dans Réglages → Agent IA pour reformuler cette note.'),
+      };
+    }
+    if (!hasBody) return nothingToRead();
+    return local ? { blocked: false, line: t('Lu par l’IA locale, sur cet ordinateur.') } : readBy(quickAgent);
+  });
+  const assistGroup = $derived.by<AiGroup>(() => {
+    if (confidential) {
+      return { blocked: true, line: t('Note confidentielle : ces actions utilisent votre agent IA, qui ne la lit jamais.') };
+    }
+    if (capabilities.local_only || quickAgent === 'local') {
+      return { blocked: true, line: t('Indisponible avec l’IA locale : choisissez un agent IA dans Réglages → Agent IA.') };
+    }
+    return hasBody ? readBy(quickAgent) : nothingToRead();
+  });
+  const aiPending = $derived(startingRewrite || rewritePending ? 'rewrite' : startingAssist || assistPending ? 'assist' : null);
+  const rewriteDisabled = $derived(aiPending !== null || rewriteGroup.blocked);
   const rewriteStale = $derived(!!rewrite && !!memo && rewrite.base_revision !== memo.revision);
 
-  const assistReason = $derived(
-    confidential
-      ? t('Indisponible sur une note confidentielle : l’assistant utilise votre agent distant.')
-      : capabilities.local_only
-        ? t('Indisponible avec l’IA locale : choisissez un agent IA dans Réglages → Agent IA.')
-        : !hasBody
-          ? t('Écrivez du texte avant de solliciter votre agent.')
-          : undefined,
-  );
-  const assistDisabled = $derived(startingAssist || assistPending || !hasBody || confidential || capabilities.local_only);
+  const assistDisabled = $derived(aiPending !== null || assistGroup.blocked);
   const assistStale = $derived(!!assist && !!memo && assist.base_revision !== memo.revision);
 
   /**
@@ -537,6 +625,7 @@
     const selection = rawSelection.trim().length > 0 ? rawSelection : undefined;
     const from = selection ? (bodyEditor?.getSelectionStart() ?? null) : null;
     startingAssist = true;
+    historyOpen = false;
     try {
       await saver.save();
       if (destroyed || saver.id === null) return;
@@ -558,6 +647,8 @@
 
   async function applyAssistEdit(edited: string) {
     if (!assist || saver.id === null || !bodyEditor) return;
+    await saver.save();
+    if (destroyed || !assist || !bodyEditor) return;
     const isSel = !!assist.selection;
     const current = bodyText();
     const { next, found, ambiguous } = replaceAnchored(current, assist.original, edited, isSel, assistAt(assist));
@@ -577,10 +668,9 @@
       });
       if (!ok || destroyed || !assist) return;
     }
-    bodyEditor.applyRewrite(next);
     assist = null;
     assistPending = false;
-    await saver.save();
+    await replaceText(next, 'ai');
     if (destroyed || saver.id === null) return;
     try {
       await api.dismissMemoAssist(saver.id);
@@ -591,6 +681,8 @@
 
   async function applyAssistLinks(selected: AssistLinkSuggestion[]) {
     if (!assist || saver.id === null || !bodyEditor || selected.length === 0) return;
+    await saver.save();
+    if (destroyed || !assist || !bodyEditor) return;
     const at = assistAt(assist);
     const { next, applied, found, ambiguous } = applySelectedLinks(bodyText(), assist.original, !!assist.selection, selected, at);
     if (!found) {
@@ -605,10 +697,9 @@
       toast(t('Ces passages sont déjà liés ou introuvables dans la note.'));
       return;
     }
-    bodyEditor.applyRewrite(next);
     assist = null;
     assistPending = false;
-    await saver.save();
+    await replaceText(next, 'ai');
     if (destroyed || saver.id === null) return;
     try {
       await api.dismissMemoAssist(saver.id);
@@ -619,11 +710,12 @@
 
   async function applyAssistActions(selected: AssistActionItem[]) {
     if (!assist || saver.id === null || !bodyEditor || selected.length === 0) return;
+    await saver.save();
+    if (destroyed || !assist || !bodyEditor) return;
     const next = appendExtractedActions(bodyText(), selected);
-    bodyEditor.applyRewrite(next);
     assist = null;
     assistPending = false;
-    await saver.save();
+    await replaceText(next, 'ai');
     if (destroyed || saver.id === null) return;
     try {
       await api.dismissMemoAssist(saver.id);
@@ -651,6 +743,7 @@
   async function requestRewrite() {
     if (rewriteDisabled || startingRewrite) return;
     startingRewrite = true;
+    historyOpen = false;
     try {
       await saver.save();
       if (destroyed || saver.id === null) return;
@@ -677,17 +770,26 @@
       if (!ok || destroyed || !rewrite) return;
     }
     const proposal = rewrite.body;
-    // Apply through CodeMirror as one undoable edit (#1084), save, and dismiss the waiting row.
-    bodyEditor.applyRewrite(proposal);
     rewrite = null;
     rewritePending = false;
+    // Apply through CodeMirror as one undoable edit (#1084), save, and dismiss the waiting row.
     await saver.save();
+    if (destroyed) return;
+    await replaceText(proposal, 'ai');
     if (destroyed || saver.id === null) return;
     try {
       await api.dismissMemoRewrite(saver.id);
     } catch {
       // Already dismissed or saved; harmless.
     }
+  }
+
+  /** « Restaurer cette version » (#1168): an undoable edit; the text it replaces becomes a version. */
+  async function restoreVersion(body: string) {
+    await saver.save();
+    if (destroyed || !bodyEditor || conflict) return;
+    await replaceText(body, 'restore');
+    if (!destroyed && !saver.failing && !conflict) toast(t('Version restaurée.'));
   }
 
   async function dismissRewrite() {
@@ -815,20 +917,81 @@
    * leaving it deletes it instead of keeping a note named after a file it does not hold (#1201).
    */
   function undoFallbackTitle(note: { created: boolean }, fallback: string) {
-    if (!note.created || destroyed || files.length > 0 || title !== fallback || bodyText().trim()) return;
+    if (!note.created || files.length > 0 || title !== fallback || bodyText().trim()) return;
     title = '';
     saver.typed();
   }
 
-  function insertFiles(added: MemoFile[], at?: number) {
-    if (!added.length || !bodyEditor) return;
-    const anyImage = added.some((f) => f.inline);
-    const md = added.map((f) => fileMarkdown(f)).join(anyImage ? '\n' : ' ');
-    bodyEditor.insertText(md, { at, block: anyImage });
+  /** `block`: on lines of their own, as soon as one is an image. */
+  function filesMarkdown(added: MemoFile[]): { markdown: string; block: boolean } {
+    const block = added.some((f) => f.inline);
+    return { markdown: added.map((f) => fileMarkdown(f)).join(block ? '\n' : ' '), block };
   }
 
-  async function attachBrowserFiles(items: { blob: Blob; name: string }[], at?: number) {
-    if (!items.length || destroyed) return;
+  /** Cites a file the note already holds. */
+  function citeFile(file: MemoFile) {
+    const { markdown, block } = filesMarkdown([file]);
+    bodyEditor?.insertText(markdown, { block });
+  }
+
+  /** Files being stored, one entry for each time some were given. */
+  let storing = 0;
+  /** The files written in the text once the editor was gone. */
+  const leftFiles: string[] = [];
+
+  /**
+   * Stores files given at `at` (the caret when omitted) one after the other, then writes them there
+   * in the text, whatever was typed meanwhile. The note may be left before the end: they are written
+   * in it all the same, so that it never holds a file its text does not show.
+   */
+  async function storeFiles(name: string, store: ((memoId: number) => Promise<MemoFile | null>)[], at?: number) {
+    const editor = bodyEditor;
+    const taken = editor?.takePlace(at);
+    if (!editor || !taken) return;
+    storing++;
+    try {
+      const fallback = name.replace(/\.[^.]+$/, '') || name;
+      const note = await ensureNoteId(fallback);
+      if (note === null) return;
+      const added: MemoFile[] = [];
+      for (const one of store) {
+        // Deleted meanwhile: nothing to attach to.
+        if (saver.gone) break;
+        try {
+          const f = await one(note.id);
+          if (f) added.push(f);
+        } catch (e) {
+          toastError(e);
+        }
+      }
+      if (added.length > 0) {
+        files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
+        const { markdown, block } = filesMarkdown(added);
+        if (destroyed) {
+          leftBody = editor.withFile(bodyText(), markdown, taken, block);
+          leftFiles.push(markdown);
+        } else bodyEditor?.insertFile(markdown, taken, block);
+      } else undoFallbackTitle(note, fallback);
+    } finally {
+      editor.forgetPlace(taken);
+      storing--;
+      if (destroyed && !storing) void saver.leave().then(keepLeftFiles);
+    }
+  }
+
+  /** The note was left on a version written elsewhere: the files go at its end. */
+  async function keepLeftFiles() {
+    const memoId = saver.id;
+    if (!leftFiles.length || !saver.conflicted || saver.gone || memoId === null) return;
+    try {
+      const m = await api.getMemo(memoId);
+      if (m) await api.updateMemo(memoId, { body: withFilesLast(m.body, leftFiles.join('\n')), baseRevision: m.revision, writeId: ownWrite() });
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  function attachBrowserFiles(items: { blob: Blob; name: string }[], at?: number) {
     // Refused before the note is created for them: a new note is not left behind for nothing.
     const tooLarge = items.filter((i) => i.blob.size > MAX_DOCUMENT_BYTES);
     for (const i of tooLarge) {
@@ -836,45 +999,13 @@
     }
     items = items.filter((i) => !tooLarge.includes(i));
     if (!items.length) return;
-    const fallback = items[0].name.replace(/\.[^.]+$/, '') || items[0].name;
-    const note = await ensureNoteId(fallback);
-    if (note === null || destroyed) return;
-    const added: MemoFile[] = [];
-    for (const item of items) {
-      try {
-        const f = await api.addMemoBrowserFile(note.id, item.blob, item.name);
-        if (destroyed) return;
-        added.push(f);
-      } catch (e) {
-        toastError(e);
-      }
-    }
-    if (added.length > 0 && !destroyed) {
-      files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
-      insertFiles(added, at);
-    } else undoFallbackTitle(note, fallback);
+    void storeFiles(items[0].name, items.map((i) => (memoId) => api.addMemoBrowserFile(memoId, i.blob, i.name)), at);
   }
 
-  async function attachDroppedPaths(paths: string[]) {
-    if (!paths.length || destroyed) return;
-    const first = paths[0].split(/[\\/]/).pop() ?? paths[0];
-    const fallback = first.replace(/\.[^.]+$/, '') || first;
-    const note = await ensureNoteId(fallback);
-    if (note === null || destroyed) return;
-    const added: MemoFile[] = [];
-    for (const p of paths) {
-      try {
-        const f = await api.addMemoFilePath(note.id, p);
-        if (destroyed) return;
-        if (f) added.push(f);
-      } catch (e) {
-        toastError(e);
-      }
-    }
-    if (added.length > 0 && !destroyed) {
-      files = [...files, ...added.filter((a) => !files.some((x) => x.id === a.id))];
-      insertFiles(added);
-    } else undoFallbackTitle(note, fallback);
+  function attachDroppedPaths(paths: string[], point?: DropPoint) {
+    if (!paths.length) return;
+    if (point) bodyEditor?.caretAt(point);
+    void storeFiles(paths[0].split(/[\\/]/).pop() ?? paths[0], paths.map((p) => (memoId) => api.addMemoFilePath(memoId, p)));
   }
 
   function pickAttachFile() {
@@ -886,7 +1017,7 @@
     if (!picked || picked.length === 0) return;
     const items = Array.from(picked).map((f) => ({ blob: f, name: f.name }));
     e.currentTarget.value = '';
-    void attachBrowserFiles(items);
+    attachBrowserFiles(items);
   }
 
   async function openFile(file: MemoFile) {
@@ -936,7 +1067,7 @@
     fileUrl: (fileId) => api.memoFileUrl(fileId),
     open: (file) => void openFile(file),
     save: (file) => void saveFile(file),
-    attachFiles: (items, at) => void attachBrowserFiles(items, at),
+    attachFiles: attachBrowserFiles,
     onDragState: (on) => (draggingOver = on),
   };
 
@@ -975,14 +1106,16 @@
     }
   }
 
-  const focusedFields = () => ({ title: document.activeElement === titleField, body: bodyEditor?.hasFocus() ?? false });
-
   /**
-   * Shows what the core gave for the text, at `revision`: only fields the user is not editing
-   * change.
+   * The fields whose text must not change now. The title, a plain field, while it has the focus: its
+   * caret would move. The body only while a character is composed: its caret stays where it is in the
+   * text (`setValue`), and a change kept waiting would make the next word typed a conflict (#1279).
    */
+  const heldFields = () => ({ title: document.activeElement === titleField, body: bodyEditor?.composing() ?? false });
+
+  /** Shows what the core gave for the text, at `revision`: a field held or with an unsaved change keeps its own. */
   function show(text: Partial<Pick<Memo, 'title' | 'body'>>, revision: number) {
-    apply(saver.merge(text, focusedFields(), revision));
+    apply(saver.merge(text, heldFields(), revision));
   }
 
   function apply(set: Partial<Pick<Memo, 'title' | 'body'>>) {
@@ -1127,7 +1260,10 @@
 
   /** « Garder ma version »: what is shown here is written over the version saved elsewhere. */
   async function keepMine() {
-    if (await saver.keepMine()) void explainConfidential();
+    replacing = 'conflict';
+    const kept = await saver.keepMine();
+    replacing = undefined;
+    if (kept) void explainConfidential();
   }
 
   /** « Prendre l'autre version »: once confirmed, the version saved elsewhere replaces what was typed here. */
@@ -1191,11 +1327,13 @@
     const offGuard = setLeaveGuard(leaving);
     const offDrop = registerMemoDrop({
       onDrag: (on) => (draggingOver = on),
-      onDrop: (paths) => void attachDroppedPaths(paths),
+      onDrop: attachDroppedPaths,
     });
     const off = onEvent('steno://memos', changed);
     const offMeetings = onEvent('steno://meetings', meetingsChanged);
     const offDictation = onEvent('steno://dictation', onDictationEvent);
+    void readSettings();
+    const offSettings = onEvent('steno://settings', () => void readSettings());
     api
       .dictationState()
       .then((d) => {
@@ -1215,6 +1353,7 @@
       off();
       offMeetings();
       offDictation();
+      offSettings();
       clearTimeout(citedRefresh);
       clearTimeout(linksTimer);
       clearTimeout(toolsTimer);
@@ -1234,7 +1373,8 @@
     }
     keptEditor = bodyEditor;
     extractAudio.stop();
-    void saver.leave();
+    // What is typed is saved now; the note is left once the files being stored are in it.
+    void (storing ? saver.save() : saver.leave());
   });
 
   /**
@@ -1244,7 +1384,7 @@
   function metaWritten(m: MemoMeta) {
     if (stale(m)) return;
     memo = m;
-    if (saver.follows(m.revision)) saver.merge({}, focusedFields(), m.revision);
+    if (saver.follows(m.revision)) saver.merge({}, heldFields(), m.revision);
     else if (!saver.knows(m.revision)) reload();
   }
 
@@ -1395,12 +1535,40 @@
     }
   }
 
+  /** The note as on screen, what was typed a second ago included: copied or printed (#1175). */
+  const shownNote = () => ({ title, body: bodyText(), files });
+
+  /** `body` with its references read by the core, once saved: a note it made confidential is one. */
+  async function readBody(body: string): Promise<string> {
+    await saver.save();
+    return api.renderMemoCopy(saver.id!, body);
+  }
+
+  async function copyFormatted() {
+    const note = shownNote();
+    // `false` or a failure: nothing was copied.
+    const copied = await copyNote(note, readBody(note.body)).catch(() => false);
+    if (copied) toast(t('Note copiée.'));
+    else toastError(t('Copie impossible.'));
+  }
+
+  async function print() {
+    const note = shownNote();
+    const at = memo?.updated_at ?? new Date().toISOString();
+    try {
+      await printNote({ ...note, body: await readBody(note.body) }, t('{date} à {time}', { date: shortDate(at), time: time(at) }));
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
   async function remove() {
     if (!(await confirmDialog({ title: t('Supprimer cette note ?'), message: label().slice(0, 140), confirm: t('Supprimer'), danger: true }))) return;
     const removedId = saver.id;
     try {
       const outcome = await saver.remove();
-      navigate('/notes');
+      // Not once another page is opened. `saver.id`: a first save queued before may have given one.
+      if (openedId('notes') === String(saver.id ?? 'new')) navigate('/notes');
       if (removedId !== null) {
         announceMemoDeletion(outcome, () => {
           void api
@@ -1449,9 +1617,34 @@
     }
   }
 
+  /** « Enregistrer comme modèle… » (#1172): the core reads the note as stored. */
+  async function keepAsTemplate() {
+    await saver.save();
+    if (destroyed || saver.id === null || saver.conflicted || saver.failing) return;
+    const body = bodyText();
+    // An untitled confidential note's text is never shown in a list: no name is proposed from it.
+    const proposed = title.trim() || (confidential ? '' : memoFirstLine(body));
+    await saveAsTemplate(saver.id, proposed, scanFileReferences(body).length > 0);
+  }
+
+  /** `/` then « Modèle… » (#1172). */
+  async function insertTemplate() {
+    const text = await pickTemplateText(confidential, title.trim());
+    if (text === null || destroyed) return;
+    bodyEditor?.insertText(text.replace(/\n+$/, ''), { block: true, alone: true });
+  }
+
+  async function attach() {
+    await saver.save();
+    if (destroyed || saver.id === null || !memo) return;
+    await attachToPlannedMeeting({ id: saver.id, confidential: memo.confidential });
+  }
+
   const menuItems = $derived([
     { label: memo?.pinned_at ? t('Désépingler') : t('Épingler'), icon: 'pin', action: togglePin },
     { label: t('Dupliquer'), icon: 'copy', action: duplicate },
+    { label: t('Enregistrer comme modèle…'), icon: 'notes', action: keepAsTemplate },
+    { label: t('Associer à une réunion prévue…'), icon: 'calendar', action: attach },
     {
       label: t('Exporter en Markdown'),
       icon: 'download',
@@ -1464,16 +1657,19 @@
     ...(files.length > 0
       ? [{ label: t('Exporter avec les pièces jointes (.zip)'), icon: 'download', action: exportArchive }]
       : []),
+    { label: t('Copier le texte'), icon: 'copy', action: copyFormatted },
     {
-      label: t('Copier'),
+      label: t('Copier en Markdown'),
       icon: 'copy',
       action: async () => {
         const md = await markdown();
         if (md !== null && (await copyText(md))) toast(t('Note copiée.'));
       },
     },
+    { label: t('Imprimer ou enregistrer en PDF…'), icon: 'printer', action: print },
     { label: t('Mettre à jour les titres'), icon: 'refresh', action: retitle },
-    { label: t('Supprimer'), icon: 'trash', separatorBefore: true, action: remove },
+    { label: t('Historique'), icon: 'clock', action: () => void (historyOpen = true) },
+    { label: t('Supprimer'), icon: 'trash', separatorBefore: true, danger: true, action: remove },
   ]);
 
   function titleKeydown(e: KeyboardEvent) {
@@ -1482,6 +1678,13 @@
       e.preventDefault();
       bodyEditor?.focus();
     }
+  }
+  function titleInput(e: Event) {
+    const field = e.currentTarget as HTMLTextAreaElement;
+    // A title is one line, as the field was before: a line break pasted into it becomes a space.
+    if (/[\r\n]/.test(field.value)) field.value = field.value.replace(/\s*[\r\n]+\s*/g, ' ');
+    title = field.value;
+    saver.typed();
   }
 </script>
 
@@ -1509,24 +1712,28 @@
   {:else if loaded}
     <header class="ehead">
       <div class="row">
-        <input
-          class="mtitle grow"
-          data-memo-title
-          bind:this={titleField}
-          bind:value={title}
-          oninput={() => saver.typed()}
-          onblur={() => left('title')}
-          onkeydown={titleKeydown}
-          maxlength={500}
-          placeholder={t('Titre')}
-          aria-label={t('Titre de la note')}
-        />
+        <!-- A textarea, not an input: a long title wraps in a narrow panel instead of being cut (#1254). -->
+        <div class="mtitle-wrap grow" data-value={title}>
+          <textarea
+            class="mtitle"
+            data-memo-title
+            rows="1"
+            bind:this={titleField}
+            value={title}
+            oninput={titleInput}
+            onblur={() => left('title')}
+            onkeydown={titleKeydown}
+            maxlength={500}
+            placeholder={t('Titre')}
+            aria-label={t('Titre de la note')}
+          ></textarea>
+        </div>
         {#if memo}<Menu icon="dots" items={menuItems} title={t('Actions sur la note')} />{/if}
       </div>
       <div class="row meta">
         <label class="mi proj">
           <Icon name="project" size={13} />
-          <select class="projsel" data-memo-project value={projectId === null ? '' : String(projectId)} onchange={changeProject} aria-label={t('Projet de la note')}>
+          <select class="projsel chevron" data-memo-project value={projectId === null ? '' : String(projectId)} onchange={changeProject} aria-label={t('Projet de la note')}>
             <option value="">{t('Sans projet')}</option>
             {#each pickable(projects.list, projectId) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
           </select>
@@ -1534,7 +1741,7 @@
         {#if folderChoices.length || folderId !== null}
           <label class="mi proj">
             <Icon name="folder" size={13} />
-            <select class="projsel" data-memo-folder value={folderId === null ? '' : String(folderId)} onchange={changeFolder} aria-label={t('Dossier de la note')}>
+            <select class="projsel chevron" data-memo-folder value={folderId === null ? '' : String(folderId)} onchange={changeFolder} aria-label={t('Dossier de la note')}>
               <option value="">{t('Aucun dossier')}</option>
               {#each folderChoices as o (o.value)}<option value={String(o.folderId)}>{'\u00a0\u00a0'.repeat(o.depth - 1)}{o.label}</option>{/each}
             </select>
@@ -1596,17 +1803,12 @@
         toggle: () => void toggleDictation(),
         cancel: () => void cancelDictation(),
       }}
-      rewrite={{
-        pending: rewritePending,
-        disabled: rewriteDisabled,
-        reason: rewriteReason,
-        run: () => void requestRewrite(),
-      }}
-      assist={{
-        pending: assistPending,
-        disabled: assistDisabled,
-        reason: assistReason,
-        run: (action, targetLang) => void requestAssist(action, targetLang),
+      ai={{
+        pending: aiPending,
+        rewrite: rewriteGroup,
+        assist: assistGroup,
+        opened: aiMenuOpened,
+        run: (action, targetLang) => void (action === 'rewrite' ? requestRewrite() : requestAssist(action, targetLang)),
       }}
       find={{
         open: findOpen,
@@ -1614,8 +1816,11 @@
       }}
       outline={{
         count: headings.length,
-        open: outlineOpen,
-        toggle: () => (outlineOpen = !outlineOpen),
+        open: outlineOpen && !historyOpen,
+        toggle: () => {
+          outlineOpen = historyOpen || !outlineOpen;
+          historyOpen = false;
+        },
       }}
     />
     {#if findOpen}
@@ -1646,7 +1851,7 @@
     {/if}
     {#if assistPending}
       <div class="dictation-notice" role="status" data-memo-assist-pending>
-        <span aria-hidden="true">✨</span>
+        <Icon name="agent" size={14} />
         <span class="grow">{t('Proposition de l’assistant en cours…')}</span>
         <button type="button" class="btn ghost sm" onclick={() => void dismissAssist()}>{t('Annuler')}</button>
       </div>
@@ -1663,7 +1868,7 @@
         <span>{t('Déposez vos fichiers pour les joindre à cette note')}</span>
       </div>
     {/if}
-    <div class="body-split" class:with-rewrite={!!rewrite || !!assist} class:with-outline={!rewrite && !assist && outlineOpen && headings.length > 0}>
+    <div class="body-split" class:with-rewrite={historyOpen || !!rewrite || !!assist} class:with-outline={!historyOpen && !rewrite && !assist && outlineOpen && headings.length > 0}>
       <NoteEditor
         bind:this={bodyEditor}
         value={initialBody}
@@ -1678,8 +1883,18 @@
         extracts={extractHost}
         {files}
         onAttachFile={pickAttachFile}
+        onInsertTemplate={insertTemplate}
       />
-      {#if assist}
+      {#if historyOpen && memo}
+        <MemoHistory
+          memoId={memo.id}
+          revision={memo.revision}
+          current={bodyText}
+          blocked={conflict}
+          onRestore={restoreVersion}
+          onClose={() => (historyOpen = false)}
+        />
+      {:else if assist}
         <MemoAssistPanel
           {assist}
           stale={assistStale}
@@ -1729,7 +1944,7 @@
         <MemoAttachments
           {files}
           links={externalLinks}
-          oninsert={(file) => insertFiles([file])}
+          oninsert={citeFile}
           onopen={(file) => void openFile(file)}
           onsave={(file) => void saveFile(file)}
           ondelete={deleteFile}
@@ -1742,7 +1957,8 @@
 </section>
 
 <style>
-  .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--surface); }
+  /* The panel is a container: its narrow layout (the `@container note` rules below, and the format bar's) follows its width. */
+  .editor { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; background: var(--surface); container: note / inline-size; }
   .editor.dropping { outline: 2px dashed var(--accent); outline-offset: -4px; }
   .drop-banner {
     display: flex;
@@ -1755,23 +1971,45 @@
     border-bottom: 1px solid var(--accent-line);
   }
   .ehead { padding: 20px 28px 10px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--line); }
-  .mtitle {
+  /* The title grows with its text, over as many lines as it takes. The grid's second copy of the text
+     (`::after`, hidden) makes the row as tall as the text: no measuring, on each keystroke or not. */
+  .mtitle-wrap {
+    display: grid;
     min-width: 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
     font-size: var(--fs-h2);
     font-weight: 650;
     letter-spacing: -0.01em;
+    line-height: 1.25;
+  }
+  .mtitle-wrap::after {
+    content: attr(data-value) ' ';
+    grid-area: 1 / 1;
     padding: 2px 0;
+    visibility: hidden;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .mtitle {
+    grid-area: 1 / 1;
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 2px 0;
+    border: 0;
+    outline: 0;
+    resize: none;
+    overflow: hidden;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    letter-spacing: inherit;
   }
   .mtitle::placeholder { color: var(--text-3); }
   .meta { gap: 14px; color: var(--text-2); font-size: var(--fs-meta); flex-wrap: wrap; align-items: center; }
   .mi { display: inline-flex; align-items: center; gap: 6px; }
-  .projsel { border: 0; background: transparent; color: inherit; font: inherit; padding: 0 2px; margin: 0 -2px; border-radius: 5px; cursor: pointer; max-width: 220px; }
-  .projsel:hover { background: var(--hover); }
+  .projsel { border: 0; background-color: transparent; color: inherit; font: inherit; margin-inline: -2px; border-radius: 5px; cursor: pointer; max-width: 220px; }
+  .projsel:hover { background-color: var(--hover); }
   .tags { min-width: 160px; }
   .conf { cursor: pointer; }
   .cites { flex-basis: 100%; color: var(--text-2); }
@@ -1813,5 +2051,16 @@
     .body-split.with-rewrite,
     .body-split.with-outline { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(200px, 1fr) minmax(180px, 45%); }
     .rewrite-pane { border-left: 0; border-top: 1px solid var(--line); }
+  }
+  /* A narrow panel (the note beside the list of notes, 272 px at the minimum window): the header and
+     the toolbar take less of the height, so that the text gets most of it (issue #1254). The body keeps
+     the header's side margin (`--note-pad-x`, read by the editor's theme). */
+  @container note (max-width: 480px) {
+    .ehead { padding: 12px 16px 8px; gap: 6px; }
+    .meta { gap: 6px 12px; }
+    /* Room for a tag and « Ajouter… »: beside the folder's list they would be cut (#1288). */
+    .tags { min-width: 100px; }
+    .body-split { --note-pad-x: 16px; }
+    .unsaved, .dictation-notice, .drop-banner, .note-stats, .cited { padding-left: 16px; padding-right: 16px; }
   }
 </style>

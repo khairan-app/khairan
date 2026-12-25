@@ -70,7 +70,7 @@ uname -sm
   `grep PRETTY_NAME /etc/os-release`.
 - `Darwin x86_64` (Intel Mac), `Linux aarch64`, or another Linux distribution: there is no
   ready-made package. Sténo has to be built from source, which is a developer task: point the
-  person to the README's "Step by step, for scripts and AI agents" section and stop here unless
+  person to ["Step by step, for scripts and AI agents"](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#step-by-step-for-scripts-and-ai-agents) and stop here unless
   they are comfortable with it.
 
 Also check about 3 GB of free disk space (`df -h ~`).
@@ -198,8 +198,8 @@ What the person will see:
   If `ssh-keygen is needed` appears: `sudo apt install openssh-client`, then run the install
   command again.
 
-Success ends with `✅ Sténo X.Y.Z is installed`. Any other ending: read the README's
-troubleshooting table ("Step by step, for scripts and AI agents") for the message shown.
+Success ends with `✅ Sténo X.Y.Z is installed`. Any other ending: read the
+troubleshooting table of ["Step by step, for scripts and AI agents"](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#step-by-step-for-scripts-and-ai-agents) for the message shown.
 
 Then check what is still missing:
 
@@ -225,7 +225,8 @@ The setup assistant opens. Guide the person through it:
    System Settings → Privacy & Security → the matching item → enable Sténo.
 2. **Agent**: pick the one signed in at step 4 and test it. The test should succeed, since the
    same check passed in the Terminal.
-3. The rest (repositories, connectors, wake word, voice test) is optional and can be skipped.
+3. **Wake word**: keep it or change it, then finish. Below it, linking their code and tools
+   (repositories, connectors, check against the code) is optional: skip it unless they write code.
 
 To try it: start listening from the menu bar, talk for a minute, stop. A transcript and a
 summary appear in the meeting's page.

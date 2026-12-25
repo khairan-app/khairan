@@ -6,13 +6,14 @@ import { capabilities } from '../capabilities.svelte';
 import Island from '../../routes/Island.svelte';
 
 const bus = vi.hoisted(() => ({ handlers: new Map<string, (payload: unknown) => void>() }));
-const mocks = vi.hoisted(() => ({ getTranscript: vi.fn(), stopMeeting: vi.fn(), ask: vi.fn(), openMain: vi.fn(), addNote: vi.fn(), markMoment: vi.fn(), dictationState: vi.fn() }));
+const mocks = vi.hoisted(() => ({ getTranscript: vi.fn(), stopMeeting: vi.fn(), dismissCallEndNotice: vi.fn(), ask: vi.fn(), openMain: vi.fn(), addNote: vi.fn(), markMoment: vi.fn(), dictationState: vi.fn() }));
 vi.mock('../api', () => ({
   isTauri: true,
   openMain: (...args: unknown[]) => mocks.openMain(...args),
   api: {
     getTranscript: (...args: unknown[]) => mocks.getTranscript(...args),
     stopMeeting: () => mocks.stopMeeting(),
+    dismissCallEndNotice: () => mocks.dismissCallEndNotice(),
     ask: (...args: unknown[]) => mocks.ask(...args),
     addNote: (...args: unknown[]) => mocks.addNote(...args),
     markMoment: (...args: unknown[]) => mocks.markMoment(...args),
@@ -59,6 +60,7 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', () => {});
   mocks.getTranscript.mockReset().mockResolvedValue([seg(1, 'Synthetic first sentence'), seg(2, 'Synthetic second sentence')]);
   mocks.stopMeeting.mockReset().mockResolvedValue(null);
+  mocks.dismissCallEndNotice.mockReset().mockResolvedValue(null);
   mocks.ask.mockReset();
   mocks.openMain.mockReset().mockResolvedValue(undefined);
   mocks.dictationState.mockReset().mockResolvedValue({ id: null, state: 'idle', memo_id: null, text: null, confidential: false, error: null, level: null });
@@ -95,6 +97,24 @@ describe('island', () => {
 
     await emit('steno://island', { expanded: false });
     expect(target.textContent).not.toContain('Synthetic second sentence');
+  });
+
+  it('says the call has ended while listening goes on, until the message is closed (#1291)', async () => {
+    await render({ call_ended: true });
+    expect(target.textContent).toContain('Appel terminé');
+    await emit('steno://island', { expanded: true });
+    expect(target.textContent).toContain('L’appel est terminé. Khairan écoute toujours.');
+    expect(target.querySelector('button.stop')).not.toBeNull();
+
+    target.querySelector<HTMLButtonElement>('button.close')!.click();
+    expect(mocks.dismissCallEndNotice).toHaveBeenCalledTimes(1);
+    expect(mocks.stopMeeting).not.toHaveBeenCalled();
+    // The core clears the message: the collapsed cue and the text go with it.
+    live.s = { ...live.s, call_ended: false };
+    flushSync();
+    await tick();
+    expect(target.textContent).not.toContain('Appel terminé');
+    expect(target.textContent).not.toContain('L’appel est terminé');
   });
 
   it('opens the live transcript in the main window when the sentences are clicked', async () => {

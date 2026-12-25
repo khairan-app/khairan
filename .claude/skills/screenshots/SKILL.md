@@ -7,6 +7,8 @@ description: Regenerate the documentation screenshots (docs/screenshots/) with t
 
 The `captures` Playwright project (`app/ui/e2e/captures/`) runs `khairan serve` on the
 synthetic daily meeting (`fixtures/daily-45min.jsonl`) and **rewrites `docs/screenshots/`**.
+Whatever the hour, the screens show ten in the morning (the core and the browser run in the time
+zone where it is), without « Khairan X is available » in the sidebar.
 
 1. `cd app/ui && npm run captures`.
 2. `git status docs/screenshots/`: only the intended screenshots should change. Restore the

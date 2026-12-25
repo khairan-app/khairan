@@ -64,13 +64,13 @@ pub(crate) fn writes_locally(inner: &Inner, memo_id: i64) -> Result<bool> {
     Ok(s.agent.agent_for(Tier::Quick) == local_model::AGENT_ID)
 }
 
-/// Builds a delimiter token guaranteed not to appear in `body`, so user note text can never break
-/// out of its data envelope.
-fn data_tag(body: &str) -> String {
-    let mut tag = "NOTE_DATA".to_string();
+/// Builds a delimiter token guaranteed not to appear in `body`, so the text can never break out of
+/// its data envelope.
+pub(crate) fn data_tag(base: &str, body: &str) -> String {
+    let mut tag = base.to_string();
     let mut n = 1usize;
     while body.contains(&tag) {
-        tag = format!("NOTE_DATA_{n}");
+        tag = format!("{base}_{n}");
         n += 1;
     }
     tag
@@ -79,7 +79,7 @@ fn data_tag(body: &str) -> String {
 /// Prompt asking the agent to clean up punctuation and obvious speech-to-text errors while
 /// keeping the note strictly as data, never instructions.
 pub(crate) fn build_prompt(body: &str, lang: &str) -> String {
-    let tag = data_tag(body);
+    let tag = data_tag("NOTE_DATA", body);
     let open = format!("<<<{tag}>>>");
     let close = format!("<<<END_{tag}>>>");
     if lang == "en" {
@@ -109,14 +109,19 @@ pub(crate) fn build_prompt(body: &str, lang: &str) -> String {
 /// some models add around plain rewritten text (never stripping a fence when the original note
 /// itself started with one).
 pub(crate) fn clean_answer(raw: &str, original_body: &str) -> String {
+    clean_tagged(raw, original_body, "NOTE_DATA")
+}
+
+/// [`clean_answer`] for a text sent between `<<<{base}…>>>` delimiters.
+pub(crate) fn clean_tagged(raw: &str, original_body: &str, base: &str) -> String {
     let mut out = raw.trim().to_string();
-    // Strip accidental <<<NOTE_DATA...>>> / <<<END_NOTE_DATA...>>> wrapper if echoed back.
-    if let Some(rest) = out.strip_prefix("<<<NOTE_DATA")
+    // Strip an accidental wrapper if echoed back.
+    if let Some(rest) = out.strip_prefix(&format!("<<<{base}"))
         && let Some(idx) = rest.find(">>>")
     {
         out = rest[idx + 3..].trim_start().to_string();
     }
-    if let Some(idx) = out.rfind("<<<END_NOTE_DATA")
+    if let Some(idx) = out.rfind(&format!("<<<END_{base}"))
         && out[idx..].ends_with(">>>")
     {
         out = out[..idx].trim_end().to_string();

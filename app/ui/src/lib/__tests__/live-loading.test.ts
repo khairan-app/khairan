@@ -23,6 +23,7 @@ const idle = (call: LiveState['call']): LiveState => ({
   last_error: null,
   pending_requests: 0,
   call,
+  call_ended: false,
   keep_audio: false,
 });
 const noCall = { active: false, app: null, app_name: null, title: null };

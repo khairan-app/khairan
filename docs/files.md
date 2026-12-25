@@ -24,11 +24,12 @@ is left as it is. They stay out of the roaming `%APPDATA%`.
 | `backups/` | Full copies of the database: `steno-<date>.db`, one per day of use, kept 7 days at most (less with a shorter transcript retention), and `avant-migration-v<N>-<time>.db`, the last two taken before a database update. | Yes, Sténo closed. |
 | `logs/khairan.log`, `logs/update.log` | The app's log and the update log. Each is renamed to `.1` (replacing the previous one) when it is over 10 MB, at the next start (next update for `update.log`). More detail with `RUST_LOG=debug`. | Yes. |
 | `runs/<meeting id>/`, `runs/_global/` | One folder per meeting for the agent (and one for questions about past meetings): its instructions in the CLI's format (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `INSTRUCTIONS.md`) and, in `.steno/`, the files of each run (Claude Code settings, read-only policy, prompt file for the CLIs that read it from a file). Kept so that the agent can resume its session. | Yes, with Sténo closed: it is written again at the next request. Deleting a meeting removes its folder. |
-| `audio/<meeting id>.m4a` (macOS), `audio/<meeting id>.ogg` (Linux), `audio/<meeting id>.wav` (Windows, not compressed) | A meeting's audio, kept only when you asked for it to play the meeting back (D-004, off by default): your mic and the call mixed, asides cut out. Never for a confidential meeting. | Use "Delete the audio" on the meeting's page; deleting the meeting or the transcript retention removes it too. |
+| `audio/<meeting id>.m4a` (macOS), `audio/<meeting id>.ogg` (Linux), `audio/<meeting id>.wav` (Windows, not compressed) | A meeting's audio, kept only when you asked for it to play the meeting back (D-004, off by default): your mic and the call mixed; your mic is silent for the whole time of an aside, and the sentences said aside are cut out. Never for a confidential meeting. | Use "Delete the audio" on the meeting's page; deleting the meeting or the transcript retention removes it too. |
 | `files/<sha256>` | Files attached to notes outside meetings (#1095), each named by the SHA-256 of its content (one file per content, mode 600). Not in the backups. | No: delete the attachment, or its note, in Sténo; the file goes at once when no other attachment has the same content. "Delete all data" removes the folder. |
+| `sync/identity.json` | The keys of this computer for the [sync between your devices](guide/sync.md): its own, and the one the group shares (mode 600). Written the first time you use it; not in the backups. Copied to another computer, it does not work there. | Only to leave the sync by force: this computer then has to be linked again. |
 | `models/llm/` | Models of the local AI, downloaded from Settings → AI agent → Local AI. | Delete them from Settings. |
 | `models/` (Linux, Windows) | Speech models of the Linux audio sidecar, and of the future Windows one (`KHAIRAN_MODELS_DIR` to move them). | Yes; they are downloaded again at the next meeting (about 700 MB). |
-| `calendars.txt` (Linux) | Your `.ics` calendar files and addresses, one per line (README, Linux specifics). | Yes. |
+| `calendars.txt` (Linux) | Your `.ics` calendar files and addresses, one per line ([Installation, Linux specifics](guide/installation.md#linux-debian-ubuntu)). | Yes. |
 
 On macOS the speech models are kept by the audio sidecar in FluidAudio's own model cache, not in
 Sténo's folders, unless `KHAIRAN_MODELS_DIR` names a folder.
@@ -54,11 +55,13 @@ version and edit it, rather than starting from an empty file.
 |---|---|
 | `opened/<random>/<name>` | A copy of a note's attached file, made to open it in another app (mode 600, folder 700). Removed when Sténo quits, or an hour later after a crash. |
 | `<meeting id>/me.wav`, `<meeting id>/them.wav` | The meeting's audio, your microphone and the others, recorded while listening for speaker identification and the end-of-meeting re-transcription. Deleted once the meeting is processed (after its summary, written or failed, or when a confidential meeting without a local summary ends), or later if you set an audio retention (0 days by default). Deleting the meeting deletes it too. When you asked to keep the meeting's audio, it stays until the compact copy in `audio/` is written. |
+| `<meeting id>/journal.jsonl` | When each part of that recording started and when the asides did, so the kept audio leaves them out. No words. Deleted with the recording; removing it alone would leave, in the audio kept afterwards, what was said aside and not written. |
 
 ## Outside these folders
 
-- The app and the CLI: see README → Installation.
+- The app and the CLI: see [Installation](guide/installation.md).
 - Starting at login: `~/Library/LaunchAgents/Khairan.plist` (macOS), `~/.config/autostart/Khairan.desktop` (Linux).
 - `khairan skill install` copies the skill to `~/.claude/skills/khairan` and `~/.agents/skills/khairan`, and registers the MCP server in your agent CLIs' own configuration ([`docs/adapters.md`](adapters.md#sténo-in-the-users-agent-khairan-skill-install)).
 - The automatic export, when turned on, writes `<meeting id>.md` files to the folder you chose.
-- Your agent CLIs keep their own session history (for Claude Code `~/.claude/projects/`, for Codex `~/.codex/sessions/`); Sténo removes a deleted meeting's sessions there for these two only.
+- The sync through your online storage, when turned on, writes encrypted files (`.kdat`) in a `Khairan` folder of the storage you chose, with a `READ-ME.txt`. "Stop" leaves them there; the last device that leaves the group ("Stop syncing") deletes them.
+- Your agent CLIs keep their own session history (for Claude Code `~/.claude/projects/`, for Codex `~/.codex/sessions/`); Sténo removes a permanently deleted meeting's sessions there for these two only.

@@ -9,6 +9,7 @@ impl Session {
         // The sidecar first: a meeting left live by a crash is then diarized from its recording.
         self.start_sidecar().await;
         self.close_stale_if_idle().await;
+        self.record_capture();
         let mut tick = tokio::time::interval(Duration::from_millis(250));
         loop {
             tokio::select! {
@@ -22,12 +23,52 @@ impl Session {
                 },
                 _ = tick.tick() => self.on_tick().await,
             }
+            self.record_capture();
         }
         if self.meeting.is_some() {
             let _ = self.end_meeting().await;
         }
         if let Some(sc) = self.sidecar.take() {
             sc.shutdown().await;
+        }
+    }
+
+    /// Writes the state of this process's capture in `runtime.capture` for `khairan doctor` on
+    /// the command line (`docs/contracts.md` §1), only when it changed. Without a helper
+    /// (`khairan serve`), only the heartbeat owner writes: the app's record is left to it.
+    /// A record that cannot be written is tried again at the next change or a minute later.
+    pub(super) fn record_capture(&mut self) {
+        let helper = self.inner.sidecar_spec.as_ref().map(|s| s.program.clone());
+        if helper.is_none() && !self.inner.owns_heartbeat.load(std::sync::atomic::Ordering::SeqCst) {
+            return;
+        }
+        let (state, error) = {
+            let live = self.inner.live_state.lock().unwrap_or_else(|e| e.into_inner());
+            let state = if helper.is_some() { live.sidecar.clone() } else { "none".into() };
+            let error = live.last_error.clone().filter(|_| state == "error");
+            (state, error)
+        };
+        let record = CaptureRecord { pid: std::process::id(), state, error, helper };
+        if self.recorded_capture.as_ref() == Some(&record)
+            || self.capture_write_failed.as_ref().is_some_and(|(r, at)| *r == record && at.elapsed() < Duration::from_secs(60))
+        {
+            return;
+        }
+        match serde_json::to_string(&record).map_err(Into::into).and_then(|v| self.inner.db.set_runtime(CAPTURE_KEY, &v)) {
+            Ok(()) => {
+                self.recorded_capture = Some(record);
+                self.capture_write_failed = None;
+            }
+            Err(e) => {
+                // Logged once, until a write succeeds again.
+                if self.capture_write_failed.is_none() {
+                    tracing::warn!("capture state not recorded: {e:#}");
+                }
+                // The database may still hold the former record: it is written again even if the
+                // state goes back to it.
+                self.recorded_capture = None;
+                self.capture_write_failed = Some((record, Instant::now()));
+            }
         }
     }
 
@@ -77,7 +118,7 @@ impl Session {
                     s.sidecar = "running".into();
                     s.last_error = failure;
                 });
-                self.send_watch();
+                self.send_watch(true);
                 self.send_hotkeys(true);
                 self.input_device = self.inner.settings().audio.input_device;
                 // Reprise d'une capture interrompue.
@@ -89,6 +130,10 @@ impl Session {
                 }
                 if self.mic_muted {
                     self.send(SidecarCommand::Mute { on: true });
+                }
+                // The new process is out of aside: told again, after `start`.
+                if self.capturing && self.aside {
+                    self.send(SidecarCommand::Aside { on: true });
                 }
                 if self.capturing && self.paused {
                     self.send(SidecarCommand::Pause);
@@ -128,10 +173,19 @@ impl Session {
         vocab.extend(s.audio.vocabulary.iter().cloned());
         let dir = crate::paths::cache_dir().join(&m.id);
         let (resume_dir, last_end) = (dir.clone(), self.t_max);
-        let lang = self.inner.lang();
+        let (lang, aside) = (self.inner.lang(), self.aside);
         self.t_offset = tokio::task::spawn_blocking(move || {
             crate::paths::create_private_dir(&resume_dir)?;
-            recording::prepare_resume(&resume_dir, last_end, lang)
+            let offset = recording::prepare_resume(&resume_dir, last_end, lang)?;
+            // An aside the sidecar noted and that goes on (it restarted) covers the new part from
+            // its start, before the new sidecar says so.
+            let goes_on = aside && recording::aside_open(&resume_dir);
+            let noted = recording::note_opened(&resume_dir, offset)
+                .and_then(|()| if goes_on { recording::note_aside(&resume_dir, offset, true) } else { Ok(()) });
+            if let Err(e) = noted {
+                tracing::warn!("journal of the recording not written: {e}");
+            }
+            anyhow::Ok(offset)
         })
         .await
         .with_context(|| self.inner.tr("préparation de l'enregistrement", "prepare recording task"))??;
@@ -160,9 +214,17 @@ impl Session {
         self.inner.emit(CoreEvent::CommandDetected { played });
     }
 
-    /// Envoie au sidecar la liste des apps de visio à surveiller.
-    pub(super) fn send_watch(&self) {
-        self.send(SidecarCommand::Watch { apps: watch_list(&self.inner.settings().audio) });
+    /// Sends the sidecar the call apps to watch. With `always` false (a settings change) the list
+    /// goes only when it differs from the last one sent: every change in Settings is saved as it is
+    /// made (#1268).
+    pub(super) fn send_watch(&mut self, always: bool) {
+        let apps = watch_list(&self.inner.settings().audio);
+        if !always && self.sent_watch.as_ref() == Some(&apps) {
+            return;
+        }
+        if self.send(SidecarCommand::Watch { apps: apps.clone() }) {
+            self.sent_watch = Some(apps);
+        }
     }
 
     /// Sends the double-press shortcuts (the others stay with the app). With `always` false (a
@@ -299,6 +361,7 @@ impl Session {
             crate::paths::create_private_dir(&dir)?;
             recording::mark_recorded_from(&dir, t_max)?;
         }
+        post_meeting::mark_resumed(&dir, speaker_offset);
         // Live before the recording is touched: nothing deletes the audio of a live meeting.
         self.inner.db.reopen_meeting(id)?;
         // "Confidential", ticked before listening again, applies to what is about to be said.
@@ -411,6 +474,8 @@ impl Session {
             st.aside = false;
             st.keep_audio = keep_audio;
         });
+        // The call the meeting started from is active from now on: the call-end watch learns it now.
+        self.update_call_end(Instant::now());
         self.inner.emit(CoreEvent::MeetingsChanged);
         if matches!(how, Begin::New { .. })
             && let Some(pid) = m.project_id
@@ -482,9 +547,11 @@ impl Session {
             st.state = "idle".into();
             st.meeting = None;
             st.aside = false;
+            st.call_ended = false;
             st.keep_audio = false;
             st.levels = Levels { me: -90.0, them: -90.0 };
         });
+        self.call_end_notice = None;
         ended?;
         self.aside = false;
         self.paused = false;
@@ -533,7 +600,7 @@ impl Session {
 
     /// After the end: diarization, then the summary when it is written automatically (never for a
     /// confidential meeting without the local AI). `by_user`: see [`Session::stop_by_user`].
-    fn after_end(&self, m: &Meeting, by_user: bool) -> Result<()> {
+    pub(super) fn after_end(&self, m: &Meeting, by_user: bool) -> Result<()> {
         // The one meeting that may be resumed, until another starts.
         self.inner.db.set_runtime(crate::core::RESUMABLE, &m.id)?;
         let fresh = self.inner.db.get_meeting(&m.id)?.unwrap_or_else(|| m.clone());
@@ -563,7 +630,13 @@ impl Session {
             // A diarization still to come queues the summary once it is over.
             let diarizing = self.inner.db.has_job(JobKind::Diarize, &m.id, &["pending", "running"])?;
             if !diarizing && self.sidecar.is_some() && (readable(diarize_file(&fresh)) || (retranscribed && readable(other))) {
-                self.inner.db.enqueue_job(JobKind::Diarize, Some(&m.id), &serde_json::json!({}))?;
+                // The window offers this summary on request: what it chooses is for the next
+                // meetings, even when this one's speakers are still being told apart (#1292).
+                let payload = match prompt && !report.auto_summary {
+                    true => serde_json::json!({ crate::jobs::ON_REQUEST: true }),
+                    false => serde_json::json!({}),
+                };
+                self.inner.db.enqueue_job(JobKind::Diarize, Some(&m.id), &payload)?;
             } else if !diarizing && report.auto_summary {
                 let start = crate::report::scheduled_start(&self.inner, &fresh)?;
                 self.inner.db.enqueue_report_once(&m.id, start.as_deref())?;

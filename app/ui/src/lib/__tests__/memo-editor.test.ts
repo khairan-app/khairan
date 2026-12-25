@@ -81,6 +81,12 @@ let components: ReturnType<typeof mount>[] = [];
 let target: HTMLElement;
 let stored: Memo;
 
+/** A character starts or ends being composed in the focused body (an accent, an input method). */
+function compose(phase: 'start' | 'end') {
+  bodyView().focus();
+  bodyView().contentDOM.dispatchEvent(new CompositionEvent(`composition${phase}`, { bubbles: true }));
+}
+
 async function settle(ms = 0) {
   if (ms) await vi.advanceTimersByTimeAsync(ms);
   for (let i = 0; i < 6; i++) {
@@ -89,12 +95,12 @@ async function settle(ms = 0) {
   }
   await tick();
 }
-const titleField = () => target.querySelector<HTMLInputElement>('input[data-memo-title]')!;
+const titleField = () => target.querySelector<HTMLTextAreaElement>('textarea[data-memo-title]')!;
 /** The body's editable element (CodeMirror's content DOM). */
 const bodyField = () => target.querySelector<HTMLElement>('[data-memo-body]')!;
 const bodyView = () => EditorView.findFromDOM(bodyField())!;
 const bodyText = () => bodyView().state.doc.toString();
-function typeIn(el: HTMLInputElement, text: string) {
+function typeIn(el: HTMLInputElement | HTMLTextAreaElement, text: string) {
   el.focus();
   el.value = text;
   el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -236,9 +242,23 @@ describe('Note editor', () => {
     expect(mocks.updateMemo).not.toHaveBeenCalled();
   });
 
-  it('does not replace the body while it is focused; applies the reload on blur', async () => {
+  it('shows a change made elsewhere in a focused body, its caret kept in the text (#1279)', async () => {
     await edit(1);
-    bodyView().focus();
+    const v = bodyView();
+    v.focus();
+    v.dispatch({ selection: { anchor: 'Un atelier'.length } });
+    stored = { ...stored, body: 'Demain, un atelier court.' };
+    emit('steno://memos');
+    await settle();
+    expect(bodyText()).toBe('Demain, un atelier court.');
+    expect(v.state.selection.main.head).toBe('Demain, un atelier'.length);
+    await settle(400);
+    expect(mocks.updateMemo).not.toHaveBeenCalled();
+  });
+
+  it('does not replace the body while a character is composed; applies the reload on blur', async () => {
+    await edit(1);
+    compose('start');
     stored = { ...stored, body: 'Changé ailleurs' };
     emit('steno://memos');
     await settle();
@@ -348,6 +368,14 @@ describe('Note editor', () => {
     expect(mocks.deleteMemo).not.toHaveBeenCalled();
   });
 
+  it('a line break pasted in the title becomes a space: the title stays one line (#1254)', async () => {
+    const c = await edit(1);
+    typeIn(titleField(), 'Atelier\ndu vendredi');
+    expect(titleField().value).toBe('Atelier du vendredi');
+    await leave(c);
+    expect(mocks.updateMemo).toHaveBeenCalledExactlyOnceWith(1, { title: 'Atelier du vendredi' });
+  });
+
   it('leaving right after typing in the body still saves the body', async () => {
     const c = await edit(1);
     typeInBody('Un atelier court, salle Nova');
@@ -455,6 +483,7 @@ describe('Note editor', () => {
   });
 
   it('delete asks first', async () => {
+    location.hash = '#/notes/1';
     router.route = { path: '/notes/1', parts: ['notes', '1'], query: {} };
     await edit(1);
     target.querySelector<HTMLButtonElement>('button[aria-label="Actions sur la note"]')!.click();
@@ -665,7 +694,7 @@ describe('Note editor events', () => {
 
   it('a body from elsewhere waiting for blur does not revert what the user saved since', async () => {
     await edit(1);
-    bodyView().focus();
+    compose('start');
     stored = { ...stored, body: 'Changé ailleurs', updated_at: 'V' };
     emitMemo(1, 'body');
     await settle();
@@ -849,7 +878,7 @@ describe('Note routes', () => {
     typeInBody('Idée');
     await settle();
     expect(mocks.createMemo).toHaveBeenCalledTimes(1);
-    const link = [...target.querySelectorAll<HTMLAnchorElement>('a[href="#/notes/new"]')].find((a) => a.textContent?.includes('Nouvelle note'))!;
+    const link = target.querySelector<HTMLAnchorElement>('a[href="#/notes/new"][aria-label="Nouvelle note"]')!;
     const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
     link.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
@@ -920,7 +949,7 @@ describe('Note routes', () => {
     ]);
     expect((await host.find('a', ['note'])).map((x) => x.target)).toEqual(['2']);
     // One more than the menu shows: without the note itself, a full list still reads as cut.
-    expect(mocks.findLinkTargets).toHaveBeenCalledWith({ query: 'a', kinds: ['note'], projectId: 1, limit: 21 });
+    expect(mocks.findLinkTargets).toHaveBeenCalledWith({ query: 'a', kinds: ['note'], projectId: 1, limit: 21, memoId: 1 });
     const many = Array.from({ length: 21 }, (_, i) => ({ kind: 'note', target: String(i + 2), title: `Atelier ${i}` }));
     mocks.findLinkTargets.mockResolvedValueOnce(many);
     expect(await host.find('a', ['note'])).toHaveLength(20);
@@ -1023,12 +1052,13 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
       return summaryOf(stored);
     });
   }
-  /** Another window saves `body` while this one has the caret in the body: the change waits. */
-  async function changedElsewhereWhileFocused(body: string) {
-    bodyView().focus();
+  /** Another window saves `body` while a character is composed in this one's: the change waits. */
+  async function changedElsewhereWhileComposing(body: string) {
+    compose('start');
     stored = { ...stored, body, revision: stored.revision + 1, updated_at: 'V' };
     emitMemo(1, 'body');
     await settle();
+    compose('end');
   }
 
   beforeEach(() => {
@@ -1049,7 +1079,7 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
 
   it('a save refused for a change made elsewhere: the text stays, the banner says so, nothing is tried again', async () => {
     await edit(1);
-    await changedElsewhereWhileFocused('Changé ailleurs');
+    await changedElsewhereWhileComposing('Changé ailleurs');
     typeInBody('Un atelier court, écrit ici');
     await settle(400);
     expect(conflictBanner()?.textContent).toContain('Modifiée ailleurs · ce que vous avez écrit n’est pas enregistré');
@@ -1062,14 +1092,27 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
     expect(toastTexts()).toEqual([]);
   });
 
+  // A box of the note ticked in « Décisions & actions » (#1324) is one more write elsewhere.
+  it('a box ticked elsewhere while something typed is not saved: the text stays, the tick is not written over', async () => {
+    stored = { ...stored, body: '- [ ] Acheter des piles' };
+    await edit(1);
+    typeInBody('- [ ] Acheter des piles\ntapé ici');
+    stored = { ...stored, body: '- [x] Acheter des piles', revision: stored.revision + 1, updated_at: 'V' };
+    emitMemo(1, 'body');
+    await settle(400);
+    expect(bodyText()).toBe('- [ ] Acheter des piles\ntapé ici');
+    expect(stored.body).toBe('- [x] Acheter des piles');
+    expect(conflictBanner()?.textContent).toContain('ce que vous avez écrit n’est pas enregistré');
+  });
+
   it('« Garder ma version » writes what is shown here over the other version', async () => {
     await edit(1);
-    await changedElsewhereWhileFocused('Changé ailleurs');
+    await changedElsewhereWhileComposing('Changé ailleurs');
     typeInBody('Écrit ici');
     await settle(400);
     button('Garder ma version')!.click();
     await settle();
-    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, { title: 'Atelier du jeudi', body: 'Écrit ici' });
+    expect(mocks.updateMemo).toHaveBeenLastCalledWith(1, { title: 'Atelier du jeudi', body: 'Écrit ici', replacing: 'conflict' });
     expect(mocks.baseRevisions.at(-1)).toBe(2);
     expect([stored.body, stored.revision]).toEqual(['Écrit ici', 3]);
     expect(conflictBanner()).toBeNull();
@@ -1082,7 +1125,7 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
 
   it('« Prendre l’autre version » asks first, then shows the other version and saves on from it', async () => {
     await edit(1);
-    await changedElsewhereWhileFocused('Changé ailleurs');
+    await changedElsewhereWhileComposing('Changé ailleurs');
     typeInBody('Écrit ici');
     await settle(400);
     button('Prendre l’autre version')!.click();
@@ -1108,7 +1151,7 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
 
   it('leaving a note in conflict asks first, then writes nothing over the other version', async () => {
     await edit(1);
-    await changedElsewhereWhileFocused('Changé ailleurs');
+    await changedElsewhereWhileComposing('Changé ailleurs');
     typeInBody('Écrit ici');
     await settle(400);
     navigate('/notes');
@@ -1129,9 +1172,9 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
     expect(stored.body).toBe('Changé ailleurs');
   });
 
-  it('a change parked while the body had the focus is shown when the window comes back', async () => {
+  it('a change parked while a character was composed is shown when the window comes back', async () => {
     await edit(1);
-    await changedElsewhereWhileFocused('Changé ailleurs');
+    await changedElsewhereWhileComposing('Changé ailleurs');
     expect(bodyText()).toBe('Un atelier court.');
     window.dispatchEvent(new Event('focus'));
     await settle();
@@ -1146,7 +1189,7 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
 
   it('the window shown again (visibilitychange) shows a parked change too', async () => {
     await edit(1);
-    await changedElsewhereWhileFocused('Changé ailleurs');
+    await changedElsewhereWhileComposing('Changé ailleurs');
     Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
     document.dispatchEvent(new Event('visibilitychange'));
     await settle();
@@ -1155,7 +1198,7 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
 
   it('a parked change is not shown over text typed since: the next save meets the conflict', async () => {
     await edit(1);
-    await changedElsewhereWhileFocused('Changé ailleurs');
+    await changedElsewhereWhileComposing('Changé ailleurs');
     typeInBody('Écrit ici');
     window.dispatchEvent(new Event('focus'));
     await settle();

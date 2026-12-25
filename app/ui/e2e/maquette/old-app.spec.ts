@@ -12,7 +12,7 @@ const notice = (page: Page) => page.locator('main').getByRole('region', { name: 
 
 test('not shown when Sténo 1.x is not installed', async ({ page }) => {
   await openToday(page, '');
-  await expect(page.locator('main').getByRole('textbox', { name: 'Écrire une note…' })).toBeVisible();
+  await expect(page.locator('main').getByRole('textbox', { name: 'Ajouter à la note du jour…' })).toBeVisible();
   await expect(notice(page)).toHaveCount(0);
 });
 
@@ -23,7 +23,7 @@ test('moves Sténo to the Trash on a click, keeping the data', async ({ page }) 
   await notice(page).getByRole('button', { name: 'Mettre Sténo à la corbeille', exact: true }).click();
   await expect(page.getByText('Sténo est dans la corbeille : vous pouvez l’y récupérer si besoin.', { exact: true })).toBeVisible();
   await expect(notice(page)).toHaveCount(0);
-  await expect(page.locator('main').getByRole('textbox', { name: 'Écrire une note…' })).toBeFocused();
+  await expect(page.locator('main').getByRole('textbox', { name: 'Ajouter à la note du jour…' })).toBeFocused();
 });
 
 test('« Plus tard » hides it until the next run', async ({ page }) => {

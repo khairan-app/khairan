@@ -112,12 +112,14 @@ describe('MemoEditor « Reformuler » (#1084)', () => {
     component = mount(MemoEditor, { target, props: { id: 12 } });
     await settle();
 
-    expect(rewriteBtn().disabled).toBe(true);
-    expect(rewriteBtn().title).toContain('modèle local');
+    target.querySelector<HTMLButtonElement>('[data-memo-ai-trigger]')!.click();
+    await settle();
+    expect(rewriteBtn().getAttribute('aria-disabled')).toBe('true');
+    expect(target.querySelector('[data-memo-ai-menu] [data-ai-line]')!.textContent).toContain('modèle local');
 
     capabilities.local_ready = true;
     flushSync();
-    expect(rewriteBtn().disabled).toBe(false);
+    expect(rewriteBtn().getAttribute('aria-disabled')).toBeNull();
   });
 
   it('shows the waiting proposal side-by-side and applies Replace as one undoable editor edit', async () => {

@@ -731,7 +731,8 @@ fn each_kind_of_write_raises_the_revision() {
     assert_eq!(same.unwrap().revision, expected, "same text");
     // Several fields in one call, a confidential project among them: one step.
     let secret = project(&core, "Cygne", true);
-    let all = MemoInput { title: Some("Plan".into()), body: Some("Une salle".into()), project_id: Some(Some(secret)), confidential: None };
+    let all =
+        MemoInput { title: Some("Plan".into()), body: Some("Une salle".into()), project_id: Some(Some(secret)), ..Default::default() };
     let summary = core.update_memo(m.id, all).unwrap();
     expected += 1;
     assert_eq!((summary.revision, summary.confidential), (expected, true), "one call");

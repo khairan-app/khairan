@@ -54,12 +54,28 @@ process.env.KHAIRAN_E2E_TOKEN ??= crypto.randomBytes(24).toString('hex');
 const TOKEN = process.env.KHAIRAN_E2E_TOKEN;
 const withToken = { extraHTTPHeaders: { 'X-Steno-Token': TOKEN } };
 
-function stenoServer(key: keyof typeof PORTS, fixture: string, speed: number) {
+/** Time zone of the browser and of the `khairan serve` instances. */
+const TIME_ZONE = 'Europe/Paris';
+
+/** The screenshots show a working day, whatever the hour they are taken at: the time zone where it
+ *  is ten in the morning. Drawn once: the workers inherit it from the environment. */
+function morningZone(): string {
+  const ahead = 10 - new Date().getUTCHours();
+  const offset = ahead < -12 ? ahead + 24 : ahead;
+  // The sign of these names is reversed: `Etc/GMT-3` is three hours ahead of UTC.
+  return offset === 0 ? 'Etc/GMT' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+}
+process.env.KHAIRAN_E2E_MORNING ??= morningZone();
+const MORNING = process.env.KHAIRAN_E2E_MORNING;
+
+function stenoServer(key: keyof typeof PORTS, fixture: string, speed: number, timeZone = TIME_ZONE) {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     KHAIRAN_HOME: freshHome(key),
     // Same language as the browser (`locale: 'fr-FR'`), whatever the computer's.
     LANGUAGE: 'fr',
+    // And its time zone: near midnight, « today » would be another day for the page than for the core.
+    TZ: timeZone,
     PATH: `${FAKE_BIN}${path.delimiter}${process.env.PATH ?? ''}`,
     KHAIRAN_SIDECAR: `${STENO} replay ${fixture} --speed ${speed}`,
     KHAIRAN_SERVE_TOKEN: TOKEN,
@@ -93,7 +109,7 @@ if (wanted.has('reel')) {
   servers.push(stenoServer('slack', path.join(UI, 'e2e/fixtures/appel-slack.jsonl'), 10));
 }
 if (wanted.has('captures')) {
-  servers.push(stenoServer('captures', path.join(ROOT, 'fixtures/daily-45min.jsonl'), 40));
+  servers.push(stenoServer('captures', path.join(ROOT, 'fixtures/daily-45min.jsonl'), 40, MORNING));
 }
 
 // Chromium préinstallé (environnement d'intégration) si celui de Playwright est absent ;
@@ -113,7 +129,7 @@ const desktop = {
   userAgent: devices['Desktop Chrome'].userAgent.replace(/\(Windows NT [^)]*\)/, '(Macintosh; Intel Mac OS X 10_15_7)'),
   viewport: { width: 1440, height: 900 },
   locale: 'fr-FR',
-  timezoneId: 'Europe/Paris',
+  timezoneId: TIME_ZONE,
   launchOptions: { args: ['--lang=fr-FR'], ...(executablePath ? { executablePath } : {}) },
 };
 
@@ -131,6 +147,9 @@ export default defineConfig({
     {
       name: 'maquette',
       testDir: './e2e/maquette',
+      // CI runs this project in parts (`--shard`): split by test, not by file, so that the two
+      // largest files do not each weigh on one part. With one worker, the order stays the same.
+      fullyParallel: true,
       use: { ...desktop, baseURL: `http://127.0.0.1:${PORTS.maquette}` },
     },
     {
@@ -143,7 +162,7 @@ export default defineConfig({
       name: 'captures',
       testDir: './e2e/captures',
       timeout: 360_000,
-      use: { ...desktop, ...withToken, deviceScaleFactor: 2, baseURL: `http://127.0.0.1:${PORTS.captures}` },
+      use: { ...desktop, ...withToken, timezoneId: MORNING, deviceScaleFactor: 2, baseURL: `http://127.0.0.1:${PORTS.captures}` },
     },
   ],
   webServer: servers,

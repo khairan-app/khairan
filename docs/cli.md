@@ -30,13 +30,17 @@ failure, request cancelled, timed out), 3 when the request is refused by design 
 meeting or project, local AI only, publishing outside); `khairan doctor` exits with 1 when a check
 fails. A usage error exits with 2.
 
+While an older Khairan is running on data this version would convert, a command that writes
+changes nothing, asks to quit Khairan and open it again, and exits with 1 (`khairan doctor` says
+it as a warning).
+
 ## Meetings
 
 | Command | What it does |
 |---|---|
 | `khairan meetings [--query <words>] [--limit <n>]` | Lists meetings, latest first (30 by default, 5,000 at most): start time, status, 🔒 for a confidential one, title, id. |
-| `khairan meetings delete <id>… [--yes]` | Deletes meetings (1,000 ids at most) with their transcript, summary, requests and notes. Prints what will be deleted and what is left out (a meeting being listened to or planned, an unknown id), then asks; `--yes` skips the question and is required without a terminal. |
-| `khairan export <id> [--format md\|txt\|srt\|vtt] [--out <dir>]` | Exports a meeting: the full summary in Markdown (`md`, the default, or `markdown`), or the transcript alone (`txt`, `srt` and `vtt` subtitles). On stdout, or as `<dir>/<id>.<ext>`. |
+| `khairan meetings delete <id>… [--yes]` | Deletes meetings for good (1,000 ids at most, a meeting in the trash included) with their transcript, summary, requests and notes. Prints what will be deleted and what is left out (a meeting being listened to or planned, an unknown id), then asks; `--yes` skips the question and is required without a terminal. |
+| `khairan export <id> [--format md\|txt\|srt\|vtt\|docx] [--out <dir>]` | Exports a meeting: the full summary in Markdown (`md`, the default, or `markdown`), or the transcript alone (`txt`, `srt` and `vtt` subtitles), or the summary as a Word document (`docx`: no transcript). On stdout, or as `<dir>/<id>.<ext>`; `docx` is binary and is refused when stdout is a terminal (give `--out` or redirect). |
 | `khairan export --all --out <dir> [--format …]` | Exports every meeting into `<dir>`. |
 | `khairan export <id> --format khairan [--transcript] [--password-file <file>] [--out <dir>]` | Saves `<id>.khairan` (current folder by default) for another Sténo user. `--transcript` includes the transcript (never asides); `--password-file` encrypts the file with the password on the file's first line (8 to 1,024 characters), never typed on the command line. Never a confidential meeting. |
 | `khairan export-project <project id> [--transcript] [--password-file <file>] [--out <dir>]` | Saves a whole project as one `.khairan` file: its template (no repositories, connectors or documents) and its meetings, confidential ones left out and named on stderr. |

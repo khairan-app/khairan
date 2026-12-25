@@ -50,7 +50,7 @@ impl Db {
     }
 
     pub fn get_request(&self, id: &str) -> Result<Option<Request>> {
-        self.with(|c| c.query_row(&format!("SELECT {REQUEST_COLS} FROM requests WHERE id=?1"), [id], request_row).optional())
+        self.with(|c| c.query_row(&format!("SELECT {REQUEST_COLS} FROM live_requests WHERE id=?1"), [id], request_row).optional())
     }
 
     /// Marks a request as running. False if it is no longer queued or running (cancelled in
@@ -141,7 +141,7 @@ impl Db {
             let notes_rev = super::privacy::notes_rev(c)?;
             let answer_rev = notes_rev_col(c)?;
             let mut st = c.prepare(&format!(
-                "SELECT r.id FROM requests r JOIN meetings m ON m.id = r.meeting_id \
+                "SELECT r.id FROM live_requests r JOIN live_meetings m ON m.id = r.meeting_id \
                  WHERE r.meeting_id=?1 AND ((r.context_project IS NOT NULL AND NOT EXISTS (SELECT 1 FROM projects p \
                    WHERE p.id = r.context_project AND p.id = m.project_id AND p.source_rev = r.context_rev)) \
                    OR ({answer_rev} IS NOT NULL AND {answer_rev} <> ?2))"
@@ -159,22 +159,26 @@ impl Db {
 
     pub fn requests(&self, meeting_id: &str) -> Result<Vec<Request>> {
         self.with(|c| {
-            let mut st = c.prepare(&format!("SELECT {REQUEST_COLS} FROM requests WHERE meeting_id=?1 ORDER BY created_at, id"))?;
+            let mut st = c.prepare(&format!("SELECT {REQUEST_COLS} FROM live_requests WHERE meeting_id=?1 ORDER BY created_at, id"))?;
             let rows = st.query_map([meeting_id], request_row)?;
             rows.collect()
         })
     }
 
-    /// Latest requests shown in the menu bar: neither asides nor requests from a confidential
-    /// meeting.
-    pub(crate) fn recent_requests(&self, limit: i64) -> Result<Vec<Request>> {
+    /// Requests of the list across meetings (menu bar, « Recherche »), latest first: no aside,
+    /// nothing of a confidential meeting or asked from a confidential project. `project_id`: its
+    /// questions and those of its meetings. `before`: only those after that request in the list.
+    pub(crate) fn recent_requests(&self, limit: i64, project_id: Option<i64>, before: Option<&str>) -> Result<Vec<Request>> {
         self.with(|c| {
             let mut st = c.prepare(&format!(
-                "SELECT {REQUEST_COLS} FROM requests WHERE origin <> 'hotkey' \
-                 AND (meeting_id IS NULL OR meeting_id NOT IN (SELECT id FROM meetings WHERE confidential = 1)) \
+                "SELECT {REQUEST_COLS} FROM live_requests WHERE origin <> 'hotkey' \
+                 AND (meeting_id IS NULL OR meeting_id NOT IN (SELECT id FROM live_meetings WHERE confidential = 1)) \
+                 AND (project_id IS NULL OR project_id NOT IN (SELECT id FROM projects WHERE confidential = 1)) \
+                 AND (?2 IS NULL OR project_id = ?2 OR meeting_id IN (SELECT id FROM live_meetings WHERE project_id = ?2)) \
+                 AND (?3 IS NULL OR (created_at, rowid) < (SELECT created_at, rowid FROM live_requests WHERE id = ?3)) \
                  ORDER BY created_at DESC, rowid DESC LIMIT ?1"
             ))?;
-            let rows = st.query_map([limit], request_row)?;
+            let rows = st.query_map(params![limit, project_id, before], request_row)?;
             rows.collect()
         })
     }
@@ -184,7 +188,7 @@ impl Db {
         self.with(|c| {
             c.query_row(
                 &format!(
-                    "SELECT {REQUEST_COLS} FROM requests WHERE status IN ('queued','running') \
+                    "SELECT {REQUEST_COLS} FROM live_requests WHERE status IN ('queued','running') \
                      AND (?1 IS NULL OR meeting_id=?1) AND intent <> 'cancel' \
                      ORDER BY created_at DESC, rowid DESC LIMIT 1"
                 ),
@@ -196,6 +200,6 @@ impl Db {
     }
 
     pub fn count_active_requests(&self) -> Result<i64> {
-        self.with(|c| c.query_row("SELECT COUNT(*) FROM requests WHERE status IN ('queued','running')", [], |r| r.get(0)))
+        self.with(|c| c.query_row("SELECT COUNT(*) FROM live_requests WHERE status IN ('queued','running')", [], |r| r.get(0)))
     }
 }

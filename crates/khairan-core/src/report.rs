@@ -309,6 +309,40 @@ pub(crate) struct ReportJson {
     /// The moments behind its decisions and actions: suggested extracts.
     #[serde(deserialize_with = "lenient_list")]
     pub moments: Vec<MomentJson>,
+    /// Which of the points to raise, by their number in the request, were covered (#1098).
+    #[serde(deserialize_with = "lenient_list")]
+    pub agenda: Vec<AgendaJson>,
+}
+
+/// The state of one point to raise, as a summary's block gives it.
+#[derive(Debug, Deserialize)]
+pub(crate) struct AgendaJson {
+    pub n: u64,
+    pub covered: bool,
+    /// Time of the passage (`mm:ss`), when there is one.
+    #[serde(default)]
+    pub at: Option<String>,
+}
+
+/// What a block says of each of the `points` (their lines, in the order of the request): the first
+/// answer for its number, anchored in the transcript `lines`; `None` without one.
+fn point_states<'a>(
+    agenda: &[AgendaJson],
+    points: &[i64],
+    lines: &[crate::prompts::TranscriptLine],
+) -> Vec<(i64, Option<&'a str>, Option<f64>)> {
+    points
+        .iter()
+        .zip(1..)
+        .map(|(&id, n)| match agenda.iter().find(|a| a.n == n) {
+            Some(a) if a.covered => {
+                let at = a.at.as_deref().and_then(|at| crate::inbound::anchor::line_at(lines, at));
+                (id, Some("covered"), at.map(|i| lines[i].t0))
+            }
+            Some(_) => (id, Some("not_covered"), None),
+            None => (id, None, None),
+        })
+        .collect()
 }
 
 /// Most decisions, actions, replaced decisions and drafts of a summary saved: the first ones.
@@ -389,6 +423,9 @@ impl ReportJson {
             m.title = single_line(&m.title, MAX_MOMENT_CHARS);
         }
         self.moments.retain(|m| !m.title.is_empty());
+        for a in &mut self.agenda {
+            a.at = line(a.at.as_deref(), MAX_TIME_CHARS);
+        }
         self
     }
 }
@@ -469,7 +506,13 @@ pub(crate) fn owner_name(owner: &str) -> Option<String> {
 /// `compte-rendu` describes it). The local model's decoding is constrained to it, so its block
 /// parses unless its token limit cuts it (`local_summary::with_block` then reads the Markdown);
 /// the other agents follow the procedure's example.
+#[cfg(test)]
 pub(crate) fn summary_schema() -> serde_json::Value {
+    summary_schema_for(0)
+}
+
+/// [`summary_schema`] of a meeting with `points` points to raise: their states come with it.
+pub(crate) fn summary_schema_for(points: usize) -> serde_json::Value {
     // No backtick in any text, so no fence inside the block. llama.cpp turns the pattern into the
     // string's grammar as it is, so it also leaves out the quote and the backslash (with them the
     // string never ends for the grammar, and the model writes past the object) and every control
@@ -479,7 +522,7 @@ pub(crate) fn summary_schema() -> serde_json::Value {
     let nullable = || serde_json::json!({ "anyOf": [text(), { "type": "null" }] });
     let object = |props: serde_json::Value, required: &[&str]| serde_json::json!({ "type": "object", "properties": props, "required": required, "additionalProperties": false });
     let list = |items: serde_json::Value| serde_json::json!({ "type": "array", "items": items });
-    object(
+    let mut schema = object(
         serde_json::json!({
             "decisions": list(text()),
             "actions": list(object(
@@ -502,7 +545,23 @@ pub(crate) fn summary_schema() -> serde_json::Value {
             },
         }),
         &["decisions", "actions", "replaces", "speakers", "drafts", "topics"],
-    )
+    );
+    // One short item per point, only when there are points. Keys are written in the order of
+    // their names: it comes early, so a block cut by the token limit does not lose it.
+    if points > 0 {
+        schema["properties"]["agenda"] = serde_json::json!({
+            "type": "array",
+            "maxItems": points,
+            "items": object(
+                serde_json::json!({ "n": { "type": "integer" }, "covered": { "type": "boolean" }, "at": text() }),
+                &["n", "covered", "at"],
+            ),
+        });
+        if let Some(required) = schema["required"].as_array_mut() {
+            required.push("agenda".into());
+        }
+    }
+    schema
 }
 
 /// The chapters of a summary: its topics anchored in the transcript `lines` it was written from
@@ -645,6 +704,33 @@ pub(crate) fn remove_section(md: &str, heading_prefix: &str) -> String {
         }
     }
     out.join("\n").trim().to_string()
+}
+
+/// `md` with the body of its `## <heading_prefix…>` section (see [`heading_is`]) replaced by
+/// `body`; `None` when it has no such section.
+pub(crate) fn replace_section_body(md: &str, heading_prefix: &str, body: &str) -> Option<String> {
+    let mut out = String::new();
+    // 0: before the section, 1: inside, 2: after.
+    let mut state = 0;
+    for line in md.lines() {
+        let t = line.trim_start();
+        let heading = t.starts_with("## ") || t.starts_with("# ");
+        if state == 1 {
+            if !heading {
+                continue;
+            }
+            out.push('\n');
+            state = 2;
+        }
+        out.push_str(line);
+        out.push('\n');
+        if state == 0 && t.starts_with("## ") && heading_is(t.trim_start_matches('#').trim(), heading_prefix) {
+            out.push_str(body.trim_end());
+            out.push('\n');
+            state = 1;
+        }
+    }
+    (state != 0).then_some(out)
 }
 
 fn bullets(body: &str) -> Vec<String> {
@@ -866,7 +952,11 @@ pub(crate) fn report_at(inner: &Inner, m: &Meeting) -> Result<Option<String>> {
     // Retranscription and diarization still running: an automatic summary follows, at the
     // earliest at this time.
     if inner.settings().report.auto_summary
-        && inner.db.has_job(JobKind::Diarize, &m.id, &["pending", "running"])?
+        && inner
+            .db
+            .pending_jobs()?
+            .iter()
+            .any(|j| j.kind == JobKind::Diarize && j.meeting_id.as_deref() == Some(m.id.as_str()) && !crate::jobs::left_on_request(j))
         && !inner.db.summary_asked(&m.id)?
     {
         return scheduled_start(inner, m);
@@ -1129,9 +1219,11 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
     // The summary's title is dated in the language the summary is written in.
     let date = meeting_date(meeting, &ctx.lang);
     let prompt = crate::prompts::report(meeting, &date, &transcript, &notes, &requests, &ctx);
+    // The lines the request numbers: the answer names them by number.
+    let points: Vec<i64> = crate::points::of(&notes, meeting).iter().take(crate::points::MAX_POINTS).map(|p| p.note.id).collect();
     let call = AgentCall {
         project_rev,
-        json_schema: Some(crate::agents::JsonOutput { schema: summary_schema(), only: false }),
+        json_schema: Some(crate::agents::JsonOutput { schema: summary_schema_for(points.len()), only: false }),
         // The request only goes to the agent it was prepared for.
         agent: Some(origin.agent.clone()),
         // Confidential: the local AI only, and the summary is saved under that scope (D-001).
@@ -1223,6 +1315,7 @@ async fn write(inner: &Inner, meeting: &Meeting, limit: Option<&RunOrigin>, supe
             action_sources: &action_sources,
         })
         .map_err(|e| SourcesChanged::with_origin(e, origin.clone()))?;
+    inner.db.set_summary_points(&point_states(&parsed.agenda, &points, &lines))?;
     for (label, name) in proposed_names(&speakers, &parsed.speakers) {
         inner.db.upsert_speaker(meeting_id, label, Some(&name))?;
     }

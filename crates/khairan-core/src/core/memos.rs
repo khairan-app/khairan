@@ -8,7 +8,10 @@ use crate::db::memos::{MemoChange, NewMemo};
 use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
-use crate::model::{Memo, MemoCursor, MemoDeletion, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage, MemosDeletion, MemosMove};
+use crate::model::{
+    MeetingNoteCursor, MeetingNotesPage, Memo, MemoCursor, MemoDeletion, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage,
+    MemoVersion, MemoVersionReason, MemoVersionText, MemosDeletion, MemosMove,
+};
 use anyhow::{Result, anyhow, bail};
 
 /// Days a deleted note stays in the trash before maintenance removes it permanently (#1169, D-018).
@@ -32,6 +35,8 @@ pub struct MemoInput {
     /// `Some(None)`: no project.
     pub project_id: Option<Option<i64>>,
     pub confidential: Option<bool>,
+    /// What the new `body` is, when it is not the user typing (#1168); nothing when creating.
+    pub replacing: MemoVersionReason,
 }
 
 /// A change made on an older revision of a note than the stored one (`baseRevision`, #1152): another
@@ -75,7 +80,7 @@ fn checked_title(title: &str) -> Result<String> {
     checked_line("titre de la note", title, MAX_TITLE_CHARS)
 }
 
-fn checked_body(body: &str) -> Result<String> {
+pub(crate) fn checked_body(body: &str) -> Result<String> {
     checked_block("texte de la note", body, Max::Bytes(MAX_BODY_BYTES))
 }
 
@@ -257,6 +262,8 @@ impl Core {
             folder_id: None,
             confidential: input.confidential,
             base_revision,
+            keep_date: false,
+            replacing: input.replacing,
         };
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
         // The runs about the notes it made confidential stop now (their jobs went with the change).
@@ -298,7 +305,7 @@ impl Core {
     }
 
     /// Moves a note to the 30-day trash (#1169, D-018), cancels its jobs, drops waiting AI
-    /// proposals and stops its runs. A blank note (no title, no body text, no attachments: an
+    /// proposals and stops its runs. A blank note (no title, no body text, no attachments, no version: an
     /// empty note left by the editor) is removed at once instead of cluttering the trash, and its
     /// earlier text leaves backups within a minute.
     ///
@@ -434,6 +441,24 @@ impl Core {
         self.inner.db.list_memos(&MemoFilter { limit: Some(limit), ..filter.clone() })
     }
 
+    /// The notes taken in meetings for the « Notes » list (#1297): a page of one row per meeting
+    /// whose notepad holds text, those after `after`, `limit` of them (50 by default, between 1 and
+    /// 200). Of `filter`, the query, the project, `sort`, the folder and the tag are read. What is
+    /// typed during an aside is left out and a confidential meeting gives no text.
+    ///
+    /// # Errors
+    ///
+    /// When the database cannot be read.
+    pub fn list_meeting_notes(
+        &self,
+        filter: &MemoFilter,
+        after: Option<MeetingNoteCursor>,
+        limit: Option<i64>,
+    ) -> Result<MeetingNotesPage> {
+        let limit = limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
+        self.inner.db.meeting_notes_page(filter, after.as_ref(), usize::try_from(limit)?)
+    }
+
     /// A page of note summaries (no body), confidential ones included (the user's own list):
     /// most recently changed first, `limit` of them (50 by default, between 1 and 200), with the
     /// `after` of the next page when there is one. A ranked search (`ranked` and `query`) gives
@@ -499,6 +524,17 @@ impl Core {
         crate::export::memo_markdown(&self.inner.db, id, self.inner.lang())
     }
 
+    /// The body of note `id` for a formatted copy or a print (#1175): `body`, the text on screen,
+    /// with its references read as the export reads them (`export::memo_copy_body`). Reads only.
+    ///
+    /// # Errors
+    ///
+    /// « note introuvable » for an unknown id, and a body over the note's size limit.
+    pub fn render_memo_copy(&self, id: i64, body: &str) -> Result<String> {
+        let memo = self.memo(id)?;
+        crate::export::memo_copy_body(&self.inner.db, &memo, &checked_body(body)?, self.inner.lang())
+    }
+
     /// Queues an AI rewrite of note `id` on request (#1084): fixes punctuation and obvious
     /// transcription errors without modifying the note until accepted. Confidential notes are
     /// rewritten by the local AI only (D-016); public notes use the `quick` tier (or the local AI
@@ -547,6 +583,38 @@ impl Core {
             self.emit_memo(id, MemoChangeKind::Meta, None, false);
         }
         self.memo(id)
+    }
+
+    /// The earlier texts of note `id` (#1168), newest first, without their text.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note.
+    pub fn memo_versions(&self, id: i64) -> Result<Vec<MemoVersion>> {
+        self.inner.db.memo_versions(id)
+    }
+
+    /// The version `version` of note `id`, with its text.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note and a version it does not have (any more).
+    pub fn memo_version(&self, id: i64, version: i64) -> Result<MemoVersionText> {
+        self.inner.db.memo_version(id, version)
+    }
+
+    /// Deletes the history of note `id`, whose text stays; the backups that hold it are replaced
+    /// within a minute (#1162). Returns how many versions it had.
+    ///
+    /// # Errors
+    ///
+    /// Refused for an unknown or trashed note.
+    pub fn delete_memo_versions(&self, id: i64) -> Result<u64> {
+        let n = self.inner.db.delete_memo_versions(id)?;
+        if n > 0 {
+            crate::maintenance::backups_outdated(&self.inner.db);
+        }
+        Ok(u64::try_from(n)?)
     }
 
     /// Queues a ✨ agent assist job on public note `id` (#1101, D-017): edit (fix, clarify,

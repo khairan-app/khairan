@@ -91,19 +91,57 @@ jobs:
           cargo build --locked -p khairan-llm --bin khairan-llm-runner
           scripts/check-no-network.sh --self-test
           scripts/check-no-network.sh target/debug/khairan-llm-runner
+      # One at a time: side by side, the tests time each other's work and disk writes too.
       - name: Search performance (500 meetings)
-        run: cargo test -p khairan-core --release --locked --test perf -- --ignored
-      - name: e2e tests (mock + real via steno serve)
+        run: cargo test -p khairan-core --release --locked --test perf -- --ignored --test-threads=1
+      # The `maquette` project, which needs no Rust, has jobs of its own (below).
+      - name: e2e tests (real core via khairan serve)
         working-directory: app/ui
-        # The UI (npm run build) and target/debug/steno (cargo test) are already built above:
+        # The UI (npm run build) and target/debug/khairan (cargo test) are already built above:
         # call Playwright directly instead of `npm run test:e2e`, which would build both again.
-        run: npx playwright install --with-deps chromium && npx playwright test --project=maquette --project=reel
+        # No `--with-deps`: see the `maquette` job.
+        run: npx playwright install chromium && npx playwright test --project=reel
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: rapport-playwright
           # The CI reporter is `line` (no HTML report): failure screenshots and error contexts
           # are written to test-results.
+          path: app/ui/test-results
+          retention-days: 7
+
+  # The browser tests against the fake backend (Playwright project `maquette`), in parts that run
+  # side by side: they need Node, the UI build and Chromium, neither Rust nor a sound server.
+  # No apt: the runner image already has Chromium's system libraries and fonts, and
+  # `playwright install --with-deps` would wait for Ubuntu's package mirrors, which have taken
+  # up to half an hour. A new part is a new entry in `shard` and the new total in `--shard`.
+  maquette:
+    name: Tests (mock UI in the browser, part ${{ matrix.shard }} of 3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The newest 26.x, not the one cached on the runner: security releases apply at once.
+          node-version: 26
+          check-latest: true
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+      - name: UI (dependencies, build)
+        working-directory: app/ui
+        run: npm ci && npm run build
+      - name: e2e tests (mock backend)
+        working-directory: app/ui
+        run: npx playwright install chromium && npx playwright test --project=maquette --shard=${{ matrix.shard }}/3
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rapport-playwright-maquette-${{ matrix.shard }}
           path: app/ui/test-results
           retention-days: 7
 
@@ -723,7 +761,7 @@ jobs:
   ci-ok:
     name: CI
     if: always()
-    needs: [linux, lint, msrv, deb, changes, macos, windows, windows-installer, install]
+    needs: [linux, maquette, lint, msrv, deb, changes, macos, windows, windows-installer, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

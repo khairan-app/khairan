@@ -26,7 +26,7 @@ vi.mock('../api', () => ({
     {},
     {
       get: (_, k: string) =>
-        k in mocks && k !== 'handlers' && k !== 'confirm' ? mocks[k as 'search'] : async () => (k === 'getSettings' ? {} : k === 'projectBrief' || k === 'liveState' ? null : []),
+        k in mocks && k !== 'handlers' && k !== 'confirm' ? mocks[k as 'search'] : async () => (k === 'getSettings' ? {} : k === 'projectBrief' || k === 'liveState' || k === 'getDayNoteAround' ? null : []),
     },
   ),
   onEvent: (name: string, f: (p: unknown) => void) => {
@@ -113,7 +113,7 @@ describe('Search page', () => {
 describe('Project deletion dialog', () => {
   const project = { id: 7, name: 'Synthetic Nova', context: '', template: null, archived: false, created_at: '2026-11-01T09:00:00Z', updated_at: null, files: [], doc_chars: 0, doc_limit: 100_000, status: null, status_job: null, check_job: null } as unknown as ProjectDetail;
   async function deleteFromMenu(item: string) {
-    router.route = { path: '/projects/7', parts: ['projects', '7'], query: {} };
+    router.route = { path: '/projects/7', parts: ['projects', '7'], query: { tab: 'notes' } };
     components.push(mount(ProjectPage, { target, props: { id: 7 } }));
     await settle();
     target.querySelector<HTMLButtonElement>('button[title="Actions du projet"]')!.click();
@@ -131,7 +131,7 @@ describe('Project deletion dialog', () => {
     mocks.listMemoSummaries.mockResolvedValue(page([memo(1, 'Pistes export'), memo(2, 'Point individuel')]));
     await deleteFromMenu('Supprimer le projet et ses réunions…');
     const asked = mocks.confirm.mock.calls[0][0] as { message: string };
-    expect(asked.message).toContain('notes de réunion');
+    expect(asked.message).toContain('Sa réunion ira dans la corbeille pendant 30 jours');
     expect(asked.message).toContain('Ses 2 notes restent dans Khairan, sans projet.');
   });
 
@@ -140,7 +140,7 @@ describe('Project deletion dialog', () => {
     await deleteFromMenu('Supprimer le projet');
     const asked = mocks.confirm.mock.calls[0][0] as { message: string };
     expect(asked.message).toContain('Ses 130 notes restent dans Khairan, sans projet.');
-    expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('130');
+    expect(target.querySelector('#psec-notes .cnt')?.textContent).toBe('130');
   });
 
   it('says nothing of notes when the project has none', async () => {
@@ -211,7 +211,7 @@ describe('« Nouvelle note » from a project', () => {
     await settle();
     const select = target.querySelector<HTMLSelectElement>('select[data-memo-project]')!;
     const value = select.value;
-    const title = target.querySelector<HTMLInputElement>('input[data-memo-title]')!;
+    const title = target.querySelector<HTMLTextAreaElement>('textarea[data-memo-title]')!;
     title.value = 'Idée';
     title.dispatchEvent(new Event('input', { bubbles: true }));
     await settle();

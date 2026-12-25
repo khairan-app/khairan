@@ -4,6 +4,7 @@ import type { Meeting, MeetingSummary, Upcoming, UpcomingEvent } from '../types'
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
 import { toasts } from '../ui.svelte';
+import { closeContextMenu, contextMenu } from '../contextMenu.svelte';
 import Meetings from '../../routes/Meetings.svelte';
 
 const mocks = vi.hoisted(() => ({ listMeetings: vi.fn(), upcoming: vi.fn() }));
@@ -78,6 +79,7 @@ beforeEach(() => {
   // Two planned meetings and three calendar events, given out of order on purpose.
   upcoming = {
     planned: [planned('p2', 'Atelier Hirondelle', at(5 * HOUR)), planned('p1', 'Daily Cygne', at(1 * HOUR))],
+    with_notes: ['p1'],
     events: [
       event('e3', 'Point client Brindille', at(30 * HOUR)),
       event('e1', 'Revue Nova', at(3 * HOUR), 2),
@@ -107,6 +109,18 @@ describe('« À venir », compact', () => {
     expect(section()!.querySelector('.mitem.event button')?.textContent?.trim()).toBe('Préparer');
     expect(button('Voir les 2 autres')).toBeTruthy();
     expect(section()?.getAttribute('aria-label')).toBe('À venir');
+  });
+
+  it('right-click on a planned meeting offers its actions, without « Sélectionner »', async () => {
+    await show();
+    const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 20, clientY: 20 });
+    section()!.querySelector('a.mitem.planned')!.dispatchEvent(e);
+    expect(e.defaultPrevented).toBe(true);
+    expect(contextMenu.current?.label).toContain('Daily Cygne');
+    expect(contextMenu.current?.items.map((i) => i.label)).toEqual([
+      'Ouvrir', 'Renommer…', 'Changer de projet…', 'Étiquettes…', 'Marquer confidentielle', 'Supprimer',
+    ]);
+    closeContextMenu();
   });
 
   it('expands to every item, then back to three', async () => {
@@ -173,10 +187,18 @@ describe('« À venir », compact', () => {
   });
 
   it('keeps the empty message', async () => {
-    upcoming = { planned: [], events: [], calendar: 'granted' };
+    upcoming = { planned: [], with_notes: [], events: [], calendar: 'granted' };
     await show();
 
     expect(section()?.textContent).toContain('Aucune réunion à venir.');
     expect(rows()).toEqual([]);
+  });
+
+  it('says which planned meetings have notes (#1173)', async () => {
+    await show();
+    const row = (title: string) => [...target.querySelectorAll('.upcoming .mitem')].find((e) => e.textContent?.includes(title));
+    expect(row('Daily Cygne')?.textContent).toContain('Notes');
+    toggle();
+    expect(row('Atelier Hirondelle')?.textContent ?? '').not.toContain('Notes');
   });
 });

@@ -17,9 +17,14 @@
   import { clockDuration, relDay } from '../lib/format';
   import { toastError } from '../lib/ui.svelte';
   import { SidebarController, readCollapsed, writeCollapsed, type SidebarState } from '../lib/sidebar';
+  import { scrollEdges } from '../lib/scrollEdges';
   import Logo from '../lib/Logo.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import CommandPalette from '../lib/components/CommandPalette.svelte';
+  import BulkTagDialog from '../lib/components/BulkTagDialog.svelte';
+  import { openContextMenu } from '../lib/contextMenu.svelte';
+  import { meetingDialogs, meetingMenu } from '../lib/meetingActions.svelte';
+  import { memoMenu } from '../lib/memoActions';
   import ShareDialog from '../lib/components/ShareDialog.svelte';
   import ImportDialog from '../lib/components/ImportDialog.svelte';
   import ProjectImportDialog from '../lib/components/ProjectImportDialog.svelte';
@@ -34,6 +39,7 @@
   import TranscriptImportDialog from '../lib/components/TranscriptImportDialog.svelte';
   import TranscriptBatchDialog from '../lib/components/TranscriptBatchDialog.svelte';
   import MemoImportDialog from '../lib/components/MemoImportDialog.svelte';
+  import MemoSyncDialog from '../lib/components/MemoSyncDialog.svelte';
   import FolderTree from '../lib/components/FolderTree.svelte';
   import { isGranolaExportPath, isTranscriptPath, openBatchPath, openTranscriptPath } from '../lib/transcriptImport.svelte';
   import Today from './Today.svelte';
@@ -99,6 +105,8 @@
   }
 
   let navEl: HTMLElement | undefined = $state();
+  /** The scrolling list of the sidebar (its height is what the call card and the foot leave over). */
+  let listEl: HTMLElement | undefined = $state();
   let sideBtn: HTMLButtonElement | undefined = $state();
 
   // One toggle button for both modes: it keeps the focus when its label changes. A focused element
@@ -117,9 +125,10 @@
 
   // The overlay closes when the focus or the pointer goes to the content (it would hide what is
   // focused or clicked under it, WCAG 2.4.11). A null `relatedTarget` (another app, the window
-  // losing focus) keeps it open.
+  // losing focus) keeps it open, and so does the right-click menu of one of its rows.
   function onnavfocusout(e: FocusEvent) {
     const to = e.relatedTarget;
+    if (to instanceof Element && to.closest('[data-context-menu]')) return;
     if (overlayOpen && to instanceof Node && !navEl?.contains(to)) ctl.dismiss();
   }
   function oncontentpointerdown() {
@@ -147,6 +156,26 @@
     ctl.dismiss();
   });
 
+  // The settings section in use is in view when the screen opens, and again when the sidebar changes
+  // size: the call card above the list comes once the state is read, and the list then gets shorter
+  // (issue #1255).
+  function revealSettingsSection() {
+    if (section !== 'settings') return;
+    // Optional call: jsdom has no `scrollIntoView`.
+    listEl?.querySelector('.sub .subitem.active')?.scrollIntoView?.({ block: 'nearest' });
+  }
+  $effect(() => {
+    void section;
+    void settingsSection;
+    void tick().then(revealSettingsSection);
+  });
+  $effect(() => {
+    if (!listEl) return;
+    const observer = new ResizeObserver(revealSettingsSection);
+    observer.observe(listEl);
+    return () => observer.disconnect();
+  });
+
   // ---- Palette de commandes ----
   let paletteOpen = $state(false);
   function openPalette() {
@@ -156,7 +185,8 @@
 
 
   const section = $derived(router.route.parts[0] ?? 'today');
-  const currentMeeting = $derived(section === 'meetings' ? router.route.parts[1] : undefined);
+  // `trash` is the meetings' trash, not a meeting.
+  const currentMeeting = $derived(section === 'meetings' && router.route.parts[1] !== 'trash' ? router.route.parts[1] : undefined);
   const currentNote = $derived(section === 'notes' ? router.route.parts[1] : undefined);
   const recentItems = $derived(mergeRecents(recent.list, recents.memos));
   const settingsSection = $derived(router.route.query.section ?? 'agent');
@@ -210,6 +240,21 @@
     shownSection = next;
   });
 
+  // ---- Skip links (#1262): past the sidebar, and on the list screens past the list ----
+  let mainEl: HTMLElement | undefined = $state();
+  const detailOpen = $derived(['meetings', 'notes', 'projects'].includes(section) && !!router.route.parts[1]);
+  /** Moves the focus, not the address (the app routes with the hash). The target is focusable only
+   *  while it has the focus: `main` focusable for good would take it on any click in the content,
+   *  and the keyboard would then no longer scroll the pane clicked. */
+  function skipTo(e: MouseEvent, target: HTMLElement | null | undefined) {
+    e.preventDefault();
+    if (!target) return;
+    ctl.dismiss();
+    target.tabIndex = -1;
+    target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+    target.focus({ preventScroll: true });
+  }
+
   function onkeydown(e: KeyboardEvent) {
     if (document.querySelector('dialog[open]')) return;
     const mod = (e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey;
@@ -261,6 +306,10 @@
     <!-- Next to the rail, above the content: the window can be dragged (and zoomed with a
          double-click) from there, the rail's own drag region being under the window buttons. -->
     <div class="rail-drag" data-tauri-drag-region></div>
+  {/if}
+  <a class="skip" href="#main" onclick={(e) => skipTo(e, mainEl)}>{t('Aller au contenu')}</a>
+  {#if detailOpen}
+    <a class="skip" href="#detail" onclick={(e) => skipTo(e, viewEl?.querySelector<HTMLElement>('.split > section:not(.listpane)'))}>{t('Aller au détail')}</a>
   {/if}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events (delegated click of the links inside, which fire it with Enter too) -->
   <nav
@@ -323,7 +372,7 @@
       </a>
     {/if}
 
-    <div class="nav scroll">
+    <div class="nav scroll" bind:this={listEl} use:scrollEdges>
       <a class="item new-note" href={href('/notes/new')} onclick={newNoteClick} aria-keyshortcuts={`${ariaMod}+N`} title={rail ? `${t('Nouvelle note')} (${modKey}N)` : `${modKey}N`}>
         <Icon name="plus" size={17} />
         <span class="grow ellipsis">{t('Nouvelle note')}</span>
@@ -370,14 +419,14 @@
             <li>
               {#if it.kind === 'meeting'}
                 {@const m = it.meeting}
-                <a class="subitem" class:active={currentMeeting === m.id} href={href(`/meetings/${m.id}`)} aria-current={currentMeeting === m.id ? 'page' : undefined}>
+                <a class="subitem" class:active={currentMeeting === m.id} href={href(`/meetings/${m.id}`)} aria-current={currentMeeting === m.id ? 'page' : undefined} oncontextmenu={(e) => openContextMenu(e, t('Actions sur « {name} »', { name: m.title ?? t('Sans titre') }), meetingMenu(m))}>
                   <span class="kind" role="img" aria-label={t('Réunion')}><Icon name="meetings" size={12} /></span>
                   <span class="grow ellipsis">{m.title ?? t('Sans titre')}</span>
                   {#if m.status === 'live'}<span class="dot live small-dot" aria-hidden="true"></span><span class="sr-only">{t('Réunion en cours')}</span>{:else}<span class="when tnum">{relDay(m.started_at)}</span>{/if}
                 </a>
               {:else}
                 {@const n = it.memo}
-                <a class="subitem" class:active={currentNote === String(n.id)} href={href(`/notes/${n.id}`)} aria-current={currentNote === String(n.id) ? 'page' : undefined}>
+                <a class="subitem" class:active={currentNote === String(n.id)} href={href(`/notes/${n.id}`)} aria-current={currentNote === String(n.id) ? 'page' : undefined} oncontextmenu={(e) => openContextMenu(e, t('Actions sur « {name} »', { name: memoListLabel(n, i18n.lang) }), memoMenu(n))}>
                   <span class="kind" role="img" aria-label={t('Note')}><Icon name="notes" size={12} /></span>
                   <span class="grow ellipsis">{memoListLabel(n, i18n.lang)}</span>
                   {#if n.confidential}<span class="kind" role="img" aria-label={t('Confidentielle')}><Icon name="lock" size={11} /></span>{/if}
@@ -408,7 +457,7 @@
     </div>
   </nav>
 
-  <main class="content" onpointerdown={oncontentpointerdown}>
+  <main class="content" id="main" bind:this={mainEl} onpointerdown={oncontentpointerdown}>
     {#key section}
       <div class="view" bind:this={viewEl}>
         {#if section === 'live'}
@@ -436,12 +485,14 @@
 </div>
 
 <CommandPalette bind:open={paletteOpen} sidebarCollapsed={collapsed} ontogglesidebar={toggle} />
+<BulkTagDialog bind:request={meetingDialogs.tagging} />
 <ShareDialog />
 <ImportDialog />
 <RecordingImportDialog />
 <TranscriptImportDialog />
 <TranscriptBatchDialog />
 <MemoImportDialog />
+<MemoSyncDialog />
 {#if recordings.dragging}
   <div class="dropzone" aria-hidden="true"><p>{t('Déposez un enregistrement audio ou vidéo, une transcription ou un export Granola, pour l’importer')}</p></div>
 {/if}
@@ -486,6 +537,25 @@
     pointer-events: none;
     z-index: -1;
   }
+
+  /* Skip links: on screen only when focused, above the sidebar (and its narrow-window overlay),
+     under the window buttons on macOS (`--rail-top`). */
+  .skip {
+    position: absolute;
+    z-index: 30;
+    top: var(--rail-top);
+    left: 8px;
+    padding: 8px 14px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow);
+    font-weight: 600;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .skip:not(:focus) { width: 1px; height: 1px; padding: 0; border: 0; overflow: hidden; clip-path: inset(50%); }
 
   /* ---------- Barre latérale ---------- */
   .side {
@@ -578,7 +648,7 @@
     border-color: rgba(255, 255, 255, 0.1);
     color: var(--side-text-2);
     font-family: var(--font);
-    font-size: 10.5px;
+    font-size: var(--fs-micro);
     height: 20px;
     padding: 0 6px;
     border-bottom-width: 1px;
@@ -604,7 +674,7 @@
   .live-card.rec { background: linear-gradient(180deg, rgba(255, 99, 105, 0.14), rgba(255, 99, 105, 0.06)); box-shadow: inset 0 0 0 1px rgba(255, 99, 105, 0.24), 0 6px 20px -8px rgba(255, 99, 105, 0.35); }
   .live-card.rec .dot.live { background: #ff6b70; }
   .live-card.rec .dot.live::after { background: #ff6b70; }
-  .lc-state { display: block; font-size: 11px; font-weight: 600; color: var(--side-text-2); letter-spacing: 0.02em; }
+  .lc-state { display: block; font-size: var(--fs-micro); font-weight: 600; color: var(--side-text-2); letter-spacing: 0.02em; }
   .live-card.rec .lc-state { color: #ffb1b4; }
   .lc-title { display: block; font-size: 13px; font-weight: 500; color: #f3f4f8; margin-top: 1px; }
   .lc-ic { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--side-accent) 16%, transparent); color: var(--side-accent); }
@@ -613,6 +683,15 @@
   .live-card.offer .lc-state { color: color-mix(in srgb, var(--side-accent) 50%, var(--side-accent-text)); }
 
   .nav { flex: 1; display: flex; flex-direction: column; gap: 2px; margin: 0 -4px; padding: 0 4px; }
+  /* Where more of the list lies beyond an edge (`use:scrollEdges` sets the attributes at run time,
+     so they are `:global`: Svelte would drop selectors it does not see in the markup), that edge fades. */
+  .nav:global([data-more-above]) { --fade-top: transparent; }
+  .nav:global([data-more-below]) { --fade-bottom: transparent; }
+  .nav:global([data-more-above]),
+  .nav:global([data-more-below]) {
+    -webkit-mask-image: linear-gradient(to bottom, var(--fade-top, #000), #000 28px, #000 calc(100% - 28px), var(--fade-bottom, #000));
+    mask-image: linear-gradient(to bottom, var(--fade-top, #000), #000 28px, #000 calc(100% - 28px), var(--fade-bottom, #000));
+  }
   .item {
     display: flex;
     align-items: center;
@@ -639,7 +718,7 @@
   .item.active :global(.icon) { opacity: 1; color: var(--side-accent); }
   .item.new-note, .item.new-note :global(.icon) { color: var(--side-accent); opacity: 1; font-weight: 600; }
   .item.new-note .kbd-hint { color: var(--side-text); }
-  .kbd-hint { font-size: 11px; color: var(--side-text); opacity: 0; transition: opacity var(--t-fast) var(--ease); font-variant-numeric: tabular-nums; }
+  .kbd-hint { font-size: var(--fs-micro); color: var(--side-text); opacity: 0; transition: opacity var(--t-fast) var(--ease); font-variant-numeric: tabular-nums; }
   .item:hover .kbd-hint { opacity: 1; }
   .item:focus-visible, .subitem:focus-visible, .collapse:focus-visible, .live-card:focus-visible, .start:focus-visible, .cmdk:focus-visible {
     outline: 2px solid var(--side-accent);
@@ -653,7 +732,7 @@
     border-radius: 9px;
     background: color-mix(in srgb, var(--side-accent) 22%, transparent);
     color: var(--side-accent-text);
-    font-size: 11px;
+    font-size: var(--fs-micro);
     font-weight: 600;
     display: grid;
     place-items: center;
@@ -661,11 +740,13 @@
   }
 
   .sub { list-style: none; margin: 2px 0 6px 19px; padding: 0 0 0 10px; border-left: 1px solid var(--side-line); }
+  /* Brought into view, the section in use stops clear of the faded edges of the list (#1255). */
+  .sub .subitem { scroll-margin-block: 32px; }
   .side-label {
     margin: 20px 10px 6px;
-    font-size: 10.5px;
+    font-size: var(--fs-micro);
     font-weight: 600;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--side-text-2);
   }
@@ -686,7 +767,7 @@
   .subitem:hover { background: var(--side-hover); color: var(--side-text); }
   .subitem.active { color: #fff; background: rgba(255, 255, 255, 0.08); }
   .kind { display: inline-flex; flex: none; color: var(--side-text-2); }
-  .when { font-size: 11px; color: var(--side-text-2); flex: none; }
+  .when { font-size: var(--fs-micro); color: var(--side-text-2); flex: none; }
 
   .foot { flex: none; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
   .upd {
@@ -778,7 +859,7 @@
   .rail .lc-ic { width: 24px; height: 24px; }
   /* Listening dot and pending requests count: small badges on the « En direct » icon. */
   .rail .item .small-dot { position: absolute; top: 7px; right: 8px; }
-  .rail .item .count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+  .rail .item .count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: var(--fs-micro); }
   .rail .foot { align-items: center; }
 
   .rail-drag { position: absolute; z-index: 2; top: 0; left: var(--rail-w); right: 0; height: var(--rail-top); }
@@ -802,6 +883,9 @@
     transition: left var(--slide) var(--ease-out), top var(--slide) var(--ease-out);
   }
   .collapsed .content { left: var(--rail-w); top: var(--rail-top); }
+  /* Focused by a skip link: the ring inside, the shell clips what is outside. */
+  .content:focus-visible { outline-offset: -2px; border-radius: 12px; }
+  .view :global(.split > section:focus-visible) { outline-offset: -2px; border-radius: 0; }
   .view { height: 100%; }
   /* Sans View Transitions : simple fondu au changement de section. */
   :global(html:not(.vt)) .view { animation: view-in 180ms var(--ease-out) both; }

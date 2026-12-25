@@ -1,29 +1,48 @@
 //! After the meeting: speaker assignment, diarization and retranscription.
 
 use super::*;
+use crate::model::Speaker;
 use tokio_util::sync::CancellationToken;
 
-/// Attribue `Eux-1`, `Eux-2`… aux segments `them` selon les tours de parole.
-/// Rapproche les intervenants de la diarisation hors ligne de ceux reconnus en direct : chaque
-/// intervenant hors ligne reprend l'étiquette « Eux-N » du direct la plus fréquente sur ses
-/// phrases (donc le nom éventuellement donné pendant la réunion) ; les autres reçoivent une
-/// étiquette nouvelle.
-pub(super) fn reconcile_with_live(segments: &[Segment], assigned: &[(i64, String)]) -> Vec<(i64, String)> {
+/// The number of an `Eux-N` label.
+fn number(label: &str) -> Option<u32> {
+    label.strip_prefix("Eux-")?.parse().ok()
+}
+
+/// Gives the voices of the diarization the labels the sentences of `channel` already have, so that
+/// names stay with their voices: each voice takes the `Eux-N` found most often on its sentences.
+/// A voice tied to none is numbered after the highest `Eux-N` of the meeting.
+///
+/// `resumed` is the highest number given before the meeting was resumed. After a resume, one voice
+/// may have a label in each part: a label the user named comes first, then the one of the earlier
+/// part, then the number of sentences; two labels that both have a name are never merged.
+pub(super) fn reconcile_with_live(
+    segments: &[Segment],
+    speakers: &[Speaker],
+    assigned: &[(i64, String)],
+    channel: &str,
+    resumed: Option<u32>,
+) -> Vec<(i64, String)> {
     let live: HashMap<i64, &str> =
-        segments.iter().filter(|s| s.channel == "them" && s.speaker.starts_with("Eux-")).map(|s| (s.id, s.speaker.as_str())).collect();
-    if live.is_empty() {
-        return assigned.to_vec();
-    }
-    // Votes : intervenant hors ligne → (étiquette du direct → nombre de phrases).
+        segments.iter().filter(|s| s.channel == channel && number(&s.speaker).is_some()).map(|s| (s.id, s.speaker.as_str())).collect();
+    // A name followed by « ? » is only a summary's proposal.
+    let named: HashSet<&str> = match resumed {
+        Some(_) => {
+            speakers.iter().filter(|s| s.display_name.as_deref().is_some_and(|n| !n.ends_with(" ?"))).map(|s| s.label.as_str()).collect()
+        }
+        None => HashSet::new(),
+    };
+    let rank = |label: &str| (named.contains(label), resumed.is_some_and(|last| number(label).is_some_and(|n| n <= last)));
+    // Votes: diarized voice → (label it already has → number of sentences).
     let mut votes: HashMap<&str, HashMap<&str, usize>> = HashMap::new();
     for (id, off) in assigned {
         if let Some(l) = live.get(id) {
             *votes.entry(off.as_str()).or_default().entry(l).or_default() += 1;
         }
     }
-    // Attribution gloutonne, les plus gros recouvrements d'abord, une étiquette par intervenant.
+    // Greedy: the best labels and largest overlaps first, one label per voice.
     let mut pairs: Vec<(&str, &str, usize)> = votes.iter().flat_map(|(o, m)| m.iter().map(move |(l, n)| (*o, *l, *n))).collect();
-    pairs.sort_by(|a, b| b.2.cmp(&a.2).then(a.0.cmp(b.0)).then(a.1.cmp(b.1)));
+    pairs.sort_by(|a, b| rank(b.1).cmp(&rank(a.1)).then(b.2.cmp(&a.2)).then(a.0.cmp(b.0)).then(a.1.cmp(b.1)));
     let mut map: HashMap<&str, String> = HashMap::new();
     let mut used: HashSet<&str> = HashSet::new();
     for (o, l, _) in pairs {
@@ -32,21 +51,39 @@ pub(super) fn reconcile_with_live(segments: &[Segment], assigned: &[(i64, String
             used.insert(l);
         }
     }
-    let mut next = live.values().filter_map(|l| l.trim_start_matches("Eux-").parse::<usize>().ok()).max().unwrap_or(0) + 1;
+    let labels = segments.iter().map(|s| s.speaker.as_str()).chain(speakers.iter().map(|s| s.label.as_str()));
+    let mut next = labels.filter_map(number).max().unwrap_or(0) + 1;
     let mut out = Vec::with_capacity(assigned.len());
     for (id, off) in assigned {
-        let label = match map.get(off.as_str()) {
-            Some(l) => l.clone(),
-            None => {
-                let l = format!("Eux-{next}");
-                next += 1;
-                map.insert(off.as_str(), l.clone());
-                l
-            }
+        let label = map.entry(off.as_str()).or_insert_with(|| {
+            let l = format!("Eux-{next}");
+            next += 1;
+            l
+        });
+        let label = match live.get(id) {
+            Some(own) if named.contains(own) && named.contains(label.as_str()) => own.to_string(),
+            _ => label.clone(),
         };
         out.push((*id, label));
     }
     out
+}
+
+/// File of a meeting's audio folder keeping the highest `Eux-N` given before its first resume.
+const BEFORE_RESUME: &str = "speakers-before-resume";
+
+pub(super) fn mark_resumed(dir: &std::path::Path, highest: u32) {
+    let path = dir.join(BEFORE_RESUME);
+    if highest > 0
+        && !path.exists()
+        && let Err(e) = std::fs::write(path, highest.to_string())
+    {
+        tracing::warn!("speakers of the first part not noted: {e}");
+    }
+}
+
+fn resumed_after(dir: &std::path::Path) -> Option<u32> {
+    std::fs::read_to_string(dir.join(BEFORE_RESUME)).ok()?.trim().parse().ok()
 }
 
 /// Assigns each segment of `channel` to a diarization turn: `them` for a call, `me` for an
@@ -145,7 +182,6 @@ pub(crate) async fn retranscribe(inner: &Inner, meeting_id: &str, superseded: &C
 
 pub(crate) async fn diarize(inner: &Inner, meeting_id: &str, superseded: &CancellationToken) -> Result<()> {
     let meeting = inner.db.get_meeting(meeting_id)?.context("réunion introuvable")?;
-    let channel = if meeting.in_person() { "me" } else { "them" };
     let wav = crate::paths::meeting_subdir(&crate::paths::cache_dir(), meeting_id).map(|d| d.join(diarize_file(&meeting)));
     if !wav.as_deref().is_some_and(recording::has_readable_wav) {
         bail!("pas d'audio conservé pour cette réunion");
@@ -161,10 +197,24 @@ pub(crate) async fn diarize(inner: &Inner, meeting_id: &str, superseded: &Cancel
     if superseded.is_cancelled() {
         return Ok(());
     }
+    label_speakers(inner, &meeting, &turns)
+}
+
+/// Writes the speakers the diarization told apart on the meeting's sentences.
+pub(super) fn label_speakers(inner: &Inner, meeting: &Meeting, turns: &[Turn]) -> Result<()> {
+    let meeting_id = meeting.id.as_str();
+    let channel = if meeting.in_person() { "me" } else { "them" };
     let segs = inner.db.segments(meeting_id, true, true)?;
-    let assigned = reconcile_with_live(&segs, &assign_speakers_on(&segs, &turns, channel));
+    let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), meeting_id).context("identifiant de réunion invalide")?;
+    // Resumed after its recording was deleted: what comes before has no sound and keeps its labels.
+    let from = recording::recorded_from(&dir);
+    let (heard, silent): (Vec<Segment>, Vec<Segment>) = segs.iter().cloned().partition(|s| s.t0.unwrap_or(0.0) >= from);
+    let turns = assign_speakers_on(&heard, turns, channel);
+    let assigned = reconcile_with_live(&segs, &inner.db.speakers(meeting_id)?, &turns, channel, resumed_after(&dir));
     let distinct: HashSet<&String> = assigned.iter().map(|(_, l)| l).collect();
-    if distinct.len() < 2 {
+    // The voices known from before count too: a single new one still gets its number.
+    let earlier = silent.iter().filter(|s| s.channel == channel && number(&s.speaker).is_some()).map(|s| &s.speaker);
+    if distinct.is_empty() || distinct.iter().copied().chain(earlier).collect::<HashSet<_>>().len() < 2 {
         return Ok(()); // un seul interlocuteur : on garde « Eux »
     }
     for (id, label) in &assigned {

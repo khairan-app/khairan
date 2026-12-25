@@ -59,7 +59,7 @@ pub struct UnknownCorrelationMode(String);
 
 impl fmt::Display for UnknownCorrelationMode {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "mode de corrélation inconnu : {}", self.0)
+        write!(f, "mode inconnu de vérification avec le code et les outils : {}", self.0)
     }
 }
 
@@ -111,6 +111,10 @@ text_enum! {
         RewriteMemo = "rewrite_memo",
         /// Asks the user's agent to edit, link or extract actions from a public note (#1101, D-017).
         AssistMemo = "assist_memo",
+        /// Translates a meeting's summary into another language on request (#1028, D-024).
+        TranslateReport = "translate_report",
+        /// Translates a meeting's transcript into another language on request (#1028, D-026).
+        TranslateTranscript = "translate_transcript",
     }
 }
 
@@ -127,7 +131,9 @@ impl JobKind {
             | JobKind::Control
             | JobKind::Export
             | JobKind::RewriteMemo
-            | JobKind::AssistMemo => false,
+            | JobKind::AssistMemo
+            | JobKind::TranslateReport
+            | JobKind::TranslateTranscript => false,
         }
     }
 
@@ -141,17 +147,21 @@ impl JobKind {
             | JobKind::Diarize
             | JobKind::Control
             | JobKind::RewriteMemo
-            | JobKind::AssistMemo => false,
+            | JobKind::AssistMemo
+            // Who translates is decided when the job runs (and, for a transcript, before each
+            // request); a remote run under way is withdrawn with its meeting (`RunScope`).
+            | JobKind::TranslateReport
+            | JobKind::TranslateTranscript => false,
         }
     }
 
-    /// Work the local AI may do (D-001, D-007, D-016): meeting summaries and rewriting a note on
-    /// request, nothing else. A run for any other kind of job, or for no job, never reaches it,
+    /// Work the local AI may do (D-001, D-007, D-016, D-024): meeting summaries, their
+    /// translation, their transcript's and rewriting a note on request, nothing else. A run for any other kind of job, or for no job, never reaches it,
     /// whatever the settings choose: questions, correlations, action checks, project statuses and
     /// note ✨ assists stay with the cloud agents.
     pub(crate) const fn runs_on_the_local_ai(self) -> bool {
         match self {
-            JobKind::Report | JobKind::RewriteMemo => true,
+            JobKind::Report | JobKind::RewriteMemo | JobKind::TranslateReport | JobKind::TranslateTranscript => true,
             JobKind::Request
             | JobKind::Correlate
             | JobKind::CheckActions
@@ -176,7 +186,9 @@ impl JobKind {
             | JobKind::Control
             | JobKind::Export
             | JobKind::RewriteMemo
-            | JobKind::AssistMemo => false,
+            | JobKind::AssistMemo
+            | JobKind::TranslateReport
+            | JobKind::TranslateTranscript => false,
         }
     }
 }
@@ -225,7 +237,9 @@ mod tests {
                 "control",
                 "export",
                 "rewrite_memo",
-                "assist_memo"
+                "assist_memo",
+                "translate_report",
+                "translate_transcript"
             ]
         );
     }
@@ -252,7 +266,7 @@ mod tests {
             assert_eq!(CorrelationMode::parse(text), None, "{text:?}");
             assert_eq!(
                 from_value::<CorrelationMode>(json!(text)).unwrap_err().to_string(),
-                format!("mode de corrélation inconnu : {text}")
+                format!("mode inconnu de vérification avec le code et les outils : {text}")
             );
         }
         assert_eq!(CheckStatus::parse("uncertain"), None);
@@ -263,6 +277,6 @@ mod tests {
     #[test]
     fn only_summaries_run_on_the_local_ai() {
         let local: Vec<JobKind> = JobKind::ALL.into_iter().filter(|k| k.runs_on_the_local_ai()).collect();
-        assert_eq!(local, [JobKind::Report, JobKind::RewriteMemo]);
+        assert_eq!(local, [JobKind::Report, JobKind::RewriteMemo, JobKind::TranslateReport, JobKind::TranslateTranscript]);
     }
 }

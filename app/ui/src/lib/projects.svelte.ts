@@ -15,6 +15,15 @@ export async function loadProjects(): Promise<void> {
   }
 }
 
+/**
+ * The projects, for a window that copies the list when it opens: read now if there is none yet
+ * (right after the start, or when the last read failed).
+ */
+export async function projectsReady(): Promise<ProjectSummary[]> {
+  if (!projects.list.length) await loadProjects();
+  return projects.list;
+}
+
 let started = false;
 export function initProjects(): void {
   if (started) return;

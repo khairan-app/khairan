@@ -6,3 +6,5 @@
 "NSMicrophoneUsageDescription" = "Khairan transcrit votre voix pendant vos réunions (Teams, Zoom, Slack, Google Meet…), entièrement sur ce Mac.";
 "NSAudioCaptureUsageDescription" = "Khairan transcrit le son de vos réunions (les autres participants), entièrement sur ce Mac.";
 "NSAppleEventsUsageDescription" = "Khairan lit le titre de la réunion en cours dans votre application d’appel.";
+"NSLocalNetworkUsageDescription" = "Khairan échange vos notes et vos réunions avec vos autres appareils, directement sur votre réseau, si vous activez la synchronisation.";
+"NSFileProviderDomainUsageDescription" = "Khairan ne lit et n’écrit que dans le dossier que vous choisissez dans votre espace en ligne, pour synchroniser vos notes et vos réunions.";

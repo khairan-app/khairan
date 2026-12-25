@@ -10,6 +10,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import DiskReadWarning from '../../lib/components/DiskReadWarning.svelte';
   import { t } from '../../lib/i18n.svelte';
+  import FieldError from './FieldError.svelte';
 
   let {
     tier = $bindable(),
@@ -128,7 +129,7 @@
         <span class="sub small faint" id="{id}-model">{t('Choisi dans « IA locale » ci-dessous.')}</span>
       {:else if listed}
         <select id="{id}-model" class="input" value={selectValue} onchange={(e) => onModelSelect(e.currentTarget.value)}>
-          <option value="">{t('Par défaut du CLI')}</option>
+          <option value="">{t('Par défaut de l’agent')}</option>
           {#each models as m (m.id)}<option value={m.id}>{modelLabel(m)}</option>{/each}
           <option value={OTHER}>{t('Autre…')}</option>
         </select>
@@ -141,7 +142,7 @@
           class="input mono"
           bind:value={tier.model}
           list="{id}-models"
-          placeholder={t('Par défaut du CLI')}
+          placeholder={t('Par défaut de l’agent')}
           spellcheck="false"
           autocapitalize="off"
         />
@@ -154,10 +155,11 @@
           </span>
         {/if}
       {/if}
+      <FieldError path="agent.tiers.{row.id}.model" />
       {#if note}
         <span class="sub tiny faint">{note}</span>
       {:else if !listed && eff && eff !== 'local'}
-        <span class="sub tiny faint">{t('Saisie libre : ce CLI ne liste pas ses modèles.')}</span>
+        <span class="sub tiny faint">{t('Saisie libre : cet agent ne liste pas ses modèles.')}</span>
       {/if}
       {#if list?.error}<span class="sub tiny faint lerr" title={list.error}><Icon name="warn" size={11} />{list.error}</span>{/if}
     </div>
@@ -204,7 +206,9 @@
     place-items: center;
     color: var(--text-3);
     cursor: default;
+    position: relative;
   }
+  .refresh::after { content: ''; position: absolute; inset: -3px; }
   .refresh:hover:not(:disabled) { background: var(--hover); color: var(--text); }
   .refresh:focus-visible { outline: 2px solid var(--focus); }
   .refresh:disabled { opacity: 0.5; }

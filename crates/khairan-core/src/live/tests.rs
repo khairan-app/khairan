@@ -577,6 +577,8 @@ async fn planned_meeting_started_elsewhere_stops_the_runs_that_read_it() {
     let mut session = Session::new(core.inner.clone(), false);
     session.next_confidential = true;
     let started = session.create_meeting(None, "user", None, Some(to)).await.unwrap();
+    let prepared = core.db().notes("planned").unwrap();
+    assert!(prepared.len() == 1 && prepared[0].is_before(&started), "the prepared note is the meeting's first one (#1173)");
     assert_eq!((started.id.as_str(), started.project_id, started.confidential), ("planned", Some(to), true));
     assert!(cancel.is_cancelled() && run.withdrawn());
     assert!(!session.next_confidential);
@@ -746,7 +748,7 @@ fn diarisation_finale_garde_les_etiquettes_du_direct() {
     // Hors ligne : numérotation différente et un intervenant de plus.
     let off: Vec<(i64, String)> =
         vec![(1, "Eux-2".into()), (2, "Eux-2".into()), (3, "Eux-1".into()), (4, "Eux-1".into()), (5, "Eux-3".into())];
-    let r = reconcile_with_live(&segs, &off);
+    let r = reconcile_with_live(&segs, &[], &off, "them", None);
     assert_eq!(
         r,
         vec![
@@ -760,7 +762,7 @@ fn diarisation_finale_garde_les_etiquettes_du_direct() {
     // Sans étiquettes du direct : résultat hors ligne inchangé.
     let plain = vec![seg(1, "Eux"), seg(2, "Eux")];
     let off2: Vec<(i64, String)> = vec![(1, "Eux-1".into()), (2, "Eux-2".into())];
-    assert_eq!(reconcile_with_live(&plain, &off2), off2);
+    assert_eq!(reconcile_with_live(&plain, &[], &off2, "them", None), off2);
 }
 
 #[test]
@@ -1822,6 +1824,38 @@ async fn hotkeys_sent_again_only_when_the_list_changes() {
     }
 }
 
+/// Every change in Settings is saved as it is made (#1268): the watched apps go again only when
+/// they differ. A new process and `ready` always get them.
+#[cfg(unix)]
+#[tokio::test]
+async fn watched_apps_sent_again_only_when_they_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = logging_sidecar_core(dir.path());
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let mut s = core.settings();
+    s.audio.silence_ms += 100;
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    let mut s = core.settings();
+    s.audio.call_apps[0].enabled = false;
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    // The shortcuts' line is written after the watch lines before it.
+    let mut s = core.settings();
+    s.audio.shortcuts.mark = "Shift+Shift".into();
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    hotkey_lines(dir.path(), 2).await;
+    let log = std::fs::read_to_string(dir.path().join("commands.log")).unwrap();
+    let watch: Vec<&str> = log.lines().filter(|l| l.contains(r#""cmd":"watch""#)).collect();
+    assert_eq!(watch.len(), 2, "on spawn, then for the app turned off: {watch:?}");
+    assert_ne!(watch[0], watch[1]);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn hotkey_event_becomes_core_event() {
@@ -1893,4 +1927,193 @@ async fn ready_releases_held_hotkeys() {
     assert_eq!(hotkeys_emitted(&mut events), vec![("aside".to_string(), true), ("aside".to_string(), false)]);
     session.on_sidecar_exit();
     assert_eq!(hotkeys_emitted(&mut events), vec![], "released once");
+}
+
+/// The `runtime.capture` row, once it says `state`.
+async fn capture_record(core: &crate::core::Core, state: &str) -> (serde_json::Value, String) {
+    for _ in 0..300 {
+        if let Some((value, at)) = core.db().get_runtime("capture").unwrap() {
+            let value: serde_json::Value = serde_json::from_str(&value).unwrap();
+            if value["state"] == state {
+                return (value, at);
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("no capture record `{state}`: {:?}", core.db().get_runtime("capture").unwrap());
+}
+
+/// A process with a helper records its capture for the command line (#1396), on changes only.
+#[cfg(unix)]
+#[tokio::test]
+async fn the_capture_state_is_recorded_when_it_changes() {
+    let sidecar = SidecarSpec { program: "sh".into(), args: vec!["-c".into(), "read -r _; sleep 2".into()] };
+    let core = crate::core::Core::new(
+        crate::db::Db::open_in_memory().unwrap(),
+        crate::core::CoreOptions { sidecar: Some(sidecar), ..Default::default() },
+    )
+    .unwrap();
+    let h = spawn(core.inner.clone(), false);
+    *core.inner.live.lock().unwrap() = Some(h);
+    let (running, at) = capture_record(&core, "running").await;
+    assert_eq!(running, serde_json::json!({"pid": std::process::id(), "state": "running", "error": null, "helper": "sh"}));
+    // Ticks and unchanged states write nothing.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(core.db().get_runtime("capture").unwrap().unwrap().1, at);
+    capture_record(&core, "error").await;
+    core.shutdown();
+}
+
+/// A process without a helper says so only when it owns the heartbeat: `khairan serve` next to
+/// the app leaves the app's record.
+#[tokio::test]
+async fn a_process_without_a_helper_records_it_only_as_the_heartbeat_owner() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    core.db().set_runtime("capture", r#"{"state":"app"}"#).unwrap();
+    let h = spawn(core.inner.clone(), false);
+    *core.inner.live.lock().unwrap() = Some(h);
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    assert_eq!(core.db().get_runtime("capture").unwrap().unwrap().0, r#"{"state":"app"}"#);
+    core.inner.owns_heartbeat.store(true, std::sync::atomic::Ordering::SeqCst);
+    let (record, _) = capture_record(&core, "none").await;
+    assert_eq!(record["helper"], serde_json::Value::Null);
+    core.shutdown();
+}
+
+/// A record that cannot be written (full disk, database held) is not tried again at every
+/// message of the helper: at the next change of state, or a minute later.
+#[test]
+fn a_capture_record_that_fails_is_not_retried_at_once() {
+    let spec = SidecarSpec { program: "sh".into(), args: vec![] };
+    let core = crate::core::Core::new(
+        crate::db::Db::open_in_memory().unwrap(),
+        crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() },
+    )
+    .unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    let written = || core.db().get_runtime("capture").unwrap().is_some();
+    let fail = |on: bool| {
+        let sql = if on {
+            "CREATE TRIGGER full BEFORE INSERT ON runtime WHEN NEW.key='capture' BEGIN SELECT RAISE(ABORT, 'disk full'); END"
+        } else {
+            "DROP TRIGGER full"
+        };
+        core.db().with(|c| c.execute_batch(sql)).unwrap();
+    };
+    fail(true);
+    session.record_capture();
+    fail(false);
+    session.record_capture();
+    assert!(!written(), "retried at once");
+    core.inner.set_live_state(|s| s.sidecar = "running".into());
+    session.record_capture();
+    assert!(written(), "a change of state is written at once");
+
+    core.db().delete_runtime("capture").unwrap();
+    core.inner.set_live_state(|s| s.sidecar = "starting".into());
+    fail(true);
+    session.record_capture();
+    fail(false);
+    let failed = session.capture_write_failed.as_mut().unwrap();
+    failed.1 = failed.1.checked_sub(Duration::from_secs(60)).unwrap();
+    session.record_capture();
+    assert!(written(), "retried a minute later");
+}
+
+/// The journal of the recording of meeting `id`, as `(second, aside, a part starting)` lines.
+fn journal(id: &str) -> Vec<(f64, Option<bool>, bool)> {
+    let text = std::fs::read_to_string(crate::paths::cache_dir().join(id).join("journal.jsonl")).unwrap_or_default();
+    text.lines()
+        .filter(|l| !l.is_empty())
+        .map(|l| {
+            let line: serde_json::Value = serde_json::from_str(l).unwrap();
+            (line["at"].as_f64().unwrap(), line["aside"].as_bool(), line["opened"].is_string())
+        })
+        .collect()
+}
+
+/// #1449: the times of the asides the sidecar sends are noted next to the recording, on the
+/// meeting's clock, the end a little later for the sound still on its way.
+#[tokio::test]
+async fn aside_events_are_noted_next_to_the_recording() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    let m = start_without_sidecar(&mut session).await;
+    std::fs::create_dir_all(crate::paths::cache_dir().join(&m.id)).unwrap();
+    session.t_offset = 100.0;
+    for (on, t) in [(true, 4.0), (false, 8.0)] {
+        session.on_event(SidecarEvent::Aside { on, t }).await;
+    }
+    assert_eq!(journal(&m.id), vec![(104.0, Some(true), false), (108.6, Some(false), false)]);
+    // Outside what the capture may still send, nothing is noted.
+    session.accepting_segments = false;
+    session.on_event(SidecarEvent::Aside { on: true, t: 20.0 }).await;
+    assert_eq!(journal(&m.id).len(), 2);
+}
+
+/// A sidecar restarted during an aside knows nothing of it: it is told again, and the new part of
+/// the recording is noted as part of the aside from its start. With a sidecar that sends no time
+/// (an older one), no aside is noted, which would never end.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_aside_goes_on_in_a_restarted_sidecar() {
+    for sends_times in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let script = r#"
+n=$(($(cat "$1/runs" 2>/dev/null || echo 0) + 1))
+echo "$n" > "$1/runs"
+while IFS= read -r line; do
+    printf '%s %s\n' "$n" "$line" >> "$1/commands.log"
+    case "$line" in
+        *'"cmd":"start"'*) printf '%s\n' '{"type":"state","state":"listening"}' ;;
+        *'"cmd":"aside"'*)
+            [ "$2" = true ] && printf '%s\n' '{"type":"aside","on":true,"t":1}'
+            [ "$n" -eq 1 ] && exit 1
+            printf '%s\n' '{"type":"error","code":"test_marker","message":"after aside","recoverable":true}'
+            ;;
+        *'"cmd":"stop"'*) printf '%s\n' '{"type":"state","state":"stopped"}' ;;
+        *'"cmd":"shutdown"'*) exit 0 ;;
+    esac
+done
+"#;
+        let args = ["-c", script, "fake-sidecar", &dir.path().display().to_string(), &sends_times.to_string()];
+        let spec = SidecarSpec { program: "sh".into(), args: args.iter().map(|a| a.to_string()).collect() };
+        let core = crate::core::Core::new(
+            crate::db::Db::open_in_memory().unwrap(),
+            crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() },
+        )
+        .unwrap();
+        let mut session = Session::new(core.inner.clone(), false);
+        session.backoff = Duration::from_millis(50);
+        let (tx, rx) = mpsc::unbounded_channel();
+        let task = tokio::spawn(async move { session.run(rx).await });
+        let handle = LiveHandle { tx };
+        let (reply, started) = oneshot::channel();
+        handle.send(LiveCmd::Start { title: Some("Synthetic aside restart".into()), in_person: false, project_id: None, reply });
+        let m = started.await.unwrap().unwrap();
+        handle.send(LiveCmd::Aside(true));
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !core.live_state().last_error.is_some_and(|e| e.contains("test_marker")) {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .unwrap();
+        let commands = std::fs::read_to_string(dir.path().join("commands.log")).unwrap();
+        let second: Vec<&str> = commands.lines().filter(|l| l.starts_with("2 ")).collect();
+        let position = |needle: &str| second.iter().position(|c| c.contains(needle));
+        assert!(position(r#""cmd":"start""#) < position(r#""cmd":"aside","on":true"#), "{second:?}");
+        let asides: Vec<_> = journal(&m.id).into_iter().map(|(at, aside, _)| (at, aside)).collect();
+        let expected = if sends_times {
+            // The first part; its aside; the second part, in the aside from its start; its time.
+            vec![(0.0, None), (1.0, Some(true)), (0.0, None), (0.0, Some(true)), (1.0, Some(true))]
+        } else {
+            vec![(0.0, None), (0.0, None)]
+        };
+        assert_eq!(asides, expected);
+        handle.send(LiveCmd::Shutdown);
+        tokio::time::timeout(Duration::from_secs(5), task).await.unwrap().unwrap();
+        // Shutting down may have removed it already.
+        let _ = std::fs::remove_dir_all(crate::paths::cache_dir().join(m.id));
+    }
 }

@@ -43,7 +43,7 @@ pub(super) fn replace_outline(
     t.execute("DELETE FROM extract_suggestions WHERE meeting_id=?1", [meeting_id])?;
     insert_chapters(t, meeting_id, chapters)?;
     let confidential: bool =
-        t.query_row("SELECT confidential <> 0 FROM meetings WHERE id=?1", [meeting_id], |r| r.get(0)).optional()?.unwrap_or(true);
+        t.query_row("SELECT confidential <> 0 FROM live_meetings WHERE id=?1", [meeting_id], |r| r.get(0)).optional()?.unwrap_or(true);
     if confidential {
         return Ok(());
     }
@@ -54,7 +54,7 @@ pub(super) fn replace_outline(
         for seg in &s.segment_ids {
             kept += t.execute(
                 "INSERT OR IGNORE INTO extract_suggestion_segments (suggestion_id, segment_id) \
-                 SELECT ?1, id FROM segments WHERE id=?2 AND meeting_id=?3 AND private=0 AND is_echo=0",
+                 SELECT ?1, id FROM live_segments WHERE id=?2 AND meeting_id=?3 AND private=0 AND is_echo=0",
                 params![id, seg, meeting_id],
             )?;
         }
@@ -71,8 +71,8 @@ pub(super) fn insert_chapters(t: &Transaction<'_>, meeting_id: &str, chapters: &
     for c in chapters.iter().filter(|c| !c.title.trim().is_empty()) {
         t.execute(
             "INSERT INTO chapters (meeting_id, segment_id, title) \
-             SELECT ?1, s.id, ?3 FROM segments s WHERE s.id=?2 AND s.meeting_id=?1 AND s.private=0 AND s.is_echo=0 \
-               AND NOT EXISTS (SELECT 1 FROM chapters c WHERE c.segment_id = s.id)",
+             SELECT ?1, s.id, ?3 FROM live_segments s WHERE s.id=?2 AND s.meeting_id=?1 AND s.private=0 AND s.is_echo=0 \
+               AND NOT EXISTS (SELECT 1 FROM live_chapters c WHERE c.segment_id = s.id)",
             params![meeting_id, c.segment_id, c.title],
         )?;
     }
@@ -82,7 +82,7 @@ pub(super) fn insert_chapters(t: &Transaction<'_>, meeting_id: &str, chapters: &
 /// The sentences of a suggestion as the transcript holds them now (asides and echoes left out).
 fn suggestion_sentences(c: &Connection, id: i64) -> rusqlite::Result<Vec<crate::model::ExtractSentence>> {
     let mut st = c.prepare_cached(&format!(
-        "SELECT {SENTENCE_COLS} FROM extract_suggestion_segments x JOIN segments s ON s.id = x.segment_id {SPEAKER_JOIN} \
+        "SELECT {SENTENCE_COLS} FROM extract_suggestion_segments x JOIN live_segments s ON s.id = x.segment_id {SPEAKER_JOIN} \
          WHERE x.suggestion_id = ?1 AND s.private = 0 AND s.is_echo = 0 {SENTENCE_ORDER}"
     ))?;
     let rows = st.query_map([id], sentence_row)?;
@@ -102,7 +102,7 @@ impl Db {
     pub fn chapters(&self, meeting_id: &str) -> Result<Vec<Chapter>> {
         self.with(|c| {
             let mut st = c.prepare_cached(
-                "SELECT c.id, c.meeting_id, c.segment_id, s.ts, s.t0, c.title FROM chapters c JOIN segments s ON s.id = c.segment_id \
+                "SELECT c.id, c.meeting_id, c.segment_id, s.ts, s.t0, c.title FROM live_chapters c JOIN live_segments s ON s.id = c.segment_id \
                  WHERE c.meeting_id = ?1 AND s.private = 0 AND s.is_echo = 0 ORDER BY COALESCE(s.t0, 0), s.seq",
             )?;
             let rows = st.query_map([meeting_id], |r| {
@@ -117,7 +117,7 @@ impl Db {
     pub fn extract_suggestions(&self, meeting_id: &str) -> Result<Vec<ExtractSuggestion>> {
         self.with(|c| {
             let mut st = c.prepare_cached(
-                "SELECT x.id, x.meeting_id, x.title FROM extract_suggestions x JOIN meetings m ON m.id = x.meeting_id \
+                "SELECT x.id, x.meeting_id, x.title FROM live_extract_suggestions x JOIN live_meetings m ON m.id = x.meeting_id \
                  WHERE x.meeting_id = ?1 AND m.confidential = 0 ORDER BY x.id",
             )?;
             let heads = st
@@ -148,7 +148,7 @@ impl Db {
     pub(crate) fn keep_extract_suggestion(&self, id: i64, title: Option<&str>) -> Result<(i64, String)> {
         self.try_tx(|t| {
             let (meeting_id, own): (String, String) = t
-                .query_row("SELECT meeting_id, title FROM extract_suggestions WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .query_row("SELECT meeting_id, title FROM live_extract_suggestions WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
                 .optional()?
                 .context("extrait suggéré introuvable")?;
             let ids: Vec<i64> = suggestion_sentences(t, id)?.into_iter().map(|s| s.segment_id).collect();
@@ -167,8 +167,8 @@ impl Db {
     pub(crate) fn dismiss_extract_suggestion(&self, id: i64) -> Result<Option<String>> {
         self.tx(|t| {
             let meeting: Option<String> =
-                t.query_row("SELECT meeting_id FROM extract_suggestions WHERE id=?1", [id], |r| r.get(0)).optional()?;
-            t.execute("DELETE FROM extract_suggestions WHERE id=?1", [id])?;
+                t.query_row("SELECT meeting_id FROM live_extract_suggestions WHERE id=?1", [id], |r| r.get(0)).optional()?;
+            t.execute("DELETE FROM extract_suggestions WHERE id=?1 AND EXISTS (SELECT 1 FROM live_extract_suggestions WHERE id=?1)", [id])?;
             Ok(meeting)
         })
     }

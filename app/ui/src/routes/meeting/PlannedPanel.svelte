@@ -1,7 +1,7 @@
 <script lang="ts">
   // Réunion prévue : démarrage de l'écoute, participants, préparation guidée et contexte.
   import { api } from '../../lib/api';
-  import type { MeetingDetail } from '../../lib/types';
+  import type { MeetingDetail, Note } from '../../lib/types';
   import { fullDate, time } from '../../lib/format';
   import { toastError } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
@@ -12,7 +12,14 @@
   import PrepAssistant from '../../lib/components/PrepAssistant.svelte';
   import ProjectBrief from '../../lib/components/ProjectBrief.svelte';
 
-  let { detail }: { detail: MeetingDetail } = $props();
+  import NotesTab from './NotesTab.svelte';
+  import PlannedPoints from './PlannedPoints.svelte';
+
+  let {
+    detail,
+    focusNotes = false,
+    onNotesChange,
+  }: { detail: MeetingDetail; focusNotes?: boolean; onNotesChange?: (notes: Note[]) => void } = $props();
   const m = $derived(detail.meeting);
   let busy = $state(false);
   let ctxKey = $state(0);
@@ -41,6 +48,12 @@
       <button class="btn primary" onclick={() => start(false)} disabled={busy}><Icon name="play" size={14} />{t('Démarrer l’écoute')}</button>
       <button class="btn ghost sm" onclick={() => start(true)} disabled={busy}><Icon name="user" size={13} />{t('En présentiel')}</button>
     </div>
+  </section>
+
+  <section id="notes" aria-labelledby="planned-notes">
+    <h2 id="planned-notes" class="bh"><Icon name="notes" size={15} />{t('Mes notes')}</h2>
+    <NotesTab {detail} {onNotesChange} focus={focusNotes} />
+    <PlannedPoints {detail} />
   </section>
 
   {#if m.project_id}

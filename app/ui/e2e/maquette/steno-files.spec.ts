@@ -16,9 +16,10 @@ function edited(file: Buffer, edit: (json: Record<string, unknown>) => void): Bu
   return Buffer.from(JSON.stringify(json), 'utf8');
 }
 
-/** « Ouvrir un fichier Khairan… » in the meeting list (shown next to the open meeting). */
+/** « Importer » → « Un fichier Khairan… » in the meeting list (shown next to the open meeting). */
 async function openFile(page: Page, buffer: Buffer, name = 'reunion.steno') {
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Ouvrir un fichier Khairan…' }).click()]);
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('menuitem', { name: 'Un fichier Khairan (.khairan, .zip)…' }).click()]);
   await chooser.setFiles({ name, mimeType: 'application/x-steno', buffer });
 }
 
@@ -201,6 +202,7 @@ test.describe('fichiers .steno', () => {
     await dialog.getByRole('button', { name: 'Importer' }).click();
     await expect(dialog).toBeHidden();
     await expect(project.getByRole('heading', { name: 'Projet reçu', exact: true })).toBeVisible();
+    await project.getByRole('tab', { name: /^Réunions/ }).click();
     await expect(project.getByRole('link', { name: /Daily reçue/ })).toBeVisible();
     await expect(page.getByText('Projet importé : 1 réunion importée.')).toBeVisible();
   });

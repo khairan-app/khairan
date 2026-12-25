@@ -43,7 +43,7 @@ pub(crate) struct RunScope {
 
 impl RunScope {
     fn touched_by(&self, w: &Withdrawn) -> bool {
-        let gone = |id: &String| (!self.local && w.confidential.contains(id)) || w.deleted.contains(id);
+        let gone = |id: &String| (!self.local && w.confidential.contains(id)) || w.deleted.contains(id) || w.trashed.contains(id);
         let reads = |id: &String| self.meeting.as_ref() == Some(id) || self.sources.contains(id);
         let note_gone = |id: &i64| (!self.local && w.memos.contains(id)) || w.deleted_memos.contains(id);
         self.meeting.iter().chain(&self.sources).any(gone)
@@ -231,7 +231,13 @@ impl Inner {
                 tracing::warn!("cannot tell whether the audio of meeting {id} may be deleted: {e:#}");
             }
         }
-        self.remove_auto_exports(w.confidential.iter().chain(&w.deleted));
+        // In the trash: with a 0-day retention, the recording its cancelled jobs waited for goes now.
+        for id in &w.trashed {
+            if let Err(e) = crate::maintenance::release_audio_if_done(self, id) {
+                tracing::warn!("cannot tell whether the audio of meeting {id} may be deleted: {e:#}");
+            }
+        }
+        self.remove_auto_exports(w.confidential.iter().chain(&w.deleted).chain(&w.trashed));
         // Notes citing what was withdrawn became confidential.
         if !w.memos.is_empty() {
             self.emit(CoreEvent::Memos(MemosChanged::many()));

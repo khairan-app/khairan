@@ -1,13 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { api, isTauri, onEvent, openExternal } from '../lib/api';
-  import { setPrefs } from '../lib/prefs.svelte';
-  import { normalizeSettings, withLocalizedConsent } from '../lib/listening';
-  import { mergeEdits } from '../lib/merge';
+  import { Autosave, provideAutosave } from './settings/autosave.svelte';
+  import { SHOWN_BESIDE } from './settings/FieldError.svelte';
   import { router, setLeaveGuard, setQuery } from '../lib/router.svelte';
   import { SETTINGS_SECTIONS } from '../lib/sections';
-  import type { Settings } from '../lib/types';
-  import { choiceDialog, toast, toastError } from '../lib/ui.svelte';
+  import { confirmDialog, toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import AgentSection from './settings/AgentSection.svelte';
   import ReposSection from './settings/ReposSection.svelte';
@@ -21,188 +19,207 @@
   import ReportsSection from './settings/ReportsSection.svelte';
   import UpdatesSection from './settings/UpdatesSection.svelte';
   import ImportSection from './settings/ImportSection.svelte';
+  import SyncSection from './settings/SyncSection.svelte';
+  import HelpSection from './settings/HelpSection.svelte';
+  import SearchField from './settings/SearchField.svelte';
+  import SearchResults from './settings/SearchResults.svelte';
+  import { SettingsSearch } from './settings/search.svelte';
+  import { reveal } from './settings/reveal';
   import { version } from '../../package.json';
   const SITE = 'https://khairan.app';
   import { t } from '../lib/i18n.svelte';
-  import { isLinux, isWindows, modKey } from '../lib/platform';
+  import { isLinux, isWindows } from '../lib/platform';
   import DesktopShortcuts from '../lib/components/DesktopShortcuts.svelte';
 
-  let settings = $state<Settings | null>(null);
-  let saved = $state('');
-  let saving = $state(false);
-  /** Settings changed elsewhere also changed a field being edited here (the user's value was kept). */
-  let conflict = $state(false);
-  /** Settings announced by the core while a save was in progress, handled once it ends. */
-  let pending: Settings | null = null;
+  const autosave = new Autosave();
+  provideAutosave(autosave);
 
   const section = $derived(SETTINGS_SECTIONS.find((s) => s.id === router.route.query.section) ?? SETTINGS_SECTIONS[0]);
-  const dirty = $derived(!!settings && JSON.stringify(settings) !== saved);
-  /** Sections enregistrées immédiatement (tables à part), sans bouton Enregistrer. */
-  const immediate = $derived(section.id === 'repos' || section.id === 'connectors' || section.id === 'import' || section.id === 'permissions');
-  $effect(() => {
-    if (!dirty) conflict = false;
-  });
+  /** Refused values without a place beside their field, and the section of the first one. */
+  const elsewhere = $derived(Object.entries(autosave.refused).filter(([path]) => !SHOWN_BESIDE.test(path)));
+  const refusedPath = $derived(Object.keys(autosave.refused)[0]);
 
   onMount(async () => {
     try {
-      // A never-edited consent message is shown in the interface language (not a change to save).
-      const s = withLocalizedConsent(await api.getSettings());
-      settings = s;
-      saved = JSON.stringify(s);
+      await autosave.load();
     } catch (e) {
       toastError(e);
     }
   });
-  onMount(() => onEvent('steno://settings', external));
+  onDestroy(() => autosave.destroy());
+  onMount(() => onEvent('steno://settings', (s) => autosave.external(s)));
   // Closing the window only hides it, and the app destroys a window left hidden: it keeps this one
-  // while there are changes to lose (neither the leave guard nor `beforeunload` runs then).
+  // while there is something not saved yet (neither the leave guard nor `beforeunload` runs then).
   $effect(() => {
-    if (!dirty) return;
+    if (!autosave.unsaved) return;
     api.setUnsavedChanges(true).catch(() => {});
     return () => void api.setUnsavedChanges(false).catch(() => {});
   });
-  // Leaving the screen would throw the changes away: ask first (moving between sections keeps them).
-  onMount(() => setLeaveGuard((next) => next.parts[0] === 'settings' || !dirty || leave()));
-
-  /** Whether to leave the screen with unsaved changes: saved first, or thrown away. */
-  async function leave(): Promise<boolean> {
-    // "Enregistrer" clicked just before leaving: once saved, nothing is lost.
-    if (saveRun) {
-      await saveRun;
-      if (!dirty) return true;
-    }
-    const choice = await choiceDialog({
-      title: t('Enregistrer les modifications des réglages ?'),
-      message: t('Si vous quittez les réglages sans les enregistrer, vos modifications seront perdues.'),
-      confirm: t('Enregistrer'),
-      alternative: t('Ne pas enregistrer'),
+  const search = new SettingsSearch();
+  let content: HTMLElement | undefined = $state();
+  // The results show from the top; leaving them gives the section back its place.
+  let scroller: HTMLElement | undefined = $state();
+  let place: { section: string; top: number } | null = null;
+  $effect.pre(() => {
+    if (search.on) untrack(() => (place ??= { section: section.id, top: scroller?.scrollTop ?? 0 }));
+  });
+  $effect(() => {
+    const on = search.on;
+    untrack(() => {
+      if (!scroller) return;
+      if (on) scroller.scrollTop = 0;
+      else if (place) {
+        if (place.section === section.id) scroller.scrollTop = place.top;
+        place = null;
+      }
     });
-    if (choice === 'alternative') return true;
-    return choice === 'confirm' && (await save());
+  });
+  // A setting chosen in the search or in ⌘K (#1320): reached once its section is on screen.
+  $effect(() => {
+    const id = router.route.query.setting;
+    if (!id || !autosave.draft) return;
+    untrack(() => {
+      search.query = '';
+      setQuery({ setting: null });
+      void reveal(() => content, id);
+    });
+  });
+  // Changing section leaves the field being typed in.
+  let shownSection = '';
+  $effect(() => {
+    const id = section.id;
+    if (shownSection && shownSection !== id)
+      untrack(() => {
+        autosave.left();
+        search.query = '';
+      });
+    shownSection = id;
+  });
+  onMount(() => setLeaveGuard((next) => next.parts[0] === 'settings' || autosave.idle || leave()));
+
+  const SECTION_OF: Record<string, string> = { agent: 'agent', voice: 'voice', audio: 'audio', correlation: 'correlation', privacy: 'privacy', profile: 'profile', report: 'reports', updates: 'updates' };
+  function goToRefused() {
+    search.query = '';
+    setQuery({ section: SECTION_OF[refusedPath.split('.')[0]] });
   }
+
+  /** Leaving the screen: what is pending is saved first; what cannot be is asked about, once. */
+  async function leave(): Promise<boolean> {
+    await autosave.commit();
+    if (!autosave.unsaved) return true;
+    const reason = autosave.failed ?? Object.values(autosave.refused)[0]?.message;
+    const drop = await confirmDialog({
+      title: t('Cette valeur n’est pas enregistrée'),
+      message: [reason, t('Annulez pour y revenir, ou abandonnez-la.')].filter(Boolean).join(' — '),
+      confirm: t('Abandonner la valeur'),
+    });
+    if (drop) autosave.drop();
+    else if (refusedPath) goToRefused();
+    return drop;
+  }
+
+  /** Keys in a text, a number or a slider: saved after a pause, and the field is not rewritten. */
+  const typedIn = (el: EventTarget | null): el is HTMLInputElement | HTMLTextAreaElement =>
+    el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !['checkbox', 'radio', 'file'].includes(el.type));
 
   /**
-   * Settings applied by the core: this screen's own save, or settings changed elsewhere (another
-   * window, `steno settings import`) while this screen is open. Without edits, they are shown as
-   * they are. With edits, the fields the user did not touch take the new values and the edited
-   * fields keep the user's, so the next save neither loses the edits nor overwrites the outside
-   * change of the other fields; a field changed on both sides shows a notice.
+   * What the fields of all the sections report: what is typed, left or confirmed with Enter.
+   * Native listeners: Svelte's capture attributes would skip the delegated handlers below them.
    */
-  function external(raw: Settings) {
-    if (saving) {
-      pending = raw;
-      return;
-    }
-    const s = withLocalizedConsent(normalizeSettings(raw));
-    const json = JSON.stringify(s);
-    if (!settings || json === saved) return;
-    if (!dirty) {
-      settings = s;
-    } else {
-      const m = mergeEdits(JSON.parse(saved) as Settings, $state.snapshot(settings) as Settings, s);
-      settings = m.value;
-      if (m.conflicts.length) conflict = true;
-    }
-    saved = json;
-  }
-
-  /** The save in progress, waited for before asking whether to leave. */
-  let saveRun: Promise<boolean> | null = null;
-
-  /** Saves the changes; `false` when they could not be saved (the error is shown). */
-  async function save(): Promise<boolean> {
-    const run = persist();
-    saveRun = run;
-    try {
-      return await run;
-    } finally {
-      if (saveRun === run) saveRun = null;
-    }
-  }
-
-  async function persist(): Promise<boolean> {
-    if (!settings) return false;
-    saving = true;
-    try {
-      const r = await api.saveSettings($state.snapshot(settings) as Settings);
-      setPrefs(r);
-      const s = withLocalizedConsent(r);
-      settings = s;
-      saved = JSON.stringify(s);
-      toast(t('Réglages enregistrés.'));
-      return true;
-    } catch (e) {
-      toastError(e);
-      return false;
-    } finally {
-      saving = false;
-      const p = pending;
-      pending = null;
-      if (p) external(p);
-    }
-  }
-  function revert() {
-    if (saved) settings = JSON.parse(saved);
-  }
-  function replaced(r: Settings) {
-    setPrefs(r);
-    const s = withLocalizedConsent(r);
-    settings = s;
-    saved = JSON.stringify(s);
+  function fields(node: HTMLElement) {
+    const off = new AbortController();
+    const on = <K extends keyof HTMLElementEventMap>(name: K, run: (e: HTMLElementEventMap[K]) => void) =>
+      node.addEventListener(name, run, { capture: true, signal: off.signal });
+    on('input', (e) => typedIn(e.target) && autosave.typed(e.target));
+    on('click', (e) => autosave.elsewhere(e.target));
+    on('change', (e) => {
+      if (e.target instanceof Element) autosave.emptied(e.target, true);
+      // A slider let go: nothing more is coming.
+      if (typedIn(e.target) && e.target.type === 'range') void autosave.commit();
+      else autosave.elsewhere(e.target);
+    });
+    on('focusout', (e) => {
+      const field = e.target;
+      if (!typedIn(field)) return;
+      // Once the focus has moved. A window that lost it leaves it on the field.
+      setTimeout(() => {
+        if (document.activeElement === field && field.isConnected) void autosave.flush();
+        else autosave.left();
+      }, 0);
+    });
+    on('keydown', (e) => {
+      if (!typedIn(e.target) || e.isComposing) return;
+      // After the field's own handler (a word added to a list).
+      if (e.key === 'Enter' && !(e.target instanceof HTMLTextAreaElement)) setTimeout(() => void autosave.commit(), 0);
+      if (e.key === 'Escape' && e.target.dataset.commit === 'leave') autosave.restore();
+    });
+    return () => off.abort();
   }
 
   function onkeydown(e: KeyboardEvent) {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') {
       e.preventDefault();
-      if (dirty) save();
+      void autosave.retry();
     }
   }
 
-  /** In a browser (HTTP backend), closing or reloading the page with unsaved changes asks first. */
+  const onhidden = () => {
+    if (document.visibilityState === 'hidden') void autosave.flush();
+  };
+
+  /** In a browser (HTTP backend), closing or reloading the page with something not saved asks first. */
   function onbeforeunload(e: BeforeUnloadEvent) {
-    if (dirty && !isTauri) e.preventDefault();
+    void autosave.flush();
+    if (autosave.unsaved && !isTauri) e.preventDefault();
   }
 </script>
 
-<svelte:window {onkeydown} {onbeforeunload} />
+<svelte:window {onkeydown} {onbeforeunload} onpagehide={() => void autosave.flush()} />
+<svelte:document onvisibilitychange={onhidden} />
 
 <div class="settings">
   <header class="shead row">
     <span class="sic"><Icon name={section.icon} size={18} /></span>
-    <h1 class="grow">{t(section.label)}</h1>
+    <h1 class="grow">{t(('title' in section && section.title) || section.label)}</h1>
+    <SearchField {search} />
     <select class="input secsel" value={section.id} onchange={(e) => setQuery({ section: e.currentTarget.value })} aria-label={t('Section des réglages')}>
       {#each SETTINGS_SECTIONS as s (s.id)}<option value={s.id}>{t(s.label)}</option>{/each}
     </select>
-    {#if dirty}
-      <span class="unsaved small"><span class="udot" aria-hidden="true"></span>{t('Modifications non enregistrées')}</span>
-      <button class="btn" onclick={revert}>{t('Annuler')}</button>
-    {/if}
-    {#if !immediate || dirty}
-      <button class="btn primary" onclick={save} disabled={!dirty || saving} title={t('Enregistrer ({k})', { k: `${modKey}S` })}>{saving ? t('Enregistrement…') : t('Enregistrer')}</button>
+    <span class="saved small" role="status" data-save-status>
+      {#if autosave.status === 'saving'}{t('Enregistrement…')}{:else if autosave.status === 'saved'}<Icon name="check" size={13} stroke={2} />{t('Enregistré')}{/if}
+    </span>
+    {#if refusedPath}
+      <button class="unsaved small" type="button" onclick={goToRefused}><span class="udot" aria-hidden="true"></span>{t('Une valeur n’est pas enregistrée')}</button>
     {/if}
   </header>
-  {#if conflict}
-    <div class="conflict small row" role="status" data-settings-conflict>
-      <span class="grow">{t('Certains réglages que vous modifiez ont aussi changé ailleurs : enregistrer gardera vos valeurs.')}</span>
-      <button class="btn" onclick={revert} title={t('Abandonner vos modifications et afficher les réglages actuels')}>{t('Recharger')}</button>
+  {#if autosave.failed}
+    <div class="notice small row" role="alert" data-save-failed>
+      <span class="grow">{t('Non enregistré : {reason}', { reason: autosave.failed })}</span>
+      <button class="btn" onclick={() => autosave.retry()}>{t('Réessayer')}</button>
     </div>
   {/if}
+  {#each elsewhere as [path, r] (path)}
+    <div class="notice small" role="alert" data-field-error={path}>{t('Non enregistré : {reason}', { reason: r.message })}</div>
+  {/each}
 
-  <div class="sbody scroll">
+  <div class="sbody scroll" bind:this={scroller} {@attach fields}>
     <div class="inner">
-      {#if settings}
-        {#if section.id === 'agent'}<AgentSection bind:settings={settings} />
+      {#if search.on}<SearchResults {search} />{/if}
+      <!-- Only out of sight during a search: « Échap » brings it back as it was. -->
+      <div data-section-content bind:this={content} hidden={search.on}>
+      {#if autosave.draft}
+        {#if section.id === 'agent'}<AgentSection bind:settings={autosave.draft} />
         {:else if section.id === 'repos'}<ReposSection />
-        {:else if section.id === 'connectors'}<ConnectorsSection provider={settings.agent.provider} />
-        {:else if section.id === 'correlation'}<CorrelationSection bind:settings={settings} />
-        {:else if section.id === 'voice'}<VoiceSection bind:settings={settings} ensureSaved={async () => { if (dirty) await save(); }} />
-        {:else if section.id === 'audio'}<AudioSection bind:settings={settings} />
+        {:else if section.id === 'connectors'}<ConnectorsSection provider={autosave.draft.agent.provider} />
+        {:else if section.id === 'correlation'}<CorrelationSection bind:settings={autosave.draft} />
+        {:else if section.id === 'voice'}<VoiceSection bind:settings={autosave.draft} ensureSaved={() => autosave.commit()} />
+        {:else if section.id === 'audio'}<AudioSection bind:settings={autosave.draft} />
         {:else if section.id === 'permissions'}
           <section class="perm-sec">
             {#if isLinux}
               <p class="muted">{t('Serveur son et capture audio. Sous Linux, aucune autorisation n’est à accorder.')}</p>
               <Permissions />
-              <DesktopShortcuts shortcuts={settings.audio.shortcuts} always />
+              <DesktopShortcuts shortcuts={autosave.draft.audio.shortcuts} always />
             {:else if isWindows}
               <p class="muted">{t('Accès au micro et capture du son des apps. Sous Windows, seul le micro demande une autorisation, dans les Paramètres Windows.')}</p>
               <Permissions />
@@ -211,16 +228,19 @@
               <Permissions />
             {/if}
           </section>
-        {:else if section.id === 'reports'}<ReportsSection bind:settings={settings} />
-        {:else if section.id === 'updates'}<UpdatesSection bind:settings={settings} />
-        {:else if section.id === 'privacy'}<PrivacySection bind:settings={settings} />
-        {:else if section.id === 'profile'}<ProfileSection bind:settings={settings} />
-        {:else}<ImportSection onimported={replaced} {dirty} />{/if}
+        {:else if section.id === 'reports'}<ReportsSection bind:settings={autosave.draft} />
+        {:else if section.id === 'updates'}<UpdatesSection bind:settings={autosave.draft} />
+        {:else if section.id === 'privacy'}<PrivacySection bind:settings={autosave.draft} />
+        {:else if section.id === 'profile'}<ProfileSection bind:settings={autosave.draft} />
+        {:else if section.id === 'notes-sync'}<SyncSection />
+        {:else if section.id === 'help'}<HelpSection settings={autosave.draft} />
+        {:else}<ImportSection onimported={(r) => autosave.replace(r)} dirty={autosave.unsaved} />{/if}
       {:else}
         <div class="skel" aria-hidden="true">
           {#each [0, 1, 2] as k (k)}<div class="sk-row"><span class="skeleton" style="width: 30%"></span><span class="skeleton" style="width: {60 - k * 12}%"></span></div>{/each}
         </div>
       {/if}
+      </div>
       <p class="credit">
         Khairan {version} ·
         <a href={SITE} onclick={(e) => { e.preventDefault(); openExternal(SITE); }} title={t('Site de Khairan')}>khairan.app</a>
@@ -236,13 +256,20 @@
   .sic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--side-bg); color: #e6e9ff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.06); flex: none; }
   .secsel { width: auto; height: 28px; font-size: 12.5px; display: none; }
   :global(.shell.collapsed) .secsel { display: block; }
-  .unsaved { display: inline-flex; align-items: center; gap: 7px; color: var(--warn); font-weight: 500; animation: appear var(--t) var(--ease); }
-  .conflict { gap: 12px; padding: 8px 40px; border-bottom: 1px solid var(--line); background: var(--accent-soft); color: var(--text-2); flex: none; }
+  .saved { display: inline-flex; align-items: center; gap: 5px; color: var(--text-3); white-space: nowrap; }
+  .unsaved { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 4px; border: 0; background: none; font: inherit; color: var(--warn); font-weight: 500; cursor: default; animation: appear var(--t) var(--ease); }
+  .notice { gap: 12px; padding: 8px 40px; border-bottom: 1px solid var(--line); background: var(--accent-soft); color: var(--text-2); flex: none; }
   .udot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
   .sbody { flex: 1; min-height: 0; }
+  /* The setting just found, marked for a moment (`reveal.ts`). */
+  .sbody :global([data-found]) { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (prefers-reduced-motion: no-preference) {
+    .sbody :global([data-found]) { animation: found 2s var(--ease); }
+  }
+  @keyframes found { 0%, 70% { outline-color: var(--focus); } 100% { outline-color: transparent; } }
   .inner { max-width: 880px; padding: 4px 40px 64px; }
   .perm-sec { display: flex; flex-direction: column; gap: 14px; margin-top: 20px; }
-  .credit { margin-top: 40px; text-align: center; font-size: 11.5px; color: var(--text-3); letter-spacing: 0.01em; }
+  .credit { margin-top: 40px; text-align: center; font-size: var(--fs-micro); color: var(--text-3); letter-spacing: 0.01em; }
   .credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   .credit a:hover { color: var(--text-2); }
   .skel { margin-top: 20px; padding: 20px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 22px; }

@@ -33,6 +33,7 @@ const sampleFile = (overrides: Partial<MemoFile> = {}): MemoFile => ({
   size: 2048,
   added_at: '2026-11-26T10:00:00Z',
   inline: true,
+  embeds: [],
   ...overrides,
 });
 
@@ -154,8 +155,8 @@ describe('memoDrop router', () => {
     expect(memoDropActive()).toBe(true);
     expect(dispatchMemoDrag(true)).toBe(true);
     expect(onDrag).toHaveBeenCalledWith(true);
-    expect(dispatchMemoDrop(['/tmp/a.png', '/tmp/b.pdf'])).toBe(true);
-    expect(onDrop).toHaveBeenCalledWith(['/tmp/a.png', '/tmp/b.pdf']);
+    expect(dispatchMemoDrop(['/tmp/a.png', '/tmp/b.pdf'], { x: 200, y: 100 })).toBe(true);
+    expect(onDrop).toHaveBeenCalledWith(['/tmp/a.png', '/tmp/b.pdf'], { x: 200, y: 100 });
     unregister();
     expect(memoDropActive()).toBe(false);
     expect(dispatchMemoDrop(['/tmp/c.png'])).toBe(false);
@@ -216,6 +217,36 @@ describe('CodeMirror attachments extension', () => {
 
       chip?.dispatchEvent(new MouseEvent('mousedown', { button: 0, metaKey: true, bubbles: true, cancelable: true }));
       expect(host.open).not.toHaveBeenCalled();
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('draws the files a synced note embeds by their path once they are its attachments (#1277)', () => {
+    const img = sampleFile({ id: 1, name: 'plan.png', embeds: ['Images/plan 1.png', 'plan 1.png'] });
+    const pdf = sampleFile({ id: 2, name: 'devis.pdf', mime: 'application/pdf', inline: false, embeds: ['devis.pdf'] });
+    const doc = [
+      '![[plan 1.png|300]]',
+      '![Le plan](Images/plan%201.png)',
+      'Voir ![[devis.pdf#page=2]] et ![](plan%201.png), pas ![[absente.png]] ni [[plan 1.png]]',
+      '`![[plan 1.png]]`',
+      '```',
+      '![[plan 1.png]]',
+      '```',
+    ].join('\n');
+    const { view, host, cleanup } = mount(doc, []);
+    const names = (sel: string) => [...view.dom.querySelectorAll(sel)].map((e) => e.textContent);
+    try {
+      expect(names('.cm-file-block, .cm-file-chip')).toEqual([]);
+      view.dispatch({ effects: setAttachments.of([img, pdf]) });
+      expect(names('.cm-file-block .cm-file-name')).toEqual(['plan.png', 'Le plan']);
+      expect(names('.cm-file-chip-title')).toEqual(['devis.pdf', 'plan.png']);
+      expect(view.dom.querySelector('.cm-file-deleted')).toBeNull();
+      expect(view.dom.textContent).toContain('![[absente.png]]');
+      expect(host.fileUrl).toHaveBeenCalledWith(1);
+      view.dom.querySelector('.cm-file-chip')!.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true }));
+      expect(host.open).toHaveBeenCalledWith(pdf);
+      expect(view.state.doc.toString()).toBe(doc);
     } finally {
       cleanup();
     }

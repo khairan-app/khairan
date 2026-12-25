@@ -121,9 +121,35 @@ impl Core {
                     project_id: c.project_id,
                     project: c.project_id.and_then(|p| names.get(&p).cloned()),
                     confidential: c.confidential,
+                    wikilink: None,
                 }
             })
             .collect())
+    }
+
+    /// [`Core::find_link_targets`] for the note `memo_id`: the notes of its linked folder come with
+    /// the name a `[[Name]]` means them by, which the other tools of the folder read too.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Core::find_link_targets`].
+    pub fn find_link_targets_for(
+        &self,
+        memo_id: Option<i64>,
+        query: &str,
+        kinds: Option<&[LinkKind]>,
+        project_id: Option<i64>,
+        limit: Option<usize>,
+    ) -> Result<Vec<LinkTarget>> {
+        let mut found = self.find_link_targets(query, kinds, project_id, limit)?;
+        let Some(memo_id) = memo_id else { return Ok(found) };
+        let id_of = |t: &LinkTarget| if t.kind == LinkKind::Note && !t.confidential { t.target.parse::<i64>().ok() } else { None };
+        let notes: Vec<i64> = found.iter().filter_map(id_of).collect();
+        let names = self.wikilink_names(memo_id, &notes)?;
+        for t in &mut found {
+            t.wikilink = id_of(t).and_then(|id| names.get(&id).cloned());
+        }
+        Ok(found)
     }
 
     /// The people whose name or one of whose spellings matches `query`, as hits (`out_of_project`:
@@ -191,6 +217,7 @@ impl Core {
                 segment_id: None,
                 person_key: None,
                 confidential: false,
+                done: None,
             };
             resolved.push(if checked_link(r) { found.next().unwrap_or_else(deleted) } else { deleted() });
         }

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
-import { citationNotice, references, referencesIn, retitle, setResolved, updateTitles, type ReferenceHost } from '../editor/references';
+import { citationNotice, chipsIn, references, referencesIn, refreshWikilinks, retitle, setResolved, setWikilinks, updateTitles, type ReferenceHost } from '../editor/references';
 import { REFERENCE_SCAN } from '../editor/linkMatch';
 import { LONG_BLOCK, noteMarkdown } from '../editor/noteMarkdown';
 import { ensureSyntaxTree } from '@codemirror/language';
@@ -17,6 +17,8 @@ import {
   referenceRoute,
   referenceText,
   scanReferences,
+  scanEmbeds,
+  scanWikilinks,
   titleLabel,
 } from '../references';
 import { memoFirstLine } from '../memos';
@@ -128,6 +130,44 @@ describe('references grammar', () => {
       expect(got, c.address).toEqual(c.ref);
       if (got) expect(formatAddress(got)).toBe(c.address);
     }
+  });
+
+  it('reads every wikilink of the shared table like the core', () => {
+    const cases = table<{ body: string; links: [string, string][] }[]>('wikilinks.json');
+    expect(cases.length).toBeGreaterThanOrEqual(30);
+    for (const c of cases) {
+      const got = scanWikilinks(c.body);
+      expect(got.map((w) => [w.name, w.text]), c.body).toEqual(c.links);
+      for (const w of got) expect(c.body.slice(w.from, w.to)).toMatch(/^\[\[[^[\]]+\]\]$/);
+    }
+  });
+
+  it('reads every embedded file of the shared table like the core', () => {
+    const cases = table<{ body: string; embeds: [string, string][] }[]>('embeds.json');
+    expect(cases.length).toBeGreaterThanOrEqual(25);
+    for (const c of cases) {
+      const got = scanEmbeds(c.body);
+      expect(got.map((e) => [e.target, e.label]), c.body).toEqual(c.embeds);
+      for (const e of got) expect(c.body.slice(e.from, e.to), c.body).toMatch(/^!\[.*[\])]$/);
+    }
+  });
+
+  it('bounds an embedded path as the core does, and reads long lines in linear time', () => {
+    for (const [n, held] of [[1_000, 1], [1_001, 0]]) {
+      const path = `${'a'.repeat(n - 4)}.png`;
+      expect(scanEmbeds(`![[${path}]]`)).toHaveLength(held);
+      expect(scanEmbeds(`![](${path})`)).toHaveLength(held);
+    }
+    const started = performance.now();
+    for (const unit of ['![', '![[', '![[a.png', '![](', '![](<', '![](a "', '![a](b.png', '![](((']) scanEmbeds(unit.repeat(400_000 / unit.length));
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it('reads a 1 MiB line of brackets or wikilinks in linear time', () => {
+    const started = performance.now();
+    for (const unit of ['[', '[[a', '[[a]', '[[a]](', '![[']) expect(scanWikilinks(unit.repeat((1 << 20) / unit.length))).toEqual([]);
+    expect(scanWikilinks('[[a]]'.repeat(200_000))).toHaveLength(200_000);
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 
   it('scans every body of the shared table like the core', () => {
@@ -617,5 +657,80 @@ describe('citationNotice', () => {
     expect(citationNotice([])).toBe('');
     expect(citationNotice(['A', 'B'])).toBe('Confidentielle : cite « A », « B »');
     expect(citationNotice(['A', 'B', 'C', 'D'])).toBe('Confidentielle : cite « A », « B », « C », …');
+  });
+});
+
+describe('wikilinks of a linked folder', () => {
+  const BUDGET = resolved({ kind: 'note', target: '7', title: 'Budget 2026 (révisé)' });
+  const means = (known: Record<string, ResolvedLink>) => vi.fn(async (names: string[]) => names.map((n) => known[n] ?? null));
+  const asked = async () => {
+    await new Promise((r) => setTimeout(r, 200));
+  };
+  const texts = (v: EditorView) => [...v.contentDOM.querySelectorAll('.cm-ref')].map((c) => c.textContent);
+
+  it('shows a chip with the text as typed for a name that means a note, and leaves the others as text', async () => {
+    const doc = 'Voir [[Budget|le budget]], [[Budget]] et [[Inconnu]].\n\n`[[Budget]]`';
+    const resolveWikilinks = means({ Budget: BUDGET });
+    const v = make(doc, 0, host({ resolveWikilinks }));
+    await asked();
+    expect(resolveWikilinks.mock.calls).toEqual([[['Budget', 'Inconnu']]]);
+    expect(texts(v)).toEqual(['le budget', 'Budget']);
+    expect(chip(v)?.getAttribute('aria-label')).toBe('Note : le budget');
+    expect(firstLine(v)).toBe('Voir le budget, Budget et [[Inconnu]].');
+    expect(v.state.doc.toString()).toBe(doc);
+  });
+
+  it('opens the note on a press and with Mod-Enter; with Mod, shows the text for editing', async () => {
+    const h = host({ resolveWikilinks: means({ Budget: BUDGET }) });
+    const v = make('a [[Budget]] b', 0, h);
+    await asked();
+    mousedown(chip(v)!);
+    expect(h.open).toHaveBeenCalledExactlyOnceWith(BUDGET);
+    v.dispatch({ selection: { anchor: 5 } });
+    runScopeHandlers(v, new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, metaKey: false }), 'editor');
+    v.dispatch({ selection: { anchor: 0 } });
+    await focus(v);
+    mousedown(chip(v)!, true);
+    expect(v.state.selection.main.head).toBe(3);
+    await settle();
+    expect(chip(v)).toBeNull();
+    expect(firstLine(v)).toBe('a [[Budget]] b');
+  });
+
+  it('asks again after a pass of the folder: a name that means nothing any more is text again', async () => {
+    const known: Record<string, ResolvedLink> = { Budget: BUDGET };
+    const resolveWikilinks = means(known);
+    const v = make('[[Budget]] [[Recette]]', 0, host({ resolveWikilinks }));
+    await asked();
+    expect(texts(v)).toEqual(['Budget']);
+    delete known.Budget;
+    known.Recette = resolved({ kind: 'note', target: '8', title: 'Recette' });
+    refreshWikilinks(v);
+    await asked();
+    expect(resolveWikilinks).toHaveBeenCalledTimes(2);
+    expect(texts(v)).toEqual(['Recette']);
+  });
+
+  it('asks again at the next change while the note is not created, or after a failure', async () => {
+    const answers = [null, Promise.reject(new Error('hors ligne')), [BUDGET]];
+    answers.forEach((a) => a instanceof Promise && a.catch(() => {}));
+    const resolveWikilinks = vi.fn(async () => (await answers.shift()) as ResolvedLink[] | null);
+    const v = make('[[Budget]] ', 0, host({ resolveWikilinks }));
+    for (const text of ['', 'x', 'y']) {
+      if (text) v.dispatch({ changes: { from: v.state.doc.length, insert: text } });
+      await asked();
+    }
+    expect(resolveWikilinks).toHaveBeenCalledTimes(3);
+    expect(texts(v)).toEqual(['Budget']);
+  });
+
+  it('means nothing without a host for it, and never changes the labels « Mettre à jour les titres » writes', async () => {
+    const v = make('[[Budget]] [a](steno:note/7)', 0);
+    await asked();
+    expect(texts(v)).toEqual(['a']);
+    v.dispatch({ effects: setWikilinks.of([['Budget', { kind: 'note', target: '7' }]]) });
+    expect(chipsIn(v.state, v.visibleRanges).map((c) => [c.label, c.typed])).toEqual([['Budget', 'Budget'], ['a', undefined]]);
+    expect(await updateTitles(v, async (links) => links.map((r) => resolved({ ...r, title: 'Neuf' })))).toBe(1);
+    expect(v.state.doc.toString()).toBe('[[Budget]] [Neuf](steno:note/7)');
   });
 });

@@ -32,6 +32,14 @@ async function open(page: Page, route = '/meetings/daily-cygne', title: string |
   await expect(detail(page).getByRole('heading', { level: 1, name: title })).toBeVisible();
 }
 
+/** Unfolds « Mes notes »: below the summary, a meeting's notes start folded (#1252). */
+async function openNotes(page: Page) {
+  const fold = heading(page, 'notes').getByRole('button');
+  await expect(fold).toHaveAttribute('aria-expanded', 'false');
+  await fold.click();
+  await expect(fold).toHaveAttribute('aria-expanded', 'true');
+}
+
 /** Opens another meeting first, so the next `open` mounts Daily CYGNE again. */
 const elsewhere = (page: Page) => open(page, '/meetings/revue-archi-brindille', /Revue d'architecture/);
 
@@ -51,13 +59,13 @@ test.describe('meeting page as one document', () => {
     await open(page);
     await expect(detail(page).getByRole('tablist')).toHaveCount(0);
     // The sections' own headings (the summary has headings of its own, « Mes notes » among them).
-    await expect(detail(page).locator('section > h2[id$="-title"]')).toHaveText(['Mes notes', 'Compte rendu', 'Extraits', 'Demandes']);
-    await expect(detail(page).getByRole('region', { name: 'Mes notes', exact: true })).toBeVisible();
+    await expect(detail(page).locator('section h2[id$="-title"]')).toHaveText(['Compte rendu', /Mes notes\s*2 notes/, 'Extraits', 'Demandes']);
+    await expect(detail(page).getByRole('region', { name: 'Mes notes', exact: true })).toBeAttached();
     await expect(detail(page).getByRole('region', { name: 'Compte rendu', exact: true })).toBeAttached();
     await expect(detail(page).getByRole('region', { name: 'Demandes', exact: true })).toBeAttached();
     // The summary, the notes and the requests are all on the page.
     await expect(detail(page).getByRole('region', { name: 'En bref' })).toContainText('APP-1251 bloqué');
-    await expect(detail(page).getByRole('textbox', { name: 'Notes de la réunion' })).toBeAttached();
+    await expect(detail(page).getByRole('textbox', { name: 'Notes de la réunion', includeHidden: true })).toBeAttached();
     await expect(detail(page).locator('article.req').first()).toBeAttached();
     // No transcript is mounted until the panel opens.
     await expect(detail(page).locator('ol.segs')).toHaveCount(0);
@@ -157,7 +165,9 @@ test.describe('meeting page as one document', () => {
         // (A few pixels of late content may still settle; a jump to the section is thousands.)
         if (width === 860) expect(Math.abs((await doc(page).evaluate((el) => el.scrollTop)) - before)).toBeLessThan(100);
         await expect(heading(page, 'requests')).toBeInViewport();
-        await expect(heading(page, section)).not.toBeInViewport();
+        // Not back at the section. (The notes, below the summary, sit next to « Demandes »: both can
+        // be in view, and the narrow pass above says the document did not move.)
+        if (section === 'report') await expect(heading(page, section)).not.toBeInViewport();
       }
     }
   });
@@ -281,6 +291,7 @@ test.describe('meeting page as one document', () => {
       await expect(source).toBeFocused();
 
       // A note's time.
+      await openNotes(page);
       const at = detail(page).getByRole('button', { name: /^Voir la transcription à \d{2}:\d{2}$/ }).first();
       await at.scrollIntoViewIfNeeded();
       await at.click();
@@ -320,6 +331,7 @@ test.describe('meeting page as one document', () => {
 
   test('a note being typed survives opening the panel', async ({ page }) => {
     await open(page);
+    await openNotes(page);
     const first = detail(page).locator('#notes .cm-line').first();
     await first.click();
     await page.keyboard.press('End');
@@ -487,7 +499,7 @@ test.describe('meeting page as one document', () => {
   test('extracts and suggestions are in the document', async ({ page }) => {
     await open(page);
     // Between « Compte rendu » and « Demandes ».
-    await expect(detail(page).locator('section > h2[id$="-title"]')).toHaveText(['Mes notes', 'Compte rendu', 'Extraits', 'Demandes']);
+    await expect(detail(page).locator('section h2[id$="-title"]')).toHaveText(['Compte rendu', /Mes notes\s*2 notes/, 'Extraits', 'Demandes']);
     const section = detail(page).locator('#extracts');
     await expect(section.getByRole('heading', { name: 'Extraits', level: 2, exact: true })).toBeVisible();
     // The summary suggests two passages; none is kept yet.
@@ -553,7 +565,7 @@ test.describe('meeting page as one document', () => {
 
   test('no Extraits section when there is nothing', async ({ page }) => {
     await elsewhere(page);
-    await expect(detail(page).locator('section > h2[id$="-title"]')).toHaveText(['Mes notes', 'Compte rendu', 'Demandes']);
+    await expect(detail(page).locator('section h2[id$="-title"]')).toHaveText(['Compte rendu', /Mes notes/, 'Demandes']);
     await expect(detail(page).locator('#extracts')).toHaveCount(0);
     await expect(detail(page).getByRole('heading', { name: 'Extraits' })).toHaveCount(0);
   });
@@ -574,6 +586,7 @@ test.describe('meeting page as one document', () => {
 
   test("a note's time opens the transcript at that moment", async ({ page }) => {
     await open(page);
+    await openNotes(page);
     // The first note is at 287 s into the meeting: the first sentence said after it is « Dernier point ».
     const at = detail(page).getByRole('button', { name: /^Voir la transcription à \d{2}:\d{2}$/ }).first();
     await at.click();
@@ -593,6 +606,7 @@ test.describe('meeting page as one document', () => {
     late.setHours(18, 0, 0, 0);
     await page.clock.install({ time: late });
     await open(page);
+    await openNotes(page);
     const timestamps = detail(page).getByRole('button', { name: /^Voir la transcription à \d{2}:\d{2}$/ });
     const before = await timestamps.count();
     const lastLine = detail(page).locator('#notes .cm-line').last();

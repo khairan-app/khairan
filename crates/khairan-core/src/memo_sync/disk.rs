@@ -3,13 +3,14 @@
 //! removal to the vault's `.trash/`, and the checks of a folder given to link. Never a database
 //! call here: the sync calls these with no connection held.
 
-use super::format::parse_file;
+use super::format::{name_key, parse_file};
 use super::plan::{DiskStat, DiskView, ReadFile};
 use super::{MAX_SYNC_FILES, MAX_SYNC_FOLDERS};
 use crate::core::MAX_BODY_BYTES;
 use crate::inbound::text::{Max, checked_block, checked_line};
 use crate::memo_import::{MAX_DEPTH, MAX_RAW_NOTE_BYTES, is_markdown_ext, normalize_confined_path, sha256_hex};
 use anyhow::{Context, Result, bail};
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
@@ -39,9 +40,19 @@ fn hidden(name: &str) -> bool {
 /// folders, [`MAX_DEPTH`] levels). A cut walk, or a sub-folder that cannot be read, is
 /// `complete: false`; a root gone or not a folder is `root_missing`.
 pub(crate) fn walk(root: &Path) -> DiskView {
+    walk_for(root, &HashSet::new())
+}
+
+/// [`walk`], with the size and modification time of the files the notes embed: those that are not
+/// Markdown and whose name ([`name_key`]) is one of `embedded`. No other file is looked at.
+pub(crate) fn walk_for(root: &Path, embedded: &HashSet<String>) -> DiskView {
     match std::fs::symlink_metadata(root) {
         Ok(m) if m.is_dir() => {}
         _ => return DiskView { root_missing: true, ..DiskView::default() },
+    }
+    #[cfg(test)]
+    {
+        probe::walking(root);
     }
     let mut view = DiskView { complete: true, ..DiskView::default() };
     let mut folders = 0usize;
@@ -95,6 +106,13 @@ pub(crate) fn walk(root: &Path) -> DiskView {
                     continue;
                 };
                 view.stats.push(DiskStat { rel_path: path, size: meta.len(), mtime_ns: mtime_ns(&meta) });
+            } else if kind.is_file()
+                && !embedded.is_empty()
+                && view.files.len() < MAX_SYNC_FILES
+                && embedded.contains(&name_key(&name))
+                && let Ok(meta) = entry.metadata()
+            {
+                view.files.push(DiskStat { rel_path: path, size: meta.len(), mtime_ns: mtime_ns(&meta) });
             }
         }
         if view.stats.len() >= MAX_SYNC_FILES && !stack.is_empty() {
@@ -103,7 +121,43 @@ pub(crate) fn walk(root: &Path) -> DiskView {
         }
     }
     view.stats.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
+    view.files.sort_by(|a, b| a.rel_path.cmp(&b.rel_path));
     view
+}
+
+/// What the tests watch of the disk operations, per linked folder (tests run side by side, each
+/// with its own folder): the files read, and a check run while a walk is going on.
+#[cfg(test)]
+pub(crate) mod probe {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex};
+
+    type Check = Arc<dyn Fn() + Send + Sync>;
+
+    static READS: Mutex<Option<HashMap<PathBuf, usize>>> = Mutex::new(None);
+    static ON_WALK: Mutex<Option<HashMap<PathBuf, Check>>> = Mutex::new(None);
+
+    pub(crate) fn read(root: &Path) {
+        *READS.lock().unwrap().get_or_insert_with(HashMap::new).entry(root.to_path_buf()).or_default() += 1;
+    }
+
+    /// Files read under `root` so far (notes and raw reads before a write).
+    pub(crate) fn reads(root: &Path) -> usize {
+        READS.lock().unwrap().as_ref().and_then(|m| m.get(root).copied()).unwrap_or(0)
+    }
+
+    pub(crate) fn walking(root: &Path) {
+        let check = ON_WALK.lock().unwrap().as_ref().and_then(|m| m.get(root).cloned());
+        if let Some(check) = check {
+            check();
+        }
+    }
+
+    /// Runs `check` each time `root` is walked.
+    pub(crate) fn on_walk(root: &Path, check: impl Fn() + Send + Sync + 'static) {
+        ON_WALK.lock().unwrap().get_or_insert_with(HashMap::new).insert(root.to_path_buf(), Arc::new(check));
+    }
 }
 
 /// `rel` when it is a plain relative path inside the folder (no absolute path, no `..`, no hidden
@@ -140,13 +194,24 @@ fn stat_of(rel: &str, path: &Path) -> Result<DiskStat> {
 /// Reads the file `rel` of `root` for a pass: at most 2 MiB, its title, body and tags checked as a
 /// note's (a refusal is the file's error, in French).
 pub(crate) fn read_note(root: &Path, rel: &str) -> ReadFile {
+    read_note_bytes(root, rel).0
+}
+
+/// [`read_note`], with the bytes read when there were any.
+pub(crate) fn read_note_bytes(root: &Path, rel: &str) -> (ReadFile, Option<Vec<u8>>) {
+    #[cfg(test)]
+    {
+        probe::read(root);
+    }
     let path = root.join(rel);
     let bytes = match crate::inbound::bytes::read_bounded_file(&path, MAX_RAW_NOTE_BYTES) {
         Ok(b) => b,
         Err(e) if crate::inbound::refusal(&e).is_some() => {
-            return ReadFile { rel_path: rel.to_string(), sha256: String::new(), note: Err("le fichier dépasse 1 Mo".into()) };
+            return (ReadFile { rel_path: rel.to_string(), sha256: String::new(), note: Err("le fichier dépasse 1 Mo".into()) }, None);
         }
-        Err(e) => return ReadFile { rel_path: rel.to_string(), sha256: String::new(), note: Err(format!("chemin illisible : {e}")) },
+        Err(e) => {
+            return (ReadFile { rel_path: rel.to_string(), sha256: String::new(), note: Err(format!("chemin illisible : {e}")) }, None);
+        }
     };
     let sha256 = sha256_hex(&bytes);
     let mut note = parse_file(&bytes);
@@ -158,12 +223,45 @@ pub(crate) fn read_note(root: &Path, rel: &str) -> ReadFile {
         note.tags = crate::inbound::tags::checked_memo(&note.tags)?;
         Ok(())
     })();
-    ReadFile { rel_path: rel.to_string(), sha256, note: checked.map(|()| note).map_err(|e| e.to_string()) }
+    (ReadFile { rel_path: rel.to_string(), sha256, note: checked.map(|()| note).map_err(|e| e.to_string()) }, Some(bytes))
 }
 
 /// The raw bytes of the file `rel` (at most 2 MiB), for a minimal edit.
 pub(crate) fn read_raw(root: &Path, rel: &str) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    {
+        probe::read(root);
+    }
     crate::inbound::bytes::read_bounded_file(&root.join(confined(rel)?), MAX_RAW_NOTE_BYTES)
+}
+
+/// The path of the file `rel` of `root`: a regular file reached through no symbolic link, so nothing
+/// outside the linked folder is ever read.
+fn plain_file(root: &Path, rel: &str) -> Result<PathBuf> {
+    let mut path = root.to_path_buf();
+    let mut parts = confined(rel)?.split('/').peekable();
+    while let Some(part) = parts.next() {
+        path.push(part);
+        let meta = std::fs::symlink_metadata(&path)?;
+        if !(if parts.peek().is_some() { meta.is_dir() } else { meta.is_file() }) {
+            bail!("chemin du fichier invalide");
+        }
+    }
+    Ok(path)
+}
+
+/// Reads the file `rel` a note embeds, `max` bytes at most ([`plain_file`]).
+pub(crate) fn read_embedded(root: &Path, rel: &str, max: u64) -> Result<Vec<u8>> {
+    #[cfg(test)]
+    {
+        probe::read(root);
+    }
+    crate::inbound::bytes::read_bounded_file(&plain_file(root, rel)?, max)
+}
+
+/// The size and modification time of the file `rel` of `root`; `None`: not there ([`plain_file`]).
+pub(crate) fn stat_embedded(root: &Path, rel: &str) -> Option<DiskStat> {
+    stat_of(rel, &plain_file(root, rel).ok()?).ok()
 }
 
 /// What [`write_atomic`] may write over.
@@ -235,50 +333,198 @@ fn put_new(tmp: &Path, path: &Path) -> Result<()> {
 /// A path outside the folder, a parent that is a symbolic link, an I/O error, a note that became
 /// confidential, and [`WriteRefused`].
 pub(crate) fn write_atomic(root: &Path, rel: &str, text: &str, expect: Expect<'_>, still_public: impl Fn() -> bool) -> Result<DiskStat> {
+    let (staged, file) = stage_file(root, rel, text.as_bytes(), &still_public)?;
+    if matches!(expect, Expect::Sha(_))
+        && std::fs::symlink_metadata(&staged.path).is_ok()
+        && let Err(e) = file.sync_all()
+    {
+        let _ = std::fs::remove_file(&staged.tmp);
+        return Err(e).with_context(|| format!("impossible d'écrire {}", staged.tmp.display()));
+    }
+    drop(file);
+    put_staged(&staged, expect, false, still_public)
+}
+
+/// Writes the new file `rel` of `root` (the copy of an attachment), never over one already there
+/// ([`WriteRefused::Taken`]). Handed to the drive first: cut short by a crash, it would be read back
+/// as a new content of the attachment. The drive's own cache is not flushed on macOS (10 ms and more
+/// for each file): the attachment itself is safe in Khairan's data folder.
+///
+/// # Errors
+///
+/// [`write_atomic`]'s.
+pub(crate) fn write_copy(root: &Path, rel: &str, bytes: &[u8], still_public: impl Fn() -> bool) -> Result<DiskStat> {
+    let (staged, file) = stage_file(root, rel, bytes, &still_public)?;
+    #[cfg(target_vendor = "apple")]
+    let handed = fsync_to_device(&file);
+    #[cfg(not(target_vendor = "apple"))]
+    let handed = file.sync_all();
+    if let Err(e) = handed {
+        let _ = std::fs::remove_file(&staged.tmp);
+        return Err(e).with_context(|| format!("impossible d'écrire {}", staged.tmp.display()));
+    }
+    drop(file);
+    put_staged(&staged, Expect::New, false, still_public)
+}
+
+/// A file's new text written to its temporary name, not put in place yet: [`stage`], then
+/// [`flush_staged`] for a batch of them, then [`commit_staged`] each.
+#[derive(Debug)]
+pub(crate) struct Staged {
+    rel: String,
+    path: PathBuf,
+    tmp: PathBuf,
+}
+
+/// Writes `text` to the hidden temporary file of `rel` (asking `still_public()` first), nothing
+/// flushed. Returns it with its handle, still open for writing (Windows flushes only such a one).
+fn stage_file(root: &Path, rel: &str, bytes: &[u8], still_public: &impl Fn() -> bool) -> Result<(Staged, std::fs::File)> {
     if !still_public() {
         bail!("note confidentielle : fichier non écrit");
     }
     let path = confined_parent(root, rel)?;
     let name = path.file_name().and_then(|n| n.to_str()).context("chemin du fichier invalide")?;
     let tmp = path.with_file_name(format!(".{name}{TMP_SUFFIX}"));
-    let replacing = matches!(expect, Expect::Sha(_)) && std::fs::symlink_metadata(&path).is_ok();
-    let written = (|| -> std::io::Result<()> {
+    let written = (|| -> std::io::Result<std::fs::File> {
         use std::io::Write;
         let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(text.as_bytes())?;
-        if replacing {
-            f.sync_all()?;
-        }
-        Ok(())
+        f.write_all(bytes)?;
+        Ok(f)
     })();
-    if let Err(e) = written {
-        let _ = std::fs::remove_file(&tmp);
-        return Err(e).with_context(|| format!("impossible d'écrire {}", tmp.display()));
+    match written {
+        Ok(f) => Ok((Staged { rel: rel.to_string(), path, tmp }, f)),
+        Err(e) => {
+            let _ = std::fs::remove_file(&tmp);
+            Err(e).with_context(|| format!("impossible d'écrire {}", tmp.display()))
+        }
     }
+}
+
+/// First half of a batch of atomic replacements (the ids written back into the files of a folder
+/// being linked): `text` written to the temporary file of `rel`, which [`commit_staged`] puts in
+/// place once [`flush_staged`] made the whole batch durable. `still_public()` is asked first.
+///
+/// # Errors
+///
+/// [`write_atomic`]'s, but [`WriteRefused`].
+pub(crate) fn stage(root: &Path, rel: &str, text: &str, still_public: impl Fn() -> bool) -> Result<Staged> {
+    let (staged, file) = stage_file(root, rel, text.as_bytes(), &still_public)?;
+    #[cfg(target_vendor = "apple")]
+    {
+        // To the drive here, then its cache flushed once for the batch (`flush_staged`).
+        if let Err(e) = fsync_to_device(&file) {
+            let _ = std::fs::remove_file(&staged.tmp);
+            return Err(e).with_context(|| format!("impossible d'écrire {}", staged.tmp.display()));
+        }
+    }
+    drop(file);
+    Ok(staged)
+}
+
+/// Makes the staged files' bytes durable before any of them replaces a file, so that a power cut
+/// never leaves a file empty, for the cost of one flush per batch instead of one per file:
+/// - macOS: each was pushed to the drive when staged (`fsync`), and the drive's cache is flushed
+///   once here (`F_FULLFSYNC`, which is std's `sync_all` there and costs about 5 ms each time);
+/// - Linux: one `syncfs` of the folder's file system;
+/// - elsewhere: each file's `sync_all`.
+///
+/// # Errors
+///
+/// An I/O error: then none of them is to be put in place (the caller removes them with
+/// [`discard_staged`]).
+pub(crate) fn flush_staged<'a>(staged: impl IntoIterator<Item = &'a Staged>) -> std::io::Result<()> {
+    let open = |s: &Staged| std::fs::OpenOptions::new().write(true).open(&s.tmp);
+    let staged: Vec<&Staged> = staged.into_iter().collect();
+    let Some(last) = staged.last() else { return Ok(()) };
+    #[cfg(target_vendor = "apple")]
+    {
+        open(last)?.sync_all()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        syncfs(&open(last)?)
+    }
+    #[cfg(not(any(target_vendor = "apple", target_os = "linux")))]
+    {
+        let _ = last;
+        staged.iter().copied().try_for_each(|s| open(s)?.sync_all())
+    }
+}
+
+/// Removes staged files that are not to be put in place.
+pub(crate) fn discard_staged<'a>(staged: impl IntoIterator<Item = &'a Staged>) {
+    for s in staged {
+        let _ = std::fs::remove_file(&s.tmp);
+    }
+}
+
+/// Second half of [`stage`], after [`flush_staged`]: puts the staged file in place of `rel` if
+/// `still_public()` and if that file is still there with SHA-256 `sha` (a file changed or gone
+/// since is refused, never created again). Returns the written file's stat.
+///
+/// # Errors
+///
+/// [`write_atomic`]'s; [`WriteRefused::Changed`] for a file changed or gone.
+pub(crate) fn commit_staged(staged: &Staged, sha: &str, still_public: impl Fn() -> bool) -> Result<DiskStat> {
+    put_staged(staged, Expect::Sha(sha), true, still_public)
+}
+
+/// Puts a staged file in place, as `expect` allows; `present`: with [`Expect::Sha`], a file gone
+/// since is refused instead of written again. The temporary file is removed on any refusal.
+fn put_staged(staged: &Staged, expect: Expect<'_>, present: bool, still_public: impl Fn() -> bool) -> Result<DiskStat> {
+    let Staged { rel, path, tmp } = staged;
     let put = (|| -> Result<()> {
         if !still_public() {
             bail!("note confidentielle : fichier non écrit");
         }
         match expect {
-            Expect::Sha(sha) => match std::fs::symlink_metadata(&path) {
-                Err(_) => put_new(&tmp, &path),
+            Expect::Sha(sha) => match std::fs::symlink_metadata(path) {
+                Err(_) if present => Err(WriteRefused::Changed.into()),
+                Err(_) => put_new(tmp, path),
                 Ok(m) if !m.is_file() => Err(WriteRefused::Taken.into()),
                 Ok(_) => {
-                    let now = crate::inbound::bytes::read_bounded_file(&path, MAX_RAW_NOTE_BYTES);
+                    let now = crate::inbound::bytes::read_bounded_file(path, MAX_RAW_NOTE_BYTES);
                     if !now.is_ok_and(|b| sha256_hex(&b) == sha) {
                         return Err(WriteRefused::Changed.into());
                     }
-                    std::fs::rename(&tmp, &path).with_context(|| format!("impossible d'écrire {}", path.display()))
+                    std::fs::rename(tmp, path).with_context(|| format!("impossible d'écrire {}", path.display()))
                 }
             },
-            Expect::New => put_new(&tmp, &path),
+            Expect::New => put_new(tmp, path),
         }
     })();
     if let Err(e) = put {
-        let _ = std::fs::remove_file(&tmp);
+        let _ = std::fs::remove_file(tmp);
         return Err(e);
     }
-    stat_of(rel, &path)
+    stat_of(rel, path)
+}
+
+/// `fsync` itself: the file's bytes handed to the drive, its cache not flushed (std's `sync_all`
+/// is `F_FULLFSYNC` on macOS, which also flushes the drive's whole cache, about 5 ms each).
+#[cfg(target_vendor = "apple")]
+#[expect(unsafe_code, reason = "std has no plain fsync on macOS: its sync_all and sync_data are F_FULLFSYNC")]
+pub(crate) fn fsync_to_device(f: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    loop {
+        // SAFETY: fsync takes a file descriptor and no pointer; `f` keeps it open for the call.
+        if unsafe { libc::fsync(f.as_raw_fd()) } == 0 {
+            return Ok(());
+        }
+        let e = std::io::Error::last_os_error();
+        if e.kind() != std::io::ErrorKind::Interrupted {
+            return Err(e);
+        }
+    }
+}
+
+/// `syncfs`: every file of the file system holding `f` written to the disk, at once.
+#[cfg(target_os = "linux")]
+#[expect(unsafe_code, reason = "std has no syncfs")]
+fn syncfs(f: &std::fs::File) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: syncfs takes a file descriptor and no pointer; `f` keeps it open for the call.
+    if unsafe { libc::syncfs(f.as_raw_fd()) } == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
 /// Removes the temporary files `leftovers` (relative to `root`) that a write interrupted by a
@@ -343,7 +589,7 @@ pub(crate) fn remove_file(root: &Path, rel: &str, to_trash: bool) -> Result<()> 
     }
     if to_trash && let Some(trash) = trash_dir(root) {
         let name = path.file_name().and_then(|n| n.to_str()).context("chemin du fichier invalide")?.to_string();
-        let mut taken: std::collections::HashSet<String> = std::fs::read_dir(&trash)
+        let mut taken: HashSet<String> = std::fs::read_dir(&trash)
             .map(|it| it.filter_map(|e| e.ok()?.file_name().to_str().map(str::to_lowercase)).collect())
             .unwrap_or_default();
         let dest = trash.join(crate::inbound::file_name::distinct(&name, &mut taken));
@@ -626,5 +872,67 @@ mod tests {
         assert!(canonical_dir(&d.path().to_string_lossy()).is_ok());
         assert!(canonical_dir("relatif/dossier").is_err());
         assert!(canonical_dir(&d.path().join("absent").to_string_lossy()).is_err());
+    }
+
+    #[test]
+    fn a_staged_batch_replaces_its_files_once_flushed() {
+        let d = tmp();
+        let names = ["Budget.md", "Carnet/Recette.md", "Carnet/Idées.md"];
+        for n in names {
+            put(d.path(), n, &format!("texte de {n}"));
+        }
+        let staged: Vec<Staged> = names.iter().map(|n| stage(d.path(), n, &format!("id + texte de {n}"), || true).unwrap()).collect();
+        // Staged only: every file still has its text, its new one waits under a hidden name.
+        for n in names {
+            assert_eq!(std::fs::read_to_string(d.path().join(n)).unwrap(), format!("texte de {n}"));
+        }
+        assert_eq!(walk(d.path()).leftovers.len(), 3);
+        flush_staged(&staged).unwrap();
+        for (n, s) in names.iter().zip(&staged) {
+            let was = sha256_hex(format!("texte de {n}").as_bytes());
+            let stat = commit_staged(s, &was, || true).unwrap();
+            assert_eq!(std::fs::read_to_string(d.path().join(n)).unwrap(), format!("id + texte de {n}"));
+            assert_eq!(stat.size, format!("id + texte de {n}").len() as u64);
+        }
+        assert!(walk(d.path()).leftovers.is_empty());
+    }
+
+    #[test]
+    fn a_staged_file_changed_gone_or_made_confidential_since_is_not_put_in_place() {
+        let d = tmp();
+        for n in ["Modifié.md", "Supprimé.md", "Secret.md"] {
+            put(d.path(), n, "synchronisé");
+        }
+        let synced = sha256_hex("synchronisé".as_bytes());
+        let staged: Vec<Staged> =
+            ["Modifié.md", "Supprimé.md", "Secret.md"].iter().map(|n| stage(d.path(), n, "Khairan", || true).unwrap()).collect();
+        put(d.path(), "Modifié.md", "modifié dans l'éditeur");
+        std::fs::remove_file(d.path().join("Supprimé.md")).unwrap();
+        flush_staged(&staged).unwrap();
+        let err = commit_staged(&staged[0], &synced, || true).unwrap_err();
+        assert_eq!(refused(&err), Some(WriteRefused::Changed));
+        assert_eq!(std::fs::read_to_string(d.path().join("Modifié.md")).unwrap(), "modifié dans l'éditeur");
+        // A file deleted meanwhile is never written again.
+        let err = commit_staged(&staged[1], &synced, || true).unwrap_err();
+        assert_eq!(refused(&err), Some(WriteRefused::Changed));
+        assert!(!d.path().join("Supprimé.md").exists());
+        let err = commit_staged(&staged[2], &synced, || false).unwrap_err();
+        assert_eq!(err.to_string(), "note confidentielle : fichier non écrit");
+        assert_eq!(std::fs::read_to_string(d.path().join("Secret.md")).unwrap(), "synchronisé");
+        assert!(walk(d.path()).leftovers.is_empty(), "every temporary file removed");
+    }
+
+    #[test]
+    fn a_confidential_note_is_never_staged_and_a_discarded_batch_leaves_nothing() {
+        let d = tmp();
+        put(d.path(), "Secret.md", "synchronisé");
+        let err = stage(d.path(), "Secret.md", "confidentiel", || false).unwrap_err();
+        assert_eq!(err.to_string(), "note confidentielle : fichier non écrit");
+        assert!(walk(d.path()).leftovers.is_empty());
+        let staged = stage(d.path(), "Secret.md", "Khairan", || true).unwrap();
+        discard_staged([&staged]);
+        assert!(walk(d.path()).leftovers.is_empty());
+        assert_eq!(std::fs::read_to_string(d.path().join("Secret.md")).unwrap(), "synchronisé");
+        flush_staged(std::iter::empty()).unwrap();
     }
 }

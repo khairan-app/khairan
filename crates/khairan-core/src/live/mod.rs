@@ -2,6 +2,9 @@
 //! des segments, l'anti-écho, le mot d'appel et l'aparté (PLAN §5.1, §6, §7.1).
 
 mod calendar;
+mod call_end;
+#[cfg(test)]
+mod call_end_tests;
 mod commands;
 mod dictation;
 #[cfg(test)]
@@ -18,7 +21,7 @@ mod stop_tests;
 mod tests;
 
 pub(crate) use post_meeting::{diarize, retranscribe};
-pub(crate) use recording::{open_samples, recorded_from as recording_starts_at};
+pub(crate) use recording::{MAX_SECONDS, aside_spans, open_samples, recorded_from as recording_starts_at};
 
 use crate::core::{Inner, create_request};
 use crate::echo::EchoFilter;
@@ -41,6 +44,22 @@ pub struct SidecarSpec {
     pub args: Vec<String>,
 }
 
+/// `runtime` key of the capture of a running Khairan (see [`CaptureRecord`]).
+pub(crate) const CAPTURE_KEY: &str = "capture";
+
+/// What `runtime.capture` holds (`docs/contracts.md` §1).
+#[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct CaptureRecord {
+    /// The process that wrote it: what it says ends with it.
+    pub(crate) pid: u32,
+    /// `LiveState.sidecar`, or `none` for a process that runs no helper.
+    pub(crate) state: String,
+    /// The reason of the `error` state.
+    pub(crate) error: Option<String>,
+    /// The helper program that process runs.
+    pub(crate) helper: Option<String>,
+}
+
 pub(crate) enum LiveCmd {
     /// `in_person` : réunion en présentiel (micro seul).
     Start {
@@ -56,6 +75,16 @@ pub(crate) enum LiveCmd {
         reply: oneshot::Sender<Result<Meeting>>,
     },
     Stop {
+        reply: oneshot::Sender<Result<()>>,
+    },
+    /// The « Arrêter l’écoute » button of the call-end notice (#1291): stops listening only when
+    /// `notice` is still the notice of the meeting listened to. The reply says whether it did.
+    StopCallEnd {
+        notice: u64,
+        reply: oneshot::Sender<Result<bool>>,
+    },
+    /// The user closed the call-end message (#1291): hidden, but its notification still stops.
+    DismissCallEnd {
         reply: oneshot::Sender<Result<()>>,
     },
     /// Aside on or off. Ignored outside a meeting: it must not carry into the next one.
@@ -176,6 +205,10 @@ struct Session {
     retranscribe_waiters: HashMap<String, oneshot::Sender<Result<Vec<RetranscribedItem>>>>,
     calendar: calendar::CalendarRequests,
     restart_at: Option<Instant>,
+    /// What this session last wrote in `runtime.capture`.
+    recorded_capture: Option<CaptureRecord>,
+    /// The record that could not be written, and when it was last tried.
+    capture_write_failed: Option<(CaptureRecord, Instant)>,
     backoff: Duration,
     t_offset: f64,
     t_max: f64,
@@ -196,6 +229,8 @@ struct Session {
     hotkey_ids: BTreeSet<String>,
     /// The double-press shortcuts last sent to the sidecar (`None` before the first time).
     sent_hotkeys: Option<Vec<khairan_protocol::HotkeyBinding>>,
+    /// Last call apps sent to the sidecar to watch.
+    sent_watch: Option<Vec<khairan_protocol::WatchApp>>,
     /// Shortcuts reported `pressed` and not yet `released`: released when the sidecar goes or their
     /// binding leaves the list.
     held_hotkeys: BTreeSet<String>,
@@ -204,6 +239,27 @@ struct Session {
     next_dictation_id: u64,
     /// Text last delivered to a note editor, kept until a `hand_over_dictation` or the next dictation.
     dictation_undelivered: Option<dictation::UndeliveredDictation>,
+    /// Follows the call of the meeting listened to, for the call-end notice (#1291).
+    call_end: call_end::CallEndWatch,
+    /// The call-end notice given for the meeting listened to, if it has not been withdrawn.
+    call_end_notice: Option<CallEndNotice>,
+    /// Number of the next call-end notice (the notification names it, so a late click is told apart).
+    next_call_end_notice: u64,
+}
+
+/// First number of the call-end notices: the time in nanoseconds, so that a notice given by an
+/// earlier launch never has the number of one given now.
+fn call_end_first_number() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok().and_then(|d| u64::try_from(d.as_nanos()).ok()).unwrap_or(1)
+}
+
+/// The call-end notice given for the meeting listened to (#1291).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct CallEndNotice {
+    id: u64,
+    meeting_id: String,
+    /// Shown on the Live screen and the island: false once the user closed the message.
+    shown: bool,
 }
 
 /// `close_stale`: close a meeting left live by a crash. False when another process (the app)
@@ -246,6 +302,8 @@ impl Session {
             retranscribe_waiters: HashMap::new(),
             calendar: Default::default(),
             restart_at: None,
+            recorded_capture: None,
+            capture_write_failed: None,
             backoff: Duration::from_secs(2),
             t_offset: 0.0,
             t_max: 0.0,
@@ -257,10 +315,14 @@ impl Session {
             capture_failure: None,
             hotkey_ids: BTreeSet::new(),
             sent_hotkeys: None,
+            sent_watch: None,
             held_hotkeys: BTreeSet::new(),
             dictation: None,
             next_dictation_id: 0,
             dictation_undelivered: None,
+            call_end: Default::default(),
+            call_end_notice: None,
+            next_call_end_notice: call_end_first_number(),
         }
     }
 }

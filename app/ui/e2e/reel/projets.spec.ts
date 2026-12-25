@@ -18,10 +18,11 @@ test('projets : création, contexte de base, rattachement et filtres', async ({ 
     await page.getByRole('button', { name: 'Nouveau projet' }).first().click();
     await page.getByRole('dialog').getByLabel('Nom du projet').fill('  Migration   Atlas ');
     await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
-    await expect(page).toHaveURL(/#\/projects\/\d+\?tab=context/);
+    await expect(page).toHaveURL(/#\/projects\/\d+$/);
     projectId = Number(/projects\/(\d+)/.exec(page.url())![1]);
     const detail = page.getByRole('region', { name: 'Détail du projet' });
     await expect(detail.getByRole('heading', { name: 'Migration Atlas', exact: true })).toBeVisible();
+    await detail.getByRole('button', { name: 'Préparer le contexte de base' }).click();
 
     // Questions pour démarrer : les réponses composent le contexte de base, enregistré par le cœur.
     const guide = detail.getByRole('region', { name: 'Questions pour démarrer' });

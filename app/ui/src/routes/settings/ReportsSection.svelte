@@ -8,7 +8,8 @@
   import Icon from '../../lib/components/Icon.svelte';
   import { t, tk } from '../../lib/i18n.svelte';
   import { secondsDuration } from '../../lib/format';
-  import { toastError } from '../../lib/ui.svelte';
+  import { toast, toastError } from '../../lib/ui.svelte';
+  import { changeSettings } from './autosave.svelte';
   import { isLinux, isWindows } from '../../lib/platform';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
@@ -20,6 +21,10 @@
   const MANUAL = -1;
   const choice = $derived(settings.report.auto_summary ? settings.report.context_delay_s : MANUAL);
   function choose(v: number) {
+    // Chosen here: the window after a stop does not ask (#1292).
+    settings.report.summary_choice_made = true;
+    // Back to being asked: the window too, which « Toujours » turned off. Else nothing would ask.
+    if (v === MANUAL && settings.report.auto_summary) settings.report.ask_context_on_stop = true;
     settings.report.auto_summary = v !== MANUAL;
     if (v !== MANUAL) settings.report.context_delay_s = v;
   }
@@ -27,7 +32,7 @@
     const opts = DELAY_PRESETS.map(([v, l]): [number, string] => [v, t(l)]);
     const cur = settings.report.context_delay_s;
     if (!opts.some(([v]) => v === cur)) opts.push([cur, secondsDuration(cur)]);
-    return [[MANUAL, t('Ne pas rédiger automatiquement')] as [number, string], ...opts.sort((a, b) => a[0] - b[0])];
+    return [[MANUAL, t('Me demander à chaque fois')] as [number, string], ...opts.sort((a, b) => a[0] - b[0])];
   });
   onMount(async () => {
     try {
@@ -59,7 +64,19 @@
   }
   function remove(i: number) {
     const [tp] = settings.report.templates.splice(i, 1);
-    if (tp && settings.report.default_template === tp.id) settings.report.default_template = 'standard';
+    if (!tp) return;
+    const wasDefault = !!tp.id && settings.report.default_template === tp.id;
+    if (wasDefault) settings.report.default_template = 'standard';
+    if (!tp.name.trim() && !tp.instructions.trim()) return;
+    const removed = $state.snapshot(tp);
+    // Back at its place with its id: projects and meetings that use it find it again.
+    const undo = () =>
+      void changeSettings((s) => {
+        if (removed.id && s.report.templates.some((x) => x.id === removed.id)) return;
+        s.report.templates.splice(Math.min(i, s.report.templates.length), 0, { ...removed });
+        if (wasDefault && s.report.default_template === 'standard') s.report.default_template = removed.id;
+      }).catch(toastError);
+    toast(t('Format supprimé.'), 'info', { action: { label: t('Annuler'), run: undo } });
   }
 </script>
 
@@ -81,7 +98,7 @@
     {/if}
 </SettingsRow>
 
-<SettingsRow label={t('Délai avant la rédaction')} hint={t('Sans rédaction automatique, vous rédigez le compte rendu quand vous voulez. Avec un délai, il se rédige seul après ce temps laissé pour ajouter contexte et documents.')} for="rep-delay">
+<SettingsRow label={t('Délai avant la rédaction')} hint={t('« Me demander à chaque fois » : vous rédigez le compte rendu quand vous voulez. Avec un délai, il est toujours rédigé, après ce temps laissé pour ajouter contexte et documents.')} for="rep-delay">
     <select id="rep-delay" aria-describedby="rep-delay-desc" class="input w" bind:value={() => choice, choose}>
       {#each delayOptions as [v, l] (v)}<option value={v}>{l}</option>{/each}
     </select>
@@ -110,7 +127,7 @@
         </div>
       </div>
     {/if}
-    <div class="row">
+    <div class="row wrap">
       <button class="btn sm" onclick={add}><Icon name="plus" size={14} />{t('Nouveau format')}</button>
       {#if !fromExample}
         <AgentGate>

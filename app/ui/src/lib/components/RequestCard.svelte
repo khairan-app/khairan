@@ -45,16 +45,18 @@
       {INTENT_LABEL[req.intent] ? t(INTENT_LABEL[req.intent]) : req.intent}
       {#if req.origin === 'voice'}<span class="origin" title={t('Demande vocale')}><Icon name="mic" size={11} /></span>{/if}
     </span>
-    <span class="grow"></span>
-    {#if showMeta}<time class="faint tiny">{time(req.created_at)}</time>{/if}
-    {#if took}<span class="faint tiny" title={t('Durée de la recherche')}>{t('en {took}', { took })}</span>{/if}
-    <span class="badge status {STATUS_CLASS[req.status]}">
-      {#if pending}<span class="spin" aria-hidden="true"></span>{/if}
-      {STATUS_LABEL[req.status] ? t(STATUS_LABEL[req.status]) : req.status}
+    <!-- Goes under the intent, as one group, in a narrow card (#1260). -->
+    <span class="meta">
+      {#if showMeta}<time class="faint tiny">{time(req.created_at)}</time>{/if}
+      {#if took}<span class="faint tiny took" title={t('Durée de la recherche')}>{t('en {took}', { took })}</span>{/if}
+      <span class="badge status {STATUS_CLASS[req.status]}">
+        {#if pending}<span class="spin" aria-hidden="true"></span>{/if}
+        {STATUS_LABEL[req.status] ? t(STATUS_LABEL[req.status]) : req.status}
+      </span>
+      {#if pending}
+        <button class="btn ghost sm icon" title={t('Annuler la demande')} aria-label={t('Annuler la demande')} onclick={cancel}><Icon name="x" size={13} /></button>
+      {/if}
     </span>
-    {#if pending}
-      <button class="btn ghost sm icon" title={t('Annuler la demande')} aria-label={t('Annuler la demande')} onclick={cancel}><Icon name="x" size={13} /></button>
-    {/if}
   </header>
 
   <p class="query">{req.query}</p>
@@ -118,7 +120,9 @@
   .req.compact { padding: 12px 14px; gap: 6px; }
   .req.pending { border-color: var(--accent-line); }
   .req.focused { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent), var(--shadow-md); }
-  .hd { gap: 8px; }
+  .hd { flex-wrap: wrap; gap: 8px; }
+  .meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: inherit; margin-left: auto; }
+  .took { white-space: nowrap; }
   .iic {
     width: 24px;
     height: 24px;
@@ -139,7 +143,7 @@
     font-size: var(--fs-micro);
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
     color: var(--text-2);
   }
   .origin { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-2); color: var(--text-3); }
@@ -162,8 +166,10 @@
   .more :global(.icon) { transform: rotate(90deg); }
   .summary.open .more :global(.icon) { transform: rotate(-90deg); }
   .answer { padding-top: 2px; }
+  /* A command longer than a narrow card wraps; a shorter one stays whole (#1260). */
+  .answer :global(.md :not(pre) > code) { display: inline-block; max-width: 100%; line-height: 1.3; white-space: normal; }
   /* Dans une carte, les intertitres de la réponse restent discrets. */
-  .answer :global(.md h2) { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3); margin: 16px 0 4px; }
+  .answer :global(.md h2) { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); margin: 16px 0 4px; }
   .answer :global(.md h2::before) { display: none; }
   .answer :global(.md > h2:first-child) { margin-top: 4px; }
   .thinking { display: flex; flex-direction: column; gap: 0; padding: 4px 0 2px; }
@@ -191,7 +197,7 @@
     transition: background var(--t-fast) var(--ease);
   }
   .chip:hover { background: var(--accent-soft-2); }
-  .tool { font-size: 11px; color: var(--text-2); padding: 2px 7px; border-radius: 6px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+  .tool { font-size: var(--fs-micro); color: var(--text-2); padding: 2px 7px; border-radius: 6px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
   .spin {
     width: 9px;
     height: 9px;

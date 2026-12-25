@@ -26,6 +26,8 @@ export type MeetingSummary = Meeting & {
   open_actions: number;
   segment_count: number;
   snippet: string | null;
+  /** Ended, without a summary, none on its way and none that failed (#1292); absent otherwise. */
+  summary_missing?: boolean;
   /** The user's tags (#1034), in reading order; absent when none. */
   tags?: string[];
 };
@@ -34,6 +36,23 @@ export type MeetingSummary = Meeting & {
 export type TagCount = { tag: string; meetings: number; memos: number };
 
 /** A note outside meetings (#1081): typed by the user, filed in a project or not, tagged, confidential or not. */
+/** What replaced the text a version of a note keeps, or what a new text is (`updateMemo`, `replacing`, #1168). */
+export type MemoVersionReason = 'edit' | 'ai' | 'restore' | 'conflict' | 'sync' | 'device';
+
+/** An earlier text of a note, without the text (#1168). */
+export type MemoVersion = {
+  id: number;
+  /** When the text was replaced. */
+  saved_at: string;
+  /** When the text was last written: the date to show. */
+  written_at: string;
+  reason: MemoVersionReason;
+  chars: number;
+};
+
+/** A version with its text. */
+export type MemoVersionText = MemoVersion & { body: string };
+
 /** A waiting AI rewrite proposal for a note (#1084). */
 export type MemoRewrite = {
   body: string;
@@ -133,6 +152,8 @@ export type MemoFilter = {
   sort?: MemoSort;
   /** When true, pinned notes are returned on the first page (`MemoPage.pinned`) and omitted from `MemoPage.memos` (#1171). */
   pinsFirst?: boolean;
+  /** The « Notes » list (#1178): the notes of the day leave the list, `list_day_notes` gives them apart. */
+  groupDayNotes?: boolean;
 };
 
 /** A note without its body (#1111): what lists show. */
@@ -157,6 +178,8 @@ export type MemoSummary = {
   deleted_at?: string | null;
   /** The note's folder (`Memo.folder_id`, #1221). */
   folder_id?: number | null;
+  /** `YYYY-MM-DD` when it is the note of that day (#1178); absent otherwise. */
+  day?: string | null;
 };
 
 /**
@@ -221,13 +244,81 @@ export type MemoSyncLink = {
   file_errors: MemoSyncFileError[];
   /** The folder is in a git repository: its history may keep what Khairan removes. */
   git: boolean;
+  /** Wikilinks waiting for the user's choice after notes were renamed (#1279). */
+  pending_wikilinks: PendingWikilinks | null;
 };
+
+/**
+ * `notes` notes still name `renamed` renamed notes by their old name (`[[Name]]`), too many to be changed without
+ * asking (`updateRenamedWikilinks`); `title`: the note renamed last.
+ */
+export type PendingWikilinks = { notes: number; renamed: number; title: string };
 
 /** A folder about to be linked (`inspect_memo_sync_folder`): read without opening a file. */
 export type MemoSyncPreview = { dir: string; name: string; git: boolean; notes: number; truncated: boolean };
 
 /** What to do with the notes of the files gone at once (`resume_memo_sync`). */
 export type MemoSyncDeletions = 'trash' | 'restore';
+
+/** An address the other devices can reach this computer at. */
+export type DeviceSyncAddress = { kind: 'wifi' | 'tailscale'; value: string };
+
+/** Another device of the user, linked to this computer. */
+export type DeviceSyncDevice = {
+  id: string;
+  name: string;
+  type: 'computer' | 'phone';
+  /** `never`: linked, but nothing was exchanged with it yet. */
+  state: 'up_to_date' | 'syncing' | 'unreachable' | 'never';
+  /** The way the two are in step by, else that of their last exchange. */
+  via: 'wifi' | 'tailscale' | 'space' | null;
+  /** The last complete exchange; by the space, when the other device wrote what was read last. */
+  last_at: string | null;
+  /** What keeps it from being synced, in the interface's language. */
+  error: string | null;
+  /** Its version of Khairan next to this one's: the older of the two leaves aside what the other one added. */
+  version: 'same' | 'older' | 'newer';
+};
+
+/** What became of the code made here: `shown`, it can be used; `used`, it linked `device`; `over`, tried too many times. */
+export type DeviceSyncCodeState = { state: 'shown' | 'over' } | { state: 'used'; device: string };
+
+/** Where the encrypted files go; `folder`: a folder the user picked, of no known service. */
+export type DeviceSyncService = 'icloud' | 'google_drive' | 'onedrive' | 'dropbox' | 'nextcloud' | 'folder';
+
+/**
+ * The sync between the user's own devices, whole each time (`device_sync_status`, `steno://device-sync`): directly
+ * (`direct`), through encrypted files in a folder of their online space (`space`), or both.
+ */
+export type DeviceSyncStatus = {
+  /** This computer, as the others show it. */
+  name: string;
+  /** `addresses`: what a code can carry; `error`: why it cannot be reached. */
+  direct: { on: boolean; port: number | null; addresses: DeviceSyncAddress[]; error: string | null };
+  /**
+   * `missing`: the folder is not there for now, the sync goes on once it is back. `last_at`: when it was last read and
+   * written to the end, to the minute. `error`: what keeps it from being used, or that something in it could not be saved.
+   */
+  space: { service: DeviceSyncService; dir: string; state: 'active' | 'missing' | 'error'; last_at: string | null; error: string | null } | null;
+  devices: DeviceSyncDevice[];
+  /** The first link under way: objects done, out of `total`. */
+  progress: { done: number; total: number } | null;
+  /** Deleted on another device, too many to do the same here without asking (`deviceSyncAnswerDeletions`). */
+  held: { notes: number; meetings: number; projects: number; folders: number } | null;
+  /** The code made last, until it is cancelled (`deviceSyncCancelCode`). */
+  code: DeviceSyncCodeState | null;
+  /** Stopped until this computer is linked again: its data was `copied` from another one, or another device `removed` it. */
+  paused: 'copied' | 'removed' | null;
+};
+
+/** One of the things `held` counts. `title`: empty for a note without a word, or a confidential one without a title; `at`: when a note was last written or a meeting started. */
+export type DeviceSyncHeldItem = { kind: 'note' | 'meeting' | 'project' | 'folder'; id: string; title: string; at: string | null; confidential: boolean };
+
+/** What links another device: good for 10 minutes, once. `qr`: the same as a QR code, one path on a grid of `size`, without its margin. */
+export type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expires_at: string };
+
+/** A folder of an online space found on this computer. */
+export type DeviceSyncSpaceChoice = { service: DeviceSyncService; dir: string };
 
 /** Where a page of `list_memo_summaries` ends: its last note, given back as `after`. */
 export type MemoCursor = { updated_at: string; id: number; key?: string | null };
@@ -237,6 +328,20 @@ export type MemoPage = { memos: MemoSummary[]; pinned?: MemoSummary[]; next: Mem
 
 /** What `delete_memo` did (#1169): `trashed` false for a blank note deleted outright (nothing to restore). */
 export type MemoDeletion = { trashed: boolean };
+/** A line of the note of the day as the home screen shows it (#1178): plain text, `time` (`HH:MM`) for a line added from there. */
+export type DayNoteLine = { time: string | null; text: string };
+/** What the home screen shows of today's note: its last three lines, none when the note or its project is confidential. */
+export type DayNote = { id: number; day: string; confidential: boolean; lines: DayNoteLine[]; line_count: number };
+/** Some of the notes of the day, latest day first; `next`: the `before` of the next page, null on the last one. */
+export type DayNotePage = { memos: MemoSummary[]; next: string | null; total: number };
+/** A note of the day and the notes of the nearest days before (`previous`) and after it (`next`). */
+export type DayNoteAround = { memo: MemoSummary; previous: number | null; next: number | null };
+
+/** A meeting's notepad as the « Notes » list shows it (`list_meeting_notes`, #1297). `first_line` is empty for a confidential meeting; `updated_at`: when its last line was written. */
+export type MeetingNoteSummary = { meeting_id: string; title: string | null; started_at: string; project_id: number | null; confidential: boolean; first_line: string; updated_at: string };
+/** Where a page ends: the sort value of its last row (a date, or the normalized title) and its meeting. */
+export type MeetingNoteCursor = { key: string; id: string };
+export type MeetingNotesPage = { meetings: MeetingNoteSummary[]; next: MeetingNoteCursor | null; total: number };
 
 /** What `delete_memos` did with several notes (#1242), each list in the order given. */
 export type MemosDeletion = {
@@ -256,6 +361,14 @@ export type MemosMove = {
   not_found: number[];
 };
 
+/** A meeting of the trash (`list_trashed_meetings`, #1258). */
+export type TrashedMeeting = Meeting & { deleted_at: string };
+/** A page of the meetings' trash. */
+export type MeetingTrashPage = { meetings: TrashedMeeting[]; total: number };
+/** What `trash_meeting` did: `trashed` false for a blank planned meeting, removed at once. */
+export type MeetingDeletion = { trashed: boolean };
+/** What `restore_meetings` did. */
+export type MeetingsRestoration = { restored: string[]; not_found: string[] };
 /** A page of trashed notes (`list_trashed_memos`, #1169). */
 export type MemoTrashPage = { memos: MemoSummary[]; total: number };
 
@@ -264,7 +377,17 @@ export type MemoTrashPage = { memos: MemoSummary[]; total: number };
  * `stenofile://localhost/<id>` (app) or `/api/files/<id>` (`steno serve`). `inline`: a PNG, JPEG, GIF or
  * WebP image (read from its content) shown in the note; any other file is served as a download.
  */
-export type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number; added_at: string; inline: boolean };
+export type MemoFile = {
+  id: number; memo_id: number; name: string; mime: string; size: number; added_at: string; inline: boolean;
+  /** The paths by which the note's text embeds it (`![[image.png]]`, `![](Images/image.png)`), as typed (#1277). */
+  embeds: string[];
+};
+
+/** A note template as the menus list it (#1172): no text. `id` is negative for a built-in one. */
+export type NoteTemplate = { id: number; name: string; confidential: boolean; builtin: boolean };
+
+/** What a note made from a template takes (#1172). `project_id`: `null` when gone or archived. */
+export type NoteTemplateText = { body: string; tags: string[]; project_id: number | null; confidential: boolean };
 
 /** Space the attached files take on disk (`files/` in the data folder), each content once. */
 export type MemoFilesUsage = { files: number; bytes: number };
@@ -310,6 +433,8 @@ export type LinkTarget = {
   project: string | null;
   /** Always false for a person. */
   confidential: boolean;
+  /** What a `[[Name]]` names this note by in the citing note (`memoId`): both are in one linked folder. */
+  wikilink?: string | null;
 };
 /** `deleted`: the target is gone (or the address is not valid); `not_in_report`: an action or a decision a new summary replaced. */
 export type LinkStatus = 'found' | 'deleted' | 'not_in_report';
@@ -330,6 +455,8 @@ export type ResolvedLink = {
   person_key: string | null;
   /** The current flag; the last one seen for a target that is gone. */
   confidential: boolean;
+  /** Whether the action found is done; absent for anything else. */
+  done?: boolean;
 };
 
 /** A person met in meetings (#1035), as a link to their page (`#/people/<key>`). */
@@ -550,6 +677,12 @@ export type MeetingDetail = {
   notes: Note[];
   requests: Request[];
   report: Report | null;
+  /** The current summary with its decisions and actions as corrected, when that differs from `report.markdown`. */
+  corrected_report?: string;
+  /** The summary in other languages (#1028); absent without a summary. */
+  translations?: ReportTranslations;
+  /** The transcript in other languages (#1028); absent while listening and without a sentence. */
+  transcript_translations?: TranscriptTranslations;
   report_versions: ReportVersion[];
   refs: ReportRef[];
   decisions: Decision[];
@@ -563,7 +696,52 @@ export type MeetingDetail = {
   tags?: string[];
   /** The people of the meeting (#1035), links to their page, in reading order; absent when none. */
   people?: PersonRef[];
+  /** What is kept about its points to raise (#1098); absent when nothing is. */
+  point_states?: NotePoint[];
 };
+
+/**
+ * The translations of a meeting's summary (#1028), without their text (`report_translation`).
+ * `job`: the one being written (no `error`) or the last one that failed; `unavailable`: why none can
+ * be asked, in the interface language.
+ */
+export type ReportTranslations = {
+  source_language?: string;
+  list: ReportTranslation[];
+  job?: TranslationJob;
+  unavailable?: string;
+};
+export type ReportTranslation = { language: string; agent: string; created_at: string; outdated: boolean };
+export type TranslationJob = {
+  language: string;
+  error?: string;
+  quota_agent?: string;
+  quota_until?: string;
+  waiting_local?: boolean;
+};
+/**
+ * The translations of a meeting's transcript (#1028), without their text (`transcript_translation`).
+ * `total`: the sentences a translation covers; `job` and `unavailable` as for the summary.
+ */
+export type TranscriptTranslations = {
+  total: number;
+  list: TranscriptTranslation[];
+  job?: TranslationJob;
+  unavailable?: string;
+};
+/** `done`: sentences translated; `agent` and `created_at`: of the last one. */
+export type TranscriptTranslation = { language: string; done: number; agent: string; created_at: string };
+export type TranslatedSentence = { segment_id: number; text: string };
+/** What a translation would send; `agent` `local`: the local AI, on this computer. */
+export type TranscriptTranslationPlan = { sentences: number; requests: number; agent: string };
+/** A point's state: covered, not covered, or not checked. */
+export type PointState = 'covered' | 'not_covered' | 'unverified';
+/** The planned meeting a point was carried over to; `started_at` is null once it is deleted. */
+export type CarriedTo = { meeting_id: string; title: string | null; started_at: string | null };
+/** What is kept about a point to raise, on its line of the notepad. */
+export type NotePoint = { note_id: number; state: PointState | null; by: 'summary' | 'user' | null; at_s: number | null; segment_id: number | null; carried: CarriedTo | null };
+/** A point just carried over: its line, and the lines added to the other meeting. */
+export type CarriedPoint = { note_id: number; copy_id: number; detail_ids: number[] };
 
 /** Where a meeting imported from another tool's file comes from. */
 export type MeetingOrigin = {
@@ -771,6 +949,8 @@ export type LiveState = {
   pending_requests: number;
   /** Appel en cours dans une app de visio surveillée. N'entraîne jamais de démarrage automatique. */
   call: LiveCall;
+  /** The call the meeting started from has ended and listening goes on (#1291). */
+  call_ended: boolean;
   /** The meeting being listened to keeps its audio once it ends (D-004): shown while on. */
   keep_audio: boolean;
 };
@@ -973,6 +1153,8 @@ export type Settings = {
   audio: {
     /** Proposer de démarrer l'écoute quand un appel commence dans une app surveillée (notification seulement). */
     auto_detect_calls: boolean;
+    /** Signaler la fin de l'appel d'une réunion écoutée : l'écoute continue jusqu'à l'arrêt (#1291). */
+    call_end_notice: boolean;
     /** UID du micro choisi ; `null` = micro par défaut du système. */
     input_device: string | null;
     /** Nom du micro au moment du choix (affiché s'il est débranché). */
@@ -1029,7 +1211,7 @@ export type Settings = {
 };
 
 export type CustomTemplate = { id: string; name: string; instructions: string };
-export type ReportSettings = { default_template: string; ask_context_on_stop: boolean; auto_summary: boolean; context_delay_s: number; templates: CustomTemplate[] };
+export type ReportSettings = { default_template: string; ask_context_on_stop: boolean; auto_summary: boolean; context_delay_s: number; summary_choice_made: boolean; templates: CustomTemplate[] };
 
 /** Format de compte rendu : intégré (`builtin`) ou perso. */
 export type ReportTemplate = { id: string; name: string; description: string; instructions: string; builtin: boolean };
@@ -1143,7 +1325,13 @@ export type UpcomingEvent = {
 };
 
 /** Réunions à venir : prévues dans Khairan, et événements du calendrier (selon la permission). */
-export type Upcoming = { planned: Meeting[]; events: UpcomingEvent[]; calendar: 'granted' | 'denied' | 'unknown' | 'unavailable' | string };
+export type Upcoming = {
+  planned: Meeting[];
+  /** Ids of the planned meetings that have notes (#1173). */
+  with_notes: string[];
+  events: UpcomingEvent[];
+  calendar: 'granted' | 'denied' | 'unknown' | 'unavailable' | string;
+};
 
 export type PrepAnswer = { question: string; answer: string };
 
@@ -1166,6 +1354,22 @@ export type UpdateStatus = {
 };
 
 export type ActionFilter = { status?: 'open' | 'done'; owner?: string; from?: string; to?: string; projectId?: number };
+
+// --- Checkboxes written in notes (#1324) ---
+
+/** The filter of `list_note_boxes`: `projectId` is the note's project, `after` the `next` of the previous page. */
+export type NoteBoxFilter = { status?: 'open' | 'done'; projectId?: number; after?: MemoCursor; limit?: number };
+/** A checkbox written in a note: its line (from 1), its words as plain text, their start as typed. */
+export type NoteBox = { line: number; text: string; find: string; done: boolean };
+/** The boxes of one note: the first 20, and how many `more` it has. */
+export type NoteBoxes = {
+  id: number; title: string; first_line: string; created_at: string;
+  /** With `id`, the `after` that resumes the list past this note. */
+  updated_at: string;
+  revision: number; boxes: NoteBox[]; more: number;
+};
+/** A page of `list_note_boxes`; `confidential_left_out` is said on the first page only. */
+export type NoteBoxesPage = { notes: NoteBoxes[]; next: MemoCursor | null; confidential_left_out: boolean };
 
 // --- Projets ---
 
@@ -1325,6 +1529,8 @@ export type LocalDownload = {
 export type LocalModelStatus = {
   /** Modèle choisi dans les réglages. */
   active: string;
+  /** Le modèle conseillé pour cette machine ; `null` si aucun ne peut y tourner. */
+  recommended: string | null;
   models: LocalModelEntry[];
   /** Le programme `khairan-llm` (livré avec l'app) est présent. */
   helper: boolean;
@@ -1499,6 +1705,8 @@ export type EventMap = {
   'steno://segment': Segment;
   'steno://segment_deleted': { meeting_id: string; id: number };
   'steno://notes': { meeting_id: string };
+  /** Sentences of a meeting changed on another of the user's devices. */
+  'steno://transcript': { meeting_id: string };
   'steno://request': Request;
   'steno://report': { meeting_id: string; version: number };
   'steno://meetings': null;
@@ -1506,6 +1714,8 @@ export type EventMap = {
   'steno://memos': MemosChanged;
   /** A link with a folder on disk was made, changed state, or synced something (#1245); main window only. */
   'steno://memo-sync': MemoSyncLink;
+  /** The sync between the user's devices changed: all of it; main window only. */
+  'steno://device-sync': DeviceSyncStatus;
   'steno://update': UpdateStatus;
   'steno://navigate': { route: string };
   'steno://settings': Settings;

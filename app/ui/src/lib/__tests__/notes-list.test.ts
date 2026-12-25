@@ -15,6 +15,7 @@ import Notes from '../../routes/Notes.svelte';
 const mocks = vi.hoisted(() => ({
   listMemos: vi.fn(),
   listMemoSummaries: vi.fn(),
+  listDayNotes: vi.fn(async () => ({ memos: [], next: null, total: 0 })),
   listTags: vi.fn(),
   getMemo: vi.fn(),
   handlers: new Map<string, Set<(p: unknown) => void>>(),
@@ -173,7 +174,7 @@ describe('Notes list', () => {
 
   it('searches the notes through list_memo_summaries, best match first', async () => {
     await open();
-    expect(mocks.listMemoSummaries).toHaveBeenLastCalledWith({ limit: 50, pinsFirst: true, ranked: false });
+    expect(mocks.listMemoSummaries).toHaveBeenLastCalledWith({ limit: 50, pinsFirst: true, groupDayNotes: true, ranked: false });
     const field = target.querySelector<HTMLInputElement>('input[type="search"]')!;
     field.value = 'atelier';
     field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -199,7 +200,7 @@ describe('Notes list', () => {
 
   it('New note goes to /notes/new', async () => {
     await open();
-    const link = [...target.querySelectorAll('a')].find((e) => e.textContent?.includes('Nouvelle note'));
+    const link = target.querySelector('a[aria-label="Nouvelle note"]');
     expect(link?.getAttribute('href')).toBe('#/notes/new');
     await open('/notes/new');
     const body = target.querySelector<HTMLElement>('[data-memo-body]')!;
@@ -214,7 +215,7 @@ describe('Notes list', () => {
     await open('/notes/2');
     expect(target.querySelector('a.mitem.sel')?.getAttribute('href')).toBe('#/notes/2');
     expect(target.querySelector('.detailpane .empty')).toBeNull();
-    expect(target.querySelector<HTMLInputElement>('input[data-memo-title]')?.value).toBe('Atelier du jeudi');
+    expect(target.querySelector<HTMLTextAreaElement>('textarea[data-memo-title]')?.value).toBe('Atelier du jeudi');
   });
 
   it('reloads once for a burst of steno://memos events', async () => {
@@ -363,6 +364,17 @@ describe('Notes list', () => {
     await settle();
     expect(afterCalls()).toHaveLength(1);
     expect(afterCalls()[0][0]).not.toHaveProperty('query');
+  });
+
+  it('leaving the screen within the search debounce reads nothing more', async () => {
+    await open();
+    const field = target.querySelector<HTMLInputElement>('input[type="search"]')!;
+    field.value = 'atelier';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await unmount(components.pop()!);
+    mocks.listMemoSummaries.mockClear();
+    await settle(250);
+    expect(mocks.listMemoSummaries).not.toHaveBeenCalled();
   });
 
   it('a new list asks for its own next page even while the previous list\'s page is being read', async () => {

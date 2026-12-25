@@ -31,7 +31,7 @@ Everyone taking part in the project follows the [code of conduct](CODE_OF_CONDUC
 - **API commands** live in four places that must stay in sync (contract, `api.rs`, Tauri
   commands, UI): see `.claude/skills/api-command/SKILL.md`.
 - **Database changes** go through a new numbered migration; never edit a merged one.
-- **Docs in the same pull request** as the change (README, `docs/contracts.md`).
+- **Docs in the same pull request** as the change (`docs/guide/`, `docs/contracts.md`).
 - **Sidecar protocol** changes land in both sidecars (Swift and Linux) and in
   `docs/contracts.md` §2.
 
@@ -46,6 +46,10 @@ cd audio/KhairanAudio && swift test  # macOS sidecar, macOS only
 ```
 
 Run at least the tests for the area you touched. Never disable a test to get green CI.
+
+In CI, the `maquette` browser tests run in several jobs side by side, apart from the Rust ones.
+Vitest files that time with the clock run after the others, one at a time: time with
+`performance.now()` so that yours is found (`app/ui/vitest.config.ts`).
 
 ## Rust version
 

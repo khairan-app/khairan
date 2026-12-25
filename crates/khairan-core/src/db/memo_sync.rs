@@ -11,7 +11,7 @@ use super::memos::{ImportedMemo, MemoChange, MemoWrite, insert_imported_in, memo
 use super::privacy::Withdrawn;
 use crate::model::{MemoFolder, MemoSummary, MemoSyncFileError, MemoSyncState};
 use crate::now_iso;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use std::collections::HashMap;
 
@@ -55,7 +55,13 @@ pub(crate) struct SyncRow {
     pub refs: Vec<String>,
     /// Set on a conflict copy.
     pub conflict_at: Option<String>,
+    /// When Khairan gave the file its present name (Unix seconds); `None` for one that came from
+    /// the disk (`memo_sync::renames`).
+    pub named_at: Option<i64>,
 }
+
+/// A synced file as its row knows it: its path, size and modification time at the last sync.
+pub(crate) type FileStat = (String, Option<i64>, Option<i64>);
 
 /// A synced note found by its stable id ([`Db::sync_rows_by_uid`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,6 +92,8 @@ pub(crate) struct ScopeNote {
     pub secret: bool,
     /// In the trash.
     pub deleted: bool,
+    /// Deleted for good by another device: its file alone is left. `deleted` too.
+    pub gone: bool,
     pub updated_at: String,
 }
 
@@ -108,7 +116,7 @@ fn link_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
 }
 
 const ROW_COLS: &str = "memo_id, link_id, rel_path, disk_sha256, disk_size, disk_mtime_ns, note_sha256, synced_revision, \
-     synced_title, title_key, extra_front_matter, refs, conflict_at";
+     synced_title, title_key, extra_front_matter, refs, conflict_at, named_at";
 
 fn sync_row(r: &Row<'_>) -> rusqlite::Result<SyncRow> {
     let refs: String = r.get(11)?;
@@ -126,21 +134,40 @@ fn sync_row(r: &Row<'_>) -> rusqlite::Result<SyncRow> {
         extra_front_matter: r.get(10)?,
         refs: serde_json::from_str(&refs).unwrap_or_default(),
         conflict_at: r.get(12)?,
+        named_at: r.get(13)?,
     })
 }
 
 /// The condition "the note `memos` is in the link's scope", with the link's project as `?1` and its
 /// folder as `?2` (one of them `NULL`).
 fn in_scope(alias: &str) -> String {
+    in_scope_args(alias, 1, 2)
+}
+
+/// [`in_scope`] with the project and the folder as the parameters `project` and `folder`.
+pub(super) fn in_scope_args(alias: &str, project: usize, folder: usize) -> String {
     format!(
-        "((?1 IS NOT NULL AND {alias}.project_id = ?1) OR (?2 IS NOT NULL AND {alias}.folder_id IN ({})))",
-        super::memo_folders::subtree_sql(2)
+        "((?{project} IS NOT NULL AND {alias}.project_id = ?{project}) \
+          OR (?{folder} IS NOT NULL AND {alias}.folder_id IN ({})))",
+        super::memo_folders::subtree_sql(folder)
     )
+}
+
+/// A note made from a file of a linked folder, its id `uid`, and its sync row: the note's id and
+/// revision.
+fn insert_synced_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo<'_>, uid: &str, row: &SyncRow) -> Result<(i64, i64, Withdrawn)> {
+    // Deleted by another device while its file was changed: the same note, under the number it had.
+    let had = t.prepare_cached("DELETE FROM memo_sync_gone WHERE uid=?1 RETURNING memo_id")?.query_row([uid], |r| r.get(0)).optional()?;
+    let (id, withdrawn) = insert_imported_in(t, m, had)?;
+    t.execute("UPDATE memos SET uid=?2 WHERE id=?1", params![id, uid])?;
+    let revision: i64 = t.query_row("SELECT revision FROM memos WHERE id=?1", [id], |r| r.get(0))?;
+    upsert(t, &SyncRow { memo_id: id, synced_revision: revision, ..row.clone() })?;
+    Ok((id, revision, withdrawn))
 }
 
 fn upsert(c: &Connection, row: &SyncRow) -> rusqlite::Result<()> {
     c.prepare_cached(&format!(
-        "INSERT OR REPLACE INTO memo_sync_files ({ROW_COLS}, synced_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)"
+        "INSERT OR REPLACE INTO memo_sync_files ({ROW_COLS}, synced_at) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15)"
     ))?
     .execute(params![
         row.memo_id,
@@ -156,8 +183,37 @@ fn upsert(c: &Connection, row: &SyncRow) -> rusqlite::Result<()> {
         row.extra_front_matter,
         serde_json::to_string(&row.refs).unwrap_or_else(|_| "[]".into()),
         row.conflict_at,
+        row.named_at,
         now_iso(),
     ])?;
+    Ok(())
+}
+
+/// The note `id` is about to be deleted because another device deleted it: what is known of its file is kept
+/// for the link's next pass.
+pub(super) fn keep_file_of(c: &Connection, id: i64) -> rusqlite::Result<()> {
+    c.prepare_cached(&format!(
+        "INSERT OR REPLACE INTO memo_sync_gone (uid, {ROW_COLS}, synced_at) \
+         SELECT (SELECT uid FROM memos WHERE id=?1), {ROW_COLS}, synced_at FROM memo_sync_files WHERE memo_id=?1 AND rel_path IS NOT NULL"
+    ))?
+    .execute([id])?;
+    Ok(())
+}
+
+/// The note named `uid` is here again, as `id`: the file it had, if another device's deletion left one, is its
+/// own again, and is to be written.
+pub(super) fn give_file_back(c: &Connection, id: i64, uid: &str) -> rusqlite::Result<()> {
+    let cols = ROW_COLS.trim_start_matches("memo_id, ");
+    let none_synced = cols.replace("synced_revision", "0");
+    let given = c
+        .prepare_cached(&format!(
+            "INSERT OR REPLACE INTO memo_sync_files (memo_id, {cols}, synced_at) \
+             SELECT ?1, {none_synced}, synced_at FROM memo_sync_gone WHERE uid=?2"
+        ))?
+        .execute(params![id, uid])?;
+    if given > 0 {
+        c.prepare_cached("DELETE FROM memo_sync_gone WHERE uid=?1")?.execute([uid])?;
+    }
     Ok(())
 }
 
@@ -226,18 +282,21 @@ impl Db {
         })
     }
 
-    /// The link's scope in one read: its notes (trashed ones included), its rows (notes that left
-    /// the scope included) and its folders (for a folder link: that folder and its sub-folders).
+    /// The link's scope in one read: its notes (trashed ones included, and those another device deleted whose
+    /// file is left), its rows (notes that left the scope included) and its folders (for a folder link: that
+    /// folder and its sub-folders).
     pub(crate) fn sync_scope(&self, link: &LinkRow) -> Result<(Vec<ScopeNote>, Vec<SyncRow>, Vec<MemoFolder>)> {
         self.with(|c| {
             let args = params![link.project_id, link.folder_id];
             let notes = {
                 let mut st = c.prepare_cached(&format!(
                     "SELECT id, uid, revision, title, CASE WHEN trim(title) <> '' THEN title ELSE first_line END, \
-                     folder_id, {MEMO_CONFIDENTIAL}, deleted_at IS NOT NULL, updated_at FROM memos WHERE {} ORDER BY id",
+                     folder_id, {MEMO_CONFIDENTIAL}, deleted_at IS NOT NULL, updated_at, 0 FROM memos WHERE {} \
+                     UNION ALL SELECT memo_id, uid, synced_revision, synced_title, synced_title, NULL, 0, 1, synced_at, 1 \
+                     FROM memo_sync_gone WHERE link_id=?3 ORDER BY 1",
                     in_scope("memos")
                 ))?;
-                let rows = st.query_map(args, |r| {
+                let rows = st.query_map(params![link.project_id, link.folder_id, link.id], |r| {
                     Ok(ScopeNote {
                         id: r.get(0)?,
                         uid: r.get(1)?,
@@ -248,12 +307,16 @@ impl Db {
                         secret: r.get(6)?,
                         deleted: r.get(7)?,
                         updated_at: r.get(8)?,
+                        gone: r.get(9)?,
                     })
                 })?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
             let rows = {
-                let mut st = c.prepare_cached(&format!("SELECT {ROW_COLS} FROM memo_sync_files WHERE link_id=?1 ORDER BY memo_id"))?;
+                let mut st = c.prepare_cached(&format!(
+                    "SELECT {ROW_COLS} FROM memo_sync_files WHERE link_id=?1 \
+                     UNION ALL SELECT {ROW_COLS} FROM memo_sync_gone WHERE link_id=?1 ORDER BY 1"
+                ))?;
                 let rows = st.query_map([link.id], sync_row)?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
@@ -315,7 +378,7 @@ impl Db {
                 "SELECT {}, l.dir FROM memo_sync_files s JOIN memo_sync_links l ON l.id = s.link_id WHERE s.memo_id=?1",
                 ROW_COLS.split(", ").map(|col| format!("s.{}", col.trim())).collect::<Vec<_>>().join(", ")
             ))?
-            .query_row([memo_id], |r| Ok((sync_row(r)?, r.get(13)?)))
+            .query_row([memo_id], |r| Ok((sync_row(r)?, r.get("dir")?)))
             .optional()
         })
     }
@@ -389,6 +452,41 @@ impl Db {
         })
     }
 
+    /// What the link's rows know of its files: each file's path, size and modification time at
+    /// the last sync (the live detection compares the folder with them, `memo_sync::poll`).
+    pub(crate) fn sync_file_stats(&self, link_id: i64) -> Result<Vec<FileStat>> {
+        self.with(|c| {
+            let mut st = c.prepare_cached(
+                "SELECT rel_path, disk_size, disk_mtime_ns FROM memo_sync_files WHERE link_id=?1 AND rel_path IS NOT NULL",
+            )?;
+            let rows = st.query_map([link_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            rows.collect()
+        })
+    }
+
+    /// Whether the connection is free (no read nor write holds it): a pass must never hold it
+    /// while it reads or writes files.
+    #[cfg(test)]
+    pub(crate) fn connection_free(&self) -> bool {
+        self.conn.try_lock().is_ok()
+    }
+
+    /// The link whose scope holds the note `memo_id` (its project's, or that of a folder above it:
+    /// links never nest); `None` when it is in no linked folder.
+    pub(crate) fn sync_link_of_memo(&self, memo_id: i64) -> Result<Option<LinkRow>> {
+        self.with(|c| {
+            c.prepare_cached(&format!(
+                "WITH RECURSIVE up(id) AS ( \
+                   SELECT folder_id FROM memos WHERE id=?1 AND folder_id IS NOT NULL \
+                   UNION ALL SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id WHERE f.parent_id IS NOT NULL) \
+                 SELECT {LINK_COLS} FROM memo_sync_links \
+                 WHERE folder_id IN (SELECT id FROM up) OR project_id = (SELECT project_id FROM memos WHERE id=?1) LIMIT 1"
+            ))?
+            .query_row([memo_id], link_row)
+            .optional()
+        })
+    }
+
     /// The links each of the notes `ids` belongs to: the one whose scope holds it (its project's,
     /// or the nearest linked folder above it) and the one that holds its file, when it moved out.
     pub(crate) fn sync_links_of_memos(&self, ids: &[i64]) -> Result<HashMap<i64, Vec<i64>>> {
@@ -401,7 +499,8 @@ impl Db {
                  SELECT l.id FROM memo_sync_links l \
                  WHERE l.folder_id IN (SELECT id FROM up) \
                     OR l.project_id = (SELECT project_id FROM memos WHERE id=?1) \
-                 UNION SELECT link_id FROM memo_sync_files WHERE memo_id=?1",
+                 UNION SELECT link_id FROM memo_sync_files WHERE memo_id=?1 \
+                 UNION SELECT link_id FROM memo_sync_gone WHERE memo_id=?1",
             )?;
             for &id in ids {
                 let links = st.query_map([id], |r| r.get::<_, i64>(0))?;
@@ -469,23 +568,14 @@ impl Db {
         })
     }
 
-    /// The note `id`'s stable id: the one it has, else a new random UUID given to it now.
+    /// The note `id`'s stable id, its name on the user's other devices too: the one it has, else a new UUID given to it
+    /// now.
     ///
     /// # Errors
     ///
     /// « note introuvable » for an unknown note.
     pub(crate) fn ensure_memo_uid(&self, id: i64) -> Result<String> {
-        self.try_tx(|t| {
-            let Some(uid) = t.query_row("SELECT uid FROM memos WHERE id=?1", [id], |r| r.get::<_, Option<String>>(0)).optional()? else {
-                bail!("note introuvable");
-            };
-            if let Some(uid) = uid {
-                return Ok(uid);
-            }
-            let uid = uuid::Uuid::new_v4().to_string();
-            t.execute("UPDATE memos SET uid=?2 WHERE id=?1", params![id, uid])?;
-            Ok(uid)
-        })
+        self.try_tx(|t| super::device_sync::note_name(t, id)?.context("note introuvable"))
     }
 
     /// Writes a note's sync row (replacing its earlier one).
@@ -493,10 +583,19 @@ impl Db {
         self.with(|c| upsert(c, row))
     }
 
-    /// Drops a note's sync row.
+    /// Writes several notes' sync rows in one transaction.
+    pub(crate) fn upsert_sync_rows(&self, rows: &[SyncRow]) -> Result<()> {
+        if rows.is_empty() {
+            return Ok(());
+        }
+        self.tx(|t| rows.iter().try_for_each(|r| upsert(t, r)))
+    }
+
+    /// Drops a note's sync row, or what is kept of it once another device deleted the note.
     pub(crate) fn delete_sync_row(&self, memo_id: i64) -> Result<()> {
         self.with(|c| {
             c.execute("DELETE FROM memo_sync_files WHERE memo_id=?1", [memo_id])?;
+            c.execute("DELETE FROM memo_sync_gone WHERE memo_id=?1", [memo_id])?;
             Ok(())
         })
     }
@@ -522,20 +621,17 @@ impl Db {
         })
     }
 
-    /// Inserts a note read from a linked folder, with its stable id `uid`, its `memo_origins` row
-    /// and its sync row (`row.memo_id` is the new note's), in one transaction.
+    /// Inserts notes read from a linked folder, each with its stable id `uid`, its `memo_origins`
+    /// row and its sync row (`row.memo_id` is the new note's), in one transaction: all of them or
+    /// none (a pass inserts the files of a folder being linked by batches). Returns each new
+    /// note's id and revision, in order.
     ///
     /// # Errors
     ///
-    /// Those of [`Db::insert_imported_memo`], and a `uid` another note holds.
-    pub(crate) fn insert_synced_memo(&self, m: &ImportedMemo<'_>, uid: &str, row: &SyncRow) -> Result<(i64, Withdrawn)> {
-        self.try_tx(|t| {
-            let (id, withdrawn) = insert_imported_in(t, m)?;
-            t.execute("UPDATE memos SET uid=?2 WHERE id=?1", params![id, uid])?;
-            let revision: i64 = t.query_row("SELECT revision FROM memos WHERE id=?1", [id], |r| r.get(0))?;
-            upsert(t, &SyncRow { memo_id: id, synced_revision: revision, ..row.clone() })?;
-            Ok((id, withdrawn))
-        })
+    /// Those of [`Db::insert_imported_memo`], and a `uid` another note holds (then nothing is
+    /// written).
+    pub(crate) fn insert_synced_memos(&self, items: &[(ImportedMemo<'_>, &str, &SyncRow)]) -> Result<Vec<(i64, i64, Withdrawn)>> {
+        self.try_tx(|t| items.iter().map(|(m, uid, row)| insert_synced_in(t, m, uid, row)).collect())
     }
 
     /// Applies a file's version to its note: title and body (`None` keeps them) and tags (`None`
@@ -556,7 +652,13 @@ impl Db {
         row: &SyncRow,
     ) -> Result<(MemoSummary, MemoWrite)> {
         self.try_tx(|t| {
-            let change = MemoChange { title, body, base_revision: Some(base_revision), ..Default::default() };
+            let change = MemoChange {
+                title,
+                body,
+                base_revision: Some(base_revision),
+                replacing: crate::model::MemoVersionReason::Sync,
+                ..Default::default()
+            };
             let (_, mut write) = update_memo_in(t, id, &change)?;
             if let Some(tags) = tags {
                 let keys = |list: &[String]| {

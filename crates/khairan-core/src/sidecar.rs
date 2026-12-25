@@ -72,6 +72,7 @@ pub(crate) fn checked(ev: SidecarEvent) -> SidecarEvent {
             SidecarEvent::Hotkey { id: single_line(&id, MAX_HOTKEY_ID_CHARS), state }
         }
         SidecarEvent::Hotkey { .. } => SidecarEvent::Unknown,
+        SidecarEvent::Aside { t, .. } if !(0.0..=crate::live::MAX_SECONDS).contains(&t) => SidecarEvent::Unknown,
         SidecarEvent::Dictation { id, state } if state == "recording" || state == "transcribing" => {
             SidecarEvent::Dictation { id: single_line(&id, MAX_NAME_CHARS), state }
         }
@@ -547,6 +548,14 @@ mod tests {
         assert_eq!(checked(hk("aside", "released")), hk("aside", "released"));
         assert_eq!(checked(hk("aside", "held")), SidecarEvent::Unknown);
         assert_eq!(checked(hk("aside", "")), SidecarEvent::Unknown);
+        // The time of an aside: finite, not negative, within what a recording can hold.
+        let aside = |t: f64| SidecarEvent::Aside { on: true, t };
+        for t in [0.0, 12.5, crate::live::MAX_SECONDS] {
+            assert_eq!(checked(aside(t)), aside(t));
+        }
+        for t in [-0.1, f64::NAN, f64::INFINITY, crate::live::MAX_SECONDS + 1.0] {
+            assert_eq!(checked(aside(t)), SidecarEvent::Unknown, "{t}");
+        }
         let long = format!("a\nb{}", "x".repeat(60));
         let SidecarEvent::Hotkey { id, .. } = checked(hk(&long, "pressed")) else { panic!() };
         assert!(id.starts_with("a b") && id.chars().count() == MAX_HOTKEY_ID_CHARS + 1 && !id.contains('\n'), "{id}");

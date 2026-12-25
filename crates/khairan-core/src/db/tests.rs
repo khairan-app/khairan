@@ -2077,3 +2077,12 @@ fn sync_scope_of_a_folder_link_covers_its_subtree_only() {
     fids.sort_unstable();
     assert_eq!(fids, vec![top, sub]);
 }
+
+/// `.cargo/config.toml` builds it so: the lock those statistics sit behind is one for the whole process, and the tests
+/// spent most of their time there.
+#[test]
+fn sqlite_keeps_no_statistics_of_its_memory() {
+    let db = Db::open_in_memory().unwrap();
+    let options: Vec<String> = db.with(|c| c.prepare("PRAGMA compile_options")?.query_map([], |r| r.get(0))?.collect()).unwrap();
+    assert!(options.contains(&"DEFAULT_MEMSTATUS=0".to_string()), "{options:?}");
+}

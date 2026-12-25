@@ -4,7 +4,8 @@ import { expect, test } from '@playwright/test';
 
 test('importer un enregistrement comme réunion', async ({ page }) => {
   await page.goto('/#/meetings');
-  await page.getByRole('button', { name: 'Importer un enregistrement…', exact: true }).click();
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Un enregistrement audio ou vidéo…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer un enregistrement' });
   await dialog.getByRole('textbox', { name: 'Chemin du fichier audio ou vidéo' }).fill('/home/demo/notes.txt');
   await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();
@@ -31,7 +32,8 @@ test('importer un enregistrement comme réunion', async ({ page }) => {
 
 test('annuler un import en cours ne crée aucune réunion', async ({ page }) => {
   await page.goto('/#/meetings');
-  await page.getByRole('button', { name: 'Importer un enregistrement…', exact: true }).click();
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Un enregistrement audio ou vidéo…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer un enregistrement' });
   await dialog.getByRole('textbox', { name: 'Chemin du fichier audio ou vidéo' }).fill('/home/demo/Point_annule.wav');
   await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();
@@ -43,7 +45,8 @@ test('annuler un import en cours ne crée aucune réunion', async ({ page }) => 
 
 test('démarrer l’écoute annule l’import en cours et le dit', async ({ page }) => {
   await page.goto('/#/meetings');
-  await page.getByRole('button', { name: 'Importer un enregistrement…', exact: true }).click();
+  await page.getByRole('button', { name: 'Importer', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Un enregistrement audio ou vidéo…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer un enregistrement' });
   await dialog.getByRole('textbox', { name: 'Chemin du fichier audio ou vidéo' }).fill('/home/demo/Revue_Hublot.wav');
   await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();

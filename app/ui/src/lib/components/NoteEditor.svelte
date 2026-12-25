@@ -1,3 +1,11 @@
+<script lang="ts" module>
+  import type { SelectionRange } from '@codemirror/state';
+  import type { Place } from '../editor/filePlace';
+
+  /** Where a file goes once it is stored, and where the caret was when it was given. */
+  export type FilePlace = { place: Place; caret: SelectionRange };
+</script>
+
 <script lang="ts">
   // The body of a note: the live-preview markdown editor (`lib/editor/`), with the formatting
   // shortcuts and the `/` menu. `value` is read once: later values come through `setValue`, so a
@@ -5,17 +13,20 @@
   // `onchange` carries no text: the caller reads it with `getValue()` when it needs it (a save),
   // never at every key, which would copy a large note each time.
   import { onMount, untrack } from 'svelte';
+  import { isolateHistory } from '@codemirror/commands';
   import { EditorSelection, Prec, type Text } from '@codemirror/state';
   import { EditorView, keymap } from '@codemirror/view';
   import { onEvent, openExternal } from '../api';
   import { attachments, setAttachments, type AttachmentHost } from '../editor/attachments';
+  import { fileChange, onItsOwnLine, Places } from '../editor/filePlace';
   import { extractEmbeds, refreshEmbeddedExtracts, type ExtractEmbedHost } from '../editor/extractEmbeds';
   import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
   import { noteFindExtension, setFindHighlights, type MatchRange } from '../editor/noteTools';
   import { dictationInsertion } from '../dictation';
+  import { richCopy } from '../editor/richCopy';
   import { formatKeymap } from '../editor/format';
   import { noteAutocomplete } from '../editor/completion';
-  import { refreshReferences, references, updateTitles as updateTitlesIn, type ReferenceHost } from '../editor/references';
+  import { refreshReferences, refreshWikilinks, references, updateTitles as updateTitlesIn, type ReferenceHost } from '../editor/references';
   import type { MemoFile } from '../types';
 
   let {
@@ -31,6 +42,7 @@
     extracts: extractHost,
     files = [],
     onAttachFile,
+    onInsertTemplate,
   }: {
     value: string;
     label: string;
@@ -50,20 +62,22 @@
     files?: readonly MemoFile[];
     /** When given, the `/` menu offers « Joindre un fichier… ». */
     onAttachFile?: () => void;
+    /** When given, the `/` menu offers « Modèle… » (#1172). */
+    onInsertTemplate?: () => void;
   } = $props();
 
   let host: HTMLDivElement;
   let view: EditorView | null = null;
   /** The document once the editor is gone: a note left is saved after its editor is destroyed. */
   let lastDoc: Text | null = null;
+  const places = new Places();
 
   onMount(() => {
     const refs = untrack(() => referenceHost);
     const att = untrack(() => attachmentHost);
     const ext = untrack(() => extractHost);
     const attachAction = untrack(() => onAttachFile);
-    const autoOpts =
-      attachAction || (refs && ext) ? { attachFile: attachAction, embedExtract: Boolean(refs && ext) } : undefined;
+    const autoOpts = { attachFile: attachAction, embedExtract: Boolean(refs && ext), insertTemplate: untrack(() => onInsertTemplate) };
     view = createNoteEditor(host, {
       doc: untrack(() => value),
       label: untrack(() => label),
@@ -76,6 +90,8 @@
       extensions: [
         Prec.high(keymap.of(formatKeymap)),
         noteFindExtension(),
+        richCopy,
+        places.extension,
         EditorView.updateListener.of((u) => {
           if (u.selectionSet && onselection) {
             const { from, to } = u.state.selection.main;
@@ -109,6 +125,8 @@
               refreshReferences(view);
               if (ext) refreshEmbeddedExtracts(view);
             }),
+            // A linked folder's files name the notes its wikilinks mean.
+            ...(refs.resolveWikilinks ? [onEvent('steno://memo-sync', () => view && refreshWikilinks(view))] : []),
           ]
         : ext
           ? [onEvent('steno://meetings', () => view && refreshEmbeddedExtracts(view))]
@@ -141,9 +159,9 @@
     view.focus();
   }
 
-  /** The body is the focused element, also while the window itself is in the background. */
-  export function hasFocus(): boolean {
-    return !!view && view.root.activeElement === view.contentDOM;
+  /** A character is being composed (an accent, an input method): the text must not change under it. */
+  export function composing(): boolean {
+    return view?.compositionStarted ?? false;
   }
 
   /** Writes the current title of each reference as its label; returns how many changed (`null`: the text moved meanwhile). */
@@ -193,25 +211,62 @@
    * Inserts `text` at `at` (or the current cursor/selection when omitted), places the caret after
    * it and focuses the editor. For block Markdown (standalone images), puts it on its own line.
    */
-  export function insertText(text: string, options: { at?: number; block?: boolean } = {}): void {
+  export function insertText(text: string, options: { at?: number; block?: boolean; alone?: boolean } = {}): void {
     if (!view) return;
     const doc = view.state.doc;
     const from = options.at !== undefined ? Math.max(0, Math.min(options.at, doc.length)) : view.state.selection.main.from;
     const to = options.at !== undefined ? from : view.state.selection.main.to;
-    let insert = text;
-    if (options.block) {
-      const lineBefore = doc.lineAt(from);
-      const needsLead = from > lineBefore.from && lineBefore.text.slice(0, from - lineBefore.from).trim() !== '';
-      const lineAfter = doc.lineAt(to);
-      const needsTrail = to < lineAfter.to && lineAfter.text.slice(to - lineAfter.from).trim() !== '';
-      insert = `${needsLead ? '\n' : ''}${text}${needsTrail ? '\n' : '\n'}`;
-    }
+    const { insert } = options.block ? onItsOwnLine(doc, from, to, text) : { insert: text };
     view.dispatch({
       changes: { from, to, insert },
       selection: EditorSelection.cursor(from + insert.length),
       scrollIntoView: true,
+      // `alone`: one undo takes this text back, and nothing typed around it.
+      annotations: options.alone ? isolateHistory.of('full') : [],
     });
     view.focus();
+  }
+
+  /** The caret goes to the text at this point of the page, if there is some there. */
+  export function caretAt(point: { x: number; y: number }): void {
+    const r = view?.scrollDOM.getBoundingClientRect();
+    if (!view || !r || point.x < r.left || point.x > r.right || point.y < r.top || point.y > r.bottom) return;
+    view.dispatch({ selection: { anchor: view.posAtCoords(point, false) } });
+    view.focus();
+  }
+
+  /**
+   * The place `at` (the caret when omitted) for a file that takes a while to store: it follows what
+   * is written meanwhile, until [`insertFile`] or [`forgetPlace`]. `null` without an editor.
+   */
+  export function takePlace(at?: number): FilePlace | null {
+    if (!view) return null;
+    const { main } = view.state.selection;
+    return { place: places.follow(view.state.doc, at ?? main.from), caret: main };
+  }
+  export function forgetPlace(taken: FilePlace): void {
+    places.forget(taken.place);
+  }
+
+  /** [`insertFile`] in `text`, the note's once this editor is gone. */
+  export function withFile(text: string, markdown: string, taken: FilePlace, block: boolean): string {
+    return places.write(text, taken.place, markdown, block);
+  }
+
+  /**
+   * Writes `markdown` (`block`: an image) at the place taken for it. The caret goes after it, unless
+   * the user went on, here or in another field: it then stays where they write.
+   */
+  export function insertFile(markdown: string, { place, caret }: FilePlace, block: boolean): void {
+    if (!view) return;
+    const change = fileChange(view.state.doc, place, markdown, block);
+    const end = change.from + change.insert.length;
+    const field = document.activeElement;
+    const elsewhere = !view.hasFocus && field instanceof HTMLElement && field.matches('input:not([type=file]), textarea, select, [contenteditable=true]');
+    const waited = place.still && view.state.selection.main.eq(caret) && !elsewhere;
+    view.dispatch({ changes: change, ...(waited ? { selection: EditorSelection.cursor(end), scrollIntoView: true } : {}) });
+    places.filled(place, end);
+    if (waited) view.focus();
   }
 
   /**

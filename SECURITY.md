@@ -36,14 +36,18 @@ tag or the latest `main`.
   retention period (0 days by default).
 - **Kept meeting audio** (D-004, off by default, per meeting): when you ask Khairan to keep a
   meeting's audio to play it back, the two recordings are mixed into one compact file
-  (`audio/<meeting id>.m4a` on macOS, `.ogg` on Linux, next to the database, mode 600), with
-  the asides cut out. Never for a confidential meeting or project (marking it confidential
+  (`audio/<meeting id>.m4a` on macOS, `.ogg` on Linux, next to the database, mode 600). Your
+  microphone is silent in it for the whole time an aside is on, and the private sentences are cut
+  out; what the others said in the call meanwhile stays. Never for a confidential meeting or project (marking it confidential
   deletes the file), never in an export, a `.khairan` file, the MCP server, a prompt or the API
   data; only the meeting page's player reads it (the app's `stenoaudio:` scheme, main window
-  only; `GET /api/audio/<id>` with the token for `khairan serve`). Deleted with the meeting, by
+  only; `GET /api/audio/<id>` with the token for `khairan serve`). Deleted with the meeting when
+  it is permanently deleted (a meeting in the trash, up to 30 days, keeps its file), by
   the transcript retention, with "Delete the audio" and by "Delete everything".
 - **Data**: local SQLite database (`~/Library/Application Support/Khairan/khairan.db` on macOS,
-  `~/.local/share/Khairan/khairan.db` on Linux, mode 600). No Khairan server, no telemetry.
+  `~/.local/share/Khairan/khairan.db` on Linux, mode 600). No Khairan server, no telemetry. Your notes
+  and meetings reach your other devices only if you turn that on
+  ([Sync between your own devices](#sync-between-your-own-devices)).
 - **Backups**: full copies of the database (transcripts, summaries, notes, requests, settings),
   mode 600, in `backups/` next to it (`~/Library/Application Support/Khairan/backups` on macOS,
   `~/.local/share/Khairan/backups` on Linux):
@@ -52,15 +56,20 @@ tag or the latest `main`.
   - `avant-migration-v{N}-{timestamp}.db`, taken right before a database update: the last 2,
     none older than the transcript retention.
 
-  Backups never outlive permanently deleted data for long: after you delete a meeting (or a
-  project with its meetings), permanently delete a note (or empty the trash, or once the 30-day
-  trash delay expires, or delete a blank note emptied in the editor), or once the retention
-  deleted transcripts, Khairan takes today's backup again and deletes every other one,
+  Backups never outlive permanently deleted data for long: after you permanently delete a meeting
+  or a note (from its trash, by emptying it, or once its 30 days there expire; also
+  `khairan meetings delete`, or a blank note or planned meeting, deleted at once), or once the
+  retention deleted transcripts, Khairan takes today's backup again and deletes every other one,
   pre-migration copies included. While Khairan runs (the app or `khairan serve`) it looks for such a
   deletion every minute, so permanently deleted data stays in the backups for about a minute; if
-  Khairan was closed first, until about 20 seconds after its next start. While a deleted note is
-  in the 30-day trash (D-018), it stays in the database and backups so it can be restored, and is
-  hidden from lists, search, exports and MCP. If today's copy cannot be written (full disk,
+  Khairan was closed first, until about 20 seconds after its next start. While a deleted meeting
+  (D-022) or note (D-018) is in its 30-day trash, it stays in the database and backups so it can be
+  restored, and is hidden from lists, search, exports and MCP; no AI call is made about it. "Delete
+  permanently" and "Empty trash" erase at once. The trash does not extend the retention chosen in
+  Settings. A passage erased from a note stays in that note's
+  history (D-020: 50 versions, 90 days at most, never read by an agent, the search, an export or
+  MCP), so in the database and the backups; deleting the history (note menu → History) removes it
+  from both, as deleting the note for good does. If today's copy cannot be written (full disk,
   `backups/` not writable), the older backups are kept, with what was deleted, and Khairan tries
   again every minute until one is written.
 
@@ -108,11 +117,11 @@ tag or the latest `main`.
 - **"Delete everything"** (Settings → Privacy) deletes every meeting (transcript, speakers,
   notes, requests, summaries and their versions, decisions, actions, context, attached
   documents, participants), every note outside meetings (with its tags, references and attached files, `files/`), every
-  project, the saved repositories and detected connectors,
+  project, the meetings' and notes' trash, the saved repositories and detected connectors,
   the pending jobs, the dismissed project suggestions, the automatic exports
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
   pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), and
-  empties the log files (`logs/`). The database is then rewritten (`VACUUM`) and its
+  empties the log files (`logs/`). This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
   write-ahead log emptied, so the deleted text is left neither in `khairan.db` nor in
   `khairan.db-wal`. It keeps the settings (including your profile, the consent message, the
   excluded titles and summary templates), the downloaded audio models, the files you exported
@@ -121,7 +130,7 @@ tag or the latest `main`.
   protects the blocks they used on the disk.
 - **Your agent CLI's own session history**: the CLI you chose may keep what Khairan sent it and
   its answers (Claude Code under `~/.claude/projects/`, for runs that resume the meeting's
-  session; Codex under `~/.codex/sessions/`, for every run, summaries included). Deleting a
+  session; Codex under `~/.codex/sessions/`, for every run, summaries included). Permanently deleting a
   meeting (alone, with its project, or with "Delete all data") also removes these session files
   for Claude Code and Codex: only files inside the CLI's own session folder that are one of the
   meeting's runs (the session id Khairan recorded, or the meeting's run folder recorded as their
@@ -130,13 +139,13 @@ tag or the latest `main`.
   retention deleted are not cleaned, nor the runs that could read a note later made confidential
   or deleted (Sténo only stops resuming those sessions, next point); the CLI's own retention
   applies (see `docs/adapters.md`).
-- **Summaries and note rewrites by the local AI** (optional, Settings → AI agent → Local AI): the model
+- **Summaries, translations and note rewrites by the local AI** (optional, Settings → AI agent → Local AI): the model
   runs in a separate helper process (`khairan-llm`, llama.cpp) started by the core at a lower
-  priority. It gets the same text a cloud agent would get for the summary or note rewrite, has no tool, no
+  priority. It gets the same text a cloud agent would get for the summary, translation or note rewrite, has no tool, no
   connector, no shell and no network access, and its answer goes back to the core only. Nothing
-  leaves the computer. It writes summaries and rewrites notes on request only (D-007, D-016): the core refuses to run it for anything else
+  leaves the computer. It writes summaries, translates them and transcripts, and rewrites notes on request only (D-007, D-016, D-024, D-026): the core refuses to run it for anything else
   (questions, correlation, action checks, project status), whatever asks (app, menu bar panel,
-  CLI, HTTP backend). The rule is on the kind of job a run is for (`report` and `rewrite_memo` only), not on the
+  CLI, HTTP backend). The rule is on the kind of job a run is for (`report`, `translate_report`, `translate_transcript` and `rewrite_memo` only), not on the
   settings: any other use stays refused.
   - The helper holds no network code (CI checks its symbols and libraries), receives the request
     on its standard input (no file keeps it), runs at a lower priority and is the first process
@@ -155,7 +164,8 @@ tag or the latest `main`.
 ### What leaves your computer, and to whom
 
 - Only **text** (transcript excerpts, notes, context, text of attached documents) is sent, and
-  only to the **AI agent CLI you chose**, which forwards it to its vendor under its own terms.
+  only to the **AI agent CLI you chose**, which forwards it to its vendor under its own terms (your own
+  other devices, if you link some, are [another matter](#sync-between-your-own-devices)).
   This happens: when you ask (spoken or typed command, writing a summary), after a meeting if you
   turned automatic summaries on, and for correlation if it is enabled.
 - **Confidential meeting** (or project): no AI call that leaves the computer, neither search nor
@@ -169,6 +179,18 @@ tag or the latest `main`.
   automatic export stay off, and its actions and decisions are never carried into the project's
   other meetings. The project's Markdown export (Projects → Export) leaves confidential meetings
   out, and a notification never shows a confidential meeting's title.
+- **Translation of a summary** (#1028): on request only, the meeting's summary is sent, alone and as
+  data, to the agent that writes its summaries, with no tool, connector or repository. The answer is
+  kept only if it has the summary's headings, lists, links and addresses; the summary never changes.
+  For a confidential meeting or project, the local AI only, decided when the job runs: a meeting made
+  confidential while another agent translates has that run cancelled and its text dropped (D-024). A
+  translation already written stays, like the summary it comes from.
+- **Translation of a transcript** (#1028, D-026): on request only, in several requests, after the app
+  has said how many sentences and requests and which agent gets them. Only the text of the sentences
+  is sent, as data: never an aside, an echo, a name, a speaker or a time, with no tool, connector or
+  repository. The same agent rules as the summary's translation, decided again when each request
+  leaves; a meeting made confidential during a request has that run cancelled and its text dropped,
+  and what was already written stays. The transcript never changes.
 - **Confidential note** (outside meetings): a note is confidential through its own switch,
   through its project (a note filed in a confidential project is, and stays so if the project is
   deleted, moved or made public), or through what it cites: a note citing a confidential meeting,
@@ -298,8 +320,9 @@ tag or the latest `main`.
     checksum. With the version Khairan builds with (0.18.5), the speaker identification model is
     fetched at a fixed repository commit and the others from the `main` branch, over HTTPS; a
     new download is checked for its size, not against a checksum;
-  - Linux: from the GitHub releases of the sherpa-onnx project
-    (`https://github.com/k2-fsa/sherpa-onnx/releases/download/…`), over HTTPS, with the usual
+  - Linux: from a release of this repository that holds nothing else
+    (`https://github.com/khairan-app/khairan/releases/download/models-1/…`, exact copies of files of
+    the sherpa-onnx project; GitHub does not let them change), over HTTPS, with the usual
     proxy environment variables (`HTTPS_PROXY`…). The SHA-256 of each of the five downloads is
     pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that does not match is
     refused and nothing of it is kept. Once installed, the files are not checked again.
@@ -331,8 +354,9 @@ tag or the latest `main`.
     `crates/khairan-core/release-signers`, kept identical by a test). Nothing is installed if a
     check fails. On Linux, `apt-get` installs the `.deb` as root (from the app, `pkexec` asks for
     your password; from a terminal, `sudo`). On macOS the app is replaced in the folder it runs
-    from and signed again on your Mac (see [Signing](#signing)), then the speech models are
-    downloaded if they are missing. Versions published before 0.7.1 have no signed
+    from: a release signed with Apple Developer ID (from 2.0.0) keeps its signature, an older one
+    is signed on your Mac with the local identity (see [Signing](#signing)); then the speech models
+    are downloaded if they are missing. Versions published before 0.7.1 have no signed
     `SHA256SUMS`: the script installs one only when you ask for it by hand (`sh install.sh
     0.6.0`; the app never offers an older version), after checking its GitHub artifact
     attestation with the GitHub CLI (`gh attestation verify`: built by `release.yml` from the
@@ -358,11 +382,52 @@ its own vendor, under its own configuration, and is not listed here):
 | Host | When |
 |---|---|
 | `api.github.com` | Update check (at startup, then every 6 hours, unless turned off); `install.sh` run without a version, to find the latest release |
-| `github.com` | Installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux audio models (sherpa-onnx releases); `git fetch` of an update built from source |
+| `github.com` | Installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux audio models (the `models-1` release); `git fetch` of an update built from source |
 | `release-assets.githubusercontent.com` | Where `github.com` redirects release downloads (observed in December 2026; GitHub may change it) |
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
 | The `https` addresses in `calendars.txt` | Linux, only for the calendars you listed |
 | `tuf-repo-cdn.sigstore.dev`, `tuf-repo.github.com` | Only `sh install.sh <version>` for a version before 0.7.1: the trust roots the GitHub CLI fetches for `gh attestation verify` |
+
+### Sync between your own devices
+
+Off until you turn it on in Settings → Sync (D-023). Your devices then exchange your notes, projects and
+finished meetings with one another, and with nobody else: there is no Khairan server and no account, and
+Khairan never looks for devices on the network. The exact rules are in
+[`docs/contracts.md`](docs/contracts.md), §10; what it does for you is in
+[Sync your devices](docs/guide/sync.md).
+
+- **What never leaves**: audio, kept or not, and the sound and video files attached to a note; the
+  content of a confidential note, meeting or project; asides, and that there is one; the private lines of
+  a meeting's notepad; a meeting that is not finished. Of something confidential that another device
+  already had, only its lock, that it went to the trash and its deletion are told. What is sent is read in
+  the same transaction that checks its lock, so nothing leaves between the two.
+- **Linking a device** takes a code that one of yours shows: good for 10 minutes and for one device, and
+  over after 5 wrong ones. Whoever has it while it is good can join and read what the devices exchange:
+  send it to yourself only. The devices of the group are all listed in Settings → Sync, on each of them.
+- **Keys**: each device makes its own key (Ed25519), kept with the one the group shares in
+  `sync/identity.json` of the data folder, readable by you only; neither is in the database nor in its
+  backups. A data folder copied to another computer does not sync until that computer is linked with a key
+  of its own.
+- **Directly between devices**: one TCP port, open while this way is on. TLS 1.3 only, where each side
+  proves its key; a device outside the group can only present a code (4 KB at most are read from it) and is
+  refused without it. Tailscale, when you use it, only carries these connections.
+- **Through your online storage**: files sealed on your computer (XChaCha20-Poly1305) before they are
+  written in the folder. The service sees their names, sizes and times, so how many devices there are and
+  how much they change, never what they hold. A file that was cut, moved, renamed or that comes from
+  another group does not open. What was deleted, made confidential or taken back since is in no file any
+  more about a day later, once Khairan is open on the device that wrote it; the service may keep older
+  versions of its own, still encrypted.
+- **Removing a device** stops every exchange with it, and it keeps what it already has. The key of the
+  online storage does not change: a lost computer that still reaches that storage can still read it, so
+  take away its access in the settings of the service too.
+- **What arrives is data**: it is checked and bounded before anything is written
+  (`crates/khairan-core/src/inbound/device_sync.rs`), and starts no AI call, no notification and no export.
+  One thing will: the phone app, not released yet, asks one of your computers for a meeting's summary when you tap
+  the button (D-025). The computer runs its own AI on what it has of that meeting, once, never on a confidential one, and
+  no text comes with the request. Many deletions at once wait for your answer.
+- **A folder or a git repository** (the third way) encrypts nothing: notes are Markdown files there.
+  Confidential ones are never written in it, but the history of the repository, or a backup of the folder,
+  may keep an earlier version of a note made confidential since.
 
 ### The agent only reads
 
@@ -390,7 +455,7 @@ agents, the limits on what they read and the tool-call budget are only stated in
 - The protections of Codex, Gemini CLI, Grok Build and Antigravity are those of their CLI, as
   described in `docs/adapters.md`; Khairan does not check their tool calls. For Antigravity those
   protections did not stop a write (D-008): it is the one agent that may write files.
-- The local AI (summaries and on-request note rewrites only, D-007, D-016) gets no tool, no shell, no connector and no network access.
+- The local AI (summaries, translations and on-request note rewrites only, D-007, D-016, D-024, D-026) gets no tool, no shell, no connector and no network access.
 - Grok and Antigravity take the prompt in a mode 600 file of the run folder, not on their
   command line, where other accounts of the computer could read it.
 - For Claude Code, every tool call goes through a hook (`khairan policy-hook`) that refuses MCP

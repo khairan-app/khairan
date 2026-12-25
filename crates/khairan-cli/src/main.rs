@@ -168,14 +168,14 @@ enum Cmd {
         prebuilt: bool,
     },
     /// Exports a meeting (or all of them): the full summary in markdown, or the transcript only
-    /// (txt, srt / vtt subtitles).
+    /// (txt, srt / vtt subtitles), or the summary as a Word document (docx).
     Export {
         /// Id of the meeting (`khairan meetings` lists them).
         id: Option<String>,
         /// Every meeting (needs --out).
         #[arg(long)]
         all: bool,
-        /// md (or markdown), txt, srt, vtt, or khairan: a `<id>.khairan` file that another Khairan user
+        /// md (or markdown), txt, srt, vtt, docx (Word, never to a terminal), or khairan: a `<id>.khairan` file that another Khairan user
         /// imports with `khairan import` (one meeting, never to the standard output; `steno`, the former
         /// name, still works).
         #[arg(long, default_value = "md")]
@@ -512,7 +512,22 @@ async fn import_recording(
     })
 }
 
+/// Said instead of converting the data under a running older app (#1403), if one runs on it.
+/// Asked before anything is written, `ensure_dirs` included: it renames a former database.
+fn older_app_message(lang: &str) -> Option<String> {
+    matches!(Db::held_by_older_app(&khairan_core::paths::db_path()), Ok(true)).then(|| {
+        khairan_core::i18n::tr(
+            lang,
+            "Khairan est ouvert dans une version plus ancienne. Quittez-le et rouvrez-le, puis relancez cette commande.",
+            "Khairan is running in an older version. Quit it and open it again, then run this command again.",
+        )
+    })
+}
+
 fn open_core(sidecar: Option<SidecarSpec>) -> Result<Core> {
+    if let Some(message) = older_app_message(saved_lang()) {
+        bail!(message);
+    }
     khairan_core::paths::ensure_dirs()?;
     let db = Db::open_default().map_err(|e| anyhow::anyhow!(khairan_core::i18n_messages::localize(saved_lang(), &format!("{e:#}"))))?;
     Core::new(db, CoreOptions { hook_exe: std::env::current_exe().ok(), sidecar })
@@ -870,6 +885,13 @@ async fn run() -> Result<ExitCode> {
             }
         }
         Cmd::Doctor { live } => {
+            // The other checks need the core, which would convert the database.
+            let lang = saved_lang();
+            if let Some(message) = older_app_message(lang) {
+                let tr = |fr: &str, en: &str| khairan_core::i18n::tr(lang, fr, en);
+                outln!("⚠️  {}{} {message}", tr("Base de données", "Database"), tr(" :", ":"))?;
+                return Ok(code);
+            }
             let stop = shutdown_signal()?;
             let core = open_core(None)?;
             let Some(items) = until_stopped(stop, khairan_core::doctor::run(&core, live)).await else {
@@ -1131,7 +1153,11 @@ async fn run() -> Result<ExitCode> {
                 bail!("--password-file ne s'applique qu'au format khairan");
             }
             if !khairan_core::export::FORMATS.contains(&format.as_str()) {
-                bail!("format non pris en charge : {format} (md, txt, srt, vtt ou khairan)");
+                bail!("format non pris en charge : {format} (md, txt, srt, vtt, docx ou khairan)");
+            }
+            // A Word file is binary: it would only garble a terminal.
+            if format == "docx" && out.is_none() && std::io::IsTerminal::is_terminal(&std::io::stdout()) {
+                bail!("un document Word ne s'affiche pas dans un terminal : précisez --out <dossier> ou redirigez la sortie");
             }
             let core = open_core(None)?;
             let ids: Vec<String> = if all {
@@ -1146,7 +1172,7 @@ async fn run() -> Result<ExitCode> {
                         eprintln!("{}", p.display());
                     }
                 }
-                None if ids.len() == 1 => out!("{}", core.export_meeting_as(&ids[0], &format)?)?,
+                None if ids.len() == 1 => std::io::stdout().write_all(&core.export_meeting_bytes(&ids[0], &format)?)?,
                 None => bail!("--all demande --out <dossier>"),
             }
         }
@@ -1650,7 +1676,7 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
         CoreEvent::Report { meeting_id, version } => {
             outln!("» {} v{version}{} {meeting_id}", tr("compte rendu", "summary"), tr(" :", ":"))
         }
-        CoreEvent::Notify { title, body, .. } => outln!("🔔 {title} — {body}"),
+        CoreEvent::Notify { title, body, .. } | CoreEvent::CallEndNotify { title, body, .. } => outln!("🔔 {title} — {body}"),
         CoreEvent::CommandDetected { .. } => outln!("🔔 {}", tr("commande vocale détectée", "voice command detected")),
         CoreEvent::Update(u) => {
             outln!("⬆ {}{} {} {}", tr("mise à jour", "update"), tr(" :", ":"), u.state, u.message.clone().unwrap_or_default())
@@ -1664,7 +1690,9 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
         | CoreEvent::LocalModel(_)
         | CoreEvent::RecordingImport(_)
         | CoreEvent::Notes { .. }
+        | CoreEvent::Transcript { .. }
         | CoreEvent::MemoSync(_)
+        | CoreEvent::DeviceSync(_)
         // No window here.
         | CoreEvent::Hotkey { .. }
         | CoreEvent::StopPrompt => Ok(()),
@@ -1765,7 +1793,7 @@ async fn simulate_meeting(core: &Core, timeout: u64) -> Result<()> {
                     outln!("  • [{}] {} → {}{} {}", r.intent, r.query, r.status, tr(" :", ":"), r.summary.unwrap_or_default())?;
                 }
                 if let Some(r) = core.db().get_report(id)? {
-                    outln!("\n{}", r.markdown)?;
+                    outln!("\n{}", core.db().public_report(id)?.map_or(r.markdown, |p| p.markdown))?;
                 }
                 break;
             }
@@ -1815,6 +1843,15 @@ mod tests {
             project_id: None,
         })
         .unwrap();
+    }
+
+    /// A `Core` opens the folders of whoever runs it. For cargo that is the repository's `.dev-home`
+    /// (`.cargo/config.toml`), never the data folder of the app installed on this computer.
+    #[test]
+    fn tests_keep_away_from_the_data_folder_of_the_installed_app() {
+        let home = std::env::var_os("KHAIRAN_HOME").filter(|home| !home.is_empty());
+        let home = home.expect("run by cargo, or with KHAIRAN_HOME set to a test folder");
+        assert_eq!(khairan_core::paths::logs_dir(), std::path::Path::new(&home).join("logs"));
     }
 
     /// `export --all` reads every meeting, page after page, not only the first page: with a page

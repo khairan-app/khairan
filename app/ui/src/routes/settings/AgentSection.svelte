@@ -1,16 +1,20 @@
 <script lang="ts">
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { api } from '../../lib/api';
-  import { TIER_ROWS, agentName, isFeaturedAgent, retargetTier, sortAgents, toolBudgetUnenforced } from '../../lib/agents';
+  import { TIER_ROWS, agentName, agentProblem, isFeaturedAgent, retargetTier, sortAgents, toolBudgetUnenforced } from '../../lib/agents';
   import { modelLists } from '../../lib/models.svelte';
-  import type { AgentInfo, CliLink, Settings, SkillStatus, TestAgentResult } from '../../lib/types';
+  import type { AgentInfo, AgentTier, CliLink, Settings, SkillStatus, TestAgentResult } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
   import AgentLogo from '../../lib/components/AgentLogo.svelte';
   import DiskReadWarning from '../../lib/components/DiskReadWarning.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import TierRow from './TierRow.svelte';
+  import FieldError from './FieldError.svelte';
+  import Advanced from './Advanced.svelte';
   import LocalModelsSection from './LocalModelsSection.svelte';
+  import NoAgentHelp from '../../lib/components/NoAgentHelp.svelte';
+  import { useLocalModels } from '../../lib/localModels.svelte';
   import { t, tk } from '../../lib/i18n.svelte';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
@@ -19,26 +23,75 @@
   let testing = $state(false);
   let result = $state<TestAgentResult | null>(null);
 
-  async function detect() {
+  // Nothing is said of what is missing before a detection has answered.
+  let answered = $state(false);
+  /** `false` when the detection failed: an earlier answer is kept. */
+  async function detect(): Promise<boolean> {
     detecting = true;
     try {
       agents = await api.detectAgents();
+      answered = true;
+      return true;
     } catch (e) {
       toastError(e);
+      return false;
     } finally {
       detecting = false;
     }
   }
-  onMount(detect);
+  onMount(() => void detect());
+
+  // No agent on this computer (#1424): the explanation of the first launch, and its condition. Not
+  // when the default is the local AI (its notice is below) or a custom command that is filled in.
+  const noAgent = $derived(
+    answered &&
+      !agents.some((a) => a.installed && a.id !== 'local') &&
+      settings.agent.provider !== 'local' &&
+      !(settings.agent.provider === 'custom' && settings.agent.custom_command.trim()),
+  );
+  /** Another agent is installed, not the one chosen by default: there is nothing to test. */
+  const missing = $derived(
+    answered && !noAgent ? agents.find((a) => a.id === settings.agent.provider && !a.installed && a.id !== 'local' && a.id !== 'custom') : undefined,
+  );
+
+  let redetectButton = $state<HTMLButtonElement>();
+  async function detectAgain() {
+    const ok = await detect();
+    // The explanation and the button pressed in it are gone: to the same button under the list.
+    if (!noAgent) {
+      await tick();
+      redetectButton?.focus();
+    }
+    return ok;
+  }
+
+  const localModels = useLocalModels();
+  /** The choice made before « Télécharger et utiliser », put back on « Annuler ». */
+  let localBefore: { summary: AgentTier; model: string } | null = null;
+  async function chooseLocal(model: string) {
+    const tiers = settings.agent.tiers;
+    if (tiers.summary.agent !== 'local') localBefore = { summary: $state.snapshot(tiers.summary), model: settings.agent.local_model };
+    settings.agent.local_model = model;
+    tiers.summary = { agent: 'local', model: '', effort: '' };
+  }
+  async function undoLocal() {
+    if (!localBefore) return;
+    settings.agent.tiers.summary = localBefore.summary;
+    settings.agent.local_model = localBefore.model;
+    localBefore = null;
+  }
 
   // Skill « Khairan » dans les agents de l'utilisateur (hors de l'app).
   let skill = $state<SkillStatus | null>(null);
   let installing = $state(false);
+  let skillRead = $state(false);
   onMount(async () => {
     try {
       skill = await api.stenoSkillStatus();
     } catch {
       skill = null;
+    } finally {
+      skillRead = true;
     }
   });
   const skillInstalled = $derived(!!skill && skill.targets.length > 0 && skill.targets.every((x) => x.state === 'current') && skill.mcp.every((m) => m.registered));
@@ -124,23 +177,31 @@
           title={a.capabilities.may_write_files
             ? t('Peut écrire des fichiers sur l’ordinateur : les réglages de lecture seule de Khairan ne l’en empêchent pas')
             : a.support === 'experimental'
-              ? t('Pas encore vérifié de bout en bout avec une vraie installation de ce CLI : sa lecture seule n’est pas garantie')
+              ? t('Pas encore vérifié de bout en bout avec une vraie installation de cet agent : sa lecture seule n’est pas garantie')
               : undefined}
           >{SUPPORT[a.support] ? t(SUPPORT[a.support][0]) : a.support}</span
         >
         {#if a.installed && a.error}<span class="badge err">{t('Erreur')}</span>{:else if a.installed}<span class="badge outline">{t('Installé')}</span>{:else}<span class="badge outline">{t('Non installé')}</span>{/if}
       </span>
-      <span class="faint small">
-        {#if a.installed && !a.error}{a.version ? t('Version {v}', { v: a.version }) : t('Installé')}{:else}{a.error ?? t('Non installé')}{/if}
-        {#if a.installed && !a.capabilities.tool_deny_list}{' · '}{t('ne sait pas bloquer l’écriture des connecteurs')}{/if}
-      </span>
+      <!-- Nothing under an agent that is only not installed: the badge says it. -->
+      {#if a.installed || agentProblem(a)}
+        <span class="faint small">
+          {#if a.installed && !a.error}{a.version ? t('Version {v}', { v: a.version }) : t('Installé')}{:else}{agentProblem(a)}{/if}
+          {#if a.installed && !a.capabilities.tool_deny_list}{' · '}{t('ne sait pas bloquer l’écriture des connecteurs')}{/if}
+        </span>
+      {/if}
     </span>
   </label>
 {/snippet}
 
 <h2 class="group-title first">{t('Agent par défaut')}</h2>
+{#if noAgent}
+  <div class="noagent">
+    <NoAgentHelp {settings} {detecting} ondetect={detectAgain} onuselocal={chooseLocal} onundolocal={undoLocal} heading="h3" models={localModels} />
+  </div>
+{/if}
 <div class="card-group">
-  <p class="lead small faint">{t('CLI officiel utilisé avec votre abonnement, pour tout usage sans réglage particulier. Aucun appel d’API payante.')}</p>
+  <p class="lead small faint">{t('Agent officiel utilisé avec votre abonnement, pour tout usage sans réglage particulier. Aucun appel d’API payante.')}</p>
   <div class="agents" role="radiogroup" aria-label={t('Agent par défaut')}>
     {#each featured as a (a.id)}{@render agentRow(a)}{/each}
     {#if others.length}
@@ -152,11 +213,17 @@
     {#if detecting && !agents.length}<p class="faint small">{t('Détection des agents installés…')}</p>{/if}
   </div>
   <DiskReadWarning agent={settings.agent.provider} {agents} />
-  <div class="row acts">
-    <button class="btn" onclick={test} disabled={testing}><Icon name="check" size={14} />{testing ? t('Test en cours…') : t('Tester l’agent')}</button>
-    <button class="btn ghost" onclick={detect} disabled={detecting}><Icon name="refresh" size={14} />{t('Détecter à nouveau')}</button>
-  </div>
-  {#if result}
+  {#if missing}
+    <p class="small missing">{t('{agent} n’est pas installé sur cet ordinateur. Choisissez un agent installé, ou installez-le puis cliquez sur « Détecter à nouveau ».', { agent: agentName(missing.id, agents) })}</p>
+  {/if}
+  <!-- Without any agent there is nothing to test, and the explanation has its own detection. -->
+  {#if !noAgent}
+    <div class="row acts">
+      {#if !missing}<button class="btn" onclick={test} disabled={testing}><Icon name="check" size={14} />{testing ? t('Test en cours…') : t('Tester l’agent')}</button>{/if}
+      <button class="btn ghost" bind:this={redetectButton} onclick={detect} disabled={detecting}><Icon name="refresh" size={14} />{t('Détecter à nouveau')}</button>
+    </div>
+  {/if}
+  {#if result && !noAgent && !missing}
     <p class="result small" class:ok={result.ok} role="status">
       <Icon name={result.ok ? 'check' : 'x'} size={13} stroke={2} />{result.message}{#if result.duration_ms}{' '}<span class="faint">({(result.duration_ms / 1000).toFixed(1)} s)</span>{/if}
     </p>
@@ -165,14 +232,15 @@
 
 {#if localOnly}
   <p class="notice small" role="note" data-local-only>
-    <Icon name="info" size={13} />{t('Avec l’IA locale comme agent par défaut, Khairan ne rédige que les comptes rendus : questions, recherches, corrélation, vérification des actions, état des projets et préparation des réunions sont indisponibles. Choisissez un agent IA pour « Recherches et corrélation » et « Notes et récapitulatifs » ci-dessous pour les garder.')}
+    <Icon name="info" size={13} />{t('Avec l’IA locale comme agent par défaut, Khairan ne rédige que les comptes rendus : questions, recherches, vérification avec le code et les outils, vérification des actions, état des projets et préparation des réunions sont indisponibles. Choisissez un agent IA pour « Recherches et vérification du code » et « Notes et récapitulatifs » ci-dessous pour les garder.')}
   </p>
 {/if}
 
 {#if settings.agent.provider === 'custom'}
   <SettingsRow label={t('Commande')} for="custom-cmd">
     {#snippet hint()}{t('Modèle de commande :')} <code>{'{prompt_file}'}</code> {t("= fichier contenant la demande (sinon envoyée sur l'entrée standard),")} <code>{'{model}'}</code>, <code>{'{effort}'}</code> {t('(niveau de réflexion),')} <code>{'{run_dir}'}</code>. {t('Avec ou sans guillemets.')}{/snippet}
-      <input id="custom-cmd" aria-describedby="custom-cmd-desc" class="input mono" bind:value={settings.agent.custom_command} placeholder={'mon-agent --print --input {prompt_file}'} />
+      <input id="custom-cmd" aria-describedby="custom-cmd-desc" class="input mono" data-commit="leave" bind:value={settings.agent.custom_command} placeholder={'mon-agent --print --input {prompt_file}'} />
+      <FieldError path="agent.custom_command" />
   </SettingsRow>
 {/if}
 
@@ -184,19 +252,9 @@
   {/each}
 </div>
 
-<LocalModelsSection bind:settings />
+<LocalModelsSection bind:settings models={localModels} />
 
-<SettingsRow label={t('Limites')} bodyClass="grid3">
-    <label><span class="small muted">{t('Tâches IA en parallèle')}</span><input class="input" type="number" min="1" max="4" bind:value={settings.agent.max_parallel} /></label>
-    <div class="cell">
-      <label class="small muted" for="live-budget">{t('Appels d’outils par demande')}</label>
-      {#if toolBudgetUnenforced(settings.agent)}<span id="live-budget-hint" class="faint small">{t('Appliqué avec Claude Code seulement')}</span>{/if}
-      <input id="live-budget" class="input" type="number" min="1" max="50" bind:value={settings.agent.live_tool_budget} aria-describedby={toolBudgetUnenforced(settings.agent) ? 'live-budget-hint' : undefined} />
-    </div>
-    <label><span class="small muted">{t('Contexte envoyé (secondes)')}</span><input class="input" type="number" min="10" max="900" step="10" bind:value={settings.agent.live_context_seconds} /></label>
-</SettingsRow>
-
-<SettingsRow label={t('Agent de secours si le quota est épuisé')} hint={t('Quand le quota de votre agent est épuisé, le compte rendu, la corrélation, l’état du projet et la vérification des actions partent vers cet agent au lieu d’attendre. Jamais pour une réunion ou un projet confidentiel ; même politique en lecture seule.')} for="quota-backup">
+<SettingsRow label={t('Agent de secours si le quota est épuisé')} hint={t('Quand le quota de votre agent est épuisé, le compte rendu, la vérification avec le code et les outils, l’état du projet et la vérification des actions partent vers cet agent au lieu d’attendre. Jamais pour une réunion ou un projet confidentiel ; même politique en lecture seule.')} for="quota-backup">
     <select id="quota-backup" aria-describedby="quota-backup-desc" class="input" value={settings.agent.quota_backup ?? ''} onchange={(e) => (settings.agent.quota_backup = e.currentTarget.value)}>
       <option value="">{t('Aucun : attendre le retour du quota')}</option>
       {#each sorted.filter((a) => (a.installed && a.id !== 'custom') || a.id === settings.agent.quota_backup) as a (a.id)}
@@ -205,7 +263,7 @@
     </select>
     <DiskReadWarning agent={settings.agent.quota_backup} {agents} />
     {#if settings.agent.quota_backup === 'local'}
-      <p class="faint small" data-local-backup>{t('L’IA locale ne prend le relais que pour les comptes rendus : la corrélation, l’état du projet et la vérification des actions attendent le retour du quota.')}</p>
+      <p class="faint small" data-local-backup>{t('L’IA locale ne prend le relais que pour les comptes rendus : la vérification avec le code et les outils, l’état du projet et la vérification des actions attendent le retour du quota.')}</p>
     {/if}
 </SettingsRow>
 
@@ -233,7 +291,7 @@
           {#each skill.manual as agent (agent)}
             <li>
               <span class="muted">{t('Serveur MCP « khairan » dans {agent}', { agent })}</span> · {t('à ajouter à la main')}
-              <p class="faint small">{t('Son CLI ne sait pas encore le déclarer pour Khairan : ajoutez un serveur MCP local qui lance « {cmd} » à sa configuration.', { cmd: `${skill.cli ?? 'khairan'} mcp` })}</p>
+              <p class="faint small">{t('Cet agent ne sait pas encore le déclarer pour Khairan : ajoutez un serveur MCP local qui lance « {cmd} » à sa configuration.', { cmd: `${skill.cli ?? 'khairan'} mcp` })}</p>
             </li>
           {/each}
         </ul>
@@ -244,7 +302,7 @@
         </div>
       {/if}
     {:else}
-      <p class="faint small">{t('Vérification…')}</p>
+      <p class="faint small" data-reading={skillRead ? undefined : ''}>{t('Vérification…')}</p>
     {/if}
 </SettingsRow>
 
@@ -271,8 +329,21 @@
 
 <SettingsRow label={t('Clé API')}>
     <label class="check toggle"><span>{t('Autoriser l’utilisation d’une clé API')}</span><input class="switch" type="checkbox" role="switch" bind:checked={settings.agent.allow_api_key} /></label>
-    <p class="faint small">{t('Désactivé par défaut : Khairan n’utilise que l’abonnement connecté dans le CLI. Une clé API peut entraîner une facturation.')}</p>
+    <p class="faint small">{t('Désactivé par défaut : Khairan n’utilise que l’abonnement connecté dans l’agent. Une clé API peut entraîner une facturation.')}</p>
 </SettingsRow>
+
+<Advanced paths={['agent.max_parallel', 'agent.live_tool_budget', 'agent.live_context_seconds']}>
+<SettingsRow label={t('Limites')} bodyClass="grid3">
+    <label><span class="small muted">{t('Tâches IA en parallèle')}</span><input class="input" type="number" min="1" max="4" bind:value={settings.agent.max_parallel} /><FieldError path="agent.max_parallel" /></label>
+    <div class="cell">
+      <label class="small muted" for="live-budget">{t('Appels d’outils par demande')}</label>
+      {#if toolBudgetUnenforced(settings.agent)}<span id="live-budget-hint" class="faint small">{t('Appliqué avec Claude Code seulement')}</span>{/if}
+      <input id="live-budget" class="input" type="number" min="1" max="50" bind:value={settings.agent.live_tool_budget} aria-describedby={toolBudgetUnenforced(settings.agent) ? 'live-budget-hint' : undefined} />
+      <FieldError path="agent.live_tool_budget" />
+    </div>
+    <label><span class="small muted">{t('Contexte envoyé (secondes)')}</span><input class="input" type="number" min="10" max="900" step="10" bind:value={settings.agent.live_context_seconds} /><FieldError path="agent.live_context_seconds" /></label>
+</SettingsRow>
+</Advanced>
 
 <style>
   .group-title { margin: 28px 0 8px 4px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
@@ -297,6 +368,10 @@
   .others summary { padding: 4px 2px; cursor: default; width: max-content; }
   .others[open] summary { margin-bottom: 6px; }
   .acts { margin-top: 2px; }
+  /* The explanation's cards have the edges of the list's card; its sentences, the margin of the title. */
+  .noagent { display: flex; flex-direction: column; gap: 10px; margin: 0 0 14px; }
+  .noagent > :global(p) { margin: 0 4px; }
+  .missing { color: var(--warn); line-height: 1.45; }
   .result { color: var(--err); display: flex; align-items: center; gap: 6px; }
   .result.ok { color: var(--ok); }
   .help { display: flex; align-items: flex-start; gap: 7px; padding: 12px 16px 2px; color: var(--text-2); line-height: 1.5; }
@@ -307,5 +382,5 @@
   :global(.field-body.grid3) { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: end; }
   :global(.field-body.grid3) > label, :global(.field-body.grid3) > .cell { display: flex; flex-direction: column; gap: 4px; }
   .skill-list { margin: 0 0 6px; padding-left: 18px; line-height: 1.6; }
-  .skill-list code { font-size: 0.92em; }
+  .skill-list code { font-size: max(var(--fs-micro), 0.92em); }
 </style>

@@ -1,11 +1,20 @@
 // Faux backend en mémoire : utilisé automatiquement hors de Tauri (développement, captures).
 // Il imite les commandes et les événements de docs/contracts.md §5.
 
+import { mockNoteTemplates } from './mock-note-templates';
+import { daysAgo, mockDayNotes } from './mock-day-note';
+import { mockNoteBoxes } from './mock-note-boxes';
+import { createMockTranscriptTranslations, createMockTranslations } from './mock-translations';
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
+import { canCarry, plannedPoints } from './points';
 import type { Backend, Unlisten } from './api';
 import type {
+  MeetingNotesPage,
+  CarriedPoint,
+  NotePoint,
+  PointState,
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, MemoSummary, MemoTrashPage, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, DeviceSyncHeldItem, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -20,7 +29,7 @@ import { backlinkSnippet } from './backlinks';
 import type { PersonRole } from './people';
 import {
   LIVE_SCRIPT, TEAMS_TITLE, defaultSettings, iso, nextIds, seedAgents, seedAudioDevices, seedConnectors,
-  seedHistoryRequests, seedLocalModels, seedMeetings, seedMemos, seedModels, seedRepos, type MeetingStore, MOCK_BUILTIN_TEMPLATES,
+  seedHistoryRequests, seedLocalModels, seedOlderRequests, seedMeetings, seedMemos, seedModels, seedRepos, type MeetingStore, MOCK_BUILTIN_TEMPLATES,
 } from './mock-data';
 import { detectWake, fold } from './wake';
 import { MAX_TAG_CHARS, cleanTag, sortTags, tagKey } from './tags';
@@ -28,8 +37,13 @@ import { effortLabel, normalizeAgentSettings } from './agents';
 import { isLinux, isWindows } from './platform';
 import { plainLine } from './plainLine';
 import { linkKey, linkScore } from './editor/linkMatch';
-import { LINK_KINDS, referenceText, scanFileReferences, scanReferences } from './references';
+import { LINK_KINDS, referenceText, scanFileReferences, scanReferences, withActionStatuses } from './references';
+import { meetingNotesPage } from './mock-meeting-notes';
+import { mockDeviceSync } from './mock-device-sync';
 import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
+
+/** The programs the core looks for, when they are not the agent's id. */
+const BINARIES: Record<string, string> = { 'claude-code': 'claude', antigravity: 'agy' };
 
 // Skill « Khairan » simulé : pas encore installé.
 // `?mcpStale`: Claude Code runs a former `steno` (moved or deleted), and OpenCode is present.
@@ -144,6 +158,8 @@ export function createMockBackend(): Backend {
   };
 
   let meetings: MeetingStore[] = seedMeetings();
+  // The meetings' trash (#1258): out of `meetings`, so nothing else of the mock sees them.
+  let trashedMeetings: { store: MeetingStore; deleted_at: string }[] = [];
   // --- Projets (fictifs) : CYGNE regroupe le daily, Brindille la revue d'architecture ---
   const PROJECT_DOC_LIMIT = 100_000;
   let nextProjectId = 3;
@@ -238,9 +254,9 @@ export function createMockBackend(): Backend {
     if ([...t].length > 500) throw 'Titre de l’extrait trop long (plus de 500 caractères).';
     return t || null;
   };
-  const extractView = (x: MockExtract): Extract | null => {
+  const extractView = (x: MockExtract, evenConfidential = false): Extract | null => {
     const s = meetings.find((m) => m.meeting.id === x.meeting_id);
-    if (!s || s.meeting.confidential) return null;
+    if (!s || (s.meeting.confidential && !evenConfidential)) return null;
     const sentences = s.segments
       .filter((seg) => x.segment_ids.includes(seg.id) && !seg.private && !seg.is_echo)
       .sort((p, q) => (p.t0 ?? 0) - (q.t0 ?? 0) || p.seq - q.seq)
@@ -258,6 +274,32 @@ export function createMockBackend(): Backend {
     const view = x && extractView(x);
     if (!x || !view) throw 'Extrait introuvable.';
     return { x, view };
+  };
+  /** « Comité, 12 mars 2026, 10:42–10:44 », as the core (`extract_context`). */
+  const extractContext = (view: Extract, en: boolean) => {
+    const hm = (t: number | null) => {
+      if (t == null) return '';
+      const d = new Date(new Date(view.meeting_started_at).getTime() + t * 1000);
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    };
+    const day = new Date(view.meeting_started_at).toLocaleDateString(en ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
+    return [view.meeting_title ?? (en ? 'Meeting' : 'Réunion'), day, view.t0 != null ? `${hm(view.t0)}–${hm(view.t1)}` : ''].filter(Boolean).join(', ');
+  };
+  /** A speaker nobody named, as the core writes it in an export (`export_label`). */
+  const exportLabel = (label: string, en: boolean) => {
+    if (label === 'Moi') return en ? 'Me' : 'Moi';
+    if (label === 'Eux') return en ? 'Them' : 'Eux';
+    if (label === 'Salle') return en ? 'Room' : 'Salle';
+    return label.replace(/^Eux-(\d+)$/, en ? 'Speaker $1' : 'Intervenant $1');
+  };
+  /** An embedded extract as the core writes it in an export (`extract_quote_block`). */
+  const extractQuote = (view: Extract, en: boolean, written: (s: string) => string) => {
+    const lines = view.sentences.map((x) => {
+      const who = x.display_name ?? exportLabel(x.speaker, en);
+      return `> ${written(who)}${en ? ': ' : ' : '}${written(x.text.replace(/\s+/g, ' ').trim())}`;
+    });
+    if (!lines.length) lines.push(`> *${en ? '(this passage is no longer in the transcript)' : '(ce passage n\'est plus dans la transcription)'}*`);
+    return [...lines, '>', `> — *${written(extractContext(view, en))}*`].join('\n');
   };
   const dropExtracts = (meetingId: string) => {
     extracts = extracts.filter((e) => e.meeting_id !== meetingId);
@@ -326,13 +368,18 @@ export function createMockBackend(): Backend {
   const seriesName = (title: string) =>
     title.split('|')[0].split(/\s+/).filter((w) => w && !/\d/.test(w)).join(' ').replace(/[\s:,–—-]+$/, '').trim();
   const projectOfMeeting = (meetingId: string) => meetings.find((m) => m.meeting.id === meetingId)?.meeting.project_id ?? null;
-  let historyRequests: Request[] = seedHistoryRequests();
+  // `?pastRequests=<n>` (#1298): n older questions, the odd ones asked from project 1.
+  const extraRequests = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('pastRequests') ?? 0) : 0;
+  let historyRequests: Request[] = [...seedHistoryRequests(), ...seedOlderRequests(extraRequests)];
   let settings: Settings = loadSettings();
   let connectors = seedConnectors();
   let repos = seedRepos();
   // As in the core, a removed repository's id is never given again.
   let nextRepoId = Math.max(0, ...repos.map((r) => r.id)) + 1;
-  const agents = seedAgents();
+  // `?noAgent` (#1309): a computer with no agent installed.
+  const agents = typeof location !== 'undefined' && new URLSearchParams(location.search).has('noAgent')
+    ? seedAgents().map((a) => ({ ...a, installed: false, version: null, error: null }))
+    : seedAgents();
   const audioDevices = seedAudioDevices();
   const unplugged = new Set<string>();
   let reqSeq = 100;
@@ -345,6 +392,30 @@ export function createMockBackend(): Backend {
     if (!m) throw 'Réunion introuvable.';
     return m;
   };
+
+  // Actions and decisions corrected by hand (#1290). The summary read elsewhere then has its two
+  // lists written from the rows, as in the core.
+  const correctedMeetings = new Set<string>();
+  const removedActions = new Map<number, { meeting: MeetingStore; action: Action; index: number }>();
+  const findItem = <K extends 'actions' | 'decisions'>(kind: K, id: number): [MeetingStore, MeetingStore[K][number]] => {
+    for (const s of meetings) {
+      const x = (s[kind] as MeetingStore[K][number][]).find((y) => y.id === id);
+      if (x) return [s, x];
+    }
+    throw kind === 'actions' ? 'Action introuvable.' : 'Décision introuvable.';
+  };
+  function corrected(s: MeetingStore) {
+    correctedMeetings.add(s.meeting.id);
+    emit('steno://meetings', null);
+  }
+  function correctedReport(s: MeetingStore): string | undefined {
+    const markdown = s.reports.at(-1)?.markdown;
+    if (!markdown || !correctedMeetings.has(s.meeting.id)) return undefined;
+    const section = (md: string, heading: string, lines: string[]) =>
+      md.replace(new RegExp(`(^## ${heading}[^\\n]*\\n)[\\s\\S]*?(?=^## |(?![\\s\\S]))`, 'm'), (_, h: string) => `${h}${lines.join('\n') || '—'}\n\n`);
+    const decisions = section(markdown, 'Décisions', s.decisions.map((d) => `- ${d.text}`));
+    return section(decisions, 'Actions', s.actions.map((a) => `- [${a.status === 'done' ? 'x' : ' '}] ${a.owner ? `**${a.owner}** — ` : ''}${a.text}`));
+  }
 
   // Bulk deletion, like the core: at most 1,000 ids, each one valid, repeats kept once; what
   // cannot be deleted is left out with the reason; one `steno://meetings` at the end.
@@ -374,6 +445,29 @@ export function createMockBackend(): Backend {
     }
     return out;
   };
+  const trashMeeting = (id: string): boolean => {
+    const s = find(id);
+    if (s.meeting.status === 'live') throw 'arrêtez l’écoute avant de supprimer cette réunion';
+    const blank = s.meeting.status === 'planned' && !s.notes.length && !(s.tags ?? []).length;
+    withdrawn(s);
+    meetings = meetings.filter((m) => m !== s);
+    if (blank) dropExtracts(id);
+    else trashedMeetings.unshift({ store: s, deleted_at: new Date().toISOString() });
+    return !blank;
+  };
+  const restoreMeetings = (ids: string[]): MeetingsRestoration => {
+    const restored = ids.filter((id) => trashedMeetings.some((t) => t.store.meeting.id === id));
+    meetings.push(...trashedMeetings.filter((t) => restored.includes(t.store.meeting.id)).map((t) => t.store));
+    trashedMeetings = trashedMeetings.filter((t) => !restored.includes(t.store.meeting.id));
+    if (restored.length) emit('steno://meetings', null);
+    return { restored, not_found: ids.filter((id) => !restored.includes(id)) };
+  };
+  const purgeMeetings = (ids: string[]) => {
+    for (const id of ids) dropExtracts(id);
+    trashedMeetings = trashedMeetings.filter((t) => !ids.includes(t.store.meeting.id));
+    if (ids.length) emit('steno://meetings', null);
+    return ids.length;
+  };
   // Tags (#1034), as the core keeps them: cleaned, once per meeting whatever their case, one spelling everywhere.
   const typedTags = (list: unknown): string[] => {
     const out: string[] = [];
@@ -393,7 +487,7 @@ export function createMockBackend(): Backend {
     s.tags = [...own, ...added];
     return added.length > 0;
   };
-  const bulkProjects = (ids: unknown, deleteMeetings: boolean, remove: boolean): BulkOutcome<number> => {
+  const bulkProjects = (ids: unknown, deleteMeetings: boolean, remove: boolean, trash = false): BulkOutcome<number> => {
     const out: BulkOutcome<number> = { deleted: [], skipped: [], meetings: 0 };
     let count = 0;
     for (const id of bulkIds<number>(ids, (x) => Number.isInteger(x) && Number(x) > 0)) {
@@ -409,8 +503,10 @@ export function createMockBackend(): Backend {
     out.meetings = count;
     if (remove && out.deleted.length) {
       const gone = (m: { meeting: Meeting }) => out.deleted.includes(m.meeting.project_id ?? 0);
+      if (deleteMeetings && trash) for (const m of meetings.filter(gone)) trashMeeting(m.meeting.id);
       if (deleteMeetings) meetings = meetings.filter((m) => !gone(m));
       else for (const m of meetings.filter(gone)) m.meeting.project_id = null;
+      for (const t of trashedMeetings) if (out.deleted.includes(t.store.meeting.project_id ?? 0)) t.store.meeting.project_id = null;
       // Their notes stay, without a project.
       // Their notes stay, without a project; their folders too, with their notes (#1221).
       for (const m of [...memos, ...trashedMemos.map((e) => e.memo)]) {
@@ -436,6 +532,7 @@ export function createMockBackend(): Backend {
     last_error: null,
     pending_requests: 0,
     call: { active: true, app: 'teams', app_name: 'Microsoft Teams', title: TEAMS_TITLE },
+    call_ended: false,
     keep_audio: false,
   };
   let dictation: DictationStatus = {
@@ -539,6 +636,25 @@ export function createMockBackend(): Backend {
   setInterval(levelTimer, 250);
 
   /** Like the core (`add_live_note`): placed on the transcript and private during an aside when the meeting is being listened to. */
+  /** As the core's `insert_note_before`: right above `next`, the lines above moving back a second when needed. */
+  function noteBefore(store: MeetingStore, text: string, next: number): Note | null {
+    const at = store.notes.findIndex((x) => x.id === next);
+    if (store.meeting.status !== 'planned' || at < 0) return null;
+    const n: Note = { id: nextIds.note(), meeting_id: store.meeting.id, ts: '', text, source: 'user', at_s: null, kind: 'text', private: false };
+    const ms = (x: Note) => Date.parse(x.ts);
+    const above = store.notes[at - 1];
+    n.ts = above && ms(above) < ms(store.notes[at]) ? above.ts : iso(new Date(ms(store.notes[at]) - 1000));
+    let below = n;
+    for (let i = at - 1; i >= 0; i--) {
+      const x = store.notes[i];
+      if (ms(x) < ms(below) || (ms(x) === ms(below) && x.id < below.id)) break;
+      x.ts = x.id < below.id ? below.ts : iso(new Date(ms(below) - 1000));
+      below = x;
+    }
+    store.notes.splice(at, 0, n);
+    emit('steno://notes', { meeting_id: store.meeting.id });
+    return n;
+  }
   function liveNote(store: MeetingStore, text: string, kind: Note['kind']): Note {
     const listening = store.meeting.status === 'live';
     const at = listening ? Math.round((Date.now() - new Date(store.meeting.started_at).getTime()) / 100) / 10 : null;
@@ -564,7 +680,7 @@ export function createMockBackend(): Backend {
 
   // --- IA locale (comme le cœur : `AgentSettings::local_only`, `local_model.rs`) ---
   const LOCAL_ONLY =
-    "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, corréler avec le code ou vérifier les actions";
+    "indisponible avec l'IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, vérifier un compte rendu avec le code ou vérifier les actions";
   const tierAgent = (tier: 'quick' | 'search' | 'summary') => settings.agent.tiers[tier].agent.trim() || settings.agent.provider;
   const localOnly = () => tierAgent('quick') === 'local' || tierAgent('search') === 'local';
   const requireAgentFeatures = () => {
@@ -620,8 +736,14 @@ export function createMockBackend(): Backend {
     [16.5, 21.0, 'Lou Martin', 'Je relance le fournisseur des icônes avant vendredi.'],
   ];
   let downloadTimer: ReturnType<typeof setInterval> | null = null;
+  // As the core: with none chosen, the default (the 8B) when downloaded, else the recommended one
+  // (the only tested model, the 3B).
+  const localActive = () =>
+    localModels.some((m) => m.id === settings.agent.local_model) ? settings.agent.local_model
+    : installedModels.has(localModels[1].id) ? localModels[1].id : localModels[0].id;
   const localStatus = (): LocalModelStatus => ({
-    active: localModels.some((m) => m.id === settings.agent.local_model) ? settings.agent.local_model : localModels[1].id,
+    active: localActive(),
+    recommended: localModels[0].id,
     models: localModels.map((m) => ({ ...m, installed: installedModels.has(m.id) })),
     helper: true,
     machine: { ram_gb: 16, cores: 8, apple_silicon: true, cpu_supported: true },
@@ -752,6 +874,37 @@ export function createMockBackend(): Backend {
   /** Rédactions en attente (délai laissé pour ajouter du contexte), comme la file du cœur. */
   const pendingReports = new Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>();
 
+  /** Points to raise (#1098): what is kept about each, by the id of its line. */
+  const pointStates = new Map<number, { state: PointState | null; by: 'summary' | 'user' | null; at_s: number | null; carried_to: string | null }>();
+  const pointOf = (noteId: number) => {
+    let p = pointStates.get(noteId);
+    if (!p) pointStates.set(noteId, (p = { state: null, by: null, at_s: null, carried_to: null }));
+    return p;
+  };
+  /** As a summary would answer: the first point covered, the second not, nothing about the others. */
+  function summaryPoints(s: MeetingStore) {
+    plannedPoints(s.notes, s.meeting).forEach((point, i) => {
+      const kept = pointOf(point.noteId);
+      if (kept.by === 'user') return;
+      kept.state = i === 0 ? 'covered' : i === 1 ? 'not_covered' : null;
+      kept.by = kept.state ? 'summary' : null;
+      kept.at_s = i === 0 ? (s.segments.find((x) => !x.private && !x.is_echo)?.t0 ?? null) : null;
+    });
+  }
+  function notePoints(s: MeetingStore): NotePoint[] {
+    return s.notes.flatMap((n) => {
+      const p = pointStates.get(n.id);
+      if (!p || (!p.by && !p.carried_to)) return [];
+      const to = meetings.find((x) => x.meeting.id === p.carried_to)?.meeting;
+      const at = p.at_s;
+      return [{
+        note_id: n.id, state: p.state, by: p.by, at_s: at,
+        segment_id: at == null ? null : (s.segments.find((x) => !x.private && !x.is_echo && x.t0 != null && x.t0 >= at)?.id ?? null),
+        carried: p.carried_to ? { meeting_id: p.carried_to, title: to?.title ?? null, started_at: to?.started_at ?? null } : null,
+      }];
+    });
+  }
+
   function writeReport(store: MeetingStore) {
     pendingReports.delete(store.meeting.id);
     store.meeting.status = 'done';
@@ -762,6 +915,7 @@ export function createMockBackend(): Backend {
     });
     store.decisions.push({ id: nextIds.decision(), meeting_id: store.meeting.id, text: 'APP-1260 estimé à 3 points, avec la table de référence des modèles de vélos.', created_at: iso(new Date()) });
     store.actions.push({ id: nextIds.action(), meeting_id: store.meeting.id, owner: 'Moi', text: 'Analyser APP-1262 (doublons de comptes)', due: null, status: 'open' });
+    summaryPoints(store);
     emit('steno://report', { meeting_id: store.meeting.id, version: store.reports.length });
     emit('steno://meetings', null);
   }
@@ -781,6 +935,9 @@ export function createMockBackend(): Backend {
     else set.delete(kind);
     runningJobs.set(id, set);
   }
+
+  /** Meetings whose summary failed because the summary's agent is not installed (#1310). */
+  const lacksAgent = new Set<string>();
 
   /** Comptes rendus en attente du quota de l'agent : nouvel essai automatique à `until`. */
   const quotaWaits = new Map<string, { agent: string; until: number; timer: ReturnType<typeof setTimeout> }>();
@@ -814,6 +971,8 @@ export function createMockBackend(): Backend {
 
   /** Meeting whose window after a stop waits to be shown (`take_stop_prompt`). */
   let stopPrompt: string | null = null;
+  /** The call-end message held back by a pause (#1291): back on resume, unless it was closed. */
+  let callEndHeldByPause = false;
   /** The only meeting that may be resumed: the last one stopped, until another starts. */
   let lastStopped: string | null = null;
   let draining: ReturnType<typeof setTimeout> | undefined;
@@ -831,6 +990,8 @@ export function createMockBackend(): Backend {
     store.meeting.ended_at = iso(new Date());
     lastStopped = store.meeting.id;
     live.state = 'processing';
+    live.call_ended = false;
+    callEndHeldByPause = false;
     live.meeting = clone(store.meeting);
     emitLive();
     emit('steno://meetings', null);
@@ -847,6 +1008,8 @@ export function createMockBackend(): Backend {
     }
     draining = setTimeout(() => {
       live.state = 'idle';
+      live.call_ended = false;
+      callEndHeldByPause = false;
       live.meeting = null;
       live.aside = false;
       live.mic_muted = false;
@@ -879,6 +1042,7 @@ export function createMockBackend(): Backend {
       open_actions: s.actions.filter((a) => a.status === 'open').length,
       segment_count: s.segments.length,
       snippet,
+      ...(s.meeting.status === 'done' && !report ? { summary_missing: true } : {}),
       ...(s.tags?.length ? { tags: sortTags(s.tags) } : {}),
     };
   }
@@ -1596,6 +1760,33 @@ export function createMockBackend(): Backend {
     if (!m) throw 'Note introuvable.';
     return m;
   };
+  // --- The history of notes (#1168), with the core's rules (`db::memo_versions`) ---
+  const memoVersions = new Map<number, MemoVersionText[]>();
+  let nextVersionId = 1;
+  /** Newest first. */
+  const versionsOf = (id: number) => memoVersions.get(id) ?? [];
+  /** Keeps the body of `m`, about to be replaced by `next`, when the rules say so. */
+  function keepMemoVersion(m: Memo, next: string, reason: MemoVersionReason) {
+    const old = m.body;
+    const list = versionsOf(m.id);
+    if (!old.trim() || list[0]?.body === old) return;
+    if (reason === 'edit' || reason === 'sync') {
+      let start = 0;
+      while (start < old.length && old[start] === next[start]) start++;
+      let end = 0;
+      while (end < old.length - start && end < next.length - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end++;
+      const dropped = old.length - start - end;
+      const block = dropped >= 500 || (dropped >= 100 && dropped * 2 >= old.length);
+      const age = (at: string) => (Date.now() - Date.parse(at)) / 1000;
+      const due = list.length
+        ? age(list[0].saved_at) >= (block ? 60 : 600) || (reason === 'sync' && list[0].reason !== 'sync')
+        : block || reason === 'sync' || age(m.created_at) >= 600;
+      if (!due) return;
+    }
+    const version = { id: nextVersionId++, saved_at: iso(new Date()), written_at: m.updated_at, reason, chars: [...old].length, body: old };
+    memoVersions.set(m.id, [version, ...list].slice(0, 50));
+  }
+
   // --- Note folders (#1221), with the core's checks and messages (`db::memo_folders`) ---
   type MockFolder = Omit<MemoFolder, 'notes' | 'total'>;
   let memoFolders: MockFolder[] = [];
@@ -1603,7 +1794,7 @@ export function createMockBackend(): Backend {
   let memoSyncLinks: MemoSyncLink[] = [
     {
       id: 1, project_id: 1, folder_id: null, dir: '/home/demo/Coffre', state: 'active', last_sync_at: seedDay(0),
-      last_error: null, files: 4, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: true,
+      last_error: null, files: 4, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: true, pending_wikilinks: null,
     },
   ];
   let nextSyncLinkId = 2;
@@ -1621,6 +1812,9 @@ export function createMockBackend(): Backend {
     }
     return d;
   };
+  // Made at its first use: this function can run while the imports of this file are still loading (a test that starts by it).
+  let syncState: ReturnType<typeof mockDeviceSync> | undefined;
+  const deviceSync = () => (syncState ??= mockDeviceSync((status) => emit('steno://device-sync', status)));
   let nextFolderId = 1;
   const MAX_FOLDER_DEPTH = 24;
   const MAX_FOLDER_NAME = 200;
@@ -1762,14 +1956,25 @@ export function createMockBackend(): Backend {
   const summaryOf = (m: Memo): MemoSummary => {
     const [first_line = '', excerpt = ''] = memoTextLines(m.body);
     const { body: _, ...rest } = m;
-    return { ...clone(rest), first_line, excerpt };
+    const day = dayNotes.dayOf(m.id);
+    return { ...clone(rest), first_line, excerpt, ...(day ? { day } : {}) };
+  };
+  /** Test helper behind `mockApi.seedDayNote`: written straight into the store, last changed that day. */
+  const addDayNote = (day: string, title: string, body: string): number => {
+    const id = nextMemoId++;
+    const at = iso(new Date(`${day}T09:00:00`));
+    memos.push({ id, title, body, project_id: null, folder_id: null, confidential: false, source: 'typed', tags: [], created_at: at, updated_at: at, revision: 1 });
+    dayNotes.set(id, day);
+    emit('steno://memos', MANY_MEMOS);
+    return id;
   };
   /**
    * Test helper behind `mockApi.seedMemos`: `n` made-up notes of about 4 KB with three references
    * each (one in five untitled, three in ten filed in a project), changed an hour apart, and with
    * `bigBytes` one note of exactly that many bytes, changed last. Written straight into the store.
+   * `dayNotes`: that many of them, the latest, are the notes of as many days, today's first.
    */
-  const seedManyMemos = (n: number, opts: { bigBytes?: number; bigSingleLine?: boolean } = {}): { bigId: number | null } => {
+  const seedManyMemos = (n: number, opts: { bigBytes?: number; bigSingleLine?: boolean; dayNotes?: number } = {}): { bigId: number | null } => {
     const SENTENCES = [
       'Le jardin partagé ouvre ses bacs le samedi matin, après le passage du camion de compost.',
       'Relire le planning des arrosages et prévenir les voisins du troisième étage.',
@@ -1805,6 +2010,8 @@ export function createMockBackend(): Backend {
         project_id: i % 10 < 3 ? (i % 2) + 1 : null, folder_id: null, confidential: false, source: 'typed', tags: [],
         created_at: at, updated_at: at, revision: 1,
       });
+      const ago = n - 1 - i;
+      if (ago < (opts.dayNotes ?? 0)) dayNotes.set(id, daysAgo(ago));
     }
     let bigId: number | null = null;
     if (opts.bigBytes) {
@@ -1923,6 +2130,17 @@ export function createMockBackend(): Backend {
   const cutTitle = (t: string) => ([...t].length > LINK_TITLE_MAX ? `${[...t].slice(0, LINK_TITLE_MAX - 1).join('')}…` : t);
   const projectConfidential = (id: number | null | undefined) => !!projects.find((p) => p.id === id)?.confidential;
   const meetingConfidential = (s: MeetingStore) => s.meeting.confidential || projectConfidential(s.meeting.project_id);
+  // Translations of a summary (#1028): the original is never touched.
+  const translations = createMockTranslations(() => emit('steno://meetings', null));
+  const transcriptTranslations = createMockTranscriptTranslations(() => emit('steno://meetings', null));
+  const saidOf = (s: MeetingStore) => s.segments.filter((x) => !x.private && !x.is_echo && x.text.trim());
+  const summaryText = (s: MeetingStore) => correctedReport(s) ?? s.reports.at(-1)?.markdown ?? '';
+  const cannotTranslate = (s: MeetingStore) => {
+    if (!meetingConfidential(s) || confidentialSummary()) return null;
+    return settings.privacy.confidential_local_summary
+      ? 'Réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour la traduire.'
+      : 'Réunion confidentielle : « Compte rendu local pour les réunions confidentielles » est désactivé, aucune traduction.';
+  };
   /** « Note du <date of creation> » (`export::dated_note_title`): the date as written, at its own offset. */
   const datedNoteTitle = (createdAt: string, en: boolean) => {
     const [, y, mo, d, h, mi] = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(createdAt) ?? [];
@@ -1967,7 +2185,14 @@ export function createMockBackend(): Backend {
   };
   /** Rust's `str` order (code points; the same as UTF-16 units outside the astral planes). */
   const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+  /** `t` as the note `from` cites it: by its file's name between notes of one linked folder (`wikilink_names`). */
+  const citedFrom = (from: Memo | undefined, t: LinkTarget): LinkTarget => {
+    const name = t.kind === 'note' ? memos.find((m) => m.id === Number(t.target))?.title.trim() : undefined;
+    const held = !!from && !from.confidential && !projectConfidential(from.project_id) && !!name && !t.confidential && !/[[\]|#\\/]/.test(name) && wikilinkMeans(from, name) === Number(t.target);
+    return { ...t, wikilink: held ? name : null };
+  };
   const findLinkTargets = (a: Args): LinkTarget[] => {
+    const from = memos.find((m) => m.id === Number(a.memoId));
     const query = String(a.query ?? '');
     if ([...query].length > 200) throw 'query trop long (plus de 200 caractères)';
     const kinds = a.kinds === undefined || a.kinds === null ? LINK_KINDS : (a.kinds as LinkKind[]);
@@ -1990,7 +2215,8 @@ export function createMockBackend(): Backend {
         (y.t.date ? Date.parse(y.t.date) : -Infinity) - (x.t.date ? Date.parse(x.t.date) : -Infinity) ||
         cmp(x.key, y.key) || cmp(x.t.kind, y.t.kind) || cmp(x.t.target, y.t.target))
       .map((x) => x.t)
-      .slice(0, limit);
+      .slice(0, limit)
+      .map((t) => citedFrom(from, t));
   };
   const validLink = (r: LinkRef) => {
     if (!LINK_KINDS.includes(r.kind) || typeof r.target !== 'string') return false;
@@ -2043,7 +2269,8 @@ export function createMockBackend(): Backend {
         if (!s) return gone;
         const item = (r.kind === 'action' ? s.actions : s.decisions).find((x) => x.id === Number(n));
         const here = { date: s.meeting.started_at, meeting_id: s.meeting.id, confidential: meetingConfidential(s) || (!item && gone.confidential) };
-        return item ? found({ ...here, title: item.text }) : { ...gone, ...here, status: 'not_in_report' };
+        if (!item) return { ...gone, ...here, status: 'not_in_report' };
+        return found({ ...here, title: item.text, ...('status' in item ? { done: item.status === 'done' } : {}) });
       }
     }
   };
@@ -2211,7 +2438,7 @@ export function createMockBackend(): Backend {
   };
   /** What `db::links::lookup` reads of a target that is not a person: whether it is there, its own
    * title (no fallback: `null` when it has none) and its flag. */
-  const lookupLink = (ref: LinkRef): { status: ResolvedLink['status']; title: string | null; confidential: boolean } => {
+  const lookupLink = (ref: LinkRef): Pick<ResolvedLink, 'status' | 'title' | 'confidential' | 'done'> => {
     const own = targetConfidential(ref.kind, ref.target);
     const last = () => lastSeen(linkRowKey(ref.kind, ref.target));
     if (own === null) {
@@ -2239,7 +2466,9 @@ export function createMockBackend(): Backend {
         }
       }
     })();
-    return { status: 'found', title, confidential: own };
+    const [meetingId, n] = ref.target.split('/');
+    const action = ref.kind === 'action' ? meetings.find((x) => x.meeting.id === meetingId)?.actions.find((x) => x.id === Number(n)) : undefined;
+    return { status: 'found', title, confidential: own, ...(action ? { done: action.status === 'done' } : {}) };
   };
   /** `links::confidential_labels`: what names each confidential reference of `body` (its rows
    * `rows`), in text order: its label, else its target's own title, else `null` (never its address). */
@@ -2256,27 +2485,38 @@ export function createMockBackend(): Backend {
   /** `export::render_memo_body` for a file: each reference read as text, no address left. A person
    * is its label; a target gone its label and « (supprimé) »; a confidential target of a public
    * note its label, never its title; any other target its own title, else its label. */
-  const exportBody = (m: Memo, en: boolean) => {
-    const refs = scanReferences(m.body);
-    if (!refs.length) return m.body;
+  const exportBody = (m: Memo, en: boolean, body = m.body, copy = false) => {
+    // As the core's `Copy` rendering: what is written is escaped, Markdown reading it again.
+    const written = (s: string) => (copy ? s.replace(/[!-/:-@[-`{-~]/g, '\\$&') : s);
+    const refs = scanReferences(body);
+    if (!refs.length) return body;
+    body = withActionStatuses(body, refs, (ref) => {
+      const found = lookupLink(ref);
+      return found.confidential && !m.confidential ? undefined : found.done;
+    });
     const looked = new Map<string, ReturnType<typeof lookupLink>>();
     let out = '';
     let last = 0;
     for (const r of refs) {
-      out += m.body.slice(last, r.from);
+      out += body.slice(last, r.from);
       last = r.to;
       if (r.ref.kind === 'person') {
-        out += r.label;
+        out += written(r.label);
         continue;
       }
       const key = linkRowKey(r.ref.kind, r.ref.target);
       const found = looked.get(key) ?? lookupLink(r.ref);
       looked.set(key, found);
-      if (found.status === 'deleted') out += `${r.label} (${en ? 'deleted' : 'supprimé'})`;
-      else if (found.status === 'found' && !(found.confidential && !m.confidential)) out += found.title ?? r.label;
-      else out += r.label;
+      const shown = found.status === 'found' && !(found.confidential && !m.confidential);
+      const alone =
+        !body.slice(body.lastIndexOf('\n', r.from - 1) + 1, r.from).trim() && !body.slice(r.to).split('\n', 1)[0].trim();
+      const kept = shown && r.embed && r.ref.kind === 'extract' && alone ? extracts.find((x) => x.id === Number(r.ref.target)) : undefined;
+      const extract = kept ? extractView(kept, true) : null;
+      if (found.status === 'deleted') out += written(`${r.label} (${en ? 'deleted' : 'supprimé'})`);
+      else if (extract) out += extractQuote(extract, en, written);
+      else out += written(shown ? (found.title ?? r.label) : r.label);
     }
-    return out + m.body.slice(last);
+    return out + body.slice(last);
   };
   /** As the core: without repeats, each cut to 80 characters, at most 5, then `…` (also for a target with no name). */
   const refuseConfidentialCitations = (names: (string | null)[]) => {
@@ -2288,6 +2528,30 @@ export function createMockBackend(): Backend {
     const shown = labels.slice(0, 5).map((l) => `« ${cut(l)} »`);
     if (labels.length > 5 || names.includes(null)) shown.push('…');
     return `cette note cite du contenu confidentiel : ${shown.join(', ')}`;
+  };
+
+  /** The linked folder that holds a note, as the core (`sync_link_of_memo`). */
+  const linkOfMemo = (m: Memo) => {
+    const above = new Set<number>();
+    for (let f = memoFolders.find((x) => x.id === m.folder_id); f; f = memoFolders.find((x) => x.id === f!.parent_id)) above.add(f.id);
+    return memoSyncLinks.find((l) => (l.project_id !== null && l.project_id === m.project_id) || (l.folder_id !== null && above.has(l.folder_id))) ?? null;
+  };
+  /** The note a wikilink of the note `from` means, as the core (`memo_sync::wikilinks`): files are named after titles here. */
+  const wikilinkMeans = (from: Memo, name: string): number | null => {
+    const link = linkOfMemo(from);
+    const key = (s: string) => s.normalize('NFC').toLowerCase();
+    const target = key(name);
+    if (!link || !target) return null;
+    const files = memos
+      .filter((m) => m.title.trim() && !m.confidential && !projectConfidential(m.project_id) && linkOfMemo(m) === link)
+      .map((m) => {
+        let path = m.title.trim();
+        for (let f = memoFolders.find((x) => x.id === m.folder_id); f && f.id !== link.folder_id; f = memoFolders.find((x) => x.id === f!.parent_id)) path = `${f.name}/${path}`;
+        return { id: m.id, path: key(path) };
+      });
+    const exact = files.filter((f) => f.path === target);
+    const found = exact.length ? exact : files.filter((f) => f.path.endsWith(`/${target}`));
+    return found.length === 1 ? found[0].id : null;
   };
 
   /** The `kind/target` of every reference a body holds (`memo_links`): a small scan of `[label](steno:…)`, as `mayCiteSecret`. */
@@ -2316,7 +2580,47 @@ export function createMockBackend(): Backend {
     }
   };
 
+  const noteTemplates = mockNoteTemplates({
+    memo: findMemo,
+    project: (id) => projects.find((p) => p.id === id),
+    english: () => settings.profile.language === 'en',
+    files: (body) => scanFileReferences(body),
+    tagKey: (tag) => tagKey(tag),
+  });
+  const dayNotes = mockDayNotes({
+    memos: () => memos,
+    project: (id) => projects.find((p) => p.id === id),
+    english: () => settings.profile.language === 'en',
+    create: (a) => handlers.create_memo(a) as Memo,
+    update: (a) => handlers.update_memo(a),
+  });
+  const noteBoxes = mockNoteBoxes({
+    memos: () => memos,
+    confidential: (m) => m.confidential || projectConfidential(m.project_id),
+    citesAction: (words) => {
+      const [first] = scanReferences(words);
+      return first?.from === 0 && first.ref.kind === 'action' && !first.embed
+        && meetings.some((s) => s.actions.some((x) => first.ref.target === `${x.meeting_id}/${x.id}`));
+    },
+    plain: plainLine,
+    update: (a) => handlers.update_memo(a),
+  });
   const handlers: Record<string, (a: Args) => unknown> = {
+    list_note_boxes: (a) => noteBoxes.list((a.filter ?? {}) as NoteBoxFilter),
+    tick_note_box: (a) => noteBoxes.tick(a),
+    get_day_note: () => dayNotes.get(),
+    add_day_note_line: (a) => dayNotes.add(a),
+    list_day_notes: (a) => {
+      const f = (a.filter ?? {}) as MemoFilter;
+      return dayNotes.page(filteredMemos(f)?.list ?? [], { ...a, pinsFirst: f.pinsFirst }, summaryOf);
+    },
+    list_meeting_notes: (a): MeetingNotesPage => meetingNotesPage(meetings, projects, a),
+    get_day_note_around: (a) => dayNotes.around(Number(a.id), summaryOf),
+    list_note_templates: () => noteTemplates.list(),
+    get_note_template: (a) => noteTemplates.get(a),
+    save_note_template: (a) => noteTemplates.save(a),
+    rename_note_template: (a) => noteTemplates.rename(a),
+    delete_note_template: (a) => noteTemplates.remove(a),
     list_memos: (a) => {
       const f = (a.filter ?? {}) as MemoFilter;
       const found = filteredMemos(f);
@@ -2352,7 +2656,9 @@ export function createMockBackend(): Backend {
         : [];
       const pinned = !f.after && (f.offset ?? 0) === 0 ? apart.map(summaryOf) : [];
       const apartIds = new Set(apart.map((m) => m.id));
-      const base = splitPins ? found.list.filter((m) => !apartIds.has(m.id)) : found.list;
+      // As the core: grouped, the notes of the day leave the list, but a pinned one not set apart.
+      const grouped = !!f.groupDayNotes && !f.query;
+      const base = found.list.filter((m) => !apartIds.has(m.id) && (!grouped || !dayNotes.dayOf(m.id) || (splitPins && !!m.pinned_at)));
       const ordered = sortMemos(base, sort);
       const limit = Math.min(Math.max(f.limit ?? 50, 1), 200);
       const rest = afterCursor(ordered, f.after, sort).slice(f.offset ?? 0);
@@ -2434,6 +2740,7 @@ export function createMockBackend(): Backend {
       // As the core: what the note cites changed (a reference added or removed).
       const [was, now] = bodyChanged ? [citedKeys(m.body), citedKeys(body)] : [new Set<string>(), new Set<string>()];
       const citesChanged = was.size !== now.size || [...now].some((k) => !was.has(k));
+      if (bodyChanged) keepMemoVersion(m, body, (a.replacing as MemoVersionReason | undefined) ?? 'edit');
       // A note whose project changes leaves its folder (#1221, `attach_memo`).
       Object.assign(m, { title, body, project_id, confidential, folder_id: project_id === before.project_id ? m.folder_id : null });
       memoLinks.set(m.id, { body, rows });
@@ -2455,7 +2762,8 @@ export function createMockBackend(): Backend {
       const m = findMemo(a.id);
       memos = memos.filter((x) => x !== m);
       const hasText = m.title.trim().length > 0 || m.body.trim().length > 0;
-      const hasFiles = memoFiles.some((f) => f.memo_id === m.id);
+      // As the core: an emptied note whose earlier texts can be read again is not blank (#1168).
+      const hasFiles = memoFiles.some((f) => f.memo_id === m.id) || versionsOf(m.id).length > 0;
       if (hasText || hasFiles) {
         trashedMemos = [{ memo: { ...m, revision: m.revision + 1 }, deleted_at: iso(new Date()) }, ...trashedMemos];
       } else {
@@ -2511,6 +2819,7 @@ export function createMockBackend(): Backend {
       const idx = trashedMemos.findIndex((e) => e.memo.id === id);
       if (idx < 0) throw 'Note introuvable.';
       trashedMemos = trashedMemos.filter((_, i) => i !== idx);
+      memoVersions.delete(id);
       memoLinks.delete(id);
       searchIndex.delete(id);
       memoFiles = memoFiles.filter((f) => f.memo_id !== id);
@@ -2522,6 +2831,7 @@ export function createMockBackend(): Backend {
       if (count > 0) {
         const ids = new Set(trashedMemos.map((e) => e.memo.id));
         for (const id of ids) {
+          memoVersions.delete(id);
           memoLinks.delete(id);
           searchIndex.delete(id);
         }
@@ -2551,6 +2861,17 @@ export function createMockBackend(): Backend {
         emit('steno://memos', { id: m.id, change: 'meta', memo: summaryOf(m), write_id: null, links_changed: false });
       }
       return clone(m);
+    },
+    attach_memo_to_meeting: (a) => {
+      const memo = findMemo(a.id);
+      const s = find(String(a.meetingId));
+      if (s.meeting.status !== 'planned') throw 'Cette réunion n’est pas une réunion prévue.';
+      const address = `(steno:note/${memo.id})`;
+      const cited = s.notes.find((x) => x.text.includes(address));
+      if (cited) return clone(cited);
+      const title = memo.title.trim() || memoTextLines(memo.body)[0] || 'Note sans titre';
+      const text = `[${title.slice(0, 200).replace(/[\\[\]]/g, '\\$&')}]${address}`;
+      return clone((s.notes.length ? noteBefore(s, text, s.notes[0].id) : null) ?? liveNote(s, text, 'text'));
     },
     duplicate_memo: (a) => {
       const src = findMemo(a.id);
@@ -2714,7 +3035,8 @@ export function createMockBackend(): Backend {
     },
     inspect_memo_sync_folder: (a) => {
       const dir = syncDirFree(a.dir);
-      return { dir, name: dir.split('/').pop() || dir, git: false, notes: 12, truncated: false };
+      // Made-up folders: those under `/home/demo/Depots` are git repositories.
+      return { dir, name: dir.split('/').pop() || dir, git: dir.startsWith('/home/demo/Depots/'), notes: 12, truncated: false };
     },
     link_memo_folder: (a) => {
       const project = optId(a.projectId);
@@ -2737,7 +3059,7 @@ export function createMockBackend(): Backend {
       const dir = syncDirFree(a.dir);
       const link: MemoSyncLink = {
         id: nextSyncLinkId++, project_id: project, folder_id: folder, dir, state: 'syncing', last_sync_at: null,
-        last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: false,
+        last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: dir.startsWith('/home/demo/Depots/'), pending_wikilinks: null,
       };
       memoSyncLinks.push(link);
       emit('steno://memo-sync', clone(link));
@@ -2766,6 +3088,44 @@ export function createMockBackend(): Backend {
       emit('steno://memo-sync', clone(l));
       return clone(l);
     },
+    // The mock renames no file: a test sets what waits (`setMemoSync`).
+    update_renamed_wikilinks: (a) => {
+      const l = findSyncLink(a.id);
+      l.pending_wikilinks = null;
+      emit('steno://memo-sync', clone(l));
+      return clone(l);
+    },
+    device_sync_status: () => deviceSync().status(),
+    device_sync_set_direct: (a) => deviceSync().setDirect(a.on === true),
+    device_sync_new_code: (a) => deviceSync().newCode({ wifi: a.wifi === true, tailscale: a.tailscale === true }),
+    device_sync_cancel_code: () => {
+      deviceSync().cancelCode();
+      return null;
+    },
+    device_sync_join: (a) => deviceSync().join(String(a.code ?? ''), a.dir == null ? null : syncDirFree(a.dir)),
+    device_sync_remove_device: (a) => deviceSync().removeDevice(String(a.id ?? '')),
+    device_sync_spaces: () => deviceSync().spaces(),
+    // As the core: never in a folder of linked notes, nor around one.
+    device_sync_set_space: (a) => deviceSync().setSpace(a.dir == null ? null : syncDirFree(a.dir)),
+    device_sync_now: () => {
+      deviceSync().now();
+      return null;
+    },
+    // As many of each as the state counts, among those there are.
+    device_sync_held_items: (): DeviceSyncHeldItem[] => {
+      const held = deviceSync().status().held ?? { notes: 0, meetings: 0, projects: 0, folders: 0 };
+      const last = (a: DeviceSyncHeldItem, b: DeviceSyncHeldItem) => Date.parse(b.at!) - Date.parse(a.at!);
+      return [
+        ...[
+          ...memos.map((m) => ({ kind: 'note' as const, id: String(m.id), title: m.title || (m.confidential ? '' : summaryOf(m).first_line), at: m.updated_at, confidential: !!m.confidential })).sort(last).slice(0, held.notes),
+          ...meetings.map((s) => s.meeting).filter((m) => m.status === 'done').map((m) => ({ kind: 'meeting' as const, id: m.id, title: m.title ?? '', at: m.started_at, confidential: !!m.confidential })).sort(last).slice(0, held.meetings),
+        ].sort(last),
+        ...memoFolders.slice(0, held.folders).map((f) => ({ kind: 'folder' as const, id: String(f.id), title: f.name, at: null, confidential: false })),
+        ...projects.slice(0, held.projects).map((p) => ({ kind: 'project' as const, id: String(p.id), title: p.name, at: null, confidential: !!p.confidential })),
+      ];
+    },
+    device_sync_answer_deletions: (a) => deviceSync().answerDeletions(a.delete),
+    device_sync_leave: () => deviceSync().leave(),
     delete_memo_folder: (a) => {
       const f = findFolder(a.id);
       const sub = new Set(folderSubtree(f.id));
@@ -2809,6 +3169,7 @@ export function createMockBackend(): Backend {
       if (a.baseRevision != null && Number(a.baseRevision) !== m.revision) {
         throw { message: 'Cette note a été modifiée ailleurs.', code: 'memo_conflict' };
       }
+      keepMemoVersion(m, m.rewrite.body, 'ai');
       m.body = m.rewrite.body;
       m.rewrite = null;
       m.rewrite_pending = false;
@@ -2816,6 +3177,18 @@ export function createMockBackend(): Backend {
       m.revision++;
       emit('steno://memos', { id: m.id, change: 'body', memo: summaryOf(m), write_id: a.writeId == null ? null : Number(a.writeId), links_changed: false });
       return clone(m);
+    },
+    list_memo_versions: (a): MemoVersion[] => versionsOf(findMemo(a.id).id).map(({ body: _, ...v }) => v),
+    get_memo_version: (a): MemoVersionText => {
+      const v = versionsOf(findMemo(a.id).id).find((x) => x.id === Number(a.versionId));
+      if (!v) throw 'Version introuvable.';
+      return clone(v);
+    },
+    delete_memo_versions: (a): number => {
+      const { id } = findMemo(a.id);
+      const n = versionsOf(id).length;
+      memoVersions.set(id, []);
+      return n;
     },
     dismiss_memo_rewrite: (a) => {
       const m = findMemo(a.id);
@@ -2917,7 +3290,7 @@ export function createMockBackend(): Backend {
       }
       const f: MockMemoFile = {
         id: nextMemoFileId++, memo_id: m.id, name, mime: image ?? (ext === 'pdf' ? 'application/pdf' : 'application/octet-stream'),
-        size, added_at: iso(new Date()), inline: image !== null, data, text,
+        size, added_at: iso(new Date()), inline: image !== null, embeds: [], data, text,
       };
       memoFiles.push(f);
       memoFileTouched(m);
@@ -2963,21 +3336,35 @@ export function createMockBackend(): Backend {
       if (links.length > MAX_RESOLVED_LINKS) throw `trop de références à la fois (${MAX_RESOLVED_LINKS} au plus)`;
       return clone(links.map((r) => resolveLink(r as LinkRef)));
     },
+    resolve_wikilinks: (a): (ResolvedLink | null)[] => {
+      const names = a.names;
+      if (!Array.isArray(names) || names.some((n) => typeof n !== 'string')) throw 'argument « names » invalide';
+      if (names.length > MAX_RESOLVED_LINKS) throw `trop de liens à la fois (${MAX_RESOLVED_LINKS} au plus)`;
+      const from = memos.find((m) => m.id === Number(a.memoId));
+      return clone(names.map((n) => {
+        const id = from ? wikilinkMeans(from, n as string) : null;
+        return id === null ? null : resolveLink({ kind: 'note', target: String(id) });
+      }));
+    },
     list_backlinks: async (a): Promise<BacklinkPage> => {
       // Read here, not at the top: `./references` imports `./extracts`, which imports `./api`, which imports this module.
-      const { formatAddress, parseAddress, scanReferences } = await import('./references');
+      const { formatAddress, parseAddress, scanReferences, scanWikilinks, wikilinksAsText } = await import('./references');
       const ref = { kind: a.kind as LinkKind, target: typeof a.target === 'string' ? a.target : '' };
       const parsed = parseAddress(formatAddress(ref));
       if (!parsed || parsed.kind !== ref.kind || parsed.target !== ref.target) throw 'Référence invalide.';
       const limit = Math.min(Math.max(typeof a.limit === 'number' ? a.limit : 20, 1), 100);
       const cites = backlinkScope(ref);
       // Each citing note with the reference of the scope the core would pick (the least `kind/target`).
-      const found: { m: Memo; r: ScannedReference }[] = [];
+      const found: { m: Memo; r: ScannedReference; wiki?: boolean }[] = [];
       for (const m of memos) {
         let best: ScannedReference | null = null;
         for (const r of scanReferences(m.body)) {
           if (!cites(r.ref, m)) continue;
           if (!best || `${r.ref.kind}\u001f${r.ref.target}` < `${best.ref.kind}\u001f${best.ref.target}`) best = r;
+        }
+        if (!best && ref.kind === 'note' && m.id !== Number(ref.target)) {
+          const w = scanWikilinks(m.body).find((x) => wikilinkMeans(m, x.name) === Number(ref.target));
+          if (w) found.push({ m, r: { from: w.from, to: w.to, labelFrom: w.from + 2, labelTo: w.to - 2, label: w.text, ref, embed: false }, wiki: true });
         }
         if (best) found.push({ m, r: best });
       }
@@ -2988,12 +3375,25 @@ export function createMockBackend(): Backend {
       const page = rest.slice(0, limit);
       const last = page[page.length - 1];
       const en = settings.profile.language === 'en';
-      const backlinks: Backlink[] = page.map(({ m, r }) => {
+      const backlinks: Backlink[] = page.map(({ m, r, wiki }) => {
         const first = summaryOf(m).first_line.trim();
         const title = m.confidential && !m.title.trim() ? (en ? 'Confidential note' : 'Note confidentielle') : m.title.trim() || first || datedNoteTitle(m.created_at, en);
-        return { memo_id: m.id, title, confidential: m.confidential, updated_at: m.updated_at, snippet: m.confidential ? '' : backlinkSnippet(m.body, r) };
+        return { memo_id: m.id, title, confidential: m.confidential, updated_at: m.updated_at, snippet: m.confidential ? '' : backlinkSnippet(m.body, r, wiki ? wikilinksAsText : undefined) };
       });
       return { backlinks, next: rest.length > limit && last ? { updated_at: last.m.updated_at, id: last.m.id } : null, total: found.length };
+    },
+    render_memo_copy: (a) => {
+      // As the core (`export::memo_copy_body`): the references of the text on screen, read as the
+      // export reads them; a file of the note keeps its reference, another one reads as gone.
+      const m = findMemo(a.id);
+      const en = settings.profile.language === 'en';
+      let body = String(a.body);
+      for (const r of [...scanFileReferences(body)].reverse()) {
+        if (memoFiles.some((f) => f.id === r.fileId && f.memo_id === m.id)) continue;
+        const gone = `${r.label} (${en ? 'deleted' : 'supprimé'})`.replace(/[!-/:-@[-`{-~]/g, '\\$&');
+        body = body.slice(0, r.from) + gone + body.slice(r.to);
+      }
+      return exportBody(m, en, body, true);
     },
     export_memo: (a) => {
       const m = findMemo(a.id);
@@ -3081,6 +3481,12 @@ export function createMockBackend(): Backend {
       const id = stopPrompt;
       stopPrompt = null;
       return id;
+    },
+    dismiss_call_end_notice: () => {
+      live.call_ended = false;
+      callEndHeldByPause = false;
+      emitLive();
+      return null;
     },
     stop_meeting: () => {
       const s = liveStore();
@@ -3225,8 +3631,18 @@ export function createMockBackend(): Backend {
       }
       return null;
     },
-    recent_requests: (a) =>
-      clone(allRequests().sort((x, y) => y.created_at.localeCompare(x.created_at)).slice(0, (a.limit as number) ?? 5)),
+    // As the core: no aside, nothing of a confidential meeting or project; newest first, and the
+    // next page starts after the request `before`.
+    recent_requests: (a) => {
+      const meetingOf = (r: Request) => meetings.find((m) => m.meeting.id === r.meeting_id)?.meeting;
+      const project = a.projectId ? Number(a.projectId) : null;
+      const list = allRequests()
+        .filter((r) => r.origin !== 'hotkey' && !meetingOf(r)?.confidential && !projectConfidential(r.project_id))
+        .filter((r) => !project || r.project_id === project || meetingOf(r)?.project_id === project)
+        .sort((x, y) => y.created_at.localeCompare(x.created_at));
+      const from = a.before ? list.findIndex((r) => r.id === a.before) + 1 : 0;
+      return clone(a.before && !from ? [] : list.slice(from, from + ((a.limit as number) ?? 5)));
+    },
     list_meetings: (a) => {
       const f = (a.filter ?? {}) as MeetingFilter;
       let list = meetings.slice();
@@ -3250,6 +3666,11 @@ export function createMockBackend(): Backend {
       const detail: MeetingDetail = {
         meeting: s.meeting, speakers: s.speakers, notes: s.notes, requests: s.requests,
         report: s.reports.at(-1) ?? null,
+        ...(correctedReport(s) ? { corrected_report: correctedReport(s) } : {}),
+        ...(s.reports.length ? { translations: translations.of(s.meeting.id, summaryText(s), cannotTranslate(s)) } : {}),
+        ...(s.meeting.status !== 'live' && saidOf(s).length
+          ? { transcript_translations: transcriptTranslations.of(s.meeting.id, saidOf(s), cannotTranslate(s)) }
+          : {}),
         report_versions: s.reports.map((r) => ({ version: r.version, generated_at: r.generated_at, correlated: r.correlated, edited: r.edited })),
         refs: s.refs, decisions: s.decisions, actions: s.actions.map(actionWithMeeting), drafts: s.drafts,
         ...(imports.has(s.meeting.id) ? { import: imports.get(s.meeting.id) } : {}),
@@ -3259,6 +3680,7 @@ export function createMockBackend(): Backend {
           const people = meetingPeople(s.meeting.id);
           return people.length ? { people } : {};
         })(),
+        ...(notePoints(s).length ? { point_states: notePoints(s) } : {}),
       };
       return clone(detail);
     },
@@ -3423,6 +3845,39 @@ export function createMockBackend(): Backend {
       emitLive();
       return null;
     },
+    trash_meeting: (a): MeetingDeletion => {
+      const trashed = trashMeeting(String(a.id));
+      emit('steno://meetings', null);
+      emitLive();
+      return { trashed };
+    },
+    trash_meetings: (a) => {
+      const out = bulkMeetings(a.ids, false);
+      for (const id of out.deleted) trashMeeting(id);
+      if (out.deleted.length) {
+        emit('steno://meetings', null);
+        emitLive();
+      }
+      return out;
+    },
+    list_trashed_meetings: (a): MeetingTrashPage => {
+      const limit = Math.min(Math.max(Number(a.limit ?? 50), 1), 200);
+      const offset = Math.max(Number(a.offset ?? 0), 0);
+      const page = trashedMeetings.slice(offset, offset + limit);
+      return { meetings: page.map((t) => ({ ...t.store.meeting, deleted_at: t.deleted_at })), total: trashedMeetings.length };
+    },
+    restore_meeting: (a) => {
+      const id = String(a.id);
+      if (!restoreMeetings([id]).restored.length) throw 'réunion introuvable';
+      return { ...find(id).meeting };
+    },
+    restore_meetings: (a) => restoreMeetings(bulkIds<string>(a.ids, (x) => typeof x === 'string')),
+    permanently_delete_meeting: (a) => {
+      if (!trashedMeetings.some((t) => t.store.meeting.id === a.id)) throw 'réunion introuvable';
+      purgeMeetings([String(a.id)]);
+      return null;
+    },
+    empty_meeting_trash: () => purgeMeetings(trashedMeetings.map((t) => t.store.meeting.id)),
     preview_delete_meetings: (a) => bulkMeetings(a.ids, false),
     delete_meetings: (a) => bulkMeetings(a.ids, true),
     rename_speaker: (a) => {
@@ -3437,8 +3892,7 @@ export function createMockBackend(): Backend {
       const s = find(a.meetingId as string);
       const text = String(a.text).trim();
       if (!text) throw 'La note est vide.';
-      const n = liveNote(s, text, 'text');
-      return clone(n);
+      return clone((typeof a.before === 'number' ? noteBefore(s, text, a.before) : null) ?? liveNote(s, text, 'text'));
     },
     mark_moment: (a) => {
       const s = a.meetingId ? find(a.meetingId as string) : liveStore();
@@ -3479,9 +3933,58 @@ export function createMockBackend(): Backend {
       }
       return null;
     },
+    set_point_state: (a) => {
+      const s = meetings.find((x) => x.notes.some((n) => n.id === a.noteId));
+      const note = s?.notes.find((n) => n.id === a.noteId);
+      const point = s && plannedPoints(s.notes, s.meeting).find((p) => p.noteId === a.noteId);
+      if (!s || !note || !point) throw 'Cette ligne n’est pas un point à aborder.';
+      if (point.ticked && a.state !== 'covered') {
+        note.text = note.text.replace(/\[[xX]\]/, '[ ]');
+        emit('steno://notes', { meeting_id: s.meeting.id });
+      }
+      Object.assign(pointOf(note.id), { state: a.state as PointState, by: 'user' });
+      emit('steno://meetings', null);
+      return null;
+    },
+    carry_points: (a) => {
+      const from = find(String(a.meetingId));
+      const to = find(String(a.targetId));
+      if (to.meeting.status !== 'planned' || to === from) throw 'Cette réunion n’est pas une réunion prévue.';
+      if (from.meeting.confidential && !to.meeting.confidential) throw 'Les points d’une réunion confidentielle ne se reportent que vers une réunion confidentielle.';
+      const kept = new Map(notePoints(from).map((p) => [p.note_id, p]));
+      const carried = plannedPoints(from.notes, from.meeting).filter((p) => canCarry(p, kept.get(p.noteId))).map((p) => {
+        const add = (text: string) => {
+          const n: Note = { id: nextIds.note(), meeting_id: to.meeting.id, ts: iso(new Date()), text, source: 'user', at_s: null, kind: 'text', private: false };
+          to.notes.push(n);
+          return n.id;
+        };
+        const copy_id = add(`- [ ] ${p.text}`);
+        const detail_ids = p.details.map((l) => add(/^\s/.test(l) ? l : `  ${l}`));
+        pointOf(p.noteId).carried_to = to.meeting.id;
+        return { note_id: p.noteId, copy_id, detail_ids };
+      });
+      if (carried.length) {
+        emit('steno://notes', { meeting_id: to.meeting.id });
+        emit('steno://meetings', null);
+      }
+      return carried;
+    },
+    undo_carry_points: (a) => {
+      for (const c of a.carried as CarriedPoint[]) {
+        const p = pointStates.get(c.note_id);
+        const to = meetings.find((x) => x.meeting.id === p?.carried_to);
+        if (!p?.carried_to) continue;
+        p.carried_to = null;
+        if (!to) continue;
+        to.notes = to.notes.filter((n) => n.id !== c.copy_id && !c.detail_ids.includes(n.id));
+        emit('steno://notes', { meeting_id: to.meeting.id });
+      }
+      emit('steno://meetings', null);
+      return null;
+    },
     list_extracts: (a) =>
       extracts
-        .map(extractView)
+        .map((x) => extractView(x))
         .filter((e): e is Extract => !!e && (!a.meetingId || e.meeting_id === a.meetingId) && (!a.projectId || e.project_id === Number(a.projectId)))
         .sort((p, q) => q.meeting_started_at.localeCompare(p.meeting_started_at) || (p.t0 ?? 0) - (q.t0 ?? 0) || p.id - q.id),
     get_extract: (a) => {
@@ -3560,13 +4063,7 @@ export function createMockBackend(): Backend {
     export_extract: (a) => {
       const { view } = findExtract(a.id);
       const en = settings.profile.language === 'en';
-      const hm = (t: number | null) => {
-        if (t == null) return '';
-        const d = new Date(new Date(view.meeting_started_at).getTime() + t * 1000);
-        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-      };
-      const day = new Date(view.meeting_started_at).toLocaleDateString(en ? 'en-GB' : 'fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
-      const context = [view.meeting_title ?? (en ? 'Meeting' : 'Réunion'), day, view.t0 != null ? `${hm(view.t0)}–${hm(view.t1)}` : ''].filter(Boolean).join(', ');
+      const context = extractContext(view, en);
       const clock = (t: number | null) => {
         const s = Math.floor(t ?? 0);
         return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
@@ -3623,6 +4120,7 @@ export function createMockBackend(): Backend {
         const md = last ? last.markdown.split('\n## Liens avec le code')[0] : `# ${s.meeting.title}\n\n## En bref\n- Compte rendu régénéré.`;
         s.reports.push({ meeting_id: s.meeting.id, markdown: md, generated_at: iso(new Date()), provider: s.meeting.confidential ? 'local' : settings.agent.provider, model: settings.agent.models.summary || null, correlated: false, edited: false, version: s.reports.length + 1 });
         s.meeting.status = prevStatus === 'processing' ? 'done' : prevStatus === 'ended' ? 'done' : prevStatus;
+        summaryPoints(s);
         emit('steno://report', { meeting_id: s.meeting.id, version: s.reports.length });
         emit('steno://meetings', null);
       }, 2500);
@@ -3631,11 +4129,11 @@ export function createMockBackend(): Backend {
     correlate: (a) => {
       requireAgentFeatures();
       const s = find(a.id as string);
-      if (s.meeting.confidential) throw 'Réunion confidentielle : corrélation impossible.';
-      if (s.meeting.correlation === 'off') throw 'Corrélation désactivée pour cette réunion.';
+      if (s.meeting.confidential) throw 'Vérification avec le code et les outils impossible : réunion confidentielle : aucun appel IA';
+      if (s.meeting.correlation === 'off') throw 'Vérification avec le code et les outils impossible : la vérification avec le code et les outils est désactivée';
       const last = s.reports.at(-1);
-      if (!last) throw 'Aucun compte rendu à corréler.';
-      if (runningJobs.get(s.meeting.id)?.has('correlate')) throw 'Une corrélation est déjà en cours.';
+      if (!last) throw 'aucun compte rendu à vérifier avec le code';
+      if (runningJobs.get(s.meeting.id)?.has('correlate')) throw 'une vérification avec le code et les outils est déjà en cours';
       jobRuns(s.meeting.id, 'correlate', true);
       emit('steno://meetings', null);
       setTimeout(() => {
@@ -3647,10 +4145,69 @@ export function createMockBackend(): Backend {
       }, 3000);
       return null;
     },
+    transcript_translation_plan: (a) => {
+      const s = find(a.meetingId as string);
+      const reason = cannotTranslate(s);
+      if (reason) throw reason;
+      const have = new Set(transcriptTranslations.done(s.meeting.id, String(a.language), saidOf(s)).map((x) => x.segment_id));
+      const missing = saidOf(s).filter((x) => !have.has(x.id));
+      if (!missing.length) throw 'La transcription est déjà traduite dans cette langue.';
+      const local = meetingConfidential(s);
+      const bytes = missing.reduce((n, x) => n + x.text.length + 6, 0);
+      return { sentences: missing.length, requests: Math.ceil(bytes / (local ? 6000 : 12000)), agent: local ? 'local' : tierAgent('summary') };
+    },
+    translate_transcript: (a) => {
+      const s = find(a.meetingId as string);
+      const reason = cannotTranslate(s);
+      if (reason) throw reason;
+      const agent = meetingConfidential(s) ? 'local' : tierAgent('summary');
+      transcriptTranslations.start(s.meeting.id, () => saidOf(s), String(a.language), agent);
+      return null;
+    },
+    transcript_translation: (a) => {
+      const s = find(a.meetingId as string);
+      const sentences = transcriptTranslations.done(s.meeting.id, String(a.language), saidOf(s));
+      if (!sentences.length) throw 'Aucune traduction dans cette langue.';
+      return sentences;
+    },
+    cancel_transcript_translation: (a) => {
+      transcriptTranslations.cancel(a.meetingId as string);
+      return null;
+    },
+    delete_transcript_translation: (a) => {
+      transcriptTranslations.remove(a.meetingId as string, String(a.language));
+      return null;
+    },
+    translate_report: (a) => {
+      const s = find(a.meetingId as string);
+      if (!s.reports.length) throw 'Pas encore de compte rendu à traduire.';
+      const reason = cannotTranslate(s);
+      if (reason) throw reason;
+      const agent = meetingConfidential(s) ? 'local' : tierAgent('summary');
+      translations.start(s.meeting.id, summaryText(s), String(a.language), agent);
+      return null;
+    },
+    report_translation: (a) => translations.text(a.meetingId as string, String(a.language)),
+    cancel_report_translation: (a) => {
+      translations.cancel(a.meetingId as string);
+      return null;
+    },
+    delete_report_translation: (a) => {
+      translations.remove(a.meetingId as string, String(a.language));
+      return null;
+    },
     export_meeting: (a) => {
       const s = find(a.id as string);
-      const report = s.reports.at(-1)?.markdown ?? `# ${s.meeting.title ?? s.meeting.id}`;
-      const segs = s.segments.filter((x) => !x.private && !x.is_echo);
+      const transcript = a.format === 'txt' || a.format === 'srt' || a.format === 'vtt';
+      const other = new Map(
+        transcript && a.language ? transcriptTranslations.done(s.meeting.id, String(a.language), saidOf(s)).map((x) => [x.segment_id, x.text]) : [],
+      );
+      const report = a.language && !transcript
+        ? translations.text(s.meeting.id, String(a.language))
+        : s.reports.at(-1)?.markdown ?? `# ${s.meeting.title ?? s.meeting.id}`;
+      // A Word file travels in base64; the fake one is not a real document.
+      if (a.format === 'docx') return utf8Base64(report);
+      const segs = s.segments.filter((x) => !x.private && !x.is_echo).map((x) => ({ ...x, text: other.get(x.id) ?? x.text }));
       const who = (l: string) => s.speakers.find((p) => p.label === l)?.display_name ?? l;
       const st = (t: number, sep: string) => {
         const ms = Math.round(Math.max(0, t) * 1000);
@@ -3881,6 +4438,7 @@ export function createMockBackend(): Backend {
       return out;
     },
     pick_memo_import: (a) => (a.folder ? '/home/demo/Coffre' : '/home/demo/Téléchargements/notes.zip'),
+    pick_memo_sync_folder: () => '/home/demo/Depots/Hublot',
     inspect_memo_import: (a) => mockMemoImport(a.path),
     import_memos: (a) => {
       // A folder gives the notes its project (#1243); a `projectId` given must be the folder's.
@@ -4001,12 +4559,16 @@ export function createMockBackend(): Backend {
     pause_meeting: () => {
       if (live.state !== 'listening') throw 'Aucune écoute en cours.';
       live.state = 'paused';
+      if (live.call_ended) callEndHeldByPause = true;
+      live.call_ended = false;
       emitLive();
       return null;
     },
     resume_meeting: () => {
       if (live.state !== 'paused') throw 'L’écoute n’est pas en pause.';
       live.state = 'listening';
+      if (callEndHeldByPause) live.call_ended = true;
+      callEndHeldByPause = false;
       emitLive();
       return null;
     },
@@ -4035,7 +4597,7 @@ export function createMockBackend(): Backend {
         }
       }
       // The user's extracts, by title or comment (never sent to the agent).
-      for (const e of extracts.map(extractView)) {
+      for (const e of extracts.map((x) => extractView(x))) {
         if (!e?.title || !fold(e.title).includes(fq) || (a.projectId && e.project_id !== Number(a.projectId))) continue;
         if (!tagged(meetings.find((m) => m.meeting.id === e.meeting_id))) continue;
         const first = e.sentences[0];
@@ -4080,6 +4642,40 @@ export function createMockBackend(): Backend {
         if (x) x.status = a.status as Action['status'];
       }
       emit('steno://meetings', null);
+      return null;
+    },
+    update_action: (a) => {
+      const [s, x] = findItem('actions', a.id as number);
+      const owner = a.owner as string | null | undefined;
+      const due = a.due as string | null | undefined;
+      if (a.text != null) x.text = String(a.text);
+      if (owner != null) {
+        x.owner = owner || null;
+        x.owner_display_name = undefined;
+      }
+      if (due != null) x.due = due || null;
+      corrected(s);
+      return null;
+    },
+    update_decision: (a) => {
+      const [s, x] = findItem('decisions', a.id as number);
+      x.text = String(a.text);
+      corrected(s);
+      return null;
+    },
+    remove_action: (a) => {
+      const [s, x] = findItem('actions', a.id as number);
+      removedActions.set(x.id, { meeting: s, action: x, index: s.actions.indexOf(x) });
+      s.actions.splice(s.actions.indexOf(x), 1);
+      corrected(s);
+      return null;
+    },
+    restore_action: (a) => {
+      const gone = removedActions.get(a.id as number);
+      if (!gone) throw 'Action introuvable.';
+      removedActions.delete(a.id as number);
+      gone.meeting.actions.splice(gone.index, 0, gone.action);
+      corrected(gone.meeting);
       return null;
     },
     list_decisions: (a) =>
@@ -4151,7 +4747,7 @@ export function createMockBackend(): Backend {
         if (c.agent && !agents.some((x) => x.id === c.agent)) throw `Agent inconnu : ${c.agent}`;
       }
       const blank = (c?: { agent: string; model: string; effort: string }) => !c || (!c.agent && !c.model && !c.effort);
-      if (s.correlation && !['off', 'on_demand', 'auto'].includes(s.correlation)) throw `Mode de corrélation inconnu : ${s.correlation}`;
+      if (s.correlation && !['off', 'on_demand', 'auto'].includes(s.correlation)) throw `mode inconnu de vérification avec le code et les outils : ${s.correlation}`;
       const global = settings.privacy.transcript_retention_days;
       if (s.retentionDays != null && (s.retentionDays <= 0 || (global && s.retentionDays > global)))
         throw `La conservation d’un projet ne peut pas dépasser celle des réglages (${global} jours).`;
@@ -4256,7 +4852,7 @@ export function createMockBackend(): Backend {
       requireAgentFeatures();
       const p = findProject(a.id);
       if (p.confidential) throw 'Vérification des actions impossible : projet confidentiel, aucun appel IA.';
-      if (settings.correlation.mode === 'off' || p.correlation === 'off') throw 'Vérification des actions impossible : la corrélation est désactivée.';
+      if (settings.correlation.mode === 'off' || p.correlation === 'off') throw 'Vérification des actions impossible : la vérification avec le code et les outils est désactivée';
       const open = meetings.filter((m) => m.meeting.project_id === p.id && !m.meeting.confidential).flatMap((m) => m.actions).filter((x) => x.status === 'open');
       if (!open.length) throw 'Aucune action en attente à vérifier.';
       if (p.check_job && p.check_job.state !== 'error') throw 'Une vérification des actions est déjà en cours.';
@@ -4349,10 +4945,12 @@ export function createMockBackend(): Backend {
       const ms = meetings.filter((m) => m.meeting.project_id === p.id);
       if (a.deleteMeetings) {
         if (ms.some((m) => m.meeting.status === 'live')) throw 'Une réunion du projet est en cours.';
+        if (a.trashMeetings) for (const m of ms) trashMeeting(m.meeting.id);
         meetings = meetings.filter((m) => m.meeting.project_id !== p.id);
       } else {
         for (const m of ms) m.meeting.project_id = null;
       }
+      for (const t of trashedMeetings) if (t.store.meeting.project_id === p.id) t.store.meeting.project_id = null;
       // Its notes stay, without a project; its folders too, with their notes (#1221).
       for (const m of [...memos, ...trashedMemos.map((e) => e.memo)]) if (m.project_id === p.id) m.project_id = null;
       for (const f of memoFolders) if (f.project_id === p.id) f.project_id = null;
@@ -4363,7 +4961,7 @@ export function createMockBackend(): Backend {
       return null;
     },
     preview_delete_projects: (a) => bulkProjects(a.ids, !!a.deleteMeetings, false),
-    delete_projects: (a) => bulkProjects(a.ids, !!a.deleteMeetings, true),
+    delete_projects: (a) => bulkProjects(a.ids, !!a.deleteMeetings, true, !!a.trashMeetings),
     add_project_file: (a) => {
       const p = findProject(a.id);
       const name = String(a.name);
@@ -4460,6 +5058,12 @@ export function createMockBackend(): Backend {
     save_settings: (a) => {
       refuseShortcuts(settings, a.settings as Settings);
       settings = clone(a.settings as Settings);
+      // As the core (#1291): the setting off removes the call-end message.
+      if (!settings.audio.call_end_notice && live.call_ended) {
+        live.call_ended = false;
+        callEndHeldByPause = false;
+        emitLive();
+      }
       // Comme le cœur : formats perso nommés, identifiant unique dérivé du nom.
       if (settings.report) {
         const ids = new Set(MOCK_BUILTIN_TEMPLATES.map((t) => t.id));
@@ -4486,7 +5090,13 @@ export function createMockBackend(): Backend {
       emit('steno://settings', clone(settings));
       return clone(settings);
     },
-    detect_agents: () => clone(agents),
+    // As the core does for a program it does not find, in the language of the settings.
+    detect_agents: () =>
+      clone(agents).map((a) => {
+        if (a.installed || a.error) return a;
+        const bin = BINARIES[a.id] ?? a.id;
+        return { ...a, error: settings.profile.language === 'en' ? `“${bin}” not found in PATH` : `« ${bin} » introuvable dans le PATH` };
+      }),
     list_audio_devices: () => ({
       inputs: audioDevices.inputs.filter((d) => !unplugged.has(d.id)),
       outputs: audioDevices.outputs.filter((d) => !unplugged.has(d.id)),
@@ -4600,7 +5210,7 @@ export function createMockBackend(): Backend {
               name: 'Session',
               status: 'warn',
               message: 'Wayland : les raccourcis globaux de Khairan sont indisponibles',
-              fix: 'Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l’écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (note rapide).',
+              fix: 'Paramètres → Clavier → Raccourcis personnalisés : « /usr/bin/khairan-app --toggle » (démarrer/arrêter l’écoute), « /usr/bin/khairan-app --aside » (aparté), « /usr/bin/khairan-app --note » (demande rapide).',
             },
           ]
         : isWindows
@@ -4694,6 +5304,7 @@ export function createMockBackend(): Backend {
     },
     upcoming: () => ({
       planned: planned(),
+      with_notes: meetings.filter((x) => x.meeting.status === 'planned' && x.notes.some((n) => n.text.trim())).map((x) => x.meeting.id),
       // Like the core (`planning.rs`): the events that overlap the coming hours, under way included.
       events: permissions.calendar === 'granted' ? calendarEvents().filter((e) => Date.parse(e.end) >= Date.now()).map((e) => ({ ...e, meeting_id: eventLinks.get(e.id) ?? null })) : [],
       calendar: permissions.calendar,
@@ -4787,16 +5398,20 @@ export function createMockBackend(): Backend {
         series_project_id: seriesLinks.get(meetingSeries.get(String(a.id))?.series ?? '')?.project ?? null,
         quota: q ? { kind: 'report', agent: q.agent, until: new Date(q.until).toISOString() } : null,
         in_progress: [...(runningJobs.get(String(a.id)) ?? [])],
-        failure: null,
+        failure: lacksAgent.has(String(a.id)) ? { kind: 'report', error: 'Claude Code (« claude ») introuvable' } : null,
       };
     },
     retry_with_agent: (a) => {
       const store = find(String(a.id));
       if (store.meeting.confidential) throw 'Réunion confidentielle : aucun appel IA.';
       const q = quotaWaits.get(store.meeting.id);
-      if (!q) throw 'Rien n’attend le quota de l’agent.';
-      if (!agents.some((x) => x.id === a.agent && x.installed && x.id !== 'custom' && x.name !== q.agent)) throw `Agent indisponible : ${a.agent}`;
-      retryAfterQuota(store, Date.now() + 800);
+      // As the core: a failed summary takes another agent only while its own is not installed.
+      const missing = lacksAgent.has(store.meeting.id) && !agents.find((x) => x.id === tierAgent('summary'))?.installed;
+      if (!q && !missing) throw 'Rien n’attend le quota de l’agent.';
+      if (!agents.some((x) => x.id === a.agent && x.installed && x.id !== 'custom' && x.name !== q?.agent)) throw `Agent indisponible : ${a.agent}`;
+      lacksAgent.delete(store.meeting.id);
+      if (q) retryAfterQuota(store, Date.now() + 800);
+      else scheduleReport(store, Date.now() + 800);
       return null;
     },
     report_now: (a) => {
@@ -4884,17 +5499,24 @@ export function createMockBackend(): Backend {
       return next;
     },
     delete_all_data: () => {
+      translations.forget();
+      transcriptTranslations.forget();
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       meetings = [];
+      trashedMeetings = [];
       projects = [];
       // As the core: the notes outside meetings, their tags, references and attached files go too.
       memos = [];
       trashedMemos = [];
+      memoVersions.clear();
       memoFolders = [];
       memoSyncLinks = [];
+      deviceSync().leave();
       memoLinks.clear();
       searchIndex.clear();
       memoFiles = [];
+      noteTemplates.clear();
+      dayNotes.clear();
       extracts = [];
       historyRequests = [];
       repos = [];
@@ -4974,7 +5596,16 @@ export function createMockBackend(): Backend {
      */
     call(app: string | null, title: string | null = null): boolean {
       if (app && !settings.audio.call_apps.some((a) => a.id === app && a.enabled)) return false;
+      const ended = live.call.active ? live.call.app : null;
       live.call = app ? { active: true, app, app_name: appName(app), title } : { active: false, app: null, app_name: null, title: null };
+      // As the core does (#1291): the end of the call a meeting listened to started from says that
+      // listening goes on. The core waits 30 s before saying it; the fake backend says it at once.
+      const callOfMeeting = liveStore()?.meeting.call_app;
+      if (app && app === callOfMeeting) {
+        live.call_ended = false;
+        callEndHeldByPause = false;
+      }
+      else if (!app && ended && ended === callOfMeeting && live.state === 'listening' && settings.audio.call_end_notice) live.call_ended = true;
       emitLive();
       return true;
     },
@@ -4986,6 +5617,21 @@ export function createMockBackend(): Backend {
     /** Simule un quota d'agent épuisé : le compte rendu de la réunion attend `minutes` avant un nouvel essai. */
     quota(id: string, minutes = 15, agent = 'Claude Code'): void {
       waitForQuota(find(id), agent, minutes);
+    },
+    /** Test helper: `agent` gets installed, or removed, on this computer: the next detection says it. */
+    installAgent(id: string, installed = true): void {
+      const found = agents.find((x) => x.id === id);
+      if (found) Object.assign(found, { installed, version: installed ? '1.0' : null, error: null });
+    },
+    /** Simulates a summary that failed because `agent` is not installed: the meeting has no report. */
+    agentMissing(id: string, agent = 'claude-code'): void {
+      const found = agents.find((x) => x.id === agent);
+      if (found) Object.assign(found, { installed: false, error: null });
+      const store = find(id);
+      store.reports = [];
+      store.meeting.status = 'error';
+      lacksAgent.add(id);
+      emit('steno://meetings', null);
     },
     /** Starts listening as the desktop shortcut or the menu bar would (no window involved). */
     startListening(): boolean {
@@ -5011,12 +5657,16 @@ export function createMockBackend(): Backend {
     callCount(cmd: string): number {
       return invoked.get(cmd) ?? 0;
     },
+    /** Test helper: a note of the day `day` (`YYYY-MM-DD`), as written that day. Returns its id. */
+    seedDayNote(day: string, title: string, body = ''): number {
+      return addDayNote(day, title, body);
+    },
     /**
      * Test helper: adds `n` made-up notes (20 % untitled, 30 % in projects, ~4 KB, 3 references
      * each) and, with `bigBytes`, one note of that size, on many short lines or, with
      * `bigSingleLine`, on a single line; one `{ id: null }` event; returns the big note's id.
      */
-    seedMemos(n: number, opts?: { bigBytes?: number; bigSingleLine?: boolean }): { bigId: number | null } {
+    seedMemos(n: number, opts?: { bigBytes?: number; bigSingleLine?: boolean; dayNotes?: number }): { bigId: number | null } {
       return seedManyMemos(n, opts);
     },
     /** Test helper: zeroes `callCount` and the response byte counter. */
@@ -5049,6 +5699,16 @@ export function createMockBackend(): Backend {
     /** Test helper: changes a note as another window would (no `writeId`): its event reaches every open editor. */
     editMemo(id: number, patch: { title?: string; body?: string }): void {
       handlers.update_memo({ id, ...patch });
+    },
+    /** Test helper: a link with a folder on disk changes as a pass of the core would leave it (#1245), and says so. */
+    setMemoSync(id: number, patch: Partial<MemoSyncLink>): void {
+      const l = findSyncLink(id);
+      Object.assign(l, patch);
+      emit('steno://memo-sync', clone(l));
+    },
+    /** Test helper: the sync between the user's devices takes this state, and says so. */
+    setDeviceSync(patch: Partial<DeviceSyncStatus>): void {
+      deviceSync().set(patch);
     },
     /** Raccourci : appel Teams (ou fin d'appel avec `false`). */
     teams(active: boolean, title: string | null = TEAMS_TITLE): boolean {

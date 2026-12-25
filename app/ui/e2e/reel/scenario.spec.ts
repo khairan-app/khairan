@@ -29,7 +29,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
 
   await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
   await expect(live.getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
-  await expect(live.getByText(/Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »/)).toBeVisible();
+  await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toHaveAccessibleDescription(/Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »/);
 
   // La transcription défile.
   const tx = live.getByRole('region', { name: 'Transcription en direct' });
@@ -72,7 +72,8 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
 
   // The meeting ends at once; the window then offers to write the summary (nothing automatic).
   const ended = page.getByRole('dialog', { name: 'Réunion terminée' });
-  await expect(ended.getByLabel('Contexte')).toHaveValue('Daily CYGNE : suivre le verrou de créneau.', { timeout: 30_000 });
+  await ended.getByText('Contexte, documents et format : déjà renseignés').click({ timeout: 30_000 });
+  await expect(ended.getByLabel('Contexte')).toHaveValue('Daily CYGNE : suivre le verrou de créneau.');
   await ended.getByRole('button', { name: 'Rédiger maintenant' }).click();
   await expect(ended).toBeHidden();
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
@@ -93,10 +94,10 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   await expect(page.locator('#transcript-panel')).toHaveCount(0);
 
   // Corrélation → version 2.
-  await detail.getByRole('button', { name: 'Corréler' }).click();
+  await detail.getByRole('button', { name: 'Vérifier avec le code et les outils' }).click();
   await expect(detail.getByRole('heading', { name: 'Liens avec le code et les outils' }).first()).toBeVisible({ timeout: 90_000 });
-  await expect(detail.getByLabel('Version du compte rendu')).toContainText('Version 2 · corrélée');
-  await expect(detail.getByText('Corrélée').first()).toBeVisible();
+  await expect(detail.getByLabel('Version du compte rendu')).toContainText('Version 2 · code vérifié');
+  await expect(detail.getByText('Vérifié avec le code').first()).toBeVisible();
 
   // Actions du projet vérifiées par l'agent (lecture seule) : une proposition par action, que
   // l'on confirme ou écarte ; aucune action n'est fermée sans nous.
@@ -122,7 +123,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   await expect(checks).toHaveCount(1);
   await expect(checks).toContainText('Rien trouvé');
   // État du projet : rédigé à la demande ; la proposition de contexte attend notre accord.
-  await pd.getByRole('tab', { name: 'État' }).click();
+  await pd.getByRole('tab', { name: 'Vue d’ensemble' }).click();
   await pd.getByRole('button', { name: 'Rédiger l’état du projet' }).click();
   await expect(pd.getByRole('article', { name: 'État du projet' })).toContainText('verrou de créneau', { timeout: 60_000 });
   const proposal = pd.getByRole('region', { name: 'Mise à jour du contexte de base proposée' });
@@ -150,6 +151,11 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   const md = fs.readFileSync((await download.path())!, 'utf8');
   expect(md).toContain('verrou de créneau');
   await expect(page.getByText(/Enregistré : .*daily-cygne\.md/)).toBeVisible();
+  // The same summary as a Word file: a zip, written by the core.
+  await detail.getByRole('button', { name: 'Exporter' }).click();
+  const [word] = await Promise.all([page.waitForEvent('download'), detail.getByRole('menuitem', { name: /Enregistrer en Word/ }).click()]);
+  expect(word.suggestedFilename()).toMatch(/daily-cygne\.docx$/);
+  expect(fs.readFileSync((await word.path())!).subarray(0, 2).toString()).toBe('PK');
   // Transcription en sous-titres.
   await detail.getByRole('button', { name: 'Transcription', exact: true }).click();
   await expect(page.locator('#transcript-panel')).toBeVisible();
@@ -187,25 +193,27 @@ test('réglages : apps de visio enregistrées par le cœur', async ({ page }) =>
   const apps = page.getByRole('group', { name: 'Apps de visio' });
   // Le cœur tourne sur la même machine que le test : FaceTime n'existe que sur macOS.
   const mac = process.platform === 'darwin';
+  // The name in its row: an identifier in a hidden tooltip may be the same word (« Discord » on Linux).
+  const names = apps.locator('.ellipsis');
   for (const name of ['Microsoft Teams', 'Slack', 'Zoom', 'Webex', 'Discord', ...(mac ? ['FaceTime'] : []), 'Navigateur (Google Meet…)']) {
-    await expect(apps.getByText(name, { exact: true })).toBeVisible();
+    await expect(names.getByText(name, { exact: true })).toBeVisible();
   }
-  if (!mac) await expect(apps.getByText('FaceTime', { exact: true })).toHaveCount(0);
+  if (!mac) await expect(names.getByText('FaceTime', { exact: true })).toHaveCount(0);
   await expect(page.getByLabel('Surveiller Navigateur (Google Meet…)')).not.toBeChecked();
   await expect(apps.getByText(/capte tout le son du navigateur/)).toBeVisible();
   await page.getByLabel('Surveiller Zoom').uncheck();
-  await expect(page.getByText('Modifications non enregistrées')).toBeVisible();
-  await apps.getByRole('button', { name: 'Ajouter une app' }).click();
-  const form = apps.getByRole('form', { name: 'Ajouter une app' });
+  await page.locator('[data-advanced] summary').click();
+  await page.getByRole('button', { name: 'Ajouter une app' }).click();
+  const form = page.getByRole('form', { name: 'Ajouter une app' });
   await form.getByLabel('Nom').fill('Google Chat');
   await form.getByLabel('Identifiant de bundle').fill('com.google.chat');
   await expect(form.getByText('google-chat', { exact: true })).toBeVisible();
   await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
-  // Save only once the new app is in the list: a CI run once saved without it.
   await expect(form).toHaveCount(0);
   await expect(page.getByLabel('Surveiller Google Chat')).toBeChecked();
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+  // Saved as it was made: read from the core before the page is reloaded.
+  const saved = async () => (await (await page.request.post('/api/invoke/get_settings', { data: {} })).json()).audio.call_apps;
+  await expect.poll(async () => (await saved()).map((a: { id: string }) => a.id)).toContain('google-chat');
 
   await page.reload();
   await expect(page.getByLabel('Surveiller Zoom')).not.toBeChecked();
@@ -217,6 +225,19 @@ test('réglages : apps de visio enregistrées par le cœur', async ({ page }) =>
   // Remise en l'état.
   await page.getByLabel('Surveiller Zoom').check();
   await apps.getByRole('button', { name: 'Supprimer Google Chat' }).click();
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+  await expect.poll(async () => (await saved()).map((a: { id: string }) => a.id)).not.toContain('google-chat');
+});
+
+// #1268: no « Enregistrer » button; what is typed is in the core after a reload.
+test('réglages : enregistrés sans bouton, toujours là après un rechargement', async ({ page }) => {
+  await go(page, '/settings?section=profile');
+  const role = page.getByLabel('Rôle', { exact: true });
+  const before = await role.inputValue();
+  await role.fill('Architecte des nuages');
+  await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
+  await page.reload();
+  await expect(role).toHaveValue('Architecte des nuages');
+  await role.fill(before);
+  await role.blur();
+  await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 });

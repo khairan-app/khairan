@@ -12,14 +12,18 @@
     <string>fr</string>
   </array>
   <key>NSCalendarsFullAccessUsageDescription</key>
-  <string>Sténo lit vos réunions à venir et leurs invités pour préparer les comptes rendus et nommer les participants. Rien n’est modifié dans votre calendrier.</string>
+  <string>Khairan lit vos réunions à venir et leurs invités pour préparer les comptes rendus et nommer les participants. Rien n’est modifié dans votre calendrier.</string>
   <key>NSCalendarsUsageDescription</key>
-  <string>Sténo lit vos réunions à venir et leurs invités pour préparer les comptes rendus et nommer les participants. Rien n’est modifié dans votre calendrier.</string>
+  <string>Khairan lit vos réunions à venir et leurs invités pour préparer les comptes rendus et nommer les participants. Rien n’est modifié dans votre calendrier.</string>
   <key>NSMicrophoneUsageDescription</key>
-  <string>Sténo transcrit votre voix pendant vos réunions (Teams, Zoom, Slack, Google Meet…), entièrement sur ce Mac.</string>
+  <string>Khairan transcrit votre voix pendant vos réunions (Teams, Zoom, Slack, Google Meet…), entièrement sur ce Mac.</string>
   <key>NSAudioCaptureUsageDescription</key>
-  <string>Sténo transcrit le son de vos réunions (les autres participants), entièrement sur ce Mac.</string>
+  <string>Khairan transcrit le son de vos réunions (les autres participants), entièrement sur ce Mac.</string>
   <key>NSAppleEventsUsageDescription</key>
-  <string>Sténo lit le titre de la réunion en cours dans votre application d’appel.</string>
+  <string>Khairan lit le titre de la réunion en cours dans votre application d’appel.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Khairan échange vos notes et vos réunions avec vos autres appareils, directement sur votre réseau, si vous activez la synchronisation.</string>
+  <key>NSFileProviderDomainUsageDescription</key>
+  <string>Khairan ne lit et n’écrit que dans le dossier que vous choisissez dans votre espace en ligne, pour synchroniser vos notes et vos réunions.</string>
 </dict>
 </plist>

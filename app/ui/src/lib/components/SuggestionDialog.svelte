@@ -90,7 +90,7 @@
 </dialog>
 
 <style>
-  dialog { width: min(520px, calc(100vw - 32px)); border: 0; border-radius: var(--radius-lg); padding: 0; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg); }
+  dialog { width: min(520px, calc(100vw - 32px)); border: 0; border-radius: var(--radius-lg); padding: 0; background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
   dialog::backdrop { background: rgba(15, 17, 23, 0.38); }
   form { display: flex; flex-direction: column; gap: 12px; padding: 20px; }
   h2 { font-size: var(--fs-h3, 16px); }

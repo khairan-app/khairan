@@ -300,10 +300,11 @@ fn apply_native_settings(app: &tauri::AppHandle, core: &Core) {
 }
 
 /// The one window an event goes to, `None` for every window. `steno://memos` carries a note's
-/// summary (confidential ones included) and `steno://memo-sync` a linked folder's path: only the
-/// main window, the one allowed the notes commands (`window_commands`), receives them.
+/// summary (confidential ones included), `steno://memo-sync` a linked folder's path and
+/// `steno://device-sync` the names and addresses of the user's devices: only the main window, the
+/// one allowed their commands (`window_commands`), receives them.
 fn event_window(name: &str) -> Option<&'static str> {
-    matches!(name, "steno://memos" | "steno://memo-sync").then_some("main")
+    matches!(name, "steno://memos" | "steno://memo-sync" | "steno://device-sync").then_some("main")
 }
 
 /// Relaie les événements du cœur vers la WebView, les notifications et l'icône.
@@ -329,6 +330,7 @@ fn forward_events(app: tauri::AppHandle, core: Core) {
                     island::refresh_dictation(&app, &core.live_state(), st);
                 }
                 CoreEvent::Notify { title, body, route } => notify::show(&app, title, body, route.as_deref()),
+                CoreEvent::CallEndNotify { notice, title, body } => notify::show_call_end(&app, *notice, title, body),
                 // A stop from the menu bar, the island, a shortcut or the voice too: the main
                 // window comes forward and takes the request, when it starts if it is new.
                 CoreEvent::StopPrompt => {
@@ -590,6 +592,7 @@ pub fn run() {
             commands::live_state,
             commands::start_meeting,
             commands::stop_meeting,
+            commands::dismiss_call_end_notice,
             commands::take_stop_prompt,
             commands::resume_stopped_meeting,
             commands::set_aside,
@@ -604,6 +607,7 @@ pub fn run() {
             commands::cancel_request,
             commands::recent_requests,
             commands::list_meetings,
+            commands::list_meeting_notes,
             commands::get_meeting,
             commands::get_transcript,
             commands::get_report_version,
@@ -615,6 +619,7 @@ pub fn run() {
             commands::list_memo_summaries,
             commands::get_memo,
             commands::export_memo,
+            commands::render_memo_copy,
             commands::create_memo,
             commands::update_memo,
             commands::delete_memo,
@@ -626,6 +631,16 @@ pub fn run() {
             commands::set_memo_tags,
             commands::set_memo_pinned,
             commands::duplicate_memo,
+            commands::get_day_note,
+            commands::add_day_note_line,
+            commands::list_day_notes,
+            commands::get_day_note_around,
+            commands::list_note_templates,
+            commands::get_note_template,
+            commands::save_note_template,
+            commands::rename_note_template,
+            commands::delete_note_template,
+            commands::attach_memo_to_meeting,
             commands::move_memo,
             commands::move_memos,
             commands::list_memo_folders,
@@ -638,12 +653,29 @@ pub fn run() {
             commands::unlink_memo_folder,
             commands::list_memo_sync_links,
             commands::resume_memo_sync,
+            commands::update_renamed_wikilinks,
+            commands::device_sync_status,
+            commands::device_sync_set_direct,
+            commands::device_sync_spaces,
+            commands::device_sync_set_space,
+            commands::device_sync_new_code,
+            commands::device_sync_cancel_code,
+            commands::device_sync_join,
+            commands::device_sync_remove_device,
+            commands::device_sync_now,
+            commands::device_sync_held_items,
+            commands::device_sync_answer_deletions,
+            commands::device_sync_leave,
             commands::rewrite_memo,
             commands::accept_memo_rewrite,
             commands::dismiss_memo_rewrite,
+            commands::list_memo_versions,
+            commands::get_memo_version,
+            commands::delete_memo_versions,
             commands::assist_memo,
             commands::dismiss_memo_assist,
             commands::pick_memo_import,
+            commands::pick_memo_sync_folder,
             commands::inspect_memo_import,
             commands::import_memos,
             commands::find_link_targets,
@@ -656,6 +688,7 @@ pub fn run() {
             commands::save_memo_archive,
             commands::memo_files_usage,
             commands::resolve_links,
+            commands::resolve_wikilinks,
             commands::list_backlinks,
             commands::tag_meetings,
             commands::list_tags,
@@ -669,6 +702,13 @@ pub fn run() {
             commands::delete_meeting,
             commands::preview_delete_meetings,
             commands::delete_meetings,
+            commands::trash_meeting,
+            commands::trash_meetings,
+            commands::list_trashed_meetings,
+            commands::restore_meeting,
+            commands::restore_meetings,
+            commands::permanently_delete_meeting,
+            commands::empty_meeting_trash,
             commands::rename_speaker,
             commands::add_note,
             commands::mark_moment,
@@ -688,6 +728,9 @@ pub fn run() {
             commands::dismiss_extract_suggestion,
             commands::update_note,
             commands::restore_note,
+            commands::set_point_state,
+            commands::carry_points,
+            commands::undo_carry_points,
             commands::delete_note,
             commands::regenerate_report,
             commands::get_meeting_context,
@@ -755,6 +798,15 @@ pub fn run() {
             commands::trash_old_app,
             commands::correlate,
             commands::export_meeting,
+            commands::transcript_translation_plan,
+            commands::translate_transcript,
+            commands::transcript_translation,
+            commands::cancel_transcript_translation,
+            commands::delete_transcript_translation,
+            commands::translate_report,
+            commands::report_translation,
+            commands::cancel_report_translation,
+            commands::delete_report_translation,
             commands::export_meeting_file,
             commands::inspect_meeting_file,
             commands::import_meeting_file,
@@ -781,6 +833,12 @@ pub fn run() {
             commands::search,
             commands::list_actions,
             commands::set_action_status,
+            commands::list_note_boxes,
+            commands::tick_note_box,
+            commands::update_action,
+            commands::update_decision,
+            commands::remove_action,
+            commands::restore_action,
             commands::list_decisions,
             commands::get_settings,
             commands::save_settings,
@@ -885,6 +943,15 @@ fn native_theme(theme: &str) -> Option<tauri::Theme> {
 
 #[cfg(test)]
 mod tests {
+    /// A `Core` opens the folders of whoever runs it. For cargo that is the repository's `.dev-home`
+    /// (`.cargo/config.toml`), never the data folder of the app installed on this computer.
+    #[test]
+    fn tests_keep_away_from_the_data_folder_of_the_installed_app() {
+        let home = std::env::var_os("KHAIRAN_HOME").filter(|home| !home.is_empty());
+        let home = home.expect("run by cargo, or with KHAIRAN_HOME set to a test folder");
+        assert_eq!(khairan_core::paths::logs_dir(), std::path::Path::new(&home).join("logs"));
+    }
+
     #[test]
     fn if_running_is_seen_anywhere_after_the_program_name() {
         let args = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -946,6 +1013,7 @@ mod tests {
             "set_mic_muted",
         ];
         let sources = [
+            include_str!("commands/device_sync.rs"),
             include_str!("commands/extracts.rs"),
             include_str!("commands/live.rs"),
             include_str!("commands/meetings.rs"),
@@ -1097,13 +1165,17 @@ mod tests {
         assert!(!super::needs_answers_refresh(&CoreEvent::CommandDetected { played: true }));
     }
 
-    /// `steno://memos` carries a note's summary: only the main window, the one window allowed the
-    /// notes commands (`window_commands`), receives it. The other events go to every window.
+    /// `steno://memos` carries a note's summary, `steno://device-sync` where the user's devices are:
+    /// only the main window, the one window allowed their commands (`window_commands`), receives them.
+    /// The other events go to every window.
     #[test]
-    fn note_events_go_to_the_main_window_only() {
-        assert_eq!(super::event_window("steno://memos"), Some("main"));
-        assert_eq!(super::event_window("steno://memo-sync"), Some("main"));
-        assert!(!crate::window_commands::allowed("tray", "list_memos") && !crate::window_commands::allowed("island", "list_memos"));
+    fn note_and_device_events_go_to_the_main_window_only() {
+        for (event, command) in
+            [("steno://memos", "list_memos"), ("steno://memo-sync", "list_memo_sync_links"), ("steno://device-sync", "device_sync_status")]
+        {
+            assert_eq!(super::event_window(event), Some("main"));
+            assert!(!crate::window_commands::allowed("tray", command) && !crate::window_commands::allowed("island", command));
+        }
         for name in ["steno://live", "steno://segment", "steno://meetings", "steno://settings"] {
             assert_eq!(super::event_window(name), None, "{name}");
         }

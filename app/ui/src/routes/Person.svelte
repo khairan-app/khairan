@@ -5,13 +5,18 @@
   // elsewhere. Confidential meetings are listed (the page stays here).
   import { onMount, tick } from 'svelte';
   import { api, onEvent } from '../lib/api';
+  import { actionChange, onActionUndone } from '../lib/actionUndo';
+  import EditButton from '../lib/components/EditButton.svelte';
+  import ItemEditor from '../lib/components/ItemEditor.svelte';
+  import { Corrections } from '../lib/corrections.svelte';
+  import { ownerName } from '../lib/components/speakers';
   import { href, navigate } from '../lib/router.svelte';
   import type { Action, Person, PersonSummary } from '../lib/types';
-  import { dayLabel, debounce, longDate, shortDate, time } from '../lib/format';
-  import { confirmDialog, toast, toastError } from '../lib/ui.svelte';
+  import { dayLabel, debounce, longDate, time } from '../lib/format';
+  import { confirmDialog, refocusList, toast, toastError } from '../lib/ui.svelte';
+  import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import Backlinks from '../lib/components/Backlinks.svelte';
-  import { isOverdue } from '../lib/group';
   import { initial } from '../lib/components/speakers';
   import { PERSON_ROLE } from '../lib/people';
   import { projects, loadProjects } from '../lib/projects.svelte';
@@ -46,9 +51,17 @@
     void personKey;
     load();
   });
+  const corrections = new Corrections(load);
   onMount(() => {
     if (!projects.loaded) loadProjects();
-    return onEvent('steno://meetings', () => load());
+    const offs = [
+      onEvent('steno://meetings', () => load()),
+      onActionUndone(async (id) => {
+        await load();
+        await refocusList(actionList, `input[data-action="${id}"]`, 0);
+      }),
+    ];
+    return () => offs.forEach((off) => off());
   });
 
   const projectName = (id: number | null | undefined) => (id ? projects.list.find((p) => p.id === id)?.name : undefined);
@@ -63,11 +76,17 @@
     await tick();
     announcement = message;
   }
+  let actionList: HTMLUListElement | undefined = $state();
   async function toggle(a: Action, done: boolean) {
+    const offerUndo = actionChange(a, done);
     try {
       await api.setActionStatus(a.id, done ? 'done' : 'open');
       a.status = done ? 'done' : 'open';
-      announce(done ? t('Action marquée comme faite.') : t('Action rouverte.'));
+      // The row stays in view: reopening needs no message, the status region says it.
+      if (done) {
+        announcement = '';
+        offerUndo();
+      } else announce(t('Action rouverte.'));
     } catch (e) {
       toastError(e);
     }
@@ -200,10 +219,14 @@
       <section aria-labelledby="p-actions">
         <h2 id="p-actions" class="label">{t('Actions en attente')} <span class="faint tnum">{person.open_actions.length}</span></h2>
         {#if person.open_actions.length}
-          <ul class="list">
+          <ul class="list" bind:this={actionList}>
             {#each person.open_actions as a (a.id)}
               <li class:done={a.status === 'done'}>
-                <input class="tick" type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
+                {#if corrections.editing === `action-${a.id}`}
+                  <ItemEditor kind="action" text={a.text} owner={a.owner ? ownerName(a) : ''} due={a.due}
+                    onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
+                {:else}
+                <input class="tick" data-action={a.id} type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
                 <div class="grow">
                   <p class="txt">{a.text}</p>
                   <p class="sub small">
@@ -211,7 +234,9 @@
                     {#if a.meeting_started_at}<span class="sep">·</span>{dayLabel(a.meeting_started_at)}{/if}
                   </p>
                 </div>
-                <span class="due" class:late={isOverdue(a)} class:none={!a.due}>{#if isOverdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{a.due ? shortDate(a.due) : ''}</span>
+                <DueDate action={a} />
+                <EditButton key="action-{a.id}" text={a.text} onclick={() => corrections.open(`action-${a.id}`)} />
+                {/if}
               </li>
             {/each}
           </ul>
@@ -248,12 +273,17 @@
           <ul class="list">
             {#each person.decisions as d (d.id)}
               <li class:replaced={!!d.replaced_in}>
+                {#if corrections.editing === `decision-${d.id}`}
+                  <ItemEditor kind="decision" text={d.text} onsave={(change) => corrections.saveDecision(d.id, change)} oncancel={() => corrections.close()} />
+                {:else}
                 <span class="bullet" aria-hidden="true"><Icon name={d.replaced_in ? 'swap' : 'check'} size={11} stroke={2.2} /></span>
                 <div class="grow">
                   <p class="txt">{d.text}</p>
                   <p class="sub small"><a href={href(`/meetings/${d.meeting_id}`)}><Icon name="meetings" size={12} />{d.meeting_title ?? t('Réunion sans titre')}</a><span class="sep">·</span>{dayLabel(d.created_at)}</p>
                   {#if d.replaced_in}<p class="sub small">{t('Remplacée par : {text}', { text: d.replaced_by ?? '' })}</p>{/if}
                 </div>
+                <EditButton key="decision-{d.id}" text={d.text} onclick={() => corrections.open(`decision-${d.id}`)} />
+                {/if}
               </li>
             {/each}
           </ul>
@@ -289,7 +319,7 @@
   .head { gap: 14px; align-items: center; }
   .head p { margin-top: 2px; }
   .avatar.lg { width: 44px; height: 44px; font-size: 18px; flex: none; }
-  .avatar.xs { width: 20px; height: 20px; font-size: 10px; flex: none; }
+  .avatar.xs { width: 20px; height: 20px; font-size: var(--fs-micro); flex: none; }
   .sep { margin: 0 6px; }
   .spellings { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: -8px; }
   .chip { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 4px 0 10px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); }
@@ -327,9 +357,6 @@
   .sub :global(.icon) { margin-right: 4px; }
   .sub a { color: var(--text-2); text-decoration: none; display: inline-flex; align-items: center; gap: 5px; }
   .sub a:hover { color: var(--accent-text); }
-  .due { min-width: 64px; height: 22px; display: inline-grid; place-items: center; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-  .due.none { background: transparent; }
-  .due.late { display: inline-flex; align-items: center; justify-content: center; gap: 3px; background: var(--warn-soft); color: var(--warn-text); font-weight: 600; }
   .bullet { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; margin-top: 1px; }
   .about { margin-top: 4px; }
 </style>

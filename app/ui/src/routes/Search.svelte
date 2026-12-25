@@ -1,6 +1,6 @@
 <script lang="ts">
   import AgentGate from '../lib/components/AgentGate.svelte';
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync } from '../lib/api';
   import { router, href, setQuery } from '../lib/router.svelte';
   import type { PersonSummary, Request, SearchHit, TagCount } from '../lib/types';
@@ -10,6 +10,7 @@
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
   import RequestCard from '../lib/components/RequestCard.svelte';
+  import PastRequests from './search/PastRequests.svelte';
   import { SEARCH_LIMIT, dateRange, groupHits, hitPath, searchCapped } from '../lib/group';
   import { projects, loadProjects } from '../lib/projects.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
@@ -30,6 +31,12 @@
   /** Read out by screen readers when the AI answers or fails (#289). */
   let aiAnnouncement = $state('');
   let input: HTMLInputElement | undefined = $state();
+  let askButton: HTMLButtonElement | undefined = $state();
+
+  // The search as the address last had it, read from it or written to it: an address that says
+  // something else was changed from outside (⌘K, Back, Forward).
+  const addressKey = (q: string, project: string, label: string) => JSON.stringify([q, project, label]);
+  let inAddress = untrack(() => addressKey(query, projectId, tag));
 
   // Each call to `run` takes a number: an answer (hits or error) is only shown if no newer
   // search, other query or other project, started meanwhile. An older, slower one is dropped.
@@ -39,6 +46,7 @@
     if (router.route.path !== '/search') return;
     const my = ++seq;
     const q = query.trim();
+    inAddress = addressKey(q, projectId, tag);
     setQuery({ q: q || null, project: projectId || null, tag: tag || null });
     if (!q) {
       hits = [];
@@ -82,6 +90,29 @@
     if (id) untrack(() => showRequest(id));
   });
 
+  // Follows the address while the page is open. A `q`, `project` or `tag` it did not write itself
+  // is shown and searched; its own writes are not, so what is being typed is left alone.
+  // `ask=1` (⌘K, « Demander à Khairan »): the question is ready and « Demander à l’IA » has the
+  // focus, one Enter from being asked. Nothing is sent from here: it uses the user's quota.
+  async function follow(q: string, project: string, label: string, ask: boolean) {
+    if (addressKey(q, project, label) !== inAddress || (ask && q !== query)) {
+      query = q;
+      projectId = project;
+      tag = label;
+      void run();
+    }
+    if (!ask) return;
+    setQuery({ ask: null });
+    await tick();
+    askButton?.focus();
+  }
+  $effect(() => {
+    const { path, query: params } = router.route;
+    if (path !== '/search') return;
+    const { q = '', project = '', tag: label = '', ask } = params;
+    untrack(() => void follow(q, project, label, !!ask));
+  });
+
   onMount(() => {
     if (!projects.loaded) loadProjects();
     api.listTags().then(
@@ -100,7 +131,11 @@
       // The answer may have arrived while the event stream was down.
       onResync(() => void refreshAiReq()),
     ];
-    return () => uns.forEach((u) => u());
+    return () => {
+      // A search still waiting would write its words over the next ones if the page opens again.
+      runSoon.cancel();
+      uns.forEach((u) => u());
+    };
   });
 
   async function refreshAiReq() {
@@ -153,16 +188,30 @@
         : t('dans les notes'),
   );
   const capped = $derived(searchCapped(hits));
+  // With people found, only meetings and notes are missing (#1367).
+  const nothing = $derived(
+    people.length
+      ? t('Aucune réunion ni note pour « {q} ».', { q: searched })
+      : t('Aucun résultat pour « {q} ».', { q: searched }),
+  );
   // Said by screen readers once a search answered (`searched` and `hits` change together).
   const resultsStatus = $derived(
     !searched
       ? ''
       : hits.length
         ? `${tn(hits.length, '{n} résultat', '{n} résultats')} ${inWhat}`
-        : t('Aucun résultat pour « {q} ».', { q: searched }),
+        : nothing,
   );
 
 </script>
+
+{#snippet intro()}
+  <div class="empty">
+    <Icon name="search" size={24} stroke={1.5} />
+    <p>{t('Recherche plein texte dans toutes les transcriptions et tous les comptes rendus.')}</p>
+    <p class="small">{t('Les phrases privées ne sont jamais indexées dans les résultats.')}</p>
+  </div>
+{/snippet}
 
 <div class="page scroll">
   <div class="inner">
@@ -171,7 +220,7 @@
       <p class="muted small">{t('Transcriptions, comptes rendus, notes et extraits de toutes vos réunions.')}</p>
     </header>
     <form class="bar row" onsubmit={(e) => { e.preventDefault(); run(); }}>
-      <label class="searchbox grow">
+      <label class="searchbox">
         <Icon name="search" size={17} />
         <input
           bind:this={input}
@@ -199,7 +248,8 @@
       {/if}
       <AgentGate align="end">
         {#snippet children(off)}
-          <button type="button" class="btn aibtn" onclick={askAi} disabled={off || !query.trim() || sending} title={off ? undefined : t('Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Khairan')}>
+          <!-- A held Enter (the one that chose the ⌘K entry) must not ask. -->
+          <button type="button" class="btn aibtn" bind:this={askButton} onkeydown={(e) => { if (e.key === 'Enter' && e.repeat) e.preventDefault(); }} onclick={askAi} disabled={off || !query.trim() || sending} title={off ? undefined : t('Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Khairan')}>
             <Icon name="ask" size={15} />{t('Demander à l’IA')}
           </button>
         {/snippet}
@@ -231,7 +281,8 @@
         </ul>
       </section>
     {/if}
-    {#if searched}
+    <!-- With no result, the empty state below says it (#1267). -->
+    {#if searched && hits.length}
       <p class="faint small count tnum">{tn(hits.length, '{n} résultat', '{n} résultats')} {inWhat}</p>
       {#if capped}<p class="faint small count">{t('Seuls les {n} résultats les plus pertinents de chaque type sont affichés : affinez la recherche pour voir les autres.', { n: SEARCH_LIMIT })}</p>{/if}
     {/if}
@@ -266,15 +317,13 @@
       {#if searched}
         <div class="empty">
           <Icon name="search" size={24} stroke={1.5} />
-          <p>{t('Aucun résultat pour « {q} ».', { q: searched })}</p>
+          <p>{nothing}</p>
           <p class="small">{t('Essayez « Demander à l’IA » pour une question formulée.')}</p>
         </div>
+      {:else if query.trim()}
+        {@render intro()}
       {:else}
-        <div class="empty">
-          <Icon name="search" size={24} stroke={1.5} />
-          <p>{t('Recherche plein texte dans toutes les transcriptions et tous les comptes rendus.')}</p>
-          <p class="small">{t('Les phrases privées ne sont jamais indexées dans les résultats.')}</p>
-        </div>
+        <PastRequests projectId={scope} hidden={aiReq?.id} empty={intro} />
       {/if}
     {/each}
     {#if range}<p class="faint tiny tnum">{t('Dates : {from} → {to}', { from: shortDate(range.from), to: shortDate(range.to) })}</p>{/if}
@@ -286,8 +335,12 @@
   .page { height: 100%; }
   .inner { max-width: 860px; padding: 32px 40px 56px; }
   .head { display: flex; flex-direction: column; gap: 4px; }
-  .bar { gap: 10px; margin: 18px 0 22px; }
+  /* The field has its own row, for what is typed; the filters and the button go under it (#1286). */
+  .bar { gap: 10px; margin: 18px 0 22px; flex-wrap: wrap; }
+  /* The last one (the button, or what greys it out) stays on the right. */
+  .bar > :global(:last-child) { margin-left: auto; }
   .searchbox {
+    flex-basis: 100%;
     display: flex;
     align-items: center;
     gap: 10px;

@@ -45,7 +45,8 @@ impl Core {
     }
 
     /// Name, base context (free text; `None` keeps the current one), report format (`None` = the
-    /// settings' default) and spoken language of the meetings (`None` = the settings').
+    /// settings' default) and spoken language of the meetings (`None` = the settings'). The format and the
+    /// language it has may be another computer's (sync): they stay, whether these settings know them or not.
     pub fn update_project<'a>(
         &self,
         id: i64,
@@ -54,14 +55,15 @@ impl Core {
         template: Option<&str>,
         language: Option<&str>,
     ) -> Result<ProjectDetail> {
-        let old_name = self.project(id)?.name;
+        let old = self.project(id)?;
         let name = clean_name(name)?;
         let template = template.map(str::trim).filter(|t| !t.is_empty());
-        if let Some(t) = template {
+        if let Some(t) = template.filter(|_| template != old.template.as_deref()) {
             crate::report::template(&self.settings(), t).with_context(|| format!("modèle de compte rendu inconnu : {t}"))?;
         }
         let language = language.map(str::trim).filter(|l| !l.is_empty());
         if let Some(l) = language
+            && language != old.language.as_deref()
             && !crate::settings::FINAL_LANGUAGES.contains(&l)
         {
             bail!("langue inconnue : {l}");
@@ -70,7 +72,7 @@ impl Core {
         self.inner.db.update_project(id, &name, context.as_deref(), template, language)?;
         self.project_touched(id)?;
         // The note-vault files of its meetings name the project.
-        if old_name != name {
+        if old.name != name {
             self.inner.refresh_auto_exports(&self.inner.db.project_meeting_ids(id)?);
         }
         self.inner.emit(CoreEvent::MeetingsChanged);
@@ -88,7 +90,12 @@ impl Core {
     /// Deletes a project. Its meetings are detached, or deleted with `delete_meetings`; its notes
     /// stay, without a project. Its queued and running work is cancelled.
     pub fn delete_project(&self, id: i64, delete_meetings: bool) -> Result<()> {
-        self.remove_project(id, delete_meetings)?;
+        self.delete_project_with(id, delete_meetings, false)
+    }
+
+    /// [`Core::delete_project`]; with `trash`, the meetings it would delete go to the trash.
+    pub fn delete_project_with(&self, id: i64, delete_meetings: bool, trash: bool) -> Result<()> {
+        self.remove_project(id, delete_meetings, trash)?;
         self.inner.emit(CoreEvent::MeetingsChanged);
         self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
         Ok(())
@@ -97,10 +104,13 @@ impl Core {
     /// Deletes a project as [`Core::delete_project`] does, without telling the windows: the caller
     /// emits `MeetingsChanged` and `Memos`, once for a bulk deletion. Returns how many meetings it had, deleted
     /// with it or detached.
-    pub(in crate::core) fn remove_project(&self, id: i64, delete_meetings: bool) -> Result<usize> {
-        let (ids, withdrawn) = self.inner.db.delete_project(id, delete_meetings)?;
+    pub(in crate::core) fn remove_project(&self, id: i64, delete_meetings: bool, trash: bool) -> Result<usize> {
+        let (ids, withdrawn) = self.inner.db.delete_project_with(id, delete_meetings, trash)?;
         self.inner.settle(&withdrawn);
-        if delete_meetings {
+        if delete_meetings && trash {
+            // The blank planned ones were deleted at once; the others keep their folders.
+            Self::remove_meeting_folders(&withdrawn.deleted);
+        } else if delete_meetings {
             crate::maintenance::backups_outdated(&self.inner.db);
             Self::remove_meeting_folders(&ids);
         } else {

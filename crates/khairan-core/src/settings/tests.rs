@@ -70,6 +70,7 @@ const TEAM_FIELDS: &[&str] = &[
     "agent.use_skills",
     "audio.auto_detect_calls",
     "audio.call_apps",
+    "audio.call_end_notice",
     "audio.final_transcription",
     "audio.silence_ms",
     "audio.vocabulary",
@@ -1061,8 +1062,11 @@ fn unknown_saved_correlation_mode_keeps_the_other_settings() {
 #[test]
 fn unknown_correlation_mode_is_refused() {
     let err = Settings::default().merge_team_toml("[correlation]\nmode = \"souvent\"\n").unwrap_err();
-    assert_eq!(format!("{err:#}"), "réglages importés invalides: mode de corrélation inconnu : souvent");
-    assert_eq!(crate::i18n_messages::localize("en", &format!("{err:#}")), "invalid imported settings: unknown correlation mode: souvent");
+    assert_eq!(format!("{err:#}"), "réglages importés invalides: mode inconnu de vérification avec le code et les outils : souvent");
+    assert_eq!(
+        crate::i18n_messages::localize("en", &format!("{err:#}")),
+        "invalid imported settings: unknown mode for the check against the code and tools: souvent"
+    );
     let mut json = serde_json::to_value(Settings::default()).unwrap();
     assert_eq!(json["correlation"]["mode"], "on_demand");
     json["correlation"]["mode"] = "souvent".into();
@@ -1433,6 +1437,20 @@ fn upgrade_is_stored_once() {
     assert_eq!(empty.get_setting("report").unwrap(), None);
 }
 
+/// Whether the user answered « Pour les prochaines réunions » (#1292): not answered in settings
+/// saved before the question, and a team file neither answers it nor forgets the answer.
+#[test]
+fn summary_choice_belongs_to_the_user() {
+    assert!(!report_of(r#"{"auto_summary":false,"context_delay_s":60}"#).summary_choice_made);
+    assert!(report_of(r#"{"auto_summary":false,"summary_choice_made":true}"#).summary_choice_made);
+
+    let mut mine = Settings::default();
+    mine.report.summary_choice_made = true;
+    let merged = mine.merge_team_toml("[report]\nauto_summary = true\nsummary_choice_made = false\n").unwrap();
+    assert!(merged.report.auto_summary && merged.report.summary_choice_made);
+    assert!(!Settings::default().merge_team_toml("[report]\nsummary_choice_made = true\n").unwrap().report.summary_choice_made);
+}
+
 /// A team file from before `auto_summary`: its 60 s was the default of the time and changes
 /// nothing; another delay is the team's choice of automatic writing.
 #[test]
@@ -1522,6 +1540,18 @@ fn import_keeps_an_invalid_shortcut() {
     let imported = core.import_settings("[voice]\nwake_word = \"Greffier\"\n").unwrap();
     assert_eq!(imported.audio.shortcuts.toggle, "S");
     assert_eq!(imported.voice.wake_word, "Greffier");
+}
+
+#[test]
+fn quick_request_shortcut_is_named_as_a_request() {
+    // #1296: the shortcut that opens the request field of the menu bar panel.
+    let core = core_with(Db::open_in_memory().unwrap());
+    let mut s = core.settings();
+    s.audio.shortcuts.quick_note = "Ctrl+Alt+K".into();
+    s.audio.shortcuts.mark = "Ctrl+Alt+K".into();
+    let err = core.save_settings(s).unwrap_err().to_string();
+    assert_eq!(err, "Ce raccourci est déjà utilisé par « Demande rapide »");
+    assert_eq!(crate::i18n_messages::localize("en", &err), "This shortcut is already used by “Quick request”");
 }
 
 #[test]

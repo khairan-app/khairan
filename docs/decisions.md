@@ -203,6 +203,20 @@ is processed. Other local tools offer playback synced with the transcript (#943)
 
 Issue #943, pull request #562 (merging a `.steno` file). Decided by the maintainer.
 
+### Amendment, 2026-12-25 (#1449)
+
+Cutting the private sentences left in the sound what was said during an aside and written nowhere
+(whispered, another language, dropped by a filter, between two sentences). Point 5 now reads:
+
+- For the whole time the aside is on, from 0.8 s before it starts to 0.3 s after it ends, the
+  **microphone is silent** in the kept audio, whether a sentence was written or not. What the others
+  said in the call at that moment stays. Before the start, that is the 0.3 s margin plus the 0.5 s a
+  recording may run behind the clock the aside is timed on (a gap in the sound is filled with
+  silence only above 0.5 s), so the first words of an aside can sit that much earlier in it.
+- Private sentences are still cut from both, as before.
+- In doubt, silence: an aside whose end was never noted lasts until the recording of that part ends.
+- Audio already kept cannot be corrected: its recording is gone.
+
 ---
 
 ## D-005 — Windows is first distributed as an unsigned preview
@@ -895,3 +909,316 @@ refuse the archive's content.
 ### Related
 
 D-015, #1194, #1202, #1213. Decided by the maintainer.
+
+---
+
+## D-020 — A note keeps its earlier texts for 90 days
+
+- **Date**: 2026-12-22
+- **Status**: accepted (#1168)
+- **Replaces**: nothing; completes D-018 (the trash gives back a deleted note, the history an
+  overwritten text).
+
+### Context
+
+A note had one text, the last one saved. A passage deleted by mistake, a paste over a selection, a
+bad rewrite by the AI or a change made in a linked folder could not be undone once the note was
+closed.
+
+### Decision
+
+1. Khairan keeps earlier texts of each note: **50 versions and 90 days at most**, the oldest removed
+   first, with **no setting**.
+2. A version holds the **text only**: restoring one changes neither the title, the tags nor the
+   project.
+3. Restoring first keeps the text it replaces, so that it can be undone the same way.
+4. A version follows its note: as confidential, in the trash with it, deleted with it. It is never
+   read by an agent, `khairan mcp`, the search, an export or the folder sync.
+5. The user can delete the history of a note without deleting the note.
+
+### Consequences
+
+- A text the user erases from a note stays in the database (and its backups) for up to 90 days,
+  unless its history or the note is deleted. `README.md`, `README.fr.md` and `SECURITY.md` say so.
+- A note emptied by mistake goes to the trash when it has earlier versions, instead of being removed
+  outright.
+- Migration `052_memo_versions.sql`; when a version is written is in `docs/contracts.md` §1.
+
+### Related
+
+#1080, #1168, #1084, #1101, D-016, D-017, D-018. Decided by the maintainer.
+
+---
+
+## D-021 — 1.2.1 is the last 1.x release, and users are told what its update does to the signature
+
+- **Date**: 2026-12-23
+- **Status**: accepted
+- **Replaces**: in `RELEASING.md`, "Bridge releases (1.2.x)", "`v1.2.2`… if the bridge needs a
+  fix". D-019 is unchanged.
+
+### Context
+
+The in-app updater runs the copy of `scripts/install.sh` built into the installed version (D-019).
+The copy in 1.2.1 signs every package again with the Mac's local identity, or ad hoc: 2.0.0
+installed this way loses its Apple Developer ID signature. The next update, run by 2.0.0's copy,
+keeps the Developer ID signature, so the app's signature changes once more and macOS may ask for
+its permissions again. Installing 2.0.0 with the `.dmg` or the README's install command keeps the
+Developer ID signature from the start (#1341).
+
+### Decision
+
+1. No 1.2.2 is published for this: 1.2.1 stays the last 1.x release, and the next release is
+   2.0.0.
+2. The loss of the Developer ID signature on the path 1.2.1 → 2.0.0 from within Sténo is accepted.
+3. Users are told about it in the 2.0.0 release notes, with the way to avoid the second prompt.
+
+### Consequences
+
+- `RELEASING.md` holds the text for the 2.0.0 notes and the check of this path before the release;
+  the `release` skill points to it.
+- The path has still to be tried on a real Mac (#1341).
+
+### Related
+
+#1341, D-015, D-019. Decided by the maintainer.
+
+---
+
+## D-022 — Deleted meetings stay in a 30-day trash before permanent removal
+
+- **Date**: 2026-12-23
+- **Status**: implemented (#1258)
+- **Replaces**: the immediate-deletion guarantee for meetings in `README.md`, `README.fr.md`
+  (*Privacy*: deleting a meeting, backups) and `SECURITY.md` (*Kept meeting audio*, *Backups*).
+
+### Context
+
+Deleting a meeting removed it at once, with its transcript, summary and audio, and replaced every
+database backup within the minute. A misclick lost a meeting that cannot be held again. Notes have
+had a 30-day trash since D-018.
+
+### Decision
+
+1. A deleted meeting goes to a **30-day trash** (fixed, no setting), with « Supprimer
+   définitivement » and the emptying of the trash to erase at once.
+2. In the trash it is invisible everywhere else, with everything that hangs on it (transcript,
+   summary, decisions, actions, notes, audio, tags), and no AI call is made about it. Restoring
+   gives it back intact; a confidential meeting stays confidential.
+3. The trash never makes data live longer than a privacy setting allows: the transcript and audio
+   retentions keep applying in it, and « Tout supprimer » empties it.
+4. **Permanent deletion** (from the trash, emptying it, or the maintenance pass past 30 days,
+   without a notification) does everything a deletion did before: run and cache folders, the
+   agent's session, kept audio, backups marked outdated.
+5. `khairan meetings delete` keeps deleting for good.
+
+### Consequences
+
+- First pull request of #1258: migration `054_meeting_trash.sql` (`meetings.deleted_at` and the
+  `live_*` views every reader goes through), API commands `trash_meeting`, `trash_meetings`,
+  `list_trashed_meetings`, `restore_meeting`, `restore_meetings`, `permanently_delete_meeting`,
+  `empty_meeting_trash`, `docs/contracts.md`, `docs/HANDOFF.md`. Nothing changes on screen.
+- Second pull request of #1258: every screen moves meetings to the trash (« Annuler » for one; the
+  confirmation window for several, with no number to type, as only the projects themselves are
+  still deleted for good), « Corbeille » at the bottom of Réunions, the READMEs and `SECURITY.md`.
+- Until permanently deleted, a trashed meeting stays in the database and its backups, its kept
+  audio on disk.
+- A summary being written when a meeting goes to the trash is not written again by restoring it:
+  « Annuler » asks for it again, restoring from the trash does not.
+- Once its project is deleted, a meeting in the trash cannot be told from one that never had any.
+
+### Related
+
+#1258, #1169, D-004, D-018. Decided by the maintainer.
+
+---
+
+## D-023 — A person's own devices may exchange their notes and meetings
+
+- **Date**: 2026-12-23; what concerns the phone app (points 4, 6 and 10), 2026-12-24
+- **Status**: implemented for the computers (#1371, #1372, #1375, #1392, #1425, #1427); point 10 is not
+- **Replaces**: in rule 3 of `AGENTS.md`, "Only text is sent, and only to the agent the user picked";
+  in rule 2, the reading that forbids the app itself to send anything but to a company server
+  (D-009). Once it can be turned on, and only for users who do: "Only **text** … is sent, and only to
+  the **AI agent CLI you chose**" in `SECURITY.md`, and "On your computer (SQLite)" in `README.md` and
+  `README.fr.md`.
+
+### Context
+
+Khairan works alone on one computer. The maintainer wants the notes and the meetings on a second
+computer and, later, in a phone app (#1180), without selling anything to individuals: « on gardera
+synchro par wifi, git, cloud etc mais pour le wifi on doit proposer un QR Code mais […] on doit
+pouvoir utiliser tailscale », then « développe toute la partie synchronisation sur la version
+ordinateur » (2026-12-23). The folder of Markdown files (#1245) covers the notes only, in clear text.
+Rules 2 and 3 were written for a single computer: read strictly, they forbid what is asked.
+
+The drawings of the phone app raised three questions, answered on 2026-12-24. May the sound go from the
+phone to the computer, encrypted, while it is recorded? « Non ». May the phone ask the computer to put a
+question to the AI? « Oui ». What becomes of a confidential recording made on the phone? « Pas
+transféré ».
+
+### Decision
+
+1. Khairan may exchange a user's projects, note folders, notes and finished meetings **between
+   devices of that same user**. Nothing is on by default: the user turns a way on, then links each
+   device.
+2. Two ways, together or alone: **directly** from one device to another, on the local network or
+   through Tailscale when it is installed; or through a **folder of a cloud drive** the user already
+   has, where Khairan writes **encrypted files only**. The folder of Markdown files stays as it is, and
+   Khairan still never runs git.
+3. No account, no server of the project, nothing to pay, no telemetry. The project receives nothing.
+4. What never leaves the computer, or the phone, whatever the way, not even for another device of the
+   same user: audio, kept or not, and the sound or video files attached to a note; the content of a
+   confidential note, meeting or project; asides and echoes; the private lines of the notepad; a meeting
+   that is not finished, but for the question of point 10.
+5. The direct link is encrypted and each device proves its key to the other. Only a device linked with a
+   code gets an answer; a code is good for ten minutes, once. A device can be removed; it keeps what it
+   has already received, and the interface says so.
+6. What a linked device sends is written without a question for each thing: it is the user's own data. It
+   starts **no AI call, no notification and no export**; the question of point 10 is the only exception.
+7. Nothing the user wrote is lost without their word: of two texts written at the same time, both are
+   kept, and many deletions at once are asked about first.
+8. What a user locks as confidential on a device is locked on the others. What was typed there under
+   the lock is only ever made public on that device.
+9. The agent still only reads, and the company server (D-009) is unchanged.
+10. In the phone app, the user may put a question to the AI, during a meeting or after it: a linked
+    computer runs it, on the user's action each time, as if it had been asked there (its agent, its
+    connectors, its rules), and sends the answer back. The question carries text only, and none is sent
+    about something confidential.
+
+### Consequences
+
+- `AGENTS.md`, rules 2 and 3, are reworded by the pull request that adds this entry, which also adds
+  the engine and its contract (`docs/contracts.md` §1, §9 and §10). Nothing can be turned on yet.
+- `README.md`, `README.fr.md`, `SECURITY.md` and `docs/files.md` keep their text, which describes what
+  the app does, until the pull request that lets the user turn it on.
+- Points 4 to 8 each have a test. The direct link opens a port on the computer once turned on: it needs
+  its own section in `SECURITY.md` before a release.
+- The phone app is not built yet: nothing of point 10 exists. It has to turn its recordings into text
+  itself, since their sound stays there; #1036 left that to the computer.
+- For the release notes: without a linked device, nothing changes.
+
+### Related
+
+#1180 (phone app), #1036 (recording away from the computer), #1245 (notes kept in a folder), D-009.
+Decided by the maintainer.
+
+---
+
+## D-024 — A meeting's summary can be translated on request, by the local AI only when confidential
+
+- **Date**: 2026-12-24
+- **Status**: accepted (#1028)
+- **Replaces**: D-016's consequence that the local AI runs summaries and note rewrites only, and the
+  matching sentences of `AGENTS.md` (rule 3), `SECURITY.md`, `docs/local-model.md` and both READMEs.
+  Nothing else in D-001, D-007 or D-016 changes.
+
+### Context
+
+A summary is often read by people who speak another language than the meeting (#1028). The summary
+is written in the project's language, one language a meeting. The maintainer decided on #1028 how a
+translation behaves when the meeting changes, and which languages are offered.
+
+### Decision
+
+1. On request only, the current summary is written in another language among those a project's
+   language offers. The summary itself never changes, and decisions, actions, sources, search,
+   prompts, `.khairan` files and `khairan mcp` keep reading it.
+2. The agent that writes the meeting's summaries translates it, with the summary as its only input
+   and no tool, connector or repository.
+3. A confidential meeting or project's summary is translated by the local AI only, never by another
+   agent nor the quota's backup, and refused with the reason when the local AI cannot. This is
+   decided when the job runs. A meeting made confidential while another agent translates it has the
+   run cancelled and its text dropped.
+4. A translation written before the meeting became confidential stays, like the summary it comes from.
+5. A summary that changes keeps its translations, marked as of an earlier version.
+
+### Consequences
+
+- Updated in the pull request that implements the summary's translation: `AGENTS.md` (rule 3),
+  `SECURITY.md`, `docs/local-model.md`, `docs/contracts.md`, `docs/HANDOFF.md`, `README.md` and
+  `README.fr.md`.
+- `JobKind::runs_on_the_local_ai` returns `true` for `Report`, `RewriteMemo` and `TranslateReport`
+  only (tested).
+- The transcript and the subtitle files are a second step, not covered here.
+
+### Related
+
+#1028; amends D-007 and D-016. Decided by the maintainer.
+
+---
+
+## D-025 — From the phone, the user may have a linked computer write a meeting's summary
+
+- **Date**: 2026-12-25
+- **Status**: accepted
+- **Replaces**: in D-023, point 6, "the question of point 10 is the only exception": the summary asked for
+  on the user's action is another one.
+
+### Context
+
+The phone app writes the text of a meeting itself, but runs no AI agent: the drawings the maintainer reviewed on
+2026-12-24 have a button there, « Générer dès que possible », that leaves the summary to a linked computer. D-023 lets
+the phone put a question to the AI through a computer (point 10), and says that nothing else received starts an AI
+call (point 6). Read strictly, it forbids that button.
+
+### Decision
+
+1. In the phone app, the user may ask for the summary of a finished meeting: a linked computer writes it, on the user's
+   action each time, as if it had been asked for there (its agent, its connectors, its rules), and it comes back with
+   the meeting.
+2. One computer writes it, once. Nothing is tried again without the user.
+3. No text comes with the request, only which meeting it is about.
+4. Never for something confidential, on either device.
+5. Everything else received still starts no AI call, no notification and no export.
+
+### Consequences
+
+- `docs/contracts.md` §10 says how, `SECURITY.md` that it exists; each point has a test in the core.
+- The computers can write such a summary before any app asks for one: the phone app is not released.
+
+### Related
+
+D-023 (points 6 and 10), #1180 (phone app). Decided by the maintainer.
+
+---
+
+## D-026 — A meeting's transcript can be translated too, sentence by sentence, on request
+
+- **Date**: 2026-12-25
+- **Status**: accepted (#1028)
+- **Replaces**: D-024's consequence that the transcript and the subtitle files are a second step, and
+  its list of the kinds of job the local AI runs; the matching sentences of `AGENTS.md` (rule 3),
+  `SECURITY.md` and `docs/local-model.md`. D-024's decision on summaries does not change.
+
+### Context
+
+D-024 translated the summary and left the transcript and `.srt` / `.vtt` for a second step (#1028).
+A transcript is far longer than a summary: it leaves in many requests, counts in the user's
+subscription, and can keep the local AI busy for a long time.
+
+### Decision
+
+1. On request only, the sentences of a finished meeting are written in another language. The
+   transcript itself never changes, and search, chapters, extracts, prompts, `.khairan` files,
+   automatic exports, `khairan export` and `khairan mcp` keep reading it.
+2. Same languages, same agent and same confidentiality rules as the summary's translation (D-024,
+   points 2 to 4), decided when **each request** leaves.
+3. Only the text of the sentences is sent: never an aside, an echo, a name, a speaker or a time.
+4. Before anything leaves, the app says how many sentences and requests, and which agent gets them.
+5. A translation is kept sentence by sentence and goes with its sentence: deleted, corrected or made
+   an aside, by whoever writes it. What is written stays after a cancellation or a failure, and only
+   the missing sentences are sent again.
+6. With a translation shown, copying and the files (`.txt`, `.srt`, `.vtt`, PDF) take it, with the
+   times of the original.
+
+### Consequences
+
+- `JobKind::runs_on_the_local_ai` returns `true` for `Report`, `RewriteMemo`, `TranslateReport` and
+  `TranslateTranscript` only (tested).
+- Translations stay on the computer: device sync does not carry them.
+- The quality and the duration of the local AI's translations have not been measured.
+
+### Related
+
+#1028; follows D-024, amends D-007 and D-016. Decided by the maintainer.

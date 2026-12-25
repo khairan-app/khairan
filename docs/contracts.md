@@ -14,6 +14,7 @@ Contents:
 7. HTTP backend (`khairan serve`): e2e tests and development without Tauri
 8. Desktop app: command-line actions
 9. Inputs: the data that reaches Sténo from outside, and their contracts
+10. Sync between the user's devices: what they exchange, and how it is merged
 
 > **Product rule**: listening **never** starts automatically and **never** stops
 > automatically. A detected call (Teams, Slack, Zoom…) gives at most a notification offering to
@@ -44,6 +45,7 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 | Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `khairan settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
+| Linked folder files (notes kept in step with a folder on disk) | One note per `.md` file named after its title, a note folder per sub-folder; the front matter first, `khairan_id` its first key (the note's identity), the keys Khairan owns (`khairan_id`, `title`, `created`, `updated`, `tags`) and their formats, every other front-matter line kept verbatim. A file written by any 1.x is read by every later 1.x as the same note. Not stable: the order of the owned keys after `khairan_id`, how a name is made safe, and when a file is written again. | [Linked folder files](#linked-folder-files) |
 | Markdown and note-vault exports (`khairan export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
 
 **Downgrades are not supported.** A database written by a newer version is refused at start
@@ -60,6 +62,8 @@ These may change in any version, without notice or deprecation:
 - the SQLite schema ([§1](#1-sqlite-schema)): only the core writes it (`khairan mcp` reads it
   through the core); read your data through the MCP server, the CLI or the exports instead;
 - the `AgentAdapter` trait ([§3](#3-agentadapter-trait)) and the Rust crates' APIs;
+- what the user's devices exchange ([§10](#10-sync-between-the-users-devices)): only Khairan reads it,
+  and two versions of it understand each other as said there;
 - the prompts, `agent/INSTRUCTIONS.md` and the playbooks, and the run files written for the agent
   (`runs/`). A copy of an instruction or playbook placed in the data folder
   ([`docs/files.md`](files.md)) replaces the built-in one as it is: after an update, copy the
@@ -114,7 +118,8 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
 
 - `ON DELETE CASCADE` foreign keys on every child table of `meetings`
   (`segments`, `speakers`, `notes`, `requests`, `reports`, `report_refs`, `decisions`,
-  `actions`, `report_versions`, `drafts`). `jobs.meeting_id` has no foreign key.
+  `actions`, `report_versions`, `drafts`, `report_translations`, `segment_translations`; this last one also on `segments`).
+  `jobs.meeting_id` has no foreign key.
 - Indexes: `segments(meeting_id, seq)`, `requests(meeting_id, created_at)`,
   `jobs(status, id)`, `actions(status)`, `meetings(started_at)`.
 - FTS5 `segments_fts` and `reports_fts` are external-content tables: they are kept up to date
@@ -151,6 +156,27 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   database. A core leaves those `running` jobs alone while the lock is held, and recovers them
   once it is free or the file is gone. The CLI claims no further job once another process owns
   a fresh heartbeat.
+- A `khairan` command that opens the database for writing does not convert it under an older
+  app: when the schema is older than its own and another process's heartbeat is live (recent, its
+  process still there), it writes nothing (no rename, no backup, no migration), says to quit
+  Khairan and open it again, and exits with code 1; `khairan doctor` gives that message as its
+  only line, a warning. Checked once, before opening: an app started between the check and the
+  migration is not held off. The app's own start and the read-only commands (`khairan mcp`,
+  `khairan listen`) are unchanged.
+- `runtime` key `capture`: the audio capture of a running Khairan, for `khairan doctor` outside
+  it: `{"pid", "state", "error", "helper"}`. `state` is `LiveState.sidecar` (`starting`,
+  `running`, `missing`, `error`), or `none` for a process that runs no helper (`khairan serve`,
+  `khairan daemon` without `--sidecar`), written only by the heartbeat owner; `error` is the
+  last error of the `error` state, `helper` the program run. A process with a helper writes it
+  whether or not it owns the heartbeat. Written when it changes, never on a timer (a failed write
+  is tried again at the next change or a minute later, and logged once), and left in
+  place on exit: it only counts while the heartbeat is fresh and `pid` is the heartbeat's owner,
+  or another process still alive that has a helper. The doctor of a process with a helper (the
+  app) reads its own live session instead. Elsewhere: app not running → information, not an
+  error; running without a record that counts (an older app) → unknown, a warning, never an
+  error. A helper missing from the disk is an error in every case: the recorded path of a
+  running app, otherwise `KHAIRAN_SIDECAR`, the recorded path, the doctor's own folder, the
+  install folders and the `PATH`.
 - `jobs.type = 'control'`: « arrête l'écoute » or « annule » asked from a process that does
   not own the heartbeat (`khairan ask`) while another one does. The request stays `queued`
   and the owner runs it (live session, agents' cancellation tokens). Not an AI job: it
@@ -187,6 +213,9 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   way (queued, or asked during the diarization) is kept when the meeting is made confidential, and
   written by the local AI. Everything that follows a summary (correlation, automatic export,
   project status, proposed speaker names) happens only once one is written.
+  A `diarize` job with `on_request: true` in its payload queues none, whatever the setting then
+  says: the window after that stop offered the summary with writing on request, so automatic
+  writing chosen there is for the next meetings.
 - **Window after a stop** (`report.ask_context_on_stop`, §4): when the user stops listening
   (`stop_meeting` from any window, the shortcut, the voice command), never on a shutdown, a quit
   or the recovery of a crash, and never for a confidential meeting, the core keeps the meeting's
@@ -287,13 +316,37 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   `ActionCheck.stale`) and offers to rerun them. The quota's backup agent never takes a job
   of a confidential or deleted note.
 - **What the local AI may run** is decided on the job's kind (`JobKind::runs_on_the_local_ai`):
-  `report` only. A run for another kind, or outside the queue, never reaches it, whatever the
+  `report`, `rewrite_memo`, `translate_report` and `translate_transcript`. A run for another kind, or outside the queue, never reaches it, whatever the
   settings or the run's tier.
+- **Summary translations** (`jobs.type = 'translate_report'`, payload `{"language": …}`, #1028):
+  queued only by `translate_report`, never on its own, one a meeting at a time; a background AI job.
+  Who writes it is decided when the job **runs**: for a confidential meeting or project, the local AI
+  only, never another agent nor the quota's backup, unless that backup is the local AI. A run by
+  another agent is stopped and its text dropped when the meeting becomes confidential (the job fails
+  and says to ask again); a translation already written stays. The agent gets the summary alone,
+  between data delimiters, without the transcript, notes, documents, tools or a session. A summary
+  too long for the local AI is cut on headings and translated part by part; one with a section it
+  cannot hold is refused, never cut in the middle. A failed or cancelled run leaves the previous
+  translation.
+- **Transcript translations** (`jobs.type = 'translate_transcript'`, payload `{"language": …}`, #1028,
+  D-026): queued only by `translate_transcript`, one a meeting at a time (a summary's translation may
+  run beside it); a background AI job. Who writes it, the refusals of confidential meetings and the
+  way a remote run is stopped are those of the summary's translation, decided again **before each
+  request**; a job that started on a remote agent and finds the meeting confidential fails. The agent
+  gets the text of the sentences alone, numbered from 1 in each request, between data delimiters:
+  never an aside, an echo, a name, a speaker or a time, no document, tool or session. A request holds
+  whole sentences, at most 12,000 bytes (6,000 for the local AI, less with a small model window). Each
+  answer is checked and saved at once ([Transcript translation answer](#transcript-translation-answer));
+  a sentence changed, hidden or deleted meanwhile is not saved, nor sent again by the same job.
+  Missing sentences are asked for once more, then the job fails. A cancellation, a failure or a
+  restart keeps what is saved; a new job sends only what is missing. The local AI waits between two
+  requests while a meeting is being listened to. A translation is deleted with its sentence, and by a
+  trigger when the sentence's `text` changes or it becomes an aside or an echo.
 - **Policy reads fail closed**: a project, or its `repo_ids`, `connectors` or `agent`, that cannot be
   read is an error, never "no restriction"; an agent run is refused when its meeting or its project
   is confidential or missing.
 - **Texts of another version**: `jobs.type` is one of `request | report | correlate | check_actions |
-  project_status | diarize | control | export`; a job of any other type is neither run nor listed (it
+  project_status | diarize | control | export | translate_report | translate_transcript`; a job of any other type is neither run nor listed (it
   is still recovered at startup, and deleted with its meeting). A `correlation` (of a meeting, a project
   or the saved settings) other than `off | on_demand | auto` reads as `on_demand`, and is refused when it
   is saved or imported (a project template drops it). A `check_status` other than `done | in_progress |
@@ -310,7 +363,7 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   after a request is `running` ends it. The payload of a question about a project also holds its
   `project_id`.
 - **Agent out of quota** (`AgentError::QuotaExhausted`, see §3): a `report`, `correlate`,
-  `check_actions` or `project_status` job does not fail. It goes back to `pending` with
+  `check_actions`, `project_status`, `translate_report` or `translate_transcript` job does not fail. It goes back to `pending` with
   `not_before` set just after the reset time the CLI gave (one minute later), or, without one, after
   15 min, 30 min, 1 h, then every 2 h; its `attempts` start over, `error` keeps the cause, and its
   payload holds `quota: {agent, tries, since}`. Its meeting stays `processing`; the user is told once
@@ -353,6 +406,8 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   reads the first lines from the bodies, as before the summaries were filled.
 - `runtime` key `old_app_dismissed` (`1`): « Ne plus demander » on the offer to move Sténo 1.x's
   app to the Trash (`dismiss_old_app`): `old_app_status` answers `null` from then on.
+- `runtime` key `device_sync` (JSON): what is turned on of the sync between the user's devices, on this
+  computer ([§10](#10-sync-between-the-users-devices)). Absent: nothing.
 - `runtime` key `settings_rev`: new random value on every settings save. A running core
   checks it every 5 s and reloads the settings (`steno://settings`) when another process
   (`khairan settings import`, `khairan init`, `khairan serve`) saved them. The app then applies them
@@ -406,7 +461,7 @@ Migrations after `001_init.sql` (the schema above):
 | `023_meeting_audio.sql` | `meeting_audio(meeting_id PRIMARY KEY REFERENCES meetings(id) ON DELETE CASCADE, file, mime, bytes NOT NULL DEFAULT 0, duration_s NOT NULL DEFAULT 0, cuts NOT NULL DEFAULT '[]', error, updated_at NOT NULL)`: kept meeting audio (D-004, §5 "Kept meeting audio"). A row exists while keeping is on for the meeting, which is never confidential (making a meeting confidential deletes its row); `file` (a name in the data folder's `audio/`), `mime`, `bytes` and `duration_s` are set once the mixed track is encoded; `cuts`: JSON `[[t0, t1], …]`, the spans of the recording (sentence clock, seconds) cut from the file (asides); `error`: why it could not be kept. "Delete everything" empties it. `segments.merged_from TEXT`: the share id of the `.khairan` file a merge added the sentence from (`NULL` for every other one): nobody recorded it on this computer, so the kept audio has nothing for it (`MeetingAudio.no_audio`). |
 | `024_meeting_extracts.sql` | Extracts of a meeting (#947). `extracts(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, t0 REAL, t1 REAL, title TEXT, share_id TEXT UNIQUE, created_at NOT NULL, updated_at NOT NULL)`, index `extracts(meeting_id)`: a passage of the transcript the user saved. `t0` / `t1`: its start and end on the transcript's timeline (the base of `segments.t0`; `NULL` when its sentences have no time); `title`: the user's one-line title or comment (`NULL`: none); `share_id`: the UUID of its own `.khairan` file, given at its first export. `extract_segments(extract_id REFERENCES extracts(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (extract_id, segment_id))`, index on `segment_id`: the sentences it points at (never copied: a retranscribed sentence or a renamed speaker shows in it). A sentence deleted from the transcript leaves the extract. When none of its sentences is left (a newer `.khairan` file of an imported meeting rewrote the transcript with new ids), it shows the sentences of `[t0 - 1 s, t1 + 1 s]` (start not before, end not after), and the import that rewrote the transcript points it at them again, in the same transaction. Aside sentences and echoes are never in an extract, however its sentences are found. Making the meeting confidential deletes its extracts (`db/privacy.rs`), and an extract of a confidential meeting is refused. `extracts_fts` (FTS5 on `extracts.title`, kept by triggers): found by the user's search only. "Delete everything" empties both tables. |
 | `025_segment_edits.sql` | `segments.original_text TEXT`: a sentence corrected by hand (#1025, `edit_segment`) keeps there the text it was transcribed with (`NULL`: never corrected, or restored). `segments.text` stays what everything reads (search and its full-text index, extracts, exports, `.khairan` files, the MCP server, a summary written again); the sentence's times, speaker and aside mark never change. The end-of-meeting re-transcription leaves a corrected sentence alone; a newer `.khairan` file of an imported meeting keeps the correction on a sentence the file still gives as it was transcribed (same `ts`, same text). |
-| `026_report_edits.sql` | A summary edited by hand (#1026, `edit_report`): `edited INTEGER NOT NULL DEFAULT 0` on `report_versions` and on `reports` (the current version). An edit is a new version, marked `edited = 1`, with the agent and correlation of the version it changes and the date of the edit; the same text adds nothing. `restore_report_version` adds a copy of an earlier version as the newest one, with its text, agent, date, correlation and `edited` mark. What everything reads is the current text: exports, the copy for chat and mail, the vault export, `.khairan` files, `khairan mcp`, a correlation and the project status. A `.khairan` file does not carry the mark. The decisions and actions are not changed by an edit (first step). |
+| `026_report_edits.sql` | A summary edited by hand (#1026, `edit_report`): `edited INTEGER NOT NULL DEFAULT 0` on `report_versions` and on `reports` (the current version). An edit is a new version, marked `edited = 1`, with the agent and correlation of the version it changes and the date of the edit; the same text adds nothing. `restore_report_version` adds a copy of an earlier version as the newest one, with its text, agent, date, correlation and `edited` mark. What everything reads is the current text: exports, the copy for chat and mail, the vault export, `.khairan` files, `khairan mcp`, a correlation and the project status. A `.khairan` file does not carry the mark. The decisions and actions are not changed by an edit: they are corrected on their own (`053`). |
 | `028_chapters.sql` | Chapters of a meeting's transcript and suggested extracts (#1030), written by the summary job with the summary, in the same transaction. `chapters(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, segment_id NOT NULL REFERENCES segments(id) ON DELETE CASCADE, title TEXT NOT NULL)`, indexes on `meeting_id` and `segment_id`: a topic the summary found, starting at a sentence (one chapter per sentence at most). `extract_suggestions(id INTEGER PRIMARY KEY, meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, title TEXT NOT NULL)`, index on `meeting_id`, and `extract_suggestion_segments(suggestion_id REFERENCES extract_suggestions(id) ON DELETE CASCADE, segment_id REFERENCES segments(id) ON DELETE CASCADE, PRIMARY KEY (suggestion_id, segment_id))`, index on `segment_id`: an extract suggested for a moment behind a decision or an action, which only becomes a row of `extracts` when the user keeps it (`keep_extract_suggestion`; dismissed, it is deleted). Both belong to the summary that wrote them: a summary written again (by the agent, or brought by a newer `.khairan` file) replaces them; editing the summary by hand, restoring an earlier version or a correlation keeps them. Only sentences of the meeting that are neither an aside nor an echo are saved, and what is read leaves out a sentence that became one. A deleted sentence takes its chapter with it and leaves the suggestions it was in; a transcript rewritten with new sentence ids (a newer `.khairan` file) brings the file's chapters, or none. A confidential meeting has no suggestion (none is saved for it, and making a meeting confidential deletes them) and only the chapters of a summary the local AI wrote (making a meeting confidential deletes its chapters). |
 | `029_meeting_tags.sql` | Tags on meetings (#1034): `meeting_tags(meeting_id NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, tag NOT NULL, tag_key NOT NULL, PRIMARY KEY (meeting_id, tag_key)) WITHOUT ROWID`, index `meeting_tags(tag_key)`. Free labels typed by the user (`set_meeting_tags`, `tag_meetings`), never proposed by an AI; `tag`: as shown, `tag_key`: its lowercase form, what tags are compared by (a meeting has a tag once whatever its case; a tag typed again takes the spelling it already has elsewhere). At most 30 tags of 40 characters on a meeting. A filter of the meetings list, the search and `khairan mcp` (`search_meetings`), written in the note-vault export's `tags` header and carried by `.khairan` files. A confidential meeting keeps its tags on the computer: like the meeting, they stay out of `khairan mcp`, exports and `.khairan` files. "Delete everything" empties it. |
 | `030_person_merges.sql` | A page per participant (#1035): `person_merges(name_key TEXT PRIMARY KEY, person_key TEXT NOT NULL, merged_at TEXT NOT NULL) WITHOUT ROWID`, index `person_merges(person_key)`. A person is a name found in a meeting that took place (not a planned one): a calendar or typed participant (`meeting_participants`), a named speaker (`speakers.display_name`), or an action owner (`actions.owner`, read as its speaker's name when it is a speaker label of its meeting, left out when that label has no name; « Moi », « Eux », « Salle », « Eux-N » are never people). Names are compared by their key: lowercase, without accents, punctuation as spaces (`text::normalize`). A row says the spelling `name_key` was merged by hand into the person `person_key` (`merge_people`), which is never itself merged into someone else; `separate_person` deletes it. Nothing else is stored: the page is built from the meetings each time it is opened. Read by the app only: never by `khairan mcp`, the exports or `.khairan` files. "Delete everything" empties it. |
@@ -427,8 +482,25 @@ Migrations after `001_init.sql` (the schema above):
 | `045_memo_trash.sql` | 30-day trash for deleted notes (#1169, D-018): `memos.deleted_at TEXT` (`NULL` for active notes, RFC 3339 when trashed); partial index `memos_deleted(unixepoch(deleted_at), id) WHERE deleted_at IS NOT NULL` for trash listing and 30-day maintenance purge; active-note list indexes (`memos_updated`, `memos_project_updated`, `memos_created`, `memos_project_created`, `memos_title_order`, `memos_project_title`, `memos_pinned`, `memos_project_pinned`) narrowed to `WHERE deleted_at IS NULL` so lists keep their budgets with thousands of trashed notes. A database opened read-only before this migration treats every note as active. |
 | `046_memo_folders.sql` | Nested note folders (#1221): `memo_folders(id INTEGER PRIMARY KEY AUTOINCREMENT, parent_id INTEGER REFERENCES memo_folders(id) ON DELETE CASCADE, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, name TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL)` with indexes `memo_folders_parent(parent_id, position)` and `memo_folders_project(project_id)`; `memos.folder_id INTEGER REFERENCES memo_folders(id) ON DELETE SET NULL` with the partial indexes `memos_folder(folder_id) WHERE folder_id IS NOT NULL` (a folder's notes, trashed ones included) and `memos_place(project_id, folder_id, deleted_at) WHERE deleted_at IS NULL` (the tree's counts, one covering walk). Invariants kept by the core: a folder's `project_id` is its parent's, a note's folder is one of its project's (a note whose project changes leaves its folder; a folder moved to another project takes its sub-folders and notes, trashed ones included). A folder has **no confidentiality of its own**: its notes follow their project's rules, and moving never makes a note public. Deleting a folder trashes its notes and removes its sub-folders (`ON DELETE CASCADE`); a trashed note then has no folder, and is restored at its project's root. A project's deletion leaves its folders at the root of « No project » with its notes (`ON DELETE SET NULL` on both); a merge moves them to the project merged into. "Delete everything" empties the table. A database opened read-only before this migration (`khairan mcp`) reads every note without a folder. |
 | `047_memo_sync.sql` | Notes kept in step with a folder on disk (two-way sync, #1245). `memos.uid TEXT` with the unique partial index `memos_uid(uid) WHERE uid IS NOT NULL`: a random UUID v4 given to a note when it first enters a link, or adopted from a file's `khairan_id`, never the integer id (two computers syncing the same folder never mistake one note for another). `memo_sync_links(id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE, folder_id INTEGER REFERENCES memo_folders(id) ON DELETE CASCADE, dir TEXT NOT NULL UNIQUE, state TEXT NOT NULL DEFAULT 'syncing', pending_deletions INTEGER NOT NULL DEFAULT 0, last_sync_at TEXT, last_error TEXT, file_errors TEXT NOT NULL DEFAULT '[]', created_at TEXT NOT NULL, CHECK ((project_id IS NULL) <> (folder_id IS NULL)))` with the unique partial indexes `memo_sync_links_project(project_id)` and `memo_sync_links_folder(folder_id)`: a project root or a note folder linked to the canonical absolute path `dir` (exactly one of them; each, and each `dir`, linked once); `state`: `syncing`, `active`, `paused_confidential`, `paused_deletions` or `missing`; `pending_deletions`: files gone that wait for the user; `file_errors`: JSON `[{path, error}]` of the last pass, at most 20. `memo_sync_files(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, link_id INTEGER NOT NULL REFERENCES memo_sync_links(id) ON DELETE CASCADE, rel_path TEXT, disk_sha256 TEXT, disk_size INTEGER, disk_mtime_ns INTEGER, note_sha256 TEXT, synced_revision INTEGER NOT NULL, synced_title TEXT NOT NULL, title_key INTEGER NOT NULL DEFAULT 0, extra_front_matter TEXT NOT NULL DEFAULT '', refs TEXT NOT NULL DEFAULT '[]', conflict_at TEXT, synced_at TEXT NOT NULL)` with the unique partial index `memo_sync_files_path(link_id, rel_path) WHERE rel_path IS NOT NULL` and `memo_sync_files_link(link_id)`: one row per synced note, what its file (`rel_path`, POSIX, relative to `dir`; `NULL`: no file, a confidential note withheld) and the note held at the last sync: the file's SHA-256, size and modification time, the SHA-256 of the file Khairan rendered for the note, the note's revision and title, whether the file had a `title:` key, its front-matter lines Khairan does not own (verbatim, never searched nor sent to an AI), the `steno:` addresses of the body last written (a reference coming back from disk is kept only if it is one of them), and when a conflict copy was made. Written by the core only; read by the app only (never by `khairan mcp`). Deleting a project, a linked folder or a note drops its link or its row and leaves the files on disk. "Delete everything" empties both tables. |
+| `048_memo_wikilinks.sql` | The wikilinks (`[[Name]]`) of each note's body (#1276): `memo_wikilinks(memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, stem TEXT NOT NULL, typed TEXT NOT NULL, PRIMARY KEY (memo_id, target)) WITHOUT ROWID` and the index `memo_wikilinks_stem(stem, target)`: one row per distinct name, `target` as names are compared (NFC, lowercase, without `.md`), `stem` its last part, `typed` the text between the brackets of the first one. Derived from the body and written with it, for every note; no note id is stored: which note a name means is looked up in the linked folder when it is asked for ([§9 Linked note folders](#linked-note-folders)). Never read for confidentiality. Filled once for existing notes at the first opening (`runtime` key `memo_wikilinks_indexed`) |
+| `049_wikilink_renames.sql` | The wikilinks a rename in Khairan left behind (#1279): `memo_wikilink_renames(citer_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, link_id INTEGER REFERENCES memo_sync_links(id) ON DELETE CASCADE, renamed_at TEXT NOT NULL, asked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (citer_id, target)) WITHOUT ROWID` and the indexes `memo_wikilink_renames_link(link_id, asked)` and `memo_wikilink_renames_memo(memo_id)`: the note `citer_id` names the note `memo_id` by `target`, the name its file had (as `memo_wikilinks.target`). A name in a note stays the note's it meant first, whoever takes that name afterwards. A row lives until the new name is written, the name leaves the citing note, or the user chooses to leave it; `asked`: it waits for that choice. `memo_sync_files.named_at INTEGER`: when Khairan gave the file its present name (Unix seconds), `NULL` for a name that came from the disk or from before |
+| `050_memo_embeds.sql` | The files each note's body embeds by their path (#1277): `memo_embeds(memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, file_id INTEGER REFERENCES memo_files(id) ON DELETE SET NULL, made INTEGER NOT NULL DEFAULT 0, path TEXT, size INTEGER, mtime_ns INTEGER, error TEXT, PRIMARY KEY (memo_id, target)) WITHOUT ROWID` and the partial index `memo_embeds_file(file_id)`. Derived from the body and kept with every body write, one row per path as typed (`target`); filled once for the notes already there (`runtime` key `memo_embeds_indexed`). `file_id`: the note's attachment it means; `made`: the sync made that attachment; `path`, `size`, `mtime_ns`: the file of the linked folder last read for it, not read again while they stay the same; `error`: why it was refused |
+| `051_memo_sync_attachments.sql` | The copies a linked folder holds of the files attached in Khairan (#1277): `memo_sync_attachments(link_id INTEGER NOT NULL REFERENCES memo_sync_links(id) ON DELETE CASCADE, memo_id INTEGER NOT NULL, file_id INTEGER NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, written INTEGER NOT NULL, made INTEGER NOT NULL DEFAULT 0, error TEXT, PRIMARY KEY (link_id, memo_id, file_id)) WITHOUT ROWID`. `memo_id` and `file_id` have no foreign key: the row outlives them until the copy is removed. `path`: relative to the folder; `sha256`, `size`, `mtime_ns`: the copy as last written or read; `written`: Khairan wrote it (`0`: the folder held it already, it is never removed); `made`: the sync made the attachment, from a change of the copy; `error`: why its new content was refused |
+| `052_memo_versions.sql` | The earlier texts of a note (#1168, D-020): `memo_versions(id INTEGER PRIMARY KEY, memo_id INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE, saved_at TEXT NOT NULL, written_at TEXT NOT NULL, reason TEXT NOT NULL, chars INTEGER NOT NULL, body BLOB NOT NULL)`, indexes `memo_versions_memo(memo_id, id)` and `memo_versions_saved(unixepoch(saved_at))`. A row is the body a save replaced (the text only: neither the title, the tags nor the project), UTF-8 compressed with zlib; `saved_at`: when it was replaced; `written_at`: the note's `updated_at` then; `reason`: what replaced it. Written in the transaction of the save, by `db::memo_versions::keep_replaced` only. **When**: `ai`, `restore` and `conflict` always; `edit` (typing, dictation) when the newest version, or without one the note's creation, is 10 minutes old or more, or when the save drops a block (500 bytes, or at least 100 that are half of the text) and the newest version is a minute old or more; `sync` (the note's file changed in its linked folder) and `device` (the note changed on another device of the user, §10) as `edit`, and always when the newest version is not of the same reason; `device` always too when each device had changed the text without the other, or this one was put back to an older copy. Never for a blank text, for the text of the newest version, nor for a change the user did not make to that note (links following a rename, addresses of attachments). **Trimming**: 50 versions a note and 90 days (`saved_at`), at each new version, and by age in the daily maintenance (which does not replace the backups). A save reads no version but the date and the reason of the newest. They follow the note: hidden while it is in the trash, back with it, deleted with it and by « Tout supprimer »; no list, search, export, copy of a note, linked folder, company server or `khairan mcp` reads them |
+| `053_corrections.sql` | Decisions and actions corrected by hand (#1290, `update_action`, `update_decision`, `remove_action`). `decisions.summary_text`, `actions.summary_text`: the summary's own wording once the text was changed (`NULL`: not corrected). `actions.summary_owner` with `actions.owner_edited INTEGER NOT NULL DEFAULT 0`: the same for the owner (the summary may have given none). `actions.due_edited_at TEXT`: when the due date was set by hand. Table `removed_actions` (the action's columns, its id as primary key, `meeting_id` with `ON DELETE CASCADE`, `segments` as a JSON array of its sentences' ids, `removed_at`): actions removed by the user, apart from `actions` so that no list, count, search, export, `.khairan` file, prompt or `khairan mcp` can show one. A summary written again (and a newer `.khairan` file of an imported meeting) matches a corrected row by the summary's own wording and owner as well as the corrected ones, keeps every corrected field and writes the others, keeps a corrected row it leaves out, and leaves out an action matching a removed one (the same words whoever it is now given to, or a close wording for an owner that may be the same person; a different number, such as another ticket, is another action). A decision is matched on normalized text; a corrected one also on a close wording. A due date set by hand is moved by another meeting's summary (`continues`) only when that meeting started after it was set. Read outside the summary editor (below), a summary's « Décisions » and « Actions » sections are written from the rows once one was corrected or removed. |
+| `054_meeting_trash.sql` | 30-day trash for meetings (#1258, D-022): `meetings.deleted_at TEXT` (`NULL` outside the trash, RFC 3339 when trashed) with the partial index `meetings_trashed(id) WHERE deleted_at IS NOT NULL`; the views `live_meetings`, `live_decisions` (a decision replaced in a trashed meeting reads as not replaced) and `live_<table>` for every other table holding a `meeting_id` but `jobs`, which leave the trashed meetings out and through which [every read goes](#meetings-trash); triggers `jobs_not_for_trashed` and `requests_not_for_trashed` refuse to queue anything for a trashed meeting. A database opened read-only before this migration reads every meeting (temporary views). |
+| `055_note_templates.sql` | Note templates (#1172): `note_templates(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, confidential INTEGER NOT NULL DEFAULT 0, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, tags TEXT NOT NULL DEFAULT '[]', body TEXT NOT NULL)`: a text to start a note from, saved from a note (`name_key`: the name in lower case; `tags`: a JSON array). A table of their own, never notes: no list of notes, search, « Récents », link menu, export, `.khairan` file, project template, linked folder or `khairan mcp` reads them, none is ever given to an AI, an agent or a server, and they **stay on this computer**: not in the settings export, not in the sync between devices. `confidential`: whether the note was confidential when saved, by itself, its project or what it cites; set for good, as a note's, when the template's project is made confidential, or when a merge moves the template into a confidential one (triggers `note_templates_of_a_confidential_project` and `note_templates_into_a_confidential_project`). A project's merge moves its templates to the project merged into. Deleting a template marks the backups outdated; replacing its text does not, as for a note's. A template carries no attached file. The lists read every column but `body`, which is last. Deleting or trashing the note does not touch the templates made from it; deleting a project clears `project_id`; "Delete everything" empties the table. |
+| `056_note_of_the_day.sql` | The note of the day (#1178): `memos.day TEXT`, the local date (`YYYY-MM-DD`) a note is the note of, `NULL` for every other note, with the partial unique index `memos_day(day) WHERE day IS NOT NULL AND deleted_at IS NULL` (one per day outside the trash). Such a note is an ordinary note in everything else: search, tags, project, confidentiality, history, exports, `khairan mcp`, linked folders. Only `add_day_note_line` sets `day`; a copy, a template, an import or a synced copy is an ordinary note (**the day is not synced between devices in this version**). A new day note clears the `day` of the same day's notes in the trash, which come back ordinary when restored. A database opened read-only before this migration reads no `day` anywhere. |
+| `057_report_translations.sql` | A meeting's summary written in another language (#1028, D-024): `report_translations(meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, language TEXT NOT NULL, markdown TEXT NOT NULL, source_hash TEXT NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (meeting_id, language))` and its view `live_report_translations`. One translation a language, replaced once a newer one is written. `source_hash`: SHA-256 (lowercase hexadecimal) of the text translated, the current summary as read outside its editor; a translation is out of date while it differs. `agent`: the agent that wrote it (`local` for the local AI). Never read by search, a prompt, an export on its own, a `.khairan` file or `khairan mcp`, and not synced between devices. Deleted with its meeting and by "Delete everything"; hidden while the meeting is in the trash. |
+| `058_note_points.sql` | Points to raise (#1098): `notes.point_state TEXT` (`covered`, `not_covered` or `unverified`), `notes.point_by TEXT` (`summary` or `user`), `notes.point_at_s REAL` (the passage a summary found) and `notes.carried_to TEXT` (the planned meeting a point was carried over to; index `idx_notes_carried_to`; a meeting id a line names is never given again). A **point** is not stored as such: it is a line prepared before the meeting (`Note::is_before`), not private, not a mark, that is a task item with some text (`points::of`); a ticked box means covered. The lines right under it that are indented deeper, prepared before the meeting and neither private nor marks, are its **details**, and so are the later lines of a row stored on several; a nested check box is a point of its own. These columns travel nowhere: no export, `.khairan` file, merge, server or `khairan mcp` reads them. |
+| `059_device_sync.sql` | Sync between the user's own devices (#1180, D-023, [§10](#10-sync-between-the-users-devices)); every table is empty until the sync is turned on, which nothing in the interface does yet. `memo_folders.uid TEXT` (`NULL`: not named yet; unique index `memo_folders_uid`): the folder's name on every device, as `memos.uid`; `memo_folders.updated_at TEXT` (`NULL`: never): when the user last renamed or moved it; `memo_folders.private INTEGER NOT NULL DEFAULT 0` (partial index `memo_folders_private`): it left a confidential project, and is told to no device until the user puts there something that is not confidential; the migration sets it on the folders that left one before and hold nothing but confidential notes. `memo_sync_gone`: the row of `memo_sync_files` of a note another device deleted for good, by the note's id and `uid`, until its file is gone too or the note is back. `sync_state` (one row while the sync is on): the group, this device's id, the `epoch` and the last number of its numbering, the greatest clock given or seen, the format `level` of the version that last read the others, `mode` (`joining`: the group is read for the first time; `matching`: it was just read whole; `restored`: the database is an older copy), `held` (deletions wait for the user's answer), `writer` (what gives the values written here: the device, until its database turns out to be an older copy), `former` (the writer before it) and `since` (from when `writer` writes, in milliseconds), `told_at` (all that was written here before that instant, in milliseconds, was told to another device), `file` (the file the database was in when it was last opened; `copy` in a copy Khairan made). `sync_objects`: each exchanged object by `kind` and `uid`, its row here (`local_id`, kept once it is gone, `here`), whether its deletion is still to be announced (`gone`) or done (`dying`), whether a value waits for something (`pending`), its number `seq`, its `state` (JSON: the stamp and the SHA-256 of each value, never the value unless the tables hold another one). `sync_items`: the uids of the parts a link or a value names (attachment, project document, action, decision, extract), kept once the part is gone. `sync_dirty`: the rows written since they were last read, when each was last written (`at`), when it was made (`made`, `0`: before the sync was turned on) and whether it is still to be read for the first time (`before`), filled by `TEMP` triggers that only exist while the sync is on. `sync_waits`: what an object waits for (a project or a folder not here yet, the target of a link in a note, the content of an attachment). `sync_devices`: the devices of the group with their public keys. `sync_peers`: how far each one was read, how far it was told this one (`told`), and how the last exchange went. |
+| `060_device_sync_space.sql` | What the database remembers of the online space of that sync ([§10](#the-online-space)); empty until the user picks one. `sync_space_own`: the files this device has there, by their number (`written`), noted before each is there, with the start of the name of their numbering (`epoch`), `lost` (1: there, and unknown to this database: it is an older copy of the one that wrote it, and reads it) and `seen` (when it was last there, in seconds since 1970; `NULL`: it may never have been); forgotten a month after it went. `sync_space_read`: how far the files of each other device were read (`epoch`, `next`), and `after`, the number of the file the device that let this one in must have there before it is read. `sync_space_unnamed`: the contents of attachments nothing names any more, and since when. |
+| `061_device_sync_meetings.sql` | The [meetings](#meetings) in that sync. `sync_dirty.follows TEXT`: of a meeting, the stamp of the change made on another device that all that was written to it only follows from (the lock of its project, for one); `NULL`: the user of this device wrote to it. `sync_dirty.fell_out INTEGER NOT NULL DEFAULT 0`: of a folder, a note or a meeting, `1` when it is where it is because the folder or the project it was in was deleted, the user having moved it nowhere since. `sync_objects.own TEXT`: what this device read, for itself alone, of an object the others are not to hear of (it always was confidential, or in the trash), as `state`, which says nothing then; `NULL`: nothing. `sync_state.taken_back INTEGER NOT NULL DEFAULT 0`: how far the numbering of this device went when something was last taken out of an object that is still there (a sentence deleted, for one): what it wrote in the online space before says too much. The state of a meeting (`sync_objects.state`) also holds the sentences it exchanged (each number with 8 digits of a SHA-256) and what arrived while it was not finished here; `sync_items` also names the lines of its notepad and its documents. |
+| `062_device_sync_asks.sql` | [Summaries asked of a computer](#summaries-asked-of-a-computer) by that sync, both empty lists until one is asked for. `sync_devices.asks TEXT` (JSON): those the device asks for. `sync_devices.answers TEXT` (JSON): what became, on that device, of those the others ask it for. |
+| `063_device_sync_level.sql` | The versions of the devices of that sync ([between versions](#between-versions)): `sync_devices.level INTEGER`, the level each says its version has; `NULL`: not said yet. |
+| `064_segment_translations.sql` | A meeting's transcript written in another language (#1028, D-026): `segment_translations(segment_id INTEGER NOT NULL REFERENCES segments(id) ON DELETE CASCADE, meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, language TEXT NOT NULL, text TEXT NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (segment_id, language))`, its index on `(meeting_id, language)`, its view `live_segment_translations` and the trigger `segment_translations_stale`, which removes a sentence's translations when its `text` changes or when it becomes `private` or `is_echo`, whoever writes `segments`. Never read by search, a prompt, an export on its own, a `.khairan` file or `khairan mcp`, and not synced between devices. Deleted with its sentence, its meeting and by "Delete everything"; hidden while the meeting is in the trash |
 
-The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`.
+The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
 ---
 
@@ -459,6 +531,7 @@ it. How the core reads the sidecar's lines and log
 {"type":"teams_call","active":true,"title":"Daily CYGNE"}
 {"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.9,"channel":"me","text":"Sténo, cherche…","private":false}
 {"type":"hotkey","id":"aside","state":"pressed"}
+{"type":"aside","on":true,"t":668.2}
 {"type":"level","me":-32.5,"them":-24.1}
 {"type":"devices","inputs":[{"id":"BuiltInMicrophoneDevice","name":"Micro du MacBook Pro","default":true,"transport":"builtin"}],"outputs":[{"id":"AirPodsUID","name":"AirPods Pro","default":true,"transport":"bluetooth"}]}
 {"type":"state","state":"listening"}
@@ -499,8 +572,34 @@ it. How the core reads the sidecar's lines and log
   the internal `CoreEvent::Hotkey` (never sent to the UI), which the app answers with the same
   action as the global shortcut plugin. When the sidecar sends `ready` again or exits, the core
   emits `released` for any shortcut still held, so that the aside never stays on.
+- `aside`: the aside started (`on: true`) or ended (`on: false`) in the running capture, at `t`
+  seconds since `start` (same clock as `t0`). Sent when it changes only, and not for an aside still
+  on when the capture stops. The core adds its offset and notes it in
+  [the recording's journal](#the-recordings-journal). An older core ignores the event; with an older
+  sidecar, which sends none, only the private sentences are left out of the kept audio. A sidecar
+  restarted during an aside is sent `aside` again after `start`.
 - `teams_call`: **former format**, still accepted by the core; same as
   `{"type":"call","app":"teams",…}`.
+#### The recording's journal
+
+`journal.jsonl`, in a meeting's audio folder next to its recording: what the sound does not say by
+itself. **The computer and the phone app write the same file.** One JSON object a line, each written
+as it happens, with a line break before and after it:
+
+```jsonl
+{"at":0.0,"opened":"2026-11-26T10:30:00+01:00"}
+{"at":668.2,"aside":true}
+{"at":676.8,"aside":false}
+```
+
+- `at`: seconds of the recording, over the whole meeting (the offset of a resumed or restarted
+  capture already added).
+- `opened`: a part of the recording starts, at this time of day (RFC 3339).
+- `aside`: an aside starts (`true`) or ends (`false`). The writer notes the end **0.6 s later** than
+  it happened: sound said just before may still have been on its way.
+- A reader passes over a line it cannot read (cut by a crash, where the recording stops too) or
+  does not know. An aside with no end lasts until the next `opened`, or to the end of the recording.
+
 - `devices`: available microphones (`inputs`) and outputs (`outputs`). `id` = Core Audio UID
   (stable from one plug-in to the next), `default` = the system's default device,
   `transport` = `builtin | usb | bluetooth | virtual | aggregate | other`. Sent after `ready`,
@@ -642,7 +741,16 @@ it. How the core reads the sidecar's lines and log
   they are deleted (`privacy.audio_retention_days`). When the user keeps the meeting's audio
   (D-004), the core mixes them into one track first (§5, "Kept meeting audio").
 - `diarize`: the sidecar reads `them.wav` and answers with `diarization` (or `error`).
-  The core then gives `Eux-1`, `Eux-2`… to the `them` segments by overlap.
+  The core then gives `Eux-1`, `Eux-2`… to the `them` segments by overlap (in person, to those of
+  `me`, read from `me.wav`), by "Speaker labels of the diarization" below. It writes nothing when
+  the meeting holds fewer than two voices.
+- **Speaker labels of the diarization**: each voice takes the `Eux-N` its sentences already have
+  most often, so a name stays with its voice; a voice tied to none is numbered after the highest
+  `Eux-N` of the meeting and has no name. Sentences from before `recorded-from` have no sound: they
+  keep their label, and count among the meeting's voices. After a resume, where one voice may have a
+  label in each part, a label the user named comes first, then the one of the earlier part (up to
+  the number in `speakers-before-resume`, in the meeting's audio folder, written at the first
+  resume), then the number of sentences; two labels that both have a name are never merged.
 - `retranscribe` (end of meeting, before diarization, if `audio.final_transcription` ≠ `off`):
   each sentence is transcribed again from `me.wav` / `them.wav`, in a set language. The model is
   Canary 1B v2 on macOS and Canary 180M Flash (`fr`, `en`, `es`, `de`) on Linux.
@@ -657,7 +765,21 @@ it. How the core reads the sidecar's lines and log
   The core **never** infers a start from it: it updates `LiveState.call` and, if
   `audio.auto_detect_calls`, sends a notification (« Appel Slack détecté… », "Slack call
   detected…").
-- The end of the call (`call` with `active: false`) does not stop listening.
+- The end of the call (`call` with `active: false`) does not stop listening. When the meeting
+  was started from that call (`Meeting.call_app`, not in person), `audio.call_end_notice` is on
+  and listening is not paused, the core gives **one** notice per call, once the call has stayed
+  over for 30 s (a dropped connection or a change of room that comes back within it cancels it):
+  a notification « L’appel est terminé. Khairan écoute toujours. » (title; the meeting's title as
+  body) with a « Arrêter l’écoute » button on macOS, and `LiveState.call_ended` until the user
+  stops listening, closes the message (`dismiss_call_end_notice`), the call comes back or the
+  meeting ends. While listening is paused the message is hidden (`call_ended` false) and is shown
+  again on resume if the user did not close it, with no second notice. Turning the setting off
+  removes the message; turned on again for the same call, it gives no new notice. The
+  notification's button stops listening only while its notice is the current one
+  (`CoreEvent::CallEndNotify` carries its number): when it does not stop (a late click, or a
+  failure), Khairan opens on the Live screen instead. A click on the body opens the Live screen;
+  a click on the button of an ordinary notification opens its route. The decision is pure
+  (`live/call_end.rs`), tested on a controlled clock. #1291.
 
 #### Recording import (`transcribe_file`)
 
@@ -985,7 +1107,7 @@ Structure (default values):
     "live_tool_budget": 15,
     "live_context_seconds": 120,
     "quota_backup": "",
-    "local_model": "",           // local model (catalogue id) used by the agent "local"; "" = the catalogue's default
+    "local_model": "",           // local model (catalogue id) used by the agent "local"; "" = none chosen (see below)
     "use_skills": true           // let the agent use the user's skills during searches (Claude Code: `Skill` tool, still read-only)
   },
   "voice": {
@@ -1008,6 +1130,7 @@ Structure (default values):
   },
   "audio": {
     "auto_detect_calls": true,
+    "call_end_notice": true,
     "input_device": null,
     "input_device_name": null,
     "call_apps": [
@@ -1046,6 +1169,7 @@ Structure (default values):
               "ask_context_on_stop": true,       // after a stop by the user: window with context, documents, format
               "auto_summary": false,             // write the summary on its own after the meeting
               "context_delay_s": 60,             // with auto_summary: delay before writing (0 = immediate)
+              "summary_choice_made": false,      // the user said how summaries are written: the window after a stop asks no more
               "templates": [ { "id": "perso-note-comex", "name": "Note COMEX", "instructions": "…" } ] },
   "updates": { "check": true,           // check for new versions (at start, then every 6 h)
                "auto_install": false }  // install automatically outside meetings (manual restart)
@@ -1064,7 +1188,8 @@ Structure (default values):
   agents do not lift this. With a cloud agent for `search` and `quick`, nothing is unavailable;
   the project status is then written by the `search` agent when the summaries are local.
   `agent.local_model`: id of an entry of the catalogue `agent/local-models.json` (`""` = its
-  default; an id it no longer offers is reset on save). The catalogue is data (version 1: id,
+  default when downloaded, else the model recommended for this computer; an id it no longer
+  offers is reset on save). The catalogue is data (version 1: id,
   name, size class, file, https URL, SHA-256, size, license, author, languages, parameters,
   memory needed, context size, measured quality); an `agent/local-models.json` in the data
   folder replaces it. Models are downloaded on demand into `<data>/models/llm/`, never at install.
@@ -1080,6 +1205,10 @@ Structure (default values):
   (§1). Settings saved before it existed are upgraded once, when the core opens the database:
   with `context_delay_s` at the former default (60, or absent), `auto_summary = false` and
   `ask_context_on_stop = true`; with any other delay, `auto_summary = true` and the rest is kept.
+- `report.summary_choice_made` (default `false`): until it is `true`, the window after a stop asks
+  whether summaries are written automatically (not while `auto_summary` is on, nor when the
+  summary's agent is not installed). The window and Settings → Summaries set it. It is the user's
+  own: left out of team files.
 - `voice.feedback`: `none | system | headset`. `voice.feedback_device`: UID of the output where
   the cue plays (`null` = default output; `headset` with no device chosen = the default output if
   it is a headset, otherwise nothing).
@@ -1087,6 +1216,9 @@ Structure (default values):
   microphone); `audio.input_device_name`: its name when it was chosen (shown if it is unplugged).
 - `audio.auto_detect_calls` (former name accepted: `auto_detect_teams`): offer (notification)
   to start listening when a call starts in a watched app.
+- `audio.call_end_notice` (default `true`; absent from older files, which then get it on): tell
+  the user, once per call, that the call the meeting started from has ended while listening goes
+  on (§2, `call`). Never for an in-person meeting.
 - `audio.call_apps`: watched video-call apps. The user can add some (free lowercase id, name,
   bundle prefixes). Platform-specific defaults: on Linux, executable names and Flatpak ids
   (`teams-for-linux`, `slack`, `com.slack.Slack`, `zoom`, `us.zoom.Zoom`, `webex`, `discord`,
@@ -1192,7 +1324,7 @@ Structure (default values):
   `audio.input_device_name`, `audio.shortcuts`, `audio.island`, `voice.feedback_device`,
   `privacy.auto_export_dir`, `privacy.auto_export_vault`, `privacy.auto_export_wikilinks`,
   `privacy.confidential_local_summary`, `privacy.keep_meeting_audio`, `agent.custom_command`,
-  `agent.quota_backup` and `agent.local_model` (`PERSONAL_FIELDS` in
+  `report.summary_choice_made`, `agent.quota_backup` and `agent.local_model` (`PERSONAL_FIELDS` in
   `settings/team.rs`). Every other field is exported, `profile.team`, `profile.jira_key_pattern`,
   `profile.language` and `privacy.consent_message` included: a team shares its interface language
   and the wording of its consent message (write it without a personal name).
@@ -1295,17 +1427,18 @@ as the main engine, `ask` with a question, `ask_history`, `correlate`, `check_pr
 `refresh_project_status`, `prepare_questions`, `prepare_apply` and `template_from_example` are
 refused, whatever calls them: app, menu bar panel, CLI, HTTP backend) or `PasswordRequired` (a
 `.khairan` file protected by a password, read without one: `inspect_meeting_file`,
-`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, and an archive of `.khairan` files holding a protected file: `inspect_archive`, `import_archive`) or `MemoConflict` (`update_memo` with a `baseRevision` the note has moved past); the HTTP backend (§7) answers a status from it.
+`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, and an archive of `.khairan` files holding a protected file: `inspect_archive`, `import_archive`) or `MemoConflict` (`update_memo` with a `baseRevision` the note has moved past) or `SpaceOfOthers` (`device_sync_set_space` given a folder that devices this computer is not linked to use); the HTTP backend (§7) answers a status from it.
 The failures the interface tells apart carry a stable **code**, which it matches instead of the
-text: `password_required` (`ApiError::code`), and `memo_conflict` (`ApiError::MemoConflict`: `update_memo`
-made on an older revision of the note than the stored one, #1152). The app's `inspect_meeting_file`,
-`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, `inspect_archive`, `import_archive` and `update_memo` reject with `{ message: string, code: string | null }`
+text: `password_required` (`ApiError::code`), `memo_conflict` (`ApiError::MemoConflict`: `update_memo`
+made on an older revision of the note than the stored one, #1152), and `space_of_others` (`ApiError::SpaceOfOthers`: the
+interface then asks for the code of one of those devices). The app's `inspect_meeting_file`,
+`import_meeting_file`, `merge_meeting_file`, `import_project_file`, `open_meeting_file`, `inspect_archive`, `import_archive`, `update_memo` and `device_sync_set_space` reject with `{ message: string, code: string | null }`
 instead of a string, the HTTP backend adds `"code"` to its error body, and the interface reads
 both into an `ApiError` (`app/ui/src/lib/errors.ts`).
 
 In the app, commands that edit settings, meetings (title, notes, speakers, segments, context,
 participants, confidentiality, report), actions, repositories or connectors, delete data (and the
-previews of a bulk deletion), install an update, write a file, export, import or merge a `.khairan` file (or an archive of them) or request a permission only answer the main window
+previews of a bulk deletion), install an update, write a file, export, import or merge a `.khairan` file (or an archive of them), sync the user's devices (every `device_sync_…` command, `device_sync_status` included) or request a permission only answer the main window
 (`main_window_only` in `app/src-tauri/src/commands/mod.rs`). The other windows may only call the
 commands listed for them in `app/src-tauri/src/window_commands.rs`, checked before any command
 runs: any other command, a new one included, is refused. The menu bar panel calls `live_state`,
@@ -1333,6 +1466,7 @@ type Meeting = { id: string; title: string | null; title_source: string | null;
   project_id: number | null /* project of the meeting (at most one) */ };
 type MeetingSummary = Meeting & { correlated: boolean; open_actions: number;
   segment_count: number; snippet: string | null;
+  summary_missing?: boolean /* `done`, without a summary, none queued, running or waiting for the diarization, and none that failed (#1292); absent otherwise */;
   tags?: string[] /* the user's tags (#1034), in reading order (case, accents and punctuation aside); absent when none */ };
 // A tag used on meetings and on notes, with how many meetings and how many notes have it (`list_tags`).
 type TagCount = { tag: string; meetings: number; memos: number };
@@ -1342,6 +1476,11 @@ type TagCount = { tag: string; meetings: number; memos: number };
 // tags (`037`); `update_memo` refuses a change made on another one (`baseRevision`).
 // Waiting AI rewrite proposal for a note (`memo_rewrites`, #1084).
 type MemoRewrite = { body: string; base_revision: number; agent: string; created_at: string };
+// Earlier texts of a note (`memo_versions`, `052`, #1168). `reason`: what replaced the text; `written_at`: when it was
+// last written (the date to show); `saved_at`: when it was replaced; `chars`: its length in characters.
+type MemoVersionReason = 'edit' | 'ai' | 'restore' | 'conflict' | 'sync' | 'device';
+type MemoVersion = { id: number; saved_at: string; written_at: string; reason: MemoVersionReason; chars: number };
+type MemoVersionText = MemoVersion & { body: string };
 // Waiting remote agent assist proposal for a public note (`memo_assists`, #1101, D-017).
 type MemoAssistAction = 'fix' | 'clarify' | 'shorten' | 'expand' | 'translate' | 'structure' | 'link' | 'extract_actions';
 type AssistLinkSuggestion = { quote: string; kind: LinkKind; target: string; title: string };
@@ -1363,11 +1502,13 @@ type MemoSort = 'updated' | 'created' | 'title';
 // `after` keeps the notes after that one in the chosen `sort` order (`updated` default, `created`, `title`; keyset
 // paging); `pinsFirst` returns the first 200 matching pinned notes on the first page (`MemoPage.pinned`, in pin
 // order: `unixepoch(pinned_at)`, then id) and excludes them from `MemoPage.memos` on every page; notes pinned after
-// those 200 stay in `MemoPage.memos` in the chosen order, so none is missing (#1171); `ranked` (with `query`, `list_memo_summaries` only) orders best match first; `folderId`
+// those 200 stay in `MemoPage.memos` in the chosen order, so none is missing (#1171); `ranked` (with `query`, `list_memo_summaries` only) orders best match first; `groupDayNotes`
+// (the « Notes » list, #1178; not used with `query`) leaves the notes of the day out of `MemoPage.memos`, for
+// `list_day_notes` to give them apart (one pinned and not given in `pinned` stays; `total` still counts them); `folderId`
 // (#1221) keeps the notes of that folder and of all its sub-folders (an unknown folder keeps none).
 type MemoFilter = { query?: string; projectId?: number; noProject?: boolean; tag?: string;
   limit?: number; offset?: number; after?: MemoCursor; createdFrom?: string; ranked?: boolean;
-  folderId?: number; sort?: MemoSort; pinsFirst?: boolean };
+  folderId?: number; sort?: MemoSort; pinsFirst?: boolean; groupDayNotes?: boolean };
 // A note without its body (#1111), what lists show. `first_line`: the first line of the body with text once read as
 // plain text (`plain_line`, `crates/khairan-core/src/db/plain_line.rs`, cases in `fixtures/notes/plain-lines.json`:
 // references and links as their labels, a code span as its text, no Markdown marks: quote, heading, list item, task
@@ -1376,9 +1517,22 @@ type MemoFilter = { query?: string; projectId?: number; noProject?: boolean; tag
 // `excerpt`: the next such line, read the same way; both empty when there is none. The interface shows them as given.
 // Stored by the core with every write (migration 035): no body is read to list. The title of a note without one
 // (links, export) is its first line read the same way.
+// The note of the day as the home screen shows it (#1178): never its whole text.
+type DayNoteLine = { time: string | null; text: string };
+type DayNote = { id: number; day: string; confidential: boolean; lines: DayNoteLine[]; line_count: number };
+// Some of the notes of the day, latest first (`list_day_notes`), and one with its neighbours (`get_day_note_around`).
+type DayNotePage = { memos: MemoSummary[]; next: string | null; total: number };
+type DayNoteAround = { memo: MemoSummary; previous: number | null; next: number | null };
+// A meeting's notepad in the « Notes » list (`list_meeting_notes`, #1297). `first_line`: plain text, 200
+// characters at most, empty for a confidential meeting; `updated_at`: when its last line was written.
+type MeetingNoteSummary = { meeting_id: string; title: string | null; started_at: string; project_id: number | null;
+  confidential: boolean; first_line: string; updated_at: string };
+type MeetingNoteCursor = { key: string; id: string }; // the sort value of a page's last row (a date, or the normalized title) and its meeting
+type MeetingNotesPage = { meetings: MeetingNoteSummary[]; next: MeetingNoteCursor | null; total: number };
 type MemoSummary = { id: number; title: string; first_line: string; excerpt: string; project_id: number | null;
   confidential: boolean; source: string; tags: string[]; created_at: string; updated_at: string; revision: number;
-  pinned_at?: string | null; deleted_at?: string | null; folder_id: number | null };
+  pinned_at?: string | null; deleted_at?: string | null; folder_id: number | null;
+  day?: string /* `YYYY-MM-DD` of a note of the day (#1178); absent for any other note, and for `khairan mcp` */ };
 // Where a page of `list_memo_summaries` ends: its last note. Given back as `after` for the next page.
 type MemoCursor = { updated_at: string; id: number; key?: string | null };
 // A page of `list_memo_summaries`. `pinned`: pinned notes on the first page when `pinsFirst` is set; `next`: the
@@ -1393,6 +1547,17 @@ type MemosDeletion = { trashed: number[] /* moved to the trash */; removed: numb
 type MemosMove = { moved: number[] /* now at the destination, those already there included */; not_found: number[] /* unknown or trashed: left alone */ };
 // A page of trashed notes (`list_trashed_memos`, #1169). `memos` carry `deleted_at`.
 type MemoTrashPage = { memos: MemoSummary[]; total: number };
+// What `trash_meeting` did (#1258): `trashed` false for a blank planned meeting, removed at once.
+type MeetingDeletion = { trashed: boolean };
+// A meeting of the trash, and a page of them (`list_trashed_meetings`), most recently deleted first.
+type TrashedMeeting = Meeting & { deleted_at: string };
+type MeetingTrashPage = { meetings: TrashedMeeting[]; total: number };
+type MeetingsRestoration = { restored: string[]; not_found: string[] /* not in the trash */ };
+// A note template as the menus list it (#1172): no text. `id` is negative for a built-in one.
+type NoteTemplate = { id: number; name: string; confidential: boolean; builtin: boolean };
+// What a note made from a template takes (`get_note_template`, #1172).
+type NoteTemplateText = { body: string; tags: string[]; project_id: number | null; confidential: boolean };
+
 // A folder of notes (#1221, `memo_folders`): inside a project or outside any (`project_id` null: « No project »),
 // nested (`parent_id`) or at the root. Its project is always its parent's. No confidentiality of its own: its notes follow
 // their project's rules. `name`: one line, 1 to 200 characters, no `/`, unique among its siblings (case aside);
@@ -1416,19 +1581,68 @@ type MemoSyncFileError = { path: string; error: string };
 // A project root (`project_id`) or a note folder (`folder_id`) kept in step with the folder `dir` (#1245). `files`: files
 // written for its notes; `conflicts`: conflict copies still out of the trash; `withheld`: confidential notes of its scope,
 // never written; `pending_deletions`: files gone at once waiting for the user; `file_errors`: 20 at most; `git`: the folder
-// is in a git repository (its history may keep what Khairan removes).
+// is in a git repository (its history may keep what Khairan removes); `pending_wikilinks`: links to renamed notes waiting
+// for the user, `null` when none do.
 type MemoSyncLink = { id: number; project_id: number | null; folder_id: number | null; dir: string; state: MemoSyncState;
   last_sync_at: string | null; last_error: string | null; files: number; conflicts: number; withheld: number;
-  pending_deletions: number; file_errors: MemoSyncFileError[]; git: boolean };
+  pending_deletions: number; file_errors: MemoSyncFileError[]; git: boolean; pending_wikilinks: PendingWikilinks | null };
+// `notes` notes still name `renamed` renamed notes by their old name (`[[Name]]`, #1279): more than 10, so they are changed
+// only when the user says so (`update_renamed_wikilinks`). `title`: the note renamed last.
+type PendingWikilinks = { notes: number; renamed: number; title: string };
 // A folder about to be linked (`inspect_memo_sync_folder`): its canonical path, its name, whether it is in git, the
 // Markdown files found (20,000 at most) and whether the walk stopped early.
 type MemoSyncPreview = { dir: string; name: string; git: boolean; notes: number; truncated: boolean };
 // What to do with the notes of the files gone at once (`resume_memo_sync`).
 type MemoSyncDeletions = "trash" | "restore";
+// Sync between the user's own devices (§10): directly from one to the other, through encrypted files in an online space, or
+// both. Nothing is on by default. An address another device can join this computer by: on its local network, with or without
+// a cable (`wifi`), or Tailscale's.
+type DeviceSyncAddress = { kind: "wifi" | "tailscale"; value: string };
+// A device linked to this computer. `state`: `never`, no exchange since it was linked; `unreachable`, by no way for now.
+// `via`: the way the two are in step by, else that of their last exchange. `last_at`: the last complete one (RFC 3339); by
+// the space, when the other device wrote what was read last. `error`: what keeps it from being synced, in the interface's
+// language. `version`: the one of that device next to this one's: `older` or `newer` when one of the two leaves aside what the
+// other added (§10, Between versions); `same` too for a device that has not said it yet.
+type DeviceSyncDevice = { id: string; name: string; type: "computer" | "phone";
+  state: "up_to_date" | "syncing" | "unreachable" | "never"; via: "wifi" | "tailscale" | "space" | null;
+  last_at: string | null; error: string | null; version: "same" | "older" | "newer" };
+// `folder`: a folder that is not one of a known service.
+type DeviceSyncService = "icloud" | "google_drive" | "onedrive" | "dropbox" | "nextcloud" | "folder";
+// What became of the code made last on this computer: it can be used until its time is over (`shown`), it linked `device`
+// (`used`), or it was tried too many times with something wrong (`over`).
+type DeviceSyncCodeState = { state: "shown" | "over" } | { state: "used"; device: string };
+// The whole state. `name`: this computer, as the others show it. `direct.error`: why it cannot listen, in the interface's
+// language. `space`: `null` without an online space; its `dir` is the folder given to `device_sync_set_space`; `missing`:
+// that folder is not there for now, the sync goes on once it is back; its `error`, in the interface's language too, says
+// what keeps it from being used, or that something in it could not be saved here; `last_at`: when it was last read and
+// written to the end, to the minute. `progress`: the first exchange after a link, under way. `held`: deletions made on
+// another device that wait for the user, not done here (`device_sync_answer_deletions`). `code`: `null` without one, or
+// once it is cancelled. `paused`: the sync stopped until this computer is linked again, its data having been copied from
+// another computer (`copied`) or another device having taken it out of the group (`removed`).
+type DeviceSyncStatus = { name: string;
+  direct: { on: boolean; port: number | null; addresses: DeviceSyncAddress[]; error: string | null };
+  space: { service: DeviceSyncService; dir: string; state: "active" | "missing" | "error"; last_at: string | null;
+    error: string | null } | null;
+  devices: DeviceSyncDevice[]; progress: { done: number; total: number } | null;
+  held: { notes: number; meetings: number; projects: number; folders: number } | null; code: DeviceSyncCodeState | null;
+  paused: "copied" | "removed" | null };
+// One of the things `held` counts. `id`: that of its own list, as a text; `title`: a note without a title gives its first
+// line, unless it is confidential, empty when it has none; `at`: when a note was last written or a meeting started, `null`
+// for a project and a folder.
+type DeviceSyncHeldItem = { kind: "note" | "meeting" | "project" | "folder"; id: string; title: string; at: string | null;
+  confidential: boolean };
+// What links another device. `code`: the text to paste there (`khairan://link#…`); `qr`: the same as a QR code, the SVG
+// path of its dark squares, one unit each, on a grid of `size` by `size`, without the margin of 4 squares a reader needs
+// around it; `expires_at`: RFC 3339.
+type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expires_at: string };
+// An online space found on this computer.
+type DeviceSyncSpaceChoice = { service: DeviceSyncService; dir: string };
 // A file attached to a note (#1095, `memo_files`): never its content, served by `stenofile://localhost/<id>` (app,
 // main window) and `GET /api/files/<id>` (`khairan serve`). `inline`: PNG, JPEG, GIF or WebP read from the content,
-// shown in the note; any other file is served as a download.
-type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number /* bytes */; added_at: string; inline: boolean };
+// shown in the note; any other file is served as a download. `embeds`: the paths by which the note's body embeds it, as
+// typed (`![[image.png]]`, `![](Images/image.png)`), once its linked folder gave it (#1277).
+type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number /* bytes */; added_at: string; inline: boolean;
+  embeds: string[] };
 // Space the attached files take in `files/` (each content once): what the folder holds, read from it.
 type MemoFilesUsage = { files: number; bytes: number };
 // What a write did to a note (`steno://memos`): `body`, it was created or its body changed; `meta`, something else
@@ -1451,8 +1665,11 @@ type LinkRef = { kind: LinkKind; target: string };
 // last change, a meeting's start, the start of the meeting of an extract, an action or a decision, a person's last
 // meeting, none for a project. `meeting`: the title of the meeting of an extract, an action or a decision. `project_id` and
 // `project`: those of the note, or of the meeting. `confidential` is always false for a person.
+// `wikilink`: what a `[[Name]]` in the note `memoId` means this note by, inserted instead of its address: the shortest end
+// of its file's path that means it alone. `null` for anything but a public note with a file in the same linked folder, and
+// for a name a wikilink cannot hold.
 type LinkTarget = { kind: LinkKind; target: string; title: string; date: string | null; meeting: string | null;
-  project_id: number | null; project: string | null; confidential: boolean };
+  project_id: number | null; project: string | null; confidential: boolean; wikilink: string | null };
 // `deleted`: the target is gone (or the address is not valid); `not_in_report`: an action or a decision a new summary replaced.
 type LinkStatus = "found" | "deleted" | "not_in_report";
 // What a chip shows (`resolve_links`). `target`: as given. `title`: the current one, with the kind's fallback
@@ -1460,7 +1677,8 @@ type LinkStatus = "found" | "deleted" | "not_in_report";
 // decision (also when `not_in_report`). `segment_id`: the first sentence of an extract. `person_key`: the key of the person
 // a spelling was merged into. `confidential`: the current flag, the last one seen for a target that is gone; false for a person.
 type ResolvedLink = { kind: LinkKind; target: string; status: LinkStatus; title: string | null; date: string | null;
-  meeting_id: string | null; segment_id: number | null; person_key: string | null; confidential: boolean };
+  meeting_id: string | null; segment_id: number | null; person_key: string | null; confidential: boolean;
+  done?: boolean };  // an action found only (#1097): whether it is done
 // A note that cites something, as « Cité dans » lists it (`list_backlinks`, #1094). `title`: as the lists name the note
 // (its title, else its first line, else « Note du <date> »; « Note confidentielle » for a confidential note without title).
 // `snippet`: the line that cites the target, as plain text (references read as their labels), at most 200 characters,
@@ -1495,8 +1713,10 @@ type Speaker = { label: string; display_name: string | null };
 type Note = { id: number; meeting_id: string; ts: string; text: string; source: "user" | "voice" | "shared" | "import" /* from a transcript file, `import_transcript` */;
   at_s: number | null; kind: "text" | "mark"; private: boolean };
 // text: Markdown as typed (a `#` heading or a `-` list item keeps the outline); at_s: seconds on the
-// transcript's timeline when started while listening (null after the meeting); kind "mark": "mark this
-// moment" (text: an optional label); private: started during an aside (shown to the user only)
+// transcript's timeline when started while listening (null before and after the meeting); kind "mark": "mark
+// this moment" (text: an optional label); private: started during an aside (shown to the user only). A note
+// without at_s was written before the meeting (#1173) when the meeting is still `planned` or `ts` is not after
+// its `started_at`, the real start once listening began (`Note::is_before`, `isBeforeMeeting` in the UI)
 type Extract = { id: number; meeting_id: string; meeting_title: string | null; meeting_started_at: string;
   project_id: number | null; t0: number | null; t1: number | null; title: string | null;
   created_at: string; updated_at: string; sentences: ExtractSentence[] };
@@ -1544,14 +1764,43 @@ type Action = { id: number; meeting_id: string; owner: string | null; text: stri
 type ActionCheck = { status: "done" | "in_progress" | "not_started" | "unknown"; evidence: string;
   url: string | null; checked_at: string;
   stale?: boolean /* true when the check ran with `khairan` ticked and a public note turned confidential or was deleted since (#1191) */ };
+// A meeting's summary in other languages (#1028). `source_language`: the summary's own, when known
+// (not offered). `list`: the translations written, without their text (`report_translation`), by
+// language; `outdated`: the summary changed since. `job`: the translation being written (no `error`)
+// or the last one that failed. `unavailable`: why none can be asked, in the settings' language.
+type ReportTranslation = { language: string; agent: string; created_at: string; outdated: boolean };
+type TranslationJob = { language: string; error?: string; quota_agent?: string; quota_until?: string;
+  waiting_local?: boolean };
+type ReportTranslations = { source_language?: string; list: ReportTranslation[]; job?: TranslationJob;
+  unavailable?: string };
+// A meeting's transcript in other languages (#1028, D-026). `total`: the sentences a translation
+// covers (neither aside nor echo). `list`: the languages with at least one, without their text
+// (`transcript_translation`); `done`: how many of the `total` are written. `job` and `unavailable`
+// as above. The plan counts what would be sent now: only the sentences still missing.
+type TranscriptTranslation = { language: string; done: number; agent: string; created_at: string };
+type TranscriptTranslations = { total: number; list: TranscriptTranslation[]; job?: TranslationJob;
+  unavailable?: string };
+type TranslatedSentence = { segment_id: number; text: string };
+type TranscriptTranslationPlan = { sentences: number; requests: number; agent: string };
 type Draft = { id: number; kind: string; target: string | null; body: string; created_at: string };
 type MeetingDetail = { meeting: Meeting; speakers: Speaker[]; notes: Note[]; requests: Request[];
   report: Report | null; report_versions: ReportVersion[]; refs: ReportRef[];
+  corrected_report?: string /* the current summary as read outside its editor (exports, copies, `.khairan` files,
+    `khairan mcp`, prompts, search) when corrected decisions or actions make it differ from `report.markdown`:
+    their sections are written from the rows (#1290). Never given by `khairan mcp`'s `get_meeting` */;
   decisions: Decision[]; actions: Action[]; drafts: Draft[];
+  translations?: ReportTranslations /* the app only, absent without a summary */;
+  transcript_translations?: TranscriptTranslations /* the app only, absent during the meeting and
+    without a sentence */;
   import?: MeetingImport | null /* imported from a `.khairan` file; absent for the user's own meetings */;
   origin?: MeetingOrigin | null /* imported from another tool's file (`import_transcript`); absent otherwise */;
   tags?: string[] /* as in MeetingSummary */;
-  people?: PersonRef[] /* the people of the meeting (#1035), links to their page, in reading order (named as on their page); absent when none. Given to the app only, never by `khairan mcp` */ };
+  people?: PersonRef[] /* the people of the meeting (#1035), links to their page, in reading order (named as on their page); absent when none. Given to the app only, never by `khairan mcp` */;
+  point_states?: NotePoint[] /* what is kept about its points to raise (#1098); absent when nothing is. Given to the app only, as `people` */ };
+type NotePoint = { note_id: number; state: "covered" | "not_covered" | "unverified" | null; by: "summary" | "user" | null;
+  at_s: number | null; segment_id: number | null /* the sentence said at `at_s` now */; carried: CarriedTo | null };
+type CarriedTo = { meeting_id: string; title: string | null; started_at: string | null /* null once deleted or in the trash */ };
+type CarriedPoint = { note_id: number; copy_id: number; detail_ids: number[] /* the lines added under it */ };
 type MeetingImport = { from: string | null /* sender's name, when the file gives one */; imported_at: string;
   exported_at: string /* when the file was written (its revision), RFC 3339 UTC */ };
 type MeetingOrigin = { kind: "file" | "granola"; name: string /* the file's name */; imported_at: string };
@@ -1623,6 +1872,9 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
   sidecar: "running" | "starting" | "stopped" | "missing" | "error"; last_error: string | null;
   pending_requests: number;
   call: { active: boolean; app: string | null; app_name: string | null; title: string | null };
+  /* the call the meeting started from has ended and listening goes on (#1291): the message is shown
+     on the Live screen and the island until the user stops, closes it, or the call comes back */
+  call_ended: boolean;
   keep_audio: boolean /* the meeting being listened to keeps its audio once it ends (D-004): shown while on */ };
 type AgentInfo = { id: string; name: string; support: "supported" | "experimental" | "generic";
   installed: boolean; version: string | null; error: string | null;
@@ -1679,6 +1931,11 @@ type ProjectSuggestion = { key: string; name: string; project_id: number | null;
 type ProjectReport = { meeting_id: string; title: string | null; started_at: string; version: number;
   generated_at: string; markdown: string };
 type Settings = /* section 4 */;
+
+// The checkboxes written in notes (`list_note_boxes`, #1324).
+type NoteBox = { line: number; text: string; find: string; done: boolean }   // `text`: plain text; `find`: its start as typed
+type NoteBoxes = { id: number; title: string; first_line: string; created_at: string; updated_at: string; revision: number; boxes: NoteBox[]; more: number }
+type NoteBoxesPage = { notes: NoteBoxes[]; next: MemoCursor | null; confidential_left_out: boolean }
 ```
 
 ```ts
@@ -1694,7 +1951,7 @@ type LocalModelEntry = { id: string; name: string; size_class: "fast" | "balance
   installed: boolean; verdict: "ok" | "slow" | "insufficient" /* on this machine */; minutes_per_meeting: number | null };
 type LocalDownload = { model: string; received: number; total: number;
   state: "downloading" | "verifying" | "done" | "failed" | "cancelled"; error: string | null };
-type LocalModelStatus = { active: string; models: LocalModelEntry[]; helper: boolean /* khairan-llm found */;
+type LocalModelStatus = { active: string; recommended: string | null /* advised for this machine: among the models it can run, tested and passed first, then the default, then the best; null: none runs */; models: LocalModelEntry[]; helper: boolean /* khairan-llm found */;
   machine: { ram_gb: number | null; cores: number; apple_silicon: boolean; cpu_supported: boolean };
   download: LocalDownload | null };
 // An audio or video file before its import (`inspect_recording`): only its name, size and dates
@@ -1754,6 +2011,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `live_state` | — | `LiveState` |
 | `start_meeting` | `title?: string, inPerson?: boolean, projectId?: number` (`projectId`: the meeting goes in that project; refused for an archived project; without a title: the current call's title if there is one; the sound captured is that app's. `inPerson`: in-person meeting, the Mac's microphone only, `call_app = "room"`, sentences labelled « Salle » ("Room"), then speakers identified at the end of the meeting from `me.wav`. A stand-alone dictation still recording is stopped first, its words transcribed into its note as with `stop_dictation`, so the meeting never records them) | `Meeting` |
 | `stop_meeting` | — | `null` (once the meeting is ended: `LiveState.state` goes `processing` while the sidecar drains, then `idle`) |
+| `dismiss_call_end_notice` | — | `null`: closes the « L’appel est terminé » message (`LiveState.call_ended` false) without stopping listening; its notification's button still works. Also allowed from `island` (#1291) |
 | `set_aside` | `on: boolean` (no effect outside a meeting; a meeting always starts out of aside) | `null` |
 | `set_live_confidential` | `on: boolean` | `null` |
 | `dictation_state` | — | `DictationStatus` (#1083): current or last voice dictation state (`idle \| recording \| transcribing \| done \| empty \| error`). Also allowed from `island` (with `text` stripped to `null` for non-main windows) |
@@ -1764,12 +2022,21 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `ask` | `query: string, meetingId?: string` | `Request` |
 | `ask_history` | `query: string, projectId?: number` | `Request`. With `projectId`: only that project's meetings are searched, its base context and status are added, its agent answers (`Request.project_id`); refused for a confidential project |
 | `cancel_request` | `id: string` | `null` |
-| `recent_requests` | `limit: number` | `Request[]` |
+| `recent_requests` | `limit: number, projectId?: number, before?: string` (`limit`: 1 to 200; `projectId`: the questions asked from that project and those of its meetings; `before`: the id of the last request of the previous page, to read the next, older one; an id that no longer exists gives an empty page) | `Request[]`, newest first (`created_at`, then insertion order), so pages never overlap. Never an aside, a request of a confidential meeting or of a meeting in the trash, or a question asked from a project that is confidential, even if it was answered before |
 | `list_meetings` | `filter: { query?, from?, to?, correlated?: boolean, openActions?: boolean, planned?: boolean, projectId?: number, noProject?: boolean, tag?: string, limit?, offset? }` (`tag`: meetings with that tag, compared without case, a leading `#` and extra spaces ignored, empty: no filter; `planned: false`: leaves out the planned meetings, whatever their date, so the sidebar's « Récents » lists the meetings held and the live one; `planned: true`: only them; `noProject`: meetings without a project; ignored with `projectId`; `limit` defaults to 200, at most 5000) | `MeetingSummary[]`, newest first (`started_at`, then `id`, both descending), so pages asked with `offset` never overlap |
 | `get_meeting` | `id` | `MeetingDetail` |
 | `get_transcript` | `id, includePrivate: boolean` | `Segment[]` |
 | `get_report_version` | `id, version: number` | `Report` |
-| `edit_report` | `id: string, markdown: string` | `Report`: the summary's text as the user wrote it (at most 2 MiB, cleaned as a multi-line text; empty refused: « le compte rendu est vide »). It is a new version marked `edited`, from the current one's agent and correlation, next to the versions regeneration keeps; the same text adds nothing. No AI is asked, so a confidential meeting may be edited. Refused while the meeting is being listened to (`live`), and when it has no summary yet. Event `steno://report`; the automatic exports are queued again and, for a meeting of a project whose status is followed, the status is written again, as after a new summary. The decisions and actions are not changed (first step, issue #1026) |
+| `edit_report` | `id: string, markdown: string` | `Report`: the summary's text as the user wrote it (at most 2 MiB, cleaned as a multi-line text; empty refused: « le compte rendu est vide »). It is a new version marked `edited`, from the current one's agent and correlation, next to the versions regeneration keeps; the same text adds nothing. No AI is asked, so a confidential meeting may be edited. Refused while the meeting is being listened to (`live`), and when it has no summary yet. Event `steno://report`; the automatic exports are queued again and, for a meeting of a project whose status is followed, the status is written again, as after a new summary. The decisions and actions are not changed: `update_action`, `update_decision` and `remove_action` correct them |
+| `transcript_translation_plan` | `meetingId: string, language: string` | `TranscriptTranslationPlan` (#1028, D-026): the sentences of a finished meeting not yet written in `language` (the codes of `translate_report`), the requests they make (cut by the code that cuts the job's) and the id of the agent that would get them (`local` for the local AI). Nothing is sent. Refused with the reasons of `translate_transcript` |
+| `translate_transcript` | `meetingId: string, language: string` | `null`: queues a `translate_transcript` job for the missing sentences (also how a partial translation goes on). Refused for an unknown language, while the meeting is being listened to, without a sentence, when all are already written, while a translation of this transcript is pending or running, and, for a confidential meeting or project, when the local AI cannot. Event `steno://meetings`, again after each request saved |
+| `transcript_translation` | `meetingId: string, language: string` | `TranslatedSentence[]`: the sentences written in `language` |
+| `cancel_transcript_translation` | `meetingId: string` | `null`: cancels the waiting or running translation and stops its run, and sets aside a failed one; the sentences already written stay |
+| `delete_transcript_translation` | `meetingId: string, language: string` | `null`: removes that language's sentences and marks the database backups outdated |
+| `translate_report` | `meetingId: string, language: string` | `null` (#1028): queues a `translate_report` job that writes the current summary (as read outside its editor) in `language`: `fr`, `en`, `es`, `de`, `it`, `pt` or `nl`; any other code is refused. The summary itself never changes. Written by the agent that writes this meeting's summaries (project settings included), without any tool, connector nor repository; for a confidential meeting or project, by the local AI only, refused with the reason when no local model is ready or when the local summary of confidential meetings is off (checked again when the job runs). Refused without a summary, in the summary's own language when known, and while a translation of this meeting is pending or running. Event `steno://meetings` |
+| `report_translation` | `meetingId: string, language: string` | `string`: the Markdown of the stored translation (`MeetingDetail.translations` lists them without their text) |
+| `cancel_report_translation` | `meetingId: string` | `null`: cancels the waiting or running translation and stops its run, and sets aside a failed one (`MeetingDetail.translations.job` is then absent); the translations already written stay |
+| `delete_report_translation` | `meetingId: string, language: string` | `null`: removes that translation and marks the database backups outdated |
 | `restore_report_version` | `id: string, version: number` | `Report`: makes an earlier version the current one again, as a copy added as the newest version with its text, agent, date, correlation and `edited` mark, so every version stays in the history; the same text as the current one adds nothing; `version introuvable` for an unknown number. Same refusals and effects as `edit_report` |
 | `rename_meeting` | `id, title` | `null` (an empty title is refused; unknown meeting: "meeting not found") |
 | `set_meeting_tags` | `id, tags: string[]` | `string[]`: the meeting's tags as saved (#1034), replacing its previous ones. Each tag on one line, white space collapsed, a leading `#` removed; empty ones and repeats (compared without case) left out; a tag already used on another meeting or a note takes the spelling it has there, unless that meeting or note is confidential (its spelling shows nowhere else). Refused: a tag of more than 40 characters, more than 30 tags, an unknown meeting. Emits `steno://meetings`; the meeting's note-vault export is written again (its `tags` header) |
@@ -1778,10 +2045,11 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `list_memos` | `filter?: MemoFilter` | `Memo[]`: the notes outside meetings (#1081), most recently changed first, confidential ones included (the user's own list). `query` is searched in the title and the body (words, any characters accepted: a query with no word matches nothing); `projectId` and `noProject` keep one project's notes or those with none; `tag` is compared without case; `createdFrom` keeps the notes created at or after that instant, and one that is not an RFC 3339 date keeps no note (it is not refused here); `after`, `limit` and `offset` page the list: `limit` is 50 by default, between 1 and 200 (it was unlimited, every body of every note at once: #1147). **Deprecated**: no screen uses it since #1111; the interface lists notes with `list_memo_summaries`, which reads no body, and reads a note's body with `get_memo`. It keeps working (internal API, §5) and may be removed in a later version |
 | `list_memo_summaries` | `filter?: MemoFilter` | `MemoPage`: one page of the notes outside meetings as `MemoSummary` (no body, #1111), confidential ones included (the user's own list). Most recently changed first (the instant of `updated_at`, not its text, then `id`, both descending), `limit` of them: 50 by default, between 1 and 200. `next` is the `after` of the next page (keyset paging: a note never shows twice nor is skipped across pages, even when several share one `updated_at`), `null` on the last page; `offset` still applies. With `query` and `ranked`: the 200 best matches at most, best first, `next` `null`; `limit`, `after` and `offset` are not used. `total` counts every note the filter keeps (paging and `ranked` aside). Same filters as `list_memos`, but a `createdFrom` that is not an RFC 3339 date is refused as an invalid argument (« argument « createdFrom » invalide : date RFC 3339 attendue ») |
 | `get_memo` | `id: number` | `Memo`; unknown id: « note introuvable » ("note not found") |
-| `export_memo` | `id: number` | `string`: the note as Markdown, in the interface language: `# <title>` (the title, else the first non-empty line of the body, else « Note du 15/12/2026 10:42 » / "Note of 2026-12-15 10:42"), then a line `Projet : <name> · #tag #tag` / `Project: <name> · #tag` with what the note has (none: no line), a blank line, and the body with its references (`steno:` links, [Note references](#note-references)) read as text: a found target as its current title (an embedded extract `![…](steno:extract/<id>)` as a Markdown quote block of its sentences `> Speaker : text` followed by the meeting and date, or an italic notice when retention removed the transcript, #1093), a person as the label typed, a target gone as its label followed by « (supprimé) » / "(deleted)", and a confidential target of a public note as its label (never its title or sentences); no reference's address is left (a `steno:` address typed outside a reference stays as typed). A reference to one of the note's attached files (`steno:file/<id>`) reads as its label (its name when the label is empty); one to another note's file, or to a file gone, as its label followed by « (supprimé) » / "(deleted)". A confidential note is exported like any other (the user's own action); unknown id: « note introuvable » |
+| `export_memo` | `id: number` | `string`: the note as Markdown, in the interface language: `# <title>` (the title, else the first non-empty line of the body, else « Note du 15/12/2026 10:42 » / "Note of 2026-12-15 10:42"), then a line `Projet : <name> · #tag #tag` / `Project: <name> · #tag` with what the note has (none: no line), a blank line, and the body with its references (`steno:` links, [Note references](#note-references)) read as text: a found target as its current title (an embedded extract `![…](steno:extract/<id>)` as a Markdown quote block of its sentences `> Speaker : text` followed by the meeting and date, or an italic notice when retention removed the transcript, #1093), a person as the label typed, a target gone as its label followed by « (supprimé) » / "(deleted)", and a confidential target of a public note as its label (never its title or sentences); no reference's address is left (a `steno:` address typed outside a reference stays as typed). A reference to one of the note's attached files (`steno:file/<id>`) reads as its label (its name when the label is empty); one to another note's file, or to a file gone, as its label followed by « (supprimé) » / "(deleted)". A confidential note is exported like any other (the user's own action). The box of an item that starts with an action says its status ([Action boxes](#action-boxes)); unknown id: « note introuvable » |
+| `render_memo_copy` | `id: number, body: string` | `string` (#1175): `body` (the text on screen, at most 1,048,576 bytes) with its references read as `export_memo` reads them in note `id`, for a formatted copy or a print: the same titles, « (supprimé) », extract quote blocks, [action boxes](#action-boxes) and confidential rule. Differences: each piece written is escaped for Markdown (every ASCII punctuation mark), so that a title or a sentence shows as written; a reference to one of the note's own files stays as it is; no title or header line is added. Reads only; unknown id: « note introuvable » |
 | `create_memo` | `title?: string, body?: string, projectId?: number, folderId?: number, confidential?: boolean, writeId?: number` | `Memo` (source `typed`). `folderId` (#1221): the note is created in that folder and its project (a `projectId` given too must be the folder's: « ce dossier n'est pas dans ce projet »; an unknown folder: « dossier introuvable »). `writeId`, any integer the caller picks, comes back as `write_id` in the `steno://memos` this call emits for the new note (as for `update_memo`: the editor that created it tells its own write from others'). The title is cleaned to one line and refused over 500 characters; the body is refused over 1,048,576 bytes; both empty once trimmed is refused (« la note est vide »: a new note left without typing leaves nothing behind). An unknown or archived project is refused as for a meeting; a note in a confidential project is confidential, and so is a note whose body cites confidential content (a confidential meeting, project or note, or an extract, action or decision of a confidential meeting; never a person): see `034`. Emits `steno://memos` (`body`, with its summary), then once more without `id` when a confidential note made the notes already citing its id confidential |
-| `update_memo` | `id: number, title?: string, body?: string, projectId?: number \| null, clearProject?: boolean, confidential?: boolean, baseRevision?: number, writeId?: number` | `MemoSummary`: the note as stored now, without its body (the editor has it), its `revision` raised by one when something changed. `baseRevision` (#1152): the note's `revision` the change was made on; when it is not the stored one (the note changed since, elsewhere), nothing is written, no event is sent, and the call fails with the code `memo_conflict` (« cette note a été modifiée ailleurs », HTTP 409). Without it the change is written whatever the revision (the CLI, older clients). The note editor sends it with every save of the text; a refused save is made again on the stored revision when the stored title and body are still the ones it was based on (only the tags, the project or the confidentiality moved), and otherwise asks the user which version to keep. `writeId`, any integer the caller picks, comes back as `write_id` in the `steno://memos` this call emits for the note (its own write, told from others'). A field left out stays as it is; `projectId: null` takes the note out of its project over HTTP. The Tauri app cannot tell an absent `projectId` from `null`, so `clearProject: true` takes the note out of its project too, on both backends (the interface sends it together with `projectId: null`). All or nothing, same checks as `create_memo` (a note may be emptied); making a note public while its project is confidential is refused (« le projet de cette note est confidentiel »), and moving a confidential note to another project or to none keeps it confidential. The body is written first, then the project, then confidentiality: one call may drop the last confidential reference and make the note public. A body citing confidential content makes the note confidential (rules of `create_memo`), and so are the notes that cite it, in turn; a note never becomes public on its own. Making a note public first rechecks its references against their targets of now (a meeting made public again no longer counts; a deleted one counts as it was last seen; a note citing itself never counts), then is refused while one is confidential: « cette note cite du contenu confidentiel : « Point budget », « … » » (the labels as typed, in text order, without repeats, each cut to 80 characters, at most 5 then `, …`; an empty label is replaced by the target's current title, and a reference with neither adds the `, …` (or only `…`), never its address; the project rule is checked first). `updated_at` moves only when the note changed; `steno://memos` is emitted when it changed (`change` `body` when the body changed, `meta` otherwise, with its summary), then once more without `id` when the change made another note confidential. A meeting or project privacy change that makes citing notes confidential emits `steno://memos` too, without `id` |
-| `delete_memo` | `id: number` | `MemoDeletion`: moves the note to the 30-day trash (`trashed: true`) (#1169, D-018), cancelling its jobs, dropping waiting AI proposals and raising `notes_rev` if public and non-empty (a blank note with no attachments is removed immediately and outdates backups: `trashed: false`, nothing to restore); unknown id: « note introuvable ». Hides the note from all normal readers and `khairan mcp`; references to it resolve as `deleted` until restored. Emits `steno://memos` (`deleted`) |
+| `update_memo` | `id: number, title?: string, body?: string, projectId?: number \| null, clearProject?: boolean, confidential?: boolean, baseRevision?: number, writeId?: number, replacing?: MemoVersionReason` | `MemoSummary`: the note as stored now, without its body (the editor has it), its `revision` raised by one when something changed. `baseRevision` (#1152): the note's `revision` the change was made on; when it is not the stored one (the note changed since, elsewhere), nothing is written, no event is sent, and the call fails with the code `memo_conflict` (« cette note a été modifiée ailleurs », HTTP 409). Without it the change is written whatever the revision (the CLI, older clients). The note editor sends it with every save of the text; a refused save is made again on the stored revision when the stored title and body are still the ones it was based on (only the tags, the project or the confidentiality moved), and otherwise asks the user which version to keep. `writeId`, any integer the caller picks, comes back as `write_id` in the `steno://memos` this call emits for the note (its own write, told from others'). `replacing` (#1168): what the new `body` is when the user did not type it (`ai`: a proposal accepted; `restore`: an earlier version; `conflict`: the user's text written over the one saved elsewhere), so that the text it replaces is always kept as a version; absent, `edit` (`052`). A field left out stays as it is; `projectId: null` takes the note out of its project over HTTP. The Tauri app cannot tell an absent `projectId` from `null`, so `clearProject: true` takes the note out of its project too, on both backends (the interface sends it together with `projectId: null`). All or nothing, same checks as `create_memo` (a note may be emptied); making a note public while its project is confidential is refused (« le projet de cette note est confidentiel »), and moving a confidential note to another project or to none keeps it confidential. The body is written first, then the project, then confidentiality: one call may drop the last confidential reference and make the note public. A body citing confidential content makes the note confidential (rules of `create_memo`), and so are the notes that cite it, in turn; a note never becomes public on its own. Making a note public first rechecks its references against their targets of now (a meeting made public again no longer counts; a deleted one counts as it was last seen; a note citing itself never counts), then is refused while one is confidential: « cette note cite du contenu confidentiel : « Point budget », « … » » (the labels as typed, in text order, without repeats, each cut to 80 characters, at most 5 then `, …`; an empty label is replaced by the target's current title, and a reference with neither adds the `, …` (or only `…`), never its address; the project rule is checked first). `updated_at` moves only when the note changed; `steno://memos` is emitted when it changed (`change` `body` when the body changed, `meta` otherwise, with its summary), then once more without `id` when the change made another note confidential. A meeting or project privacy change that makes citing notes confidential emits `steno://memos` too, without `id` |
+| `delete_memo` | `id: number` | `MemoDeletion`: moves the note to the 30-day trash (`trashed: true`) (#1169, D-018), cancelling its jobs, dropping waiting AI proposals and raising `notes_rev` if public and non-empty (a blank note with no attachments and no earlier version (`052`) is removed immediately and outdates backups: `trashed: false`, nothing to restore); unknown id: « note introuvable ». Hides the note from all normal readers and `khairan mcp`; references to it resolve as `deleted` until restored. Emits `steno://memos` (`deleted`) |
 | `delete_memos` | `ids: number[]` | `MemosDeletion` (#1242): each note trashed as by `delete_memo` (blank ones removed outright, confidential ones alike: jobs removed, waiting AI proposals dropped, `notes_rev` raised once when one of them was public and non-empty, backups outdated when a blank one was removed), all in one transaction; unknown and already-trashed ids are left out (`not_found`), never an error. One `steno://memos` (several notes) at the end, when something was deleted. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9), positive whole numbers, refused as a whole before anything is deleted |
 | `list_trashed_memos` | `limit?: number, offset?: number` | `MemoTrashPage` (#1169): notes in the 30-day trash (most recently deleted first, 50 by default, 200 at most), each with `deleted_at`, and the total count |
 | `restore_memo` | `id: number` | `Memo` (#1169): restores a trashed note with its text, tags, project, confidentiality, pin, links and attachments intact. Emits `steno://memos` (`many`) |
@@ -1798,6 +2066,16 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `set_memo_tags` | `id: number, tags: string[]` | `string[]`: the note's tags as saved, replacing its previous ones, with the rules of `set_meeting_tags` (a tag already used on a public meeting or note takes the spelling it has there); more than 30 tags: « trop d'étiquettes sur une note ». Moves `updated_at`. Emits `steno://memos` (`meta`, with its summary) |
 | `set_memo_pinned` | `id: number, pinned: boolean` | `Memo` (#1171): pins (`pinned_at = now`) or unpins (`pinned_at = null`) a note. Local presentation only: does not change `updated_at`, `revision`, exports or `khairan mcp`. Emits `steno://memos` (`meta`) |
 | `duplicate_memo` | `id: number` | `Memo` (#1171): creates a new unpinned note copying the body, tags, project, folder (#1221), confidentiality and attachments of `id`, all or nothing, titled « `<title>` (copie) » / « `<title>` (copy) ». Each attachment gets a new `memo_files` row naming the same stored content (SHA-256), and the copy's `steno:file/<id>` references are rewritten to those rows (a reference only resolves for its own note; a file leaves `files/` only when no row names it). Unknown or trashed note: « note introuvable »; a note of an archived project: « ce projet est archivé ». Emits `steno://memos` (`body`) |
+| `get_day_note` | | `DayNote \| null` (#1178): what the home screen shows of today's note (the note whose `day` is today's local date, outside the trash), `null` when it does not exist. `lines`: its last three lines that have something to read, oldest first, as plain text of 200 characters at most; `time` is set for a line `- **HH:MM** text` (its indented lines belong to it), `line_count` counts them all. A note that is confidential, itself or by its project, gives no line (`confidential: true`, `lines: []`, `line_count: 0`). Never the whole text. Writes nothing |
+| `list_day_notes` | `filter?: MemoFilter, before?: string, limit?: number` | `DayNotePage` (#1178): the notes of the day the filter keeps, latest `day` first, those before the day `before` (`YYYY-MM-DD`; anything else is refused: « argument « before » invalide »), `limit` of them (31 by default, between 1 and 200), each with its `day`. `next` is the `before` of the next page (a day holds one note, so a page never repeats nor skips one), `null` on the last; `total` counts them all. With `pinsFirst` the pinned ones are left out (the « Notes » list shows them with its pinned notes). `sort`, `after`, `offset` and the filter's `limit` are not used. Writes nothing |
+| `list_meeting_notes` | `filter?: MemoFilter, after?: MeetingNoteCursor, limit?: number` | `MeetingNotesPage` (#1297): one row per meeting whose notepad holds text (planned meetings included, meetings in the trash never), those after `after`, `limit` of them (50 by default, between 1 and 200). Of `filter`, `query`, `projectId`, `noProject`, `sort`, `folderId` and `tag` are read: a folder or a tag is about notes outside meetings only, so it gives none. `sort`: `updated` (default) by the time of the notepad's last line, `created` by the meeting's start, both most recent first (instants, then the highest meeting id); `title` by the normalized title, as a note's, untitled meetings first. With `query`, the meetings holding every word, each as the start of a word, somewhere in the title or in the lines of the notepad (not all on one line), accents and case aside: the most words in the title first, then the best lines, then the latest line, `limit` of them without a next page (the list asks for 200). Lines typed during an aside are never read (nor matched), as in the general search, and a confidential meeting (its flag or its project's) gives no `first_line`. No body is sent. Writes nothing; `khairan mcp` does not use it |
+| `get_day_note_around` | `id: number` | `DayNoteAround \| null` (#1178): the note of the day `id` as a `MemoSummary` with its `day`, and the ids of the notes of the nearest days before (`previous`) and after it (`next`) that have one; `null` for any other note, an unknown one and one in the trash. Writes nothing |
+| `add_day_note_line` | `text: string, writeId?: number` | `DayNote` (#1178): in one transaction, finds or creates today's note and adds `- **HH:MM** text` at its end. The core takes the date and the time when the command runs, in the computer's time zone. After a list the line continues it; after other text, a blank line first. A text of several lines stays inside its item (indented two spaces, blank lines left out). A created note is titled with the date written in full in the interface language (« Mardi 15 décembre 2026 »); renamed, it stays that day's note. An edit like a save's: `revision`, history, references, confidentiality, and `steno://memos` (`body`) with `writeId` as `write_id`. Refused, nothing written: an empty text (« la note est vide »), a note of an archived project (« le projet de la note du jour est archivé »), a note that would be over 1 MiB (« la note du jour est pleine (1 Mio au plus) ») |
+| `list_note_templates` | — | `NoteTemplate[]` (#1172): the user's templates in name order, then the three built-in ones (negative ids; names in the interface language). No text is read |
+| `get_note_template` | `id: number` | `NoteTemplateText` (#1172): the text, with `{date}`, `{time}`, `{title}`, `{heure}` and `{titre}` left as they are (the interface fills them), and the tags, the project (`null` when gone or archived) and the confidentiality a note made from it takes. Built-in texts come in the interface language. Unknown: « modèle introuvable » |
+| `save_note_template` | `memoId: number, name: string, replace?: boolean` | `NoteTemplate` (#1172): keeps the note's stored text, tags, project and confidentiality under `name` (one line, 1 to 200 characters). References to attached files (`steno:file/<id>`) become their label; other references stay. A name another template has, whatever its case: « un modèle porte déjà ce nom », unless `replace` (that template takes them and keeps its id). A note without text: « cette note n’a pas de texte à garder »; unknown or trashed: « note introuvable » |
+| `rename_note_template` | `id: number, name: string` | `NoteTemplate` (#1172), with the rules of `save_note_template` on the name. A built-in template: refused |
+| `delete_note_template` | `id: number` | — (#1172). Unknown or built-in: refused. The interface waits for « Annuler » to be out of reach before calling it |
 | `move_memo` | `id: number, folderId?: number, projectId?: number` | `MemoSummary` (#1221): moves the note into the folder `folderId` and its project, or, without `folderId`, to the root of `projectId` (absent: « No project »). A move to another project follows the project rules of `update_memo` (a confidential project makes the note confidential; leaving one never makes it public; an unknown project « projet introuvable », an archived one « ce projet est archivé »); a note whose project changes through `update_memo` leaves its folder. A move within its project changes neither `updated_at` nor `revision` (a place in the tree is not the note's content). Emits `steno://memos` (`meta`) when the note moved |
 | `move_memos` | `ids: number[], folderId?: number, projectId?: number` | `MemosMove` (#1242): every note of `ids` moved as by `move_memo`, to the same place, all or nothing in one transaction: a refused destination (unknown folder or project, archived project) moves none. Unknown and trashed ids are left out (`not_found`). One `steno://memos` (several notes) at the end, when one of them moved or another note was made confidential. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9) |
 | `list_memo_folders` | — | `MemoFolderTree` (#1221): every folder with its counts, and the counts of each project's root. One covering walk of the active notes (`memos_place`) whatever their number |
@@ -1805,19 +2083,36 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `rename_memo_folder` | `id: number, name: string` | `MemoFolder` (#1221), with the name rules of `create_memo_folder`. Emits `steno://memos` (several notes) when the name changed |
 | `move_memo_folder` | `id: number, parentId?: number, projectId?: number, position?: number` | `MemoFolder` (#1221): moves the folder under `parentId`, or to the root of `projectId` (absent: « No project »), at `position` among its new siblings (absent: after them; siblings renumbered from 0). Its sub-folders and its notes, trashed ones included, go with it: to another project, the notes take it, with the project rules (a confidential project makes them confidential, in the same transaction: their jobs cancelled, what cites them flagged, `notes_rev` raised when one was public; leaving a confidential project never makes them public), their `revision` goes up, not their `updated_at`. Refused: the folder itself or one of its sub-folders as parent (« un dossier ne peut pas aller dans l'un de ses sous-dossiers »), a name a new sibling has, an unknown or archived new project, more than 24 levels, and a move that would put a folder linked with a folder on disk (or holding one) inside another linked scope (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un »). Emits `steno://memos` (several notes) |
 | `delete_memo_folder` | `id: number` | `number` (#1221): deletes the folder and its sub-folders and moves their notes to the 30-day trash (D-018), returning how many: their jobs are removed, their waiting AI proposals dropped, `notes_rev` raised when one was public (as `delete_memo`, blank notes included). A note restored later goes back to its project's root. Emits `steno://memos` (several notes). A link of the folder or of a sub-folder with a folder on disk is dropped with it; its files stay |
-| `inspect_memo_sync_folder` | `dir: string` | `MemoSyncPreview` (#1245): what the folder holds, reading only names and sizes (no file opened). Refused: a path that is not absolute (« le chemin du dossier doit être absolu »), missing or not a folder, Khairan's data folder or a folder inside or around it (« le dossier de données de Khairan ne peut pas être synchronisé »), a folder already linked (« ce dossier est déjà synchronisé ») or inside or around a linked one (« ce dossier est dans un dossier déjà synchronisé, ou en contient un ») |
+| `inspect_memo_sync_folder` | `dir: string` | `MemoSyncPreview` (#1245): what the folder holds, reading only names and sizes (no file opened). Refused: a path that is not absolute (« le chemin du dossier doit être absolu »), missing or not a folder, Khairan's data folder or a folder inside or around it (« le dossier de données de Khairan ne peut pas être synchronisé »), a folder already linked (« ce dossier est déjà synchronisé ») or inside or around a linked one (« ce dossier est dans un dossier déjà synchronisé, ou en contient un »), the folder of the online space ([§10](#the-online-space)) or one inside or around it (« ce dossier contient les fichiers chiffrés de votre espace en ligne, ou en fait partie ») |
 | `link_memo_folder` | `dir: string, projectId?: number, folderId?: number` | `MemoSyncLink` (#1245), state `syncing`: links the folder to the root of `projectId` or to the note folder `folderId`, exactly one of them (« choisissez un projet ou un dossier de notes à synchroniser »). Refused: an unknown, confidential (« un projet confidentiel ne peut pas être synchronisé ») or archived project (a folder's: its project's), a scope inside or around a linked one (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un »), and the refusals of `inspect_memo_sync_folder`. « No project » has no root to link; one of its folders may be. The first pass runs in the background (in the process that owns the heartbeat): the notes are written to the folder, its Markdown files become notes ([§9 Linked note folders](#linked-note-folders)). Emits `steno://memo-sync` |
 | `unlink_memo_folder` | `id: number` | `null` (#1245): drops the link and what it knew of its files; the notes and the files stay as they are. « dossier synchronisé introuvable » for an unknown link |
 | `list_memo_sync_links` | — | `MemoSyncLink[]` (#1245), oldest first |
 | `resume_memo_sync` | `id: number, deletions?: MemoSyncDeletions` | `MemoSyncLink` (#1245): resumes a paused link and runs a full pass (in the process that owns the heartbeat; another one leaves it to that process). `paused_deletions` needs `deletions` (« choisissez quoi faire des fichiers disparus »): `trash` moves the notes of the files gone to the 30-day trash, `restore` writes their files again from the notes; `paused_confidential` is refused while the project is confidential (« le projet est confidentiel : rien n'est écrit dans ce dossier »); `missing` looks for the folder again |
+| `update_renamed_wikilinks` | `id: number, update: boolean` | `MemoSyncLink` (#1279): the user's choice about the wikilinks of the link `id` that still name renamed notes by their old name (`pending_wikilinks`): the new name written in the notes that hold one (`update: true`; their files follow at the next passes), or the links left as they are and not asked about again. Notes that could not be written still wait: `pending_wikilinks` is then not `null`. Nothing waiting: nothing changes. « dossier synchronisé introuvable » for an unknown link |
+| `device_sync_status` | — | `DeviceSyncStatus`: the sync between the user's own devices, everything off until they turn something on. Then followed by `steno://device-sync`: of the answers and the events, the newest one received wins |
+| `device_sync_set_direct` | `on: boolean` | `DeviceSyncStatus`: turns the direct way on (this computer listens for the user's other devices) or off; the devices linked stay so. As every command below but `device_sync_cancel_code`, refused while another Khairan process of this computer is the one that syncs (« Khairan est ouvert deux fois sur cet ordinateur… ») |
+| `device_sync_new_code` | `wifi: boolean, tailscale: boolean` | `DeviceSyncCode`: a code to paste on another computer (`device_sync_join`), with this computer's addresses of the kinds chosen. It links one device and lasts 10 minutes, less after 5 wrong tries; the one made before it no longer works. With an online space the other computer can also be let in there, and the code may then have no address: refused with the space's `error` when it cannot be used for now. Without one, refused while the direct way is off (« Activez d'abord… ») or cannot listen (`direct.error`), and without an address (« Choisissez au moins une adresse. ») |
+| `device_sync_cancel_code` | — | `null`: the code made last no longer works. Called when the interface hides it or leaves its page; the app does it when its window closes |
+| `device_sync_join` | `code: string, dir?: string` | `DeviceSyncStatus`: links this computer to the one that made `code`; it leaves the devices it was linked to before. Answers once the other one accepted: the first exchange goes on in the background (`progress`). The data of both is joined, nothing is erased. `dir`: the folder, on this computer, of the online space the other one uses. It becomes this computer's, and the link is made there when no address of the code answers or when it has none, which takes up to 2 minutes. Without `dir`, the online space this computer has already serves |
+| `device_sync_remove_device` | `id: string` | `DeviceSyncStatus`: takes a device out of the group, whose devices no longer exchange with it; what it already has stays there. « Appareil introuvable. » for an unknown one, and for this computer |
+| `device_sync_spaces` | — | `DeviceSyncSpaceChoice[]`: the online spaces found on this computer, by the names of their folders alone |
+| `device_sync_set_space` | `dir: string \| null` | `DeviceSyncStatus`: exchanges encrypted files through the folder `dir` (one of `device_sync_spaces`, or any other), in place of the one before; `null` stops, the files stay. A folder the user's other devices use, when this computer is not linked to them, is refused with the code `space_of_others`: `device_sync_join` with this `dir` links it to them. Khairan works in a `Khairan` sub-folder of it, unless it is such a folder. Refused too: a folder where that one would be inside, around or equal to one linked to notes (`link_memo_folder`, which refuses the reverse) or to the data folder, one that is not there, that Khairan may not read or where nothing can be written, one written by a later version. The same folder again: what kept it from being used is looked at once more |
+| `device_sync_now` | — | `null`: exchanges now with every device that can be reached and through the online space, without waiting for the next time, whatever failed before. « Aucun appareil relié. » without a device nor a space |
+| `device_sync_held_items` | — | `DeviceSyncHeldItem[]`: what `held` counts, one by one, the last first; empty when `held` is `null` |
+| `device_sync_answer_deletions` | `delete: boolean` | `DeviceSyncStatus`: the user's answer to `held`: the same deletions done here (`true`), or everything kept here and put back on the other devices (`false`). « Aucune suppression n'attend votre réponse. » when `held` is `null` |
+| `device_sync_leave` | — | `DeviceSyncStatus`: this computer leaves the group: nothing is exchanged any more. Its data stays, here and on the others; the folders of `link_memo_folder` stay linked |
 | `rewrite_memo` | `id: number` | `Memo` (#1084): queues a `rewrite_memo` job to fix punctuation and obvious transcription mistakes without editing the note until accepted. Public note: `quick` agent tier (project agent overrides apply), or the local AI when `quick` is `local`. Confidential note: local AI only (D-016); refused if no local model is ready. Emits `steno://memos` (`meta`) |
 | `accept_memo_rewrite` | `id: number, baseRevision?: number, writeId?: number` | `Memo` (#1084): applies the waiting `MemoRewrite` body, removes the proposal and raises `revision`, in one transaction. Fails with `memo_conflict`, nothing changed and the proposal kept, when the note was edited since the proposal was written (its `base_revision` is no longer the note's revision) or when `baseRevision` differs from it (#1152). Emits `steno://memos` (`body`) |
 | `dismiss_memo_rewrite` | `id: number` | `Memo` (#1084): removes any waiting `MemoRewrite` proposal and cancels any pending or running `rewrite_memo` job for the note; a running one's agent run is stopped, and an answer it still gives is never saved. Emits `steno://memos` (`meta`) |
+| `list_memo_versions` | `id: number` | `MemoVersion[]` (#1168): the earlier texts of the note, newest first, without their text (`052`); unknown or trashed note: « note introuvable » |
+| `get_memo_version` | `id: number, versionId: number` | `MemoVersionText` (#1168): that version of the note with its text; one the note does not have (any more): « version introuvable ». Restoring it is an `update_memo` with `replacing: "restore"` |
+| `delete_memo_versions` | `id: number` | `number` (#1168): deletes every version of the note, whose text does not change, and outdates the backups when it had some; returns how many. No event |
 | `assist_memo` | `id: number, action: MemoAssistAction, selection?: string, targetLang?: string` | `Memo` (#1101, D-017): queues an `assist_memo` job on the user's configured remote `quick` agent (project overrides apply; never runs on the local AI) to edit (`fix`, `clarify`, `shorten`, `expand`, `translate`, `structure`), suggest verified public links (`link`, only from explicit public titles/names via `safe_assist_link_candidates`) or extract action items (`extract_actions`) on the note or `selection`. Refused on confidential notes (flag, project or cited content), empty text, or local-only settings. Proposal waits in `memo_assists` until applied as one undoable editor edit or dismissed; dropped if the note turns confidential. A new request replaces the waiting proposal and stops a running `assist_memo` run, whose answer is then never saved. Emits `steno://memos` (`meta`) |
 | `dismiss_memo_assist` | `id: number` | `Memo` (#1101): removes any waiting `MemoAssist` proposal and cancels any pending or running `assist_memo` job for the note; a running one's agent run is stopped, and an answer it still gives is never saved. Emits `steno://memos` (`meta`) |
-| `find_link_targets` | `query: string, kinds?: LinkKind[], projectId?: number, limit?: number` | `LinkTarget[]`: what a note can cite whose title matches `query` (every word the start of a word of the title, one typo tolerated; accents and case aside; at most 200 characters, more is refused), for the `[[` and `@` autocomplete (#1092). Every target is looked at, however old: the database keeps those whose title matches (an untitled meeting by « Réunion », an untitled extract by its first sentence), then the best 200 of each kind. Ranked: the project `projectId` first, then exact matches before typos, then the most recent, then by title; nothing typed gives the most recent. `kinds` keeps some kinds (every kind when absent; an empty list finds nothing; an unknown kind: « argument « kinds » invalide »); `limit` is 20 by default, within 1..=50. Confidential targets are offered, with their flag. A person is found by their name or any spelling merged into them and is never confidential. Reads only |
-| `resolve_links` | `links: LinkRef[]` | `ResolvedLink[]`, in the order given: what each chip shows (#1092). A target that is gone, or an address that is not a valid one, is `deleted` (never an error; it keeps the last confidentiality seen); an action or a decision a new summary replaced is `not_in_report`, with its meeting; a person follows the merges (`person_key`). More than 500 references: « trop de références à la fois (500 au plus) » (the HTTP server reads 501 at most). Reads only |
-| `list_backlinks` | `kind: LinkKind, target: string, limit?: number, cursor?: MemoCursor` | `BacklinkPage`: the notes that cite `target` (« Cité dans », #1094), most recently changed first, `limit` of them (20 by default, within 1..=100) after `cursor` (the `next` of the page before). A note: the notes citing it, never itself. A meeting: the notes citing it, one of its actions or decisions (`<meeting>/<id>`, deleted ones included) or one of the extracts it holds. A person (`target`: a key or a name, compared as names are): the notes citing them under any spelling merged into them, merges as they are now. A project, an extract, an action or a decision: the notes citing it. Confidential notes are listed (the user's own list), by title and without snippet. The snippet is read in the database around the reference, for the notes of the page only. A target that is not a valid one for its kind: « référence invalide ». Main window only; not in `khairan mcp`, nor in `get_meeting`'s detail. Reads only |
+| `find_link_targets` | `query: string, kinds?: LinkKind[], projectId?: number, limit?: number, memoId?: number` | `LinkTarget[]`: what a note can cite whose title matches `query` (every word the start of a word of the title, one typo tolerated; accents and case aside; at most 200 characters, more is refused), for the `[[` and `@` autocomplete (#1092). Every target is looked at, however old: the database keeps those whose title matches (an untitled meeting by « Réunion », an untitled extract by its first sentence), then the best 200 of each kind. Ranked: the project `projectId` first, then exact matches before typos, then the most recent, then by title; nothing typed gives the most recent. `kinds` keeps some kinds (every kind when absent; an empty list finds nothing; an unknown kind: « argument « kinds » invalide »); `limit` is 20 by default, within 1..=50. Confidential targets are offered, with their flag. A person is found by their name or any spelling merged into them and is never confidential. `memoId`: the citing note; the notes of its linked folder then come with their `wikilink` (#1279). Reads only |
+| `resolve_links` | `links: LinkRef[]` | `ResolvedLink[]`, in the order given: what each chip shows (#1092). A target that is gone, or an address that is not a valid one, is `deleted` (never an error; it keeps the last confidentiality seen); an action or a decision a new summary replaced is `not_in_report`, with its meeting; a person follows the merges (`person_key`); an action found also says `done`. More than 500 references: « trop de références à la fois (500 au plus) » (the HTTP server reads 501 at most). Reads only |
+| `resolve_wikilinks` | `memoId: number, names: string[]` | `(ResolvedLink \| null)[]`, in the order given: the note each `[[Name]]` of the note `memoId` means in its linked folder (#1276, [§9 Linked note folders](#linked-note-folders)), as `resolve_links` gives a `found` note; `null` for a name that stays text (no file of that name, several, a confidential note), and for all of them when the note is in no linked folder. `names`: as typed, without heading, label, `.md` or brackets. More than 500: « trop de liens à la fois (500 au plus) » (the HTTP server reads 501 at most). Reads only |
+| `list_backlinks` | `kind: LinkKind, target: string, limit?: number, cursor?: MemoCursor` | `BacklinkPage`: the notes that cite `target` (« Cité dans », #1094), most recently changed first, `limit` of them (20 by default, within 1..=100) after `cursor` (the `next` of the page before). A note: the notes citing it, never itself; in a linked folder, also the notes of that folder whose `[[Name]]` means it (#1276). A meeting: the notes citing it, one of its actions or decisions (`<meeting>/<id>`, deleted ones included) or one of the extracts it holds. A person (`target`: a key or a name, compared as names are): the notes citing them under any spelling merged into them, merges as they are now. A project, an extract, an action or a decision: the notes citing it. Confidential notes are listed (the user's own list), by title and without snippet. The snippet is read in the database around the reference, for the notes of the page only. A target that is not a valid one for its kind: « référence invalide ». Main window only; not in `khairan mcp`, nor in `get_meeting`'s detail. Reads only |
 | `get_person` | `key: string` (a key or a name, compared as names are: case, accents and punctuation aside; at most 200 characters, more is refused) | `Person \| null`: a person's page (#1035): the meetings they were in (as a guest, a named speaker or an action owner), the open actions they own and the decisions of those meetings, from the meetings that took place, confidential ones included (the page stays on the computer). A spelling merged into someone opens that person's page (its `key` is theirs). `null` when no meeting holds that name. No AI call, nothing sent; `khairan mcp` has no such tool |
 | `find_people` | `query: string` (at most 200 characters) | `PersonSummary[]`: the people one of whose spellings contains `query` (compared as names are), most recently met first, at most 20; empty for an empty query. The Search page and the merge field of a person's page |
 | `merge_people` | `key: string, other: string` | `Person`: the page of `key`, to which `other` (and every spelling merged into it) now belongs. Refused: « personne introuvable » ("person not found") when no meeting holds one of them, « c'est déjà la même personne » ("this is already the same person") |
@@ -1828,11 +2123,22 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `delete_meeting` | `id` | `null`; refused while the meeting is being listened to (`live`): "stop listening before deleting this meeting" (listening never stops on its own; the meeting screen disables its delete button) |
 | `preview_delete_meetings` | `ids: string[]` | `BulkOutcome<string>`: what `delete_meetings` would delete and leave out now; nothing is deleted. The confirmation names the meetings left out before the user confirms |
 | `delete_meetings` | `ids: string[]` | `BulkOutcome<string>`: each meeting deleted as by `delete_meeting` (run and cache folders, the agent's session, its automatic export; backups marked outdated); a meeting being listened to (`live`), a planned one (`planned`) and an unknown id (`not_found`) are left out, each one checked just before its deletion; one whose deletion fails is left out (`failed`) and the others are still deleted. One `steno://meetings` at the end, when something was deleted. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9), refused as a whole before anything is deleted. `khairan meetings delete <id>… [--yes]` runs the same deletion |
+| `trash_meeting` | `id` | `MeetingDeletion` (#1258, D-022): moves the meeting to the 30-day [trash](#meetings-trash): its requests and jobs are cancelled, runs reading it stop, its automatic export is removed, its project forgets what it derived from it. A planned meeting holding nothing the user added is deleted at once (`trashed: false`). Refused while it is being listened to; unknown or already trashed: « réunion introuvable ». Emits `steno://meetings` |
+| `trash_meetings` | `ids: string[]` | `BulkOutcome<string>`: the same for each, in one transaction and one event; `deleted` holds those moved (a blank planned one is never among them). Those `preview_delete_meetings` leaves out (`live`, `planned`, `not_found`), and those already in the trash (`not_found`), are left out. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9) |
+| `list_trashed_meetings` | `limit?: number, offset?: number` | `MeetingTrashPage`: most recently deleted first, 50 by default, 200 at most, with the total |
+| `restore_meeting` | `id` | `Meeting`: out of the trash as it was (without a project if that one was deleted), its automatic export queued again when exports are on. Not in the trash: « réunion introuvable » |
+| `restore_meetings` | `ids: string[]` | `MeetingsRestoration`: in one transaction and one event. `ids`: as above |
+| `permanently_delete_meeting` | `id` | `null`: deletes a meeting of the trash as `delete_meeting` does. Not in the trash: « réunion introuvable » |
+| `empty_meeting_trash` | — | `number`: every meeting of the trash deleted the same way; how many |
 | `rename_speaker` | `meetingId, label, displayName` | `null` (unknown meeting: "meeting not found") |
-| `add_note` | `meetingId, text` | `Note` (an empty note is refused; unknown meeting: "meeting not found"). For the meeting being listened to, `at_s` is where the note falls on the transcript (the last sentence saved, plus the time since it was said; else the time since the start) and `private` is the aside's state; `steno://notes` follows. Island (macOS): the live meeting only |
+| `add_note` | `meetingId, text, before?: number` | `Note` (an empty note is refused; unknown meeting: "meeting not found"). For the meeting being listened to, `at_s` is where the note falls on the transcript (the last sentence saved, plus the time since it was said; else the time since the start) and `private` is the aside's state; `steno://notes` follows. A planned meeting takes notes too (#1173): they stay with it, and are its first ones once listening starts. `before`: id of a line of a planned meeting's notepad, the new line goes right above it (lines are ordered by `ts`, to the second: it takes the time of the line above, and when there is no room the lines above move back a second, never forward); ignored once listening has started or when that line is gone. Island (macOS): the live meeting only |
 | `update_note` | `id: number, text` | `null` (saved at every change by the notepad; a marked moment may be left without text) |
 | `delete_note` | `id: number` | `null`; `steno://notes` follows |
 | `restore_note` | `meetingId, text, ts, atS: number \| null, kind, private: boolean, source` | `Note`: the notepad's Undo puts back a line it removed, with its time (`ts`, RFC 3339, at most a day ahead), place on the transcript (`atS`: finite, not negative), `kind` (`text` or `mark`, else refused) and `source` (`user`, `voice` or `shared`; anything else is stored as `user`), so it keeps its place in the notepad and in the summary. A text line must not be empty; `text` has at most 20,000 characters. Never less private than asked: restored while an aside of that meeting is under way, it is private. `steno://notes` follows |
+| `set_point_state` | `noteId: number, state: "covered" \| "not_covered" \| "unverified"` | `null` (#1098): the user's correction of a point's state; a summary written again keeps it. A ticked box says covered: another state unticks it (`steno://notes`). Refused for a line that is not a point. `steno://meetings` follows |
+| `carry_points` | `meetingId: string, targetId: string` | `CarriedPoint[]` (#1098): adds `- [ ] text` at the end of the planned meeting `targetId`'s notes for each point of `meetingId` neither covered nor carried over to a meeting that still exists, each followed by its details with their indentation, and records it. Refused, nothing written: a target that is not planned (one in the trash included) or is the meeting itself, and a confidential meeting's points towards a meeting that is not confidential. `steno://notes` and `steno://meetings` follow |
+| `undo_carry_points` | `carried: CarriedPoint[]` (at most 500) | `null`: removes the lines `carry_points` added, only from the meeting each point says it went to, and forgets it. `steno://notes` and `steno://meetings` follow |
+| `attach_memo_to_meeting` | `id: number, meetingId: string` | `Note` (#1173): cites the note `id` (`[title](steno:note/<id>)`, its first line without a title, 200 characters at most) in the first line of the notepad of the planned meeting `meetingId`; the note is neither moved nor copied. The line that already cites it is returned when there is one. A confidential note leaves the computer only as « (élément confidentiel) », as any reference of a notepad. Refused: an unknown or trashed note, an unknown meeting, one that is not planned (« cette réunion n'est pas une réunion prévue »). `steno://notes` follows; main window only in the app |
 | `mark_moment` | `meetingId?: string` (default: the live meeting; the island always marks the live meeting) | `Note` of `kind: "mark"`, empty text, at the current point of the meeting being listened to; "no meeting in progress for this note" when nothing is listened to. `steno://notes` follows. The global shortcut `audio.shortcuts.mark` and `khairan-app --mark` do the same |
 | `list_extracts` | `meetingId?: string, projectId?: number` (neither: all of them) | `Extract[]`: newest meeting first, then in the order of the transcript |
 | `get_extract` | `id: number` | `Extract \| null`: one extract with its sentences (asides and echoes left out), or `null` when unknown / deleted (#1093) |
@@ -1850,10 +2156,10 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `dismiss_extract_suggestion` | `id: number` | `null`: the suggestion is deleted, nothing else changes. Refused for an unknown one. `steno://meetings` follows |
 | `regenerate_report` | `id` | `null` (a summary waiting for the agent's quota starts at once instead of being queued twice) |
 | `get_meeting_context` | `id` | `MeetingContext` `{meeting_id, resumable_until, text, template, files: ContextFile[], report_at, inherited_template, inherited_source, series?, series_title?, series_project_id?}` (without the documents' text; `resumable_until`: UTC time until which `resume_stopped_meeting` accepts this meeting, else `null`; `report_at`: UTC time when writing starts if it is still waiting; without a format of its own, `inherited_template` is the project's format (`inherited_source = "project"`), else the last meeting with the same title's (`"title"`); `series`: calendar series of the recurring event the meeting comes from, its title, and the project the series is linked to; `quota`: `QuotaWait {kind: "report" \| "correlate", agent, until}` when the summary or the correlation waits for the agent's quota, `until` being the next try in UTC, `report_at` is then `null`; `in_progress: ("report" \| "correlate")[]`: the summary and the correlation being written or queued to start now, not those waiting for `report_at` or `quota`; `report` also while a summary asked for waits for the diarization (the report tab shows them in progress whatever tab was open when they were asked); `failure`: `JobFailure {kind: "report" \| "correlate", error}` when the meeting's last summary or correlation failed, `error` in the user's language (500 characters at most), `null` once a newer one is queued). A `steno://meetings` follows the end of every summary and correlation, whatever the outcome |
-| `set_meeting_context` | `id, text, template?` | `MeetingContext` (`template`: a format's id, `null` = the settings' default format) |
+| `set_meeting_context` | `id, text, template?` | `MeetingContext` (`template`: a format's id, `null` = the settings' default format; one these settings do not know is refused, unless the meeting already has it: another computer's, §10) |
 | `add_context_file` | `id, name, data` (content in base64, 20 MB max) | `ContextFile` `{id, meeting_id, name, kind, size, chars, truncated, added_at}`: text extracted when added (PDF — an encrypted one is refused: its size once decompressed cannot be checked —, xlsx/ods (read cell by cell) — legacy binary `.xls` is refused: save it as `.xlsx` —, csv, docx/odt/rtf/html read in Rust — `textutil` first on macOS —, doc through `antiword` or `catdoc` on Linux, md/txt/json…), 60,000 characters kept. Text files and HTML are read as UTF-8 (a byte order mark dropped), UTF-16 with a byte order mark, or Windows-1252 when they are not UTF-8; an HTML file's `charset` declared in its first kilobyte (UTF-8, Windows-1252, ISO-8859-1) is honoured. Bounded memory: a document that would decompress to more than 200 MB (zip archive, or all the streams of a PDF) is refused, and text beyond 16 MB before tidying is cut (`truncated`) |
 | `delete_context_file` | `fileId` | `null` (like any context change: pushes a pending summary back by at least 30 s) |
-| `retry_with_agent` | `id, agent` | `null`: « Utiliser Codex pour ce compte rendu ? », confirmed by the user: the summary (or else the correlation) waiting for the agent's quota runs now with `agent` (payload `agent`), this once; refused for a confidential meeting or project, an agent that is not installed, `custom`, or the one out of quota |
+| `retry_with_agent` | `id, agent` | `null`: « Utiliser Codex pour ce compte rendu ? », confirmed by the user, this once (payload `agent`): the summary (or else the correlation) waiting for the agent's quota runs now with `agent`; or, when nothing waits, the meeting's last summary or correlation is a failed summary and the agent a summary would use is not installed at the time of the call, that summary is queued again for `agent` (one job, whatever the number of calls). Refused for a confidential meeting or project, `custom`, an agent that is not installed, the local AI without its chosen model ready, or the one out of quota |
 | `report_now` | `id` | `null`: "Write now": a summary waiting for the context delay starts at once, and one is queued when none is (as by `regenerate_report`, following the diarization if it is not over; nothing while one is being written); "Try again now": a summary, or else a correlation, waiting for the agent's quota starts at once |
 | `take_stop_prompt` | — | `string \| null`: the id of the meeting whose window after a stop is to be shown, once (§1); `null` when there is none, or the meeting is gone or confidential by now |
 | `resume_stopped_meeting` | `{ id }` | `Meeting`: listens to a stopped meeting again, only while `MeetingContext.resumable_until` is set (§1 "Resuming a stopped meeting"); main window only in the app |
@@ -1864,7 +2170,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `old_app_status` | — | `OldApp \| null` `{path, running}`: macOS, Sténo 1.x's app left next to Khairan (D-015, D-019): the first `Steno.app` in `/Applications`, `~/Applications` or the folder `Khairan.app` runs from whose `Info.plist` has the top-level `CFBundleIdentifier` exactly `app.getsteno.steno` (see §9, Inputs). `running`: one of the running processes' executables is inside that bundle (`/bin/ps`), or the processes could not be listed. `null` when there is none, always on Linux and Windows, after `dismiss_old_app` during this run of the core, or after `dismiss_old_app` with `forever` (runtime key `old_app_dismissed`) |
 | `dismiss_old_app` | `forever?: boolean` | `null`: `old_app_status` answers `null` until the core restarts (« Plus tard »), or for good with `forever` (« Ne plus demander »); main window only in the app |
 | `trash_old_app` | — | `OldApp \| null`: on the user's click, moves the app `old_app_status` finds to the Trash (app: `NSFileManager trashItemAtURL`, never a deletion), unless it is running: it is then returned untouched with `running: true` (Sténo is never quit, rule 4). Returns what is left to offer, read again: `null`, or another copy. Once moved, the app also removes the login item Sténo 1.x registered (`~/Library/LaunchAgents/Steno.plist`). `khairan serve` refuses to move it (« seulement depuis l’app Khairan »); main window only in the app |
-| `upcoming` | `days?` (default 7) | `Upcoming` `{planned: Meeting[], events: UpcomingEvent[], calendar}`: planned meetings (status `planned`, `started_at` = planned time) and calendar events (macOS, or Linux sidecar: `{id, title, start, end, all_day, location, url, notes, calendar, attendees: [{name, email, status, organizer, me}], series?, meeting_id}`); `calendar`: `granted \| denied \| unknown \| unavailable` (on Linux and Windows, `unavailable` as long as the sidecar does not announce `granted`) |
+| `upcoming` | `days?` (default 7) | `Upcoming` `{planned: Meeting[], with_notes: string[], events: UpcomingEvent[], calendar}`: planned meetings (status `planned`, `started_at` = planned time), the ids of the planned meetings that have notes (#1173, whatever their date) and calendar events (macOS, or Linux sidecar: `{id, title, start, end, all_day, location, url, notes, calendar, attendees: [{name, email, status, organizer, me}], series?, meeting_id}`); `calendar`: `granted \| denied \| unknown \| unavailable` (on Linux and Windows, `unavailable` as long as the sidecar does not announce `granted`) |
 | `plan_meeting` | `title, scheduledAt` (ISO 8601), `eventId?` | planned `Meeting`; from an event: invitees (except oneself and those who declined) as participants, the invitation's description as context. Starting to listen between 30 min before and 30 min after the planned time takes up this meeting, unless the user typed another title at start (compared without dates, numbers or the call app's suffix): that starts a new meeting and the planned one stays planned |
 | `start_planned` | `id, inPerson?` | `Meeting`: starts listening to the planned meeting, even early |
 | `get_participants` | `id` | `Participant[]` `{name, email, source}` (`calendar \| manual`) |
@@ -1877,8 +2183,8 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `template_from_example` | `example` | `TemplateDraft` `{name, instructions}`: format the agent infers (tier `quick`, no tool) from a pasted summary; nothing is saved |
 | `list_report_templates` | — | `Template[]` `{id, name, description, instructions, builtin}`: built-in formats (`standard`, `daily`, `client`, `atelier`, `arbitrage`, `mail`, `slack`; their `name` and `description` in the interface language), then custom formats (`report.templates`) |
 | `correlate` | `id` | `null` (refused while a correlation of the meeting is queued or running; one `steno://meetings`) |
-| `export_meeting` | `id, format?: "markdown" \| "txt" \| "srt" \| "vtt"` | `string` (full Markdown by default, with a "Notes taken during the meeting" section before the transcript: the user's notes as typed, without those of an aside, their headings two levels down, each followed by the last two sentences said in the 30 s before it; `txt`/`srt`/`vtt`: transcript only). Fixed headings, reference status and speaker labels in the interface language, as the interface shows them (`Moi` → "Me", `Eux-2` → "Speaker 2"; a speaker's name as given); the summary stays as written. The automatic export and `khairan export` follow it too |
-| `save_export` | `id, format` | `string \| null` (app: « Enregistrer sous… » ("Save as…") window, then write; null if cancelled or outside the app) |
+| `export_meeting` | `id, format?: "markdown" \| "txt" \| "srt" \| "vtt" \| "docx", language?: string` | `string` (full Markdown by default, with a "Notes taken during the meeting" section before the transcript: the user's notes as typed, without those of an aside, their headings two levels down, each followed by the last two sentences said in the 30 s before it; `txt`/`srt`/`vtt`: transcript only; `docx`: a Word file in base64, holding the title, date, participants, summary, the actions as a table and the user's notes, without the transcript or any aside). Fixed headings, reference status and speaker labels in the interface language, as the interface shows them (`Moi` → "Me", `Eux-2` → "Speaker 2"; a speaker's name as given); the summary stays as written. The automatic export and `khairan export` follow it too. With `language`, `markdown` and `docx` hold that stored translation of the summary, everything else staying as it is; `txt`, `srt` and `vtt` hold the transcript's translation in that language, with the same sentences, order and times, a sentence not written yet staying in the original, and speaker labels and the separator in French for `fr`, in English for the others. A language with nothing stored is refused. The automatic export, `khairan export`, `.khairan` files, `khairan mcp`, search and prompts only ever hold the originals |
+| `save_export` | `id, format, language?: string` | `string \| null` (app: « Enregistrer sous… » ("Save as…") window, then write; null if cancelled or outside the app) |
 | `export_meeting_file` | `id, transcript?: boolean` (default `false`), `password?: string` | `string`: the meeting as a `.khairan` file, in base64 (see "`.khairan` files" below), protected by `password` when one is given ("Protected files" below). Gives the meeting its share id the first time. Refused for a confidential meeting, for a planned or live one, and for a password of fewer than 8 or more than 1,024 characters (checked first: no share id is given then) |
 | `inspect_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string` | `SharePreview`: what the file holds, of either kind (a meeting, or a project: "`.khairan` files", Project files), and the local meetings (and project) it already is; nothing is written. A protected file without `password`: `PasswordRequired` (code `password_required`); with a wrong one, or a damaged file: « mot de passe incorrect ou fichier endommagé » (`Failed`). A plain file ignores `password` |
 | `import_meeting_file` | `data: string` (base64, 32 MB at most, plus 77 bytes for a protected file), `password?: string, projectId?: number, confidential?: boolean, update?: boolean` | `ImportOutcome`: `created` (a new meeting), `existing` (already there, or merged into one of the user's meetings: nothing written) or `updated` (with `update`, a newer export of a meeting imported or merged before; see "`.khairan` files", Merge). Refused, writing nothing, for an unknown or archived project, for a project file (« ce fichier Sténo contient un projet, pas une réunion »: `import_project_file` imports it), and for a protected file without its password or with a wrong one (as `inspect_meeting_file`) |
@@ -1897,6 +2203,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `inspect_transcript_batch` | `path: string` | `TranscriptBatchPreview`: the folder's transcript files, or the export's rows, read and parsed (§9, Transcript batches and Granola exports); nothing is written. A file or a row that cannot be imported is listed with its `error`. Refused for a path that is neither a folder nor a `.csv` file, or a CSV that is not a Granola export |
 | `import_transcript_batch` | `path: string, keys?: string[], projectId?: number, confidential?: boolean` | `TranscriptBatchOutcome`: each item of `keys` (every item when empty or absent) becomes a done meeting as with `import_transcript` (its title and date from the file or the row, else the file's name and creation date, or « Note Granola N »), each in its own transaction, in `projectId`, confidential when asked, when the project is or when its title has an excluded word. An item already imported (same `kind` and id) is counted in `existing` and left as it was; one that fails is reported in `failed` and the others are imported. Refused, writing nothing, for a path refused by `inspect_transcript_batch`, an unknown or archived project. Then `steno://meetings`, once, when a meeting was created |
 | `pick_memo_import` | `folder?: boolean` | `string \| null`: folder (`folder: true`) or note file/archive (`.md`, `.markdown`, `.txt`, `.zip`) picked in the system dialog (app), `null` when cancelled or outside the app (main window only) |
+| `pick_memo_sync_folder` | — | `string \| null` (#1245): folder picked in the system dialog to link with notes (`link_memo_folder`) (app), `null` when cancelled or outside the app (main window only) |
 | `inspect_memo_import` | `path: string` | `MemoImportPreview`: reads a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive without writing anything (§9, Note imports). Lists each note with its title, normalized RFC 3339 dates, tags, intra-import links, unresolved links, referenced attachments, existing memo id or localized `error`. Refused for an invalid, missing or unsupported path, or an invalid/oversized `.zip` (main window only) |
 | `import_memos` | `path: string, keys?: string[], projectId?: number, folderId?: number, confidential?: boolean` | `MemoImportOutcome`: imports each chosen item of `keys` (every importable item when empty or absent) as a note (`source = "imported"`) in two passes: each note is inserted in its own transaction with its original RFC 3339 `created_at`/`updated_at`, cleaned tags and `memo_origins` row (already-imported files are skipped without overwriting), in the folder matching its path in the import, below `folderId` when given (#1243: the notes take that folder's project; a `projectId` given too must be that one) or at the root of `projectId` (#1221, §9 Note imports); pass 2 stores referenced attachments via `memo_files` and rewrites intra-import note links (`steno:note/<id>`) and attachments (`steno:file/<id>`) without changing `updated_at`. Pre-existing `steno:` links are neutralized before conversion. Refused, writing nothing, for a path refused by `inspect_memo_import`, an unknown/archived project, an unknown folder (« dossier introuvable ») or a `projectId` that is not the folder's (« ce dossier n'est pas dans ce projet »). Emits one `steno://memos` (`many`) when at least one note was created (main window only) |
 | `recording_import` | — | `RecordingImport \| null`: the import in progress, or the last one since the app started |
@@ -1910,6 +2217,12 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `search` | `query, projectId?: number, tag?: string` | `SearchHit[]`: at most 100 sentences (`segment`), then at most 100 notes (`note`, none typed during an aside; `ts`: when it was started), then at most 100 summary hits (`report`), then at most 100 extracts found by their title or comment (`extract`, the user's own search only: never in what the agent or the MCP server reads), then at most 100 notes outside meetings found by their title or body (`memo`, `meeting_id: ""` and `memo_id`, `title` null when the note has none, `started_at`: when it was last changed; confidential notes included, and like extracts the user's own search only: never in what the agent or the MCP server reads), then at most 100 files attached to them found by their name or text (`memo_file`, under their note: `memo_id` and its `title` and `started_at`, with `file_id` and `file_name`; from their own index, never mixed into the notes' one, so `list_memo_summaries { query }` never finds a note by its attachments; the user's own search only), each kind by relevance, not by date. With `projectId`: that project's meetings and notes only; with `tag`: the meetings and notes with that tag only (as the `tag` of `list_meetings`). The search screen says when a kind reached 100 and shows the date range of the earliest and latest meeting found |
 | `list_actions` | `filter: { status?, owner?, from?, to?, projectId?: number }` | `Action[]` |
 | `set_action_status` | `id: number, status` | `null` |
+| `list_note_boxes` | `filter?: { status?: "open" \| "done", projectId?: number, after?: MemoCursor, limit?: number }` | `NoteBoxesPage` (#1324): the checkboxes written in notes outside meetings, gathered by note, the most recently changed note first, the boxes in text order. A box is a task item as the note editor shows one (any list marker, nested, in a quote; never in a code block), read from the body when asked. Left out: an item without words; one that starts with a reference to an action that exists (#1097: listed by `list_actions`); confidential notes (their flag or their project's) and notes in the trash. `status` keeps the unticked or ticked boxes; `projectId` the notes of that project. `limit` notes (20 by default, 200 at most); `after`: the `next` of the previous page. Per note, the first 20 boxes and in `more` how many others it has. `confidential_left_out` (first page only): a confidential note holds such a box |
+| `tick_note_box` | `id: number, revision: number, line: number, text: string, done: boolean, writeId?: number` | `MemoSummary` (#1324): sets the mark (`[ ]` or `[x]`) of the box of line `line` (from 1) of the note, as an `update_memo` of its body made on `revision` (same history, events and `writeId`). When the note is no longer at `revision`, or that line is not a box whose words read `text`, nothing is written and the call fails with `memo_conflict`. An unknown or trashed note is refused |
+| `update_action` | `id: number, text?: string, owner?: string, due?: string` | `null`: corrects what is given (#1290); an absent argument leaves the field as it is, an empty `owner` or `due` clears it. `text`: one line of at most 5,000 characters, empty refused (« le texte est vide »); `owner`: one line of at most 200; `due`: `YYYY-MM-DD` (« échéance attendue sous la forme AAAA-MM-JJ »). The status and sources stay; another text drops the agent's check. Only what differs is marked as corrected. No AI is asked, so a confidential meeting may be corrected. Refused while the meeting is being listened to, and for an unknown id (« action introuvable »). Events `steno://meetings` and, for a meeting with a summary, `steno://report`; its automatic export is queued again. The project status is not written again (no AI call) |
+| `update_decision` | `id: number, text: string` | `null`: corrects a decision's text, also where an earlier decision it replaced quotes it (`replaced_by`). Bounds, refusals and effects of `update_action` |
+| `remove_action` | `id: number` | `null`: removes an action that was never agreed; a summary written again does not bring it back. Refusals and effects of `update_action` |
+| `restore_action` | `id: number` | `null`: brings back an action removed by `remove_action`, under its id, with its status, corrections and sources (the agent's check is not kept). Refusals and effects of `update_action` |
 | `list_decisions` | `since?: string, projectId?: number` | `Decision[]` |
 | `get_settings` | — | `Settings` |
 | `save_settings` | `settings: Settings` | `Settings` |
@@ -1933,7 +2246,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `wake_detect` | `text` | `WakeDetect` |
 | `wake_test_record` | `seconds?: number` (1–30, default 5) | `{ text: string }` |
 | `doctor` | — | `DoctorItem[]` |
-| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). Emits `steno://meetings` and `steno://memos` (without `id`) |
+| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). Emits `steno://meetings` and `steno://memos` (without `id`) |
 | `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
 | `notes_saved` | — | `null` (app, main window: its answer to `steno://quitting`, once its open notes are saved; outside the app: nothing) |
 | `log_ui_error` | `message` | `null` (written to logs/khairan.log) |
@@ -1950,9 +2263,9 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `update_project` | `id: number, name, context?: string, template?: string \| null, language?: string \| null` | `ProjectDetail`: name, base context (free text, 60,000 characters kept; left out: unchanged), report format of the project's meetings (`null` = the settings' default) and their spoken language (one of the retranscription languages, `null` = the settings'; an unknown code is refused). The language is read when it is used: sent to the sidecar when listening starts (`start.language`, instead of the settings' language), used by the end-of-meeting retranscription (unless it is `off` in the settings) and for the summary, regenerated ones included (another language than French or English: same structure, headings translated, each followed on its line by its English heading in an HTML comment, `## Offene Fragen <!-- Open questions -->`, the marker Sténo reads the summary back by: open questions carried to the next meeting, project brief, decisions and actions without a JSON block, export, report layout). The project's format applies to a meeting without a format of its own, before the last meeting with the same title's. A report of one of its meetings still waiting for the context delay is pushed back (≥ 30 s), as after any context change |
 | `set_project_settings` | `id: number, settings: { repoIds: number[] \| null, connectors: string[] \| null, correlation: "off" \| "on_demand" \| "auto" \| null, confidential: boolean, retentionDays: number \| null, agent?: { search, summary, quick: { agent, model, effort } } \| null }` | `ProjectDetail`. `agent`: agent, model and reasoning effort per use for the project's meetings (all their runs: live requests, summary, correlation, recaps); a use whose agent is set takes the project's model and effort, a blank field keeps the settings'; unknown agents, invalid models and invalid efforts are refused, all blank = no project agent. Every field but `agent` is required (`null` when it sets nothing), and an unknown field is refused, in `agent` too. The connectors of the project's search agent apply, still only those whose write tools it can block. Settings that **narrow** the global ones for the project's meetings, never widen them: the readable repositories and connectors of their agent runs (live requests, correlation) are those checked in Settings **and** kept by the project (unknown ids and names are dropped, the names being those of the search agent these settings lead to, kept as they are while its connectors were never listed; `null` = all of them); the correlation mode replaces the meeting's (Settings → Correlation « off » still wins); a confidential project makes all its meetings confidential (at once, with its pending work cancelled), a meeting created in it or joining it too, and a meeting of a confidential project cannot be made non-confidential (unticking the project leaves its meetings confidential); transcript retention in days, refused when longer than `privacy.transcript_retention_days`. Emits `steno://meetings`, and `steno://memos` (without `id`) only when notes were made confidential |
 | `set_project_archived` | `id: number, on: boolean` | `null`: an archived project leaves the pickers and the default list; its meetings keep it, no new meeting can join it |
-| `delete_project` | `id: number, deleteMeetings?: boolean` | `null`: the project and its documents are deleted; its meetings are detached, or deleted with `deleteMeetings` (refused while one of them is live); its jobs and questions, queued or running, are cancelled |
+| `delete_project` | `id: number, deleteMeetings?: boolean, trashMeetings?: boolean` | `null`: the project and its documents are deleted; its meetings are detached, or deleted with `deleteMeetings` (refused while one of them is live), or, with `trashMeetings` too, moved to the [trash](#meetings-trash). Those already in the trash stay there and come back without a project; its jobs and questions, queued or running, are cancelled |
 | `preview_delete_projects` | `ids: number[], deleteMeetings?: boolean` | `BulkOutcome<number>`: what `delete_projects` would delete and leave out now, with `meetings`; nothing is deleted |
-| `delete_projects` | `ids: number[], deleteMeetings?: boolean` | `BulkOutcome<number>`: each project deleted as by `delete_project`, its meetings detached, or deleted with `deleteMeetings`; with `deleteMeetings`, a project with a meeting being listened to is left out (`live`); an unknown id is left out (`not_found`), and so is a project whose deletion fails (`failed`), the others still being deleted. `meetings`: meetings of the deleted projects. One `steno://meetings` at the end, when something was deleted. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9) |
+| `delete_projects` | `ids: number[], deleteMeetings?: boolean, trashMeetings?: boolean` | `BulkOutcome<number>`: each project deleted as by `delete_project`, its meetings detached, or deleted with `deleteMeetings`; with `deleteMeetings`, a project with a meeting being listened to is left out (`live`); an unknown id is left out (`not_found`), and so is a project whose deletion fails (`failed`), the others still being deleted. `meetings`: meetings of the deleted projects. One `steno://meetings` at the end, when something was deleted. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9) |
 | `add_project_file` | `id: number, name, data` (base64, 20 MB max) | `ProjectFile`: document of the base context, text extracted as for `add_context_file`. With each report of the project's meetings, the meeting's own documents come first within the 150,000 characters of documents; the project's get what is left, up to `doc_limit` (100,000) |
 | `delete_project_file` | `fileId` | `null` |
 | `list_project_reports` | `id: number` | `ProjectReport[]`: current report of each of the project's meetings (confidential ones excluded), newest meeting first |
@@ -1985,6 +2298,16 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `delete_segment` | `id: number` | `null` (sentence never said, removed; event `steno://segment_deleted`) |
 | `edit_segment` | `id: number, text: string \| null` | `Segment`: corrects the sentence's text by hand (`text`, at most 20,000 characters, cleaned as a multi-line text and trimmed; empty refused: « la phrase est vide : supprimez-la plutôt »), or restores the text it was transcribed with (`text: null`, or the same text). The first correction keeps that text in `original_text`; its times, speaker, aside and echo marks never change. Refused while the meeting is being listened to (`live`). Event `steno://segment`; the meeting's automatic export is written again |
 
+### Meetings' trash
+
+A deleted meeting stays 30 days (`MEETING_TRASH_DAYS`, no setting) in the trash (#1258, D-022).
+
+- **Invisible everywhere else**, with what hangs on it: every list, search, export, count, suggestion, prompt and `khairan mcp` reads the `live_*` views (§1), and asked by its id it answers like an unknown meeting. A reference to it in a note resolves as `deleted`, and comes back with it. A new query reads the views: a test (`db/trash_tests.rs`) fails on a direct read that is not listed there with its reason.
+- **What still reaches it**: confidentiality (its own, its project's, what cites it), the transcript and audio retentions (the settings', then the project's), « Delete everything », the permanent deletion, the encoding of audio it was already asked to keep, and the id of a new meeting (never given again).
+- **AI**: its jobs and requests are cancelled and none can be queued. A summary being written is dropped (`processing` becomes `done`); it is not queued again by a restoration.
+- **Permanent deletion** (`permanently_delete_meeting`, `empty_meeting_trash`, `delete_meeting`, `delete_meetings` and so `khairan meetings delete`, or 30 days past, by the maintenance pass, without a notification) removes what `delete_meeting` removes and marks backups outdated.
+- **Importing** again a `.khairan` file of a trashed meeting, or a transcript with the same id, restores it rather than making a second one. An audio or video recording imported again makes a new meeting, as it does for a meeting that exists. Merging the file of a trashed meeting into another one is refused (restore it first).
+
 ### Kept meeting audio
 
 D-004 in `docs/decisions.md`. Opt-in, off by default: per meeting (`set_keep_audio`) and as the
@@ -1993,8 +2316,12 @@ for the meeting being listened to.
 
 - **What is kept**: when the meeting ends (a stop, a quit, a shutdown or the recovery of a crash
   alike), the core mixes its two recordings (`me.wav` and `them.wav`, §2) into one 16 kHz mono
-  track, **cuts** every aside sentence (`segments.private`) with 0.3 s on each side (removed, not
-  muted: `MeetingAudio.cuts`), and encodes it into the data folder's `audio/<meeting id>.<ext>`
+  track with the **microphone silent** over every aside of
+  [the recording's journal](#the-recordings-journal), from 0.8 s before it starts (the 0.3 s margin,
+  plus the 0.5 s a recording may run behind the clock: a shorter gap in the sound is not filled) to
+  0.3 s after its noted end (no time removed, the call still heard), **cuts** every aside sentence
+  (`segments.private`) with 0.3 s on each side (removed, not muted: `MeetingAudio.cuts`), and
+  encodes it into the data folder's `audio/<meeting id>.<ext>`
   (mode 600): AAC in `.m4a` (`audio/mp4`, about 25 kbit/s) on macOS with the system's
   `/usr/bin/afconvert`, Opus in `.ogg` (`audio/ogg`, 24 kbit/s) on Linux with the first of
   `gst-launch-1.0` (GStreamer), `ffmpeg` and `opusenc` found (the `.deb` recommends
@@ -2179,7 +2506,10 @@ corrected by hand (`edit_segment`) keeps the correction when the file still give
 transcribed (same `ts`, same text), and takes the file's text otherwise; an action the meeting had done
 stays done (same text), and an action keeps the check the meeting had for it (same text) when that
 check is more recent than the file's (`checked_at`, instants compared) or the file has none; otherwise
-it takes the file's. Its title, project and confidentiality stay the recipient's. Otherwise a new
+it takes the file's. What the recipient corrected or removed (#1290) stays theirs, as when a summary is
+written again (migration `053`): the file's matching item takes the corrected row, a removed action
+stays removed, and a corrected row the file no longer matches is kept. A merge does not add again what
+was corrected or removed. Its title, project and confidentiality stay the recipient's. Otherwise a new
 meeting (`created`): id `YYYY-MM-DD-HHMM-<slug>` from the local time of `started_at` (then `-2`, `-3`… when a
 meeting has it or a note still cites it, as a meeting or in an action's or a decision's address), status `done`,
 `title_source = "user"`, times in the local zone, sentences on channel `them` (none private, none an
@@ -2258,7 +2588,7 @@ only when the box is ticked, and the fields are emptied when the window closes. 
 `save_meeting_file` in the app, or `export_meeting_file` and a download of the decoded bytes
 elsewhere (web interface, fake backend).
 
-**Opening a file.** Every way in leads to the same flow: Meetings → « Ouvrir un fichier Sténo… »
+**Opening a file.** Every way in leads to the same flow: Meetings → « Importer » → « Un fichier Khairan… »
 and the ⌘K palette (a file picker filtered on `.khairan`, `.steno` and `.zip`, an archive of them: Archives below; the interface reads the file in base64,
 refuses one over 32 MB + 77 bytes before reading it, and calls `inspect_meeting_file`), or the OS
 (below: `open_meeting_file`). A protected file is first refused with the code `password_required`:
@@ -2456,7 +2786,7 @@ unzipped; the archive itself has no manifest.
   says that nothing can be shared, asks once whether the transcripts go in (unticked by default) and
   offers the password as for one file; then `save_selection_archive` in the app, or
   `export_selection_archive` and a download elsewhere. An item left out while the archive was written
-  is named in a message. « Ouvrir un fichier Sténo… » and the ⌘K palette also take a `.zip`: the
+  is named in a message. « Importer » → « Un fichier Khairan… » and the ⌘K palette also take a `.zip`: the
   interface refuses one over 32 MB before reading it, then calls `inspect_archive` (and the password
   window for a protected one). Its confirmation window (« Importer une archive ») lists every file:
   each meeting with its date, each project with its number of meetings, those already here marked
@@ -2469,6 +2799,89 @@ unzipped; the archive itself has no manifest.
   and projects imported, those already there and updated, and names the files not imported.
 - The OS: Sténo does not declare `.zip` files, which stay with the system's archive tool; each
   `.khairan` file an archive holds opens on its own once unzipped (Opening from the OS above).
+
+### Linked folder files
+
+The files Khairan writes in a folder on disk linked to a project root or a note folder (#1245),
+for the user's own tools (Obsidian, an editor, git, a sync client) to read, edit, rename, move and
+delete. How they are read back, and the sync's rules, are in
+[§9 Linked note folders](#linked-note-folders). A note Khairan writes:
+
+```markdown
+---
+khairan_id: 6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b
+created: 2026-03-12T10:00:00+01:00
+updated: 2026-03-14T18:30:00+01:00
+tags:
+  - "Cygne"
+  - "point budget"
+aliases: [Bilan Q3]
+---
+Trois postes à revoir, voir [Recette](steno:note/42).
+```
+
+- **One note, one file**: `<title>.md`, in the sub-folder of its note folder (a note folder is a
+  sub-folder, nested as in Khairan). An untitled note is named after what names it in the lists.
+- **Names** are made safe as the note-vault export makes them: control characters and
+  `/ \ : * ? " < > | [ ] # ^` become spaces, spaces are collapsed, leading and trailing dots and
+  spaces trimmed, at most 120 bytes, Windows' reserved names (`con`, `nul`, `com1`…) prefixed with
+  `_`; `note.md` (`folder` for a folder) when nothing is left. A name taken gets ` (2)`, ` (3)`…
+  before `.md`; names are compared as macOS and Windows compare them (case and Unicode form aside).
+  A note renamed or moved in Khairan has its file renamed or moved; a file renamed or moved on disk
+  renames or moves its note (the file's name is its title, unless the file has a `title:` key).
+- **Front matter**, always first, between `---` lines. Khairan owns these keys:
+  - `khairan_id`, always the first line: the note's stable id, a random UUID (v4, lowercase) given
+    to the note when it first enters a link, or the one its file already held, or its name on the
+    user's other devices ([§10](#10-sync-between-the-users-devices)). Never the database's integer
+    id, so that two computers syncing the same folder never mistake one note for another;
+  - `title` (a JSON-quoted string), only when the file had a `title:` key: else the file's name is
+    the title;
+  - `created` and `updated`: the note's dates, RFC 3339 with the local offset. Read: `date` as
+    `created` when that is missing. A value that does not parse stays as written, and Khairan
+    writes none over it;
+  - `tags`: a YAML list, one JSON-quoted tag per line (`tags: [a, b]` is read too), left out when
+    the note has none.
+- **Other front-matter lines** (Obsidian properties, `aliases`, a plugin's keys…), with their
+  indented continuation lines, are kept verbatim and in their order, after the owned keys. Khairan
+  stores them with the link: they are not shown, searched, nor sent to an AI.
+- **Body**: the note's Markdown as stored, after the front matter. References to other notes,
+  meetings, projects or people are `steno:` links (#1092), kept when the file comes back only if
+  Khairan wrote them there. Line ends are `\n`.
+- **Files attached in Khairan** (#1277): copied to the folder, with the other images of the vault or
+  in `attachments/`, and written in the note's file as an ordinary Markdown link or image to that
+  copy, relative to the note (`![Plan](../attachments/plan.png)`). In Khairan the note keeps its
+  `steno:file/<id>`. Its rules are in [§9 Linked note folders](#linked-note-folders).
+- **Wikilinks** (`[[Name]]`, `[[Folder/Name]]`, `[[Name#Heading]]`, `[[Name|label]]`, #1276) open
+  the note of the same link they name, by its file's name. They stay as typed in the note and in the
+  file, and Khairan never turns them into `steno:` links. The `[[` menu writes one for a public note
+  of the same linked folder that has its file already; anything else it cites gets a `steno:` link. Only when a note is renamed or moved in
+  Khairan does it write the new name in the links of the folder's other notes that meant it (#1279):
+  the name alone, heading and label kept, with as many folders as were typed, more when several
+  files share the name. Past 10 notes to change, it asks first. A file renamed on disk changes no
+  other file: that is left to the tool that renamed it.
+- **Embedded images and files** (`![[image.png]]`, `![[Images/plan.png|300]]`, `![label](Images/plan.png)`,
+  #1277): the file of the folder they name becomes an attachment of the note, shown in it. The embed
+  stays as typed in the note and in the file, and the image's own file is never changed, moved nor
+  removed. Its rules are in [§9 Linked note folders](#linked-note-folders).
+- **A file Khairan did not write** (found in the folder when it is linked, or added there later)
+  becomes a note, and only its `khairan_id` line is added, first in its front matter (a front
+  matter holding only that line is added on top when it has none): its text, other keys and line
+  ends are left as they are.
+- **Identity**: a file is its note's by its `khairan_id` first, then by the path the link's last
+  pass recorded for that note. A file renamed or moved, in the folder or to another linked folder
+  (when it is gone from the first), keeps its note, with its references and attachments. A file
+  copied (its id still in its original) becomes a new note with an id of its own.
+- **Deletions**: a note moved to the trash in Khairan, or deleted, has its file moved to the
+  vault's `.trash/` folder when there is one (next to the nearest `.obsidian`, as Obsidian does),
+  else deleted; restoring the note writes its file again. A file deleted on disk sends its note to
+  the 30-day trash.
+- **Conflicts**: a note changed in Khairan and its file changed on disk since the last sync keep
+  both texts: the file gets the note's text, and a copy of the note beside it, « <title> (conflit
+  <date>) » ("<title> (conflict <date>)" in English), holds the file's version and gets its own
+  file at the next pass.
+- **Never written**: a confidential note (a note made confidential has its file deleted), files
+  Khairan did not write or link, hidden files and folders, other files than `.md` and
+  `.markdown`.
 
 ### Events (`listen`)
 
@@ -2484,12 +2897,14 @@ unzipped; the archive itself has no manifest.
 | `steno://stop-prompt` | `null`: the user stopped listening and the window after a stop waits (`take_stop_prompt`); the interface also asks when it starts |
 | `steno://quitting` | `null`: the app is quitting or restarting (« Quitter Sténo », ⌘Q, a restart after an update). Sent to the main window only, which saves its open notes at once and answers with `notes_saved`; the app waits for that answer while the core winds down, 2 s at most. Not sent on Dock → Quit, logout or a Mac restart, which end the app without asking it |
 | `steno://update` | `UpdateStatus` (new version, installation in progress, finished or failed) |
-| `steno://navigate` | `{ route: string }` (e.g. `"/meetings/<id>?tab=requests&request=<rid>"`; the meeting page is one document: `tab=report`, `tab=notes` and `tab=requests` scroll to that section, `tab=transcript` opens the transcript panel; the values are unchanged, and `tab=transcript&at=<RFC 3339 time>` opens it at the first sentence said at or after that time) |
+| `steno://navigate` | `{ route: string }` (e.g. `"/meetings/<id>?tab=requests&request=<rid>"`; the meeting page is one document: `tab=report`, `tab=notes` and `tab=requests` scroll to that section (`tab=notes`, and `focus=notes` without a `tab`, also unfold the notes), `tab=transcript` opens the transcript panel; the values are unchanged, and `tab=transcript&at=<RFC 3339 time>` opens it at the first sentence said at or after that time) |
 | `steno://settings` | `Settings` (settings saved: every window and the native menu follow the language, wake word and shortcuts; an open Settings screen shows them, keeping the fields being edited) |
 | `steno://local-model` | `LocalDownload` (download of a local model: progress, checksum check, end) |
 | `steno://recording-import` | `RecordingImport` (recording import: start, progress about once a second, end) |
 | `steno://notes` | `{ meeting_id }` (a note added or deleted: voice, "mark this moment", island, another window; the notepad reads the notes again) |
+| `steno://transcript` | `{ meeting_id }` (some of its sentences were corrected, hidden, deleted or added on another of the user's devices, §10; the transcript on screen reads them again) |
 | `steno://memo-sync` | `MemoSyncLink` (#1245): a link was made, changed state, or one of its passes wrote, moved or removed a file or changed a note (the notes changed come as `steno://memos` too). Sent to the desktop app's main window only (it carries the folder's path) and to `khairan serve`'s event stream |
+| `steno://device-sync` | `DeviceSyncStatus`: the sync between the user's own devices changed, whatever changed it: the whole state each time. Sent to the desktop app's main window only (it carries the names and the addresses of the user's devices) and to `khairan serve`'s event stream (behind its token) |
 | `steno://memos` | `MemosChanged`: a note was created or its body changed (`body`, with its summary), its title, project, confidentiality or tags changed (`meta`, with its summary), or it was deleted (`deleted`, `memo` `null`); `links_changed` says the write changed what the note cites (an open « Cité dans » reads again only then, on a deletion and for several notes); the summary carries the note's `revision` as stored now (an editor whose text is based on the revision just before takes a `meta` change as is, and reads the note again otherwise, #1152); `id` `null`: several notes changed at once (a project made confidential, merged or deleted, a meeting made confidential, a meeting or a project created already confidential that notes cited ahead (planned, listened to, imported from a file, a recording or a transcript, a project template), a write that made other notes confidential), the notes lists read again; it is not sent when such a creation made no note confidential. Sent to the desktop app's main window only (not the menu bar panel nor the island, which may not read notes) and to `khairan serve`'s event stream (behind its token): both may already read every note, and a confidential note's summary is sent as its row in the user's own lists |
 
 ---
@@ -2524,15 +2939,16 @@ interface on the same origin. Open the address it prints at start,
   engine, §4) → 409, `PasswordRequired` (a protected `.khairan` file without its password) → 422,
   its body also carrying `"code": "password_required"` (the interface matches the code, never the
   text), `MemoConflict` (`update_memo` on an older revision of the note) → 409 with
-  `"code": "memo_conflict"`. A body that is not valid JSON is refused with 400 before the dispatcher. A body
+  `"code": "memo_conflict"`, `SpaceOfOthers` (the online space of devices this computer is not linked to) → 409 with
+  `"code": "space_of_others"`. A body that is not valid JSON is refused with 400 before the dispatcher. A body
   of more than 48 MB (50,331,648 bytes), room for a `.khairan` file (or an archive of them) of 32 MB in base64 inside its
   arguments, is refused with 413 and `{"error": "…"}` before the dispatcher.
 - `GET /api/events`: SSE stream; `event:` = name of the §5 event, `data:` = JSON payload.
   The server keeps no backlog: events sent while the stream is down are lost. When the browser
   reconnects (an `error`, then `open` again; never on the first connection), the interface
-  resynchronises: it reads `live_state`, `get_settings` and `get_update_status` again for the
-  events someone listens to and dispatches them as `steno://live`, `steno://settings` and
-  `steno://update`, dispatches `steno://meetings` so the lists reload, dispatches a bulk
+  resynchronises: it reads `live_state`, `get_settings`, `get_update_status` and `device_sync_status`
+  again for the events someone listens to and dispatches them as `steno://live`, `steno://settings`,
+  `steno://update` and `steno://device-sync`, dispatches `steno://meetings` so the lists reload, dispatches a bulk
   `steno://memos` (`id` `null`, `change` `meta`, `memo` and `write_id` `null`, `links_changed` `false`) when someone listens
   to it, so the notes lists reload and an open note is read again, and the screens that
   keep state fed by single events (the Live screen's transcript and requests, a meeting's
@@ -2573,7 +2989,7 @@ interface on the same origin. Open the address it prints at start,
   a header (`extraHTTPHeaders`).
 - Variables: `KHAIRAN_HOME`, `KHAIRAN_SIDECAR` (e.g. `khairan replay file.jsonl --speed 20`),
   `KHAIRAN_SERVE_TOKEN`.
-- `pick_folder`, `pick_recording`, `pick_transcript`, `pick_transcript_batch` and `pick_memo_import` return `null` (no native picker).
+- `pick_folder`, `pick_recording`, `pick_transcript`, `pick_transcript_batch`, `pick_memo_import` and `pick_memo_sync_folder` return `null` (no native picker).
 
 The dispatcher (`khairan_core::api::dispatch`) covers exactly the §5 commands; a test
 (`api::tests::contract_table_lists_exactly_the_commands`) checks that the "Commands" table lists
@@ -2584,7 +3000,7 @@ exactly the dispatcher's commands, no more, no less.
 ## 8. Desktop app: command-line actions
 
 `khairan-app --toggle` (start / stop listening), `--aside` (aside, as a toggle; toggles during a
-meeting only, no effect otherwise), `--note` (quick note), `--mark` ("mark this moment" in the meeting
+meeting only, no effect otherwise), `--note` (quick request), `--mark` ("mark this moment" in the meeting
 being listened to, with a short notification), `--dictate` (voice dictation as a toggle: first call starts
 dictation without hold guard, second call stops it; no-op while transcribing), `--new-note` (open the main
 window on a new empty note), `--show` (open the window), `--start [--title=<title>] [--project=<id>]` (starts listening only if
@@ -2645,10 +3061,16 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Transcript batches | a folder of transcript files, or the CSV file Granola exports, the user picks, drops (a `.csv`) or gives to `khairan import` (`inspect_transcript_batch`, `import_transcript_batch`) | [Transcript batches and Granola exports](#transcript-batches-and-granola-exports) below |
 | Note imports | a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive (`inspect_memo_import`, `import_memos`) | [Note imports](#note-imports) below |
 | Linked note folders | the Markdown files of a folder on disk linked to a project root or a note folder (`link_memo_folder`), read at each pass of the link | [Linked note folders](#linked-note-folders) below |
+| The user's other devices | the projects, note folders, notes and attachments a device linked by the user sends, whatever carried them (D-023) | [Objects of the user's other devices](#objects-of-the-users-other-devices) below, and [§10](#10-sync-between-the-users-devices) |
+| Connections to the port of the direct sync | whoever reaches it on the network, only while the user has turned the direct sync on | [The direct way](#the-direct-way): no key of the group, no answer but to a code; the lengths, the types and the number of connections are bounded before anything is read |
+| Codes that link two devices | what the user pastes from their other computer | [The direct way](#the-direct-way): 1,000 characters at most, white space ignored, its version checked first |
 | Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `khairan import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-khairan-audio-sidecar-protocol), Recording import |
 | Attached documents | the user's files added to a meeting or a project (`add_context_file`, `add_project_file`) | [§5 Commands](#commands), `add_context_file` |
 | `report.templates` | settings saved by the user or imported with team settings | [§4 Settings](#4-settings), `report.templates` |
 | Notes outside meetings | what the user types in a note (`create_memo`, `update_memo`, `set_memo_tags`) | [§5 Commands](#commands): a title of one line (500 characters at most, « titre de la note trop long », cleaned as other single-line fields: control characters and line breaks become spaces), a body of 1 MiB at most (« texte de la note trop long »; UTF-8 bytes; line breaks written `\n`, control characters other than `\n` and `\t` removed), tags as `set_meeting_tags`; the text is data, never an instruction |
+| Day of the notes of the day | `list_day_notes { before }` (#1178) | [§5 Commands](#commands): a date `YYYY-MM-DD`, else refused; bound as an SQL parameter, as `get_day_note_around`'s `id` |
+| Note of the day lines | what the user types in the home's field (`add_day_note_line`, #1178) | [§5 Commands](#commands): 1 MiB at most, cleaned as a note's body, blank lines left out; an empty text is refused; the whole note stays at 1 MiB at most; the text is data, never an instruction |
+| Note template names | `save_note_template`, `rename_note_template` (#1172) | [§5 Commands](#commands): one line, 1 to 200 characters, cleaned as other single-line fields (« le nom du modèle est vide »); a template's text comes from a stored note (1 MiB at most) |
 | Note references | `steno:` links in a note body, typed or pasted by the user (`create_memo`, `update_memo`) | [Note references](#note-references) below |
 | Note attachments | a file the user attaches to a note: its name and content (`add_memo_file`), or the path of a file dropped on it (`add_memo_file_path`); `steno:file/<id>` in a note body | [Note attachments](#note-attachments) below |
 | Note filters | the `filter` of `list_memos` and `list_memo_summaries` (the interface, `khairan serve` clients), and the `query`, `tag`, `folder`, `offset` and `limit` of the MCP tool `list_notes` | `MemoFilter` (`crates/khairan-core/src/db/memos.rs`): `query` through `db::search::fts_query`, any characters accepted: each run of letters and digits becomes a quoted prefix (FTS5 syntax and operators are read as words, never an FTS5 error), and a query with no letter or digit matches nothing; `tag` through `inbound::tags::filter_key`, as the tag filter of [Meeting tags](#inputs-and-their-contracts) (one line, leading `#` removed, compared by its lowercase form; empty once cleaned, it filters nothing); `projectId`, `folderId`, `limit`, `offset`, `after` and `createdFrom` are bound as SQL parameters (`folderId`'s sub-folders through a recursive walk of `memo_folders`, bounded by the 24 levels a folder may have; the MCP `folder`, an id or a path, is looked up among the folders a public note shows, never in SQL text). `createdFrom` is parsed by `steno_protocol::parse_rfc3339` (`T`, `t` or a space between the date and the time, any offset, a leap second read as the second before) and bound as its instant in whole seconds, compared with `unixepoch(created_at)` (never parsed by SQLite, which reads neither a lowercase `t` nor a leap second); one that does not parse keeps no note in `list_memos` (and counts none), and `list_memo_summaries` refuses it as an invalid argument. `list_notes` pages as the other MCP lists ([MCP requests](#mcp-requests)) |
@@ -2744,6 +3166,32 @@ for them (a device or a pipe reports none): at most the bound and one byte are r
 A file over its bound is refused with an error that gives the bound, and so is a file that cannot
 be read or, where text is expected, is not UTF-8: nothing is imported or replayed. The
 policy file of `khairan policy-hook` is the « Policy file » input above.
+
+### Transcript translation answer
+
+The answer of a `translate_transcript` run (#1028) is data, checked in
+`crates/khairan-core/src/inbound/translation.rs`: at most 256 KiB, one line `[n] translation` per
+sentence of the request, in any order, empty lines ignored, control characters removed. Nothing is
+kept from an answer with a number added or repeated, a line without a number (a text on several
+lines, words around the lines), a translation longer than four times its sentence plus 200 bytes, or
+without the last number (merged sentences shift the numbers). Otherwise a sentence missing or left
+empty is asked for once more. A translation is only saved if its sentence still has the text that was
+sent, is still in the transcript and is not an aside or an echo.
+
+### Summary translation answer
+
+The answer of a `translate_report` run (#1028) is data, checked in
+`crates/khairan-core/src/translate.rs` before anything keeps it: at most 2 MiB, cleaned as a
+multi-line text (control characters removed), the data delimiters taken off. It must have the
+summary's shape: the same headings (number and levels), list items and checkboxes, table rows,
+quoted and code lines, code spans, transcript times, ticket keys, links and addresses. A key whose
+prefix is one letter followed by digits (`T4-2026`, `S1-2027`: a quarter, a semester) is not
+checked, its letter changing with the language. One that differs is asked for once more, then the
+job fails and nothing is replaced. In every language, a known section (the procedure's headings and
+the correlation's) whose translated heading Khairan would not recognize gets its English name in a
+comment (`## In brief <!-- Summary -->`), so that it is found again: a correlation that no longer
+holds is left out of the translations as of the summary. A translation is shown as Markdown, like a
+summary.
 
 ### Imported recordings
 
@@ -2914,8 +3362,8 @@ running git (no commit, pull, push, nor history read):
 - **folder:** an absolute path, canonicalized; refused when missing or not a folder, Khairan's data
   folder or a folder inside or around it, already linked or inside or around a linked one. Walked
   up to 12 levels, 10,000 folders and 20,000 Markdown files (`.md`, `.markdown`); hidden entries
-  (`.git`, `.obsidian`, `.trash`…), other files and symbolic links are never read, written nor
-  followed. A walk cut by those limits, or by a sub-folder that cannot be read, is incomplete: what
+  (`.git`, `.obsidian`, `.trash`…) and symbolic links are never read, written nor followed, and other
+  files only read when a note embeds them or when they are copies of its attachments (below). A walk cut by those limits, or by a sub-folder that cannot be read, is incomplete: what
   it did not see is never taken as deleted;
 - **decoding:** as [Note imports](#note-imports) (UTF-8 with or without BOM, UTF-16 with BOM, else
   Windows-1252; line ends normalized), each file bounded to 2 MiB raw and 1 MiB of body;
@@ -2932,15 +3380,79 @@ running git (no commit, pull, push, nor history read):
   linked folder (a copy), becomes a new note with a new id;
 - **references:** a `steno:` reference in a file stays only when Khairan wrote that address in
   that file; any other (nested ones included) becomes its label, so a file can never forge a
-  reference. Attached files are not copied to the folder (their `steno:file/<id>` links are written
-  as stored);
+  reference;
+- **attached files** (#1277, `memo_sync/attachments.rs`): each attachment a note cites by
+  `steno:file/<id>`, and owns, is copied to the folder when the note's file is written, and cited there
+  by the copy's path relative to the note, percent-encoded where Markdown needs it (letters of any
+  language kept, 512 bytes at most, else the address stays). Read back, a link or an image whose
+  path is that of a copy becomes `steno:file/<id>` again; any other path is an embedded file (below).
+  - *Where*: the folder the link's copies are in, else the one most files embedded by the notes are
+    in (not the root), else `attachments/`; under the attachment's name made safe for a disk. A name
+    taken is never written over: a file already there with the same content is used as it is (two
+    notes may share one), else the next free name is taken (`plan (2).png`), as is one a note of the
+    folder embeds. A Markdown attachment is not copied (it would come back as a note).
+  - *Moves*: a note moved, on either side, has its paths written again from its new folder. A copy
+    moved on disk keeps its attachment when the note's file names it at its new place.
+  - *Changed on disk* (size or modification time, then SHA-256; 20 MB at most, else told in
+    `file_errors`): the new content becomes an attachment the note cites instead; the one added in
+    Khairan stays in the note's list, one the sync had made is deleted. A note saved less than 10 s
+    ago waits. *Removed on disk*: not written again, and the attachment stays.
+  - *Removed*: the copy goes to the vault's `.trash/` (else deleted) when its attachment or its note
+    is deleted for good, or when the note leaves the link; it is deleted outright when the note
+    becomes confidential, and nothing of a confidential note is ever copied. Only a file Khairan
+    wrote, unchanged since, that no other note uses. A note in the trash keeps its copies. After a
+    folder is unlinked and linked again, the files found there count as not written by Khairan.
+  - A note synced before attachments were copied, or whose copy failed (told in `file_errors`), is
+    written again at the next full pass;
+- **embedded files** (#1277, `memo_sync/embeds.rs`): the path of an embed (`![[path#…|label]]`,
+  `![label](path "title")`, `<path>` with spaces, `%20` decoded) is read outside code, 1,000 bytes at
+  most, with an extension that is not `.md` nor `.markdown` and no scheme (`https:`, `data:`,
+  `steno:`); the shared table is `fixtures/references/embeds.json`. It means the file at that path
+  next to the note, else from the linked folder, else the only file of that name in the folder (case
+  and Unicode form aside); several files of that name: none. Never a file outside the folder (an
+  absolute path, a `..` that leaves it), hidden, or reached through a symbolic link (checked again
+  before the read). The file becomes an attachment of the note with the limits and types of
+  [Note attachments](#note-attachments), or means the one the note has already with that content.
+  Only the files a note embeds are looked at, and one is read only if its size or modification time
+  is not what it was when last read for that note; 200 files and 256 MB a pass, the others at the
+  next ones. A file changed on disk replaces the attachment the sync had made, unless the note
+  cites it by `steno:file/<id>`; one removed from the disk leaves it; an attachment deleted in Khairan
+  is not made again until its file changes. A file refused (over 20 MB, unreadable) is left as it is
+  and told in the link's `file_errors`. Nothing is read for a confidential note;
+- **wikilinks** (#1276, `memo_sync/wikilinks.rs`): `[[Name]]` in a note of a link is text that may
+  mean a note of that link, looked up when shown (`resolve_wikilinks`, « Cité dans »), never stored
+  as a reference. Read like references (not in code, `\[` is text, 1,000 bytes at most, never inside
+  a reference's label; the shared table is `fixtures/references/wikilinks.json`); an embed
+  (`![[…]]`), `[[#Heading]]` and `[[1]](https://…)` are not wikilinks. The name, without its heading,
+  label and `.md`, is compared with the files' paths, case and Unicode form aside: the file at that
+  path from the linked folder, else the only one whose path ends with it. No file, or several: it
+  stays text. Never meant: a meeting or an attachment, a note outside the link, in the trash, or
+  confidential (its flag or its project's, read at that time and not only at the last pass). A
+  wikilink never makes the note that holds it confidential: its text came from, or went to, a file
+  in clear, and it stops meaning the note that became confidential;
+- **wikilinks to a renamed note** (#1279, `memo_sync/renames.rs`): when a pass renames or moves a
+  file because its note was renamed or moved in Khairan (or a folder above it), the notes of the link
+  naming it are recorded (`memo_wikilink_renames`), with the links typed on disk that the same pass
+  brings in. A name the file had for less than 15 s is not recorded: a title is saved while it is
+  typed, and a link that happens to hold a name it only went through is not that note's. 15 s after
+  the last rename, the new name is written in the notes recorded, checked against their revision like
+  any edit; their `updated` date does not move, and their files are written by the next pass, with the
+  conflict rules below. A note saved less than 15 s ago is left for later (it may be being typed in),
+  and so is one that could not be written (a database error). More than 10 notes to change in one
+  link: nothing is written, a notification and `pending_wikilinks` ask the user; the notes that could
+  not be written then still wait. Nothing is written for a name that means the note again, a note that
+  became confidential (read again just before each write), was deleted or left the link, or a new name
+  a wikilink cannot hold (`[ ] | # \` in a folder's name). Not followed: a note renamed while it was
+  confidential or in the trash (it had no file then), and embeds of notes (`![[Name]]`);
 - **what Khairan touches:** only the files it wrote or linked (`memo_sync_files`) and new files it
   creates under a name not taken: names are compared as macOS and Windows compare them (case and
   Unicode form aside), and a new file is put in place only if nothing is at that name then (a hard
   link the system refuses when the name is taken; a file or symbolic link the walk did not count
   makes it take the next free name). A synced file is written over only if it still has the hash
   last synced, checked right before (else both texts are kept as a conflict), and is flushed to the
-  disk first. A note moved to another link's scope takes its file along only if that file was not
+  disk first. The ids written back into the files of a folder being linked are flushed by batches
+  of 500 (one flush of the drive for the batch, before any of them replaces its file), and their
+  notes inserted 50 to a transaction: linking a folder of 10,000 files takes a few seconds. A note moved to another link's scope takes its file along only if that file was not
   edited since; otherwise the file stays and becomes a note there. A confidential note is never written; a note made confidential
   has its file deleted outright (not moved to the trash), with a notification that a git history
   or a backup may keep earlier versions; a project made confidential pauses its link, its files
@@ -2952,10 +3464,69 @@ running git (no commit, pull, push, nor history read):
   beside it holds the file's version (« <title> (conflit <date>) », "<title> (conflict <date>)" in English), and a notification names it.
   A note edited on disk while open in the editor has its revision raised: the editor's next save is
   refused as a `MemoConflict` (#1152), never written over the file's version;
+- **changes made on disk:** checked in full at each start, and while Khairan runs by polling
+  (`memo_sync/poll.rs`, the heartbeat owner only, never the CLI): every 5 s (at least ten times as
+  long as the last walks took), each link that syncs is walked for names, sizes and modification
+  times only (no file opened, no database connection held) and compared with what its last pass
+  left there, kept in memory. A file new or changed is read once it has settled (the same size and
+  modification time on two polls in a row, or a modification time more than 1 s old); a file gone
+  counts as removed when it is still gone at a poll at least 4 s after it was first missed, and not
+  while other files of the folder are still changing (30 s at most), so an editor that saves by
+  deleting then writing, or by renaming a temporary file, makes an edit. Then one pass of the link
+  over those files (one pass of a link at a time). A file that pass could not sync, or left as it
+  was, is not passed again until it changes or 5 minutes went by. A link paused is not walked; a
+  missing one is walked only when its folder is there, and checked in full when what it holds
+  changed; the sync's own writes are never taken for changes;
 - **deletions:** a file gone sends its note to the 30-day trash, except when one pass sees more
   than 20 files and more than 20 % of the link's files disappear: the link pauses
-  (`paused_deletions`) and nothing is trashed until the user chooses (`resume_memo_sync`);
+  (`paused_deletions`) and nothing is trashed until the user chooses (`resume_memo_sync`). The
+  count adds the files gone that still wait for their 4 s and the notes the link trashed in the
+  last 10 minutes because their file disappeared (out of the files it had then), so a removal
+  trickling over many polls pauses too; the user's choice to trash them starts the count again.
+  A complete walk that finds none of the link's files, and no file holding the id of one of its
+  notes (an empty mount point), pauses the link as `missing` instead: nothing is trashed;
 - the text read is data, never an instruction.
+
+### Objects of the user's other devices
+
+What a linked device sends ([§10](#10-sync-between-the-users-devices)), checked by
+`crates/khairan-core/src/inbound/device_sync.rs` before anything is merged, whatever carried it. It is
+the user's own data, but from a computer that may run another version, or no longer be in the user's
+hands: only what this version knows is read, of the type and the size the user could have given here.
+**A value that does not fit is left out alone**, and the rest of its object is kept. khairan.log says
+which kind of object and which path (`title`, `files`), never the value nor the object's name.
+
+- What each path may hold is written once, as data: the tables of `inbound/device_sync.rs` and
+  `inbound/device_sync/meetings.rs`, made of the shapes of `shape.rs`. The limits below are theirs. They are also a promise
+  to the other versions: a limit only ever goes up ([Between versions](#between-versions)).
+- An object is named by a lowercase UUID with its dashes; a device by the first 8 hexadecimal digits of
+  the SHA-256 of its public key, which must be those of the `key` it gives. Any other name: the whole
+  object is left out.
+- An instant is written `YYYY-MM-DDTHH:MM:SSZ`, nothing else. No number has a fraction part. A value made
+  of members is left out when it has one this version does not know: it would be written in part.
+- A value or a deletion stamped in the year 2200 or later is left out: nothing given here would ever come
+  after it.
+- One line, not empty: a project's name (120 characters, then the `…` of one that was cut), a folder's (200),
+  a note's title (600: what a conflict adds to one of 500 is let through), a document's name (255, then its
+  `…`), a device's name (60), a project's `template` (200), the words `language`, `source` and a document's
+  `kind` (60).
+- Texts: a note's body, 1.5 MiB (a body of 1 MiB whose links became longer); a project's context,
+  100,000 characters; its status, 200,000; the text of a document, 100,000.
+- Numbers: `keep_days` 0 to 36,500; `port` 1 to 65,535; `level` 1 to 1,000,000; `size` 20 MB, the limit of an attachment.
+- `tags/<key>`: a tag as `inbound::tags` cleans it, 40 characters at most, under its own key.
+- `files/<uid>`: a name `inbound::file_name` accepts as it is (never a path), a media type, a SHA-256 of 64
+  hexadecimal digits, at most 1,000 paths by which the note shows it (2,000 characters each). A name of
+  a sound or video file (`inbound::recording`) is left out.
+- The content of an attachment is kept only when it is the one its SHA-256 names, and goes through the
+  checks of [Note attachments](#note-attachments): one that turns out to be a sound or a video is not
+  stored.
+- `addresses`: 16 at most, 255 characters each. `mirrors`: 1,000 uids at most. `asks`: 100 at most, `answers`:
+  1,000; one entry that is not as described leaves the whole list out.
+- Of a meeting (`inbound/device_sync/meetings.rs`), the limits are those of the [`.khairan` files](#khairan-files), or
+  what this computer accepts itself when that is more: a transcript of 200,000 sentences of 20,000 characters, whose
+  places in the recording are whole milliseconds; a summary of 2 MiB and 500 references; an action or a decision of
+  5,000 characters; a line of the notepad of 1,000,000; a passage of 2,000 sentences. A link is an `https` one, else the
+  value that holds it is left out. No value says that something is private: one that would is left out.
 
 ### Sidecar JSON lines
 
@@ -2979,6 +3550,8 @@ kinds). Unknown fields and event types are ignored. Then, per event:
 - `error`: `code` on a single line, at most 64 characters; `message` on a single line, at most 300
   characters, before it reaches khairan.log, the live state or a notification.
 - `ready`: `version` and `asr` on a single line, at most 64 characters each.
+- `aside`: `t` is from 0 to the longest a recording can be (that of a 16 kHz mono PCM WAV), otherwise
+  the event is dropped.
 - `hotkey`: `state` is `pressed` or `released`, otherwise the event is dropped; `id` on a single line,
   at most 32 characters. The core then keeps the event only for an id it sent in its last `hotkeys`
   command.
@@ -3054,6 +3627,29 @@ Grammar:
 - A backslash before an ASCII punctuation character escapes it outside code spans: `\[a](steno:note/1)` is not a reference, `\\[a](steno:note/1)` is, and `` \` `` does not open a code span. Known limit: label matching does not know about code spans, so `` [a `]` b](x) `` closes at the inner `]`.
 - Known limit: indented (4-space) code blocks are not detected. A reference there counts, which
   errs on the confidential side.
+
+
+### Action boxes
+
+A task item whose text **starts with** a reference to an action is that action's to-do (#1097):
+`- [ ] [label](steno:action/<meeting id>/<id>)`, with or without words after it, after any list
+marker (`-`, `*`, `+`, `1.`, `1)`), in a quote or not. A reference further in the sentence belongs
+to another task, and its box stays an ordinary one; so does an embed (`![…]`) and code.
+
+- **Editor** (notes outside meetings; a meeting's notepad keeps ordinary boxes): the box shows the
+  action's status (`resolve_links`, `done`), whatever character the text holds, also on the line of
+  the caret. Ticking it calls `set_action_status`, reads the action again, then writes the
+  character; a refusal changes nothing. That character is not in the undo history: ⌘Z never
+  reopens an action. After ⌘Z or redo, the boxes ticked in this editor say their action's status
+  again, and no character of a tick stays outside a box. An action that is gone (`deleted`, `not_in_report`) shows the character as
+  written, in a disabled box that says why.
+- **At reading** (`export_memo`, `render_memo_copy`, the notes archive, `khairan mcp`'s `get_note`):
+  the `[ ]` or `[x]` says the status, from the same lookup as the references' titles. A gone action,
+  or a confidential one in a public note, leaves the character as written. The note is not changed.
+- **Not the note's text**: the files of a [linked folder](#linked-folder-files) and the backups hold
+  the characters as written. Ticking an action elsewhere rewrites no file. A box ticked in a linked
+  file by another editor changes the note's text as any edit does, **not the action**.
+- A character typed by hand never changes an action.
 
 ### Note attachments
 
@@ -3234,9 +3830,18 @@ count, the first items are kept and the others dropped; a longer text is cut.
 | `drafts` | 20 | `kind` 60 characters and `target` 200, single lines; `body` 20,000 characters, multi-line |
 | `topics` | 30 (12 in the local AI's schema) | `at` 20 characters, `title` 120, single lines; a topic without a title is dropped |
 | `moments` | 20 | `from` and `to` 20 characters, `title` 200, single lines; an empty `to` is none; a moment without a title is dropped; `item` optional: `d<n>` / `a<n>` |
+| `agenda` | one per point listed (40 at most) | `{ "n", "covered", "at"? }`: `n` the point's number in the request, `covered` a boolean, `at` 20 characters |
 
 Single-line texts cut to their limit end with `…`; a draft's body is cut as a multi-line text. A
 proposed name is saved followed by « ? », for a label the meeting has.
+
+`agenda` (#1098) is only asked when the meeting has points to raise: its request then lists the
+first 40, numbered, each with its details indented under it, as a data block under « Points prévus », leaves
+them and their details out of the notes, with a heading that had nothing else under it (so « Mes
+notes » does not repeat them), and the local AI's schema gets the list (one item per point) and its
+part prompts the points. A request of a meeting without points is the same byte for byte. An unknown
+number is ignored, a repeated one read once (the first). The time is anchored as a topic's. A point
+with no answer is « Non vérifié », never « Pas abordé »; a state set by hand stays.
 
 `topics` and `moments` (#1030) point into the transcript the agent was sent, by the time of one of
 its lines as the transcript writes it (`mm:ss`, or `h:mm:ss` from an hour on; `inbound::anchor`):
@@ -3376,7 +3981,7 @@ answer « dossier introuvable », by id and by path. `get_note { id }` answers `
 source, created_at, updated_at, files}` (`folder`: its path, as in `list_notes`); `files`: the note's attachments as `{name, size}` (bytes), never
 their content or text (`[]` in a database older than them). In `body`, a reference to one of the
 note's attached files (`steno:file/<id>`) is its label as text, and one to another note's file too
-(never resolved); a reference stays a link `[title](steno:<type>/<id>)` with the target's current title (the agent follows `steno:meeting/<id>` with `get_meeting`, `steno:note/<id>` with `get_note`); a person is the label typed, as text; a target gone, or confidential now, is its label as text; an action or a decision the report no longer holds is a link to its meeting (`steno:meeting/<id>`). No people lookup is made. A confidential note, even when its project was since deleted, moved or made
+(never resolved); a reference stays a link `[title](steno:<type>/<id>)` with the target's current title (the agent follows `steno:meeting/<id>` with `get_meeting`, `steno:note/<id>` with `get_note`); a person is the label typed, as text; a target gone, or confidential now, is its label as text; an action or a decision the report no longer holds is a link to its meeting (`steno:meeting/<id>`). The box of an item that starts with an action says its status ([Action boxes](#action-boxes)). No people lookup is made. A confidential note, even when its project was since deleted, moved or made
 public, is left out of the list before the page is cut, and `get_note` answers it exactly as an
 unknown id: « note introuvable ». So is a note filed in a confidential project, even if its own flag
 were not set: both tools apply one rule (`Db::public_memo`, `MemoFilter::public_only`, set in Rust and never read from the API), in the query
@@ -3421,3 +4026,536 @@ over 8 MB or not valid JSON refuses the tool call (exit code 2).
 unreadable, the call is refused. Bytes that are not UTF-8 are replaced by U+FFFD, then the call must
 be a JSON object; anything else is refused. When in doubt, the hook refuses: an internal error or a
 panic is a refusal too.
+
+---
+
+## 10. Sync between the user's devices
+
+The user's own computers (later their phone) exchange their projects, note folders, notes and finished
+meetings once the user linked them (`docs/decisions.md`, D-023). This section fixes **what** they exchange; it
+does not depend on what carries it. Code: `device_sync/` (stamps, merge, messages, no database) and
+`db/device_sync/` (the only place that reads the ordinary tables for the other devices and writes what they
+send) in `crates/khairan-core/src/`. Nothing here runs until the user turns the sync on, in Settings →
+« Synchronisation » (`device_sync_set_direct`, `device_sync_set_space`, `device_sync_join`).
+
+### What never leaves
+
+- Audio, kept or not, and the sound or video files attached to a note, known by their name or by their
+  first bytes (not one inside an archive).
+- The content of a confidential note, meeting or project, and the folders of a confidential project. Of a
+  confidential object the others know, only its lock, what [that ends](#stamps-and-merge), that it went to the
+  trash and its deletion are told. One that was always confidential, or that is blank or in the trash and that
+  no other device knows, is not even mentioned: this device reads it for itself alone.
+- What was typed under a lock, or before it and not told to any device yet, until the user unlocks it on
+  that same device.
+- The folders that left a confidential project, deleted since or not (`memo_folders.private`), and a new
+  folder made or moved in one of them. The user of this device opens them by putting there a note that is
+  not confidential, or a folder the other devices have; what another device puts there opens nothing.
+- Meetings that are [not finished](#meetings).
+- Asides and echoes, nor that there is one. Private lines of a meeting's notepad.
+- A line of that notepad that cites something confidential, until that is public again or gone (deleted on
+  another device counts).
+- What a summary, or the check of an action, says of a note since withdrawn: made confidential, thrown away or
+  deleted.
+- What is about one computer or its agent in a meeting: the calendar event, the agent's session, the correlation
+  mode, the drafts, the questions, the suggestions, the earlier versions of the summary, its translations
+  (#1028, of an earlier version once another summary comes), the transcript's translations, what became of its points to raise (#1098: covered or
+  not, carried over to which meeting), what a file merged into it says of itself.
+- Note templates (#1172): each stays on the computer it was made on.
+- The day a note is the note of (#1178): what comes from another computer is an ordinary note, and
+  each computer keeps its own note of the day.
+
+What is received starts nothing, no AI call, no notification, no export, but for
+[a summary the user asks a computer for](#summaries-asked-of-a-computer).
+
+### Objects
+
+An object is a `kind`, a `uid` and a map of paths to JSON values. No value and `null` are the same thing.
+Kinds are written here in this order, since an object may name those before it.
+
+| Kind | Paths (in bold, without which the object is not written) |
+|---|---|
+| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `level` (what its version exchanges and does for the others: [between versions](#between-versions)), `mirrors` (uids of the projects and the folders it keeps in a folder of Markdown files), `asks` and `answers` ([summaries asked of a computer](#summaries-asked-of-a-computer)) |
+| `project` | **`name`**, `context`, `template`, `language`, `archived`, `created`, `keep_days`, `status` (`{markdown, updated}`), `secret`, `docs/<uid>` (`{name, kind, size, text, truncated, added}`) |
+| `folder` | **`name`**, `place` (`{"in": folder}` or `{"project": project}`), `position`, `created` |
+| `note` | `title`, **`body`**, `place` (as a folder's), `created`, `updated`, `source`, `pinned`, `trashed`, `secret`, `tags/<key>`, `files/<uid>` (`{name, mime, size, sha256, added, as}`) |
+| `meeting` | **`when`** and those of [Meetings](#meetings) |
+
+- A name (`uid`) is a UUID kept with the thing: `memos.uid`, `memo_folders.uid`, `project_shares.share_id`,
+  `meeting_shares.share_id`. A device's is its id, the first 8 hexadecimal digits of the SHA-256 of its public
+  key.
+  - What was there when the sync was turned on is named after what it is, so that a computer set up by
+    copying another one names the same things the same.
+  - What is made later is named after the device, its number and the instant it was made, at the latest when
+    the database is next opened: an older copy of it gives the same name, before anything else has it here.
+  - A document that goes to another project has another name there: the project it left may come back, with it.
+- `secret` is what the object is in the end: its own flag, or its project's. `place` of a note in a folder
+  names the folder only; the folder says which project it is of.
+- What is in something no device read so far has (another one holds it back, or was not read yet) waits for
+  it: a note stays where it was, at the root when it is new, a meeting in no project, and so does a folder once
+  all was read. What is in something deleted goes to the root of the project it was in, or to none, on every
+  device.
+- In a note's text and in a line of a meeting's notepad, the address of a thing of Khairan (`steno:note/12`)
+  travels as `steno:note/~<uid>`: the number is this computer's, and that of a meeting says what it is called. One
+  whose target is not here is kept, and becomes a real address when the target arrives; this changes the text
+  here, not the value. A thing that comes back takes the number it had.
+
+### Stamps and merge
+
+Each value carries the **stamp** of whoever gave it: 16 hexadecimal digits of a hybrid clock (the
+milliseconds since 1970 and a 16-bit counter, never behind a clock already seen), then the 8 digits of its
+**writer**. Of two values the one with the later stamp stays. The merge does not depend on the order, the way
+or the number of times things arrive. The counter goes two by two: its last bit is set on a value that [only
+follows](#stamps-and-merge) from the one given just before it.
+
+- The writer is the device, until its database is put back to [an older copy](#an-older-copy-of-the-database).
+- What is written here is read a little later, and stamped with the instant it was written: what another
+  device wrote meanwhile comes after it.
+- So is what nobody else is to hear of. Told one day (made public, taken out of the trash), it is as old as it is, not
+  as that day: of a meeting that two computers have, one a copy of the other, opening it on one undoes nothing of what
+  was done in it on the other, whichever is told first.
+- What was there when the sync was turned on is stamped with the writer `00000000` and the instant the value,
+  else the object, was last changed; two such values with one stamp are ordered by their digests. What
+  nothing dates (the place of a note, the position of a folder, whether a project is archived) has the clock 0
+  once the object meets the group's.
+  - The first 2 bits of its counter say what matters most of what was given at one instant (what the user typed over
+    what was guessed). Of a text, the next 13 come from its SHA-256: two texts written from the same one on two copies
+    of a database are never taken for one, even when nothing says when they were written.
+  - An action or a decision that only an agent wrote is as old as the end of its meeting; one the user corrected, as
+    the summary it came with. Otherwise a later summary of the other copy would undo the correction.
+- What a `.khairan` file says of a meeting or a project is stamped with the same writer and the instant the file was
+  written (`exported_at`), wherever and whenever it is imported: imported on two computers, it is one meeting, and what
+  the user changed in it on one stays when the other imports it. What the user says in importing it is of then: that it
+  was imported (`import`), its project, that it is confidential. So it comes back when it had been deleted elsewhere.
+
+What the merge does with some of the values:
+
+- **Texts** (a note's `body`; a project's `context`; a meeting's `context`, `transcript` and each of its
+  `lines/`) also carry what they were written from: `b`, the latest clock seen of each writer
+  (`{writer: clock}`). Of two texts neither of which knew the other, the later one stays and the other is kept: a
+  note « … (conflit …) » next to the first, a document « Contexte remplacé le … » of the project or the meeting,
+  another line next to the first; [two transcripts](#meetings) become one. Named after what it says, it is the same
+  on every device, once, and one the user deleted is not made again. A text typed here under a lock is always kept
+  aside, even when the one that replaces it says it knew it; one from before the link is not, when the other was
+  written from it: that device had it too.
+- **Deletion**: `d`, who deleted the object, and what they had seen of it:
+  `{"by": {writer: clock}, "seen": {path: seen}}`, `seen` being the stamp of a value or, for a text,
+  `{writer: clock}` as in `b`. It says when, never what. What one of `by` gave until then goes with the object, seen
+  or not: a lock deletes, in the name of whoever locked, what only another device had.
+  - A value the author had not seen wins, and the object comes back whole, with the number it had here. One
+    with the clock 0 brings nothing back. Nor does what the agent draws from the rest (a project's `status`, a
+    meeting's `chapters` and `actions/<uid>/check`), nor the end of a passage or of a `decisions/<uid>/replaced`
+    that a [lock](#stamps-and-merge) deleted: nobody misses it. The device that has it adds it to `seen`, for those
+    that still have the passage.
+  - What went with the object does not take the place of what brings it back, even when it is the later of the two,
+    and a text that went is not kept in a copy: the user of its device deleted it. But a meeting comes back with all
+    that was said: the sentences of a transcript that went are added to those of the one that brings it back.
+  - A sound attached to a note never left: a note deleted elsewhere leaves a copy of itself, with its
+    attachments, in the trash of the device that has it. So does a meeting with a line that never left: it goes to
+    the trash of that device under another name, and the others hear of it if the user restores it. A text that links to
+    it gives that name when it is next given.
+  - The sound a computer kept of a meeting goes with the meeting, wherever it was deleted.
+- **Trash**: `trashed` is the instant the note or the meeting went there, and `o` what its author had seen of what
+  the user would miss, as `seen` above: the title and the text of a note; what was said in a meeting, with its
+  corrections, its summary, its context, its lines, its actions and its decisions, and that it was imported. With them,
+  the place of what went there with its folder or its project: only that sent it there. One of these given elsewhere,
+  unknown to the author, takes it out of the trash. A note thrown away on one device and deleted
+  for good on another stays deleted. One that came back from its deletion and is thrown away again gives its `created`
+  again: it has its 30 days in the trash. What holds something typed here under a lock stays out of the trash here.
+- **Many deletions at once** wait for the user's answer: more than 20 notes and more than a fifth of them, as many
+  meetings, or any note, meeting, folder or project while the group is read for the first time or after an older copy
+  was put back. What is already in the trash does not count. Meanwhile, the others hear from this device that they
+  were deleted, and nothing else of them. Refused, what was deleted is given to the others again: one value, stamped
+  just after what the author of the deletion had seen of it, brings all of it back (its lock when it is confidential
+  here, else when it was made or held), and what is not in the trash here says so. The rest is as old as it was: what
+  another device changed meanwhile stays, a lock above all.
+- **Lock**: a confidential object announces `secret`, `trashed` and its deletion only, and the end (`null`) of
+  what the lock deletes: a project's `status`; a meeting's `chapters`, `extracts/`, `actions/<uid>/check` and
+  `decisions/<uid>/replaced`. A lock received is applied before the rest. An unlock received does not unlock a copy
+  that holds something typed here under the lock, or before it and not told yet, that the other device does not say
+  too: only the user of this device makes that public.
+  - `decisions/<uid>/replaced` quotes another meeting: whoever knows that one to be confidential, or gone, ends it for
+    all, whoever said so and whichever meeting it is in; once all was read, when that one is not here. The user still
+    sees it on a device that has both, which says it again once that meeting is public.
+- **What only follows** from a change made on another device is no change of this one's user. A lock, a deletion
+  or a note withdrawn there also ends things here that it does not name: what its author had not seen of the meeting's
+  `chapters` and passages, the `status` of its project, the checks of that project's actions, what the summaries quote
+  of the note. The end has the stamp of that change, or of the value when it is the later, and what is left of a value
+  that of the value: with the last bit set. So it undoes nothing given since, anywhere, and brings nothing deleted
+  back.
+- **What nobody typed** is no later than what it replaces. An action or a decision that a new summary words otherwise,
+  leaves out, or says again after another left it out, a due date that a later meeting moves (one the user had set,
+  too), and the title an app gives its call, are stamped just after the one they replace, as long as what the user
+  typed of it stays as it was: a correction made on another device stays, even one made before that summary was
+  written. So is what is left of a passage, of the chapters and of the sources of a decision or an action when a
+  sentence they quote is deleted or hidden: the title given to that passage elsewhere stays, and so does what a later
+  summary quotes. So is what this device changes in putting two changes together, but a text, which is of the moment it
+  does. All of these have the last bit set too: every device that replaces the same value gives the same stamp. A
+  passage that quoted nothing any more before anyone was told of it is told once one of its sentences comes back: it is
+  then as old as when its user made it or called it something else.
+  What only the new summary says, that summary, and what the user does (a correction, one taken back, an action
+  removed or put back) have the instant they were written.
+- **Places and names that cannot be**: a folder moved into itself through others (the one with the greatest
+  `uid` goes to the root), one that would be deeper than 24 levels, and what was in something deleted (a
+  meeting, in its project) get another place, for every device, stamped just after the one it replaces, by
+  whoever deleted that too: whatever a user did since, or had done without the other knowing, comes later. Of
+  two folders of one name at one place, the one with the greater `uid` is shown with a number, on every
+  device, until the other leaves it.
+- What cannot be written here (that number, a project not here yet) is kept with the object, and is no
+  change of this device: nothing goes back and forth.
+
+### Meetings
+
+A meeting is told once it is **finished**: it is not listened to, and no job tells its speakers apart or writes its
+summary (one that only waits for its agent's quota holds nothing back). A planned one is told once it took place; one
+that holds nothing (no title the user typed, nothing said, typed nor written) never is. What arrives of a meeting that
+is not finished here waits, but a lock, and is merged once it is. One that is listened to again is told again, whole
+and once, when it ends; a device that asks for it meanwhile gets what was known of it and still holds.
+
+A meeting received is a finished one (`status` `done`, `correlation` `on_demand`): nothing is queued, exported nor
+announced. A summary received is one more version, and the one it replaces stays among them.
+
+| Path | Value |
+|---|---|
+| **`when`** | `{start, end}`; without `end` when nothing says it |
+| `title` | `{text, source}` (`source`: `meetings.title_source`) |
+| `app`, `project`, `people` | the app of the call; the `uid` of its project; `[{name, email, source}]` |
+| `context`, `template`, `docs/<uid>`, `tags/<key>` | what the user gave it, a document and a tag being as a project's and a note's |
+| `origin`, `import` | the file it was imported from: `{kind, name, id, at}`; for a `.khairan` one, `{from, at, exported}` |
+| `transcript` | the sentences as they were transcribed, by number: `[{seq, ts, start, end, channel, speaker, text}]` (`start` and `end`: milliseconds of the recording) |
+| `fixes/<of>` | what the user changed in the sentence `of` names (below): `{text}`; it became an aside or an echo, `{gone: true}`; it was deleted, `{cut: true}` |
+| `speakers/<label>` | the name of a speaker |
+| `lines/<uid>` | a line of the notepad: `{ts, at, kind, source, text}` (`kind`: `text` or `mark`; `at`: milliseconds of the recording) |
+| `summary` | `{markdown, generated, provider, model, correlated, notes, edited, refs}` (`notes`: the run that correlated it could read the user's notes; `refs`: `[{kind, ref, title, url, verified, note, merged}]`) |
+| `chapters` | `[{seq, of, title}]`: the sentence each starts at |
+| `actions/<uid>` | `{text, owner, due, source, restated, summary_text, summary_owner, owner_edited, due_edited, merged}`. Next to it, `…/status` (`done`), `…/from` (the sentences it comes from: `[{seq, of}]`) and `…/check` (`{status, evidence, url, at, notes}`: what the agent's check says of it, `notes` when its run could read the user's notes) |
+| `removed/<uid>` | an action the user removed: as it was, and `removed`, when |
+| `decisions/<uid>` | `{text, created, summary_text, merged}`. Next to it, `…/from` and `…/replaced` (`{in, by, at}`: the meeting that replaced it) |
+| `extracts/<uid>` | a passage kept: `{title, from, created}`, `from` as an action's |
+| `trashed`, `secret` | as a note's |
+
+- **Asides.** Each device remembers the sentences that were exchanged, and says `gone` or `cut` of these alone, as long
+  as they are not to be seen here, whatever has their numbers since: of the others, it says nothing. One hidden here
+  stays hidden, whatever the others say of it.
+- **Two transcripts** neither of which knew the other (a meeting listened to again on one device, a sentence deleted
+  on another) become one: the sentences of both, but those that were taken out. The same moment of the recording is
+  the same sentence, whatever each understood; one whose number another has goes after all the others.
+- **A number is not a sentence**: until two transcripts are one, the same number may be another sentence's on another
+  device, and what is said next takes that of the last one, once deleted. Whatever says something of a sentence names it
+  by `of`: the first 8 digits of the SHA-256 of `{ts}\n{start}\n{end}\n{channel}`. So it is the same sentence whatever
+  its number and whatever each device understood, and another one at the same number is not. A sentence without a moment
+  of its own (a text imported without times, or with one time for several sentences) is named by its number and its
+  words, `{seq}\n{text}`: in a file imported again, one that says something else at that number takes its place.
+- What is changed in a sentence is changed in no other, and waits for it while it is not here; so does what quotes it
+  (`chapters`, `extracts/`, `…/from`), which also says its number and shows no other. Of two corrections of one
+  sentence, the later stays. A sentence that was corrected stays, whoever deleted it without knowing.
+- **A line that cites something confidential here** and that the others know stays what they make of it: what another
+  device changes in it, or its deletion, is done here too, and its deletion here is told. What is typed in it here
+  meanwhile is told to nobody: once the line is changed or deleted elsewhere, it is another line, kept here as well.
+- An action or a decision is named after what the summary wrote, a line after when it was typed, a passage after when
+  it was kept: two copies of a meeting name them the same. One the user typed or corrected stays when a summary
+  written elsewhere, without knowing, leaves it out. Of an action removed on one device and changed on another,
+  neither knowing, the later of the two decides. An action is one value: of two changes of it, neither knowing the
+  other, the later stays.
+- What is said of an action or a decision (`…/status`, `…/from`, `…/check`, `…/replaced`) says nothing without it.
+  Where a summary left it out, that is not told as over, only put aside: it is taken again, whatever its stamp, with
+  the action or the decision another device gives back.
+- **The retention** of a computer deletes a transcript there only, with what quotes it (`fixes/`, `chapters`,
+  `extracts/`, `…/from`): that computer no longer tells any of it nor takes it back, and the others keep it.
+
+### Summaries asked of a computer
+
+A phone runs no AI agent: the user asks one of their computers for the summary of a meeting (`docs/decisions.md`, D-025).
+The computer writes it with its own AI, as if it had been asked for there, and the summary comes back with the meeting.
+Code: `db/device_sync/asks.rs`, `device_sync/service/asks.rs`.
+
+Each device only says what is its own, so an ask goes by whatever links the two, and waits for the computer, then for the
+meeting:
+
+- the device that asks: `asks`, `[{"id": uuid, "report": uid of the meeting, "to": id of the computer, "at": instant}]`,
+  one for a meeting. Asked again after a failure, it is another one, with another `id`;
+- the computer: `answers`, `[{"ask": id, "state": "writing" | "written" | "failed"}]`, for as long as the ask is there.
+
+- **On the user's action only**, one meeting at a time (`Core::device_sync_ask_report`: no command of the interface asks
+  yet, the phone app will). Refused for a meeting that is confidential, by itself or by its project, where nothing was
+  said, or when no computer is linked. Nothing but the names above comes with it: no text an AI would read.
+- **One computer writes it**: the one last in touch with the device that asks. When it says nothing of the ask and was not
+  in touch since, and another computer was, the ask goes to that one. It also does when the computer is taken out of
+  the group; with no other, it is forgotten.
+- **A computer acts once on an ask**, when the meeting is there, finished, with something said that is no aside, not
+  confidential there either, and has no summary. It never tries again by itself. Otherwise the ask waits, or is answered
+  `written` when the summary is there already. A computer that joins the group, or whose database is an
+  [older copy](#an-older-copy-of-the-database), first reads what the others know.
+- **Only a computer whose version writes one is asked** ([between versions](#between-versions)). When none of them does, the
+  user reads which one to update; when the one asked turns out not to, the ask goes to another one that does, or is
+  forgotten.
+- The ask is forgotten when the summary has come (`Core::device_sync_take_reports`, which says so once), and when the
+  meeting is made confidential, goes to the trash, or has nothing left to summarize (what was said became an aside or
+  was deleted).
+- The computer looks at each exchange that ends, and every 5 s. `steno://meetings-changed` is emitted there when it starts
+  one, and on the device that asks when one of its asks moves on.
+
+### First link
+
+Until the group was read whole (`mode` `joining`, then `matching`), this device announces nothing but itself
+and what the group has already. Then nothing of either side goes without a word.
+
+- **Under one name on both** (a copied database, a group left then joined again): one object, with what either
+  holds. Of two values the last written stays, before the link or since, the group's when nothing says when, or
+  when both were at one instant. Of two texts, the one that does not stay goes to the note's history, to a
+  document of the project or the meeting, or to a line of its own in the notepad; one this history has already
+  does not come back. A note or a meeting is in the trash when it was there on both, or when the user agrees;
+  the group says whether a project is archived.
+- **Called the same**: a project that is neither confidential nor archived, when only one here has that name,
+  or a folder at the same place, becomes the group's, once all was read. The group's values stay; a context
+  that differs becomes a document. What named it here (what is in it, the notes that cite it) is told again
+  under the group's name, just after.
+- `keep_days` stays each computer's own, so that joining deletes no transcript; one the user chooses since is
+  everyone's.
+- What was taken away on one side before the link, and is still on the other, comes back.
+
+### An older copy of the database
+
+A backup put back, or a file restored by the system, knows less than what the others read of it. It is
+recognized when it is opened (`sync_state.file`: the file the database was in; a copy made by Khairan says it
+is one), when another device says it read further than it was told (`sync_peers.told`), or when files of its own
+are in the online space that it does not know, or are not there any more. From then on:
+
+- it announces everything again under another `epoch`, reads the others, and asks before it deletes anything;
+- what had been written in it and was not read yet (the last seconds before the backup, a meeting that was going on) is
+  read when it is recognized as it opens: it stays as old as it is, whatever is written next to it since;
+- the text of a note it holds goes to the note's history when a later one replaces it: it may be what the
+  backup was put back for;
+- what it writes is another writer's (`writer`): a text typed on it is never taken for a later version of what
+  the same device had written since the copy. What it holds from before, not told yet, keeps the former one.
+
+### Notes kept in a folder of Markdown files
+
+A note deleted for good by another device leaves its file to the next pass of its link (`memo_sync_gone`):
+the file goes as for a deletion made here, unless it was changed since, which brings the note back. A note
+that comes back takes its file again.
+
+### Messages
+
+One device **reads** another; an exchange both ways is one reading each way. A reader keeps its place, so
+that a reading that was cut goes on from the last page. JSON, whatever carries it:
+
+| Asked | Answered |
+|---|---|
+| the changes since a place `{"epoch", "next"}` (none: from the first) | a page `{"epoch", "objects", "next", "left"}`: at most 500 objects `{"k": kind, "u": uid, "d"?, "f": {path: mark}}`, without any value. A mark is the stamp, followed by 8 digits of the value's SHA-256 when two devices may have given it to two values: it is of `00000000`, or its last bit is set. `left`: how many come after `next` |
+| values: `[{"k", "u", "all"?, "p": [paths]}]`; `all`: the reader holds nothing of the object, and asks for all it has | objects `{"k", "u", "all"?, "d"?, "f": {path: {"s": stamp, "v": value, "b"?, "o"?}}}`, about 4 MiB at most and one object at least; the reader asks for the rest again. An object locked since the page is there, empty |
+| the content of an attachment by its SHA-256 | its bytes, when a note that may leave names it; nothing when the file is gone or damaged there: another device may have it whole |
+
+- `epoch` names a numbering: an unknown one is read from the first object. Every change of an object, made
+  here or received, gives it the next number, so a device passes on what it received. A reading stops, with
+  an error, when the numbering does not move or changes more than twice.
+- Each side says how far it read the other: further than it was told, that one's database is an older copy.
+- What is asked is read in the very transaction that checks its lock. What was written in the object meanwhile
+  is taken in first, and a value that is not the one its digest names is corrected before it leaves.
+- An object deleted here while it was read, that comes back without all it had (`all`), is left out: the
+  next reading asks for it whole.
+- Something received that cannot be written (`LeftOut`) holds nothing else back: the rest is there, the
+  exchange ends with an error the user sees, and the next one asks for it again.
+
+### The direct way
+
+Two devices read each other over a connection of their own, on the local network or through Tailscale
+(`device_sync/direct/`). No account, no server between them, nothing found on the network: each address
+comes from the code that linked the two, or from the `device` objects.
+
+- **Keys.** Each device makes an Ed25519 key once, in `sync/identity.json` of the data folder (readable by
+  the user only, not in the database nor in its backups), with the group's id and key. The file remembers
+  the computer it was made on: a data folder copied to another one needs a new key. A device's id is the
+  first 8 hexadecimal digits of the SHA-256 of its public key.
+- **Connection.** One TCP port, kept from one time to the next when it is free. TLS 1.3 only, ALPN
+  `khairan-sync/1`; each side proves its raw public key (RFC 7250), without certificates. Whoever connects
+  accepts the one key it expects; the listener answers the devices of the group, and hears one `pair` from
+  anyone else.
+- **Frames.** The length of the payload (`u32`, big-endian, 32 MiB at most), a type (1 byte), the payload:
+  1, a message in JSON; 2, the same deflated; 3, the content of an attachment.
+- **An exchange.** The one that opens the connection says `hello` `{"format": 1, "read": place}`, hears the
+  other's, asks `changes`, `values` and `file` until it has read everything, and says `turn`; the other asks
+  the same questions on the same connection, then says `bye`. `refused` `{"why"}` (`unknown`, `removed`,
+  `code`, `format`, `busy`, `failed`) ends it. `removed` comes with `last`, the `removed` value of the
+  `device` object of the one that asks: it merges it like any other, so a device linked again since stays in
+  the group. A device reads another one on one connection at a time: a second one waits, then says `busy` in
+  place of `bye` when it was not read. A device that could not save something it received goes on all the
+  same: the other still has its turn.
+- **Joining.** `pair` `{"format", "secret", "name", "type", "port"?, "addresses"?}`, answered with
+  `welcome` `{"id", "key"}`: the group. 4 KB at most are read from a device that is not in it.
+- **The code.** `khairan://link#` and, in base64url: a version (1), the port, up to 8 addresses, the first
+  16 bytes of the SHA-256 of the key of the device that shows it, and 16 random bytes. Good for 10 minutes
+  and one device; it ends after 5 wrong secrets. Without an address, it links two devices that only meet in
+  an online space. What it says of its host is told to nobody, and gives way to what the host says of itself.
+- **Addresses** given to the others: the private IPv4 addresses of the network interfaces, Tailscale's, and
+  the computer's `.local` name; never those of containers, virtual machines or another VPN. All are tried
+  at once, those of Tailscale a quarter of a second later, and the first that proves the right key is used.
+- **Limits.** 16 connections at once, 10 s to open one, 30 s without a byte.
+
+### The online space
+
+The devices exchange through encrypted files in a folder an online drive keeps on each computer (iCloud
+Drive, Google Drive, OneDrive, Dropbox, Nextcloud, or any other folder), without being on at the same time
+(`device_sync/space/`). It is a letter box: each device writes there, in a folder of its own, **all it has**
+and may tell, what it received included. To read that folder is to read the device as it was when it wrote
+its last file, with the messages and the merge of the direct way. The drive may be late, bring files in any
+order, in part, or not at all: nothing waits for it, and nothing is deduced from a file that is not there.
+
+Khairan works in the `Khairan` sub-folder of the folder the user picked, or in that one when it is a space:
+
+| File | What it holds |
+|---|---|
+| `khairan-sync.json` | `{"format": 1, "group": "<id>"}`: whose space it is. One of a higher format is left alone |
+| `LISEZ-MOI.txt`, `READ-ME.txt` | a word for the user who opens the folder |
+| `devices/<device>/<written>-<epoch>-<first>-<last>-<upto>.kdat` | objects of the device |
+| `files/<xx>/<name>.kdat` | the content of an attachment |
+| `join/<id>.kdat`, `join/<id>-answer.kdat` | a computer that joins, for as long as it takes |
+
+- **No file is ever changed.** Each is written aside (`~$<16 hexadecimal digits>.tmp`), then renamed.
+- **Sealing.** `KHAIRSYN`, a version (1), 24 random bytes, then XChaCha20-Poly1305. A key for each use, by
+  HKDF-SHA256 from the group's key, salted with the group's id: `khairan-sync/1 records`, `… files`,
+  `… names`. Associated data: `KHAIRSYN`, the version, the group's id and the place of the file with `/`. A
+  file that was cut, moved, renamed or taken from another group does not open. The drive sees the names, the
+  sizes and the times: how many devices there are, and how much they change.
+- **A file of a device** holds the objects that had the numbers `first` to `last`, as they were when its
+  numbering had reached `upto` (10 digits each). `written` is the seconds since 1970, or one more than its last
+  file (10 digits); `epoch`, the first 8 digits of the numbering's name. The text is raw deflate of
+  `{"device", "epoch", "first", "last", "upto", "objects"}`, the first five as in the name, but the epoch,
+  whole. `objects` are those of an answer to `values`, `all` set, with all that may leave. At most 500 objects
+  and about 4 MiB of JSON, one object at least; nothing over 64 MiB is read, nor written.
+- **Reading.** Files that hold every number after the reader's place, up to an **end** (`last` = `upto`), none
+  of them of a later moment, say the device as it was at that end: nothing of it is read before they are all
+  there. Of several, the last one that has an object gives it. A reader has a place for each way
+  (`sync_peers`, `sync_space_read`): the space goes on from the direct one when it is further, never the
+  reverse. A file that does not open is tried again after 5 minutes, or once it changes, and so is something
+  that could not be saved.
+- **Writing.** A device writes what its own files, by their names, do not say yet. What was written last is
+  written again with it, as long as it does not take more than twice the new part: the files are few, and take
+  less than twice the largest one. Those that say nothing more then go. All is written again once the oldest is
+  more than a day old and says something that was deleted, locked or taken back since: it is in no file any more
+  about a day later, as soon as Khairan is open.
+  - Taken back: a sentence deleted, hidden or gone with the retention; a line, a context, a summary, a document, an
+    attachment or a passage deleted; what a summary said of a note since withdrawn; what was drawn from something
+    withdrawn on another device, or quoted it (a project's `status`, a `summary`, `…/check`, `…/replaced`), once its
+    end, which [only follows](#stamps-and-merge) from it, is read here.
+  - What was only said otherwise since (a text rewritten, a sentence corrected, a summary another one replaced) stays
+    in these files until they are written again.
+- **Its own files.** Each is noted in the database before it is there. One that is there and not in the
+  database was written by a later state of it, an [older copy](#an-older-copy-of-the-database): all is said
+  again, and that file is read as another device's, then goes (after 30 days when it never opens). So is all
+  when files that were there are not any more, unless the user picked another folder. When it was written since
+  Khairan is open, a copy of the data is at work on this very computer: nothing is written any more, and the
+  interface says so.
+- **Contents.** `name` is the HMAC-SHA256 of the 32 bytes of the content's SHA-256, under the key of the names;
+  `xx`, its first 2 digits. The device that added an attachment writes its content before the file that names
+  it; another one does when that device has no folder there, or 20 hours after. One that only confidential notes
+  name goes at the next check, one that nothing names any more 30 days later, never before all that is there
+  was read.
+- **Joining.** The secret of the code (16 bytes) names and seals two files: `id` is the first 32 digits of the
+  HMAC-SHA256 of `join` under it. The newcomer writes `{"newcomer": {"key", "name", "type", "port"?,
+  "addresses"?}, "key"}`, the second `key` being a one-time X25519 one, sealed under the secret (HKDF-SHA256,
+  `khairan-sync/1 join`). The computer that shows the code lets it in, writes all it has, then answers: its own
+  one-time key, and, sealed under the secret and the key the two share (salted with both one-time keys,
+  `khairan-sync/1 join group`), `{"group": {"id", "key"}, "key", "name", "file"}`, the whole sealed under the
+  secret (`khairan-sync/1 join answer`). The newcomer checks that `key` is the one the code names, deletes the two
+  files, and reads that computer first, once its file number `file` is there. Without the one-time keys, which
+  nobody keeps, the code and a copy of the two files do not give the group.
+- **Leaving.** A device that leaves the group writes that it did, with what it wrote last; the others delete its
+  folder 7 days later. The last one deletes everything Khairan wrote there. When the user only stops using the
+  space, the files of this computer stay there.
+
+### When
+
+One process does it, the one that owns the heartbeat (`device_sync/service/`), from 3 s after it opens. What
+was written here goes to the other devices 2 s after the last change, 10 s after the first at most; what an
+exchange brought here goes on to the others at once. Whatever happens, each device is gone to every minute,
+4 at a time. One that does not answer is tried again after 5, 15, 30, 60, 120, then every 300 s, and at once
+when this computer changes network or wakes up. A device is shown out of reach once its last exchange is
+2 minutes 30 old, unless the two are in step by the space. When Khairan quits, what was written last is told
+first, for half a second at most.
+
+The online space is read every 15 s (3 s while a code is on show). What is new here is written there 10 s
+after, 30 s at least after the last file; what the others can read there already, 10 minutes after, for those
+that will not. What failed is tried again after 15, 30, 60, 120, then every 300 s; a folder that is not there is
+looked for every 15 s. What is to go, and what is missing, is checked at the start and every hour.
+
+What is turned on is about this computer alone: `runtime` key `device_sync`, `{"direct": bool, "port": u16?,
+"space": path?}` (the port of the last time, which the others know; the folder as the user gave it). The
+database and `sync/identity.json` name the same device and the same group, else the sync is paused
+(`copied`).
+
+### Between versions
+
+The user updates each device when they want, and a store may hold the app of a phone back: **every version from 2.0.0 on
+exchanges with every other one**, both ways. What one of the two does not know waits for its update; nothing is lost.
+
+- **What a version does not know is left aside**, never sent back as removed: a kind of object, a path, a field of a
+  message, a value that is not [what it may be](#objects-of-the-users-other-devices). The rest of the object is kept. So a
+  device passes on what its own version knows, and nothing else: something new reaches a device by those that know it.
+- **What a path means never changes, nor what it may hold**: not its type, nor its members, nor those that may be missing,
+  nor the words of a closed list. An older version leaves the whole value out for one thing in it that it does not know.
+  Something new takes a path of its own; a limit may go up, never down.
+- **A word that a version may not know** (a call app, a language, a format, an AI, what a reference is…: the ones that are
+  a text for `inbound`, not a closed list) comes as it is. A later version may add one: this one keeps it, shows it as it
+  came or leaves it out, and says it again as it came. `versions_tests/later.rs` has them all: it opens every command and
+  every export on such words, on a path and on a kind of object of a later version, and `later-versions.test.ts` every screen.
+- **The level** of a version (`FORMAT_LEVEL`, `db/device_sync/mod.rs`) goes up when it adds a path or raises a limit. A device
+  that is updated then reads the others again from the first object, for what it had left aside. Each one says its level
+  (`level` of its `device`), so that the others show whether it is to be updated (`DeviceSyncDevice.version`).
+- **What a device does for another one** names the level of the first version that does it (`asks::LEVEL`, for the
+  [summaries asked of a computer](#summaries-asked-of-a-computer)). It is asked only of a device of that level at least, or
+  of one that has not said its own yet. With none, the user reads which device to update.
+- **A deletion says nothing of the paths its author did not know**: a version that adds one must write in `d` the level of
+  whoever deletes (none: the one of 2.0.0), or what an older version deletes would come back. So must it in `o`.
+- **Messages.** One that a version does not know ends the exchange: a version that adds one says so in its `hello`, and
+  sends it only to the devices whose own `hello` says they know it. `format` goes up only for two versions that could
+  not understand each other at all. The user then reads which of the two devices to update, as with a code or a folder of
+  the online space that a later version wrote.
+
+`fixtures/device-sync.json` holds what this version exchanges: its level, what each value may be, and an example of
+everything a device says. `KHAIRAN_UPDATE_FIXTURES=1 cargo test -p khairan-core --lib versions_tests` writes it again after a
+deliberate change. The one of a released version is kept with its data folder (`fixtures/data-folders/<tag>/device-sync.json`)
+and never changes. `db/device_sync/versions_tests.rs` has this version read all that each of them says, compares what any two
+of them may say, and fails when `FORMAT_LEVEL` should have gone up. It also pins the names two devices give to the same thing
+before they have met. The messages, the link code and the digests are pinned by the tests of `direct/frame.rs`,
+`direct/code.rs` and `value.rs`.
+
+### Known limits
+
+- What was written before the link has one writer for all devices, `00000000`, and an instant to the second. A
+  note or a project deleted for good on one computer (or a project merged into another) takes with it the
+  version another computer wrote before the link and that was never read, even when that one is linked later.
+- After an older copy was put back: what was only on the lost file is lost, a few deletions that only one
+  other device had heard of may come later without a question, and a thing whose place no device has any more
+  is at the root or where it was.
+- The history of a note goes with the note, on every device.
+- A folder put elsewhere on one device, while another one deletes the folder it was in, comes back without the notes it
+  had: they are in the trash, where nobody moved them from.
+- Of two summaries neither of which knew the other, the later one stays; the other is among the earlier versions of the
+  device that wrote it, and only there. Two versions of one action or decision that only agents wrote before the link
+  have one instant: which one stays is the same everywhere, but not always the newer.
+- What a summary or a check says of a note withdrawn here is shown when it arrives from a device that has not heard of
+  that yet, until that device says it without the note.
+- A decision is shown as standing again when the meeting that replaced it was made confidential on another device, then
+  public, before the one that said so heard of the first.
+- Of two sentences said at once by the same side of a call, from one same instant to another, only what is changed in
+  the first is told; and a sentence without a moment of its own that takes another number when two transcripts meet
+  leaves behind what another device changes in it meanwhile. When one of two such sentences is hidden on one device while
+  another imports their file again under other numbers, the other one may take its place.
+- A sentence deleted from a confidential meeting that two copies of one database have comes back when the other copy
+  was resumed meanwhile and both are made public: nothing says that it was deleted, nor that there was one.
+- A sentence or a passage deleted just before its whole meeting, when no other device had heard of that, comes back with
+  the meeting when another device brings it back.
+- A passage that quotes nothing any more on one of two copies of a database, and was called something else there before
+  the link, takes the name it has on the copy that still has its sentence: nothing told of it here.
+- A project imported from a file and called something else while the computer reads the group for the first time may take
+  the name in the file again, when another device imported that file too.
+- A page that was sent and never received counts as told: what was typed just before it in a note then locked
+  is public again once another device unlocks that note.
+- A whole disk put back to an earlier state keeps the identity of its files: the older copy is recognized only
+  when it meets another device, finds files of its own in the space that it does not know, or misses some that
+  were there. What it writes before that in a text it had changed since replaces that text without keeping it.
+- A computer that stopped using the space but left its files there counts as one that uses it: what comes from it
+  directly is said in the space 10 minutes later, and the others show it in step by the space.
+- A computer that quits during its first exchange after a link by the space alone does not say there that it left
+  or what it wrote last.

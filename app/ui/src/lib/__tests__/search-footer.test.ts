@@ -6,7 +6,7 @@ import { projects } from '../projects.svelte';
 import { shortDate } from '../format';
 import Search from '../../routes/Search.svelte';
 
-const mocks = vi.hoisted(() => ({ search: vi.fn() }));
+const mocks = vi.hoisted(() => ({ search: vi.fn(), findPeople: vi.fn() }));
 vi.mock('../api', () => ({
   isTauri: false,
   // Every other call answers nothing: the search screen only needs `search`.
@@ -45,6 +45,7 @@ beforeEach(() => {
   document.body.appendChild(target);
   location.hash = '#/search?q=Nova';
   mocks.search.mockReset();
+  mocks.findPeople.mockReset().mockResolvedValue([]);
   projects.list = [];
   projects.loaded = true;
 });
@@ -79,5 +80,33 @@ describe('search results footer', () => {
   it('says nothing about a limit below it', async () => {
     await show([hit('a', '2026-11-20T14:00:00+01:00', 'segment'), hit('a', '2026-11-20T14:00:00+01:00', 'report')]);
     expect(text()).not.toContain('Seuls les');
+  });
+});
+
+describe('search with no result (#1267)', () => {
+  const count = () => target.querySelector('p.count');
+  const empty = () => target.querySelector('.empty')?.textContent ?? '';
+
+  it('says it once, in the empty state, with no count line', async () => {
+    await show([]);
+    expect(empty()).toContain('Aucun résultat pour « Nova ».');
+    expect(count()).toBeNull();
+  });
+
+  it('keeps the people found and still says no meeting or note matched', async () => {
+    mocks.findPeople.mockResolvedValue([{ key: 'nova', name: 'Nova Martin', meetings: 2 }]);
+    await show([]);
+    expect(target.querySelector('.people')?.textContent).toContain('Nova Martin');
+    // People were found: only meetings and notes are missing (#1367), on screen and read out.
+    expect(empty()).toContain('Aucune réunion ni note pour « Nova ».');
+    expect(text()).not.toContain('Aucun résultat');
+    expect([...target.querySelectorAll('[role="status"]')].map((e) => e.textContent)).toContain('Aucune réunion ni note pour « Nova ».');
+    expect(count()).toBeNull();
+  });
+
+  it('shows the count line from the first result', async () => {
+    await show([hit('a', '2026-11-20T14:00:00+01:00', 'segment')]);
+    expect(count()?.textContent).toBe('1 résultat dans 1 réunion');
+    expect(target.querySelector('.empty')).toBeNull();
   });
 });

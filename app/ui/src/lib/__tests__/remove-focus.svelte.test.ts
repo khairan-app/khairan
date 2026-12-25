@@ -185,7 +185,8 @@ describe('removing an item keeps the focus in the list', () => {
     await press(byLabel('Supprimer Chat One'));
     expect(focused()).toBe(byLabel('Supprimer Chat Two'));
     await press(byLabel('Supprimer Chat Two'));
-    expect(focused()?.textContent?.trim()).toBe('Ajouter une app');
+    // « Ajouter une app » is under « Avancé », away from the list (#1320): the last app's switch.
+    expect(focused()).toBe(byLabel('Surveiller Navigateur (Google Meet…)'));
   });
 
   for (const view of ['meeting', 'live'] as const) {

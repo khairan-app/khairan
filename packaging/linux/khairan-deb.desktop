@@ -27,6 +27,6 @@ Name[fr]=Aparté (activer / désactiver)
 Exec={{exec}} --aside
 
 [Desktop Action Note]
-Name=Quick note
-Name[fr]=Note rapide
+Name=Quick request
+Name[fr]=Demande rapide
 Exec={{exec}} --note

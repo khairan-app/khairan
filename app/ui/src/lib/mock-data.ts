@@ -518,6 +518,18 @@ export function seedHistoryRequests(): Request[] {
   }];
 }
 
+/** `?pastRequests` (#1298): questions older than every other, to page through. */
+export function seedOlderRequests(count: number): Request[] {
+  return Array.from({ length: count }, (_, i) => {
+    const at = iso(dayAt(10 + i, 9, 0));
+    return {
+      id: `req-old-${i + 1}`, meeting_id: null, project_id: i % 2 ? null : 1, created_at: at, origin: 'text', intent: 'history',
+      query: `Question de suivi ${i + 1}`, context_seconds: null, tier: 'search', status: 'done',
+      started_at: at, finished_at: at, error: null, summary: 'Rien de nouveau.', answer_md: 'Rien de nouveau.', tools_used: [],
+    };
+  });
+}
+
 // ---------- Réglages, agents, connecteurs, dépôts ----------
 
 export function defaultSettings(): Settings {
@@ -562,6 +574,7 @@ export function defaultSettings(): Settings {
     },
     audio: {
       auto_detect_calls: true,
+      call_end_notice: true,
       input_device: null,
       input_device_name: null,
       call_apps: defaultCallApps(),
@@ -586,7 +599,7 @@ export function defaultSettings(): Settings {
     },
     profile: { name: 'Camille', role: 'Développeuse back-end', team: 'CYGNE', jira_key_pattern: '[A-Z][A-Z0-9]+-\\d+', theme: 'auto', color_theme: 'steno', app_icon: 'theme', language: 'fr', launch_at_login: true, slash_search: true },
     updates: { check: true, auto_install: false },
-    report: { default_template: 'standard', ask_context_on_stop: true, auto_summary: false, context_delay_s: 60, templates: [{ id: 'perso-note-comex', name: 'Note COMEX', instructions: 'Trois puces au plus, ton exécutif, chiffres en gras.' }] },
+    report: { default_template: 'standard', ask_context_on_stop: true, auto_summary: false, context_delay_s: 60, summary_choice_made: false, templates: [{ id: 'perso-note-comex', name: 'Note COMEX', instructions: 'Trois puces au plus, ton exécutif, chiffres en gras.' }] },
   };
 }
 
@@ -601,8 +614,8 @@ export function seedAgents(): AgentInfo[] {
     { id: 'codex', name: 'Codex', support: 'supported', installed: true, version: '0.98.0', error: null, capabilities: caps(true), efforts: [...EFFORTS_MAX], lists_models: false },
     { id: 'antigravity', name: 'Antigravity', support: 'experimental', installed: true, version: '1.2.0', error: null, capabilities: { ...caps(true), read_only_files: false, may_write_files: true }, efforts: [...EFFORTS_MAX], lists_models: true },
     { id: 'grok', name: 'Grok Build', support: 'experimental', installed: true, version: '0.4.2', error: null, capabilities: caps(true), efforts: ['low', 'medium', 'high', 'xhigh'], lists_models: true },
-    { id: 'gemini', name: 'Gemini CLI', support: 'experimental', installed: false, version: null, error: 'Introuvable dans le PATH', capabilities: { ...caps(false), resume_session: false }, efforts: [], lists_models: false },
-    { id: 'opencode', name: 'OpenCode', support: 'experimental', installed: false, version: null, error: 'Introuvable dans le PATH', capabilities: caps(false), efforts: [], lists_models: false },
+    { id: 'gemini', name: 'Gemini CLI', support: 'experimental', installed: false, version: null, error: null, capabilities: { ...caps(false), resume_session: false }, efforts: [], lists_models: false },
+    { id: 'opencode', name: 'OpenCode', support: 'experimental', installed: false, version: null, error: null, capabilities: caps(false), efforts: [], lists_models: false },
     { id: 'custom', name: 'Commande personnalisée', support: 'generic', installed: false, version: null, error: 'Aucune commande configurée', capabilities: none, efforts: [], lists_models: false },
     { id: 'local', name: 'IA locale (comptes rendus)', support: 'supported',installed: false, version: null, error: 'modèle local non téléchargé : Réglages → Agent IA → Modèle local', capabilities: { ...none, read_only_files: true, reads_any_file: false }, efforts: [], lists_models: false },
   ];
@@ -612,8 +625,8 @@ export function seedAgents(): AgentInfo[] {
 export function seedLocalModels(): Omit<LocalModelEntry, 'installed'>[] {
   const base = { url: 'https://huggingface.co/exemple/modele.gguf', sha256: '0'.repeat(64), license: 'Apache-2.0', author: 'Exemple', languages: ['fr', 'en', 'es', 'de'], n_ctx: 32768 };
   return [
-    { ...base, id: 'petit-3b', name: 'Petit modèle 3B', family: 'Famille A', size_class: 'fast', file: 'petit-3b.gguf', size: 2_147_000_000, params_b: 3.4, min_ram_gb: 8, quality: null, verdict: 'ok', minutes_per_meeting: 2 },
-    { ...base, id: 'moyen-8b', name: 'Modèle équilibré 8B', family: 'Famille A', size_class: 'balanced', file: 'moyen-8b.gguf', size: 5_199_000_000, params_b: 8.5, min_ram_gb: 12, quality: { score: 80, passed: true, minutes: 4, measured_on: 'exemple' }, verdict: 'ok', minutes_per_meeting: 4 },
+    { ...base, id: 'petit-3b', name: 'Petit modèle 3B', family: 'Famille A', size_class: 'fast', file: 'petit-3b.gguf', size: 2_147_000_000, params_b: 3.4, min_ram_gb: 8, quality: { score: 80, passed: true, minutes: 1, measured_on: 'exemple' }, verdict: 'ok', minutes_per_meeting: 2 },
+    { ...base, id: 'moyen-8b', name: 'Modèle équilibré 8B', family: 'Famille A', size_class: 'balanced', file: 'moyen-8b.gguf', size: 5_199_000_000, params_b: 8.5, min_ram_gb: 12, quality: null, verdict: 'ok', minutes_per_meeting: 4 },
     { ...base, id: 'grand-14b', name: 'Grand modèle 14B', family: 'Famille A', size_class: 'best', file: 'grand-14b.gguf', size: 8_240_000_000, params_b: 14, min_ram_gb: 18, quality: null, verdict: 'insufficient', minutes_per_meeting: null },
     { ...base, id: 'autre-4b', name: 'Autre modèle 4B', family: 'Famille B', size_class: 'fast', file: 'autre-4b.gguf', size: 2_497_000_000, params_b: 4, min_ram_gb: 8, quality: null, verdict: 'ok', minutes_per_meeting: 2 },
   ];

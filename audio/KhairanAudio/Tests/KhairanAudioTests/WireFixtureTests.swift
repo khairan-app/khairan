@@ -147,6 +147,7 @@ final class WireFixtureTests: XCTestCase {
         case .call: return "call"
         case .segment: return "segment"
         case .hotkey: return "hotkey"
+        case .aside: return "aside"
         case .level: return "level"
         case .devices: return "devices"
         case .state: return "state"
@@ -201,6 +202,8 @@ final class WireFixtureTests: XCTestCase {
                                     text: "On regarde ça demain.", isPrivate: true, speaker: "S2")),
             .hotkey(id: "aside", pressed: true),
             .hotkey(id: "aside", pressed: false),
+            .aside(on: true, t: 668.2),
+            .aside(on: false, t: 676.4513),
             .level(me: -32.5, them: -24.1),
             .devices(AudioDeviceList(
                 inputs: [
@@ -285,7 +288,7 @@ final class WireFixtureTests: XCTestCase {
         }
 
         let types: Set<String> = [
-            "ready", "permissions", "call", "segment", "hotkey", "level", "devices", "state", "wake_test",
+            "ready", "permissions", "call", "segment", "hotkey", "aside", "level", "devices", "state", "wake_test",
             "dictation", "dictation_done", "diarization", "calendar", "retranscription", "file_progress",
             "file_segment", "file_done", "error",
         ]

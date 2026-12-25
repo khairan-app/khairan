@@ -66,6 +66,21 @@ test('narrow window: a click in the content closes the overlay', async ({ page }
   await overlayClosed(page);
 });
 
+test('narrow window: a right-click on a folder keeps the overlay open under its menu', async ({ page }) => {
+  await page.setViewportSize({ width: 700, height: 560 });
+  await page.goto('/#/notes');
+  await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
+  await overlayOpen(page);
+  const root = nav(page).getByRole('treeitem', { name: /Sans projet/ });
+  await root.click({ button: 'right' });
+  await expect(page.locator('[data-context-menu]')).toBeVisible();
+  await overlayOpen(page);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-context-menu]')).toBeHidden();
+  await overlayOpen(page);
+  await expect(root).toBeFocused();
+});
+
 test('narrow window: Tab out of the overlay closes it, and the focus is not hidden under it', async ({ page }) => {
   await open(page, '/meetings');
   await page.getByRole('button', { name: 'Afficher la barre latérale' }).click();
@@ -121,8 +136,8 @@ test('narrow window: the meeting report is not cut off', async ({ page }) => {
   await open(page, '/meetings/daily-cygne');
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });
   await expect(detail.getByRole('heading', { name: 'Daily CYGNE' })).toBeInViewport();
-  // The report scrolls inside its pane: where « En bref » sits depends on the fonts, and on the
-  // context line that loads after the report. Scroll to it instead of expecting it above the fold.
+  // The report scrolls inside its pane: where « En bref » sits depends on the fonts. Scroll to it
+  // instead of expecting it above the fold.
   const brief = detail.getByRole('heading', { name: 'En bref' });
   await brief.scrollIntoViewIfNeeded();
   await expect(brief).toBeInViewport({ ratio: 1 });
@@ -133,7 +148,7 @@ test('narrow window: the project page is not cut off', async ({ page }) => {
   await open(page, '/projects/1');
   const detail = page.getByRole('region', { name: 'Détail du projet' });
   await expect(detail.getByRole('heading', { name: 'CYGNE', exact: true })).toBeInViewport();
-  await expect(detail.getByRole('link', { name: /Daily CYGNE/ })).toBeInViewport();
+  await expect(detail.getByRole('heading', { name: 'État du projet', exact: true })).toBeInViewport();
 });
 
 /** Neither the content area nor the given scrolling box scrolls sideways: everything is in the
@@ -146,8 +161,8 @@ async function noSideScroll(page: Page, box = main(page)) {
 test('narrow window: every tab of the project page is in the window', async ({ page }) => {
   await open(page, '/projects/1');
   const tabs = page.getByRole('tablist', { name: 'Sections du projet' });
-  await expect(tabs.getByRole('tab', { name: /Réglages/ })).toBeInViewport();
-  await tabs.getByRole('tab', { name: /Réglages/ }).click();
+  await expect(tabs.getByRole('tab', { name: /réglages/ })).toBeInViewport();
+  await tabs.getByRole('tab', { name: /réglages/ }).click();
   await noSideScroll(page);
 });
 

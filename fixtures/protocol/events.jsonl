@@ -6,6 +6,8 @@
 {"type":"segment","ts":"2026-11-26T10:41:20+01:00","t0":673.5,"t1":675.25,"channel":"them","text":"On regarde ça demain.","private":true,"speaker":"S2"}
 {"type":"hotkey","id":"aside","state":"pressed"}
 {"type":"hotkey","id":"aside","state":"released"}
+{"type":"aside","on":true,"t":668.2}
+{"type":"aside","on":false,"t":676.45}
 {"type":"level","me":-32.5,"them":-24.1}
 {"type":"devices","inputs":[{"id":"BuiltInMicrophoneDevice","name":"Micro MacBook","default":true,"transport":"builtin"},{"id":"usb-casque-42","name":"Casque USB","default":false,"transport":"usb"}],"outputs":[{"id":"BuiltInSpeakerDevice","name":"Haut-parleurs MacBook","default":true,"transport":"builtin"}]}
 {"type":"state","state":"listening"}

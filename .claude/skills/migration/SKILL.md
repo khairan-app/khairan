@@ -21,9 +21,16 @@ with no data loss. The database is `khairan.db` in the data folder
    and the FTS5 table if a text column must be searchable.
 4. Update the queries (`db/<domain>.rs`: `meetings.rs`, `segments.rs`, `requests.rs`…), the types,
    and `docs/contracts.md` §1.
-5. Test: a test that opens a database, applies every migration and checks the new column;
+5. A new column or table of a note, a folder, a project or a meeting either goes to the user's other
+   devices or stays on this one (`docs/contracts.md` §10, « What never leaves »). Decide which, and say
+   it in the lists of `db/device_sync/tracking_tests.rs` or `meeting_reading_tests.rs`: their tests
+   `everything_there_is_of_…` fail until then. If it goes there, it takes a path of its own in the
+   tables of `inbound/device_sync.rs`, `FORMAT_LEVEL` goes up, and `fixtures/device-sync.json` is
+   written again: the user's other devices may stay at an older version (`docs/contracts.md` §10,
+   « Between versions »).
+6. Test: a test that opens a database, applies every migration and checks the new column;
    plus the perf test if search is affected
-   (`cargo test -p khairan-core --release --test perf -- --ignored`).
+   (`cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1`).
    Then `cargo test -p khairan-cli --test data_folders`: it opens the data folders written by
    released versions (`fixtures/data-folders/`) and checks the migrated schema equals a new
    install's and the user's data and settings still read back.

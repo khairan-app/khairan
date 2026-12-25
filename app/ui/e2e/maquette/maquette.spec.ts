@@ -32,7 +32,7 @@ test.describe('navigation', () => {
 
   test('⌘N does nothing while typing', async ({ page }) => {
     await open(page, '/today');
-    const field = main(page).getByLabel('Écrire une note…');
+    const field = main(page).getByLabel('Ajouter à la note du jour…');
     await field.click();
     await field.press('ControlOrMeta+n');
     await expect(page).toHaveURL(/#\/today$/);
@@ -240,7 +240,7 @@ test.describe('palette de commandes', () => {
     await page.locator('body').press('ControlOrMeta+k');
     const dlg = page.getByRole('dialog', { name: 'Palette de commandes' });
     await expect(dlg).toBeVisible();
-    const box = dlg.getByRole('combobox', { name: 'Rechercher une réunion ou une commande' });
+    const box = dlg.getByRole('combobox', { name: 'Rechercher une réunion, une note ou une commande' });
     await expect(box).toBeFocused();
     await expect(dlg.getByRole('group', { name: 'Actions' }).getByRole('option', { name: /Démarrer l’écoute/ })).toBeVisible();
 
@@ -331,10 +331,14 @@ test.describe('réunions', () => {
 
     await detail.locator('#notes-title').scrollIntoViewIfNeeded();
     await expect(detail.locator('#notes-title')).toBeInViewport();
+    // The focus stayed on the toggle.
+    await expect(transcript).toBeFocused();
+    // Below the summary, the notes start folded (#1252).
+    await detail.locator('#notes-title').getByRole('button').click();
     await expect(detail.getByRole('textbox', { name: 'Notes de la réunion' })).toBeVisible();
 
     // The Transcription toggle works from the keyboard.
-    await expect(transcript).toBeFocused();
+    await transcript.focus();
     await transcript.press('Enter');
     await expect(transcript).toHaveAttribute('aria-expanded', 'true');
     await expect(detail.locator('#transcript-panel')).toBeVisible();
@@ -480,7 +484,7 @@ test.describe('écoute', () => {
 
     await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
     await expect(live.getByRole('heading', { name: 'Refinement CYGNE — sprint 48' })).toBeVisible();
-    await expect(live.getByText('Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »')).toBeVisible();
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toHaveAccessibleDescription('Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »');
     await expect(nav(page).getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
     await expect(live.getByText('On attaque le ticket APP-1260')).toBeVisible({ timeout: 8000 });
 
@@ -500,8 +504,7 @@ test.describe('écoute', () => {
   test('window after a stop turned off: a voice stop is announced on the Live screen', async ({ page }) => {
     await open(page, '/settings?section=reports');
     await page.getByRole('switch', { name: /Proposer contexte, documents et format à l’arrêt/ }).uncheck();
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await nav(page).getByRole('link', { name: 'En direct', exact: true }).click();
     const live = main(page);
     await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
@@ -711,6 +714,13 @@ test.describe('écoute', () => {
   });
 });
 
+/** Another provider would receive the text: the screen asks first (#1268). */
+async function sendTo(page: Page, agent: string) {
+  const ask = page.getByRole('dialog', { name: `Envoyer le texte à ${agent} ?` });
+  await ask.getByRole('button', { name: 'Envoyer à cet agent' }).click();
+  await expect(ask).toHaveCount(0);
+}
+
 test.describe('réglages', () => {
   test('voix : avertissements, variantes et verbe d’arrêt', async ({ page }) => {
     await open(page, '/settings?section=voice');
@@ -745,12 +755,12 @@ test.describe('réglages', () => {
     await expect(stop.getByText('fin de la réunion')).toBeVisible();
     await page.getByLabel('Verbes : Arrêter l’écoute : ajouter').fill('stop steno');
     await page.getByLabel('Verbes : Arrêter l’écoute : ajouter').press('Enter');
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
   });
 
   test('voice: changing the wake word flags the old one’s variants and removes them in one click (#480)', async ({ page }) => {
     await open(page, '/settings?section=voice');
+    await page.locator('[data-advanced] summary').click();
     const variants = page.getByRole('group', { name: 'Variantes', exact: true });
     await expect(variants.getByRole('button', { name: 'Retirer khairane', exact: true })).toBeVisible();
     const remove = page.getByRole('button', { name: 'Retirer les variantes de « Khairan »' });
@@ -815,7 +825,9 @@ test.describe('réglages', () => {
     for (const name of ['Microsoft Teams', 'Slack', 'Zoom', 'Webex', 'Discord', 'FaceTime', 'Navigateur (Google Meet…)']) {
       await expect(apps.getByText(name, { exact: true })).toBeVisible();
     }
-    await expect(apps.getByText('com.tinyspeck.slackmacgap')).toBeVisible();
+    await expect(apps.getByText('com.tinyspeck.slackmacgap')).toBeHidden();
+    await apps.getByRole('button', { name: 'Identifiants de Slack' }).focus();
+    await expect(apps.getByRole('tooltip')).toContainText('com.tinyspeck.slackmacgap');
     await expect(page.getByLabel('Proposer de démarrer l’écoute quand un appel commence')).toBeChecked();
     // Le navigateur est désactivé par défaut, avec un avertissement clair.
     await expect(page.getByLabel('Surveiller Navigateur (Google Meet…)')).not.toBeChecked();
@@ -824,14 +836,15 @@ test.describe('réglages', () => {
     // Désactiver Zoom.
     await expect(page.getByLabel('Surveiller Zoom')).toBeChecked();
     await page.getByLabel('Surveiller Zoom').uncheck();
-    await expect(page.getByText('Modifications non enregistrées')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 
     // Les apps de la liste par défaut ne se suppriment pas.
     await expect(apps.getByRole('button', { name: /^Supprimer/ })).toHaveCount(0);
 
     // Ajouter une app : identifiant de bundle vérifié, identifiant généré.
-    await apps.getByRole('button', { name: 'Ajouter une app' }).click();
-    const form = apps.getByRole('form', { name: 'Ajouter une app' });
+    await page.locator('[data-advanced] summary').click();
+    await page.getByRole('button', { name: 'Ajouter une app' }).click();
+    const form = page.getByRole('form', { name: 'Ajouter une app' });
     await form.getByLabel('Nom').fill('Google Chat');
     await form.getByLabel('Identifiant de bundle').fill('pas un bundle');
     await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
@@ -840,11 +853,15 @@ test.describe('réglages', () => {
     await expect(form.getByText('google-chat')).toBeVisible();
     await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
     await expect(apps.getByText('Google Chat', { exact: true })).toBeVisible();
-    await expect(apps.getByText('com.google.chat')).toBeVisible();
+    // Its identifier is not under the name: in a tooltip that opens with the keyboard (#1287).
+    await expect(apps.getByText('com.google.chat')).toBeHidden();
+    await apps.getByRole('button', { name: 'Identifiants de Google Chat' }).focus();
+    await expect(apps.getByRole('tooltip')).toHaveText('com.google.chat');
+    await page.keyboard.press('Escape');
+    await expect(apps.getByRole('tooltip')).toHaveCount(0);
     await expect(page.getByLabel('Surveiller Google Chat')).toBeChecked();
 
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 
     // Relu depuis le backend : Zoom désactivé, Google Chat ajouté (et supprimable).
     await page.evaluate(() => (location.hash = '#/meetings'));
@@ -874,7 +891,7 @@ test.describe('réglages', () => {
     const card = page.getByRole('group', { name: 'Modèles et réflexion' });
     const rows = card.locator('[data-tier]');
     await expect(rows).toHaveCount(3);
-    await expect(rows.nth(0)).toHaveAttribute('aria-label', 'Recherches et corrélation');
+    await expect(rows.nth(0)).toHaveAttribute('aria-label', 'Recherches et vérification du code');
     await expect(rows.nth(1)).toHaveAttribute('aria-label', 'Compte rendu');
     await expect(rows.nth(2)).toHaveAttribute('aria-label', 'Notes et récapitulatifs');
     await expect(card.getByText(/Les recherches consomment le plus/)).toBeVisible();
@@ -898,8 +915,9 @@ test.describe('réglages', () => {
     await expect(summary.getByRole('status')).toContainText('(1.2 s)');
 
     // Recherches : Grok / grok-4.7 / Moyenne (Grok liste ses modèles : liste déroulante).
-    const search = card.getByRole('group', { name: 'Recherches et corrélation' });
+    const search = card.getByRole('group', { name: 'Recherches et vérification du code' });
     await pickAgent(search, 'Grok Build');
+    await sendTo(page, 'Grok Build');
     const model = search.getByLabel('Modèle', { exact: true });
     await expect(model.locator('option', { hasText: 'grok-4.7' })).toHaveCount(1);
     await model.selectOption('grok-4.7');
@@ -909,10 +927,11 @@ test.describe('réglages', () => {
     // Notes : Codex avec un modèle libre.
     const quick = card.getByRole('group', { name: 'Notes et récapitulatifs' });
     await pickAgent(quick, 'Codex');
+    await sendTo(page, 'Codex');
     await quick.getByLabel('Modèle', { exact: true }).fill('gpt-maison-rapide');
 
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    // « Enregistré » may still be there from the save before: wait for this value itself.
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('steno-mock-settings') ?? '{}').agent?.tiers?.quick?.model)).toBe('gpt-maison-rapide');
     await page.reload();
 
     await expect(summary.getByRole('button', { name: 'Agent : Claude Code' })).toBeVisible();
@@ -923,7 +942,6 @@ test.describe('réglages', () => {
     await expect(search.getByLabel('Réflexion')).toHaveValue('medium');
     await expect(quick.getByRole('button', { name: 'Agent : Codex' })).toBeVisible();
     await expect(quick.getByLabel('Modèle', { exact: true })).toHaveValue('gpt-maison-rapide');
-    await expect(page.getByText('Modifications non enregistrées')).toHaveCount(0);
   });
 
   test('micro : choisir les AirPods, enregistrer, recharger ; micro débranché signalé', async ({ page }) => {
@@ -935,8 +953,7 @@ test.describe('réglages', () => {
     await expect(page.getByText(/même pendant l’écoute/)).toBeVisible();
     await mic.getByText('AirPods Pro', { exact: true }).click();
     await expect(mic.locator('[data-device="AirPodsPro-UID:input"] input')).toBeChecked();
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 
     await page.reload();
     await expect(mic.locator('[data-device="AirPodsPro-UID:input"] input')).toBeChecked();
@@ -998,10 +1015,11 @@ test.describe('réglages', () => {
       await page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name, exact: true }).click();
       await expect(row.getByRole('button', { name: `Agent : ${name}` })).toBeVisible();
     };
-    const search = card.getByRole('group', { name: 'Recherches et corrélation' });
+    const search = card.getByRole('group', { name: 'Recherches et vérification du code' });
 
     // Antigravity : modèle de sa liste et réflexion « Maximale ».
     await pickAgent(search, 'Antigravity');
+    await sendTo(page, 'Antigravity');
     const model = search.getByLabel('Modèle', { exact: true });
     await expect(model.locator('option', { hasText: 'gemini-3.5-flash' })).toHaveCount(1);
     await model.selectOption('gemini-3.5-flash');
@@ -1009,6 +1027,7 @@ test.describe('réglages', () => {
 
     // Grok : le modèle d'Antigravity et « max » n'existent pas, remis à vide.
     await pickAgent(search, 'Grok Build');
+    await sendTo(page, 'Grok Build');
     await expect(search.getByLabel('Modèle', { exact: true })).toHaveValue('');
     await expect(search.getByLabel('Réflexion')).toHaveValue('');
 
@@ -1017,6 +1036,7 @@ test.describe('réglages', () => {
     await search.getByLabel('Autre modèle').fill('grok-5-preview');
     await search.getByLabel('Réflexion').selectOption({ label: 'Élevée' });
     await pickAgent(search, 'Claude Code');
+    await sendTo(page, 'Claude Code');
     await expect(search.getByLabel('Modèle', { exact: true })).toHaveValue('grok-5-preview');
     await expect(search.getByLabel('Réflexion')).toHaveValue('high');
 
@@ -1024,6 +1044,7 @@ test.describe('réglages', () => {
     await search.getByRole('button', { name: /^Agent : / }).click();
     await expect(page.getByRole('option', { name: /Gemini CLI/ })).toContainText('non installé');
     await page.getByRole('option', { name: /Gemini CLI/ }).click();
+    await sendTo(page, 'Gemini CLI');
     await expect(search.getByLabel('Réflexion')).toBeDisabled();
     await expect(search.getByLabel('Réflexion')).toHaveValue('');
     await expect(search.getByText('Non réglable pour cet agent.')).toBeVisible();
@@ -1055,11 +1076,78 @@ test.describe('apps de visio', () => {
     await expect(live.getByText('Appel Slack détecté : Huddle dans #equipe-flotte')).toBeVisible({ timeout: 8000 });
   });
 
+  test('fin d’appel pendant l’écoute : le message reste jusqu’à l’arrêt ou sa fermeture (#1291)', async ({ page }) => {
+    await open(page, '/live');
+    const live = main(page);
+    const banner = page.locator('.callended');
+    await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+    await expect(banner).toHaveCount(0);
+
+    // The call the meeting started from is over: listening goes on, and the message says so.
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null): boolean } }).__stenoMock.call(null));
+    await expect(banner.getByText('L’appel est terminé. Khairan écoute toujours.')).toBeVisible();
+
+    // Closing the message does not stop listening.
+    await banner.getByRole('button', { name: 'Fermer le message' }).click();
+    await expect(banner).toHaveCount(0);
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+
+    // The call comes back, then ends again: a second message.
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null, t?: string): boolean } }).__stenoMock.call('teams', 'Point d’équipe'));
+    await expect(banner).toHaveCount(0);
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null): boolean } }).__stenoMock.call(null));
+    await expect(banner).toBeVisible();
+
+    // Its button stops listening, as the header's does.
+    await banner.getByRole('button', { name: 'Arrêter l’écoute' }).click();
+    await expect(page).toHaveURL(/#\/meetings\/./);
+    await open(page, '/live');
+    await expect(page.locator('.callended')).toHaveCount(0);
+  });
+
+  test('fin d’appel pendant une pause : le message est masqué, puis revient à la reprise (#1291)', async ({ page }) => {
+    await open(page, '/live');
+    const live = main(page);
+    const banner = page.locator('.callended');
+    await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null): boolean } }).__stenoMock.call(null));
+    await expect(banner).toBeVisible();
+
+    // Paused, the message would say the call is over: it is hidden, and back on resume.
+    await live.getByRole('button', { name: 'Pause', exact: true }).click();
+    await expect(banner).toHaveCount(0);
+    await live.getByRole('button', { name: 'Reprendre', exact: true }).click();
+    await expect(banner).toBeVisible();
+  });
+
+  test('réglage « Signaler la fin d’un appel pendant l’écoute » désactivé : le message disparaît, l’écoute continue (#1291)', async ({ page }) => {
+    await open(page, '/live');
+    const live = main(page);
+    await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    await expect(live.getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+    await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string | null): boolean } }).__stenoMock.call(null));
+    await expect(page.locator('.callended')).toBeVisible();
+
+    await open(page, '/settings?section=audio');
+    await page.getByLabel('Signaler la fin d’un appel pendant l’écoute').uncheck();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
+
+    await open(page, '/live');
+    await expect(page.locator('.callended')).toHaveCount(0);
+    await expect(main(page).getByRole('button', { name: 'Arrêter l’écoute' }).first()).toBeVisible();
+  });
+
+  test('réglage « Signaler la fin d’un appel pendant l’écoute » : activé par défaut', async ({ page }) => {
+    await open(page, '/settings?section=audio');
+    await expect(page.getByLabel('Signaler la fin d’un appel pendant l’écoute')).toBeChecked();
+  });
+
   test('navigateur : libellé et avertissement', async ({ page }) => {
     await open(page, '/settings?section=audio');
     await page.getByLabel('Surveiller Navigateur (Google Meet…)').check();
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await page.evaluate(() => (window as unknown as { __stenoMock: { call(a: string, t: string): boolean } }).__stenoMock.call('browser', 'Meet — Point hebdo'));
     await nav(page).getByRole('link', { name: 'En direct', exact: true }).click();
     await expect(main(page).getByText('Appel détecté dans le navigateur : Meet — Point hebdo')).toBeVisible();
@@ -1117,21 +1205,19 @@ test('assistant de premier lancement', async ({ page }) => {
   await page.getByRole('button', { name: 'Tester l’agent' }).click();
   await expect(page.getByText(/a répondu « OK »/)).toBeVisible();
   await page.getByRole('button', { name: 'Suivant' }).click();
+  await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
+  await expect(page.getByText(/arrête l’écoute/)).toBeVisible();
+  // The third step is the last one: the rest is one optional page (#1318).
+  await page.locator('main.pane').getByRole('button', { name: 'Relier Khairan à votre code et à vos outils' }).click();
   await expect(page.getByRole('heading', { name: 'Dépôts lisibles' })).toBeVisible();
-  await page.getByRole('button', { name: 'Suivant' }).click();
   await expect(page.getByRole('heading', { name: 'Connecteurs' })).toBeVisible();
   await expect(page.getByText('atlassian')).toBeVisible();
   await expect(page.getByText('Connexion requise', { exact: true })).toBeVisible();
   await expect(page.getByText('needs_auth')).toHaveCount(0);
   await expect(page.getByText(/connecteur masqué/)).toBeVisible();
-  await page.getByRole('button', { name: 'Suivant' }).click();
-  await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
-  await expect(page.getByText(/arrête l’écoute/)).toBeVisible();
-  await page.getByRole('button', { name: 'Suivant' }).click();
-  await expect(page.getByRole('heading', { name: 'Corrélation' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vérification avec le code et les outils' })).toBeVisible();
   await page.getByRole('button', { name: 'Précédent' }).click();
   await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
-  await page.getByRole('button', { name: 'Suivant' }).click();
   await page.getByRole('button', { name: 'Terminer' }).click();
   await expect(page.getByText('Khairan est prêt.')).toBeVisible();
   await expect(page).toHaveURL(/#\/today/);
@@ -1250,6 +1336,8 @@ test('contexte, documents et format perso pendant la réunion ; arrêt en un cli
   await expect(ended).toBeVisible();
   await expect(nav(page).getByRole('button', { name: 'Démarrer l’écoute' })).toBeVisible();
   await expect(ended).toHaveAccessibleDescription(/^L’écoute est arrêtée\. Rien n’est obligatoire/);
+  // Folded behind one line, which says that the meeting already has some (#1292).
+  await ended.getByText('Contexte, documents et format : déjà renseignés').click();
   await expect(ended.getByLabel('Contexte')).toHaveValue('Point Nova : surveiller la TVA belge.');
   await expect(ended.getByText('regles-tva.md')).toBeVisible();
   // What the window changes shows on the meeting page behind it once it closes.
@@ -1261,13 +1349,26 @@ test('contexte, documents et format perso pendant la réunion ; arrêt en un cli
 test('window after a stop: Enter writes nothing, and it can be turned off', async ({ page }) => {
   await open(page, '/live');
   await nav(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  // A meeting without any sentence would not be listed on the home screen, at the end of this test.
+  await expect(main(page).getByText('On attaque le ticket APP-1260')).toBeVisible({ timeout: 8000 });
   // The sidebar button, from another screen, opens it too (#478).
   await nav(page).getByRole('link', { name: 'Réunions', exact: true }).click();
   await nav(page).getByRole('button', { name: 'Arrêter l’écoute' }).click();
   const dlg = stopWindow(page);
   await expect(dlg.getByRole('button', { name: 'Plus tard' })).toBeFocused();
   await expect(dlg.getByRole('button', { name: 'Continuer l’écoute' })).toHaveCount(0);
+  // The first stop asks about the next meetings, with nothing chosen (#1292).
+  await expect(dlg.getByRole('radio', { checked: false })).toHaveCount(2);
+  await expect(dlg.getByLabel('Ne plus proposer')).toHaveCount(0);
+  await dlg.getByLabel('Me demander à chaque fois').check();
+  await dlg.getByRole('button', { name: 'Plus tard' }).click();
+  await expect(dlg).toBeHidden();
+  await nav(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  await nav(page).getByRole('button', { name: 'Arrêter l’écoute' }).click();
+  // Answered: not asked again.
   await dlg.getByLabel('Ne plus proposer').check();
+  await expect(dlg.getByText('aucun compte rendu ne sera rédigé tout seul')).toBeVisible();
+  await expect(dlg.getByRole('radio')).toHaveCount(0);
   await dlg.getByRole('button', { name: 'Plus tard' }).focus();
   await page.keyboard.press('Enter');
   await expect(dlg).toBeHidden();
@@ -1277,6 +1378,15 @@ test('window after a stop: Enter writes nothing, and it can be turned off', asyn
   await nav(page).getByRole('button', { name: 'Arrêter l’écoute' }).click();
   await expect(nav(page).getByRole('button', { name: 'Démarrer l’écoute' })).toBeVisible({ timeout: 8000 });
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Left without a summary: found again on the home screen (#1292), and hidden there on request.
+  await nav(page).getByRole('link', { name: 'Aujourd’hui', exact: true }).click();
+  const left = main(page).getByRole('region', { name: 'Sans compte rendu' });
+  await expect(left.getByRole('link', { name: /Refinement CYGNE/ }).first()).toBeVisible();
+  await left.getByRole('link', { name: /Refinement CYGNE/ }).first().click();
+  await expect(main(page).getByRole('button', { name: 'Générer le compte rendu', exact: true })).toBeVisible();
+  await nav(page).getByRole('link', { name: 'Aujourd’hui', exact: true }).click();
+  await left.getByRole('button', { name: 'Masquer' }).click();
+  await expect(left).toHaveCount(0);
 });
 
 test('a meeting stopped by mistake is resumed, from the window or from its page', async ({ page }) => {
@@ -1315,10 +1425,8 @@ test('réglages : formats de compte rendu perso', async ({ page }) => {
   await page.getByRole('button', { name: 'Nouveau format' }).click();
   await page.getByLabel('Nom du format').last().fill('Résumé exécutif');
   await page.getByLabel(/Consignes du format/).last().fill('Cinq lignes au plus.');
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByLabel('Format par défaut').locator('option', { hasText: 'Résumé exécutif' })).toHaveCount(1);
   await page.getByLabel('Format par défaut').selectOption({ label: 'Mail de synthèse' });
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.getByLabel('Format par défaut')).toHaveValue('mail');
 });
 
@@ -1342,8 +1450,7 @@ test('Settings → Profile: launch at login can be turned off', async ({ page })
   const login = page.getByRole('switch', { name: 'Ouvrir Khairan à l’ouverture de session' });
   await expect(login).toBeChecked();
   await login.uncheck();
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
-  await expect(page.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+  await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
   // Read back from the backend.
   await nav(page).getByRole('link', { name: 'Réunions', exact: true }).click();
   await open(page, '/settings?section=profile');
@@ -1353,7 +1460,6 @@ test('Settings → Profile: launch at login can be turned off', async ({ page })
 test('interface en anglais : Réglages → Profil → Langue', async ({ page }) => {
   await open(page, '/settings?section=profile');
   await page.getByLabel('Langue').selectOption('en');
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
   const enNav = page.getByRole('navigation', { name: 'Main navigation' });
   await expect(enNav.getByRole('link', { name: 'Meetings', exact: true })).toBeVisible();
   await expect(enNav.getByRole('link', { name: 'Settings', exact: true })).toBeVisible();
@@ -1363,46 +1469,20 @@ test('interface en anglais : Réglages → Profil → Langue', async ({ page }) 
   await enNav.getByRole('link', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Profile' }).or(page.getByRole('link', { name: 'Profile' })).first().click();
   await page.getByLabel('Language').selectOption('fr');
-  await page.getByRole('button', { name: 'Save' }).click();
   await expect(nav(page).getByRole('link', { name: 'Réunions', exact: true })).toBeVisible();
 });
 
 test('English interface: the stop hint and the voice stop command are in English (#443)', async ({ page }) => {
   await open(page, '/settings?section=profile');
   await page.getByLabel('Langue').selectOption('en');
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
   const enNav = page.getByRole('navigation', { name: 'Main navigation' });
   await expect(enNav.getByRole('link', { name: 'Meetings', exact: true })).toBeVisible();
   await page.goto('/#/live');
   const live = main(page);
   await live.getByRole('button', { name: 'Start listening' }).click();
-  await expect(live.getByText('To stop: button, ⌃⌥S, or say “Khairan, stop listening”')).toBeVisible();
+  await expect(live.getByRole('button', { name: 'Stop listening' })).toHaveAccessibleDescription('To stop: button, ⌃⌥S, or say “Khairan, stop listening”');
   await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Khairan, stop listening.'));
   await expect(live.getByRole('button', { name: 'Stop listening' })).toHaveCount(0);
-});
-
-test('leaving Settings with unsaved changes asks first (#470)', async ({ page }) => {
-  await open(page, '/settings?section=profile');
-  const role = page.getByLabel('Rôle', { exact: true });
-  const saved = await role.inputValue();
-  await role.fill('Architecte des nuages');
-  const ask = page.getByRole('dialog', { name: 'Enregistrer les modifications des réglages ?' });
-
-  await nav(page).getByRole('link', { name: 'Réunions', exact: true }).click();
-  await expect(ask).toBeVisible();
-  await expect(page).toHaveURL(/#\/settings\?section=profile$/);
-  // The message is the dialog's description, not only visible text (#294).
-  await expect(ask).toHaveAccessibleDescription('Si vous quittez les réglages sans les enregistrer, vos modifications seront perdues.');
-  await ask.getByRole('button', { name: 'Annuler', exact: true }).click();
-  await expect(ask).toHaveCount(0);
-  await expect(role).toHaveValue('Architecte des nuages');
-
-  await page.locator('body').press('ControlOrMeta+3');
-  await ask.getByRole('button', { name: 'Ne pas enregistrer', exact: true }).click();
-  await expect(page).toHaveURL(/#\/meetings$/);
-  await nav(page).getByRole('link', { name: 'Réglages', exact: true }).click();
-  await page.getByRole('link', { name: 'Profil', exact: true }).click();
-  await expect(role).toHaveValue(saved);
 });
 
 test('phase 3 : réunion du calendrier préparée avec l’IA puis démarrée', async ({ page }) => {
@@ -1517,13 +1597,17 @@ test.describe('Linux', () => {
   test('réglages : apps de visio par programme, sans FaceTime ; section Son et raccourcis', async ({ page }) => {
     await page.goto('/?platform=linux#/settings?section=audio');
     const apps = page.getByRole('group', { name: 'Apps de visio' });
-    await expect(apps.getByText(/teams-for-linux/)).toBeVisible();
+    await apps.getByRole('button', { name: 'Identifiants de Microsoft Teams' }).focus();
+    await expect(apps.getByRole('tooltip')).toContainText('teams-for-linux');
     await expect(apps.getByText('FaceTime')).toHaveCount(0);
-    await apps.getByRole('button', { name: 'Ajouter une app' }).click();
-    await apps.getByLabel('Nom').fill('Jitsi');
-    await apps.getByLabel('Programme ou identifiant Flatpak').fill('jitsi-meet, org.jitsi.jitsi-meet');
-    await apps.getByRole('button', { name: 'Ajouter', exact: true }).click();
-    await expect(apps.getByText('jitsi-meet · org.jitsi.jitsi-meet')).toBeVisible();
+    await page.locator('[data-advanced] summary').click();
+    await page.getByRole('button', { name: 'Ajouter une app' }).click();
+    const form = page.getByRole('form', { name: 'Ajouter une app' });
+    await form.getByLabel('Nom').fill('Jitsi');
+    await form.getByLabel('Programme ou identifiant Flatpak').fill('jitsi-meet, org.jitsi.jitsi-meet');
+    await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    await apps.getByRole('button', { name: 'Identifiants de Jitsi' }).focus();
+    await expect(apps.getByRole('tooltip')).toContainText('org.jitsi.jitsi-meet');
     await expect(page.getByText('/usr/bin/khairan-app --toggle')).toBeVisible();
 
     await page.goto('/?platform=linux#/settings?section=permissions');
@@ -1560,14 +1644,14 @@ test.describe('Windows', () => {
     await expect(perms.getByRole('button', { name: 'Paramètres de confidentialité' })).toBeVisible();
     await expect(perms.getByRole('button', { name: 'Paramètres du son' })).toBeVisible();
     let step = 1;
-    for (; step <= 6; step++) {
-      await expect(page.getByText(`Étape ${step} sur 6`)).toBeVisible();
+    for (; step <= 3; step++) {
+      await expect(page.getByText(`Étape ${step} sur 3`)).toBeVisible();
       await expectNoMacWording(page, `onboarding step ${step}`);
       const next = page.getByRole('button', { name: 'Suivant' });
       if (!(await next.isVisible()) || !(await next.isEnabled())) break;
       await next.click();
     }
-    expect(step).toBe(6);
+    expect(step).toBe(3);
   });
 
   test('settings: every section without macOS wording; call apps are programs', async ({ page }) => {
@@ -1582,13 +1666,17 @@ test.describe('Windows', () => {
 
     await page.goto('/?platform=windows#/settings?section=audio');
     const apps = page.getByRole('group', { name: 'Apps de visio' });
-    await expect(apps.getByText(/ms-teams/)).toBeVisible();
+    await apps.getByRole('button', { name: 'Identifiants de Microsoft Teams' }).focus();
+    await expect(apps.getByRole('tooltip')).toContainText('ms-teams');
     await expect(apps.getByText('FaceTime')).toHaveCount(0);
-    await apps.getByRole('button', { name: 'Ajouter une app' }).click();
-    await apps.getByLabel('Nom').fill('Jitsi');
-    await apps.getByLabel('Programme', { exact: true }).fill('jitsi-meet.exe');
-    await apps.getByRole('button', { name: 'Ajouter', exact: true }).click();
-    await expect(apps.getByText('jitsi-meet.exe', { exact: true })).toBeVisible();
+    await page.locator('[data-advanced] summary').click();
+    await page.getByRole('button', { name: 'Ajouter une app' }).click();
+    const form = page.getByRole('form', { name: 'Ajouter une app' });
+    await form.getByLabel('Nom').fill('Jitsi');
+    await form.getByLabel('Programme', { exact: true }).fill('jitsi-meet.exe');
+    await form.getByRole('button', { name: 'Ajouter', exact: true }).click();
+    await apps.getByRole('button', { name: 'Identifiants de Jitsi' }).focus();
+    await expect(apps.getByRole('tooltip')).toHaveText('jitsi-meet.exe');
     // The end-of-meeting model only takes French, English, Spanish and German, as on Linux.
     await expect(page.locator('#final-tr option', { hasText: 'Italien' })).toHaveCount(0);
   });
@@ -1644,7 +1732,7 @@ test.describe('projets', () => {
   test('agent du projet qui peut lire le disque : avertissement', async ({ page }) => {
     await open(page, '/projects/1?tab=settings');
     const detail = page.getByRole('region', { name: 'Détail du projet' });
-    const agent = detail.getByRole('combobox', { name: 'Agent : Recherches et corrélation' });
+    const agent = detail.getByRole('combobox', { name: 'Agent : Recherches et vérification du code' });
     const warning = detail.locator('[data-disk-warning]');
     await agent.selectOption('claude-code');
     await expect(warning).toHaveCount(0);
@@ -1661,8 +1749,9 @@ test.describe('projets', () => {
     await expect(page).toHaveURL(/#\/projects\/1/);
     const detail = page.getByRole('region', { name: 'Détail du projet' });
     await expect(detail.getByRole('heading', { name: 'CYGNE', exact: true })).toBeVisible();
+    await detail.getByRole('tab', { name: /^Réunions/ }).click();
     await expect(detail.getByRole('link', { name: /Daily CYGNE/ })).toBeVisible();
-    await detail.getByRole('tab', { name: /Comptes rendus/ }).click();
+    await detail.getByRole('checkbox', { name: /Afficher les comptes rendus/ }).check();
     await expect(detail.locator('article').first()).toBeVisible();
     await detail.getByRole('tab', { name: /Actions/ }).click();
     await expect(detail.getByLabel('Fait : Ajouter la reprise sur erreur dans ms-booking')).toBeVisible();
@@ -1671,8 +1760,9 @@ test.describe('projets', () => {
     await page.getByRole('button', { name: 'Nouveau projet' }).click();
     await page.getByRole('dialog').getByLabel('Nom du projet').fill('Atlas');
     await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
-    await expect(page).toHaveURL(/#\/projects\/3\?tab=context/);
+    await expect(page).toHaveURL(/#\/projects\/3$/);
     await expect(detail.getByRole('heading', { name: 'Atlas', exact: true })).toBeVisible();
+    await detail.getByRole('tab', { name: 'Contexte et réglages' }).click();
     await detail.getByLabel('Contexte de base').fill('Migration Atlas : bascule prévue le 12 mars.');
     await detail.getByLabel('Format du compte rendu').selectOption('client');
     await expect(detail.getByText('Format : Point client')).toBeVisible();
@@ -1760,7 +1850,7 @@ test.describe('projet au démarrage', () => {
     await open(page);
     await page.locator('body').press('ControlOrMeta+k');
     const dlg = page.getByRole('dialog', { name: 'Palette de commandes' });
-    await dlg.getByRole('combobox', { name: 'Rechercher une réunion ou une commande' }).fill('Brindille');
+    await dlg.getByRole('combobox', { name: 'Rechercher une réunion, une note ou une commande' }).fill('Brindille');
     await dlg.getByRole('option', { name: 'Démarrer l’écoute dans « Brindille »' }).click();
     await expect(page).toHaveURL(/#\/live/);
     await expect(main(page).getByLabel('Projet de la réunion', { exact: true })).toHaveValue('2');
@@ -1795,14 +1885,14 @@ test.describe('réglages d’un projet', () => {
     await expect(detail.getByRole('checkbox', { name: 'atlassian' })).toBeVisible();
     await expect(detail.getByRole('checkbox', { name: 'slack' })).toHaveCount(0);
     // Agent per use: Codex for searches, with its own model and reasoning.
-    await detail.getByLabel('Agent : Recherches et corrélation').selectOption('codex');
-    await detail.getByLabel('Modèle : Recherches et corrélation').fill('gpt-5.5');
-    await detail.getByLabel('Modèle : Recherches et corrélation').press('Tab');
-    await detail.getByLabel('Réflexion : Recherches et corrélation').selectOption('high');
-    await expect(detail.getByLabel('Agent : Recherches et corrélation')).toHaveValue('codex');
-    await expect(detail.getByLabel('Modèle : Recherches et corrélation')).toHaveValue('gpt-5.5');
+    await detail.getByLabel('Agent : Recherches et vérification du code').selectOption('codex');
+    await detail.getByLabel('Modèle : Recherches et vérification du code').fill('gpt-5.5');
+    await detail.getByLabel('Modèle : Recherches et vérification du code').press('Tab');
+    await detail.getByLabel('Réflexion : Recherches et vérification du code').selectOption('high');
+    await expect(detail.getByLabel('Agent : Recherches et vérification du code')).toHaveValue('codex');
+    await expect(detail.getByLabel('Modèle : Recherches et vérification du code')).toHaveValue('gpt-5.5');
     await expect(detail.getByLabel('Agent : Compte rendu')).toHaveValue('');
-    await detail.getByLabel('Corrélation', { exact: true }).selectOption('off');
+    await detail.getByLabel('Vérification avec le code et les outils', { exact: true }).selectOption('off');
     await detail.getByLabel('Conservation des transcriptions').selectOption('30');
     await expect(detail.getByLabel('Conservation des transcriptions')).toHaveValue('30');
 
@@ -1811,10 +1901,10 @@ test.describe('réglages d’un projet', () => {
     // Saved by the core (the text follows the saved project, not the box just ticked).
     await expect(detail.getByText(/Les réunions du projet sont confidentielles/)).toBeVisible();
     // Every change was kept, in order.
-    await expect(detail.getByLabel('Modèle : Recherches et corrélation')).toHaveValue('gpt-5.5');
-    await expect(detail.getByLabel('Réflexion : Recherches et corrélation')).toHaveValue('high');
+    await expect(detail.getByLabel('Modèle : Recherches et vérification du code')).toHaveValue('gpt-5.5');
+    await expect(detail.getByLabel('Réflexion : Recherches et vérification du code')).toHaveValue('high');
     await expect(detail.getByLabel('Conservation des transcriptions')).toHaveValue('30');
-    await expect(detail.getByLabel('Corrélation', { exact: true })).toHaveValue('off');
+    await expect(detail.getByLabel('Vérification avec le code et les outils', { exact: true })).toHaveValue('off');
     await expect(detail.getByRole('checkbox', { name: 'ms-pricing' })).not.toBeChecked();
     await open(page, '/meetings/daily-cygne');
     await expect(page.getByRole('region', { name: 'Détail de la réunion' }).getByText('Confidentielle', { exact: true })).toBeVisible();
@@ -1843,12 +1933,12 @@ test.describe('modèles de projet', () => {
     const proposal = detail.getByRole('region', { name: 'Mise à jour du contexte de base proposée' });
     await expect(proposal).toContainText('Mise en production prévue mardi.');
     // Rien ne change sans nous : le contexte de base reste tel quel tant qu'on n'accepte pas.
-    await detail.getByRole('tab', { name: 'Contexte' }).click();
+    await detail.getByRole('tab', { name: 'Contexte et réglages' }).click();
     await expect(detail.getByLabel('Contexte de base', { exact: true })).not.toHaveValue(/mardi/);
     await proposal.getByRole('button', { name: 'Remplacer le contexte' }).click();
     await expect(proposal).toHaveCount(0);
     await expect(detail.getByLabel('Contexte de base', { exact: true })).toHaveValue(/Mise en production prévue mardi\./);
-    await detail.getByRole('tab', { name: 'État' }).click();
+    await detail.getByRole('tab', { name: 'Vue d’ensemble' }).click();
     await expect(detail.getByRole('button', { name: 'Mettre à jour' })).toBeVisible();
   });
 
@@ -1870,12 +1960,17 @@ test.describe('modèles de projet', () => {
     await open(page, '/projects/1?tab=status');
     const brief = page.getByRole('region', { name: 'Brief avant la réunion' });
     await expect(brief.getByRole('link', { name: 'Daily CYGNE' })).toBeVisible();
+    // The overview lists the actions and decisions once, outside the brief (#1295).
+    await expect(brief.getByRole('listitem').filter({ hasText: 'pagination par 500' })).toHaveCount(0);
+    const actions = page.getByRole('region', { name: 'Actions en attente' });
     // Échéances de démonstration à venir : rien en retard.
-    await expect(brief.getByRole('heading', { name: /Actions ouvertes/ })).not.toContainText('en retard');
-    await expect(brief.getByRole('listitem').filter({ hasText: 'Ajouter la reprise sur erreur dans ms-booking' })).toContainText('Moi');
-    await expect(brief.getByRole('listitem').filter({ hasText: 'Vérifier le quota' })).toBeVisible();
-    await expect(brief).toContainText('pagination par 500');
-    await expect(brief).not.toContainText('pagination par 1 000');
+    await expect(actions).not.toContainText('en retard');
+    await expect(actions.getByRole('listitem').filter({ hasText: 'Ajouter la reprise sur erreur dans ms-booking' })).toContainText('Moi');
+    await expect(actions.getByRole('listitem').filter({ hasText: 'Vérifier le quota' })).toBeVisible();
+    await expect(page.getByText('Ajouter la reprise sur erreur dans ms-booking')).toHaveCount(1);
+    const decisions = page.getByRole('region', { name: 'Dernières décisions' });
+    await expect(decisions).toContainText('pagination par 500');
+    await expect(decisions).not.toContainText('pagination par 1 000');
     await expect(brief).toContainText('Le délai d’attente de 2 s'.replace('’', "'"));
   });
 
@@ -1899,6 +1994,7 @@ test.describe('modèles de projet', () => {
     await page.getByRole('dialog').getByLabel('Nom du projet').fill('Atlas');
     await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
     const detail = page.getByRole('region', { name: 'Détail du projet' });
+    await detail.getByRole('button', { name: 'Préparer le contexte de base' }).click();
     const guide = detail.getByRole('region', { name: 'Questions pour démarrer' });
     await expect(guide.getByRole('button', { name: 'Ajouter au contexte' })).toBeDisabled();
     await guide.getByLabel('Objectif', { exact: true }).fill('Migrer la paie vers Atlas.');
@@ -1966,6 +2062,7 @@ test.describe('modèles de projet', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Fusionner', exact: true }).click();
     await expect(page).toHaveURL(/#\/projects\/1/);
     await expect(detail.getByRole('heading', { name: 'CYGNE', exact: true })).toBeVisible();
+    await page.getByRole('region', { name: 'Détail du projet' }).getByRole('tab', { name: /^Réunions/ }).click();
     await expect(detail.getByRole('link', { name: /Revue d'architecture — export Brindille/ })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Liste des projets' }).getByRole('link', { name: /Brindille/ })).toHaveCount(0);
   });
@@ -2032,7 +2129,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     await expect(local.locator('[data-family]')).toHaveText(['Famille A', 'Famille B']);
     const balanced = local.locator('[data-model="moyen-8b"]');
     await expect(balanced).toContainText('5,2 Go à télécharger');
-    await expect(balanced).toContainText('Qualité mesurée : 80/100');
+    await expect(local.locator('[data-model="petit-3b"]')).toContainText('Note à l’essai : 80/100');
     await expect(local.locator('[data-model="grand-14b"]')).toContainText('Trop gros pour cet ordinateur');
     await balanced.getByRole('button', { name: 'Télécharger (5,2 Go)' }).click();
     await expect(balanced.getByText('Téléchargé', { exact: true })).toBeVisible();
@@ -2042,16 +2139,15 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     await page.getByText(/^Autres agents/).click();
     await page.locator('label[data-agent="local"]').click();
     await expect(page.locator('[data-local-only]')).toBeVisible();
-    const search = page.getByRole('group', { name: 'Recherches et corrélation' });
+    const search = page.getByRole('group', { name: 'Recherches et vérification du code' });
     await search.getByRole('button', { name: /^Agent : / }).click();
     await expect(page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'IA locale (comptes rendus)', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
 
     // Correlation: greyed out, the reason on hover and on keyboard focus (read by screen readers).
     await page.goto('/#/meetings/daily-cygne');
-    const correlate = page.getByRole('button', { name: 'Corréler' });
+    const correlate = page.getByRole('button', { name: 'Vérifier avec le code et les outils' });
     await expect(correlate).toBeDisabled();
     const gate = page.locator('[data-unavailable="local-ai"]').filter({ has: correlate });
     const tip = gate.getByRole('tooltip');
@@ -2081,7 +2177,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
     await detail.getByRole('button', { name: 'Réunion confidentielle' }).click();
     const dialog = page.getByRole('dialog');
-    await expect(dialog).toContainText('ni compte rendu, ni corrélation, ni demande');
+    await expect(dialog).toContainText('ni compte rendu, ni vérification avec le code et les outils, ni demande');
     await dialog.getByRole('button', { name: 'Marquer confidentielle' }).click();
     await expect(page.getByRole('button', { name: 'Régénérer' })).toBeDisabled();
     await detail.getByRole('button', { name: 'Réunion confidentielle' }).click();
@@ -2098,7 +2194,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     // Its summary was written by the cloud agent before: said so; a new version is the local AI's.
     await expect(dialog).toContainText('déjà rédigé par votre agent IA, reste consultable');
     await dialog.getByRole('button', { name: 'Marquer confidentielle' }).click();
-    await expect(page.getByRole('button', { name: 'Corréler' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Vérifier avec le code et les outils' })).toBeDisabled();
     await page.getByRole('button', { name: 'Régénérer' }).click();
     await expect(detail.getByText(/Généré par IA locale/)).toBeVisible({ timeout: 8000 });
   });
@@ -2117,8 +2213,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     await page.goto('/#/settings?section=agent');
     await page.getByText(/^Autres agents/).click();
     await page.locator('label[data-agent="local"]').click();
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await page.setViewportSize({ width: 360, height: 520 });
     await page.goto('/#/tray');
     await expect(page.getByLabel('Demande rapide')).toBeDisabled();
@@ -2132,8 +2227,7 @@ test.describe('quota de l’agent épuisé', () => {
   test('le compte rendu attend le quota ; « Réessayer maintenant » le relance', async ({ page }) => {
     await open(page, '/settings?section=reports');
     await page.getByLabel('Délai avant la rédaction').selectOption({ label: '1 minute' });
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await nav(page).getByRole('link', { name: 'En direct', exact: true }).click();
     await main(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
     const live = main(page);
@@ -2184,8 +2278,8 @@ test.describe('quota de l’agent épuisé', () => {
     await expect(backup).toHaveValue('');
     await expect(backup.locator('option', { hasText: 'Gemini CLI' })).toHaveCount(0);
     await backup.selectOption({ label: 'Codex' });
-    await page.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(page.getByText('Réglages enregistrés.')).toBeVisible();
+    await sendTo(page, 'Codex');
+    await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
     await page.reload();
     await expect(page.getByLabel('Agent de secours si le quota est épuisé')).toHaveValue('codex');
   });

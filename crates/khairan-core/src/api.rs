@@ -16,6 +16,7 @@ pub const COMMANDS: &[&str] = &[
     "live_state",
     "start_meeting",
     "stop_meeting",
+    "dismiss_call_end_notice",
     "take_stop_prompt",
     "resume_stopped_meeting",
     "set_aside",
@@ -43,6 +44,7 @@ pub const COMMANDS: &[&str] = &[
     "list_memo_summaries",
     "get_memo",
     "export_memo",
+    "render_memo_copy",
     "create_memo",
     "update_memo",
     "delete_memo",
@@ -54,6 +56,17 @@ pub const COMMANDS: &[&str] = &[
     "set_memo_tags",
     "set_memo_pinned",
     "duplicate_memo",
+    "get_day_note",
+    "add_day_note_line",
+    "list_day_notes",
+    "list_meeting_notes",
+    "get_day_note_around",
+    "list_note_templates",
+    "get_note_template",
+    "save_note_template",
+    "rename_note_template",
+    "delete_note_template",
+    "attach_memo_to_meeting",
     "move_memo",
     "move_memos",
     "list_memo_folders",
@@ -66,9 +79,25 @@ pub const COMMANDS: &[&str] = &[
     "unlink_memo_folder",
     "list_memo_sync_links",
     "resume_memo_sync",
+    "update_renamed_wikilinks",
+    "device_sync_status",
+    "device_sync_set_direct",
+    "device_sync_spaces",
+    "device_sync_set_space",
+    "device_sync_new_code",
+    "device_sync_cancel_code",
+    "device_sync_join",
+    "device_sync_remove_device",
+    "device_sync_now",
+    "device_sync_held_items",
+    "device_sync_answer_deletions",
+    "device_sync_leave",
     "rewrite_memo",
     "accept_memo_rewrite",
     "dismiss_memo_rewrite",
+    "list_memo_versions",
+    "get_memo_version",
+    "delete_memo_versions",
     "assist_memo",
     "dismiss_memo_assist",
     "list_memo_files",
@@ -81,6 +110,7 @@ pub const COMMANDS: &[&str] = &[
     "memo_files_usage",
     "find_link_targets",
     "resolve_links",
+    "resolve_wikilinks",
     "list_backlinks",
     "get_person",
     "find_people",
@@ -92,11 +122,21 @@ pub const COMMANDS: &[&str] = &[
     "delete_meeting",
     "preview_delete_meetings",
     "delete_meetings",
+    "trash_meeting",
+    "trash_meetings",
+    "list_trashed_meetings",
+    "restore_meeting",
+    "restore_meetings",
+    "permanently_delete_meeting",
+    "empty_meeting_trash",
     "rename_speaker",
     "add_note",
     "update_note",
     "delete_note",
     "restore_note",
+    "set_point_state",
+    "carry_points",
+    "undo_carry_points",
     "mark_moment",
     "list_extracts",
     "get_extract",
@@ -116,6 +156,15 @@ pub const COMMANDS: &[&str] = &[
     "correlate",
     "export_meeting",
     "export_meeting_file",
+    "translate_report",
+    "transcript_translation_plan",
+    "translate_transcript",
+    "cancel_transcript_translation",
+    "transcript_translation",
+    "delete_transcript_translation",
+    "report_translation",
+    "cancel_report_translation",
+    "delete_report_translation",
     "inspect_meeting_file",
     "import_meeting_file",
     "merge_meeting_file",
@@ -134,6 +183,7 @@ pub const COMMANDS: &[&str] = &[
     "inspect_transcript_batch",
     "import_transcript_batch",
     "pick_memo_import",
+    "pick_memo_sync_folder",
     "inspect_memo_import",
     "import_memos",
     "preview_share_selection",
@@ -144,6 +194,12 @@ pub const COMMANDS: &[&str] = &[
     "search",
     "list_actions",
     "set_action_status",
+    "list_note_boxes",
+    "tick_note_box",
+    "update_action",
+    "update_decision",
+    "remove_action",
+    "restore_action",
     "list_decisions",
     "get_settings",
     "save_settings",
@@ -267,6 +323,9 @@ pub enum ApiError {
     /// `update_memo` made on an older revision than the note's: nothing was written, the interface
     /// asks which version to keep ([`ApiError::code`]: `memo_conflict`).
     MemoConflict(String),
+    /// `device_sync_set_space` given the folder of devices this computer is not linked to: the
+    /// interface asks for the code of one of them ([`ApiError::code`]: `space_of_others`).
+    SpaceOfOthers(String),
 }
 
 impl ApiError {
@@ -277,18 +336,20 @@ impl ApiError {
             | ApiError::Failed(message)
             | ApiError::Unavailable(message)
             | ApiError::PasswordRequired(message)
-            | ApiError::MemoConflict(message) => message,
+            | ApiError::MemoConflict(message)
+            | ApiError::SpaceOfOthers(message) => message,
         }
     }
 
     /// Stable code of the failures the interface tells apart (the message is for people, never
-    /// matched): `password_required` ([`crate::share::PasswordRequired::CODE`]) and
-    /// `memo_conflict` ([`crate::core::MemoConflict::CODE`]).
+    /// matched): `password_required` ([`crate::share::PasswordRequired::CODE`]), `memo_conflict`
+    /// ([`crate::core::MemoConflict::CODE`]) and `space_of_others` ([`crate::core::SpaceOfOthers::CODE`]).
     #[must_use]
     pub fn code(&self) -> Option<&'static str> {
         match self {
             ApiError::PasswordRequired(_) => Some(crate::share::PasswordRequired::CODE),
             ApiError::MemoConflict(_) => Some(crate::core::MemoConflict::CODE),
+            ApiError::SpaceOfOthers(_) => Some(crate::core::SpaceOfOthers::CODE),
             _ => None,
         }
     }
@@ -302,6 +363,7 @@ impl ApiError {
             ApiError::Unavailable(m) => ApiError::Unavailable(tr(&m)),
             ApiError::PasswordRequired(m) => ApiError::PasswordRequired(tr(&m)),
             ApiError::MemoConflict(m) => ApiError::MemoConflict(tr(&m)),
+            ApiError::SpaceOfOthers(m) => ApiError::SpaceOfOthers(tr(&m)),
         }
     }
 }
@@ -354,7 +416,13 @@ impl Args {
                 Some(_) => Some(self.opt::<i64>("projectId")?),
             }
         };
-        Ok(MemoInput { title: self.opt("title")?, body: self.opt("body")?, project_id, confidential: self.opt("confidential")? })
+        Ok(MemoInput {
+            title: self.opt("title")?,
+            body: self.opt("body")?,
+            project_id,
+            confidential: self.opt("confidential")?,
+            replacing: self.opt("replacing")?.unwrap_or_default(),
+        })
     }
     fn s(&self, k: &str) -> Result<String, ApiError> {
         self.get::<String>(k)
@@ -415,6 +483,9 @@ fn e(err: anyhow::Error) -> ApiError {
     if crate::core::MemoConflict::find(&err) {
         return ApiError::MemoConflict(format!("{err:#}"));
     }
+    if crate::core::SpaceOfOthers::find(&err) {
+        return ApiError::SpaceOfOthers(format!("{err:#}"));
+    }
     ApiError::Failed(format!("{err:#}"))
 }
 
@@ -447,6 +518,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(core.start_meeting_in(a.opt("title")?, a.opt("inPerson")?.unwrap_or(false), a.opt("projectId")?).await.map_err(e)?)
         }
         "stop_meeting" => ok(core.stop_meeting().await.map_err(e)?),
+        "dismiss_call_end_notice" => ok(core.dismiss_call_end_notice().await.map_err(e)?),
         "take_stop_prompt" => ok(core.take_stop_prompt().map_err(e)?),
         "resume_stopped_meeting" => ok(core.resume_stopped_meeting(&a.s("id")?).await.map_err(e)?),
         "set_aside" => {
@@ -462,7 +534,13 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "ask" => ok(core.ask(&a.s("query")?, a.opt::<String>("meetingId")?.as_deref(), "text").map_err(e)?),
         "ask_history" => ok(core.ask_history_in(&a.s("query")?, "text", RequestScope::asked(a.opt("projectId")?)).map_err(e)?),
         "cancel_request" => ok(core.cancel_request(&a.s("id")?).map_err(e)?),
-        "recent_requests" => ok(core.recent_requests(a.opt::<i64>("limit")?.unwrap_or(5).clamp(1, 200)).map_err(e)?),
+        "recent_requests" => ok(core
+            .recent_requests_page(
+                a.opt::<i64>("limit")?.unwrap_or(5).clamp(1, 200),
+                a.opt("projectId")?,
+                a.opt::<String>("before")?.as_deref(),
+            )
+            .map_err(e)?),
         "list_meetings" => ok(db.list_meetings(&a.opt::<MeetingFilter>("filter")?.unwrap_or_default()).map_err(e)?),
         "get_meeting" => ok(core.meeting_detail(&a.s("id")?).map_err(e)?.ok_or("réunion introuvable")?),
         "get_transcript" => ok(db.segments(&a.s("id")?, a.opt("includePrivate")?.unwrap_or(false), true).map_err(e)?),
@@ -487,6 +565,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "get_memo" => ok(core.memo(a.get("id")?).map_err(e)?),
         "export_memo" => ok(core.export_memo(a.get("id")?).map_err(e)?),
+        "render_memo_copy" => ok(core.render_memo_copy(a.get("id")?, &a.get::<String>("body")?).map_err(e)?),
         "create_memo" => ok(core.create_memo_in(a.memo_input()?, a.opt("folderId")?, a.opt("writeId")?).map_err(e)?),
         "update_memo" => ok(core.update_memo_as(a.get("id")?, a.memo_input()?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "delete_memo" => ok(core.delete_memo(a.get("id")?).map_err(e)?),
@@ -507,7 +586,26 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "set_memo_tags" => ok(core.set_memo_tags(a.get("id")?, &a.get::<Vec<String>>("tags")?).map_err(e)?),
         "set_memo_pinned" => ok(core.set_memo_pinned(a.get("id")?, a.get("pinned")?).map_err(e)?),
+        "get_day_note" => ok(core.day_note().map_err(e)?),
+        "add_day_note_line" => ok(core.add_day_note_line(&a.s("text")?, a.opt("writeId")?).map_err(e)?),
+        "list_day_notes" => {
+            let filter = a.opt::<MemoFilter>("filter")?.unwrap_or_default();
+            let before = a.opt::<String>("before")?;
+            ok(core.list_day_notes(&filter, before.as_deref(), a.opt("limit")?).map_err(e)?)
+        }
+        "list_meeting_notes" => {
+            let filter = a.opt::<MemoFilter>("filter")?.unwrap_or_default();
+            ok(core.list_meeting_notes(&filter, a.opt("after")?, a.opt("limit")?).map_err(e)?)
+        }
+        "get_day_note_around" => ok(core.day_note_around(a.get("id")?).map_err(e)?),
         "duplicate_memo" => ok(core.duplicate_memo(a.get("id")?).map_err(e)?),
+        "list_note_templates" => ok(core.note_templates().map_err(e)?),
+        "get_note_template" => ok(core.note_template(a.get("id")?).map_err(e)?),
+        "save_note_template" => {
+            ok(core.save_note_template(a.get("memoId")?, &a.get::<String>("name")?, a.opt("replace")?.unwrap_or(false)).map_err(e)?)
+        }
+        "rename_note_template" => ok(core.rename_note_template(a.get("id")?, &a.get::<String>("name")?).map_err(e)?),
+        "delete_note_template" => ok(core.delete_note_template(a.get("id")?).map_err(e)?),
         "move_memo" => ok(core.move_memo(a.get("id")?, a.opt("folderId")?, a.opt("projectId")?).map_err(e)?),
         "move_memos" => {
             let (c, ids, folder, project) =
@@ -546,9 +644,68 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             let (c, id, deletions) = (core.clone(), a.get("id")?, a.opt("deletions")?);
             ok(blocking(move || c.resume_memo_sync(id, deletions)).await?.map_err(e)?)
         }
+        "update_renamed_wikilinks" => {
+            // Changes every note that holds one: blocking work.
+            let (c, id, update) = (core.clone(), a.get("id")?, a.get("update")?);
+            ok(blocking(move || c.update_renamed_wikilinks(id, update)).await?.map_err(e)?)
+        }
+        "device_sync_status" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_status()).await?.map_err(e)?)
+        }
+        "device_sync_set_direct" => {
+            let (c, on) = (core.clone(), a.get("on")?);
+            ok(blocking(move || c.device_sync_set_direct(on)).await?.map_err(e)?)
+        }
+        "device_sync_spaces" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_spaces()).await?)
+        }
+        "device_sync_set_space" => {
+            // An online drive may take long to answer.
+            let (c, dir): (_, Option<String>) = (core.clone(), a.opt("dir")?);
+            ok(blocking(move || c.device_sync_set_space(dir.as_deref())).await?.map_err(e)?)
+        }
+        "device_sync_new_code" => {
+            let (c, wifi, tailscale) = (core.clone(), a.get("wifi")?, a.get("tailscale")?);
+            ok(blocking(move || c.device_sync_new_code(wifi, tailscale)).await?.map_err(e)?)
+        }
+        "device_sync_cancel_code" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_cancel_code()).await?)
+        }
+        "device_sync_join" => {
+            // Waits for the other computer.
+            let (c, code, dir): (_, String, Option<String>) = (core.clone(), a.get("code")?, a.opt("dir")?);
+            ok(blocking(move || c.device_sync_join(&code, dir.as_deref())).await?.map_err(e)?)
+        }
+        "device_sync_remove_device" => {
+            let (c, id): (_, String) = (core.clone(), a.get("id")?);
+            ok(blocking(move || c.device_sync_remove_device(&id)).await?.map_err(e)?)
+        }
+        "device_sync_now" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_now()).await?.map_err(e)?)
+        }
+        "device_sync_held_items" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_held_items()).await?.map_err(e)?)
+        }
+        "device_sync_answer_deletions" => {
+            let (c, delete) = (core.clone(), a.get("delete")?);
+            ok(blocking(move || c.device_sync_answer_deletions(delete)).await?.map_err(e)?)
+        }
+        "device_sync_leave" => {
+            // Tells the other devices first.
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_leave()).await?.map_err(e)?)
+        }
         "rewrite_memo" => ok(core.rewrite_memo(a.get("id")?).map_err(e)?),
         "accept_memo_rewrite" => ok(core.accept_memo_rewrite(a.get("id")?, a.opt("baseRevision")?, a.opt("writeId")?).map_err(e)?),
         "dismiss_memo_rewrite" => ok(core.dismiss_memo_rewrite(a.get("id")?).map_err(e)?),
+        "list_memo_versions" => ok(core.memo_versions(a.get("id")?).map_err(e)?),
+        "get_memo_version" => ok(core.memo_version(a.get("id")?, a.get("versionId")?).map_err(e)?),
+        "delete_memo_versions" => ok(core.delete_memo_versions(a.get("id")?).map_err(e)?),
         "assist_memo" => ok(core
             .assist_memo(a.get("id")?, a.get::<MemoAssistAction>("action")?, a.opt("selection")?, a.opt("targetLang")?)
             .map_err(e)?),
@@ -569,7 +726,9 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "find_link_targets" => {
             let kinds = a.opt::<Vec<LinkKind>>("kinds")?;
-            ok(core.find_link_targets(&a.s("query")?, kinds.as_deref(), a.opt("projectId")?, a.opt("limit")?).map_err(e)?)
+            let found =
+                core.find_link_targets_for(a.opt("memoId")?, &a.s("query")?, kinds.as_deref(), a.opt("projectId")?, a.opt("limit")?);
+            ok(found.map_err(e)?)
         }
         "resolve_links" => {
             // At most 500 are resolved, and one more is read for `resolve_links` to refuse the list.
@@ -577,6 +736,12 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             let links: Vec<LinkRef> = crate::inbound::list::bounded(v, 500)
                 .map_err(|m: serde_json::Error| ApiError::InvalidArgument(format!("argument « links » invalide : {m}")))?;
             ok(core.resolve_links(&links).map_err(e)?)
+        }
+        "resolve_wikilinks" => {
+            let v = a.0.get("names").unwrap_or(&Value::Null);
+            let names: Vec<String> = crate::inbound::list::bounded(v, 500)
+                .map_err(|m: serde_json::Error| ApiError::InvalidArgument(format!("argument « names » invalide : {m}")))?;
+            ok(core.resolve_wikilinks(a.get("memoId")?, &names).map_err(e)?)
         }
         "list_backlinks" => {
             let link = LinkRef { kind: a.get("kind")?, target: a.s("target")? };
@@ -599,8 +764,39 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             let (c, ids) = (core.clone(), a.ids("ids", crate::core::checked_meeting_ids)?);
             ok(blocking(move || c.delete_meetings(&ids)).await?.map_err(e)?)
         }
+        // The meetings' trash (#1258). Cancelling runs and removing folders is blocking work.
+        "trash_meeting" => {
+            let (c, id) = (core.clone(), a.s("id")?);
+            ok(blocking(move || c.trash_meeting(&id)).await?.map_err(e)?)
+        }
+        "trash_meetings" => {
+            let (c, ids) = (core.clone(), a.ids("ids", crate::core::checked_meeting_ids)?);
+            ok(blocking(move || c.trash_meetings(&ids)).await?.map_err(e)?)
+        }
+        "list_trashed_meetings" => ok(core.list_trashed_meetings(a.opt("limit")?, a.opt("offset")?).map_err(e)?),
+        "restore_meeting" => ok(core.restore_meeting(&a.s("id")?).map_err(e)?),
+        "restore_meetings" => {
+            let (c, ids) = (core.clone(), a.ids("ids", crate::core::checked_meeting_ids)?);
+            ok(blocking(move || c.restore_meetings(&ids)).await?.map_err(e)?)
+        }
+        "permanently_delete_meeting" => {
+            let (c, id) = (core.clone(), a.s("id")?);
+            ok(blocking(move || c.permanently_delete_meeting(&id)).await?.map_err(e)?)
+        }
+        "empty_meeting_trash" => {
+            let c = core.clone();
+            ok(blocking(move || c.empty_meeting_trash()).await?.map_err(e)?)
+        }
         "rename_speaker" => ok(db.rename_speaker(&a.s("meetingId")?, &a.s("label")?, &a.s("displayName")?).map_err(e)?),
-        "add_note" => ok(core.add_note(&a.s("meetingId")?, &a.s("text")?).map_err(e)?),
+        "add_note" => {
+            let (meeting_id, text) = (a.s("meetingId")?, a.s("text")?);
+            ok(match a.opt::<i64>("before")? {
+                Some(next) => core.add_note_before(&meeting_id, &text, next),
+                None => core.add_note(&meeting_id, &text),
+            }
+            .map_err(e)?)
+        }
+        "attach_memo_to_meeting" => ok(core.attach_memo_to_meeting(a.get("id")?, &a.s("meetingId")?).map_err(e)?),
         "update_note" => ok(core.update_note(a.get("id")?, &a.s("text")?).map_err(e)?),
         "delete_note" => ok(core.delete_note(a.get("id")?).map_err(e)?),
         "restore_note" => ok(core
@@ -614,6 +810,17 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
                 source: a.s("source")?,
             })
             .map_err(e)?),
+        "set_point_state" => ok(core.set_point_state(a.get("noteId")?, &a.s("state")?).map_err(e)?),
+        "carry_points" => ok(core.carry_points(&a.s("meetingId")?, &a.s("targetId")?).map_err(e)?),
+        "undo_carry_points" => {
+            let carried: Vec<crate::model::CarriedPoint> =
+                crate::inbound::list::bounded(a.0.get("carried").unwrap_or(&Value::Null), 500)
+                    .map_err(|err| ApiError::InvalidArgument(format!("argument « carried » invalide : {err}")))?;
+            if carried.iter().map(|c| c.detail_ids.len()).sum::<usize>() > 5_000 {
+                return Err(ApiError::InvalidArgument("argument « carried » invalide : trop de lignes".into()));
+            }
+            ok(core.undo_carry_points(&carried).map_err(e)?)
+        }
         "mark_moment" => ok(core.mark_moment(a.opt::<String>("meetingId")?.as_deref()).map_err(e)?),
         "list_extracts" => ok(core.list_extracts(a.opt::<String>("meetingId")?.as_deref(), a.opt("projectId")?).map_err(e)?),
         "get_extract" => ok(core.get_extract(a.get("id")?).map_err(e)?),
@@ -703,8 +910,18 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "correlate" => ok(core.correlate(&a.s("id")?).map_err(e)?),
         "export_meeting" => {
             let format: Option<String> = a.opt("format")?;
-            ok(core.export_meeting_as(&a.s("id")?, format.as_deref().unwrap_or("markdown")).map_err(e)?)
+            let language: Option<String> = a.opt("language")?;
+            ok(core.export_meeting_in(&a.s("id")?, format.as_deref().unwrap_or("markdown"), language.as_deref()).map_err(e)?)
         }
+        "translate_report" => ok(core.translate_report(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "transcript_translation_plan" => ok(core.transcript_translation_plan(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "translate_transcript" => ok(core.translate_transcript(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "cancel_transcript_translation" => ok(core.cancel_transcript_translation(&a.s("meetingId")?).map_err(e)?),
+        "transcript_translation" => ok(core.transcript_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "delete_transcript_translation" => ok(core.delete_transcript_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "report_translation" => ok(core.report_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "cancel_report_translation" => ok(core.cancel_report_translation(&a.s("meetingId")?).map_err(e)?),
+        "delete_report_translation" => ok(core.delete_report_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
         // `.steno` files travel in base64; zipping, encrypting and reading them is blocking work.
         // A password is never logged, and is wiped once used (`share::Password`).
         "export_meeting_file" => {
@@ -793,6 +1010,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(blocking(move || c.import_transcript_batch(&request)).await?.map_err(e)?)
         }
         "pick_memo_import" => ok(Value::Null),
+        "pick_memo_sync_folder" => ok(Value::Null),
         "inspect_memo_import" => {
             let (c, path) = (core.clone(), a.s("path")?);
             ok(blocking(move || c.inspect_memo_import(&path)).await?.map_err(e)?)
@@ -861,6 +1079,19 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             }
             ok(db.set_action_status(a.get("id")?, &st).map_err(e)?)
         }
+        // The checkboxes written in notes (#1324).
+        "list_note_boxes" => ok(core.list_note_boxes(&a.opt("filter")?.unwrap_or_default()).map_err(e)?),
+        "tick_note_box" => {
+            let (id, revision, line, text): (i64, i64, u32, String) = (a.get("id")?, a.get("revision")?, a.get("line")?, a.get("text")?);
+            ok(core.tick_note_box(id, revision, line, &text, a.get("done")?, a.opt("writeId")?).map_err(e)?)
+        }
+        "update_action" => {
+            let (text, owner, due): (Option<String>, Option<String>, Option<String>) = (a.opt("text")?, a.opt("owner")?, a.opt("due")?);
+            ok(core.update_action(a.get("id")?, text.as_deref(), owner.as_deref(), due.as_deref()).map_err(e)?)
+        }
+        "update_decision" => ok(core.update_decision(a.get("id")?, &a.s("text")?).map_err(e)?),
+        "remove_action" => ok(core.remove_action(a.get("id")?).map_err(e)?),
+        "restore_action" => ok(core.restore_action(a.get("id")?).map_err(e)?),
         "list_decisions" => ok(db.list_decisions(a.opt::<String>("since")?.as_deref(), a.opt("projectId")?).map_err(e)?),
         "list_projects" => ok(core.list_projects(a.opt("includeArchived")?.unwrap_or(false)).map_err(e)?),
         "get_project" => ok(core.project_detail(a.get("id")?).map_err(e)?),
@@ -872,14 +1103,18 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(core.update_project(a.get("id")?, &a.s("name")?, context.as_deref(), template.as_deref(), language.as_deref()).map_err(e)?)
         }
         "set_project_archived" => ok(core.set_project_archived(a.get("id")?, a.get("on")?).map_err(e)?),
-        "delete_project" => ok(core.delete_project(a.get("id")?, a.opt("deleteMeetings")?.unwrap_or(false)).map_err(e)?),
+        "delete_project" => {
+            let (with, trash) = (a.opt("deleteMeetings")?.unwrap_or(false), a.opt("trashMeetings")?.unwrap_or(false));
+            ok(core.delete_project_with(a.get("id")?, with, trash).map_err(e)?)
+        }
         "preview_delete_projects" => {
             let (c, ids, with) = (core.clone(), a.ids("ids", crate::core::checked_project_ids)?, a.opt("deleteMeetings")?.unwrap_or(false));
             ok(blocking(move || c.preview_delete_projects(&ids, with)).await?.map_err(e)?)
         }
         "delete_projects" => {
             let (c, ids, with) = (core.clone(), a.ids("ids", crate::core::checked_project_ids)?, a.opt("deleteMeetings")?.unwrap_or(false));
-            ok(blocking(move || c.delete_projects(&ids, with)).await?.map_err(e)?)
+            let trash = a.opt("trashMeetings")?.unwrap_or(false);
+            ok(blocking(move || c.delete_projects_with(&ids, with, trash)).await?.map_err(e)?)
         }
         "add_project_file" => {
             let (c, id, name, data) = (core.clone(), a.get::<i64>("id")?, a.s("name")?, a.s("data")?);
@@ -1046,6 +1281,18 @@ mod tests {
         "link_memo_folder",
         "unlink_memo_folder",
         "resume_memo_sync",
+        "update_renamed_wikilinks",
+        "device_sync_set_direct",
+        // Looks at the user's own folders.
+        "device_sync_spaces",
+        "device_sync_set_space",
+        "device_sync_new_code",
+        "device_sync_join",
+        "device_sync_remove_device",
+        "device_sync_now",
+        "device_sync_held_items",
+        "device_sync_answer_deletions",
+        "device_sync_leave",
     ];
 
     /// Every command the contract test skips is still a command: a renamed one is not silently
@@ -1405,6 +1652,8 @@ mod tests {
             ("tag_meetings", json!({ "ids": too_many, "add": ["Revue"] })),
             ("delete_projects", json!({ "ids": [1, 0] })),
             ("delete_projects", json!({ "ids": ["1"] })),
+            ("trash_meetings", json!({ "ids": ["m1", "../m2"] })),
+            ("restore_meetings", json!({ "ids": "m1" })),
             ("delete_memos", json!({ "ids": [1, 0] })),
             ("delete_memos", json!({ "ids": "1" })),
             ("delete_memos", json!({ "ids": (1..=crate::core::MAX_BULK_IDS + 1).collect::<Vec<_>>() })),

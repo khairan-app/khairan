@@ -11,7 +11,7 @@ description: Checks to run before opening or updating a pull request on Sténo �
    generated files, `.dev-home/`, `app/ui/dist/`, unintended screenshots).
 3. **Tests for the touched area** (see `git diff --name-only origin/main`):
    - `crates/` or `app/src-tauri/` → `make sidecar-placeholder && (cd app/ui && npm run build) && cargo test --workspace`;
-     if search or the database changed: `cargo test -p khairan-core --release --test perf -- --ignored`;
+     if search or the database changed: `cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1`;
    - `app/ui/` → `cd app/ui && npm run check && npm run test:unit`, then `npm run test:e2e` if a screen or the API changed;
    - `audio/KhairanAudio/` → `cd audio/KhairanAudio && swift test` on a Mac if you have one (CI's macOS job runs
      `swift build` and `swift test` too; it never captures real audio, so say how capture changes were tried);
@@ -46,9 +46,11 @@ description: Checks to run before opening or updating a pull request on Sténo �
      `khairan-app` actions, team and saved settings, export file names and YAML header) → say so in
      the PR description, and keep compatibility: additions only, nothing renamed or removed (mark
      it deprecated instead), files and settings from earlier 1.x versions still read;
-   - user-visible behavior changed → `README.md` and `README.fr.md`; interface changed → `docs/contracts.md`.
-     Both READMEs keep the same `##` / `###` headings in the same order: compare
-     `grep '^##' README.md` with `grep '^##' README.fr.md`.
+   - user-visible behavior changed → the page of its subject in `docs/guide/`, `<page>.md` and
+     `<page>.fr.md`; `README.md` and `README.fr.md` only when their short list of features, the
+     installation or the data table changes; interface changed → `docs/contracts.md`.
+     Both languages keep the same headings in the same order, and every link must lead somewhere:
+     `cd app/ui && npx vitest run src/lib/__tests__/readme-pages.test.ts`.
 7. **Signed commits**: `git log --show-signature origin/main..` (`main` rejects unsigned commits).
 8. **PR**: `gh pr create` with an English, user-facing title and a description with
    *What*, *Why*, *How it was tested* (commands run, manual checks on macOS or Linux), and *Watch out

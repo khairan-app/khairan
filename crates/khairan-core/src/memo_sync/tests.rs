@@ -229,6 +229,7 @@ fn a_confidential_note_is_never_written() {
         body: Some("Grille confidentielle.\n".into()),
         project_id: Some(Some(v.project)),
         confidential: Some(true),
+        ..Default::default()
     };
     v.core.create_memo(input).unwrap();
     v.pass();
@@ -605,4 +606,150 @@ fn a_leftover_temporary_file_is_removed_at_the_next_pass() {
     v.put(".Budget.md.khairan-tmp", "à moitié écrit");
     v.pass();
     assert!(!v.root.join(".Budget.md.khairan-tmp").exists());
+}
+
+/// Files another tool wrote in « Carnet », none with an id: their text by name.
+fn foreign_files(v: &Vault, n: usize) -> Vec<(String, String)> {
+    let files: Vec<(String, String)> =
+        (0..n).map(|i| (format!("Carnet/Point {i}.md"), format!("---\naliases: [P{i}]\n---\nPoint {i} sur la recette.\n"))).collect();
+    for (rel, text) in &files {
+        v.put(rel, text);
+    }
+    files
+}
+
+#[test]
+fn linking_a_folder_writes_every_id_back_over_several_batches() {
+    let v = vault();
+    // More files than one batch of ids written back and of notes inserted (3 and 2 in the tests).
+    let files = foreign_files(&v, 8);
+    let r = v.pass();
+    assert_eq!((r.imported, r.wrote), (8, 2));
+    let mut uids = std::collections::HashSet::new();
+    for (rel, text) in &files {
+        let now = v.read(rel);
+        let uid = parse_file(now.as_bytes()).uid.unwrap();
+        // Only the id was added, first in the front matter; the other tool's keys stay.
+        assert_eq!(now.replacen(&format!("khairan_id: {uid}\n"), "", 1), *text, "{rel}");
+        let stem = rel.trim_start_matches("Carnet/").trim_end_matches(".md");
+        assert_eq!(v.core.db().ensure_memo_uid(v.by_title(stem).id).unwrap(), uid);
+        assert!(uids.insert(uid));
+    }
+    // No temporary file left, and the next pass finds nothing to do.
+    assert!(v.files().iter().all(|f| !f.contains(".khairan-tmp")));
+    let reads = super::disk::probe::reads(&v.root);
+    let again = v.pass();
+    assert_eq!((again.wrote, again.imported, again.applied), (0, 0, 0));
+    assert_eq!(super::disk::probe::reads(&v.root), reads, "no file read again");
+}
+
+#[test]
+fn two_new_files_holding_the_same_id_become_two_notes() {
+    let v = vault();
+    let uid = "0b9d7c1e-5a4f-4e3d-8c2b-1a0f9e8d7c6b";
+    v.put("Copie A.md", &format!("---\nkhairan_id: {uid}\n---\nUn texte.\n"));
+    v.put("Copie B.md", &format!("---\nkhairan_id: {uid}\n---\nUn autre texte.\n"));
+    assert_eq!(v.pass().imported, 2);
+    let a = parse_file(v.read("Copie A.md").as_bytes()).uid.unwrap();
+    let b = parse_file(v.read("Copie B.md").as_bytes()).uid.unwrap();
+    assert_eq!(a, uid, "the first keeps its id");
+    assert_ne!(a, b, "the other gets one of its own");
+    assert_eq!(v.core.db().ensure_memo_uid(v.by_title("Copie B").id).unwrap(), b);
+    assert_eq!(v.by_title("Copie B").body, "Un autre texte.\n");
+}
+
+/// An id written back is not flushed file by file: a power cut can lose it, the file then being
+/// as the other tool wrote it. The next pass finds that file by its row's path: its note is the
+/// same, nothing is imported twice, no conflict copy, and the same id is written back again.
+#[test]
+fn an_id_written_back_and_lost_to_a_power_cut_is_written_again() {
+    let v = vault();
+    let files = foreign_files(&v, 5);
+    v.pass();
+    let before: Vec<(i64, String)> = files
+        .iter()
+        .map(|(rel, _)| {
+            let stem = rel.trim_start_matches("Carnet/").trim_end_matches(".md");
+            (v.by_title(stem).id, parse_file(v.read(rel).as_bytes()).uid.unwrap())
+        })
+        .collect();
+    let notes = v.notes().len();
+    // The renames did not reach the disk: each file is back to its text without its id.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    for (rel, text) in &files {
+        v.put(rel, text);
+    }
+    let r = v.pass();
+    assert_eq!((r.imported, r.conflicts.len(), r.trashed), (0, 0, 0));
+    assert_eq!(v.notes().len(), notes);
+    for ((rel, text), (id, uid)) in files.iter().zip(&before) {
+        let now = v.read(rel);
+        assert_eq!(parse_file(now.as_bytes()).uid.as_deref(), Some(uid.as_str()), "{rel}");
+        assert_eq!(now.replacen(&format!("khairan_id: {uid}\n"), "", 1), *text, "{rel}");
+        let stem = rel.trim_start_matches("Carnet/").trim_end_matches(".md");
+        let memo = v.by_title(stem);
+        assert_eq!(memo.id, *id);
+        assert_eq!(memo.body, format!("Point {} sur la recette.\n", stem.trim_start_matches("Point ")));
+    }
+    assert_eq!(v.pass().wrote, 0);
+}
+
+/// What a file replaces is kept in the note's history (#1168): once when the text was typed here,
+/// then as typing is, or an application that saves every few seconds would push the rest out.
+#[test]
+fn a_text_replaced_by_its_file_is_kept_once() {
+    let v = vault();
+    v.pass();
+    let id = v.core.list_memos(&Default::default()).unwrap().iter().find(|m| m.title == "Budget").unwrap().id;
+    let file = v.read("Budget.md");
+    for n in ["Quatre", "Cinq", "Six"] {
+        v.put("Budget.md", &file.replace("Trois", n));
+        v.pass();
+    }
+    assert_eq!(v.core.memo(id).unwrap().body, "Six postes à revoir.\n");
+    let versions = v.core.memo_versions(id).unwrap();
+    assert_eq!(versions.len(), 1);
+    assert_eq!(versions[0].reason, MemoVersionReason::Sync);
+    assert_eq!(v.core.memo_version(id, versions[0].id).unwrap().body, "Trois postes à revoir.\n");
+}
+
+/// #1097: an action's status is not the note's text. Ticking it rewrites no file, and a box ticked
+/// in the file by another editor changes the note's text, not the action.
+#[test]
+fn an_actions_status_neither_rewrites_a_linked_file_nor_follows_it() {
+    let v = vault();
+    let db = v.core.db();
+    db.insert_meeting(&Meeting {
+        id: "m1".into(),
+        title: Some("Point Cygne".into()),
+        title_source: None,
+        started_at: "2026-03-12T10:00:00+01:00".into(),
+        ended_at: None,
+        status: "done".into(),
+        confidential: false,
+        agent_provider: None,
+        agent_session_id: None,
+        correlation: None,
+        call_app: None,
+        project_id: None,
+    })
+    .unwrap();
+    db.replace_decisions_actions("m1", &[], &[NewAction { text: "Envoyer le devis".into(), ..Default::default() }]).unwrap();
+    let action = db.actions("m1").unwrap()[0].id;
+    let body = format!("- [ ] [Envoyer le devis](steno:action/m1/{action})\n");
+    let id = note(&v.core, "Semaine", &body, v.project);
+    v.pass();
+    let before = v.read("Semaine.md");
+    assert!(before.ends_with(&body), "{before}");
+
+    db.set_action_status(action, "done").unwrap();
+    v.pass();
+    assert_eq!(v.read("Semaine.md"), before);
+    assert_eq!(v.core.memo(id).unwrap().body, body);
+
+    db.set_action_status(action, "open").unwrap();
+    v.edit_body("Semaine.md", &body.replace("[ ]", "[x]"));
+    v.pass();
+    assert_eq!(v.core.memo(id).unwrap().body, body.replace("[ ]", "[x]"));
+    assert_eq!(db.actions("m1").unwrap()[0].status, "open");
 }

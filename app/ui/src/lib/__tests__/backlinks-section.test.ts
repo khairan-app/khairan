@@ -98,6 +98,26 @@ describe('Backlinks', () => {
     expect(JSON.parse(localStorage.getItem('steno.backlinks.collapsed')!)).toEqual({ note: true });
   });
 
+  it('reads again at the pass of a linked folder that follows a rename, not at that of an autosave', async () => {
+    show({});
+    await settle();
+    const save = async (memo: Partial<MemoSummary>) => {
+      emit('steno://memos', { ...autosave(12), memo: { ...summary(12), ...memo } });
+      await vi.advanceTimersByTimeAsync(1_000);
+      const before = mocks.listBacklinks.mock.calls.length;
+      emit('steno://memo-sync', {});
+      emit('steno://memo-sync', {});
+      await vi.advanceTimersByTimeAsync(1_000);
+      return mocks.listBacklinks.mock.calls.length - before;
+    };
+    // The first save seen may be a rename: its former title is not known.
+    expect(await save({})).toBe(1);
+    expect(await save({ excerpt: 'suite' })).toBe(0);
+    expect(await save({ title: 'Budget 2027', excerpt: 'suite et fin' })).toBe(1);
+    expect(await save({ title: 'Budget 2027' })).toBe(0);
+    expect(await save({ title: 'Budget 2027', folder_id: 3 })).toBe(1);
+  });
+
   it('never reads again at an autosave, once for a burst of changes to what notes cite', async () => {
     pages = [{ backlinks: [entry(4)], next: null, total: 1 }];
     const el = show({});

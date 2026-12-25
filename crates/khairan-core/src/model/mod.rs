@@ -1,7 +1,9 @@
 //! Types de données partagés (base, app, CLI). Voir docs/contracts.md §5.
 
+mod device_sync;
 mod domain;
 
+pub use device_sync::*;
 pub use domain::{CheckStatus, CorrelationMode, JobKind, RequestScope};
 
 use serde::{Deserialize, Serialize};
@@ -154,6 +156,10 @@ pub struct MeetingSummary {
     pub open_actions: i64,
     pub segment_count: i64,
     pub snippet: Option<String>,
+    /// Ended, without a summary, none on its way and none that failed: it can still be asked for
+    /// (#1292). Absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub summary_missing: bool,
     /// The tags the user put on the meeting (#1034), in reading order (case, accents and punctuation
     /// aside); absent when it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -306,7 +312,8 @@ pub struct Note {
     /// `user` (typed), `voice` (dictated to Khairan), `shared` (from a `.steno` file).
     pub source: String,
     /// Seconds on the transcript's timeline (the base of `Segment::t0`) when the note was started
-    /// while listening; `None` for a note added after the meeting. With `meeting_id`, it addresses
+    /// while listening; `None` for a note written before the meeting ([`Note::is_before`]) or added
+    /// after it. With `meeting_id`, it addresses
     /// the moment: the sentences around it are read again from the transcript at that time, so the
     /// link survives re-transcription.
     #[serde(default)]
@@ -416,6 +423,14 @@ impl Note {
     /// A "mark this moment" line.
     pub fn is_mark(&self) -> bool {
         self.kind == NOTE_MARK
+    }
+
+    /// Written before `m`, its meeting, was listened to (#1173): it has no place on the transcript
+    /// and is older than the start (`started_at`, which becomes the real one when listening starts).
+    /// `<=`: times are stored to the second, and a line typed while listening has its `at_s`.
+    pub fn is_before(&self, m: &Meeting) -> bool {
+        let instant = |s: &str| khairan_protocol::parse_rfc3339(s).map(|z| z.timestamp());
+        self.at_s.is_none() && (m.status == "planned" || instant(&self.ts).zip(instant(&m.started_at)).is_some_and(|(n, s)| n <= s))
     }
 
     /// Its time on the transcript as the transcript shows it (`12:34`, `1:02:03`), if it has one.
@@ -585,6 +600,89 @@ pub struct Draft {
     pub created_at: String,
 }
 
+/// The translations of a meeting's summary (#1028), without their text.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReportTranslations {
+    /// Language the summary is written in (ISO 639-1), when it can be told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_language: Option<String>,
+    pub list: Vec<ReportTranslation>,
+    /// The translation being written, or the one that failed last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<TranslationJob>,
+    /// Why the summary cannot be translated, in the interface's language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+}
+
+/// One translation of a summary.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ReportTranslation {
+    pub language: String,
+    /// Id of the agent that wrote it.
+    pub agent: String,
+    pub created_at: String,
+    /// The summary changed since: the translation is of an earlier text.
+    pub outdated: bool,
+}
+
+/// A translation being written, waiting or failed.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslationJob {
+    pub language: String,
+    /// Why it failed; `None` while it is being written.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The agent whose quota it waits for, and the next try.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quota_until: Option<String>,
+    /// Waiting for the local AI (a meeting is being listened to, or it is busy).
+    pub waiting_local: bool,
+}
+
+/// The translations of a meeting's transcript (#1028), without their text.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranscriptTranslations {
+    /// Sentences a translation covers (asides and echoes aside).
+    pub total: usize,
+    pub list: Vec<TranscriptTranslation>,
+    /// The translation being written, or the one that failed last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<TranslationJob>,
+    /// Why the transcript cannot be translated, in the interface's language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+}
+
+/// One translation of a transcript.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranscriptTranslation {
+    pub language: String,
+    /// Sentences translated.
+    pub done: usize,
+    /// Id of the agent that wrote the last one, and when.
+    pub agent: String,
+    pub created_at: String,
+}
+
+/// A translated sentence: its transcript row and its text.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslatedSentence {
+    pub segment_id: i64,
+    pub text: String,
+}
+
+/// What a translation of a transcript would send.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranscriptTranslationPlan {
+    pub sentences: usize,
+    pub requests: usize,
+    /// Id of the agent that gets them; `local`: the local AI, on this computer.
+    pub agent: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MeetingDetail {
     pub meeting: Meeting,
@@ -592,6 +690,17 @@ pub struct MeetingDetail {
     pub notes: Vec<Note>,
     pub requests: Vec<Request>,
     pub report: Option<Report>,
+    /// The current summary as it is read elsewhere (exports, copies, `.khairan` files, `khairan mcp`,
+    /// prompts) when corrections to the decisions or actions make it differ from `report.markdown`:
+    /// their sections are then written from the rows (#1290).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrected_report: Option<String>,
+    /// The summary's translations (#1028), absent without a summary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub translations: Option<ReportTranslations>,
+    /// The transcript's translations (#1028), absent while listening and without a sentence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_translations: Option<TranscriptTranslations>,
     pub report_versions: Vec<ReportVersion>,
     pub refs: Vec<ReportRef>,
     pub decisions: Vec<Decision>,
@@ -612,6 +721,44 @@ pub struct MeetingDetail {
     /// app's interface only (`Core::meeting_detail`), never to `steno mcp`; absent when none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub people: Vec<PersonRef>,
+    /// What is kept about its points to raise (#1098), given to the app's interface only, as
+    /// `people`; absent when nothing is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub point_states: Vec<NotePoint>,
+}
+
+/// What is kept about a point to raise, on its line of the notepad.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct NotePoint {
+    pub note_id: i64,
+    /// `covered`, `not_covered` or `unverified`; `None` without one.
+    pub state: Option<String>,
+    /// Who said it: `summary` or `user`.
+    pub by: Option<String>,
+    /// The passage a summary points to, on the transcript's timeline.
+    pub at_s: Option<f64>,
+    /// The sentence said at `at_s` in the transcript as it is now.
+    pub segment_id: Option<i64>,
+    pub carried: Option<CarriedTo>,
+}
+
+/// The planned meeting a point was carried over to.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CarriedTo {
+    pub meeting_id: String,
+    pub title: Option<String>,
+    /// `None` when that meeting is deleted or in the trash.
+    pub started_at: Option<String>,
+}
+
+/// A point just carried over: its line, and the line added to the other meeting.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct CarriedPoint {
+    pub note_id: i64,
+    pub copy_id: i64,
+    /// The lines added under it: its details.
+    #[serde(default)]
+    pub detail_ids: Vec<i64>,
 }
 
 /// An imported meeting's origin (`.steno` file, see `crate::share`).
@@ -1003,6 +1150,76 @@ pub struct MemoRewrite {
     pub created_at: String,
 }
 
+/// What replaced the text a version of a note keeps (`memo_versions`, #1168), and what a client
+/// says replaces a note's text (`update_memo`, `replacing`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MemoVersionReason {
+    /// The user typing: the replaced text is kept now and then.
+    #[default]
+    Edit,
+    /// A text the AI proposed, accepted by the user: always kept, as the next two.
+    Ai,
+    /// An earlier version, restored.
+    Restore,
+    /// The user's text, written over the one saved elsewhere.
+    Conflict,
+    /// The note's file in its linked folder, changed there.
+    Sync,
+    /// The same note on another device of the user.
+    Device,
+}
+
+impl MemoVersionReason {
+    /// Stable SQL / payload name.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Edit => "edit",
+            Self::Ai => "ai",
+            Self::Restore => "restore",
+            Self::Conflict => "conflict",
+            Self::Sync => "sync",
+            Self::Device => "device",
+        }
+    }
+
+    /// Parses a stored reason.
+    #[must_use]
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "edit" => Some(Self::Edit),
+            "ai" => Some(Self::Ai),
+            "restore" => Some(Self::Restore),
+            "conflict" => Some(Self::Conflict),
+            "sync" => Some(Self::Sync),
+            "device" => Some(Self::Device),
+            _ => None,
+        }
+    }
+}
+
+/// An earlier text of a note, without the text (#1168).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoVersion {
+    pub id: i64,
+    /// When the text was replaced (RFC 3339).
+    pub saved_at: String,
+    /// When the text was last written (RFC 3339): the date to show.
+    pub written_at: String,
+    /// What replaced it.
+    pub reason: MemoVersionReason,
+    pub chars: i64,
+}
+
+/// [`MemoVersion`] with its text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemoVersionText {
+    #[serde(flatten)]
+    pub version: MemoVersion,
+    pub body: String,
+}
+
 /// An action offered by the note's ✨ agent menu (#1101, D-017).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1163,6 +1380,10 @@ pub struct MemoFile {
     /// Whether the file is shown in the note (PNG, JPEG, GIF or WebP, read from its content); any
     /// other file is only served as a download.
     pub inline: bool,
+    /// The paths by which the note's body embeds it, as typed (`![[image.png]]`,
+    /// `![](attachments/image.png)`), once the note's linked folder gave it (#1277).
+    #[serde(default)]
+    pub embeds: Vec<String>,
 }
 
 /// Space the files attached to notes take on disk (`files/` in the data folder): each content once.
@@ -1232,6 +1453,11 @@ pub struct MemoFilter {
     /// `MemoPage::memos` so they never duplicate across pages.
     #[serde(default)]
     pub pins_first: bool,
+    /// The « Notes » list (#1178): the notes of the day leave `MemoPage::memos`, which the list
+    /// gathers apart ([`crate::core::Core::list_day_notes`]). Not used by a search, whose results
+    /// hold them one by one.
+    #[serde(default)]
+    pub group_day_notes: bool,
 }
 
 /// A note without its body: what lists show ([`crate::Db::list_memo_summaries`]).
@@ -1263,6 +1489,52 @@ pub struct MemoSummary {
     /// The note's folder ([`Memo::folder_id`], #1221).
     #[serde(default)]
     pub folder_id: Option<i64>,
+    /// `YYYY-MM-DD` when it is the note of that day (#1178). Never populated by `steno mcp`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub day: Option<String>,
+}
+
+/// Some of the notes of the day, latest day first ([`crate::core::Core::list_day_notes`], #1178).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DayNotePage {
+    /// Each with its `day`.
+    pub memos: Vec<MemoSummary>,
+    /// The `before` of the next page (the last day given); `None` on the last page.
+    pub next: Option<String>,
+    /// How many notes of the day the filter keeps, all pages together.
+    pub total: i64,
+}
+
+/// A note of the day and its neighbours ([`crate::core::Core::day_note_around`], #1178).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct DayNoteAround {
+    /// The note itself, with its `day`.
+    pub memo: MemoSummary,
+    /// The note of the nearest earlier day that has one.
+    pub previous: Option<i64>,
+    /// The note of the nearest later day that has one.
+    pub next: Option<i64>,
+}
+
+/// One line of the note of the day as the home screen shows it (#1178), as plain text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DayNoteLine {
+    /// `HH:MM` for a line added from the home screen, `None` for any other text of the note.
+    pub time: Option<String>,
+    pub text: String,
+}
+
+/// What the home screen shows of today's note (#1178): never its whole text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DayNote {
+    pub id: i64,
+    /// Its day, `YYYY-MM-DD`.
+    pub day: String,
+    /// The note or its project is confidential: `lines` is empty and `line_count` 0.
+    pub confidential: bool,
+    /// Its last three lines, oldest first.
+    pub lines: Vec<DayNoteLine>,
+    pub line_count: i64,
 }
 
 /// What [`crate::core::Core::delete_memo`] did with a note (#1169).
@@ -1295,6 +1567,37 @@ pub struct MemosMove {
     pub not_found: Vec<i64>,
 }
 
+/// A meeting in the trash (#1258).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TrashedMeeting {
+    #[serde(flatten)]
+    pub meeting: Meeting,
+    /// When it was moved there (RFC 3339); removed for good 30 days later.
+    pub deleted_at: String,
+}
+
+/// A page of the meetings' trash ([`crate::core::Core::list_trashed_meetings`]).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct MeetingTrashPage {
+    pub meetings: Vec<TrashedMeeting>,
+    /// Total number of meetings in the trash.
+    pub total: i64,
+}
+
+/// What became of a deleted meeting: in the trash, or removed at once (a blank planned one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct MeetingDeletion {
+    pub trashed: bool,
+}
+
+/// What a restoration did, each list in the order given.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MeetingsRestoration {
+    pub restored: Vec<String>,
+    /// Not in the trash.
+    pub not_found: Vec<String>,
+}
+
 /// A page of trashed notes ([`crate::core::Core::list_trashed_memos`], #1169).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoTrashPage {
@@ -1313,6 +1616,65 @@ pub struct MemoCursor {
     pub key: Option<String>,
 }
 
+/// Which checkboxes of notes are asked for ([`crate::core::Core::list_note_boxes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoteBoxStatus {
+    Open,
+    Done,
+}
+
+/// The filter of `list_note_boxes`: everything unset keeps every box.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteBoxFilter {
+    pub status: Option<NoteBoxStatus>,
+    /// The note's project.
+    pub project_id: Option<i64>,
+    /// Where the previous page ended.
+    pub after: Option<MemoCursor>,
+    /// Notes in the page (20 when unset, 200 at most).
+    pub limit: Option<i64>,
+}
+
+/// A checkbox written in a note (#1324).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteBox {
+    /// Its line in the note's body, from 1.
+    pub line: u32,
+    /// Its words as plain text.
+    pub text: String,
+    /// The start of its words as typed, to find them in the note.
+    pub find: String,
+    pub done: bool,
+}
+
+/// The checkboxes of one note, in text order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteBoxes {
+    pub id: i64,
+    pub title: String,
+    pub first_line: String,
+    pub created_at: String,
+    /// With `id`, the `after` that resumes the list past this note.
+    pub updated_at: String,
+    /// The note's revision they were read at: what `tick_note_box` is made on.
+    pub revision: i64,
+    /// The first 20.
+    pub boxes: Vec<NoteBox>,
+    /// How many more the note has.
+    pub more: usize,
+}
+
+/// A page of notes with checkboxes, most recently changed first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteBoxesPage {
+    pub notes: Vec<NoteBoxes>,
+    pub next: Option<MemoCursor>,
+    /// Some confidential note holds such a box (said on the first page only).
+    pub confidential_left_out: bool,
+}
+
 /// A page of notes ([`crate::core::Core::list_memo_summaries`]).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoPage {
@@ -1323,6 +1685,42 @@ pub struct MemoPage {
     /// The `after` of the next page; `None` on the last page and for a ranked search.
     pub next: Option<MemoCursor>,
     /// How many notes the filter keeps, all pages together.
+    pub total: i64,
+}
+
+/// A meeting's notepad as the « Notes » list shows it (`list_meeting_notes`, #1297): a read-only row
+/// that opens the meeting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MeetingNoteSummary {
+    pub meeting_id: String,
+    pub title: Option<String>,
+    /// The meeting's start.
+    pub started_at: String,
+    pub project_id: Option<i64>,
+    /// The meeting's flag or its project's.
+    pub confidential: bool,
+    /// The first line of the notepad as plain text, 200 characters at most; empty for a
+    /// confidential meeting.
+    pub first_line: String,
+    /// When its last line was written.
+    pub updated_at: String,
+}
+
+/// Where a page of [`MeetingNoteSummary`] ends: the sort value of its last row (a date, or the
+/// normalized title) and its meeting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MeetingNoteCursor {
+    pub key: String,
+    pub id: String,
+}
+
+/// A page of the notes taken in meetings ([`crate::core::Core::list_meeting_notes`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MeetingNotesPage {
+    pub meetings: Vec<MeetingNoteSummary>,
+    /// The `after` of the next page; `None` on the last page and for a search.
+    pub next: Option<MeetingNoteCursor>,
+    /// How many meetings the filter keeps, all pages together.
     pub total: i64,
 }
 
@@ -1450,6 +1848,20 @@ pub struct MemoSyncLink {
     pub file_errors: Vec<MemoSyncFileError>,
     /// The folder is in a git repository (its history may keep what Khairan removes).
     pub git: bool,
+    /// Wikilinks waiting for the user's choice after notes were renamed (#1279).
+    pub pending_wikilinks: Option<PendingWikilinks>,
+}
+
+/// Wikilinks (`[[Name]]`) that still name renamed notes by their old name: too many notes hold one
+/// to be changed without asking (`update_renamed_wikilinks`, #1279).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct PendingWikilinks {
+    /// Notes holding one.
+    pub notes: i64,
+    /// Notes renamed.
+    pub renamed: i64,
+    /// The title of the one renamed last.
+    pub title: String,
 }
 
 /// What to do with the notes of the files gone at once from a linked folder
@@ -1561,6 +1973,10 @@ pub struct LinkTarget {
     pub project: Option<String>,
     /// Always `false` for a person.
     pub confidential: bool,
+    /// The name a `[[Name]]` in the citing note means this note by: both are in one linked folder
+    /// (`Core::find_link_targets_for`). `None` for anything else, cited by its `steno:` address.
+    #[serde(default)]
+    pub wikilink: Option<String>,
 }
 
 /// Whether the target of a reference still exists (`resolve_links`).
@@ -1595,4 +2011,7 @@ pub struct ResolvedLink {
     pub person_key: Option<String>,
     /// The current flag; for a target that is gone, the last one seen. Always `false` for a person.
     pub confidential: bool,
+    /// Whether the action found is done (#1097); absent for anything else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done: Option<bool>,
 }

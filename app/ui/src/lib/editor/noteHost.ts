@@ -26,12 +26,16 @@ export type NoteHostState = {
 export function noteHost(s: NoteHostState): ReferenceHost {
   return {
     resolve: async (links) => (await api.resolveLinks(links)) ?? [],
+    async resolveWikilinks(names) {
+      const id = s.selfId();
+      return id === null ? null : ((await api.resolveWikilinks(id, names)) ?? []);
+    },
     async find(query, kinds) {
       const projectId = s.projectId();
       // One more than shown: with the note itself left out, fewer than `FIND_LIMIT` still means
       // the core had no other match, which lets the menu narrow its list as the user types.
-      const found = await api.findLinkTargets({ query, kinds, projectId: projectId ?? undefined, limit: FIND_LIMIT + 1 });
       const self = s.selfId();
+      const found = await api.findLinkTargets({ query, kinds, projectId: projectId ?? undefined, limit: FIND_LIMIT + 1, memoId: self ?? undefined });
       // A note cannot cite itself from the menu.
       return (found ?? []).filter((x) => !(self !== null && x.kind === 'note' && x.target === String(self))).slice(0, FIND_LIMIT);
     },
@@ -58,5 +62,9 @@ export function noteHost(s: NoteHostState): ReferenceHost {
       if (!s.confidential()) toast(t('Cette note deviendra confidentielle : elle cite un contenu confidentiel.'));
     },
     selfId: s.selfId,
+    setActionStatus: (id, done) => api.setActionStatus(id, done ? 'done' : 'open'),
+    confidential: s.confidential,
+    meetingActions: async (id) => (await api.getMeeting(id)).actions,
+    openActions: async () => (await api.listActions({ status: 'open' })) ?? [],
   };
 }

@@ -101,8 +101,9 @@ skipped. Only the binding id is logged and sent, never a key.
 ## Models
 
 Directory: `KHAIRAN_MODELS_DIR`, otherwise `$KHAIRAN_HOME/models`, otherwise `~/.local/share/Khairan/models`.
-`khairan-audio --prefetch-models` (run by `make install`) downloads everything (≈ 700 MB) from the
-sherpa-onnx releases; otherwise each model is downloaded on first use. A download that receives
+`khairan-audio --prefetch-models` (run by `make install`) downloads everything (≈ 700 MB) from
+[`models-1`](https://github.com/khairan-app/khairan/releases/tag/models-1), a release of this
+repository that holds nothing else; otherwise each model is downloaded on first use. A download that receives
 nothing for 30 s fails (`model_missing`, retried at the next `start`); there is no limit on its total
 duration. A `stop` during the first download of the transcription model does not wait for it: the
 utterances waiting for the model are dropped and the download goes on in the background.
@@ -113,17 +114,43 @@ energy-based detection finds the sentences, then the channels switch to Silero. 
 `stopped` within 4.5 s even if the session is still draining: its audio keeps being written.
 
 Each download is checked against a SHA-256 pinned in `crates/khairan-audio-common/src/models.rs`
-(`Asset::sha256`) before it is moved into place: the sherpa-onnx release tags these models come
-from are not versioned, so an asset replaced upstream is refused (`model_missing`) instead of
-silently installed. Pinned files:
+(`Asset::sha256`) before it is moved into place; one that does not match is refused
+(`model_missing`), never installed. The files of `models-1` are exact copies of those the
+sherpa-onnx project publishes. That project replaces its files under the same name (Parakeet's
+archive changed three times in two days, in December 2026), and every new install then refused
+them; GitHub does not let the files of a published release of ours change (`RELEASING.md`,
+"Speech models"). Pinned files:
 
-| Model | File | SHA-256 |
+| Model | File | Size | SHA-256 |
+|---|---|---|---|
+| Parakeet TDT v3 (live) | `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2` | 488 MB | `45894326…9f9d` |
+| Silero VAD | `silero_vad.onnx` | 0.6 MB | `9e2449e1…1fd6` |
+| Canary 180M Flash (retranscription) | `sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8.tar.bz2` | 154 MB | `7a38ed8b…9ab9` |
+| pyannote segmentation 3.0 | `sherpa-onnx-pyannote-segmentation-3-0.tar.bz2` | 7 MB | `24615ee8…6488` |
+| 3D-Speaker ERes2Net | `3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx` | 40 MB | `f1ee61be…1498` |
+
+### Memory
+
+Parakeet's archive holds `ort.config`, a setting of ONNX Runtime (`session.disable_prepacking`)
+that Khairan loads it with. Without it, ONNX Runtime also keeps a rearranged copy of the weights in
+memory. With it, they stay in their file, which the system maps and can take back when it runs
+short. The text is the same, word for word; writing it takes longer, and stays eight to fifteen
+times shorter than the speech. Measured on 25 December 2026 on GitHub's machines, with the number of
+threads Khairan uses there (one per core, four at most), over 241.5 s of synthetic French speech,
+without → with:
+
+| Machine | Memory once loaded | Time to write the text |
 |---|---|---|
-| Parakeet TDT v3 (live) | `asr-models/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8.tar.bz2` | `1495e91b…b0f9` |
-| Silero VAD | `asr-models/silero_vad.onnx` | `9e2449e1…1fd6` |
-| Canary 180M Flash (retranscription) | `asr-models/sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8.tar.bz2` | `7a38ed8b…9ab9` |
-| pyannote segmentation 3.0 | `speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2` | `24615ee8…6488` |
-| 3D-Speaker ERes2Net | `speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx` | `f1ee61be…1498` |
+| Linux x64, 2 cores | 647 → 138 MB | 17 → 22 s |
+| Linux ARM64, 4 cores | 655 → 139 MB | 9.5 → 16.5 s |
+| Windows x64, 2 cores | 668 → 158 MB | 20 → 27 s |
+| Windows ARM64, 4 cores | 674 → 168 MB | 14 → 20 s |
+
+Memory is what belongs to the process alone on Linux (`RssAnon`), its working set on Windows.
+
+A model installed before 2.0 has no `ort.config`: it stays, and loads as before. To get the new
+one, remove the `sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` folder from the models directory: it is
+downloaded again on first use.
 
 `make sidecar` checks the sherpa-onnx library archive the same way, against
 `sherpa-onnx.sha256` (one line per version and architecture): after a `sherpa-onnx` upgrade, add

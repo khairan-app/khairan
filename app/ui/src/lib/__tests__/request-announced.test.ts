@@ -239,4 +239,27 @@ describe('search: "Demander à l’IA"', () => {
     await settle();
     expect(region()!.textContent).toBe('Demande refusée : publie la démo');
   });
+
+  it('forgets a search still waiting when it closes: it does not replace what is typed after reopening', async () => {
+    location.hash = '#/search';
+    router.route = { path: '/search', parts: ['search'], query: {} };
+    const type = (text: string) => {
+      const box = target.querySelector<HTMLInputElement>('input[data-search]')!;
+      box.value = text;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      flushSync();
+    };
+    component = mount(Search, { target });
+    await settle();
+    type('démo');
+    await unmount(component);
+    component = mount(Search, { target });
+    await settle();
+    await new Promise((r) => setTimeout(r, 150));
+    type('publie la démo');
+    // The first search was due 200 ms after its typing; the second one is not due yet.
+    await new Promise((r) => setTimeout(r, 100));
+    await settle();
+    expect(target.querySelector<HTMLInputElement>('input[data-search]')!.value).toBe('publie la démo');
+  });
 });

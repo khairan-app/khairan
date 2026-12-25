@@ -50,6 +50,7 @@ pub(crate) const ISLAND: &[&str] = &[
     "agent_capabilities",
     "ask",
     "dictation_state",
+    "dismiss_call_end_notice",
     "get_permissions",
     "get_settings",
     "get_transcript",

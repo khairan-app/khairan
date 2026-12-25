@@ -1,12 +1,25 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Settings } from '../types';
 import { createMockBackend } from '../mock';
-import { checkShortcut, onSidecar, shortcutTakenBy, SHORTCUT_REFUSAL } from '../shortcuts';
+import { setLang, t } from '../i18n.svelte';
+import { checkShortcut, onSidecar, SHORTCUT_IDS, shortcutTakenBy, SHORTCUT_REFUSAL } from '../shortcuts';
 
 type Case = { text: string; kind?: string; canonical?: string; error?: boolean };
 const cases: Case[] = JSON.parse(readFileSync(join(__dirname, '../../../../../fixtures/shortcuts/rules.json'), 'utf8'));
+
+afterEach(() => setLang('fr'));
+
+describe('the quick note shortcut is named for what it does (#1296)', () => {
+  // It opens the menu bar panel's request field: what is typed there is sent to the agent.
+  it('is named "Demande rapide", "Quick request" in English', () => {
+    const label = SHORTCUT_IDS.find((s) => s.id === 'quick_note')!.label;
+    expect(label).toBe('Demande rapide');
+    setLang('en');
+    expect(t(label)).toBe('Quick request');
+  });
+});
 
 describe('shortcut rules', () => {
   it('rules match the shared fixture', () => {

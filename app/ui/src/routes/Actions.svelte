@@ -1,14 +1,19 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { api, onEvent } from '../lib/api';
+  import { actionChange, onActionUndone } from '../lib/actionUndo';
   import { href } from '../lib/router.svelte';
   import type { Action, ActionFilter, Decision } from '../lib/types';
-  import { dayLabel, shortDate } from '../lib/format';
-  import { refocusList, toastError } from '../lib/ui.svelte';
+  import { dayLabel } from '../lib/format';
+  import { refocusList, scrollBehavior, toastError } from '../lib/ui.svelte';
+  import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import NoteBoxes from '../lib/components/NoteBoxes.svelte';
   import SourceLinks from '../lib/components/SourceLinks.svelte';
   import { hasSource } from '../lib/sources';
-  import { isOverdue } from '../lib/group';
+  import EditButton from '../lib/components/EditButton.svelte';
+  import ItemEditor from '../lib/components/ItemEditor.svelte';
+  import { Corrections } from '../lib/corrections.svelte';
   import { initial, ownerName, speakerColor, speakerName } from '../lib/components/speakers';
   import { t } from '../lib/i18n.svelte';
   import { pickable, projects } from '../lib/projects.svelte';
@@ -71,14 +76,37 @@
   });
   onMount(() => {
     loadOwners();
-    return onEvent('steno://meetings', () => { loadActions(); loadDecisions(); loadOwners(); });
+    const offs = [
+      onEvent('steno://meetings', () => { loadActions(); loadDecisions(); loadOwners(); }),
+      onActionUndone(async (id) => {
+        await loadActions();
+        await refocusList(list, `input[data-action="${id}"]`, 0);
+      }),
+    ];
+    return () => offs.forEach((off) => off());
   });
+
+  const corrections = new Corrections(() => Promise.all([loadActions(), loadDecisions(), loadOwners()]));
+  const ownerNames = $derived(allOwners.map((o) => speakerName(o, [])));
 
   const title = (item: Action | Decision) => item.meeting_title ?? t('Réunion');
 
   let list: HTMLUListElement | undefined = $state();
   let statusFilter: HTMLSelectElement | undefined = $state();
   let announcement = $state('');
+
+  // A checkbox of a note has neither an owner nor a date (#1324).
+  const withBoxes = $derived(!owner && !from && !to);
+  let boxes = $state<boolean | null>(null);
+  // Only what was read says there is nothing.
+  const nothing = $derived(!actions.length && (!withBoxes || boxes === false));
+
+  /** The group of boxes is under every action: a way down to it. */
+  function toBoxes() {
+    const heading = document.getElementById('note-boxes-h');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'start' });
+  }
 
   /** Said by the status region; emptied first so that the same message twice is read twice. */
   async function announce(message: string) {
@@ -88,10 +116,16 @@
   }
 
   async function toggle(a: Action, done: boolean) {
+    const offerUndo = actionChange(a, done);
     try {
       await api.setActionStatus(a.id, done ? 'done' : 'open');
       a.status = done ? 'done' : 'open';
-      announce(done ? t('Action marquée comme faite.') : t('Action rouverte.'));
+      // The message is read by screen readers: the status region only speaks without one (a
+      // reopened action that stays in view).
+      if (done || status === 'done') {
+        announcement = '';
+        offerUndo();
+      } else announce(t('Action rouverte.'));
       if (status === 'all') return;
       // The row leaves the filtered list shortly after: the focus goes on to the next action
       // instead of falling back to the top of the window (issue #291).
@@ -104,7 +138,6 @@
       toastError(e);
     }
   }
-  const overdue = (a: Action) => isOverdue(a);
 </script>
 
 <div class="page scroll">
@@ -142,6 +175,9 @@
       {#if owner || from || to || project}
         <button class="btn ghost sm" onclick={() => { owner = ''; from = ''; to = ''; project = ''; }}><Icon name="x" size={12} />{t('Effacer les filtres')}</button>
       {/if}
+      {#if view === 'actions' && withBoxes && boxes && actions.length}
+        <button class="btn ghost sm to-boxes" onclick={toBoxes}>{t('Aller aux cases de vos notes')}</button>
+      {/if}
     </div>
 
     <p class="sr-only" role="status">{announcement}</p>
@@ -150,7 +186,11 @@
         <ul class="list" bind:this={list}>
           {#each actions as a (a.id)}
             <li class:done={a.status === 'done'}>
-              <input class="tick" type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
+              {#if corrections.editing === `action-${a.id}`}
+                <ItemEditor kind="action" text={a.text} owner={a.owner ? ownerName(a) : ''} due={a.due} owners={ownerNames}
+                  onsave={(change) => corrections.saveAction(a.id, change)} oncancel={() => corrections.close()} onremove={() => corrections.removeAction(a.id)} />
+              {:else}
+              <input class="tick" data-action={a.id} type="checkbox" checked={a.status === 'done'} onchange={(e) => toggle(a, e.currentTarget.checked)} aria-label={t('Fait : {text}', { text: a.text })} />
               <div class="grow">
                 <p class="txt">{a.text}</p>
                 <p class="sub small">
@@ -160,18 +200,30 @@
                 {#if hasSource(a.source)}<p class="src-row"><SourceLinks mode="link" meetingId={a.meeting_id} source={a.source} label={a.text} /></p>{/if}
               </div>
               <span class="owner">{#if a.owner}<span class="avatar xs" style="--c: {speakerColor(a.owner)}" aria-hidden="true">{initial(ownerName(a))}</span>{/if}{ownerName(a)}</span>
-              <span class="due" class:late={overdue(a)} class:none={!a.due}>{#if overdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{a.due ? shortDate(a.due) : ''}</span>
+              <DueDate action={a} />
+              <EditButton key="action-{a.id}" text={a.text} onclick={() => corrections.open(`action-${a.id}`)} />
+              {/if}
             </li>
           {/each}
         </ul>
-      {:else}
-        <div class="empty"><Icon name="check" size={24} stroke={1.5} /><p>{status === 'open' ? t('Aucune action en attente.') : t('Aucune action.')}</p></div>
+      {:else if nothing}
+        <div class="empty">
+          <Icon name="check" size={24} stroke={1.5} />
+          <p>{status === 'open' ? t('Aucune action en attente.') : t('Aucune action.')}</p>
+          {#if withBoxes}<p class="small faint">{t('Les actions viennent des comptes rendus de vos réunions. Les cases à cocher de vos notes s’affichent aussi ici.')}</p>{/if}
+        </div>
+      {/if}
+      {#if withBoxes}
+        <NoteBoxes {status} projectId={project ? Number(project) : null} fallback={statusFilter} bind:found={boxes} />
       {/if}
     {:else}
       {#if decisions.length}
         <ul class="list">
           {#each decisions as d (d.id)}
             <li class:replaced={!!d.replaced_in}>
+              {#if corrections.editing === `decision-${d.id}`}
+                <ItemEditor kind="decision" text={d.text} onsave={(change) => corrections.saveDecision(d.id, change)} oncancel={() => corrections.close()} />
+              {:else}
               <span class="bullet" aria-hidden="true"><Icon name={d.replaced_in ? 'swap' : 'check'} size={11} stroke={2.2} /></span>
               <div class="grow">
                 <p class="txt">{d.text}</p>
@@ -179,6 +231,8 @@
                 {#if hasSource(d.source)}<p class="src-row"><SourceLinks mode="link" meetingId={d.meeting_id} source={d.source} label={d.text} /></p>{/if}
                 {#if d.replaced_in}<p class="sub small">{t('Remplacée par : {text}', { text: d.replaced_by ?? '' })}</p>{/if}
               </div>
+              <EditButton key="decision-{d.id}" text={d.text} onclick={() => corrections.open(`decision-${d.id}`)} />
+              {/if}
             </li>
           {/each}
         </ul>
@@ -197,6 +251,7 @@
   .filters { gap: 8px; margin-bottom: 16px; }
   .filters .input { width: auto; height: 30px; font-size: 12.5px; }
   .filters .dl { gap: 6px; }
+  .filters .to-boxes { color: var(--accent-text); }
   .list {
     list-style: none;
     margin: 0;
@@ -222,9 +277,6 @@
   .sep { margin: 0 6px; }
   .src-row { margin: 3px 0 0 -6px; }
   .owner { display: inline-flex; align-items: center; gap: 7px; min-width: 110px; justify-content: flex-end; color: var(--text-2); font-size: 12.5px; padding-top: 1px; }
-  .avatar.xs { width: 20px; height: 20px; font-size: 10px; }
-  .due { min-width: 64px; height: 22px; display: inline-grid; place-items: center; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-size: var(--fs-meta); font-variant-numeric: tabular-nums; }
-  .due.none { background: transparent; }
-  .due.late { display: inline-flex; align-items: center; justify-content: center; gap: 3px; background: var(--warn-soft); color: var(--warn-text); font-weight: 600; }
+  .avatar.xs { width: 20px; height: 20px; font-size: var(--fs-micro); }
   .bullet { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; margin-top: 1px; }
 </style>

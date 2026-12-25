@@ -2,7 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { router, href } from '../lib/router.svelte';
-  import type { MeetingFilter, MeetingSummary, TagCount, Upcoming } from '../lib/types';
+  import type { Meeting, MeetingFilter, MeetingSummary, TagCount, Upcoming } from '../lib/types';
   import { navigate } from '../lib/router.svelte';
   import PlanDialog from '../lib/components/PlanDialog.svelte';
   import { cleanSnippet, debounce, duration, highlight, isoDate, time, upcomingDay } from '../lib/format';
@@ -11,8 +11,11 @@
   import { prefs } from '../lib/prefs.svelte';
   import { toastError } from '../lib/ui.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import Menu from '../lib/components/Menu.svelte';
   import Translated from '../lib/components/Translated.svelte';
   import MeetingDetail from './MeetingDetail.svelte';
+  import MeetingTrash from './meeting/MeetingTrash.svelte';
+  import MeetingTrashLink from './meeting/MeetingTrashLink.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
   import { isLinux, isWindows } from '../lib/platform';
   import { pickable, projectName, projects } from '../lib/projects.svelte';
@@ -22,7 +25,8 @@
   import { createSelection, escapeClears } from '../lib/selection.svelte';
   import SelectionBar from '../lib/components/SelectionBar.svelte';
   import BulkDeleteDialog, { type BulkDeleteRequest } from '../lib/components/BulkDeleteDialog.svelte';
-  import BulkTagDialog, { type BulkTagRequest } from '../lib/components/BulkTagDialog.svelte';
+  import { openContextMenu } from '../lib/contextMenu.svelte';
+  import { changeMeetingsProject, meetingDialogs, meetingMenu } from '../lib/meetingActions.svelte';
   import { meetingTags, tagKey } from '../lib/tags';
   import { readCollapsed, writeCollapsed } from '../lib/sidebar';
 
@@ -162,22 +166,33 @@
       loadUpcoming();
       loadTags();
     });
+    // The first note written for a planned meeting (often in the panel beside): its pill shows.
+    let notesTimer: ReturnType<typeof setTimeout> | undefined;
+    const offNotes = onEvent('steno://notes', ({ meeting_id }) => {
+      if (!upcoming?.planned.some((p) => p.id === meeting_id)) return;
+      clearTimeout(notesTimer);
+      notesTimer = setTimeout(loadUpcoming, 500);
+    });
     return () => {
       off();
+      offNotes();
+      clearTimeout(notesTimer);
       window.removeEventListener('focus', loadUpcoming);
       stopCalendarWatch();
     };
   });
+  /** The planned meetings that have notes (#1173). */
+  const withNotes = $derived(new Set(upcoming?.with_notes ?? []));
   const showUpcoming = $derived(!query.trim() && activeFilters === 0);
   const freeEvents = $derived((upcoming?.events ?? []).filter((e) => !e.meeting_id).slice(0, 8));
   // Planned meetings and calendar events in one list by start time; only the first few are shown
   // until « Voir les autres », so the past meetings stay in sight.
   type UpcomingItem = { key: string; at: string; title: string } & (
-    | { kind: 'planned'; id: string }
+    | { kind: 'planned'; id: string; meeting: Meeting }
     | { kind: 'event'; event: (typeof freeEvents)[number] }
   );
   const upcomingItems = $derived.by((): UpcomingItem[] => {
-    const planned: UpcomingItem[] = (upcoming?.planned ?? []).map((p) => ({ key: `m:${p.id}`, at: p.started_at, title: p.title ?? t('Réunion sans titre'), kind: 'planned', id: p.id }));
+    const planned: UpcomingItem[] = (upcoming?.planned ?? []).map((p) => ({ key: `m:${p.id}`, at: p.started_at, title: p.title ?? t('Réunion sans titre'), kind: 'planned', id: p.id, meeting: p }));
     const events: UpcomingItem[] = freeEvents.map((e) => ({ key: `e:${e.id}`, at: e.start, title: e.title || t('Sans titre'), kind: 'event', event: e }));
     return [...planned, ...events].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   });
@@ -208,7 +223,7 @@
   async function prepareEvent(e: { id: string; title: string; start: string }) {
     try {
       const m = await api.planMeeting(e.title, e.start, e.id);
-      navigate(`/meetings/${m.id}`);
+      navigate(`/meetings/${m.id}?focus=notes`);
     } catch (err) {
       toastError(err);
     }
@@ -275,14 +290,33 @@
   function askShare() {
     askShareSelection({ meetingIds: [...selection.ids] }, selectedNames());
   }
-  let tagging = $state<BulkTagRequest | null>(null);
+  const selectedMeetings = () => list.filter((m) => selection.has(m.id));
+  function askProject() {
+    void changeMeetingsProject(selectedMeetings());
+  }
   function askTags() {
     const tags: string[] = [];
     for (const m of list) {
       if (!selection.has(m.id)) continue;
       for (const x of m.tags ?? []) if (!tags.some((y) => tagKey(y) === tagKey(x))) tags.push(x);
     }
-    tagging = { ids: [...selection.ids], tags };
+    meetingDialogs.tagging = { ids: [...selection.ids], tags };
+  }
+  /** Right-click on a row: the meeting's actions, or those of the whole selection when it is one of several checked. */
+  function openRowContext(e: MouseEvent, m: Meeting) {
+    const n = selection.size;
+    if (n > 1 && selection.has(m.id)) {
+      openContextMenu(e, tn(n, '{n} réunion sélectionnée', '{n} réunions sélectionnées'), [
+        { label: t('Changer de projet…'), icon: 'project', action: askProject },
+        { label: t('Étiquettes…'), icon: 'tag', action: askTags },
+        { label: t('Partager…'), icon: 'share', action: askShare },
+        { label: tn(n, 'Supprimer {n} réunion…', 'Supprimer {n} réunions…'), icon: 'trash', action: askDelete, separatorBefore: true, danger: true },
+        { label: t('Annuler la sélection'), icon: 'x', action: selection.clear, separatorBefore: true },
+      ]);
+      return;
+    }
+    const select = { selected: selection.has(m.id), toggle: () => selection.toggle(m.id, !selection.has(m.id)) };
+    openContextMenu(e, t('Actions sur « {name} »', { name: m.title ?? t('Réunion sans titre') }), meetingMenu(m, { select }));
   }
   function deleted(ids: (string | number)[]) {
     selection.clear();
@@ -310,13 +344,19 @@
     <header class="lhead">
       <div class="row">
         <h1 class="grow">{t('Réunions')}</h1>
-        <button class="btn ghost sm icon" onclick={pickRecording} title={t('Importer un enregistrement audio ou vidéo comme réunion (ou déposez le fichier sur la fenêtre)')} aria-label={t('Importer un enregistrement…')}><Icon name="mic" size={14} /></button>
-        <button class="btn ghost sm icon" onclick={pickTranscript} title={t('Importer une transcription faite par un autre outil (VTT, SRT, texte, Markdown) comme réunion (ou déposez le fichier sur la fenêtre)')} aria-label={t('Importer une transcription…')}><Icon name="note" size={14} /></button>
-        <button class="btn ghost sm icon" onclick={openTranscriptBatch} title={t('Importer plusieurs transcriptions : un dossier, ou un export Granola (.csv)')} aria-label={t('Importer un dossier ou un export Granola…')}><Icon name="folder" size={14} /></button>
-        <button class="btn ghost sm icon" onclick={pickStenoFile} title={t('Ouvrir une réunion, un projet ou une archive reçus en fichiers Khairan (.khairan, .zip)')} aria-label={t('Ouvrir un fichier Khairan…')}><Icon name="file" size={14} /></button>
         <button class="btn ghost sm" class:on={showFilters || activeFilters > 0} onclick={() => (showFilters = !showFilters)} aria-expanded={showFilters} aria-controls="mfilters">
           {t('Filtres')}{#if activeFilters}{' · '}{activeFilters}{/if}
         </button>
+        <!-- After « Filtres », used far more often (#1256). -->
+        <Menu
+          label={t('Importer')}
+          items={[
+            { label: t('Un enregistrement audio ou vidéo…'), icon: 'mic', title: t('Importer un enregistrement audio ou vidéo comme réunion (ou déposez le fichier sur la fenêtre)'), action: pickRecording },
+            { label: t('Une transcription (VTT, SRT, texte, Markdown)…'), icon: 'note', title: t('Importer une transcription faite par un autre outil (VTT, SRT, texte, Markdown) comme réunion (ou déposez le fichier sur la fenêtre)'), action: pickTranscript },
+            { label: t('Un dossier de transcriptions ou un export Granola…'), icon: 'folder', title: t('Importer plusieurs transcriptions : un dossier, ou un export Granola (.csv)'), action: openTranscriptBatch },
+            { label: t('Un fichier Khairan (.khairan, .zip)…'), icon: 'file', title: t('Ouvrir une réunion, un projet ou une archive reçus en fichiers Khairan (.khairan, .zip)'), action: pickStenoFile },
+          ]}
+        />
       </div>
       <label class="searchbox">
         <Icon name="search" size={14} />
@@ -350,11 +390,11 @@
             </div>
           {/if}
           <div class="frow">
-            <span class="faint small">{t('Corrélation')}</span>
-            <select class="input" bind:value={correlated} aria-label={t('Corrélation')}>
+            <span class="faint small">{t('Vérification')}</span>
+            <select class="input" bind:value={correlated} aria-label={t('Vérification')}>
               <option value="all">{t('Toutes')}</option>
-              <option value="yes">{t('Corrélées')}</option>
-              <option value="no">{t('Non corrélées')}</option>
+              <option value="yes">{t('Vérifiés avec le code')}</option>
+              <option value="no">{t('Pas encore vérifiés')}</option>
             </select>
           </div>
           {#if projects.list.length}
@@ -391,6 +431,7 @@
         onclear={selection.clear}
         onshare={askShare}
         ontag={askTags}
+        onproject={askProject}
         ondelete={askDelete}
       />
     {/if}
@@ -425,9 +466,10 @@
             <div class="uplist" id="upcoming-list">
               {#each upcomingRows as u (u.key)}
                 {#if u.kind === 'planned'}
-                  <a class="mitem up planned" class:sel={selected === u.id} href={href(`/meetings/${u.id}`)}>
+                  <a class="mitem up planned" class:sel={selected === u.id} href={href(`/meetings/${u.id}`)} oncontextmenu={(e) => openRowContext(e, u.meeting)}>
                     <span class="title grow ellipsis">{u.title}</span>
                     <span class="when">{upcomingDay(u.at)} {time(u.at)}</span>
+                    {#if withNotes.has(u.id)}<span class="faint" title={t('Notes')}><Icon name="notes" size={12} /><span class="sr-only">{t('Notes')}</span></span>{/if}
                     <span class="pill acc"><Icon name="calendar" size={11} /> {t('Prévue')}</span>
                   </a>
                 {:else}
@@ -467,7 +509,7 @@
                 aria-label={t('Sélectionner « {title} »', { title: m.title ?? t('Réunion sans titre') })}
               />
             {/if}
-            <a class="mitem" class:sel={selected === m.id} href={href(`/meetings/${m.id}`)} aria-current={selected === m.id ? 'true' : undefined}>
+            <a class="mitem" class:sel={selected === m.id} href={href(`/meetings/${m.id}`)} aria-current={selected === m.id ? 'true' : undefined} oncontextmenu={(e) => openRowContext(e, m)}>
               <div class="row top">
                 <span class="title grow ellipsis">{m.title ?? t('Réunion sans titre')}</span>
                 {#if m.status === 'live'}<span class="badge live"><span class="dot live" style="width:6px;height:6px"></span>{t('Direct')}</span>
@@ -480,7 +522,7 @@
                 {#each m.tags ?? [] as x (x)}<span class="pill tag" title={t('Étiquette')}><Icon name="tag" size={11} /> {x}</span>{/each}
                 {#if m.call_app}{@const app = meetingCallChip(m.call_app, prefs.callApps)}<span class="pill app" title={t('Appel {app}', { app: app ?? '' })}><Icon name="phone" size={11} /> {app}</span>{/if}
                 {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
-                {#if m.correlated}<span class="pill" title={t('Compte rendu corrélé')}><Icon name="link2" size={11} /> {t('Corrélée')}</span>{/if}
+                {#if m.correlated}<span class="pill" title={t('Compte rendu vérifié avec le code et les outils')}><Icon name="link2" size={11} /> {t('Vérifié avec le code')}</span>{/if}
                 {#if m.open_actions}<span class="pill acc" title={t('Actions ouvertes')}><Icon name="actions" size={11} /> {tn(m.open_actions, '{n} action', '{n} actions')}</span>{/if}
                 {#if m.status === 'processing'}<span class="pill">{t('Traitement…')}</span>{/if}
                 {#if m.status === 'error'}<span class="pill err" title={t('Le compte rendu n’a pas pu être rédigé')}><Icon name="warn" size={11} /> {t('Erreur')}</span>{/if}
@@ -496,21 +538,23 @@
         <button class="btn ghost sm older" onclick={loadMore} disabled={loadingMore}>{t('Afficher les réunions plus anciennes')}</button>
       {/if}
     </div>
+    <MeetingTrashLink selected={selected === 'trash'} />
   </section>
 
   <PlanDialog bind:open={planOpen} />
   <BulkDeleteDialog bind:request={bulk} ondone={deleted} />
-  <BulkTagDialog bind:request={tagging} />
 
   <section class="detailpane" aria-label={t('Détail de la réunion')}>
-    {#if selected}
+    {#if selected === 'trash'}
+      <MeetingTrash />
+    {:else if selected}
       {#key selected}
         <MeetingDetail id={selected} />
       {/key}
     {:else}
       <div class="empty full">
         <Icon name="meetings" size={26} stroke={1.5} />
-        <h2>{t('Sélectionnez une réunion')}</h2>
+        <h2>{t('Choisissez une réunion')}</h2>
         {#if prefs.slashSearch}
           <p class="small"><Translated text={t('Utilisez {slash} pour chercher, {arrows} pour parcourir la liste.')}>{#snippet slash()}<kbd>/</kbd>{/snippet}{#snippet arrows()}<kbd>↑</kbd> <kbd>↓</kbd>{/snippet}</Translated></p>
         {:else}
@@ -547,6 +591,8 @@
   .lhead { padding: 20px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
   .lhead h1 { font-size: var(--fs-h2); }
   .btn.on { background: var(--accent-soft); color: var(--accent-text); }
+  /* « Importer » opens downwards: its chevron says so. */
+  .lhead :global(.menu > .btn > svg) { transform: rotate(90deg); }
   .searchbox {
     display: flex;
     align-items: center;
@@ -606,14 +652,14 @@
   .title { font-weight: 600; font-size: 13.5px; letter-spacing: -0.005em; }
   .when { font-size: var(--fs-meta); color: var(--text-3); font-variant-numeric: tabular-nums; }
   .top { gap: 8px; }
-  .meta { gap: 6px; color: var(--text-3); font-size: var(--fs-meta); margin-top: 4px; flex-wrap: wrap; }
+  .meta { gap: 4px; color: var(--text-3); font-size: var(--fs-meta); margin-top: 4px; flex-wrap: wrap; }
   .meta > span:first-child { margin-right: 2px; }
   .pill {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     height: 19px;
-    padding: 0 7px;
+    padding: 0 6px;
     border-radius: var(--r-pill);
     background: var(--surface-2);
     box-shadow: inset 0 0 0 1px var(--line);

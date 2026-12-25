@@ -146,7 +146,7 @@ test('pin, sort (persisted), and duplicate notes from the list and editor (#1171
 
   // Pin « Atelier du jeudi » via right-click context menu: appears under « Épinglées » at the top.
   await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
-  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Épingler' }).click();
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Épingler' }).click();
   await expect(list.locator('[data-notes-pinned-heading]')).toBeVisible();
   const pinnedRow = list.locator('[data-pinned-note]').first();
   await expect(pinnedRow).toContainText('Atelier du jeudi');
@@ -160,6 +160,16 @@ test('pin, sort (persisted), and duplicate notes from the list and editor (#1171
 });
 
 test('delete moves a note to the 30-day trash with Undo, Restore and Empty trash (#1169)', async ({ page }) => {
+  // Registered before the app's own listener: once asked, holds one `hashchange` back (see below).
+  await page.addInitScript(() => {
+    addEventListener('hashchange', (e) => {
+      const w = window as unknown as { holdHashchange?: boolean };
+      if (!w.holdHashchange) return;
+      w.holdHashchange = false;
+      e.stopImmediatePropagation();
+      setTimeout(() => dispatchEvent(new HashChangeEvent('hashchange')), 1500);
+    });
+  });
   await page.goto('/#/notes');
   const main = page.locator('main');
   const list = main.getByRole('region', { name: 'Liste des notes' });
@@ -167,7 +177,7 @@ test('delete moves a note to the 30-day trash with Undo, Restore and Empty trash
 
   // Delete via right-click context menu: moves to Trash and shows toast with « Annuler ».
   await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
-  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
   await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeHidden();
   await expect(list.locator('[data-notes-trash-count]')).toHaveText('1');
   await expect(page.getByText('Note déplacée dans la corbeille.')).toBeVisible();
@@ -179,7 +189,7 @@ test('delete moves a note to the 30-day trash with Undo, Restore and Empty trash
 
   // Delete again and inspect the « Corbeille » view.
   await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
-  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
   await list.locator('[data-notes-trash-link]').click();
   const trash = main.locator('[data-memo-trash]');
   await expect(trash).toBeVisible();
@@ -190,10 +200,24 @@ test('delete moves a note to the 30-day trash with Undo, Restore and Empty trash
   await trash.getByRole('button', { name: 'Restaurer' }).click();
   await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeVisible();
 
-  // Delete again and empty trash.
+  // Delete the note, open again by the restore, and click « Corbeille » while the deletion is being
+  // answered (#1342): on a busy machine the answer can be handled between the click and the
+  // `hashchange` that tells the page its new address, and must not send it back to the list. That
+  // order is forced here: the answer is slowed, and the `hashchange` held back until after it.
+  await expect(page).toHaveURL(/#\/notes\/\d+$/);
+  await page.evaluate(() => {
+    const w = window as unknown as { __stenoMock: { slow(c: string, ms: number): void }; holdHashchange?: boolean };
+    w.__stenoMock.slow('delete_memo', 500);
+    w.holdHashchange = true;
+  });
   await list.getByRole('link', { name: /Atelier du jeudi/ }).click({ button: 'right' });
-  await page.locator('[data-note-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
+  await page.locator('[data-context-menu]').getByRole('menuitem', { name: 'Supprimer' }).click();
   await list.locator('[data-notes-trash-link]').click();
+  await expect(list.getByRole('link', { name: /Atelier du jeudi/ })).toBeHidden();
+  await expect(trash).toContainText('Atelier du jeudi');
+  await expect(page).toHaveURL(/#\/notes\/trash$/);
+
+  // Empty the trash.
   await trash.locator('[data-empty-trash]').click();
   const confirm = page.getByRole('dialog', { name: 'Vider la corbeille ?' });
   await confirm.getByRole('button', { name: 'Vider la corbeille' }).click();

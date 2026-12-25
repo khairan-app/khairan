@@ -2,6 +2,7 @@ import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentInfo, Connector, Settings } from '../types';
 import { createMockBackend } from '../mock';
+import { seedAgents } from '../mock-data';
 import { router } from '../router.svelte';
 import { setLang } from '../i18n.svelte';
 import { connectorStatus } from '../connectors';
@@ -52,7 +53,7 @@ beforeEach(() => {
   document.body.appendChild(target);
   for (const m of Object.values(mocks)) m.mockReset();
   mocks.getSettings.mockImplementation(async () => structuredClone(settings));
-  mocks.detectAgents.mockResolvedValue([] as AgentInfo[]);
+  mocks.detectAgents.mockResolvedValue(seedAgents() as AgentInfo[]);
   mocks.listRepos.mockResolvedValue([]);
   mocks.listConnectors.mockResolvedValue(structuredClone(connectors));
   mocks.refreshConnectors.mockResolvedValue(structuredClone(connectors));
@@ -110,13 +111,13 @@ describe('connector states on screen', () => {
     router.route = { path: '/onboarding', parts: ['onboarding'], query: {} };
     component = mount(Onboarding, { target });
     await settle();
-    // Permissions, agent, repositories, then connectors.
-    for (let i = 0; i < 3; i++) {
-      [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Suivant')!.click();
+    // Permissions, agent, wake word, then the optional page with the connectors.
+    for (const name of ['Suivant', 'Suivant', 'Relier Khairan à votre code et à vos outils']) {
+      [...target.querySelectorAll('main button')].find((b) => b.textContent?.trim() === name)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
       await settle();
     }
 
-    expect(target.querySelector('main h1')?.textContent?.trim()).toBe('Connecteurs');
+    expect(target.querySelector('main h1')?.textContent?.trim()).toBe('Relier Khairan à votre code et à vos outils');
     const labels = [...target.querySelectorAll('.repos li .faint.small')].map((s) => s.textContent?.trim());
     expect(labels).toEqual([...FR, 'Inconnu (rebooting)']);
   });

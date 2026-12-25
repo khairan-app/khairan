@@ -79,7 +79,7 @@ describe('ReportTab: summary and correlation in progress', () => {
     await settle();
     expect(mocks.regenerateReport).toHaveBeenCalledWith('synthetic-nova');
     expect(button(/Régénération…/)?.disabled).toBe(true);
-    expect(button(/Corréler/)?.disabled).toBe(true);
+    expect(button(/^Vérifier avec le code/)?.disabled).toBe(true);
     // The current report stays readable (no fading, issue #285): the wait is said and announced.
     expect(target.querySelector('article.report[aria-busy="true"]')).not.toBeNull();
     expect(target.querySelector('article.report')?.classList.contains('stale')).toBe(false);
@@ -101,9 +101,9 @@ describe('ReportTab: summary and correlation in progress', () => {
     mocks.getMeetingContext.mockResolvedValue(context({ failure: { kind: 'correlate', error: 'dépôt illisible' } }));
     app = mount(ReportTab, { target, props: { detail: detail(), reload: async () => {} } });
     await settle();
-    expect(target.textContent).toContain('La dernière corrélation a échoué.');
+    expect(target.textContent).toContain('La dernière vérification avec le code et les outils a échoué.');
     expect(target.textContent).toContain('dépôt illisible');
-    expect(button(/^Corréler$/)?.disabled).toBe(false);
+    expect(button(/^Vérifier avec le code$/)?.disabled).toBe(false);
   });
 
   it('keeps a running job in progress when the tab is opened again', async () => {
@@ -111,10 +111,10 @@ describe('ReportTab: summary and correlation in progress', () => {
     mocks.getMeetingContext.mockResolvedValue(context({ in_progress: ['correlate'] }));
     app = mount(ReportTab, { target, props: { detail: detail(), reload: async () => {} } });
     await settle();
-    expect(button(/Corrélation…/)?.disabled).toBe(true);
+    expect(button(/^Vérification…$/)?.disabled).toBe(true);
     expect(button(/^Régénérer$/)?.disabled).toBe(true);
     expect(target.querySelector('article.report[aria-busy="true"]')).not.toBeNull();
-    expect(target.querySelector('[role="status"]')?.textContent).toContain('Corrélation en cours : une nouvelle version du compte rendu arrive.');
+    expect(target.querySelector('[role="status"]')?.textContent).toContain('Vérification avec le code et les outils en cours : une nouvelle version du compte rendu arrive.');
   });
 
   it('shows the summary failure where the summary would be', async () => {
@@ -263,9 +263,9 @@ describe('ReportTab: summary edited by hand', () => {
     app = mount(ReportTab, { target, props: { detail: d, reload: async () => {} } });
     await settle();
 
-    button(/^Corréler$/)!.click();
+    button(/^Vérifier avec le code$/)!.click();
     await settle();
-    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Corréler et remplacer vos modifications ?' }));
+    expect(mocks.confirm).toHaveBeenCalledWith(expect.objectContaining({ title: 'Vérifier avec le code et les outils, et remplacer vos modifications ?' }));
     expect(mocks.correlate).not.toHaveBeenCalled();
   });
 
@@ -281,8 +281,65 @@ describe('ReportTab: summary edited by hand', () => {
 
     const banner = target.querySelector('[data-correlation-stale]');
     expect(banner?.textContent).toContain('note devenue confidentielle');
-    button(/^Relancer la corrélation$/)!.click();
+    button(/^Relancer la vérification avec le code$/)!.click();
     await settle();
     expect(mocks.correlate).toHaveBeenCalledWith('synthetic-nova');
+  });
+});
+
+describe('ReportTab: what is about the making of the summary comes after it (#1252)', () => {
+  let target: HTMLElement;
+  let app: ReturnType<typeof mount> | null = null;
+
+  beforeEach(() => {
+    target = document.createElement('div');
+    document.body.appendChild(target);
+  });
+  afterEach(() => {
+    if (app) unmount(app);
+    app = null;
+    target.remove();
+  });
+
+  const find = (selector: string) => target.querySelector(selector)!;
+  const precedes = (a: string, b: string) => !!(find(a).compareDocumentPosition(find(b)) & Node.DOCUMENT_POSITION_FOLLOWING);
+  const withRest = (): MeetingDetail => {
+    const d = detail();
+    d.report!.correlation_stale = true;
+    d.report_versions = [{ version: 2, generated_at: d.report!.generated_at, correlated: false, edited: false }, ...d.report_versions];
+    d.refs = [{ id: 1, kind: 'jira', ref: 'NOVA-1', title: null, url: null, note: null, verified: true }] as MeetingDetail['refs'];
+    return d;
+  };
+
+  it('puts « Généré… » and « Contexte, documents et format » after the content, the version selector and buttons above', async () => {
+    mocks.getMeetingContext.mockResolvedValue(context());
+    app = mount(ReportTab, { target, props: { detail: withRest(), reload: async () => {} } });
+    await settle();
+    expect(precedes('select.ver', 'article.report')).toBe(true);
+    expect(precedes('.toolbar', 'article.report')).toBe(true);
+    expect(precedes('article.report', '.gen')).toBe(true);
+    expect(precedes('.refs', '.gen')).toBe(true);
+    expect(precedes('.gen', 'details.ctxbox')).toBe(true);
+    expect(find('.gen').textContent).toContain('Généré à');
+    expect(find('details.ctxbox summary').textContent).toContain('Contexte, documents et format');
+  });
+
+  it('keeps what the user must act on above the summary', async () => {
+    mocks.getMeetingContext.mockResolvedValue(context({
+      quota: { kind: 'report', agent: 'Codex', until: '2026-11-24T12:00:00+01:00' },
+      failure: { kind: 'correlate', error: 'dépôt illisible' },
+    }));
+    app = mount(ReportTab, { target, props: { detail: withRest(), reload: async () => {} } });
+    await settle();
+    for (const notice of ['[data-correlation-stale]', '.quota:not([data-correlation-stale])', '.failed']) {
+      expect(precedes(notice, 'article.report'), notice).toBe(true);
+    }
+  });
+
+  it('says a new version is being written above the summary', async () => {
+    mocks.getMeetingContext.mockResolvedValue(context({ in_progress: ['report'] }));
+    app = mount(ReportTab, { target, props: { detail: detail(), reload: async () => {} } });
+    await settle();
+    expect(precedes('.preparing', 'article.report')).toBe(true);
   });
 });

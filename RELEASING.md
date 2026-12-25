@@ -9,8 +9,10 @@ workflow cannot publish anything by itself. Installed apps detect the new releas
 public API, every 6 hours) and offer to install it:
 
 - **prebuilt install** (`scripts/install.sh` or the `.deb`): the app downloads the new
-  package, checks it against the signed `SHA256SUMS`, then installs it (signed again on the
-  Mac, `apt` on Linux);
+  package, checks it against the signed `SHA256SUMS`, then installs it (on the Mac, a release
+  signed with Apple Developer ID, from 2.0.0, keeps its signature and an older one is signed with
+  the local identity, except when Sténo 1.2.1 installs it: "Bridge releases (1.2.x)" below;
+  `apt` on Linux);
 - **build from source** (`make install`): the app moves the clone to the tag, checks its
   signature, then runs `make install`. If the build is blocked (missing tools), it offers the
   prebuilt package instead, after the user confirms (`khairan update --install --prebuilt`).
@@ -27,7 +29,9 @@ public API, every 6 hours) and offer to install it:
    hand, reformatted), and a core test (`every_copy_of_the_version_agrees`) fails in CI when
    the copies disagree. Open a pull request; once CI is green, merge it into `main`. Before
    tagging, build and try the signed `.dmg` on your Mac ("Testing the .dmg before a release"
-   below): a tag cannot be taken back.
+   below): a tag cannot be taken back. The 2.0.0 pull request also removes the blocks between
+   `<!-- until-2.0.0 … -->` and `<!-- /until-2.0.0 -->` in `README.md`, `README.fr.md`,
+   `docs/guide/installation.md` and `docs/guide/installation.fr.md`.
 2. **Tag** (signed with the SSH release key; administrators only):
    ```sh
    git checkout main && git pull
@@ -110,8 +114,10 @@ public API, every 6 hours) and offer to install it:
    meeting, confidential meeting, project, settings, `.khairan` export); the result goes to
    `fixtures/data-folders/v2.0.0/`. `crates/khairan-cli/tests/data_folders.rs` opens every such
    folder with the current core, so a later change that loses data written by this version
-   fails CI. A folder is never regenerated: it stands for what that version's users have on
-   disk.
+   fails CI. The folder also gets `device-sync.json`, what this version's devices say to the
+   user's other ones: `cargo test -p khairan-core --lib versions_tests` has the current core read it,
+   so a change that a phone or a computer left at this version would not understand fails CI too.
+   A folder is never regenerated: it stands for what that version's users have on disk.
 
 ## Testing the .dmg before a release
 
@@ -158,6 +164,45 @@ downloaded from the Internet, nothing about an unidentified developer. Installin
 `/Applications/Khairan.app`** (quit Khairan first; your data stays). The next update, or `make
 install`, replaces it again.
 
+### The path from 1.2.1 (2.0.0 only)
+
+Before tagging 2.0.0, check what an update does to the signature and the permissions on the path
+1.2.1 → 2.0.0 → the next version (#1341). After each step, run
+`codesign -dvv /Applications/Khairan.app 2>&1 | grep -E '^(Identifier|Authority|Signature)'`,
+open Khairan, start listening, and note which permissions macOS asks for and whether the meeting
+gets both the microphone and the system audio.
+
+**Before 2.0.0 is public**, the apps do not see a draft release (they read the latest published
+one), so no update can be run. The signatures each step leaves can be reproduced by hand, with
+the `.dmg` of `scripts/sign-release.sh --local`. This replaces `/Applications/Khairan.app`; use a
+spare Mac or user account, or run `tccutil reset All app.khairan.app` first (you grant the
+permissions again).
+
+1. What 1.2.1's installer does to 2.0.0: drag `Khairan.app` from the `.dmg` to Applications, then
+   sign it again as that installer does (choose "Allow" if macOS asks about the key):
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/Khairan.app
+   ID=$(sh scripts/local-signing.sh)
+   codesign --force --deep --options runtime \
+     --entitlements app/src-tauri/macos/Khairan.entitlements --sign "$ID" /Applications/Khairan.app
+   ```
+   Expected: `Authority=Khairan Local Signing`.
+2. The next version, installed by 2.0.0's updater, which keeps the Developer ID signature: quit
+   Khairan and drag `Khairan.app` from the same `.dmg` over it. Expected:
+   `Authority=Developer ID Application: …`. Whether macOS asks again here is what the notes
+   announce with "may": if it does not, or if it keeps the permissions shown as granted but the
+   meeting has no sound, correct the notes' text before publishing.
+3. The `.dmg` or the README's command: after `tccutil reset All app.khairan.app`, install from the
+   `.dmg` without signing again, grant the permissions, then drag it over once more. Expected: a
+   Developer ID signature both times, and no second prompt.
+
+`make install` puts your own build back afterwards.
+
+**Only once releases are published** can the updaters themselves be tried: Sténo 1.2.1 →
+2.0.0 from Settings → Updates (download, key prompt, removal of `Steno.app`, restart) after
+2.0.0 is out, on a spare Mac or user account with 1.2.1; then 2.0.0 → the next version, once that
+one is published.
+
 ## Bridge releases (1.2.x)
 
 Sténo 1.x installs reach Khairan 2.0 through **1.2.1**, a bridge release (`docs/decisions.md`,
@@ -169,9 +214,9 @@ binaries of 2.0.0 and later. `main` already carries the rename, so the bridge ha
   `scripts/check-rulesets.sh`): pull requests only, the green `CI` check, signed commits, linear
   history, no force-push or deletion. Changes reach it by pull request into `release/1.2`; they
   do not go to `main`, and `main`'s changes do not go to it.
-- Its tags (`v1.2.1`, and `v1.2.2`… if the bridge needs a fix) are signed by an administrator
-  like any other, on a commit of `release/1.2`. A tag runs the workflow file of the commit it
-  points to: **that branch's own** `.github/workflows/release.yml` builds the draft (Sténo names:
+- Its tags (`v1.2.1`, the last 1.x release: `docs/decisions.md`, D-021) are signed by an
+  administrator like any other, on a commit of `release/1.2`. A tag runs the workflow file of the
+  commit it points to: **that branch's own** `.github/workflows/release.yml` builds the draft (Sténo names:
   `Steno-1.2.1-macos-arm64.tar.gz`, `steno_1.2.1_amd64.deb`), and that branch's own
   `scripts/sign-release.sh` signs and publishes it: run it from a checkout of `release/1.2`.
   `main`'s copies refuse any version below 2.0.0. The copies at `v1.2.0` still require the
@@ -182,12 +227,49 @@ binaries of 2.0.0 and later. `main` already carries the rename, so the bridge ha
   1. publish 1.2.1 (its notes say that 1.x users update to 1.2.1 first, then to 2.0.0);
   2. keep it the latest release long enough for 1.x installs to pick it up (they check every 6
      hours while running);
-  3. then release 2.0.0 from `main`. Its notes repeat the order, and that macOS asks for its
-     permissions again (new bundle identifier, D-015). A 1.x install that skipped 1.2.1 is
-     reinstalled with the README's install command.
+  3. then release 2.0.0 from `main`. Its notes say what to do from each 1.x version, and that
+     macOS asks for its permissions again (new bundle identifier, D-015). A 1.x install that
+     skipped 1.2.1 is reinstalled with the `.dmg` or the README's install command. They also say
+     that macOS may ask once more at the next update: 2.0.0 installed by Sténo 1.2.1 loses its
+     Developer ID signature, because 1.2.1 runs its own copy of `scripts/install.sh`, which signs
+     the app again with the Mac's local identity; the next update, run by 2.0.0's copy, puts the
+     Developer ID one back (#1341, D-021). "Update to 1.2.1 first" (D-019) holds until 2.0.0 is
+     published: these notes are read afterwards, when an older Sténo is no longer offered 1.2.1,
+     so they go by the version the reader has. Paste this at the top of the draft's notes, before
+     signing it:
 
-  A bridge fix published after 2.0.0 must not become the repository's "Latest" release (what the
-  apps' update check reads): publish it with `gh release edit v1.2.Y --draft=false --latest=false`.
+     ```markdown
+     ## Français
+
+     **Khairan est le nouveau nom de Sténo.** Que faire dépend de la version que vous avez.
+
+     **Vous avez Sténo 1.2.1** : mettez à jour depuis Réglages → Mises à jour. Sur Mac, macOS redemande ses autorisations (micro, son du système, calendrier), et **pourra les redemander encore une fois à la mise à jour suivante**. Pour éviter cette seconde fois, ne passez pas par Réglages → Mises à jour : quittez Sténo et installez Khairan avec le `.dmg` ou la commande ci-dessous.
+
+     **Vous avez une version plus ancienne** : elle ne sait pas installer la 2.0.0 toute seule. Quittez Sténo et installez Khairan avec le `.dmg` (Mac) ou la commande ci-dessous (Mac et Linux). Sur Mac, macOS redemande ses autorisations (micro, son du système, calendrier), une seule fois.
+
+     **La commande**, à lancer dans un terminal (Mac Apple Silicon, Debian / Ubuntu amd64) :
+     `curl -fsSL https://khairan.app/install -o install.sh && sh install.sh`
+
+     Dans les deux cas, vos réunions, notes et réglages sont conservés. Installé depuis les sources (`make install`) ? Quelle que soit votre version, mettez à jour directement vers la 2.0.0 ; sur Mac, macOS redemande ses autorisations.
+
+     ## English
+
+     **Khairan is Sténo's new name.** What to do depends on the version you have.
+
+     **You have Sténo 1.2.1**: update from Settings → Updates. On a Mac, macOS asks for its permissions again (microphone, system audio, calendar), and **may ask once more at the next update**. To avoid that second time, do not use Settings → Updates: quit Sténo and install Khairan with the `.dmg` or the command below.
+
+     **You have an older version**: it cannot install 2.0.0 by itself. Quit Sténo and install Khairan with the `.dmg` (Mac) or the command below (Mac and Linux). On a Mac, macOS asks for its permissions again (microphone, system audio, calendar), only once.
+
+     **The command**, to run in a terminal (Apple Silicon Mac, Debian / Ubuntu amd64):
+     `curl -fsSL https://khairan.app/install -o install.sh && sh install.sh`
+
+     In both cases, your meetings, notes and settings are kept. Built from source (`make install`)? Whatever your version, update straight to 2.0.0; on a Mac, macOS asks for its permissions again.
+     ```
+
+     Then check the signature path ("The path from 1.2.1", above).
+
+  A 1.x fix published after 2.0.0 (it would take a new decision, D-021) must not become the
+  repository's "Latest" release (what the apps' update check reads): publish it with `gh release edit v1.2.Y --draft=false --latest=false`.
 
 ## Windows package (off for now)
 
@@ -220,6 +302,38 @@ script checks that `install.ps1` trusts the signing key. To stop publishing it, 
 to anything else; installed Windows apps then see no update for that version (no installer to
 download). Once Windows is published for good, make the installer mandatory in
 `sign-release.sh` (move it into `PACKAGES`).
+
+## Speech models
+
+The speech models of the Linux and Windows sidecars are the files of a release of their own,
+`models-1`: exact copies of files of the sherpa-onnx project, which replaces its own under the same
+name. It is a prerelease, so it never becomes the "Latest" release (what the apps' update check
+and `install.sh` read), and its tag starts no workflow. **Never delete it, nor its tag**: every
+version that names it downloads from it. Its files cannot change: another model, or another build
+of one, takes a new release.
+
+1. Download the new file into an empty folder. Compare it with the current one (accuracy,
+   memory and time: `docs/spikes.md`, S6, and `crates/khairan-audio-linux/README.md`, "Memory"),
+   and read its license: only one that lets anyone copy the file, for any use.
+2. Create the release as a draft with **all** the files, since a version downloads them from one
+   release, and `speech-models-licenses.txt` (author, license, what was changed, where and when it was
+   copied):
+
+   ```sh
+   gh release create models-2 -R khairan-app/khairan --draft --prerelease --latest=false \
+     --target main --title "Speech models 2" --notes-file notes.md <files> speech-models-licenses.txt
+   ```
+3. Compare the SHA-256 GitHub computed with yours, then publish, and check that the latest version
+   is still the app's:
+
+   ```sh
+   gh release view models-2 -R khairan-app/khairan --json assets --jq '.assets[] | .digest + "  " + .name'
+   gh release edit models-2 -R khairan-app/khairan --draft=false --prerelease --latest=false
+   gh api repos/khairan-app/khairan/releases/latest --jq .tag_name
+   ```
+4. In a pull request, change `RELEASE` and `Asset::sha256`
+   (`crates/khairan-audio-common/src/models.rs`), the table of
+   `crates/khairan-audio-linux/README.md`, `SECURITY.md` and `NOTICE.md`.
 
 ## If something fails
 

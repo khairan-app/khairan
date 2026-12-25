@@ -32,6 +32,8 @@ pub(crate) struct TrayItems {
     /// jusqu'à 4 fois par seconde avec les niveaux ; sous Linux, chaque modification du menu
     /// repasse par D-Bus).
     shown: std::sync::Mutex<String>,
+    /// What the static labels were last written for: language, and local AI only.
+    labelled: std::sync::Mutex<Option<(&'static str, bool)>>,
     quick: MenuItem<Wry>,
     live: MenuItem<Wry>,
     open: MenuItem<Wry>,
@@ -86,7 +88,13 @@ fn static_labels(lang: &str, local_only: bool) -> StaticLabels {
 pub(crate) fn relabel(app: &AppHandle) {
     let Some(items) = app.try_state::<TrayItems>() else { return };
     let local_only = app.state::<crate::AppState>().core.agent_capabilities().local_only;
-    let t = static_labels(core_lang(app), local_only);
+    let now = (core_lang(app), local_only);
+    // Called for every settings change (#1268): the menu is rewritten only when its words change.
+    if items.labelled.lock().unwrap_or_else(|e| e.into_inner()).replace(now) == Some(now) {
+        refresh(app, &app.state::<crate::AppState>().core.live_state());
+        return;
+    }
+    let t = static_labels(now.0, now.1);
     let _ = items.aside.set_text(t.aside);
     let _ = items.confidential.set_text(t.confidential);
     let _ = items.room.set_text(t.room);
@@ -377,6 +385,7 @@ pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
         settings,
         quit,
         shown: std::sync::Mutex::new(String::new()),
+        labelled: std::sync::Mutex::new(None),
         was_live: AtomicBool::new(false),
         answers_shown: std::sync::Mutex::new(String::new()),
         #[cfg(not(target_os = "macos"))]
@@ -609,6 +618,10 @@ pub(crate) fn hide_main(app: &AppHandle) {
     }
     // A hidden window may not report losing the focus: the island can show again.
     crate::island::main_focused(app, false);
+    // A code that links a device is good while it is on screen.
+    if let Some(core) = app.try_state::<crate::AppState>().map(|s| s.core.clone()) {
+        crate::off_main::queue(move || core.device_sync_cancel_code());
+    }
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Accessory);
 }

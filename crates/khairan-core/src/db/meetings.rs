@@ -33,6 +33,8 @@ pub(super) fn new_meeting_id(c: &Connection, start: &jiff::ZonedDateTime, title:
     let taken = |id: &str| -> rusqlite::Result<bool> {
         Ok(c.query_row("SELECT 1 FROM meetings WHERE id=?1", [id], |_| Ok(())).optional()?.is_some()
             || c.query_row("SELECT 1 FROM memo_links WHERE kind='meeting' AND target=?1 LIMIT 1", [id], |_| Ok(())).optional()?.is_some()
+            // Nor one a point was carried over to (#1098): it would say it went to the new meeting.
+            || c.query_row("SELECT 1 FROM notes WHERE carried_to=?1 LIMIT 1", [id], |_| Ok(())).optional()?.is_some()
             || c.query_row(
                 "SELECT 1 FROM memo_links WHERE kind IN ('action','decision') AND target >= ?1 || '/' AND target < ?1 || '0' LIMIT 1",
                 [id],
@@ -92,18 +94,39 @@ impl Db {
     }
 
     pub(crate) fn meeting_exists(&self, id: &str) -> Result<bool> {
-        self.with(|c| c.query_row("SELECT 1 FROM meetings WHERE id=?1", [id], |_| Ok(())).optional().map(|o| o.is_some()))
+        self.with(|c| c.query_row("SELECT 1 FROM live_meetings WHERE id=?1", [id], |_| Ok(())).optional().map(|o| o.is_some()))
     }
 
     pub fn get_meeting(&self, id: &str) -> Result<Option<Meeting>> {
+        self.with(|c| c.query_row(&format!("SELECT {MEETING_COLS} FROM live_meetings WHERE id=?1"), [id], meeting_row).optional())
+    }
+
+    /// [`Db::get_meeting`], a meeting of the trash included: for its permanent deletion and the
+    /// encoding of its kept audio.
+    pub(crate) fn any_meeting(&self, id: &str) -> Result<Option<Meeting>> {
         self.with(|c| c.query_row(&format!("SELECT {MEETING_COLS} FROM meetings WHERE id=?1"), [id], meeting_row).optional())
+    }
+
+    /// The trash, most recently deleted first.
+    pub(crate) fn list_trashed_meetings(&self, limit: i64, offset: i64) -> Result<MeetingTrashPage> {
+        self.with(|c| {
+            let total = c.query_row("SELECT COUNT(*) FROM meetings WHERE deleted_at IS NOT NULL", [], |r| r.get(0))?;
+            let mut st = c.prepare(&format!(
+                "SELECT {MEETING_COLS}, deleted_at FROM meetings WHERE deleted_at IS NOT NULL \
+                 ORDER BY unixepoch(deleted_at) DESC, id DESC LIMIT ?1 OFFSET ?2"
+            ))?;
+            let meetings = st
+                .query_map([limit, offset], |r| Ok(TrashedMeeting { meeting: meeting_row(r)?, deleted_at: r.get(12)? }))?
+                .collect::<rusqlite::Result<_>>()?;
+            Ok(MeetingTrashPage { meetings, total })
+        })
     }
 
     /// Réunion en cours (statut `live`), la plus récente.
     pub fn live_meeting(&self) -> Result<Option<Meeting>> {
         self.with(|c| {
             c.query_row(
-                &format!("SELECT {MEETING_COLS} FROM meetings WHERE status='live' ORDER BY unixepoch(started_at) DESC LIMIT 1"),
+                &format!("SELECT {MEETING_COLS} FROM live_meetings WHERE status='live' ORDER BY unixepoch(started_at) DESC LIMIT 1"),
                 [],
                 meeting_row,
             )
@@ -119,9 +142,9 @@ impl Db {
             let mut sql = String::from(
                 "SELECT m.id, m.title, m.title_source, m.started_at, m.ended_at, m.status, m.confidential, \
                  m.agent_provider, m.agent_session_id, m.correlation, m.call_app, m.project_id, \
-                 COALESCE((SELECT correlated FROM reports r WHERE r.meeting_id=m.id),0), \
-                 (SELECT COUNT(*) FROM actions a WHERE a.meeting_id=m.id AND a.status='open'), \
-                 (SELECT COUNT(*) FROM segments s WHERE s.meeting_id=m.id AND s.is_echo=0), ",
+                 COALESCE((SELECT correlated FROM live_reports r WHERE r.meeting_id=m.id),0), \
+                 (SELECT COUNT(*) FROM live_actions a WHERE a.meeting_id=m.id AND a.status='open'), \
+                 (SELECT COUNT(*) FROM live_segments s WHERE s.meeting_id=m.id AND s.is_echo=0), ",
             );
             let mut args: Vec<rusqlite::types::Value> = vec![];
             if let Some(q) = &fts {
@@ -134,9 +157,9 @@ impl Db {
                 if f.public_only && fts.is_some() { super::reports::report_notes_rev_col(c, "reports", "r.")? } else { "NULL".into() };
             if f.public_only && fts.is_some() {
                 sql.push_str(&format!(
-                    "NULL AS snip, (m.id IN (SELECT s.meeting_id FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid \
+                    "NULL AS snip, (m.id IN (SELECT s.meeting_id FROM segments_fts JOIN live_segments s ON s.id = segments_fts.rowid \
                        WHERE segments_fts MATCH ?1 AND s.private = 0) \
-                     OR m.id IN (SELECT r.meeting_id FROM reports_fts JOIN reports r ON r.rowid = reports_fts.rowid \
+                     OR m.id IN (SELECT r.meeting_id FROM reports_fts JOIN live_reports r ON r.rowid = reports_fts.rowid \
                        WHERE reports_fts MATCH ?1 AND ({corr_col} IS NULL OR {corr_col} = {rev})) \
                      OR m.title LIKE '%' || ?2 || '%') AS non_note_match, "
                 ));
@@ -145,17 +168,23 @@ impl Db {
             } else {
                 sql.push_str(&format!("NULL AS snip, 1 AS non_note_match, {} ", super::tags::TAGS_OF_M));
             }
-            sql.push_str("FROM meetings m WHERE 1=1 ");
+            // After the tags, column 18: the fixed columns before it are read by their index.
+            sql.push_str(
+                ", (m.status='done' AND NOT EXISTS (SELECT 1 FROM live_reports r WHERE r.meeting_id=m.id) \
+                   AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.meeting_id=m.id AND (j.type='report' AND j.status IN ('pending','running','error') \
+                     OR j.type='diarize' AND j.status IN ('pending','running')))) ",
+            );
+            sql.push_str("FROM live_meetings m WHERE 1=1 ");
             if f.public_only {
                 sql.push_str("AND m.confidential = 0 ");
             }
             if fts.is_some() {
                 sql.push_str(
-                    "AND (m.id IN (SELECT s.meeting_id FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid \
+                    "AND (m.id IN (SELECT s.meeting_id FROM segments_fts JOIN live_segments s ON s.id = segments_fts.rowid \
                        WHERE segments_fts MATCH ?1 AND s.private = 0) \
-                     OR m.id IN (SELECT r.meeting_id FROM reports_fts JOIN reports r ON r.rowid = reports_fts.rowid \
+                     OR m.id IN (SELECT r.meeting_id FROM reports_fts JOIN live_reports r ON r.rowid = reports_fts.rowid \
                        WHERE reports_fts MATCH ?1) \
-                     OR m.id IN (SELECT n.meeting_id FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid \
+                     OR m.id IN (SELECT n.meeting_id FROM notes_fts JOIN live_notes n ON n.id = notes_fts.rowid \
                        WHERE notes_fts MATCH ?1 AND n.private = 0) \
                      OR m.title LIKE '%' || ?2 || '%') ",
                 );
@@ -171,13 +200,13 @@ impl Db {
             }
             if let Some(cor) = f.correlated {
                 sql.push_str(if cor {
-                    "AND EXISTS (SELECT 1 FROM reports r WHERE r.meeting_id=m.id AND r.correlated=1) "
+                    "AND EXISTS (SELECT 1 FROM live_reports r WHERE r.meeting_id=m.id AND r.correlated=1) "
                 } else {
-                    "AND NOT EXISTS (SELECT 1 FROM reports r WHERE r.meeting_id=m.id AND r.correlated=1) "
+                    "AND NOT EXISTS (SELECT 1 FROM live_reports r WHERE r.meeting_id=m.id AND r.correlated=1) "
                 });
             }
             if f.open_actions == Some(true) {
-                sql.push_str("AND EXISTS (SELECT 1 FROM actions a WHERE a.meeting_id=m.id AND a.status='open') ");
+                sql.push_str("AND EXISTS (SELECT 1 FROM live_actions a WHERE a.meeting_id=m.id AND a.status='open') ");
             }
             if let Some(planned) = f.planned {
                 sql.push_str(if planned { "AND m.status = 'planned' " } else { "AND m.status <> 'planned' " });
@@ -204,6 +233,7 @@ impl Db {
                         open_actions: r.get(13)?,
                         segment_count: r.get(14)?,
                         snippet: r.get(15)?,
+                        summary_missing: b(r.get(18)?),
                         tags: super::tags::split(r.get(17)?),
                     },
                     b(r.get(16)?),
@@ -215,10 +245,10 @@ impl Db {
                 && let Some(q) = &fts
             {
                 let mut note_st = c.prepare(
-                    "SELECT n.text FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid \
+                    "SELECT n.text FROM notes_fts JOIN live_notes n ON n.id = notes_fts.rowid \
                      WHERE notes_fts MATCH ?1 AND n.meeting_id = ?2 AND n.private = 0",
                 )?;
-                let mut rep_st = c.prepare("SELECT markdown FROM reports WHERE meeting_id = ?1")?;
+                let mut rep_st = c.prepare("SELECT markdown FROM live_reports WHERE meeting_id = ?1")?;
                 for (m, non_note_match) in raw {
                     if non_note_match {
                         list.push(m);
@@ -250,10 +280,10 @@ impl Db {
                 list.extend(raw.into_iter().map(|(m, _)| m));
             }
             if let Some(q) = &fts {
-                let mut range = c.prepare("SELECT MIN(id), MAX(id) FROM segments WHERE meeting_id=?1")?;
+                let mut range = c.prepare("SELECT MIN(id), MAX(id) FROM live_segments WHERE meeting_id=?1")?;
                 let mut snip = c.prepare(
                     "SELECT snippet(segments_fts, 0, '', '', '…', 12) FROM segments_fts \
-                     JOIN segments s ON s.id = segments_fts.rowid \
+                     JOIN live_segments s ON s.id = segments_fts.rowid \
                      WHERE segments_fts MATCH ?1 AND segments_fts.rowid BETWEEN ?2 AND ?3 \
                        AND s.meeting_id = ?4 AND s.private = 0 LIMIT 1",
                 )?;
@@ -309,7 +339,7 @@ impl Db {
     pub(crate) fn exportable_meeting_ids(&self) -> Result<Vec<String>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT m.id FROM meetings m JOIN reports r ON r.meeting_id = m.id WHERE m.confidential = 0 ORDER BY unixepoch(m.started_at)",
+                "SELECT m.id FROM live_meetings m JOIN live_reports r ON r.meeting_id = m.id WHERE m.confidential = 0 ORDER BY unixepoch(m.started_at)",
             )?;
             let rows = st.query_map([], |r| r.get(0))?;
             rows.collect()
@@ -320,7 +350,9 @@ impl Db {
         if title.trim().is_empty() {
             anyhow::bail!("le titre est vide");
         }
-        let changed = self.with(|c| c.execute("UPDATE meetings SET title=?2, title_source='user' WHERE id=?1", params![id, title]))?;
+        let changed = self.with(|c| {
+            c.execute("UPDATE meetings SET title=?2, title_source='user' WHERE id=?1 AND deleted_at IS NULL", params![id, title])
+        })?;
         if changed == 0 {
             anyhow::bail!("réunion introuvable");
         }
@@ -373,7 +405,7 @@ impl Db {
     /// Identifiants des N dernières réunions terminées.
     pub(crate) fn recent_meeting_ids(&self, n: i64) -> Result<Vec<String>> {
         self.with(|c| {
-            let mut st = c.prepare("SELECT id FROM meetings ORDER BY unixepoch(started_at) DESC LIMIT ?1")?;
+            let mut st = c.prepare("SELECT id FROM live_meetings ORDER BY unixepoch(started_at) DESC LIMIT ?1")?;
             let rows = st.query_map([n], |r| r.get(0))?;
             rows.collect()
         })
@@ -394,11 +426,13 @@ impl Db {
     pub(crate) fn meeting_context(&self, meeting_id: &str) -> Result<crate::context::MeetingContext> {
         self.with(|c| {
             let (text, template): (String, Option<String>) = c
-                .query_row("SELECT text, template FROM meeting_context WHERE meeting_id=?1", [meeting_id], |r| Ok((r.get(0)?, r.get(1)?)))
+                .query_row("SELECT text, template FROM live_meeting_context WHERE meeting_id=?1", [meeting_id], |r| {
+                    Ok((r.get(0)?, r.get(1)?))
+                })
                 .optional()?
                 .unwrap_or_default();
             let mut st = c.prepare(
-                "SELECT id, meeting_id, name, kind, size, length(text), truncated, added_at FROM context_files \
+                "SELECT id, meeting_id, name, kind, size, length(text), truncated, added_at FROM live_context_files \
                  WHERE meeting_id=?1 ORDER BY id",
             )?;
             let files = st
@@ -445,10 +479,22 @@ impl Db {
         let since = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_hours(24))?.as_second();
         self.with(|c| {
             let mut st = c.prepare(&format!(
-                "SELECT {MEETING_COLS} FROM meetings WHERE status='planned' AND unixepoch(started_at) >= ?1 \
+                "SELECT {MEETING_COLS} FROM live_meetings WHERE status='planned' AND unixepoch(started_at) >= ?1 \
                  ORDER BY unixepoch(started_at)"
             ))?;
             let rows = st.query_map([since], meeting_row)?;
+            rows.collect()
+        })
+    }
+
+    /// Ids of the planned meetings whose notepad holds something (#1173).
+    pub(crate) fn planned_with_notes(&self) -> Result<Vec<String>> {
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT m.id FROM live_meetings m WHERE m.status='planned' \
+                 AND EXISTS (SELECT 1 FROM live_notes n WHERE n.meeting_id = m.id AND trim(COALESCE(n.text, '')) <> '') ORDER BY m.id",
+            )?;
+            let rows = st.query_map([], |r| r.get(0))?;
             rows.collect()
         })
     }
@@ -468,7 +514,7 @@ impl Db {
         let hi = now.timestamp().checked_add(before)?.as_second();
         let list: Vec<Meeting> = self.with(|c| {
             let mut st = c.prepare(&format!(
-                "SELECT {MEETING_COLS} FROM meetings WHERE status='planned' AND unixepoch(started_at) BETWEEN ?1 AND ?2"
+                "SELECT {MEETING_COLS} FROM live_meetings WHERE status='planned' AND unixepoch(started_at) BETWEEN ?1 AND ?2"
             ))?;
             let rows = st.query_map([lo, hi], meeting_row)?;
             rows.collect()
@@ -504,7 +550,7 @@ impl Db {
     pub(crate) fn meeting_series(&self, meeting_id: &str) -> Result<Option<(String, String)>> {
         self.with(|c| {
             c.query_row(
-                "SELECT event_series, COALESCE(event_title, '') FROM meeting_context WHERE meeting_id=?1 AND event_series IS NOT NULL",
+                "SELECT event_series, COALESCE(event_title, '') FROM live_meeting_context WHERE meeting_id=?1 AND event_series IS NOT NULL",
                 [meeting_id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -516,7 +562,7 @@ impl Db {
     pub(crate) fn meeting_for_event(&self, event_id: &str) -> Result<Option<String>> {
         self.with(|c| {
             c.query_row(
-                "SELECT x.meeting_id FROM meeting_context x JOIN meetings m ON m.id = x.meeting_id WHERE x.event_id=?1 \
+                "SELECT x.meeting_id FROM live_meeting_context x JOIN live_meetings m ON m.id = x.meeting_id WHERE x.event_id=?1 \
                  ORDER BY unixepoch(m.started_at) DESC LIMIT 1",
                 [event_id],
                 |r| r.get(0),
@@ -527,7 +573,7 @@ impl Db {
 
     pub(crate) fn participants(&self, meeting_id: &str) -> Result<Vec<crate::planning::Participant>> {
         self.with(|c| {
-            let mut st = c.prepare("SELECT name, email, source FROM meeting_participants WHERE meeting_id=?1 ORDER BY id")?;
+            let mut st = c.prepare("SELECT name, email, source FROM live_meeting_participants WHERE meeting_id=?1 ORDER BY id")?;
             let rows =
                 st.query_map([meeting_id], |r| Ok(crate::planning::Participant { name: r.get(0)?, email: r.get(1)?, source: r.get(2)? }))?;
             rows.collect()
@@ -565,7 +611,9 @@ impl Db {
 
     pub(crate) fn context_updated_at(&self, meeting_id: &str) -> Result<Option<String>> {
         self.with(|c| {
-            Ok(c.query_row("SELECT updated_at FROM meeting_context WHERE meeting_id=?1", [meeting_id], |r| r.get(0)).optional()?.flatten())
+            Ok(c.query_row("SELECT updated_at FROM live_meeting_context WHERE meeting_id=?1", [meeting_id], |r| r.get(0))
+                .optional()?
+                .flatten())
         })
     }
 
@@ -578,7 +626,7 @@ impl Db {
         }
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT m.title, mc.template FROM meetings m JOIN meeting_context mc ON mc.meeting_id = m.id \
+                "SELECT m.title, mc.template FROM live_meetings m JOIN live_meeting_context mc ON mc.meeting_id = m.id \
                  WHERE mc.template IS NOT NULL AND mc.template <> '' AND m.id <> ?1 AND m.title IS NOT NULL \
                  AND COALESCE(m.title_source, '') IN ('user', 'calendar', 'call_window') \
                  ORDER BY unixepoch(m.started_at) DESC LIMIT 500",
@@ -614,8 +662,9 @@ impl Db {
     /// Supprime un document ; renvoie l'identifiant de sa réunion.
     pub(crate) fn delete_context_file(&self, id: i64) -> Result<Option<String>> {
         self.with(|c| {
-            let mid: Option<String> = c.query_row("SELECT meeting_id FROM context_files WHERE id=?1", [id], |r| r.get(0)).optional()?;
-            c.execute("DELETE FROM context_files WHERE id=?1", [id])?;
+            let mid: Option<String> =
+                c.query_row("SELECT meeting_id FROM live_context_files WHERE id=?1", [id], |r| r.get(0)).optional()?;
+            c.execute("DELETE FROM context_files WHERE id=?1 AND EXISTS (SELECT 1 FROM live_context_files WHERE id=?1)", [id])?;
             Ok(mid)
         })
     }
@@ -623,9 +672,73 @@ impl Db {
     /// Texte des documents d'une réunion : (nom, texte, tronqué).
     pub(crate) fn context_texts(&self, meeting_id: &str) -> Result<Vec<(String, String, bool)>> {
         self.with(|c| {
-            let mut st = c.prepare("SELECT name, text, truncated FROM context_files WHERE meeting_id=?1 ORDER BY id")?;
+            let mut st = c.prepare("SELECT name, text, truncated FROM live_context_files WHERE meeting_id=?1 ORDER BY id")?;
             let rows = st.query_map([meeting_id], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)))?;
             rows.collect()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Db;
+    use crate::model::{JobKind, Meeting, MeetingFilter};
+    use serde_json::json;
+
+    fn add(db: &Db, id: &str, status: &str, confidential: bool) {
+        db.insert_meeting(&Meeting {
+            id: id.into(),
+            title: Some("Point Nova".into()),
+            title_source: None,
+            started_at: "2026-11-24T10:00:00+01:00".into(),
+            ended_at: None,
+            status: status.into(),
+            confidential,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: None,
+            project_id: None,
+        })
+        .unwrap();
+    }
+
+    /// `summary_missing` (#1292): an ended meeting with no summary, none on its way and none that
+    /// failed. Absent from the JSON when false.
+    #[test]
+    fn summary_missing_only_when_a_summary_can_still_be_asked_for() {
+        let db = Db::open_in_memory().unwrap();
+        for id in ["none", "written", "queued", "diarizing", "cancelled", "trashed"] {
+            add(&db, id, "done", false);
+        }
+        // A confidential meeting whose summary by the local AI failed is `done`, not `error`.
+        add(&db, "failed", "done", true);
+        for (id, status) in [("error", "error"), ("planned", "planned"), ("live", "live"), ("ended", "ended")] {
+            add(&db, id, status, false);
+        }
+        db.save_report("written", "# Point Nova", None, None, false).unwrap();
+        db.enqueue_job(JobKind::Report, Some("queued"), &json!({})).unwrap();
+        db.enqueue_job(JobKind::Diarize, Some("diarizing"), &json!({})).unwrap();
+        for (id, status) in [("failed", "error"), ("cancelled", "cancelled")] {
+            let job = db.enqueue_job(JobKind::Report, Some(id), &json!({})).unwrap();
+            db.with(|c| c.execute("UPDATE jobs SET status=?1 WHERE id=?2", rusqlite::params![status, job])).unwrap();
+        }
+        // Nothing runs here: no job in flight to stop.
+        let _ = db.trash_meetings(&["trashed".to_string()]).unwrap();
+
+        let list = db.list_meetings(&MeetingFilter::default()).unwrap();
+        let mut missing: Vec<&str> = list.iter().filter(|m| m.summary_missing).map(|m| m.meeting.id.as_str()).collect();
+        missing.sort_unstable();
+        assert_eq!(missing, ["cancelled", "none"]);
+        assert!(!list.iter().any(|m| m.meeting.id == "trashed"));
+        for m in &list {
+            let json = serde_json::to_value(m).unwrap();
+            assert_eq!(
+                json.get("summary_missing"),
+                m.summary_missing.then_some(serde_json::Value::Bool(true)).as_ref(),
+                "{}",
+                m.meeting.id
+            );
+        }
     }
 }

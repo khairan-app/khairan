@@ -10,6 +10,17 @@ pub(crate) fn list_meetings(st: State<'_, AppState>, filter: Option<MeetingFilte
     st.core.db().list_meetings(&filter.unwrap_or_default()).map_err(er)
 }
 
+/// The notes taken in meetings, for the « Notes » list (#1297).
+#[tauri::command(async)]
+pub(crate) fn list_meeting_notes(
+    st: State<'_, AppState>,
+    filter: Option<MemoFilter>,
+    after: Option<MeetingNoteCursor>,
+    limit: Option<i64>,
+) -> R<MeetingNotesPage> {
+    st.core.list_meeting_notes(&filter.unwrap_or_default(), after, limit).map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn get_meeting(st: State<'_, AppState>, id: String) -> R<MeetingDetail> {
     st.core.meeting_detail(&id).map_err(er)?.ok_or_else(|| e("réunion introuvable"))
@@ -135,6 +146,69 @@ pub(crate) fn delete_meeting(window: tauri::WebviewWindow, st: State<'_, AppStat
     st.core.delete_meeting(&id).map_err(er)
 }
 
+/// Moves a meeting to the 30-day trash (#1258).
+#[tauri::command]
+pub(crate) async fn trash_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<MeetingDeletion> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.trash_meeting(&id)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// Several meetings to the trash at once, in one transaction.
+#[tauri::command]
+pub(crate) async fn trash_meetings(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    ids: Vec<String>,
+) -> R<khairan_core::core::BulkOutcome<String>> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.trash_meetings(&ids)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// The meetings' trash, most recently deleted first.
+#[tauri::command(async)]
+pub(crate) fn list_trashed_meetings(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+) -> R<MeetingTrashPage> {
+    main_window_only(&window)?;
+    st.core.list_trashed_meetings(limit, offset).map_err(er)
+}
+
+/// Restores a meeting from the trash.
+#[tauri::command(async)]
+pub(crate) fn restore_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<Meeting> {
+    main_window_only(&window)?;
+    st.core.restore_meeting(&id).map_err(er)
+}
+
+/// Restores several meetings at once.
+#[tauri::command]
+pub(crate) async fn restore_meetings(window: tauri::WebviewWindow, st: State<'_, AppState>, ids: Vec<String>) -> R<MeetingsRestoration> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.restore_meetings(&ids)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// Deletes a meeting of the trash for good.
+#[tauri::command]
+pub(crate) async fn permanently_delete_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<()> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.permanently_delete_meeting(&id)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
+/// Deletes every meeting of the trash for good.
+#[tauri::command]
+pub(crate) async fn empty_meeting_trash(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<usize> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.empty_meeting_trash()).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
 /// What deleting these meetings would delete and leave out; nothing is deleted.
 #[tauri::command]
 pub(crate) async fn preview_delete_meetings(
@@ -171,16 +245,34 @@ pub(crate) fn rename_speaker(
     st.core.db().rename_speaker(&meeting_id, &label, &display_name).map_err(er)
 }
 
-/// The island's quick-add line (macOS) adds to the live meeting only.
+/// The island's quick-add line (macOS) adds to the live meeting only. `before`: a line of a planned
+/// meeting's notepad, see [`khairan_core::Core::add_note_before`].
 #[tauri::command(async)]
-pub(crate) fn add_note(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String, text: String) -> R<Note> {
+pub(crate) fn add_note(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    meeting_id: String,
+    text: String,
+    before: Option<i64>,
+) -> R<Note> {
     if window.label() != "main" {
         let live = st.core.db().live_meeting().map_err(er)?.map(|m| m.id);
         if live.as_deref() != Some(meeting_id.as_str()) {
             return Err(e("commande réservée à la fenêtre principale de Khairan"));
         }
     }
-    st.core.add_note(&meeting_id, &text).map_err(er)
+    match before {
+        Some(next) => st.core.add_note_before(&meeting_id, &text, next),
+        None => st.core.add_note(&meeting_id, &text),
+    }
+    .map_err(er)
+}
+
+/// « Associer à une réunion prévue… » (#1173).
+#[tauri::command(async)]
+pub(crate) fn attach_memo_to_meeting(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, meeting_id: String) -> R<Note> {
+    main_window_only(&window)?;
+    st.core.attach_memo_to_meeting(id, &meeting_id).map_err(er)
 }
 
 /// "Mark this moment": from the main window (Live screen) or the island, always the meeting being
@@ -213,6 +305,29 @@ pub(crate) fn restore_note(
 ) -> R<Note> {
     main_window_only(&window)?;
     st.core.restore_note(&RestoredNote { meeting_id, text, ts, at_s, kind, private, source }).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn set_point_state(window: tauri::WebviewWindow, st: State<'_, AppState>, note_id: i64, state: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.set_point_state(note_id, &state).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn carry_points(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    meeting_id: String,
+    target_id: String,
+) -> R<Vec<CarriedPoint>> {
+    main_window_only(&window)?;
+    st.core.carry_points(&meeting_id, &target_id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn undo_carry_points(window: tauri::WebviewWindow, st: State<'_, AppState>, carried: Vec<CarriedPoint>) -> R<()> {
+    main_window_only(&window)?;
+    st.core.undo_carry_points(&carried).map_err(er)
 }
 
 #[tauri::command(async)]
@@ -359,8 +474,69 @@ pub(crate) async fn retry_with_agent(window: tauri::WebviewWindow, st: State<'_,
 }
 
 #[tauri::command(async)]
-pub(crate) fn export_meeting(st: State<'_, AppState>, id: String, format: Option<String>) -> R<String> {
-    st.core.export_meeting_as(&id, format.as_deref().unwrap_or("markdown")).map_err(er)
+pub(crate) fn export_meeting(st: State<'_, AppState>, id: String, format: Option<String>, language: Option<String>) -> R<String> {
+    st.core.export_meeting_in(&id, format.as_deref().unwrap_or("markdown"), language.as_deref()).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn transcript_translation_plan(st: State<'_, AppState>, meeting_id: String, language: String) -> R<TranscriptTranslationPlan> {
+    st.core.transcript_translation_plan(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn translate_transcript(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String, language: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.translate_transcript(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn transcript_translation(st: State<'_, AppState>, meeting_id: String, language: String) -> R<Vec<TranslatedSentence>> {
+    st.core.transcript_translation(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn cancel_transcript_translation(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.cancel_transcript_translation(&meeting_id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn delete_transcript_translation(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    meeting_id: String,
+    language: String,
+) -> R<()> {
+    main_window_only(&window)?;
+    st.core.delete_transcript_translation(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn translate_report(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String, language: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.translate_report(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn report_translation(st: State<'_, AppState>, meeting_id: String, language: String) -> R<String> {
+    st.core.report_translation(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn cancel_report_translation(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.cancel_report_translation(&meeting_id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn delete_report_translation(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    meeting_id: String,
+    language: String,
+) -> R<()> {
+    main_window_only(&window)?;
+    st.core.delete_report_translation(&meeting_id, &language).map_err(er)
 }
 
 /// Fenêtre « Enregistrer sous… » puis écriture de l'export ; chemin choisi, ou null si annulé.
@@ -371,10 +547,11 @@ pub(crate) async fn save_export(
     st: State<'_, AppState>,
     id: String,
     format: String,
+    language: Option<String>,
 ) -> R<Option<String>> {
     main_window_only(&window)?;
     use tauri_plugin_dialog::DialogExt;
-    let name = st.core.export_file_name(&id, &format).map_err(er)?;
+    let name = st.core.export_file_name_in(&id, &format, language.as_deref()).map_err(er)?;
     let ext = khairan_core::export::extension(&format).map_err(er)?;
     let (tx, rx) = tokio::sync::oneshot::channel();
     let title = khairan_core::i18n::tr(st.core.settings().lang(), "Enregistrer l'export", "Save export");
@@ -388,7 +565,7 @@ pub(crate) async fn save_export(
         let _ = tx.send(f);
     });
     let Some(path) = rx.await.map_err(e)?.and_then(|p| p.into_path().ok()) else { return Ok(None) };
-    st.core.write_export(&id, &format, &path).map_err(er)?;
+    st.core.write_export_in(&id, &format, language.as_deref(), &path).map_err(er)?;
     Ok(Some(path.display().to_string()))
 }
 
@@ -722,6 +899,37 @@ pub(crate) fn set_action_status(window: tauri::WebviewWindow, st: State<'_, AppS
         return Err(e("statut inconnu"));
     }
     st.core.db().set_action_status(id, &status).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn update_action(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    text: Option<String>,
+    owner: Option<String>,
+    due: Option<String>,
+) -> R<()> {
+    main_window_only(&window)?;
+    st.core.update_action(id, text.as_deref(), owner.as_deref(), due.as_deref()).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn update_decision(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, text: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.update_decision(id, &text).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn remove_action(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.remove_action(id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn restore_action(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.restore_action(id).map_err(er)
 }
 
 #[tauri::command(async)]

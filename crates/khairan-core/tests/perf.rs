@@ -1,11 +1,33 @@
 //! Critère de performance (PLAN §2) : recherche plein texte sur 500 réunions < 200 ms.
-//! Lancement : `cargo test -p khairan-core --release --test perf -- --ignored --nocapture`.
+//! Lancement : `cargo test -p khairan-core --release --test perf -- --ignored --nocapture --test-threads=1`
+//! (one at a time: side by side, the tests time each other's work and disk writes too).
 #![cfg(test)]
 
 use khairan_core::db::Db;
 use khairan_core::db::NewSegment;
-use khairan_core::model::{Meeting, MeetingFilter};
+use khairan_core::model::{Meeting, MeetingFilter, NewAction};
 use std::time::Instant;
+
+/// Set in the child process started by [`run_in_child`].
+const CHILD_MARKER: &str = "KHAIRAN_PERF_CHILD";
+
+/// Attached files are stored in the data folder, whatever database the core was given: a test that
+/// makes some reruns itself, alone, with a data folder of its own, never the user's. Returns `true`
+/// in the parent, which must then return.
+fn run_in_child(test: &str) -> bool {
+    if std::env::var_os(CHILD_MARKER).is_some() {
+        return false;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([test, "--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        .env(CHILD_MARKER, "1")
+        .env("KHAIRAN_HOME", home.path())
+        .status()
+        .unwrap();
+    assert!(status.success(), "{test} failed in its child process ({status})");
+    true
+}
 
 /// 500 meetings of 300 sentences and a summary each. Returns each meeting's id and the ids of its
 /// first two sentences.
@@ -83,6 +105,31 @@ fn fill_500_meetings(db: &Db) -> Vec<(String, [i64; 2])> {
     meetings
 }
 
+/// Like [`best_of`], for a write: `prepare` (not timed) gives it something to write again, and the
+/// runs stop at the first one within the budget. A shared CI machine can stall one run (#1342).
+fn best_within(what: &str, budget_ms: u128, runs: usize, mut prepare: impl FnMut(usize), mut f: impl FnMut()) {
+    let mut best = std::time::Duration::MAX;
+    for run in 0..runs {
+        prepare(run);
+        let t = Instant::now();
+        f();
+        let d = t.elapsed();
+        report(format_args!("{what}: {d:?} (budget {budget_ms} ms, run {} of {runs} at most)", run + 1));
+        best = best.min(d);
+        if best.as_millis() < budget_ms {
+            return;
+        }
+    }
+    panic!("{what} too slow: best {best:?} of {runs} runs, budget {budget_ms} ms");
+}
+
+/// Prints a figure even when the test passes (libtest captures `eprintln!`, not the handle), so
+/// that a CI log shows how close it ran to its limit.
+fn report(line: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    let _ = writeln!(std::io::stderr(), "{line}");
+}
+
 #[test]
 #[ignore]
 fn recherche_sur_500_reunions() {
@@ -124,6 +171,44 @@ fn saving_a_note_with_2000_references() {
         eprintln!("mise à jour d'une note de {} Ko, 2 000 références : {d:?}", body.len() / 1000);
         assert!(d.as_millis() < 200, "enregistrement trop lent : {d:?}");
     }
+}
+
+/// #1097: the boxes' statuses come with the references' one lookup, not one query each.
+#[test]
+fn exporting_a_note_with_500_action_boxes() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let db = core.db();
+    db.insert_meeting(&Meeting {
+        id: "m1".into(),
+        title: Some("Point Cygne".into()),
+        title_source: None,
+        started_at: "2026-03-12T10:00:00+01:00".into(),
+        ended_at: None,
+        status: "done".into(),
+        confidential: false,
+        agent_provider: None,
+        agent_session_id: None,
+        correlation: None,
+        call_app: None,
+        project_id: None,
+    })
+    .unwrap();
+    let new: Vec<NewAction> = (0..500).map(|i| NewAction { text: format!("Action {i}"), ..Default::default() }).collect();
+    db.replace_decisions_actions("m1", &[], &new).unwrap();
+    let actions = db.actions("m1").unwrap();
+    for a in &actions {
+        db.set_action_status(a.id, "done").unwrap();
+    }
+    let body: String = actions.iter().map(|a| format!("- [ ] [Action](steno:action/m1/{})\n", a.id)).collect();
+    let memo = core.create_memo(MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    let t = Instant::now();
+    let md = core.export_memo(memo.id).unwrap();
+    let d = t.elapsed();
+    eprintln!("export of a note with 500 action boxes: {d:?}");
+    assert_eq!(md.matches("- [x] Action").count(), 500);
+    assert!(d.as_millis() < 200, "export too slow: {d:?}");
 }
 
 #[test]
@@ -434,6 +519,35 @@ fn ten_thousand_notes_stay_fast() {
     let trash = best_of("list_trashed_memos limit 50 of 2,000", 10, 3, || core.list_trashed_memos(Some(50), None).unwrap());
     assert!(trash.total >= 2000);
     assert_eq!(trash.memos.len(), 50);
+    // 1,000 notes of the day (#1178), the latest changed of those left, so that the list's sort
+    // index walks past all of them before its first row. A day each, written here directly.
+    let raw = rusqlite::Connection::open(dir.path().join("perf.db")).unwrap();
+    let days = raw.execute("UPDATE memos SET day = date('2030-01-01', '-' || (8000 - id) || ' days') WHERE id > 7000 AND id <= 8000", []);
+    assert_eq!(days.unwrap(), 1000);
+    drop(raw);
+    for (label, sort) in [("updated", MemoSort::Updated), ("created", MemoSort::Created), ("title", MemoSort::Title)] {
+        let filter = MemoFilter { sort: Some(sort), pins_first: true, group_day_notes: true, limit: Some(50), ..Default::default() };
+        let page = best_of(&format!("list_memo_summaries limit 50, 1,000 notes of the day apart, sort={label}"), 15, 3, || {
+            core.list_memo_summaries(&filter).unwrap()
+        });
+        assert_eq!(page.memos.len(), 50);
+        assert!(page.memos.iter().all(|m| m.day.is_none()));
+    }
+    let grouped = MemoFilter { pins_first: true, ..Default::default() };
+    for limit in [5, 31] {
+        let page =
+            best_of(&format!("list_day_notes limit {limit} of 1,000"), 10, 3, || core.list_day_notes(&grouped, None, Some(limit)).unwrap());
+        assert_eq!((page.total, page.memos.len()), (1000, usize::try_from(limit).unwrap()));
+    }
+    let old = best_of("list_day_notes, an older page", 10, 3, || core.list_day_notes(&grouped, Some("2028-01-01"), Some(31)).unwrap());
+    assert_eq!(old.memos.len(), 31);
+    for &p in &fx.projects {
+        let filter = MemoFilter { project_id: Some(p), pins_first: true, ..Default::default() };
+        let page = best_of("list_day_notes limit 5, one project", 10, 3, || core.list_day_notes(&filter, None, Some(5)).unwrap());
+        assert_eq!(page.memos.len(), 5);
+    }
+    let around = best_of("day_note_around", 5, 3, || core.day_note_around(7500).unwrap().unwrap());
+    assert!(around.previous.is_some() && around.next.is_some());
 }
 
 #[test]
@@ -757,6 +871,59 @@ fn fifty_thousand_notes_stay_fast() {
         id -= 1;
         core.update_memo(id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap()
     });
+    note_boxes_of_fifty_thousand_notes(&core, &path);
+}
+
+/// The checkboxes of notes (#1324) among the same 50,000 notes, with one note of 4 MiB and one of
+/// 20,000 boxes, written straight into the database (the core refuses a note over 1 MiB).
+fn note_boxes_of_fifty_thousand_notes(core: &khairan_core::core::Core, path: &std::path::Path) {
+    use khairan_core::model::{NoteBoxFilter, NoteBoxStatus};
+    let c = rusqlite::Connection::open(path).unwrap();
+    let insert = |title: &str, body: &str| {
+        c.execute("INSERT INTO memos (title, created_at, updated_at) VALUES (?1, '2020-01-05T09:00:00Z', '2020-01-05T09:00:00Z')", [title])
+            .unwrap();
+        c.execute(
+            "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1, ?2, '')",
+            rusqlite::params![c.last_insert_rowid(), body],
+        )
+        .unwrap();
+    };
+    let mut rng = Rng(5);
+    let mut huge = String::new();
+    for n in 0..40 {
+        huge.push_str(&format!("- [ ] point {n}\n"));
+        let size = huge.len() + 100_000;
+        pad_with_words(&mut huge, size, &mut rng);
+        huge.push('\n');
+    }
+    insert("Très grand cahier", &huge);
+    insert("Liste", &(0..20_000).map(|n| format!("- [ ] case **{n}** à faire\n")).collect::<String>());
+
+    let open = NoteBoxFilter { status: Some(NoteBoxStatus::Open), ..Default::default() };
+    let first_page = |what: &str, filter: &NoteBoxFilter| best_of(what, 150, 3, || core.list_note_boxes(filter).unwrap());
+    // The two only notes with boxes are the oldest: every body is walked, confidential ones too.
+    let page = first_page("note boxes, two old notes among 50,000, to do", &open);
+    assert_eq!(page.notes.len(), 2);
+    assert!(!page.confidential_left_out);
+    first_page("note boxes, two old notes among 50,000, all", &NoteBoxFilter::default());
+    // The same two notes on the first page.
+    c.execute("UPDATE memos SET updated_at='2030-01-05T09:00:00Z' WHERE updated_at='2020-01-05T09:00:00Z'", []).unwrap();
+    first_page("note boxes, two recent notes among 50,000, to do", &open);
+    // One public note in ten holds boxes: a full page of notes.
+    c.execute("UPDATE memo_bodies SET body = body || char(10) || '- [ ] à faire' WHERE memo_id <= 45000 AND memo_id % 10 = 0", []).unwrap();
+    let page = first_page("note boxes, one note in ten, first page", &open);
+    assert_eq!(page.notes.len(), 20);
+    let next = NoteBoxFilter { after: page.next.clone(), ..open.clone() };
+    assert!(page.next.is_some());
+    first_page("note boxes, one note in ten, next page", &next);
+    let (id, revision) = (page.notes[0].id, page.notes[0].revision);
+    let mut done = false;
+    let mut revision = revision;
+    best_of("tick a box of the note of 4 MiB or of 20,000 boxes", 1_000, 2, || {
+        done = !done;
+        let line = &page.notes[0].boxes[0];
+        revision = core.tick_note_box(id, revision, line.line, &line.text, done, None).unwrap().revision;
+    });
 }
 
 /// Note folders (#1221) with 50,000 notes and about 500,000 references: the tree with its counts,
@@ -994,4 +1161,609 @@ fn five_thousand_notes_imported_into_a_deep_folder() {
     // Folders made below a deep one cost a walk up of its parents each (510 of them): never more
     // than a fraction of the import itself.
     assert!(deep.as_millis() < root.as_millis() * 3 / 2 + 200, "into a deep folder {deep:?}, into a root {root:?}");
+}
+
+// ------------------------------------------------------------------ Linked note folders (#1245)
+
+/// A project of 10,000 notes in 100 folders linked to a folder on disk: while Khairan runs, the
+/// folder is polled every 5 s for the changes made there. A poll that finds nothing changed reads
+/// only names and stats (no file opened): under 150 ms, so polling stays under 3 % of one core. An
+/// edit is then applied by one pass over that file alone.
+#[test]
+#[ignore]
+fn polling_ten_thousand_linked_files() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let folders: Vec<i64> = (0..100).map(|f| core.create_memo_folder(&format!("Classeur {f}"), None, Some(cygne)).unwrap().id).collect();
+    let t = Instant::now();
+    for n in 0..10_000usize {
+        let body = format!("Point {n} sur la {}.\n", NOTE_WORDS[n % NOTE_WORDS.len()]);
+        let input = MemoInput { title: Some(format!("Note {n}")), body: Some(body), project_id: Some(Some(cygne)), ..Default::default() };
+        let id = core.create_memo(input).unwrap().id;
+        core.move_memo(id, Some(folders[n / 100]), Some(cygne)).unwrap();
+    }
+    eprintln!("fill: {:?} (10,000 notes in 100 folders)", t.elapsed());
+    let vault = std::fs::canonicalize(dir.path()).unwrap().join("Coffre");
+    std::fs::create_dir_all(&vault).unwrap();
+    let link = core.link_memo_folder(vault.to_str().unwrap(), Some(cygne), None).unwrap();
+    let t = Instant::now();
+    core.sync_memo_folder_now(link.id).unwrap();
+    eprintln!("first pass: {:?} (10,000 files written)", t.elapsed());
+    assert_eq!(core.list_memo_sync_links().unwrap()[0].files, 10_000);
+
+    // The first poll after a pass reads once what the link's rows hold of its files.
+    timed("first poll of 10,000 linked files (index read from the database)", 500, || assert_eq!(core.poll_memo_sync_now(), 0));
+    best_of("poll of 10,000 linked files, nothing changed", 150, 5, || assert_eq!(core.poll_memo_sync_now(), 0));
+
+    // An edit, old enough to have settled by the next poll: one pass over that file.
+    let edited = vault.join("Classeur 42").join("Note 4242.md");
+    let text = std::fs::read_to_string(&edited).unwrap().replace("Point 4242", "Point 4242, revu dans l'éditeur");
+    std::fs::write(&edited, text).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    timed("poll of 10,000 linked files, one edit applied", 1_500, || assert_eq!(core.poll_memo_sync_now(), 1));
+    // The sync's own writes are not changes made on disk.
+    best_of("poll of 10,000 linked files after the edit", 500, 2, || assert_eq!(core.poll_memo_sync_now(), 0));
+}
+
+/// A folder of 10,000 Markdown files of about 4 KB in 50 sub-folders, written by another tool
+/// (no `khairan_id`; a third with an Obsidian front matter), linked to project « Cygne »:
+/// - linking it imports every file and writes each one's id back into it: about 5.5 s on an
+///   M-series Mac (it took 79 s when each id written back was flushed to the drive on its own,
+///   `F_FULLFSYNC`, about 5 ms each; now one flush per batch of 500);
+/// - then a full pass with nothing changed, an idle poll, an edit made on disk, a save made in
+///   Khairan (only that note's file rewritten), and the notes budgets (#1111) with the link there.
+#[test]
+#[ignore]
+fn ten_thousand_linked_files_stay_fast() {
+    if run_in_child("ten_thousand_linked_files_stay_fast") {
+        return;
+    }
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    use khairan_core::model::MemoFilter;
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let vault = std::fs::canonicalize(dir.path()).unwrap().join("Coffre");
+    let mut rng = Rng(23);
+    let t = Instant::now();
+    for n in 0..10_000usize {
+        let sub = vault.join(format!("Carnet {}", n % 50));
+        std::fs::create_dir_all(&sub).unwrap();
+        let mut text = if n % 3 == 0 { format!("---\ntags: [recette, lot-{}]\naliases: [Point {n}]\n---\n", n % 7) } else { String::new() };
+        text.push_str(&format!("Point {n} sur la {}\n", NOTE_WORDS[rng.below(NOTE_WORDS.len())]));
+        // Half of the notes name two others, one of them always the same.
+        if n % 2 == 0 {
+            text.push_str(&format!("Voir [[Note {}]] et [[Carnet 1/Note 1|la première]].\n", (n + 501) % 10_000));
+        }
+        // One in five shows an image of its own, by its name alone (Obsidian) or by its path.
+        if n % 5 == 0 {
+            let image = [b"\x89PNG\r\n\x1a\n".as_slice(), format!("plan {n}").repeat(2_000).as_bytes()].concat();
+            std::fs::create_dir_all(vault.join("Images")).unwrap();
+            std::fs::write(vault.join("Images").join(format!("plan {n}.png")), image).unwrap();
+            text.push_str(&if n % 10 == 0 { format!("![[plan {n}.png]]\n") } else { format!("![Le plan](../Images/plan%20{n}.png)\n") });
+        }
+        pad_with_words(&mut text, 4_000, &mut rng);
+        std::fs::write(sub.join(format!("Note {n}.md")), text).unwrap();
+    }
+    eprintln!("fill: {:?} (10,000 files of 4 KB in 50 folders, 2,000 images)", t.elapsed());
+
+    let link = core.link_memo_folder(vault.to_str().unwrap(), Some(cygne), None).unwrap();
+    // About 5.5 s alone, up to about 15 s when run beside the other perf tests: 30 s still fails
+    // the 79 s of one flush per file.
+    timed("linking a folder of 10,000 files (imported, ids written back)", 30_000, || core.sync_memo_folder_now(link.id).unwrap());
+    assert_eq!(core.list_memo_sync_links().unwrap()[0].files, 10_000);
+    for n in [0, 4_241, 9_999] {
+        let text = std::fs::read_to_string(vault.join(format!("Carnet {}", n % 50)).join(format!("Note {n}.md"))).unwrap();
+        assert!(text.starts_with("---\nkhairan_id: "), "Note {n}: {}", &text[..80]);
+        assert_eq!(text.contains("aliases: [Point"), n % 3 == 0, "Note {n}: the other tool's keys are kept");
+    }
+
+    // The images, 200 a pass, a note saved meanwhile being written between two of them. About 7 ms
+    // each on macOS, nearly all of it the flush of the stored copy to the drive.
+    timed("the other images of 10,000 linked files, taken by the next polls", 60_000, || while core.poll_memo_sync_now() > 0 {});
+    assert_eq!(core.memo_files_usage().unwrap().files, 2_000);
+
+    best_of("full pass of 10,000 linked files, nothing changed", 300, 3, || core.sync_memo_folder_now(link.id).unwrap());
+    timed("first poll of 10,000 linked files (index read from the database)", 500, || assert_eq!(core.poll_memo_sync_now(), 0));
+    best_of("poll of 10,000 linked files, nothing changed", 150, 3, || assert_eq!(core.poll_memo_sync_now(), 0));
+
+    // An edit made on disk, old enough to have settled by the next poll: one pass over that file.
+    let edited = vault.join("Carnet 42").join("Note 4242.md");
+    let text = std::fs::read_to_string(&edited).unwrap().replace("Point 4242 ", "Point 4242 revu dans l'éditeur ");
+    std::fs::write(&edited, text).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    timed("poll of 10,000 linked files, one edit applied", 1_500, || assert_eq!(core.poll_memo_sync_now(), 1));
+    let note_titled = |title: &str| -> i64 {
+        let found = core.list_memo_summaries(&MemoFilter { query: Some(title.into()), ranked: true, ..Default::default() }).unwrap();
+        found.memos.iter().find(|m| m.title == title).unwrap().id
+    };
+    let note = note_titled("Note 4242");
+    assert!(core.memo(note).unwrap().body.contains("revu dans l'éditeur"));
+    // An image changed on disk: that file only is read.
+    let shown = note_titled("Note 4245");
+    let had = core.list_memo_files(shown).unwrap();
+    assert_eq!((had.len(), had[0].embeds.len()), (1, 1));
+    std::fs::write(vault.join("Images/plan 4245.png"), b"\x89PNG\r\n\x1a\nautre").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1_100));
+    timed("poll of 10,000 linked files, one image changed", 1_500, || assert_eq!(core.poll_memo_sync_now(), 1));
+    assert_ne!(core.list_memo_files(shown).unwrap()[0].id, had[0].id);
+
+    // Its wikilinks: what 500 names mean, asked once per note shown, and « Cité dans » of a note
+    // 5,000 others name. The link's paths are read and compared, never a file nor a body.
+    let names: Vec<String> = (0..500).map(|n| format!("Note {}", n * 20)).collect();
+    let meant = best_of("resolve_wikilinks, 500 names among 10,000 linked files", 40, 3, || core.resolve_wikilinks(note, &names).unwrap());
+    assert!(meant.iter().all(Option::is_some));
+    // The `[[` menu, asked while a name is typed: the notes found, and the name each is linked by.
+    let menu = best_of("[[ menu among 10,000 linked files", 100, 3, || {
+        core.find_link_targets_for(Some(note), "note 42", Some(&[khairan_core::model::LinkKind::Note]), None, Some(21)).unwrap()
+    });
+    assert!(menu.len() == 21 && menu.iter().all(|t| t.wikilink.is_some()), "{menu:?}");
+    let first = core.resolve_wikilinks(note, &["Carnet 1/Note 1".into()]).unwrap().remove(0).unwrap();
+    let first = khairan_core::model::LinkRef { kind: first.kind, target: first.target };
+    let page = best_of("« Cité dans » of a note 5,000 linked files name", 100, 3, || core.list_backlinks(&first, None, None).unwrap());
+    assert_eq!((page.total, page.backlinks.len()), (5_000, 20));
+
+    // Renaming that note: its pass finds the 5,000 notes that name it (`memo_sync::renames`), then
+    // the user is asked, and their 5,000 texts are written.
+    let named: i64 = first.target.parse().unwrap();
+    core.update_memo(named, MemoInput { title: Some("Point renommé".into()), ..Default::default() }).unwrap();
+    timed("the pass of a rename, 5,000 notes naming the note", 500, || core.sync_memo_notes_now(link.id, &[named]).unwrap());
+    timed("renamed note settled: the user is asked about 5,000 notes", 500, || core.settle_renames_now());
+    assert_eq!(core.list_memo_sync_links().unwrap()[0].pending_wikilinks.as_ref().map(|p| p.notes), Some(5_000));
+    best_within(
+        "5,000 notes changed to the new name",
+        8_000,
+        3,
+        |run| {
+            // Again: the files are written first, then the note is renamed once more.
+            if run > 0 {
+                core.sync_memo_folder_now(link.id).unwrap();
+                let title = Some(format!("Point renommé {run}"));
+                core.update_memo(named, MemoInput { title, ..Default::default() }).unwrap();
+                core.sync_memo_notes_now(link.id, &[named]).unwrap();
+                core.settle_renames_now();
+                assert_eq!(core.list_memo_sync_links().unwrap()[0].pending_wikilinks.as_ref().map(|p| p.notes), Some(5_000));
+            }
+        },
+        || {
+            core.update_renamed_wikilinks(link.id, true).unwrap();
+        },
+    );
+    let page = core.list_backlinks(&first, None, None).unwrap();
+    assert_eq!(page.total, 5_000, "they still name it");
+    best_of("nothing renamed to settle", 5, 3, || core.settle_renames_now());
+
+    // A save made in Khairan: its pass rewrites that note's file only.
+    let mtimes = || -> Vec<(std::path::PathBuf, std::time::SystemTime)> {
+        let mut out = Vec::new();
+        for d in std::fs::read_dir(&vault).unwrap() {
+            let d = d.unwrap().path();
+            if !d.is_dir() || d.file_name().unwrap().to_str().unwrap().starts_with('.') {
+                continue;
+            }
+            for f in std::fs::read_dir(&d).unwrap() {
+                let f = f.unwrap();
+                out.push((f.path(), f.metadata().unwrap().modified().unwrap()));
+            }
+        }
+        out.sort();
+        out
+    };
+    let saved = note_titled("Note 777");
+    let before = mtimes();
+    // Like every pass, a save's walks the folder (~15 ms here) and reads the link's rows (~8 ms);
+    // the file it rewrites holds the user's text, so it is flushed to the drive before it replaces
+    // the old one (5–15 ms on macOS). About 45 ms here, in the background, 2 s after the last
+    // keystroke, with no connection held while it walks or writes.
+    best_within(
+        "a save's pass: one note written to its file",
+        100,
+        3,
+        |run| {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            let body = format!("{}Retouche {run} dans Khairan.\n", core.memo(saved).unwrap().body);
+            core.update_memo(saved, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+        },
+        || core.sync_memo_notes_now(link.id, &[saved]).unwrap(),
+    );
+    let after = mtimes();
+    assert_eq!(before.len(), after.len());
+    let changed: Vec<_> = before.iter().zip(&after).filter(|(b, a)| b != a).map(|(_, a)| a.0.clone()).collect();
+    assert_eq!(changed, vec![vault.join("Carnet 27").join("Note 777.md")]);
+    assert!(std::fs::read_to_string(&changed[0]).unwrap().contains("dans Khairan."));
+    best_of("poll of 10,000 linked files after the save", 150, 2, || assert_eq!(core.poll_memo_sync_now(), 0));
+
+    // The notes budgets (#1111) hold with the link in place.
+    for (limit, budget) in [(50, 10), (200, 30)] {
+        let page = best_of(&format!("list_memo_summaries limit {limit}, 10,000 linked notes"), budget, 3, || {
+            core.list_memo_summaries(&MemoFilter { limit: Some(limit), ..Default::default() }).unwrap()
+        });
+        assert_eq!(page.memos.len(), usize::try_from(limit).unwrap());
+    }
+    let page = best_of("ranked search « recette budget », 10,000 linked notes", 100, 3, || {
+        core.list_memo_summaries(&MemoFilter { query: Some("recette budget".into()), ranked: true, ..Default::default() }).unwrap()
+    });
+    assert!(!page.memos.is_empty());
+}
+
+/// 1,000 notes written in Khairan, each with a screenshot of the same name, in a linked folder
+/// (#1277): copied there once, then nothing is read again.
+#[test]
+#[ignore]
+fn a_thousand_attachments_copied_to_a_linked_folder_stay_fast() {
+    if run_in_child("a_thousand_attachments_copied_to_a_linked_folder_stay_fast") {
+        return;
+    }
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let cygne = core.create_project("Cygne").unwrap().project.id;
+    let vault = std::fs::canonicalize(dir.path()).unwrap().join("Coffre");
+    std::fs::create_dir_all(&vault).unwrap();
+    let shot = dir.path().join("image.png");
+    let mut last = 0;
+    let t = Instant::now();
+    for n in 0..1_000usize {
+        let title = Some(format!("Capture {n}"));
+        last = core.create_memo(MemoInput { title, project_id: Some(Some(cygne)), ..Default::default() }).unwrap().id;
+        std::fs::write(&shot, [b"\x89PNG\r\n\x1a\n".as_slice(), format!("capture {n}").repeat(2_000).as_bytes()].concat()).unwrap();
+        let file = core.add_memo_file_path(last, shot.to_str().unwrap()).unwrap().id;
+        core.update_memo(last, MemoInput { body: Some(format!("![](steno:file/{file})")), ..Default::default() }).unwrap();
+    }
+    eprintln!("fill: {:?} (1,000 notes with an image of about 20 KB)", t.elapsed());
+    let link = core.link_memo_folder(vault.to_str().unwrap(), Some(cygne), None).unwrap();
+    // About 1 s alone, most of it the copies handed to the drive.
+    timed("1,000 notes and their images written to the folder", 10_000, || core.sync_memo_folder_now(link.id).unwrap());
+    assert_eq!(std::fs::read_dir(vault.join("attachments")).unwrap().count(), 1_000);
+    best_of("full pass of 1,000 notes with an image, nothing changed", 100, 3, || core.sync_memo_folder_now(link.id).unwrap());
+    timed("first poll of 1,000 notes with an image", 100, || assert_eq!(core.poll_memo_sync_now(), 0));
+    best_of("poll of 1,000 notes with an image, nothing changed", 50, 3, || assert_eq!(core.poll_memo_sync_now(), 0));
+    let body = format!("{}\n\nUne retouche.", core.memo(last).unwrap().body);
+    core.update_memo(last, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    timed("a save's pass with 1,000 copies in the folder", 100, || core.sync_memo_notes_now(link.id, &[last]).unwrap());
+}
+
+/// A 500,000-character note typed in for an hour, saved every 5 s, with its history (#1168): a save
+/// that keeps a version is not felt, the others cost what they did, the list never reads a text,
+/// and a full history takes less room than a few copies of the note.
+#[test]
+#[ignore]
+fn a_note_typed_for_an_hour_keeps_its_history() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("perf.db");
+    let core = Core::new(Db::open(&path).unwrap(), CoreOptions::default()).unwrap();
+    // Made-up words, not repeated from a list: repeated ones would compress far better than a text.
+    let mut seed = 11u64;
+    let mut word = || {
+        let mut w = String::new();
+        for _ in 0..2 {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            let r = (seed >> 33) as usize;
+            w.push_str(["ba", "lan", "te", "ri", "no", "quai", "mou", "sel", "vi", "phare", "du", "ché"][r % 12]);
+        }
+        w
+    };
+    let mut body = String::new();
+    while body.len() < 500_000 {
+        for _ in 0..11 {
+            body.push_str(&word());
+            body.push(' ');
+        }
+        body.push('\n');
+    }
+    let id = core.create_memo(MemoInput { title: Some("Journal".into()), body: Some(body.clone()), ..Default::default() }).unwrap().id;
+    // The clock: a second connection moves the note and its versions back by the time gone by.
+    let clock = rusqlite::Connection::open(&path).unwrap();
+    clock.busy_timeout(std::time::Duration::from_secs(5)).unwrap();
+    let pass = |secs: i64| {
+        for (table, col, key) in [("memos", "created_at", "id"), ("memo_versions", "saved_at", "memo_id")] {
+            let sql =
+                format!("UPDATE {table} SET {col} = strftime('%Y-%m-%dT%H:%M:%SZ', unixepoch({col}) - ?2, 'unixepoch') WHERE {key}=?1");
+            clock.execute(&sql, [id, secs]).unwrap();
+        }
+    };
+    let (mut plain, mut keeping) = (Vec::new(), Vec::new());
+    let mut kept = 0;
+    let at = body.len() / 2;
+    let at = (at..).find(|&i| body.is_char_boundary(i)).unwrap();
+    for _ in 0..720 {
+        pass(5);
+        body.insert_str(at, "encore un mot ");
+        let input = MemoInput { body: Some(body.clone()), ..Default::default() };
+        let t = Instant::now();
+        core.update_memo(id, input).unwrap();
+        let took = t.elapsed();
+        let now = core.memo_versions(id).unwrap().len();
+        if now > kept {
+            keeping.push(took);
+        } else {
+            plain.push(took);
+        }
+        kept = now;
+    }
+    plain.sort();
+    keeping.sort();
+    assert_eq!(kept, 6, "one every ten minutes");
+    let (usual, typical, slowest) = (plain[plain.len() / 2], keeping[keeping.len() / 2], keeping[keeping.len() - 1]);
+    report(format_args!(
+        "a save: {usual:?} (median of {}); keeping a version: {typical:?} (median of {kept}), {slowest:?} at most",
+        plain.len()
+    ));
+    // The median: a shared CI machine stalls one of the six for 300 to 450 ms now and then (#1342).
+    assert!(typical.as_millis() < 250, "a save that keeps a version: {typical:?}");
+    // And beside an ordinary save, on the same machine: compressing the replaced text about doubles
+    // it, which a limit in milliseconds wide enough for CI would let triple unnoticed.
+    assert!(typical < usual * 4, "keeping a version: {typical:?}, an ordinary save: {usual:?}");
+
+    for n in 0..60 {
+        body.insert_str(at, &format!("version {n} "));
+        core.update_memo(id, MemoInput { body: Some(body.clone()), ..Default::default() }).unwrap();
+        pass(601);
+    }
+    let size: i64 = clock.query_row("SELECT SUM(length(body)) FROM memo_versions", [], |r| r.get(0)).unwrap();
+    eprintln!("50 versions of a {} KB note: {} KB", body.len() / 1000, size / 1000);
+    assert!(size < 20_000_000, "{size}");
+    let versions = best_of("the list of 50 versions of 500 KB", 5, 3, || core.memo_versions(id).unwrap());
+    assert_eq!(versions.len(), 50);
+    let text = best_of("the text of a version of 500 KB", 50, 3, || core.memo_version(id, versions[49].id).unwrap().body);
+    assert!(text.len() > 500_000);
+}
+
+/// 2,000 lines prepared for one planned meeting, all within a few seconds (a long paste), then lines
+/// typed in the middle and on top (#1173): the worst case, every line above may have to move.
+#[test]
+#[ignore]
+fn a_line_typed_in_the_middle_of_two_thousand_prepared_ones() {
+    use khairan_core::core::{Core, CoreOptions};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let id = core.plan_meeting("Comité Cygne", "2030-01-08T10:00:00+01:00", None).unwrap().id;
+    let ids: Vec<i64> = (0..2_000).map(|n| core.add_note(&id, &format!("- point {n}")).unwrap().id).collect();
+    best_of("line typed in the middle of 2,000 prepared ones", 60, 5, || {
+        core.add_note_before(&id, "- ajout", ids[1_000]).unwrap();
+    });
+    best_of("line typed above 2,000 prepared ones", 60, 5, || {
+        core.add_note_before(&id, "- ajout", ids[0]).unwrap();
+    });
+    let notes = core.db().notes(&id).unwrap();
+    assert_eq!(notes.len(), 2_010);
+    assert_eq!(notes.iter().filter(|n| n.text != "- ajout").map(|n| n.id).collect::<Vec<_>>(), ids);
+}
+
+// ------------------------------------------------------------------ meetings' trash (#1258)
+
+/// Every read goes through the `live_*` views: 10,000 meetings, 2,000 of them in the trash, are
+/// listed, searched and linked to within the budgets, and a bulk move to the trash stays short.
+#[test]
+#[ignore]
+fn ten_thousand_meetings_with_a_trash_stay_fast() {
+    use khairan_core::model::{ActionFilter, LinkKind, NewAction};
+    let dir = tempfile::tempdir().unwrap();
+    let core = khairan_core::core::Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), Default::default()).unwrap();
+    let id = |m: usize| format!("m{m:05}");
+    for m in 0..10_000 {
+        core.db()
+            .insert_meeting(&Meeting {
+                id: id(m),
+                title: Some(format!("Point budget {m}")),
+                title_source: None,
+                started_at: format!("20{:02}-{:02}-{:02}T10:00:00+01:00", 10 + m / 400, 1 + m % 12, 1 + m % 28),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        for s in 0..10 {
+            core.db()
+                .insert_segment(&NewSegment {
+                    meeting_id: id(m),
+                    ts: "2026-03-12T10:01:00+01:00".into(),
+                    t0: Some(f64::from(s)),
+                    t1: Some(f64::from(s) + 1.0),
+                    channel: "them".into(),
+                    speaker: "Eux-1".into(),
+                    text: format!("On relit le budget {m}, ligne {s}."),
+                    private: false,
+                    is_echo: false,
+                })
+                .unwrap();
+        }
+        let actions = [NewAction { owner: None, text: format!("Relire le budget {m}"), due: None }];
+        core.db().replace_decisions_actions(&id(m), &[format!("Valider le budget {m}")], &actions).unwrap();
+    }
+    for first in [0, 1000] {
+        let ids: Vec<String> = (first..first + 1000).map(|m| id(m * 2)).collect();
+        timed("1,000 meetings to the trash", 5000, || core.trash_meetings(&ids).unwrap());
+    }
+    let listed = best_of("list_meetings, newest", 200, 3, || core.db().list_meetings(&MeetingFilter::default()).unwrap());
+    assert!(!listed.is_empty());
+    let filtered = MeetingFilter { query: Some("budget 9999".into()), ..Default::default() };
+    best_of("list_meetings, filtered", 400, 3, || core.db().list_meetings(&filtered).unwrap());
+    best_of("search", 400, 3, || core.db().search("relit budget", 100).unwrap());
+    let kinds = [LinkKind::Meeting, LinkKind::Action, LinkKind::Decision];
+    best_of("[[ « budget »", 400, 3, || core.find_link_targets("budget", Some(&kinds), None, None).unwrap());
+    best_of("list_actions", 400, 3, || core.db().list_actions(&ActionFilter::default()).unwrap());
+    best_of("list_decisions", 400, 3, || core.db().list_decisions(None, None).unwrap());
+    let page = best_of("list_trashed_meetings", 100, 3, || core.list_trashed_meetings(None, None).unwrap());
+    assert_eq!(page.total, 2000);
+    let back: Vec<String> = (0..1000).map(|m| id(m * 2)).collect();
+    timed("1,000 meetings restored", 5000, || core.restore_meetings(&back).unwrap());
+}
+
+/// The note of the day (#1178) at its largest: the home screen's card, and a line added to it.
+#[test]
+#[ignore]
+fn a_note_of_the_day_of_one_mebibyte() {
+    use khairan_core::core::{Core, CoreOptions, MemoInput};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let id = core.add_day_note_line("Première", None).unwrap().id;
+    let mut body = String::new();
+    while body.len() < 1_000_000 {
+        body.push_str("- **09:10** Vérifier le [plan](steno:meeting/m1) des **balises** avant jeudi.\n");
+    }
+    core.update_memo(id, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    best_of("card of a 1 MiB note of the day", 100, 3, || core.day_note().unwrap());
+    let mut line = 0;
+    best_within(
+        "a line added to a 1 MiB note of the day",
+        200,
+        3,
+        |_| {},
+        || {
+            line += 1;
+            core.add_day_note_line(&format!("Ligne {line}"), None).unwrap();
+        },
+    );
+}
+
+/// The notes taken in meetings, as the « Notes » list reads them (#1297): 5,000 meetings with four
+/// lines each, one of them with 3,000 more lines of 2 KB. A page is read on every change to a
+/// notepad or a meeting.
+#[test]
+#[ignore]
+fn notes_of_5000_meetings_stay_fast() {
+    use khairan_core::core::{Core, CoreOptions};
+    use khairan_core::model::{MemoFilter, MemoSort, RestoredNote};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let t = Instant::now();
+    let line = |meeting_id: &str, text: String, minute: usize| {
+        core.restore_note(&RestoredNote {
+            meeting_id: meeting_id.into(),
+            text,
+            ts: format!("2026-03-10T{:02}:{:02}:00+01:00", minute / 60 % 24, minute % 60),
+            at_s: None,
+            kind: "text".into(),
+            source: "user".into(),
+            private: false,
+        })
+        .unwrap();
+    };
+    for m in 0..5_000 {
+        let id = format!("m{m:04}");
+        core.db()
+            .insert_meeting(&Meeting {
+                id: id.clone(),
+                title: Some(format!("Point {m}")),
+                title_source: None,
+                started_at: format!("2026-{:02}-{:02}T10:00:00+01:00", 1 + m % 12, 1 + m % 28),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        for k in 0..4 {
+            line(&id, format!("Ligne {k} de la réunion {m} sur la recette"), m % 1000 + k);
+        }
+    }
+    for k in 0..3_000 {
+        line("m0000", format!("{k} {}", "brindille ".repeat(200)), k);
+    }
+    eprintln!("fill: {:?} (5,000 meetings with notes, one of 3,000 lines of 2 KB)", t.elapsed());
+
+    for sort in [MemoSort::Updated, MemoSort::Created, MemoSort::Title] {
+        let filter = MemoFilter { sort: Some(sort), ..Default::default() };
+        let page = best_of(&format!("list_meeting_notes {sort:?}, first page"), 100, 3, || {
+            core.list_meeting_notes(&filter, None, Some(50)).unwrap()
+        });
+        assert_eq!((page.meetings.len(), page.total), (50, 5_000));
+        let json = serde_json::to_vec(&page).unwrap().len();
+        assert!(json < 50_000, "page of 50: {json} bytes");
+        let next = best_of(&format!("list_meeting_notes {sort:?}, second page"), 100, 3, || {
+            core.list_meeting_notes(&filter, page.next.clone(), Some(50)).unwrap()
+        });
+        assert_eq!(next.meetings.len(), 50);
+    }
+    let filter = MemoFilter { query: Some("recette".into()), ..Default::default() };
+    let found = best_of("list_meeting_notes, a search every meeting matches", 250, 3, || {
+        core.list_meeting_notes(&filter, None, Some(200)).unwrap()
+    });
+    assert_eq!((found.meetings.len(), found.total), (200, 5_000));
+    let filter = MemoFilter { query: Some("ligne réunion recette".into()), ..Default::default() };
+    let found = best_of("list_meeting_notes, three words every meeting matches", 250, 3, || {
+        core.list_meeting_notes(&filter, None, Some(200)).unwrap()
+    });
+    assert_eq!((found.meetings.len(), found.total), (200, 5_000));
+}
+
+/// A meeting of 8 hours (10,000 sentences) with its transcript translated (#1028): the page loads
+/// the list of translations without their text, the text is read when it is shown, and correcting a
+/// sentence or removing the meeting does not scan the translations.
+#[test]
+#[ignore]
+fn translated_transcript_of_10000_sentences() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("perf.db");
+    let core = khairan_core::core::Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
+    let meeting = Meeting {
+        id: "long".into(),
+        title: Some("Atelier Hublot".into()),
+        title_source: None,
+        started_at: "2026-03-05T09:00:00+01:00".into(),
+        ended_at: Some("2026-03-05T17:00:00+01:00".into()),
+        status: "done".into(),
+        confidential: false,
+        agent_provider: None,
+        agent_session_id: None,
+        correlation: None,
+        call_app: None,
+        project_id: None,
+    };
+    core.db().insert_meeting(&meeting).unwrap();
+    let ids: Vec<i64> = (0..10_000)
+        .map(|n| {
+            let s = NewSegment {
+                meeting_id: "long".into(),
+                ts: meeting.started_at.clone(),
+                t0: Some(f64::from(n) * 2.8),
+                t1: Some(f64::from(n) * 2.8 + 2.0),
+                channel: "system".into(),
+                speaker: "Eux-1".into(),
+                text: format!("Phrase {n} sur la recette du lot deux et le planning."),
+                private: false,
+                is_echo: false,
+            };
+            core.db().insert_segment(&s).unwrap().id
+        })
+        .collect();
+    // The rows a translation job writes, in three languages.
+    let mut sql = rusqlite::Connection::open(&path).unwrap();
+    let tx = sql.transaction().unwrap();
+    for language in ["en", "de", "es"] {
+        for id in &ids {
+            tx.execute(
+                "INSERT INTO segment_translations (segment_id, meeting_id, language, text, agent, created_at) \
+                 VALUES (?1, 'long', ?2, 'Sentence about the acceptance tests of lot two.', 'claude-code', '2026-03-05T18:00:00+01:00')",
+                rusqlite::params![id, language],
+            )
+            .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    drop(sql);
+
+    let detail = best_of("meeting page, 10,000 sentences in 3 languages", 150, 3, || core.meeting_detail("long").unwrap().unwrap());
+    let translations = detail.transcript_translations.unwrap();
+    assert_eq!((translations.total, translations.list.len()), (10_000, 3));
+    let json = serde_json::to_vec(&translations).unwrap().len();
+    assert!(json < 1_000, "the list holds no text: {json} bytes");
+    let text = best_of("one translation read, 10,000 sentences", 100, 3, || core.transcript_translation("long", "en").unwrap());
+    assert_eq!(text.len(), 10_000);
+    let plan = best_of("translation plan, 10,000 sentences", 200, 3, || core.transcript_translation_plan("long", "fr").unwrap());
+    assert_eq!(plan.sentences, 10_000);
+    timed("a sentence of a translated meeting corrected", 50, || core.edit_segment(ids[5000], Some("Phrase corrigée.")).unwrap());
 }

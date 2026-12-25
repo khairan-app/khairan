@@ -179,6 +179,8 @@ enum OutgoingMessage: Equatable {
     case segment(SegmentPayload)
     /// A watched shortcut went down or up. Only its id: never a key.
     case hotkey(id: String, pressed: Bool)
+    /// The aside started (`on`) or ended at the second `t` of the recording.
+    case aside(on: Bool, t: Double)
     case level(me: Double, them: Double)
     /// Micros et sorties disponibles.
     case devices(AudioDeviceList)
@@ -210,12 +212,13 @@ extension OutgoingMessage: Encodable {
         case systemAudio = "system_audio"
         case accessibility, calendar, events
         case active, app, title
-        case ts, t0, t1, channel, text
+        case ts, t, t0, t1, channel, text
         case isPrivate = "private"
         case speaker
         case me, them
         case inputs, outputs
         case state
+        case on
         case meetingId = "meeting_id"
         case requestId = "request_id"
         case stage, done, total, duration
@@ -263,6 +266,11 @@ extension OutgoingMessage: Encodable {
             try c.encode("hotkey", forKey: .type)
             try c.encode(id, forKey: .id)
             try c.encode(pressed ? "pressed" : "released", forKey: .state)
+
+        case let .aside(on, t):
+            try c.encode("aside", forKey: .type)
+            try c.encode(on, forKey: .on)
+            try c.encode(JSONNumber.round(t, decimals: 2), forKey: .t)
 
         case let .level(me, them):
             try c.encode("level", forKey: .type)

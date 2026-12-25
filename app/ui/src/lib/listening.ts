@@ -293,7 +293,7 @@ export function withLocalizedConsent(s: Settings): Settings {
   return m === s.privacy.consent_message ? s : { ...s, privacy: { ...s.privacy, consent_message: m } };
 }
 
-export const DEFAULT_REPORT_SETTINGS = { default_template: 'standard', ask_context_on_stop: true, auto_summary: false, context_delay_s: 60, templates: [] };
+export const DEFAULT_REPORT_SETTINGS = { default_template: 'standard', ask_context_on_stop: true, auto_summary: false, context_delay_s: 60, summary_choice_made: false, templates: [] };
 
 export function normalizeSettings(input: Settings): Settings {
   let s = normalizeAgentSettings(input);

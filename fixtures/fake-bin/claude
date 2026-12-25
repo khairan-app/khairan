@@ -31,6 +31,29 @@ if args[:2] == ["mcp", "list"]:
     sys.exit(0)
 
 
+# A fake translation (made-up data): headings and a few sentences, the structure untouched.
+TRANSLATED = [("## En bref", "## Summary"), ("## Décisions", "## Decisions"),
+              ("## Actions — qui / quoi / échéance", "## Actions — who / what / due"),
+              ("## Questions ouvertes", "## Open questions"), ("## Points techniques", "## Technical points"),
+              ("## Recherches faites pendant la réunion", "## Searches during the meeting"), ("## Mes notes", "## My notes"),
+              ("Daily d'équipe", "Team daily"), ("verrou de créneau", "slot lock"), ("vendredi", "Friday"), ("jeudi", "Thursday")]
+
+
+def translation(prompt):
+    body = re.search(r"<<<SUMMARY_DATA[^>]*>>>\n(.*)\n<<<END_SUMMARY_DATA[^>]*>>>", prompt, re.S).group(1)
+    for french, english in TRANSLATED:
+        body = body.replace(french, english)
+    return body
+
+
+# The numbered sentences of a transcript, each with the same fake words and a mark.
+def transcript_translation(prompt):
+    body = re.search(r"<<<TRANSCRIPT_DATA[^>]*>>>\n(.*)\n<<<END_TRANSCRIPT_DATA[^>]*>>>", prompt, re.S).group(1)
+    for french, english in TRANSLATED:
+        body = body.replace(french, english)
+    return "\n".join(line + " (in English)" for line in body.split("\n"))
+
+
 def opt(name):
     if name in args:
         i = args.index(name)
@@ -99,6 +122,12 @@ def finish(text):
     sys.exit(0)
 
 
+if "<<<TRANSCRIPT_DATA" in prompt:
+    finish(transcript_translation(prompt))
+
+if "<<<SUMMARY_DATA" in prompt:
+    finish(translation(prompt))
+
 if "Compte rendu à rédiger" in prompt:
     title = re.search(r"Titre : (.*)", prompt).group(1)
     date = re.search(r"Date : (.*)", prompt).group(1)
@@ -132,6 +161,9 @@ if "Compte rendu à rédiger" in prompt:
     if fix:
         moments.append({"from": first("tu peux corriger") or fix, "to": fix, "title": "Corriger le APP-1234 (verrou de créneau)", "item": "a1"})
     data = {"decisions": decisions, "actions": actions, "speakers": {"Eux-1": "Marie"}, "topics": topics, "moments": moments}
+    # Points to raise (#1098): the first one covered at the first line, the second not.
+    if "## Points prévus" in prompt and clocked:
+        data["agenda"] = [{"n": 1, "covered": True, "at": clocked[0][0]}, {"n": 2, "covered": False, "at": ""}]
     finish(md + "\n```json\n" + json.dumps(data, ensure_ascii=False) + "\n```\n")
 
 if "Corrélation après la réunion" in prompt:

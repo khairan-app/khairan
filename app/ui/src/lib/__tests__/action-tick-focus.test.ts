@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Action, ActionFilter, ProjectDetail } from '../types';
 import { projects } from '../projects.svelte';
 import { router } from '../router.svelte';
+import { toasts } from '../ui.svelte';
 import Actions from '../../routes/Actions.svelte';
 import ProjectPage from '../../routes/ProjectDetail.svelte';
 
@@ -56,7 +57,6 @@ async function settle(ms = 0) {
 }
 
 const ticks = () => [...target.querySelectorAll<HTMLInputElement>('input.tick')];
-const status = () => target.querySelector('[role="status"]')?.textContent?.trim();
 
 /** Ticks a checkbox the way a keyboard user does: focused, then Space. */
 function tickBox(box: HTMLInputElement) {
@@ -68,6 +68,7 @@ beforeEach(() => {
   target = document.createElement('div');
   document.body.appendChild(target);
   store.actions = [action(1, 'Relancer le fournisseur'), action(2, 'Mettre à jour la maquette'), action(3, 'Envoyer le devis')];
+  toasts.list.length = 0;
   projects.list = [];
   projects.loaded = true;
 });
@@ -102,7 +103,7 @@ for (const [name, screen] of Object.entries(screens)) {
       expect(ticks()).toHaveLength(2);
       expect(document.activeElement).toBe(ticks()[0]);
       expect(document.activeElement?.getAttribute('aria-label')).toBe('Fait : Mettre à jour la maquette');
-      expect(status()).toBe('Action marquée comme faite.');
+      expect(toasts.list.at(-1)?.text).toBe('Action marquée comme faite. « Relancer le fournisseur »');
     });
 
     it('moves the focus to the previous action when the last one is ticked, then to the filter', async () => {

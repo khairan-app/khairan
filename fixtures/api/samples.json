@@ -611,6 +611,27 @@
       "name": "Teams"
     }
   ],
+  "CarriedPoint": [
+    {
+      "copy_id": 2,
+      "detail_ids": [
+        3
+      ],
+      "note_id": 1
+    }
+  ],
+  "CarriedTo": [
+    {
+      "meeting_id": "m2",
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "title": "Point Nova"
+    },
+    {
+      "meeting_id": "m2",
+      "started_at": null,
+      "title": null
+    }
+  ],
   "Channel": [
     "me",
     "them"
@@ -678,6 +699,105 @@
       "name": "Démo"
     }
   ],
+  "DayNote": [
+    {
+      "confidential": false,
+      "day": "2026-03-12",
+      "id": 3,
+      "line_count": 4,
+      "lines": [
+        {
+          "text": "Relire le plan",
+          "time": "09:10"
+        }
+      ]
+    }
+  ],
+  "DayNoteAround": [
+    {
+      "memo": {
+        "confidential": true,
+        "created_at": "2026-03-02T09:00:00+01:00",
+        "day": "2026-03-12",
+        "deleted_at": "2026-03-02T09:00:00+01:00",
+        "excerpt": "Relire le budget",
+        "first_line": "Trois écrans, deux salles.",
+        "folder_id": 2,
+        "id": 1,
+        "pinned_at": "2026-03-02T09:00:00+01:00",
+        "project_id": 1,
+        "revision": 3,
+        "source": "typed",
+        "tags": [
+          "recrutement"
+        ],
+        "title": "Idée Hublot",
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      },
+      "next": 3,
+      "previous": 2
+    },
+    {
+      "memo": {
+        "confidential": false,
+        "created_at": "2026-03-02T09:00:00+01:00",
+        "excerpt": "",
+        "first_line": "",
+        "folder_id": null,
+        "id": 1,
+        "project_id": null,
+        "revision": 1,
+        "source": "typed",
+        "tags": [],
+        "title": "",
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      },
+      "next": null,
+      "previous": null
+    }
+  ],
+  "DayNoteLine": [
+    {
+      "text": "Relire le plan",
+      "time": "09:10"
+    },
+    {
+      "text": "Relire le plan",
+      "time": null
+    }
+  ],
+  "DayNotePage": [
+    {
+      "memos": [
+        {
+          "confidential": true,
+          "created_at": "2026-03-02T09:00:00+01:00",
+          "day": "2026-03-12",
+          "deleted_at": "2026-03-02T09:00:00+01:00",
+          "excerpt": "Relire le budget",
+          "first_line": "Trois écrans, deux salles.",
+          "folder_id": 2,
+          "id": 1,
+          "pinned_at": "2026-03-02T09:00:00+01:00",
+          "project_id": 1,
+          "revision": 3,
+          "source": "typed",
+          "tags": [
+            "recrutement"
+          ],
+          "title": "Idée Hublot",
+          "updated_at": "2026-03-02T09:00:00+01:00"
+        }
+      ],
+      "next": "2026-03-12",
+      "total": 4
+    },
+    {
+      "memos": [],
+      "next": null,
+      "total": 0
+    }
+  ],
   "Decision": [
     {
       "created_at": "2026-03-02T09:00:00+01:00",
@@ -701,6 +821,265 @@
       "id": 1,
       "meeting_id": "m1",
       "text": "Livrer vendredi"
+    }
+  ],
+  "DeviceSyncAddress": [
+    {
+      "kind": "wifi",
+      "value": "192.168.1.24"
+    },
+    {
+      "kind": "tailscale",
+      "value": "100.101.102.103"
+    }
+  ],
+  "DeviceSyncCode": [
+    {
+      "code": "khairan://link#AbCdEf",
+      "expires_at": "2026-03-02T09:00:00+01:00",
+      "qr": {
+        "path": "M0 0h7v1h-7z",
+        "size": 29
+      }
+    }
+  ],
+  "DeviceSyncCodeState": [
+    {
+      "state": "shown"
+    },
+    {
+      "device": "0a1b2c3d",
+      "state": "used"
+    },
+    {
+      "state": "over"
+    }
+  ],
+  "DeviceSyncDevice": [
+    {
+      "error": null,
+      "id": "0a1b2c3d",
+      "last_at": "2026-03-02T09:00:00+01:00",
+      "name": "iPhone de Camille",
+      "state": "up_to_date",
+      "type": "phone",
+      "version": "older",
+      "via": "wifi"
+    },
+    {
+      "error": null,
+      "id": "0a1b2c3d",
+      "last_at": "2026-03-02T09:00:00+01:00",
+      "name": "Ordinateur du bureau",
+      "state": "syncing",
+      "type": "computer",
+      "version": "newer",
+      "via": "tailscale"
+    },
+    {
+      "error": "L'autre appareil a rencontré une erreur.",
+      "id": "0a1b2c3d",
+      "last_at": "2026-03-02T09:00:00+01:00",
+      "name": "Ordinateur du bureau",
+      "state": "unreachable",
+      "type": "computer",
+      "version": "same",
+      "via": "tailscale"
+    },
+    {
+      "error": null,
+      "id": "0a1b2c3d",
+      "last_at": null,
+      "name": "Ordinateur du bureau",
+      "state": "never",
+      "type": "computer",
+      "version": "same",
+      "via": null
+    }
+  ],
+  "DeviceSyncHeldItem": [
+    {
+      "at": "2026-03-02T09:00:00+01:00",
+      "confidential": true,
+      "id": "1",
+      "kind": "note",
+      "title": "Idée Hublot"
+    },
+    {
+      "at": null,
+      "confidential": false,
+      "id": "2",
+      "kind": "project",
+      "title": "Cygne"
+    }
+  ],
+  "DeviceSyncService": [
+    "icloud",
+    "google_drive",
+    "onedrive",
+    "dropbox",
+    "nextcloud",
+    "folder"
+  ],
+  "DeviceSyncSpaceChoice": [
+    {
+      "dir": "/home/demo/Dropbox",
+      "service": "dropbox"
+    }
+  ],
+  "DeviceSyncStatus": [
+    {
+      "code": {
+        "state": "shown"
+      },
+      "devices": [
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "iPhone de Camille",
+          "state": "up_to_date",
+          "type": "phone",
+          "version": "older",
+          "via": "wifi"
+        },
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "Ordinateur du bureau",
+          "state": "syncing",
+          "type": "computer",
+          "version": "newer",
+          "via": "tailscale"
+        },
+        {
+          "error": "L'autre appareil a rencontré une erreur.",
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "Ordinateur du bureau",
+          "state": "unreachable",
+          "type": "computer",
+          "version": "same",
+          "via": "tailscale"
+        },
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": null,
+          "name": "Ordinateur du bureau",
+          "state": "never",
+          "type": "computer",
+          "version": "same",
+          "via": null
+        }
+      ],
+      "direct": {
+        "addresses": [
+          {
+            "kind": "wifi",
+            "value": "192.168.1.24"
+          },
+          {
+            "kind": "tailscale",
+            "value": "100.101.102.103"
+          }
+        ],
+        "error": "Aucun port n'est libre.",
+        "on": true,
+        "port": 47810
+      },
+      "held": {
+        "folders": 4,
+        "meetings": 3,
+        "notes": 25,
+        "projects": 1
+      },
+      "name": "MacBook de Camille",
+      "paused": "copied",
+      "progress": {
+        "done": 340,
+        "total": 1200
+      },
+      "space": {
+        "dir": "/home/demo/iCloudDrive",
+        "error": null,
+        "last_at": "2026-03-02T09:00:00+01:00",
+        "service": "icloud",
+        "state": "active"
+      }
+    },
+    {
+      "code": null,
+      "devices": [],
+      "direct": {
+        "addresses": [],
+        "error": null,
+        "on": false,
+        "port": null
+      },
+      "held": null,
+      "name": "MacBook de Camille",
+      "paused": null,
+      "progress": null,
+      "space": null
+    },
+    {
+      "code": null,
+      "devices": [],
+      "direct": {
+        "addresses": [],
+        "error": null,
+        "on": false,
+        "port": null
+      },
+      "held": null,
+      "name": "MacBook de Camille",
+      "paused": "removed",
+      "progress": null,
+      "space": null
+    },
+    {
+      "code": null,
+      "devices": [],
+      "direct": {
+        "addresses": [],
+        "error": null,
+        "on": false,
+        "port": null
+      },
+      "held": null,
+      "name": "MacBook de Camille",
+      "paused": null,
+      "progress": null,
+      "space": {
+        "dir": "/home/demo/iCloudDrive",
+        "error": "Le dossier n'est pas accessible.",
+        "last_at": null,
+        "service": "icloud",
+        "state": "missing"
+      }
+    },
+    {
+      "code": null,
+      "devices": [],
+      "direct": {
+        "addresses": [],
+        "error": null,
+        "on": false,
+        "port": null
+      },
+      "held": null,
+      "name": "MacBook de Camille",
+      "paused": null,
+      "progress": null,
+      "space": {
+        "dir": "/home/demo/iCloudDrive",
+        "error": "Le dossier n'est pas accessible.",
+        "last_at": null,
+        "service": "icloud",
+        "state": "error"
+      }
     }
   ],
   "DictationStatus": [
@@ -759,6 +1138,89 @@
       "target": null
     }
   ],
+  "EventMap['steno://device-sync']": [
+    {
+      "code": {
+        "state": "shown"
+      },
+      "devices": [
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "iPhone de Camille",
+          "state": "up_to_date",
+          "type": "phone",
+          "version": "older",
+          "via": "wifi"
+        },
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "Ordinateur du bureau",
+          "state": "syncing",
+          "type": "computer",
+          "version": "newer",
+          "via": "tailscale"
+        },
+        {
+          "error": "L'autre appareil a rencontré une erreur.",
+          "id": "0a1b2c3d",
+          "last_at": "2026-03-02T09:00:00+01:00",
+          "name": "Ordinateur du bureau",
+          "state": "unreachable",
+          "type": "computer",
+          "version": "same",
+          "via": "tailscale"
+        },
+        {
+          "error": null,
+          "id": "0a1b2c3d",
+          "last_at": null,
+          "name": "Ordinateur du bureau",
+          "state": "never",
+          "type": "computer",
+          "version": "same",
+          "via": null
+        }
+      ],
+      "direct": {
+        "addresses": [
+          {
+            "kind": "wifi",
+            "value": "192.168.1.24"
+          },
+          {
+            "kind": "tailscale",
+            "value": "100.101.102.103"
+          }
+        ],
+        "error": "Aucun port n'est libre.",
+        "on": true,
+        "port": 47810
+      },
+      "held": {
+        "folders": 4,
+        "meetings": 3,
+        "notes": 25,
+        "projects": 1
+      },
+      "name": "MacBook de Camille",
+      "paused": "copied",
+      "progress": {
+        "done": 340,
+        "total": 1200
+      },
+      "space": {
+        "dir": "/home/demo/iCloudDrive",
+        "error": null,
+        "last_at": "2026-03-02T09:00:00+01:00",
+        "service": "icloud",
+        "state": "active"
+      }
+    }
+  ],
   "EventMap['steno://dictation']": [
     {
       "confidential": false,
@@ -792,6 +1254,7 @@
         "app_name": null,
         "title": null
       },
+      "call_ended": false,
       "keep_audio": false,
       "last_error": null,
       "levels": {
@@ -834,6 +1297,11 @@
       "last_error": "certains fichiers n'ont pas été synchronisés",
       "last_sync_at": "2026-03-02T09:00:00+01:00",
       "pending_deletions": 23,
+      "pending_wikilinks": {
+        "notes": 34,
+        "renamed": 1,
+        "title": "Budget 2027"
+      },
       "project_id": 1,
       "state": "paused_deletions",
       "withheld": 1
@@ -847,6 +1315,7 @@
       "memo": {
         "confidential": true,
         "created_at": "2026-03-02T09:00:00+01:00",
+        "day": "2026-03-12",
         "deleted_at": "2026-03-02T09:00:00+01:00",
         "excerpt": "Relire le budget",
         "first_line": "Trois écrans, deux salles.",
@@ -871,6 +1340,7 @@
       "memo": {
         "confidential": true,
         "created_at": "2026-03-02T09:00:00+01:00",
+        "day": "2026-03-12",
         "deleted_at": "2026-03-02T09:00:00+01:00",
         "excerpt": "Relire le budget",
         "first_line": "Trois écrans, deux salles.",
@@ -1039,6 +1509,7 @@
             "name": "Teams"
           }
         ],
+        "call_end_notice": true,
         "final_transcription": "auto",
         "input_device": "device-2",
         "input_device_name": "Micro USB",
@@ -1093,6 +1564,7 @@
         "auto_summary": false,
         "context_delay_s": 60,
         "default_template": "standard",
+        "summary_choice_made": false,
         "templates": []
       },
       "updates": {
@@ -1163,6 +1635,11 @@
   ],
   "EventMap['steno://stop-prompt']": [
     null
+  ],
+  "EventMap['steno://transcript']": [
+    {
+      "meeting_id": "m1"
+    }
   ],
   "EventMap['steno://update']": [
     {
@@ -1374,7 +1851,8 @@
       "project": "CYGNE",
       "project_id": 1,
       "target": "4",
-      "title": "Verrou de créneau"
+      "title": "Verrou de créneau",
+      "wikilink": "Points/Budget"
     },
     {
       "confidential": false,
@@ -1384,7 +1862,8 @@
       "project": null,
       "project_id": null,
       "target": "4",
-      "title": "Verrou de créneau"
+      "title": "Verrou de créneau",
+      "wikilink": null
     }
   ],
   "LiveCall": [
@@ -1410,6 +1889,7 @@
         "app_name": "Teams",
         "title": "Point Nova"
       },
+      "call_ended": true,
       "keep_audio": true,
       "last_error": "micro débranché",
       "levels": {
@@ -1443,6 +1923,7 @@
         "app_name": null,
         "title": null
       },
+      "call_ended": false,
       "keep_audio": false,
       "last_error": null,
       "levels": {
@@ -1583,7 +2064,8 @@
           "url": "https://example.com/small.gguf",
           "verdict": "ok"
         }
-      ]
+      ],
+      "recommended": "small"
     },
     {
       "active": "small",
@@ -1596,7 +2078,8 @@
         "cpu_supported": true,
         "ram_gb": null
       },
-      "models": []
+      "models": [],
+      "recommended": null
     }
   ],
   "Meeting": [
@@ -1712,6 +2195,14 @@
       "text": "Préparer la démo"
     }
   ],
+  "MeetingDeletion": [
+    {
+      "trashed": true
+    },
+    {
+      "trashed": false
+    }
+  ],
   "MeetingDetail": [
     {
       "actions": [
@@ -1742,6 +2233,7 @@
           "text": "Publier la note"
         }
       ],
+      "corrected_report": "# Revue",
       "decisions": [
         {
           "created_at": "2026-03-02T09:00:00+01:00",
@@ -1812,6 +2304,20 @@
           "name": "Léa Martin"
         }
       ],
+      "point_states": [
+        {
+          "at_s": 754.0,
+          "by": "summary",
+          "carried": {
+            "meeting_id": "m2",
+            "started_at": "2026-03-02T09:00:00+01:00",
+            "title": "Point Nova"
+          },
+          "note_id": 1,
+          "segment_id": 3,
+          "state": "covered"
+        }
+      ],
       "refs": [
         {
           "id": 1,
@@ -1872,7 +2378,45 @@
       ],
       "tags": [
         "à relire"
-      ]
+      ],
+      "transcript_translations": {
+        "job": {
+          "error": "jeton expiré",
+          "language": "de",
+          "quota_agent": "Claude Code",
+          "quota_until": "2026-03-02T09:00:00+01:00",
+          "waiting_local": true
+        },
+        "list": [
+          {
+            "agent": "claude-code",
+            "created_at": "2026-03-02T09:00:00+01:00",
+            "done": 320,
+            "language": "en"
+          }
+        ],
+        "total": 640,
+        "unavailable": "installez un modèle local"
+      },
+      "translations": {
+        "job": {
+          "error": "jeton expiré",
+          "language": "de",
+          "quota_agent": "Claude Code",
+          "quota_until": "2026-03-02T09:00:00+01:00",
+          "waiting_local": true
+        },
+        "list": [
+          {
+            "agent": "claude-code",
+            "created_at": "2026-03-02T09:00:00+01:00",
+            "language": "en",
+            "outdated": true
+          }
+        ],
+        "source_language": "fr",
+        "unavailable": "installez un modèle local"
+      }
     },
     {
       "actions": [],
@@ -1927,6 +2471,57 @@
       "imported_at": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "MeetingNoteCursor": [
+    {
+      "id": "m1",
+      "key": "2026-03-12T10:00:00+01:00"
+    }
+  ],
+  "MeetingNoteSummary": [
+    {
+      "confidential": false,
+      "first_line": "Budget du printemps",
+      "meeting_id": "m1",
+      "project_id": 1,
+      "started_at": "2026-03-12T09:00:00+01:00",
+      "title": "Point Cygne",
+      "updated_at": "2026-03-12T10:00:00+01:00"
+    },
+    {
+      "confidential": true,
+      "first_line": "",
+      "meeting_id": "m1",
+      "project_id": null,
+      "started_at": "2026-03-12T09:00:00+01:00",
+      "title": null,
+      "updated_at": "2026-03-12T10:00:00+01:00"
+    }
+  ],
+  "MeetingNotesPage": [
+    {
+      "meetings": [
+        {
+          "confidential": false,
+          "first_line": "Budget du printemps",
+          "meeting_id": "m1",
+          "project_id": 1,
+          "started_at": "2026-03-12T09:00:00+01:00",
+          "title": "Point Cygne",
+          "updated_at": "2026-03-12T10:00:00+01:00"
+        }
+      ],
+      "next": {
+        "id": "m1",
+        "key": "point"
+      },
+      "total": 2
+    },
+    {
+      "meetings": [],
+      "next": null,
+      "total": 0
+    }
+  ],
   "MeetingOrigin": [
     {
       "imported_at": "2026-03-02T09:00:00+01:00",
@@ -1950,6 +2545,7 @@
       "snippet": "vendredi",
       "started_at": "2026-03-02T09:00:00+01:00",
       "status": "done",
+      "summary_missing": true,
       "tags": [
         "à relire",
         "recrutement"
@@ -1974,6 +2570,46 @@
       "status": "done",
       "title": null,
       "title_source": null
+    }
+  ],
+  "MeetingTrashPage": [
+    {
+      "meetings": [
+        {
+          "agent_provider": "claude",
+          "agent_session_id": "session-1",
+          "call_app": "teams",
+          "confidential": false,
+          "correlation": "on_demand",
+          "deleted_at": "2026-03-02T09:00:00+01:00",
+          "ended_at": "2026-03-02T09:00:00+01:00",
+          "id": "m1",
+          "project_id": 1,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "status": "done",
+          "title": "Point Nova",
+          "title_source": "calendar"
+        }
+      ],
+      "total": 1
+    },
+    {
+      "meetings": [],
+      "total": 0
+    }
+  ],
+  "MeetingsRestoration": [
+    {
+      "not_found": [
+        "m2"
+      ],
+      "restored": [
+        "m1"
+      ]
+    },
+    {
+      "not_found": [],
+      "restored": []
     }
   ],
   "Memo": [
@@ -2096,6 +2732,9 @@
   "MemoFile": [
     {
       "added_at": "2026-03-02T09:00:00+01:00",
+      "embeds": [
+        "Images/plan.png"
+      ],
       "id": 7,
       "inline": true,
       "memo_id": 1,
@@ -2105,6 +2744,7 @@
     },
     {
       "added_at": "2026-03-02T09:00:00+01:00",
+      "embeds": [],
       "id": 8,
       "inline": false,
       "memo_id": 1,
@@ -2132,6 +2772,7 @@
       },
       "createdFrom": "2026-03-02T09:00:00+01:00",
       "folderId": 2,
+      "groupDayNotes": true,
       "limit": 50,
       "noProject": true,
       "offset": 0,
@@ -2340,6 +2981,7 @@
         {
           "confidential": true,
           "created_at": "2026-03-02T09:00:00+01:00",
+          "day": "2026-03-12",
           "deleted_at": "2026-03-02T09:00:00+01:00",
           "excerpt": "Relire le budget",
           "first_line": "Trois écrans, deux salles.",
@@ -2365,6 +3007,7 @@
         {
           "confidential": true,
           "created_at": "2026-03-02T09:00:00+01:00",
+          "day": "2026-03-12",
           "deleted_at": "2026-03-02T09:00:00+01:00",
           "excerpt": "Relire le budget",
           "first_line": "Trois écrans, deux salles.",
@@ -2406,6 +3049,7 @@
     {
       "confidential": true,
       "created_at": "2026-03-02T09:00:00+01:00",
+      "day": "2026-03-12",
       "deleted_at": "2026-03-02T09:00:00+01:00",
       "excerpt": "Relire le budget",
       "first_line": "Trois écrans, deux salles.",
@@ -2463,6 +3107,11 @@
       "last_error": "certains fichiers n'ont pas été synchronisés",
       "last_sync_at": "2026-03-02T09:00:00+01:00",
       "pending_deletions": 23,
+      "pending_wikilinks": {
+        "notes": 34,
+        "renamed": 1,
+        "title": "Budget 2027"
+      },
       "project_id": 1,
       "state": "paused_deletions",
       "withheld": 1
@@ -2478,6 +3127,7 @@
       "last_error": null,
       "last_sync_at": null,
       "pending_deletions": 0,
+      "pending_wikilinks": null,
       "project_id": null,
       "state": "syncing",
       "withheld": 0
@@ -2512,6 +3162,7 @@
         {
           "confidential": true,
           "created_at": "2026-03-02T09:00:00+01:00",
+          "day": "2026-03-12",
           "deleted_at": "2026-03-02T09:00:00+01:00",
           "excerpt": "Relire le budget",
           "first_line": "Trois écrans, deux salles.",
@@ -2535,6 +3186,33 @@
       "total": 0
     }
   ],
+  "MemoVersion": [
+    {
+      "chars": 13,
+      "id": 4,
+      "reason": "ai",
+      "saved_at": "2026-03-02T09:00:00+01:00",
+      "written_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "MemoVersionReason": [
+    "edit",
+    "ai",
+    "restore",
+    "conflict",
+    "sync",
+    "device"
+  ],
+  "MemoVersionText": [
+    {
+      "body": "Trois écrans.",
+      "chars": 13,
+      "id": 4,
+      "reason": "edit",
+      "saved_at": "2026-03-02T09:00:00+01:00",
+      "written_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
   "MemosChanged": [
     {
       "change": "body",
@@ -2543,6 +3221,7 @@
       "memo": {
         "confidential": true,
         "created_at": "2026-03-02T09:00:00+01:00",
+        "day": "2026-03-12",
         "deleted_at": "2026-03-02T09:00:00+01:00",
         "excerpt": "Relire le budget",
         "first_line": "Trois écrans, deux salles.",
@@ -2665,6 +3344,123 @@
       "ts": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "NoteBox": [
+    {
+      "done": false,
+      "find": "Relire le **plan**",
+      "line": 3,
+      "text": "Relire le plan"
+    }
+  ],
+  "NoteBoxFilter": [
+    {
+      "after": {
+        "id": 1,
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      },
+      "limit": 20,
+      "projectId": 1,
+      "status": "open"
+    }
+  ],
+  "NoteBoxes": [
+    {
+      "boxes": [
+        {
+          "done": false,
+          "find": "Relire le **plan**",
+          "line": 3,
+          "text": "Relire le plan"
+        }
+      ],
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "first_line": "Trois écrans, deux salles.",
+      "id": 1,
+      "more": 2,
+      "revision": 3,
+      "title": "Idée Hublot",
+      "updated_at": "2026-03-02T09:00:00+01:00"
+    }
+  ],
+  "NoteBoxesPage": [
+    {
+      "confidential_left_out": true,
+      "next": {
+        "id": 1,
+        "updated_at": "2026-03-02T09:00:00+01:00"
+      },
+      "notes": [
+        {
+          "boxes": [
+            {
+              "done": false,
+              "find": "Relire le **plan**",
+              "line": 3,
+              "text": "Relire le plan"
+            }
+          ],
+          "created_at": "2026-03-02T09:00:00+01:00",
+          "first_line": "Trois écrans, deux salles.",
+          "id": 1,
+          "more": 2,
+          "revision": 3,
+          "title": "Idée Hublot",
+          "updated_at": "2026-03-02T09:00:00+01:00"
+        }
+      ]
+    },
+    {
+      "confidential_left_out": false,
+      "next": null,
+      "notes": []
+    }
+  ],
+  "NotePoint": [
+    {
+      "at_s": 754.0,
+      "by": "summary",
+      "carried": {
+        "meeting_id": "m2",
+        "started_at": "2026-03-02T09:00:00+01:00",
+        "title": "Point Nova"
+      },
+      "note_id": 1,
+      "segment_id": 3,
+      "state": "covered"
+    },
+    {
+      "at_s": null,
+      "by": null,
+      "carried": null,
+      "note_id": 1,
+      "segment_id": null,
+      "state": null
+    }
+  ],
+  "NoteTemplate": [
+    {
+      "builtin": false,
+      "confidential": true,
+      "id": 3,
+      "name": "Revue de la semaine"
+    }
+  ],
+  "NoteTemplateText": [
+    {
+      "body": "## {date}\n",
+      "confidential": true,
+      "project_id": 1,
+      "tags": [
+        "revue"
+      ]
+    },
+    {
+      "body": "",
+      "confidential": false,
+      "project_id": null,
+      "tags": []
+    }
+  ],
   "OldApp": [
     {
       "path": "/Applications/Steno.app",
@@ -2752,6 +3548,13 @@
       "email": null,
       "name": "Sacha",
       "source": "manual"
+    }
+  ],
+  "PendingWikilinks": [
+    {
+      "notes": 12,
+      "renamed": 2,
+      "title": "Recette du lot 2"
     }
   ],
   "PermissionKind": [
@@ -3545,6 +4348,7 @@
       "auto_summary": false,
       "context_delay_s": 60,
       "default_template": "standard",
+      "summary_choice_made": false,
       "templates": []
     }
   ],
@@ -3555,6 +4359,38 @@
       "id": "demo",
       "instructions": "Trois points",
       "name": "Démo"
+    }
+  ],
+  "ReportTranslation": [
+    {
+      "agent": "claude-code",
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "language": "en",
+      "outdated": true
+    }
+  ],
+  "ReportTranslations": [
+    {
+      "job": {
+        "error": "jeton expiré",
+        "language": "de",
+        "quota_agent": "Claude Code",
+        "quota_until": "2026-03-02T09:00:00+01:00",
+        "waiting_local": true
+      },
+      "list": [
+        {
+          "agent": "claude-code",
+          "created_at": "2026-03-02T09:00:00+01:00",
+          "language": "en",
+          "outdated": true
+        }
+      ],
+      "source_language": "fr",
+      "unavailable": "installez un modèle local"
+    },
+    {
+      "list": []
     }
   ],
   "ReportVersion": [
@@ -3637,6 +4473,18 @@
       "status": "deleted",
       "target": "m2",
       "title": null
+    },
+    {
+      "confidential": false,
+      "date": "2026-03-02T09:00:00+01:00",
+      "done": true,
+      "kind": "action",
+      "meeting_id": "m1",
+      "person_key": null,
+      "segment_id": null,
+      "status": "found",
+      "target": "m1/4",
+      "title": "Envoyer la maquette"
     }
   ],
   "SavedSelectionArchive": [
@@ -3884,6 +4732,7 @@
             "name": "Teams"
           }
         ],
+        "call_end_notice": true,
         "final_transcription": "auto",
         "input_device": "device-2",
         "input_device_name": "Micro USB",
@@ -3938,6 +4787,7 @@
         "auto_summary": false,
         "context_delay_s": 60,
         "default_template": "standard",
+        "summary_choice_made": false,
         "templates": []
       },
       "updates": {
@@ -4057,6 +4907,7 @@
             "name": "Teams"
           }
         ],
+        "call_end_notice": true,
         "final_transcription": "auto",
         "input_device": null,
         "input_device_name": null,
@@ -4111,6 +4962,7 @@
         "auto_summary": false,
         "context_delay_s": 60,
         "default_template": "standard",
+        "summary_choice_made": false,
         "templates": []
       },
       "updates": {
@@ -4517,6 +5369,97 @@
       "title": "point"
     }
   ],
+  "TranscriptTranslation": [
+    {
+      "agent": "claude-code",
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "done": 320,
+      "language": "en"
+    }
+  ],
+  "TranscriptTranslationPlan": [
+    {
+      "agent": "claude-code",
+      "requests": 4,
+      "sentences": 640
+    }
+  ],
+  "TranscriptTranslations": [
+    {
+      "job": {
+        "error": "jeton expiré",
+        "language": "de",
+        "quota_agent": "Claude Code",
+        "quota_until": "2026-03-02T09:00:00+01:00",
+        "waiting_local": true
+      },
+      "list": [
+        {
+          "agent": "claude-code",
+          "created_at": "2026-03-02T09:00:00+01:00",
+          "done": 320,
+          "language": "en"
+        }
+      ],
+      "total": 640,
+      "unavailable": "installez un modèle local"
+    },
+    {
+      "list": [],
+      "total": 640
+    }
+  ],
+  "TranslatedSentence": [
+    {
+      "segment_id": 12,
+      "text": "The quote arrives on Monday."
+    }
+  ],
+  "TranslationJob": [
+    {
+      "error": "jeton expiré",
+      "language": "de",
+      "quota_agent": "Claude Code",
+      "quota_until": "2026-03-02T09:00:00+01:00",
+      "waiting_local": true
+    },
+    {
+      "language": "de",
+      "waiting_local": false
+    }
+  ],
+  "TrashedMeeting": [
+    {
+      "agent_provider": "claude",
+      "agent_session_id": "session-1",
+      "call_app": "teams",
+      "confidential": false,
+      "correlation": "on_demand",
+      "deleted_at": "2026-03-02T09:00:00+01:00",
+      "ended_at": "2026-03-02T09:00:00+01:00",
+      "id": "m1",
+      "project_id": 1,
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "status": "done",
+      "title": "Point Nova",
+      "title_source": "calendar"
+    },
+    {
+      "agent_provider": null,
+      "agent_session_id": null,
+      "call_app": null,
+      "confidential": false,
+      "correlation": null,
+      "deleted_at": "2026-03-02T09:00:00+01:00",
+      "ended_at": null,
+      "id": "m1",
+      "project_id": null,
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "status": "done",
+      "title": null,
+      "title_source": null
+    }
+  ],
   "Upcoming": [
     {
       "calendar": "granted",
@@ -4559,12 +5502,16 @@
           "title": "Point Nova",
           "title_source": "calendar"
         }
+      ],
+      "with_notes": [
+        "m1"
       ]
     },
     {
       "calendar": "granted",
       "events": [],
-      "planned": []
+      "planned": [],
+      "with_notes": []
     }
   ],
   "UpcomingEvent": [

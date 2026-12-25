@@ -4,25 +4,27 @@
   import TagInput from '../../lib/components/TagInput.svelte';
   import { t, tk } from '../../lib/i18n.svelte';
   import { toolBudgetUnenforced } from '../../lib/agents';
+  import FieldError from './FieldError.svelte';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
   const MODES = [
-    { id: 'off', label: tk('Désactivée'), hint: tk('Jamais de corrélation.') },
-    { id: 'on_demand', label: tk('À la demande'), hint: tk('Bouton « Corréler » sur le compte rendu. Recommandé.') },
+    { id: 'off', label: tk('Désactivée'), hint: tk('Jamais de vérification.') },
+    { id: 'on_demand', label: tk('À la demande'), hint: tk('Bouton « Vérifier avec le code » sur le compte rendu. Recommandé.') },
     { id: 'auto', label: tk('Automatique'), hint: tk('Lancée juste après chaque compte rendu. Consomme plus de quota.') },
   ];
 </script>
 
-<SettingsRow label={t('Mode')} hint={t('Croise le compte rendu avec le code et les connecteurs cochés.')} bodyRole="radiogroup" bodyLabel={t('Mode de corrélation')}>
+<SettingsRow label={t('Mode')} hint={t('Croise le compte rendu avec le code et les connecteurs cochés.')} bodyRole="radiogroup" bodyLabel={t('Mode de vérification avec le code et les outils')}>
     {#each MODES as m (m.id)}
       <label class="check opt"><input type="radio" name="corr" value={m.id} bind:group={settings.correlation.mode} /><span><strong>{t(m.label)}</strong> <span class="faint small">— {t(m.hint)}</span></span></label>
     {/each}
 </SettingsRow>
-<SettingsRow label={t('Budget')} hint={t('Appels d’outils au maximum par corrélation.')} for="budget">
+<SettingsRow label={t('Nombre maximal de recherches')} hint={t('Appels d’outils au maximum par vérification.')} for="budget">
     <input id="budget" class="input num" type="number" min="5" max="200" bind:value={settings.correlation.budget} aria-describedby={toolBudgetUnenforced(settings.agent) ? 'budget-desc budget-hint' : 'budget-desc'} />
+    <FieldError path="correlation.budget" />
     {#if toolBudgetUnenforced(settings.agent)}<p id="budget-hint" class="faint small">{t('Appliqué avec Claude Code seulement')}</p>{/if}
 </SettingsRow>
-<SettingsRow label={t('Exclusions')} hint={t('Jamais de corrélation si le titre contient l’un de ces mots. Jamais pour une réunion confidentielle.')}>
+<SettingsRow label={t('Exclusions')} hint={t('Jamais de vérification si le titre contient l’un de ces mots. Jamais pour une réunion confidentielle.')}>
   <TagInput bind:values={settings.correlation.exclude_words} label={t('Mots d’exclusion')} />
 </SettingsRow>
 

@@ -99,7 +99,8 @@ test('the home screen loads against the real core', async ({ page }) => {
   try {
     await go(page, '/today');
     await expect(main(page).getByRole('heading', { name: 'Aujourd’hui', level: 1 })).toBeVisible();
-    const field = main(page).getByRole('textbox', { name: 'Écrire une note…' });
+    await main(page).getByRole('radio', { name: 'Nouvelle note' }).click();
+    const field = main(page).getByRole('textbox', { name: 'Écrire une nouvelle note…' });
     await expect(field).toBeVisible();
     await field.fill('Note écrite depuis l’accueil');
     await field.press('Enter');
@@ -108,6 +109,52 @@ test('the home screen loads against the real core', async ({ page }) => {
     await expect(main(page).getByRole('textbox', { name: 'Texte de la note' })).toHaveText('Note écrite depuis l’accueil');
   } finally {
     if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+  }
+});
+
+test('the note of the day: lines typed on the home screen, against the real core (#1178)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  let id: number | null = null;
+  try {
+    await go(page, '/today');
+    await expect(main(page).getByRole('heading', { name: 'Aujourd’hui', level: 1 })).toBeVisible();
+    expect(await invoke('get_day_note')).toBeNull();
+    const field = main(page).getByRole('textbox', { name: 'Ajouter à la note du jour…' });
+    const card = main(page).locator('a[data-day-note]');
+    for (const text of ['Vérifier les balises', 'Appeler la capitainerie']) {
+      await field.fill(text);
+      await field.press('Enter');
+      await expect(card).toContainText(text);
+    }
+    await expect(card).toContainText('2 lignes');
+    id = (await invoke('get_day_note')).id as number;
+    const memo = await invoke('get_memo', { id });
+    // The server's own date and time zone: only their shape is checked.
+    expect(memo.title).toMatch(/^\p{L}+ \d{1,2}(er)? \p{L}+ \d{4}$/u);
+    expect(memo.body).toMatch(/^- \*\*\d\d:\d\d\*\* Vérifier les balises\n- \*\*\d\d:\d\d\*\* Appeler la capitainerie$/);
+    // A line added by another client shows without a reload.
+    await invoke('add_day_note_line', { text: 'Ajoutée ailleurs' });
+    await expect(card).toContainText('Ajoutée ailleurs');
+    // « Notes » gathers it behind its line, and the note opens with the bar of the days. The core
+    // dates a note itself, so there is no earlier day to move to here.
+    await go(page, '/notes');
+    const line = main(page).getByRole('button', { name: /^Notes du jour/ });
+    await expect(line).toContainText('1 note · dernière aujourd’hui');
+    await line.click();
+    await main(page).locator('[data-day-group] a.mitem').click();
+    const bar = main(page).getByRole('navigation', { name: 'Note du jour et jours voisins' });
+    await expect(bar).toContainText('Note du jour');
+    await expect(bar.getByRole('button', { name: 'Jour précédent', exact: true })).toHaveAttribute('aria-disabled', 'true');
+    await expect(bar.getByRole('button', { name: 'Jour suivant', exact: true })).toHaveAttribute('aria-disabled', 'true');
+    await bar.getByRole('button', { name: 'Jours précédents', exact: true }).click();
+    await expect(page.getByRole('menu').getByRole('menuitem')).toHaveText(/Toutes les notes du jour/);
+  } finally {
+    if (id !== null) await page.request.post('/api/invoke/delete_memo', { data: { id } });
   }
 });
 
@@ -131,32 +178,47 @@ test('notes: two pages on one note, a change made in one is never written over b
     await bodyOf(page).click();
     await page.keyboard.press('ControlOrMeta+End');
 
-    // Page 2 changes the body and saves it.
+    // Page 2 changes the body and saves it: page 1, where nothing was typed, shows it (#1279).
     await bodyOf(other).click();
     await other.keyboard.press('ControlOrMeta+End');
     await other.keyboard.type(' Puis les balises.');
     await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Puis les balises.');
+    await expect(bodyOf(page)).toHaveText('Compter les lanternes. Puis les balises.');
+
+    // Page 1 types, and page 2's next change is saved before page 1's own: page 1's save is
+    // refused, its text kept, the other version stays.
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    let holding = false;
+    await page.route('**/api/invoke/update_memo', async (route) => {
+      holding = true;
+      await held;
+      await route.continue();
+    });
+    await page.keyboard.press('ControlOrMeta+End');
+    await page.keyboard.type(' Et le chenal.');
+    await expect.poll(() => holding).toBe(true);
+    await other.keyboard.type(' Vendredi.');
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Puis les balises. Vendredi.');
     const theirs = (await invoke('get_memo', { id })).revision as number;
     expect(theirs).toBeGreaterThan(created.revision as number);
-
-    // Page 1 types on the text it had: its save is refused, its text kept, the other version stays.
-    await page.keyboard.type(' Et le chenal.');
+    release();
     const banner = main(page).locator('[data-memo-conflict]');
     await expect(banner).toContainText('Modifiée ailleurs · ce que vous avez écrit n’est pas enregistré');
-    await expect(bodyOf(page)).toHaveText('Compter les lanternes. Et le chenal.');
+    await expect(bodyOf(page)).toHaveText('Compter les lanternes. Puis les balises. Et le chenal.');
     await page.waitForTimeout(1_000);
     const stored = await invoke('get_memo', { id });
-    expect([stored.body, stored.revision]).toEqual(['Compter les lanternes. Puis les balises.', theirs]);
+    expect([stored.body, stored.revision]).toEqual(['Compter les lanternes. Puis les balises. Vendredi.', theirs]);
 
     // « Garder ma version »: page 1's text is written over the other version, deliberately.
     await banner.getByRole('button', { name: 'Garder ma version' }).click();
     await expect(banner).toHaveCount(0);
-    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Et le chenal.');
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Puis les balises. Et le chenal.');
     // And saving goes on from there.
     await bodyOf(page).click();
     await page.keyboard.press('ControlOrMeta+End');
     await page.keyboard.type(' Mardi.');
-    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Et le chenal. Mardi.');
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe('Compter les lanternes. Puis les balises. Et le chenal. Mardi.');
     await expect(banner).toHaveCount(0);
   } finally {
     await other.close();
@@ -213,6 +275,121 @@ test('notes: attachments load through /api/files, survive reload, appear in Sear
     await expect(main(page).locator('[data-memo-files-usage]')).toContainText('2 fichiers');
   } finally {
     if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+  }
+});
+
+test('notes: an image embedded in a file of a linked folder shows in the note, and follows the disk (#1277)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  // Two valid images of one pixel.
+  const [first, second] = [
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  ].map((b64) => Buffer.from(b64, 'base64'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khairan-coffre-'));
+  const image = path.join(dir, 'Images', 'plan du phare.png');
+  const text = 'Repérage du phare.\n\n![[plan du phare.png|300]]\n\nPas encore là : ![[coupe.png]]\n';
+  fs.mkdirSync(path.dirname(image));
+  fs.writeFileSync(image, first);
+  fs.writeFileSync(path.join(dir, 'Visite du phare.md'), text);
+  let project: number | null = null;
+  let link: number | null = null;
+  let memoId: number | null = null;
+  try {
+    project = (await invoke('create_project', { name: 'Coffre du phare' })).id;
+    link = (await invoke('link_memo_folder', { dir, projectId: project })).id;
+    await expect
+      .poll(async () => {
+        const { memos } = await invoke('list_memo_summaries', { filter: { projectId: project } });
+        memoId = memos[0]?.id ?? null;
+        return memoId === null ? 0 : (await invoke('list_memo_files', { memoId })).length;
+      }, { timeout: 30_000 })
+      .toBe(1);
+
+    await go(page, `/notes/${memoId}`);
+    const body = main(page).getByRole('textbox', { name: 'Texte de la note' });
+    const block = body.locator('.cm-file-block');
+    await expect(block.locator('.cm-file-name')).toHaveText('plan du phare.png');
+    await expect.poll(() => block.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1);
+    await expect(body).toContainText('![[coupe.png]]');
+
+    // Changed in another tool: the open note shows the new one.
+    const before = await block.getAttribute('data-file-id');
+    fs.writeFileSync(image, second);
+    await expect.poll(() => block.getAttribute('data-file-id'), { timeout: 30_000 }).not.toBe(before);
+    await expect.poll(() => block.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1);
+
+    // The text is as typed on both sides, the image as it was.
+    expect((await invoke('get_memo', { id: memoId })).body).toBe(text);
+    expect(fs.readFileSync(path.join(dir, 'Visite du phare.md'), 'utf8').endsWith(text)).toBe(true);
+    expect(fs.readFileSync(image).equals(second)).toBe(true);
+  } finally {
+    if (link !== null) await page.request.post('/api/invoke/unlink_memo_folder', { data: { id: link } });
+    if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+    if (project !== null) await page.request.post('/api/invoke/delete_project', { data: { id: project } });
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('notes: an image attached to a note of a linked folder is copied there, and follows the disk (#1277)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  const changed = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'khairan-coffre-'));
+  const file = path.join(dir, 'Croquis du phare.md');
+  const copy = path.join(dir, 'attachments', 'croquis du phare.png');
+  const text = () => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
+  let project: number | null = null;
+  let link: number | null = null;
+  let memoId: number | null = null;
+  try {
+    project = (await invoke('create_project', { name: 'Coffre des croquis' })).id;
+    memoId = (await invoke('create_memo', { title: 'Croquis du phare', body: 'Vu du quai.\n', projectId: project })).id;
+    link = (await invoke('link_memo_folder', { dir, projectId: project })).id;
+    await expect.poll(text, { timeout: 30_000 }).toContain('Vu du quai.');
+
+    await go(page, `/notes/${memoId}`);
+    const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+    const body = editor.getByRole('textbox', { name: 'Texte de la note' });
+    await body.click();
+    await editor
+      .locator('[data-memo-file-input]')
+      .setInputFiles([{ name: 'croquis du phare.png', mimeType: 'image/png', buffer: PNG_1X1 }]);
+    const block = body.locator('.cm-file-block');
+    await expect(block.locator('img')).toBeVisible();
+
+    // The file names the copy by its path; the note keeps the attachment's address.
+    await expect.poll(text, { timeout: 30_000 }).toContain('](attachments/croquis%20du%20phare.png)');
+    expect(fs.readFileSync(copy).equals(PNG_1X1)).toBe(true);
+    expect((await invoke('get_memo', { id: memoId })).body).toContain('](steno:file/');
+
+    // Changed in another tool: the open note shows the new one, and its file does not move.
+    const before = await block.getAttribute('data-file-id');
+    const synced = text();
+    fs.writeFileSync(copy, changed);
+    await expect.poll(() => block.getAttribute('data-file-id'), { timeout: 45_000 }).not.toBe(before);
+    await expect.poll(() => block.locator('img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(1);
+    expect(text()).toBe(synced);
+
+    // Confidential: neither the note nor its image stays in the folder.
+    await editor.getByRole('switch', { name: 'Confidentielle' }).check();
+    await expect.poll(() => fs.existsSync(file) || fs.existsSync(copy), { timeout: 30_000 }).toBe(false);
+  } finally {
+    if (link !== null) await page.request.post('/api/invoke/unlink_memo_folder', { data: { id: link } });
+    if (memoId !== null) await page.request.post('/api/invoke/delete_memo', { data: { id: memoId } });
+    if (project !== null) await page.request.post('/api/invoke/delete_project', { data: { id: project } });
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
@@ -348,6 +525,7 @@ test('notes: AI rewrite proposes text side-by-side and replaces undoably against
     const body = editor.getByRole('textbox', { name: 'Texte de la note' });
     await expect(body).toContainText('relire le budget phare avant vendredi');
 
+    await editor.locator('[data-memo-ai-trigger]').click();
     await editor.locator('[data-memo-rewrite]').click();
     const panel = editor.locator('[data-memo-rewrite-panel]');
     await expect(panel).toBeVisible({ timeout: 15_000 });
@@ -398,8 +576,7 @@ test('notes: imports an Obsidian-like folder with links, attachment and duplicat
   const createdIds: number[] = [];
   try {
     await go(page, '/notes');
-    await main(page).getByRole('button', { name: 'Actions sur les notes' }).click();
-    await page.getByRole('menuitem', { name: 'Importer des notes…' }).click();
+    await main(page).getByRole('button', { name: 'Importer des notes…', exact: true }).click();
 
     const dlg = page.getByRole('dialog', { name: 'Importer des notes' });
     await expect(dlg).toBeVisible();
@@ -510,14 +687,16 @@ test('remote agent assist on a public note: edit tracked changes, verified links
   })) as { id: number };
 
   try {
-    // 1. Confidential note: ✨ trigger is disabled with a clear reason.
+    // 1. Confidential note: the assistant's actions are disabled with a clear reason.
     await go(page, `/notes/${secret.id}`);
-    const secretTrigger = main(page).locator('[data-memo-assist-trigger]');
-    await expect(secretTrigger).toBeDisabled();
+    await main(page).locator('[data-memo-ai-trigger]').click();
+    await expect(page.locator('[data-memo-assist-action="fix"]')).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.locator('[data-memo-ai-menu]')).toContainText('confidentielle');
+    await page.keyboard.press('Escape');
 
     // 2. Public note: edit via ✨ → tracked changes panel → Apply.
     await go(page, `/notes/${pub.id}`);
-    await main(page).locator('[data-memo-assist-trigger]').click();
+    await main(page).locator('[data-memo-ai-trigger]').click();
     await page.locator('[data-memo-assist-action="fix"]').click();
 
     const panel = main(page).locator('[data-memo-assist-panel]');
@@ -530,7 +709,7 @@ test('remote agent assist on a public note: edit tracked changes, verified links
     expect(afterEdit.body).toBe('Envoyer le devis pour Projet Phare.');
 
     // 3. Suggest links via ✨ → verified candidate shown → Insert link.
-    await main(page).locator('[data-memo-assist-trigger]').click();
+    await main(page).locator('[data-memo-ai-trigger]').click();
     await page.locator('[data-memo-assist-action="link"]').click();
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel).toContainText(`steno:project/${proj.id}`);
@@ -541,7 +720,7 @@ test('remote agent assist on a public note: edit tracked changes, verified links
     expect(afterLink.body).toContain(`[Projet Phare](steno:project/${proj.id})`);
 
     // 4. Extract actions via ✨ → tickable action item → Insert checklist.
-    await main(page).locator('[data-memo-assist-trigger]').click();
+    await main(page).locator('[data-memo-ai-trigger]').click();
     await page.locator('[data-memo-assist-action="extract_actions"]').click();
     await expect(panel).toBeVisible({ timeout: 15_000 });
     await expect(panel).toContainText('Claire');
@@ -554,5 +733,75 @@ test('remote agent assist on a public note: edit tracked changes, verified links
     await page.request.post('/api/invoke/delete_memo', { data: { id: pub.id } });
     await page.request.post('/api/invoke/delete_memo', { data: { id: secret.id } });
     await page.request.post('/api/invoke/delete_project', { data: { id: proj.id } });
+  }
+});
+
+test('notes: a text replaced is restored from the history, and survives a reload', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  const note = (await invoke('create_memo', { title: 'Carnet du phare', body: 'Relever les marées.\nHuiler la lampe.' })) as { id: number };
+  try {
+    await invoke('update_memo', { id: note.id, body: 'Relever les marées.', replacing: 'ai' });
+    await go(page, `/notes/${note.id}`);
+    const editor = main(page).getByRole('region', { name: 'Détail de la note' });
+    await editor.getByRole('button', { name: 'Actions sur la note' }).click();
+    await page.getByRole('menuitem', { name: 'Historique', exact: true }).click();
+    const history = editor.locator('[data-memo-history]');
+    await history.getByRole('button', { name: /Avant une modification par l’IA/ }).click();
+    await expect(history.locator('[data-memo-version-preview]')).toContainText('+ Huiler la lampe.');
+    await history.getByRole('button', { name: 'Restaurer cette version' }).click();
+    await expect.poll(async () => (await invoke('get_memo', { id: note.id })).body).toBe('Relever les marées.\nHuiler la lampe.');
+    await page.reload();
+    await expect(editor.getByRole('textbox', { name: 'Texte de la note' })).toContainText('Huiler la lampe.');
+    const versions = (await invoke('list_memo_versions', { id: note.id })) as { reason: string }[];
+    expect(versions.map((v) => v.reason)).toEqual(['restore', 'ai']);
+  } finally {
+    await page.request.post('/api/invoke/delete_memo', { data: { id: note.id } });
+  }
+});
+
+test('notes: written on a planned meeting, kept in the order given, with a note attached on top (#1173)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  // Far enough not to be taken up by a spec that starts listening.
+  const planned = await invoke('plan_meeting', { title: 'Comité des lanternes', scheduledAt: new Date(Date.now() + 3 * 86_400_000).toISOString() });
+  const memo = await invoke('create_memo', { title: 'Chiffres du phare', body: '120 lanternes' });
+  const texts = async () => (await invoke('get_meeting', { id: planned.id })).notes.map((n: { text: string }) => n.text);
+  try {
+    await go(page, `/meetings/${planned.id}?focus=notes`);
+    const pad = main(page).getByRole('textbox', { name: 'Notes de la réunion' });
+    await expect(pad).toBeFocused();
+    await page.keyboard.type('Budget');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Équipe');
+    await expect.poll(texts).toEqual(['Budget', 'Équipe']);
+    // Typed in between, within the same second or so.
+    await page.keyboard.press('ArrowUp');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('Devis');
+    await expect.poll(texts).toEqual(['Budget', 'Devis', 'Équipe']);
+    expect((await invoke('upcoming', { days: 7 })).with_notes).toContain(planned.id);
+
+    await go(page, `/notes/${memo.id}`);
+    await main(page).getByRole('region', { name: 'Détail de la note' }).getByRole('button', { name: 'Actions sur la note' }).click();
+    await page.getByRole('menuitem', { name: 'Associer à une réunion prévue…' }).click();
+    const dlg = page.getByRole('dialog', { name: 'Associer à une réunion prévue' });
+    await dlg.getByLabel('Réunion', { exact: true }).selectOption(`m:${planned.id}`);
+    await dlg.getByRole('button', { name: 'Associer' }).click();
+    await expect.poll(texts).toEqual([`[Chiffres du phare](steno:note/${memo.id})`, 'Budget', 'Devis', 'Équipe']);
+    const m = (await invoke('get_meeting', { id: planned.id })).meeting;
+    expect(m.status, 'writing notes starts nothing').toBe('planned');
+  } finally {
+    await page.request.post('/api/invoke/delete_meeting', { data: { id: planned.id } });
+    await page.request.post('/api/invoke/delete_memo', { data: { id: memo.id } });
   }
 });

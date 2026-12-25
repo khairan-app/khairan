@@ -24,9 +24,9 @@ pub(crate) enum ReportQueueOutcome {
 /// running, so the summary follows it, whatever `report.auto_summary` says.
 const SUMMARY_ASKED: &str = "summary";
 
-/// Queues the summary the user asked for during the diarization, or starts at once the one that
-/// is already waiting.
-fn queue_asked_summary(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<()> {
+/// Queues the summary the user asked for during the diarization or from another device, or starts at
+/// once the one that is already waiting.
+pub(super) fn queue_asked_summary(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<()> {
     t.execute(
         "UPDATE jobs SET not_before=NULL WHERE type=?1 AND meeting_id=?2 AND status='pending'",
         params![JobKind::Report, meeting_id],
@@ -34,7 +34,7 @@ fn queue_asked_summary(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Resul
     t.execute(
         "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
          SELECT ?1, ?2, '{}', 'pending', 0, ?3 \
-         WHERE EXISTS (SELECT 1 FROM meetings WHERE id=?2) \
+         WHERE EXISTS (SELECT 1 FROM live_meetings WHERE id=?2) \
          AND NOT EXISTS (SELECT 1 FROM jobs WHERE type=?1 AND meeting_id=?2 AND status IN ('pending','running'))",
         params![JobKind::Report, meeting_id, now_iso()],
     )?;
@@ -304,6 +304,26 @@ impl Db {
         })
     }
 
+    /// Queues the failed summary again for `agent` (payload `agent`, this once), in one statement:
+    /// only while the meeting's last summary or correlation is that failed summary, so a second
+    /// call adds nothing, and never for a confidential meeting nor one listened to again.
+    pub(crate) fn queue_summary_for(&self, meeting_id: &str, agent: &str) -> Result<bool> {
+        let kinds = kind_list([JobKind::Report, JobKind::Correlate]);
+        self.with(|c| {
+            let n = c.execute(
+                &format!(
+                    "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
+                     SELECT ?1, m.id, json_object('agent', ?3), 'pending', 0, ?4 FROM live_meetings m \
+                     WHERE m.id=?2 AND m.confidential=0 AND m.status NOT IN ('live','planned') \
+                     AND (SELECT type=?1 AND status='error' FROM jobs WHERE meeting_id=m.id AND type IN ({kinds}) \
+                          ORDER BY id DESC LIMIT 1)"
+                ),
+                params![JobKind::Report, meeting_id, agent, now_iso()],
+            )?;
+            Ok(n > 0)
+        })
+    }
+
     /// The meeting's summary or correlation waiting for its agent's quota, until a time still to come.
     pub(crate) fn quota_wait(&self, meeting_id: &str) -> Result<Option<crate::quota::QuotaWait>> {
         let kinds = kind_list([JobKind::Report, JobKind::Correlate]);
@@ -517,7 +537,7 @@ impl Db {
     pub(crate) fn queue_report_again(&self, meeting_id: &str, allow_confidential: bool) -> Result<ReportQueueOutcome> {
         self.try_tx(|t| {
             let meeting = t
-                .query_row("SELECT status, confidential FROM meetings WHERE id=?1", [meeting_id], |r| {
+                .query_row("SELECT status, confidential FROM live_meetings WHERE id=?1", [meeting_id], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, bool>(1)?))
                 })
                 .optional()?;
@@ -638,7 +658,7 @@ impl Db {
         let n = self.with(|c| {
             c.execute(
                 "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
-                 SELECT ?1, id, ?3, 'pending', 0, ?4 FROM meetings WHERE id=?2 AND confidential=0",
+                 SELECT ?1, id, ?3, 'pending', 0, ?4 FROM live_meetings WHERE id=?2 AND confidential=0",
                 params![kind, meeting_id, payload.to_string(), now_iso()],
             )
         })?;

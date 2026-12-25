@@ -1,6 +1,7 @@
 //! Projects: meetings grouped by hand, their base context and documents.
 
 use super::Db;
+use super::corrections::corrected_summary;
 use super::rows::b;
 use crate::model::{BriefMeeting, Project, ProjectFile, ProjectReport, ProjectSeries, ProjectSettings, ProjectStatus, ProjectSummary};
 use crate::now_iso;
@@ -128,7 +129,7 @@ pub(crate) struct StatusInputs {
 
 /// `<count>:<sum of versions>` of the summaries of the project `p.id`'s readable meetings.
 const REPORT_INPUTS: &str = "(SELECT COUNT(*) || ':' || COALESCE(SUM(COALESCE(r.version, 1)), 0) \
-     FROM reports r JOIN meetings m ON m.id = r.meeting_id WHERE m.project_id = p.id AND m.confidential = 0)";
+     FROM live_reports r JOIN live_meetings m ON m.id = r.meeting_id WHERE m.project_id = p.id AND m.confidential = 0)";
 
 fn project_row(r: &Row<'_>) -> rusqlite::Result<Project> {
     Ok(Project {
@@ -220,17 +221,17 @@ impl Db {
         self.with(|c| {
             let mut st = c.prepare(&format!(
                 "SELECT {PROJECT_COLS}, \
-                   (SELECT COUNT(*) FROM meetings m WHERE m.project_id=p.id AND m.status <> 'planned' AND (?2 OR m.confidential=0)), \
-                   (SELECT COUNT(*) FROM actions a JOIN meetings m ON m.id=a.meeting_id \
+                   (SELECT COUNT(*) FROM live_meetings m WHERE m.project_id=p.id AND m.status <> 'planned' AND (?2 OR m.confidential=0)), \
+                   (SELECT COUNT(*) FROM live_actions a JOIN live_meetings m ON m.id=a.meeting_id \
                      WHERE m.project_id=p.id AND a.status='open' AND (?2 OR m.confidential=0)), \
-                   (SELECT m.started_at FROM meetings m \
+                   (SELECT m.started_at FROM live_meetings m \
                      WHERE m.project_id=p.id AND m.status <> 'planned' AND (?2 OR m.confidential=0) \
                      ORDER BY unixepoch(m.started_at) DESC LIMIT 1), \
-                   (SELECT m.started_at FROM meetings m \
+                   (SELECT m.started_at FROM live_meetings m \
                      WHERE m.project_id=p.id AND m.status = 'planned' AND (?2 OR m.confidential=0) \
                      ORDER BY unixepoch(m.started_at) LIMIT 1) \
                  FROM projects p WHERE (?1 OR p.archived = 0) AND (?2 OR p.confidential = 0) \
-                 ORDER BY p.archived, COALESCE((SELECT MAX(unixepoch(m.started_at)) FROM meetings m \
+                 ORDER BY p.archived, COALESCE((SELECT MAX(unixepoch(m.started_at)) FROM live_meetings m \
                    WHERE m.project_id=p.id AND m.status <> 'planned' AND (?2 OR m.confidential=0)), \
                    unixepoch(p.created_at)) DESC, p.id DESC"
             ))?;
@@ -278,11 +279,11 @@ impl Db {
 
     /// Deletes the transcripts of a project's meetings started before `before`.
     pub(crate) fn purge_project_transcripts_before(&self, id: i64, before: &str) -> Result<usize> {
-        self.with(|c| {
-            c.execute(
-                "DELETE FROM segments WHERE meeting_id IN (SELECT id FROM meetings WHERE project_id=?1 AND unixepoch(started_at) < unixepoch(?2))",
-                params![id, before],
-            )
+        let old = "project_id=?1 AND unixepoch(started_at) < unixepoch(?2)";
+        self.try_tx(|t| {
+            super::device_sync::about_to_purge(t, old, params![id, before])?;
+            let sql = format!("DELETE FROM segments WHERE meeting_id IN (SELECT id FROM meetings WHERE {old})");
+            Ok(t.execute(&sql, params![id, before])?)
         })
     }
 
@@ -294,7 +295,7 @@ impl Db {
     /// Ids of a project's meetings, planned ones included.
     pub(crate) fn project_meeting_ids(&self, id: i64) -> Result<Vec<String>> {
         self.with(|c| {
-            let mut st = c.prepare("SELECT id FROM meetings WHERE project_id=?1 ORDER BY unixepoch(started_at)")?;
+            let mut st = c.prepare("SELECT id FROM live_meetings WHERE project_id=?1 ORDER BY unixepoch(started_at)")?;
             let rows = st.query_map([id], |r| r.get(0))?;
             rows.collect()
         })
@@ -302,14 +303,14 @@ impl Db {
 
     /// Whether one of the project's meetings is being listened to (status `live`).
     pub(crate) fn project_has_live_meeting(&self, id: i64) -> Result<bool> {
-        self.with(|c| c.query_row("SELECT EXISTS (SELECT 1 FROM meetings WHERE project_id=?1 AND status='live')", [id], |r| r.get(0)))
+        self.with(|c| c.query_row("SELECT EXISTS (SELECT 1 FROM live_meetings WHERE project_id=?1 AND status='live')", [id], |r| r.get(0)))
     }
 
     /// Finished meetings without a project whose title was given, not inferred, newest first.
     pub(crate) fn titled_meetings_without_project(&self) -> Result<Vec<TitledMeeting>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT id, title, started_at FROM meetings WHERE project_id IS NULL AND title IS NOT NULL \
+                "SELECT id, title, started_at FROM live_meetings WHERE project_id IS NULL AND title IS NOT NULL \
                  AND status NOT IN ('planned', 'live') \
                  AND COALESCE(title_source, '') IN ('user', 'calendar', 'call_window') \
                  ORDER BY unixepoch(started_at) DESC LIMIT 2000",
@@ -324,7 +325,7 @@ impl Db {
     pub(crate) fn recent_project_meetings(&self) -> Result<Vec<RecentProjectMeeting>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT m.id, m.title, m.call_app, m.started_at, m.project_id, m.status = 'planned' FROM meetings m \
+                "SELECT m.id, m.title, m.call_app, m.started_at, m.project_id, m.status = 'planned' FROM live_meetings m \
                  JOIN projects p ON p.id = m.project_id WHERE p.archived = 0 \
                  ORDER BY unixepoch(m.started_at) DESC LIMIT 500",
             )?;
@@ -347,9 +348,9 @@ impl Db {
     pub(crate) fn open_actions_before(&self, project_id: i64, meeting_id: &str) -> Result<Vec<CarriedAction>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT a.id, a.owner, a.text, a.due, m.started_at FROM actions a JOIN meetings m ON m.id = a.meeting_id \
+                "SELECT a.id, a.owner, a.text, a.due, m.started_at FROM live_actions a JOIN live_meetings m ON m.id = a.meeting_id \
                  WHERE m.project_id = ?1 AND a.status = 'open' AND m.id <> ?2 AND m.confidential = 0 \
-                   AND unixepoch(m.started_at) < (SELECT unixepoch(started_at) FROM meetings WHERE id = ?2) \
+                   AND unixepoch(m.started_at) < (SELECT unixepoch(started_at) FROM live_meetings WHERE id = ?2) \
                  ORDER BY unixepoch(m.started_at) DESC, a.id LIMIT 30",
             )?;
             let rows = st.query_map(params![project_id, meeting_id], |r| {
@@ -363,9 +364,9 @@ impl Db {
     pub(crate) fn previous_project_report(&self, project_id: i64, meeting_id: &str) -> Result<Option<String>> {
         self.with(|c| {
             c.query_row(
-                "SELECT r.markdown FROM reports r JOIN meetings m ON m.id = r.meeting_id \
+                "SELECT r.markdown FROM live_reports r JOIN live_meetings m ON m.id = r.meeting_id \
                  WHERE m.project_id = ?1 AND m.id <> ?2 AND m.confidential = 0 \
-                   AND unixepoch(m.started_at) < (SELECT unixepoch(started_at) FROM meetings WHERE id = ?2) \
+                   AND unixepoch(m.started_at) < (SELECT unixepoch(started_at) FROM live_meetings WHERE id = ?2) \
                  ORDER BY unixepoch(m.started_at) DESC LIMIT 1",
                 params![project_id, meeting_id],
                 |r| r.get(0),
@@ -379,7 +380,7 @@ impl Db {
         self.with(|c| {
             let mut st = c.prepare(
                 "SELECT m.id, m.title, m.started_at, COALESCE(r.version, 1), COALESCE(r.generated_at, ''), COALESCE(r.markdown, '') \
-                 FROM reports r JOIN meetings m ON m.id = r.meeting_id \
+                 FROM live_reports r JOIN live_meetings m ON m.id = r.meeting_id \
                  WHERE m.project_id=?1 AND m.confidential = 0 ORDER BY unixepoch(m.started_at) DESC",
             )?;
             let rows = st.query_map([id], |r| {
@@ -392,7 +393,11 @@ impl Db {
                     markdown: r.get(5)?,
                 })
             })?;
-            rows.collect()
+            let mut reports = rows.collect::<rusqlite::Result<Vec<ProjectReport>>>()?;
+            for r in &mut reports {
+                r.markdown = corrected_summary(c, &r.meeting_id, std::mem::take(&mut r.markdown))?;
+            }
+            Ok(reports)
         })
     }
 
@@ -401,7 +406,7 @@ impl Db {
     pub(crate) fn last_project_meeting(&self, project_id: i64, before: &str, exclude: Option<&str>) -> Result<Option<BriefMeeting>> {
         self.with(|c| {
             c.query_row(
-                "SELECT id, title, started_at FROM meetings \
+                "SELECT id, title, started_at FROM live_meetings \
                  WHERE project_id = ?1 AND status NOT IN ('planned', 'live') AND confidential = 0 \
                    AND unixepoch(started_at) < unixepoch(?2) AND (?3 IS NULL OR id <> ?3) \
                  ORDER BY unixepoch(started_at) DESC LIMIT 1",
@@ -413,18 +418,18 @@ impl Db {
     }
 
     /// Every report of the project's meetings but the confidential ones (the export is made to be
-    /// shared), oldest first. A stale correlation section (#1191) is stripped, as from
-    /// [`Db::public_report`].
+    /// shared), oldest first, each as [`Db::public_report`] gives it: without a stale correlation
+    /// section (#1191), its decisions and actions as corrected by hand (#1290).
     pub(crate) fn project_reports_for_export(&self, id: i64) -> Result<Vec<ExportedReport>> {
         self.with(|c| {
             let rev = super::privacy::notes_rev(c)?;
             let col = super::reports::report_notes_rev_col(c, "reports", "r.")?;
             let mut st = c.prepare(&format!(
-                "SELECT m.title, m.started_at, COALESCE(r.markdown, ''), {col} FROM reports r JOIN meetings m ON m.id = r.meeting_id \
+                "SELECT m.title, m.started_at, COALESCE(r.markdown, ''), {col}, m.id FROM live_reports r JOIN live_meetings m ON m.id = r.meeting_id \
                  WHERE m.project_id = ?1 AND m.confidential = 0 ORDER BY unixepoch(m.started_at)"
             ))?;
             let rows = st.query_map([id], |r| {
-                let markdown: String = r.get(2)?;
+                let markdown = corrected_summary(c, &r.get::<_, String>(4)?, r.get(2)?)?;
                 let stale = r.get::<_, Option<i64>>(3)?.is_some_and(|at| at != rev);
                 Ok(ExportedReport {
                     title: r.get(0)?,
@@ -473,7 +478,7 @@ impl Db {
     pub(crate) fn series_meetings_without_project(&self, series: &str) -> Result<Vec<String>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT m.id FROM meetings m JOIN meeting_context x ON x.meeting_id = m.id \
+                "SELECT m.id FROM live_meetings m JOIN live_meeting_context x ON x.meeting_id = m.id \
                  WHERE x.event_series=?1 AND m.project_id IS NULL ORDER BY unixepoch(m.started_at)",
             )?;
             let rows = st.query_map([series], |r| r.get(0))?;
@@ -491,7 +496,7 @@ impl Db {
                 &format!(
                     "SELECT s.markdown, s.updated_at, s.context_proposal, \
                        COALESCE(s.inputs <> {REPORT_INPUTS}, 0) \
-                       OR EXISTS (SELECT 1 FROM reports r JOIN meetings m ON m.id = r.meeting_id \
+                       OR EXISTS (SELECT 1 FROM live_reports r JOIN live_meetings m ON m.id = r.meeting_id \
                                   WHERE m.project_id = s.project_id AND m.confidential = 0 AND unixepoch(r.generated_at) > unixepoch(s.updated_at)) \
                      FROM project_status s JOIN projects p ON p.id = s.project_id \
                      WHERE s.project_id = ?1 AND trim(s.markdown) <> ''"

@@ -11,12 +11,15 @@
   let { provider }: { provider: string } = $props();
   let list = $state<Connector[]>([]);
   let refreshing = $state(false);
+  let loaded = $state(false);
 
   onMount(async () => {
     try {
       list = await api.listConnectors();
     } catch (e) {
       toastError(e);
+    } finally {
+      loaded = true;
     }
   });
 
@@ -43,13 +46,13 @@
 </script>
 
 <div class="row top">
-  <p class="muted grow">{t('Serveurs MCP configurés dans l’agent choisi. Khairan ne les utilise qu’en')} <strong>{t('lecture seule')}</strong>. {t('Exception : un outil de requête (SQL…) s’exécute sans que Khairan lise la requête. Ne cochez un tel connecteur que si son compte est en lecture seule.')} {t('Enregistré automatiquement.')}</p>
+  <p class="muted grow">{t('Serveurs MCP configurés dans l’agent choisi. Khairan ne les utilise qu’en')} <strong>{t('lecture seule')}</strong>. {t('Exception : un outil de requête (SQL…) s’exécute sans que Khairan lise la requête. Ne cochez un tel connecteur que si son compte est en lecture seule.')}</p>
   <button class="btn" onclick={refresh} disabled={refreshing}><Icon name="refresh" size={14} />{refreshing ? t('Détection…') : t('Rafraîchir')}</button>
 </div>
 
-<table class="tbl">
+<table class="tbl" data-reading={loaded ? undefined : ''}>
   <thead>
-    <tr><th>{t('Connecteur')}</th><th>{t('État')}</th><th class="c">{t('En direct')}</th><th class="c">{t('Corrélation')}</th></tr>
+    <tr><th>{t('Connecteur')}</th><th>{t('État')}</th><th class="c">{t('En direct')}</th><th class="c">{t('Vérification du code')}</th></tr>
   </thead>
   <tbody>
     {#each shown as c (c.id)}
@@ -68,7 +71,7 @@
           <input class="switch" type="checkbox" role="switch" checked={c.use_live} disabled={!c.write_blockable} onchange={(e) => update(c, e.currentTarget.checked, c.use_correlation)} aria-label={t('{name} en direct', { name: c.name })} />
         </td>
         <td class="c">
-          <input class="switch" type="checkbox" role="switch" checked={c.use_correlation} disabled={!c.write_blockable} onchange={(e) => update(c, c.use_live, e.currentTarget.checked)} aria-label={t('{name} pour la corrélation', { name: c.name })} />
+          <input class="switch" type="checkbox" role="switch" checked={c.use_correlation} disabled={!c.write_blockable} onchange={(e) => update(c, c.use_live, e.currentTarget.checked)} aria-label={t('{name} pour la vérification avec le code et les outils', { name: c.name })} />
         </td>
       </tr>
     {:else}
@@ -81,7 +84,8 @@
   .top { gap: 16px; margin: 20px 0 16px; }
   .top p { line-height: 1.5; }
   .tbl { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); overflow: hidden; box-shadow: var(--shadow-sm); }
-  th { text-align: left; font-weight: 600; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-2); padding: 10px 16px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+  th { text-align: left; font-weight: 600; font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-2); padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--surface-2); }
+  th:not(.c) { padding-left: 16px; }
   td { padding: 12px 16px; border-bottom: 1px solid var(--line); vertical-align: top; }
   .st { display: inline-flex; align-items: center; gap: 7px; color: var(--text-2); }
   .sdot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); }

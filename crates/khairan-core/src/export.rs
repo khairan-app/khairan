@@ -1,5 +1,6 @@
 //! Exports d'une réunion : markdown complet (compte rendu, actions, transcription sans
-//! apartés) et transcription seule (texte, sous-titres SRT / WebVTT).
+//! apartés), compte rendu en document Word (`docx`, sans transcription) et transcription seule
+//! (texte, sous-titres SRT / WebVTT).
 
 use crate::db::Db;
 use crate::model::{Memo, Segment};
@@ -7,11 +8,15 @@ use anyhow::{Context, Result, bail};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+mod docx;
+#[cfg(test)]
+mod docx_tests;
 pub(crate) mod vault;
 pub use vault::AutoExportStyle;
 
-/// Formats d'export : `markdown` (complet), `txt`, `srt`, `vtt` (transcription seule).
-pub const FORMATS: [&str; 4] = ["markdown", "txt", "srt", "vtt"];
+/// Formats d'export : `markdown` (complet), `txt`, `srt`, `vtt` (transcription seule), `docx`
+/// (compte rendu Word, sans transcription).
+pub const FORMATS: [&str; 5] = ["markdown", "txt", "srt", "vtt", "docx"];
 
 pub fn extension(format: &str) -> Result<&'static str> {
     Ok(match format {
@@ -19,35 +24,62 @@ pub fn extension(format: &str) -> Result<&'static str> {
         "txt" => "txt",
         "srt" => "srt",
         "vtt" => "vtt",
+        "docx" => "docx",
         other => bail!("format d'export inconnu : {other}"),
     })
 }
 
-/// Contenu de l'export au format demandé.
+/// The export as the file holds it: [`meeting_export`]'s text, or the Word file itself.
+pub(crate) fn meeting_export_bytes(db: &Db, id: &str, format: &str, lang: &str) -> Result<Vec<u8>> {
+    meeting_export_bytes_in(db, id, format, lang, None)
+}
+
+/// [`meeting_export_bytes`] with the summary's `translation` in its place: Markdown and Word only,
+/// the other formats are the transcript ([`transcript_export`]).
+pub(crate) fn meeting_export_bytes_in(db: &Db, id: &str, format: &str, lang: &str, translation: Option<&str>) -> Result<Vec<u8>> {
+    match format {
+        "docx" => docx::meeting(db, id, lang, translation),
+        "markdown" => Ok(meeting_markdown_in(db, id, lang, translation)?.into_bytes()),
+        _ if translation.is_some() => bail!("ce format ne contient pas le compte rendu"),
+        _ => Ok(meeting_export(db, id, format, lang)?.into_bytes()),
+    }
+}
+
+/// Contenu de l'export au format demandé ; en base64 pour `docx`, un fichier binaire.
 /// `lang`: the interface language, for the title line (date format, untitled meeting), the fixed
 /// headings and the speaker labels.
 pub(crate) fn meeting_export(db: &Db, id: &str, format: &str, lang: &str) -> Result<String> {
     match format {
         "markdown" => meeting_markdown(db, id, lang),
-        "txt" | "srt" | "vtt" => {
-            let d = db.meeting_detail(id)?.context("réunion introuvable")?;
-            let segs: Vec<Segment> = db.segments(id, false, false)?;
-            let names = export_names(&d.speakers, &segs, lang);
-            Ok(match format {
-                "txt" => {
-                    format!(
-                        "{} — {}\n\n{}\n",
-                        crate::report::meeting_title(&d.meeting, lang),
-                        crate::report::meeting_date(&d.meeting, lang),
-                        crate::prompts::transcript_with(&segs, &names, separator(lang))
-                    )
-                }
-                "srt" => subtitles(&segs, &names, false, lang),
-                _ => subtitles(&segs, &names, true, lang),
-            })
-        }
+        "docx" => Ok(crate::share::encode_base64(&docx::meeting(db, id, lang, None)?)),
+        "txt" | "srt" | "vtt" => transcript_export(db, id, format, lang, &HashMap::new()),
         other => bail!("format d'export inconnu : {other}"),
     }
+}
+
+/// The transcript as `txt`, `srt` or `vtt`, each sentence of `translated` (by row) in place of the
+/// one said (#1028): the others, the speakers and the times are those of the original. `lang`: the
+/// language of the file, for its labels.
+pub(crate) fn transcript_export(db: &Db, id: &str, format: &str, lang: &str, translated: &HashMap<i64, String>) -> Result<String> {
+    let d = db.meeting_detail(id)?.context("réunion introuvable")?;
+    let mut segs: Vec<Segment> = db.segments(id, false, false)?;
+    for s in &mut segs {
+        if let Some(text) = translated.get(&s.id) {
+            s.text.clone_from(text);
+        }
+    }
+    let names = export_names(&d.speakers, &segs, lang);
+    Ok(match format {
+        "txt" => format!(
+            "{} — {}\n\n{}\n",
+            crate::report::meeting_title(&d.meeting, lang),
+            crate::report::meeting_date(&d.meeting, lang),
+            crate::prompts::transcript_with(&segs, &names, separator(lang))
+        ),
+        "srt" => subtitles(&segs, &names, false, lang),
+        "vtt" => subtitles(&segs, &names, true, lang),
+        other => bail!("format d'export inconnu : {other}"),
+    })
 }
 
 /// Nom de fichier proposé : `2026-11-27-point-dev.md`.
@@ -55,7 +87,7 @@ pub(crate) fn file_name(db: &Db, id: &str, format: &str) -> Result<String> {
     let m = db.get_meeting(id)?.context("réunion introuvable")?;
     let date = m.started_at.get(..10).unwrap_or("reunion");
     let title = crate::text::slugify(m.title.as_deref().unwrap_or("reunion"));
-    let suffix = if format == "markdown" { "" } else { "-transcription" };
+    let suffix = if matches!(format, "markdown" | "docx") { "" } else { "-transcription" };
     Ok(format!("{date}-{}{suffix}.{}", if title.is_empty() { "reunion" } else { &title }, extension(format)?))
 }
 
@@ -146,7 +178,20 @@ fn separator(lang: &str) -> &'static str {
 }
 
 pub(crate) fn meeting_markdown(db: &Db, id: &str, lang: &str) -> Result<String> {
-    let d = db.meeting_detail(id)?.context("réunion introuvable")?;
+    meeting_markdown_in(db, id, lang, None)
+}
+
+/// The meeting with `translation` in place of its summary, when one is asked (#1028).
+fn exported_detail(db: &Db, id: &str, translation: Option<&str>) -> Result<crate::model::MeetingDetail> {
+    let mut d = db.meeting_detail(id)?.context("réunion introuvable")?;
+    if let Some(translation) = translation {
+        d.corrected_report = Some(translation.to_string());
+    }
+    Ok(d)
+}
+
+fn meeting_markdown_in(db: &Db, id: &str, lang: &str, translation: Option<&str>) -> Result<String> {
+    let d = exported_detail(db, id, translation)?;
     let segs = db.segments(id, false, false)?;
     markdown_with(db, &d, &segs, lang, None)
 }
@@ -216,6 +261,27 @@ pub(crate) fn memo_markdown_with_files(db: &Db, id: i64, lang: &str, files: Opti
     Ok(out)
 }
 
+/// The body of note `m` as it leaves when copied formatted or printed (#1175): [`render_memo_files`]
+/// and [`render_memo_body`] as the export applies them, `body` being the text on screen. A file of
+/// the note keeps its reference, so that the interface can show an image on paper.
+pub(crate) fn memo_copy_body(db: &Db, m: &Memo, body: &str, lang: &str) -> Result<String> {
+    let kept: HashMap<i64, String> = db.memo_files(m.id)?.into_iter().map(|f| (f.id, format!("steno:file/{}", f.id))).collect();
+    let body = render_memo_files(db, m.id, body, lang, LinkRendering::Copy, Some(&kept))?;
+    render_memo_body(db, &body, lang, LinkRendering::Copy, !m.confidential)
+}
+
+/// `text` for Markdown to read as written: each ASCII punctuation mark escaped.
+fn escape_markdown(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_ascii_punctuation() {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// A note's body with its references to attached files (`steno:file/<id>`) rendered for `to`; the
 /// rest is unchanged. Only the files of note `memo_id` resolve (the owner check: ids are global,
 /// and a public note citing a confidential note's file must show nothing of it); any other reads
@@ -249,10 +315,15 @@ pub fn render_memo_files(
                     None => text.to_string(),
                 }
             }
-            (None, LinkRendering::Export) => format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")),
             (None, LinkRendering::Mcp) => label.to_string(),
+            (None, to) => written(&format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")), to),
         }
     }))
+}
+
+/// `text` as `to` writes it: escaped in a copy, which is read as Markdown again.
+fn written(text: &str, to: LinkRendering) -> String {
+    if to == LinkRendering::Copy { escape_markdown(text) } else { text.to_string() }
 }
 
 /// Where a note's references are rendered: a file the user asked for, or what an agent reads.
@@ -260,13 +331,16 @@ pub fn render_memo_files(
 pub enum LinkRendering {
     /// Plain text: the target's current title, no address.
     Export,
+    /// As `Export`, each piece written escaped: the interface reads it as Markdown to show it
+    /// formatted.
+    Copy,
     /// A link `[title](steno:...)` an agent can follow with the MCP tools.
     Mcp,
 }
 
 /// An embedded extract in a note's Markdown export (#1093): its sentences as `> Speaker : text`
 /// (or an italic note when retention removed the transcript), followed by the meeting and date.
-fn extract_quote_block(e: &crate::model::Extract, lang: &str) -> String {
+fn extract_quote_block(e: &crate::model::Extract, lang: &str, to: LinkRendering) -> String {
     let (segs, names) = extract_segments(e, lang);
     let mut lines: Vec<String> = Vec::with_capacity(segs.len() + 2);
     if segs.is_empty() {
@@ -276,11 +350,11 @@ fn extract_quote_block(e: &crate::model::Extract, lang: &str) -> String {
         let sep = separator(lang);
         for s in &segs {
             let who = names.get(&s.speaker).cloned().unwrap_or_else(|| export_label(&s.speaker, lang));
-            lines.push(format!("> {who}{sep}{}", one_line(&s.text)));
+            lines.push(format!("> {}{sep}{}", written(&who, to), written(&one_line(&s.text), to)));
         }
     }
     lines.push(">".to_string());
-    lines.push(format!("> — *{}*", extract_context(e, lang)));
+    lines.push(format!("> — *{}*", written(&extract_context(e, lang), to)));
     lines.join("\n")
 }
 
@@ -291,7 +365,7 @@ fn extract_quote_block(e: &crate::model::Extract, lang: &str) -> String {
 /// that is confidential now never shows its title in a public note (`note_public`; the core keeps
 /// that from happening, this is the second wall); the export of a confidential note may show it.
 /// An embedded extract (`![…](steno:extract/<id>)`, #1093) becomes a Markdown quote block in
-/// `Export` (withheld when confidential on a public note).
+/// `Export` and `Copy` (withheld when confidential on a public note).
 pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note_public: bool) -> Result<String> {
     use crate::inbound::links;
     use crate::model::{Extract, LinkKind, LinkRef, LinkStatus, ResolvedLink};
@@ -305,9 +379,21 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
     let looked_up = if distinct.is_empty() { Vec::new() } else { db.lookup_links(&distinct)? };
     debug_assert_eq!(looked_up.len(), distinct.len(), "lookup_links gives one entry per distinct reference");
     let resolved: HashMap<&LinkRef, &ResolvedLink> = distinct.iter().zip(looked_up.iter()).collect();
+    // The box of an item that starts with an action says its status now (#1097): one character for
+    // another, so the references stay where they are.
+    let mut boxed = body.to_string();
+    for r in refs.iter().filter(|r| !r.embed && r.link.kind == LinkKind::Action) {
+        let Some(found) = resolved.get(&r.link).filter(|f| !(f.confidential && note_public)) else { continue };
+        let Some(done) = found.done else { continue };
+        let Some(at) = task_mark(&body[..r.span.start]) else { continue };
+        if done == (&body[at..=at] == " ") {
+            boxed.replace_range(at..=at, if done { "x" } else { " " });
+        }
+    }
+    let body = boxed.as_str();
     // Preload embedded extracts for Markdown export (only those found and allowed to be shown).
     let mut embedded_extracts: HashMap<i64, Extract> = HashMap::new();
-    if to == LinkRendering::Export {
+    if to != LinkRendering::Mcp {
         for r in &refs {
             if !r.embed || r.link.kind != LinkKind::Extract {
                 continue;
@@ -326,22 +412,22 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
     }
     Ok(links::rewrite_references(body, |r| {
         let label = r.label.as_str();
-        let Some(found) = resolved.get(&r.link) else { return label.to_string() };
+        let Some(found) = resolved.get(&r.link) else { return written(label, to) };
         let hidden = found.confidential && note_public;
         match (found.status, to) {
-            (LinkStatus::Deleted, LinkRendering::Export) => format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")),
             (LinkStatus::Deleted, LinkRendering::Mcp) => label.to_string(),
-            (LinkStatus::Found, _) if hidden => label.to_string(),
-            (LinkStatus::Found, LinkRendering::Export) => {
+            (LinkStatus::Deleted, _) => written(&format!("{label} ({})", crate::i18n::tr(lang, "supprimé", "deleted")), to),
+            (LinkStatus::Found, _) if hidden => written(label, to),
+            (LinkStatus::Found, LinkRendering::Export | LinkRendering::Copy) => {
                 if r.embed
                     && r.link.kind == LinkKind::Extract
                     && alone_on_its_line(body, &r.span)
                     && let Ok(id) = r.link.target.parse::<i64>()
                     && let Some(ext) = embedded_extracts.get(&id)
                 {
-                    return extract_quote_block(ext, lang);
+                    return extract_quote_block(ext, lang, to);
                 }
-                found.title.clone().unwrap_or_else(|| label.to_string())
+                written(found.title.as_deref().unwrap_or(label), to)
             }
             (LinkStatus::Found, LinkRendering::Mcp) => {
                 format!("[{}]({})", links::escape_label(found.title.as_deref().unwrap_or(label)), links::address(&r.link))
@@ -350,9 +436,34 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
                 Some(m) => format!("[{}](steno:meeting/{m})", links::escape_label(label)),
                 None => label.to_string(),
             },
-            (LinkStatus::NotInReport, _) => label.to_string(),
+            (LinkStatus::NotInReport, _) => written(label, to),
         }
     }))
+}
+
+/// Where the character of a task item's box is in `before`, the text up to a reference, when the
+/// reference's line holds nothing before it but the item's marker and box (`- [ ] `,
+/// `> 1. [x] `): a reference further in the sentence belongs to another task. The editor reads the
+/// same items.
+fn task_mark(before: &str) -> Option<usize> {
+    // Read back over what a marker and a box are made of only, never a whole long line.
+    let marks = |c: char| matches!(c, ' ' | '\t' | '>' | '-' | '*' | '+' | '.' | ')' | '[' | ']' | 'x' | 'X' | '0'..='9');
+    let start = match before.rfind(|c| !marks(c)) {
+        None => 0,
+        Some(at) if before[at..].starts_with('\n') => at + 1,
+        Some(_) => return None,
+    };
+    let head = before[start..].trim_end_matches([' ', '\t']);
+    if start + head.len() == before.len() {
+        return None;
+    }
+    let head = head.strip_suffix(']')?;
+    let mark = head.len().checked_sub(1)?;
+    let marker = head.strip_suffix([' ', 'x', 'X'])?.strip_suffix('[')?;
+    let item = marker.trim_start_matches([' ', '\t', '>']);
+    let number = item.trim_start_matches(|c: char| c.is_ascii_digit());
+    let after = if number.len() == item.len() { item.strip_prefix(['-', '*', '+']) } else { number.strip_prefix(['.', ')']) }?;
+    (!after.is_empty() && after.trim_matches([' ', '\t']).is_empty()).then_some(start + mark)
 }
 
 /// Whether `span` is the only thing on its line of `body` (spaces aside): the editor shows an
@@ -431,13 +542,8 @@ fn markdown_with(
     let title = crate::report::meeting_title(m, lang);
     let mut out = String::new();
     let stale_corr = d.report.as_ref().is_some_and(|r| r.correlation_stale);
-    match &d.report {
-        Some(r) => {
-            let md = if r.correlation_stale {
-                crate::report::remove_section(&r.markdown, crate::correlate::SECTION)
-            } else {
-                r.markdown.clone()
-            };
+    match summary_markdown(d) {
+        Some(md) => {
             out.push_str(md.trim());
             out.push('\n');
         }
@@ -448,12 +554,12 @@ fn markdown_with(
     }
     if let Some(style) = style {
         if let Some(body) = vault::decisions(db, d, lang)? {
-            out = vault::replace_section_body(&out, "Décisions", &body)
+            out = crate::report::replace_section_body(&out, "Décisions", &body)
                 .unwrap_or_else(|| format!("{out}\n## {}\n{body}", crate::i18n::tr(lang, "Décisions", "Decisions")));
         }
         if !d.actions.is_empty() {
             let body = vault::actions(d, lang, style);
-            out = vault::replace_section_body(&out, "Actions", &body).unwrap_or_else(|| format!("{out}\n## Actions\n{body}"));
+            out = crate::report::replace_section_body(&out, "Actions", &body).unwrap_or_else(|| format!("{out}\n## Actions\n{body}"));
         }
     } else if !d.actions.is_empty() && crate::report::section(&out, "Actions").is_none() {
         // An Actions section in any language (its marker, #230) already lists them.
@@ -480,11 +586,19 @@ fn markdown_with(
         }
     }
     let names = export_names(&d.speakers, segs, lang);
-    out.push_str(&notes_markdown(&db.public_notes(&d.meeting.id, lang)?, segs, &names, lang));
+    out.push_str(&notes_markdown(&db.public_notes(&d.meeting.id, lang)?, &d.meeting, segs, &names, lang));
     if !segs.is_empty() {
         out.push_str(&transcript_markdown(segs, &db.chapters(&d.meeting.id)?, &names, lang));
     }
     Ok(out)
+}
+
+/// The summary as it leaves in an export: its decisions and actions as corrected by hand (#1290),
+/// without a correlation that no longer holds.
+pub(crate) fn summary_markdown(d: &crate::model::MeetingDetail) -> Option<String> {
+    let r = d.report.as_ref()?;
+    let md = d.corrected_report.as_ref().unwrap_or(&r.markdown);
+    Some(if r.correlation_stale { crate::report::remove_section(md, crate::correlate::SECTION) } else { md.clone() })
 }
 
 /// The transcript section of the Markdown export (`segments`: without asides or echoes): its
@@ -526,14 +640,25 @@ const PASSAGE_BEFORE_S: f64 = 30.0;
 const PASSAGE_SENTENCES: usize = 2;
 
 /// The user's notes as typed (asides left out by the caller), each followed by the passage of the
-/// transcript it relates to. Their headings go two levels down, under the section's.
-fn notes_markdown(notes: &[crate::model::Note], segs: &[Segment], names: &HashMap<String, String>, lang: &str) -> String {
+/// transcript it relates to; those written before `meeting` say so (#1173). Their headings go two
+/// levels down, under the section's.
+fn notes_markdown(
+    notes: &[crate::model::Note],
+    meeting: &crate::model::Meeting,
+    segs: &[Segment],
+    names: &HashMap<String, String>,
+    lang: &str,
+) -> String {
     if notes.is_empty() {
         return String::new();
     }
     let mut out = format!("\n## {}\n\n", crate::i18n::tr(lang, "Notes prises pendant la réunion", "Notes taken during the meeting"));
     for n in notes {
-        let at = n.at_s.map(|t| format!(" ({})", crate::prompts::clock(Some(t)))).unwrap_or_default();
+        let at = match n.at_s {
+            Some(t) => format!(" ({})", crate::prompts::clock(Some(t))),
+            None if n.is_before(meeting) => format!(" ({})", crate::i18n::tr(lang, "avant la réunion", "before the meeting")),
+            None => String::new(),
+        };
         if n.is_mark() {
             let label = n.text.trim().replace('\n', " ");
             let mark = crate::i18n::tr(lang, "Moment marqué", "Marked moment");
@@ -647,7 +772,7 @@ pub fn export_to_dir_as(db: &Db, id: &str, dir: &Path, format: &str, lang: &str)
     let ext = extension(format)?;
     std::fs::create_dir_all(dir)?;
     let p = dir.join(format!("{id}.{ext}"));
-    std::fs::write(&p, meeting_export(db, id, format, lang)?)?;
+    std::fs::write(&p, meeting_export_bytes(db, id, format, lang)?)?;
     Ok(p)
 }
 
@@ -784,6 +909,99 @@ pub(crate) fn extract_file_name(e: &crate::model::Extract, ext: &str, lang: &str
 mod tests {
     use super::*;
 
+    /// #1097: the box of an item that starts with a reference to an action is that action's status,
+    /// written when the note is read, never in its text.
+    #[test]
+    fn a_box_that_cites_an_action_takes_its_status_at_reading() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let db = core.db();
+        for id in ["m1", "secret"] {
+            db.insert_meeting(&crate::model::Meeting {
+                id: id.into(),
+                title: Some("Point Cygne".into()),
+                title_source: None,
+                started_at: "2026-03-12T10:00:00+01:00".into(),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        }
+        let new = |text: &str| crate::model::NewAction { text: text.into(), ..Default::default() };
+        db.replace_decisions_actions("m1", &[], &[new("Faite"), new("Ouverte")]).unwrap();
+        db.replace_decisions_actions("secret", &[], &[new("Cachée")]).unwrap();
+        let (done, open) = (db.actions("m1").unwrap()[0].id, db.actions("m1").unwrap()[1].id);
+        let hidden = db.actions("secret").unwrap()[0].id;
+        db.set_action_status(done, "done").unwrap();
+        db.set_action_status(hidden, "done").unwrap();
+        let (d, o) = (format!("[f](steno:action/m1/{done})"), format!("[o](steno:action/m1/{open})"));
+        let body = [
+            format!("- [ ] {d}"),
+            format!("* [x] {o} avant vendredi"),
+            format!("> 1. [ ]   {d}"),
+            format!("- [X] {d}"),
+            "- [ ] [perdue](steno:action/m1/999)".into(),
+            "- [x] [sans réunion](steno:action/nulle/1)".into(),
+            format!("- [ ] relire avant {d}"),
+            format!("- [ ]{d}"),
+            format!("[ ] {d}"),
+            "- [ ] [s](steno:action/secret/".to_string() + &format!("{hidden})"),
+            "- [ ] ordinaire".into(),
+            "```".into(),
+            format!("- [ ] {d}"),
+            "```".into(),
+        ]
+        .join("\n");
+        let note = core.create_memo(crate::core::MemoInput { body: Some(body.clone()), ..Default::default() }).unwrap();
+        // The second wall: the meeting turns confidential while the note stays public.
+        db.with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='secret'", [])).unwrap();
+        db.with(|c| c.execute("UPDATE memos SET confidential=0", [])).unwrap();
+
+        let want = [
+            "- [x] Faite",
+            "* [ ] Ouverte avant vendredi",
+            "> 1. [x]   Faite",
+            "- [X] Faite",
+            "- [ ] perdue",
+            "- [x] sans réunion (supprimé)",
+            "- [ ] relire avant Faite",
+            "- [ ]Faite",
+            "[ ] Faite",
+            "- [ ] s",
+            "- [ ] ordinaire",
+        ];
+        let lines = |text: &str| -> Vec<String> { text.lines().map(String::from).collect() };
+        let exported = lines(&memo_markdown(db, note.id, "fr").unwrap());
+        let from = exported.iter().position(|l| l == want[0]).unwrap_or_else(|| panic!("{exported:?}"));
+        assert_eq!(exported[from..from + want.len()], want);
+        // The copy and the print read the text on screen the same way, escaped.
+        let copied = core.render_memo_copy(note.id, &body).unwrap();
+        assert!(copied.starts_with("- [x] Faite\n* [ ] Ouverte avant vendredi\n> 1. [x]   Faite\n"), "{copied}");
+        // The note keeps its text, and code its own.
+        assert_eq!(core.memo(note.id).unwrap().body, body);
+        assert!(exported.contains(&format!("- [ ] {d}")), "{exported:?}");
+
+        let found = core
+            .resolve_links(&[
+                crate::model::LinkRef { kind: crate::model::LinkKind::Action, target: format!("m1/{done}") },
+                crate::model::LinkRef { kind: crate::model::LinkKind::Action, target: format!("m1/{open}") },
+                crate::model::LinkRef { kind: crate::model::LinkKind::Action, target: "m1/999".into() },
+                crate::model::LinkRef { kind: crate::model::LinkKind::Meeting, target: "m1".into() },
+            ])
+            .unwrap();
+        assert_eq!(found.iter().map(|l| l.done).collect::<Vec<_>>(), [Some(true), Some(false), None, None]);
+
+        // A trashed meeting: the box is the character written.
+        core.trash_meeting("m1").unwrap();
+        let trashed = memo_markdown(db, note.id, "fr").unwrap();
+        assert!(trashed.contains("- [ ] f (supprimé)") && trashed.contains("* [x] o (supprimé)"), "{trashed}");
+    }
+
     #[test]
     fn memo_markdown_has_title_project_tags_and_body() {
         let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
@@ -884,6 +1102,55 @@ mod tests {
         core.db().with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='m1'", [])).unwrap();
         let out = memo_markdown(core.db(), note.id, "fr").unwrap();
         assert!(out.contains("Réunion budget") && !out.contains("Point budget Cygne") && !out.contains("steno:"), "{out}");
+    }
+
+    #[test]
+    fn a_copied_body_follows_the_export_rules_and_reads_as_written_in_markdown() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        meeting_row(&core, "m1", "Ancien titre");
+        let sentence = core
+            .db()
+            .insert_segment(&crate::db::NewSegment {
+                meeting_id: "m1".into(),
+                ts: "2026-03-12T10:02:00+01:00".into(),
+                t0: Some(120.0),
+                t1: Some(125.0),
+                channel: "me".into(),
+                speaker: "Moi".into(),
+                text: "On sème *trois* bacs.".into(),
+                private: false,
+                is_echo: false,
+            })
+            .unwrap();
+        let ext = core.create_extract("m1", &[sentence.id], None, Some("Semis")).unwrap();
+        let note =
+            core.create_memo(crate::core::MemoInput { title: Some("Suivi".into()), body: Some("x".into()), ..Default::default() }).unwrap();
+        core.rename_meeting("m1", "Point __bacs__").unwrap();
+        // The body as on screen, not the stored one: what was typed a moment ago is copied too.
+        let body = format!("[Ancien titre](steno:meeting/m1) et [Parti](steno:note/999)\n\n![Semis](steno:extract/{})", ext.id);
+        let out = core.render_memo_copy(note.id, &body).unwrap();
+        assert!(out.starts_with(r"Point \_\_bacs\_\_ et Parti \(supprimé\)"), "{out}");
+        assert!(out.contains(r"> Moi : On sème \*trois\* bacs\."), "{out}");
+        assert!(out.contains(r"> — *Point \_\_bacs\_\_\, 12 mars 2026\, 10\:02–10\:02*"), "{out}");
+        assert!(!out.contains("steno:"), "{out}");
+
+        // A public note, a meeting since made confidential: neither its title nor its sentences.
+        core.db().with(|c| c.execute("UPDATE meetings SET confidential=1 WHERE id='m1'", [])).unwrap();
+        let hidden = core.render_memo_copy(note.id, &body).unwrap();
+        assert!(hidden.starts_with("Ancien titre et "), "{hidden}");
+        assert!(!hidden.contains("bacs") && hidden.ends_with("\n\nSemis"), "{hidden}");
+
+        assert!(core.render_memo_copy(9999, "x").is_err());
+        assert!(core.render_memo_copy(note.id, &"x".repeat(1_048_577)).is_err());
+    }
+
+    #[test]
+    fn a_copied_body_shows_its_own_files_and_marks_the_others_gone() {
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let note =
+            core.create_memo(crate::core::MemoInput { title: Some("Suivi".into()), body: Some("x".into()), ..Default::default() }).unwrap();
+        let out = core.render_memo_copy(note.id, "![Plan](steno:file/999)").unwrap();
+        assert_eq!(out, r"Plan \(supprimé\)");
     }
 
     #[test]

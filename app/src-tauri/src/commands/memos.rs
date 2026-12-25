@@ -2,11 +2,12 @@
 
 use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
-use khairan_core::core::MemoInput;
+use khairan_core::core::{MemoInput, NoteTemplate, NoteTemplateText};
 use khairan_core::model::{
-    BacklinkPage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion, MemoFile, MemoFilesUsage, MemoFilter,
-    MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoTrashPage, MemosDeletion,
-    MemosMove, ResolvedLink,
+    BacklinkPage, DayNote, DayNoteAround, DayNotePage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion,
+    MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink,
+    MemoSyncPreview, MemoTrashPage, MemoVersion, MemoVersionReason, MemoVersionText, MemosDeletion, MemosMove, NoteBoxFilter,
+    NoteBoxesPage, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -29,9 +30,45 @@ pub(crate) fn get_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id
 }
 
 #[tauri::command(async)]
+pub(crate) fn get_day_note(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<Option<DayNote>> {
+    main_window_only(&window)?;
+    st.core.day_note().map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn add_day_note_line(window: tauri::WebviewWindow, st: State<'_, AppState>, text: String, write_id: Option<i64>) -> R<DayNote> {
+    main_window_only(&window)?;
+    st.core.add_day_note_line(&text, write_id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn list_day_notes(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    filter: Option<MemoFilter>,
+    before: Option<String>,
+    limit: Option<i64>,
+) -> R<DayNotePage> {
+    main_window_only(&window)?;
+    st.core.list_day_notes(&filter.unwrap_or_default(), before.as_deref(), limit).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn get_day_note_around(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Option<DayNoteAround>> {
+    main_window_only(&window)?;
+    st.core.day_note_around(id).map_err(er)
+}
+
+#[tauri::command(async)]
 pub(crate) fn export_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<String> {
     main_window_only(&window)?;
     st.core.export_memo(id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn render_memo_copy(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, body: String) -> R<String> {
+    main_window_only(&window)?;
+    st.core.render_memo_copy(id, &body).map_err(er)
 }
 
 /// `folder_id` (#1221): the folder to create the note in, whose project it takes.
@@ -48,7 +85,7 @@ pub(crate) fn create_memo(
     write_id: Option<i64>,
 ) -> R<Memo> {
     main_window_only(&window)?;
-    let input = MemoInput { title, body, project_id: project_id.map(Some), confidential };
+    let input = MemoInput { title, body, project_id: project_id.map(Some), confidential, ..Default::default() };
     st.core.create_memo_in(input, folder_id, write_id).map_err(er)
 }
 
@@ -70,10 +107,35 @@ pub(crate) fn update_memo(
     confidential: Option<bool>,
     base_revision: Option<i64>,
     write_id: Option<i64>,
+    replacing: Option<MemoVersionReason>,
 ) -> Result<MemoSummary, CodedError> {
     main_window_only(&window)?;
     let project_id = project_patch(project_id, clear_project);
-    st.core.update_memo_as(id, MemoInput { title, body, project_id, confidential }, base_revision, write_id).map_err(coded)
+    let input = MemoInput { title, body, project_id, confidential, replacing: replacing.unwrap_or_default() };
+    st.core.update_memo_as(id, input, base_revision, write_id).map_err(coded)
+}
+
+/// The checkboxes written in notes, by note (#1324).
+#[tauri::command(async)]
+pub(crate) fn list_note_boxes(st: State<'_, AppState>, filter: Option<NoteBoxFilter>) -> R<NoteBoxesPage> {
+    st.core.list_note_boxes(&filter.unwrap_or_default()).map_err(er)
+}
+
+/// Ticks or unticks a box of a note: `memo_conflict` when it is no longer there.
+#[tauri::command(async)]
+#[expect(clippy::too_many_arguments, reason = "one parameter per argument of the command (docs/contracts.md §5)")]
+pub(crate) fn tick_note_box(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    revision: i64,
+    line: u32,
+    text: String,
+    done: bool,
+    write_id: Option<i64>,
+) -> Result<MemoSummary, CodedError> {
+    main_window_only(&window)?;
+    st.core.tick_note_box(id, revision, line, &text, done, write_id).map_err(coded)
 }
 
 #[tauri::command(async)]
@@ -145,6 +207,41 @@ pub(crate) fn set_memo_pinned(window: tauri::WebviewWindow, st: State<'_, AppSta
 pub(crate) fn duplicate_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
     main_window_only(&window)?;
     st.core.duplicate_memo(id).map_err(er)
+}
+
+/// The note templates (#1172), without their texts.
+#[tauri::command(async)]
+pub(crate) fn list_note_templates(st: State<'_, AppState>) -> R<Vec<NoteTemplate>> {
+    st.core.note_templates().map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn get_note_template(st: State<'_, AppState>, id: i64) -> R<NoteTemplateText> {
+    st.core.note_template(id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn save_note_template(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    memo_id: i64,
+    name: String,
+    replace: Option<bool>,
+) -> R<NoteTemplate> {
+    main_window_only(&window)?;
+    st.core.save_note_template(memo_id, &name, replace.unwrap_or(false)).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn rename_note_template(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, name: String) -> R<NoteTemplate> {
+    main_window_only(&window)?;
+    st.core.rename_note_template(id, &name).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn delete_note_template(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<()> {
+    main_window_only(&window)?;
+    st.core.delete_note_template(id).map_err(er)
 }
 
 /// Moves a note into a folder (#1221), or to the root of `project_id` (none: « No project ») when
@@ -283,6 +380,19 @@ pub(crate) async fn resume_memo_sync(
     tauri::async_runtime::spawn_blocking(move || core.resume_memo_sync(id, deletions)).await.map_err(|e| e.to_string())?.map_err(er)
 }
 
+/// Writes the new name of renamed notes in the wikilinks that still hold the old one, or leaves them (#1279).
+#[tauri::command]
+pub(crate) async fn update_renamed_wikilinks(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    update: bool,
+) -> R<MemoSyncLink> {
+    main_window_only(&window)?;
+    let core = st.core.clone();
+    tauri::async_runtime::spawn_blocking(move || core.update_renamed_wikilinks(id, update)).await.map_err(|e| e.to_string())?.map_err(er)
+}
+
 /// Queues an AI rewrite of a note on request (#1084).
 #[tauri::command(async)]
 pub(crate) fn rewrite_memo(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
@@ -308,6 +418,27 @@ pub(crate) fn accept_memo_rewrite(
 pub(crate) fn dismiss_memo_rewrite(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Memo> {
     main_window_only(&window)?;
     st.core.dismiss_memo_rewrite(id).map_err(er)
+}
+
+/// The earlier texts of a note (#1168), newest first, without their text.
+#[tauri::command(async)]
+pub(crate) fn list_memo_versions(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<Vec<MemoVersion>> {
+    main_window_only(&window)?;
+    st.core.memo_versions(id).map_err(er)
+}
+
+/// A version of a note, with its text (#1168).
+#[tauri::command(async)]
+pub(crate) fn get_memo_version(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64, version_id: i64) -> R<MemoVersionText> {
+    main_window_only(&window)?;
+    st.core.memo_version(id, version_id).map_err(er)
+}
+
+/// Deletes the history of a note, whose text stays (#1168).
+#[tauri::command(async)]
+pub(crate) fn delete_memo_versions(window: tauri::WebviewWindow, st: State<'_, AppState>, id: i64) -> R<u64> {
+    main_window_only(&window)?;
+    st.core.delete_memo_versions(id).map_err(er)
 }
 
 /// Queues a remote agent edit, link suggestion or action extraction on a public note (#1101).
@@ -445,9 +576,10 @@ pub(crate) fn find_link_targets(
     kinds: Option<Vec<LinkKind>>,
     project_id: Option<i64>,
     limit: Option<usize>,
+    memo_id: Option<i64>,
 ) -> R<Vec<LinkTarget>> {
     main_window_only(&window)?;
-    st.core.find_link_targets(&query, kinds.as_deref(), project_id, limit).map_err(er)
+    st.core.find_link_targets_for(memo_id, &query, kinds.as_deref(), project_id, limit).map_err(er)
 }
 
 /// What each chip shows of the references it is given, in the same order.
@@ -455,6 +587,19 @@ pub(crate) fn find_link_targets(
 pub(crate) fn resolve_links(window: tauri::WebviewWindow, st: State<'_, AppState>, links: Vec<LinkRef>) -> R<Vec<ResolvedLink>> {
     main_window_only(&window)?;
     st.core.resolve_links(&links).map_err(er)
+}
+
+/// The note each `[[Name]]` of the note `memo_id` means in its linked folder, in the same order
+/// (`null`: it stays text).
+#[tauri::command(async)]
+pub(crate) fn resolve_wikilinks(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    memo_id: i64,
+    names: Vec<String>,
+) -> R<Vec<Option<ResolvedLink>>> {
+    main_window_only(&window)?;
+    st.core.resolve_wikilinks(memo_id, &names).map_err(er)
 }
 
 /// The notes that cite `target` (« Cité dans », #1094): a page of them, most recently changed
@@ -498,6 +643,21 @@ pub(crate) async fn pick_memo_import(
             let _ = tx.send(f);
         });
     }
+    let f = rx.await.map_err(e)?;
+    Ok(f.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+/// The folder picked in the system's dialog to keep in sync with notes (#1245); `None` when
+/// cancelled.
+#[tauri::command]
+pub(crate) async fn pick_memo_sync_folder(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>) -> R<Option<String>> {
+    main_window_only(&window)?;
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let title = khairan_core::i18n::tr(st.core.settings().lang(), "Synchroniser avec un dossier", "Sync with a folder");
+    app.dialog().file().set_title(title).pick_folder(move |f| {
+        let _ = tx.send(f);
+    });
     let f = rx.await.map_err(e)?;
     Ok(f.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
 }

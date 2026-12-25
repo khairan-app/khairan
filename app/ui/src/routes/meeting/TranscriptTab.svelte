@@ -7,12 +7,17 @@
   import { setQuery } from '../../lib/router.svelte';
   import { copyText, refocusList, scrollBehavior, slug, toast, toastError } from '../../lib/ui.svelte';
   import { printDocument, saveExport, transcriptHtml, type ExportFormat } from '../../lib/exporting';
+  import { Translation, transcriptReading } from '../../lib/translation.svelte';
+  import { languageName } from '../../lib/languages';
+  import TranslateMenu from './TranslateMenu.svelte';
+  import TranslationBar from './TranslationBar.svelte';
   import { stenoShareItem } from '../../lib/stenoFiles.svelte';
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
   import { initial, speakerColor, speakerName } from '../../lib/components/speakers';
   import { segmentAt } from '../../lib/segmentAt';
   import Icon from '../../lib/components/Icon.svelte';
-  import { t, tn } from '../../lib/i18n.svelte';
+  import { isReadOnly } from '../../lib/readOnly';
+  import { t, tIn, tn } from '../../lib/i18n.svelte';
   import { SegmentDeletes } from '../../lib/segmentDeletes.svelte';
   import { transcriptLang } from '../../lib/contentLang.svelte';
   import { canPlay, hasNoAudio, playFrom } from '../../lib/audioPlayer.svelte';
@@ -25,12 +30,29 @@
   // at or after it, or the top when there is none.
   // `sourceIds`: the sentences a decision or an action comes from (`?sources=3,4`, from the Summary
   // tab), highlighted while the address names them.
-  let { detail, focusId, sourceIds, at }: { detail: MeetingDetail; focusId?: string; sourceIds?: string; at?: string } = $props();
+  let { detail, focusId, sourceIds, at, reload = async () => {} }: { detail: MeetingDetail; focusId?: string; sourceIds?: string; at?: string; reload?: () => Promise<void> } = $props();
   const sources = $derived(new Set((sourceIds ?? '').split(',').map((x) => x.trim()).filter(Boolean)));
   const m = $derived(detail.meeting);
+  const readOnly = isReadOnly();
   // The id string, not `m.id`: the page replaces `detail` on every reload, and an effect reading
   // `m.id` would refetch the whole transcript each time.
   const meetingId = $derived(detail.meeting.id);
+
+  // A translation of the transcript, when the user picked one (#1028): read only, over the sentences.
+  const translation = new Translation(() => detail, transcriptReading);
+  const translated = $derived(translation.shown);
+  const texts = $derived(translation.text);
+  // Opened at a sentence, a decision's sources or a note's time: the original.
+  $effect(() => {
+    void focusId;
+    void sourceIds;
+    void at;
+    untrack(() => translation.show(null));
+  });
+  /** A translation says which sentences it covers: the page reads them again once some changed. */
+  const changed = () => {
+    if (detail.transcript_translations?.list.length) void reload();
+  };
 
   // Raw (no deep proxy): thousands of sentences in a long meeting. Changed by reassigning it.
   let segments = $state.raw<Segment[]>([]);
@@ -168,9 +190,18 @@
         if (i >= 0) next[i] = s;
         else insertChrono(next, s);
         segments = next;
+        changed();
       }),
       onEvent('steno://segment_deleted', ({ meeting_id, id }) => {
-        if (meeting_id === m.id) segments = segments.filter((x) => x.id !== id);
+        if (meeting_id !== m.id) return;
+        segments = segments.filter((x) => x.id !== id);
+        changed();
+      }),
+      // Some were corrected, hidden, deleted or added on another of the user's devices.
+      onEvent('steno://transcript', ({ meeting_id }) => {
+        if (meeting_id !== m.id) return;
+        void load();
+        changed();
       }),
       // Sentences sent while the event stream was down were missed.
       onResync(() => {
@@ -193,8 +224,9 @@
 
   const baseName = $derived(`${m.started_at.slice(0, 10)}-${slug(m.title ?? m.id)}-transcription`);
   async function save(format: ExportFormat) {
+    const language = translated ?? undefined;
     try {
-      const where = await saveExport(m.id, format, baseName);
+      const where = await saveExport(m.id, format, [baseName, language].filter(Boolean).join('-'), language);
       if (where) toast(t('Enregistré : {file}', { file: where.split('/').pop() ?? '' }));
     } catch (e) {
       toastError(e);
@@ -202,7 +234,7 @@
   }
   async function copyTranscript() {
     try {
-      if (await copyText(await api.exportMeeting(m.id, 'txt'))) toast(t('Transcription copiée.'));
+      if (await copyText(await api.exportMeeting(m.id, 'txt', translated ?? undefined))) toast(t('Transcription copiée.'));
     } catch (e) {
       toastError(e);
     }
@@ -210,25 +242,20 @@
   /** Prints the transcript (the system window offers to save it as a PDF), with its chapters. */
   async function printTranscript() {
     try {
-      const date = t('{date} à {time}', { date: shortDate(m.started_at), time: time(m.started_at) });
-      const html = transcriptHtml(m.title ?? t('Réunion'), date, kept, chapters, (label) => speakerName(label, detail.speakers), {
-        chapters: t('Chapitres'),
-        transcript: t('Transcription'),
+      // The labels follow the language of the file: French for French, English for the others.
+      const lang = translated ? (translated === 'fr' ? 'fr' : 'en') : null;
+      const tr: typeof t = lang ? (fr, vars) => tIn(lang, fr, vars) : t;
+      const said = translated ? kept.map((s) => ({ ...s, text: texts.get(s.id) ?? s.text })) : kept;
+      const date = tr('{date} à {time}', { date: shortDate(m.started_at, lang ?? undefined), time: time(m.started_at, lang ?? undefined) });
+      const html = transcriptHtml(m.title ?? tr('Réunion'), date, said, chapters, (label) => speakerName(label, detail.speakers, tr), {
+        chapters: tr('Chapitres'),
+        transcript: tr('Transcription'),
       });
       await printDocument(html);
     } catch (e) {
       toastError(e);
     }
   }
-  const exportItems: MenuItem[] = $derived([
-    { label: t('Copier la transcription'), icon: 'copy', action: copyTranscript },
-    { label: t('Imprimer ou enregistrer en PDF…'), icon: 'printer', action: printTranscript, separatorBefore: true },
-    { label: t('Enregistrer en texte…'), icon: 'download', hint: '.txt', action: () => save('txt'), separatorBefore: true },
-    { label: t('Sous-titres SRT…'), icon: 'download', hint: '.srt', action: () => save('srt') },
-    { label: t('Sous-titres WebVTT…'), icon: 'download', hint: '.vtt', action: () => save('vtt') },
-    stenoShareItem(m),
-  ]);
-
   /** Removes a sentence that was never said (transcription error), with a few seconds to undo. */
   const deletes = new SegmentDeletes();
   let privateSwitch: HTMLInputElement | undefined = $state();
@@ -242,7 +269,7 @@
   let fixing = $state<number | null>(null);
   let fixValue = $state('');
   let fixSaving = $state(false);
-  const canFix = $derived(m.status !== 'live');
+  const canFix = $derived(!readOnly && m.status !== 'live');
 
   async function startFix(s: Segment) {
     fixing = s.id;
@@ -342,6 +369,24 @@
   const privateCount = $derived(kept.filter((s) => s.private).length);
   const labels = $derived([...new Set([...detail.speakers.map((s) => s.label), ...kept.map((s) => s.speaker)])]);
 
+  /** Sentences the files would hold in their original language. */
+  const untranslated = $derived(translated ? visible.filter((s) => !s.private && !texts.has(s.id)).length : 0);
+  const inLanguage = (hint?: string) => (translated ? [hint, languageName(translated)].filter(Boolean).join(' · ') : hint);
+  const exportItems: MenuItem[] = $derived([
+    {
+      label: t('Copier la transcription'),
+      icon: 'copy',
+      hint: inLanguage(),
+      action: copyTranscript,
+      headings: untranslated ? [{ text: tn(untranslated, '{n} phrase non traduite reste dans sa langue', '{n} phrases non traduites restent dans leur langue') }] : undefined,
+    },
+    { label: t('Imprimer ou enregistrer en PDF…'), icon: 'printer', hint: inLanguage(), action: printTranscript, separatorBefore: true },
+    { label: t('Enregistrer en texte…'), icon: 'download', hint: inLanguage('.txt'), action: () => save('txt'), separatorBefore: true },
+    { label: t('Sous-titres SRT…'), icon: 'download', hint: inLanguage('.srt'), action: () => save('srt') },
+    { label: t('Sous-titres WebVTT…'), icon: 'download', hint: inLanguage('.vtt'), action: () => save('vtt') },
+    stenoShareItem(m),
+  ]);
+
   // Opened at a sentence: once it is shown (the transcript loads after the tab), it is scrolled
   // into view, highlighted for a moment and given the focus (keyboard and screen reader users
   // land on it too). Done once per sentence, not again when the transcript reloads.
@@ -422,7 +467,12 @@
 </script>
 
 {#snippet speakerTag(label: string, key: string)}
-  {#if editing?.key === key}
+  {#if readOnly}
+    <span class="sp fixed" style="--c: {speakerColor(label)}">
+      {#if key.startsWith('bar-')}<span class="avatar mini" aria-hidden="true">{initial(speakerName(label, detail.speakers))}</span>{/if}
+      {speakerName(label, detail.speakers)}
+    </span>
+  {:else if editing?.key === key}
     <input
       id="sp-edit"
       class="sp-input"
@@ -456,19 +506,29 @@
       {@render speakerTag(l, `bar-${l}`)}
     {/each}
     <span class="grow"></span>
+    {#if !readOnly}
     <label class="check small priv-toggle" title={t('Les phrases dites en aparté ne sont jamais envoyées à l’IA')}>
       <input class="switch" type="checkbox" role="switch" bind:this={privateSwitch} bind:checked={showPrivate} /> {t('Afficher les phrases privées')}{#if showPrivate && privateCount} ({privateCount}){/if}
     </label>
     <button
       class="btn ghost sm"
       bind:this={selectButton}
-      onclick={() => (selecting ? stopSelecting() : startSelecting())}
+      onclick={() => {
+        if (selecting) return void stopSelecting();
+        // A passage is chosen on the original.
+        translation.show(null);
+        void startSelecting();
+      }}
       aria-pressed={selecting}
       disabled={m.confidential || !visible.some(selectable)}
       title={m.confidential ? t('Réunion confidentielle : pas d’extrait.') : t('Cocher des phrases pour les garder comme extrait (jamais les apartés)')}
     ><Icon name="flag" size={13} />{t('Choisir un passage')}</button>
+    <TranslateMenu meetingId={m.id} transcript={detail.transcript_translations} {reload} onshow={(code) => translation.show(code)} />
     <Menu icon="share" items={exportItems} title={t('Exporter la transcription (apartés exclus)')} />
+    {/if}
   </div>
+
+  <TranslationBar meetingId={m.id} {translation} transcript={detail.transcript_translations} {readOnly} {reload} />
 
   <SpeakingTime segments={kept} speakers={detail.speakers} pending={status === 'live' || status === 'ended' || status === 'processing'} />
 
@@ -513,7 +573,7 @@
         <span class="av">{#if !sameAsPrev}<span class="avatar" aria-hidden="true">{initial(speakerName(s.speaker, detail.speakers))}</span>{/if}</span>
         <div class="bc">
           {#if !sameAsPrev}<div class="who">{@render speakerTag(s.speaker, `seg-${s.id}`)}</div>{/if}
-          {#if fixing === s.id}
+          {#if fixing === s.id && !translated}
             <form class="fix" onsubmit={(e) => { e.preventDefault(); void saveFix(); }}>
               <textarea
                 class="input fix-input"
@@ -532,18 +592,20 @@
               </div>
             </form>
           {:else}
+          {@const other = translated ? texts.get(s.id) : undefined}
           <!-- A click on the sentence plays it when its audio is kept; the time button does the same from the keyboard. -->
           <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-          <p class="text" class:playable={canPlay(meetingId, s.t0, s.private, s.id)} lang={transcriptLang(m.project_id)} onclick={(e) => playSentence(e, s)}>
+          <p class="text" class:playable={canPlay(meetingId, s.t0, s.private, s.id)} lang={other === undefined ? transcriptLang(m.project_id) : translated} onclick={(e) => playSentence(e, s)}>
             {#if s.private}<span class="priv" title={t('Aparté : exclu du compte rendu')}><Icon name="lock" size={11} /> {t('Privé')}</span>{/if}
             {#if hasNoAudio(meetingId, s.id)}<span class="noaudio" title={t('Phrase reçue dans un fichier Khairan fusionné : elle n’a pas été enregistrée sur cet ordinateur.')}>{t('Pas d’audio pour ce passage')}</span>{/if}
-            {s.text}
+            {other ?? s.text}
+            {#if translated && other === undefined && !s.private}<span class="noaudio">{t('Pas encore traduite')}</span>{/if}
             {#if s.request_id}
               <button class="cmd" onclick={() => setQuery({ tab: 'requests', request: s.request_id })} title={t('Voir la demande')}>
                 <Icon name="ask" size={11} /> {t('Demande')}
               </button>
             {/if}
-            {#if s.original_text !== null}
+            {#if s.original_text !== null && !translated}
               <span class="edited" title={t('Texte transcrit : « {text} »', { text: s.original_text })}>{t('Corrigée')}</span>
               {#if canFix}<button class="restore" onclick={() => restore(s)} title={t('Texte transcrit : « {text} »', { text: s.original_text })}>{t('Rétablir le texte transcrit')}</button>{/if}
             {/if}
@@ -563,7 +625,7 @@
           {:else}
             <span class="nopick" title={t('Aparté : jamais dans un extrait')}><Icon name="lock" size={12} /></span>
           {/if}
-        {:else}
+        {:else if !readOnly && !translated}
           <span class="acts">
             {#if canFix && fixing !== s.id}
               <button class="del fixbtn" data-fix={s.id} onclick={() => startFix(s)} title={t('Corriger le texte de cette phrase')} aria-label={t('Corriger cette phrase')}><Icon name="pencil" size={13} /></button>
@@ -585,7 +647,7 @@
     </form>
   {/if}
 
-  {#if echoCount || (!showPrivate && loaded)}
+  {#if echoCount || (!showPrivate && loaded && !readOnly)}
     <p class="foot faint small"><Icon name="info" size={13} />
       {#if echoCount}{tn(echoCount, '{n} écho masqué (votre micro a capté le son de l’appel).', '{n} échos masqués (votre micro a capté le son de l’appel).')}{/if}
       {#if !showPrivate}{' '}{t('Les phrases privées sont masquées.')}{/if}
@@ -625,9 +687,11 @@
     transition: background var(--t-fast) var(--ease);
   }
   .toolbar .sp { background: color-mix(in srgb, var(--c) 10%, transparent); padding-left: 3px; }
+  .sp.fixed:hover { background: color-mix(in srgb, var(--c) 10%, transparent); }
+  .who .sp.fixed:hover { background: transparent; }
   .sp:hover { background: color-mix(in srgb, var(--c) 16%, transparent); }
   .who .sp { margin-left: -8px; height: 20px; }
-  .avatar.mini { width: 18px; height: 18px; font-size: 9.5px; --c: inherit; }
+  .avatar.mini { width: 18px; height: 18px; font-size: var(--fs-micro); --c: inherit; }
   .orig { font-weight: 500; color: var(--text-2); font-size: var(--fs-micro); }
   .sp-input {
     height: 24px;
@@ -720,4 +784,26 @@
   .cmd:hover { background: var(--accent); color: var(--accent-ink); }
   .foot { margin-top: 24px; display: flex; align-items: center; gap: 6px; }
   .skel { padding: 24px 0 0 100px; }
+
+  /* Narrow page pane (`container: meeting` in MeetingDetail, where the panel covers it): the time and
+     the speaker go on one line above the sentence, which takes the whole width, and the toolbar
+     scrolls away with the text instead of staying over it. CSS only: no per-row measuring. */
+  @container meeting (max-width: 440px) {
+    .toolbar { position: relative; }
+    .seg { grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 8px; }
+    .bc { display: contents; }
+    .av { display: none; }
+    .ts, .ts.play { grid-area: 1 / 1; justify-content: flex-start; text-align: left; }
+    /* The line is there anyway: a sentence that follows another of the same speaker shows its time. */
+    .seg.cont .ts { opacity: 1; }
+    .who { grid-area: 1 / 2; flex-wrap: wrap; }
+    .who .sp { margin-left: 0; min-width: 0; height: auto; min-height: 20px; white-space: normal; text-align: left; }
+    .acts, .pick, .nopick { grid-area: 1 / 3; }
+    .text, .fix { grid-area: 2 / 1 / auto / -1; }
+    .fix-actions { flex-wrap: wrap; }
+    .chapter, .skel { padding-left: 0; }
+    .pickbar { flex-wrap: wrap; }
+    .pickbar .input { flex-basis: 100%; }
+    .pickbar .primary { margin-left: auto; }
+  }
 </style>

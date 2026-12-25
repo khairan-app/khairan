@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { undo } from '@codemirror/commands';
 import type { Note } from '../types';
 import { notesMarkdown } from '../report';
+import { toasts } from '../ui.svelte';
 import LiveNotepad from '../components/LiveNotepad.svelte';
 
 // The notepad of the Live screen (#944, #1100): live-preview markdown editor, one line per
@@ -195,6 +196,129 @@ describe('live notepad', () => {
     await settle();
     expect(mocks.markMoment).toHaveBeenCalledTimes(2);
     expect(target.querySelectorAll('.cm-line.cm-np-mark')).toHaveLength(2);
+  });
+
+  describe('the cursor after a mark (#1313)', () => {
+    const button = () => target.querySelector<HTMLButtonElement>('.markbtn')!;
+    const shortcut = async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'M', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+      await settle();
+    };
+    // What a click, or Enter and Space on the focused button, do in Chromium.
+    const press = async () => {
+      button().focus();
+      button().click();
+      await settle();
+    };
+    const cursorLine = () => {
+      const v = editorView();
+      return v.state.doc.lineAt(v.state.selection.main.head).number;
+    };
+    const type = (text: string) => {
+      const v = editorView();
+      v.dispatch(v.state.replaceSelection(text));
+    };
+    const enter = () => editorView().contentDOM.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    const placeCursor = (anchor: number) => {
+      const v = editorView();
+      v.focus();
+      v.dispatch({ selection: { anchor } });
+    };
+    const elsewhere: HTMLElement[] = [];
+    afterEach(() => {
+      for (const el of elsewhere.splice(0)) el.remove();
+    });
+
+    it('goes to the new mark after the button, so the label typed then Enter give one labelled mark', async () => {
+      await press();
+      expect(editorView().hasFocus).toBe(true);
+      expect(cursorLine()).toBe(4);
+      type('Demander le budget');
+      enter();
+      await vi.advanceTimersByTimeAsync(450);
+      await settle();
+      expect(mocks.markMoment).toHaveBeenCalledTimes(1);
+      expect(mocks.updateNote).toHaveBeenCalledWith(10, 'Demander le budget');
+      expect(docLines().slice(3)).toEqual(['Demander le budget', '', '']);
+      expect(cursorLine()).toBe(5);
+    });
+
+    it('goes to the first line of an empty pad', async () => {
+      await unmount(component!);
+      target.replaceChildren();
+      stored = [];
+      component = mount(LiveNotepad, { target, props: { meetingId: ID, loaded: [] } });
+      await settle();
+      await press();
+      expect(editorView().hasFocus).toBe(true);
+      type('Demander le budget');
+      expect(docLines()).toEqual(['Demander le budget']);
+    });
+
+    it('goes to the mark from the middle of a typed line, which keeps its text and place', async () => {
+      placeCursor(3);
+      await shortcut();
+      expect(editorView().hasFocus).toBe(true);
+      expect(cursorLine()).toBe(4);
+      expect(docLines()).toEqual(['# Budget', '- revoir le devis', 'Jade part en janvier', '', '']);
+    });
+
+    it('goes to the mark already read back before the core answered', async () => {
+      let answer = () => {};
+      mocks.markMoment.mockImplementation(() => {
+        const n = note(next++, '', { kind: 'mark', at_s: 420 });
+        stored.push(n);
+        return new Promise<Note>((resolve) => (answer = () => resolve({ ...n })));
+      });
+      await press();
+      for (const fn of mocks.handlers['steno://notes'] ?? []) fn({ meeting_id: ID });
+      await vi.advanceTimersByTimeAsync(200);
+      await settle();
+      expect(editorView().hasFocus).toBe(false);
+      answer();
+      await settle();
+      expect(target.querySelectorAll('.cm-line.cm-np-mark')).toHaveLength(1);
+      expect(editorView().hasFocus).toBe(true);
+      const line = editorView().state.doc.line(cursorLine());
+      expect(line.length).toBe(0);
+      type('Budget');
+      await vi.advanceTimersByTimeAsync(450);
+      await settle();
+      expect(mocks.updateNote).toHaveBeenCalledWith(10, 'Budget');
+    });
+
+    it.each([
+      ['another field', '<input>'],
+      ['a dialog', '<dialog open><button>OK</button></dialog>'],
+    ])('adds the mark without moving the focus from %s', async (_, html) => {
+      const host = document.createElement('div');
+      host.innerHTML = html;
+      document.body.appendChild(host);
+      elsewhere.push(host);
+      const field = host.querySelector<HTMLElement>('input, button')!;
+      field.focus();
+      await shortcut();
+      expect(target.querySelectorAll('.cm-line.cm-np-mark')).toHaveLength(1);
+      expect(document.activeElement).toBe(field);
+    });
+
+    it('leaves the focus where it is when the mark fails', async () => {
+      mocks.markMoment.mockRejectedValue('Aucune écoute en cours');
+      await press();
+      expect(document.activeElement).toBe(button());
+      expect(toasts.list.map((x) => x.text)).toContain('Aucune écoute en cours');
+      expect(target.querySelectorAll('.cm-line.cm-np-mark')).toHaveLength(0);
+    });
+
+    it('leaves the focus where it is for a mark made outside the notepad (⌃⌥M, the island)', async () => {
+      button().focus();
+      stored.push(note(60, '', { kind: 'mark', at_s: 480 }));
+      for (const fn of mocks.handlers['steno://notes'] ?? []) fn({ meeting_id: ID });
+      await vi.advanceTimersByTimeAsync(200);
+      await settle();
+      expect(target.querySelectorAll('.cm-line.cm-np-mark')).toHaveLength(1);
+      expect(document.activeElement).toBe(button());
+    });
   });
 
   it('merges a note added elsewhere without disturbing the editor', async () => {

@@ -21,6 +21,7 @@ const backend = vi.hoisted(() => ({
   edits: [] as [number, string | null][],
   vocabulary: [] as string[],
   saved: [] as string[][],
+  handlers: new Map<string, (p: unknown) => void>(),
 }));
 vi.mock('../api', () => ({
   api: {
@@ -41,7 +42,10 @@ vi.mock('../api', () => ({
       return s;
     },
   },
-  onEvent: () => () => {},
+  onEvent: (name: string, fn: (p: unknown) => void) => {
+    backend.handlers.set(name, fn);
+    return () => backend.handlers.delete(name);
+  },
   onResync: () => () => {},
 }));
 
@@ -136,5 +140,42 @@ describe('correcting a sentence by hand', () => {
     expect(target.querySelector('[data-fix]')).toBeNull();
     expect(target.querySelector('button.restore')).toBeNull();
     expect(target.querySelector('.edited')).not.toBeNull();
+  });
+});
+
+describe('sentences changed on another of the user’s devices', () => {
+  const elsewhere = async (meeting_id: string, ...transcript: Segment[]) => {
+    backend.transcript = transcript;
+    backend.handlers.get('steno://transcript')!({ meeting_id });
+    await settle();
+  };
+  const corrected = { ...segment, text: 'Le devis de Brindille arrive vendredi.', original_text: segment.text };
+
+  it('shows them, and only those of this meeting', async () => {
+    await open();
+    await elsewhere('another', corrected);
+    expect(target.textContent).toContain(segment.text);
+    await elsewhere(ended.id, corrected, { ...segment, id: 8, seq: 2, t0: 24, t1: 26, text: 'On relit lundi.' });
+    expect(target.textContent).toContain('Le devis de Brindille arrive vendredi.');
+    expect(target.textContent).toContain('On relit lundi.');
+    expect(target.querySelector('.edited')).not.toBeNull();
+    await elsewhere(ended.id, corrected);
+    expect(target.textContent).not.toContain('On relit lundi.');
+  });
+
+  it('leaves the correction being typed', async () => {
+    await open();
+    target.querySelector<HTMLButtonElement>(`[data-fix="${segment.id}"]`)!.click();
+    await settle();
+    const field = target.querySelector<HTMLTextAreaElement>('textarea.fix-input')!;
+    field.value = 'Le devis de Brindille arrive jeudi.';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    await elsewhere(ended.id, corrected);
+    expect(target.querySelector('textarea.fix-input')).toBe(field);
+    expect(document.activeElement).toBe(field);
+    expect(field.value).toBe('Le devis de Brindille arrive jeudi.');
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    await settle();
+    expect(backend.edits).toEqual([[segment.id, 'Le devis de Brindille arrive jeudi.']]);
   });
 });

@@ -6,7 +6,7 @@ import { t, tk } from './i18n.svelte';
 
 /** Usages réglables, dans l'ordre d'affichage. */
 export const TIER_ROWS = [
-  { id: 'search', label: tk('Recherches et corrélation'), hint: tk('Recherches en direct, questions sur l’historique, corrélation.'), icon: 'search' },
+  { id: 'search', label: tk('Recherches et vérification du code'), hint: tk('Recherches en direct, questions sur l’historique, vérification avec le code et les outils.'), icon: 'search' },
   { id: 'summary', label: tk('Compte rendu'), hint: tk('Fin de réunion.'), icon: 'note' },
   { id: 'quick', label: tk('Notes et récapitulatifs'), hint: tk('Notes, récaps à la voix, tests.'), icon: 'flag' },
 ] as const;
@@ -29,6 +29,15 @@ export function effortLabel(effort: string | null | undefined): string {
   if (!e) return t('Défaut');
   const l = EFFORT_LABELS[e.toLowerCase()];
   return l ? t(l) : e;
+}
+
+/**
+ * Why an agent cannot be used, when there is more to say than « Non installé »: the core's
+ * « « claude » introuvable dans le PATH », translated to « “claude” not found in PATH » in English,
+ * says nothing else (#1424).
+ */
+export function agentProblem(a: Pick<AgentInfo, 'installed' | 'error'>): string | null {
+  return !a.installed && a.error && / (introuvable dans le|not found in) PATH$/.test(a.error) ? null : a.error;
 }
 
 /** Agents mis en avant, dans cet ordre ; les autres (Gemini, OpenCode, commande) viennent après. */

@@ -1,65 +1,22 @@
 <script lang="ts">
   // Apps de visio surveillées (audio.call_apps) et proposition de démarrage (audio.auto_detect_calls).
-  import { tick } from 'svelte';
   import type { Settings } from '../../lib/types';
-  import { callAppId, callAppName, isBuiltinCallApp, isValidBundle, parseBundles } from '../../lib/listening';
+  import { callAppName, isBuiltinCallApp } from '../../lib/listening';
   import Icon from '../../lib/components/Icon.svelte';
   import { t } from '../../lib/i18n.svelte';
-  import { isLinux, isWindows } from '../../lib/platform';
   import { refocusList } from '../../lib/ui.svelte';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
 
-  let adding = $state(false);
-  let name = $state('');
-  let bundleText = $state('');
-  let error = $state('');
-  let nameInput: HTMLInputElement | undefined = $state();
   let list: HTMLElement | undefined = $state();
-  let addButton: HTMLButtonElement | undefined = $state();
+  /** The app whose identifiers Escape has hidden, until its button is left and reached again. */
+  let hidden = $state('');
 
-  const newId = $derived(callAppId(name, settings.audio.call_apps.map((a) => a.id)));
-
-  async function open() {
-    adding = true;
-    error = '';
-    // Focus once the form is rendered, never later: a delayed focus could land after the user
-    // (or a test) moved to the next field and steal what they type.
-    await tick();
-    nameInput?.focus();
-  }
-  function cancel() {
-    adding = false;
-    name = '';
-    bundleText = '';
-    error = '';
-  }
-  function add(e: SubmitEvent) {
-    e.preventDefault();
-    const n = name.trim();
-    const bundles = parseBundles(bundleText);
-    if (!n) return void (error = t('Donnez un nom à l’app.'));
-    if (!bundles.length)
-      return void (error = isLinux
-        ? t('Indiquez le nom du programme ou l’identifiant Flatpak de l’app (ex. zoom, us.zoom.Zoom).')
-        : isWindows
-          ? t('Indiquez le nom du programme de l’app (ex. zoom.exe).')
-          : t('Indiquez l’identifiant de bundle de l’app (ex. com.example.app).'));
-    const bad = bundles.find((b) => !isValidBundle(b));
-    if (bad)
-      return void (error = isLinux
-        ? t('« {bad} » n’est pas un nom de programme ni un identifiant Flatpak (ex. zoom, us.zoom.Zoom).', { bad })
-        : isWindows
-          ? t('« {bad} » n’est pas un nom de programme (ex. zoom.exe).', { bad })
-          : t('« {bad} » n’est pas un identifiant de bundle (ex. com.example.app).', { bad }));
-    settings.audio.call_apps.push({ id: newId, name: n, bundles, enabled: true, browser: false });
-    cancel();
-  }
   function remove(id: string) {
     const index = settings.audio.call_apps.filter((a) => !isBuiltinCallApp(a.id)).findIndex((a) => a.id === id);
     settings.audio.call_apps = settings.audio.call_apps.filter((a) => a.id !== id);
-    // The focused button went with its app: focus the next added app's, else "Ajouter une app".
-    void refocusList(list, '[data-remove]', index, addButton);
+    // The focused button went with its app: focus the next added app's, else the last app's switch.
+    void refocusList(list, '[data-remove]', index, [...(list?.querySelectorAll<HTMLElement>('[data-app] [role="switch"]') ?? [])].filter((el) => el.closest('[data-app]')?.getAttribute('data-app') !== id).at(-1));
   }
 </script>
 
@@ -70,15 +27,29 @@
       <span class="an">{t('Proposer de démarrer l’écoute quand un appel commence')}</span>
       <span class="sub small faint">{t('Une notification seulement : l’appel reste aussi signalé dans Khairan.')}</span>
     </span>
-    <input class="switch" type="checkbox" role="switch" bind:checked={settings.audio.auto_detect_calls} />
+    <input class="switch" type="checkbox" role="switch" data-setting="call-detect" bind:checked={settings.audio.auto_detect_calls} />
+  </label>
+  <label class="arow">
+    <span class="grow">
+      <span class="an">{t('Signaler la fin d’un appel pendant l’écoute')}</span>
+      <span class="sub small faint">{t('Une notification, et le même message dans Khairan : l’écoute continue jusqu’à votre arrêt.')}</span>
+    </span>
+    <input class="switch" type="checkbox" role="switch" data-setting="call-end" bind:checked={settings.audio.call_end_notice} />
   </label>
 
   {#each settings.audio.call_apps as app (app.id)}
     <div class="arow app" class:off={!app.enabled} data-app={app.id}>
       <span class="aic" aria-hidden="true"><Icon name={app.browser ? 'external' : 'phone'} size={15} /></span>
       <span class="grow">
-        <span class="an"><span class="ellipsis">{callAppName(app)}</span>{#if !isBuiltinCallApp(app.id)}<span class="badge outline">{t('Ajoutée')}</span>{/if}</span>
-        <span class="bundles" title={app.bundles.join('\n')}>{app.bundles.join(' · ')}</span>
+        <span class="an"><span class="ellipsis">{callAppName(app)}</span>{#if !isBuiltinCallApp(app.id)}<span class="badge outline">{t('Ajoutée')}</span>{/if}
+          <!-- The identifiers are for the curious (#1287): a tooltip, on hover and on focus; Escape
+               hides it. A click focuses the button, which WebKit does not do by itself. -->
+          <span class="ids" class:hidden={hidden === app.id}>
+            <button class="btn ghost sm icon" type="button" aria-label={t('Identifiants de {name}', { name: callAppName(app) })} aria-describedby="ids-{app.id}"
+              onclick={(e) => { hidden = ''; e.currentTarget.focus(); }} onfocus={() => (hidden = '')} onmouseenter={() => (hidden = '')}
+              onkeydown={(e) => { if (e.key === 'Escape') hidden = app.id; }}><Icon name="info" size={13} /></button>
+            <span class="tip" role="tooltip" id="ids-{app.id}">{#each app.bundles as bundle, i (i)}<span>{bundle}</span>{/each}</span>
+          </span></span>
         {#if app.browser}
           <span class="awarn small"><Icon name="warn" size={12} />{t('Attention : capte tout le son du navigateur, y compris les autres onglets.')}</span>
         {/if}
@@ -89,34 +60,6 @@
       <input class="switch" type="checkbox" role="switch" bind:checked={app.enabled} aria-label={t('Surveiller {name}', { name: callAppName(app) })} />
     </div>
   {/each}
-
-  {#if adding}
-    <form class="arow addform" onsubmit={add} aria-label={t('Ajouter une app')}>
-      <span class="aic" aria-hidden="true"><Icon name="plus" size={15} /></span>
-      <div class="grow col">
-        <div class="inputs">
-          <label class="col"><span class="small muted">{t('Nom')}</span><input class="input" bind:this={nameInput} bind:value={name} maxlength="120" placeholder="Google Chat" oninput={() => (error = '')} /></label>
-          <label class="col"><span class="small muted">{isLinux ? t('Programme ou identifiant Flatpak') : isWindows ? t('Programme') : t('Identifiant de bundle')}</span><input class="input mono" bind:value={bundleText} placeholder={isLinux ? 'zoom, us.zoom.Zoom' : isWindows ? 'zoom.exe' : 'com.example.app'} spellcheck="false" autocapitalize="off" oninput={() => (error = '')} /></label>
-        </div>
-        <p class="tiny faint">
-          {#if name.trim()}{t('Identifiant :')} <code>{newId}</code> · {/if}{isLinux
-            ? t('Plusieurs valeurs possibles, séparées par des virgules : début du nom du programme (sans casse) ou de l’identifiant Flatpak / Snap. Les processus lancés par l’app sont inclus.')
-            : isWindows
-              ? t('Plusieurs valeurs possibles, séparées par des virgules : début du nom du programme (sans casse, ex. zoom.exe). Les processus lancés par l’app sont inclus.')
-              : t('Plusieurs préfixes possibles, séparés par des virgules. Les processus auxiliaires dont le bundle commence ainsi sont inclus.')}
-        </p>
-        {#if error}<p class="aerr small" role="alert">{error}</p>{/if}
-        <div class="row">
-          <button class="btn primary sm" type="submit">{t('Ajouter')}</button>
-          <button class="btn sm" type="button" onclick={cancel}>{t('Annuler')}</button>
-        </div>
-      </div>
-    </form>
-  {:else}
-    <div class="arow foot">
-      <button class="btn sm" type="button" bind:this={addButton} onclick={open}><Icon name="plus" size={13} />{t('Ajouter une app')}</button>
-    </div>
-  {/if}
 </div>
 <p class="reminder small faint"><Icon name="info" size={12} />{t('L’écoute ne démarre jamais seule ; une fois lancée, le son capté est celui de l’app de l’appel en cours.')}</p>
 
@@ -148,14 +91,30 @@
   }
   .off .aic { background: var(--surface-2); color: var(--text-3); }
   .off .an { color: var(--text-2); }
-  .bundles { font-family: var(--mono); font-size: 11px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ids { position: relative; display: inline-flex; margin: -4px 0; color: var(--text-3); }
+  .tip {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 6px);
+    left: 0;
+    z-index: 50;
+    width: max-content;
+    max-width: min(320px, 70vw);
+    padding: 7px 10px;
+    border-radius: 8px;
+    background: var(--text);
+    color: var(--bg, #fff);
+    font-family: var(--mono);
+    font-size: var(--fs-micro);
+    font-weight: 400;
+    line-height: 1.6;
+    overflow-wrap: anywhere;
+    box-shadow: var(--shadow-sm);
+    pointer-events: none;
+  }
+  .tip span { display: block; }
+  .ids:hover:not(.hidden) .tip,
+  .ids:focus-within:not(.hidden) .tip { display: block; }
   .awarn { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--warn); font-weight: 500; }
-  .foot { padding: 10px 16px; }
-  .addform { align-items: flex-start; background: var(--surface-2); }
-  .addform .col { gap: 6px; }
-  .inputs { display: grid; grid-template-columns: 1fr 1.3fr; gap: 10px; }
-  .inputs .input { height: 30px; }
-  .addform code { font-family: var(--mono); color: var(--text-2); }
-  .aerr { color: var(--err); }
   .reminder { display: flex; align-items: center; gap: 6px; margin: 8px 4px 0; }
 </style>

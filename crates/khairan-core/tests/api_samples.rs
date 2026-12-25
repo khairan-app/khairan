@@ -14,12 +14,12 @@
 
 #![cfg(test)]
 // The `json!` of the type samples is past the default depth (128).
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 use khairan_core::agents::skill::{CliLink, McpTarget, SkillStatus, SkillTarget};
 use khairan_core::agents::{AgentInfo, Capabilities, ModelInfo, Support};
 use khairan_core::context::{ContextFile, JobFailure, MeetingContext};
-use khairan_core::core::{AgentCapabilities, BulkOutcome, SkipReason, Skipped};
+use khairan_core::core::{AgentCapabilities, BulkOutcome, NoteTemplate, NoteTemplateText, SkipReason, Skipped};
 use khairan_core::doctor::DoctorItem;
 use khairan_core::events::{
     CallState, CoreEvent, DictationStatus, IslandState, Levels, LiveState, MemoChangeKind, MemosChanged, Navigate, Notch,
@@ -64,6 +64,10 @@ fn pair<T: Serialize>(full: T, bare: T) -> Value {
 
 fn memo_rewrite() -> MemoRewrite {
     MemoRewrite { body: "Trois écrans, deux salles.".into(), base_revision: 3, agent: "local".into(), created_at: AT.into() }
+}
+
+fn memo_version(reason: MemoVersionReason) -> MemoVersion {
+    MemoVersion { id: 4, saved_at: AT.into(), written_at: AT.into(), reason, chars: 13 }
 }
 
 fn assist_link_suggestion() -> AssistLinkSuggestion {
@@ -142,6 +146,106 @@ fn memo_sync_link(full: bool) -> MemoSyncLink {
             vec![]
         },
         git: full,
+        pending_wikilinks: full.then(|| PendingWikilinks { notes: 34, renamed: 1, title: "Budget 2027".into() }),
+    }
+}
+
+fn note_box() -> NoteBox {
+    NoteBox { line: 3, text: "Relire le plan".into(), find: "Relire le **plan**".into(), done: false }
+}
+
+fn note_boxes() -> NoteBoxes {
+    NoteBoxes {
+        id: 1,
+        title: "Idée Hublot".into(),
+        first_line: "Trois écrans, deux salles.".into(),
+        created_at: AT.into(),
+        updated_at: AT.into(),
+        revision: 3,
+        boxes: vec![note_box()],
+        more: 2,
+    }
+}
+
+fn day_note_line(full: bool) -> DayNoteLine {
+    DayNoteLine { time: full.then(|| "09:10".into()), text: "Relire le plan".into() }
+}
+
+fn meeting_note(full: bool) -> MeetingNoteSummary {
+    MeetingNoteSummary {
+        meeting_id: "m1".into(),
+        title: full.then(|| "Point Cygne".into()),
+        started_at: "2026-03-12T09:00:00+01:00".into(),
+        project_id: full.then_some(1),
+        confidential: !full,
+        first_line: if full { "Budget du printemps".into() } else { String::new() },
+        updated_at: "2026-03-12T10:00:00+01:00".into(),
+    }
+}
+
+fn device_sync_address(kind: DeviceSyncAddressKind) -> DeviceSyncAddress {
+    let value = if kind == DeviceSyncAddressKind::Wifi { "192.168.1.24" } else { "100.101.102.103" };
+    DeviceSyncAddress { kind, value: value.into() }
+}
+
+fn device_sync_device(state: DeviceSyncDeviceState) -> DeviceSyncDevice {
+    let phone = state == DeviceSyncDeviceState::UpToDate;
+    let met = state != DeviceSyncDeviceState::Never;
+    DeviceSyncDevice {
+        id: "0a1b2c3d".into(),
+        name: if phone { "iPhone de Camille".into() } else { "Ordinateur du bureau".into() },
+        kind: if phone { DeviceSyncDeviceKind::Phone } else { DeviceSyncDeviceKind::Computer },
+        state,
+        via: met.then(|| if phone { "wifi".into() } else { "tailscale".into() }),
+        last_at: met.then(|| AT.into()),
+        error: (state == DeviceSyncDeviceState::Unreachable).then(|| "L'autre appareil a rencontré une erreur.".into()),
+        version: match state {
+            DeviceSyncDeviceState::UpToDate => DeviceSyncVersion::Older,
+            DeviceSyncDeviceState::Syncing => DeviceSyncVersion::Newer,
+            DeviceSyncDeviceState::Unreachable | DeviceSyncDeviceState::Never => DeviceSyncVersion::Same,
+        },
+    }
+}
+
+fn device_sync_devices() -> Vec<DeviceSyncDevice> {
+    use DeviceSyncDeviceState::{Never, Syncing, Unreachable, UpToDate};
+    [UpToDate, Syncing, Unreachable, Never].map(device_sync_device).into()
+}
+
+fn device_sync_space(state: DeviceSyncSpaceState) -> DeviceSyncSpace {
+    let active = state == DeviceSyncSpaceState::Active;
+    DeviceSyncSpace {
+        service: DeviceSyncService::Icloud,
+        dir: "/home/demo/iCloudDrive".into(),
+        state,
+        last_at: active.then(|| AT.into()),
+        error: if active { None } else { some("Le dossier n'est pas accessible.") },
+    }
+}
+
+fn device_sync_code_states() -> [DeviceSyncCodeState; 3] {
+    [DeviceSyncCodeState::Shown, DeviceSyncCodeState::Used { device: "0a1b2c3d".into() }, DeviceSyncCodeState::Over]
+}
+
+fn device_sync_status(full: bool) -> DeviceSyncStatus {
+    let name = "MacBook de Camille".into();
+    if !full {
+        return DeviceSyncStatus { name, ..Default::default() };
+    }
+    DeviceSyncStatus {
+        name,
+        direct: DeviceSyncDirect {
+            on: true,
+            port: Some(47_810),
+            addresses: [DeviceSyncAddressKind::Wifi, DeviceSyncAddressKind::Tailscale].map(device_sync_address).into(),
+            error: some("Aucun port n'est libre."),
+        },
+        space: Some(device_sync_space(DeviceSyncSpaceState::Active)),
+        devices: device_sync_devices(),
+        progress: Some(DeviceSyncProgress { done: 340, total: 1_200 }),
+        held: Some(DeviceSyncHeld { notes: 25, meetings: 3, projects: 1, folders: 4 }),
+        code: Some(DeviceSyncCodeState::Shown),
+        paused: Some(DeviceSyncPause::Copied),
     }
 }
 
@@ -161,6 +265,7 @@ fn memo_summary(full: bool) -> MemoSummary {
         pinned_at: full.then(|| AT.into()),
         deleted_at: full.then(|| AT.into()),
         folder_id: full.then_some(2),
+        day: full.then(|| "2026-03-12".into()),
     }
 }
 
@@ -190,6 +295,7 @@ fn link_target(full: bool) -> LinkTarget {
         project_id: full.then_some(1),
         project: full.then(|| "CYGNE".into()),
         confidential: full,
+        wikilink: full.then(|| "Points/Budget".into()),
     }
 }
 
@@ -206,6 +312,7 @@ fn resolved_links() -> Value {
         segment_id: Some(12),
         person_key: None,
         confidential: true,
+        done: None,
     };
     let found_person = ResolvedLink {
         kind: LinkKind::Person,
@@ -217,6 +324,7 @@ fn resolved_links() -> Value {
         segment_id: None,
         person_key: Some("ines garnier".into()),
         confidential: false,
+        done: None,
     };
     let deleted = ResolvedLink {
         kind: LinkKind::Meeting,
@@ -228,8 +336,21 @@ fn resolved_links() -> Value {
         segment_id: None,
         person_key: None,
         confidential: false,
+        done: None,
     };
-    json!([found_extract, found_person, deleted])
+    let done_action = ResolvedLink {
+        kind: LinkKind::Action,
+        target: "m1/4".into(),
+        status: LinkStatus::Found,
+        title: Some("Envoyer la maquette".into()),
+        date: Some(AT.into()),
+        meeting_id: Some("m1".into()),
+        segment_id: None,
+        person_key: None,
+        confidential: false,
+        done: Some(true),
+    };
+    json!([found_extract, found_person, deleted, done_action])
 }
 
 fn meeting(full: bool) -> Meeting {
@@ -247,6 +368,10 @@ fn meeting(full: bool) -> Meeting {
         call_app: full.then(|| "teams".into()),
         project_id: full.then_some(1),
     }
+}
+
+fn trashed_meeting(full: bool) -> TrashedMeeting {
+    TrashedMeeting { meeting: meeting(full), deleted_at: AT.into() }
 }
 
 fn segment(full: bool) -> Segment {
@@ -387,6 +512,40 @@ fn note(full: bool) -> Note {
     }
 }
 
+fn translations(full: bool) -> ReportTranslations {
+    ReportTranslations {
+        source_language: full.then(|| "fr".into()),
+        list: vec![
+            ReportTranslation { language: "en".into(), agent: "claude-code".into(), created_at: AT.into(), outdated: true };
+            usize::from(full)
+        ],
+        job: full.then(|| translation_job(true)),
+        unavailable: full.then(|| "installez un modèle local".into()),
+    }
+}
+
+fn translation_job(full: bool) -> TranslationJob {
+    TranslationJob {
+        language: "de".into(),
+        error: full.then(|| "jeton expiré".into()),
+        quota_agent: full.then(|| "Claude Code".into()),
+        quota_until: full.then(|| AT.into()),
+        waiting_local: full,
+    }
+}
+
+fn transcript_translations(full: bool) -> TranscriptTranslations {
+    TranscriptTranslations {
+        total: 640,
+        list: vec![
+            TranscriptTranslation { language: "en".into(), done: 320, agent: "claude-code".into(), created_at: AT.into() };
+            usize::from(full)
+        ],
+        job: full.then(|| translation_job(true)),
+        unavailable: full.then(|| "installez un modèle local".into()),
+    }
+}
+
 fn detail(full: bool) -> MeetingDetail {
     let list = |n: usize| if full { n } else { 0 };
     MeetingDetail {
@@ -405,6 +564,9 @@ fn detail(full: bool) -> MeetingDetail {
             edited: false,
             correlation_stale: true,
         }),
+        corrected_report: full.then(|| "# Revue".into()),
+        translations: full.then(|| translations(true)),
+        transcript_translations: full.then(|| transcript_translations(true)),
         report_versions: vec![ReportVersion { version: 1, generated_at: AT.into(), correlated: false, edited: false }; list(1)],
         refs: vec![
             ReportRef {
@@ -434,7 +596,23 @@ fn detail(full: bool) -> MeetingDetail {
         origin: full.then(|| MeetingOrigin { kind: "file".into(), name: "atelier-hublot.vtt".into(), imported_at: AT.into() }),
         tags: vec!["à relire".into(); list(1)],
         people: vec![PersonRef { key: "lea martin".into(), name: "Léa Martin".into() }; list(1)],
+        point_states: vec![note_point(true); list(1)],
     }
+}
+
+fn note_point(full: bool) -> NotePoint {
+    NotePoint {
+        note_id: 1,
+        state: full.then(|| "covered".into()),
+        by: full.then(|| "summary".into()),
+        at_s: full.then_some(754.0),
+        segment_id: full.then_some(3),
+        carried: full.then(|| carried_to(true)),
+    }
+}
+
+fn carried_to(full: bool) -> CarriedTo {
+    CarriedTo { meeting_id: "m2".into(), title: full.then(|| "Point Nova".into()), started_at: full.then(|| AT.into()) }
 }
 
 fn project(full: bool) -> Project {
@@ -801,6 +979,7 @@ fn recording_import(full: bool) -> RecordingImport {
 fn local_status(full: bool) -> LocalModelStatus {
     LocalModelStatus {
         active: "small".into(),
+        recommended: full.then(|| "small".into()),
         models: list(full, local_entry(true)),
         helper: full,
         machine: Machine { ram_gb: full.then_some(16), cores: 8, apple_silicon: false, cpu_supported: true },
@@ -910,8 +1089,12 @@ fn system_samples() -> Value {
     let draft = TemplateDraft { name: "Démo".into(), instructions: "Trois points".into() };
     let participant =
         |full: bool| Participant { name: "Sacha".into(), email: full.then(|| "sacha@example.com".into()), source: "manual".into() };
-    let upcoming =
-        |full: bool| Upcoming { planned: list(full, meeting(true)), events: list(full, upcoming_event(true)), calendar: "granted".into() };
+    let upcoming = |full: bool| Upcoming {
+        planned: list(full, meeting(true)),
+        with_notes: list(full, "m1".to_string()),
+        events: list(full, upcoming_event(true)),
+        calendar: "granted".into(),
+    };
     let capabilities =
         AgentCapabilities { local_only: false, agent_features: true, local_summary: false, confidential_summary: true, local_ready: true };
     json!({
@@ -1240,6 +1423,7 @@ fn nested_samples() -> Value {
         folder_id: Some(2),
         sort: Some(MemoSort::Title),
         pins_first: true,
+        group_day_notes: true,
     };
     let action_filter = ActionFilter { status: some("open"), owner: some("Eux-2"), from: some(AT), to: some(AT), project_id: Some(1) };
     json!({
@@ -1248,6 +1432,9 @@ fn nested_samples() -> Value {
         "Tier": variants!(Tier: Quick, Search, Summary),
         "Speaker": pair(detail.speakers[0].clone(), bare_speaker),
         "Note": pair(note(true), note(false)),
+        "NotePoint": pair(note_point(true), note_point(false)),
+        "CarriedTo": pair(carried_to(true), carried_to(false)),
+        "CarriedPoint": [CarriedPoint { note_id: 1, copy_id: 2, detail_ids: vec![3] }],
         "Extract": pair(extract(true), extract(false)),
         "ExtractSentence": pair(extract_sentence(true), extract_sentence(false)),
         "Chapter": pair(chapter(true), chapter(false)),
@@ -1259,6 +1446,13 @@ fn nested_samples() -> Value {
         "MeetingImport": pair(detail.import.clone().unwrap(), bare_import),
         "MeetingOrigin": detail.origin.clone().map(|o| vec![o]).unwrap_or_default(),
         "ActionCheck": checks,
+        "ReportTranslations": pair(translations(true), translations(false)),
+        "ReportTranslation": translations(true).list,
+        "TranscriptTranslations": pair(transcript_translations(true), transcript_translations(false)),
+        "TranscriptTranslation": transcript_translations(true).list,
+        "TranslatedSentence": [TranslatedSentence { segment_id: 12, text: "The quote arrives on Monday.".into() }],
+        "TranscriptTranslationPlan": [TranscriptTranslationPlan { sentences: 640, requests: 4, agent: "claude-code".into() }],
+        "TranslationJob": pair(translation_job(true), translation_job(false)),
         "LiveCall": pair(
             CallState { active: true, app: some("teams"), app_name: some("Teams"), title: some("Point Nova") },
             CallState::default(),
@@ -1276,6 +1470,9 @@ fn nested_samples() -> Value {
         "ActionFilter": json!([action_filter]),
         "Memo": pair(memo(true), memo(false)),
         "MemoRewrite": json!([memo_rewrite()]),
+        "MemoVersionReason": variants!(MemoVersionReason: Edit, Ai, Restore, Conflict, Sync, Device),
+        "MemoVersion": json!([memo_version(MemoVersionReason::Ai)]),
+        "MemoVersionText": json!([MemoVersionText { version: memo_version(MemoVersionReason::Edit), body: "Trois écrans.".into() }]),
         "MemoAssistAction": variants!(MemoAssistAction: Fix, Clarify, Shorten, Expand, Translate, Structure, Link, ExtractActions),
         "AssistLinkSuggestion": json!([assist_link_suggestion()]),
         "AssistActionItem": pair(assist_action_item(true), assist_action_item(false)),
@@ -1290,10 +1487,54 @@ fn nested_samples() -> Value {
             MemoPage { memos: vec![memo_summary(true)], pinned: vec![memo_summary(true)], next: Some(memo_cursor(true)), total: 2 },
             MemoPage { memos: vec![], pinned: vec![], next: None, total: 0 },
         ),
+        "NoteBoxFilter": json!([NoteBoxFilter {
+            status: Some(NoteBoxStatus::Open),
+            project_id: Some(1),
+            after: Some(memo_cursor(false)),
+            limit: Some(20),
+        }]),
+        "NoteBox": json!([note_box()]),
+        "NoteBoxes": json!([note_boxes()]),
+        "NoteBoxesPage": pair(
+            NoteBoxesPage { notes: vec![note_boxes()], next: Some(memo_cursor(false)), confidential_left_out: true },
+            NoteBoxesPage { notes: vec![], next: None, confidential_left_out: false },
+        ),
+        "DayNotePage": pair(
+            DayNotePage { memos: vec![memo_summary(true)], next: Some("2026-03-12".into()), total: 4 },
+            DayNotePage { memos: vec![], next: None, total: 0 },
+        ),
+        "MeetingNoteSummary": pair(meeting_note(true), meeting_note(false)),
+        "MeetingNoteCursor": json!([MeetingNoteCursor { key: "2026-03-12T10:00:00+01:00".into(), id: "m1".into() }]),
+        "MeetingNotesPage": pair(
+            MeetingNotesPage { meetings: vec![meeting_note(true)], next: Some(MeetingNoteCursor { key: "point".into(), id: "m1".into() }), total: 2 },
+            MeetingNotesPage { meetings: vec![], next: None, total: 0 },
+        ),
+        "DayNoteAround": pair(
+            DayNoteAround { memo: memo_summary(true), previous: Some(2), next: Some(3) },
+            DayNoteAround { memo: memo_summary(false), previous: None, next: None },
+        ),
+        "DayNoteLine": pair(day_note_line(true), day_note_line(false)),
+        "DayNote": json!([DayNote {
+            id: 3,
+            day: "2026-03-12".into(),
+            confidential: false,
+            lines: vec![day_note_line(true)],
+            line_count: 4,
+        }]),
         "MemoDeletion": pair(MemoDeletion { trashed: true }, MemoDeletion { trashed: false }),
         "MemosDeletion": pair(
             MemosDeletion { trashed: vec![1, 2], removed: vec![3], not_found: vec![4] },
             MemosDeletion { trashed: vec![], removed: vec![], not_found: vec![] },
+        ),
+        "MeetingDeletion": pair(MeetingDeletion { trashed: true }, MeetingDeletion { trashed: false }),
+        "MeetingsRestoration": pair(
+            MeetingsRestoration { restored: vec!["m1".into()], not_found: vec!["m2".into()] },
+            MeetingsRestoration { restored: vec![], not_found: vec![] },
+        ),
+        "TrashedMeeting": pair(trashed_meeting(true), trashed_meeting(false)),
+        "MeetingTrashPage": pair(
+            MeetingTrashPage { meetings: vec![trashed_meeting(true)], total: 1 },
+            MeetingTrashPage { meetings: vec![], total: 0 },
         ),
         "MemosMove": pair(MemosMove { moved: vec![1, 2], not_found: vec![3] }, MemosMove { moved: vec![], not_found: vec![] }),
         "MemoFolder": pair(memo_folder(true), memo_folder(false)),
@@ -1311,11 +1552,33 @@ fn nested_samples() -> Value {
         "MemoSyncState": variants!(MemoSyncState: Syncing, Active, PausedConfidential, PausedDeletions, Missing),
         "MemoSyncFileError": json!([MemoSyncFileError { path: "Hublot/Recette.md".into(), error: "impossible de supprimer Recette.md".into() }]),
         "MemoSyncLink": pair(memo_sync_link(true), memo_sync_link(false)),
+        "PendingWikilinks": json!([PendingWikilinks { notes: 12, renamed: 2, title: "Recette du lot 2".into() }]),
         "MemoSyncPreview": pair(
             MemoSyncPreview { dir: "/home/demo/Coffre".into(), name: "Coffre".into(), git: true, notes: 120, truncated: true },
             MemoSyncPreview { dir: "/home/demo/Vide".into(), name: "Vide".into(), git: false, notes: 0, truncated: false },
         ),
         "MemoSyncDeletions": variants!(MemoSyncDeletions: Trash, Restore),
+        "DeviceSyncAddress": pair(device_sync_address(DeviceSyncAddressKind::Wifi), device_sync_address(DeviceSyncAddressKind::Tailscale)),
+        "DeviceSyncDevice": device_sync_devices(),
+        "DeviceSyncService": variants!(DeviceSyncService: Icloud, GoogleDrive, Onedrive, Dropbox, Nextcloud, Folder),
+        "DeviceSyncSpaceChoice": [DeviceSyncSpaceChoice { service: DeviceSyncService::Dropbox, dir: "/home/demo/Dropbox".into() }],
+        "DeviceSyncHeldItem": pair(
+            DeviceSyncHeldItem { kind: DeviceSyncItemKind::Note, id: "1".into(), title: "Idée Hublot".into(), at: Some(AT.into()), confidential: true },
+            DeviceSyncHeldItem { kind: DeviceSyncItemKind::Project, id: "2".into(), title: "Cygne".into(), at: None, confidential: false },
+        ),
+        "DeviceSyncCodeState": device_sync_code_states(),
+        "DeviceSyncStatus": [
+            device_sync_status(true),
+            device_sync_status(false),
+            DeviceSyncStatus { paused: Some(DeviceSyncPause::Removed), ..device_sync_status(false) },
+            DeviceSyncStatus { space: Some(device_sync_space(DeviceSyncSpaceState::Missing)), ..device_sync_status(false) },
+            DeviceSyncStatus { space: Some(device_sync_space(DeviceSyncSpaceState::Error)), ..device_sync_status(false) },
+        ],
+        "DeviceSyncCode": [DeviceSyncCode {
+            code: "khairan://link#AbCdEf".into(),
+            qr: DeviceSyncQr { size: 29, path: "M0 0h7v1h-7z".into() },
+            expires_at: AT.into(),
+        }],
         "MemoTrashPage": pair(
             MemoTrashPage { memos: vec![memo_summary(true)], total: 1 },
             MemoTrashPage { memos: vec![], total: 0 },
@@ -1362,7 +1625,9 @@ fn event_samples() -> serde_json::Map<String, Value> {
         CoreEvent::LocalModel(download(true)),
         CoreEvent::RecordingImport(recording_import(true)),
         CoreEvent::Notes { meeting_id: "m1".into() },
+        CoreEvent::Transcript { meeting_id: "m1".into() },
         CoreEvent::MemoSync(memo_sync_link(true)),
+        CoreEvent::DeviceSync(Box::new(device_sync_status(true))),
     ];
     let mut events: Vec<(&str, Value)> = core.iter().map(|e| e.to_wire().unwrap()).map(|(name, p)| (name, json!([p]))).collect();
     // One note changed, one was deleted, several changed.
@@ -1406,9 +1671,14 @@ fn update(full: bool) -> UpdateStatus {
 /// The files attached to notes (#1095).
 fn attachment_samples() -> Value {
     json!({
+        "NoteTemplate": json!([NoteTemplate { id: 3, name: "Revue de la semaine".into(), confidential: true, builtin: false }]),
+        "NoteTemplateText": pair(
+            NoteTemplateText { body: "## {date}\n".into(), tags: vec!["revue".into()], project_id: Some(1), confidential: true },
+            NoteTemplateText { body: String::new(), tags: vec![], project_id: None, confidential: false },
+        ),
         "MemoFile": json!([
-            MemoFile { id: 7, memo_id: 1, name: "plan.png".into(), mime: "image/png".into(), size: 48_213, added_at: AT.into(), inline: true },
-            MemoFile { id: 8, memo_id: 1, name: "devis.pdf".into(), mime: "application/pdf".into(), size: 0, added_at: AT.into(), inline: false },
+            MemoFile { id: 7, memo_id: 1, name: "plan.png".into(), mime: "image/png".into(), size: 48_213, added_at: AT.into(), inline: true, embeds: vec!["Images/plan.png".into()] },
+            MemoFile { id: 8, memo_id: 1, name: "devis.pdf".into(), mime: "application/pdf".into(), size: 0, added_at: AT.into(), inline: false, embeds: vec![] },
         ]),
         "MemoFilesUsage": json!([MemoFilesUsage { files: 2, bytes: 48_213 }, MemoFilesUsage::default()]),
     })
@@ -1422,6 +1692,7 @@ fn samples() -> Value {
         open_actions: 1,
         segment_count: 2,
         snippet: full.then(|| "vendredi".into()),
+        summary_missing: full,
         tags: if full { vec!["à relire".into(), "recrutement".into()] } else { Vec::new() },
     };
     // One hit per kind, each with the fields its kind gives (`model::SearchHit`), and a bare one.
@@ -1493,6 +1764,7 @@ fn samples() -> Value {
             app_name: full.then(|| "Teams".into()),
             title: full.then(|| "Point Nova".into()),
         },
+        call_ended: full,
         keep_audio: full,
         ..LiveState::default()
     };

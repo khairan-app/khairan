@@ -6,6 +6,7 @@ use super::Core;
 use crate::db::{ImportedMeeting, ImportedProject, MergedMeeting, ProjectInto};
 use crate::events::CoreEvent;
 use crate::inbound;
+use crate::inbound::text::fitted_line as line;
 use crate::model::{ActionCheck, Meeting, Project, ReportRef};
 use crate::share::{
     self, ExistingMeeting, ExistingProject, ImportOptions, ImportOutcome, ImportStatus, LeftOutMeeting, LeftOutReason, Manifest,
@@ -70,17 +71,6 @@ fn is_me(owner: &str) -> bool {
 /// left out otherwise.
 fn offset(t: Option<f64>) -> Option<f64> {
     t.filter(|t| t.is_finite() && *t >= 0.0)
-}
-
-/// A short text of the sender's own data as the recipient accepts it: on one line, at most `max`
-/// characters (a longer one is cut and ends with `…`); `None` when empty.
-fn line(s: &str, max: usize) -> Option<String> {
-    let mut t = inbound::text::single_line(s, max);
-    if t.chars().count() > max {
-        // `single_line` adds its `…` after `max` characters.
-        t = inbound::text::single_line(s, max.saturating_sub(1));
-    }
-    Some(t).filter(|t| !t.is_empty())
 }
 
 /// An https link of the sender's own data, as the recipient accepts it; `None` for any other.
@@ -536,6 +526,7 @@ impl Core {
         let meeting = file.meetings.first().context("ce fichier n'est pas un fichier Khairan")?;
         let s = self.settings();
         let fallback_title = crate::i18n::tr(s.lang(), "Réunion importée", "Imported meeting");
+        let trashed = self.trashed_among(std::slice::from_ref(meeting))?;
         let (outcome, flagged) = self.inner.db.import_shared_meeting(&ImportedMeeting {
             manifest: &file.manifest,
             meeting,
@@ -553,7 +544,28 @@ impl Core {
                 self.summary_after_remerge(&outcome.meeting_id);
             }
         }
+        self.back_from_trash(&trashed)?;
         Ok(outcome)
+    }
+
+    /// The meetings of a file that are in the trash: importing it brings them back.
+    fn trashed_among(&self, meetings: &[SharedMeeting]) -> Result<Vec<String>> {
+        let mut ids = vec![];
+        for m in meetings {
+            ids.extend(self.inner.db.share_row(&m.share_id)?.filter(|row| row.trashed).map(|row| row.meeting_id));
+        }
+        Ok(ids)
+    }
+
+    /// What [`Core::restore_meeting`] does beyond the database, for those an import brought back.
+    fn back_from_trash(&self, ids: &[String]) -> Result<()> {
+        for id in ids {
+            self.export_again(id)?;
+        }
+        if !ids.is_empty() {
+            self.inner.emit(CoreEvent::MeetingsChanged);
+        }
+        Ok(())
     }
 
     /// A meeting updated from a newer file that took in a merge got that file's new content merged
@@ -721,6 +733,7 @@ impl Core {
             ProjectTarget::Existing(id) => ProjectInto::Existing(id),
         };
         let fallback_title = crate::i18n::tr(s.lang(), "Réunion importée", "Imported meeting");
+        let trashed = self.trashed_among(&file.meetings)?;
         let (outcome, flagged) = self.inner.db.import_shared_project(&ImportedProject {
             manifest: &file.manifest,
             project,
@@ -738,6 +751,7 @@ impl Core {
         for m in outcome.meetings.iter().filter(|m| m.status == ImportStatus::Updated) {
             self.summary_after_remerge(&m.meeting_id);
         }
+        self.back_from_trash(&trashed)?;
         Ok(outcome)
     }
 }

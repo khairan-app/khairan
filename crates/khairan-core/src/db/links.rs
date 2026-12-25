@@ -142,7 +142,11 @@ pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rus
 }
 
 /// [`reindex_memo`] but `search_body`, for a caller that has just written it with the body.
+/// The note's wikilinks and embedded files are indexed with them (`memo_wikilinks`,
+/// `memo_embeds`), and are no part of the diff.
 pub(super) fn reindex_links(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<LinkDiff> {
+    super::wikilinks::index_wikilinks(t, memo_id, body)?;
+    super::embeds::index_embeds(t, memo_id, body)?;
     let mut seen: HashSet<Key> = HashSet::new();
     let mut want: Vec<(Key, LinkRef)> = Vec::new();
     for r in references(body) {
@@ -581,7 +585,7 @@ fn candidates_of(
         LinkKind::Meeting => {
             // An untitled meeting is matched on the title the core shows it with.
             let mut st = c.prepare_cached(&format!(
-                "SELECT id, title, started_at, project_id, confidential <> 0, {} AS score FROM meetings \
+                "SELECT id, title, started_at, project_id, confidential <> 0, {} AS score FROM live_meetings \
                  WHERE score IS NOT NULL \
                  ORDER BY coalesce(project_id = ?3, 0) DESC, score, unixepoch(started_at) DESC, id DESC LIMIT ?1",
                 match_of("coalesce(title, ?5)")
@@ -607,9 +611,9 @@ fn candidates_of(
             // an extract that has none, its time range. Read only for an extract without title.
             let first = format!(
                 "CASE WHEN trim(COALESCE(e.title, '')) = '' THEN COALESCE( \
-                   (SELECT s.text FROM extract_segments x JOIN segments s ON s.id = x.segment_id \
+                   (SELECT s.text FROM extract_segments x JOIN live_segments s ON s.id = x.segment_id \
                      WHERE x.extract_id = e.id AND s.private = 0 AND s.is_echo = 0 {order} LIMIT 1), \
-                   (SELECT s.text FROM segments s \
+                   (SELECT s.text FROM live_segments s \
                      WHERE NOT EXISTS (SELECT 1 FROM extract_segments x WHERE x.extract_id = e.id) \
                        AND s.meeting_id = e.meeting_id AND s.private = 0 AND s.is_echo = 0 AND s.t0 IS NOT NULL \
                        AND s.t0 >= e.t0 - ?6 AND COALESCE(s.t1, s.t0) <= e.t1 + ?6 {order} LIMIT 1)) END",
@@ -619,7 +623,7 @@ fn candidates_of(
             let label = format!("CASE WHEN trim(COALESCE(e.title, '')) = '' THEN COALESCE(nullif(trim({first}), ''), ?5) ELSE e.title END");
             let mut st = c.prepare_cached(&format!(
                 "SELECT e.id, e.title, {first}, {MEETING_OF}, {} AS score \
-                 FROM extracts e JOIN meetings m ON m.id = e.meeting_id \
+                 FROM live_extracts e JOIN live_meetings m ON m.id = e.meeting_id \
                  WHERE score IS NOT NULL \
                  ORDER BY coalesce(m.project_id = ?3, 0) DESC, score, unixepoch(m.started_at) DESC, e.id DESC LIMIT ?1",
                 match_of(&label)
@@ -642,7 +646,7 @@ fn candidates_of(
             let table = if kind == LinkKind::Action { "actions" } else { "decisions" };
             let mut st = c.prepare_cached(&format!(
                 "SELECT a.meeting_id, a.id, a.text, {MEETING_OF}, {} AS score \
-                 FROM {table} a JOIN meetings m ON m.id = a.meeting_id \
+                 FROM live_{table} a JOIN live_meetings m ON m.id = a.meeting_id \
                  WHERE score IS NOT NULL \
                  ORDER BY coalesce(m.project_id = ?3, 0) DESC, score, unixepoch(m.started_at) DESC, a.id DESC LIMIT ?1",
                 match_of("a.text")
@@ -689,6 +693,8 @@ struct Seen {
     meeting_id: Option<String>,
     segment_id: Option<i64>,
     confidential: bool,
+    /// An action's status (#1097).
+    done: Option<bool>,
 }
 
 /// A JSON array to read with `json_each`.
@@ -710,6 +716,29 @@ fn ids_of(targets: &[&str], after_slash: bool) -> Vec<i64> {
         .iter()
         .filter_map(|t| if after_slash { t.rsplit_once('/').map(|(_, id)| id) } else { Some(*t) }.and_then(|id| id.parse().ok()))
         .collect()
+}
+
+/// Whether `text` (a notepad line) cites something confidential, in the trash or not. Of what is gone, its
+/// meeting says so, or a note that cites it too.
+pub(super) fn cites_confidential(c: &Connection, text: &str) -> rusqlite::Result<bool> {
+    for link in references(text).into_iter().map(|r| r.link) {
+        let known = match (target_confidential(c, &link)?, link.kind, link.target.split_once('/')) {
+            (None, LinkKind::Action | LinkKind::Decision, Some((meeting, _))) => {
+                target_confidential(c, &LinkRef { kind: LinkKind::Meeting, target: meeting.to_string() })?
+            }
+            (known, ..) => known,
+        };
+        let secret = match known {
+            Some(secret) => secret,
+            None => c
+                .prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_links WHERE kind=?1 AND target=?2 AND confidential <> 0)")?
+                .query_row([link.kind.as_str(), link.target.as_str()], |r| r.get(0))?,
+        };
+        if secret {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// [`Db::lookup_links`] on one connection: one query per kind, none per link.
@@ -757,6 +786,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                     meeting_id: None,
                     segment_id: None,
                     confidential: r.get(4)?,
+                    done: None,
                 },
             ))
         })?;
@@ -772,7 +802,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
         let rows = st.query_map([json_of(&ids_of(&projects, false))?], |r| {
             Ok((
                 r.get::<_, i64>(0)?.to_string(),
-                Seen { title: Some(r.get(1)?), date: None, meeting_id: None, segment_id: None, confidential: r.get(2)? },
+                Seen { title: Some(r.get(1)?), date: None, meeting_id: None, segment_id: None, confidential: r.get(2)?, done: None },
             ))
         })?;
         for row in rows {
@@ -790,7 +820,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
     let mut meetings: HashMap<String, (Option<String>, String, bool)> = HashMap::new();
     if !meeting_ids.is_empty() {
         let mut st =
-            c.prepare("SELECT id, title, started_at, confidential <> 0 FROM meetings WHERE id IN (SELECT value FROM json_each(?1))")?;
+            c.prepare("SELECT id, title, started_at, confidential <> 0 FROM live_meetings WHERE id IN (SELECT value FROM json_each(?1))")?;
         let rows = st.query_map([json_of(&meeting_ids)?], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?;
         for row in rows {
             let (id, m) = row?;
@@ -805,6 +835,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                 meeting_id: Some(t.to_string()),
                 segment_id: None,
                 confidential: *confidential,
+                done: None,
             };
             seen.insert((LinkKind::Meeting, t.to_string()), s);
         }
@@ -816,13 +847,13 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
         // extract that has none, its time range.
         let mut st = c.prepare(&format!(
             "SELECT e.id, e.title, e.meeting_id, m.started_at, m.confidential <> 0, COALESCE( \
-               (SELECT s.id FROM extract_segments x JOIN segments s ON s.id = x.segment_id \
+               (SELECT s.id FROM extract_segments x JOIN live_segments s ON s.id = x.segment_id \
                  WHERE x.extract_id = e.id AND s.private = 0 AND s.is_echo = 0 {order} LIMIT 1), \
-               (SELECT s.id FROM segments s \
+               (SELECT s.id FROM live_segments s \
                  WHERE NOT EXISTS (SELECT 1 FROM extract_segments x WHERE x.extract_id = e.id) \
                    AND s.meeting_id = e.meeting_id AND s.private = 0 AND s.is_echo = 0 AND s.t0 IS NOT NULL \
                    AND s.t0 >= e.t0 - ?2 AND COALESCE(s.t1, s.t0) <= e.t1 + ?2 {order} LIMIT 1)) \
-             FROM extracts e JOIN meetings m ON m.id = e.meeting_id WHERE e.id IN (SELECT value FROM json_each(?1))",
+             FROM live_extracts e JOIN live_meetings m ON m.id = e.meeting_id WHERE e.id IN (SELECT value FROM json_each(?1))",
             order = super::extracts::SENTENCE_ORDER,
         ))?;
         let rows = st.query_map(rusqlite::params![json_of(&ids_of(&extracts, false))?, super::extracts::RANGE_SLACK_S], |r| {
@@ -834,6 +865,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                     date: r.get(3)?,
                     confidential: r.get(4)?,
                     segment_id: r.get(5)?,
+                    done: None,
                 },
             ))
         })?;
@@ -847,15 +879,23 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
         if targets.is_empty() {
             continue;
         }
+        let done = if kind == LinkKind::Action { "a.status = 'done'" } else { "NULL" };
         let mut st = c.prepare(&format!(
-            "SELECT a.id, a.meeting_id, a.text, m.started_at, m.confidential <> 0 \
-             FROM {table} a JOIN meetings m ON m.id = a.meeting_id WHERE a.id IN (SELECT value FROM json_each(?1))"
+            "SELECT a.id, a.meeting_id, a.text, m.started_at, m.confidential <> 0, {done} \
+             FROM live_{table} a JOIN live_meetings m ON m.id = a.meeting_id WHERE a.id IN (SELECT value FROM json_each(?1))"
         ))?;
         let rows = st.query_map([json_of(&ids_of(targets, true))?], |r| {
             let meeting: String = r.get(1)?;
             Ok((
                 format!("{meeting}/{}", r.get::<_, i64>(0)?),
-                Seen { title: non_empty(r.get(2)?), date: r.get(3)?, meeting_id: Some(meeting), segment_id: None, confidential: r.get(4)? },
+                Seen {
+                    title: non_empty(r.get(2)?),
+                    date: r.get(3)?,
+                    meeting_id: Some(meeting),
+                    segment_id: None,
+                    confidential: r.get(4)?,
+                    done: r.get(5)?,
+                },
             ))
         })?;
         for row in rows {
@@ -895,6 +935,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                 segment_id: None,
                 person_key: None,
                 confidential,
+                done: None,
             };
             let last = last.get(&(r.kind, r.target.as_str())).copied().unwrap_or(false);
             if let Some(s) = seen.get(&(r.kind, r.target.clone())) {
@@ -908,6 +949,7 @@ fn lookup(c: &Connection, refs: &[LinkRef]) -> rusqlite::Result<Vec<ResolvedLink
                     segment_id: s.segment_id,
                     person_key: None,
                     confidential: s.confidential,
+                    done: s.done,
                 };
             }
             // An action or a decision a new summary replaced: its meeting is still there.
@@ -931,7 +973,7 @@ fn created_ats(c: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, Str
 
 /// The text of each sentence of `ids`.
 fn sentence_texts(c: &Connection, ids: &[i64]) -> rusqlite::Result<HashMap<i64, String>> {
-    let mut st = c.prepare("SELECT id, text FROM segments WHERE id IN (SELECT value FROM json_each(?1))")?;
+    let mut st = c.prepare("SELECT id, text FROM live_segments WHERE id IN (SELECT value FROM json_each(?1))")?;
     let rows = st.query_map([json_of(ids)?], |r| Ok((r.get(0)?, r.get(1)?)))?;
     rows.collect()
 }
@@ -1041,12 +1083,12 @@ impl Db {
 /// Most notes one transaction of the one-time pass goes through, and how long it goes on (a 1 MiB
 /// note takes tens of milliseconds): well below the 5 s `busy_timeout` of the other processes.
 const REINDEX_BATCH: usize = 5_000;
-const REINDEX_BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(400);
+pub(super) const REINDEX_BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// The pause between two transactions of the one-time pass: longer than the longest sleep of
 /// SQLite's busy handler (100 ms), so that a process waiting to write gets the lock in between
 /// instead of finding it taken again at each try.
-const REINDEX_PAUSE: std::time::Duration = std::time::Duration::from_millis(110);
+pub(super) const REINDEX_PAUSE: std::time::Duration = std::time::Duration::from_millis(110);
 
 /// The `runtime` key holding the id of the last note the one-time pass went through, while it runs.
 const REINDEX_AFTER_KEY: &str = "memo_reindex_after";

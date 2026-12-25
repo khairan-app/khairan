@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   calendarDate, cap, cleanSnippet, clockDuration, shortDuration, stripLeadingIcon, dayLabel, debounce, duration, fullDate, highlight, INTENT_LABEL, isoDate,
-  offset, relDay, shortDate, STATUS_LABEL, time, timeS, upcomingDay,
+  offset, relDay, shortDate, sinceDay, STATUS_LABEL, time, timeS, upcomingDay,
 } from '../format';
 import { locale, setLang } from '../i18n.svelte';
 
@@ -45,6 +45,22 @@ describe('dates', () => {
     expect(relDay('2026-11-25T09:05:00+01:00')).toBe('Hier');
     expect(relDay('2026-11-23T09:05:00+01:00')).toBe('Lun');
     expect(relDay('2026-11-01T09:05:00+01:00')).toBe('1 nov.');
+  });
+
+  it('says since when, after « depuis »', () => {
+    expect(sinceDay('2026-11-26T09:05:00+01:00')).toBe('09:05');
+    expect(sinceDay('2026-11-25T23:59:00+01:00')).toBe('hier');
+    expect(sinceDay('2026-11-23T09:05:00+01:00')).toBe('lundi');
+    expect(sinceDay('2026-11-01T09:05:00+01:00')).toBe('le 1 nov.');
+    expect(sinceDay('2025-11-24T09:05:00+01:00')).toBe('le 24 nov. 2025');
+    // Another device's clock can be ahead: a time, never a day to come.
+    expect(sinceDay('2026-11-27T00:10:00+01:00')).toBe('00:10');
+    expect(sinceDay('longtemps')).toBe('longtemps');
+    setLang('en');
+    expect(sinceDay('2026-11-25T23:59:00+01:00')).toBe('yesterday');
+    expect(sinceDay('2026-11-23T09:05:00+01:00')).toBe('Monday');
+    expect(sinceDay('2026-11-01T09:05:00+01:00')).toBe('Nov 1');
+    setLang('fr');
   });
 
   it('shows the year of a date from another year (#429)', () => {

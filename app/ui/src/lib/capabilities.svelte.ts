@@ -12,7 +12,7 @@ export const capabilities = $state<AgentCapabilities>({ local_only: false, agent
 
 /** Why an agent feature is unavailable (shown in the tooltip of the greyed-out control). */
 export const LOCAL_ONLY_REASON = tk(
-  'Indisponible avec l’IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, corréler avec le code ou vérifier les actions.',
+  'Indisponible avec l’IA locale : elle ne rédige que les comptes rendus. Choisissez un agent IA dans Réglages → Agent pour poser des questions, vérifier un compte rendu avec le code ou vérifier les actions.',
 );
 
 function apply(c: AgentCapabilities): void {

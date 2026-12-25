@@ -11,6 +11,8 @@
 //!   [`init`]; the route travels in `extra`.
 
 use tauri::AppHandle;
+#[cfg(target_os = "macos")]
+use tauri::Manager;
 
 /// Click handler for notifications: opens Khairan, on the notification's route if it has one.
 /// Called once, on the main thread, at start-up.
@@ -30,6 +32,25 @@ pub(crate) fn init(app: &AppHandle) {
     }
     #[cfg(target_os = "macos")]
     mac::init(app);
+}
+
+/// The notice that listening goes on after the call the meeting started from has ended (#1291).
+/// On macOS its « Arrêter l’écoute » button stops listening for `notice`; elsewhere the notification
+/// opens the Live screen, where the same message and button are.
+pub(crate) fn show_call_end(app: &AppHandle, notice: u64, title: &str, body: &str) {
+    #[cfg(target_os = "macos")]
+    if mac::ready() {
+        let lang = app.try_state::<crate::AppState>().map(|s| s.core.settings().lang().to_string()).unwrap_or_else(|| "fr".into());
+        let label = khairan_core::i18n::tr(&lang, "Arrêter l’écoute", "Stop listening");
+        let (title, body) = (title.to_string(), body.to_string());
+        if let Err(e) = app.run_on_main_thread(move || mac::deliver_call_end(&title, &body, notice, &label)) {
+            tracing::warn!("notification: {e}");
+        }
+        return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = notice;
+    show(app, title, body, Some("/live"));
 }
 
 pub(crate) fn show(app: &AppHandle, title: &str, body: &str, route: Option<&str>) {
@@ -56,14 +77,45 @@ pub(crate) fn show(app: &AppHandle, title: &str, body: &str, route: Option<&str>
     }
 }
 
-/// Routes of the notifications delivered by this process, by notification identifier, so a click
+/// What a click on a notification does: the route it opens, and, for a call-end notice (#1291),
+/// the notice its « Arrêter l’écoute » button stops listening for.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Entry {
+    route: Option<String>,
+    stop_notice: Option<u64>,
+}
+
+/// What a click on a notification does.
+#[cfg(any(target_os = "macos", test))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ClickAction {
+    /// The button of a call-end notice: stop listening for its notice (#1291).
+    StopListening { notice: u64 },
+    /// Open Khairan, on this route if there is one.
+    Open { route: Option<String> },
+}
+
+/// The action of a click. Only the button of a call-end notice stops listening, and only for its
+/// own notice. Any other click, the body of a notification, or the button of one whose entry was
+/// forgotten, opens Khairan on the notification's route (the home page when unknown).
+#[cfg(any(target_os = "macos", test))]
+fn click_action(entry: Option<&Entry>, on_button: bool) -> ClickAction {
+    match entry {
+        Some(Entry { stop_notice: Some(notice), .. }) if on_button => ClickAction::StopListening { notice: *notice },
+        Some(entry) => ClickAction::Open { route: entry.route.clone() },
+        None => ClickAction::Open { route: None },
+    }
+}
+
+/// Entries of the notifications delivered by this process, by notification identifier, so a click
 /// can open the right page. Notification Center never says when a notification is removed without
 /// a click, so only the most recent [`Routes::CAPACITY`] are kept: a click on an older one opens
 /// Khairan on its home page.
 #[cfg(any(target_os = "macos", test))]
 struct Routes {
     next: u64,
-    entries: std::collections::VecDeque<(String, Option<String>)>,
+    entries: std::collections::VecDeque<(String, Entry)>,
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -78,32 +130,45 @@ impl Routes {
     /// across launches (`launch` tells launches apart), since Notification Center replaces a
     /// delivered notification that has the same identifier.
     fn add(&mut self, launch: u128, route: Option<String>) -> String {
+        self.push(launch, Entry { route, stop_notice: None })
+    }
+
+    /// A call-end notice (#1291): its body opens the Live screen, its button stops listening for
+    /// `notice` only.
+    fn add_call_end(&mut self, launch: u128, notice: u64) -> String {
+        self.push(launch, Entry { route: Some("/live".into()), stop_notice: Some(notice) })
+    }
+
+    fn push(&mut self, launch: u128, entry: Entry) -> String {
         self.next += 1;
         let id = format!("steno-{launch}-{}", self.next);
         if self.entries.len() == Self::CAPACITY {
             self.entries.pop_front();
         }
-        self.entries.push_back((id.clone(), route));
+        self.entries.push_back((id.clone(), entry));
         id
     }
 
-    /// The route of a clicked notification (`None`: none, or unknown), forgotten afterwards.
-    fn take(&mut self, id: &str) -> Option<String> {
+    /// What a clicked notification does (`None`: unknown), forgotten afterwards.
+    fn take(&mut self, id: &str) -> Option<Entry> {
         let i = self.entries.iter().position(|(known, _)| known == id)?;
-        self.entries.remove(i).and_then(|(_, route)| route)
+        self.entries.remove(i).map(|(_, entry)| entry)
     }
 }
 
 #[cfg(target_os = "macos")]
 #[expect(deprecated, reason = "NSUserNotification still works; UserNotifications needs a signed app and a permission prompt")]
 mod mac {
-    use super::Routes;
+    use super::{ClickAction, Routes, click_action};
     use objc2::rc::Retained;
     use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
-    use objc2_foundation::{NSBundle, NSString, NSUserNotification, NSUserNotificationCenter, NSUserNotificationCenterDelegate};
+    use objc2_foundation::{
+        NSBundle, NSString, NSUserNotification, NSUserNotificationActivationType, NSUserNotificationCenter,
+        NSUserNotificationCenterDelegate,
+    };
     use std::sync::{Mutex, OnceLock};
-    use tauri::AppHandle;
+    use tauri::{AppHandle, Manager};
 
     /// The app, for the click delegate; set once the delegate is installed.
     static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -177,27 +242,79 @@ mod mac {
     /// Shows a notification (main thread); its route waits in [`ROUTES`] for a click.
     pub(super) fn deliver(title: &str, body: &str, route: Option<String>) {
         let id = ROUTES.lock().map(|mut r| r.add(launch(), route)).unwrap_or_default();
-        let n = NSUserNotification::new();
-        n.setTitle(Some(&NSString::from_str(title)));
-        n.setInformativeText(Some(&NSString::from_str(body)));
-        n.setIdentifier(Some(&NSString::from_str(&id)));
+        post(title, body, &id);
+    }
+
+    /// Shows a call-end notice (main thread, #1291): its body opens the Live screen, and its button,
+    /// titled `label`, stops listening for `notice` only.
+    pub(super) fn deliver_call_end(title: &str, body: &str, notice: u64, label: &str) {
+        let id = ROUTES.lock().map(|mut r| r.add_call_end(launch(), notice)).unwrap_or_default();
+        let n = notification(title, body, &id);
+        n.setHasActionButton(true);
+        n.setActionButtonTitle(&NSString::from_str(label));
         NSUserNotificationCenter::defaultUserNotificationCenter().deliverNotification(&n);
     }
 
-    /// A notification was clicked (main thread): removes it from Notification Center and opens
-    /// Khairan on its route.
+    fn post(title: &str, body: &str, id: &str) {
+        let n = notification(title, body, id);
+        NSUserNotificationCenter::defaultUserNotificationCenter().deliverNotification(&n);
+    }
+
+    fn notification(title: &str, body: &str, id: &str) -> Retained<NSUserNotification> {
+        let n = NSUserNotification::new();
+        n.setTitle(Some(&NSString::from_str(title)));
+        n.setInformativeText(Some(&NSString::from_str(body)));
+        n.setIdentifier(Some(&NSString::from_str(id)));
+        n
+    }
+
+    /// A notification was clicked (main thread): removes it from Notification Center, then does
+    /// what [`click_action`] says.
     fn clicked(center: &NSUserNotificationCenter, notification: &NSUserNotification) {
-        let route = notification.identifier().and_then(|id| ROUTES.lock().ok().and_then(|mut r| r.take(&id.to_string())));
+        let entry = notification.identifier().and_then(|id| ROUTES.lock().ok().and_then(|mut r| r.take(&id.to_string())));
         center.removeDeliveredNotification(notification);
-        if let Some(app) = APP.get() {
-            crate::tray::show_main(app, route.as_deref());
+        let on_button = notification.activationType() == NSUserNotificationActivationType::ActionButtonClicked;
+        match click_action(entry.as_ref(), on_button) {
+            ClickAction::StopListening { notice } => stop_call_end(notice),
+            ClickAction::Open { route } => {
+                if let Some(app) = APP.get() {
+                    crate::tray::show_main(app, route.as_deref());
+                }
+            }
         }
+    }
+
+    /// The button of a call-end notice (main thread): asks the core to stop listening for `notice`,
+    /// which it does only while that notice is the current one (#1291). When it does not stop, or
+    /// the stop fails, Khairan opens on the Live screen, where the state is shown. Off the main
+    /// thread.
+    fn stop_call_end(notice: u64) {
+        let Some(app) = APP.get().cloned() else { return };
+        tauri::async_runtime::spawn(async move {
+            let Some(st) = app.try_state::<crate::AppState>() else { return };
+            let stopped = match st.core.stop_after_call_end(notice).await {
+                Ok(stopped) => stopped,
+                Err(e) => {
+                    tracing::warn!("call-end notice: listening not stopped: {e:#}");
+                    false
+                }
+            };
+            if !stopped {
+                let handle = app.clone();
+                let _ = app.run_on_main_thread(move || crate::tray::show_main(&handle, Some("/live")));
+            }
+        });
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::Routes;
+    use super::{ClickAction, Entry, Routes, click_action};
+
+    /// The route a click opens, if the notification has one.
+    fn route(entry: Option<Entry>) -> Option<String> {
+        entry.and_then(|e| e.route)
+    }
 
     /// Each notification gets its own identifier, which a click turns back into its route, once.
     #[test]
@@ -208,9 +325,9 @@ mod tests {
         let settings = routes.add(7, Some("/settings?section=audio".into()));
         assert_ne!(live, settings);
         assert_ne!(live, plain);
-        assert_eq!(routes.take(&settings).as_deref(), Some("/settings?section=audio"));
-        assert_eq!(routes.take(&live).as_deref(), Some("/live"));
-        assert_eq!(routes.take(&plain), None);
+        assert_eq!(route(routes.take(&settings)).as_deref(), Some("/settings?section=audio"));
+        assert_eq!(route(routes.take(&live)).as_deref(), Some("/live"));
+        assert_eq!(route(routes.take(&plain)), None);
         assert_eq!(routes.take(&live), None, "a route is used once");
         assert_eq!(routes.take("steno-1-1"), None, "a notification from another launch");
     }
@@ -229,7 +346,45 @@ mod tests {
         let ids: Vec<String> = (0..Routes::CAPACITY + 1).map(|i| routes.add(1, Some(format!("/r{i}")))).collect();
         assert_eq!(routes.entries.len(), Routes::CAPACITY);
         assert_eq!(routes.take(&ids[0]), None);
-        assert_eq!(routes.take(&ids[1]).as_deref(), Some("/r1"));
-        assert_eq!(routes.take(&ids[Routes::CAPACITY]).as_deref(), Some(&*format!("/r{}", Routes::CAPACITY)));
+        assert_eq!(route(routes.take(&ids[1])).as_deref(), Some("/r1"));
+        assert_eq!(route(routes.take(&ids[Routes::CAPACITY])).as_deref(), Some(&*format!("/r{}", Routes::CAPACITY)));
+    }
+
+    /// A call-end notice (#1291): its body opens the Live screen, its button stops listening for
+    /// its own notice, and a click is used once.
+    #[test]
+    fn a_call_end_notice_opens_the_live_screen_and_stops_its_own_notice() {
+        let mut routes = Routes::new();
+        let id = routes.add_call_end(7, 42);
+        assert_eq!(routes.take(&id), Some(Entry { route: Some("/live".into()), stop_notice: Some(42) }));
+        assert_eq!(routes.take(&id), None, "a click is used once");
+    }
+
+    /// Ordinary notifications have a button too (with the "Alerts" style): its click opens Khairan
+    /// on the route, as a click on the body does.
+    #[test]
+    fn the_button_of_an_ordinary_notification_opens_its_route() {
+        let entry = Entry { route: Some("/settings?section=audio".into()), stop_notice: None };
+        assert_eq!(click_action(Some(&entry), true), ClickAction::Open { route: Some("/settings?section=audio".into()) });
+    }
+
+    /// The button of a call-end notice stops listening for its own notice only.
+    #[test]
+    fn the_button_of_a_call_end_notice_stops_its_notice() {
+        let entry = Entry { route: Some("/live".into()), stop_notice: Some(42) };
+        assert_eq!(click_action(Some(&entry), true), ClickAction::StopListening { notice: 42 });
+    }
+
+    /// A click on the body of a call-end notice only opens the Live screen.
+    #[test]
+    fn the_body_of_a_call_end_notice_opens_the_live_screen() {
+        let entry = Entry { route: Some("/live".into()), stop_notice: Some(42) };
+        assert_eq!(click_action(Some(&entry), false), ClickAction::Open { route: Some("/live".into()) });
+    }
+
+    /// A forgotten notification (its entry is gone) still opens Khairan when its button is clicked.
+    #[test]
+    fn the_button_of_an_unknown_notification_opens_khairan() {
+        assert_eq!(click_action(None, true), ClickAction::Open { route: None });
     }
 }

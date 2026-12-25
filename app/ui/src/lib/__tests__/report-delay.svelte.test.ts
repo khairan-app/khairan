@@ -66,12 +66,12 @@ describe('ReportsSection: delay before writing', () => {
     expect(select().selectedOptions[0]?.textContent?.trim()).toBe('1 minute');
   });
 
-  it('lists "do not write automatically" first, and switches between it and a delay', async () => {
+  it('lists "ask me every time" first, and switches between it and a delay', async () => {
     const props = $state({ settings: settingsWithDelay(60, false) });
     app = mount(ReportsSection, { target, props });
     await settle();
     expect(select().selectedIndex).toBe(0);
-    expect(select().options[0]?.textContent?.trim()).toBe('Ne pas rédiger automatiquement');
+    expect(select().options[0]?.textContent?.trim()).toBe('Me demander à chaque fois');
 
     select().value = '0';
     select().dispatchEvent(new Event('change'));

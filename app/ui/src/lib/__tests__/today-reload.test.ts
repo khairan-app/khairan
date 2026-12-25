@@ -18,7 +18,8 @@ vi.mock('../api', () => ({
     {
       get: (_, k: string) => {
         if (k === 'listMemoSummaries') return mocks.listMemoSummaries;
-        if (k === 'listMeetings') return mocks.listMeetings;
+        // The one-row « any meeting at all » read of the first day (#1317) is not one of the day's.
+        if (k === 'listMeetings') return (f: { limit?: number }) => (f.limit === 1 ? Promise.resolve([]) : mocks.listMeetings(f));
         if (k === 'upcoming') return async () => ({ planned: [], events: [] });
         if (k === 'liveState') return async () => null;
         return async () => [];

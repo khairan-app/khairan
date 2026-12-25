@@ -2,7 +2,7 @@
 
 import { t, tk } from './i18n.svelte';
 
-export type PaletteGroupId = 'recent' | 'meetings' | 'actions';
+export type PaletteGroupId = 'recent' | 'meetings' | 'notes' | 'actions';
 
 export type PaletteItem = {
   id: string;
@@ -23,6 +23,7 @@ export type PaletteGroup<T extends PaletteItem = PaletteItem> = { id: PaletteGro
 export const GROUP_LABEL: Record<PaletteGroupId, string> = {
   recent: tk('Récemment ouvert'),
   meetings: tk('Réunions'),
+  notes: tk('Notes'),
   actions: tk('Actions'),
 };
 
@@ -78,19 +79,23 @@ export type BuildInput<T extends PaletteItem> = {
   recent: T[];
   /** Réunions trouvées (titre connu localement et recherche plein texte du backend). */
   meetings: T[];
+  /** Notes found by their title or text. */
+  notes?: T[];
   actions: T[];
+  /** Settings found, already chosen and ordered: after the actions and sections (#1320). */
+  settings?: T[];
   /** Repli toujours proposé en fin de liste quand il y a une requête (« Rechercher partout »…). */
   fallback?: T[];
-  limits?: Partial<Record<PaletteGroupId, number>>;
+  limits?: Partial<Record<PaletteGroupId | 'settings', number>>;
 };
 
 /**
  * Groupes affichés. Sans requête : « Récemment ouvert » puis « Actions ».
- * Avec une requête : récentes correspondantes, réunions trouvées (sans doublon), actions, puis le repli.
+ * Avec une requête : récentes correspondantes, réunions trouvées (sans doublon), notes trouvées, actions, puis le repli.
  * Les groupes vides sont omis.
  */
 export function buildGroups<T extends PaletteItem>(input: BuildInput<T>): PaletteGroup<T>[] {
-  const lim = { recent: 5, meetings: 8, actions: 20, ...input.limits };
+  const lim = { recent: 5, meetings: 8, notes: 5, actions: 20, settings: 4, ...input.limits };
   const q = normalize(input.query);
   const recent = filterItems(input.recent, q).slice(0, lim.recent);
   const seen = new Set(recent.map((r) => r.id));
@@ -103,11 +108,14 @@ export function buildGroups<T extends PaletteItem>(input: BuildInput<T>): Palett
       if (meetings.length >= lim.meetings) break;
     }
   }
+  const notes = q ? (input.notes ?? []).slice(0, lim.notes) : [];
   const actions = filterItems(input.actions, q).slice(0, lim.actions);
+  if (q) actions.push(...(input.settings ?? []).slice(0, lim.settings));
   if (q && input.fallback) actions.push(...input.fallback);
   const groups: PaletteGroup<T>[] = [
     { id: 'recent', label: t(GROUP_LABEL.recent), items: recent },
     { id: 'meetings', label: t(GROUP_LABEL.meetings), items: meetings },
+    { id: 'notes', label: t(GROUP_LABEL.notes), items: notes },
     { id: 'actions', label: t(GROUP_LABEL.actions), items: actions },
   ];
   return groups.filter((g) => g.items.length);

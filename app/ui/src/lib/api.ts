@@ -6,6 +6,10 @@
 //  - sinon (navigateur seul) : le faux backend en mémoire `mock.ts`.
 
 import type {
+  CarriedPoint,
+  PointState,
+  NoteTemplate,
+  NoteTemplateText,
   Action, ActionFilter, AgentInfo, AudioDevices, Connector, Decision, DictationStatus, DoctorItem, EventMap, EventName,
   LiveState, Meeting, MeetingAudio, MeetingDetail, MeetingFilter, MeetingSummary, ModelInfo, Note, Repo, Report,
   Permissions, PermissionKind, Request, SearchHit, Segment, Settings, TestAgentResult, VariantCheck, WakeCheck, WakeDetect, WakeText,
@@ -14,8 +18,9 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MeetingNoteCursor, MeetingNotesPage, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage, TranscriptTranslationPlan, TranslatedSentence
 } from './types';
+import type { DeviceSyncCode, DeviceSyncHeldItem, DeviceSyncSpaceChoice, DeviceSyncStatus } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
 import { t } from './i18n.svelte';
@@ -241,6 +246,7 @@ const RESYNC_STATE: [EventName, string][] = [
   ['steno://live', 'live_state'],
   ['steno://settings', 'get_settings'],
   ['steno://update', 'get_update_status'],
+  ['steno://device-sync', 'device_sync_status'],
 ];
 
 async function tauriBackend(): Promise<Backend> {
@@ -288,10 +294,22 @@ const backendPromise: Promise<Backend> = isTauri
     ? Promise.resolve(httpBackend())
     : import('./mock').then((m) => m.createMockBackend());
 
+/** A page's own backend, asked first while the page is shown; `undefined` leaves the command to the usual one. */
+export type PageBackend = (cmd: string, args?: Record<string, unknown>) => Promise<unknown> | undefined;
+let pageBackend: PageBackend | undefined;
+/** Returns the function that removes it. */
+export function servePage(backend: PageBackend): () => void {
+  pageBackend = backend;
+  return () => {
+    if (pageBackend === backend) pageBackend = undefined;
+  };
+}
+
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
-  const b = await backendPromise;
+  const own = pageBackend?.(cmd, args);
+  const b = own ? undefined : await backendPromise;
   try {
-    return await b.invoke<T>(cmd, args);
+    return (await (own ?? b!.invoke<T>(cmd, args))) as T;
   } catch (e) {
     // Les erreurs du backend sont des chaînes dans la langue de l'interface ; certaines ont un code.
     throw apiError(e);
@@ -381,6 +399,8 @@ export const api = {
   startMeeting: (title?: string, inPerson = false, projectId?: number | null) =>
     call<Meeting>('start_meeting', startMeetingArgs(title, inPerson, projectId)),
   stopMeeting: () => call<null>('stop_meeting'),
+  /** Closes the « L’appel est terminé » message: listening goes on (#1291). */
+  dismissCallEndNotice: () => call<null>('dismiss_call_end_notice'),
   /** The meeting whose window after a stop is to be shown, once. */
   takeStopPrompt: () => call<string | null>('take_stop_prompt'),
   /** Listens to a stopped meeting again, while `MeetingContext.resumable_until` allows it. */
@@ -401,7 +421,9 @@ export const api = {
   /** Question sur l'historique ; `projectId` : sur les réunions de ce projet seulement. */
   askHistory: (query: string, projectId?: number) => call<Request>('ask_history', projectId ? { query, projectId } : { query }),
   cancelRequest: (id: string) => call<null>('cancel_request', { id }),
-  recentRequests: (limit: number) => call<Request[]>('recent_requests', { limit }),
+  /** `projectId`: its questions and those of its meetings. `before`: the page after that request. */
+  recentRequests: (limit: number, projectId?: number, before?: string) =>
+    call<Request[]>('recent_requests', { limit, projectId, before }),
 
   // Réunions
   listMeetings: (filter: MeetingFilter = {}) => call<MeetingSummary[]>('list_meetings', { filter }),
@@ -443,10 +465,12 @@ export const api = {
    * `writeId` comes back as `write_id` in the `steno://memos` of this change: the editor's own save, told from others'.
    * With `baseRevision`, a note changed since that revision is left as it is and the call fails with the code
    * `memo_conflict` (`MEMO_CONFLICT`).
+   * `replacing`: the new `body` is not what the user typed (a text of the AI, a restored version…): the text it
+   * replaces is always kept in the note's history (#1168).
    */
   updateMemo: (
     id: number,
-    patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; baseRevision?: number; writeId?: number },
+    patch: { title?: string; body?: string; projectId?: number | null; confidential?: boolean; baseRevision?: number; writeId?: number; replacing?: MemoVersionReason },
   ) =>
     // The app reads an absent and a null `projectId` alike, so `clearProject` says it apart there.
     call<MemoSummary>('update_memo', patch.projectId === null ? { id, ...patch, clearProject: true } : { id, ...patch }),
@@ -468,6 +492,24 @@ export const api = {
   setMemoPinned: (id: number, pinned: boolean) => call<Memo>('set_memo_pinned', { id, pinned }),
   /** Duplicates a note (#1171): body, tags, project, folder and confidentiality, unpinned. */
   duplicateMemo: (id: number) => call<Memo>('duplicate_memo', { id }),
+  /** What the home screen shows of today's note (#1178), `null` when it does not exist. */
+  getDayNote: () => call<DayNote | null>('get_day_note'),
+  /** Adds a line, with the current time, to today's note, created with its first line (#1178). */
+  addDayNoteLine: (text: string, writeId?: number) => call<DayNote>('add_day_note_line', { text, writeId }),
+  /** The notes of the day a filter keeps, latest day first, those before the day `before` (#1178). */
+  listDayNotes: (filter?: MemoFilter, before?: string, limit?: number) => call<DayNotePage>('list_day_notes', { filter, before, limit }),
+  /** The notes taken in meetings for the « Notes » list (#1297): one row per meeting with notes. */
+  listMeetingNotes: (filter?: MemoFilter, after?: MeetingNoteCursor, limit?: number) => call<MeetingNotesPage>('list_meeting_notes', { filter, after, limit }),
+  /** A note of the day and its neighbours, `null` for any other note (#1178). */
+  getDayNoteAround: (id: number) => call<DayNoteAround | null>('get_day_note_around', { id }),
+  // Note templates (#1172).
+  listNoteTemplates: () => call<NoteTemplate[]>('list_note_templates'),
+  getNoteTemplate: (id: number) => call<NoteTemplateText>('get_note_template', { id }),
+  saveNoteTemplate: (memoId: number, name: string, replace = false) => call<NoteTemplate>('save_note_template', { memoId, name, replace }),
+  renameNoteTemplate: (id: number, name: string) => call<NoteTemplate>('rename_note_template', { id, name }),
+  deleteNoteTemplate: (id: number) => call<void>('delete_note_template', { id }),
+  /** Cites the note at the top of a planned meeting's notes (#1173). */
+  attachMemoToMeeting: (id: number, meetingId: string) => call<Note>('attach_memo_to_meeting', { id, meetingId }),
   /**
    * Moves a note into a folder and its project, or, without `folderId`, to the root of `projectId`
    * (absent: « No project ») (#1221). A confidential project makes the note confidential; leaving
@@ -507,12 +549,47 @@ export const api = {
   listMemoSyncLinks: () => call<MemoSyncLink[]>('list_memo_sync_links'),
   /** Resumes a paused link; after many files disappeared, `deletions` says what to do with their notes (#1245). */
   resumeMemoSync: (id: number, deletions?: MemoSyncDeletions) => call<MemoSyncLink>('resume_memo_sync', { id, deletions }),
+  updateRenamedWikilinks: (id: number, update: boolean) => call<MemoSyncLink>('update_renamed_wikilinks', { id, update }),
+  /** The sync between the user's own devices, whole; then followed by `steno://device-sync`. */
+  deviceSyncStatus: () => call<DeviceSyncStatus>('device_sync_status'),
+  /** Turns the direct way (Wi-Fi, Tailscale) on or off. */
+  deviceSyncSetDirect: (on: boolean) => call<DeviceSyncStatus>('device_sync_set_direct', { on }),
+  /** A code to link another device, carrying the addresses of the ways ticked; the former one stops working. */
+  deviceSyncNewCode: (ways: { wifi: boolean; tailscale: boolean }) => call<DeviceSyncCode>('device_sync_new_code', ways),
+  /** The code shown stops working: hidden, or its page left. */
+  deviceSyncCancelCode: () => call<null>('device_sync_cancel_code'),
+  /**
+   * Links this computer to the one that gave `code`: answers once the other accepted, the first exchange goes on in the
+   * background (`progress`). It leaves the devices it was linked to before. `dir`: the folder of the other one's online
+   * space, to join it there when no address answers.
+   */
+  deviceSyncJoin: (code: string, dir?: string) => call<DeviceSyncStatus>('device_sync_join', { code, dir }),
+  /** Takes a device out: it keeps what it already has, and gets nothing more. */
+  deviceSyncRemoveDevice: (id: string) => call<DeviceSyncStatus>('device_sync_remove_device', { id }),
+  /** The online spaces found on this computer. */
+  deviceSyncSpaces: () => call<DeviceSyncSpaceChoice[]>('device_sync_spaces'),
+  /** The folder the encrypted files go through (code `SPACE_OF_OTHERS`: join them instead); `null` stops using one. */
+  deviceSyncSetSpace: (dir: string | null) => call<DeviceSyncStatus>('device_sync_set_space', { dir }),
+  /** Exchanges now with every device that can be reached, without waiting for the next time. */
+  deviceSyncNow: () => call<null>('device_sync_now'),
+  /** What `held` counts, one by one, the last first. */
+  deviceSyncHeldItems: () => call<DeviceSyncHeldItem[]>('device_sync_held_items'),
+  /** Answers `held`: does the same deletions here, or keeps everything, which brings it back on the other devices. */
+  deviceSyncAnswerDeletions: (remove: boolean) => call<DeviceSyncStatus>('device_sync_answer_deletions', { delete: remove }),
+  /** Stops the sync on this computer; the data stays here and on the others. */
+  deviceSyncLeave: () => call<DeviceSyncStatus>('device_sync_leave'),
   /** Queues an AI rewrite of a note on request (#1084). */
   rewriteMemo: (id: number) => call<Memo>('rewrite_memo', { id }),
   /** Applies the waiting AI rewrite proposal of a note (#1084), checking `baseRevision` (#1152). */
   acceptMemoRewrite: (id: number, opts?: { baseRevision?: number; writeId?: number }) =>
     call<Memo>('accept_memo_rewrite', { id, ...opts }),
   /** Dismisses the waiting AI rewrite proposal and cancels any pending rewrite job (#1084). */
+  /** The earlier texts of a note (#1168), newest first, without their text. */
+  listMemoVersions: (id: number) => call<MemoVersion[]>('list_memo_versions', { id }),
+  /** A version of a note, with its text (#1168). */
+  getMemoVersion: (id: number, versionId: number) => call<MemoVersionText>('get_memo_version', { id, versionId }),
+  /** Deletes a note's history, not its text (#1168). Returns how many versions it had. */
+  deleteMemoVersions: (id: number) => call<number>('delete_memo_versions', { id }),
   dismissMemoRewrite: (id: number) => call<Memo>('dismiss_memo_rewrite', { id }),
   /** Queues a remote agent edit, link suggestion or action extraction on a public note (#1101). */
   assistMemo: (id: number, action: MemoAssistAction, opts?: { selection?: string; targetLang?: string }) =>
@@ -520,11 +597,18 @@ export const api = {
   /** Dismisses the waiting agent assist proposal and cancels any pending assist job (#1101). */
   dismissMemoAssist: (id: number) => call<Memo>('dismiss_memo_assist', { id }),
   /** What a note can cite whose title matches `query` (#1092); every kind when `kinds` is absent, none for an empty list. */
-  findLinkTargets: (q: { query: string; kinds?: LinkKind[]; projectId?: number; limit?: number }) => call<LinkTarget[]>('find_link_targets', q),
+  findLinkTargets: (q: { query: string; kinds?: LinkKind[]; projectId?: number; limit?: number; memoId?: number }) => call<LinkTarget[]>('find_link_targets', q),
   /** What each chip shows of these references (500 at most), in the same order. */
   resolveLinks: (links: LinkRef[]) => call<ResolvedLink[]>('resolve_links', { links }),
+  /**
+   * The note each `[[Name]]` of the note `memoId` means in its linked folder (500 at most), in the same order;
+   * `null` for one that stays text (#1276).
+   */
+  resolveWikilinks: (memoId: number, names: string[]) => call<(ResolvedLink | null)[]>('resolve_wikilinks', { memoId, names }),
   /** The note as Markdown. */
   exportMemo: (id: number) => call<string>('export_memo', { id }),
+  /** The text on screen with its references read as the export reads them, for a copy or a print (#1175). */
+  renderMemoCopy: (id: number, body: string) => call<string>('render_memo_copy', { id, body }),
   /**
    * The notes that cite a note, a meeting (its actions, decisions and extracts too), a person (merged spellings too),
    * a project or an extract (« Cité dans », #1094): 20 by default, 100 at most; `next` is the `cursor` of the next page.
@@ -572,18 +656,33 @@ export const api = {
   /** Address of the meeting's kept audio for the player. */
   meetingAudioUrl: async (id: string) => (await backendPromise).audioUrl(id),
   deleteMeeting: (id: string) => call<null>('delete_meeting', { id }),
+  /** To the meetings' trash for 30 days (#1258). */
+  trashMeeting: (id: string) => call<MeetingDeletion>('trash_meeting', { id }),
+  trashMeetings: (ids: string[]) => call<BulkOutcome<string>>('trash_meetings', { ids }),
+  listTrashedMeetings: (opts?: { limit?: number; offset?: number }) => call<MeetingTrashPage>('list_trashed_meetings', opts ?? {}),
+  restoreMeeting: (id: string) => call<Meeting>('restore_meeting', { id }),
+  restoreMeetings: (ids: string[]) => call<MeetingsRestoration>('restore_meetings', { ids }),
+  permanentlyDeleteMeeting: (id: string) => call<null>('permanently_delete_meeting', { id }),
+  emptyMeetingTrash: () => call<number>('empty_meeting_trash'),
   /** What deleting these meetings would delete and leave out (live, planned…); nothing is deleted. */
   previewDeleteMeetings: (ids: string[]) => call<BulkOutcome<string>>('preview_delete_meetings', { ids }),
   /** Deletes these meetings; those that cannot be are left out, with the reason. */
   deleteMeetings: (ids: string[]) => call<BulkOutcome<string>>('delete_meetings', { ids }),
   renameSpeaker: (meetingId: string, label: string, displayName: string) =>
     call<null>('rename_speaker', { meetingId, label, displayName }),
-  addNote: (meetingId: string, text: string) => call<Note>('add_note', { meetingId, text }),
+  /** `before`: a line of a planned meeting's notepad, the new one goes right above it. */
+  addNote: (meetingId: string, text: string, before?: number) =>
+    call<Note>('add_note', before === undefined ? { meetingId, text } : { meetingId, text, before }),
   updateNote: (id: number, text: string) => call<null>('update_note', { id, text }),
   deleteNote: (id: number) => call<null>('delete_note', { id }),
   /** Puts back a notepad line removed then brought back by Undo, with its time, kind and source. */
   restoreNote: (meetingId: string, n: Pick<Note, 'text' | 'ts' | 'at_s' | 'kind' | 'private' | 'source'>) =>
     call<Note>('restore_note', { meetingId, text: n.text, ts: n.ts, atS: n.at_s, kind: n.kind, private: n.private, source: n.source }),
+  /** A planned point's state set by hand (#1098); a summary written again keeps it. */
+  setPointState: (noteId: number, state: PointState) => call<null>('set_point_state', { noteId, state }),
+  /** Carries the points not covered over to the end of the planned meeting `targetId`'s notes. */
+  carryPoints: (meetingId: string, targetId: string) => call<CarriedPoint[]>('carry_points', { meetingId, targetId }),
+  undoCarryPoints: (carried: CarriedPoint[]) => call<null>('undo_carry_points', { carried }),
   /** "Mark this moment" in the meeting being listened to (`meetingId`: the live meeting by default). */
   markMoment: (meetingId?: string) => call<Note>('mark_moment', { meetingId: meetingId ?? null }),
   // Extracts (issue #947): saved passages of a transcript.
@@ -641,9 +740,22 @@ export const api = {
   /** Le compte rendu (ou la corrélation) qui attend le quota part tout de suite avec cet agent, cette fois seulement. */
   retryWithAgent: (id: string, agent: string) => call<null>('retry_with_agent', { id, agent }),
   correlate: (id: string) => call<null>('correlate', { id }),
-  exportMeeting: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' = 'markdown') =>
-    call<string>('export_meeting', format === 'markdown' ? { id } : { id, format }),
-  saveExport: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt') => call<string | null>('save_export', { id, format }),
+  /** The export's text; a Word file (`docx`) in base64. `language`: with that translation of the summary. */
+  exportMeeting: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx' = 'markdown', language?: string) =>
+    call<string>('export_meeting', { id, ...(format === 'markdown' ? {} : { format }), ...(language ? { language } : {}) }),
+  saveExport: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx', language?: string) =>
+    call<string | null>('save_export', { id, format, ...(language ? { language } : {}) }),
+  transcriptTranslationPlan: (meetingId: string, language: string) =>
+    call<TranscriptTranslationPlan>('transcript_translation_plan', { meetingId, language }),
+  translateTranscript: (meetingId: string, language: string) => call<null>('translate_transcript', { meetingId, language }),
+  transcriptTranslation: (meetingId: string, language: string) =>
+    call<TranslatedSentence[]>('transcript_translation', { meetingId, language }),
+  cancelTranscriptTranslation: (meetingId: string) => call<null>('cancel_transcript_translation', { meetingId }),
+  deleteTranscriptTranslation: (meetingId: string, language: string) => call<null>('delete_transcript_translation', { meetingId, language }),
+  translateReport: (meetingId: string, language: string) => call<null>('translate_report', { meetingId, language }),
+  reportTranslation: (meetingId: string, language: string) => call<string>('report_translation', { meetingId, language }),
+  cancelReportTranslation: (meetingId: string) => call<null>('cancel_report_translation', { meetingId }),
+  deleteReportTranslation: (meetingId: string, language: string) => call<null>('delete_report_translation', { meetingId, language }),
   /**
    * The meeting as a `.steno` file (base64), with its transcript (never the asides) when asked,
    * protected by `password` when one is given.
@@ -709,6 +821,8 @@ export const api = {
     }),
   /** App: folder (`folder: true`) or note file/archive picked in the system's dialog; `null` when cancelled or outside the app (#1096). */
   pickMemoImport: (folder: boolean) => call<string | null>('pick_memo_import', { folder }),
+  /** Opens the system's folder picker (app only) for a folder to keep in sync with notes (#1245); `null` when cancelled. */
+  pickMemoSyncFolder: () => call<string | null>('pick_memo_sync_folder'),
   /** Previews notes from a file, folder or `.zip` archive without writing anything (#1096). */
   inspectMemoImport: (path: string) => call<MemoImportPreview>('inspect_memo_import', { path }),
   /**
@@ -786,6 +900,19 @@ export const api = {
     call<SearchHit[]>('search', { query, ...(projectId ? { projectId } : {}), ...(tag ? { tag } : {}) }),
   listActions: (filter: ActionFilter = {}) => call<Action[]>('list_actions', { filter }),
   setActionStatus: (id: number, status: 'open' | 'done') => call<null>('set_action_status', { id, status }),
+  /** The checkboxes written in notes, by note, the latest changed first (#1324). */
+  listNoteBoxes: (filter: NoteBoxFilter = {}) => call<NoteBoxesPage>('list_note_boxes', { filter }),
+  /**
+   * Ticks or unticks the box of line `line` of the note, read at `revision` with the words `text`;
+   * rejects with `memo_conflict` when it is no longer there. `writeId` as for `updateMemo`.
+   */
+  tickNoteBox: (id: number, box: { revision: number; line: number; text: string; done: boolean; writeId?: number }) =>
+    call<MemoSummary>('tick_note_box', { id, ...box }),
+  /** Corrects what is given of an action; an empty owner or due date clears it. */
+  updateAction: (id: number, change: { text?: string; owner?: string; due?: string }) => call<null>('update_action', { id, ...change }),
+  updateDecision: (id: number, text: string) => call<null>('update_decision', { id, text }),
+  removeAction: (id: number) => call<null>('remove_action', { id }),
+  restoreAction: (id: number) => call<null>('restore_action', { id }),
   listDecisions: (since?: string, projectId?: number) =>
     call<Decision[]>('list_decisions', { ...(since ? { since } : {}), ...(projectId ? { projectId } : {}) }),
 
@@ -793,7 +920,8 @@ export const api = {
   listProjects: (includeArchived = false) => call<ProjectSummary[]>('list_projects', includeArchived ? { includeArchived } : {}),
   getProject: (id: number) => call<ProjectDetail>('get_project', { id }),
   createProject: (name: string) => call<ProjectDetail>('create_project', { name }),
-  updateProject: (id: number, name: string, context: string, template: string | null, language: string | null = null) =>
+  /** `context: null` keeps the saved base context. */
+  updateProject: (id: number, name: string, context: string | null, template: string | null, language: string | null = null) =>
     call<ProjectDetail>('update_project', { id, name, context, template, language }),
   /** Dépôts, connecteurs, corrélation, confidentialité et conservation du projet. */
   setProjectSettings: (id: number, settings: ProjectSettings) => call<ProjectDetail>('set_project_settings', { id, settings }),
@@ -849,12 +977,14 @@ export const api = {
   unlinkCalendarSeries: (series: string) => call<null>('unlink_calendar_series', { series }),
   projectBrief: (id: number, meetingId?: string) => call<ProjectBrief>('project_brief', meetingId ? { id, meetingId } : { id }),
   setProjectArchived: (id: number, on: boolean) => call<null>('set_project_archived', { id, on }),
-  deleteProject: (id: number, deleteMeetings = false) => call<null>('delete_project', deleteMeetings ? { id, deleteMeetings } : { id }),
+  deleteProject: (id: number, deleteMeetings = false, trashMeetings = false) =>
+    call<null>('delete_project', deleteMeetings ? { id, deleteMeetings, ...(trashMeetings ? { trashMeetings } : {}) } : { id }),
   /** What deleting these projects would delete and leave out, with their meetings' count; nothing is deleted. */
   previewDeleteProjects: (ids: number[], deleteMeetings: boolean) =>
     call<BulkOutcome<number>>('preview_delete_projects', { ids, deleteMeetings }),
   /** Deletes these projects; their meetings are detached, or deleted with `deleteMeetings`. */
-  deleteProjects: (ids: number[], deleteMeetings: boolean) => call<BulkOutcome<number>>('delete_projects', { ids, deleteMeetings }),
+  deleteProjects: (ids: number[], deleteMeetings: boolean, trashMeetings = false) =>
+    call<BulkOutcome<number>>('delete_projects', { ids, deleteMeetings, ...(trashMeetings ? { trashMeetings } : {}) }),
   addProjectFile: async (id: number, file: File) => {
     checkDocumentSize(file);
     return call<ProjectFile>('add_project_file', { id, name: file.name, data: await fileBase64(file) });

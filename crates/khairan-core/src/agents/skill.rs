@@ -363,7 +363,7 @@ pub async fn install() -> Result<SkillStatus> {
     let home = dirs::home_dir().unwrap_or_default();
     let Some(cli) = find_cli(&home) else {
         bail!(
-            "CLI « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)"
+            "application en ligne de commande « khairan » introuvable : réinstallez Khairan (script d'installation, ou « make install » s'il est compilé depuis les sources)"
         );
     };
     let mut st = install_in(&home, &cli.path, &resolve_program).await?;
@@ -487,7 +487,7 @@ pub async fn link_cli() -> Result<CliLink> {
     }
     let home = dirs::home_dir().unwrap_or_default();
     let Some(target) = current_exe_dir().filter(|d| in_app_bundle(d)).as_deref().and_then(bundled_cli) else {
-        bail!("pas de CLI « khairan » dans l'app : réinstallez Khairan");
+        bail!("pas d'application en ligne de commande « khairan » dans l'app : réinstallez Khairan");
     };
     if runs_from_a_temporary_place(&target) {
         bail!("Khairan tourne depuis l'image disque : glissez-le dans Applications, ouvrez-le de là, puis réessayez");

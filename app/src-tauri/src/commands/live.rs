@@ -26,6 +26,12 @@ pub(crate) async fn stop_meeting(st: State<'_, AppState>) -> R<()> {
     st.core.stop_meeting().await.map_err(er)
 }
 
+/// Closes the call-end message on the Live screen and the island: listening goes on (#1291).
+#[tauri::command]
+pub(crate) async fn dismiss_call_end_notice(st: State<'_, AppState>) -> R<()> {
+    st.core.dismiss_call_end_notice().await.map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn take_stop_prompt(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<Option<String>> {
     main_window_only(&window)?;
@@ -127,6 +133,6 @@ pub(crate) fn cancel_request(st: State<'_, AppState>, id: String) -> R<()> {
 }
 
 #[tauri::command(async)]
-pub(crate) fn recent_requests(st: State<'_, AppState>, limit: i64) -> R<Vec<Request>> {
-    st.core.recent_requests(limit.clamp(1, 200)).map_err(er)
+pub(crate) fn recent_requests(st: State<'_, AppState>, limit: i64, project_id: Option<i64>, before: Option<String>) -> R<Vec<Request>> {
+    st.core.recent_requests_page(limit.clamp(1, 200), project_id, before.as_deref()).map_err(er)
 }

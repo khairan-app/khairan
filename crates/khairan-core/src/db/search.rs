@@ -1,6 +1,7 @@
 //! Full-text search.
 
 use super::Db;
+use super::corrections::corrected_summary;
 use super::privacy::notes_rev;
 use super::reports::report_notes_rev_col;
 use crate::model::*;
@@ -322,9 +323,9 @@ impl Db {
             let mut out = vec![];
             let mut st = c.prepare(
                 "SELECT s.meeting_id, m.title, m.started_at, snippet(segments_fts, 0, '', '', '…', 16), s.ts, s.id \
-                 FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid JOIN meetings m ON m.id = s.meeting_id \
+                 FROM segments_fts JOIN live_segments s ON s.id = segments_fts.rowid JOIN live_meetings m ON m.id = s.meeting_id \
                  WHERE segments_fts MATCH ?1 AND s.private = 0 AND s.is_echo = 0 AND (?3 OR m.confidential = 0) \
-                   AND (?4 IS NULL OR m.project_id = ?4) AND (?5 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
+                   AND (?4 IS NULL OR m.project_id = ?4) AND (?5 IS NULL OR EXISTS (SELECT 1 FROM live_meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
                  ORDER BY bm25(segments_fts) LIMIT ?2",
             )?;
             let rows = st.query_map(params![q, limit, include_confidential, project_id, tag], |r| {
@@ -348,9 +349,9 @@ impl Db {
             // The user's notes, those typed during an aside left out.
             let mut st = c.prepare(
                 "SELECT n.meeting_id, m.title, m.started_at, snippet(notes_fts, 0, '', '', '…', 16), n.ts, n.text \
-                 FROM notes_fts JOIN notes n ON n.id = notes_fts.rowid JOIN meetings m ON m.id = n.meeting_id \
+                 FROM notes_fts JOIN live_notes n ON n.id = notes_fts.rowid JOIN live_meetings m ON m.id = n.meeting_id \
                  WHERE notes_fts MATCH ?1 AND n.private = 0 AND (?3 OR m.confidential = 0) \
-                   AND (?4 IS NULL OR m.project_id = ?4) AND (?5 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
+                   AND (?4 IS NULL OR m.project_id = ?4) AND (?5 IS NULL OR EXISTS (SELECT 1 FROM live_meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
                  ORDER BY bm25(notes_fts) LIMIT ?2",
             )?;
             let rows = st.query_map(params![q, limit, include_confidential, project_id, tag], |r| {
@@ -382,9 +383,9 @@ impl Db {
             let corr_col = if include_confidential { "NULL".into() } else { report_notes_rev_col(c, "reports", "r.")? };
             let mut st = c.prepare(&format!(
                 "SELECT r.meeting_id, m.title, m.started_at, snippet(reports_fts, 0, '', '', '…', 16), r.markdown, {corr_col} \
-                 FROM reports_fts JOIN reports r ON r.rowid = reports_fts.rowid JOIN meetings m ON m.id = r.meeting_id \
+                 FROM reports_fts JOIN live_reports r ON r.rowid = reports_fts.rowid JOIN live_meetings m ON m.id = r.meeting_id \
                  WHERE reports_fts MATCH ?1 AND (?3 OR m.confidential = 0) AND (?4 IS NULL OR m.project_id = ?4) \
-                   AND (?5 IS NULL OR EXISTS (SELECT 1 FROM meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
+                   AND (?5 IS NULL OR EXISTS (SELECT 1 FROM live_meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?5)) \
                  ORDER BY bm25(reports_fts) LIMIT ?2"
             ))?;
             let rows = st.query_map(params![q, limit, include_confidential, project_id, tag], |r| {
@@ -405,14 +406,18 @@ impl Db {
             })?;
             for h in rows {
                 let (mut hit, md, corr_rev) = h?;
-                // For an agent or `steno mcp`: a stale correlation section (#1191) never matches or
-                // supplies a snippet.
+                let md = md.unwrap_or_default();
+                // Words corrected away or removed by hand (#1290) never match or supply a snippet,
+                // nor, for an agent or `steno mcp`, a stale correlation section (#1191).
+                let mut shown = corrected_summary(c, &hit.meeting_id, md.clone())?;
                 if !include_confidential && corr_rev.is_some_and(|v| v != rev) {
-                    let stripped = crate::report::remove_section(md.as_deref().unwrap_or_default(), crate::correlate::SECTION);
-                    if !fts_matches_text(&stripped, q) {
+                    shown = crate::report::remove_section(&shown, crate::correlate::SECTION);
+                }
+                if shown != md {
+                    if !fts_matches_text(&shown, q) {
                         continue;
                     }
-                    hit.snippet = crate::text::truncate(&stripped.split_whitespace().collect::<Vec<_>>().join(" "), 160);
+                    hit.snippet = crate::text::truncate(&shown.split_whitespace().collect::<Vec<_>>().join(" "), 160);
                 }
                 out.push(hit);
             }
@@ -432,7 +437,7 @@ impl Db {
         let count = self.with(|c| {
             let mut total = 0i64;
             let mut st = c.prepare(
-                "SELECT COUNT(*) FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid \
+                "SELECT COUNT(*) FROM segments_fts JOIN live_segments s ON s.id = segments_fts.rowid \
                  WHERE segments_fts MATCH ?1 AND s.meeting_id = ?2 AND s.request_id IS NULL AND s.is_echo = 0",
             )?;
             for id in &ids {

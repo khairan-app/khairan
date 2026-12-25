@@ -461,6 +461,31 @@ fn confidential_project() {
     assert!(core.db().get_meeting("m2").unwrap().unwrap().confidential, "joining makes it confidential");
 }
 
+/// The project's page sends all it shows: what came from another computer, whose settings are others, does not
+/// keep the rest from being changed.
+#[test]
+fn a_project_keeps_a_format_a_language_and_a_retention_these_settings_do_not_have() {
+    let core = core();
+    let p = core.create_project("Cygne").unwrap().project.id;
+    let sql = "UPDATE projects SET template='perso-hublot', language='xx', retention_days=365 WHERE id=?1";
+    core.db().with(|c| c.execute(sql, [p])).unwrap();
+    let mut s = core.settings();
+    s.privacy.transcript_retention_days = Some(90);
+    core.save_settings(s).unwrap();
+
+    let changed = core.update_project(p, "Brindille", Some("Complété ici"), Some("perso-hublot"), Some("xx")).unwrap().project;
+    assert_eq!((changed.name.as_str(), changed.context.as_str()), ("Brindille", "Complété ici"));
+    assert_eq!((changed.template.as_deref(), changed.language.as_deref()), (Some("perso-hublot"), Some("xx")));
+    let settings = |days| ProjectSettings { confidential: true, retention_days: Some(days), ..Default::default() };
+    let changed = core.set_project_settings(p, &settings(365)).unwrap().project;
+    assert_eq!((changed.confidential, changed.retention_days), (true, Some(365)));
+
+    // Another one is refused as before.
+    assert!(core.update_project(p, "Cygne", None, Some("perso-cygne"), Some("xx")).is_err());
+    assert!(core.update_project(p, "Cygne", None, Some("perso-hublot"), Some("yy")).is_err());
+    assert!(core.set_project_settings(p, &settings(364)).is_err());
+}
+
 /// Correlation mode and retention: validated, the project's mode used for its meetings.
 #[test]
 fn correlation_and_retention_of_a_project() {
@@ -471,10 +496,16 @@ fn correlation_and_retention_of_a_project() {
     let unknown = serde_json::json!({
         "repoIds": null, "connectors": null, "correlation": "souvent", "confidential": false, "retentionDays": null
     });
-    assert_eq!(serde_json::from_value::<ProjectSettings>(unknown).unwrap_err().to_string(), "mode de corrélation inconnu : souvent");
+    assert_eq!(
+        serde_json::from_value::<ProjectSettings>(unknown).unwrap_err().to_string(),
+        "mode inconnu de vérification avec le code et les outils : souvent"
+    );
     core.set_project_settings(p, &ProjectSettings { correlation: Some(CorrelationMode::Off), ..Default::default() }).unwrap();
     let m = core.db().get_meeting("m1").unwrap().unwrap();
-    assert_eq!(crate::correlate::blocked_reason(&core.inner, &m).as_deref(), Some("la corrélation est désactivée"));
+    assert_eq!(
+        crate::correlate::blocked_reason(&core.inner, &m).as_deref(),
+        Some("la vérification avec le code et les outils est désactivée")
+    );
 
     assert!(core.set_project_settings(p, &ProjectSettings { retention_days: Some(0), ..Default::default() }).is_err());
     let mut s = core.settings();
@@ -768,7 +799,10 @@ fn action_check_rules() {
 
     let off = ProjectSettings { correlation: Some(CorrelationMode::Off), ..Default::default() };
     core.set_project_settings(p, &off).unwrap();
-    assert_eq!(err(core.check_project_actions(p)), "Vérification des actions impossible : la corrélation est désactivée");
+    assert_eq!(
+        err(core.check_project_actions(p)),
+        "Vérification des actions impossible : la vérification avec le code et les outils est désactivée"
+    );
     let conf = ProjectSettings { confidential: true, ..Default::default() };
     core.set_project_settings(p, &conf).unwrap();
     assert_eq!(err(core.check_project_actions(p)), "Vérification des actions impossible : projet confidentiel : aucun appel IA");

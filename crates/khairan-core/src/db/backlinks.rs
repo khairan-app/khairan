@@ -3,9 +3,15 @@
 
 use super::Db;
 use super::links::MEMO_CONFIDENTIAL;
+use super::memo_sync::in_scope_args;
+use crate::memo_sync::wikilinks::NamedBy;
 use crate::model::MemoCursor;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params_from_iter, types::Value};
+
+/// The `kind` of a [`BacklinkRow`] whose note names the target with a wikilink. After every kind of
+/// reference in the alphabet: a note with both is listed by its reference.
+pub(crate) const WIKILINK: &str = "wikilink";
 
 /// What a « Cité dans » list gathers, each scope read on the `(kind, target)` index of
 /// `memo_links` (`memo_links_target`).
@@ -14,6 +20,9 @@ pub(crate) enum BacklinkScope {
     /// The references of kind `kind` to one of `targets`, from any note but `except` (a note's
     /// own page: a note citing itself is not listed).
     Direct { kind: &'static str, targets: Vec<String>, except: Option<i64> },
+    /// A note: the references to it, and the wikilinks that mean it in its linked folder
+    /// ([`NamedBy`]), from any note but itself.
+    Note { id: i64, named_by: Option<NamedBy> },
     /// A meeting: the references to it, to its actions and decisions (`<meeting>/<id>`, a range
     /// of the index, as `meetings::new_meeting_id` reads it) and to its extracts (those it holds
     /// now).
@@ -37,13 +46,31 @@ impl BacklinkScope {
                     except.map_or(Value::Null, Value::Integer),
                 ],
             ),
+            BacklinkScope::Note { id, named_by: None } => {
+                return BacklinkScope::Direct { kind: "note", targets: vec![id.to_string()], except: Some(*id) }.hits();
+            }
+            BacklinkScope::Note { id, named_by: Some(by) } => (
+                format!(
+                    "SELECT memo_id, {REF} FROM memo_links WHERE kind = 'note' AND target = CAST(?1 AS TEXT) AND memo_id <> ?1 \
+                     UNION ALL SELECT w.memo_id, '{WIKILINK}' || char(31) || w.typed FROM memo_wikilinks w JOIN memos m ON m.id = w.memo_id \
+                       WHERE w.stem = ?2 AND w.target IN (SELECT value FROM json_each(?3)) AND w.memo_id <> ?1 AND {}",
+                    in_scope_args("m", 4, 5)
+                ),
+                vec![
+                    Value::Integer(*id),
+                    Value::Text(by.stem.clone()),
+                    Value::Text(serde_json::to_string(&by.targets)?),
+                    by.project_id.map_or(Value::Null, Value::Integer),
+                    by.folder_id.map_or(Value::Null, Value::Integer),
+                ],
+            ),
             BacklinkScope::Meeting(id) => (
                 format!(
                     "SELECT memo_id, {REF} FROM memo_links WHERE kind = 'meeting' AND target = ?1 \
                      UNION ALL SELECT memo_id, {REF} FROM memo_links \
                        WHERE kind IN ('action', 'decision') AND target >= ?1 || '/' AND target < ?1 || '0' \
                      UNION ALL SELECT memo_id, {REF} FROM memo_links \
-                       WHERE kind = 'extract' AND target IN (SELECT CAST(id AS TEXT) FROM extracts WHERE meeting_id = ?1)"
+                       WHERE kind = 'extract' AND target IN (SELECT CAST(id AS TEXT) FROM live_extracts WHERE meeting_id = ?1)"
                 ),
                 vec![Value::Text(id.clone())],
             ),
@@ -61,7 +88,8 @@ pub(crate) struct BacklinkRow {
     pub updated_at: String,
     /// The note's flag or its project's (`links::MEMO_CONFIDENTIAL`).
     pub confidential: bool,
-    /// One reference of the scope the note holds: its kind and target.
+    /// One reference of the scope the note holds: its kind and target, or [`WIKILINK`] and the
+    /// text between its brackets.
     pub kind: String,
     pub target: String,
 }

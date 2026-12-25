@@ -55,9 +55,9 @@
   }
 </script>
 
-<p class="intro muted">{t('Dossiers que l’agent peut')} <strong>{t('lire')}</strong> {t('(jamais modifier) pendant les demandes en direct et la corrélation. Enregistré automatiquement.')}</p>
+<p class="intro muted">{t('Dossiers que l’agent peut')} <strong>{t('lire')}</strong> {t('(jamais modifier) pendant les demandes en direct et la vérification avec le code et les outils.')}</p>
 
-<div class="list" bind:this={list}>
+<div class="list" bind:this={list} data-reading={loaded ? undefined : ''}>
   {#each repos as r (r.id)}
     <div class="repo card">
       <div class="row">
@@ -68,7 +68,7 @@
       </div>
       <div class="row opts">
         <label class="check small"><input class="switch" type="checkbox" role="switch" bind:checked={r.use_live} onchange={() => update(r)} /> {t('En direct')}</label>
-        <label class="check small"><input class="switch" type="checkbox" role="switch" bind:checked={r.use_correlation} onchange={() => update(r)} /> {t('Corrélation')}</label>
+        <label class="check small"><input class="switch" type="checkbox" role="switch" bind:checked={r.use_correlation} onchange={() => update(r)} /> {t('Vérification du code')}</label>
       </div>
       <label class="globs">
         <span class="small muted">{t('Exclusions (un motif glob par ligne)')}</span>
@@ -87,8 +87,8 @@
   .list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
   .repo { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
   .repo > .row > :global(.icon:first-child) { color: var(--accent-text); }
-  .label-in { width: 180px; font-weight: 600; height: 28px; }
-  .path { font-family: var(--mono); font-size: 11.5px; }
+  .label-in { width: 150px; font-weight: 600; height: 28px; }
+  .path { font-family: var(--mono); font-size: var(--fs-micro); }
   .opts { gap: 22px; padding-left: 26px; color: var(--text-2); }
   .globs { display: flex; flex-direction: column; gap: 6px; padding-left: 26px; }
   .globs textarea { font-size: 12px; }

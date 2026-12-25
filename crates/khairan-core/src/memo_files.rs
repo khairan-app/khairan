@@ -25,6 +25,7 @@
 
 use crate::core::Core;
 use crate::db::memo_files::NewMemoFile;
+use crate::device_sync::exchange::LeftOut;
 use crate::events::MemoChangeKind;
 use crate::inbound::file_name;
 use crate::model::{MemoFile, MemoFilesUsage};
@@ -124,6 +125,68 @@ fn extracted_text(name: &str, bytes: &[u8]) -> (String, bool) {
             (String::new(), false)
         }
     }
+}
+
+/// Whether the attachment `name`, whose content has the SHA-256 `sha`, is a sound or a video: it never
+/// leaves the computer. By its name alone when its content is not here.
+pub(crate) fn is_recording(name: &str, sha: &str) -> bool {
+    let mut start = Vec::new();
+    if let Some(file) = stored_path(sha).and_then(|path| File::open(path).ok()) {
+        let _ = file.take(crate::inbound::recording::START_BYTES as u64).read_to_end(&mut start);
+    }
+    crate::inbound::recording::is_recording(name, &start)
+}
+
+/// Whether the content whose SHA-256 is `sha` is stored here.
+pub(crate) fn is_stored(sha: &str) -> bool {
+    stored_path(sha).is_some_and(|path| path.is_file())
+}
+
+/// The content `sha` for another device of the user (D-023): `None` when it is not here or was damaged,
+/// when only confidential notes hold it, and when it is a sound or a video.
+pub(crate) fn for_device(db: &crate::Db, sha: &str) -> Result<Option<Vec<u8>>> {
+    let Some(path) = stored_path(sha) else { return Ok(None) };
+    let content = match File::open(path) {
+        Ok(file) => crate::inbound::bytes::read_bounded(file, MAX_BYTES as u64)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e.into()),
+    };
+    if sha256_hex(&content) != sha {
+        tracing::warn!("sync: the attachment {sha} is damaged here, another device may have it whole");
+        return Ok(None);
+    }
+    // Asked last: what was made confidential while it was read stays here.
+    let names = db.sync_public_names(sha)?;
+    let sent = names.iter().any(|name| !crate::inbound::recording::is_recording(name, &content));
+    Ok(sent.then_some(content))
+}
+
+/// Stores `bytes`, received from another device of the user as the content `sha`, for the attachments
+/// that wait for it. `done` gets what that did, once it is committed.
+///
+/// # Errors
+///
+/// [`LeftOut`] when it is not that content, when it is over [`MAX_BYTES`], for a sound or a video, and
+/// when a note that waited for it could not be written.
+pub(crate) fn from_device(
+    db: &crate::Db,
+    sha: &str,
+    bytes: &[u8],
+    lang: &str,
+    done: &mut dyn FnMut(crate::db::device_sync::Applied),
+) -> Result<()> {
+    if sha256_hex(bytes) != sha || bytes.len() > MAX_BYTES || crate::inbound::recording::is_recording("", bytes) {
+        tracing::warn!("sync: what was received as the attachment {sha} is not one it can be");
+        return Err(LeftOut(1).into());
+    }
+    let dir = crate::paths::files_dir();
+    let temp = write_temp(&dir, sha, bytes)?;
+    let placed = || place(&temp, &dir.join(sha), bytes.len() as u64);
+    let added = db.sync_add_content(sha, lang, done, |name| extracted_text(name, bytes), placed);
+    if added.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    added
 }
 
 /// Writes `bytes` to a new temporary file of `dir`, owner-only, flushed to the disk.
@@ -484,6 +547,20 @@ impl Core {
         let stored = self.inner.db.stored_memo_file(id)?.context("pièce jointe introuvable")?;
         let path = stored_path(&stored.sha256).filter(|p| p.is_file()).context("pièce jointe introuvable")?;
         Ok((stored.file, path))
+    }
+
+    /// The content of the attachment `id`, checked against its SHA-256.
+    ///
+    /// # Errors
+    ///
+    /// « pièce jointe introuvable » for an unknown id, a missing or a damaged file.
+    pub(crate) fn memo_file_bytes(&self, id: i64) -> Result<Vec<u8>> {
+        let (_, path) = self.stored_file(id)?;
+        let bytes = crate::inbound::bytes::read_bounded_file(&path, MAX_BYTES as u64)?;
+        if path.file_name().and_then(|n| n.to_str()) != Some(sha256_hex(&bytes).as_str()) {
+            bail!("pièce jointe introuvable");
+        }
+        Ok(bytes)
     }
 
     /// The attachment `id` (its name, for the "Save as…" window).

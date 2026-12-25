@@ -53,7 +53,9 @@ const fn lane(kind: JobKind) -> Lane {
         | JobKind::CheckActions
         | JobKind::ProjectStatus
         | JobKind::RewriteMemo
-        | JobKind::AssistMemo => Lane::Ai,
+        | JobKind::AssistMemo
+        | JobKind::TranslateReport
+        | JobKind::TranslateTranscript => Lane::Ai,
         JobKind::Diarize => Lane::Diarize,
         JobKind::Control | JobKind::Export => Lane::Short,
     }
@@ -73,7 +75,10 @@ const fn is_interactive(kind: JobKind) -> bool {
         | JobKind::ProjectStatus
         | JobKind::Diarize
         | JobKind::Control
-        | JobKind::Export => false,
+        | JobKind::Export
+        // As long as a summary: a live question never waits behind it.
+        | JobKind::TranslateReport
+        | JobKind::TranslateTranscript => false,
     }
 }
 
@@ -289,7 +294,7 @@ fn fail_panicked_job(inner: &Inner, job: &Job) -> Result<()> {
         && let Some(mid) = job.meeting_id.as_deref()
         && inner.db.meeting_exists(mid)?
     {
-        queue_report(inner, mid)?;
+        queue_report(inner, mid, job)?;
     }
     if recorded {
         notify_failure(inner, job, PANIC_ERROR);
@@ -346,7 +351,7 @@ fn settle_recovered(inner: &Inner, recovered: Result<RecoveredJobs>, abandoned: 
         {
             match inner.db.meeting_exists(mid) {
                 Ok(true) => {
-                    if let Err(e) = queue_report(inner, mid) {
+                    if let Err(e) = queue_report(inner, mid, &job) {
                         tracing::error!(job = job.id, "summary of meeting {mid} not queued: {e:#}");
                     }
                 }
@@ -368,11 +373,12 @@ fn settle_recovered(inner: &Inner, recovered: Result<RecoveredJobs>, abandoned: 
 fn notify_failure(inner: &Inner, job: &Job, msg: &str) {
     let title = match job.kind {
         JobKind::Report => inner.tr("⚠️ Compte rendu en échec", "⚠️ Summary failed"),
-        JobKind::Correlate => inner.tr("⚠️ Corrélation en échec", "⚠️ Correlation failed"),
+        JobKind::Correlate => inner.tr("⚠️ Vérification du code en échec", "⚠️ Code check failed"),
         JobKind::CheckActions => inner.tr("⚠️ Vérification des actions en échec", "⚠️ Action check failed"),
         JobKind::ProjectStatus => inner.tr("⚠️ État du projet en échec", "⚠️ Project status failed"),
         JobKind::RewriteMemo => inner.tr("⚠️ Reformulation en échec", "⚠️ Rewrite failed"),
         JobKind::AssistMemo => inner.tr("⚠️ Assistant de note en échec", "⚠️ Note assist failed"),
+        JobKind::TranslateReport | JobKind::TranslateTranscript => inner.tr("⚠️ Traduction en échec", "⚠️ Translation failed"),
         // A request tells the user itself (`run_request`); the other jobs fail silently.
         JobKind::Request | JobKind::Diarize | JobKind::Control | JobKind::Export => return,
     };
@@ -432,7 +438,7 @@ pub(crate) async fn execute(inner: &Inner, job: Job) {
     // A summary by the local AI waits for its turn outside the job queue: it never holds a slot
     // that a live question of the next meeting needs. The local AI is reserved here, before the
     // job runs, so two summaries due together never both start; then listening is checked.
-    let local = matches!(kind, JobKind::Report | JobKind::RewriteMemo)
+    let local = matches!(kind, JobKind::Report | JobKind::RewriteMemo | JobKind::TranslateReport | JobKind::TranslateTranscript)
         && match crate::quota::with_job_agent(&job, async { writes_locally(inner, &job) }).await {
             Ok(local) => local,
             // The job itself will report what cannot be read.
@@ -505,7 +511,9 @@ fn is_project_job(kind: JobKind) -> bool {
 /// After a summary or a correlation ended, whatever the outcome: the meeting window reads again
 /// what is in progress and what failed (`MeetingContext`), now that the job is no longer running.
 fn refresh_report_tab(inner: &Inner, job: &Job) {
-    if matches!(job.kind, JobKind::Report | JobKind::Correlate) && job.meeting_id.is_some() {
+    if matches!(job.kind, JobKind::Report | JobKind::Correlate | JobKind::TranslateReport | JobKind::TranslateTranscript)
+        && job.meeting_id.is_some()
+    {
         inner.emit(CoreEvent::MeetingsChanged);
     }
 }
@@ -521,6 +529,9 @@ fn writes_locally(inner: &Inner, job: &Job) -> Result<bool> {
         return crate::rewrite::writes_locally(inner, mid);
     }
     let Some(id) = job.meeting_id.as_deref() else { return Ok(false) };
+    if matches!(job.kind, JobKind::TranslateReport | JobKind::TranslateTranscript) {
+        return crate::translate::writes_locally(inner, id);
+    }
     let Some(m) = inner.db.get_meeting(id)? else { return Ok(false) };
     // A confidential meeting without a local summary has nothing to write: done at once.
     if m.confidential && !inner.confidential_local_summary() {
@@ -542,6 +553,10 @@ fn defer_local_summary(inner: &Inner, job: &Job) {
     let when = crate::db::utc_in(LOCAL_RETRY_S);
     match inner.db.defer_job(job, &payload, &when, job.error.as_deref().unwrap_or_default()) {
         Ok(true) if first => {
+            // The meeting page says the translation waits.
+            if matches!(job.kind, JobKind::TranslateReport | JobKind::TranslateTranscript) {
+                inner.emit(CoreEvent::MeetingsChanged);
+            }
             tracing::info!(job = job.id, "local summary deferred: a meeting is being listened to, or the local AI is busy");
         }
         Ok(true) => {}
@@ -583,6 +598,14 @@ async fn run(inner: &Inner, job: &Job) -> Result<()> {
         JobKind::AssistMemo => match job.memo_id {
             Some(mid) => crate::assist::run(inner, job, mid).await,
             None => Err(anyhow::anyhow!("note introuvable")),
+        },
+        JobKind::TranslateReport => match job.meeting_id.as_deref() {
+            Some(id) => crate::translate::run(inner, job, id).await,
+            None => Err(anyhow::anyhow!("réunion introuvable")),
+        },
+        JobKind::TranslateTranscript => match job.meeting_id.as_deref() {
+            Some(id) => crate::translate_transcript::run(inner, job, id).await,
+            None => Err(anyhow::anyhow!("réunion introuvable")),
         },
     }
 }
@@ -731,7 +754,8 @@ fn after_withdrawal(inner: &Inner, job: &Job, origin: Option<&RunOrigin>) -> Res
         if m.confidential {
             // D-001: its summary is the local AI's whatever its project now says; it starts over
             // from what it may still read. Nothing else runs for a confidential meeting.
-            return Ok(if job.kind == JobKind::Report && inner.confidential_local_summary() { Restart } else { Drop });
+            let local = matches!(job.kind, JobKind::Report | JobKind::TranslateReport | JobKind::TranslateTranscript);
+            return Ok(if local && inner.confidential_local_summary() { Restart } else { Drop });
         }
         let Some(origin) = origin else { return Ok(Drop) };
         return Ok(match job.kind {
@@ -739,7 +763,8 @@ fn after_withdrawal(inner: &Inner, job: &Job, origin: Option<&RunOrigin>) -> Res
             // Same project: what its settings say now is what the user wants.
             JobKind::Report | JobKind::Correlate if m.project_id == origin.project => Restart,
             JobKind::Report if crate::report::origin(inner, &m)?.same_agent(origin) => Restart,
-            JobKind::Report => Fail,
+            // Asked for on the page, which shows the failure: asked again by the user.
+            JobKind::Report | JobKind::TranslateReport | JobKind::TranslateTranscript => Fail,
             JobKind::Correlate => {
                 let now = crate::correlate::origin(inner, &m)?;
                 // Joining a first project takes nothing back from what the user asked for.
@@ -776,7 +801,9 @@ fn after_withdrawal(inner: &Inner, job: &Job, origin: Option<&RunOrigin>) -> Res
         | JobKind::Control
         | JobKind::Export
         | JobKind::RewriteMemo
-        | JobKind::AssistMemo => false,
+        | JobKind::AssistMemo
+        | JobKind::TranslateReport
+        | JobKind::TranslateTranscript => false,
     };
     Ok(if readable { Restart } else { Drop })
 }
@@ -1164,18 +1191,27 @@ async fn run_diarize(inner: &Inner, job: &Job) -> Result<()> {
         tracing::warn!("diarisation impossible ({e:#}) : on garde « Eux »");
     }
     // Le compte rendu suit toujours, diarisation réussie ou non.
-    queue_report(inner, &mid)
+    queue_report(inner, &mid, job)
+}
+
+/// Key of a diarization's payload: the window after the stop left this meeting's summary on
+/// request, whatever `report.auto_summary` says once it is over (#1292).
+pub(crate) const ON_REQUEST: &str = "on_request";
+
+/// Whether this job leaves its meeting's summary on request (`ON_REQUEST`).
+pub(crate) fn left_on_request(job: &Job) -> bool {
+    job.payload.get(ON_REQUEST).and_then(serde_json::Value::as_bool).unwrap_or(false)
 }
 
 /// After a diarization: queues the automatic summary unless one is already pending or running. It
 /// starts after the delay left to add context and documents, which "Write now" skips. Without
 /// automatic writing the meeting is done instead (a summary asked meanwhile is queued as the
 /// diarization job ends).
-fn queue_report(inner: &Inner, mid: &str) -> Result<()> {
+fn queue_report(inner: &Inner, mid: &str, job: &Job) -> Result<()> {
     if inner.db.has_job(JobKind::Report, mid, &["pending", "running"])? {
         return Ok(());
     }
-    if !inner.settings().report.auto_summary {
+    if !inner.settings().report.auto_summary || left_on_request(job) {
         if inner.db.settle_without_summary(mid)? {
             inner.emit(CoreEvent::MeetingsChanged);
         }
@@ -1458,6 +1494,22 @@ mod tests {
         let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
         insert_meeting(&core, "m1", "ended", false);
         core.db().enqueue_job(JobKind::Diarize, Some("m1"), &serde_json::json!({})).unwrap();
+        diarize(&core).await;
+        assert!(!core.db().has_job(JobKind::Report, "m1", &["pending", "running", "done"]).unwrap());
+        assert_eq!(meeting_status(&core, "m1"), "done");
+    }
+
+    /// The window after the stop left this summary on request (`on_request`, #1292): automatic
+    /// writing chosen there is for the next meetings, even while this one is still diarized.
+    #[tokio::test]
+    async fn summary_left_on_request_stays_so_when_writing_turns_automatic() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        insert_meeting(&core, "m1", "ended", false);
+        core.db().enqueue_job(JobKind::Diarize, Some("m1"), &serde_json::json!({ "on_request": true })).unwrap();
+        let mut s = core.settings();
+        (s.report.auto_summary, s.report.context_delay_s) = (true, 600);
+        core.save_settings(s).unwrap();
+        assert_eq!(core.meeting_context("m1").unwrap().report_at, None, "no countdown");
         diarize(&core).await;
         assert!(!core.db().has_job(JobKind::Report, "m1", &["pending", "running", "done"]).unwrap());
         assert_eq!(meeting_status(&core, "m1"), "done");
@@ -2111,6 +2163,142 @@ mod tests {
         assert!(core.db().quota_wait("m3").unwrap().is_some(), "still waiting for its own agent");
     }
 
+    /// A summary that failed because its agent is not installed (#1310): the job, its agent set to
+    /// report as missing, and another agent nobody chose yet.
+    fn summary_without_its_agent(core: &Core) -> (crate::agents::fake::FakeAgent, crate::agents::fake::FakeAgent) {
+        use crate::agents::fake::{Behaviour, FakeAgent};
+        let main = FakeAgent::install(core);
+        main.set_detection(crate::agents::Detection { installed: false, ..Default::default() });
+        let other = FakeAgent::new(Behaviour { deaf: false, resume: true });
+        meeting_with_note(core, "m1");
+        failed_job(core, JobKind::Report, "m1");
+        (main, other)
+    }
+
+    fn failed_job(core: &Core, kind: JobKind, meeting: &str) {
+        core.db().enqueue_job(kind, Some(meeting), &serde_json::json!({})).unwrap();
+        let claimed = core.db().claim_job(&[kind]).unwrap().unwrap();
+        core.db().finish_job(&claimed, "error", Some("échec")).unwrap();
+    }
+
+    fn report_jobs(core: &Core) -> usize {
+        core.db().pending_jobs().unwrap().iter().filter(|j| j.kind == JobKind::Report).count()
+    }
+
+    #[tokio::test]
+    async fn user_has_another_agent_write_a_summary_whose_agent_is_not_installed() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (mut main, mut other) = summary_without_its_agent(&core);
+        let before = serde_json::to_value(core.settings()).unwrap();
+        core.retry_with_agent("m1", &other.id).await.unwrap();
+        let jobs = run_jobs(&core);
+        let run = other.run().await;
+        assert!(run.req.prompt.contains("Valider le planning Nova"));
+        run.answer(SUMMARY);
+        ended(jobs).await;
+        assert_eq!(core.db().get_report("m1").unwrap().unwrap().provider.as_deref(), Some(other.id.as_str()));
+        assert_eq!(main.pending(), 0, "the configured agent is never called");
+        assert_eq!(serde_json::to_value(core.settings()).unwrap(), before, "this once only");
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_alone_hands_nothing_over_even_with_a_backup_agent() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (_main, mut other) = summary_without_its_agent(&core);
+        let mut s = core.settings();
+        s.agent.quota_backup = other.id.clone();
+        core.save_settings(s).unwrap();
+        ended(run_jobs(&core)).await;
+        assert_eq!((other.pending(), report_jobs(&core)), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn two_calls_queue_one_summary() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (_main, other) = summary_without_its_agent(&core);
+        let (a, b) = tokio::join!(core.retry_with_agent("m1", &other.id), core.retry_with_agent("m1", &other.id));
+        assert_eq!((a.is_ok() as u8 + b.is_ok() as u8, report_jobs(&core)), (1, 1));
+        assert!(core.retry_with_agent("m1", &other.id).await.is_err(), "one already pending");
+        core.db().claim_job(&[JobKind::Report]).unwrap().unwrap();
+        assert!(core.retry_with_agent("m1", &other.id).await.is_err(), "one already running");
+        assert_eq!(report_jobs(&core), 1);
+    }
+
+    #[tokio::test]
+    async fn only_a_failed_summary_without_its_agent_takes_another_one() {
+        const REFUSED: &str = "rien n'attend le quota de l'agent";
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (main, other) = summary_without_its_agent(&core);
+        let refusal = |id: &'static str| {
+            let (core, agent) = (core.clone(), other.id.clone());
+            async move { core.retry_with_agent(id, &agent).await.unwrap_err().to_string() }
+        };
+        // No summary ever asked, and a correlation that failed.
+        meeting_with_note(&core, "never");
+        assert_eq!(refusal("never").await, REFUSED);
+        meeting_with_note(&core, "correlation");
+        failed_job(&core, JobKind::Correlate, "correlation");
+        assert_eq!(refusal("correlation").await, REFUSED);
+        // The agent is installed: the failure is something else.
+        main.set_detection(crate::agents::Detection { installed: true, ..Default::default() });
+        assert_eq!(refusal("m1").await, REFUSED);
+        assert_eq!(report_jobs(&core), 0);
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_never_opens_a_confidential_meeting_or_project() {
+        const CONFIDENTIAL: &str = "réunion confidentielle : aucun appel IA";
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (_main, other) = summary_without_its_agent(&core);
+        insert_meeting(&core, "secret", "error", true);
+        failed_job(&core, JobKind::Report, "secret");
+        assert_eq!(core.retry_with_agent("secret", &other.id).await.unwrap_err().to_string(), CONFIDENTIAL);
+        let p = core.create_project("Nova").unwrap().project.id;
+        core.set_meeting_project("m1", Some(p)).unwrap();
+        core.set_project_settings(p, &crate::model::ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+        assert_eq!(core.retry_with_agent("m1", &other.id).await.unwrap_err().to_string(), CONFIDENTIAL);
+        assert_eq!(report_jobs(&core), 0);
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_is_not_replaced_by_one_that_cannot_write() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (main, other) = summary_without_its_agent(&core);
+        other.set_detection(crate::agents::Detection { installed: false, ..Default::default() });
+        for refused in ["inconnu", "custom", other.id.as_str(), main.id.as_str(), "local"] {
+            let err = core.retry_with_agent("m1", refused).await.unwrap_err().to_string();
+            assert!(err.starts_with("agent indisponible"), "{refused}: {err}");
+        }
+        assert_eq!(report_jobs(&core), 0);
+    }
+
+    #[tokio::test]
+    async fn a_missing_agent_can_be_replaced_by_the_local_ai_once_its_model_is_there() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let (_main, _other) = summary_without_its_agent(&core);
+        crate::local_model::pretend_helper();
+        assert!(core.retry_with_agent("m1", "local").await.is_err(), "no model downloaded");
+        let catalogue = crate::paths::home().join("agent").join("local-models.json");
+        std::fs::create_dir_all(catalogue.parent().unwrap()).unwrap();
+        std::fs::write(
+            &catalogue,
+            serde_json::json!({ "version": 1, "default": "a", "models": [{
+                "id": "a", "name": "a", "size_class": "fast", "file": "a.gguf", "url": "https://example.test/a.gguf",
+                "sha256": "f84c5e79871e45fe275ee4afda10b07fc30fb4aa30206f1ceab85197d7e01ff4", "size": 5,
+                "license": "MIT", "author": "Khairan", "languages": ["fr"], "params_b": 1.0, "min_ram_gb": 1,
+                "n_ctx": 8192, "quality": null
+            }] })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::create_dir_all(crate::local_model::models_dir()).unwrap();
+        std::fs::write(crate::local_model::models_dir().join("a.gguf"), b"GGUF.").unwrap();
+        assert!(crate::local_model::verify_installed("a").unwrap());
+        core.retry_with_agent("m1", "local").await.unwrap();
+        let queued = core.db().pending_jobs().unwrap();
+        assert_eq!(queued.iter().map(|j| j.payload["agent"].as_str()).collect::<Vec<_>>(), [Some("local")]);
+    }
+
     /// A job still out of quota after 8 days fails as any other: the quota is not what blocks it.
     #[tokio::test]
     async fn job_waiting_too_long_for_the_quota_fails() {
@@ -2342,7 +2530,17 @@ mod tests {
     fn only_requests_and_rewrites_are_interactive() {
         let lane = LaneQueue::new(Lane::Ai);
         assert_eq!(lane.interactive, [JobKind::Request, JobKind::RewriteMemo, JobKind::AssistMemo]);
-        assert_eq!(lane.background, [JobKind::Report, JobKind::Correlate, JobKind::CheckActions, JobKind::ProjectStatus]);
+        assert_eq!(
+            lane.background,
+            [
+                JobKind::Report,
+                JobKind::Correlate,
+                JobKind::CheckActions,
+                JobKind::ProjectStatus,
+                JobKind::TranslateReport,
+                JobKind::TranslateTranscript
+            ]
+        );
         assert!(Lane::ALL.into_iter().filter(|l| *l != Lane::Ai).all(|l| LaneQueue::new(l).interactive.is_empty()));
     }
 

@@ -2,36 +2,56 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent } from '../lib/api';
   import { router, href, navigate } from '../lib/router.svelte';
-  import type { MemoCursor, MemoFilter, MemosChanged, MemoSort, MemoSummary, TagCount } from '../lib/types';
+  import type { MeetingNoteSummary, MemoCursor, MemoFilter, MemoPage, MemosChanged, MemoSort, MemoSummary, TagCount } from '../lib/types';
   import { debounce, isoDate, shortDate, time } from '../lib/format';
   import { applyMemoChange, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
   import { confirmDialog, selectDialog, toast, toastError } from '../lib/ui.svelte';
-  import { announceMemoDeletion } from '../lib/memoDeletion';
+  import { memoMenu, openNoteId } from '../lib/memoActions';
+  import { openContextMenu } from '../lib/contextMenu.svelte';
   import Icon from '../lib/components/Icon.svelte';
-  import Menu from '../lib/components/Menu.svelte';
+  import Menu, { type MenuItem } from '../lib/components/Menu.svelte';
   import { i18n, t, tn } from '../lib/i18n.svelte';
   import { pickable, projectName, projects } from '../lib/projects.svelte';
   import { memoTags, tagKey } from '../lib/tags';
   import MemoEditor from './notes/MemoEditor.svelte';
+  import DayNoteBar from './notes/DayNoteBar.svelte';
+  import DayNotesGroup from './notes/DayNotesGroup.svelte';
+  import { createDayGroup } from './notes/dayGroup.svelte';
+  import { createMeetingRows, mergeRows, type ListRow } from './notes/meetingRows.svelte';
+  import { leaveList, openList } from './notes/listReturn';
+  import { holdInPlace, watchHands } from './notes/holdInPlace';
+  import { useToday } from '../lib/dayNote.svelte';
   import MemoTrash from './notes/MemoTrash.svelte';
+  import NoteTemplatesDialog from '../lib/components/NoteTemplatesDialog.svelte';
+  import { createFromTemplate, loadNoteTemplates, noteTemplates } from '../lib/noteTemplates.svelte';
   import { newNote, newNoteClick } from '../lib/newNote.svelte';
-  import { openMemoImport } from '../lib/memoImport.svelte';
-  import { folderKey, folderPath, placeOf, placeOptions, rootKey } from '../lib/memoFolders';
-  import { memoFolders, notesPlace, shownFolders, useFolders } from '../lib/memoFolders.svelte';
+  import { openMemoImport, shownPlace } from '../lib/memoImport.svelte';
+  import { coveringLink } from '../lib/memoSync';
+  import { memoSync, useMemoSync } from '../lib/memoSync.svelte';
+  import MemoSyncBanner from '../lib/components/MemoSyncBanner.svelte';
+  import { folderPath, placeOf } from '../lib/memoFolders';
+  import { memoFolders, notesPlace, readPlaceOptions, shownFolders, useFolders } from '../lib/memoFolders.svelte';
   import { endNoteDrag, startNoteDrag } from '../lib/noteDrag';
   import { createRowSelection, escapeClears } from '../lib/selection.svelte';
   import SelectionBar from '../lib/components/SelectionBar.svelte';
   import { modKey } from '../lib/platform';
+  import Translated from '../lib/components/Translated.svelte';
+  import { prefs } from '../lib/prefs.svelte';
 
-  let query = $state('');
+  // Back from a meeting opened from a row: the list is found as it was left (#1297).
+  const visit = openList({ path: router.route.path, query: router.route.query, place: { project: notesPlace.project, folder: notesPlace.folder } });
+  let back = visit.left;
+  let query = $state(back?.query ?? '');
   // The project filter (`all`, `none` for no project, or a project id) and the folder filter
   // (#1221) live in `notesPlace`: the sidebar's folder tree sets them too.
-  // Each visit of the Notes page starts on every note, as its own filters do.
-  notesPlace.project = 'all';
-  notesPlace.folder = null;
+  // Each other visit of the Notes page starts on every note, as its own filters do.
+  notesPlace.project = visit.place.project;
+  notesPlace.folder = visit.place.folder;
   /** `''` for every note. */
-  let tag = $state('');
+  let tag = $state(back?.tag ?? '');
+  /** Which notes are shown (#1297): all, those written outside meetings, or those taken in them. */
+  let origin = $state<'all' | 'outside' | 'meeting'>(back?.origin ?? 'all');
   const SORT_KEY = 'khairan.notes.sort';
   function readSavedSort(): MemoSort {
     try {
@@ -42,7 +62,7 @@
     }
     return 'updated';
   }
-  let sort = $state<MemoSort>(readSavedSort());
+  let sort = $state<MemoSort>(back?.sort ?? readSavedSort());
   function saveSort(v: MemoSort) {
     try {
       localStorage.setItem(SORT_KEY, v);
@@ -74,8 +94,6 @@
   let list = $state.raw<MemoSummary[]>([]);
   /** Pinned notes matching the current filter (in the order they were pinned, #1171). */
   let pinnedList = $state.raw<MemoSummary[]>([]);
-  /** Context menu opened on a list row (#1171). */
-  let ctxMenu = $state<{ memo: MemoSummary; x: number; y: number } | null>(null);
   /** Where the next page starts; `null` once every note is loaded, and for a search (one page). */
   let next = $state.raw<MemoCursor | null>(null);
   let loading = $state(true);
@@ -90,10 +108,32 @@
     notesPlace.folder !== null ? `/notes/new?folder=${notesPlace.folder}` : /^\d+$/.test(notesPlace.project) ? `/notes/new?project=${notesPlace.project}` : '/notes/new',
   );
   /** The folder the list shows, as a path (`Lectures › Romans`). */
+  /** The link with a folder on disk that holds the notes shown (#1245): its pause or trouble is said above the list. */
+  const shownLink = $derived(notesPlace.project === 'all' && notesPlace.folder === null ? null : coveringLink(memoSync.links, shownPlace(), memoFolders.tree.folders));
   const folderLabel = $derived(notesPlace.folder === null ? '' : folderPath(memoFolders.tree.folders, notesPlace.folder).join(' › '));
   /** A note's folder name, for its row. */
   const folderName = (id: number | null | undefined) => (id == null ? null : (memoFolders.tree.folders.find((f) => f.id === id)?.name ?? null));
   const selected = $derived(router.route.parts[1]);
+
+  // « Nouvelle note » from a template (#1172): the user's own first, then the built-in ones.
+  let managingTemplates = $state(false);
+  function fromTemplate(id: number): Promise<void> {
+    const folder = notesPlace.folder;
+    const folderProject = folder === null ? null : (memoFolders.tree.folders.find((f) => f.id === folder)?.project_id ?? null);
+    const projectId = folder !== null ? folderProject : /^\d+$/.test(notesPlace.project) ? Number(notesPlace.project) : null;
+    return createFromTemplate(id, { projectId, folderId: folder, folderProject });
+  }
+  const templateItems = $derived<MenuItem[]>([
+    ...noteTemplates.list.map((x, i, all) => ({
+      key: String(x.id),
+      label: x.name,
+      icon: x.confidential ? 'lock' : 'notes',
+      title: x.confidential ? `${x.name} · ${t('Confidentielle')}` : x.name,
+      separatorBefore: x.builtin && i > 0 && !all[i - 1].builtin,
+      action: () => fromTemplate(x.id),
+    })),
+    { key: 'manage', label: t('Gérer les modèles…'), icon: 'settings', separatorBefore: true, action: () => void (managingTemplates = true) },
+  ]);
   const selectedId = $derived(selected && /^\d+$/.test(selected) ? Number(selected) : null);
 
   // One editor per note: another note gets a new one (the old one saves, or deletes an emptied
@@ -134,6 +174,7 @@
     if (tag) f.tag = tag;
     if (!f.query) {
       f.pinsFirst = true;
+      f.groupDayNotes = true;
       if (sort !== 'updated') f.sort = sort;
     }
     return f;
@@ -142,9 +183,69 @@
    * The query the list shown answers: patches and the next page follow it, not what is typed or
    * chosen meanwhile (the search waits for its debounce, a filter for its answer).
    */
-  let shown: { filter: MemoFilter; ranked: boolean; sort: MemoSort } = { filter: {}, ranked: false, sort: 'updated' };
+  let shown: { filter: MemoFilter; ranked: boolean; sort: MemoSort; origin: typeof origin } = { filter: {}, ranked: false, sort: 'updated', origin: 'all' };
+  /** How the rows shown are laid out: a search lists the meetings after the notes. */
+  let view = $state.raw<{ ranked: boolean; sort: MemoSort }>({ ranked: false, sort: 'updated' });
   /** The notes changed while the list or a page is being read: a late read never undoes them. */
   const reads = new MemoReads();
+  // --- The notes of the day, gathered behind one line (#1178) ---
+  const dayGroup = createDayGroup(reads, (m, f) => matchesFilter(m, f));
+  const today = useToday();
+  /** The note open when it is a note of the day, as the bar read it. */
+  let openDayNote = $state.raw<MemoSummary | null>(null);
+  const holdsOpenNote = $derived(
+    !dayGroup.open && openDayNote !== null && openDayNote.id === selectedId && !openDayNote.pinned_at && matchesFilter(openDayNote, filter()),
+  );
+  /** Whether a note is a row of the list itself: grouped, a note of the day is not, unless pinned. */
+  const inList = (m: MemoSummary, f: MemoFilter) =>
+    matchesFilter(m, f) && (!f.pinsFirst || !m.pinned_at) && (!f.groupDayNotes || !m.day);
+
+  // --- The notes taken in meetings, one read-only row per meeting (#1297) ---
+  const meetingRows = createMeetingRows();
+  /** What `list_meeting_notes` is asked for the notes' filter `f`; `null`: no meeting row. */
+  function meetingFilter(f: MemoFilter): MemoFilter | null {
+    if (origin === 'outside') return null;
+    const { query, projectId, noProject, folderId, tag } = f;
+    return { query, projectId, noProject, folderId, tag, sort: f.query ? undefined : sort };
+  }
+  /** The rows of the list itself: the notes and, at their place, the meetings. */
+  const merged = $derived.by((): ReturnType<typeof mergeRows> => {
+    if (view.ranked) return { rows: list.map((memo): ListRow => ({ memo })), wait: next ? 'memos' : null };
+    return mergeRows(list, next !== null, meetingRows.rows, meetingRows.next !== null, view.sort);
+  });
+  /** A search's meetings, under their own heading: two full-text rankings do not compare. */
+  const foundMeetings = $derived(view.ranked ? meetingRows.rows : []);
+  const nothing = $derived(!merged.rows.length && !foundMeetings.length && !pinnedList.length && !dayGroup.total);
+  function emptyText(): string {
+    if (origin === 'meeting' && !filtered) return t('Les notes tapées pendant une réunion arrivent ici.');
+    if (filtered) return t('Aucune note ne correspond.');
+    return origin === 'outside' ? t('Aucune note hors réunion pour l’instant.') : t('Aucune note pour l’instant.');
+  }
+
+  /** « Toutes les notes du jour », and the home screen's link: every note, the group open. */
+  async function showAllDays() {
+    query = '';
+    loadSoon.cancel();
+    notesPlace.project = 'all';
+    notesPlace.folder = null;
+    tag = '';
+    origin = 'all';
+    await dayGroup.setOpen(true, toastError);
+    await load(true);
+    await tick();
+    const line = document.querySelector<HTMLElement>('[data-day-group] > button');
+    line?.scrollIntoView({ block: 'nearest' });
+    line?.focus();
+  }
+  $effect(() => {
+    if (!router.route.query.days) return;
+    untrack(() => {
+      // Once: going back to this address later leaves the group as it was left.
+      navigate('/notes', { replace: true });
+      void showAllDays();
+    });
+  });
+
   async function load(announceResult = false) {
     const my = ++seq;
     listing = true;
@@ -156,17 +257,34 @@
     try {
       // A search comes best match first (the 200 best at most, no next page); otherwise the chosen
       // order with pinned notes on top.
-      const page = await reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, ranked }), {
-        keep: (m) => matchesFilter(m, f) && (!f.pinsFirst || !m.pinned_at),
-        order: ranked || activeSort !== 'updated' ? 'fixed' : 'recent',
-      });
+      const from = origin;
+      const wantsNotes = from !== 'meeting';
+      const none: MemoPage = { memos: [], next: null, total: 0 };
+      const [page, days, meetings] = await Promise.all([
+        wantsNotes
+          ? reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, ranked }), {
+              keep: (m) => inList(m, f),
+              order: ranked || activeSort !== 'updated' ? 'fixed' : 'recent',
+            })
+          : none,
+        wantsNotes ? dayGroup.fetch(f) : null,
+        // The meetings' rows failing never hides the notes.
+        meetingRows.fetch(meetingFilter(f)).catch((e: unknown) => {
+          if (my === seq) toastError(e);
+          return null;
+        }),
+      ]);
       if (my !== seq) return;
-      shown = { filter: f, ranked, sort: activeSort };
+      dayGroup.show(days);
+      meetingRows.show(meetings);
+      shown = { filter: f, ranked, sort: activeSort, origin: from };
+      view = { ranked, sort: activeSort };
       list = page.memos;
       pinnedList = page.pinned ?? [];
       next = page.next;
       if (announceResult) {
-        resultsStatus = !filtered ? '' : page.total ? tn(page.total, '{n} note trouvée', '{n} notes trouvées') : t('Aucune note ne correspond.');
+        const total = page.total + (meetings?.total ?? 0);
+        resultsStatus = !filtered && from === 'all' ? '' : total ? tn(total, '{n} note trouvée', '{n} notes trouvées') : emptyText();
       }
     } catch (e) {
       if (my === seq) toastError(e);
@@ -178,8 +296,13 @@
 
   /** The page being read: the sentinel and the keyboard share it, so a page is asked for once. */
   let more: Promise<void> | null = null;
-  /** Reads the next page and adds it after the rows already shown. */
+  /** Reads what comes next in the list: a page of notes, or of meetings. */
   function loadMore(): Promise<void> {
+    if (merged.wait === 'meetings') return listing ? Promise.resolve() : meetingRows.loadMore(toastError);
+    return loadMoreNotes();
+  }
+  /** Reads the next page of notes and adds it after the rows already shown. */
+  function loadMoreNotes(): Promise<void> {
     if (more) return more;
     // The rows shown and `shown` still answer the previous query: their next page would be added
     // to the new list. The new list's own end asks again once it is shown.
@@ -194,7 +317,7 @@
       try {
         // A note changed meanwhile was patched into the rows shown: the page only drops or updates its copy.
         const page = await reads.read(api.listMemoSummaries({ ...f, limit: PAGE_SIZE, after }), {
-          keep: (m) => matchesFilter(m, f) && (!f.pinsFirst || !m.pinned_at),
+          keep: (m) => inList(m, f),
           order: 'fixed',
         });
         if (my !== seq) return;
@@ -215,6 +338,9 @@
   /** Loads the next page when the end of the list comes into view. */
   function watchEnd(el: HTMLElement) {
     if (typeof IntersectionObserver === 'undefined') return;
+    // A page of one list may bring few rows into view (the other's end is then reached): the end is
+    // watched again, so that it is asked for while it stays in sight.
+    if (meetingRows.rows.length) void merged.rows.length;
     const io = new IntersectionObserver((entries) => {
       if (entries.some((x) => x.isIntersecting)) void loadMore();
     }, { root: el.closest('.mlist'), rootMargin: '0px 0px 200px 0px' });
@@ -233,77 +359,79 @@
 
   $effect(() => {
     // Reload on every filter or sort change. The text query goes through the debounce (`loadSoon`).
-    void [notesPlace.project, notesPlace.folder, tag, sort];
+    void [notesPlace.project, notesPlace.folder, tag, sort, origin];
     saveSort(sort);
-    untrack(() => load(true));
+    untrack(() => void load(true).then(restoreList));
   });
 
-  function openRowContext(e: MouseEvent, memo: MemoSummary) {
-    e.preventDefault();
-    ctxMenu = { memo, x: Math.min(e.clientX, window.innerWidth - 190), y: Math.min(e.clientY, window.innerHeight - 124) };
-  }
-
-  async function toggleRowPin(m: MemoSummary) {
-    ctxMenu = null;
-    try {
-      await api.setMemoPinned(m.id, !m.pinned_at);
-    } catch (e) {
-      toastError(e);
-    }
-  }
-
-  async function duplicateRow(m: MemoSummary) {
-    ctxMenu = null;
-    try {
-      const copy = await api.duplicateMemo(m.id);
-      navigate(`/notes/${copy.id}`);
-    } catch (e) {
-      toastError(e);
-    }
-  }
-
-  /** « Déplacer vers… » (#1221): a folder, or a project's root. */
-  async function moveRow(m: MemoSummary) {
-    ctxMenu = null;
-    const options = placeOptions(memoFolders.tree, projects.list, null, m.project_id).map((o) => ({
-      value: o.value,
-      label: `${'\u00a0\u00a0\u00a0'.repeat(o.depth)}${o.label ?? t('Sans projet')}`,
-    }));
-    const value = await selectDialog({
-      title: t('Déplacer la note'),
-      message: m.confidential ? undefined : t('Dans un projet confidentiel, la note devient confidentielle et le reste.'),
-      label: t('Destination'),
-      options,
-      value: m.folder_id != null ? folderKey(m.folder_id) : rootKey(m.project_id),
-      confirm: t('Déplacer'),
+  /** The row a meeting is opened from: what the list shows is kept for the way back. */
+  function leaveFrom(id: string) {
+    const el = document.querySelector<HTMLElement>('[data-notes-list]');
+    const row = el?.querySelector<HTMLElement>(`[data-meeting-row="${CSS.escape(id)}"]`);
+    if (!el || !row) return;
+    leaveList({
+      path: router.route.path,
+      query,
+      place: { project: notesPlace.project, folder: notesPlace.folder },
+      tag,
+      origin,
+      sort,
+      notes: list.length,
+      meetings: meetingRows.rows.length,
+      days: dayGroup.rows.length,
+      meetingId: id,
+      offset: row.getBoundingClientRect().top - el.getBoundingClientRect().top,
+      scroll: el.scrollTop,
     });
-    const to = value ? placeOf(value, memoFolders.tree) : null;
-    if (!to) return;
+  }
+
+  /** Once the first list is shown: the pages that were read, the scroll position and the row. */
+  async function restoreList() {
+    const left = back;
+    back = null;
+    if (!left) return;
+    const my = seq;
+    // Watched from the start: a user who scrolls or types while the pages are read is not moved.
+    const hands = watchHands();
+    // Stops at a filter chosen meanwhile, and when a read brings nothing more.
+    const readUpTo = async (count: () => number, wanted: number, read: () => Promise<void>) => {
+      for (let had = -1; my === seq && count() < wanted && count() > had; ) {
+        had = count();
+        await read();
+      }
+    };
     try {
-      await api.moveMemo(m.id, to.folderId !== null ? { folderId: to.folderId } : { projectId: to.projectId });
-    } catch (e) {
-      toastError(e);
+      await readUpTo(() => list.length, left.notes, loadMoreNotes);
+      await readUpTo(() => meetingRows.rows.length, left.meetings, () => meetingRows.loadMore(toastError));
+      await readUpTo(() => dayGroup.rows.length, left.days, () => dayGroup.loadMore(toastError));
+      await tick();
+      const el = document.querySelector<HTMLElement>('[data-notes-list]');
+      if (my !== seq || !el || hands.taken) return;
+      const row = el.querySelector<HTMLElement>(`[data-meeting-row="${CSS.escape(left.meetingId)}"]`);
+      if (!row) {
+        el.scrollTop = left.scroll;
+        return;
+      }
+      row.focus({ preventScroll: true });
+      await holdInPlace(el, row, left.offset, hands);
+    } finally {
+      hands.stop();
     }
   }
 
-  async function trashRow(m: MemoSummary) {
-    ctxMenu = null;
-    try {
-      const outcome = await api.deleteMemo(m.id);
-      if (selectedId === m.id) navigate('/notes');
-      void loadTrashCount();
-      announceMemoDeletion(outcome, () => {
-        void api
-          .restoreMemo(m.id)
-          .then(() => {
-            void loadTrashCount();
-            navigate(`/notes/${m.id}`);
-          })
-          .catch(toastError);
-      });
-    } catch (e) {
-      toastError(e);
+  /** Right-click on a row: the note's actions, or those of the whole selection when it is one of several checked. */
+  function openRowContext(e: MouseEvent, m: MemoSummary) {
+    const n = selection.size;
+    if (n > 1 && selection.has(m.id)) {
+      openContextMenu(e, tn(n, '{n} note sélectionnée', '{n} notes sélectionnées'), [
+        { label: t('Déplacer…'), icon: 'folder', action: moveSelected },
+        { label: tn(n, 'Mettre {n} note à la corbeille', 'Mettre {n} notes à la corbeille'), icon: 'trash', action: trashSelected, danger: true },
+        { label: t('Annuler la sélection'), icon: 'x', action: endSelection, separatorBefore: true },
+      ]);
+      return;
     }
+    const select = { selected: selection.has(m.id), toggle: () => selection.toggle(m.id, !selection.has(m.id)) };
+    openContextMenu(e, t('Actions sur « {name} »', { name: memoListLabel(m, i18n.lang) }), memoMenu(m, { select, onTrashChange: () => void loadTrashCount() }));
   }
 
   // ---- Several notes at once (#1242): ⌘/Ctrl-click, ⇧-click, ⌘/Ctrl+A, « Sélectionner » ----
@@ -312,8 +440,8 @@
   /** « Sélectionner »: the rows show their checkbox before any is checked. */
   let selectMode = $state(false);
   const selecting = $derived(selectMode || selection.size > 0);
-  /** The notes shown, in the order of the rows (pinned ones first). */
-  const shownIds = $derived([...pinnedList.map((m) => m.id), ...list.map((m) => m.id)]);
+  /** The notes shown, in the order of the rows (pinned ones first, then the notes of the day of the open group). */
+  const shownIds = $derived([...pinnedList.map((m) => m.id), ...dayGroup.rows.map((m) => m.id), ...merged.rows.flatMap((r) => ('memo' in r ? [r.memo.id] : []))]);
   $effect(() => {
     const rows = shownIds;
     untrack(() => selection.keep(rows));
@@ -340,6 +468,25 @@
     } else {
       selection.anchor = id;
     }
+  }
+
+  /** A meeting's row opens the meeting on « Mes notes »; ⌘-click and ⇧-click select notes only. */
+  function meetingClick(e: MouseEvent, id: string) {
+    if (e.shiftKey || withMod(e)) e.preventDefault();
+    else leaveFrom(id);
+  }
+  const meetingRoute = (m: MeetingNoteSummary) => `/meetings/${m.meeting_id}?tab=notes`;
+  function openMeetingContext(e: MouseEvent, m: MeetingNoteSummary) {
+    openContextMenu(e, t('Actions sur « {name} »', { name: meetingTitle(m) }), [
+      {
+        label: t('Ouvrir la réunion'),
+        icon: 'meetings',
+        action: () => {
+          leaveFrom(m.meeting_id);
+          navigate(meetingRoute(m));
+        },
+      },
+    ]);
   }
 
   async function trashSelected() {
@@ -369,7 +516,8 @@
       toastError(e);
     }
     endSelection();
-    if (selectedId !== null && ids.includes(selectedId)) navigate('/notes');
+    const open = openNoteId();
+    if (open !== null && ids.includes(open)) navigate('/notes');
     void loadTrashCount();
     if (trashed) toast(tn(trashed, '{n} note déplacée dans la corbeille.', '{n} notes déplacées dans la corbeille.'), 'ok');
     if (removed) toast(tn(removed, '{n} note vide supprimée.', '{n} notes vides supprimées.'));
@@ -380,7 +528,7 @@
     const ids = selection.ids;
     const n = ids.length;
     if (!n) return;
-    const options = placeOptions(memoFolders.tree, projects.list).map((o) => ({
+    const options = (await readPlaceOptions()).map((o) => ({
       value: o.value,
       label: `${'\u00a0\u00a0\u00a0'.repeat(o.depth)}${o.label ?? t('Sans projet')}`,
     }));
@@ -417,17 +565,40 @@
     }, RELOAD_DELAY_MS);
   }
   let tagsTimer: ReturnType<typeof setTimeout> | undefined;
+  let daysTimer: ReturnType<typeof setTimeout> | undefined;
   /** One note changed: its row is patched (a search keeps its order and never gains a row). */
   function memosChanged(ev: MemosChanged) {
     reads.saw(ev);
     if (ev.change === 'deleted' || ev.id === null) void loadTrashCount();
+    // No note is listed: nothing to patch.
+    if (shown.origin === 'meeting') {
+      clearTimeout(tagsTimer);
+      tagsTimer = setTimeout(() => void loadTags(), RELOAD_DELAY_MS);
+      return;
+    }
     const touchesPin =
       (ev.memo && !!ev.memo.pinned_at) ||
       (ev.id !== null && pinnedList.some((m) => m.id === ev.id));
+    if (shown.filter.groupDayNotes && ev.id !== null && !touchesPin) {
+      // The group follows on its own: its line and rows, never the whole list again.
+      const listed = list.some((m) => m.id === ev.id);
+      const ofGroup = !!ev.memo?.day || dayGroup.rows.some((m) => m.id === ev.id);
+      if (!listed && dayGroup.changed(ev)) {
+        clearTimeout(daysTimer);
+        daysTimer = setTimeout(() => void dayGroup.refresh(toastError), RELOAD_DELAY_MS);
+      }
+      if (ofGroup && !listed) {
+        if (ev.change !== 'body') {
+          clearTimeout(tagsTimer);
+          tagsTimer = setTimeout(() => void loadTags(), RELOAD_DELAY_MS);
+        }
+        return;
+      }
+    }
     if (touchesPin || shown.sort !== 'updated') {
       return scheduleReload();
     }
-    const patched = applyMemoChange(list, ev, { keep: (m) => matchesFilter(m), order: shown.ranked ? 'fixed' : 'recent', complete: next === null });
+    const patched = applyMemoChange(list, ev, { keep: (m) => matchesFilter(m) && (!shown.filter.groupDayNotes || !m.day), order: shown.ranked ? 'fixed' : 'recent', complete: next === null });
     if (!patched) return scheduleReload();
     list = patched;
     // Every row loaded left the list while older notes remain: neither the sentinel nor the button
@@ -442,27 +613,52 @@
       tagsTimer = setTimeout(() => void loadTags(), RELOAD_DELAY_MS);
     }
   }
+  // Notepads and meetings change in bursts during a meeting: read again once per burst, and never
+  // later than the delay after its first change.
+  let meetingsTimer: ReturnType<typeof setTimeout> | undefined;
+  function meetingsChanged() {
+    meetingsTimer ??= setTimeout(() => {
+      meetingsTimer = undefined;
+      // A list being read may have been answered before the change: read again once it is shown.
+      if (listing) return meetingsChanged();
+      void meetingRows.refresh(toastError);
+    }, RELOAD_DELAY_MS);
+  }
+  onMount(() => {
+    const offs = [onEvent('steno://notes', meetingsChanged), onEvent('steno://meetings', meetingsChanged)];
+    return () => {
+      for (const off of offs) off();
+      clearTimeout(meetingsTimer);
+    };
+  });
   onMount(() => useFolders());
+  onMount(() => void loadNoteTemplates());
+  onMount(() => useMemoSync());
   onMount(() => {
     void loadTags();
     void loadTrashCount();
     const off = onEvent('steno://memos', memosChanged);
     return () => {
       off();
+      loadSoon.cancel();
       clearTimeout(reloadTimer);
       clearTimeout(tagsTimer);
+      clearTimeout(daysTimer);
     };
   });
 
   /** The line under a titled note's label: its first line, never a confidential note's text. */
   const firstLine = (m: MemoSummary) => (m.title.trim() && !m.confidential ? m.first_line : '');
   /** The time for a note updated today, the date otherwise. */
-  const when = (m: MemoSummary) => (isoDate(new Date(m.updated_at)) === isoDate(new Date()) ? time(m.updated_at) : shortDate(m.updated_at));
+  const dayOrTime = (date: string) => (isoDate(new Date(date)) === isoDate(new Date()) ? time(date) : shortDate(date));
+  const when = (m: MemoSummary) => dayOrTime(m.updated_at);
+  const meetingTitle = (m: MeetingNoteSummary) => m.title?.trim() || t('Réunion sans titre');
 
   const rows = () => [...document.querySelectorAll<HTMLAnchorElement>('.mlist a.mitem')];
   function go(link: HTMLAnchorElement | undefined) {
     link?.focus();
-    link?.click();
+    // A meeting's row is only focused: opening it leaves the notes.
+    if (link && !link.hasAttribute('data-meeting-row')) link.click();
   }
   async function listKeydown(e: KeyboardEvent) {
     // ⌘A / Ctrl+A in the list: every note shown (not the page's text).
@@ -483,7 +679,7 @@
       return;
     }
     // Down from the last row loaded: the next page first, then the row after it.
-    if (e.key === 'ArrowDown' && i >= 0 && i === links.length - 1 && next) {
+    if (e.key === 'ArrowDown' && i >= 0 && i === links.length - 1 && merged.wait) {
       e.preventDefault();
       const from = links[i];
       await loadMore();
@@ -549,6 +745,34 @@
   </div>
 {/snippet}
 
+{#snippet meetingRow(m: MeetingNoteSummary)}
+  {@const first = m.confidential ? '' : m.first_line}
+  <div class="nrow">
+    <a
+      class="mitem"
+      data-meeting-row={m.meeting_id}
+      draggable="false"
+      href={href(meetingRoute(m))}
+      onclick={(e) => meetingClick(e, m.meeting_id)}
+      onmousedown={(e) => {
+        if (e.shiftKey) e.preventDefault();
+      }}
+      oncontextmenu={(e) => openMeetingContext(e, m)}
+    >
+      <div class="row top">
+        <span class="title grow ellipsis">{meetingTitle(m)}</span>
+        <span class="when">{dayOrTime(m.updated_at)}</span>
+      </div>
+      {#if first}<p class="snippet">{first}</p>{/if}
+      <div class="row meta">
+        <span class="pill" title={t('Notes prises en réunion')}><Icon name="meetings" size={11} /> {t('Réunion du {date}', { date: shortDate(m.started_at) })}</span>
+        {#if projectName(projects.list, m.project_id)}<span class="pill proj" title={t('Projet')}><Icon name="project" size={11} /> {projectName(projects.list, m.project_id)}</span>{/if}
+        {#if m.confidential}<span class="pill" title={t('Confidentielle')}><Icon name="lock" size={11} /> {t('Confidentielle')}</span>{/if}
+      </div>
+    </a>
+  </div>
+{/snippet}
+
 <div class="split">
   <section class="listpane" aria-label={t('Liste des notes')}>
     <header class="lhead">
@@ -563,8 +787,11 @@
           aria-label={t('Sélectionner des notes')}
           data-notes-select
         ><Icon name="checkcircle" size={14} /></button>
-        <a class="btn sm" href={href(newNoteRoute)} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
-        <Menu icon="dots" items={[{ label: t('Importer des notes…'), icon: 'folder', action: openMemoImport }]} title={t('Actions sur les notes')} />
+        <a class="btn sm icon" href={href(newNoteRoute)} onclick={newNoteClick} title={t('Nouvelle note')} aria-label={t('Nouvelle note')}><Icon name="plus" size={14} /></a>
+        <span class="from-template">
+          <Menu icon="chevron" items={templateItems} title={t('Nouvelle note depuis un modèle')} long />
+        </span>
+        <button type="button" class="btn sm ghost icon" onclick={() => openMemoImport()} title={t('Importer des notes…')} aria-label={t('Importer des notes…')}><Icon name="download" size={14} /></button>
       </div>
       <label class="searchbox">
         <Icon name="search" size={14} />
@@ -585,7 +812,14 @@
           <button type="button" class="chip-x" onclick={() => (notesPlace.folder = null)} aria-label={t('Ne plus filtrer par dossier')} title={t('Ne plus filtrer par dossier')}><Icon name="x" size={12} /></button>
         </div>
       {/if}
+      {#if shownLink}<MemoSyncBanner link={shownLink} />{/if}
       <div class="filters">
+        <!-- On a line of its own: the other filters keep their width. -->
+        <select class="input origin" bind:value={origin} aria-label={t('Origine des notes')}>
+          <option value="all">{t('Toutes les notes')}</option>
+          <option value="outside">{t('Hors réunion')}</option>
+          <option value="meeting">{t('Prises en réunion')}</option>
+        </select>
         {#if projects.list.length && notesPlace.folder === null}
           <select class="input" bind:value={notesPlace.project} aria-label={t('Projet')} title={t('Tous les projets')}>
             <option value="all">{t('Projets')}</option>
@@ -624,16 +858,16 @@
     <p class="sr-only" role="status">{resultsStatus}</p>
     <!-- svelte-ignore a11y_no_static_element_interactions, a11y_no_noninteractive_tabindex (delegated keys of the links inside the list; focusable so that ⌘A reaches it after a click, which does not focus a link in WebKit) -->
     <div class="mlist scroll" class:selecting tabindex="-1" onkeydown={listKeydown} data-notes-list>
-      {#if loading && !list.length && !pinnedList.length}
+      {#if loading && nothing}
         <div class="skel" aria-hidden="true">
           {#each [0, 1, 2] as k (k)}
             <div class="skel-item"><span class="skeleton" style="width: {68 - k * 9}%"></span><span class="skeleton short"></span></div>
           {/each}
         </div>
-      {:else if !list.length && !pinnedList.length}
+      {:else if nothing}
         <div class="empty">
           <Icon name="notes" size={24} stroke={1.5} />
-          <p>{filtered ? t('Aucune note ne correspond.') : t('Aucune note pour l’instant.')}</p>
+          <p>{emptyText()}</p>
         </div>
       {/if}
       {#if pinnedList.length}
@@ -643,8 +877,32 @@
         </div>
         {#each pinnedList as m (m.id)}{@render noteRow(m, true)}{/each}
       {/if}
-      {#each list as m (m.id)}{@render noteRow(m, false)}{/each}
-      {#if next && list.length}
+      {#if dayGroup.total}
+        {#snippet dayRow(m: MemoSummary)}{@render noteRow(m, false)}{/snippet}
+        <DayNotesGroup
+          open={dayGroup.open}
+          total={dayGroup.total}
+          latest={dayGroup.latest}
+          rows={dayGroup.rows}
+          more={dayGroup.next !== null}
+          current={holdsOpenNote}
+          today={today.day}
+          row={dayRow}
+          ontoggle={(on) => void dayGroup.setOpen(on, toastError)}
+          onmore={() => dayGroup.loadMore(toastError)}
+        />
+      {/if}
+      {#each merged.rows as r ('memo' in r ? r.memo.id : r.meeting.meeting_id)}
+        {#if 'memo' in r}{@render noteRow(r.memo, false)}{:else}{@render meetingRow(r.meeting)}{/if}
+      {/each}
+      {#if foundMeetings.length}
+        <div class="pin-heading" data-notes-meetings-heading>
+          <Icon name="meetings" size={11} />
+          <span>{t('Prises en réunion')}</span>
+        </div>
+        {#each foundMeetings as m (m.meeting_id)}{@render meetingRow(m)}{/each}
+      {/if}
+      {#if merged.wait && (list.length || meetingRows.rows.length)}
         <div class="more" {@attach watchEnd}>
           <button type="button" class="btn ghost sm" onclick={() => void loadMore()}>{t('Afficher les notes plus anciennes')}</button>
         </div>
@@ -668,50 +926,31 @@
   {#if selected === 'trash'}
     <MemoTrash />
   {:else if editor}
-    {#key editor.key}<MemoEditor id={editor.id} project={editor.project} folder={editor.folder} oncreated={created} focusEnd={router.route.query.focus === 'end'} initialFind={router.route.query.find ?? ''} />{/key}
+    <!-- A section of the split, as every detail: « Aller au détail » finds it, the bar included. -->
+    <section class="note">
+      {#if selectedId !== null}<DayNoteBar id={selectedId} onnote={(m) => (openDayNote = m)} onall={() => void showAllDays()} />{/if}
+      {#key editor.key}<MemoEditor id={editor.id} project={editor.project} folder={editor.folder} oncreated={created} focusEnd={router.route.query.focus === 'end'} initialFind={router.route.query.find ?? ''} />{/key}
+    </section>
   {:else}
     <section class="detailpane" aria-label={t('Détail de la note')}>
       <div class="empty full">
         <Icon name="notes" size={26} stroke={1.5} />
         <h2>{t('Choisissez une note')}</h2>
+        {#if prefs.slashSearch}
+          <p class="small"><Translated text={t('Utilisez {note} pour une nouvelle note, {slash} pour chercher.')}>{#snippet note()}<kbd>{modKey}N</kbd>{/snippet}{#snippet slash()}<kbd>/</kbd>{/snippet}</Translated></p>
+        {:else}
+          <p class="small"><Translated text={t('Utilisez {note} pour une nouvelle note.')}>{#snippet note()}<kbd>{modKey}N</kbd>{/snippet}</Translated></p>
+        {/if}
       </div>
     </section>
   {/if}
 </div>
 
-{#if ctxMenu}
-  <div
-    class="ctx-menu"
-    role="menu"
-    aria-label={t('Actions sur cette note')}
-    style:left={`${ctxMenu.x}px`}
-    style:top={`${ctxMenu.y}px`}
-    data-note-context-menu
-  >
-    <button type="button" role="menuitem" class="ctx-item" onclick={() => void toggleRowPin(ctxMenu!.memo)}>
-      <Icon name="pin" size={13} />
-      <span>{ctxMenu.memo.pinned_at ? t('Désépingler') : t('Épingler')}</span>
-    </button>
-    <button type="button" role="menuitem" class="ctx-item" onclick={() => void duplicateRow(ctxMenu!.memo)}>
-      <Icon name="copy" size={13} />
-      <span>{t('Dupliquer')}</span>
-    </button>
-    <button type="button" role="menuitem" class="ctx-item" onclick={() => void moveRow(ctxMenu!.memo)} data-note-move>
-      <Icon name="folder" size={13} />
-      <span>{t('Déplacer vers…')}</span>
-    </button>
-    <button type="button" role="menuitem" class="ctx-item danger-item" onclick={() => void trashRow(ctxMenu!.memo)}>
-      <Icon name="trash" size={13} />
-      <span>{t('Supprimer')}</span>
-    </button>
-  </div>
-{/if}
+<NoteTemplatesDialog open={managingTemplates} onclose={() => (managingTemplates = false)} />
 
 <svelte:window
-  onclick={() => (ctxMenu = null)}
   onkeydown={(e) => {
-    if (e.key === 'Escape' && ctxMenu) ctxMenu = null;
-    else if (escapeClears(e, selection) || (e.key === 'Escape' && selectMode && !document.querySelector('dialog[open]'))) selectMode = false;
+    if (escapeClears(e, selection) || (e.key === 'Escape' && selectMode && !document.querySelector('dialog[open]'))) selectMode = false;
   }}
 />
 
@@ -720,6 +959,9 @@
   .listpane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--bg); }
   .lhead { padding: 20px 16px 12px; display: flex; flex-direction: column; gap: 12px; }
   .lhead h1 { font-size: var(--fs-h2); }
+  /* Against its « Nouvelle note », the chevron pointing down as a drop-down list's. */
+  .from-template { margin-left: -6px; }
+  .from-template :global([aria-haspopup='menu'] > .icon) { transform: rotate(90deg); }
   .searchbox {
     display: flex;
     align-items: center;
@@ -753,6 +995,7 @@
   .chip-x { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
   .chip-x:hover { background: var(--hover); color: var(--text); }
   .filters .input { flex: 1; min-width: 90px; height: 28px; font-size: 12.5px; }
+  .filters .input.origin { flex-basis: 100%; }
   .pin-heading {
     display: flex;
     align-items: center;
@@ -762,40 +1005,8 @@
     font-weight: 600;
     color: var(--text-3);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
   }
-  .ctx-menu {
-    position: fixed;
-    z-index: 60;
-    min-width: 170px;
-    padding: 4px;
-    border-radius: 8px;
-    border: 1px solid var(--line);
-    background: var(--surface);
-    box-shadow: var(--shadow-md, 0 8px 24px rgba(0, 0, 0, 0.16));
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-  }
-  .ctx-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
-    padding: 6px 8px;
-    border: 0;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-size: var(--fs-meta);
-    text-align: left;
-    cursor: pointer;
-  }
-  .ctx-item:hover,
-  .ctx-item:focus-visible { background: var(--hover); outline: none; }
-  .ctx-item.danger-item { color: var(--danger); }
-
   .lfoot { border-top: 1px solid var(--line); padding: 8px 10px; }
   .trash-link {
     display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px;
@@ -828,13 +1039,13 @@
   .title { font-weight: 600; font-size: 13.5px; letter-spacing: -0.005em; }
   .when { font-size: var(--fs-meta); color: var(--text-3); font-variant-numeric: tabular-nums; }
   .top { gap: 8px; }
-  .meta { gap: 6px; color: var(--text-3); font-size: var(--fs-meta); margin-top: 6px; flex-wrap: wrap; }
+  .meta { gap: 4px; color: var(--text-3); font-size: var(--fs-meta); margin-top: 6px; flex-wrap: wrap; }
   .pill {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     height: 19px;
-    padding: 0 7px;
+    padding: 0 6px;
     border-radius: var(--r-pill);
     background: var(--surface-2);
     box-shadow: inset 0 0 0 1px var(--line);
@@ -865,6 +1076,9 @@
   .skel-item { padding: 0 8px; }
   .skeleton.short { width: 34%; height: 10px; }
 
+  /* The note, under the bar of the days when it is a note of the day. */
+  .note { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
+  .note > :global(.editor) { flex: 1; }
   .detailpane { min-width: 0; min-height: 0; height: 100%; background: var(--surface); }
   .empty.full { height: 100%; }
 

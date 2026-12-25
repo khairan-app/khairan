@@ -12,6 +12,9 @@ prepares the PR and stops there, unless the maintainer explicitly asks for more.
 2. `scripts/bump-version.sh X.Y.Z` (Cargo workspace including the Linux sidecar, Tauri, UI, Swift
    sidecar, lockfiles; the script works on macOS and Linux). It stops, naming the file, if one copy
    did not take the new number. Check the diff: only version numbers and lockfiles.
+   For 2.0.0, also remove the `until-2.0.0` blocks (`RELEASING.md`, step 1, lists the files).
+   For 2.0.0, the draft's notes start with the text of `RELEASING.md`, "Bridge releases (1.2.x)",
+   step 3 (what an update from 1.2.1 does to the signature).
 3. Signed commit "Version X.Y.Z", then a PR listing the user-visible changes since the
    previous version (`git log --oneline vPREVIOUS..`). The maintainer merges, then tries the
    signed `.dmg` on their Mac before tagging: `scripts/sign-release.sh --local` (`RELEASING.md`,
@@ -28,7 +31,8 @@ prepares the PR and stops there, unless the maintainer explicitly asks for more.
 6. A published tag is never moved or deleted: if something is wrong, release the next version.
 7. Once the release is published, a small PR with its data folder:
    `fixtures/data-folders/generate.sh vX.Y.Z` (builds the tagged CLI, plays the made-up scenario,
-   writes `fixtures/data-folders/vX.Y.Z/`). `cargo test -p khairan-cli --test data_folders` must pass.
+   writes `fixtures/data-folders/vX.Y.Z/`). `cargo test -p khairan-cli --test data_folders` and
+   `cargo test -p khairan-core --lib versions_tests` must pass.
 
 Reminder: installed apps update themselves, whether they came from the prebuilt package
 (`scripts/install.sh`, the `.deb`) or from source (`make install`): a broken release reaches

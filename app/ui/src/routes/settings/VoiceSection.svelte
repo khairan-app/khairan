@@ -9,12 +9,16 @@
   import Icon from '../../lib/components/Icon.svelte';
   import TagInput from '../../lib/components/TagInput.svelte';
   import WakeTest from './WakeTest.svelte';
+  import FieldError from './FieldError.svelte';
+  import Advanced from './Advanced.svelte';
+  import { useAutosave } from './autosave.svelte';
   import { staleVariants } from '../../lib/wake';
   import { stopPhrase } from '../../lib/listening';
   import { t, tk, tn } from '../../lib/i18n.svelte';
   import { roving } from '../../lib/roving';
 
   let { settings = $bindable(), ensureSaved }: { settings: Settings; ensureSaved: () => Promise<void> } = $props();
+  const autosave = useAutosave();
 
   let check = $state<WakeCheck | null>(null);
   let checking = $state(false);
@@ -100,17 +104,19 @@
 </script>
 
 <SettingsRow label={t('Mot d’appel')} hint={t('Seul, en début de phrase ou après une pause ; précédé d’un préfixe (« OK Khairan »), n’importe où dans la phrase. Micro uniquement.')} for="wake">
-    <div class="row">
+    <div class="row wrap">
       <input id="wake" aria-describedby="wake-desc" class="input lg wake" maxlength="60" bind:value={settings.voice.wake_word} autocomplete="off" spellcheck="false" />
       <button class="btn" onclick={openTest} disabled={!!check?.errors.length}><Icon name="mic" size={14} />{t('Tester…')}</button>
     </div>
+    <FieldError path="voice.wake_word" />
     <div class="checks" aria-live="polite">
       {#if check}
         <p class="faint small">
           {tn(check.syllables, '{n} syllabe', '{n} syllabes')} · {tn(check.meetings_scanned, 'analysé sur {n} réunion', 'analysé sur {n} réunions')}
           {#if checking}{' · '}{t('vérification…')}{/if}
         </p>
-        {#each check.errors as e}<p class="msg err"><Icon name="x" size={13} />{stripLeadingIcon(e)}</p>{/each}
+        <!-- Said once: a refused word already has its reason above. -->
+        {#each autosave?.refused['voice.wake_word'] ? [] : check.errors as e}<p class="msg err"><Icon name="x" size={13} />{stripLeadingIcon(e)}</p>{/each}
         {#each check.warnings as w}<p class="msg warn"><Icon name="warn" size={13} />{stripLeadingIcon(w)}</p>{/each}
         {#if !check.errors.length && !check.warnings.length}<p class="msg ok"><Icon name="check" size={13} />{t('Aucun risque repéré.')}</p>{/if}
       {/if}
@@ -124,6 +130,38 @@
     {/if}
 </SettingsRow>
 
+<SettingsRow label={t('Retour sonore')} hint={t('Quand une commande est détectée. Jamais dans l’audio de l’appel.')}>
+    <div class="seg-ctl" role="radiogroup" aria-label={t('Retour sonore')} use:roving>
+      {#each [['none', t('Aucun')], ['system', t('Son système')], ['headset', t('Casque uniquement')]] as [v, l]}
+        <button role="radio" aria-checked={settings.voice.feedback === v} onclick={() => (settings.voice.feedback = v as Settings['voice']['feedback'])}>{l}</button>
+      {/each}
+    </div>
+    {#if settings.voice.feedback !== 'none'}
+      <div class="playon">
+        <label class="small muted" for="feedback-device">{t('Jouer sur')}</label>
+        <select
+          id="feedback-device"
+          class="input"
+          value={settings.voice.feedback_device ?? ''}
+          onchange={(e) => (settings.voice.feedback_device = e.currentTarget.value || null)}
+          disabled={!outputs.length}
+        >
+          <option value="">{defaultOutputLabel(outputs)}</option>
+          {#each outputs as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
+          {#if outputGone}<option value={settings.voice.feedback_device}>{t('Sortie choisie — débranchée, sortie par défaut utilisée')}</option>{/if}
+        </select>
+      </div>
+      {#if !outputs.length && outputsLoaded}<p class="tiny faint">{t('Liste disponible dans l’app de bureau.')}</p>{/if}
+      {#if settings.voice.feedback === 'headset' && !settings.voice.feedback_device}<p class="tiny faint">{t('Joué seulement si la sortie par défaut est un casque.')}</p>{/if}
+      {#if outputGone}<p class="tiny gonec">{t('Sortie choisie débranchée : le signal est joué sur la sortie par défaut.')}</p>{/if}
+    {/if}
+</SettingsRow>
+
+<SettingsRow label={t('Aparté')}>
+    <p class="muted small">{t('Coupez votre micro dans l’app de visio (Teams, Slack, Zoom…) et maintenez')} <kbd>{settings.audio.shortcuts.aside}</kbd> {t('en parlant : pas besoin de mot d’appel, et vos phrases restent privées. Raccourci modifiable dans « Audio & transcription ».')}</p>
+</SettingsRow>
+
+<Advanced paths={['voice.variants', 'voice.verbs']} problem={!!stale.length}>
 <SettingsRow label={t('Variantes acceptées')} hint={t('Erreurs de transcription courantes du mot d’appel. Les mots courants en réunion sont refusés.')}>
     <TagInput bind:values={settings.voice.variants} label={t('Variantes')} placeholder={t('Ajouter une variante…')} onadd={onAddVariant} />
     {#if rejectedNow}
@@ -160,37 +198,7 @@
       </div>
     {/each}
 </SettingsRow>
-
-<SettingsRow label={t('Retour sonore')} hint={t('Quand une commande est détectée. Jamais dans l’audio de l’appel.')}>
-    <div class="seg-ctl" role="radiogroup" aria-label={t('Retour sonore')} use:roving>
-      {#each [['none', t('Aucun')], ['system', t('Son système')], ['headset', t('Casque uniquement')]] as [v, l]}
-        <button role="radio" aria-checked={settings.voice.feedback === v} onclick={() => (settings.voice.feedback = v as Settings['voice']['feedback'])}>{l}</button>
-      {/each}
-    </div>
-    {#if settings.voice.feedback !== 'none'}
-      <div class="playon">
-        <label class="small muted" for="feedback-device">{t('Jouer sur')}</label>
-        <select
-          id="feedback-device"
-          class="input"
-          value={settings.voice.feedback_device ?? ''}
-          onchange={(e) => (settings.voice.feedback_device = e.currentTarget.value || null)}
-          disabled={!outputs.length}
-        >
-          <option value="">{defaultOutputLabel(outputs)}</option>
-          {#each outputs as d (d.id)}<option value={d.id}>{d.name}</option>{/each}
-          {#if outputGone}<option value={settings.voice.feedback_device}>{t('Sortie choisie — débranchée, sortie par défaut utilisée')}</option>{/if}
-        </select>
-      </div>
-      {#if !outputs.length && outputsLoaded}<p class="tiny faint">{t('Liste disponible dans l’app de bureau.')}</p>{/if}
-      {#if settings.voice.feedback === 'headset' && !settings.voice.feedback_device}<p class="tiny faint">{t('Joué seulement si la sortie par défaut est un casque.')}</p>{/if}
-      {#if outputGone}<p class="tiny gonec">{t('Sortie choisie débranchée : le signal est joué sur la sortie par défaut.')}</p>{/if}
-    {/if}
-</SettingsRow>
-
-<SettingsRow label={t('Aparté')}>
-    <p class="muted small">{t('Coupez votre micro dans l’app de visio (Teams, Slack, Zoom…) et maintenez')} <kbd>{settings.audio.shortcuts.aside}</kbd> {t('en parlant : pas besoin de mot d’appel, et vos phrases restent privées. Raccourci modifiable dans « Audio & transcription ».')}</p>
-</SettingsRow>
+</Advanced>
 
 {#if testing}
   <WakeTest bind:settings onclose={() => (testing = false)} />
@@ -213,9 +221,8 @@
   .rejected code { min-width: 96px; color: var(--text); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--err) 60%, transparent); }
   .vlabel { display: flex; flex-direction: column; line-height: 1.35; }
   .vlabel strong { font-weight: 600; }
-  .verb { display: grid; grid-template-columns: 170px 1fr; gap: 12px; align-items: center; }
-  /* Narrow window (text zoomed in): the command above its words. */
-  @media (max-width: 680px) {
-    .verb { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  }
+  /* In a narrow column (small window, zoomed text), the words go under their command. */
+  .verb { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+  .vlabel { flex: 0 0 170px; }
+  .verb > :global(:last-child) { flex: 1 1 180px; min-width: 0; }
 </style>

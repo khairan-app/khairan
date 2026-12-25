@@ -2,8 +2,12 @@
 
 mod backlinks;
 mod chapters;
+pub(crate) mod corrections;
+mod day_notes;
+pub(crate) mod device_sync;
 mod domain;
 mod drain;
+pub(crate) mod embeds;
 mod extracts;
 mod instant_tests;
 mod item_sources;
@@ -11,19 +15,26 @@ mod jobs;
 mod links;
 mod maintenance;
 mod meeting_audio;
+mod meeting_notes;
 mod meetings;
 pub(crate) mod memo_files;
 pub(crate) mod memo_folders;
 mod memo_lines;
 pub(crate) mod memo_sync;
+pub(crate) mod memo_sync_attachments;
+pub(crate) mod memo_versions;
+pub(crate) mod note_boxes;
 mod plain_line;
 pub(crate) use plain_line::plain_line;
 pub(crate) mod memos;
 mod merges;
+pub(crate) mod note_templates;
 mod people;
+mod points;
 mod privacy;
 mod projects;
 mod recordings;
+mod report_translations;
 mod reports;
 mod requests;
 mod rows;
@@ -35,8 +46,13 @@ mod sources;
 mod tags;
 #[cfg(test)]
 mod tests;
+mod transcript_translations;
+#[cfg(test)]
+mod trash_tests;
+pub(crate) mod wikilink_renames;
+mod wikilinks;
 
-pub(crate) use backlinks::{AROUND_BYTES, BacklinkRow, BacklinkScope};
+pub(crate) use backlinks::{AROUND_BYTES, BacklinkRow, BacklinkScope, WIKILINK};
 pub(crate) use chapters::{NewChapter, NewSuggestion};
 pub(crate) use drain::Drainer;
 pub use extracts::{ExtractFilter, MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
@@ -45,7 +61,7 @@ pub(crate) use links::Candidate;
 pub(crate) use meetings::AgentSession;
 pub(crate) use merges::MergedMeeting;
 pub(crate) use people::{NameSeen, Role};
-pub(crate) use privacy::Withdrawn;
+pub(crate) use privacy::{FromTrash, TrashedRun, Withdrawn};
 pub(crate) use projects::{CarriedAction, ExportedReport, NewProject, TitledMeeting};
 pub(crate) use recordings::{ImportedRecording, Origin};
 pub(crate) use reports::{CarriedDecision, ContinuedAction, NewSummary};
@@ -110,6 +126,23 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/045_memo_trash.sql"),
     include_str!("migrations/046_memo_folders.sql"),
     include_str!("migrations/047_memo_sync.sql"),
+    include_str!("migrations/048_memo_wikilinks.sql"),
+    include_str!("migrations/049_wikilink_renames.sql"),
+    include_str!("migrations/050_memo_embeds.sql"),
+    include_str!("migrations/051_memo_sync_attachments.sql"),
+    include_str!("migrations/052_memo_versions.sql"),
+    include_str!("migrations/053_corrections.sql"),
+    include_str!("migrations/054_meeting_trash.sql"),
+    include_str!("migrations/055_note_templates.sql"),
+    include_str!("migrations/056_note_of_the_day.sql"),
+    include_str!("migrations/057_report_translations.sql"),
+    include_str!("migrations/058_note_points.sql"),
+    include_str!("migrations/059_device_sync.sql"),
+    include_str!("migrations/060_device_sync_space.sql"),
+    include_str!("migrations/061_device_sync_meetings.sql"),
+    include_str!("migrations/062_device_sync_asks.sql"),
+    include_str!("migrations/063_device_sync_level.sql"),
+    include_str!("migrations/064_segment_translations.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -157,6 +190,54 @@ fn register_functions(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// The tables a meeting hangs on, each read through its `live_` view (migration 054).
+const MEETING_TABLES: &[&str] = &[
+    "meetings",
+    "segments",
+    "speakers",
+    "notes",
+    "requests",
+    "reports",
+    "report_versions",
+    "report_translations",
+    "segment_translations",
+    "report_refs",
+    "meeting_context",
+    "context_files",
+    "meeting_participants",
+    "meeting_shares",
+    "meeting_merges",
+    "meeting_audio",
+    "extracts",
+    "chapters",
+    "extract_suggestions",
+    "meeting_tags",
+    "meeting_origins",
+    "actions",
+    "decisions",
+    "removed_actions",
+    "drafts",
+];
+
+/// A database an older version wrote and the app has not migrated yet (`khairan mcp` opens it as
+/// it is) has no `live_` views, and no trash: temporary views of the whole tables stand in.
+fn stand_in_for_live_views(conn: &Connection) -> Result<()> {
+    let exists = |name: &str| -> rusqlite::Result<bool> {
+        conn.query_row("SELECT EXISTS (SELECT 1 FROM sqlite_schema WHERE name=?1)", [name], |r| r.get(0))
+    };
+    if exists("live_meetings")? {
+        return Ok(());
+    }
+    for table in MEETING_TABLES {
+        if exists(table)? {
+            // A `WITHOUT ROWID` table has none to pass on.
+            let rowid = if *table == "meeting_tags" { "" } else { "rowid AS rowid, " };
+            conn.execute_batch(&format!("CREATE TEMP VIEW live_{table} AS SELECT {rowid}* FROM main.{table}"))?;
+        }
+    }
+    Ok(())
+}
+
 fn configure(conn: &Connection) -> Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "foreign_keys", "ON")?;
@@ -200,6 +281,7 @@ impl Db {
                 ));
                 let _ = crate::paths::create_private_dir(&crate::paths::backups_dir());
                 conn.execute("VACUUM INTO ?1", [backup.to_string_lossy().to_string()]).context("sauvegarde avant migration")?;
+                device_sync::mark_copy(&backup).context("sauvegarde avant migration")?;
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
@@ -209,8 +291,11 @@ impl Db {
         }
         migs.to_latest(&mut conn).context("migration de la base")?;
         people::track_people(&conn)?;
+        device_sync::follow(&conn, path)?;
         let db = Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) };
         db.reindex_memos_once().context("indexation des références des notes")?;
+        db.index_wikilinks_once().context("indexation des liens [[…]] des notes")?;
+        db.index_embeds_once().context("indexation des images des notes")?;
         Ok(db)
     }
 
@@ -220,6 +305,7 @@ impl Db {
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)
             .with_context(|| format!("impossible d'ouvrir la base {} en lecture", path.display()))?;
         conn.pragma_update(None, "busy_timeout", 5000)?;
+        stand_in_for_live_views(&conn)?;
         conn.pragma_update(None, "query_only", "ON")?;
         register_functions(&conn)?;
         Ok(Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) })
@@ -287,6 +373,6 @@ impl Db {
                 self.with(copy)?;
             }
         }
-        Ok(())
+        device_sync::mark_copy(dest)
     }
 }

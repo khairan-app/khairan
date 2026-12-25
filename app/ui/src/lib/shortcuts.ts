@@ -21,7 +21,7 @@ export const SHORTCUT_REFUSAL = isLinux
 export const SHORTCUT_IDS = [
   { id: 'toggle', label: tk('Démarrer / arrêter l’écoute') },
   { id: 'aside', label: tk('Aparté (maintenir)') },
-  { id: 'quick_note', label: tk('Note rapide') },
+  { id: 'quick_note', label: tk('Demande rapide') },
   { id: 'mark', label: tk('Marquer ce moment') },
   { id: 'dictate', label: tk('Dicter une note (maintenir)') },
   { id: 'new_note', label: tk('Nouvelle note') },

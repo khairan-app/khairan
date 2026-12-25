@@ -21,6 +21,7 @@ vi.mock('../api', () => ({
 }));
 
 import FolderTree from '../components/FolderTree.svelte';
+import { closeContextMenu, contextMenu } from '../contextMenu.svelte';
 import { dialogs } from '../ui.svelte';
 import { expandedNodes, notesPlace } from '../memoFolders.svelte';
 import { projects } from '../projects.svelte';
@@ -67,6 +68,7 @@ beforeEach(() => {
   notesPlace.project = 'all';
   notesPlace.folder = null;
   dialogs.current = null;
+  closeContextMenu();
   projects.list = [project(10, 'Cygne'), project(20, 'Phare', true)];
   mocks.tree = {
     folders: [folder(1, 'Lectures', null, null, 3), folder(2, 'Romans', 1, null, 2), folder(5, 'Suivi', null, 10, 1)],
@@ -200,5 +202,40 @@ describe('FolderTree', () => {
     drag(suivi, 'drop');
     await settle();
     expect(mocks.moveMemo).toHaveBeenCalledWith(7, { projectId: 10 });
+  });
+
+  const rightClick = (name: string) => {
+    items().find((el) => el.querySelector('.name')?.textContent === name)!.querySelector('.name')!
+      .dispatchEvent(new MouseEvent('contextmenu', { clientX: 30, clientY: 30, bubbles: true, cancelable: true }));
+    flushSync();
+    return contextMenu.current!;
+  };
+  const entry = (label: string) => contextMenu.current!.items.find((i) => i.label === label)!;
+
+  it('right-click opens the menu of that folder, not of the current one, and leaves the list as it is', async () => {
+    expandedNodes.keys = ['p:none', 'f:1'];
+    component = mount(FolderTree, { target });
+    await settle();
+    items()[1].click();
+    flushSync();
+    expect(notesPlace.folder).toBe(1);
+    expect(rightClick('Romans').label).toBe('Actions sur « Romans »');
+    expect(notesPlace.folder).toBe(1);
+    void entry('Renommer…').action();
+    await settle();
+    expect(dialogs.current?.input?.value).toBe('Romans');
+    await answer('Essais');
+    expect(mocks.renameMemoFolder).toHaveBeenCalledWith(2, 'Essais');
+  });
+
+  it('right-click on a project’s root: nothing to rename or delete, a folder to create in it', async () => {
+    component = mount(FolderTree, { target });
+    await settle();
+    rightClick('Cygne');
+    expect(entry('Renommer…').disabled).toBe(true);
+    expect(entry('Supprimer…').disabled).toBe(true);
+    void entry('Nouveau dossier…').action();
+    await settle();
+    expect(dialogs.current?.title).toBe('Nouveau dossier dans « Cygne »');
   });
 });

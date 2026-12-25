@@ -5,17 +5,18 @@ import { api, isTauri } from './api';
 import { offset } from './format';
 import { renderMarkdown } from './markdown';
 import type { Chapter, Segment } from './types';
-import { downloadText } from './ui.svelte';
+import { downloadBase64, downloadText } from './ui.svelte';
 
-export type ExportFormat = 'markdown' | 'txt' | 'srt' | 'vtt';
+export type ExportFormat = 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx';
 
 const MIME: Record<ExportFormat, string> = {
   markdown: 'text/markdown',
   txt: 'text/plain',
   srt: 'application/x-subrip',
   vtt: 'text/vtt',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
 };
-const EXT: Record<ExportFormat, string> = { markdown: 'md', txt: 'txt', srt: 'srt', vtt: 'vtt' };
+const EXT: Record<ExportFormat, string> = { markdown: 'md', txt: 'txt', srt: 'srt', vtt: 'vtt', docx: 'docx' };
 
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -64,6 +65,8 @@ export function transcriptHtml(
 /** Texte brut lisible d'un markdown (repli de la copie mise en forme). */
 export function plainText(markdown: string): string {
   return markdown
+    // The mark that finds a heading's section again (`## Überblick <!-- Summary -->`) is not text.
+    .replace(/^(#{1,6} .*?)[ \t]*<!--.*?-->[ \t]*$/gm, '$1')
     .replace(/^#{1,6}\s+/gm, '')
     .replace(/\*\*(.+?)\*\*/g, '$1')
     .replace(/__(.+?)__/g, '$1')
@@ -74,14 +77,21 @@ export function plainText(markdown: string): string {
 /**
  * Copie mise en forme : HTML (titres, listes, gras conservés au collage) + texte brut.
  * Doit être appelée pendant le geste de l'utilisateur (clic).
+ *
+ * Contents still being made are given as promises: the clipboard write starts at once all the same
+ * (#1175). One that fails rejects the call, and nothing is copied.
  */
-export async function copyRich(html: string, text: string): Promise<boolean> {
+export async function copyRich(html: string | Promise<string>, text: string | Promise<string>): Promise<boolean> {
+  const blob = (value: string | Promise<string>, type: string) =>
+    typeof value === 'string' ? new Blob([value], { type }) : value.then((s) => new Blob([s], { type }));
+  // Read by the clipboard only: without it, its failure is that of `html`, awaited below.
+  if (typeof text !== 'string') text.catch(() => {});
   try {
     if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
       await navigator.clipboard.write([
         new ClipboardItem({
-          'text/html': new Blob([html], { type: 'text/html' }),
-          'text/plain': new Blob([text], { type: 'text/plain' }),
+          'text/html': blob(html, 'text/html'),
+          'text/plain': blob(text, 'text/plain'),
         }),
       ]);
       return true;
@@ -90,9 +100,10 @@ export async function copyRich(html: string, text: string): Promise<boolean> {
     // Repli ci-dessous.
   }
   // Repli : sélection d'un bloc hors écran puis copie (garde la mise en forme).
+  const content = await html;
   const el = document.createElement('div');
   el.contentEditable = 'true';
-  el.innerHTML = html;
+  el.innerHTML = content;
   el.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0;';
   document.body.appendChild(el);
   const range = document.createRange();
@@ -117,6 +128,8 @@ export async function printDocument(html: string): Promise<void> {
   el.className = 'print-doc md';
   el.innerHTML = html;
   document.body.appendChild(el);
+  // A note's images (#1175): on paper only once loaded. One that fails prints as its name.
+  await Promise.all([...el.querySelectorAll('img')].map((img) => img.decode?.().catch(() => {})));
   document.documentElement.classList.add('printing');
   const cleanup = () => {
     document.documentElement.classList.remove('printing');
@@ -139,9 +152,11 @@ export async function printDocument(html: string): Promise<void> {
  * Enregistre un export. Dans l'app : fenêtre « Enregistrer sous… » (renvoie le chemin, ou
  * null si annulé). Hors app : téléchargement du fichier.
  */
-export async function saveExport(meetingId: string, format: ExportFormat, fallbackName: string): Promise<string | null> {
-  if (isTauri) return api.saveExport(meetingId, format);
-  const content = await api.exportMeeting(meetingId, format);
-  downloadText(`${fallbackName}.${EXT[format]}`, content, MIME[format]);
+export async function saveExport(meetingId: string, format: ExportFormat, fallbackName: string, language?: string): Promise<string | null> {
+  if (isTauri) return api.saveExport(meetingId, format, language);
+  const content = await api.exportMeeting(meetingId, format, language);
+  // A Word file is binary: it comes in base64.
+  const download = format === 'docx' ? downloadBase64 : downloadText;
+  download(`${fallbackName}.${EXT[format]}`, content, MIME[format]);
   return `${fallbackName}.${EXT[format]}`;
 }

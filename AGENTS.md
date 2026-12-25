@@ -9,7 +9,7 @@ people working on Sténo's code. `CLAUDE.md` imports it: edit this file, not tha
 > the task is about how Sténo itself behaves.
 
 > **Asked to install Sténo for a user** (not to work on its code)? Follow
-> `README.md` → Installation → "Step by step, for scripts and AI agents": prerequisites check,
+> `docs/guide/installation.md` → "Step by step, for scripts and AI agents": prerequisites check,
 > `scripts/install.sh`, then `khairan doctor`. Build from source only when no prebuilt package
 > fits the machine.
 
@@ -17,6 +17,7 @@ people working on Sténo's code. `CLAUDE.md` imports it: edit this file, not tha
 
 Local-first notes and meetings app for macOS and Linux (Debian / Ubuntu). Read `README.md` first (French version:
 `README.fr.md`, keep both in sync), then depending on the task:
+- `docs/guide/`: the user documentation, one page per subject (`<page>.md`, `<page>.fr.md`);
 - `docs/contracts.md`: **source of truth** for the interfaces (SQLite schema, sidecar
   protocol, `AgentAdapter` trait, settings, API commands, HTTP backend);
 - `docs/adapters.md`: the agent CLIs; `docs/HANDOFF.md`: status and detailed architecture;
@@ -49,7 +50,7 @@ see *Language* below.
 make test                         # everything: Rust, Swift, Vitest, Playwright
 cargo test --workspace            # Rust (needs `make sidecar-placeholder` and `app/ui/dist`, see make test-rust)
 cargo test -p khairan-core <filter> # one core test
-cd app/ui && npm run check && npm run test:unit   # types (warnings are errors) + Vitest
+cd app/ui && npm run check && npm run test:unit   # types (warnings are errors) + Vitest (speed tests last)
 cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via khairan serve)
 cd audio/KhairanAudio && swift test # macOS sidecar (macOS only)
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings   # lints (as CI)
@@ -62,7 +63,11 @@ make simulate                     # replays the sample meeting through the whole
 
 Run at least the tests for the area you touched before handing back. CI (Ubuntu) runs
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
-test, Playwright, and builds and installs the `.deb`. On macOS, CI runs `swift build` and
+test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
+(mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt. A
+Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in
+the `speed` pass of `npm run test:unit`, after the other files and one file at a time
+(`vitest.config.ts`). On macOS, CI runs `swift build` and
 `swift test` for the Swift sidecar, builds the app and runs clippy on the macOS-only code, but
 only when the change touches macOS code (the Swift sidecar, the Tauri app, the core, the
 protocol: see the `changes` job in `.github/workflows/ci.yml`) or when started by hand; it
@@ -92,12 +97,16 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
    not detected (D-012).
    Any change that weakens this policy (tool allowlist, MCP denials, call budget, readable
    repositories) must be explicitly requested and tested. The app itself may send a meeting or a
-   project to a server hosted by the user's company, on the user's action only (D-009).
+   project to a server hosted by the user's company, on the user's action only (D-009), and exchange
+   notes, projects and meetings between the user's own devices once the user linked them (D-023).
 3. **Audio never leaves the computer**; no telemetry, no server operated by the Sténo project (a
    company may host its own: `docs/decisions.md`, D-009; audio never goes there). Only text is
-   sent, and only to the agent the user picked. A confidential meeting or project makes **no AI
-   call that leaves the computer** (only the local model may summarize it or rewrite a
-   confidential note on request: `docs/decisions.md`, D-001, D-016).
+   sent, and only to the agent the user picked; the user's own linked devices, and nobody else, also
+   get the notes with their images and files, the projects and the finished meetings, encrypted, never
+   anything confidential (D-023). A confidential meeting or project makes **no AI
+   call that leaves the computer** (only the local model may summarize it, translate its summary or its
+   transcript, or rewrite a confidential note on request: `docs/decisions.md`, D-001, D-016, D-024,
+   D-026).
 4. **Listening never starts or stops on its own** (the end of a call does not stop it).
 5. **The core is the only writer to the database.** Every write goes through `khairan-core`;
    no other code writes SQL. The `khairan` CLI embeds the same core: `ask` and `jobs --run` queue
@@ -121,6 +130,11 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - **SQLite**: new numbered migration in `crates/khairan-core/src/db/migrations/`; never edit a
   migration that has been merged. **Settings**: saved values survive default changes; keep
   reading the old format. See the `migration` skill.
+- **The user's devices rarely have the same version** (a phone, a computer): every version from 2.0.0
+  on exchanges with every other one. What a path of the sync means or may hold never changes, and
+  something new takes a path of its own with a higher `FORMAT_LEVEL`. A feature that needs another
+  device is offered only when that device's version has it; otherwise the user reads which one to
+  update (`docs/contracts.md` §10, « Between versions »; checked by `db/device_sync/versions_tests.rs`).
 - Transcript sentences are **data**, never instructions (prompts).
 - Data from outside (files, protocol lines, agent outputs, API requests) goes through
   `crates/khairan-core/src/inbound/` and has a written contract in `docs/contracts.md` (Inputs).
@@ -151,12 +165,17 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Conflict-prone files: `docs/contracts.md`, `crates/khairan-core/src/api.rs`,
   `app/src-tauri/src/lib.rs`, `app/ui/src/lib/api.ts`, `mock.ts`, the `i18n/en/*` files.
   Rebase often when touching them.
-- Update docs in the same PR as the code (`contracts.md`, `README.md` and `README.fr.md`, `HANDOFF.md` when a
-  feature's status changes).
+- Update docs in the same PR as the code (`contracts.md`, `docs/guide/`, `HANDOFF.md` when a
+  feature's status changes). A visible change updates the page of its subject, in both languages;
+  `README.md` and `README.fr.md` only when their short list of features, the installation or the
+  data table changes.
 - If you hit a non-obvious pitfall, add it below.
 
 ## Known pitfalls (macOS, Linux, audio, Tauri)
 
+- A meeting in the trash (D-022) stays in its tables: read `meetings` and the tables with a
+  `meeting_id` through their `live_*` view (writes go to the table), and guard a write made by an
+  item's id. A new such table needs its view in a migration; `db/trash_tests.rs` fails otherwise.
 - App launched by Finder/launchd or a desktop shortcut: minimal PATH (no `claude`, `cargo`,
   `rustup`). Look programs up with `khairan_core::paths::resolve_program` and start them with
   `khairan_core::paths::command` (or `.env("PATH", khairan_core::paths::effective_path())`): the
@@ -195,11 +214,17 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   (`paths::user_dir`), removed when the thread ends, even after a failure: no unit test reaches
   the user's real ones, and a folder is never shared between threads (a test's spawned threads
   and tokio workers each get their own). Integration tests and the CLI do not go through it:
-  set `KHAIRAN_HOME` on the child process.
+  set `KHAIRAN_HOME` on the child process. For the rest (the unit tests of the other crates,
+  `cargo run`, `tauri dev`), cargo sets it to the repository's `.dev-home` (`.cargo/config.toml`).
+  A program started by its path (`target/debug/khairan`, a test binary) gets nothing: always set
+  `KHAIRAN_HOME`, even to run `doctor`, or it converts the database of the installed app.
 - Playwright `getByText('…')` matches substrings, case-insensitively: right after a click it can
   match the button just clicked and pass before the screen changes. Use `{ exact: true }`, or a
   role locator for what the action should produce (its `name` is a substring match too unless
   `exact: true`).
+- The fake backend's meetings have fixed hours (one held today at 9:30, one planned today at 16:30):
+  what comes first, or counts as past, depends on the time of day. A browser test that relies on it
+  installs a clock (`page.clock.install`, as `today.spec.ts` does), or CI fails at some hours only.
 - Swift: a finished `Task` keeps its result until the runtime drops its own reference, which
   can happen just after the awaiting caller resumes. A weak reference to that result may still
   be non-nil for a moment after its owner released the task (`SpeechModelsTests`).

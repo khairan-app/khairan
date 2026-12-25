@@ -7,7 +7,6 @@
   // Tags of several meetings at once (#1034), from the selection of the meetings list: a tag added
   // goes on every selected meeting, a tag removed (×) leaves every one of them. Each change is saved
   // at once.
-  import { onMount } from 'svelte';
   import { api } from '../api';
   import { t, tn } from '../i18n.svelte';
   import { MAX_TAG_CHARS, meetingTags, sortTags, tagKey } from '../tags';
@@ -23,15 +22,17 @@
     if (request && el && !el.open) {
       tags = sortTags(request.tags);
       el.showModal();
+      void readKnown();
     } else if (!request && el?.open) el.close();
   });
-  onMount(async () => {
+  // Read at each opening: the shell keeps this window for as long as the app runs.
+  async function readKnown() {
     try {
       known = meetingTags(await api.listTags()).map((x) => x.tag);
     } catch {
       known = [];
     }
-  });
+  }
 
   let queue: Promise<unknown> = Promise.resolve();
   function change(next: string[]) {

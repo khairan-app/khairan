@@ -1,0 +1,320 @@
+*[← README](../../README.fr.md) · [English](installation.md)*
+
+# Installation
+
+<!-- until-2.0.0: the 2.0.0 release PR removes this block (RELEASING.md) -->
+> **Khairan 2.0.0 n'est pas encore publié.** Cette page le décrit ; la dernière version publiée est
+> encore **Sténo 1.2.1**. La [commande d'installation](#installation) ci-dessous installe celle-là :
+> l'app s'appelle Sténo (`Steno.app` sur Mac) et sa commande est `steno` ; lancez donc `steno doctor`
+> là où cette page dit `khairan doctor`. Elle n'a pas de `.dmg` et, sur Mac, elle n'est pas
+> notariée : l'installeur la signe sur votre ordinateur. Voir le
+> [README de Sténo 1.2.1](https://github.com/khairan-app/khairan/blob/v1.2.1/README.fr.md).
+<!-- /until-2.0.0 -->
+
+## Prérequis
+
+**Partout**
+- Au moins un CLI d'agent installé et connecté : `claude`, `codex`, `gemini`, `opencode`…
+  Utiliser Claude ou ChatGPT dans le navigateur ou leur application ne suffit pas : voir
+  [Jamais utilisé Claude Code ni Codex ?](../../README.fr.md#jamais-utilisé-claude-code-ni-codex-).
+  Claude Code et Codex sont pris en charge : vérifiés de bout en bout sur une vraie installation.
+  Gemini CLI, OpenCode et Grok Build sont marqués « Expérimental » dans les Réglages, et leur
+  lecture seule n'est pas garantie. Antigravity est expérimental aussi, et **peut écrire des
+  fichiers** sur votre ordinateur malgré les réglages de lecture seule de Khairan : Khairan vous
+  prévient quand vous le choisissez ([`docs/adapters.md`](../adapters.md)).
+- Environ 2 Go d'espace disque pour les modèles audio.
+- IA locale facultative pour les comptes rendus : 2 à 8 Go de plus pour le modèle téléchargé,
+  et 8 à 18 Go de mémoire selon le modèle. Un Mac Apple Silicon rédige un compte rendu en
+  quelques minutes ; sous Linux, elle tourne sur le processeur (avec AVX2, 2013 ou plus récent)
+  et prend plus de temps (`khairan doctor` donne une estimation).
+
+**macOS** : macOS 14.2 ou plus récent. La version précompilée vise les Mac Apple Silicon ; un
+Mac Intel compile depuis les sources (non testé).
+
+**Linux** (Ubuntu 22.04+, Debian 12+) : bureau avec PipeWire (et `pipewire-pulse`, présent par
+défaut sur Ubuntu et Debian récents) ou PulseAudio. Un processeur récent à 4 cœurs suffit : la
+transcription tourne sur le CPU (environ dix fois plus vite que le temps réel). Le `.deb`
+précompilé est pour amd64 et fonctionne sur toutes les versions citées (glibc 2.35 ou plus
+récente) ; arm64 compile depuis les sources.
+
+**Version précompilée seulement** : `curl` et `ssh-keygen` (OpenSSH, pour vérifier le
+téléchargement), présents sur macOS, Debian et Ubuntu ; si `ssh-keygen` manque :
+`sudo apt install openssh-client`. Aucun compte GitHub n'est nécessaire.
+
+**Compilation depuis les sources seulement** :
+- macOS : les outils de développement Xcode (`xcode-select --install`, Swift 5.10+) ;
+- Linux : les paquets de compilation, installés par `make deps` (`build-essential`, `meson`,
+  `clang`, `libwebkit2gtk-4.1-dev`, `libpulse-dev`…). Le `meson` d'Ubuntu 22.04 est trop
+  ancien (0.63 ou plus récent est nécessaire) : lancez aussi `pipx install meson` ;
+- les deux : Rust stable 1.94 ou plus récent (`rustup`), Node 26.13.1 ou plus récent (pour
+  compiler l'interface) et CMake (il compile llama.cpp pour l'IA locale ; `brew install cmake`
+  sur macOS, dans `make deps` sous Linux).
+
+## Version précompilée (Mac Apple Silicon, Debian / Ubuntu amd64)
+
+Ni Rust, ni Node, ni Xcode :
+
+- **macOS ou Linux (Debian / Ubuntu amd64) — script d'installation, recommandé** (installe aussi
+  le CLI `khairan` et pré-télécharge les modèles de transcription) : le script vérifie le SHA-256
+  du paquet dans le `SHA256SUMS` signé (`ssh-keygen`), conserve la signature Apple Developer ID
+  sur macOS (les autorisations sont gardées d'une mise à jour à l'autre) et installe le `.deb`
+  avec `apt` sous Linux.
+
+```bash
+curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
+```
+
+Si `khairan.app` est refusé (certains filtres web d'entreprise le bloquent), prenez le même script
+sur GitHub :
+
+```bash
+curl -fsSL https://github.com/khairan-app/khairan/releases/latest/download/install.sh -o install.sh && sh install.sh
+```
+
+`https://khairan.app/install` redirige vers ce fichier, le `install.sh` joint à la dernière version publiée.
+C'est [`scripts/install.sh`](../../scripts/install.sh) tel qu'au tag signé de la version, listé dans
+son `SHA256SUMS` signé : lisez-le avant de le lancer si vous le souhaitez. Une version précise :
+`sh install.sh 2.0.0`.
+
+Ce qu'il installe : sur macOS, `/Applications/Khairan.app` (`APP_DIR=…` pour changer) et le CLI
+`~/.local/bin/khairan` (`BIN_DIR=…`), puis les modèles de transcription ; sur Linux, le paquet
+Khairan `.deb` (app, CLI, entrée de menu), puis les modèles de transcription (environ 700 Mo, une
+seule fois). Lancez ensuite Khairan, puis `khairan doctor`. Avec le `.deb` seul (`apt install`),
+les modèles sont téléchargés à la première réunion, qui le signale et transcrit dès qu'ils sont
+prêts ; `khairan-audio --prefetch-models` les télécharge à l'avance.
+
+Sur macOS, une fois Khairan.app installé, le script supprime le `Steno.app` de Sténo 1.x du même
+dossier, seulement si son identifiant d'app est celui de Sténo (`app.getsteno.steno`) et que
+Sténo ne tourne pas : un Sténo ouvert n'est jamais quitté (il enregistre peut-être une réunion),
+le script le signale ; quittez Sténo, puis supprimez `Steno.app` ou relancez le script. Vos
+données sont gardées : Khairan les lit. `~/.local/bin/steno` devient un lien vers `khairan`, pour que les agents qui lancent encore
+`steno mcp` continuent de fonctionner jusqu'à ce que vous réinstalliez le skill (Réglages → Agent
+IA). `make install` fait de même.
+
+Tant que `Steno.app` est encore là (dans `/Applications`, `~/Applications` ou à côté de
+Khairan.app), l'écran **Aujourd'hui** de Khairan propose de le mettre à la corbeille : **Mettre
+Sténo à la corbeille** (seulement sur votre clic, récupérable dans la corbeille, son ouverture à
+la connexion retirée aussi), **Plus tard** (redemande au prochain lancement) ou **Ne plus
+demander**. Tant que Sténo est ouvert, il n'est ni déplacé ni quitté : quittez-le d'abord, puis
+cliquez sur **Vérifier à nouveau**.
+
+<!-- until-2.0.0: the 2.0.0 release PR removes this block (RELEASING.md) -->
+> **Le `.dmg` arrive avec la 2.0.0.** Sténo 1.2.1, la dernière version publiée pour l'instant, n'en
+> a pas : utilisez le script d'installation ci-dessus.
+<!-- /until-2.0.0 -->
+
+**macOS, installation manuelle — `.dmg`** : téléchargez **`Khairan-X.Y.Z-macos-arm64.dmg`** depuis
+la [dernière release](https://github.com/khairan-app/khairan/releases/latest) (signé avec un
+certificat Apple Developer ID et notarisé par Apple), ouvrez-le et glissez **Khairan.app** dans
+**Applications**. Le CLI `khairan` est dans l'app (`Khairan.app/Contents/MacOS/khairan`), qui s'en
+sert pour le skill des agents ; pour taper `khairan` dans le Terminal, cliquez sur **Rendre
+disponible** dans Réglages → Agent IA (cela crée le lien `~/.local/bin/khairan`, et vous donne la
+ligne à ajouter au profil de votre shell si `~/.local/bin` n'est pas dans votre `PATH`). Les
+modèles de transcription se téléchargent à la première réunion, et le `.dmg` laisse en place un
+ancien `Steno.app` : Khairan propose de le mettre à la corbeille (voir plus haut).
+
+Pour compiler depuis les sources (contributeurs, Mac Intel, autres systèmes Linux), suivez les
+sections ci-dessous.
+
+## Pas à pas, pour les scripts et les agents IA
+
+Les commandes exactes, avec une vérification après chaque étape. Chaque message d'échec dit ce
+qui manque et comment l'installer.
+
+1. **Prérequis** (version précompilée) :
+   ```bash
+   uname -sm                  # attendu : « Darwin arm64 » ou « Linux x86_64 »
+   sw_vers -productVersion    # macOS seulement : 14.2 ou plus récent
+   command -v curl ssh-keygen # les deux doivent être trouvés
+   ```
+   `ssh-keygen` absent (Debian / Ubuntu) : `sudo apt install openssh-client`.
+2. **Installation** (sans question, sauf `sudo` sous Linux) :
+   ```bash
+   curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
+   ```
+   Le succès se termine par `✅ Khairan X.Y.Z is installed`. Si la vérification de la
+   signature échoue, rien n'est installé. Sous macOS, une fin par `⚠️  Khairan X.Y.Z is installed, but its
+   audio component (khairan-audio) could not start` signifie que l'enregistrement ne fonctionnera pas :
+   lancer `~/.local/bin/khairan doctor`.
+3. **Vérification** :
+   ```bash
+   ~/.local/bin/khairan --version   # macOS (Linux : khairan --version)
+   ~/.local/bin/khairan doctor      # ce qui manque encore (agent, autorisations, modèles…)
+   ```
+   Si `khairan` est introuvable sur macOS, ajoutez `~/.local/bin` au `PATH`.
+4. **Premier lancement** : ouvrez Khairan (macOS : `open /Applications/Khairan.app`). L'assistant
+   demande les autorisations macOS (micro, son du système) : seul l'utilisateur peut les
+   accorder, dans les fenêtres affichées par macOS.
+
+S'il n'y a pas de paquet précompilé pour la machine (Mac Intel, Linux arm64, autre
+distribution), compilez depuis les sources : `git clone https://github.com/khairan-app/khairan.git khairan && cd khairan`,
+puis `make deps` (Linux seulement) et `make install`. `make install` vérifie d'abord ses
+prérequis et dit comment installer ceux qui manquent.
+
+| Message | Solution |
+|---|---|
+| `curl: (22) … 403` pour `khairan.app` | un filtre web refuse le site : `curl -fsSL https://github.com/khairan-app/khairan/releases/latest/download/install.sh -o install.sh && sh install.sh` |
+| `ssh-keygen is needed` | `sudo apt install openssh-client`, puis relancer |
+| `predates signed releases` | version publiée avant les sommes de contrôle signées : installer une version récente, ou `brew install gh` / `sudo apt install gh` |
+| `verification failed` | rien n'a été installé ; réessayer plus tard, le signaler si cela persiste |
+| `prebuilt packages are for Apple Silicon Macs only` / `for amd64 only` | compiler depuis les sources |
+| `The Xcode developer tools are missing` | `xcode-select --install`, puis relancer |
+| `Node.js … is too old` / `Node.js 26 is missing` | `brew install node@26` / `nvm install 26` |
+| `Rust is missing` | `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \| sh`, nouveau terminal |
+| `Missing: … Install the build packages: make deps` | `make deps` |
+
+## macOS
+
+```bash
+git clone https://github.com/khairan-app/khairan.git khairan && cd khairan
+make install     # compile le sidecar audio, l'interface et l'app, signature locale,
+                 # installe /Applications/Khairan.app et la CLI ~/.local/bin/khairan,
+                 # télécharge les modèles audio
+open /Applications/Khairan.app
+```
+
+L'app est compilée sur votre Mac, sans compte développeur Apple : macOS ne la bloque pas
+puisqu'elle n'a pas été téléchargée. Elle est signée avec un certificat local créé une fois
+dans votre trousseau (« Khairan Local Signing »), pour que les autorisations macOS (micro, audio
+système…) soient conservées d'une mise à jour à l'autre. À chaque installation, macOS demande
+d'autoriser `codesign` à utiliser cette clé : choisissez « Autoriser », pas « Toujours
+autoriser » (voir `SECURITY.md`). Pour l'installer ailleurs : `make install APP_DIR=~/Applications`.
+
+Au premier lancement, l'assistant vous guide en trois étapes : permissions macOS (micro, audio
+du système, accessibilité facultative) ou, sous Linux, vérification du son et des raccourcis ;
+choix et test de l'agent (cette étape demande aussi votre nom, facultatif) ; mot d'appel et test
+vocal. « Terminer » est sur la troisième. En dessous, une page facultative, **Relier Khairan à
+votre code et à vos outils**, rassemble les dépôts lisibles, les connecteurs et la vérification
+avec le code ; les trois sont aussi dans les Réglages. Équivalent en ligne de commande :
+`khairan init`. Diagnostic à tout moment : `khairan doctor`. Sans aucun agent installé, l'étape
+de l'agent propose d'en installer un, de rédiger les comptes rendus avec l'IA locale (modèle
+téléchargé seulement à votre demande) ou de continuer sans IA. La page facultative n'est alors
+pas proposée, ni quand l'IA locale est choisie pour tout.
+
+## Linux (Debian, Ubuntu)
+
+```bash
+git clone https://github.com/khairan-app/khairan.git khairan && cd khairan
+make deps        # paquets de compilation (une fois, demande sudo)
+make install     # compile le sidecar audio, l'interface et l'app, installe dans ~/.local
+                 # (app, raccourci de bureau « Khairan », CLI ~/.local/bin/khairan),
+                 # télécharge les modèles audio (≈ 700 Mo)
+```
+
+Lancez « Khairan » depuis les applications. Rien n'est installé hors de votre dossier personnel
+(`~/.local/lib/khairan`, `~/.local/share/applications`, `~/.local/bin`) ; les données vont dans
+`~/.local/share/Khairan` et les modèles dans `~/.local/share/Khairan/models`. Il n'y a pas
+d'autorisation système à accorder : le micro et le son des apps de visio passent par le serveur
+son de votre session.
+
+Paquet Debian à la place : `make deb` produit `target/release/bundle/deb/Khairan_<version>_*.deb`
+(`sudo apt install ./target/release/bundle/deb/*.deb`) ; les modèles sont alors téléchargés au
+premier lancement. C'est l'un ou l'autre : `make install` s'arrête quand le paquet `khairan` (ou le paquet `steno` de Sténo 1.x) est
+installé (deux entrées « Khairan » dans le menu, et `~/.local/bin/khairan` masquerait la CLI du
+paquet). Désinstallez d'abord le paquet (`sudo apt remove khairan` ; vos données dans
+`~/.local/share/Khairan` sont conservées), ou lancez `make install FORCE=1`. Installer le paquet
+avec `scripts/install.sh` supprime une version compilée auparavant.
+
+Particularités de Linux :
+- **Apps de visio** : client Teams non officiel (Teams for Linux), Slack, Zoom, Webex, Discord
+  (paquets .deb, Snap ou Flatpak) ; Teams et Meet dans un navigateur via l'entrée
+  « Navigateur ». Khairan capte le son de l'app de l'appel seule, pas celui des autres apps.
+- **Raccourcis globaux** : ils fonctionnent sous X11, double appui compris (`Alt+Alt`). Sous Wayland (session par défaut
+  d'Ubuntu), créez-les dans Paramètres › Clavier › Raccourcis personnalisés avec les commandes
+  que Khairan affiche (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--start [--title=…] [--project=<id>]`, `--stop`). Le menu de l'icône et le
+  raccourci de bureau proposent aussi ces actions.
+- **Barre d'état** : sous GNOME, l'icône de Khairan demande l'extension « AppIndicator »
+  (installée par défaut sur Ubuntu). L'icône, blanche sur un contour sombre, se lit sur les
+  barres sombres comme claires (KDE Plasma, Xfce, MATE…) ; un point rouge indique que Khairan
+  écoute.
+- **Titre de l'appel** : lu sur les fenêtres X11 (les apps Electron passent souvent par
+  XWayland) ; sinon la réunion prend le titre du calendrier ou un titre daté.
+- **Calendrier** : celui de GNOME Agenda / Evolution (comptes en ligne compris) est lu
+  automatiquement. Autres calendriers : une adresse ou un fichier `.ics` par ligne dans
+  `~/.local/share/Khairan/calendars.txt` (par exemple l'« adresse secrète au format iCal » d'un
+  agenda Google, ou un calendrier Outlook publié). Les adresses doivent commencer par
+  `https://` (ou `webcal://`) : une adresse en `http://` enverrait le lien secret en clair,
+  elle est donc ignorée, avec un avertissement dans le journal ; une adresse `https://` qui
+  redirige vers `http://` est refusée de la même façon. Khairan lit les 100 premières
+  entrées et laisse de côté un calendrier de plus de 64 Mo. Les adresses sont relues en
+  arrière-plan : une adresse qui ne répond pas garde sa dernière copie et ne retarde pas les autres.
+- **Langues** : la retranscription de fin de réunion (Canary 180M Flash sous Linux) se fait en
+  français, anglais, espagnol et allemand. Dans une autre langue, choisie dans les réglages ou par
+  un projet, la réunion garde la transcription du direct ; le compte rendu suit toujours la langue
+  du projet.
+- **Haut-parleurs** : l'annulation d'écho (WebRTC) retire la voix des participants de votre
+  micro quand le son sort par des haut-parleurs ; elle se désactive d'elle-même avec un casque.
+- **Anciens fichiers Word `.doc`** (documents de contexte) : il faut `antiword` ou `catdoc`. Le
+  `.deb` recommande `catdoc`, qu'`apt` installe par défaut ; sinon, `sudo apt install catdoc`.
+  Les `.docx`, `.odt`, PDF et tableurs fonctionnent sans rien installer.
+
+## Après l'installation
+
+**Mises à jour** : Khairan vérifie sur GitHub si une nouvelle version est publiée et la signale
+dans la barre latérale. « Installer » (Réglages → Mises à jour) procède alors de l'une de deux
+façons, et il ne reste qu'à redémarrer :
+- si vous avez compilé Khairan depuis les sources, il met vos sources sur la version publiée puis
+  relance `make install`, en basse priorité (`nice`, et la classe disque « idle » sous Linux)
+  pour qu'une réunion qui commence pendant la compilation ne soit pas ralentie ;
+- si vous avez installé la version précompilée, il télécharge la nouvelle, vérifie sa
+  signature et l'installe. Sur Mac, l'app garde sa signature Apple Developer ID et sa
+  notarisation, donc ses autorisations aussi ; sous Linux, `pkexec` demande votre mot de passe.
+
+L'installation peut être automatique (hors réunion). À la main : `git pull && make install`,
+`sh install.sh`, ou `khairan update --install`.
+
+**Passer d'une version compilée à la version précompilée** : si vos sources ne peuvent pas être
+mises à jour (modifications locales, autre branche, outil de compilation manquant), Réglages →
+Mises à jour propose d'installer la version précompilée à la place, après confirmation
+(`khairan update --install --prebuilt` en ligne de commande). Vous pouvez aussi lancer à tout
+moment la commande d'installation ci-dessus. Les mises à jour suivantes passent ensuite par la
+version précompilée. Vos réunions et vos réglages sont conservés ; sur Mac, la signature passe de
+votre certificat local à l'Apple Developer ID : macOS peut redemander les autorisations. Sous Linux, le script d'installation retire
+l'ancienne version de `~/.local` (`lib/khairan`, `bin/khairan`, `bin/steno`, `bin/khairan-app`, l'entrée du menu),
+pour que le menu n'affiche pas Khairan en double.
+
+**Lancement à l'ouverture de session** : l'assistant de premier lancement demande si Khairan
+s'ouvre à l'ouverture de session (coché par défaut) ; vous pouvez le changer à tout moment dans
+Réglages → Profil → Ouverture de session. Khairan démarre alors dans la barre des menus (barre
+d'état sous Linux), sans fenêtre, et n'écoute pas tant que vous ne démarrez pas l'écoute.
+L'entrée du système est `~/Library/LaunchAgents/Khairan.plist` sur Mac et
+`~/.config/autostart/Khairan.desktop` sous Linux ; l'entrée `Steno` d'une version 1.x est
+remplacée par celle-ci au premier démarrage.
+
+**Désinstaller** : décochez d'abord Réglages → Profil → Ouverture de session, ce qui retire cette
+entrée (supprimer l'app la laisse en place). Si vous avez ajouté Khairan à votre agent
+(`khairan skill install`, ou les Réglages), lancez `khairan skill uninstall` : il retire le skill de
+`~/.claude/skills/khairan` et `~/.agents/skills/khairan`, et le serveur MCP `khairan` de Claude Code,
+Codex et Gemini CLI, qui sinon continueraient de lancer un serveur disparu (OpenCode : retirez-le
+de sa configuration à la main) ; le skill et le serveur `steno` d'une installation de Sténo 1.x
+partent aussi. Quittez ensuite Khairan et supprimez-le : sur Mac,
+`/Applications/Khairan.app`, `~/.local/bin/khairan` et `~/.local/bin/steno` ; sous Linux,
+`sudo apt remove khairan` pour le paquet précompilé, ou pour une version compilée
+`~/.local/lib/khairan`, `~/.local/bin/khairan`, `~/.local/bin/steno`, `~/.local/bin/khairan-app`,
+`~/.local/share/applications/khairan.desktop`, `~/.local/share/mime/packages/khairan.xml` et les
+icônes `khairan.png` de
+`~/.local/share/icons/hicolor/*/apps/`. Depuis une copie des sources, `make uninstall` fait les
+deux (le skill, puis ces fichiers). Si l'app n'est déjà plus là, supprimez l'entrée d'ouverture de
+session à la main : `rm ~/Library/LaunchAgents/Khairan.plist` (Mac) ou
+`rm ~/.config/autostart/Khairan.desktop` (Linux), `Steno.*` pour une version 1.x. Vos réunions, vos réglages et les modèles de
+reconnaissance vocale restent dans `~/Library/Application Support/Khairan/` et
+`~/.local/share/Khairan/` (Mac) ou `~/.local/share/Khairan/` (Linux), ou les dossiers `Steno/` qu'une installation 1.x a créés : supprimez-les aussi pour tout
+effacer, avec le cache (`~/Library/Caches/Khairan` sur Mac, `~/.cache/Khairan` sous Linux). Sur Mac,
+l'identité « Khairan Local Signing » reste dans le trousseau de session (Trousseaux d'accès :
+supprimez-la), et les autorisations accordées restent listées jusqu'à
+`tccutil reset All app.khairan.app`.
+
+**Si Khairan ne peut pas démarrer** (sa base ne s'ouvre pas : disque plein, ou base écrite par une
+version plus récente après un retour à une version plus ancienne), il en donne la raison dans un
+message, puis se ferme. Dans le second cas, vos données sont intactes : réinstallez la version
+plus récente plutôt que de supprimer `khairan.db`. Le détail est dans `khairan.log`, dans
+`~/Library/Application Support/Khairan/logs/` sur Mac et `~/.local/share/Khairan/logs/` sous Linux.
+
+**Journaux** : `khairan.log` (l'app) et `update.log` (les mises à jour) sont dans ce dossier
+`logs/`. Leur taille reste bornée : au-delà de 10 Mo, le fichier est renommé en `khairan.log.1`
+(ou `update.log.1`), à la place du précédent, au démarrage suivant de Khairan (à la mise à jour
+suivante pour `update.log`). Une action refusée y est écrite sans ce que son message cite (un
+titre, un libellé : `«…»`) : un refus qui nomme un contenu confidentiel ne l'y écrit pas. Plus
+de détails dans le journal (`RUST_LOG=debug`) et toutes les
+autres variables d'environnement lues par Khairan :
+[`docs/environment-variables.md`](../environment-variables.md) (en anglais).

@@ -16,6 +16,7 @@
     expanded = $bindable(false),
     focusHeading = false,
     onclose,
+    reload,
   }: {
     detail: MeetingDetail;
     focusId?: string;
@@ -27,6 +28,7 @@
     /** Opened by the toggle: the focus goes to the panel's heading. */
     focusHeading?: boolean;
     onclose: () => void;
+    reload: () => Promise<void>;
   } = $props();
 
   // The meeting's kept audio: its player is in the document's header, which the panel may cover.
@@ -110,7 +112,7 @@
     <button class="btn ghost icon sm" aria-label={t('Fermer la transcription')} title={t('Fermer la transcription')} onclick={onclose}><Icon name="x" size={15} /></button>
   </div>
   <div class="pbody scroll" bind:this={body}>
-    <TranscriptTab {detail} {focusId} {sourceIds} {at} />
+    <TranscriptTab {detail} {focusId} {sourceIds} {at} {reload} />
   </div>
 </aside>
 
