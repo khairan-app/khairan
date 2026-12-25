@@ -14,6 +14,8 @@ import android.os.Environment
 import android.provider.Settings
 import android.util.Log
 import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.ViewTreeObserver
 import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
@@ -112,10 +114,12 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     private var paper: Paper? = null
     private var life: Channel? = null
     private var opened: Channel? = null
+    private var page: WebView? = null
     private val files by lazy { FileFetch(activity.applicationContext) }
     private val microphone = Microphones.make(activity.applicationContext)
 
     override fun load(webView: WebView) {
+        page = webView
         // The photos taken from a note went through this folder (`file_paths.xml`): the note has its
         // own copy, nothing is left outside the app's data.
         activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
@@ -333,14 +337,61 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
 
     override fun onNewIntent(intent: Intent) = opens(intent)
 
-    /** A notification was touched. Told once. */
+    /** A notification or a widget was touched. Told once. */
     private fun opens(intent: Intent) {
         // Opened again from the recent apps, it comes with what opened it the first time.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val meeting = intent.getStringExtra(MEETING) ?: return
-        opened?.send(JSObject().put("meeting", meeting).put("reminder", intent.getBooleanExtra(REMINDER, false)))
-        if (opened != null) intent.removeExtra(MEETING)
+        val open = intent.getStringExtra(OPEN) ?: return
+        opened?.send(JSObject().put("open", open).put("id", intent.getStringExtra(ABOUT)))
+        if (opened != null) intent.removeExtra(OPEN)
     }
+
+    /** The page does what waits as if it had been touched (`asTouched` in `native.ts`): for Android, a key it has no use for does. */
+    @Command
+    fun asTouched(invoke: Invoke) = onScreen(invoke) {
+        page?.run {
+            requestFocus()
+            onceInFront { for (what in listOf(KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP)) dispatchKeyEvent(KeyEvent(what, KeyEvent.KEYCODE_F12)) }
+        }
+        invoke.resolve()
+    }
+
+    /** The app may still be coming from the home screen, and a key goes only to a window in front. */
+    private fun WebView.onceInFront(act: () -> Unit) {
+        if (hasWindowFocus()) return act()
+        viewTreeObserver.addOnWindowFocusChangeListener(object : ViewTreeObserver.OnWindowFocusChangeListener {
+            override fun onWindowFocusChanged(on: Boolean) {
+                if (!on) return
+                viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                post(act)
+            }
+        })
+    }
+
+    /** Android encrypts it, and the manifest keeps it out of the backups. */
+    @Command
+    fun widgetsFolder(invoke: Invoke) = aside(invoke) { invoke.resolve(JSObject().put("path", Widgets.make(activity).path)) }
+
+    @Command
+    fun drawWidgets(invoke: Invoke) {
+        val parts = invoke.parseArgs(PartsArgs::class.java).parts
+        aside(invoke) {
+            Widgets.draw(activity, parts)
+            CalendarJob.wait(activity)
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun watchWidgets(invoke: Invoke) {
+        val channel = invoke.parseArgs(ChannelArgs::class.java).channel
+        Widgets.news = { channel.send(JSObject().put("news", it)) }
+        invoke.resolve()
+    }
+
+    /** Android waits for no answer. */
+    @Command
+    fun looked(invoke: Invoke) = invoke.resolve()
 
     /** The size of the system's text, 1 as the phone was sold. */
     @Command

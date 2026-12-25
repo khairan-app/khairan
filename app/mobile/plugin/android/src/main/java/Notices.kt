@@ -37,15 +37,16 @@ class RemindersArgs {
     var all: List<ReminderArgs> = listOf()
 }
 
-internal const val MEETING = "khairan.meeting"
-internal const val REMINDER = "khairan.reminder"
+/** What a touch opens, as `Opened` in Rust, and the meeting or the note. */
+internal const val OPEN = "khairan.open"
+internal const val ABOUT = "khairan.about"
 
 internal object Notices {
     /** `leaves`: for how long it may stay, in milliseconds. */
     fun tell(context: Context, title: String, body: String, meeting: String, reminder: Boolean = false, leaves: Long = 0) {
         val system = context.getSystemService(NotificationManager::class.java)
         system.createNotificationChannel(NotificationChannel("notices", context.getString(R.string.khairan_notices), NotificationManager.IMPORTANCE_HIGH))
-        val touched = openApp(context, { putExtra(MEETING, meeting).putExtra(REMINDER, reminder) }, meeting.hashCode())
+        val touched = openApp(context, { putExtra(OPEN, if (reminder) "before" else "meeting").putExtra(ABOUT, meeting) }, meeting.hashCode())
         val notification = Notification.Builder(context, "notices")
             .setSmallIcon(R.drawable.khairan_microphone)
             .setContentTitle(title)

@@ -44,6 +44,10 @@ internal fun openApp(context: Context, fill: Intent.() -> Unit = {}, which: Int 
     return PendingIntent.getActivity(context, which, intent.apply(fill), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 }
 
+/** A button of the recording: of its notification, or of a widget. */
+internal fun touch(context: Context, button: String): PendingIntent =
+    PendingIntent.getService(context, 0, Intent(context, RecordingService::class.java).setAction(button), PendingIntent.FLAG_IMMUTABLE)
+
 internal object Outside {
     /** Told which button was touched. */
     var asked: ((String) -> Unit)? = null
@@ -172,11 +176,8 @@ class RecordingService : Service() {
         return b.build()
     }
 
-    private fun action(button: String, name: String): Notification.Action {
-        val intent = Intent(this, RecordingService::class.java).setAction(button)
-        val touched = PendingIntent.getService(this, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        return Notification.Action.Builder(null as Icon?, name, touched).build()
-    }
+    private fun action(button: String, name: String): Notification.Action =
+        Notification.Action.Builder(null as Icon?, name, touch(this, button)).build()
 
     companion object {
         var running: RecordingService? = null

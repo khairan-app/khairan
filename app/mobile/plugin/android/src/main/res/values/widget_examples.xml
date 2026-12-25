@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The examples of the list of widgets: made up. -->
+    <string name="khairan_example_when">In 24:59</string>
+    <string name="khairan_example_meeting">Brindille workshop</string>
+    <string name="khairan_example_where">14:30, Pleiades room</string>
+    <string name="khairan_example_late">1 overdue</string>
+    <string name="khairan_example_open">3 open</string>
+    <string name="khairan_example_do_1">Send the photos of the visit</string>
+    <string name="khairan_example_do_2"><strike>Tell the support team the date</strike></string>
+    <string name="khairan_example_do_3">Add a retry after an error</string>
+    <string name="khairan_example_day_1">Today</string>
+    <string name="khairan_example_day_2">Tomorrow</string>
+    <string name="khairan_example_day_3">Thursday</string>
+    <string name="khairan_example_date">Tue, Jan 19</string>
+    <string name="khairan_example_hour_1">14:30</string>
+    <string name="khairan_example_hour_2">17:00</string>
+    <string name="khairan_example_hour_3">13:52</string>
+    <string name="khairan_example_hour_4">10:12</string>
+    <string name="khairan_example_place">Pleiades room</string>
+    <string name="khairan_example_meeting_2">Hublot client review</string>
+    <string name="khairan_example_call">Teams, on your computer</string>
+    <string name="khairan_example_note_1">Questions for the Brindille workshop</string>
+    <string name="khairan_example_line_1">Who approves the access rights?</string>
+    <string name="khairan_example_note_2">Ideas for the restart</string>
+    <string name="khairan_example_line_2">Start with the stock.</string>
+    <string name="khairan_example_note_3">Visit of the Hublot site</string>
+    <string name="khairan_example_line_3">Reception on the 2nd floor. Ask for a badge the day before.</string>
+    <string name="khairan_example_day">Yesterday</string>
+</resources>

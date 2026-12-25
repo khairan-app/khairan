@@ -13,11 +13,60 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
+    <!-- A phone that started again has forgotten when the widgets are to be drawn. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+
     <application>
         <service
             android:name=".RecordingService"
             android:exported="false"
             android:foregroundServiceType="microphone|mediaProcessing|dataSync" />
         <receiver android:name=".ReminderReceiver" android:exported="false" />
+        <receiver android:name=".NextWidget" android:exported="false" android:label="@string/khairan_next">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/khairan_next" />
+        </receiver>
+        <receiver android:name=".TodayWidget" android:exported="false" android:label="@string/khairan_today">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/khairan_today" />
+        </receiver>
+        <receiver android:name=".ToDoWidget" android:exported="false" android:label="@string/khairan_todo">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/khairan_todo" />
+        </receiver>
+        <receiver android:name=".WriteWidget" android:exported="false" android:label="@string/khairan_write">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/khairan_write" />
+        </receiver>
+        <receiver android:name=".NotesWidget" android:exported="false" android:label="@string/khairan_notes">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/khairan_notes" />
+        </receiver>
+        <receiver android:name=".CountWidget" android:exported="false" android:label="@string/khairan_count">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/khairan_count" />
+        </receiver>
+        <receiver android:name=".WidgetReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".CalendarJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
     </application>
 </manifest>

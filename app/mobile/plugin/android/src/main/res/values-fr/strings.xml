@@ -2,4 +2,19 @@
 <resources>
     <string name="khairan_recordings">Enregistrement en cours</string>
     <string name="khairan_notices">Réunions</string>
+    <string name="khairan_next">Prochaine réunion</string>
+    <string name="khairan_next_about">Son titre, son heure et son lieu.</string>
+    <string name="khairan_today">Aujourd’hui</string>
+    <string name="khairan_today_about">Les réunions de la journée.</string>
+    <string name="khairan_todo">À faire</string>
+    <string name="khairan_todo_about">Vos actions ouvertes, à cocher sans ouvrir Khairan.</string>
+    <string name="khairan_write">Écrire une note…</string>
+    <string name="khairan_write_about">Écrivez une note, prenez une photo ou enregistrez une réunion.</string>
+    <string name="khairan_notes">Notes</string>
+    <string name="khairan_notes_about">Vos dernières notes.</string>
+    <string name="khairan_count">À faire, en un chiffre</string>
+    <string name="khairan_count_about">Le nombre de vos actions ouvertes.</string>
+    <string name="khairan_photo">Prendre une photo</string>
+    <string name="khairan_record">Enregistrer une réunion</string>
+    <string name="khairan_never">Ouvrez Khairan une fois</string>
 </resources>
