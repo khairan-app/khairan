@@ -1075,6 +1075,7 @@ impl Db {
             report,
             corrected_report,
             translations: None,
+            transcript_translations: None,
             report_versions: self.report_versions(id)?,
             refs: self.refs(id)?,
             decisions: self.decisions(id)?,

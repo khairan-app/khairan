@@ -1,4 +1,5 @@
-//! The translations of a meeting's summary (#1028) and their `translate_report` jobs.
+//! The translations of a meeting's summary (#1028), and the jobs of both translations (`translate_report`,
+//! `translate_transcript`).
 
 use super::Db;
 use super::memos::require_running;
@@ -17,7 +18,7 @@ pub(crate) struct StoredTranslation {
     pub created_at: String,
 }
 
-/// The meeting's last translation job.
+/// The meeting's last translation job of a kind (the summary's or the transcript's).
 #[derive(Debug)]
 pub(crate) struct TranslationRun {
     pub status: String,
@@ -90,14 +91,17 @@ impl Db {
     }
 
     /// Queues a translation, unless one is already pending or running for this meeting.
-    pub(crate) fn enqueue_report_translation(&self, meeting_id: &str, payload: &serde_json::Value) -> Result<()> {
+    pub(crate) fn enqueue_translation(&self, kind: JobKind, meeting_id: &str, payload: &serde_json::Value) -> Result<()> {
         let n = self.with(|c| {
             c.execute(
                 "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) SELECT ?1, ?2, ?3, 'pending', 0, ?4 \
                  WHERE NOT EXISTS (SELECT 1 FROM jobs WHERE meeting_id=?2 AND type=?1 AND status IN ('pending','running'))",
-                params![JobKind::TranslateReport, meeting_id, payload.to_string(), now_iso()],
+                params![kind, meeting_id, payload.to_string(), now_iso()],
             )
         })?;
+        if n == 0 && kind == JobKind::TranslateTranscript {
+            bail!("une traduction de cette transcription est déjà en cours");
+        }
         if n == 0 {
             bail!("une traduction de ce compte rendu est déjà en cours");
         }
@@ -106,26 +110,26 @@ impl Db {
 
     /// Cancels the meeting's pending and running translation, and sets aside a failed one, so that
     /// its failure is no longer shown; returns the running jobs, whose runs the core stops.
-    pub(crate) fn cancel_report_translation(&self, meeting_id: &str) -> Result<Vec<i64>> {
+    pub(crate) fn cancel_translation(&self, kind: JobKind, meeting_id: &str) -> Result<Vec<i64>> {
         self.try_tx(|t| {
             let running = t
                 .prepare("SELECT id FROM jobs WHERE meeting_id=?1 AND type=?2 AND status='running'")?
-                .query_map(params![meeting_id, JobKind::TranslateReport], |r| r.get(0))?
+                .query_map(params![meeting_id, kind], |r| r.get(0))?
                 .collect::<rusqlite::Result<Vec<i64>>>()?;
             t.execute(
                 "UPDATE jobs SET status='cancelled' WHERE meeting_id=?1 AND type=?2 AND status IN ('pending','running','error')",
-                params![meeting_id, JobKind::TranslateReport],
+                params![meeting_id, kind],
             )?;
             Ok(running)
         })
     }
 
-    pub(crate) fn last_translation_run(&self, meeting_id: &str) -> Result<Option<TranslationRun>> {
+    pub(crate) fn last_translation_run(&self, kind: JobKind, meeting_id: &str) -> Result<Option<TranslationRun>> {
         self.with(|c| {
             c.query_row(
                 "SELECT status, error, json_extract(payload, '$.language'), not_before, json_extract(payload, '$.quota.agent'), \
                  json_extract(payload, '$.local_wait') FROM jobs WHERE meeting_id=?1 AND type=?2 ORDER BY id DESC LIMIT 1",
-                params![meeting_id, JobKind::TranslateReport],
+                params![meeting_id, kind],
                 |r| {
                     Ok(TranslationRun {
                         status: r.get::<_, Option<String>>(0)?.unwrap_or_default(),

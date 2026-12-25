@@ -681,6 +681,8 @@ export type MeetingDetail = {
   corrected_report?: string;
   /** The summary in other languages (#1028); absent without a summary. */
   translations?: ReportTranslations;
+  /** The transcript in other languages (#1028); absent while listening and without a sentence. */
+  transcript_translations?: TranscriptTranslations;
   report_versions: ReportVersion[];
   refs: ReportRef[];
   decisions: Decision[];
@@ -717,6 +719,21 @@ export type TranslationJob = {
   quota_until?: string;
   waiting_local?: boolean;
 };
+/**
+ * The translations of a meeting's transcript (#1028), without their text (`transcript_translation`).
+ * `total`: the sentences a translation covers; `job` and `unavailable` as for the summary.
+ */
+export type TranscriptTranslations = {
+  total: number;
+  list: TranscriptTranslation[];
+  job?: TranslationJob;
+  unavailable?: string;
+};
+/** `done`: sentences translated; `agent` and `created_at`: of the last one. */
+export type TranscriptTranslation = { language: string; done: number; agent: string; created_at: string };
+export type TranslatedSentence = { segment_id: number; text: string };
+/** What a translation would send; `agent` `local`: the local AI, on this computer. */
+export type TranscriptTranslationPlan = { sentences: number; requests: number; agent: string };
 /** A point's state: covered, not covered, or not checked. */
 export type PointState = 'covered' | 'not_covered' | 'unverified';
 /** The planned meeting a point was carried over to; `started_at` is null once it is deleted. */

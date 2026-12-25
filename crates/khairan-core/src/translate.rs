@@ -38,7 +38,7 @@ const MAX_TRANSLATION_BYTES: usize = 2 * 1024 * 1024;
 const TOO_LONG: &str = "compte rendu trop long pour l'IA locale : une de ses sections dépasse ce qu'elle peut traduire";
 const CUT: &str = "compte rendu trop long pour l'IA locale : sa traduction serait coupée, rien n'est remplacé";
 const DAMAGED: &str = "la traduction a abîmé la mise en forme du compte rendu : rien n'a été remplacé, réessayez";
-const TURNED_CONFIDENTIAL: &str =
+pub(crate) const TURNED_CONFIDENTIAL: &str =
     "la réunion est devenue confidentielle pendant la traduction : redemandez-la, seule l'IA locale peut la faire";
 
 /// Who translates, and whether the run stays on the offline local AI.
@@ -50,7 +50,7 @@ pub(crate) struct Target {
 
 /// Whether the meeting or its project is confidential. A project that cannot be found counts as
 /// confidential.
-fn confidential(inner: &Inner, meeting: &Meeting) -> Result<bool> {
+pub(crate) fn confidential(inner: &Inner, meeting: &Meeting) -> Result<bool> {
     let project = match meeting.project_id {
         Some(pid) => inner.db.get_project(pid)?.is_none_or(|p| p.confidential),
         None => false,
@@ -58,7 +58,7 @@ fn confidential(inner: &Inner, meeting: &Meeting) -> Result<bool> {
     Ok(meeting.confidential || project)
 }
 
-/// Decides who translates `meeting`'s summary, or says why nobody can.
+/// Decides who translates `meeting`'s summary or transcript, or says why nobody can.
 pub(crate) fn target(inner: &Inner, meeting: &Meeting) -> Result<Target> {
     let local = Target { agent: local_model::AGENT_ID.to_string(), local_only: true };
     if confidential(inner, meeting)? {
@@ -66,7 +66,7 @@ pub(crate) fn target(inner: &Inner, meeting: &Meeting) -> Result<Target> {
             bail!("réunion confidentielle : « Compte rendu local pour les réunions confidentielles » est désactivé, aucune traduction");
         }
         if !inner.local_ready() {
-            bail!("réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour traduire son compte rendu");
+            bail!("réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour la traduire");
         }
         return Ok(local);
     }

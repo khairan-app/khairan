@@ -31,6 +31,7 @@ pub(crate) mod recording;
 pub(crate) mod tags;
 pub(crate) mod text;
 pub(crate) mod transcript;
+pub(crate) mod translation;
 pub(crate) mod url;
 pub(crate) mod version;
 pub(crate) mod zip;

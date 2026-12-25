@@ -30,7 +30,17 @@ your spoken questions by searching your code, Jira, Confluence or Datadog.
   summaries, without any tool. The original never changes: a switch shows one or the other, the
   translation is read-only and marked when the summary has changed since, and copying, PDF, Markdown
   and Word take what is on screen. A confidential meeting is translated by the local AI only (its
-  translations have not been measured yet). The transcript and subtitles are not translated.
+  translations have not been measured yet).
+- **Translate the transcript** (transcript panel, "Translate…"): the sentences of a finished meeting
+  in the same languages. A transcript is long, so a dialog first says how many sentences and requests
+  it takes and which agent gets them; it counts in your subscription. Asides are not sent, nor names,
+  speakers or times. The original never changes: a switch shows one or the other, each translated
+  sentence keeps its speaker, time and playback, and a sentence not translated yet stays in the
+  original. After a cancellation, a failure or a used-up quota, "Go on" sends only the missing ones;
+  correcting a sentence (in the original) removes its translation. Copying, text, `.srt`, `.vtt` and
+  PDF take what is on screen, with the original times. A confidential meeting is translated by the
+  local AI only, which can take a long time (not measured). Search and `khairan mcp` read the
+  original.
 - **Edit the summary by hand** (Summary section, « Edit »): your text is saved as a new version, and
   the agent's versions stay in the history; « Restore this version » makes an earlier one current
   again, as a copy. Exports, the copy for chat and mail, `.khairan` files and `khairan mcp` read the
@@ -70,7 +80,7 @@ your spoken questions by searching your code, Jira, Confluence or Datadog.
 
 **Local AI for summaries and note rewrites** (optional, supported in 1.0; the measurements are in
 [`docs/local-model.md`](../local-model.md)): a model that runs on your computer writes the
-summaries, translates them and rewrites notes on request ("Rewrite" in the note's AI menu, confidential
+summaries, translates them and transcripts, and rewrites notes on request ("Rewrite" in the note's AI menu, confidential
 notes included), offline and without a subscription. A note too long for it is refused with a message,
 never rewritten in part.
 
@@ -81,7 +91,7 @@ Khairan has tested, when this computer can run it, since a measured model is bet
 untried one. A model not tested yet is marked as such; download the one you want (nothing is
 downloaded at install time), delete it any time.
 
-It only writes and translates summaries and rewrites notes: as the default agent, questions, the
+It only writes summaries, translates them and transcripts, and rewrites notes: as the default agent, questions, the
 check against the code and tools, action checks, project status and meeting preparation are greyed
 out (choose an AI agent for "Searches and code check" and "Notes and recaps" to keep them). It runs
 after the meeting, at a lower priority than transcription.

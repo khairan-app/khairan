@@ -25,7 +25,12 @@ use serde::{Deserialize, Serialize};
 /// Jobs that wait for the quota instead of failing. A live request never waits.
 pub(crate) const fn waits_for_quota(kind: JobKind) -> bool {
     match kind {
-        JobKind::Report | JobKind::Correlate | JobKind::CheckActions | JobKind::ProjectStatus | JobKind::TranslateReport => true,
+        JobKind::Report
+        | JobKind::Correlate
+        | JobKind::CheckActions
+        | JobKind::ProjectStatus
+        | JobKind::TranslateReport
+        | JobKind::TranslateTranscript => true,
         JobKind::Request | JobKind::Diarize | JobKind::Control | JobKind::Export | JobKind::RewriteMemo | JobKind::AssistMemo => false,
     }
 }
@@ -135,7 +140,9 @@ pub(crate) async fn backup_for(inner: &Inner, job: &Job, failing: &str) -> Optio
 /// The backup agent takes jobs of this kind: the deferred ones, and only summaries for the local
 /// AI (the other jobs wait for the quota).
 pub(crate) fn backup_takes(backup: &str, kind: JobKind) -> bool {
-    waits_for_quota(kind) && (backup != crate::local_model::AGENT_ID || matches!(kind, JobKind::Report | JobKind::TranslateReport))
+    waits_for_quota(kind)
+        && (backup != crate::local_model::AGENT_ID
+            || matches!(kind, JobKind::Report | JobKind::TranslateReport | JobKind::TranslateTranscript))
 }
 
 /// Hands the job waiting for the quota to `agent`, which runs it now: the backup agent set in
@@ -265,7 +272,7 @@ pub(crate) fn defer(inner: &Inner, job: &Job, agent: &'static str, resets_at: Op
     if tries == 0 {
         let mut body = deferred_notice(inner.lang(), agent, at, resets_at.is_some_and(|r| r > now), now, &TimeZone::system());
         // The meeting page offers another agent for a summary or a correlation only.
-        if job.meeting_id.is_some() && job.kind != JobKind::TranslateReport {
+        if job.meeting_id.is_some() && !matches!(job.kind, JobKind::TranslateReport | JobKind::TranslateTranscript) {
             body.push(' ');
             body.push_str(
                 &inner.tr(
@@ -294,11 +301,18 @@ fn notify(inner: &Inner, job: &Job, notice: Notice, body: &str) {
             return;
         }
         (
-            JobKind::Report | JobKind::Correlate | JobKind::CheckActions | JobKind::ProjectStatus | JobKind::TranslateReport,
+            JobKind::Report
+            | JobKind::Correlate
+            | JobKind::CheckActions
+            | JobKind::ProjectStatus
+            | JobKind::TranslateReport
+            | JobKind::TranslateTranscript,
             Notice::HandedOver,
         ) => inner.tr("🔁 Agent de secours", "🔁 Backup agent"),
         (JobKind::Report, Notice::Waiting) => inner.tr("⏳ Compte rendu en attente de quota", "⏳ Summary waiting for quota"),
-        (JobKind::TranslateReport, Notice::Waiting) => inner.tr("⏳ Traduction en attente de quota", "⏳ Translation waiting for quota"),
+        (JobKind::TranslateReport | JobKind::TranslateTranscript, Notice::Waiting) => {
+            inner.tr("⏳ Traduction en attente de quota", "⏳ Translation waiting for quota")
+        }
         (JobKind::Correlate, Notice::Waiting) => inner.tr("⏳ Vérification du code en attente de quota", "⏳ Code check waiting for quota"),
         (JobKind::CheckActions, Notice::Waiting) => {
             inner.tr("⏳ Vérification des actions en attente de quota", "⏳ Action check waiting for quota")

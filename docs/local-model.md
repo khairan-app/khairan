@@ -1,11 +1,13 @@
 # Local AI for summaries and note rewrites: pipeline and evaluation
 
 Issue #507, #1084. The local AI (`local` agent, helper `khairan-llm`, llama.cpp) writes meeting
-summaries, translates them and rewrites notes on request (D-007, D-016, D-024,
-`docs/decisions.md`), nothing else. A translation (#1028) uses the same `rewrite` mode: a long
+summaries, translates summaries and transcripts, and rewrites notes on request (D-007, D-016, D-024,
+D-026, `docs/decisions.md`), nothing else. A translation (#1028) uses the same `rewrite` mode: a long
 summary is cut on its headings into parts of 6,000 bytes at most (`translate.rs`), each translated
-on its own; a section that does not fit is refused, never cut in the middle. The quality of the
-local AI's translations **has not been measured**. For
+on its own; a section that does not fit is refused, never cut in the middle. A transcript is sent
+by whole sentences, numbered, 6,000 bytes at most a request (`translate_transcript.rs`, fewer for a
+model with a small window), and waits between two requests while a meeting is being listened to. The
+quality of the local AI's translations **has not been measured**, nor how long a transcript takes. For
 note rewrites, `khairan-llm` runs in plain-text `rewrite` mode (no summary JSON grammar) with an
 output token cap scaled to the input length (`1.5 * input_tokens + 64`, bounded by `max_tokens`),
 and handles confidential notes as well as public notes when the `quick` tier uses `local`. The

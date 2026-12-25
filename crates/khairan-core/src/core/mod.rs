@@ -66,6 +66,8 @@ mod run_scope;
 #[cfg(test)]
 mod segment_edits_tests;
 mod session;
+mod transcript_translations;
+mod transcript_translations_tests;
 pub(crate) use session::RESUMABLE;
 mod share;
 mod share_selection;

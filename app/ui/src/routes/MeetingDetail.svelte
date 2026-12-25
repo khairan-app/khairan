@@ -677,6 +677,7 @@
         focusHeading={transcriptOpening.byPage}
         bind:expanded
         onclose={closePanel}
+        reload={load}
       />
     {/if}
   </div>

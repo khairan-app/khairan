@@ -1,6 +1,6 @@
 // Couleur et nom affiché par intervenant.
 import type { Action, Speaker } from '../types';
-import { t } from '../i18n.svelte';
+import { t as interfaceText } from '../i18n.svelte';
 
 export function speakerColor(label: string): string {
   if (label === 'Moi') return 'var(--sp-me)';
@@ -9,7 +9,8 @@ export function speakerColor(label: string): string {
   return `var(--sp-${((n - 1) % 5) + 1})`;
 }
 
-export function speakerName(label: string, speakers: Speaker[]): string {
+/** `t`: the language of the label, the interface's unless a file has its own. */
+export function speakerName(label: string, speakers: Speaker[], t: typeof interfaceText = interfaceText): string {
   const named = speakers.find((s) => s.label === label)?.display_name;
   if (named) return named;
   // Canaux par défaut : « Moi » (micro) et « Eux » (appel).

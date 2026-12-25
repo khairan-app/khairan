@@ -4,7 +4,7 @@
 import { mockNoteTemplates } from './mock-note-templates';
 import { daysAgo, mockDayNotes } from './mock-day-note';
 import { mockNoteBoxes } from './mock-note-boxes';
-import { createMockTranslations } from './mock-translations';
+import { createMockTranscriptTranslations, createMockTranslations } from './mock-translations';
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import { canCarry, plannedPoints } from './points';
 import type { Backend, Unlisten } from './api';
@@ -2132,11 +2132,13 @@ export function createMockBackend(): Backend {
   const meetingConfidential = (s: MeetingStore) => s.meeting.confidential || projectConfidential(s.meeting.project_id);
   // Translations of a summary (#1028): the original is never touched.
   const translations = createMockTranslations(() => emit('steno://meetings', null));
+  const transcriptTranslations = createMockTranscriptTranslations(() => emit('steno://meetings', null));
+  const saidOf = (s: MeetingStore) => s.segments.filter((x) => !x.private && !x.is_echo && x.text.trim());
   const summaryText = (s: MeetingStore) => correctedReport(s) ?? s.reports.at(-1)?.markdown ?? '';
   const cannotTranslate = (s: MeetingStore) => {
     if (!meetingConfidential(s) || confidentialSummary()) return null;
     return settings.privacy.confidential_local_summary
-      ? 'Réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour traduire son compte rendu.'
+      ? 'Réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour la traduire.'
       : 'Réunion confidentielle : « Compte rendu local pour les réunions confidentielles » est désactivé, aucune traduction.';
   };
   /** « Note du <date of creation> » (`export::dated_note_title`): the date as written, at its own offset. */
@@ -3666,6 +3668,9 @@ export function createMockBackend(): Backend {
         report: s.reports.at(-1) ?? null,
         ...(correctedReport(s) ? { corrected_report: correctedReport(s) } : {}),
         ...(s.reports.length ? { translations: translations.of(s.meeting.id, summaryText(s), cannotTranslate(s)) } : {}),
+        ...(s.meeting.status !== 'live' && saidOf(s).length
+          ? { transcript_translations: transcriptTranslations.of(s.meeting.id, saidOf(s), cannotTranslate(s)) }
+          : {}),
         report_versions: s.reports.map((r) => ({ version: r.version, generated_at: r.generated_at, correlated: r.correlated, edited: r.edited })),
         refs: s.refs, decisions: s.decisions, actions: s.actions.map(actionWithMeeting), drafts: s.drafts,
         ...(imports.has(s.meeting.id) ? { import: imports.get(s.meeting.id) } : {}),
@@ -4140,6 +4145,39 @@ export function createMockBackend(): Backend {
       }, 3000);
       return null;
     },
+    transcript_translation_plan: (a) => {
+      const s = find(a.meetingId as string);
+      const reason = cannotTranslate(s);
+      if (reason) throw reason;
+      const have = new Set(transcriptTranslations.done(s.meeting.id, String(a.language), saidOf(s)).map((x) => x.segment_id));
+      const missing = saidOf(s).filter((x) => !have.has(x.id));
+      if (!missing.length) throw 'La transcription est déjà traduite dans cette langue.';
+      const local = meetingConfidential(s);
+      const bytes = missing.reduce((n, x) => n + x.text.length + 6, 0);
+      return { sentences: missing.length, requests: Math.ceil(bytes / (local ? 6000 : 12000)), agent: local ? 'local' : tierAgent('summary') };
+    },
+    translate_transcript: (a) => {
+      const s = find(a.meetingId as string);
+      const reason = cannotTranslate(s);
+      if (reason) throw reason;
+      const agent = meetingConfidential(s) ? 'local' : tierAgent('summary');
+      transcriptTranslations.start(s.meeting.id, () => saidOf(s), String(a.language), agent);
+      return null;
+    },
+    transcript_translation: (a) => {
+      const s = find(a.meetingId as string);
+      const sentences = transcriptTranslations.done(s.meeting.id, String(a.language), saidOf(s));
+      if (!sentences.length) throw 'Aucune traduction dans cette langue.';
+      return sentences;
+    },
+    cancel_transcript_translation: (a) => {
+      transcriptTranslations.cancel(a.meetingId as string);
+      return null;
+    },
+    delete_transcript_translation: (a) => {
+      transcriptTranslations.remove(a.meetingId as string, String(a.language));
+      return null;
+    },
     translate_report: (a) => {
       const s = find(a.meetingId as string);
       if (!s.reports.length) throw 'Pas encore de compte rendu à traduire.';
@@ -4160,12 +4198,16 @@ export function createMockBackend(): Backend {
     },
     export_meeting: (a) => {
       const s = find(a.id as string);
-      const report = a.language
+      const transcript = a.format === 'txt' || a.format === 'srt' || a.format === 'vtt';
+      const other = new Map(
+        transcript && a.language ? transcriptTranslations.done(s.meeting.id, String(a.language), saidOf(s)).map((x) => [x.segment_id, x.text]) : [],
+      );
+      const report = a.language && !transcript
         ? translations.text(s.meeting.id, String(a.language))
         : s.reports.at(-1)?.markdown ?? `# ${s.meeting.title ?? s.meeting.id}`;
       // A Word file travels in base64; the fake one is not a real document.
       if (a.format === 'docx') return utf8Base64(report);
-      const segs = s.segments.filter((x) => !x.private && !x.is_echo);
+      const segs = s.segments.filter((x) => !x.private && !x.is_echo).map((x) => ({ ...x, text: other.get(x.id) ?? x.text }));
       const who = (l: string) => s.speakers.find((p) => p.label === l)?.display_name ?? l;
       const st = (t: number, sep: string) => {
         const ms = Math.round(Math.max(0, t) * 1000);
@@ -5458,6 +5500,7 @@ export function createMockBackend(): Backend {
     },
     delete_all_data: () => {
       translations.forget();
+      transcriptTranslations.forget();
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       meetings = [];
       trashedMeetings = [];

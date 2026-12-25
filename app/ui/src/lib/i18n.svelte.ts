@@ -56,10 +56,15 @@ function fill(s: string, vars?: Record<string, string | number>): string {
   return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s;
 }
 
+/** `fr` in `lang`, whatever the interface's: the labels of a file in another language. */
+export function tIn(lang: Lang, fr: string, vars?: Record<string, string | number>): string {
+  const s = lang === 'en' ? ((en as Record<string, string>)[fr] ?? fr) : fr;
+  return fill(s, vars);
+}
+
 /** Texte traduit (français = clé et repli). */
 export function t(fr: string, vars?: Record<string, string | number>): string {
-  const s = i18n.lang === 'en' ? ((en as Record<string, string>)[fr] ?? fr) : fr;
-  return fill(s, vars);
+  return tIn(i18n.lang, fr, vars);
 }
 
 /** A translated sentence cut on its `{markers}`: text pieces and the markers' names, in order. */

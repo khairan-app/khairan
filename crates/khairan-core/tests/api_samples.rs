@@ -534,6 +534,18 @@ fn translation_job(full: bool) -> TranslationJob {
     }
 }
 
+fn transcript_translations(full: bool) -> TranscriptTranslations {
+    TranscriptTranslations {
+        total: 640,
+        list: vec![
+            TranscriptTranslation { language: "en".into(), done: 320, agent: "claude-code".into(), created_at: AT.into() };
+            usize::from(full)
+        ],
+        job: full.then(|| translation_job(true)),
+        unavailable: full.then(|| "installez un modèle local".into()),
+    }
+}
+
 fn detail(full: bool) -> MeetingDetail {
     let list = |n: usize| if full { n } else { 0 };
     MeetingDetail {
@@ -554,6 +566,7 @@ fn detail(full: bool) -> MeetingDetail {
         }),
         corrected_report: full.then(|| "# Revue".into()),
         translations: full.then(|| translations(true)),
+        transcript_translations: full.then(|| transcript_translations(true)),
         report_versions: vec![ReportVersion { version: 1, generated_at: AT.into(), correlated: false, edited: false }; list(1)],
         refs: vec![
             ReportRef {
@@ -1435,6 +1448,10 @@ fn nested_samples() -> Value {
         "ActionCheck": checks,
         "ReportTranslations": pair(translations(true), translations(false)),
         "ReportTranslation": translations(true).list,
+        "TranscriptTranslations": pair(transcript_translations(true), transcript_translations(false)),
+        "TranscriptTranslation": transcript_translations(true).list,
+        "TranslatedSentence": [TranslatedSentence { segment_id: 12, text: "The quote arrives on Monday.".into() }],
+        "TranscriptTranslationPlan": [TranscriptTranslationPlan { sentences: 640, requests: 4, agent: "claude-code".into() }],
         "TranslationJob": pair(translation_job(true), translation_job(false)),
         "LiveCall": pair(
             CallState { active: true, app: some("teams"), app_name: some("Teams"), title: some("Point Nova") },

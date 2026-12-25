@@ -1699,3 +1699,71 @@ fn notes_of_5000_meetings_stay_fast() {
     });
     assert_eq!((found.meetings.len(), found.total), (200, 5_000));
 }
+
+/// A meeting of 8 hours (10,000 sentences) with its transcript translated (#1028): the page loads
+/// the list of translations without their text, the text is read when it is shown, and correcting a
+/// sentence or removing the meeting does not scan the translations.
+#[test]
+#[ignore]
+fn translated_transcript_of_10000_sentences() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("perf.db");
+    let core = khairan_core::core::Core::new(Db::open(&path).unwrap(), Default::default()).unwrap();
+    let meeting = Meeting {
+        id: "long".into(),
+        title: Some("Atelier Hublot".into()),
+        title_source: None,
+        started_at: "2026-03-05T09:00:00+01:00".into(),
+        ended_at: Some("2026-03-05T17:00:00+01:00".into()),
+        status: "done".into(),
+        confidential: false,
+        agent_provider: None,
+        agent_session_id: None,
+        correlation: None,
+        call_app: None,
+        project_id: None,
+    };
+    core.db().insert_meeting(&meeting).unwrap();
+    let ids: Vec<i64> = (0..10_000)
+        .map(|n| {
+            let s = NewSegment {
+                meeting_id: "long".into(),
+                ts: meeting.started_at.clone(),
+                t0: Some(f64::from(n) * 2.8),
+                t1: Some(f64::from(n) * 2.8 + 2.0),
+                channel: "system".into(),
+                speaker: "Eux-1".into(),
+                text: format!("Phrase {n} sur la recette du lot deux et le planning."),
+                private: false,
+                is_echo: false,
+            };
+            core.db().insert_segment(&s).unwrap().id
+        })
+        .collect();
+    // The rows a translation job writes, in three languages.
+    let mut sql = rusqlite::Connection::open(&path).unwrap();
+    let tx = sql.transaction().unwrap();
+    for language in ["en", "de", "es"] {
+        for id in &ids {
+            tx.execute(
+                "INSERT INTO segment_translations (segment_id, meeting_id, language, text, agent, created_at) \
+                 VALUES (?1, 'long', ?2, 'Sentence about the acceptance tests of lot two.', 'claude-code', '2026-03-05T18:00:00+01:00')",
+                rusqlite::params![id, language],
+            )
+            .unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    drop(sql);
+
+    let detail = best_of("meeting page, 10,000 sentences in 3 languages", 150, 3, || core.meeting_detail("long").unwrap().unwrap());
+    let translations = detail.transcript_translations.unwrap();
+    assert_eq!((translations.total, translations.list.len()), (10_000, 3));
+    let json = serde_json::to_vec(&translations).unwrap().len();
+    assert!(json < 1_000, "the list holds no text: {json} bytes");
+    let text = best_of("one translation read, 10,000 sentences", 100, 3, || core.transcript_translation("long", "en").unwrap());
+    assert_eq!(text.len(), 10_000);
+    let plan = best_of("translation plan, 10,000 sentences", 200, 3, || core.transcript_translation_plan("long", "fr").unwrap());
+    assert_eq!(plan.sentences, 10_000);
+    timed("a sentence of a translated meeting corrected", 50, || core.edit_segment(ids[5000], Some("Phrase corrigée.")).unwrap());
+}

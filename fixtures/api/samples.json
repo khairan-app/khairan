@@ -2379,6 +2379,25 @@
       "tags": [
         "à relire"
       ],
+      "transcript_translations": {
+        "job": {
+          "error": "jeton expiré",
+          "language": "de",
+          "quota_agent": "Claude Code",
+          "quota_until": "2026-03-02T09:00:00+01:00",
+          "waiting_local": true
+        },
+        "list": [
+          {
+            "agent": "claude-code",
+            "created_at": "2026-03-02T09:00:00+01:00",
+            "done": 320,
+            "language": "en"
+          }
+        ],
+        "total": 640,
+        "unavailable": "installez un modèle local"
+      },
       "translations": {
         "job": {
           "error": "jeton expiré",
@@ -5348,6 +5367,52 @@
       "started_at": null,
       "timed": false,
       "title": "point"
+    }
+  ],
+  "TranscriptTranslation": [
+    {
+      "agent": "claude-code",
+      "created_at": "2026-03-02T09:00:00+01:00",
+      "done": 320,
+      "language": "en"
+    }
+  ],
+  "TranscriptTranslationPlan": [
+    {
+      "agent": "claude-code",
+      "requests": 4,
+      "sentences": 640
+    }
+  ],
+  "TranscriptTranslations": [
+    {
+      "job": {
+        "error": "jeton expiré",
+        "language": "de",
+        "quota_agent": "Claude Code",
+        "quota_until": "2026-03-02T09:00:00+01:00",
+        "waiting_local": true
+      },
+      "list": [
+        {
+          "agent": "claude-code",
+          "created_at": "2026-03-02T09:00:00+01:00",
+          "done": 320,
+          "language": "en"
+        }
+      ],
+      "total": 640,
+      "unavailable": "installez un modèle local"
+    },
+    {
+      "list": [],
+      "total": 640
+    }
+  ],
+  "TranslatedSentence": [
+    {
+      "segment_id": 12,
+      "text": "The quote arrives on Monday."
     }
   ],
   "TranslationJob": [

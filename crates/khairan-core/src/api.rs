@@ -157,6 +157,11 @@ pub const COMMANDS: &[&str] = &[
     "export_meeting",
     "export_meeting_file",
     "translate_report",
+    "transcript_translation_plan",
+    "translate_transcript",
+    "cancel_transcript_translation",
+    "transcript_translation",
+    "delete_transcript_translation",
     "report_translation",
     "cancel_report_translation",
     "delete_report_translation",
@@ -909,6 +914,11 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(core.export_meeting_in(&a.s("id")?, format.as_deref().unwrap_or("markdown"), language.as_deref()).map_err(e)?)
         }
         "translate_report" => ok(core.translate_report(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "transcript_translation_plan" => ok(core.transcript_translation_plan(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "translate_transcript" => ok(core.translate_transcript(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "cancel_transcript_translation" => ok(core.cancel_transcript_translation(&a.s("meetingId")?).map_err(e)?),
+        "transcript_translation" => ok(core.transcript_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
+        "delete_transcript_translation" => ok(core.delete_transcript_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
         "report_translation" => ok(core.report_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
         "cancel_report_translation" => ok(core.cancel_report_translation(&a.s("meetingId")?).map_err(e)?),
         "delete_report_translation" => ok(core.delete_report_translation(&a.s("meetingId")?, &a.s("language")?).map_err(e)?),
