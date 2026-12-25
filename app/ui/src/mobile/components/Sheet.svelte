@@ -5,6 +5,7 @@
   import { fade } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { t } from '../../lib/i18n.svelte';
+  import { keepFocus } from '../focus';
   import { openLayer, shownLayers } from '../nav.svelte';
   import Ico from './Ico.svelte';
 
@@ -38,7 +39,7 @@
   }
 
   onMount(() => {
-    const before = document.activeElement;
+    const back = keepFocus();
     const off = openLayer(() => untrack(() => onclose()));
     depth = shownLayers.count;
     void tick().then(() => {
@@ -47,9 +48,7 @@
     return () => {
       off();
       // Once what is below can be reached again, and unless another sheet has come instead.
-      void tick().then(() => {
-        if (before instanceof HTMLElement && before.isConnected && !before.closest('[inert]')) before.focus({ preventScroll: true });
-      });
+      void tick().then(() => back((was) => !was.closest('[inert]')));
     };
   });
 

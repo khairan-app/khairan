@@ -8,6 +8,7 @@
   import type { Meeting, Note } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
   import { fit } from '../fit';
+  import { keepFocus } from '../focus';
   import { meetingTitle } from '../meetingActions';
   import { openLayer, shownLayers } from '../nav.svelte';
   import { second } from '../numbers';
@@ -61,13 +62,13 @@
     if (d && my === seq) notes = d.notes;
   }
   onMount(() => {
-    const before = document.activeElement;
+    const back = keepFocus();
     const off = openLayer(() => (rec.open = false));
     void readNotes();
     const offs = [off, onEvent('steno://notes', (e) => void (e.meeting_id === m.id && readNotes()))];
     return () => {
       offs.forEach((o) => o());
-      if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+      back();
     };
   });
 

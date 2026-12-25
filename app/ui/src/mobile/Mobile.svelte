@@ -23,6 +23,7 @@
   import TagsSheet from './components/TagsSheet.svelte';
   import Toasts from './components/Toasts.svelte';
   import PullSpin from './components/PullSpin.svelte';
+  import { keepFocus } from './focus';
   import { edgeBack } from './gestures';
   import { hideInSwitcher, lightClock, onSystemBack, setAppearance, tellLanguage } from './native';
   import { back, isWhole, nav, shownLayers, startNavigation, TABS, topEntry, type Tab } from './nav.svelte';
@@ -133,13 +134,13 @@
   }
   /** The reader is told where it is: the focus goes to the page, and back to what opened it. */
   function arrive(node: HTMLElement) {
-    const before = document.activeElement;
+    const giveBack = keepFocus();
     queueMicrotask(() => {
       if (!node.contains(document.activeElement)) node.focus({ preventScroll: true });
     });
     return {
       destroy() {
-        if (before instanceof HTMLElement && before.isConnected && !shownLayers.count) before.focus({ preventScroll: true });
+        giveBack(() => !shownLayers.count);
       },
     };
   }
@@ -200,7 +201,7 @@
 {#if sheets.tags}<TagsSheet {...sheets.tags} />{/if}
 {#if sheets.folders}<FoldersSheet />{/if}
 {#if rec.open && rec.meeting}<RecordingCover meeting={rec.meeting} />{/if}
-{#if sheets.record}<RecordSheet {...sheets.record} />{/if}
+{#if sheets.record}{#key sheets.record}<RecordSheet {...sheets.record} />{/key}{/if}
 <Dialogs />
 
 <style>
