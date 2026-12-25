@@ -40,6 +40,8 @@ pub(super) struct Online {
     pub last_at: Option<(Instant, String)>,
     /// How far what the others wrote is read, while some is.
     pub reading: Option<Reading>,
+    /// The user asked while a pass was under way: what that pass leaves alone is not left alone after it.
+    is_asked: bool,
     code: Option<Offered>,
     /// The codes that are over: what is left of them there is to go.
     over: Vec<Secret>,
@@ -82,6 +84,7 @@ impl Online {
             trouble: None,
             last_at: None,
             reading: None,
+            is_asked: false,
             code: None,
             over: Vec::new(),
         }
@@ -90,7 +93,9 @@ impl Online {
     /// It is used now, whatever failed before.
     pub(super) fn at_once(&mut self, now: Instant) {
         // What kept it from being used may be gone: another copy of the data, a file that did not open.
-        if self.trouble.is_some() {
+        if self.passes.under_way().is_some() {
+            self.is_asked = true;
+        } else if self.trouble.is_some() {
             self.space = None;
         }
         self.passes.at_once(now);
@@ -299,8 +304,9 @@ impl Service {
             let Some(mut now) = self.current(&work.engine) else { return };
             let Now { online: Some(online), code, .. } = &mut *now else { return };
             let t = Instant::now();
+            let is_asked = std::mem::take(&mut online.is_asked) && trouble.is_some();
             // Opened again once it is back.
-            online.space = work.space.filter(|_| went != Went::Missing);
+            online.space = work.space.filter(|_| went != Went::Missing && !is_asked);
             if let Some(there) = work.there {
                 online.there = there;
             }
