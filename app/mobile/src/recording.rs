@@ -148,12 +148,28 @@ mod tests {
             assert_eq!((code[0], *code.last().unwrap()), ("#if targetEnvironment(simulator)", "#endif"));
             assert_eq!(swift.matches("#endif").count(), 1);
         }
-        for built in
-            ["plugin/ios/Sources", "plugin/android/src/main", "plugin/android/src/release", "watch/wear/src/main", "watch/wear/src/release"]
-        {
-            for file in files(&app.join(built)) {
+        let wrist = std::fs::read_to_string(app.join("watch/apple/Wrist/MadeUp.swift")).unwrap();
+        assert!(wrist.starts_with("#if targetEnvironment(simulator) || os(macOS)\n") && wrist.ends_with("\n#endif\n"));
+        assert_eq!(wrist.matches("#endif").count(), 1);
+        // Where the watch chooses between them.
+        let parts = std::fs::read_to_string(app.join("watch/apple/App/Parts.swift")).unwrap();
+        let chosen = parts.split_once("#if targetEnvironment(simulator)").and_then(|(_, rest)| rest.split_once("#else")).unwrap();
+        assert!(chosen.0.contains("made-up") && parts.matches("made-up").count() == 1 && !chosen.1.contains("MadeUp"));
+        for built in [
+            "plugin/ios/Sources",
+            "plugin/android/src/main",
+            "plugin/android/src/release",
+            "watch/wear/src/main",
+            "watch/wear/src/release",
+            "watch/apple/Wrist",
+            "watch/apple/App",
+            "watch/apple/Widgets",
+        ] {
+            for file in files(&app.join(built)).into_iter().filter(|f| f.extension().is_none_or(|kind| kind != "png")) {
                 let text = std::fs::read_to_string(&file).unwrap();
-                assert!(made_up.iter().any(|name| file.ends_with(name)) || !text.contains("made-up"), "{}", file.display());
+                let known =
+                    file.ends_with("MadeUp.swift") || file.ends_with("Parts.swift") || made_up.iter().any(|name| file.ends_with(name));
+                assert!(known || !text.contains("made-up"), "{}", file.display());
             }
         }
         assert!(
