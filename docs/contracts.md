@@ -4603,13 +4603,15 @@ It is emptied when the recording ends and nothing else comes in the day, and whe
 ### What is said
 
 JSON, version 1 (`v`), one question and one answer. The watch asks; a question may come twice, or late. `app` is the version of the
-app that speaks: the two may differ, and a field that is not known is left alone. What is not understood has no answer.
+app that speaks: the two may differ, and a field that is not known is left alone. What the phone does not know is answered
+`{ v, app, unknown: true }`; what cannot be read has no answer.
 
 | `ask` | With | Answer |
 |---|---|---|
 | `hello` | none | `state`: what the watch shows |
 | `head` | `head`: where a recording is | `told`: what the phone has of it |
 | `do` | `id`, `do` and what it needs | `done`, and `state` when the app is open |
+| another one | | `unknown` |
 
 `state`, also sent by the phone when it changes: `rev` (milliseconds; an older one is left alone), `lang`, `mic` (the watch may use its own
 microphone), `warn` (« Prévenez les personnes présentes »), `live` (the phone's own recording: `title`, `secret`, `paused`, `aside`,
@@ -4631,6 +4633,21 @@ one; `skip`, samples to leave out at the beginning; `samples`, null while it goe
 
 `told`: `id`, `have` (the pieces on the phone's disk), `all` (nothing is missing: the watch forgets the recording), `secret` (the
 meeting is confidential: the watch keeps its time and nothing else), `full` (no room left on the phone).
+
+### Between versions
+
+The two apps are updated apart, on Android always, on Apple's side for a while after each update. Each reads what any other version
+from 2.0.0 on says, both ways.
+
+- Neither `v`, nor what a member is called, nor what it may be ever changes. What is new takes a member, an `ask` or a `do` of its own.
+  A member that came later may be missing; a word may be one that is not known (`why`, `interrupted`, `lang`, `calendar`): it is shown as
+  the nearest thing, or left alone.
+- What the phone does not know (an `ask`, a `do`, a `kind` of recording, another `v`) is answered `unknown`: the watch no longer says that
+  ask, keeps that sound until the phone is updated, and goes on with the rest. So a later watch that offers something new looks first
+  in `state` for the member that came with it, and otherwise asks the user to update Khairan on the phone.
+- `fixtures/wrist/said.json` has an example of all that the two apps of this version say, and of what the watch keeps of a recording. The one
+  of each released version is kept with its data folder (`fixtures/data-folders/<tag>/wrist.json`) and never written again. The tests of
+  the phone (`app/mobile/src/wrist.rs`) and of both watches (`WatchTest.kt`, `WatchTests.swift`) read them all.
 
 ### The sound
 

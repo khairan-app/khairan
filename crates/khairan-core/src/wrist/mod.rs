@@ -47,6 +47,7 @@ pub struct Told {
 
 /// What the phone knows of a recording and the watch does not.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 struct Known {
     /// Chosen before the meeting is made: an app stopped in between does not make two.
     meeting: Option<String>,

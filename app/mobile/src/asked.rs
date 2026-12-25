@@ -9,8 +9,8 @@ use khairan_core::outside::meeting_title;
 /// The title and the line of the notification of a summary that has come, with so many actions.
 pub(crate) fn ready(lang: &str, meeting: &Meeting, actions: usize) -> (String, String) {
     let body = match actions {
-        0 => tr(lang, "Le compte rendu est prêt", "The summary is ready").into(),
-        1 => tr(lang, "Le compte rendu est prêt : 1 action", "The summary is ready: 1 action").into(),
+        0 => tr(lang, "Le compte rendu est prêt", "The summary is ready"),
+        1 => tr(lang, "Le compte rendu est prêt : 1 action", "The summary is ready: 1 action"),
         n => tr(lang, "Le compte rendu est prêt : {n} actions", "The summary is ready: {n} actions").replace("{n}", &n.to_string()),
     };
     (meeting_title(meeting, lang), body)

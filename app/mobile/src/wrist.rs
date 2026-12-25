@@ -248,9 +248,12 @@ fn reply(with: Value) -> Value {
     all
 }
 
-/// Answers what the watch said. `None`: not understood, the watch keeps what it has.
+/// Answers what the watch said. What this version does not know, from a later watch, is answered so: the watch leaves it aside and
+/// goes on with the rest. `None`: nothing was read, or there is nothing to say yet, and the watch asks again.
 pub(crate) fn answer(folder: &Path, text: &[u8], app: Option<&dyn Open>) -> Option<Value> {
-    let message: Message = serde_json::from_slice(text).ok().filter(|m: &Message| m.v == VERSION)?;
+    let unknown = || Some(reply(json!({ "unknown": true })));
+    let said: Value = serde_json::from_slice(text).ok().filter(Value::is_object)?;
+    let Some(message) = Message::deserialize(&said).ok().filter(|m| m.v == VERSION) else { return unknown() };
     let inbox = Inbox::new(folder.into());
     match message.ask.as_str() {
         "hello" => {
@@ -261,18 +264,20 @@ pub(crate) fn answer(folder: &Path, text: &[u8], app: Option<&dyn Open>) -> Opti
             Some(reply(json!({ "state": state })))
         }
         "do" => {
-            let act = serde_json::from_slice(text).inspect_err(|e| tracing::warn!("a watch asks for something unknown: {e}")).ok()?;
+            let act = Act::deserialize(&said).inspect_err(|e| tracing::warn!("a watch asks for something unknown: {e}"));
+            let Ok(act) = act else { return unknown() };
             let done = !message.id.is_empty() && does(folder, &message.id, &act, app);
             Some(reply(json!({ "done": done, "state": app.map(Open::state) })))
         }
         "head" => {
-            let told = inbox.head(message.head.to_string().as_bytes()).inspect_err(|e| tracing::warn!("a watch says {e:?}")).ok()?;
+            let told = inbox.head(message.head.to_string().as_bytes()).inspect_err(|e| tracing::warn!("a watch says {e:?}"));
+            let Ok(told) = told else { return unknown() };
             if let Some(app) = app {
                 app.came();
             }
             Some(reply(json!({ "told": told })))
         }
-        _ => None,
+        _ => unknown(),
     }
 }
 
@@ -825,11 +830,114 @@ mod tests {
         assert_eq!(ask(dir.path(), &hello, None).unwrap()["state"]["lang"], "en");
     }
 
+    /// It leaves that aside, and goes on with the rest.
     #[test]
-    fn what_a_later_watch_says_is_left_alone() {
+    fn a_later_watch_is_told_what_this_phone_does_not_know() {
         let dir = tempfile::tempdir().unwrap();
-        for unknown in [json!({ "v": 2, "ask": "hello" }), json!({ "v": 1, "ask": "sing" }), json!({ "v": 1, "ask": "head" }), json!([])] {
-            assert_eq!(ask(dir.path(), &unknown, Some(&Told::default())), None);
+        let app = Told::default();
+        let mut sung = head(1, false);
+        sung["head"]["kind"] = "song".into();
+        for unknown in [
+            json!({ "v": 2, "ask": "hello" }),
+            json!({ "v": 1, "ask": "sing" }),
+            json!({ "v": 1, "ask": "head" }),
+            sung,
+            wants("a", "sing", &json!({})),
+            wants("a", "aside", &json!({})),
+        ] {
+            assert_eq!(ask(dir.path(), &unknown, Some(&app)).unwrap()["unknown"], true, "{unknown}");
+        }
+        assert_eq!((app.0.get(), app.1.borrow().len()), (0, 0));
+        // Nothing was read.
+        assert_eq!(ask(dir.path(), &json!([]), Some(&app)), None);
+        assert_eq!(answer(dir.path(), b"{", Some(&app)), None);
+    }
+
+    /// What the two apps say to each other, in this version, then in each released one: theirs is never written again
+    /// (`docs/contracts.md` §12, Between versions).
+    fn examples() -> Vec<(String, Value)> {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures");
+        let released = std::fs::read_dir(fixtures.join("data-folders")).unwrap().map(|d| d.unwrap().path().join("wrist.json"));
+        let all = [fixtures.join("wrist/said.json")].into_iter().chain(released.filter(|f| f.exists()));
+        all.map(|f| (f.display().to_string(), serde_json::from_slice(&std::fs::read(f).unwrap()).unwrap())).collect()
+    }
+
+    #[test]
+    fn what_each_version_of_the_watch_says_is_understood() {
+        let names = Act::deserialize(&json!({ "do": "" })).unwrap_err().to_string();
+        let known: Vec<&str> = names.split('`').skip(3).step_by(2).collect();
+        for (n, (from, said)) in examples().into_iter().enumerate() {
+            let dir = tempfile::tempdir().unwrap();
+            let app = Told::default();
+            let said_of =
+                |name: &str| said["watch"].as_object().unwrap().values().filter(|s| s["ask"] == name).cloned().collect::<Vec<_>>();
+            for said in ["hello", "do", "head"].map(said_of).concat() {
+                let answer = ask(dir.path(), &said, Some(&app)).unwrap();
+                assert_eq!(answer.get("unknown"), None, "{from}: {said}");
+            }
+            assert_eq!(app.1.borrow().len(), said_of("do").len(), "{from}: each was done");
+            assert_eq!(app.0.get() as usize, said_of("head").len(), "{from}");
+            assert!(khairan_core::wrist::Piece::deserialize(&said["piece"]).is_ok(), "{from}");
+            let not_there: Vec<_> = known.iter().filter(|name| !said_of("do").iter().any(|s| s["do"] == **name)).collect();
+            assert!(n > 0 || not_there.is_empty(), "no example of {not_there:?} in {from}");
+        }
+    }
+
+    /// Where `new` does not say what `old` does, in the same words: a member that is gone, or is something else. Nothing at all is
+    /// always an answer.
+    fn gone(at: &str, old: &Value, new: &Value) -> Vec<String> {
+        let kind = |v: &Value| (v.is_boolean(), v.is_i64(), v.is_f64(), v.is_string(), v.is_array(), v.is_object());
+        match (old, new) {
+            (Value::Null, _) | (_, Value::Null) => vec![],
+            (Value::Object(old), Value::Object(new)) => {
+                let each = |(name, old): (&String, &Value)| {
+                    let at = format!("{at}.{name}");
+                    new.get(name).map_or_else(|| vec![at.clone()], |new| gone(&at, old, new))
+                };
+                old.iter().flat_map(each).collect()
+            }
+            (Value::Array(old), Value::Array(new)) => old.first().zip(new.first()).map_or(vec![], |(old, new)| gone(at, old, new)),
+            _ if kind(old) == kind(new) => vec![],
+            _ => vec![at.to_string()],
+        }
+    }
+
+    #[test]
+    fn each_version_of_the_watch_is_told_what_it_reads() {
+        let now = 1_798_203_900;
+        let mut seen = crate::testing::phone().for_wrist(jiff::Timestamp::from_second(now).unwrap(), true, true).unwrap();
+        let action = khairan_core::outside::ToDo { id: 4, text: "Prévenir le support".into(), due: Some("2026-12-26".into()) };
+        let call = Some("Teams".to_string());
+        let (title, place) = ("Point Cygne".to_string(), Some("Salle Pléiade".to_string()));
+        seen.meetings =
+            Some(vec![khairan_core::outside::Coming { key: "event:cygne".into(), start: now, end: now + 60, title, place, call }]);
+        seen.actions = Some(vec![action.clone()]);
+        let (title, project) = ("Atelier Brindille".to_string(), Some("Brindille".to_string()));
+        seen.report =
+            Some(khairan_core::outside::LastReport { title, minutes: 42, project, brief: "Deux écrans.".into(), actions: vec![action] });
+        let interrupted = Some(khairan_core::events::Interruption { reason: "call".into(), at_s: 60.0 });
+        let s = LiveState { interrupted, ..recording("paused", 60.0, false) };
+        let mut all = state(&seen, Choice::default(), &s, "fr", true, &[ID.into()], now);
+        all["rev"] = json!(7);
+        let dir = tempfile::tempdir().unwrap();
+        let app = Told::default();
+        ask(dir.path(), &head(1, false), Some(&app)).unwrap();
+        send(dir.path(), 0, b"abc", Some(&app)).unwrap();
+        let answers = [
+            ("state", reply(json!({ "state": all }))),
+            ("done", ask(dir.path(), &wants("a", "pause", &json!({})), None).unwrap()),
+            ("told", ask(dir.path(), &head(2, false), Some(&app)).unwrap()),
+            ("unknown", ask(dir.path(), &wants("b", "sing", &json!({})), Some(&app)).unwrap()),
+        ];
+        for (n, (from, said)) in examples().into_iter().enumerate() {
+            for (what, now) in &answers {
+                assert_eq!(gone(what, &said["phone"][what], now), [""; 0], "{from}");
+                // The example of this version has all that it says.
+                assert!(n > 0 || gone(what, now, &said["phone"][what]).is_empty(), "{from}: {:?}", gone(what, now, &said["phone"][what]));
+            }
+            let face = face(&all, now - 1);
+            assert_eq!(gone("face", &said["face"], &face), [""; 0], "{from}");
+            assert!(n > 0 || gone("face", &face, &said["face"]).is_empty(), "{from}");
         }
     }
 
@@ -855,8 +963,7 @@ mod tests {
         ask(dir.path(), &wants("c", "start", &json!({ "key": "meeting:cygne" })), Some(&app)).unwrap();
         ask(dir.path(), &wants("d", "start", &json!({ "key": null })), Some(&app)).unwrap();
         assert_eq!(app.1.borrow()[2..], [Act::Start { key: Some("meeting:cygne".into()) }, Act::Start { key: None }]);
-        // Of a later watch, or without what tells it from another.
-        assert_eq!(ask(dir.path(), &wants("e", "sing", &json!({})), Some(&app)), None);
+        // Without what tells it from another.
         assert_eq!(ask(dir.path(), &wants("", "pause", &json!({})), Some(&app)).unwrap()["done"], false);
         assert_eq!(app.1.borrow().len(), 4);
     }

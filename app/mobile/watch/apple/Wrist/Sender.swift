@@ -19,6 +19,8 @@ struct Answer: Decodable, Sendable {
   var told: Told?
   var done: Bool?
   var state: State?
+  /// The app of the phone is older, and does not know what it was told.
+  var unknown: Bool?
 }
 
 /// Sends what the phone does not have, in order, as long as it is near. One at a time.
@@ -85,7 +87,8 @@ actor Sender {
     }
   }
 
-  /// Asks the phone to do something. The same ask may be sent again: the phone knows it by its id. `nil`: no answer.
+  /// Asks the phone to do something. The same ask may be sent again: the phone knows it by its id. `nil`: no answer. One that the
+  /// phone does not know has an answer too: it is not said for ever.
   func does(_ ask: Ask) async -> Answer? { await said("do", ask) }
 
   func hello() async -> Answer? { await said("hello", [String: String]()) }
@@ -102,9 +105,12 @@ actor Sender {
     return answer
   }
 
-  /// Says where the recording is, and takes in what the phone has of it.
+  /// Says where the recording is, and takes in what the phone has of it. `nil`: no answer.
   private func say(_ id: String) async -> Told? {
-    guard let head = store.recording(id)?.head, let told = await said("head", ["head": head])?.told, told.id == id else { return nil }
+    guard let head = store.recording(id)?.head, let answer = await said("head", ["head": head]) else { return nil }
+    // It stays here, and the rest goes on.
+    if answer.unknown == true { return Told(id: id, have: [], all: false, secret: false, full: true) }
+    guard let told = answer.told, told.id == id else { return nil }
     try? store.told(told)
     return told
   }

@@ -31,6 +31,8 @@ private final class Desk: Link, @unchecked Sendable {
   var asked: [[String: Any]] = []
   var state: State?
   var deaf = 0
+  /// Its app is older: this is new to it.
+  var unknown: ([String: Any]) -> Bool = { _ in false }
 
   func ask(_ text: Data) throws -> Data {
     let ask = try JSONSerialization.jsonObject(with: text) as! [String: Any]
@@ -39,6 +41,7 @@ private final class Desk: Link, @unchecked Sendable {
       throw SoundError.encoder
     }
     asked.append(ask)
+    if unknown(ask) { return try JSONSerialization.data(withJSONObject: ["v": 1, "app": "2.0.0", "unknown": true]) }
     var reply: [String: Any] = ["v": 1, "app": "9.0.0", "done": true]
     if let state { reply["state"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) }
     if let head = ask["head"] as? [String: Any] {
@@ -269,6 +272,119 @@ private func until(_ what: () -> Bool) async throws {
   desk.near = true
   await wrist.pass()
   #expect(desk.done.map { $0["action"] as? Int } == [5, 4] && desk.done.map { $0["done"] as? Bool } == [true, false])
+}
+
+@Test func whatAnOlderPhoneDoesNotKnowKeepsNothingElseBack() async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  desk.near = false
+  _ = wrist.startNote()
+  scene.ear.seconds(1)
+  wrist.stopNote()
+  _ = wrist.start(nil, untitled: "Réunion")
+  scene.ear.seconds(1)
+  _ = await wrist.stop(try #require(wrist.run))
+  wrist.asks.add(Ask(what: "sing"))
+  wrist.tick(ToDo(id: 4, text: "Prévenir le support"), true)
+  desk.near = true
+  let kind = { (ask: [String: Any]) in (ask["head"] as? [String: Any])?["kind"] as? String }
+  desk.unknown = { $0["do"] as? String == "sing" || kind($0) == "note" }
+  await wrist.pass()
+  #expect(desk.did == ["sing", "tick"])
+  #expect(wrist.asks.first == nil, "not said for ever")
+  #expect(wrist.store.recordings.map(\.head.kind).sorted() == ["meeting", "note"], "the sound stays until its app is updated")
+  #expect(desk.asked.count { kind($0) == "meeting" } == 1)
+}
+
+/// What the two apps say to each other, in this version, then in each released one: theirs is never written again
+/// (`docs/contracts.md` §12, Between versions).
+private func examples() throws -> [[String: Any]] {
+  let fixtures = URL(filePath: #filePath).appending(path: "../../../../../../fixtures").standardized
+  let released = try FileManager.default.contentsOfDirectory(at: fixtures.appending(path: "data-folders"), includingPropertiesForKeys: nil)
+    .map { $0.appending(path: "wrist.json") }.filter { FileManager.default.fileExists(atPath: $0.path) }
+  return try ([fixtures.appending(path: "wrist/said.json")] + released).map { try JSONSerialization.jsonObject(with: Data(contentsOf: $0)) as! [String: Any] }
+}
+
+private func decoded<T: Decodable>(_ of: Any?) throws -> T {
+  try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: try #require(of)))
+}
+
+/// What it is made of, with a word for each kind of value; what is not there and nothing are the same.
+private func made(_ of: Any) -> String {
+  switch of {
+  case let of as [String: Any]:
+    return "{" + of.filter { !($0.value is NSNull) }.sorted { $0.key < $1.key }.map { "\($0.key): \(made($0.value))" }.joined(separator: ", ") + "}"
+  case let of as [Any]: return "[" + (of.first.map(made) ?? "") + "]"
+  case is String: return "text"
+  case let of as NSNumber: return CFGetTypeID(of) == CFBooleanGetTypeID() ? "yes or no" : "number"
+  default: return "nothing"
+  }
+}
+
+@Test func whatIsSaidIsWhatEachVersionOfThePhoneReads() async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  desk.state = State(rev: 5, live: live())
+  await wrist.pass()
+  let run = try #require(wrist.run)
+  _ = wrist.mark(run)
+  _ = await wrist.pause(run)
+  _ = await wrist.resume(run)
+  _ = await wrist.aside(run, true)
+  _ = await wrist.stop(run)
+  wrist.tick(ToDo(id: 4, text: "Prévenir le support"), true)
+  _ = await wrist.startOnPhone("meeting:cygne")
+  _ = await wrist.startOnPhone(nil)
+  await wrist.forgetStart()
+  await wrist.pass()
+  let watch = try #require(examples()[0]["watch"] as? [String: [String: Any]])
+  let expected = watch.values.filter { $0["ask"] as? String != "head" }
+  let words = { (of: [String: Any]) in "\(of["ask"] ?? "") \(of["do"] ?? "")" }
+  for one in expected { #expect(desk.asked.contains { words($0) == words(one) && made($0) == made(one) }, "\(one)") }
+  #expect(Set(expected.map(words)) == Set(desk.asked.map(words)), "nothing else is")
+  for name in ["head", "note"] {
+    let head = try #require(watch[name]?["head"] as? [String: Any])
+    let read: Head = try decoded(head)
+    let said = try JSONSerialization.jsonObject(with: JSONEncoder().encode(read)) as! [String: Any]
+    #expect(NSDictionary(dictionary: said) == NSDictionary(dictionary: head.filter { !($0.value is NSNull) }.merging(["stretches": said["stretches"]!]) { $1 }))
+    #expect(read.stretches == (try decoded(head["stretches"]) as [Stretch]) && read.stretches.count == (head["stretches"] as! [Any]).count)
+  }
+}
+
+@Test func whatEachVersionOfThePhoneAnswersIsRead() throws {
+  for said in try examples() {
+    let phone = try #require(said["phone"] as? [String: Any])
+    func answer(_ name: String) throws -> Answer { try decoded(phone[name]) }
+    let id = "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5"
+    let whole = State(
+      rev: 1_798_203_900_000, lang: "fr", mic: true, warn: true,
+      live: Live(title: "Point Hublot", secret: false, paused: true, interrupted: "call", recorded: 60, since: 1_798_203_840, aside: true),
+      meetings: [Coming(key: "event:cygne", start: 1_798_207_200, end: 1_798_210_800, title: "Point Cygne", place: "Salle Pléiade", call: "Teams")],
+      until: 1_798_808_700, actions: [ToDo(id: 4, text: "Prévenir le support", due: "2026-12-26")], open: 3,
+      report: Report(title: "Atelier Brindille", minutes: 42, project: "Brindille", brief: "Deux écrans de moins.", actions: [ToDo(id: 5, text: "Relire la page", due: "vendredi")]),
+      secret: [id])
+    #expect(try answer("state").state == whole)
+    let nothing = State(rev: 1_798_203_900_001, lang: "en", mic: false, warn: false, live: nil, meetings: nil, until: 1_798_808_700, actions: nil, open: 0, report: nil, secret: [])
+    #expect(try answer("nothing").state == nothing)
+    #expect(try answer("told").told == Told(id: id, have: [0, 2], all: false, secret: false, full: false))
+    #expect(try answer("done").done == true && answer("unknown").unknown == true)
+    let face = Face(rev: 1_798_203_900_000, live: .init(paused: false, recorded: 60, since: 1_798_203_840), next: .init(start: 1_798_207_200, end: 1_798_210_800, title: "Point Cygne"))
+    #expect(try decoded(said["face"]) == face)
+  }
+}
+
+@Test func whatEachVersionOfTheWatchKeptIsStillThere() throws {
+  for said in try examples() {
+    let head = try #require(((said["watch"] as? [String: Any])?["note"] as? [String: Any])?["head"])
+    let expected: Head = try decoded(head)
+    let folder = FileManager.default.temporaryDirectory.appending(path: "kept-\(UUID().uuidString)")
+    let at = folder.appending(path: expected.id)
+    try FileManager.default.createDirectory(at: at, withIntermediateDirectories: true)
+    try JSONSerialization.data(withJSONObject: head).write(to: at.appending(path: "head.json"))
+    try JSONSerialization.data(withJSONObject: try #require(said["kept"])).write(to: at.appending(path: "own.json"))
+    let own = Own(title: "Point Cygne", place: "Salle Pléiade", secret: false, paused: "call")
+    #expect(Store(folder: folder).recordings == [Kept(head: expected, own: own)])
+  }
 }
 
 @Test func aStateThatComesLateSaysNothingAndASecretTitleGoesAtOnce() throws {

@@ -70,7 +70,8 @@ class Sender(private val store: Store, private val asks: Asks, private val link:
         }
     }
 
-    /** Asks the phone to do something. The same ask may be sent again: the phone knows it by its id. `null`: no answer. */
+    /** Asks the phone to do something. The same ask may be sent again: the phone knows it by its id. `null`: no answer. One that the
+     * phone does not know has an answer too: it is not said for ever. */
     fun does(ask: JSONObject): JSONObject? = said(JSONObject(ask.toString()).put("ask", "do"))
 
     fun hello(): Boolean = said(JSONObject().put("ask", "hello")) != null
@@ -81,10 +82,12 @@ class Sender(private val store: Store, private val asks: Asks, private val link:
         return runCatching { JSONObject(reply) }.getOrNull()?.takeIf { it.optInt("v") == 1 }?.also(answered)
     }
 
-    /** Says where the recording is, and takes in what the phone has of it. */
+    /** Says where the recording is, and takes in what the phone has of it. `null`: no answer. */
     private fun say(id: String): Told? {
         val head = store.recording(id)?.head ?: return null
         val reply = said(JSONObject().put("ask", "head").put("head", head.json())) ?: return null
+        // The app of the phone is older, and does not know what this is: it stays here, and the rest goes on.
+        if (reply.optBoolean("unknown")) return Told(id, listOf(), all = false, secret = false, full = true)
         val told = runCatching { Told.read(reply.getJSONObject("told")) }.getOrNull()?.takeIf { it.id == id } ?: return null
         store.told(told)
         return told

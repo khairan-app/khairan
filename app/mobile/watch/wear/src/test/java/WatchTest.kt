@@ -48,6 +48,9 @@ private class Desk : Link {
     var deaf = 0
     var done = true
 
+    /** Its app is older: this is new to it. */
+    var unknown: (JSONObject) -> Boolean = { false }
+
     override fun ask(text: String): String {
         val ask = JSONObject(text)
         if (deaf > 0) {
@@ -55,6 +58,7 @@ private class Desk : Link {
             throw IOException("no answer")
         }
         asked += ask
+        if (unknown(ask)) return JSONObject().put("v", 1).put("app", "2.0.0").put("unknown", true).toString()
         val reply = JSONObject().put("v", 1).put("app", "9.0.0").put("state", state ?: JSONObject.NULL)
         if (ask.getString("ask") == "do") reply.put("done", done)
         if (ask.getString("ask") == "head") {
@@ -285,6 +289,107 @@ class WatchTest {
         desk.near = true
         wrist.pass()
         assertEquals(listOf(5L to true, 4L to false), desk.asked.filter { it.getString("ask") == "do" }.map { it.getLong("action") to it.getBoolean("done") })
+    }
+
+    @Test
+    fun whatAnOlderPhoneDoesNotKnowKeepsNothingElseBack() {
+        val wrist = wrist()
+        desk.near = false
+        wrist.startNote()
+        ear.seconds(1)
+        wrist.stopNote()
+        wrist.start(null, "Réunion")
+        ear.seconds(1)
+        wrist.stop(checkNotNull(wrist.run))
+        wrist.asks.add(Asks.make("sing"))
+        wrist.tick(ToDo(4, "Prévenir le support", null), true)
+        desk.near = true
+        desk.unknown = { it.optString("do") == "sing" || it.optJSONObject("head")?.getString("kind") == "note" }
+        wrist.pass()
+        assertEquals(listOf("sing", "tick"), desk.did())
+        assertNull("not said for ever", wrist.asks.first)
+        assertEquals("the sound stays until its app is updated", listOf("meeting", "note"), wrist.store.recordings.map { it.head.kind }.sorted())
+        assertEquals(1, desk.asked.count { it.optJSONObject("head")?.getString("kind") == "meeting" })
+    }
+
+    /** What the two apps say to each other, in this version, then in each released one: theirs is never written again
+     * (`docs/contracts.md` §12, Between versions). */
+    private fun examples(): List<JSONObject> {
+        val fixtures = File("../../../../fixtures")
+        val released = File(fixtures, "data-folders").listFiles().orEmpty().map { File(it, "wrist.json") }.filter { it.exists() }
+        return (listOf(File(fixtures, "wrist/said.json")) + released).map { JSONObject(it.readText()) }
+    }
+
+    /** What it is made of, with a word for each kind of value; what is not there and nothing are the same. */
+    private fun made(of: Any?): Any? = when (of) {
+        null, JSONObject.NULL -> null
+        is JSONObject -> of.keySet().associateWith { made(of.get(it)) }.filterValues { it != null }.toSortedMap()
+        is JSONArray -> if (of.isEmpty) null else listOf(made(of.get(0)))
+        is Number -> "number"
+        is Boolean -> "yes or no"
+        else -> "text"
+    }
+
+    @Test
+    fun whatIsSaidIsWhatEachVersionOfThePhoneReads() {
+        val wrist = wrist()
+        desk.state = state(5, live())
+        wrist.pass()
+        val run = checkNotNull(wrist.run)
+        wrist.mark(run)
+        wrist.pause(run)
+        wrist.resume(run)
+        wrist.aside(run, true)
+        wrist.stop(run)
+        wrist.tick(ToDo(4, "Prévenir le support", null), true)
+        wrist.startOnPhone("meeting:cygne")
+        wrist.startOnPhone(null)
+        wrist.forgetStart()
+        wrist.pass()
+        val watch = examples().first().getJSONObject("watch")
+        val expected = watch.keySet().filter { watch.getJSONObject(it).getString("ask") != "head" }.map { watch.getJSONObject(it) }
+        for (one in expected) {
+            val said = desk.asked.filter { it.getString("ask") == one.getString("ask") && it.optString("do") == one.optString("do") }
+            assertTrue("$one", said.any { made(it) == made(one) })
+        }
+        assertEquals("nothing else is", expected.map { it.optString("do") }.toSet(), desk.asked.map { it.optString("do") }.toSet())
+        for (name in listOf("head", "note")) {
+            val head = watch.getJSONObject(name).getJSONObject("head")
+            assertTrue(name, Head.read(head).json().similar(head))
+        }
+    }
+
+    @Test
+    fun whatEachVersionOfThePhoneAnswersIsRead() {
+        for (said in examples()) {
+            val phone = said.getJSONObject("phone")
+            fun state(name: String) = State.of(phone.getJSONObject(name).getJSONObject("state"))
+            val meeting = Coming("event:cygne", 1_798_207_200, 1_798_210_800, "Point Cygne", "Salle Pléiade", "Teams")
+            val report = Report("Atelier Brindille", 42, "Brindille", "Deux écrans de moins.", listOf(ToDo(5, "Relire la page", "vendredi")))
+            val live = Live("Point Hublot", secret = false, paused = true, interrupted = "call", recorded = 60, since = 1_798_203_840, aside = true)
+            val id = "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5"
+            val whole = State(1_798_203_900_000, "fr", mic = true, warn = true, live, listOf(meeting), 1_798_808_700, listOf(ToDo(4, "Prévenir le support", "2026-12-26")), 3, report, listOf(id))
+            assertEquals(whole, state("state"))
+            assertEquals(State(1_798_203_900_001, "en", mic = false, warn = false, null, null, 1_798_808_700, null, 0, null, listOf()), state("nothing"))
+            assertEquals(Told(id, listOf(0, 2), all = false, secret = false, full = false), Told.read(phone.getJSONObject("told").getJSONObject("told")))
+            assertTrue(phone.getJSONObject("done").getBoolean("done") && phone.getJSONObject("unknown").getBoolean("unknown"))
+        }
+    }
+
+    @Test
+    fun whatEachVersionOfTheWatchKeptIsStillThere() {
+        for (said in examples()) {
+            val head = said.getJSONObject("watch").getJSONObject("note").getJSONObject("head")
+            val at = folder.newFolder()
+            File(at, head.getString("id")).run {
+                mkdirs()
+                File(this, "head.json").writeText(head.toString())
+                File(this, "own.json").writeText(said.getJSONObject("kept").toString())
+            }
+            val kept = Store(at).recordings.single()
+            assertTrue(kept.head.json().similar(head))
+            assertEquals(Own("Point Cygne", "Salle Pléiade", secret = false, paused = "call"), kept.own)
+        }
     }
 
     @Test
