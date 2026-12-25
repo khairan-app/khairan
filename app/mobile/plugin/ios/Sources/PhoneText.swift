@@ -15,7 +15,7 @@ struct ListenArgs: Decodable {
 struct GoOnArgs: Decodable {
   let which: Int
   let to: Double
-  /// Nobody speaks at that second: all that was said before is given.
+  /// Nobody speaks at that second, a little before `to`: all that was said before is given.
   let silence: Double?
 }
 
@@ -110,6 +110,8 @@ final class Listening: Listens, @unchecked Sendable {
     }
   }
 
+  /// `silence` is a little before `to`. Asked at the very end of what it was given, the engine never answers; asked after it
+  /// was given what follows, it cuts the word that starts there.
   func goOn(to: Double, silence: Double?) async throws {
     while let input = try recording.next(Self.step, until: to) {
       _ = try await analyzer.analyzeSequence(AsyncStream { $0.yield(input); $0.finish() })

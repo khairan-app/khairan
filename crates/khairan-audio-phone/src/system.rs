@@ -29,7 +29,8 @@ pub trait SystemEngine: Send + Sync + 'static {
     /// Starts to listen to a recording, from `work.from` on. `which` names this listening from then on.
     async fn open(&self, which: i64, work: &Work, heard: UnboundedSender<Words>) -> Result<()>;
 
-    /// Listens up to the second `to`. `silence`: nobody speaks at that second, and all that was said before it is given.
+    /// Listens up to the second `to`. `silence`, just before it: nobody speaks at that second, and all that was said before
+    /// it is given.
     async fn go_on(&self, which: i64, to: f64, silence: Option<f64>) -> Result<()>;
 
     /// Gives all that is left.
@@ -46,6 +47,8 @@ const LOOK: Duration = Duration::from_millis(200);
 const PATIENCE: Duration = Duration::from_secs(120);
 /// After the end of a voice, where the engine is asked for what it heard.
 const AFTER_S: f64 = 0.3;
+/// Asked at the very end of what it was given, Apple's engine waits for more before it answers.
+const JUST_BEFORE_S: f64 = 0.05;
 /// Somebody who speaks for longer is not in a silence where the utterance is cut.
 const CUT_S: f64 = 22.0;
 
@@ -121,11 +124,16 @@ pub(crate) async fn write(engine: &Arc<dyn SystemEngine>, work: Work, said: Unbo
         }
         match utterances.next()? {
             Some(ended) => {
-                let silence = ended.last().filter(|u| u.duration() < CUT_S).map(|u| (u.t1() + AFTER_S).min(utterances.position()));
+                let silence =
+                    ended.last().filter(|u| u.duration() < CUT_S).map(|u| (u.t1() + AFTER_S).clamp(before, utterances.position()));
                 for u in &ended {
                     page.sentences.voice(u.t0(), u.t1());
                 }
-                soon(engine.go_on(which, utterances.position(), silence)).await?;
+                // Asked before it is given what comes after the silence: it would cut the word that starts there.
+                if let Some(at) = silence {
+                    soon(engine.go_on(which, at, Some(at - JUST_BEFORE_S))).await?;
+                }
+                soon(engine.go_on(which, utterances.position(), None)).await?;
             }
             None if work.to.is_some() => break,
             None => tokio::select! {
@@ -198,7 +206,9 @@ mod tests {
                 self.kept.lock().unwrap().push(Heard { t0: from, t1: to, text: format!(" brindil{from}") });
             }
             if let Some(at) = silence {
-                assert!(at <= to);
+                // Apple's own cuts the word that starts after it once it was given it, and never answers at the very end
+                // of what it has.
+                assert!(at < to && to - at < 0.1, "asked at {at}, given {to}");
                 self.give(at);
             }
             Ok(())
