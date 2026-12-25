@@ -24,9 +24,9 @@ pub(crate) enum ReportQueueOutcome {
 /// running, so the summary follows it, whatever `report.auto_summary` says.
 const SUMMARY_ASKED: &str = "summary";
 
-/// Queues the summary the user asked for during the diarization, or starts at once the one that
-/// is already waiting.
-fn queue_asked_summary(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<()> {
+/// Queues the summary the user asked for during the diarization or from another device, or starts at
+/// once the one that is already waiting.
+pub(super) fn queue_asked_summary(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<()> {
     t.execute(
         "UPDATE jobs SET not_before=NULL WHERE type=?1 AND meeting_id=?2 AND status='pending'",
         params![JobKind::Report, meeting_id],

@@ -1131,3 +1131,38 @@ translation behaves when the meeting changes, and which languages are offered.
 ### Related
 
 #1028; amends D-007 and D-016. Decided by the maintainer.
+
+---
+
+## D-025 — From the phone, the user may have a linked computer write a meeting's summary
+
+- **Date**: 2026-12-25
+- **Status**: proposed
+- **Replaces**: in D-023, point 6, "the question of point 10 is the only exception": the summary asked for
+  on the user's action is another one.
+
+### Context
+
+The phone app writes the text of a meeting itself, but runs no AI agent: the drawings the maintainer reviewed on
+2026-12-24 have a button there, « Générer dès que possible », that leaves the summary to a linked computer. D-023 lets
+the phone put a question to the AI through a computer (point 10), and says that nothing else received starts an AI
+call (point 6). Read strictly, it forbids that button.
+
+### Decision
+
+1. In the phone app, the user may ask for the summary of a finished meeting: a linked computer writes it, on the user's
+   action each time, as if it had been asked for there (its agent, its connectors, its rules), and it comes back with
+   the meeting.
+2. One computer writes it, once. Nothing is tried again without the user.
+3. No text comes with the request, only which meeting it is about.
+4. Never for something confidential, on either device.
+5. Everything else received still starts no AI call, no notification and no export.
+
+### Consequences
+
+- `docs/contracts.md` §10 says how, `SECURITY.md` that it exists; each point has a test in the core.
+- The computers can write such a summary before any app asks for one: the phone app is not released.
+
+### Related
+
+D-023 (points 6 and 10), #1180 (phone app). To be confirmed by the maintainer.

@@ -484,6 +484,7 @@ Migrations after `001_init.sql` (the schema above):
 | `059_device_sync.sql` | Sync between the user's own devices (#1180, D-023, [§10](#10-sync-between-the-users-devices)); every table is empty until the sync is turned on, which nothing in the interface does yet. `memo_folders.uid TEXT` (`NULL`: not named yet; unique index `memo_folders_uid`): the folder's name on every device, as `memos.uid`; `memo_folders.updated_at TEXT` (`NULL`: never): when the user last renamed or moved it; `memo_folders.private INTEGER NOT NULL DEFAULT 0` (partial index `memo_folders_private`): it left a confidential project, and is told to no device until the user puts there something that is not confidential; the migration sets it on the folders that left one before and hold nothing but confidential notes. `memo_sync_gone`: the row of `memo_sync_files` of a note another device deleted for good, by the note's id and `uid`, until its file is gone too or the note is back. `sync_state` (one row while the sync is on): the group, this device's id, the `epoch` and the last number of its numbering, the greatest clock given or seen, the format `level` of the version that last read the others, `mode` (`joining`: the group is read for the first time; `matching`: it was just read whole; `restored`: the database is an older copy), `held` (deletions wait for the user's answer), `writer` (what gives the values written here: the device, until its database turns out to be an older copy), `former` (the writer before it) and `since` (from when `writer` writes, in milliseconds), `told_at` (all that was written here before that instant, in milliseconds, was told to another device), `file` (the file the database was in when it was last opened; `copy` in a copy Khairan made). `sync_objects`: each exchanged object by `kind` and `uid`, its row here (`local_id`, kept once it is gone, `here`), whether its deletion is still to be announced (`gone`) or done (`dying`), whether a value waits for something (`pending`), its number `seq`, its `state` (JSON: the stamp and the SHA-256 of each value, never the value unless the tables hold another one). `sync_items`: the uids of the parts a link or a value names (attachment, project document, action, decision, extract), kept once the part is gone. `sync_dirty`: the rows written since they were last read, when each was last written (`at`), when it was made (`made`, `0`: before the sync was turned on) and whether it is still to be read for the first time (`before`), filled by `TEMP` triggers that only exist while the sync is on. `sync_waits`: what an object waits for (a project or a folder not here yet, the target of a link in a note, the content of an attachment). `sync_devices`: the devices of the group with their public keys. `sync_peers`: how far each one was read, how far it was told this one (`told`), and how the last exchange went. |
 | `060_device_sync_space.sql` | What the database remembers of the online space of that sync ([§10](#the-online-space)); empty until the user picks one. `sync_space_own`: the files this device has there, by their number (`written`), noted before each is there, with the start of the name of their numbering (`epoch`), `lost` (1: there, and unknown to this database: it is an older copy of the one that wrote it, and reads it) and `seen` (when it was last there, in seconds since 1970; `NULL`: it may never have been); forgotten a month after it went. `sync_space_read`: how far the files of each other device were read (`epoch`, `next`), and `after`, the number of the file the device that let this one in must have there before it is read. `sync_space_unnamed`: the contents of attachments nothing names any more, and since when. |
 | `061_device_sync_meetings.sql` | The [meetings](#meetings) in that sync. `sync_dirty.follows TEXT`: of a meeting, the stamp of the change made on another device that all that was written to it only follows from (the lock of its project, for one); `NULL`: the user of this device wrote to it. `sync_dirty.fell_out INTEGER NOT NULL DEFAULT 0`: of a folder, a note or a meeting, `1` when it is where it is because the folder or the project it was in was deleted, the user having moved it nowhere since. `sync_objects.own TEXT`: what this device read, for itself alone, of an object the others are not to hear of (it always was confidential, or in the trash), as `state`, which says nothing then; `NULL`: nothing. `sync_state.taken_back INTEGER NOT NULL DEFAULT 0`: how far the numbering of this device went when something was last taken out of an object that is still there (a sentence deleted, for one): what it wrote in the online space before says too much. The state of a meeting (`sync_objects.state`) also holds the sentences it exchanged (each number with 8 digits of a SHA-256) and what arrived while it was not finished here; `sync_items` also names the lines of its notepad and its documents. |
+| `062_device_sync_asks.sql` | [Summaries asked of a computer](#summaries-asked-of-a-computer) by that sync, both empty lists until one is asked for. `sync_devices.asks TEXT` (JSON): those the device asks for. `sync_devices.answers TEXT` (JSON): what became, on that device, of those the others ask it for. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
@@ -3470,7 +3471,8 @@ which kind of object and which path (`title`, `files`), never the value nor the 
 - The content of an attachment is kept only when it is the one its SHA-256 names, and goes through the
   checks of [Note attachments](#note-attachments): one that turns out to be a sound or a video is not
   stored.
-- `addresses`: 16 at most, 255 characters each. `mirrors`: 1,000 uids at most.
+- `addresses`: 16 at most, 255 characters each. `mirrors`: 1,000 uids at most. `asks`: 100 at most, `answers`:
+  1,000; one entry that is not as described leaves the whole list out.
 - Of a meeting (`inbound/device_sync/meetings.rs`), the limits are those of the [`.khairan` files](#khairan-files), or
   what this computer accepts itself when that is more: a transcript of 200,000 sentences of 20,000 characters, whose
   places in the recording are whole milliseconds; a summary of 2 MiB and 500 references; an action or a decision of
@@ -4012,7 +4014,8 @@ send) in `crates/khairan-core/src/`. Nothing here runs until the user turns the 
 - The day a note is the note of (#1178): what comes from another computer is an ordinary note, and
   each computer keeps its own note of the day.
 
-What is received starts nothing: no AI call, no notification, no export.
+What is received starts nothing, no AI call, no notification, no export, but for
+[a summary the user asks a computer for](#summaries-asked-of-a-computer).
 
 ### Objects
 
@@ -4021,7 +4024,7 @@ Kinds are written here in this order, since an object may name those before it.
 
 | Kind | Paths (in bold, without which the object is not written) |
 |---|---|
-| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `mirrors` (uids of the projects and the folders it keeps in a folder of Markdown files) |
+| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `mirrors` (uids of the projects and the folders it keeps in a folder of Markdown files), `asks` and `answers` ([summaries asked of a computer](#summaries-asked-of-a-computer)) |
 | `project` | **`name`**, `context`, `template`, `language`, `archived`, `created`, `keep_days`, `status` (`{markdown, updated}`), `secret`, `docs/<uid>` (`{name, kind, size, text, truncated, added}`) |
 | `folder` | **`name`**, `place` (`{"in": folder}` or `{"project": project}`), `position`, `created` |
 | `note` | `title`, **`body`**, `place` (as a folder's), `created`, `updated`, `source`, `pinned`, `trashed`, `secret`, `tags/<key>`, `files/<uid>` (`{name, mime, size, sha256, added, as}`) |
@@ -4208,6 +4211,34 @@ announced. A summary received is one more version, and the one it replaces stays
   the action or the decision another device gives back.
 - **The retention** of a computer deletes a transcript there only, with what quotes it (`fixes/`, `chapters`,
   `extracts/`, `…/from`): that computer no longer tells any of it nor takes it back, and the others keep it.
+
+### Summaries asked of a computer
+
+A phone runs no AI agent: the user asks one of their computers for the summary of a meeting (`docs/decisions.md`, D-025).
+The computer writes it with its own AI, as if it had been asked for there, and the summary comes back with the meeting.
+Code: `db/device_sync/asks.rs`, `device_sync/service/asks.rs`.
+
+Each device only says what is its own, so an ask goes by whatever links the two, and waits for the computer, then for the
+meeting:
+
+- the device that asks: `asks`, `[{"id": uuid, "report": uid of the meeting, "to": id of the computer, "at": instant}]`,
+  one for a meeting. Asked again after a failure, it is another one, with another `id`;
+- the computer: `answers`, `[{"ask": id, "state": "writing" | "written" | "failed"}]`, for as long as the ask is there.
+
+- **On the user's action only**, one meeting at a time (`Core::device_sync_ask_report`: no command of the interface asks
+  yet, the phone app will). Refused for a meeting that is confidential, by itself or by its project, where nothing was
+  said, or when no computer is linked. Nothing but the names above comes with it: no text an AI would read.
+- **One computer writes it**: the one last in touch with the device that asks. When it says nothing of the ask and was not
+  in touch since, and another computer was, the ask goes to that one. It also does when the computer is taken out of
+  the group; with no other, it is forgotten.
+- **A computer acts once on an ask**, when the meeting is there, finished, with something said that is no aside, not
+  confidential there either, and has no summary. It never tries again by itself. Otherwise the ask waits, or is answered
+  `written` when the summary is there already. A computer that joins the group, or whose database is an
+  [older copy](#an-older-copy-of-the-database), first reads what the others know.
+- The ask is forgotten when the summary has come (`Core::device_sync_take_reports`, which says so once), and when the
+  meeting is made confidential or goes to the trash.
+- The computer looks at each exchange that ends, and every 5 s. `steno://meetings-changed` is emitted there when it starts
+  one, and on the device that asks when one of its asks moves on.
 
 ### First link
 
