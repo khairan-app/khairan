@@ -4431,7 +4431,7 @@ the app closed, on Android, only a `tick` is taken in.
 meeting, as the phone named it, or null), `stretches` (from an opening of the microphone to a pause: `day`, RFC 3339; `piece`, its first
 one; `skip`, samples to leave out at the beginning; `samples`, null while it goes on), `marks` (seconds of the recording), `asides`
 (`[from, to]`, `to` null while it goes on), `seconds`, `pieces` (how many are finished), `lost` (those the watch can no longer give),
-`over`, `why` (`user`, `battery`, `space`, `killed`).
+`over`, `why` (`user`, `battery`, `space`, `killed`; another one, of a later watch, refuses nothing).
 
 `told`: `id`, `have` (the pieces on the phone's disk), `all` (nothing is missing: the watch forgets the recording), `secret` (the
 meeting is confidential: the watch keeps its time and nothing else), `full` (no room left on the phone).

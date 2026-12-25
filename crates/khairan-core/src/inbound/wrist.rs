@@ -40,6 +40,9 @@ pub enum Why {
     Space,
     /// The app of the watch was stopped, or the watch.
     Killed,
+    /// Something a later watch knows.
+    #[serde(other)]
+    Other,
 }
 
 /// From an opening of the microphone to a pause or to the end.
@@ -198,6 +201,7 @@ mod tests {
         let head = with(|_| ()).unwrap();
         assert_eq!(head.marks, [12.0, 80.5]);
         assert_eq!((head.why, head.lost.len(), head.stretches[1].samples), (None, 0, None));
+        assert_eq!(with(|h| h["why"] = "heat".into()).unwrap().why, Some(Why::Other), "its sound is not left on the watch for that");
     }
 
     #[test]
