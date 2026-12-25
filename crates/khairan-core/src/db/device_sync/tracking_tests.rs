@@ -5,6 +5,7 @@ use crate::db::Db;
 use crate::db::memo_files::NewMemoFile;
 use crate::db::memos::MemoChange;
 use crate::device_sync::stamp::Stamp;
+use crate::device_sync::state::Kind;
 use crate::model::ProjectSettings;
 
 fn attach(db: &Db, memo_id: i64, name: &str, sha256: &str) -> i64 {
@@ -331,4 +332,75 @@ fn deleting_everything_leaves_nothing_of_the_sync() {
     }
     note(&db, "Hublot", "");
     assert_eq!(count(&db, "sync_dirty"), 0);
+}
+
+/// The tables of a note, a project and a folder (the column that says of which one a row is), and for each the columns that
+/// stay on this computer, then the tables that stay whole. A new one is told to the user's other devices (what `notes.rs`,
+/// `projects.rs` and `folders.rs` read, what `tracking.rs` follows, `docs/contracts.md` §10), or is said here.
+type Tables<'a> = (Kind, &'a str, &'a str, &'a [(&'a str, &'a [&'a str])], &'a [&'a str]);
+const TABLES_OF: [Tables<'_>; 3] = [
+    (
+        Kind::Note,
+        "memos",
+        "memo_id",
+        &[
+            ("memo_bodies", &["search_body"]),
+            ("memo_embeds", &["target", "made", "path", "size", "mtime_ns", "error"]),
+            ("memo_files", &["text", "truncated"]),
+            ("memo_tags", &[]),
+            ("memos", &["first_line", "excerpt", "title_key", "revision", "uid", "day"]),
+        ],
+        &[
+            "jobs",
+            "memo_assists",
+            "memo_links",
+            "memo_origins",
+            "memo_rewrites",
+            "memo_sync_attachments",
+            "memo_sync_files",
+            "memo_sync_gone",
+            "memo_versions",
+            "memo_wikilink_renames",
+            "memo_wikilinks",
+        ],
+    ),
+    (
+        Kind::Project,
+        "projects",
+        "project_id",
+        &[
+            ("project_files", &[]),
+            ("project_status", &["context_proposal", "inputs"]),
+            ("projects", &["updated_at", "repo_ids", "connectors", "correlation", "agent", "source_rev"]),
+        ],
+        // The first three are objects, whose place is said with them.
+        &["meetings", "memos", "memo_folders", "memo_sync_links", "note_templates", "project_series", "project_shares", "requests"],
+    ),
+    (Kind::Folder, "memo_folders", "folder_id", &[("memo_folders", &["uid", "updated_at"])], &["memos", "memo_sync_links"]),
+];
+
+#[test]
+fn everything_there_is_of_a_note_or_a_project_marks_it_or_is_known_to_stay() {
+    let db = synced(1);
+    let p = db.insert_project("Cygne").unwrap();
+    let f = db.create_memo_folder("Lectures", None, Some(p)).unwrap();
+    let n = note_in(&db, "Budget", "Une ligne", Some(p), Some(f));
+    ignore(db.set_memo_tags(n, &["à relire".into()]).unwrap());
+    let file = attach(&db, n, "plan.png", "abc");
+    run(&db, "INSERT INTO memo_embeds (memo_id, target, file_id) VALUES (?1, 'plan.png', ?2)", &[&n, &file]);
+    ignore(db.add_project_file(p, "plan.md", "md", 4, "Plan", false).unwrap());
+    db.save_project_status(p, "# Où en est Cygne", None).unwrap();
+    let mut wrong = Vec::new();
+    for ((kind, own, owner, told, here), id) in TABLES_OF.into_iter().zip([n, p, f]) {
+        let mut tables = tables_of(&db, owner);
+        tables.insert(own.into());
+        assert_eq!(tables, told.iter().map(|(table, _)| *table).chain(here.iter().copied()).map(String::from).collect());
+        for (table, _) in told {
+            assert!(count(&db, table) > 0, "{table}");
+        }
+        wrong.extend(columns_marked_wrong(&db, kind, &id.to_string(), owner, told));
+        let parts: Vec<&str> = told.iter().map(|(table, _)| *table).filter(|table| *table != own).collect();
+        wrong.extend(rows_not_marked(&db, kind, &id.to_string(), &parts));
+    }
+    assert_eq!(wrong, Vec::<String>::new());
 }
