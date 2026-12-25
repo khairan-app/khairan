@@ -139,7 +139,8 @@ mod tests {
     /// An emulator and a simulator have the computer's microphone. What replaces it there is never in a phone.
     #[test]
     fn a_build_for_users_holds_no_made_up_sound() {
-        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("plugin");
+        let app = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let folder = app.join("plugin");
         let made_up = ["MadeUpMicrophone.swift", "MadeUpText.swift"];
         for name in made_up {
             let swift = std::fs::read_to_string(folder.join("ios/Sources").join(name)).unwrap();
@@ -147,8 +148,10 @@ mod tests {
             assert_eq!((code[0], *code.last().unwrap()), ("#if targetEnvironment(simulator)", "#endif"));
             assert_eq!(swift.matches("#endif").count(), 1);
         }
-        for built in ["ios/Sources", "android/src/main", "android/src/release"] {
-            for file in files(&folder.join(built)) {
+        for built in
+            ["plugin/ios/Sources", "plugin/android/src/main", "plugin/android/src/release", "watch/wear/src/main", "watch/wear/src/release"]
+        {
+            for file in files(&app.join(built)) {
                 let text = std::fs::read_to_string(&file).unwrap();
                 assert!(made_up.iter().any(|name| file.ends_with(name)) || !text.contains("made-up"), "{}", file.display());
             }
@@ -157,6 +160,36 @@ mod tests {
             include_str!("../../../crates/khairan-audio-phone/src/lib.rs")
                 .contains("#[cfg(all(feature = \"made-up\", not(debug_assertions)))]\ncompile_error!")
         );
+    }
+
+    /// Between a phone and a Wear OS watch, Google keeps a copy of what goes through `DataClient`, and carries through its servers what is
+    /// sent to a device that is not beside. Neither ever happens (`docs/contracts.md` §12).
+    #[test]
+    fn nothing_between_a_watch_and_its_phone_goes_through_google() {
+        let app = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut sent = 0;
+        for built in ["plugin/android/src/main/java", "watch/wear/src/main/java", "watch/wear/src/release/java"] {
+            for file in files(&app.join(built)) {
+                let text = std::fs::read_to_string(&file).unwrap();
+                let code: Vec<&str> = text.lines().filter(|l| !l.trim_start().starts_with(['/', '*'])).collect();
+                for line in &code {
+                    let line = line.trim();
+                    for kept in ["DataClient", "DataItem", "DataMap", "DataRequest"] {
+                        assert!(!line.contains(kept), "{}: {line}", file.display());
+                    }
+                    for way in [".sendMessage(", ".sendRequest(", ".openChannel(", ".sendFile("] {
+                        let Some((_, to)) = line.split_once(way).filter(|_| !line.contains("handler")) else { continue };
+                        assert!(to.starts_with("near.id,") || to.starts_with("phone().id,"), "{}: {line}", file.display());
+                        sent += 1;
+                    }
+                    // The only way to have one is to be beside.
+                    if text.contains("class Near private constructor(") && line.contains(" Near(") {
+                        assert!(line.contains("firstOrNull { it.isNearby }?.let { Near(it.id"), "{}: {line}", file.display());
+                    }
+                }
+            }
+        }
+        assert_eq!(sent, 3, "a new way to send: is it seen here?");
     }
 
     fn files(dir: &Path) -> Vec<PathBuf> {

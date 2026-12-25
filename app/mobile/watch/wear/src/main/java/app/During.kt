@@ -1,0 +1,198 @@
+// A meeting being recorded, with the watch's microphone or the phone's: 64 to 70, 82, 83 and 93 of the mockups.
+package app.khairan.wrist
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.pager.VerticalPager
+import androidx.wear.compose.foundation.pager.rememberPagerState
+import androidx.wear.compose.material3.VerticalPagerScaffold
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.delay
+
+@Composable
+fun Clock() = Box(Modifier.fillMaxSize().padding(top = 8.dp), Alignment.TopCenter) { Line(hour(), size = 13, weight = FontWeight.Medium) }
+
+private fun hour(): String = DateTimeFormatter.ofPattern("HH:mm").format(LocalTime.now())
+
+/** The seconds and the levels, eight times a second while it is looked at. */
+@Composable
+fun heard(app: Khairan): Pair<Double, List<Float>> = produceState(app.wrist.seconds() to app.wrist.levels) {
+    while (true) {
+        value = app.wrist.seconds() to app.wrist.levels
+        delay(125)
+    }
+}.value
+
+@Composable
+fun During(hands: Hands, seen: Seen, run: Run) {
+    val words = seen.words
+    var marked by remember { mutableStateOf<Double?>(null) }
+    LaunchedEffect(marked) {
+        if (marked != null) {
+            delay(1_500)
+            marked = null
+        }
+    }
+    val mark = {
+        marked = hands.wrist.mark(run)
+        hands.app.vibrate(Khairan.LIGHT)
+    }
+    marked?.let {
+        return Column(Modifier.fillMaxSize(), Arrangement.Center, Alignment.CenterHorizontally) {
+            Seal(Icons.flag, 64.dp)
+            Spacer(Modifier.size(8.dp))
+            Line(words["marked"], size = 17, weight = FontWeight.SemiBold)
+            Line(words.say("marked_at", "time" to words.clock(it)), color = Look.soft, size = 14)
+        }
+    }
+    if (seen.news == News.Battery) return Battery(hands, words)
+    if (run.paused != null) return Paused(hands, seen, run)
+    val pages = rememberPagerState { 2 }
+    VerticalPagerScaffold(pages) {
+        VerticalPager(pages) { page -> if (page == 0) Recording(hands, seen, run, mark) else Controls(hands, seen, run) }
+    }
+}
+
+@Composable
+private fun Top(color: Color, words: String) = Row(Modifier.padding(top = 9.dp), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
+    Dot(color)
+    Line(words, size = 13, weight = FontWeight.Medium)
+}
+
+@Composable
+private fun Recording(hands: Hands, seen: Seen, run: Run, mark: () -> Unit) {
+    val words = seen.words
+    val (seconds, levels) = heard(hands.app)
+    val away = !run.own && !seen.near
+    Box(Modifier.fillMaxSize()) {
+        if (run.own) Ring(levels)
+        Column(Modifier.align(Alignment.TopCenter)) { Top(Look.live, hour()) }
+        Column(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp, top = 30.dp, bottom = 60.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+            if (away) {
+                Line(words["away"], size = 15, weight = FontWeight.SemiBold)
+                Line(words["goes_on"], color = Look.soft, size = 13)
+                Line(words.long(seconds), color = Look.dim, size = 26, weight = FontWeight.Light)
+                Line(words["marks_later"], color = Look.soft, size = 13)
+            } else {
+                Row(Modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+                    if (run.secret) Drawing(Icons.lock, Look.text, 15.dp)
+                    Line(shownTitle(run, words), weight = FontWeight.Medium, lines = 2)
+                }
+                Line(words.clock(seconds), size = if (seconds < 3_600) 42 else 34, weight = FontWeight.Light, lines = 1)
+                if (run.aside) Line(words["aside_on"], color = Look.amber, size = 13, weight = FontWeight.Medium) else if (!run.own) Line(words["with_mic_phone"], color = Look.soft, size = 13)
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter)) { Bottom(words["mark"], Icons.flag, touched = mark) }
+    }
+}
+
+@Composable
+private fun Controls(hands: Hands, seen: Seen, run: Run) {
+    val words = seen.words
+    val (seconds, _) = heard(hands.app)
+    Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Top(Look.live, words.clock(seconds))
+        Column(Modifier.weight(1f), Arrangement.spacedBy(5.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+            Row(Modifier, Arrangement.spacedBy(8.dp)) {
+                Control(Icons.pause, words["pause"], Look.amber, Look.pause, !hands.busy) { hands.ask { hands.wrist.pause(run) } }
+                Control(Icons.stop, words["stop"], Look.stopText, Look.stop, !hands.busy) { hands.stop(run) }
+            }
+            Control(Icons.hand, words["aside"], if (run.aside) Color.Black else Look.text, if (run.aside) Look.amber else Look.raised, !hands.busy) {
+                hands.ask { hands.wrist.aside(run, !run.aside) }
+            }
+            Line(words[if (run.own) "with_mic_watch" else "with_mic_phone"], color = Look.soft, size = 13)
+        }
+        Spacer(Modifier.size(8.dp))
+    }
+}
+
+/** Its word is under it, and part of what is touched. */
+@Composable
+private fun Control(icon: ImageVector, words: String, color: Color, on: Color, enabled: Boolean, touched: () -> Unit) = Column(
+    Modifier.width(72.dp).clickable(remember { MutableInteractionSource() }, null, enabled, words, Role.Button, touched), horizontalAlignment = Alignment.CenterHorizontally,
+) {
+    Box(Modifier.size(64.dp, 40.dp).clip(CircleShape).background(on), Alignment.Center) { Drawing(icon, color) }
+    Line(words, size = 13, lines = 1)
+}
+
+/** By the user, or because something took the microphone, 68: only the user goes on. */
+@Composable
+private fun Paused(hands: Hands, seen: Seen, run: Run) {
+    val words = seen.words
+    val cut = run.paused.takeIf { it != "user" }
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.align(Alignment.TopCenter)) { Top(Look.amber, hour()) }
+        Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 58.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+            Line(if (cut == null) shownTitle(run, words) else words["cut_$cut"], weight = FontWeight.SemiBold, lines = 2)
+            Line(words[if (cut == null) "paused" else "is_kept"], color = if (cut == null) Look.amber else Look.soft, size = 13)
+            Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+                Line(words.clock(hands.wrist.seconds()), color = Look.amber, size = 28, weight = FontWeight.Light)
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(Look.stop).clickable(enabled = !hands.busy, onClickLabel = words["stop"], role = Role.Button) { hands.stop(run) }
+                        .clearAndSetSemantics { contentDescription = words["stop"] },
+                    Alignment.Center,
+                ) { Drawing(Icons.stop, Look.stopText) }
+            }
+        }
+        Box(Modifier.align(Alignment.BottomCenter)) { Bottom(words["resume"], Icons.microphone, !hands.busy) { hands.resume(run) } }
+    }
+}
+
+@Composable
+private fun Battery(hands: Hands, words: Words) = Box(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = 40.dp), Arrangement.Center, Alignment.CenterHorizontally) { Line(words["battery"], color = Look.amber) }
+    Box(Modifier.align(Alignment.BottomCenter)) { Bottom(words["ok"], quiet = true) { hands.app.heard() } }
+}
+
+/** The wrist is down, 67: the minutes, in grey. */
+@Composable
+fun Dim(app: Khairan, seen: Seen, run: Run) = Column(Modifier.fillMaxSize().background(Color.Black), Arrangement.Center, Alignment.CenterHorizontally) {
+    Line(hour(), color = Look.dim, size = 14)
+    Spacer(Modifier.size(14.dp))
+    Dot(if (run.paused == null) Color(0xFFB04A4F) else Color(0xFF8F6C34), 9.dp)
+    Line(seen.words.long(app.wrist.seconds()), color = Look.dim, size = 32, weight = FontWeight.Light)
+    if (run.paused != null) Line(seen.words["paused"], color = Look.dim, size = 14)
+}
+
+/** The sound of a note, on a line: the newest on the right. */
+@Composable
+fun Wave(levels: List<Float>, color: Color, words: Words) = Canvas(Modifier.padding(top = 4.dp).size(126.dp, 34.dp).clearAndSetSemantics { contentDescription = words["level"] }) {
+    val count = 28
+    for (i in 0 until count) {
+        val level = levels.getOrElse(levels.size - count + i) { 0.05f }
+        val (x, half) = size.width * (i + 0.5f) / count to size.height / 2 * level
+        drawLine(color, Offset(x, center.y - half), Offset(x, center.y + half), 2.4.dp.toPx(), StrokeCap.Round)
+    }
+}

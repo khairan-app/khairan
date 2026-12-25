@@ -213,9 +213,11 @@ class WatchTest {
         ear.seconds(1)
         until { !wrist.note }
         assertEquals(1, wrist.store.waiting.notes)
+        // Or when the user says so.
         wrist.startNote()
-        wrist.forgetNote()
-        assertEquals(1, wrist.store.waiting.notes)
+        ear.seconds(3)
+        wrist.stopNote()
+        assertEquals(2, wrist.store.waiting.notes)
     }
 
     @Test

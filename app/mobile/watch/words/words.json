@@ -65,7 +65,7 @@
       "sending_more": "Il écrira le texte. Puis le son sera effacé de la montre.",
       "kept": "{time} gardées ici",
       "kept_one": "1 min gardée ici",
-      "kept_more": "Elles partiront dès que {your_phone} sera à côté.",
+      "kept_more": "Le son partira dès que {your_phone} sera à côté.",
       "sent": "Envoyé",
       "ok": "OK",
       "note": "Note",
@@ -87,6 +87,8 @@
       "off": "Au choix sur {the_phone}, dans Réglages, Montre.",
       "hours": "{h} h {m}",
       "level": "Niveau du son",
+      "with_mic_phone_short": "{phone}",
+      "nothing_yet": "Pas encore de compte rendu",
       "tick": "Marquer comme faite",
       "take_back": "Marquer comme ouverte"
     }
@@ -157,7 +159,7 @@
       "sending_more": "It will write the text. The sound is then erased from the watch.",
       "kept": "{time} kept here",
       "kept_one": "1 min kept here",
-      "kept_more": "It will leave as soon as {your_phone} is beside it.",
+      "kept_more": "The sound will leave as soon as {your_phone} is beside it.",
       "sent": "Sent",
       "ok": "OK",
       "note": "Note",
@@ -179,6 +181,8 @@
       "off": "Chosen on {the_phone}, in Settings, Watch.",
       "hours": "{h} h {m}",
       "level": "Sound level",
+      "with_mic_phone_short": "{phone}",
+      "nothing_yet": "No summary yet",
       "tick": "Mark as done",
       "take_back": "Mark as open"
     }

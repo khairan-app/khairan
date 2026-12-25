@@ -259,15 +259,6 @@ class Wrist(
         return true
     }
 
-    /** The user changed their mind: nothing of it is kept. */
-    @Synchronized
-    fun forgetNote() {
-        val id = own?.takeIf { it.head.kind == "note" }?.head?.id ?: return
-        ear.close()
-        recorder = null
-        store.forget(id)
-    }
-
     /** Said once under ten percent. Near the end it stops by itself, while there is still power to write it. */
     fun battery(percent: Int, charging: Boolean) {
         val kept = own?.takeIf { it.own.paused == null } ?: return
