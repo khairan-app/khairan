@@ -530,7 +530,8 @@ const en: Record<string, string> = {
   'Synchronisation': 'Sync',
   'Khairan fonctionne sans rien synchroniser. Pour retrouver vos notes et vos réunions sur un autre appareil, choisissez par où elles passent. Vous pouvez en activer plusieurs.':
     'Khairan works without syncing anything. To have your notes and meetings on another device, choose how they get there. You can turn on several ways.',
-  'L’audio et ce qui est confidentiel ne partent jamais.': 'Audio and anything confidential never leave this computer.',
+  'Rien ne passe par un serveur de Khairan. L’audio et ce qui est confidentiel ne partent jamais.':
+    'Nothing goes through a Khairan server. Audio and anything confidential never leave this computer.',
   'Tout est chiffré avant de partir et la clé reste sur vos appareils, sauf dans un dossier ou un dépôt git, où vos fichiers restent lisibles.':
     'Everything is encrypted before it leaves and the key stays on your devices, except in a folder or a git repository, where your files stay readable.',
   'Khairan n’a pas pu lire l’état de la synchronisation.': 'Khairan could not read the sync status.',
@@ -581,7 +582,10 @@ const en: Record<string, string> = {
   'Jamais relié depuis son ajout': 'Never connected since it was added',
   'Retirer « {name} » ?': 'Remove “{name}”?',
   'Les notes et les réunions déjà sur cet appareil y restent. Il n’en recevra plus de nouvelles.': 'The notes and meetings already on that device stay there. It will not receive new ones.',
+  'S’il n’est plus à vous, retirez-lui aussi l’accès à votre espace en ligne, dans les réglages de ce service.':
+    'If it is no longer yours, also take away its access to your online storage, in the settings of that service.',
   '« {name} » est retiré.': '“{name}” is removed.',
+  'Un téléphone se synchronise quand Khairan y est ouvert.': 'A phone syncs while Khairan is open on it.',
   '« {name} » est relié.': '“{name}” is linked.',
   'L’autre ordinateur est relié.': 'The other computer is linked.',
   'Relier un autre ordinateur': 'Link another computer',

@@ -15,8 +15,12 @@ export function deviceLine(d: DeviceSyncDevice): string {
       return t('Synchronisation en cours…');
     case 'never':
       return t('Jamais relié depuis son ajout');
-    case 'unreachable':
-      return d.last_at ? t('Hors de portée depuis {when}', { when: sinceDay(d.last_at) }) : t('Hors de portée');
+    case 'unreachable': {
+      if (!d.last_at) return t('Hors de portée');
+      const when = sinceDay(d.last_at);
+      // A phone is in touch only while Khairan is open on it: away is where it usually is, and nothing to look into.
+      return d.type === 'phone' ? t('Dernière synchronisation : {when}', { when }) : t('Hors de portée depuis {when}', { when });
+    }
   }
   switch (d.via) {
     case 'wifi':

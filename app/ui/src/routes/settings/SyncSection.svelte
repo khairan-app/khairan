@@ -73,7 +73,7 @@
 
 <div class="sync" bind:this={root}>
   <p class="intro muted">{t('Khairan fonctionne sans rien synchroniser. Pour retrouver vos notes et vos réunions sur un autre appareil, choisissez par où elles passent. Vous pouvez en activer plusieurs.')}</p>
-  <p class="never"><Icon name="shield" size={14} />{t('L’audio et ce qui est confidentiel ne partent jamais.')}</p>
+  <p class="never"><Icon name="shield" size={14} />{t('Rien ne passe par un serveur de Khairan. L’audio et ce qui est confidentiel ne partent jamais.')}</p>
 
   {#if !status && deviceSync.loaded}
     <div class="notice err" role="status" data-sync-notice="unavailable">

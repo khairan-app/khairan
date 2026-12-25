@@ -21,7 +21,7 @@ import { setLang } from '../i18n.svelte';
 
 const NOW = new Date('2026-11-26T15:00:00+01:00');
 const device = (patch: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({
-  id: 'a1', name: 'iPhone de Camille', type: 'phone', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:58:00+01:00', error: null, ...patch,
+  id: 'a1', name: 'Ordinateur du bureau', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:58:00+01:00', error: null, ...patch,
 });
 const status = (patch: Partial<DeviceSyncStatus> = {}): DeviceSyncStatus => ({
   name: 'Ordinateur du bureau', direct: { on: false, port: null, addresses: [], error: null }, space: null, devices: [], progress: null, held: null, code: null, paused: null, ...patch,
@@ -58,6 +58,16 @@ describe('a device’s line', () => {
     expect(away(null)).toBe('Hors de portée');
     setLang('en');
     expect(away('2026-11-25T22:00:00+01:00')).toBe('Out of reach since yesterday');
+  });
+
+  it('says when a phone was last in step: it is in touch only while Khairan is open on it', () => {
+    const away = device({ type: 'phone', name: 'iPhone de Camille', state: 'unreachable', last_at: '2026-11-25T18:30:00+01:00' });
+    expect(deviceLine(away)).toBe('Dernière synchronisation : hier');
+    expect(deviceLine({ ...away, last_at: '2026-11-26T14:32:00+01:00' })).toBe('Dernière synchronisation : 14:32');
+    expect(deviceLine({ ...away, last_at: null })).toBe('Hors de portée');
+    expect(deviceLine({ ...away, error: 'Khairan est trop ancien sur cet appareil.' })).toBe('Khairan est trop ancien sur cet appareil.');
+    setLang('en');
+    expect(deviceLine(away)).toBe('Last sync: yesterday');
   });
 
   it('says an exchange under way, one that never happened, and the device’s error', () => {

@@ -8,13 +8,17 @@
   import { confirmDialog, refocusList, toast } from '../../lib/ui.svelte';
   import Icon from '../../lib/components/Icon.svelte';
 
-  let { devices }: { devices: DeviceSyncDevice[] } = $props();
+  let { devices, space }: { devices: DeviceSyncDevice[]; /** They meet in an online space too. */ space: boolean } = $props();
   let list: HTMLElement | undefined = $state();
 
   async function remove(d: DeviceSyncDevice) {
     const ok = await confirmDialog({
       title: t('Retirer « {name} » ?', { name: d.name }),
-      message: t('Les notes et les réunions déjà sur cet appareil y restent. Il n’en recevra plus de nouvelles.'),
+      message: [
+        t('Les notes et les réunions déjà sur cet appareil y restent. Il n’en recevra plus de nouvelles.'),
+        // It keeps the key of the files there (SECURITY.md): only the service can keep it away from them.
+        space ? t('S’il n’est plus à vous, retirez-lui aussi l’accès à votre espace en ligne, dans les réglages de ce service.') : '',
+      ].join(' ').trim(),
       confirm: t('Retirer'),
       danger: true,
     });
@@ -41,6 +45,7 @@
     </li>
   {/each}
 </ul>
+{#if devices.some((d) => d.type === 'phone')}<p class="note">{t('Un téléphone se synchronise quand Khairan y est ouvert.')}</p>{/if}
 
 <style>
   ul { list-style: none; margin: 0; padding: 0; }
@@ -49,4 +54,5 @@
   .name { font-weight: 600; overflow-wrap: anywhere; }
   .line { margin-top: 1px; font-size: var(--fs-ui); line-height: 1.45; color: var(--text-2); overflow-wrap: anywhere; }
   .err { color: var(--err-text); }
+  .note { margin: 0 0 12px; font-size: var(--fs-meta); line-height: 1.45; color: var(--text-2); }
 </style>
