@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -37,14 +40,25 @@ import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.pager.VerticalPager
 import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.VerticalPagerScaffold
-import java.time.LocalTime
+import java.time.Instant
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
 @Composable
-fun Clock() = Box(Modifier.fillMaxSize().padding(top = 8.dp), Alignment.TopCenter) { Line(hour(), size = 13, weight = FontWeight.Medium) }
+fun Clock() = Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+    val now by produceState(hour()) {
+        while (true) {
+            value = hour()
+            delay(1_000 - System.currentTimeMillis() % 1_000)
+        }
+    }
+    // What is scrolled goes under it.
+    Spacer(Modifier.fillMaxWidth().height(34.dp).background(Brush.verticalGradient(0f to Color.Black, 0.72f to Color.Black, 1f to Color.Transparent)))
+    Line(now, Modifier.padding(top = 8.dp), size = 13, weight = FontWeight.Medium)
+}
 
-private fun hour(): String = DateTimeFormatter.ofPattern("HH:mm").format(LocalTime.now())
+private fun hour(at: Instant = Instant.now()): String = DateTimeFormatter.ofPattern("HH:mm").format(at.atZone(ZoneId.systemDefault()))
 
 /** The seconds and the levels, eight times a second while it is looked at. */
 @Composable
@@ -110,7 +124,7 @@ private fun Recording(hands: Hands, seen: Seen, run: Run, mark: () -> Unit) {
                     if (run.secret) Drawing(Icons.lock, Look.text, 15.dp)
                     Line(shownTitle(run, words), weight = FontWeight.Medium, lines = 2)
                 }
-                Line(words.clock(seconds), size = if (seconds < 3_600) 42 else 34, weight = FontWeight.Light, lines = 1)
+                Line(words.clock(seconds), size = if (!run.own) 32 else if (seconds < 3_600) 42 else 34, weight = FontWeight.Light, lines = 1)
                 if (run.aside) Line(words["aside_on"], color = Look.amber, size = 13, weight = FontWeight.Medium) else if (!run.own) Line(words["with_mic_phone"], color = Look.soft, size = 13)
             }
         }
@@ -178,8 +192,8 @@ private fun Battery(hands: Hands, words: Words) = Box(Modifier.fillMaxSize()) {
 
 /** The wrist is down, 67: the minutes, in grey. */
 @Composable
-fun Dim(app: Khairan, seen: Seen, run: Run) = Column(Modifier.fillMaxSize().background(Color.Black), Arrangement.Center, Alignment.CenterHorizontally) {
-    Line(hour(), color = Look.dim, size = 14)
+fun Dim(app: Khairan, seen: Seen, run: Run, at: Long) = Column(Modifier.fillMaxSize().background(Color.Black), Arrangement.Center, Alignment.CenterHorizontally) {
+    Line(hour(Instant.ofEpochMilli(at)), color = Look.dim, size = 14)
     Spacer(Modifier.size(14.dp))
     Dot(if (run.paused == null) Color(0xFFB04A4F) else Color(0xFF8F6C34), 9.dp)
     Line(seen.words.long(app.wrist.seconds()), color = Look.dim, size = 32, weight = FontWeight.Light)

@@ -2,6 +2,7 @@
 <resources>
     <string name="khairan_recordings">Enregistrement en cours</string>
     <string name="khairan_notices">Réunions</string>
+    <string name="khairan_fetch">Modèle qui écrit vos réunions</string>
     <string name="khairan_next">Prochaine réunion</string>
     <string name="khairan_next_about">Son titre, son heure et son lieu.</string>
     <string name="khairan_today">Aujourd’hui</string>

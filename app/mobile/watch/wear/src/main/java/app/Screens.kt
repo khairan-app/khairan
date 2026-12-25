@@ -235,7 +235,7 @@ fun Watch(app: Khairan, dim: Long?, opened: String?, seenIt: () -> Unit) {
                 delay(1_000 - System.currentTimeMillis() % 1_000)
             }
         }
-        if (dim != null && run != null) return@MaterialTheme Dim(app, seen, run)
+        if (dim != null && run != null) return@MaterialTheme Dim(app, seen, run, dim)
         // What did not work is said above it.
         val during = run != null && !hands.left && hands.stack.last() !is Place.Said
         val leaves = {
@@ -461,16 +461,15 @@ private fun Microphones(hands: Hands, meeting: Coming?, seen: Seen) {
 @Composable
 private fun Touch(hands: Hands, meeting: Coming?, seen: Seen) {
     val words = seen.words
-    Bent({ Bottom(words["cancel"], quiet = true) { hands.forgetStart { hands.home() } } }) {
+    val own = seen.state.mic && meeting?.secret != true
+    val cancel = { hands.forgetStart { hands.home() } }
+    val bottom: @Composable () -> Unit = {
+        if (own) Bottom(words["with_watch"], Icons.microphone) { hands.forgetStart { hands.start(meeting) } } else Bottom(words["cancel"], quiet = true, touched = cancel)
+    }
+    Bent(bottom) {
         item { Line(words["touch"], Modifier.padding(horizontal = 14.dp), weight = FontWeight.SemiBold) }
         item { Line(words["touch_more"], Modifier.padding(horizontal = 8.dp), Look.soft, 13) }
-        if (seen.state.mic && meeting?.secret != true) {
-            item {
-                Button({ hands.forgetStart { hands.start(meeting) } }, Modifier.fillMaxWidth(), colors = Look.main(), icon = { Drawing(Icons.microphone, Color.White) }) {
-                    Line(words["with_watch"], weight = FontWeight.SemiBold)
-                }
-            }
-        }
+        if (own) item { Button(cancel, Modifier.fillMaxWidth(), colors = Look.quiet()) { Line(words["cancel"], Modifier.fillMaxWidth(), weight = FontWeight.SemiBold) } }
     }
 }
 

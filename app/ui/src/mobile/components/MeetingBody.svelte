@@ -15,6 +15,7 @@
   import { rec } from '../recording.svelte';
   import { isRoom } from '../toRecord';
   import ActionLine from './ActionLine.svelte';
+  import { watch } from '../watch.svelte';
   import Ico from './Ico.svelte';
   import Listen from './Listen.svelte';
   import MeetingNotes from './MeetingNotes.svelte';
@@ -87,7 +88,7 @@
 <h1 class="t1 inner">{meetingTitle(m)}</h1>
 <div class="meta">
   <span><Ico name="calendar" size={16} />{dayName(m.started_at)}, {time(m.started_at)}</span>
-  {#if m.ended_at}<span><Ico name="clock" size={16} />{duration(m.started_at, m.ended_at)}</span>{/if}
+  {#if m.ended_at && !watch.waits(m.id)}<span><Ico name="clock" size={16} />{duration(m.started_at, m.ended_at)}</span>{/if}
   {#if m.confidential}<span><Ico name="lock" size={16} />{t('Confidentielle')}</span>{/if}
   {#if projectName(projects.list, m.project_id)}<span><Ico name="project" size={16} />{projectName(projects.list, m.project_id)}</span>{/if}
   {#if names.length}<span><Ico name="users" size={16} />{names.join(', ')}</span>{/if}

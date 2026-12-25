@@ -18,7 +18,7 @@ import java.security.MessageDigest
 import kotlin.math.PI
 import kotlin.math.sin
 
-private const val DAY = "2026-12-25T14:05+01:00"
+private const val DAY = "2026-12-25T14:05:00+01:00"
 
 /** Frames that say which samples they hold, whole: what is lost or heard twice shows. Like the system's own, they come a little
  * late, and give silence before the sound. */

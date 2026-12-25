@@ -129,7 +129,7 @@ class Wrist(
     private fun begin(kind: String, key: String?, title: String, place: String?): Started {
         val id = store.begin(kind, key, title, place)
         warned = false
-        val answer = open(Recorder(store, id, { now().toString() }, encoder = encoder))
+        val answer = open(Recorder(store, id, { dayOf(now()) }, encoder = encoder))
         if (answer != "open") {
             recorder = null
             store.forget(id)
@@ -215,7 +215,7 @@ class Wrist(
     }
 
     /** After the app was stopped, none is there yet. */
-    private fun of(id: String) = recorder?.takeIf { it.id == id } ?: Recorder(store, id, { now().toString() }, encoder = encoder)
+    private fun of(id: String) = recorder?.takeIf { it.id == id } ?: Recorder(store, id, { dayOf(now()) }, encoder = encoder)
 
     /** The second it was at. */
     fun mark(run: Run): Double {
@@ -223,7 +223,7 @@ class Wrist(
         if (run.own) {
             own?.let { of(it.head.id).mark() }
         } else {
-            asks.add(Asks.make("mark", "at" to now().toString()))
+            asks.add(Asks.make("mark", "at" to dayOf(now())))
             leaves()
         }
         return at
@@ -297,7 +297,7 @@ class Wrist(
     }
 
     fun tick(action: ToDo, done: Boolean) {
-        asks.add(Asks.make("tick", "action" to action.id, "done" to done, "at" to now().toString()))
+        asks.add(Asks.make("tick", "action" to action.id, "done" to done, "at" to dayOf(now())))
         changed()
         leaves()
     }

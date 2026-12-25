@@ -4,13 +4,17 @@ package app.khairan.wrist
 
 import java.io.FileOutputStream
 import java.time.OffsetDateTime
-import java.time.temporal.ChronoUnit
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** As the phone reads it. `toString` leaves out the seconds of a round minute, and the phone would refuse the whole recording. */
+fun dayOf(at: OffsetDateTime): String = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.ROOT).format(at)
 
 /** Used from one thread at a time. */
 class Recorder(
     private val store: Store,
     val id: String,
-    private val clock: () -> String = { OffsetDateTime.now().truncatedTo(ChronoUnit.SECONDS).toString() },
+    private val clock: () -> String = { dayOf(OffsetDateTime.now()) },
     private val perPiece: Int = PIECE_FRAMES,
     private val encoder: () -> FrameMaker,
 ) {

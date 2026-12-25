@@ -115,6 +115,7 @@ class WatchTest {
         assertEquals(0, ear.opened)
         assertEquals(Started.Yes, wrist.start(atelier, "Réunion"))
         assertEquals(1, ear.opened)
+        assertEquals("a round minute has its seconds", "2026-12-25T14:05:00+01:00", wrist.store.recordings.single().head.stretches.single().day)
         ear.seconds(3)
         assertEquals(listOf(true, "Point Cygne", null, 3.0), wrist.run.let { listOf(it?.own, it?.title, it?.paused, wrist.seconds()) })
         assertTrue(wrist.levels.isNotEmpty())
@@ -244,7 +245,7 @@ class WatchTest {
         desk.near = true
         wrist().pass()
         assertEquals(listOf("pause", "aside", "mark"), desk.did())
-        assertEquals("2026-12-25T14:05+01:00", desk.asked.last { it.getString("ask") == "do" }.getString("at"))
+        assertEquals("2026-12-25T14:05:00+01:00", desk.asked.last { it.getString("ask") == "do" }.getString("at"))
         assertEquals(0, wrist().asks.marks)
     }
 

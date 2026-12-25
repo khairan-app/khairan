@@ -51,9 +51,6 @@ object Look {
     )
 
     @Composable
-    fun main() = ButtonDefaults.buttonColors(containerColor = button, contentColor = Color.White, iconColor = Color.White)
-
-    @Composable
     fun quiet() = ButtonDefaults.buttonColors(containerColor = card, contentColor = text, secondaryContentColor = soft, iconColor = accent)
 }
 

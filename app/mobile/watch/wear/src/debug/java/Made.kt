@@ -4,6 +4,9 @@ package app.khairan.wrist
 
 import android.content.Context
 import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
@@ -27,6 +30,14 @@ object Ears {
 
 object Links {
     fun make(context: Context): Link = if (emulator) MadeUpLink(folder(context)) else PhoneLink(context)
+}
+
+/** What is shown with the wrist down: the emulators turn their screen off instead. */
+class DimActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent { Watch(Khairan.of(this), System.currentTimeMillis(), null) {} }
+    }
 }
 
 private class MadeUpEar(private val folder: File) : Ear {

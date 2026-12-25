@@ -19,36 +19,31 @@ class FileFetch(private val context: Context) {
     private class Task(val id: Long, val status: Int, val reason: Int, val done: Long, val total: Long)
 
     /** The one that ends at [to], even from another start of the app. */
-    private fun find(to: File): Task? = system.query(DownloadManager.Query())?.use { rows ->
-        fun text(name: String) = rows.getString(rows.getColumnIndexOrThrow(name))
+    private fun find(to: File): Task? = system.query(DownloadManager.Query().setFilterById(choices().getLong(id(to), -1)))?.use { rows ->
         fun number(name: String) = rows.getLong(rows.getColumnIndexOrThrow(name))
-        while (rows.moveToNext()) {
-            if (text(DownloadManager.COLUMN_TITLE) != title(to)) continue
-            return Task(
-                number(DownloadManager.COLUMN_ID),
-                number(DownloadManager.COLUMN_STATUS).toInt(),
-                number(DownloadManager.COLUMN_REASON).toInt(),
-                number(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR),
-                number(DownloadManager.COLUMN_TOTAL_SIZE_BYTES),
-            )
-        }
-        null
+        if (!rows.moveToNext()) return null
+        Task(
+            number(DownloadManager.COLUMN_ID),
+            number(DownloadManager.COLUMN_STATUS).toInt(),
+            number(DownloadManager.COLUMN_REASON).toInt(),
+            number(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR),
+            number(DownloadManager.COLUMN_TOTAL_SIZE_BYTES),
+        )
     }
 
-    private fun title(to: File) = "Khairan · ${to.name}"
+    private fun id(to: File) = "id ${to.name}"
 
     private fun start(url: String, to: File, cellular: Boolean) {
         folder.mkdirs()
         // What a download that was given up left: Android would write next to it, under another name.
         to.delete()
         val asked = DownloadManager.Request(Uri.parse(url))
-            .setTitle(title(to))
+            .setTitle(context.getString(R.string.khairan_fetch))
             .setDestinationUri(Uri.fromFile(to))
             .setAllowedOverMetered(cellular)
             .setAllowedOverRoaming(false)
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-        system.enqueue(asked)
-        choices().edit().putBoolean(to.name, cellular).apply()
+        choices().edit().putLong(id(to), system.enqueue(asked)).putBoolean(to.name, cellular).commit()
     }
 
     private fun choices() = context.getSharedPreferences("fetch", Context.MODE_PRIVATE)
