@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The code that links another computer to this one: what to do there, the addresses it carries, the
-  // time it has left. Shown means valid: a new one is asked for when this opens, when a box changes
+  // The code that links another device to this one, drawn for a phone and in full: the time it has left, what
+  // to do there, the addresses it carries. Shown means valid: a new one is asked for when this opens, when a box changes
   // and when the computer's addresses do, and it is cancelled when this goes away (hidden, page left).
   // Without an address, the other computer is let in through the online space.
   import { onDestroy, onMount, untrack } from 'svelte';
@@ -28,6 +28,8 @@
   let unticked = $state<CodeWay[]>([]);
   const rows = $derived(addressRows(addresses));
   const ways = $derived(codeWays(addresses, unticked));
+  /** A phone comes by an address only: it does not read the online space. */
+  const phone = $derived(PHONE_APP && rows.length > 0);
   /** What the code must carry; `null`: nothing would lead to this computer. */
   const carried = $derived(rows.length || space ? rows.filter((r) => ways[r.kind]).map((r) => `${r.kind} ${r.value}`).join('\n') : null);
 
@@ -94,7 +96,7 @@
     if (await copyText(code.code)) {
       copied = true;
       replaced = false;
-      toast(t('Code copié : collez-le dans Khairan sur l’autre ordinateur.'));
+      toast(t('Code copié : collez-le dans Khairan sur l’autre appareil.'));
     } else toast(t('Le code n’a pas pu être copié.'), 'err');
   }
 
@@ -103,18 +105,35 @@
 </script>
 
 <div class="panel" role="group" aria-labelledby="sync-code-title" tabindex="-1" bind:this={panel} data-sync-code>
-  {#if PHONE_APP && rows.length}
-    <h3>{t('Relier un téléphone')}</h3>
-    <div class="phone">
-      <div class="qr">{#if code && !over}<QrCode qr={code.qr} label={t('QR code à scanner avec le téléphone')} />{/if}</div>
-      <ol>
-        <li>{t('Ouvrez Khairan sur le téléphone.')}</li>
-        <li>{t('Touchez « Relier à un ordinateur », puis scannez ce code.')}</li>
-      </ol>
-    </div>
-  {/if}
-  <h3 id="sync-code-title">{t('Relier un autre ordinateur')}</h3>
+  <h3 id="sync-code-title">{phone ? t('Relier un autre appareil') : t('Relier un autre ordinateur')}</h3>
   {#if carried !== null}
+    <div class="given" class:drawn={phone}>
+      {#if phone}<div class="qr">{#if code && !over}<QrCode qr={code.qr} label={t('QR code à scanner avec le téléphone')} />{/if}</div>{/if}
+      <div class="code">
+        <p class="text" translate="no" data-code>{over ? '' : (code?.code ?? '')}</p>
+        <div class="row wrap">
+          <!-- One button whatever happens to the code, so that the focus stays on it. -->
+          <button type="button" class="btn primary" aria-disabled={!code && !error} onclick={() => (error || over ? renew() : copy())}>
+            {#if error}<Icon name="refresh" size={14} />{t('Réessayer')}{:else if over}<Icon name="refresh" size={14} />{t('Nouveau code')}{:else}<Icon name="copy" size={14} />{t('Copier le code')}{/if}
+          </button>
+          <button type="button" class="btn" onclick={onclose}>{t('Masquer le code')}</button>
+        </div>
+        <p class="said" role="status">{#if over}{t('Ce code n’est plus valable.')}{:else if replaced}{t('Le code a changé : copiez-le à nouveau.')}{/if}</p>
+        {#if error}<p class="err" role="alert">{error}</p>{/if}
+        {#if !error && !over}
+          <p class="note">{t('Valable 10 minutes, une seule fois.')}{#if code}{' '}<span class="tnum">{t('Encore {time}.', { time: clockDuration(left) })}</span>{/if}</p>
+          <p class="note">{t('Gardez ce code pour vous : il donne accès à vos notes et à vos réunions.')}</p>
+        {/if}
+      </div>
+    </div>
+    {#if phone}
+      <h4>{t('Sur un téléphone')}</h4>
+      <ol>
+        <li>{t('Ouvrez Khairan, puis touchez « Relier à un ordinateur ».')}</li>
+        <li>{t('Scannez le QR code. S’il n’est pas lu, envoyez-vous le code et touchez « Coller un code ».')}</li>
+      </ol>
+      <h4>{t('Sur un autre ordinateur')}</h4>
+    {/if}
     <ol>
       <li>{t('Copiez le code et envoyez-le à l’autre ordinateur, par exemple dans un message à vous-même.')}</li>
       {#if rows.length}
@@ -127,7 +146,7 @@
     </ol>
     {#if rows.length}
       <fieldset>
-        <legend>{t('L’autre ordinateur joindra celui-ci par')}</legend>
+        <legend>{t('L’autre appareil joindra celui-ci par')}</legend>
         {#each rows as r (r.kind)}
           <label class="check">
             <input
@@ -142,19 +161,6 @@
       </fieldset>
       {#if space}<p class="note">{t('Jamais sur le même réseau ? Choisissez d’abord le même espace en ligne sur l’autre ordinateur, puis collez-y le code.')}</p>{/if}
     {/if}
-    <div class="row wrap">
-      <!-- One button whatever happens to the code, so that the focus stays on it. -->
-      <button type="button" class="btn primary" aria-disabled={!code && !error} onclick={() => (error || over ? renew() : copy())}>
-        {#if error}<Icon name="refresh" size={14} />{t('Réessayer')}{:else if over}<Icon name="refresh" size={14} />{t('Nouveau code')}{:else}<Icon name="copy" size={14} />{t('Copier le code')}{/if}
-      </button>
-      <button type="button" class="btn" onclick={onclose}>{t('Masquer le code')}</button>
-      {#if !error && !over}
-        <p class="time">{t('Valable 10 minutes, une seule fois.')}{#if code}{' '}<span class="tnum">{t('Encore {time}.', { time: clockDuration(left) })}</span>{/if}</p>
-      {/if}
-    </div>
-    <p class="said" role="status">{#if over}{t('Ce code n’est plus valable.')}{:else if replaced}{t('Le code a changé : copiez-le à nouveau.')}{/if}</p>
-    {#if error}<p class="err" role="alert">{error}</p>{/if}
-    {#if !error && !over}<p class="note">{t('Gardez ce code pour vous : il donne accès à vos notes et à vos réunions.')}</p>{/if}
   {:else}
     <p>{t('Cet ordinateur n’est relié à aucun réseau. Connectez-le au Wi-Fi ou à Tailscale.')}</p>
     <div class="row"><button type="button" class="btn" onclick={onclose}>{t('Fermer')}</button></div>
@@ -164,24 +170,26 @@
 <style>
   .panel { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line); outline-offset: 6px; }
   h3 { font-size: var(--fs-body); font-weight: 600; }
+  h4 { margin-top: 4px; font-size: var(--fs-ui); font-weight: 600; }
   ol { margin: 0; padding-left: 20px; line-height: 1.5; }
   li + li { margin-top: 4px; }
-  .phone { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; }
-  /* Its place is kept while a new one is made. */
-  .qr { width: 212px; height: 212px; }
+  .given.drawn { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 22px; align-items: center; }
+  /* Their places are kept while a new one is made. Large enough for a phone held where its camera focuses. */
+  .qr { width: 264px; height: 264px; border: 1px solid var(--line); border-radius: var(--radius); }
+  .code { display: flex; flex-direction: column; gap: 10px; }
+  .text { min-height: calc(3em + 20px); padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius); font: 12.5px / 1.5 var(--mono); overflow-wrap: anywhere; user-select: all; }
   fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
   legend { padding: 0; margin-bottom: 2px; font-size: var(--fs-ui); font-weight: 600; }
   .check { display: flex; min-height: 26px; }
   .check > span { min-width: 0; overflow-wrap: anywhere; }
   .addr { font-family: var(--mono); font-size: 12.5px; color: var(--text-2); }
   .btn[aria-disabled='true'] { opacity: 0.45; }
-  .time { font-size: var(--fs-ui); color: var(--text-2); }
   .said:empty { display: none; }
   .said, .err, .note { font-size: var(--fs-ui); line-height: 1.45; }
   .said { font-weight: 500; }
   .err { color: var(--err-text); }
   .note { color: var(--text-2); }
-  @media (max-width: 600px) {
-    .phone { grid-template-columns: minmax(0, 1fr); }
+  @media (max-width: 700px) {
+    .given.drawn { grid-template-columns: minmax(0, 1fr); }
   }
 </style>

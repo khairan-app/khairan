@@ -596,7 +596,7 @@ const en: Record<string, string> = {
   'Copiez le code et envoyez-le à l’autre ordinateur, par exemple dans un message à vous-même.': 'Copy the code and send it to the other computer, for example in a message to yourself.',
   'Sur l’autre ordinateur, ouvrez Réglages › Synchronisation et activez « En direct entre vos appareils ».': 'On the other computer, open Settings › Sync and turn on “Directly between your devices”.',
   'Choisissez « Relier cet ordinateur à un autre », collez le code, puis « Relier ».': 'Choose “Link this computer to another one”, paste the code, then “Link”.',
-  'L’autre ordinateur joindra celui-ci par': 'The other computer will reach this one over',
+  'L’autre appareil joindra celui-ci par': 'The other device will reach this one over',
   'Jamais sur le même réseau ? Choisissez d’abord le même espace en ligne sur l’autre ordinateur, puis collez-y le code.':
     'Never on the same network? First choose the same online storage on the other computer, then paste the code there.',
   'Sur l’autre ordinateur, ouvrez Réglages › Synchronisation. Dans « Par votre espace en ligne », choisissez le même dossier.':
@@ -611,12 +611,13 @@ const en: Record<string, string> = {
   'Le code a changé : copiez-le à nouveau.': 'The code changed: copy it again.',
   'Gardez ce code pour vous : il donne accès à vos notes et à vos réunions.': 'Keep this code to yourself: it gives access to your notes and meetings.',
   'Cet ordinateur n’est relié à aucun réseau. Connectez-le au Wi-Fi ou à Tailscale.': 'This computer is not on any network. Connect it to Wi-Fi or Tailscale.',
-  'Code copié : collez-le dans Khairan sur l’autre ordinateur.': 'Code copied: paste it into Khairan on the other computer.',
+  'Code copié : collez-le dans Khairan sur l’autre appareil.': 'Code copied: paste it into Khairan on the other device.',
   'Le code n’a pas pu être copié.': 'The code could not be copied.',
-  'Relier un téléphone': 'Link a phone',
+  'Sur un téléphone': 'On a phone',
   'QR code à scanner avec le téléphone': 'QR code to scan with the phone',
-  'Ouvrez Khairan sur le téléphone.': 'Open Khairan on the phone.',
-  'Touchez « Relier à un ordinateur », puis scannez ce code.': 'Tap “Link to a computer”, then scan this code.',
+  'Ouvrez Khairan, puis touchez « Relier à un ordinateur ».': 'Open Khairan, then tap “Link to a computer”.',
+  'Scannez le QR code. S’il n’est pas lu, envoyez-vous le code et touchez « Coller un code ».': 'Scan the QR code. If it is not read, send yourself the code and tap “Paste a code”.',
+  'Sur un autre ordinateur': 'On another computer',
   'Relier cet ordinateur à un autre': 'Link this computer to another one',
   'Sur l’autre ordinateur, ouvrez Réglages › Synchronisation, choisissez « Relier un autre appareil » et copiez le code.':
     'On the other computer, open Settings › Sync, choose “Link another device” and copy the code.',

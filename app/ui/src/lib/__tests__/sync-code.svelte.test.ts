@@ -99,6 +99,22 @@ describe('the code that links another computer', () => {
     expect(mocks.deviceSyncCancelCode).toHaveBeenCalledTimes(1);
   });
 
+  it('is written in full above its button, until it is over', async () => {
+    const props = await open();
+    const written = () => target.querySelector('[data-code]')?.textContent;
+    expect(written()).toBe('khairan://link#1');
+    // Another address: the code shown is the one that works.
+    boxes()[0].click();
+    await settle();
+    expect(written()).toBe('khairan://link#2');
+    await tell(props, { state: 'shown' });
+    await tell(props, { state: 'over' });
+    expect(written()).toBe('');
+    button('Nouveau code').click();
+    await settle();
+    expect(written()).toBe('khairan://link#3');
+  });
+
   it('is asked for again when a box changes, and says so when the one copied is replaced', async () => {
     await open();
     boxes()[0].click();
@@ -237,11 +253,25 @@ describe('the phone’s part', () => {
   it('shows its steps and the QR code, with the margin a reader needs, once there is one', async () => {
     env.phone = true;
     await open();
-    expect(target.textContent).toContain('Touchez « Relier à un ordinateur », puis scannez ce code.');
+    expect(target.textContent).toContain('Ouvrez Khairan, puis touchez « Relier à un ordinateur ».');
+    // A phone whose camera does not read it: the code itself is next to the drawing.
+    expect(target.textContent).toContain('S’il n’est pas lu, envoyez-vous le code et touchez « Coller un code ».');
+    expect(target.querySelector('[data-code]')?.textContent).toBe('khairan://link#1');
     const qr = target.querySelector('svg[role="img"]')!;
     expect(qr.getAttribute('aria-label')).toBe('QR code à scanner avec le téléphone');
     expect(qr.getAttribute('viewBox')).toBe('-4 -4 29 29');
     expect(qr.querySelector('path')?.getAttribute('d')).toBe('M0 0h7v1h-7z');
+  });
+
+  it('goes with the last address: a phone does not read the online space', async () => {
+    env.phone = true;
+    const props = await open([WIFI], { space: true });
+    expect(target.querySelector('h3')?.textContent).toBe('Relier un autre appareil');
+    props.addresses = [];
+    await settle();
+    expect(target.querySelector('h3')?.textContent).toBe('Relier un autre ordinateur');
+    expect(target.querySelector('svg[role="img"]')).toBeNull();
+    expect(target.textContent).not.toMatch(/téléphone/);
   });
 });
 
