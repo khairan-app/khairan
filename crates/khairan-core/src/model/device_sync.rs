@@ -162,6 +162,25 @@ pub enum DeviceSyncItemKind {
     Folder,
 }
 
+/// The summary of a meeting, asked of a computer from this device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AskedReport {
+    pub meeting_id: String,
+    /// The name of the computer it is asked of.
+    pub computer: String,
+    pub state: AskedReportState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AskedReportState {
+    /// For the computer, which has not heard of it yet or does not have the text.
+    Waiting,
+    Writing,
+    /// The meeting says why on the computer.
+    Failed,
+}
+
 /// What became of a code shown here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]

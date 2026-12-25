@@ -118,7 +118,7 @@ pub(super) fn lines(db: &Db, id: &str) -> Vec<String> {
 
 /// The summary job writes the summary of the meeting `id`, with these decisions and actions (`owner:
 /// text`), each from the first sentence.
-pub(super) fn summarize(db: &Db, id: &str, markdown: &str, decisions: &[&str], actions: &[&str]) {
+pub(crate) fn summarize(db: &Db, id: &str, markdown: &str, decisions: &[&str], actions: &[&str]) {
     let decisions: Vec<String> = decisions.iter().map(|d| (*d).to_string()).collect();
     let actions: Vec<NewAction> = actions
         .iter()

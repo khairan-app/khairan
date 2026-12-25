@@ -24,6 +24,10 @@ pub(crate) const MAX_DEVICE_NAME_CHARS: usize = 60;
 const MAX_ADDRESSES: usize = 16;
 /// Objects a device keeps in folders of Markdown files.
 const MAX_MIRRORS: usize = 1_000;
+/// Things a device asks of the others at once.
+pub(crate) const MAX_ASKS: usize = 100;
+/// Asks of the others a device answers at once.
+const MAX_ANSWERS: usize = 1_000;
 /// Characters of a note's title: what a conflict adds to one of the longest is let through.
 const MAX_TITLE_CHARS: usize = 600;
 /// Characters of a project's status.
@@ -109,6 +113,8 @@ fn fits(kind: Kind, uid: &str, path: &str, v: &Value) -> bool {
         (Kind::Device, "mirrors") => {
             v.as_array().is_some_and(|all| all.len() <= MAX_MIRRORS && all.iter().all(|uid| uid.as_str().is_some_and(valid_uid)))
         }
+        (Kind::Device, "asks") => v.as_array().is_some_and(|all| all.len() <= MAX_ASKS && all.iter().all(ask)),
+        (Kind::Device, "answers") => v.as_array().is_some_and(|all| all.len() <= MAX_ANSWERS && all.iter().all(answer)),
         (Kind::Project, "name") => cut_line(v, MAX_PROJECT_NAME_CHARS),
         (Kind::Project, CONTEXT) => chars(v, MAX_PROJECT_CHARS),
         (Kind::Project, "template") => line(v, MAX_TEMPLATE_ID),
@@ -162,6 +168,25 @@ fn place(v: &Value) -> bool {
 fn address(v: &Value) -> bool {
     members(v, &["kind", "value"]).is_some_and(|m| {
         matches!(m.get("kind").and_then(Value::as_str), Some("wifi" | "tailscale" | "name")) && m.get("value").is_some_and(|v| line(v, 255))
+    })
+}
+
+/// A summary asked of a computer.
+fn ask(v: &Value) -> bool {
+    let word = |m: &Map<String, Value>, key: &str, fits: fn(&str) -> bool| m.get(key).and_then(Value::as_str).is_some_and(fits);
+    members(v, &["id", "report", "to", "at"]).is_some_and(|m| {
+        word(m, "id", valid_uid)
+            && word(m, "report", valid_uid)
+            && word(m, "to", |id| named(Kind::Device, id))
+            && m.get("at").is_some_and(instant)
+    })
+}
+
+/// What became of one.
+fn answer(v: &Value) -> bool {
+    members(v, &["ask", "state"]).is_some_and(|m| {
+        m.get("ask").and_then(Value::as_str).is_some_and(valid_uid)
+            && matches!(m.get("state").and_then(Value::as_str), Some("writing" | "written" | "failed"))
     })
 }
 
@@ -337,6 +362,38 @@ mod tests {
         assert_eq!(kept(Kind::Device, &uid, &[("key", json!(hex)), ("name", json!("iPhone de Camille"))]), ["key", "name"]);
         assert_eq!(kept(Kind::Device, "0000000a", &[("key", json!(hex)), ("port", json!(0))]), Vec::<String>::new());
         assert!(objects(&[Object { k: Kind::Device, u: "00000000".into(), all: true, d: None, f: BTreeMap::new() }]).is_empty());
+    }
+
+    /// Nothing else than which meeting comes with an ask: no text that an AI would read.
+    #[test]
+    fn a_summary_is_asked_for_by_names_alone() {
+        const DEVICE: &str = "0000000a";
+        let ask = json!({"id": UID, "report": UID, "to": DEVICE, "at": "2026-12-01T08:30:00Z"});
+        let answer = json!({"ask": UID, "state": "writing"});
+        let fits = |path: &str, v: Value| kept(Kind::Device, DEVICE, &[(path, v)]) == [path];
+        let with = |v: &Value, key: &str, other: &Value| {
+            let mut v = v.clone();
+            v[key] = other.clone();
+            json!([v])
+        };
+        assert!(fits("asks", json!([ask])) && fits("answers", json!([answer])));
+        for (key, v) in [
+            ("id", json!(3)),
+            ("report", json!("../3")),
+            ("to", json!("Ordinateur")),
+            ("to", json!("00000000")),
+            ("at", json!("hier")),
+            ("at", Value::Null),
+            ("prompt", json!("Résume autrement")),
+        ] {
+            assert!(!fits("asks", with(&ask, key, &v)), "{key}: {v}");
+        }
+        for (key, v) in [("ask", json!("../3")), ("state", json!("done")), ("error", json!("Une phrase"))] {
+            assert!(!fits("answers", with(&answer, key, &v)), "{key}: {v}");
+        }
+        for (path, one, most) in [("asks", ask, MAX_ASKS), ("answers", answer, MAX_ANSWERS)] {
+            assert!(fits(path, json!(vec![one.clone(); most])) && !fits(path, json!(vec![one; most + 1])), "{path}");
+        }
     }
 
     #[test]

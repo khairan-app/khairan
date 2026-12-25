@@ -10,7 +10,7 @@ use serde_json::Value;
 
 /// The device `id`.
 pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot>> {
-    t.prepare_cached("SELECT added_at, key, name, type, addresses, port, removed_at, mirrors FROM sync_devices WHERE id=?1")?
+    t.prepare_cached("SELECT added_at, key, name, type, addresses, port, removed_at, mirrors, asks, answers FROM sync_devices WHERE id=?1")?
         .query_row([id], |r| {
             let added: String = r.get(0)?;
             let mut s = Snapshot::of(&added, false);
@@ -24,6 +24,8 @@ pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot
                 s.set_at("removed", instant(&removed), &removed);
             }
             s.set("mirrors", list(&r.get::<_, String>(7)?));
+            s.set("asks", list(&r.get::<_, String>(8)?));
+            s.set("answers", list(&r.get::<_, String>(9)?));
             Ok(s)
         })
         .optional()
@@ -52,7 +54,8 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
     t.prepare_cached(
         "UPDATE sync_devices SET name=coalesce(?2, name), type=coalesce(?3, type), addresses=coalesce(?4, addresses), \
          port=CASE WHEN ?5 THEN ?6 ELSE port END, added_at=coalesce(?7, added_at), \
-         removed_at=CASE WHEN ?8 THEN ?9 ELSE removed_at END, mirrors=coalesce(?10, mirrors) WHERE id=?1",
+         removed_at=CASE WHEN ?8 THEN ?9 ELSE removed_at END, mirrors=coalesce(?10, mirrors), \
+         asks=coalesce(?11, asks), answers=coalesce(?12, answers) WHERE id=?1",
     )?
     .execute(params![
         known.uid,
@@ -65,6 +68,8 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
         values.has("removed"),
         values.time("removed").flatten(),
         json("mirrors"),
+        json("asks"),
+        json("answers"),
     ])?;
     w.out.devices = true;
     Ok(())
