@@ -648,7 +648,7 @@
     border-color: rgba(255, 255, 255, 0.1);
     color: var(--side-text-2);
     font-family: var(--font);
-    font-size: 10.5px;
+    font-size: var(--fs-micro);
     height: 20px;
     padding: 0 6px;
     border-bottom-width: 1px;
@@ -674,7 +674,7 @@
   .live-card.rec { background: linear-gradient(180deg, rgba(255, 99, 105, 0.14), rgba(255, 99, 105, 0.06)); box-shadow: inset 0 0 0 1px rgba(255, 99, 105, 0.24), 0 6px 20px -8px rgba(255, 99, 105, 0.35); }
   .live-card.rec .dot.live { background: #ff6b70; }
   .live-card.rec .dot.live::after { background: #ff6b70; }
-  .lc-state { display: block; font-size: 11px; font-weight: 600; color: var(--side-text-2); letter-spacing: 0.02em; }
+  .lc-state { display: block; font-size: var(--fs-micro); font-weight: 600; color: var(--side-text-2); letter-spacing: 0.02em; }
   .live-card.rec .lc-state { color: #ffb1b4; }
   .lc-title { display: block; font-size: 13px; font-weight: 500; color: #f3f4f8; margin-top: 1px; }
   .lc-ic { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, var(--side-accent) 16%, transparent); color: var(--side-accent); }
@@ -718,7 +718,7 @@
   .item.active :global(.icon) { opacity: 1; color: var(--side-accent); }
   .item.new-note, .item.new-note :global(.icon) { color: var(--side-accent); opacity: 1; font-weight: 600; }
   .item.new-note .kbd-hint { color: var(--side-text); }
-  .kbd-hint { font-size: 11px; color: var(--side-text); opacity: 0; transition: opacity var(--t-fast) var(--ease); font-variant-numeric: tabular-nums; }
+  .kbd-hint { font-size: var(--fs-micro); color: var(--side-text); opacity: 0; transition: opacity var(--t-fast) var(--ease); font-variant-numeric: tabular-nums; }
   .item:hover .kbd-hint { opacity: 1; }
   .item:focus-visible, .subitem:focus-visible, .collapse:focus-visible, .live-card:focus-visible, .start:focus-visible, .cmdk:focus-visible {
     outline: 2px solid var(--side-accent);
@@ -732,7 +732,7 @@
     border-radius: 9px;
     background: color-mix(in srgb, var(--side-accent) 22%, transparent);
     color: var(--side-accent-text);
-    font-size: 11px;
+    font-size: var(--fs-micro);
     font-weight: 600;
     display: grid;
     place-items: center;
@@ -744,9 +744,9 @@
   .sub .subitem { scroll-margin-block: 32px; }
   .side-label {
     margin: 20px 10px 6px;
-    font-size: 10.5px;
+    font-size: var(--fs-micro);
     font-weight: 600;
-    letter-spacing: 0.08em;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
     color: var(--side-text-2);
   }
@@ -767,7 +767,7 @@
   .subitem:hover { background: var(--side-hover); color: var(--side-text); }
   .subitem.active { color: #fff; background: rgba(255, 255, 255, 0.08); }
   .kind { display: inline-flex; flex: none; color: var(--side-text-2); }
-  .when { font-size: 11px; color: var(--side-text-2); flex: none; }
+  .when { font-size: var(--fs-micro); color: var(--side-text-2); flex: none; }
 
   .foot { flex: none; padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
   .upd {
@@ -859,7 +859,7 @@
   .rail .lc-ic { width: 24px; height: 24px; }
   /* Listening dot and pending requests count: small badges on the « En direct » icon. */
   .rail .item .small-dot { position: absolute; top: 7px; right: 8px; }
-  .rail .item .count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+  .rail .item .count { position: absolute; top: 2px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; font-size: var(--fs-micro); }
   .rail .foot { align-items: center; }
 
   .rail-drag { position: absolute; z-index: 2; top: 0; left: var(--rail-w); right: 0; height: var(--rail-top); }

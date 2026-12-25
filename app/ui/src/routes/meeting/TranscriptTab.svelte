@@ -638,7 +638,7 @@
   .who .sp.fixed:hover { background: transparent; }
   .sp:hover { background: color-mix(in srgb, var(--c) 16%, transparent); }
   .who .sp { margin-left: -8px; height: 20px; }
-  .avatar.mini { width: 18px; height: 18px; font-size: 9.5px; --c: inherit; }
+  .avatar.mini { width: 18px; height: 18px; font-size: var(--fs-micro); --c: inherit; }
   .orig { font-weight: 500; color: var(--text-2); font-size: var(--fs-micro); }
   .sp-input {
     height: 24px;

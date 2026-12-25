@@ -136,7 +136,7 @@
   .card { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
   .mtitle { font-weight: 600; }
   .name { overflow-wrap: anywhere; }
-  .mono { font-family: var(--mono); font-size: 11.5px; }
+  .mono { font-family: var(--mono); font-size: var(--fs-micro); }
   .col { display: flex; flex-direction: column; gap: 6px; }
   .git { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); background: var(--warn-soft); }
   .err { color: var(--err-text); }

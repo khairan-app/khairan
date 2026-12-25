@@ -51,7 +51,7 @@
   .md.compact :global(h2) {
     font-size: var(--fs-micro);
     text-transform: uppercase;
-    letter-spacing: 0.07em;
+    letter-spacing: 0.05em;
     color: var(--text-3);
     margin: 14px 0 4px;
   }
@@ -79,7 +79,7 @@
     background: var(--surface-2);
     box-shadow: inset 0 0 0 1px var(--line);
     color: var(--text);
-    font-size: 0.86em;
+    font-size: max(var(--fs-micro), 0.86em);
     white-space: nowrap;
   }
   .md :global(pre) {
@@ -107,7 +107,7 @@
     color: var(--text-2);
     font-size: var(--fs-micro);
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
     background: var(--surface-2);
     border-bottom: 1px solid var(--line);
     padding: 7px 12px;

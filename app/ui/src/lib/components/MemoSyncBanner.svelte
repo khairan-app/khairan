@@ -92,6 +92,6 @@
   .banner.err { background: var(--err-soft); border: 1px solid color-mix(in srgb, var(--err) 35%, transparent); }
   .banner.err > :global(.icon) { color: var(--err-text); }
   .col { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-  .mono { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+  .mono { font-family: var(--mono); font-size: var(--fs-micro); overflow-wrap: anywhere; }
   .acts { gap: 6px; flex-wrap: wrap; margin-top: 2px; }
 </style>

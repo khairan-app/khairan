@@ -319,7 +319,7 @@
   .head { gap: 14px; align-items: center; }
   .head p { margin-top: 2px; }
   .avatar.lg { width: 44px; height: 44px; font-size: 18px; flex: none; }
-  .avatar.xs { width: 20px; height: 20px; font-size: 10px; flex: none; }
+  .avatar.xs { width: 20px; height: 20px; font-size: var(--fs-micro); flex: none; }
   .sep { margin: 0 6px; }
   .spellings { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: -8px; }
   .chip { display: inline-flex; align-items: center; gap: 2px; height: 24px; padding: 0 4px 0 10px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); }

@@ -29,14 +29,16 @@
 </span>
 
 <style>
-  .src { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  /* One line as long as it fits, a few pixels past its column at worst; a wider font wraps it
+     rather than cut it (#1264). */
+  .src { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; flex: none; width: max-content; max-width: calc(100% + 8px); }
   .sl {
     all: unset;
     display: inline-flex;
     align-items: center;
     gap: 4px;
     height: 20px;
-    padding: 0 6px;
+    padding: 0 2px;
     border-radius: var(--r-pill);
     font-size: var(--fs-micro);
     color: var(--text-3);

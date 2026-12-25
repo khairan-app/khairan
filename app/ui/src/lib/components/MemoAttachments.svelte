@@ -172,7 +172,7 @@
   .chev { display: inline-flex; transition: transform 0.12s ease; }
   .chev.open { transform: rotate(90deg); }
   .count {
-    font-size: 11px;
+    font-size: var(--fs-micro);
     font-weight: 500;
     color: var(--text-2);
     background: var(--surface-2);

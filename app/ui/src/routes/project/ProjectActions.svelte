@@ -171,5 +171,5 @@
   .txt { font-size: var(--fs-body); line-height: 1.45; }
   li.done .txt { color: var(--text-3); text-decoration: line-through; }
   .owner { display: inline-flex; align-items: center; gap: 7px; min-width: 100px; justify-content: flex-end; color: var(--text-2); font-size: 12.5px; }
-  .avatar.xs { width: 20px; height: 20px; font-size: 10px; }
+  .avatar.xs { width: 20px; height: 20px; font-size: var(--fs-micro); }
 </style>

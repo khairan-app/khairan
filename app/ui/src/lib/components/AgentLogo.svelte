@@ -70,7 +70,7 @@
     background: var(--surface-2);
     color: var(--text-2);
     box-shadow: inset 0 0 0 1px var(--line);
-    font-size: calc(var(--al-size) * 0.6);
+    font-size: max(var(--fs-micro), calc(var(--al-size) * 0.6));
     font-weight: 650;
   }
   /* Sombre : les logos en couleur gardent un léger fond arrondi pour ne pas se perdre. */

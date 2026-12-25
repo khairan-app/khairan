@@ -105,7 +105,7 @@
     background: var(--text);
     color: var(--bg, #fff);
     font-family: var(--mono);
-    font-size: 11px;
+    font-size: var(--fs-micro);
     font-weight: 400;
     line-height: 1.6;
     overflow-wrap: anywhere;

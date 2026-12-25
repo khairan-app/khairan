@@ -386,7 +386,7 @@ const theme = EditorView.baseTheme({
     borderRadius: '8px',
     backgroundColor: 'var(--surface-2)',
     color: 'var(--text)',
-    fontSize: '0.93em',
+    fontSize: 'max(var(--fs-micro), 0.93em)',
     lineHeight: '1.5',
   },
   '.cm-extract-deleted': {
@@ -417,7 +417,7 @@ const theme = EditorView.baseTheme({
   },
   '.cm-extract-status': {
     color: 'var(--text-2)',
-    fontSize: '0.9em',
+    fontSize: 'max(var(--fs-micro), 0.9em)',
   },
   '.cm-extract-open': {
     flex: '1',
@@ -454,7 +454,7 @@ const theme = EditorView.baseTheme({
     whiteSpace: 'nowrap',
   },
   '.cm-extract-meta': {
-    fontSize: '0.86em',
+    fontSize: 'max(var(--fs-micro), 0.86em)',
     color: 'var(--text-2)',
     overflow: 'hidden',
     textOverflow: 'ellipsis',

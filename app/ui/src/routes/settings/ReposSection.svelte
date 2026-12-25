@@ -87,8 +87,8 @@
   .list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 14px; }
   .repo { padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
   .repo > .row > :global(.icon:first-child) { color: var(--accent-text); }
-  .label-in { width: 180px; font-weight: 600; height: 28px; }
-  .path { font-family: var(--mono); font-size: 11.5px; }
+  .label-in { width: 150px; font-weight: 600; height: 28px; }
+  .path { font-family: var(--mono); font-size: var(--fs-micro); }
   .opts { gap: 22px; padding-left: 26px; color: var(--text-2); }
   .globs { display: flex; flex-direction: column; gap: 6px; padding-left: 26px; }
   .globs textarea { font-size: 12px; }

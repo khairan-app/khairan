@@ -269,7 +269,7 @@
   @keyframes found { 0%, 70% { outline-color: var(--focus); } 100% { outline-color: transparent; } }
   .inner { max-width: 880px; padding: 4px 40px 64px; }
   .perm-sec { display: flex; flex-direction: column; gap: 14px; margin-top: 20px; }
-  .credit { margin-top: 40px; text-align: center; font-size: 11.5px; color: var(--text-3); letter-spacing: 0.01em; }
+  .credit { margin-top: 40px; text-align: center; font-size: var(--fs-micro); color: var(--text-3); letter-spacing: 0.01em; }
   .credit a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
   .credit a:hover { color: var(--text-2); }
   .skel { margin-top: 20px; padding: 20px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 22px; }

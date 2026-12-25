@@ -72,7 +72,7 @@
   dialog[open] { display: flex; flex-direction: column; gap: 12px; }
   dialog::backdrop { background: rgba(15, 17, 23, 0.38); }
   h2 { font-size: var(--fs-h3); }
-  h3 { font-size: var(--fs-micro); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; margin-top: 14px; }
+  h3 { font-size: var(--fs-micro); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.02em; margin-top: 14px; }
   .list { min-height: 0; overflow-y: auto; }
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; align-items: center; gap: 8px; min-height: 34px; }

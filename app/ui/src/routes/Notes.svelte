@@ -1005,7 +1005,7 @@
     font-weight: 600;
     color: var(--text-3);
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.02em;
   }
   .lfoot { border-top: 1px solid var(--line); padding: 8px 10px; }
   .trash-link {
@@ -1039,13 +1039,13 @@
   .title { font-weight: 600; font-size: 13.5px; letter-spacing: -0.005em; }
   .when { font-size: var(--fs-meta); color: var(--text-3); font-variant-numeric: tabular-nums; }
   .top { gap: 8px; }
-  .meta { gap: 6px; color: var(--text-3); font-size: var(--fs-meta); margin-top: 6px; flex-wrap: wrap; }
+  .meta { gap: 4px; color: var(--text-3); font-size: var(--fs-meta); margin-top: 6px; flex-wrap: wrap; }
   .pill {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     height: 19px;
-    padding: 0 7px;
+    padding: 0 6px;
     border-radius: var(--r-pill);
     background: var(--surface-2);
     box-shadow: inset 0 0 0 1px var(--line);

@@ -200,7 +200,7 @@ export const tableField = StateField.define<TablesState>({
 
 const theme = EditorView.baseTheme({
   '.cm-table-widget': { overflowX: 'auto', padding: '4px 0', cursor: 'text' },
-  '.cm-table-widget table': { borderCollapse: 'collapse', fontSize: '0.95em' },
+  '.cm-table-widget table': { borderCollapse: 'collapse', fontSize: 'max(var(--fs-micro), 0.95em)' },
   '.cm-table-widget th, .cm-table-widget td': {
     border: '1px solid var(--line-strong)',
     padding: '4px 10px',
@@ -208,7 +208,7 @@ const theme = EditorView.baseTheme({
     minWidth: '3em',
   },
   '.cm-table-widget th': { backgroundColor: 'var(--surface-2)', fontWeight: '600', textAlign: 'left' },
-  '.cm-table-widget code': { fontFamily: 'var(--mono)', fontSize: '0.92em' },
+  '.cm-table-widget code': { fontFamily: 'var(--mono)', fontSize: 'max(var(--fs-micro), 0.92em)' },
 });
 
 /**

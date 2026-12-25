@@ -339,7 +339,7 @@ const highlight = HighlightStyle.define([
   { tag: tags.emphasis, fontStyle: 'italic' },
   { tag: tags.strong, fontWeight: '650' },
   { tag: tags.strikethrough, textDecoration: 'line-through' },
-  { tag: tags.monospace, fontFamily: 'var(--mono)', fontSize: '0.92em' },
+  { tag: tags.monospace, fontFamily: 'var(--mono)', fontSize: 'max(var(--fs-micro), 0.92em)' },
   { tag: tags.processingInstruction, color: 'var(--text-3)' },
   { tag: [tags.url, tags.labelName], color: 'var(--text-3)' },
   { tag: tags.quote, color: 'var(--text-2)' },
@@ -365,12 +365,12 @@ const theme = EditorView.baseTheme({
   },
   '.cm-codeblock': {
     fontFamily: 'var(--mono)',
-    fontSize: '0.92em',
+    fontSize: 'max(var(--fs-micro), 0.92em)',
     backgroundColor: 'var(--surface-2)',
   },
   // A block's fences and language name: `--text-3` does not reach 4.5:1 on the block's background.
   '.cm-codeblock .cm-md-dim, .cm-codeblock .cm-md-dim *': { color: 'var(--text-2)' },
-  '.cm-table': { fontFamily: 'var(--mono)', fontSize: '0.92em' },
+  '.cm-table': { fontFamily: 'var(--mono)', fontSize: 'max(var(--fs-micro), 0.92em)' },
   '.cm-md-dim': { color: 'var(--text-3)' },
 });
 

@@ -277,6 +277,6 @@
   .sep { margin: 0 6px; }
   .src-row { margin: 3px 0 0 -6px; }
   .owner { display: inline-flex; align-items: center; gap: 7px; min-width: 110px; justify-content: flex-end; color: var(--text-2); font-size: 12.5px; padding-top: 1px; }
-  .avatar.xs { width: 20px; height: 20px; font-size: 10px; }
+  .avatar.xs { width: 20px; height: 20px; font-size: var(--fs-micro); }
   .bullet { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--ok-soft); color: var(--ok); flex: none; margin-top: 1px; }
 </style>
