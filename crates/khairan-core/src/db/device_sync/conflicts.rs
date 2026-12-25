@@ -20,6 +20,7 @@ use crate::db::memo_versions::keep_other;
 use crate::db::memos::{write_body, write_summary};
 use crate::db::privacy::{Withdrawn, memos_withdrawn};
 use crate::db::shares::local_text;
+use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::{CONTEXT, Kind, LINES, Lost, Side, Why};
 use crate::device_sync::value::hex_prefix;
 use crate::i18n::tr;
@@ -45,8 +46,8 @@ pub(super) struct Other {
     /// It was typed here under a lock, or its title was: what holds it stays confidential, whatever the
     /// others say of the lock.
     pub private: bool,
-    /// Whoever deleted the object for good had seen it.
-    deleted: bool,
+    /// See [`Lost::s`].
+    s: Option<Stamp>,
 }
 
 impl Other {
@@ -66,8 +67,13 @@ impl Other {
             title: said("title"),
             written: said("updated"),
             private,
-            deleted: lost.deleted,
+            s: lost.s,
         })
+    }
+
+    /// Whether whoever deleted `known`, the object it was in, had seen it.
+    pub(super) fn went_with(&self, known: &Known) -> bool {
+        known.state.went(&self.path, self.s)
     }
 
     /// Whether it is the text a note is about to lose, for its history to keep: writing the other one
@@ -77,24 +83,19 @@ impl Other {
     }
 }
 
-/// Keeps the texts of `known`, about to be deleted, that whoever deleted it had never seen: a note in a copy
+/// Keeps the texts `lost` of `known`, about to be deleted, that whoever deleted it had never seen: a note in a copy
 /// next to it, a project in one of its documents, which brings it back. Whether there were some.
 pub(super) fn keep_unseen(w: &mut Work<'_>, known: &Known, lost: Vec<Other>) -> Result<bool> {
-    let mut some = false;
-    for other in lost.into_iter().filter(|other| !other.deleted) {
+    let some = !lost.is_empty();
+    for other in lost {
         // Its history goes with the note.
         keep(w, known, &Other { why: Why::Conflict, ..other })?;
-        some = true;
     }
     Ok(some)
 }
 
-/// Keeps `other`, a text of `known`, which has just been written. One that whoever deleted the object had seen went with
-/// it: what brought the object back takes its place.
+/// Keeps `other`, a text of `known`, which has just been written.
 pub(super) fn keep(w: &mut Work<'_>, known: &Known, other: &Other) -> Result<()> {
-    if other.deleted {
-        return Ok(());
-    }
     if known.kind == Kind::Meeting {
         let Some(id) = known.here_as() else { return Ok(()) };
         return if other.path == CONTEXT {

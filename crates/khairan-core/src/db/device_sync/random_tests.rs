@@ -209,7 +209,7 @@ fn differences(w: &World, story: Story) -> Vec<String> {
         let quotes = path.strip_prefix("meeting ").and_then(|path| path.split_once(' '));
         quotes.is_some_and(|(uid, path)| purged.contains(uid) && Kind::Meeting.quotes_the_transcript(path))
     }));
-    kept.extend(quotes_what_is_gone(devices, story));
+    kept.extend(quotes_what_is_gone(w, story));
     // A folder whose name is taken is shown with a number, but on the computer whose user deleted the
     // project it was in: there, two may be called the same.
     let same_name = |(path, value): (String, Value)| {
@@ -261,7 +261,8 @@ fn known_of(d: &Device, path: &str) -> String {
 }
 
 /// The paths of the places some computer cannot show, where the thing is at its former place or at the root; and those of
-/// the decisions replaced in a meeting that only one computer has, in its trash, and never told of.
+/// the decisions replaced in a meeting that only one computer has, in its trash, and never told of, or that none has whole
+/// since they were put back to an older copy.
 /// - The one that has the folder or the project holds it back (`apart`).
 /// - None has it: an older copy was put back before it was read; or the thing was deleted before what it was in
 ///   was joined to another of its name, and came back since.
@@ -279,7 +280,9 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
             (_, Some(meeting)) if meeting.starts_with("meeting ") => (meeting, serde_json::json!({ "project": place })),
             _ if path.starts_with("meeting ") && path.ends_with("/replaced") => {
                 let meeting = format!("meeting {}", place["in"].as_str().unwrap());
-                return apart.contains(&meeting) && !withdrawn.contains(&meeting);
+                // Or no computer has it whole any more: those that had it were put back to a copy made before.
+                let is_nowhere = story == Story::PutBack && there.iter().all(|names| !names.contains(&meeting));
+                return (apart.contains(&meeting) || is_nowhere) && !withdrawn.contains(&meeting);
             }
             _ => return false,
         };
@@ -297,8 +300,10 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
 
 /// The paths of what quotes a sentence that no computer shows any more. When a meeting is listened to again, or when a
 /// sentence is deleted, the one that shows a quotation tells what it became; that one was put back to a copy made before
-/// the quotation, or had deleted the meeting, that came back. A computer that had it earlier shows it as it was then.
-fn quotes_what_is_gone(devices: &[Device], story: Story) -> BTreeSet<String> {
+/// the quotation, or had left out what it was of, or deleted the meeting, that came back. A computer that had it earlier
+/// shows it as it was then.
+fn quotes_what_is_gone(w: &World, story: Story) -> BTreeSet<String> {
+    let devices = &w.devices;
     let said = |d: &Device| -> Vec<(String, Quoted)> {
         let shown = sentences_of(d).into_iter().filter(|(_, r)| !r.hidden);
         shown.filter_map(|(id, r)| Some((name_of(d, Kind::Meeting, &id)?, r.quoted()))).collect()
@@ -312,7 +317,8 @@ fn quotes_what_is_gone(devices: &[Device], story: Story) -> BTreeSet<String> {
             let meeting = path.strip_prefix("meeting ").and_then(|path| path.split_once(' '));
             let missing = |q: &Quoted, uid: &str| !said.contains(&(uid.to_string(), *q));
             let quotes = |uid: &str| all.get(path).is_some_and(|value| quoted_in(value).iter().any(|q| missing(q, uid)));
-            meeting.is_some_and(|(uid, _)| (story == Story::PutBack || deleted.contains(uid)) && quotes(uid))
+            let came_back = |uid: &str| story == Story::PutBack || deleted.contains(uid) || w.left_out.contains(path);
+            meeting.is_some_and(|(uid, _)| came_back(uid) && quotes(uid))
         };
         d.waiting().into_iter().filter(is_of_nothing).collect::<Vec<_>>()
     };

@@ -215,14 +215,6 @@ impl Counters {
         self.taken_back = self.seq;
     }
 
-    /// `f` reads something for this device alone: nothing of it is given to the others, nor taken back from them.
-    pub(super) fn alone<R>(&mut self, f: impl FnOnce(&mut Counters) -> R) -> R {
-        let was = (self.seq, self.taken_back, self.gave);
-        let r = f(self);
-        (self.seq, self.taken_back, self.gave) = was;
-        r
-    }
-
     /// Writes back what was given and seen.
     pub(super) fn save(&mut self, t: &Connection) -> Result<()> {
         if self.before != (self.seq, self.clock) {

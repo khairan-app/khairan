@@ -4378,6 +4378,8 @@ the level of whoever deletes (none: 1), or what an older version deletes would c
 - Of two sentences said at once by the same side of a call, from one same instant to another, only what is changed in
   the first is told; and a sentence without a moment of its own that takes another number when two transcripts meet
   leaves behind what another device changes in it meanwhile.
+- A sentence deleted from a confidential meeting that two copies of one database have comes back when the other copy
+  was resumed meanwhile and both are made public: nothing says that it was deleted, nor that there was one.
 - A page that was sent and never received counts as told: what was typed just before it in a note then locked
   is public again once another device unlocks that note.
 - A whole disk put back to an earlier state keeps the identity of its files: the older copy is recognized only

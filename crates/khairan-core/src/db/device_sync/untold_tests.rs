@@ -1,6 +1,8 @@
 //! What nobody was to hear of (it always was confidential, or in the trash), then told one day: each of its values is as
 //! old as it is, not as that day. Two computers whose databases were one both have it. Made-up data only.
 
+use super::capture::capture as capture_one;
+use super::copies_tests::{back_up, put_back};
 use super::joining_tests::copied;
 use super::meeting_testing::*;
 use super::testing::*;
@@ -206,6 +208,163 @@ fn a_note_taken_out_of_the_trash_does_not_undo_what_was_written_since_in_its_cop
     for d in [&a, &b] {
         assert_eq!(text_of(d, id), ("Idées du port".into(), "Une idée".into()));
         assert_eq!((count(d, "memos"), titles(d)), (1, vec!["Idées du port".into()]));
+    }
+}
+
+/// Whether it stays in the trash is decided as it is of what the others hear of: whoever threw it away last had it there.
+#[test]
+fn a_note_put_back_in_the_trash_stays_there_when_its_copy_is_taken_out() {
+    let trashed = |d: &Db| {
+        let id = note(d, "Idées", "Une idée");
+        ignore(d.trash_memo(id).unwrap());
+        run(d, "UPDATE memos SET deleted_at='2026-12-01T18:00:00+01:00' WHERE id=?1", &[&id]);
+        id
+    };
+    let (a, b, id, _dir) = both(trashed, false, &|_, _| (), &|_, _| ());
+    ignore(b.restore_memo(id).unwrap());
+    later();
+    ignore(a.restore_memo(id).unwrap());
+    ignore(a.trash_memo(id).unwrap());
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!((open_titles(d), count(d, "memos WHERE deleted_at IS NOT NULL")), (Vec::<String>::new(), 1));
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+/// What was done since the link to one that nobody hears of is a change like any other once it is told.
+#[test]
+fn a_confidential_note_thrown_away_since_the_link_goes_with_its_copy_once_it_is_opened() {
+    let throw_away = |d: &Db, id: &i64| ignore(d.trash_memo(*id).unwrap());
+    let (a, b, id, _dir) = both(secret_note, true, &throw_away, &|_, _| ());
+    lock(&b, id, false);
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!((open_titles(d), count(d, "memos WHERE deleted_at IS NOT NULL")), (Vec::<String>::new(), 1));
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+#[test]
+fn where_a_confidential_note_was_put_since_the_link_replaces_where_its_copy_is_once_it_is_opened() {
+    let filed = |d: &Db| {
+        let [one, two] = ["Un", "Deux"].map(|name| d.create_memo_folder(name, None, None).unwrap());
+        let id = note_in(d, "Idées", "Une idée", None, Some(one));
+        lock(d, id, true);
+        (id, one, two)
+    };
+    let put_in_two = |d: &Db, (id, _, two): &(i64, i64, i64)| {
+        ignore(d.update_memo(*id, &MemoChange { folder_id: Some(Some(*two)), ..Default::default() }).unwrap());
+    };
+    let (a, b, (id, one, two), _dir) = both(filed, true, &put_in_two, &|_, _| ());
+    let is_in = |d: &Db| (d.memo(id).unwrap().unwrap().folder_id, is_secret(d, id));
+    lock(&b, id, false);
+    sync(&a, &b);
+    // Only the user of the first one says where they put it.
+    assert_eq!((is_in(&a), is_in(&b)), ((Some(two), true), (Some(one), false)));
+    lock(&a, id, false);
+    sync(&a, &b);
+    assert_eq!((is_in(&a), is_in(&b)), ((Some(two), false), (Some(two), false)));
+    assert_eq!(a.all(), b.all());
+}
+
+/// Both copies of a meeting were in the trash: which sentences it had is known all the same.
+#[test]
+fn a_sentence_deleted_as_soon_as_a_meeting_leaves_the_trash_stays_so_when_its_copy_went_on() {
+    let trashed = |d: &Db| {
+        let id = meeting(d, "Point", &["Bonjour Camille.", "Hublot est prêt.", "On livre mardi."]);
+        ignore(d.trash_meeting(&id).unwrap());
+        id
+    };
+    let restore = |d: &Db, id: &String| ignore(d.restore_meetings(std::slice::from_ref(id)).unwrap());
+    let delete = |d: &Db, id: &String| {
+        restore(d, id);
+        ignore(d.delete_segment(sentence(d, id, 2)).unwrap());
+    };
+    let go_on = |d: &Db, id: &String| {
+        restore(d, id);
+        listen_again(d, id);
+        say(d, id, "Zoé arrive.");
+        d.end_meeting(id, "2026-12-01T10:45:00+01:00").unwrap();
+        d.set_meeting_status(id, "done").unwrap();
+    };
+    let (a, b, id, _dir) = both(trashed, true, &delete, &go_on);
+    for d in [&a, &b] {
+        assert_eq!(transcript(d, &id), ["1 Bonjour Camille.", "3 On livre mardi.", "4 Zoé arrive."]);
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+/// Neither is what this device wrote in the online space to be written again, nor is another exchange worth it.
+#[test]
+fn what_is_done_to_what_nobody_hears_of_is_no_news() {
+    let a = Device::first(1);
+    let (point, idea) = (secret_meeting(&a), secret_note(&a).to_string());
+    capture(&a);
+    let told = || column(&a, "SELECT seq || ' ' || taken_back FROM sync_state");
+    let before = told();
+    let row = idea.parse().unwrap();
+    let acts: [(&str, Kind, &str, &dyn Fn()); 5] = [
+        ("a shorter text", Kind::Note, &idea, &|| write(&a, row, "Une")),
+        ("corrections", Kind::Meeting, &point, &|| correct_all(&a, &point)),
+        ("a sentence deleted", Kind::Meeting, &point, &|| ignore(a.delete_segment(sentence(&a, &point, 2)).unwrap())),
+        ("a line", Kind::Meeting, &point, &|| ignore(line(&a, &point, "Rappeler Camille"))),
+        ("the retention", Kind::Meeting, &point, &|| {
+            assert!(a.purge_transcripts_before("2027-01-01T00:00:00+01:00").unwrap() > 0);
+        }),
+    ];
+    for (act, kind, id, does) in acts {
+        does();
+        let gave = a.with_sync(|t, counters| {
+            capture_one(t, counters, kind, id)?;
+            Ok(counters.gave)
+        });
+        assert_eq!((gave.unwrap(), told()), (Some(false), before.clone()), "{act}");
+    }
+}
+
+/// This device was restored to a backup made while the meeting went on, then it is finished: what it was before is as old
+/// as it is.
+#[test]
+fn a_confidential_meeting_that_goes_on_in_a_backup_undoes_no_correction_of_its_copy() {
+    let (a, b, id, dir) = both(secret_meeting, true, &|_, _| (), &|d, id| correct_all(d, id));
+    // Its end does not change.
+    run(&a, "UPDATE meetings SET status='live' WHERE id=?1", &[&id]);
+    back_up(&a, &dir);
+    let a = put_back(a, &dir);
+    a.set_meeting_status(&id, "done").unwrap();
+    for d in [&a, &b] {
+        d.set_confidential(&id, false).unwrap();
+    }
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!(said(d, &id), (corrected(), false));
+    }
+}
+
+/// Until then this device had read it for itself alone: what it was is nothing the user said since.
+#[test]
+fn a_planned_meeting_is_no_more_what_it_was_once_it_took_place_on_the_other_computer() {
+    let planned = |db: &Db| {
+        let id = meeting(db, "Point", &[]);
+        run(db, "UPDATE meetings SET status='planned' WHERE id=?1", &[&id]);
+        id
+    };
+    let hold = |db: &Db, id: &String| {
+        ignore(say(db, id, "Bonjour Camille."));
+        db.rename_meeting(id, "Point Cygne").unwrap();
+        db.set_meeting_status(id, "done").unwrap();
+    };
+    let (a, b, id, _dir) = both(planned, true, &hold, &|_, _| ());
+    let title = |d: &Device| d.get_meeting(&id).unwrap().unwrap().title.unwrap();
+    assert_eq!((title(&b).as_str(), transcript(&b, &id)), ("Point Cygne", vec!["1 Bonjour Camille.".to_owned()]));
+    a.rename_meeting(&id, "Point Cygne et Hublot").unwrap();
+    capture(&a);
+    later();
+    ignore(line(&b, &id, "Rappeler Camille"));
+    sync(&b, &a);
+    for d in [&a, &b] {
+        assert_eq!((title(d).as_str(), lines(d, &id)), ("Point Cygne et Hublot", vec!["Rappeler Camille".to_owned()]));
     }
 }
 

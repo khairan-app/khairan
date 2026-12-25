@@ -163,7 +163,11 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
             // The same file may be imported on another computer, and what it says be changed there meanwhile.
             Since::Written(at) => match now.of_the_file(path).filter(|_| is_new) {
                 Some(s) => of_the_text(path, s),
-                None => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
+                None => {
+                    let s = *stamp.get_or_insert_with(|| counters.stamp_of(at, over));
+                    // An older copy of this database may say it whole, as old.
+                    if read.whole.contains_key(path) { s.follow() } else { s }
+                }
             },
             Since::Before => of_the_text(path, now.before(path)),
             Since::Always => of_the_text(path, Stamp::before(0, 0)),
@@ -179,9 +183,12 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
 /// alone.
 pub(super) fn take_in_or_apart(counters: &mut Counters, known: &mut Known, id: &str, now: &Snapshot, since: Since, told: bool) -> bool {
     if told || now.worth {
-        return take_in(counters, known, id, now, since) || !told;
+        return take_in(counters, known, id, now, since);
     }
-    counters.alone(|counters| take_in(counters, known, id, now, since));
+    let gave = counters.gave;
+    take_in(counters, known, id, now, since);
+    // Not to the others: nothing of it was told, nor is.
+    counters.gave = gave;
     known.set_apart();
     false
 }
@@ -263,11 +270,7 @@ fn note(t: &Connection, counters: &mut Counters, kind: Kind, id: &str) -> Result
     }
     let (Some(mark), Some(now)) = (mark_of(t, kind, id)?, written_here(t, id, &known)?) else { return Ok(()) };
     let told = !known.state.is_blank();
-    if told && !now.worth {
-        return Ok(());
-    }
-    take_in_or_apart(counters, &mut known, id, &now, mark.untold_since(), told);
-    known.state.r = !known.is_apart();
+    known.state.r = take_in_or_apart(counters, &mut known, id, &now, mark.untold_since(), told);
     known.save(t, counters, false)
 }
 

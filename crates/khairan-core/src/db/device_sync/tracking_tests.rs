@@ -216,6 +216,11 @@ fn what_falls_out_of_something_deleted_is_told_from_what_is_moved() {
     let [folder, note, other] = [format!("folder {ateliers}"), format!("note {budget}"), format!("note {devis}")];
     let meeting = format!("meeting {point}");
     assert_eq!(fallen(), [folder.as_str(), &meeting, &note, &other]);
+    // Written again where it is, nothing moves.
+    run(&db, "UPDATE memos SET project_id=project_id", &[]);
+    run(&db, "UPDATE memo_folders SET project_id=project_id, parent_id=parent_id", &[]);
+    run(&db, "UPDATE meetings SET project_id=project_id", &[]);
+    assert_eq!(fallen(), [folder.as_str(), &meeting, &note, &other]);
 
     // The user puts some of it elsewhere, and only changes the rest.
     put_in(budget, Some(q));

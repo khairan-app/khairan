@@ -449,6 +449,32 @@ fn what_is_said_here_keeps_a_meeting_another_computer_went_on_with_then_deleted(
     }
 }
 
+/// It hears of what the other one said, then of the deletion, while it writes the summary again, which fails: nothing was
+/// said there that whoever deleted the meeting had not read.
+#[test]
+fn a_meeting_deleted_by_who_had_read_all_that_was_said_goes_though_it_was_not_finished_then() {
+    let devices = shared_by_three();
+    let [(a, id), (b, there), (c, third)] = &devices;
+    resume(b, there, &["Un ici."]);
+    b.set_meeting_context(there, "Contexte d'ici.", None).unwrap();
+    resume(c, third, &["Un là."]);
+    c.set_meeting_context(third, "Contexte de là.", None).unwrap();
+    a.read(b);
+    a.read(c);
+    b.set_meeting_status(there, "live").unwrap();
+    b.read(c);
+    ignore(a.trash_meeting(id).unwrap());
+    ignore(a.delete_trashed_meetings(FromTrash::One(id)).unwrap());
+    b.read(a);
+    b.set_meeting_status(there, "done").unwrap();
+    for (one, other) in [(a, b), (b, c), (a, c), (a, b)] {
+        sync(one, other);
+    }
+    for (d, _) in &devices {
+        assert_eq!(count(d, "meetings"), 0);
+    }
+}
+
 /// A computer that still shows the former correction hears of the later one together with the sentence as another one
 /// understood it: what arrived while it was listening to the meeting is written at once.
 #[test]

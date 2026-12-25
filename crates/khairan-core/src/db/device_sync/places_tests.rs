@@ -359,6 +359,68 @@ fn what_was_deleted_for_good_does_not_come_back_when_what_it_was_in_is_deleted_e
     }
 }
 
+/// Where it goes only follows from where it was: whoever deleted it for good, having seen it there, does not miss that.
+#[test]
+fn a_note_deleted_for_good_does_not_come_back_from_a_folder_that_goes_after_it() {
+    let (a, b) = pair();
+    let mars = a.create_memo_folder("Mars", None, None).unwrap();
+    let budget = note(&a, "Budget", "Une ligne");
+    sync(&a, &b);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    later();
+    put_in(&b, b.same(&a, Kind::Note, budget), b.same(&a, Kind::Folder, mars));
+    capture(&b);
+    later();
+    ignore(a.delete_memo_folder(mars).unwrap());
+    c.read(&b);
+    erase(&c, c.same(&a, Kind::Note, budget));
+    b.read(&a);
+    assert_eq!(tree(&b), ["Budget < -"]);
+    all_agree(&a, &b, &c);
+    assert_eq!([&a, &b, &c].map(|d| count(d, "memos")), [0; 3]);
+}
+
+/// Only where it is follows from the end of its project: what is typed in it, before that is read, is of then.
+#[test]
+fn what_is_typed_in_a_note_whose_project_has_just_gone_is_a_change_like_any_other() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "");
+    let budget = note_in(&a, "Budget", "Une ligne", Some(p), None);
+    sync(&a, &b);
+    let call = |d: &Db, id, title| ignore(d.update_memo(id, &MemoChange { title: Some(title), ..Default::default() }).unwrap());
+    later();
+    call(&b, b.same(&a, Kind::Note, budget), "Budget de mars");
+    capture(&b);
+    later();
+    ignore(a.delete_project(p, false).unwrap());
+    call(&a, budget, "Budget signé");
+    sync(&a, &b);
+    agree(&[&a, &b]);
+    assert_eq!(tree(&a), ["Budget signé < -"]);
+}
+
+/// What takes the place of a value that cannot stay comes just after it, however many times it must: before whatever a
+/// user gives. It is given here all the same: no other device says it.
+#[test]
+fn what_replaces_a_place_that_cannot_be_comes_just_after_it() {
+    let d = Device::first(1);
+    d.with_sync(|_, counters| {
+        let was = counters.stamp();
+        let mut all = vec![was];
+        for _ in 0..3 {
+            counters.gave = false;
+            all.push(counters.stamp_instead_of(all[all.len() - 1]));
+            assert!(counters.gave);
+        }
+        assert!(all[1].only_follows() && all[1].origin() == was);
+        all.push(counters.stamp());
+        assert!(all.is_sorted_by(|one, next| one < next), "{all:?}");
+        Ok(())
+    })
+    .unwrap();
+}
+
 /// The meeting comes back, for whoever deleted it had not seen it there: in no project, for every device.
 #[test]
 fn a_meeting_put_in_a_project_deleted_elsewhere_with_its_meetings_is_in_none_for_all() {
