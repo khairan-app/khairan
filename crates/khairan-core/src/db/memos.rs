@@ -473,7 +473,7 @@ pub(super) fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &Me
         if body_changed {
             // A change the user did not make to this note loses nothing they wrote.
             if !change.keep_date {
-                keep_replaced(t, id, edit, change.replacing, &before.created_at)?;
+                keep_replaced(t, id, edit, change.replacing, false, &before.created_at)?;
             }
             write_body(t, id, body)?;
             links_changed = reindex_links(t, id, body)?.changed;

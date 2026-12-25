@@ -394,15 +394,32 @@ test('the folder of the user’s other computers asks for the code of one of the
 test('many deletions made elsewhere wait for an answer', async ({ page }) => {
   const { main, toggle } = await open(page, 'held');
   const question = main.locator('[data-sync-notice="held"]');
-  await expect(question.getByRole('status')).toContainText('25 notes et 3 réunions ont été supprimées sur un autre appareil.');
-  await expect(question.getByRole('button')).toHaveText(['Les supprimer aussi ici', 'Les garder']);
+  await expect(question.getByRole('status')).toContainText('25 notes, 3 réunions, 1 projet et 4 dossiers ont été supprimés sur un autre appareil.');
+  await expect(question.getByRole('button')).toHaveText(['Supprimer ici aussi', 'Tout garder']);
   // Announced when it comes while the page is open.
   await mock(page).set({ held: null });
   await expect(question).toHaveCount(0);
-  await mock(page).set({ held: { notes: 40, meetings: 0 } });
+  await mock(page).set({ held: { notes: 40, meetings: 0, projects: 0, folders: 0 } });
   await expect(question).toContainText('40 notes ont été supprimées sur un autre appareil.');
-  await question.getByRole('button', { name: 'Les garder' }).click();
-  await said(page, 'Gardées : elles reviendront sur vos autres appareils.');
+  await question.getByRole('button', { name: 'Tout garder' }).click();
+  await said(page, 'Tout est gardé, et reviendra sur vos autres appareils.');
+  await expect(question).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+});
+
+test('deleting here what was deleted elsewhere is asked twice', async ({ page }) => {
+  const { main, toggle } = await open(page, 'held');
+  const question = main.locator('[data-sync-notice="held"]');
+  const remove = question.getByRole('button', { name: 'Supprimer ici aussi' });
+  await remove.click();
+  const sure = page.getByRole('dialog', { name: 'Supprimer ici aussi ?' });
+  await expect(sure).toContainText('Ce qui a été effacé pour de bon ne pourra pas être récupéré.');
+  await sure.getByRole('button', { name: 'Annuler' }).click();
+  await expect(sure).toHaveCount(0);
+  await expect(question).toBeVisible();
+  await remove.click();
+  await sure.getByRole('button', { name: 'Supprimer ici aussi' }).click();
+  await said(page, 'Supprimé ici aussi.');
   await expect(question).toHaveCount(0);
   await expect(toggle).toBeFocused();
 });
@@ -539,11 +556,11 @@ test('the page in English, in every state', async ({ page }) => {
       { ...computer, id: 'old', name: 'Old computer' },
     ],
     space: { service: 'nextcloud', dir: '/home/demo/Nextcloud', state: 'missing', last_at: null, error: null },
-    held: { notes: 25, meetings: 3 },
+    held: { notes: 25, meetings: 3, projects: 1, folders: 4 },
     progress: { done: 340, total: 1200 },
   });
   await expect(direct.getByRole('listitem')).toHaveText([/Connected over Tailscale, up to date/, /Out of reach since yesterday/, /Never connected since it was added/]);
-  await expect(main).toContainText('25 notes and 3 meetings were deleted on another device.');
+  await expect(main).toContainText('25 notes, 3 meetings, 1 project, and 4 folders were deleted on another device.');
   await expect(main.getByRole('progressbar', { name: 'Progress of the first sync' })).toHaveAttribute('aria-valuetext', '340 of 1,200');
   await link.click();
   await expect(direct).toContainText(/Valid for 10 minutes, one use only\. (10:00|9:5\d) left\./);
@@ -584,7 +601,7 @@ for (const scheme of ['light', 'dark'] as const) {
     };
     const { direct, space, give, take, code } = await open(page, 'linked');
     await mock(page).set({
-      held: { notes: 25, meetings: 3 },
+      held: { notes: 25, meetings: 3, projects: 1, folders: 4 },
       progress: { done: 340, total: 1200 },
       space: { service: 'icloud', dir: '/home/demo/iCloud Drive', state: 'missing', last_at: null, error: null },
       devices: [OFFICE, { ...OFFICE, id: 'vieux', name: 'Vieil ordinateur', error: 'Khairan est trop ancien sur cet appareil.' }],

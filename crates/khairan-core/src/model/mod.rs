@@ -1122,6 +1122,8 @@ pub enum MemoVersionReason {
     Conflict,
     /// The note's file in its linked folder, changed there.
     Sync,
+    /// The same note on another device of the user.
+    Device,
 }
 
 impl MemoVersionReason {
@@ -1134,6 +1136,7 @@ impl MemoVersionReason {
             Self::Restore => "restore",
             Self::Conflict => "conflict",
             Self::Sync => "sync",
+            Self::Device => "device",
         }
     }
 
@@ -1146,6 +1149,7 @@ impl MemoVersionReason {
             "restore" => Some(Self::Restore),
             "conflict" => Some(Self::Conflict),
             "sync" => Some(Self::Sync),
+            "device" => Some(Self::Device),
             _ => None,
         }
     }

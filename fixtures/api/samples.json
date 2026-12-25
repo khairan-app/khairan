@@ -3102,7 +3102,8 @@
     "ai",
     "restore",
     "conflict",
-    "sync"
+    "sync",
+    "device"
   ],
   "MemoVersionText": [
     {

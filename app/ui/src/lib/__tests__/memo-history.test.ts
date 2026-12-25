@@ -130,6 +130,20 @@ describe('the history panel', () => {
     expect(q('[data-memo-version-preview]')!.textContent!.trim()).toBe('Compter les lanternes');
   });
 
+  it('says what replaced each text, and nothing of an ordinary edit', async () => {
+    const reasons = ['edit', 'ai', 'restore', 'conflict', 'sync', 'device'] as const;
+    mocks.listMemoVersions.mockResolvedValue(reasons.map((reason, i) => ({ ...version, id: i + 1, reason })));
+    await open();
+    expect(reasons.map((_, i) => q(`[data-memo-version="${i + 1}"] .why`)?.textContent ?? null)).toEqual([
+      null,
+      'Avant une modification par l’IA',
+      'Avant une restauration',
+      'Remplacée par « Garder ma version »',
+      'Avant une modification dans le dossier synchronisé',
+      'Avant la synchronisation avec un autre appareil',
+    ]);
+  });
+
   it('saves what was typed, then restores as one undoable edit that keeps the text replaced', async () => {
     await open();
     await pickVersion();

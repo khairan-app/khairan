@@ -36,10 +36,16 @@
   async function answer(remove: boolean) {
     if (answering) return;
     answering = true;
-    const ok = await applySync(() => api.deviceSyncAnswerDeletions(remove));
+    const sure = !remove || (await confirmDialog({
+      title: t('Supprimer ici aussi ?'),
+      message: t('Ce qui a été effacé pour de bon ne pourra pas être récupéré.'),
+      confirm: t('Supprimer ici aussi'),
+      danger: true,
+    }));
+    const ok = sure && (await applySync(() => api.deviceSyncAnswerDeletions(remove)));
     answering = false;
     if (!ok) return;
-    toast(remove ? t('Supprimées ici aussi.') : t('Gardées : elles reviendront sur vos autres appareils.'));
+    toast(remove ? t('Supprimé ici aussi.') : t('Tout est gardé, et reviendra sur vos autres appareils.'));
     await refocus();
   }
 
@@ -107,11 +113,11 @@
       <div class="grow col">
         <div role="status">
           <p><strong>{heldLabel(status.held)}</strong></p>
-          <p>{t('Rien n’est supprimé ici sans votre accord. « Les garder » les remet aussi sur vos autres appareils.')}</p>
+          <p>{t('Rien n’est supprimé ici sans votre accord. « Tout garder » remet aussi tout sur vos autres appareils.')}</p>
         </div>
         <div class="row wrap">
-          <button type="button" class="btn sm danger" onclick={() => answer(true)}>{t('Les supprimer aussi ici')}</button>
-          <button type="button" class="btn sm" onclick={() => answer(false)}>{t('Les garder')}</button>
+          <button type="button" class="btn sm danger" onclick={() => answer(true)}>{t('Supprimer ici aussi')}</button>
+          <button type="button" class="btn sm" onclick={() => answer(false)}>{t('Tout garder')}</button>
         </div>
       </div>
     </div>

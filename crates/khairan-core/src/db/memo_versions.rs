@@ -63,10 +63,17 @@ pub(super) fn body_edit(t: &Connection, memo_id: i64, new: &str) -> rusqlite::Re
 }
 
 /// Keeps the text `edit` is about to replace, when the rules say so (`docs/contracts.md` §1,
-/// `052`), then trims the note's versions. Called before the body is written. `created_at`: the
+/// `052`) or `always`, then trims the note's versions. Called before the body is written. `created_at`: the
 /// note's, which a note just created is spaced from.
-pub(super) fn keep_replaced(t: &Connection, memo_id: i64, edit: BodyEdit, reason: MemoVersionReason, created_at: &str) -> Result<()> {
-    if !edit.changed || edit.was_blank || !due(t, memo_id, edit, reason, created_at)? {
+pub(super) fn keep_replaced(
+    t: &Connection,
+    memo_id: i64,
+    edit: BodyEdit,
+    reason: MemoVersionReason,
+    always: bool,
+    created_at: &str,
+) -> Result<()> {
+    if !edit.changed || edit.was_blank || !(always || due(t, memo_id, edit, reason, created_at)?) {
         return Ok(());
     }
     let (packed, chars) = t.prepare_cached("SELECT body FROM memo_bodies WHERE memo_id=?1")?.query_row([memo_id], |r| {
@@ -92,7 +99,7 @@ pub(super) fn keep_other(t: &Connection, memo_id: i64, text: &str, written_at: &
     if text.trim().is_empty() {
         return Ok(());
     }
-    insert(t, memo_id, &pack(text)?, text.chars().count(), Some(written_at), MemoVersionReason::Conflict)
+    insert(t, memo_id, &pack(text)?, text.chars().count(), Some(written_at), MemoVersionReason::Device)
 }
 
 /// Writes a version, then trims the note's. `written_at`: when the text was last written, the note's own
@@ -119,19 +126,20 @@ fn due(t: &Connection, memo_id: i64, edit: BodyEdit, reason: MemoVersionReason, 
         .prepare_cached("SELECT unixepoch() - unixepoch(saved_at), reason FROM memo_versions WHERE memo_id=?1 ORDER BY id DESC LIMIT 1")?
         .query_row([memo_id], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()?;
+    let from_elsewhere = matches!(reason, MemoVersionReason::Sync | MemoVersionReason::Device);
     // A negative age: the clock was set back since. Never a reason to wait for it to catch up.
     let past = |age: i64, wait: i64| !(0..wait).contains(&age);
     let Some((age, last)) = newest else {
-        if edit.drops_block || reason == MemoVersionReason::Sync {
+        if edit.drops_block || from_elsewhere {
             return Ok(true);
         }
         let age: Option<i64> = t.prepare_cached("SELECT unixepoch() - unixepoch(?1)")?.query_row([created_at], |r| r.get(0))?;
         return Ok(age.is_none_or(|age| past(age, TYPING_SECS)));
     };
-    // What was typed here before a file replaces it: kept once, then spaced like typing (a file
-    // may be saved every few seconds by the other application).
-    let first_sync = reason == MemoVersionReason::Sync && last != MemoVersionReason::Sync.as_str();
-    Ok(first_sync || past(age, TYPING_SECS) || (edit.drops_block && past(age, BLOCK_SECS)))
+    // What was typed here before a file, or another device, replaces it: kept once, then spaced like typing (a
+    // file may be saved every few seconds by the other application).
+    let first = from_elsewhere && last != reason.as_str();
+    Ok(first || past(age, TYPING_SECS) || (edit.drops_block && past(age, BLOCK_SECS)))
 }
 
 fn pack(text: &str) -> std::io::Result<Vec<u8>> {

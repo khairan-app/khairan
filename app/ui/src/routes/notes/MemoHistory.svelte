@@ -132,6 +132,8 @@
         return t('Remplacée par « Garder ma version »');
       case 'sync':
         return t('Avant une modification dans le dossier synchronisé');
+      case 'device':
+        return t('Avant la synchronisation avec un autre appareil');
       default:
         return null;
     }

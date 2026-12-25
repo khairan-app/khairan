@@ -23,7 +23,7 @@ vi.mock('../deviceSync', async (original) => ({
   },
 }));
 
-import { toasts } from '../ui.svelte';
+import { dialogs, toasts } from '../ui.svelte';
 import SyncCode from '../../routes/settings/SyncCode.svelte';
 import SyncSection from '../../routes/settings/SyncSection.svelte';
 
@@ -44,6 +44,7 @@ beforeEach(() => {
   env.phone = false;
   codes = 0;
   toasts.list = [];
+  dialogs.current = null;
   for (const f of [...Object.values(mocks), written, onlinked, onclose]) f.mockReset();
   mocks.deviceSyncNewCode.mockImplementation(async () => made(++codes));
   mocks.deviceSyncCancelCode.mockResolvedValue(null);
@@ -246,22 +247,49 @@ describe('the deletions made on another device', () => {
   const status = (held: DeviceSyncStatus['held']): DeviceSyncStatus => ({
     name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, code: null, paused: null,
   });
-  for (const [label, sent, said] of [
-    ['Les supprimer aussi ici', true, 'Supprimées ici aussi.'],
-    ['Les garder', false, 'Gardées : elles reviendront sur vos autres appareils.'],
-  ] as const) {
-    it(`« ${label} » is sent once, whatever the clicks`, async () => {
-      mocks.deviceSyncStatus.mockResolvedValue(status({ notes: 25, meetings: 3 }));
-      mocks.deviceSyncAnswerDeletions.mockResolvedValue(status(null));
-      component = mount(SyncSection, { target });
-      await settle();
-      const choice = button(label);
-      choice.click();
-      choice.click();
-      await settle();
-      expect(mocks.deviceSyncAnswerDeletions).toHaveBeenCalledExactlyOnceWith(sent);
-      expect(target.querySelector('[data-sync-notice="held"]')).toBeNull();
-      expect(toasts.list.map((x) => x.text)).toEqual([said]);
-    });
+  /** Mounts the page with deletions waiting, and clicks `label` twice in a row. */
+  async function choose(label: string) {
+    mocks.deviceSyncStatus.mockResolvedValue(status({ notes: 25, meetings: 3, projects: 1, folders: 4 }));
+    mocks.deviceSyncAnswerDeletions.mockResolvedValue(status(null));
+    component = mount(SyncSection, { target });
+    await settle();
+    const choice = button(label);
+    choice.click();
+    choice.click();
+    await settle();
   }
+  /** What the confirmation shown answers. */
+  async function confirm(answer: boolean) {
+    const asked = dialogs.current!;
+    dialogs.current = null;
+    asked.resolve(answer);
+    await settle();
+  }
+  const question = () => target.querySelector('[data-sync-notice="held"]');
+
+  it('are all kept in one click, sent once whatever the clicks', async () => {
+    await choose('Tout garder');
+    expect(dialogs.current).toBeNull();
+    expect(mocks.deviceSyncAnswerDeletions).toHaveBeenCalledExactlyOnceWith(false);
+    expect(question()).toBeNull();
+    expect(toasts.list.map((x) => x.text)).toEqual(['Tout est gardé, et reviendra sur vos autres appareils.']);
+  });
+
+  it('are done here only once the user has confirmed', async () => {
+    await choose('Supprimer ici aussi');
+    expect(dialogs.current).toMatchObject({ title: 'Supprimer ici aussi ?', danger: true });
+    expect(mocks.deviceSyncAnswerDeletions).not.toHaveBeenCalled();
+    await confirm(false);
+    expect(mocks.deviceSyncAnswerDeletions).not.toHaveBeenCalled();
+    expect(question()).not.toBeNull();
+    expect(toasts.list).toEqual([]);
+
+    // Changing one's mind leaves both answers open.
+    button('Supprimer ici aussi').click();
+    await settle();
+    await confirm(true);
+    expect(mocks.deviceSyncAnswerDeletions).toHaveBeenCalledExactlyOnceWith(true);
+    expect(question()).toBeNull();
+    expect(toasts.list.map((x) => x.text)).toEqual(['Supprimé ici aussi.']);
+  });
 });

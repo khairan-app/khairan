@@ -22,7 +22,6 @@ use crate::device_sync::state::{
 use crate::device_sync::transcript::{self, Sentence};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object};
-use crate::model::MemoVersionReason;
 use anyhow::{Context, Result, bail};
 use rusqlite::Transaction;
 use serde_json::Value;
@@ -806,9 +805,8 @@ impl Work<'_> {
                 Kind::Note => {
                     let replaced = lost.iter().any(|other| other.is_replaced_in(known.kind));
                     // The text of a backup may be what it was put back for: it stays within reach.
-                    let kept = replaced || w.counters.mode == Mode::Restored;
-                    let why = if kept { MemoVersionReason::Conflict } else { MemoVersionReason::Sync };
-                    notes::write(w, &mut known, &values, why)
+                    let keep = replaced || w.counters.mode == Mode::Restored;
+                    notes::write(w, &mut known, &values, keep)
                 }
                 Kind::Meeting => meetings::write(w, &mut known, &mut values, &transcripts),
                 Kind::Unknown => Ok(()),
