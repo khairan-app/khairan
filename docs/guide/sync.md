@@ -101,8 +101,8 @@ What is permanently deleted is deleted everywhere.
 
 If many things disappear at once on another device (more than 20 notes or meetings, and more than a
 fifth of them), or when two computers meet for the first time, nothing is deleted here unless you say
-so. Settings → Sync leaves you the choice: "Delete here too", or "Keep everything", which also puts
-everything back on your other devices.
+so. Settings → Sync tells you what is gone there ("Show the list") and leaves you the choice: "Delete
+here too", or "Keep everything", which also puts everything back on your other devices.
 
 The time transcripts are kept only applies on the computer where you set it.
 

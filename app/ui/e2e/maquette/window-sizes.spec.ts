@@ -361,7 +361,7 @@ async function fillSync(page: Page) {
     ],
     space: { service: 'google_drive', dir: '/home/demo/Google Drive/Mon Drive/Documents de la maison/Archives de Camille/Synchronisation', state: 'missing', last_at: null, error: null },
     progress: { done: 340, total: 1200 },
-    held: { notes: 25, meetings: 3 },
+    held: { notes: 25, meetings: 3, projects: 1, folders: 4 },
   };
   await page.evaluate((s) => (window as unknown as { __stenoMock: { setDeviceSync(s: unknown): void } }).__stenoMock.setDeviceSync(s), status);
 }
@@ -440,8 +440,11 @@ const SCREENS: Screen[] = [
   {
     name: 'settings, sync with everything on',
     route: '/settings?section=notes-sync',
-    loaded: (p) => inContent(p, '[data-sync-notice="held"] button', '[data-sync-notice="progress"] progress', '[data-device] button', '#sync-space .acts button', '[data-memo-sync-link]'),
-    act: fillSync,
+    loaded: (p) => inContent(p, '[data-sync-notice="held"] li a', '[data-sync-notice="progress"] progress', '[data-device] button', '#sync-space .acts button', '[data-memo-sync-link]'),
+    act: async (p) => {
+      await fillSync(p);
+      await content(p).locator('[data-sync-notice="held"] [aria-expanded]').click();
+    },
   },
   {
     name: 'settings, the code that links another computer',

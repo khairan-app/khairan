@@ -35,14 +35,41 @@ pub(crate) struct Held {
     pub folders: i64,
 }
 
+/// One of the things [`Held`] counts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct HeldItem {
+    pub kind: Kind,
+    /// Its id here.
+    pub id: String,
+    /// A note without a title gives its first line, unless it is confidential; empty when it has none.
+    pub title: String,
+    /// When a note was last written, or a meeting held. `None`: a project, a folder.
+    pub at: Option<String>,
+    pub confidential: bool,
+}
+
+/// `what` of the things that are to go, one row each. Not what is in the trash, nor a meeting that is not finished, which waits.
+fn held_sql(what: &str) -> String {
+    format!(
+        "SELECT {what} FROM (SELECT o.kind AS kind, o.local_id AS id, m.updated_at AS at, m.confidential <> 0 AS secret, \
+                CASE WHEN m.title <> '' OR m.confidential THEN m.title ELSE coalesce(m.first_line, '') END AS title \
+           FROM sync_objects o JOIN memos m ON m.id = CAST(o.local_id AS INTEGER) \
+          WHERE o.dying=1 AND o.here=1 AND o.kind='note' AND m.deleted_at IS NULL \
+         UNION ALL SELECT o.kind, m.id, m.started_at, m.confidential <> 0, coalesce(m.title, '') \
+           FROM sync_objects o JOIN live_meetings m ON m.id = o.local_id \
+          WHERE o.dying=1 AND o.here=1 AND o.kind='meeting' AND NOT {} \
+         UNION ALL SELECT o.kind, o.local_id, NULL, p.confidential <> 0, p.name \
+           FROM sync_objects o JOIN projects p ON p.id = CAST(o.local_id AS INTEGER) WHERE o.dying=1 AND o.here=1 AND o.kind='project' \
+         UNION ALL SELECT o.kind, o.local_id, NULL, 0, f.name \
+           FROM sync_objects o JOIN memo_folders f ON f.id = CAST(o.local_id AS INTEGER) WHERE o.dying=1 AND o.here=1 AND o.kind='folder')",
+        meetings::is_busy_sql("o.local_id")
+    )
+}
+
 impl Held {
-    /// What is to go. Not what is in the trash, nor a meeting that is not finished, which waits.
     fn read(t: &Connection) -> rusqlite::Result<Held> {
-        t.prepare_cached(&format!(
-            "SELECT coalesce(sum(kind='note' AND EXISTS (SELECT 1 FROM memos m WHERE m.id = CAST(local_id AS INTEGER) AND m.deleted_at IS NULL)), 0), \
-             coalesce(sum(kind='meeting' AND EXISTS (SELECT 1 FROM live_meetings m WHERE m.id = local_id) AND NOT {}), 0), \
-             coalesce(sum(kind='project'), 0), coalesce(sum(kind='folder'), 0) FROM sync_objects WHERE dying=1 AND here=1",
-            meetings::is_busy_sql("local_id")
+        t.prepare_cached(&held_sql(
+            "coalesce(sum(kind='note'), 0), coalesce(sum(kind='meeting'), 0), coalesce(sum(kind='project'), 0), coalesce(sum(kind='folder'), 0)",
         ))?
         .query_row([], |r| Ok(Held { notes: r.get(0)?, meetings: r.get(1)?, projects: r.get(2)?, folders: r.get(3)? }))
     }
@@ -106,6 +133,27 @@ impl Db {
     pub(crate) fn sync_held(&self) -> Result<Option<Held>> {
         let held = self.with_sync(|t, counters: &mut Counters| Ok(if counters.held { Some(Held::read(t)?) } else { None }))?;
         Ok(held.flatten())
+    }
+
+    /// The same, one by one: the last first, then the folders and the projects by name.
+    pub(crate) fn sync_held_items(&self) -> Result<Vec<HeldItem>> {
+        let items = self.with_sync(|t, counters: &mut Counters| {
+            if !counters.held {
+                return Ok(Vec::new());
+            }
+            Ok(t.prepare_cached(&(held_sql("kind, id, title, at, secret") + " ORDER BY datetime(at) DESC, kind, title"))?
+                .query_map([], |r| {
+                    Ok(HeldItem {
+                        kind: Kind::parse(r.get_ref(0)?.as_str()?),
+                        id: r.get(1)?,
+                        title: r.get(2)?,
+                        at: r.get(3)?,
+                        confidential: r.get(4)?,
+                    })
+                })?
+                .collect::<rusqlite::Result<_>>()?)
+        })?;
+        Ok(items.unwrap_or_default())
     }
 
     /// The user's answer: what the other devices deleted goes here too, or is given to them again.

@@ -60,7 +60,8 @@ const SCENES: Record<string, () => DeviceSyncStatus> = {
     space: spaceIn(SPACES[0].dir, ago(HOUR / 12)),
     devices: [{ ...office(), state: 'up_to_date', via: 'space', last_at: ago(HOUR / 12) }],
   }),
-  held: () => ({ ...linked(), held: { notes: 25, meetings: 3, projects: 1, folders: 4 } }),
+  /** What `device_sync_held_items` finds in the made-up data. */
+  held: () => ({ ...linked(), held: { notes: 4, meetings: 3, projects: 1, folders: 0 } }),
   copied: () => ({ ...off(), paused: 'copied' }),
   removed: () => ({ ...off(), paused: 'removed' }),
 };

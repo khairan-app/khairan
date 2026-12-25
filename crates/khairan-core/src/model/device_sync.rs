@@ -140,6 +140,28 @@ pub struct DeviceSyncHeld {
     pub folders: i64,
 }
 
+/// One of the things [`DeviceSyncHeld`] counts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeviceSyncHeldItem {
+    pub kind: DeviceSyncItemKind,
+    /// The id of its own list, as a text.
+    pub id: String,
+    /// A note without a title gives its first line, unless it is confidential; empty when it has none.
+    pub title: String,
+    /// When a note was last written, or a meeting started. `None` for a project and a folder.
+    pub at: Option<String>,
+    pub confidential: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceSyncItemKind {
+    Note,
+    Meeting,
+    Project,
+    Folder,
+}
+
 /// What became of a code shown here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]

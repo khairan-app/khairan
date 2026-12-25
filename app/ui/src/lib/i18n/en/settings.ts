@@ -551,6 +551,9 @@ const en: Record<string, string> = {
   '{what} ont été supprimés sur un autre appareil.': '{what} were deleted on another device.',
   'Rien n’est supprimé ici sans votre accord. « Tout garder » remet aussi tout sur vos autres appareils.':
     'Nothing is deleted here unless you say so. “Keep everything” also puts everything back on your other devices.',
+  'Voir la liste': 'Show the list',
+  'Masquer la liste': 'Hide the list',
+  'Supprimé sur un autre appareil': 'Deleted on another device',
   'Supprimer ici aussi': 'Delete here too',
   'Tout garder': 'Keep everything',
   'Supprimer ici aussi ?': 'Delete here too?',

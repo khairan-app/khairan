@@ -104,8 +104,9 @@ Ce qui est supprimé définitivement l'est partout.
 
 Si beaucoup de choses disparaissent d'un coup sur un autre appareil (plus de 20 notes ou réunions, et
 plus d'un cinquième d'entre elles), ou à la première rencontre de deux ordinateurs, rien n'est
-supprimé ici sans votre accord. Réglages → Synchronisation vous laisse le choix : « Supprimer ici
-aussi », ou « Tout garder », qui remet aussi tout sur vos autres appareils.
+supprimé ici sans votre accord. Réglages → Synchronisation vous dit ce qui a disparu là-bas (« Voir la
+liste ») et vous laisse le choix : « Supprimer ici aussi », ou « Tout garder », qui remet aussi tout sur
+vos autres appareils.
 
 La durée de conservation des transcriptions ne joue que sur l'ordinateur où vous l'avez réglée.
 

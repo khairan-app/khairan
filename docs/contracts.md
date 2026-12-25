@@ -1565,6 +1565,11 @@ type DeviceSyncStatus = { name: string;
   devices: DeviceSyncDevice[]; progress: { done: number; total: number } | null;
   held: { notes: number; meetings: number; projects: number; folders: number } | null; code: DeviceSyncCodeState | null;
   paused: "copied" | "removed" | null };
+// One of the things `held` counts. `id`: that of its own list, as a text; `title`: a note without a title gives its first
+// line, unless it is confidential, empty when it has none; `at`: when a note was last written or a meeting started, `null`
+// for a project and a folder.
+type DeviceSyncHeldItem = { kind: "note" | "meeting" | "project" | "folder"; id: string; title: string; at: string | null;
+  confidential: boolean };
 // What links another device. `code`: the text to paste there (`khairan://link#…`); `qr`: the same as a QR code, the SVG
 // path of its dark squares, one unit each, on a grid of `size` by `size`, without the margin of 4 squares a reader needs
 // around it; `expires_at`: RFC 3339.
@@ -2015,6 +2020,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `device_sync_spaces` | — | `DeviceSyncSpaceChoice[]`: the online spaces found on this computer, by the names of their folders alone |
 | `device_sync_set_space` | `dir: string \| null` | `DeviceSyncStatus`: exchanges encrypted files through the folder `dir` (one of `device_sync_spaces`, or any other), in place of the one before; `null` stops, the files stay. A folder the user's other devices use, when this computer is not linked to them, is refused with the code `space_of_others`: `device_sync_join` with this `dir` links it to them. Khairan works in a `Khairan` sub-folder of it, unless it is such a folder. Refused too: a folder where that one would be inside, around or equal to one linked to notes (`link_memo_folder`, which refuses the reverse) or to the data folder, one that is not there, that Khairan may not read or where nothing can be written, one written by a later version. The same folder again: what kept it from being used is looked at once more |
 | `device_sync_now` | — | `null`: exchanges now with every device that can be reached and through the online space, without waiting for the next time, whatever failed before. « Aucun appareil relié. » without a device nor a space |
+| `device_sync_held_items` | — | `DeviceSyncHeldItem[]`: what `held` counts, one by one, the last first; empty when `held` is `null` |
 | `device_sync_answer_deletions` | `delete: boolean` | `DeviceSyncStatus`: the user's answer to `held`: the same deletions done here (`true`), or everything kept here and put back on the other devices (`false`). « Aucune suppression n'attend votre réponse. » when `held` is `null` |
 | `device_sync_leave` | — | `DeviceSyncStatus`: this computer leaves the group: nothing is exchanged any more. Its data stays, here and on the others; the folders of `link_memo_folder` stay linked |
 | `rewrite_memo` | `id: number` | `Memo` (#1084): queues a `rewrite_memo` job to fix punctuation and obvious transcription mistakes without editing the note until accepted. Public note: `quick` agent tier (project agent overrides apply), or the local AI when `quick` is `local`. Confidential note: local AI only (D-016); refused if no local model is ready. Emits `steno://memos` (`meta`) |

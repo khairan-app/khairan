@@ -88,6 +88,7 @@ pub const COMMANDS: &[&str] = &[
     "device_sync_join",
     "device_sync_remove_device",
     "device_sync_now",
+    "device_sync_held_items",
     "device_sync_answer_deletions",
     "device_sync_leave",
     "rewrite_memo",
@@ -675,6 +676,10 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "device_sync_now" => {
             let c = core.clone();
             ok(blocking(move || c.device_sync_now()).await?.map_err(e)?)
+        }
+        "device_sync_held_items" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_held_items()).await?.map_err(e)?)
         }
         "device_sync_answer_deletions" => {
             let (c, delete) = (core.clone(), a.get("delete")?);
@@ -1270,6 +1275,7 @@ mod tests {
         "device_sync_join",
         "device_sync_remove_device",
         "device_sync_now",
+        "device_sync_held_items",
         "device_sync_answer_deletions",
         "device_sync_leave",
     ];
