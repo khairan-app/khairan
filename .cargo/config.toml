@@ -10,3 +10,7 @@ global-min-publish-age = "7 days"
 # (`target/debug/khairan`) does not get it.
 [env]
 KHAIRAN_HOME = { value = ".dev-home", relative = true }
+# SQLite keeps no statistics of the memory it uses, as its documentation recommends: nothing reads them, and they sit
+# behind one lock for the whole process. The tests, each thread with its own database, spent most of their time there:
+# on a Mac, those of the core take 54 s instead of 292.
+LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"
