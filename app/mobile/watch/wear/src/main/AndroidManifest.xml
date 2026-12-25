@@ -46,5 +46,88 @@
                 <data android:scheme="wear" android:host="*" android:pathPrefix="/khairan" />
             </intent-filter>
         </service>
+
+        <!-- Asked for by the system only. They open a page, and never start a recording. -->
+        <service
+            android:name=".NextTile"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/next"
+            android:description="@string/next_about"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/next_tile" />
+        </service>
+
+        <service
+            android:name=".ToDoTile"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/to_do"
+            android:description="@string/to_do_about"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data android:name="androidx.wear.tiles.PREVIEW" android:resource="@drawable/to_do_tile" />
+        </service>
+
+        <service
+            android:name=".NextFace"
+            android:exported="true"
+            android:icon="@drawable/calendar"
+            android:label="@string/next"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,LONG_TEXT" />
+            <!-- Khairan asks for it to be drawn again when something changes. -->
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+        </service>
+
+        <service
+            android:name=".ToDoFace"
+            android:exported="true"
+            android:icon="@drawable/actions"
+            android:label="@string/to_do"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="SHORT_TEXT,LONG_TEXT" />
+            <!-- Khairan asks for it to be drawn again when something changes. -->
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+        </service>
+
+        <service
+            android:name=".RecordFace"
+            android:exported="true"
+            android:icon="@drawable/microphone"
+            android:label="@string/record"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="MONOCHROMATIC_IMAGE,SHORT_TEXT" />
+            <!-- Khairan asks for it to be drawn again when something changes. -->
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+        </service>
+
+        <service
+            android:name=".NoteFace"
+            android:exported="true"
+            android:icon="@drawable/pencil"
+            android:label="@string/note"
+            android:permission="com.google.android.wearable.permission.BIND_COMPLICATION_PROVIDER">
+            <intent-filter>
+                <action android:name="android.support.wearable.complications.ACTION_COMPLICATION_UPDATE_REQUEST" />
+            </intent-filter>
+            <meta-data android:name="android.support.wearable.complications.SUPPORTED_TYPES" android:value="MONOCHROMATIC_IMAGE,SHORT_TEXT" />
+            <!-- Khairan asks for it to be drawn again when something changes. -->
+            <meta-data android:name="android.support.wearable.complications.UPDATE_PERIOD_SECONDS" android:value="0" />
+        </service>
     </application>
 </manifest>

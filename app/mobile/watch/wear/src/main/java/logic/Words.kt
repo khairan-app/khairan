@@ -41,14 +41,10 @@ class Words(json: String, val lang: String) {
         return if (minutes < 60) say("minutes", "n" to minutes) else say("hours", "h" to minutes / 60, "m" to "%02d".format(minutes % 60))
     }
 
-    /** « en cours », « dans 6 min », « 16:00 ». Only what comes within the hour is counted in minutes. */
+    /** « dans 6 min », « 16:00 »; one that has begun shows its hour: « En cours » is said of a recording. Only what comes within the hour is counted in minutes. */
     fun at(meeting: Coming, now: Long, zone: ZoneId, short: Boolean = false): String {
         val left = (meeting.start - now + 59) / 60
-        return when {
-            left <= 0 -> get(if (short) "now_short" else "now")
-            left <= 60 -> say(if (short) "in_short" else "in", "n" to left)
-            else -> hour(meeting.start, zone)
-        }
+        return if (left in 1..60) say(if (short) "in_short" else "in", "n" to left) else hour(meeting.start, zone)
     }
 
     fun hour(at: Long, zone: ZoneId): String = DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochSecond(at).atZone(zone))

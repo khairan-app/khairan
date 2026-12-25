@@ -48,11 +48,10 @@ struct Words: Sendable {
     return minutes < 60 ? say("minutes", ["n": minutes]) : say("hours", ["h": minutes / 60, "m": two(minutes % 60)])
   }
 
-  /// « en cours », « dans 6 min », « 16:00 ». Only what comes within the hour is counted in minutes.
+  /// « dans 6 min », « 16:00 »; one that has begun shows its hour: « En cours » is said of a recording. Only what comes within the hour is counted in minutes.
   func at(_ meeting: Coming, _ now: Int, _ zone: TimeZone, short: Bool = false) -> String {
     let left = (meeting.start - now + 59) / 60
-    if meeting.start <= now { return self[short ? "now_short" : "now"] }
-    return left <= 60 ? say(short ? "in_short" : "in", ["n": left]) : hour(meeting.start, zone)
+    return (1...60).contains(left) ? say(short ? "in_short" : "in", ["n": left]) : hour(meeting.start, zone)
   }
 
   func hour(_ at: Int, _ zone: TimeZone) -> String { of("HH:mm", Date(timeIntervalSince1970: Double(at)), zone) }

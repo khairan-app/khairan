@@ -308,7 +308,7 @@ private func until(_ what: () -> Bool) async throws {
   let zone = try #require(TimeZone(identifier: "Europe/Paris"))
   let start = 1_795_699_800
   let meeting = Coming(key: "event:a", start: start, end: start + 3_600, title: "Atelier Brindille", place: "Salle Pléiade")
-  #expect([3_600, 341, 1, 0, 3_660].map { words.at(meeting, start - $0, zone) } == ["dans 60 min", "dans 6 min", "dans 1 min", "en cours", "14:30"])
+  #expect([3_600, 341, 1, 0, 3_660].map { words.at(meeting, start - $0, zone) } == ["dans 60 min", "dans 6 min", "dans 1 min", "14:30", "14:30"])
   #expect(words.place(meeting, zone) == "14:30, Salle Pléiade")
   #expect(Words.choose("", "de-DE") == "en" && Words.choose("", "fr-CA") == "fr")
 }

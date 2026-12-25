@@ -57,6 +57,10 @@ dependencies {
     // The screen with the wrist down, and the recording on the watch face.
     implementation("androidx.wear:wear:1.4.0")
     implementation("androidx.wear:wear-ongoing:1.1.1")
+    // The tiles, and what a watch face shows of Khairan. They only open the app.
+    implementation("androidx.wear.tiles:tiles:1.6.2")
+    implementation("androidx.wear.protolayout:protolayout-material3:1.4.2")
+    implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.3.0")
     // The only way there is between a watch and its phone (`PhoneLink.kt`).
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
 }

@@ -86,8 +86,20 @@ class Khairan : Application() {
         Words(json, Words.choose(wrist.state.lang, Locale.getDefault().language)), news,
     )
 
+    /** What the faces and the tiles show. */
+    private var faces: Any? = null
+
+    @Synchronized
+    private fun faces() {
+        val now = shown.value.run { Faces.of(state, run) }
+        if (faces == now) return
+        faces = now
+        drawFacesAgain(this)
+    }
+
     private fun changed() {
         shown.value = look()
+        faces()
         RecordingService.follow(this)
     }
 

@@ -279,6 +279,30 @@ class WatchTest {
     }
 
     @Test
+    fun aWatchFaceTellsTheNextMeetingByTheMinuteAndNothingOfAConfidentialOne() {
+        val noon = 1_800_000_000L
+        val hidden = Coming("secret:1", noon + 600, noon + 1_200, "", null, null)
+        val atelier = Coming("event:a", noon + 7_200, noon + 9_000, "Atelier", "Salle", null)
+        val state = State(rev = 1, meetings = listOf(hidden, atelier))
+        val moments = Faces.moments(state, noon + 30)
+        assertTrue(moments.none { it.meeting == hidden })
+        // One hour before, then every minute, then until its end, then nothing.
+        assertEquals(Moment(noon + 30, noon + 3_600, atelier), moments[0])
+        assertEquals((1..60).map { noon + 3_600 + it * 60 }, moments.subList(1, 61).map { it.to })
+        assertEquals(listOf(Moment(noon + 7_200, noon + 9_000, atelier), Moment(noon + 9_000, Long.MAX_VALUE, null)), moments.drop(61))
+        assertTrue(moments.zipWithNext().all { (one, next) -> one.to == next.from })
+        val words = Words(File("../../watch/words/words.json").readText(), "fr")
+        assertEquals(listOf("10:00", "Dans 60 min", "10:00"), listOf(0, 1, 61).map { words.at(atelier, moments[it].from, ZoneId.of("UTC"), short = true) })
+        assertEquals(listOf(Moment(noon, Long.MAX_VALUE, null)), Faces.moments(State(rev = 1, meetings = listOf(hidden)), noon))
+        assertEquals(listOf(Moment(noon, Long.MAX_VALUE, null)), Faces.moments(State(rev = 1, meetings = null), noon))
+        val wrist = wrist()
+        wrist.told(state(2, live()))
+        assertEquals("Point Hublot", Faces.run(wrist.run)?.title)
+        wrist.told(state(3, live().put("secret", true).put("title", "")))
+        assertNull(Faces.run(wrist.run))
+    }
+
+    @Test
     fun theWordsAreThereInBothLanguagesAndSayTheTime() {
         val json = File("../../watch/words/words.json").readText()
         val all = JSONObject(json)
@@ -299,7 +323,7 @@ class WatchTest {
         val zone = ZoneId.of("Europe/Paris")
         val start = OffsetDateTime.parse("2026-11-26T14:30:00+01:00").toEpochSecond()
         val meeting = Coming("event:a", start, start + 3_600, "Atelier Brindille", "Salle Pléiade", null)
-        assertEquals(listOf("dans 60 min", "dans 6 min", "dans 1 min", "en cours", "14:30"), listOf(3_600, 341, 1, 0, 3_660).map { words.at(meeting, start - it, zone) })
+        assertEquals(listOf("dans 60 min", "dans 6 min", "dans 1 min", "14:30", "14:30"), listOf(3_600, 341, 1, 0, 3_660).map { words.at(meeting, start - it, zone) })
         assertEquals("14:30, Salle Pléiade", words.where(meeting, zone))
         assertEquals("en" to "fr", Words.choose("", "de-DE") to Words.choose("", "fr-CA"))
     }
