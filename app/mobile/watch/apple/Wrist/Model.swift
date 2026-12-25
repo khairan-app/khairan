@@ -46,12 +46,25 @@ enum Tap { case light, strong }
   private(set) var low = false
   private(set) var marked: Double?
 
+  /// Draws the watch face again.
+  @ObservationIgnored var draws: (OnFace) -> Void = { _ in } {
+    didSet { draw() }
+  }
+  @ObservationIgnored private var drawn: OnFace?
+
+  private func draw() {
+    let shown = wrist.onFace.since(drawn)
+    if shown == drawn { return }
+    drawn = shown
+    draws(shown)
+  }
+
   init(
     wrist: Wrist, json: Data, choice: UserDefaults = .standard, tap: @escaping @MainActor (Tap) -> Void,
     allowed: @escaping @MainActor () async -> Bool
   ) {
     (self.wrist, self.json, self.choice, self.tap, self.allowed) = (wrist, json, choice, tap, allowed)
-    state = wrist.state
+    state = wrist.page
     words = Words(json, Words.choose(wrist.state.lang, Locale.current.language.languageCode?.identifier ?? "en"))
     look()
     wrist.changed = { [weak self] in Task { @MainActor in self?.look() } }
@@ -61,7 +74,7 @@ enum Tap { case light, strong }
 
   func look() {
     let over = run != nil && wrist.run == nil
-    (state, run, note, waiting, ticks, near) = (wrist.state, wrist.run, wrist.note, wrist.store.waiting, wrist.asks.ticks, wrist.near)
+    (state, run, note, waiting, ticks, near) = (wrist.page, wrist.run, wrist.note, wrist.store.waiting, wrist.ticks, wrist.near)
     kept = wrist.store.recordings.map(\.head).filter(\.over).reduce(into: [:]) { $0[$1.id] = $1.seconds }
     let lang = Words.choose(state.lang, Locale.current.language.languageCode?.identifier ?? "en")
     if lang != words.lang { words = Words(json, lang) }
@@ -69,6 +82,7 @@ enum Tap { case light, strong }
     // Two minutes went by: it ended by itself.
     if !note, path.last == .note, let id = noteID { home(.sent(id: id, note: true, why: nil)) }
     if !note { noteID = nil }
+    draw()
   }
 
   @ObservationIgnored private var noteID: String?
@@ -106,11 +120,12 @@ enum Tap { case light, strong }
 
   func home(_ then: Place? = nil) { path = then.map { [$0] } ?? [] }
 
-  /// From a watch face, the stack or a reminder: a page, never a recording.
-  func opened(_ what: String) {
+  /// From a watch face, the stack or a reminder: a page, never a recording. `reminder`: the meeting it was about.
+  func opened(_ what: String, _ reminder: Reminder? = nil) {
     left = true
     switch what {
-    case "record": if run == nil { home(.before(state.next(Int(Date().timeIntervalSince1970)))) } else { left = false }
+    case "record":
+      if run == nil { home(.before(reminder.flatMap(state.about) ?? state.next(Int(Date().timeIntervalSince1970)))) } else { left = false }
     case "note": if !note { home(.note) }
     case "actions": home(.toDo)
     case "report": home(.report)

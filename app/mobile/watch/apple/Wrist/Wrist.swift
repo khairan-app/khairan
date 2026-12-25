@@ -45,9 +45,9 @@ final class Wrist: @unchecked Sendable {
   private let ear: Ear
   private let link: Link
   /// Bytes the watch may still write.
-  private let free: () -> Int
-  private let now: () -> Date
-  private let encoder: () throws -> FrameMaker
+  private let free: @Sendable () -> Int
+  private let now: @Sendable () -> Date
+  private let encoder: @Sendable () throws -> FrameMaker
   private let lock = NSRecursiveLock()
   private let sender: Sender
   /// Of its own: the thread that hears never waits for one that closes the microphone.
@@ -65,16 +65,21 @@ final class Wrist: @unchecked Sendable {
   /// Something may leave: `pass` is called.
   var leaves: @Sendable () -> Void = {}
 
+  /// Who the answers of the phone are for.
+  private final class Back: @unchecked Sendable { weak var wrist: Wrist? }
+
   init(
-    folder: URL, ear: Ear, link: Link, app: String, free: @escaping () -> Int, lately: (URL) -> Bool = Store.lately,
-    now: @escaping () -> Date = { Date() }, encoder: @escaping () throws -> FrameMaker = { try SystemFrames() }
+    folder: URL, ear: Ear, link: Link, app: String, free: @escaping @Sendable () -> Int, lately: (URL) -> Bool = Store.lately,
+    now: @escaping @Sendable () -> Date = { Date() }, encoder: @escaping @Sendable () throws -> FrameMaker = { try SystemFrames() }
   ) {
     store = Store(folder: folder.appending(path: "recordings"), lately: lately)
     asks = Asks(folder.appending(path: "asks.json"))
     stateFile = folder.appending(path: "state.json")
     told = (try? Data(contentsOf: stateFile)).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
     (self.ear, self.link, self.free, self.now, self.encoder) = (ear, link, free, now, encoder)
-    sender = Sender(store: store, asks: asks, link: link, app: app)
+    let back = Back()
+    sender = Sender(store: store, asks: asks, link: link, app: app) { back.wrist?.told($0) }
+    back.wrist = self
     store.changed = { [weak self] in
       self?.changed()
       self?.leaves()
@@ -95,11 +100,8 @@ final class Wrist: @unchecked Sendable {
     }
   }
 
-  /// The meeting a watch face announces.
-  func announced(_ now: Int) -> Face.Next? {
-    if let face = lock.withLock({ self.face.flatMap { $0.rev > told.rev ? $0 : nil } }) { return face.next.flatMap { $0.end > now ? $0 : nil } }
-    return state.announced(now).map { Face.Next(start: $0.start, end: $0.end, title: $0.title) }
-  }
+  /// What the system handed over since the phone last spoke; `.some(nil)`: nothing comes any more.
+  var handedNext: Face.Next?? { lock.withLock { face.flatMap { $0.rev > told.rev ? .some($0.next) : nil } } }
 
   private var own: Kept? { store.recordings.last { !$0.head.over } }
 
@@ -304,7 +306,47 @@ final class Wrist: @unchecked Sendable {
   /// They no longer want to.
   func forgetStart() async { _ = await answer(Ask(what: "forget")) }
 
+  /// What was ticked since the page was opened stays on it, to be read and taken back, though the phone no longer gives it.
+  private struct Here {
+    var action: ToDo
+    var done: Bool
+    /// Where it was: in what is left to do, and in the last report.
+    var toDo: Int?
+    var report: Int?
+  }
+  private var here: [Here] = []
+
+  /// The page « À faire » or the last report was left.
+  func turned() {
+    lock.withLock { here = [] }
+    changed()
+  }
+
+  /// `state` for the pages, with what was ticked there.
+  var page: State {
+    var state = state
+    for one in lock.withLock({ here }) {
+      if let at = one.toDo, let all = state.actions, !all.contains(where: { $0.id == one.action.id }) { state.actions?.insert(one.action, at: min(at, all.count)) }
+      if let at = one.report, let all = state.report?.actions, !all.contains(where: { $0.id == one.action.id }) {
+        state.report?.actions.insert(one.action, at: min(at, all.count))
+      }
+    }
+    return state
+  }
+
+  var ticks: [Int: Bool] { lock.withLock { here.reduce(into: [:]) { $0[$1.action.id] = $1.done } }.merging(asks.ticks) { $1 } }
+
   func tick(_ action: ToDo, _ done: Bool) {
+    let page = page
+    lock.withLock {
+      if let known = here.firstIndex(where: { $0.action.id == action.id }) {
+        here[known].done = done
+      } else {
+        here.append(Here(action: action, done: done, toDo: page.actions?.firstIndex(of: action), report: page.report?.actions.firstIndex(of: action)))
+        // The first of the page is put back first: each finds its place.
+        here.sort { ($0.toDo ?? $0.report ?? 0) < ($1.toDo ?? $1.report ?? 0) }
+      }
+    }
     asks.add(Ask(what: "tick", at: clock, action: action.id, done: done))
     changed()
     leaves()
@@ -316,14 +358,11 @@ final class Wrist: @unchecked Sendable {
   private func answer(_ ask: Ask) async -> Answer? {
     for _ in 0..<2 {
       if let answer = await sender.does(ask) {
-        heard(answer)
         return answer
       }
     }
     return nil
   }
-
-  private func heard(_ answer: Answer) { if let state = answer.state { told(state) } }
 
   /// What the phone says now, asked or not.
   func told(_ new: State) {
@@ -359,8 +398,7 @@ final class Wrist: @unchecked Sendable {
 
   /// Says and sends all that can be, now.
   func pass() async {
-    guard let hello = await sender.hello() else { return }
-    heard(hello)
+    guard await sender.hello() != nil else { return }
     await sender.pass()
     changed()
   }

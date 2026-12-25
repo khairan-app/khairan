@@ -42,6 +42,9 @@ private struct Sized: ViewModifier {
 extension View {
   func sized(_ size: Double, _ weight: Font.Weight = .regular) -> some View { modifier(Sized(size: size, weight: weight)) }
 
+  /// In the middle of a page that does not scroll: large words give way before the buttons do, and never under their usual size.
+  func fitted() -> some View { multilineTextAlignment(.center).minimumScaleFactor(0.67) }
+
   /// The name of the page, beside the time.
   func top(_ title: String, _ color: Color = .green) -> some View {
     #if os(watchOS)

@@ -19,7 +19,7 @@ struct During: View {
     } else if model.low {
       VStack {
         Spacer(minLength: 0)
-        Line(model.words["battery"], 15, .regular, .amber).multilineTextAlignment(.center)
+        Line(model.words["battery"], 13, .regular, .amber).multilineTextAlignment(.center)
         Spacer(minLength: 0)
         Bottom(words: model.words["ok"], quiet: true) { model.readLow() }
       }
@@ -59,7 +59,7 @@ private struct Recording: View {
       } else {
         HStack(spacing: 4) {
           if run.secret { Image(systemName: "lock").sized(13, .medium) }
-          Line(run.shown(words), 15, .medium, lines: 2).multilineTextAlignment(.center)
+          Line(run.shown(words), 15, .medium, lines: 2).fitted()
         }
         TimelineView(.periodic(from: .now, by: 0.125)) { _ in
           VStack(spacing: 4) {
@@ -137,9 +137,9 @@ private struct Paused: View {
     let cut = run.paused == "user" ? nil : run.paused
     VStack(spacing: 2) {
       Spacer(minLength: 0)
-      Line(cut.map(words.cut) ?? run.shown(words), 15, .semibold, lines: 3).multilineTextAlignment(.center)
+      Line(cut.map(words.cut) ?? run.shown(words), 15, .semibold, lines: 3).fitted().layoutPriority(1)
       if cut != nil { Line(words["is_kept"], 13, .regular, .soft).multilineTextAlignment(.center) }
-      Line(words.clock(model.wrist.seconds), 32, .light, .amber).monospacedDigit()
+      Line(words.clock(model.wrist.seconds), 32, .light, .amber, lines: 1).monospacedDigit().minimumScaleFactor(0.5)
       Spacer(minLength: 0)
       HStack(spacing: 6) {
         Bottom(words: words["resume"]) { model.resume(run) }

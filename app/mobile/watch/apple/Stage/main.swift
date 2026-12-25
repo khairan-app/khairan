@@ -1,10 +1,11 @@
 // The screens of the Apple Watch on a Mac that cannot run its simulator, for developers only: `swift run WristStage <folder>`. They
 // are drawn by SwiftUI at the size of a watch, out of any screen, with a made-up sound and the iPhone's simulator. It shows neither the
-// system's own bars and gestures, nor what a watch does with its wrist down. One order a line: `size 162 197`, `text large`, `do
+// system's own bars and gestures, nor what a watch does with its wrist down. One order a line: `size 162 197`, `face next 150 47`, `text large`, `do
 // record`, `shot name`, `wait 2`, `say`.
 
 import AppKit
 import SwiftUI
+import WidgetKit
 
 @testable import Wrist
 
@@ -79,6 +80,27 @@ private struct Stage: View {
     try bitmap.representation(using: .png, properties: [:])!.write(to: folder.appending(path: "\(name).png"))
   }
 
+  /// A widget, at its size on a watch face.
+  func face(_ name: String, _ size: CGSize) throws {
+    let shown = wrist.onFace
+    let moment = shown.moments(Int(Date().timeIntervalSince1970))[0]
+    let drawn = Group {
+      switch name {
+      case "next": NextFace(shown: shown, moment: moment, words: model.words)
+      case "line": NextLine(shown: shown, moment: moment, words: model.words).lineLimit(1)
+      case "to-do": ToDoFace(shown: shown, words: model.words)
+      case "number": RoundFace(icon: "checklist", number: shown.open)
+      case "record": RoundFace(icon: "mic", first: true)
+      default: RoundFace(icon: "pencil")
+      }
+    }
+    .frame(width: size.width, height: size.height).foregroundStyle(Color.words)
+    let render = ImageRenderer(content: drawn.environment(\.dynamicTypeSize, look.text).environment(\.colorScheme, .dark).background(Color.black))
+    render.scale = 2
+    guard let image = render.cgImage else { return print("nothing drawn") }
+    try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])!.write(to: folder.appending(path: "face-\(name).png"))
+  }
+
   for try await line in FileHandle.standardInput.bytes.lines {
     let words = line.split(separator: " ").map(String.init)
     guard let order = words.first else { continue }
@@ -87,9 +109,10 @@ private struct Stage: View {
     case ("size", _):
       look.size = CGSize(width: Double(words[1])!, height: Double(words[2])!)
       window.setContentSize(look.size)
-    case ("text", let size): look.text = size == "largest" ? .accessibility2 : .large
+    case ("text", let size): look.text = size == "largest" ? .accessibility2 : look.size.width > 190 ? .xLarge : .large
     case ("dim", let on): look.dim = on == "on"
     case ("controls", let on): look.controls = on == "on"
+    case ("face", let name): try face(name, CGSize(width: Double(words[2])!, height: Double(words[3])!))
     case ("open", let page): model.opened(page)
     case ("wait", let seconds): try await Task.sleep(for: .seconds(Double(seconds)!))
     case ("battery", let left): wrist.battery(Int(left)!, charging: false)
@@ -101,6 +124,7 @@ private struct Stage: View {
     case ("do", "before"): model.open(.before(meeting))
     case ("do", "secret"): model.open(.before(model.state.meetings?.first(where: \.secret)))
     case ("do", "microphones"): model.open(.microphones(meeting))
+    case ("do", "touch"): model.open(.touch(meeting))
     case ("do", "phone"): model.ownChosen = false
     case ("do", "watch"): model.ownChosen = true
     case ("do", "start"): model.start(meeting)

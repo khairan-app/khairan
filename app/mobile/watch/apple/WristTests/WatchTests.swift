@@ -236,6 +236,27 @@ private func until(_ what: () -> Bool) async throws {
   #expect(scene.wrist().asks.marks == 0)
 }
 
+@Test func whatIsTickedStaysOnItsPageUntilItIsLeft() async {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  let all = (1...3).map { ToDo(id: $0, text: "\($0)") }
+  let report = Report(title: "Point Cygne", minutes: 9, brief: "", actions: [all[2]])
+  wrist.told(State(rev: 2, actions: all, open: 3, report: report))
+  // The phone answers with what is left.
+  var empty = report
+  empty.actions = []
+  desk.state = State(rev: 3, actions: [all[1]], open: 1, report: empty)
+  wrist.tick(all[2], true)
+  wrist.tick(all[0], true)
+  await wrist.pass()
+  #expect(wrist.asks.ticks.isEmpty && wrist.state.actions == [all[1]])
+  #expect(wrist.page.actions == all && wrist.page.report?.actions == [all[2]] && wrist.ticks == [1: true, 3: true])
+  wrist.tick(all[0], false)
+  #expect(wrist.ticks == [1: false, 3: true])
+  wrist.turned()
+  #expect(wrist.page.actions == [all[1]] && wrist.ticks == [1: false], "said when the phone is back")
+}
+
 @Test func onlyTheLastWordOnAnActionIsSaid() async {
   let scene = Scene()
   let (wrist, desk) = (scene.wrist(), scene.desk)
@@ -273,13 +294,13 @@ private func until(_ what: () -> Bool) async throws {
   wrist.told(State(rev: 5, live: live(), meetings: [next]))
   let face = { (rev: Int) in Data(#"{"rev":\#(rev),"live":{"paused":true,"recorded":90,"since":0},"next":{"start":\#(now + 60),"end":\#(now + 90),"title":"Point Cygne"}}"#.utf8) }
   wrist.handed(face(5))
-  #expect(wrist.run?.title == "Point Hublot" && wrist.announced(now)?.title == "Atelier Brindille", "the phone said more")
+  #expect(wrist.run?.title == "Point Hublot" && wrist.onFace.moments(now)[0].meeting == next, "the phone said more")
   wrist.handed(face(6))
   #expect(wrist.run == Run(own: false, title: "", secret: false, paused: "user", aside: false) && wrist.seconds == 90)
-  #expect(wrist.announced(now)?.title == "Point Cygne" && wrist.announced(now + 100) == nil)
+  #expect(wrist.onFace.moments(now)[0].meeting?.title == "Point Cygne" && wrist.onFace.moments(now + 100)[0].meeting == nil)
   // Emptied: it is over, and nothing comes.
   wrist.handed(nil)
-  #expect(wrist.run == nil && wrist.announced(now) == nil)
+  #expect(wrist.run == nil && wrist.onFace.moments(now)[0].meeting == nil && wrist.onFace.recording == nil)
   // From a later app.
   wrist.handed(Data("[]".utf8))
   #expect(wrist.run == nil)
@@ -288,7 +309,36 @@ private func until(_ what: () -> Bool) async throws {
   secret.secret = true
   wrist.told(State(rev: 8, live: secret))
   wrist.handed(nil)
-  #expect(wrist.run?.secret == true)
+  #expect(wrist.run?.secret == true && wrist.onFace.recording == nil)
+}
+
+@Test func aWatchFaceTellsTheNextMeetingByTheMinuteAndNothingOfAConfidentialOne() throws {
+  let noon = 1_800_000_000
+  let hidden = Coming(key: "secret:1", start: noon + 600, end: noon + 1_200, title: "")
+  let atelier = Coming(key: "event:a", start: noon + 7_200, end: noon + 9_000, title: "Atelier", place: "Salle")
+  let moments = OnFace(meetings: [hidden, atelier]).moments(noon + 30)
+  #expect(moments.allSatisfy { $0.meeting != hidden })
+  // One hour before, then every minute, then until its end, then nothing.
+  #expect(moments[0] == Moment(from: noon + 30, to: noon + 3_600, meeting: atelier))
+  #expect(moments[1...60].map(\.to) == (1...60).map { noon + 3_600 + $0 * 60 })
+  #expect(Array(moments[61...]) == [Moment(from: noon + 7_200, to: noon + 9_000, meeting: atelier), Moment(from: noon + 9_000, to: nil, meeting: nil)])
+  for none in [[hidden], nil] as [[Coming]?] { #expect(OnFace(meetings: none).moments(noon) == [Moment(from: noon, to: nil, meeting: nil)]) }
+
+  // The reminder of the phone says its own name for a meeting, and only its time when it is confidential.
+  let state = State(meetings: [hidden, atelier])
+  #expect([("a", 0), ("1799", hidden.start), ("b", 5)].map { state.about(Reminder(id: $0, at: $1)) } == [atelier, hidden, nil])
+
+  let scene = Scene()
+  let wrist = scene.wrist()
+  wrist.told(State(rev: 2, live: live(), meetings: [hidden, atelier]))
+  #expect(wrist.onFace.recording?.title == "Point Hublot" && wrist.onFace.meetings == [atelier])
+  // A clock that runs is not a reason to draw again; a pause is.
+  var (one, two) = (wrist.onFace, wrist.onFace)
+  one.recording?.since = 100
+  two.recording?.since = 101
+  #expect(two.since(one) == one)
+  two.recording?.paused = true
+  #expect(two.since(one) != one)
 }
 
 @Test func theWordsAreThereInBothLanguagesAndSayTheTime() throws {

@@ -3,7 +3,9 @@
 
 import AVFoundation
 import SwiftUI
+import UserNotifications
 import WatchKit
+import WidgetKit
 
 @main struct KhairanWatch: App {
   @WKApplicationDelegateAdaptor private var watch: TheWatch
@@ -15,7 +17,7 @@ import WatchKit
   }
 }
 
-@MainActor final class TheWatch: NSObject, WKApplicationDelegate {
+@MainActor final class TheWatch: NSObject, WKApplicationDelegate, UNUserNotificationCenterDelegate {
   let model: Model
   private let link: any Link
   private var checks: Timer?
@@ -31,6 +33,11 @@ import WatchKit
     model = Model(wrist: wrist, json: json, tap: TheWatch.tap) { await AVAudioApplication.requestRecordPermission() }
     super.init()
     (link as? PhoneLink)?.follow(wrist) { [model] in model.pass() }
+    model.draws = { shown in
+      try? FaceFile.write(shown)
+      WidgetCenter.shared.reloadAllTimelines()
+    }
+    UNUserNotificationCenter.current().delegate = self
   }
 
   func applicationDidFinishLaunching() {
@@ -58,6 +65,16 @@ import WatchKit
       await model.wrist.pass()
       for task in tasks { task.setTaskCompletedWithSnapshot(false) }
     }
+  }
+
+  /// The iPhone's reminder, touched on the wrist: « Avant » for its meeting.
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void
+  ) {
+    let about = response.notification.request.content.userInfo
+    let reminder = Reminder(id: about["meeting"] as? String ?? "", at: about["at"] as? Int ?? 0)
+    if about["reminder"] as? Bool == true { Task { @MainActor in model.opened("record", reminder) } }
+    done()
   }
 
   private static func tap(_ tap: Tap) { WKInterfaceDevice.current().play(tap == .light ? .click : .notification) }

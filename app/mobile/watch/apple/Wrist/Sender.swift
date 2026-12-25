@@ -29,10 +29,13 @@ actor Sender {
   private let asks: Asks
   private let link: Link
   private let app: String
+  /// What the phone shows on the wrist, with each of its answers.
+  private let told: @Sendable (State) -> Void
   private var busy = false
   private var again = false
 
-  init(store: Store, asks: Asks, link: Link, app: String) {
+  init(store: Store, asks: Asks, link: Link, app: String, told: @escaping @Sendable (State) -> Void = { _ in }) {
+    self.told = told
     self.store = store
     self.asks = asks
     self.link = link
@@ -95,6 +98,7 @@ actor Sender {
     guard let text = try? JSONSerialization.data(withJSONObject: what), let reply = try? await link.ask(text),
       let answer = try? JSONDecoder().decode(Answer.self, from: reply), answer.v == 1
     else { return nil }
+    if let state = answer.state { told(state) }
     return answer
   }
 

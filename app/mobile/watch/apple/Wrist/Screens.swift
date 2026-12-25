@@ -99,16 +99,17 @@ private struct Home: View {
   private func record(_ words: Words, _ now: Int) -> some View {
     let next = model.state.next(now)
     return Button { model.open(.before(next)) } label: {
-      HStack(spacing: 10) {
-        Image(systemName: "mic").sized(16, .medium).frame(width: 34, height: 34).background(.white.opacity(0.16), in: .circle).accessibilityHidden(true)
-        VStack(alignment: .leading, spacing: 1) {
-          Line(words["record"], 16, .semibold, .white, lines: 1).minimumScaleFactor(0.8)
-          Line(
-            next.map { words.say("next", ["title": $0.secret ? words["secret_meeting"] : $0.title, "when": words.at($0, now, .current)]) } ?? words["new_meeting"],
-            13, .regular, .white.opacity(0.85), lines: 2)
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 8) {
+          Image(systemName: "mic").sized(14, .medium).frame(width: 28, height: 28).background(.white.opacity(0.16), in: .circle).accessibilityHidden(true)
+          Line(words["record"], 16, .semibold, .white, lines: 1).minimumScaleFactor(0.67)
         }
-        Spacer(minLength: 0)
+        // Under both, or the name of a meeting is cut on a small watch.
+        Line(
+          next.map { words.say("next", ["title": $0.secret ? words["secret_meeting"] : $0.title, "when": words.at($0, now, .current)]) } ?? words["new_meeting"],
+          13, .regular, .white.opacity(0.85), lines: 3)
       }
+      .frame(maxWidth: .infinity, alignment: .leading)
       .foregroundStyle(.white)
       .padding(10)
       .frame(minHeight: 58)
@@ -160,9 +161,18 @@ private struct Before: View {
         Row { model.open(.microphones(meeting)) } content: {
           HStack(spacing: 4) {
             Image(systemName: "mic").sized(15, .medium).padding(.trailing, 3).foregroundStyle(Color.green).accessibilityHidden(true)
-            Line(words["mic"], 14, lines: 1)
+            ViewThatFits(in: .horizontal) {
+              HStack(spacing: 4) {
+                Line(words["mic"], 14, lines: 1)
+                Spacer(minLength: 0)
+                Line(words[own ? "watch" : "with_mic_phone_short"], 14, .regular, .soft, lines: 1)
+              }
+              VStack(alignment: .leading, spacing: 0) {
+                Line(words["mic"], 13, .regular, .soft, lines: 1)
+                Line(words[own ? "watch" : "with_mic_phone_short"], 14, lines: 1)
+              }
+            }
             Spacer(minLength: 0)
-            Line(words[own ? "watch" : "with_mic_phone_short"], 14, .regular, .soft, lines: 1)
             // Far from the phone there is nothing to choose: it only says which one.
             if model.chooses(meeting) { Image(systemName: "chevron.right").sized(11, .semibold).foregroundStyle(Color.soft).accessibilityHidden(true) }
           }
@@ -222,12 +232,14 @@ private struct Touch: View {
 
   var body: some View {
     let words = model.words
+    let cancel = Bottom(words: words["cancel"], quiet: true) { model.forgetStart() }.disabled(model.busy)
+    let own = model.state.mic && meeting?.secret != true
     Paper {
       Line(words["touch"], 16, .semibold).multilineTextAlignment(.center)
       Line(words["touch_more"], 13, .regular, .soft).multilineTextAlignment(.center)
-      if model.state.mic, meeting?.secret != true { Bottom(words: words["with_watch"], icon: "mic") { model.start(meeting) } }
+      if own { cancel }
     } button: {
-      Bottom(words: words["cancel"], quiet: true) { model.forgetStart() }.disabled(model.busy)
+      if own { Bottom(words: words["with_watch"], icon: "mic") { model.start(meeting) }.disabled(model.busy) } else { cancel }
     }
     .top("")
   }
@@ -336,6 +348,7 @@ private struct Actions: View {
         }
       }
     }
+    .onDisappear { model.wrist.turned() }
     .top(words["to_do"])
   }
 }
@@ -351,7 +364,7 @@ private struct Action: View {
       HStack(spacing: 9) {
         Image(systemName: done ? "checkmark.circle.fill" : "circle").font(.system(size: 22)).foregroundStyle(done ? Color.green : .soft)
         VStack(alignment: .leading, spacing: 0) {
-          Line(action.text, 14, .medium, done ? .soft : .words, lines: 3)
+          Line(action.text, 14, .medium, done ? .soft : .words, lines: 6)
           if let due { Line(due.text, 13, .regular, due.late ? .liveWords : .soft) }
         }
       }
@@ -385,6 +398,7 @@ private struct LastReport: View {
       }
       .padding(.horizontal, 4)
     }
+    .onDisappear { model.wrist.turned() }
     .top("")
   }
 }

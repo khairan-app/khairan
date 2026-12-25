@@ -14,6 +14,13 @@ struct Coming: Codable, Hashable, Sendable {
   var secret: Bool { key.hasPrefix("secret:") }
 }
 
+/// What a reminder of the phone says of its meeting.
+struct Reminder: Equatable, Sendable {
+  /// As the phone names it, without its kind.
+  var id: String
+  var at: Int
+}
+
 struct ToDo: Codable, Hashable, Sendable, Identifiable {
   var id: Int
   var text: String
@@ -81,6 +88,11 @@ struct State: Codable, Equatable, Sendable {
 
   /// The meeting that « Enregistrer » would record: around the user, under way or in less than an hour.
   func next(_ now: Int) -> Coming? { meetings?.first { $0.call == nil && $0.end > now && $0.start - now < 3_600 } }
+
+  /// A confidential one has another name here, and still its time: it must not be taken for a new meeting.
+  func about(_ reminder: Reminder) -> Coming? {
+    meetings?.first { $0.key.split(separator: ":", maxSplits: 1).last.map(String.init) == reminder.id } ?? meetings?.first { $0.secret && $0.start == reminder.at }
+  }
 
   /// The one a watch face announces: the next of the day to come, whatever it is.
   func announced(_ now: Int) -> Coming? { meetings?.first { $0.end > now && $0.start - now < 24 * 3_600 } }
