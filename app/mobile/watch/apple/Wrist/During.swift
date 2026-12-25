@@ -46,6 +46,7 @@ struct During: View {
 private struct Recording: View {
   let model: Model
   let run: Run
+  @Environment(\.dynamicTypeSize) private var text
 
   var body: some View {
     let words = model.words
@@ -70,7 +71,8 @@ private struct Recording: View {
               Line(words["aside_on"], 13, .medium, .amber)
             } else if run.own {
               Wave(levels: model.wrist.levels, color: .live).frame(height: 28).padding(.horizontal, 12)
-            } else {
+            } else if !text.isAccessibilitySize {
+              // The page of the controls says it too.
               Line(words["with_mic_phone"], 13, .regular, .soft)
             }
           }

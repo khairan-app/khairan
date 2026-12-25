@@ -117,22 +117,22 @@ private fun Recording(hands: Hands, seen: Seen, run: Run, mark: () -> Unit) {
         Column(Modifier.align(Alignment.TopCenter)) { Top(Look.live, hour()) }
         // The ring of what is heard takes some of the sides; away, there is none.
         val sides = if (away) 16.dp else 30.dp
+        val large = LocalDensity.current.fontScale > 1.1f
         Column(Modifier.fillMaxSize().padding(start = sides, end = sides, top = 30.dp, bottom = 60.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             if (away) {
                 // What matters least gives way on a small watch or with large words.
-                val scale = LocalDensity.current.fontScale
                 Fitted(words["away"], Modifier, 15, FontWeight.SemiBold, 2)
-                if (scale <= 1.1f && LocalConfiguration.current.screenHeightDp >= 220) Line(words["goes_on"], color = Look.soft, size = 13)
+                if (!large && LocalConfiguration.current.screenHeightDp >= 220) Line(words["goes_on"], color = Look.soft, size = 13)
                 Line(words.long(seconds), color = Look.dim, size = 26, weight = FontWeight.Light)
-                if (scale <= 1.1f) Line(words["marks_later"], color = Look.soft, size = 13)
+                if (!large) Line(words["marks_later"], color = Look.soft, size = 13)
             } else {
                 Row(Modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                     if (run.secret) Drawing(Icons.lock, Look.text, 15.dp)
-                    Line(shownTitle(run, words), weight = FontWeight.Medium, lines = 2)
+                    Line(shownTitle(run, words), weight = FontWeight.Medium, lines = if (large && run.aside) 1 else 2)
                 }
-                // As large as what is above and below leaves, with the largest text too.
+                // As large as what is above and below leaves, with the largest text too: the page of the controls says the microphone.
                 Fitted(words.clock(seconds), Modifier.weight(1f, fill = false), if (seconds < 3_600) 42 else 34, FontWeight.Light, 1)
-                if (run.aside) Line(words["aside_on"], color = Look.amber, size = 13, weight = FontWeight.Medium) else if (!run.own) Line(words["with_mic_phone"], color = Look.soft, size = 13)
+                if (run.aside) Line(words["aside_on"], color = Look.amber, size = 13, weight = FontWeight.Medium) else if (!run.own && !large) Line(words["with_mic_phone"], color = Look.soft, size = 13)
             }
         }
         Box(Modifier.align(Alignment.BottomCenter)) { Bottom(words["mark"], Icons.flag, touched = mark) }
