@@ -77,7 +77,7 @@ impl Db {
         self.with_sync(|t, _| {
             insert(t, d)?;
             // What it was told, and what it told, was in the group it had then.
-            t.execute("DELETE FROM sync_peers WHERE device=?1", [d.id.to_string()])?;
+            forget_places(t, d.id)?;
             Ok(())
         })?
         .context(OFF)
@@ -102,7 +102,7 @@ impl Db {
                 "UPDATE sync_devices SET removed_at=?2 WHERE id=?1 AND removed_at IS NULL",
                 params![id.to_string(), crate::now_iso()],
             )?;
-            t.execute("DELETE FROM sync_peers WHERE device=?1", [id.to_string()])?;
+            forget_places(t, id)?;
             Ok(removed > 0)
         })?
         .context(OFF)
@@ -122,6 +122,14 @@ impl Db {
         })?;
         Ok(())
     }
+}
+
+/// How far the device `id` was read, and told, is no longer true.
+fn forget_places(c: &Connection, id: DeviceId) -> rusqlite::Result<()> {
+    for table in ["sync_peers", "sync_space_read"] {
+        c.execute(&format!("DELETE FROM {table} WHERE device=?1"), [id.to_string()])?;
+    }
+    Ok(())
 }
 
 /// Writes the device `d`, in the group from now on. One that was there and does not say where it listens

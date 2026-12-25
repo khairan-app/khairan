@@ -1,7 +1,7 @@
 //! The engine on this device's own database: what the ways of exchanging ask of it, in the
 //! transactions it takes, and what each of them tells the rest of the core.
 
-use super::exchange::Engine;
+use super::exchange::{Engine, Source};
 use super::stamp::DeviceId;
 use super::wire::{Object, Page, Place, Want, WantedFile};
 use crate::db::Db;
@@ -9,11 +9,12 @@ use crate::db::device_sync::{Applied, OFF, SLICE};
 use crate::inbound::device_sync as checked;
 use anyhow::{Result, bail};
 use std::ops::Deref;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
 use std::time::{Duration, Instant};
 
-/// How long what was written here is read before another device is answered: it waits, but not for
-/// ever, and hears of the rest the next time.
+/// How long what was written here is read before another device is told: it waits, but not for ever, and
+/// hears of the rest the next time.
 const CATCH_UP: Duration = Duration::from_secs(5);
 
 /// What the engine needs of the core.
@@ -48,10 +49,12 @@ pub(crate) struct Stored<H> {
     pub host: H,
     /// Taken by each call for as long as it lasts.
     shut: RwLock<bool>,
+    /// Something was given here ([`Stored::had_news`]).
+    news: AtomicBool,
 }
 
 /// The database, while the engine is not shut.
-struct Open<'a> {
+pub(super) struct Open<'a> {
     db: &'a Db,
     _shut: RwLockReadGuard<'a, bool>,
 }
@@ -66,7 +69,7 @@ impl Deref for Open<'_> {
 
 impl<H: Host> Stored<H> {
     pub(crate) fn new(host: H) -> Stored<H> {
-        Stored { host, shut: RwLock::new(false) }
+        Stored { host, shut: RwLock::new(false), news: AtomicBool::new(false) }
     }
 
     /// Nothing is read nor written any more, once the calls under way are over: this device leaves the
@@ -75,7 +78,7 @@ impl<H: Host> Stored<H> {
         *self.shut.write().unwrap_or_else(|e| e.into_inner()) = true;
     }
 
-    fn db(&self) -> Result<Open<'_>> {
+    pub(super) fn db(&self) -> Result<Open<'_>> {
         let shut = self.shut.read().unwrap_or_else(|e| e.into_inner());
         if *shut {
             bail!(OFF);
@@ -83,8 +86,41 @@ impl<H: Host> Stored<H> {
         Ok(Open { db: self.host.db(), _shut: shut })
     }
 
+    /// Takes in what was written here until now, for the others to hear of it, for `most` at most. Whether
+    /// some is left.
+    pub(super) fn take_in(&self, most: Duration) -> Result<bool> {
+        let start = Instant::now();
+        loop {
+            let taken = self.db()?.capture_changes(SLICE)?.unwrap_or_default();
+            if taken.news {
+                self.news.store(true, Ordering::SeqCst);
+            }
+            if !taken.left || start.elapsed() >= most {
+                return Ok(taken.left);
+            }
+        }
+    }
+
+    pub(super) fn catch_up(&self) -> Result<()> {
+        self.take_in(CATCH_UP).map(drop)
+    }
+
+    /// Whether something was given here since this was last asked: what was written here and was taken in,
+    /// the user's answer… No other device says it.
+    pub(super) fn had_news(&self) -> bool {
+        self.news.swap(false, Ordering::SeqCst)
+    }
+
+    /// The user's answer about the deletions that wait: `delete` them here too, or give all that back.
+    pub(super) fn answer(&self, delete: bool) -> Result<()> {
+        self.db()?.sync_answer(delete, self.host.lang(), &mut self.tell())
+    }
+
     fn tell(&self) -> impl FnMut(Applied) + '_ {
         |what| {
+            if what.gave {
+                self.news.store(true, Ordering::SeqCst);
+            }
             if !what.is_empty() {
                 self.host.applied(what);
             }
@@ -93,10 +129,6 @@ impl<H: Host> Stored<H> {
 }
 
 impl<H: Host> Engine for Stored<H> {
-    fn place(&self) -> Result<Place> {
-        self.db()?.sync_place()
-    }
-
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()> {
         if self.db()?.sync_met(peer, read)? {
             tracing::warn!("sync: device {peer} knew a later state of this one, which was put back to an older copy");
@@ -104,18 +136,16 @@ impl<H: Host> Engine for Stored<H> {
         Ok(())
     }
 
-    fn read_so_far(&self, peer: DeviceId) -> Result<Option<Place>> {
-        self.db()?.sync_read_so_far(peer)
+    fn read_so_far(&self, from: Source) -> Result<Option<Place>> {
+        self.db()?.sync_read_so_far(from)
     }
 
-    fn set_read(&self, peer: DeviceId, at: &Place) -> Result<()> {
-        self.db()?.sync_set_read(peer, at)
+    fn set_read(&self, from: Source, at: &Place) -> Result<()> {
+        self.db()?.sync_set_read(from, at)
     }
 
     fn changes(&self, peer: DeviceId, since: Option<&Place>, limit: usize) -> Result<Page> {
-        // What was written here until now is told too.
-        let start = Instant::now();
-        while self.db()?.capture_changes(SLICE)?.unwrap_or(false) && start.elapsed() < CATCH_UP {}
+        self.catch_up()?;
         self.db()?.sync_changes(peer, since, limit)
     }
 
@@ -145,5 +175,54 @@ impl<H: Host> Engine for Stored<H> {
 
     fn store_file(&self, sha256: &str, content: &[u8]) -> Result<()> {
         crate::memo_files::from_device(&*self.db()?, sha256, content, self.host.lang(), &mut self.tell())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::db::device_sync::testing::{capture, erase, lock_project, note, pair, project, sync, write};
+    use crate::device_sync::state::Kind;
+
+    /// What a device gives is for all the others at once. What it only passes on, they may have already.
+    #[test]
+    fn what_is_given_here_is_told_apart_from_what_came() {
+        let (a, b) = pair();
+        let here: Vec<i64> = (0..30).map(|i| note(&a, &format!("Note {i:02}"), "Une ligne")).collect();
+        sync(&a, &b);
+        let there = b.same(&a, Kind::Note, here[0]);
+        b.engine.had_news();
+        write(&a, here[0], "Une autre ligne");
+        b.read(&a);
+        assert!(!b.engine.had_news(), "it came");
+
+        // Written in a note while something comes for it: taken in with what comes.
+        b.set_memo_tags(there, &["Relu".into()]).unwrap();
+        write(&a, here[0], "Encore une autre");
+        b.read(&a);
+        assert!(b.engine.had_news(), "the tag");
+        assert!(!b.engine.had_news(), "said once");
+
+        // Public again here, as it was: only this device tells what it held back meanwhile.
+        let p = project(&b, "Cygne", "");
+        let f = b.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+        let touch = || ["Séances", "Ateliers"].map(|name| b.rename_memo_folder(f, name).unwrap());
+        sync(&a, &b);
+        lock_project(&b, p, true);
+        touch();
+        capture(&b);
+        lock_project(&b, p, false);
+        touch();
+        b.engine.had_news();
+        a.rename_memo_folder(a.same(&b, Kind::Folder, f), "Rendez-vous").unwrap();
+        b.read(&a);
+        assert!(b.engine.had_news(), "the folder");
+
+        for &n in &here[5..] {
+            erase(&a, n);
+        }
+        b.read(&a);
+        assert!(b.sync_held().unwrap().is_some() && !b.engine.had_news(), "they wait for an answer");
+        b.engine.answer(false).unwrap();
+        assert!(b.engine.had_news(), "all that is given back");
     }
 }

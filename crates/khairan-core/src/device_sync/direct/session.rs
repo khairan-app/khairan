@@ -2,7 +2,7 @@
 
 use super::DirectError;
 use super::frame::{self, Frame, MAX_FRAME, Message, Refused};
-use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Progress, Remote, pull};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Progress, Remote, Source, pull};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Object, Page, Place, Want};
@@ -120,7 +120,7 @@ impl<L: Read + Write> Session<'_, L> {
     }
 
     fn hello(&mut self) -> Result<()> {
-        let read = self.engine.read_so_far(self.peer)?;
+        let read = self.engine.read_so_far(Source::Direct(self.peer))?;
         frame::send(self.link, &Message::Hello { format: FORMAT, read })
     }
 
@@ -141,7 +141,7 @@ impl<L: Read + Write> Session<'_, L> {
     fn read(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<Result<()>> {
         let Some(_reading) = Reading::start(self.me, self.peer, self.patience) else { return Ok(Err(DirectError::Busy.into())) };
         let mut other = Asking { link: self.link, lost: false };
-        let reading = pull(self.engine, self.peer, &mut other, progress);
+        let reading = pull(self.engine, Source::Direct(self.peer), &mut other, progress);
         if other.lost { reading.map(Ok) } else { Ok(reading) }
     }
 

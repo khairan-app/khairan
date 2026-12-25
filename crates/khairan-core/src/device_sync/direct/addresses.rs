@@ -2,7 +2,7 @@
 //! goes through.
 
 use super::short;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::OnceLock;
 
@@ -67,6 +67,12 @@ impl Address {
             }
         }
     }
+}
+
+/// The addresses another device says it has, of a kind this version knows.
+pub(super) fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Address>, D::Error> {
+    let all = Vec::<serde_json::Value>::deserialize(d)?;
+    Ok(all.into_iter().filter_map(|a| serde_json::from_value(a).ok()).collect())
 }
 
 /// The addresses of this computer another device of the user can reach it at: those of its local

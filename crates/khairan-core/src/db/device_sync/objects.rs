@@ -69,6 +69,8 @@ pub(super) struct Counters {
     pub seq: u64,
     /// The greatest clock given or seen.
     clock: u64,
+    /// Something was given here since this was read, or is told again: no other device says it.
+    pub gave: bool,
     now_ms: i64,
     before: (u64, u64),
 }
@@ -118,6 +120,7 @@ impl Counters {
             held,
             seq,
             clock,
+            gave: false,
             now_ms: jiff::Timestamp::now().as_millisecond(),
             before: (seq, clock),
         }))
@@ -125,6 +128,7 @@ impl Counters {
 
     /// The stamp of what is given here now.
     pub(super) fn stamp(&mut self) -> Stamp {
+        self.gave = true;
         self.clock = next_clock(self.clock, self.now_ms);
         Stamp { clock: self.clock, device: self.writer }
     }
@@ -136,6 +140,7 @@ impl Counters {
         if at <= 0 {
             return self.stamp();
         }
+        self.gave = true;
         let clock = next_clock(over, at.min(self.now_ms));
         self.saw(clock);
         let device = self.former.filter(|_| at < self.since).unwrap_or(self.writer);
@@ -145,6 +150,7 @@ impl Counters {
     /// The stamp of what this device gives instead of a value whose clock is `over`, just after it: whatever a
     /// user gives, before hearing of it or not, is later.
     pub(super) fn stamp_after(&mut self, over: u64) -> Stamp {
+        self.gave = true;
         let clock = next_clock(over, 0);
         self.saw(clock);
         Stamp { clock, device: self.writer }
@@ -164,10 +170,16 @@ impl Counters {
             )?
             .execute(params![peer.to_string(), integer(next)])?;
         if all && further > 0 {
-            // What was written meanwhile, and is not taken in yet, is not in it.
-            t.prepare_cached("UPDATE sync_state SET told_at=(SELECT coalesce(min(?1, min(at)), ?1) FROM sync_dirty WHERE at > 0)")?
-                .execute([self.now_ms])?;
+            self.told_all(t)?;
         }
+        Ok(())
+    }
+
+    /// Everything there is to tell was told.
+    pub(super) fn told_all(&self, t: &Connection) -> rusqlite::Result<()> {
+        // What was written meanwhile, and is not taken in yet, is not in it.
+        t.prepare_cached("UPDATE sync_state SET told_at=(SELECT coalesce(min(?1, min(at)), ?1) FROM sync_dirty WHERE at > 0)")?
+            .execute([self.now_ms])?;
         Ok(())
     }
 

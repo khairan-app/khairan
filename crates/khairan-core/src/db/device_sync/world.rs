@@ -7,7 +7,7 @@ use super::testing::*;
 use crate::db::Db;
 use crate::db::memo_versions::unpack;
 use crate::db::memos::MemoChange;
-use crate::device_sync::exchange::{Engine, Remote, pull};
+use crate::device_sync::exchange::{Engine, Remote, Source, pull};
 use crate::device_sync::memory::{Dice, Direct};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{BODY, CONTEXT, Kind};
@@ -29,24 +29,24 @@ const REFUSED: [&str; 5] = [
 ];
 
 /// The first column of what `sql` selects, a number.
-pub(super) fn numbers(db: &Db, sql: &str) -> Vec<i64> {
+pub(crate) fn numbers(db: &Db, sql: &str) -> Vec<i64> {
     column(db, sql).iter().map(|n| n.parse().unwrap()).collect()
 }
 
 /// The words of `text` a user wrote: each is written once in a game.
-fn words_of(text: &str) -> impl Iterator<Item = String> {
+pub(crate) fn words_of(text: &str) -> impl Iterator<Item = String> {
     text.split_whitespace().filter(|w| w.starts_with("mot") && w.ends_with('.')).map(String::from)
 }
 
 /// The words `db` holds now, in the trash too.
-pub(super) fn words_in(db: &Db) -> BTreeSet<String> {
+pub(crate) fn words_in(db: &Db) -> BTreeSet<String> {
     let sql = "SELECT body FROM memo_bodies UNION SELECT context FROM projects UNION SELECT text FROM project_files \
                UNION SELECT title FROM memos UNION SELECT name FROM projects";
     column(db, sql).iter().flat_map(|text| words_of(text)).collect()
 }
 
 /// The words of the earlier texts of the notes `filter` selects.
-pub(super) fn words_of_histories(db: &Db, filter: &str) -> BTreeSet<String> {
+pub(crate) fn words_of_histories(db: &Db, filter: &str) -> BTreeSet<String> {
     let packed: Vec<Vec<u8>> = db
         .with(|c| {
             let sql = format!("SELECT v.body FROM memo_versions v JOIN memos m ON m.id = v.memo_id WHERE {filter}");
@@ -57,7 +57,7 @@ pub(super) fn words_of_histories(db: &Db, filter: &str) -> BTreeSet<String> {
 }
 
 /// From now on, `db` refuses to write [`REFUSED`] when `dice` say so; with none, it refuses nothing.
-fn refuse_some(db: &Db, dice: Option<Dice>) {
+pub(crate) fn refuse_some(db: &Db, dice: Option<Dice>) {
     let set = |c: &rusqlite::Connection| {
         let Some(dice) = dice else {
             return c.execute_batch(&(0..REFUSED.len()).map(|i| format!("DROP TRIGGER refuse_{i};")).collect::<String>());
@@ -93,7 +93,7 @@ impl Remote for Cut<'_> {
 }
 
 /// Three computers, and what their users know they wrote.
-pub(super) struct World {
+pub(crate) struct World {
     /// The database of each.
     pub dbs: Vec<Db>,
     /// Those that are linked, in the same order.
@@ -103,8 +103,8 @@ pub(super) struct World {
     pub troubled: bool,
     /// The words made so far.
     made: u32,
-    /// Those written as a text, or in one.
-    pub written: BTreeSet<String>,
+    /// Those written as a text, or in one, and the computer each was written on.
+    pub written: BTreeMap<String, usize>,
     /// Those whose user replaced or deleted what they were in, having seen it.
     pub given_up: BTreeSet<String>,
     /// The notes and the projects the linked computers deleted for good, those merged into another included.
@@ -118,14 +118,14 @@ pub(super) struct World {
 
 impl World {
     /// Computers that have nothing in common yet, with these databases.
-    pub(super) fn of(seed: u64, dbs: Vec<Db>) -> World {
+    pub(crate) fn of(seed: u64, dbs: Vec<Db>) -> World {
         World {
             dbs,
             devices: Vec::new(),
             dice: Dice(seed),
             troubled: false,
             made: 0,
-            written: BTreeSet::new(),
+            written: BTreeMap::new(),
             given_up: BTreeSet::new(),
             deleted: Vec::new(),
             private: BTreeMap::new(),
@@ -135,7 +135,7 @@ impl World {
     }
 
     /// Three linked computers, empty.
-    pub(super) fn linked(seed: u64) -> World {
+    pub(crate) fn linked(seed: u64) -> World {
         let devices = vec![Device::first(1), Device::joining(2), Device::joining(3)];
         for d in &devices[1..] {
             sync(&devices[0], d);
@@ -144,21 +144,21 @@ impl World {
     }
 
     /// One of the first `n` computers.
-    pub(super) fn one_of(&mut self, n: usize) -> usize {
+    pub(crate) fn one_of(&mut self, n: usize) -> usize {
         usize::try_from(self.dice.below(n as u64)).unwrap()
     }
 
-    pub(super) fn say(&mut self, what: impl Into<String>) {
+    pub(crate) fn say(&mut self, what: impl Into<String>) {
         self.log.push(what.into());
     }
 
     /// Fails with all that was done when there is something in `found`.
-    pub(super) fn check(&self, what: &str, found: &[String]) {
+    pub(crate) fn check(&self, what: &str, found: &[String]) {
         assert!(found.is_empty(), "{what}: {found:#?}\n{}", self.log.join("\n"));
     }
 
     /// Nothing written under a lock is on another computer.
-    pub(super) fn check_locks(&self) {
+    pub(crate) fn check_locks(&self) {
         for (at, db) in self.dbs.iter().enumerate() {
             let there = words_in(db);
             let leaked = self.private.iter().filter(|(word, on)| !on.contains(&at) && there.contains(*word));
@@ -167,41 +167,45 @@ impl World {
     }
 
     /// The device `to` reads the device `from`, as they do when they meet. Its user answers at once.
-    pub(super) fn read(&mut self, to: usize, from: usize) {
+    pub(crate) fn read(&mut self, to: usize, from: usize) {
         self.say(format!("{to} reads {from}"));
         let (reader, other) = (&self.devices[to], &self.devices[from]);
-        reader.engine.met(other.id, other.engine.read_so_far(reader.id).unwrap().as_ref()).unwrap();
-        other.engine.met(reader.id, reader.engine.read_so_far(other.id).unwrap().as_ref()).unwrap();
+        reader.engine.met(other.id, other.engine.read_so_far(Source::Direct(reader.id)).unwrap().as_ref()).unwrap();
+        other.engine.met(reader.id, reader.engine.read_so_far(Source::Direct(other.id)).unwrap().as_ref()).unwrap();
         let direct = Direct(&other.engine, reader.id);
         let done = if self.troubled {
             refuse_some(reader, Some(Dice(self.dice.below(u64::MAX))));
-            let done = pull(&reader.engine, other.id, &mut Cut(direct, Dice(self.dice.below(u64::MAX))), &mut |_| {});
+            let done = pull(&reader.engine, Source::Direct(other.id), &mut Cut(direct, Dice(self.dice.below(u64::MAX))), &mut |_| {});
             refuse_some(reader, None);
             done
         } else {
-            pull(&reader.engine, other.id, &mut { direct }, &mut |_| {})
+            pull(&reader.engine, Source::Direct(other.id), &mut { direct }, &mut |_| {})
         };
-        let mut said = Vec::new();
         if let Err(e) = done {
             assert!(self.troubled, "{e:#}\n{}", self.log.join("\n"));
-            said.push(format!("   {e:#}"));
+            self.say(format!("   {e:#}"));
         }
-        if reader.sync_held().unwrap().is_some() {
-            let delete = self.dice.one_in(2);
-            if delete {
-                let dying =
-                    |kind| numbers(reader, &format!("SELECT local_id FROM sync_objects WHERE dying=1 AND here=1 AND kind='{kind}'"));
-                self.given_up.extend(dying("note").into_iter().flat_map(|id| given_up_with(reader, id)));
-                self.given_up.extend(dying("project").into_iter().flat_map(|id| all_of_a_project(reader, id)));
-            }
-            reader.sync_answer(delete, "fr", &mut |_| {}).unwrap();
-            said.push(format!("   its user lets things go: {delete}"));
+        self.answer(to);
+    }
+
+    /// The user of the computer `at` says what is to become of what others deleted, if they are asked.
+    pub(crate) fn answer(&mut self, at: usize) {
+        let d = &self.devices[at];
+        if d.sync_held().unwrap().is_none() {
+            return;
         }
-        self.log.extend(said);
+        let delete = self.dice.one_in(2);
+        if delete {
+            let dying = |kind| numbers(d, &format!("SELECT local_id FROM sync_objects WHERE dying=1 AND here=1 AND kind='{kind}'"));
+            self.given_up.extend(dying("note").into_iter().flat_map(|id| given_up_with(d, id)));
+            self.given_up.extend(dying("project").into_iter().flat_map(|id| all_of_a_project(d, id)));
+        }
+        d.sync_answer(delete, "fr", &mut |_| {}).unwrap();
+        self.say(format!("   the user of {at} lets things go: {delete}"));
     }
 
     /// Every device reads the others until none has anything new to tell.
-    pub(super) fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         for round in 0.. {
             let before: Vec<u64> = self.devices.iter().map(Device::seq).collect();
             for (to, from) in [(0, 1), (1, 2), (2, 0), (1, 0), (2, 1), (0, 2)] {
@@ -215,10 +219,17 @@ impl World {
     }
 
     /// The next computer is linked.
-    pub(super) fn link(&mut self) {
+    pub(crate) fn link(&mut self) {
+        let at = self.devices.len();
+        let d = Device::of(self.dbs[at].clone(), u32::try_from(at).unwrap() + 1, at > 0);
+        self.link_as(d);
+    }
+
+    /// The next computer is linked, as `d`.
+    pub(crate) fn link_as(&mut self, d: Device) {
         let at = self.devices.len();
         self.say(format!("{at} joins"));
-        self.devices.push(Device::of(self.dbs[at].clone(), u32::try_from(at).unwrap() + 1, at > 0));
+        self.devices.push(d);
         self.give_up_with_what_is_deleted(at);
     }
 
@@ -229,8 +240,8 @@ impl World {
     }
 
     /// The database of the computer `at` is put back to `copy`. What no other one had read is gone with the
-    /// disk.
-    pub(super) fn put_back(&mut self, at: usize, copy: &Path) {
+    /// disk. `told`: what is on its way to them.
+    pub(crate) fn put_back(&mut self, at: usize, copy: &Path, told: &[Object]) {
         self.say(format!("{at} is put back to its copy"));
         let held = |db: &Db| {
             let mut words = words_in(db);
@@ -240,19 +251,21 @@ impl World {
         let had = held(&self.dbs[at]);
         self.dbs[at] = Db::open(copy).unwrap();
         self.devices[at] = Device::on(self.dbs[at].clone());
-        let left = self.words_that_stay();
+        let left = self.words_that_stay(told);
         self.given_up.extend(had.difference(&left).cloned());
         let there: BTreeSet<String> = self.dbs.iter().flat_map(held).collect();
         self.private.retain(|word, _| there.contains(word));
     }
 
-    /// The words the computers hold, but in what one of them knows is deleted: whoever deleted it had seen them.
-    fn words_that_stay(&self) -> BTreeSet<String> {
+    /// The words the computers hold, but in what one of them, or `told`, knows is deleted: whoever deleted it had seen
+    /// them.
+    fn words_that_stay(&self, told: &[Object]) -> BTreeSet<String> {
         let known = |d: &Device, kind, uid: &str| d.with(|c| Ok(objects::by_uid(c, kind, uid).unwrap())).unwrap();
         let goes = |d: &Device, kind, id: i64| {
             let uid = d.uid(kind, id);
             let Some(Known { mut state, .. }) = known(d, kind, &uid) else { return false };
-            for end in self.devices.iter().filter_map(|other| known(other, kind, &uid)?.state.d) {
+            let on_its_way = told.iter().filter(|o| o.k == kind && o.u == uid).filter_map(|o| o.d.clone());
+            for end in self.devices.iter().filter_map(|other| known(other, kind, &uid)?.state.d).chain(on_its_way) {
                 state.absorb(&Object { k: kind, u: uid.clone(), all: false, d: Some(end), f: BTreeMap::new() });
             }
             state.is_dead()
@@ -271,7 +284,7 @@ impl World {
     }
 
     /// The user of the computer `at` does something.
-    pub(super) fn act(&mut self, at: usize, locks: bool) {
+    pub(crate) fn act(&mut self, at: usize, locks: bool) {
         self.made += 1;
         let word = format!("mot{}.", self.made);
         let what = self.dice.below(if locks { ACTS + LOCKS } else { ACTS });
@@ -290,13 +303,13 @@ impl World {
             self.deleted.push((kind, uid));
         }
         if wrote {
-            self.written.insert(word.clone());
+            self.written.insert(word.clone(), at);
         }
         self.look_at_locks(at, &word);
     }
 
     /// One more computer, whose database, `db`, is a copy of that of the computer `from`.
-    pub(super) fn add_copy(&mut self, db: Db, from: usize) {
+    pub(crate) fn add_copy(&mut self, db: Db, from: usize) {
         for on in self.private.values_mut().filter(|on| on.contains(&from)) {
             on.insert(self.dbs.len());
         }
@@ -328,7 +341,7 @@ impl World {
 
     /// Until a computer has read the others, each act is made there a minute after the one before: that is all
     /// that tells which of two texts is the later one. What it has read of them keeps its date.
-    pub(super) fn let_a_minute_pass(&mut self, at: usize) {
+    pub(crate) fn let_a_minute_pass(&mut self, at: usize) {
         self.minutes += 1;
         let ago = |hours, minutes| {
             let then = jiff::SignedDuration::from_hours(hours) - jiff::SignedDuration::from_mins(minutes);
@@ -354,6 +367,24 @@ impl World {
             run(&self.dbs[at], &sql, &[&then, &just_now]);
         }
         self.give_up_with_what_is_deleted(at);
+    }
+}
+
+/// The name on every device of the object `id` of `db`, when it has one: looking at it gives it none.
+pub(crate) fn name_of(db: &Db, kind: Kind, id: i64) -> Option<String> {
+    let name = |c: &rusqlite::Connection| {
+        let known = objects::by_local(c, kind, &id.to_string()).unwrap();
+        known.map_or_else(|| ids::kept_name(c, kind, &id.to_string()), |k| Ok(Some(k.uid)))
+    };
+    db.with(name).unwrap()
+}
+
+/// The words of the texts of the object named `uid` on the computer `d`, those of its history included.
+pub(crate) fn words_of_object(d: &Device, kind: Kind, uid: &str) -> BTreeSet<String> {
+    match (kind, d.find(kind, uid)) {
+        (Kind::Note, Some(id)) => given_up_with(d, id),
+        (Kind::Project, Some(id)) => words_of(&d.get_project(id).unwrap().unwrap().context).collect(),
+        _ => BTreeSet::new(),
     }
 }
 
@@ -436,18 +467,9 @@ impl<'a> Act<'a> {
         }
     }
 
-    /// The name of an object on every device, when it has one: looking at it gives it none.
-    fn uid(&self, kind: Kind, id: i64) -> Option<String> {
-        let name = |c: &rusqlite::Connection| {
-            let known = objects::by_local(c, kind, &id.to_string()).unwrap();
-            known.map_or_else(|| ids::kept_name(c, kind, &id.to_string()), |k| Ok(Some(k.uid)))
-        };
-        self.d.with(name).unwrap()
-    }
-
     /// What the log calls it.
     fn name(&self, kind: Kind, id: i64) -> String {
-        self.uid(kind, id).map_or_else(|| format!("{} {id}", kind.as_str()), |uid| uid[..8].to_string())
+        name_of(self.d, kind, id).map_or_else(|| format!("{} {id}", kind.as_str()), |uid| uid[..8].to_string())
     }
 
     fn does(&mut self, what: &str, kind: Kind, id: i64) {
@@ -477,7 +499,7 @@ impl<'a> Act<'a> {
     /// The note `id` is about to be deleted for good.
     fn erases(&mut self, id: i64) {
         self.gone.extend(given_up_with(self.d, id));
-        self.deleted.extend(self.uid(Kind::Note, id).map(|uid| (Kind::Note, uid)));
+        self.deleted.extend(name_of(self.d, Kind::Note, id).map(|uid| (Kind::Note, uid)));
     }
 
     fn on_a_note(&mut self, what: u64) {
@@ -625,14 +647,14 @@ impl<'a> Act<'a> {
             30 if self.dice.one_in(2) => {
                 self.does("deletes project", Kind::Project, id);
                 self.gone = all_of_a_project(d, id);
-                self.deleted.extend(self.uid(Kind::Project, id).map(|uid| (Kind::Project, uid)));
+                self.deleted.extend(name_of(self.d, Kind::Project, id).map(|uid| (Kind::Project, uid)));
                 ignore(d.delete_project(id, false).unwrap());
             }
             31 => {
                 if let Some(into) = other.filter(|into| *into != id) {
                     self.does("merges", Kind::Project, id);
                     self.said += &format!(" into {}", self.name(Kind::Project, into));
-                    let uid = self.uid(Kind::Project, id);
+                    let uid = name_of(self.d, Kind::Project, id);
                     if d.merge_projects(id, into).is_ok() {
                         self.deleted.extend(uid.map(|uid| (Kind::Project, uid)));
                     }

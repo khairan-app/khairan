@@ -3,7 +3,7 @@
 use super::objects::Mode;
 use super::testing::*;
 use crate::db::Db;
-use crate::device_sync::exchange::Engine;
+use crate::device_sync::exchange::{Engine, Source};
 use crate::device_sync::state::Kind;
 use tempfile::TempDir;
 
@@ -298,7 +298,7 @@ fn a_copy_nothing_marked_is_known_by_what_the_others_read() {
     std::fs::write(&path, older).unwrap();
     let b = Device::on(Db::open(&path).unwrap());
     assert_eq!(mode(&b), Mode::Steady);
-    b.engine.met(a.id, a.engine.read_so_far(b.id).unwrap().as_ref()).unwrap();
+    b.engine.met(a.id, a.engine.read_so_far(Source::Direct(b.id)).unwrap().as_ref()).unwrap();
     assert_eq!(mode(&b), Mode::Restored);
     sync(&a, &b);
     // What waited to be told may have been written on the copy as well as before it: it is kept aside.

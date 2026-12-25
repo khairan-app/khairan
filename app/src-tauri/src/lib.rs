@@ -656,6 +656,8 @@ pub fn run() {
             commands::update_renamed_wikilinks,
             commands::device_sync_status,
             commands::device_sync_set_direct,
+            commands::device_sync_spaces,
+            commands::device_sync_set_space,
             commands::device_sync_new_code,
             commands::device_sync_cancel_code,
             commands::device_sync_join,

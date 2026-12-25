@@ -3097,8 +3097,11 @@ export function createMockBackend(): Backend {
       deviceSync().cancelCode();
       return null;
     },
-    device_sync_join: (a) => deviceSync().join(String(a.code ?? '')),
+    device_sync_join: (a) => deviceSync().join(String(a.code ?? ''), a.dir == null ? null : syncDirFree(a.dir)),
     device_sync_remove_device: (a) => deviceSync().removeDevice(String(a.id ?? '')),
+    device_sync_spaces: () => deviceSync().spaces(),
+    // As the core: never in a folder of linked notes, nor around one.
+    device_sync_set_space: (a) => deviceSync().setSpace(a.dir == null ? null : syncDirFree(a.dir)),
     device_sync_now: () => {
       deviceSync().now();
       return null;

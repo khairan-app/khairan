@@ -8,14 +8,14 @@ use crate::device_sync::memory::sha256;
 use crate::device_sync::state::Kind;
 use std::path::PathBuf;
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\nun plan";
+pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\nun plan";
 
-fn stored(sha: &str) -> PathBuf {
+pub(crate) fn stored(sha: &str) -> PathBuf {
     crate::paths::files_dir().join(sha)
 }
 
 /// Attaches `content` to the note `id`, its file in this thread's folder.
-fn attach(db: &Db, id: i64, name: &str, content: &[u8]) -> (i64, String) {
+pub(crate) fn attach(db: &Db, id: i64, name: &str, content: &[u8]) -> (i64, String) {
     let sha = sha256(content);
     let size = i64::try_from(content.len()).unwrap();
     let text = if name.ends_with(".md") { std::str::from_utf8(content).unwrap() } else { "" };
@@ -28,7 +28,7 @@ fn attach(db: &Db, id: i64, name: &str, content: &[u8]) -> (i64, String) {
 }
 
 /// The attachments: note, name and SHA-256.
-fn attached(db: &Db) -> Vec<String> {
+pub(crate) fn attached(db: &Db) -> Vec<String> {
     column(
         db,
         "SELECT m.title || ' ' || f.name || ' ' || substr(f.sha256, 1, 8) FROM memo_files f JOIN memos m ON m.id = f.memo_id ORDER BY 1",

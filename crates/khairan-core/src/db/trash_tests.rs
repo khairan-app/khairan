@@ -18,6 +18,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("db/device_sync/ids.rs", "name_after_what_they_are", "the same: every meeting gets a name"),
     ("db/device_sync/ids.rs", "part_local", "the same, for its actions, decisions and extracts"),
     ("db/device_sync/links.rs", "local_address", "a link to an action of the trash keeps its address, as in a note typed here"),
+    ("db/device_sync/reading.rs", "sync_read_so_far", "{table} is sync_peers or sync_space_read"),
     ("db/device_sync/snapshot.rs", "is_locked", "confidentiality: the trash never makes a meeting public"),
     ("db/device_sync/tracking.rs", "catch_up", "{table} is projects, memo_folders or memos"),
     ("db/device_sync/tracking.rs", "mark_all", "{table} is projects, memo_folders or memos"),
