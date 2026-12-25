@@ -120,7 +120,7 @@ else
 	  echo "❌ meson $$v is too old (it builds the echo cancellation): version 0.63 or later is needed."; \
 	  echo "   Install a newer one: pipx install meson   (sudo apt install pipx), then open a new terminal."; exit 1; }
 	@{ [ -S "$$XDG_RUNTIME_DIR/pulse/native" ] || command -v pactl >/dev/null; } \
-	  || echo "⚠️  No sound server found: Sténo needs PipeWire (with pipewire-pulse) or PulseAudio."
+	  || echo "⚠️  No sound server found: Khairan needs PipeWire (with pipewire-pulse) or PulseAudio."
 endif
 	@echo "✅ Prerequisites present"
 
@@ -312,7 +312,7 @@ else
 	-command -v update-desktop-database >/dev/null && update-desktop-database -q $(DATA_DIR)/applications
 	-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t $(DATA_DIR)/icons/hicolor
 endif
-	@echo "✅ Sténo removed. Your data is kept: see docs/guide/installation.md, \"Uninstalling\", to erase it too."
+	@echo "✅ Khairan removed. Your data is kept: see docs/guide/installation.md, \"Uninstalling\", to erase it too."
 
 # Linux: Debian / Ubuntu package (app, sidecar, local AI helper, CLI, desktop entry). The audio
 # models are downloaded by scripts/install.sh after the package (`khairan-audio --prefetch-models`),
