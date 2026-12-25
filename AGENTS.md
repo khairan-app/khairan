@@ -35,7 +35,7 @@ see *Language* below.
 | `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
 | `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend |
-| `app/mobile` | Rust + Swift + Kotlin | phone app for iOS and Android (in development, not published): the same core inside, the pages of `app/ui/src/mobile`; `plugin/` (`khairan-phone`) holds what is asked of the system in Swift and Kotlin, `gen/` the native projects |
+| `app/mobile` | Rust + Swift + Kotlin | phone app for iOS and Android (in development, not published): the same core inside, the pages of `app/ui/src/mobile`; `plugin/` (`khairan-phone`) holds what is asked of the system in Swift and Kotlin, `gen/` the native projects, `watch/` the two apps of the watches (SwiftUI, Compose), without the core |
 | `audio/KhairanAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
 | `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
 | `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
@@ -56,6 +56,7 @@ cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via khairan 
 cd app/ui && npm run test:e2e:mobile   # Playwright: the phone app's screens, on the fake backend
 cargo test -p khairan-mobile -p khairan-phone --features khairan-mobile/demo   # the phone app's Rust side
 cd app/mobile && swift test       # Mac: the widgets' rules, downloads and languages of the iPhone app, without a phone
+cd app/mobile && gen/android/gradlew -p kotlin-tests test   # what the Android widgets draw and a Wear OS watch records and sends (JDK only)
 cd app/mobile && ../ui/node_modules/.bin/tauri ios build --debug --target aarch64-sim --ci      # iPhone simulator (Mac, Xcode)
 cd app/mobile && ../ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 --ci # Android (SDK, NDK, JDK)
 cd audio/KhairanAudio && swift test # macOS sidecar (macOS only)
@@ -71,7 +72,9 @@ Run at least the tests for the area you touched before handing back. CI (Ubuntu)
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
 test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
 (mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt, and so
-does the `mobile` project (the phone app's screens). CI does not build the iPhone and Android apps, and runs no Kotlin test: `cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest` by hand. A
+does the `mobile` project (the phone app's screens). CI builds neither the phone
+apps nor the Wear OS one; on Linux it runs the Kotlin tests that need nothing of Android (`kotlin-tests`), the plugin's others are run
+by hand (`cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest`). A
 Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in
 the `speed` pass of `npm run test:unit`, after the other files and one file at a time
 (`vitest.config.ts`). On macOS, CI runs `swift build` and
@@ -314,6 +317,16 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   counts from the hours in its file, never from how many times it was drawn.
 - Phone app, iPhone: `SpeechAnalyzer` answers a request to conclude only once it was given a little more sound, and cuts the word
   that starts in what it was already given (`crates/khairan-audio-phone/src/system.rs`). It runs on a Mac too (macOS 26): measure there.
+- Watches: nothing goes through Google's `DataClient`, which keeps a copy online (`MessageClient` and `ChannelClient` only, to a phone
+  that `isNearby`), and Apple's `updateApplicationContext` carries only what `docs/contracts.md` §12 lists: a test of each side refuses more.
+  A watch face, a tile or a reminder opens a page and never the microphone.
+- Watches, the Apple app is a project of its own (`app/mobile/watch/apple`): Tauri gives `-sdk` to `xcodebuild`, which would build a watch
+  target of the iPhone's project for the iPhone. `embed.sh` builds it and puts it in the iPhone's app; in a simulator only with
+  `KHAIRAN_WATCH=1` given to `xcodebuild` itself (Tauri does not pass the environment on). Its icons have no alpha, or the App Store refuses them.
+- Watches, trying them: with `made-up`, a local socket plays the link and `sound.wav` the microphone. Without a watch simulator,
+  `swift build --product WristStage` in `app/mobile` draws the Apple Watch's screens on a Mac.
+- Watches, Swift: a closure made on the main actor and called from a recording or sending thread ends the app: write it `@Sendable`.
+  Kotlin: `OffsetDateTime.toString()` leaves out seconds that are zero, which the core refuses: use a formatter.
 
 ## Skills
 

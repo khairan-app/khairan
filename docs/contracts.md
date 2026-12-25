@@ -4448,3 +4448,15 @@ meeting is confidential: the watch keeps its time and nothing else), `full` (no 
 - On the phone they wait in `wrist/<id>/`, taken in even when the app is closed on Android. The core makes the meeting from the first
   word (`Core::take_in_wrist`), with the title of the one it was started from; one that is already recorded makes a second one. Its text
   is written once everything is here, or when the user no longer wants to wait. The recording is then one of the phone like any other.
+
+### Faces, tiles and the stack
+
+- They show the next meeting, how many actions are left, « En cours » or « En pause » while the watch itself records, and two shortcuts
+  (record, note). A touch opens a page: none of them opens the microphone, not even the shortcut to record. Actions are ticked in the
+  app, not there. Nothing of a confidential meeting is shown, not even that there is one.
+- Apple: the app writes one file, `face.json`, in the App Group (`group.app.khairan.mobile`), and its widgets read nothing else: `lang`, `mic`,
+  `meetings` (null: not wanted on the wrist), `actions`, `open`, `recording` (`title`, `paused`, `recorded`, `since`). A file that is absent
+  or cannot be read is an empty one. Wear OS: the tiles are in the app and read its state.
+- On its page, an action that was ticked stays until the page is left, to be read and taken back, though the phone no longer gives it.
+- The reminder of a meeting (§11) is the phone's own notification, shown on the wrist by the system. Its button « Enregistrer », on
+  Apple's side, opens the page before recording on the device that was touched.

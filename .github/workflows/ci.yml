@@ -392,7 +392,7 @@ jobs:
           else
             echo "install=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -qE '^(audio/KhairanAudio/|fixtures/protocol/|app/src-tauri/|app/mobile/(Package\.swift|widget-cases\.json|gen/apple/Island|plugin/ios/)|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          if grep -qE '^(audio/KhairanAudio/|fixtures/protocol/|app/src-tauri/|app/mobile/(Package\.swift|widget-cases\.json|gen/apple/Island|plugin/ios/|watch/(apple|words)/)|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
@@ -461,10 +461,18 @@ jobs:
       - name: Sidecar
         working-directory: audio/KhairanAudio
         run: swift build && swift test
-      # What the phone app does without a phone: its widgets' rules, its downloads, its languages.
-      - name: Phone app (Swift)
+      # What the phone and watch apps do without either: the widgets' rules, downloads, languages, what a watch records and
+      # sends. Written for the SDK of version 26, which is not the runner's default Xcode.
+      - name: Phone and watch apps (Swift)
         working-directory: app/mobile
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
         run: swift test
+      - name: Apple Watch app (build)
+        working-directory: app/mobile/watch/apple
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: xcodebuild -quiet -project KhairanWatch.xcodeproj -target KhairanWatch -configuration debug -sdk watchos CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/watch" OBJROOT="$RUNNER_TEMP/watch/objects" build
       - name: App
         run: make app PROFILE=debug
       # The Linux lint job never compiles the `cfg(target_os = "macos")` code. `make app` has
