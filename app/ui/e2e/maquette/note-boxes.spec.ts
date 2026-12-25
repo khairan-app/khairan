@@ -64,12 +64,20 @@ for (const [width, height] of [[1200, 780], [860, 560]]) {
   });
 }
 
-/** Notes written one after the other, so the last one is listed first. */
+type Mock = { invokeNow(cmd: string, args?: Record<string, unknown>): unknown };
+
+/**
+ * Notes created one after the other, so the last one is listed first. Given to the fake backend
+ * directly: typed, each note is saved a while after the next one is started, and a save that falls
+ * in a later second changes their order.
+ */
 async function writeNotes(page: Page, notes: [string, string[]][]) {
-  for (const [title, boxes] of notes) {
-    await writeNote(page, title, boxes.map((b) => `- [ ] ${b}`));
-    await expect(page).toHaveURL(/#\/notes\/\d+$/);
-  }
+  await page.goto('/#/notes');
+  await expect(page.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  await page.evaluate((all) => {
+    const mock = (window as unknown as { __stenoMock: Mock }).__stenoMock;
+    for (const [title, boxes] of all) mock.invokeNow('create_memo', { title, body: boxes.map((b) => `- [ ] ${b}`).join('\n') });
+  }, notes);
 }
 const titles = (page: Page) => group(page).locator('h3').allTextContents();
 const boxNamed = (page: Page, text: string) => group(page).getByRole('checkbox', { name: `Fait : ${text}`, exact: true });
