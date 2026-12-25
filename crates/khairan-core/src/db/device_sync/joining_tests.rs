@@ -1,11 +1,11 @@
 //! A computer that reads the group for the first time, or was put back to an older copy.
 
 use super::deletions::Held;
-use super::meeting_testing::{action, decision, decisions, line, lines, listen_again, meeting, summarize};
+use super::meeting_testing::{END, action, decision, decisions, later, line, lines, listen_again, meeting, say, summarize, transcript};
 use super::objects::Mode;
 use super::testing::*;
-use crate::db::Db;
 use crate::db::memos::MemoChange;
+use crate::db::{Db, FromTrash};
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, Source};
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::Want;
@@ -218,18 +218,20 @@ fn the_meetings_of_a_project_called_the_same_are_in_it_on_every_computer() {
     assert_eq!((a.all(), b.all()), (c.all(), c.all()));
 }
 
+/// The computer `n`, that is about to join with a project of its own, made another day than the others.
+fn with_a_project(n: u32, name: &str, context: &str) -> Device {
+    let db = Db::open_in_memory().unwrap();
+    let p = project(&db, name, context);
+    run(&db, "UPDATE projects SET created_at=?2 WHERE id=?1", &[&p, &format!("2026-12-0{n}T09:00:00+01:00")]);
+    Device::of(db, n, true)
+}
+
 /// Nothing says which was written first, and those who joined before knew nothing of it: each stays.
 #[test]
 fn the_context_of_each_project_called_the_same_is_kept_whoever_joined_before() {
     let a = Device::first(1);
     ignore(project(&a, "Cygne", "Du premier"));
-    let joins = |n: u32, context: &str| {
-        let db = Db::open_in_memory().unwrap();
-        let p = project(&db, "Cygne", context);
-        run(&db, "UPDATE projects SET created_at=?2 WHERE id=?1", &[&p, &format!("2026-12-0{n}T09:00:00+01:00")]);
-        Device::of(db, n, true)
-    };
-    let (b, c) = (joins(2, "Du deuxième"), joins(3, "Du troisième"));
+    let [b, c] = [(2, "Du deuxième"), (3, "Du troisième")].map(|(n, context)| with_a_project(n, "Cygne", context));
     sync(&a, &b);
     sync(&a, &c);
     sync(&a, &b);
@@ -238,6 +240,24 @@ fn the_context_of_each_project_called_the_same_is_kept_whoever_joined_before() {
         assert_eq!(column(d, "SELECT text FROM project_files ORDER BY text"), ["Du deuxième", "Du troisième"]);
     }
     assert_eq!((a.all(), b.all()), (c.all(), c.all()));
+}
+
+/// The group had none before another computer joined: written again since, that one is not the context of the next to join.
+#[test]
+fn a_context_written_from_the_one_a_computer_brought_hides_no_other() {
+    let a = Device::first(1);
+    let p = project(&a, "Cygne", "");
+    let b = with_a_project(2, "Cygne", "Du deuxième");
+    sync(&a, &b);
+    assert_eq!(column(&a, "SELECT context FROM projects"), ["Du deuxième"]);
+    ignore(a.update_project(p, "Cygne", Some("Du deuxième, revu"), None, None).unwrap());
+    let c = with_a_project(3, "Cygne", "Du troisième");
+    sync(&a, &c);
+    sync(&a, &b);
+    for d in [&a, &b, &c] {
+        assert_eq!(column(d, "SELECT context FROM projects"), ["Du deuxième, revu"]);
+        assert_eq!(column(d, "SELECT text FROM project_files"), ["Du troisième"]);
+    }
 }
 
 /// The first reading of the group was cut. What both computers have is told meanwhile, and names a folder that
@@ -370,6 +390,41 @@ fn a_meeting_is_not_given_before_it_met_the_one_of_the_group() {
     assert_eq!(lines(&b, &id), Vec::<String>::new());
     sync(&a, &b);
     assert_eq!(lines(&b, &id), ["Une ligne"]);
+    assert_eq!(a.all(), b.all());
+}
+
+/// The two copies were linked while the first one listened to the meeting. The other goes on with it too, then deletes it for
+/// good: nobody there ever read what is said here, which is as old as the link for all it knows.
+#[test]
+fn what_is_said_during_the_link_keeps_a_meeting_the_other_copy_deletes() {
+    let listens = |db: &Db, id: &String| {
+        listen_again(db, id);
+        say(db, id, "Un ici.");
+        db.set_meeting_context(id, "Contexte d'ici.", None).unwrap();
+    };
+    let (a, b, id, _dir) = copied(|db| meeting(db, "Point", &["Bonjour."]), listens, |_, _| {});
+    let ends = |d: &Device| {
+        d.end_meeting(&id, END).unwrap();
+        d.set_meeting_status(&id, "done").unwrap();
+    };
+    listen_again(&b, &id);
+    say(&b, &id, "Un là.");
+    run(&b, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE seq=2", &[]);
+    b.set_meeting_context(&id, "Contexte de là.", None).unwrap();
+    ends(&b);
+    a.read(&b);
+    later();
+    ignore(b.trash_meeting(&id).unwrap());
+    ignore(b.delete_trashed_meetings(FromTrash::One(&id)).unwrap());
+    a.read(&b);
+    ends(&a);
+    for _ in 0..2 {
+        sync(&a, &b);
+    }
+    let back = b.meeting_of(&a, &id);
+    for (d, id) in [(&a, &id), (&b, &back)] {
+        eprintln!("{:?} {:?}", transcript(d, id), d.meeting_context(id).unwrap());
+    }
     assert_eq!(a.all(), b.all());
 }
 

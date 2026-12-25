@@ -1,7 +1,7 @@
 use super::*;
 use crate::db::device_sync::files_tests::{PNG, attach, stored};
 use crate::db::device_sync::group::Described;
-use crate::db::device_sync::meeting_testing::{END, correct, hide, line, listen_again, meeting, sentence, summarize};
+use crate::db::device_sync::meeting_testing::{END, correct, hide, line, lines, listen_again, meeting, sentence, summarize};
 use crate::db::device_sync::objects::Mode;
 use crate::db::device_sync::testing::*;
 use crate::db::device_sync::{NewSync, OwnFiles};
@@ -183,6 +183,31 @@ fn what_was_said_then_taken_out_of_an_object_is_said_too_much() {
     assert!(takes_back(&a, &|| ignore(a.delete_project_file(doc).unwrap())));
     // The retention of this computer deletes nothing on the others, which hear nothing of it.
     assert!(takes_back(&a, &|| ignore(a.purge_transcripts_before("2027-01-01T00:00:00+01:00").unwrap())));
+}
+
+/// It was said before what it cites became confidential.
+#[test]
+fn a_line_held_back_then_deleted_here_or_elsewhere_is_said_too_much() {
+    for here in [true, false] {
+        let (a, b) = pair();
+        let id = meeting(&a, "Point", &["Bonjour."]);
+        let pay = note(&a, "Paie", "Un montant");
+        let row = line(&a, &id, &format!("Voir [Paie](steno:note/{pay})"));
+        sync(&a, &b);
+        lock(&a, pay, true);
+        // The meeting is read again, for whatever reason.
+        ignore(a.set_meeting_tags(&id, &["Relu".into()]).unwrap());
+        let delete = || {
+            if here {
+                a.delete_note(row).unwrap();
+            } else {
+                b.delete_note(b.notes(&b.meeting_of(&a, &id)).unwrap()[0].id).unwrap();
+                a.read(&b);
+            }
+        };
+        assert!(takes_back(&a, &delete), "deleted here: {here}");
+        assert_eq!(lines(&a, &id), Vec::<String>::new());
+    }
 }
 
 #[test]

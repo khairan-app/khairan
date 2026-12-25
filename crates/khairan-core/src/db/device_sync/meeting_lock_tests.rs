@@ -211,6 +211,83 @@ fn what_a_meeting_that_never_came_had_replaced_is_told_no_further_once_it_is_kno
     }
 }
 
+/// Whoever had heard of it from another computer, and says so in its files, is to write them again.
+#[test]
+fn what_a_withdrawn_meeting_had_replaced_is_said_too_much_by_who_said_it() {
+    let (a, b) = pair();
+    let [old, next] = ["Point", "Suite"].map(|title| meeting(&a, title, &["Bonjour."]));
+    summarize(&a, &old, "# Point", &["Livrer mardi"], &[]);
+    sync(&a, &b);
+    let c = third(&a, &b);
+    b.set_confidential(&b.meeting_of(&a, &next), true).unwrap();
+    capture(&b);
+    later();
+    let replaced = ReplacedDecision { id: decision(&a, &old, "Livrer mardi"), by: "Livrer vendredi".into() };
+    a.set_replaced_decisions(&next, &[replaced]).unwrap();
+    let told = a.name(&old);
+    assert!(!takes_back(&c, &|| c.read_only(&a, |want| want.u == told)));
+    assert!(tells(&c, "vendredi"));
+    b.read(&a);
+    // Of the lock, that says so too, nothing is heard yet.
+    assert!(takes_back(&c, &|| c.read_only(&b, |want| want.u == told)));
+    assert!(!tells(&c, "vendredi"));
+}
+
+/// What this computer cannot show of an action or a decision yet is no longer waited for once that is gone.
+#[test]
+fn what_waits_to_be_said_of_an_item_goes_with_it() {
+    let (a, b) = pair();
+    let [old, next] = ["Point", "Suite"].map(|title| meeting(&a, title, &["Bonjour."]));
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &old);
+    hide(&b, &there, 1);
+    // Said in the aside, and replaced in a meeting never heard of.
+    erase_meeting(&b, &b.meeting_of(&a, &next));
+    b.engine.finish().unwrap();
+    summarize(&a, &old, "# Point", &["Livrer mardi"], &["Camille: Relire le devis"]);
+    let replaced = ReplacedDecision { id: decision(&a, &old, "Livrer mardi"), by: "Livrer vendredi".into() };
+    let last = meeting(&a, "Fin", &["Au revoir."]);
+    a.set_replaced_decisions(&last, &[replaced]).unwrap();
+    let told = a.name(&old);
+    let waits = || {
+        b.read_only(&a, |want| want.u == told);
+        let mut waiting: Vec<String> =
+            b.waiting().iter().filter_map(|path| Some(path.split_once('/')?.1.split_once('/')?.1.to_string())).collect();
+        waiting.sort();
+        waiting
+    };
+    assert_eq!(waits(), ["from", "from", "replaced"]);
+    summarize(&a, &old, "# Relu", &[], &[]);
+    assert_eq!(waits(), Vec::<String>::new());
+    assert!(!b.all().keys().any(|path| ["/from", "/replaced"].iter().any(|part| path.ends_with(part))), "{:?}", b.all());
+}
+
+/// The meeting that replaced the decision, deleted for good, comes back in the same reading, before the other or after.
+#[test]
+fn what_replaced_a_decision_stays_when_its_meeting_comes_back() {
+    for made_first in [false, true] {
+        let (a, b) = pair();
+        let mut meetings = ["Point", "Suite"].map(|title| meeting(&a, title, &["Bonjour."]));
+        if made_first {
+            meetings.reverse();
+        }
+        let [old, next] = &meetings;
+        summarize(&a, old, "# Point", &["Livrer mardi"], &[]);
+        sync(&a, &b);
+        erase_meeting(&b, &b.meeting_of(&a, next));
+        capture(&b);
+        // One that has not heard of it goes on with both.
+        later();
+        let replaced = ReplacedDecision { id: decision(&a, old, "Livrer mardi"), by: "Livrer vendredi".into() };
+        a.set_replaced_decisions(next, &[replaced]).unwrap();
+        a.rename_meeting(next, "Suite et fin").unwrap();
+        b.read(&a);
+        assert!(b.try_meeting_of(&a, next).is_some(), "{made_first}");
+        let by = b.decisions(&b.meeting_of(&a, old)).unwrap()[0].replaced_by.clone();
+        assert_eq!((by.as_deref(), b.waiting(), tells(&b, "vendredi")), (Some("Livrer vendredi"), vec![], true), "{made_first}");
+    }
+}
+
 /// What was drawn from something by a computer that had not heard it was withdrawn is over once it has: it is to go from the
 /// files of the others too, though they had taken back what they said long before.
 #[test]
@@ -474,6 +551,93 @@ fn a_line_held_back_by_what_it_cites_is_neither_lost_nor_a_reason_to_stay_locked
     assert_eq!(a.shown(), b.shown());
 }
 
+/// The first line of the meeting `id` says `text`, whose `{pay}` is the note `pay`, or is deleted (`""`).
+fn say_in_the_line(d: &Db, id: &str, pay: i64, text: &str) {
+    let first = d.notes(id).unwrap()[0].clone();
+    let text = text.replace("{pay}", &pay.to_string());
+    match text.as_str() {
+        "" => d.delete_note(first.id).unwrap(),
+        text if text == first.text => {}
+        text => d.update_note(first.id, text).unwrap(),
+    }
+}
+
+/// What a line cites became confidential on one computer; the other one, which has not heard of it, changes the line. Each
+/// shows the line as it is now, and what only one of them knew is told once what it cites is public again.
+#[test]
+fn what_another_computer_does_to_a_line_held_back_here_is_done_here_too() {
+    const OLD: &str = "Voir [Paie](steno:note/{pay})";
+    const MARCH: &str = "Voir la [Paie](steno:note/{pay}) de mars";
+    const LATER: &str = "Voir plus tard";
+    const TYPED: &str = "Voir [Paie](steno:note/{pay}), 1234";
+    // What the other computer makes of the line, what the user made of it here before, what is here then, and what is on both in
+    // the end. What still cites the note waits.
+    let cases: [(&str, &str, &[&str], &[&str]); 12] = [
+        (OLD, OLD, &[OLD], &[OLD]),
+        (OLD, TYPED, &[TYPED], &[TYPED]),
+        (OLD, "", &[], &[]),
+        (MARCH, OLD, &[OLD], &[MARCH]),
+        (MARCH, TYPED, &[TYPED], &[MARCH, TYPED]),
+        (MARCH, "", &[], &[MARCH]),
+        (LATER, OLD, &[LATER], &[LATER]),
+        (LATER, TYPED, &[LATER, TYPED], &[LATER, TYPED]),
+        (LATER, "", &[LATER], &[LATER]),
+        ("", OLD, &[], &[]),
+        ("", TYPED, &[TYPED], &[TYPED]),
+        ("", "", &[], &[]),
+    ];
+    for (there_is, here_is, meanwhile, in_the_end) in cases {
+        let what = format!("{there_is:?} there, {here_is:?} here");
+        let (a, b) = pair();
+        let id = meeting(&a, "Point", &["Bonjour."]);
+        let pay = note(&a, "Paie", "Un montant");
+        line(&a, &id, &OLD.replace("{pay}", &pay.to_string()));
+        sync(&a, &b);
+        let (there, pay_there) = (b.meeting_of(&a, &id), b.same(&a, Kind::Note, pay));
+        lock(&a, pay, true);
+        // The meeting is read again, for whatever reason.
+        ignore(a.set_meeting_tags(&id, &["Relu".into()]).unwrap());
+        capture(&a);
+        say_in_the_line(&a, &id, pay, here_is);
+        capture(&a);
+        later();
+        say_in_the_line(&b, &there, pay_there, there_is);
+        sync(&a, &b);
+        let of = |pay: i64, all: &[&str]| all.iter().map(|text| text.replace("{pay}", &pay.to_string())).collect::<Vec<_>>();
+        assert_eq!(lines(&a, &id), of(pay, meanwhile), "{what}");
+        assert!(!tells(&b, "1234"), "{what}");
+        lock(&a, pay, false);
+        sync(&a, &b);
+        assert_eq!((lines(&a, &id), lines(&b, &there)), (of(pay, in_the_end), of(pay_there, in_the_end)), "{what}");
+        assert_eq!(a.all(), b.all(), "{what}");
+        assert_eq!((a.waiting(), b.waiting()), (vec![], vec![]), "{what}");
+    }
+}
+
+/// It stays here for what it cites, and does not wait for anything: the user of this computer does with it what they want.
+#[test]
+fn a_line_that_came_with_something_confidential_here_may_be_deleted_here() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    let pay = note(&a, "Paie", "Un montant");
+    sync(&a, &b);
+    let (there, pay_there) = (b.meeting_of(&a, &id), b.same(&a, Kind::Note, pay));
+    lock(&a, pay, true);
+    for text in ["Voir", "Revoir"] {
+        line(&b, &there, &format!("{text} [Paie](steno:note/{pay_there})"));
+    }
+    a.read(&b);
+    assert_eq!((lines(&a, &id).len(), a.waiting()), (2, vec![]));
+    say_in_the_line(&a, &id, pay, "");
+    sync(&a, &b);
+    let left = |pay: i64| [format!("Revoir [Paie](steno:note/{pay})")];
+    assert_eq!((lines(&a, &id), lines(&b, &there)), (left(pay).to_vec(), left(pay_there).to_vec()));
+    lock(&a, pay, false);
+    sync(&a, &b);
+    assert_eq!((lines(&a, &id), lines(&b, &there)), (left(pay).to_vec(), left(pay_there).to_vec()));
+    assert_eq!(a.all(), b.all());
+}
+
 #[test]
 fn a_meeting_moved_to_a_confidential_project_is_confidential_everywhere() {
     let (a, b) = pair();
@@ -498,6 +662,36 @@ fn a_meeting_moved_to_a_confidential_project_is_confidential_everywhere() {
     sync(&a, &b);
     assert!(is_confidential(&b, &other));
     assert!(a.try_meeting_of(&b, &other).is_none_or(|id| is_confidential(&a, &id)));
+}
+
+/// What was said of it before counts for no more once a confidential project has reached it, though that is public again.
+#[test]
+fn a_meeting_that_was_made_public_before_a_confidential_project_reached_it_stays_confidential() {
+    let (a, b) = pair();
+    let p = project(&a, "Cygne", "");
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let c = third(&a, &b);
+    for confidential in [true, false] {
+        c.set_confidential(&c.meeting_of(&a, &id), confidential).unwrap();
+        capture(&c);
+    }
+    later();
+    // Put in the project by a computer that has not heard of its lock.
+    ignore(b.attach_meeting(&b.meeting_of(&a, &id), Some(b.same(&a, Kind::Project, p))).unwrap());
+    capture(&b);
+    lock_project(&a, p, true);
+    a.read(&b);
+    assert!(is_confidential(&a, &id));
+    lock_project(&a, p, false);
+    a.read(&c);
+    sync(&a, &b);
+    sync(&b, &c);
+    sync(&c, &a);
+    for d in [&a, &b, &c] {
+        let is_open = d.get_project(d.same(&a, Kind::Project, p)).unwrap().is_some_and(|project| !project.confidential);
+        assert!(is_open && is_confidential(d, &d.meeting_of(&a, &id)));
+    }
 }
 
 #[test]

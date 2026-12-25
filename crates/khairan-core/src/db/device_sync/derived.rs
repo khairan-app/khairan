@@ -76,7 +76,10 @@ fn is_since(s: Stamp, counters: &Counters, at: Option<Stamp>) -> bool {
 /// The stamp of the end of a value given at `s`, that a change made elsewhere `at` ends: it only follows from it, the same on
 /// every device that hears of it and known to whoever made it. What was given since, not knowing, is over as soon as it was.
 fn end_of(s: Stamp, counters: &mut Counters, at: Option<Stamp>) -> Stamp {
-    at.map(|at| at.max(s).follow()).filter(|end| *end > s).unwrap_or_else(|| counters.stamp_after(s.clock))
+    match at.filter(|at| *at > s) {
+        Some(at) => at.follow(),
+        None => counters.stamp_instead_of(s),
+    }
 }
 
 /// The stamp of a value that only follows from what another device did `at`, and takes the place of the one given at `was`:

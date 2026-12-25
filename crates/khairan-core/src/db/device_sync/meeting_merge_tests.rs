@@ -297,6 +297,37 @@ fn the_last_correction_stays_when_a_computer_that_is_behind_writes_a_summary_wit
     }
 }
 
+/// A summary leaves out a decision and an action, and the next one says them again, on a computer that has not heard that the
+/// user corrected them meanwhile. Nobody typed them again: what the user made of them stays.
+#[test]
+fn what_a_summary_says_again_after_another_left_it_out_undoes_no_correction_made_elsewhere() {
+    for corrected_first in [true, false] {
+        let (a, b, id, there) = shared();
+        let correct = || {
+            ignore(a.update_decision(decision(&a, &id, "Livrer mardi"), "Livrer jeudi").unwrap());
+            ignore(a.update_action(action(&a, &id, "Relire"), Some("Relire le contrat"), None, None).unwrap());
+            capture(&a);
+            later();
+        };
+        if corrected_first {
+            correct();
+        }
+        summarize(&b, &there, "# Tout autre chose", &["Attendre"], &["Zoé: Prévenir"]);
+        capture(&b);
+        later();
+        if !corrected_first {
+            correct();
+        }
+        summarize(&b, &there, "# Encore", &["Livrer mardi"], &["Camille: Relire"]);
+        sync(&a, &b);
+        sync(&a, &b);
+        for (d, id) in [(&a, &id), (&b, &there)] {
+            assert_eq!((decisions(d, id), actions(d, id)), (vec!["Livrer jeudi".into()], vec!["Camille: Relire le contrat".into()]));
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
 /// A summary written again elsewhere, without knowing, words an action otherwise, and says more of whom it is for: what the
 /// user made of it stays, whichever came first.
 #[test]

@@ -16,7 +16,9 @@ use crate::db::memo_versions::had_text;
 use crate::db::privacy::{TrashedRun, Withdrawn, make_confidential, notes_rev};
 use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::stamp::{DeviceId, Stamp};
-use crate::device_sync::state::{Absorbed, BODY, Field, Kind, ObjectState, PLACE, PROJECT, Reading, SECRET, Side, TRANSCRIPT, TRASHED};
+use crate::device_sync::state::{
+    Absorbed, BODY, Field, Kind, LINES, Lost, ObjectState, PLACE, PROJECT, Reading, SECRET, Side, TRANSCRIPT, TRASHED, Why,
+};
 use crate::device_sync::transcript::{self, Sentence};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object};
@@ -611,7 +613,8 @@ impl Work<'_> {
 
     /// Merges `o` into what is known.
     fn merge(&mut self, met: &mut Met, o: &Object) -> Result<()> {
-        let mine = self.texts_at_stake(met, o)?;
+        let mut mine = self.texts_at_stake(met, o)?;
+        let held = self.lines_held_back(met, o)?;
         if self.counters.mode.is_first_reading() {
             joining::keep_ones_own(&mut met.known, o);
         }
@@ -620,7 +623,16 @@ impl Work<'_> {
         }
         let private: BTreeSet<String> = met.known.state.f.iter().filter(|(_, f)| f.p).map(|(path, _)| path.clone()).collect();
         let before = if mine.is_empty() { BTreeMap::new() } else { met.known.state.f.clone() };
+        let is_known = |path: &String, here: &Digest| {
+            let theirs = o.f.get(path).map(|f| Digest::of(&f.v));
+            theirs.as_ref() == Some(here) || met.known.state.f.get(path).is_some_and(|f| f.h == *here)
+        };
+        let only_here: Vec<String> =
+            held.iter().filter(|(path, v)| !is_known(path, &Digest::of(v))).map(|(path, _)| path.clone()).collect();
+        mine.extend(held);
         let mut done = met.known.state.absorb(o);
+        let replaced = only_here.into_iter().filter(|path| done.taken.contains(path));
+        done.lost.extend(replaced.map(|path| Lost { path, side: Side::Mine, why: Why::Conflict, deleted: false }));
         met.news |= done.changed;
         if done.took_back {
             self.counters.took_back();
@@ -712,6 +724,18 @@ impl Work<'_> {
         Ok(values)
     }
 
+    /// The lines of the meeting `met` that stay here for what they cite, as they are here, when `o` tells of one, or of one
+    /// that was not told.
+    fn lines_held_back(&self, met: &Met, o: &Object) -> Result<BTreeMap<String, Value>> {
+        let is_held = |path: &String| path.starts_with(LINES) && met.known.state.f.get(path).is_none_or(|f| f.x);
+        let Some(id) = met.known.here_as().filter(|_| met.known.kind == Kind::Meeting && o.f.keys().any(is_held)) else {
+            return Ok(BTreeMap::new());
+        };
+        let mut held = notepad::held_back(self.t, id)?;
+        held.retain(|path, _| is_held(path));
+        Ok(held)
+    }
+
     /// What the tables hold of `known`, `None` when it is not here.
     fn read(&self, known: &Known) -> Result<Option<Snapshot>> {
         match known.here_as() {
@@ -776,7 +800,7 @@ impl Work<'_> {
         } else if !values.is_empty() || !transcripts.is_empty() {
             // What may take something away from the AI, thus from other meetings.
             let given = [SECRET, TRASHED, PLACE, PROJECT].iter().filter(|path| values.has(path));
-            let at = given.filter_map(|path| known.state.f.get(*path)).map(|f| f.s).max().filter(|_| was_here);
+            let at = given.filter_map(|path| known.state.f.get(*path)).map(|f| f.s).max();
             self.with_what_follows(at, |w| match known.kind {
                 Kind::Device => devices::write(w, &mut known, &values),
                 Kind::Project => projects::write(w, &mut known, &values),
@@ -816,9 +840,6 @@ impl Work<'_> {
         now.locked |= !known.here && folders::waits_for_something_locked(self.t, known)?;
         let typed_under_a_lock = values.stays_locked || known.state.has_private();
         let left = known.state.follow(known.kind, &now);
-        if left {
-            self.counters.took_back();
-        }
         let other = known.state.settle(&now, |path| values.get(path).cloned());
         // Public again by another device: what little was given under the lock is told.
         let mut news = known.state.opened(now.locked) | left;

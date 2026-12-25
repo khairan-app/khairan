@@ -248,9 +248,9 @@ pub(crate) struct Field {
     /// The value itself, with `l` only (`None`: no value).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub v: Option<Value>,
-    /// Kept apart: neither announced, sent nor written again. What a retention deleted here, what may not leave (a line
-    /// that cites something confidential), and what was said of an action or a decision that is nowhere any more
-    /// ([`Kind::said_of`]).
+    /// Kept apart: neither announced nor sent, nor written again but for a line ([`is_held_back`]). What a retention deleted
+    /// here, what may not leave (a line that cites something confidential), and what was said of an action or a decision that
+    /// is nowhere any more ([`Kind::said_of`]).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub x: bool,
     /// Given here while the object was locked, or not told yet when it was: not announced until the user unlocks
@@ -468,7 +468,7 @@ impl ObjectState {
 
     /// Whether what had been said of the object says too much, now that the tables hold `read`.
     pub(crate) fn says_too_much(&self, k: Kind, read: &Reading) -> bool {
-        let was_told = |path: &String, f: &Field| !(f.x || f.p || read.apart.contains(path));
+        let was_told = |path: &String, f: &Field| !((f.x && !is_held_back(path)) || f.p || read.apart.contains(path));
         self.f.iter().any(|(path, f)| was_told(path, f) && k.takes_back(path, f.l.as_ref().unwrap_or(&f.h), &read.of(path)))
     }
 
@@ -487,15 +487,21 @@ impl ObjectState {
     }
 
     /// The values that changed here while what the user had typed of them did not, now that the tables hold `read`: a
-    /// summary written again words an action otherwise or leaves it out, a call has another title. Nobody typed that, and
-    /// what was typed elsewhere meanwhile was not known.
+    /// summary written again words an action otherwise, leaves it out or says it again, a call has another title. Nobody
+    /// typed that, and what was typed elsewhere meanwhile was not known.
     pub(crate) fn rewritten(&self, k: Kind, read: &Reading) -> BTreeSet<String> {
         let is_written_for_them = |path: &str| k.is_an_item(path) || (k == Kind::Meeting && path == "title");
-        let changed = self.f.iter().filter(|(path, f)| is_written_for_them(path) && !f.h.is_none() && f.h != read.of(path));
-        // One that is in neither list was not removed by the user.
-        let not_by_hand =
-            changed.filter(|(path, f)| if read.of(path).is_none() { !read.has(path) } else { read.typed.get(*path) == f.u.as_ref() });
-        not_by_hand.map(|(path, _)| path.clone()).collect()
+        let is_by_hand = |path: &str, f: &Field| {
+            if read.of(path).is_none() {
+                // One that is in neither list was not removed by the user.
+                read.has(path)
+            } else {
+                // They put it back in its list, or typed something of it.
+                (f.h.is_none() && self.has(path)) || read.typed.get(path) != f.u.as_ref()
+            }
+        };
+        let changed = self.f.iter().filter(|(path, f)| is_written_for_them(path) && f.h != read.of(path));
+        changed.filter(|(path, f)| !is_by_hand(path, f)).map(|(path, _)| path.clone()).collect()
     }
 
     /// Takes in what the tables hold now: what differs from what is known was given here, at the
@@ -513,7 +519,7 @@ impl ObjectState {
                 Some(f) if read.apart.contains(&path) => f.x = true,
                 // Said of an action or a decision that is nowhere here: where that stays, so does this.
                 Some(f) if k.said_of(&path).is_some_and(|item| !read.has(item)) => (f.x, f.l, f.v) = (true, None, None),
-                Some(f) if f.x && now.is_none() => {}
+                Some(f) if f.x && now.is_none() && !is_held_back(&path) => {}
                 // Of one that came back, nobody else had said it.
                 Some(f) if f.x && k.said_of(&path).is_some() => given.push((path, now)),
                 Some(f) if f.h == now => {
@@ -556,6 +562,8 @@ impl ObjectState {
                 f.v = None;
                 // It may be told again.
                 other |= f.x && !now.is_none();
+            } else if is_held_back(path) && read.apart.contains(path) {
+                (f.x, f.l, f.v) = (true, None, None);
             } else if let Some(v) = value(path) {
                 f.l = Some(now);
                 f.v = Some(v).filter(|v| !v.is_null());
@@ -819,7 +827,8 @@ impl ObjectState {
             done.changed = true;
             // The device that wrote it hears only now of what was withdrawn: this one said it meanwhile.
             let is_withdrawn = new.s.only_follows() && theirs.k.quotes_others(path) && !mine.h.is_none() && new.h != mine.h;
-            done.took_back |= !(mine.x || mine.p) && (is_withdrawn || theirs.k.takes_back(path, &mine.h, &new.h));
+            let is_apart = mine.x && !is_held_back(path);
+            done.took_back |= !(is_apart || mine.p) && (is_withdrawn || theirs.k.takes_back(path, &mine.h, &new.h));
             if new.h == mine.h {
                 // The same value given again: the tables have nothing to write.
                 mine.s = new.s;
@@ -827,8 +836,8 @@ impl ObjectState {
                 mine.o = new.o;
                 continue;
             }
-            if mine.x {
-                // Kept apart here: a later value is not written either.
+            if is_apart {
+                // A later value is not written either.
                 new.x = true;
             } else {
                 done.taken.push(path.clone());
@@ -905,7 +914,8 @@ impl ObjectState {
             waiting.any(|mine| !takes_over(path, mark, mine))
         };
         let newer = |path: &str, mark: &Mark| {
-            self.f.get(path).is_none_or(|mine| !mine.x && takes_over(path, mark, mine.mark())) && !waits(path, mark)
+            let mine = self.f.get(path);
+            mine.is_none_or(|mine| (!mine.x || is_held_back(path)) && takes_over(path, mark, mine.mark())) && !waits(path, mark)
         };
         // Of an action or a decision that is nowhere here, and does not come, nothing else is asked; of one that comes back,
         // all that is said of it.
@@ -956,6 +966,12 @@ pub(crate) fn typed(path: &str, v: &Value) -> Option<Digest> {
         .map(|(_, part)| ((*part).to_string(), v.get(part).cloned().unwrap_or_default()));
     let typed: serde_json::Map<String, Value> = typed.collect();
     (!typed.is_empty()).then(|| Digest::of(&Value::Object(typed)))
+}
+
+/// Whether the value at `path`, kept apart here, is a line of a notepad that only stays here for what it cites: what the other
+/// devices do to it is done here too, and what is done to it here is told as soon as it may be.
+fn is_held_back(path: &str) -> bool {
+    path.starts_with(LINES)
 }
 
 /// Whether the agent draws the value at `path` from the rest: nobody would miss it.
