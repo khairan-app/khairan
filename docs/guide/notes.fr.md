@@ -172,8 +172,8 @@ sur cet ordinateur : ni `khairan mcp` ni l'agent ne la voient.
 ### Importer des notes
 
 Les notes existantes s'importent depuis un fichier `.md`, `.markdown` ou `.txt`, un dossier (coffre
-Obsidian, export Markdown Notes Apple, Bear, Notion ou Joplin) ou une archive `.zip` depuis le menu
-`⋯` de la page Notes (« Importer des notes… ») : titres, dates, étiquettes, dossiers, liens entre
+Obsidian, export Markdown Notes Apple, Bear, Notion ou Joplin) ou une archive `.zip` avec le
+bouton « Importer des notes… », en haut de la liste des notes : titres, dates, étiquettes, dossiers, liens entre
 notes importées et pièces jointes sont conservés, aperçus avant toute écriture, et un second import
 des mêmes fichiers ne crée aucun doublon (un fichier modifié est importé comme nouvelle note, et un
 fichier dont la note est dans la corbeille est importé à nouveau). Les notes vont où vous voulez

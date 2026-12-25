@@ -604,11 +604,11 @@
           aria-label={t('Sélectionner des notes')}
           data-notes-select
         ><Icon name="checkcircle" size={14} /></button>
-        <a class="btn sm" href={href(newNoteRoute)} onclick={newNoteClick}><Icon name="notes" size={14} /> {t('Nouvelle note')}</a>
+        <a class="btn sm icon" href={href(newNoteRoute)} onclick={newNoteClick} title={t('Nouvelle note')} aria-label={t('Nouvelle note')}><Icon name="plus" size={14} /></a>
         <span class="from-template">
           <Menu icon="chevron" items={templateItems} title={t('Nouvelle note depuis un modèle')} long />
         </span>
-        <Menu icon="dots" items={[{ label: t('Importer des notes…'), icon: 'folder', action: openMemoImport }]} title={t('Actions sur les notes')} />
+        <button type="button" class="btn sm ghost icon" onclick={() => openMemoImport()} title={t('Importer des notes…')} aria-label={t('Importer des notes…')}><Icon name="download" size={14} /></button>
       </div>
       <label class="searchbox">
         <Icon name="search" size={14} />

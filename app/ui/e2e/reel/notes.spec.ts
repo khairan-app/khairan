@@ -576,8 +576,7 @@ test('notes: imports an Obsidian-like folder with links, attachment and duplicat
   const createdIds: number[] = [];
   try {
     await go(page, '/notes');
-    await main(page).getByRole('button', { name: 'Actions sur les notes' }).click();
-    await page.getByRole('menuitem', { name: 'Importer des notes…' }).click();
+    await main(page).getByRole('button', { name: 'Importer des notes…', exact: true }).click();
 
     const dlg = page.getByRole('dialog', { name: 'Importer des notes' });
     await expect(dlg).toBeVisible();

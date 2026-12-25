@@ -109,8 +109,7 @@ test('notes imported into the folder shown, their folders below it, or from a fo
   await archives.click();
 
   // Started from the Notes page while « Archives » is shown: the import goes there.
-  await main.getByRole('button', { name: 'Actions sur les notes' }).click();
-  await page.getByRole('menuitem', { name: 'Importer des notes…', exact: true }).click();
+  await main.getByRole('button', { name: 'Importer des notes…', exact: true }).click();
   dialog = page.getByRole('dialog', { name: 'Importer des notes' });
   await dialog.getByLabel('Chemin du dossier, du fichier (.md, .txt) ou de l’archive (.zip)').fill('/home/demo/Coffre');
   await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();

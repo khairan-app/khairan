@@ -639,7 +639,6 @@ const en: Record<string, string> = {
   'Écouter l’extrait': 'Play extract',
   'Mettre en pause l’extrait': 'Pause extract',
   // Note import (#1096)
-  'Actions sur les notes': 'Note actions',
   'Importer des notes…': 'Import notes…',
   'Importer des notes': 'Import notes',
   'Archive .zip': '.zip archive',

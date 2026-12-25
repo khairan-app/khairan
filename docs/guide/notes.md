@@ -153,8 +153,8 @@ agent sees it.
 ### Importing notes
 
 Existing notes can be imported from `.md`, `.markdown` or `.txt` files, folders (Obsidian vaults,
-Apple Notes Markdown exports, Bear, Notion or Joplin exports) or `.zip` archives via the Notes page
-`⋯` menu ("Import notes…"): titles, dates, tags, folders, links between imported notes and
+Apple Notes Markdown exports, Bear, Notion or Joplin exports) or `.zip` archives with the "Import
+notes…" button at the top of the notes list: titles, dates, tags, folders, links between imported notes and
 referenced attachments are preserved, previewed before writing anything, and re-importing the same
 files creates no duplicates (a modified file is imported as a new note, and a file whose note is in
 the Trash is imported again). The notes go wherever you choose in the same tree of projects and

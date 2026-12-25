@@ -878,7 +878,7 @@ describe('Note routes', () => {
     typeInBody('Idée');
     await settle();
     expect(mocks.createMemo).toHaveBeenCalledTimes(1);
-    const link = [...target.querySelectorAll<HTMLAnchorElement>('a[href="#/notes/new"]')].find((a) => a.textContent?.includes('Nouvelle note'))!;
+    const link = target.querySelector<HTMLAnchorElement>('a[href="#/notes/new"][aria-label="Nouvelle note"]')!;
     const click = new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 });
     link.dispatchEvent(click);
     expect(click.defaultPrevented).toBe(true);
