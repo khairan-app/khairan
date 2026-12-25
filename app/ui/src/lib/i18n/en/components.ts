@@ -26,6 +26,8 @@ const en: Record<string, string> = {
   'Par défaut ({name})': 'Default ({name})',
   'Formats prédéfinis': 'Built-in formats',
   'Mes formats': 'My formats',
+  'Format absent de cet ordinateur': 'Format not on this computer',
+  'Un compte rendu écrit sur cet ordinateur suit le format « Standard ».': 'A summary written on this computer follows the “Standard” format.',
   'Nouveau format…': 'New format…',
   'Nom du format (ex. Note COMEX)': 'Format name (e.g. Board memo)',
   'Nom du format': 'Format name',
