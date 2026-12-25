@@ -95,7 +95,9 @@ impl Kind {
     pub(crate) fn knows(self, path: &str) -> bool {
         let member = |prefixes: &[&str]| prefixes.iter().any(|p| path.strip_prefix(p).is_some_and(|key| !key.is_empty()));
         match self {
-            Kind::Device => matches!(path, "name" | "type" | "key" | "addresses" | "port" | "added" | "removed" | "mirrors"),
+            Kind::Device => {
+                matches!(path, "name" | "type" | "key" | "addresses" | "port" | "added" | "removed" | "mirrors" | "asks" | "answers")
+            }
             Kind::Project => {
                 matches!(path, "name" | CONTEXT | "template" | "language" | "archived" | "created" | "keep_days" | STATUS | SECRET)
                     || member(&["docs/"])

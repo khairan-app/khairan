@@ -10,6 +10,9 @@
 //!   threads of the exchanges and of the space never take it;
 //! - `now`, what is going on: held for a moment, never while the database or a disk is asked something.
 
+mod asks;
+#[cfg(test)]
+mod asks_tests;
 mod commands;
 mod online;
 #[cfg(test)]
@@ -36,7 +39,7 @@ use super::stamp::DeviceId;
 use crate::core::Inner;
 use crate::db::Db;
 use crate::db::device_sync::space::InSpace;
-use crate::model::{DeviceSyncCodeState, DeviceSyncPause, DeviceSyncStatus};
+use crate::model::{AskedReport, DeviceSyncCodeState, DeviceSyncPause, DeviceSyncStatus};
 use anyhow::{Error, Result, anyhow};
 use online::Online;
 use passes::Pass;
@@ -139,6 +142,8 @@ struct Now {
     code: Option<DeviceSyncCodeState>,
     /// This device, the last time the others were told of something new.
     seen: Option<InSpace>,
+    /// What this device asks of the computers, as the interface was last told.
+    asked: Vec<AskedReport>,
 }
 
 impl Now {
@@ -604,8 +609,9 @@ impl Service {
             return Err(e);
         }
         let moved = self.describe(inner)?;
+        let asked = self.settle_asks(inner)?;
         drop(acting);
-        let left = if written || moved { self.capture(inner, self.rhythm.capture)? } else { false };
+        let left = if written || moved || asked { self.capture(inner, self.rhythm.capture)? } else { false };
         self.go(inner)?;
         self.go_online(inner);
         let host = self.now().open.as_ref().map(|o| o.engine.host.clone());

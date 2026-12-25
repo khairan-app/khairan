@@ -312,6 +312,8 @@ static TABLE: &[(&str, &str)] = &[
     // The sync between the user's devices (`device_sync`).
     ("la synchronisation est arrêtée", "the sync is off"),
     ("état de la synchronisation illisible", "unreadable sync state"),
+    ("aucun ordinateur n'est relié à cet appareil", "no computer is linked to this device"),
+    ("rien n'a été dit dans cette réunion", "nothing was said in this meeting"),
     ("la numérotation de l'autre appareil n'avance pas", "the other device's numbering does not move"),
     ("un élément supprimé ici entre-temps est à relire en entier", "something deleted here meanwhile is to be read again whole"),
     ("{} objets reçus pour {} demandés", "{} objects received for {} asked"),

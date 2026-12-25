@@ -18,6 +18,7 @@
 //! - [`group`]: the devices of the group, for what connects them.
 
 mod apply;
+mod asks;
 mod capture;
 mod conflicts;
 mod copies;
@@ -45,6 +46,8 @@ mod waits;
 
 #[cfg(test)]
 mod apply_tests;
+#[cfg(test)]
+mod asks_tests;
 #[cfg(test)]
 mod capture_tests;
 #[cfg(test)]
@@ -95,6 +98,7 @@ mod untold_tests;
 pub(crate) mod world;
 
 pub(crate) use apply::{Applied, SLICE};
+pub(crate) use asks::Settled;
 pub(crate) use copies::OwnFiles;
 pub(super) use copies::mark_copy;
 pub(super) use sentences::about_to_purge;
@@ -110,7 +114,7 @@ use std::time::{Duration, Instant};
 
 /// What a device exchanges, raised when a version reads something the ones before it left aside: the
 /// other devices are then read again from the start.
-const FORMAT_LEVEL: i64 = 1;
+const FORMAT_LEVEL: i64 = 2;
 
 /// A transaction that kept the database this long is followed by a [`BREATH`].
 const LONG: Duration = Duration::from_millis(10);

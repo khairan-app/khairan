@@ -139,7 +139,8 @@ Key points:
   is not there. Its tests put computers on one folder (`testing.rs`): `random_tests.rs` with drives that are late,
   cut files and lose them (`many_games`, `SEEDS=…` too), `killed_tests.rs` with an app killed after each thing it
   writes. `device_sync/service/` is what keeps the devices in step, whatever the way: the loop (`worker.rs`), whose
-  turn it is (`turns.rs`), the state the interface shows (`status.rs`) and the commands (`commands.rs`); `host.rs`
+  turn it is (`turns.rs`), the state the interface shows (`status.rs`), the commands (`commands.rs`) and the summaries a
+  device asks a computer for (`asks.rs`, over `db/device_sync/asks.rs`: only the phone app will ask); `host.rs`
   ties all three to the core. Two locks there: `acting`, for whoever turns something on or off, which no thread of an
   exchange ever takes, and `now`, held for a moment and never while the database is asked something.
   Contract: `docs/contracts.md` §10.
