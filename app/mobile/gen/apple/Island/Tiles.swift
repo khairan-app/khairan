@@ -439,9 +439,9 @@ struct NoteTile: View {
       Fitted {
         VStack(alignment: .leading, spacing: 6) {
           HStack {
-            word("new_note", "note.name").size(13, .semibold).foregroundStyle(plain ? Color.primary : Color(red: 0.75, green: 0.91, blue: 0.83)).lineLimit(1).minimumScaleFactor(0.7)
+            word("new_note", "note.name").size(13, .semibold).foregroundStyle(plain ? Color.primary : Color(red: 0.92, green: 0.98, blue: 0.95)).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 4)
-            Image(systemName: "square.and.pencil").size(14, .medium).foregroundStyle(plain ? Color.primary : Color(red: 0.75, green: 0.91, blue: 0.83)).dynamicTypeSize(...DynamicTypeSize.xLarge).padding(.trailing, 3).accessibilityHidden(true)
+            Image(systemName: "square.and.pencil").size(14, .medium).foregroundStyle(plain ? Color.primary : Color(red: 0.92, green: 0.98, blue: 0.95)).dynamicTypeSize(...DynamicTypeSize.xLarge).padding(.trailing, 3).accessibilityHidden(true)
           }
           .widgetAccentable()
           word("write", "note.write").size(18, .semibold, as: .headline).foregroundStyle(plain ? Color.primary : .white).lineLimit(2).minimumScaleFactor(0.6)
