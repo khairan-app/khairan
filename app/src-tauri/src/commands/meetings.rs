@@ -10,6 +10,17 @@ pub(crate) fn list_meetings(st: State<'_, AppState>, filter: Option<MeetingFilte
     st.core.db().list_meetings(&filter.unwrap_or_default()).map_err(er)
 }
 
+/// The notes taken in meetings, for the « Notes » list (#1297).
+#[tauri::command(async)]
+pub(crate) fn list_meeting_notes(
+    st: State<'_, AppState>,
+    filter: Option<MemoFilter>,
+    after: Option<MeetingNoteCursor>,
+    limit: Option<i64>,
+) -> R<MeetingNotesPage> {
+    st.core.list_meeting_notes(&filter.unwrap_or_default(), after, limit).map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn get_meeting(st: State<'_, AppState>, id: String) -> R<MeetingDetail> {
     st.core.meeting_detail(&id).map_err(er)?.ok_or_else(|| e("réunion introuvable"))

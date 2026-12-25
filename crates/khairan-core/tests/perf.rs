@@ -1624,3 +1624,78 @@ fn a_note_of_the_day_of_one_mebibyte() {
         },
     );
 }
+
+/// The notes taken in meetings, as the « Notes » list reads them (#1297): 5,000 meetings with four
+/// lines each, one of them with 3,000 more lines of 2 KB. A page is read on every change to a
+/// notepad or a meeting.
+#[test]
+#[ignore]
+fn notes_of_5000_meetings_stay_fast() {
+    use khairan_core::core::{Core, CoreOptions};
+    use khairan_core::model::{MemoFilter, MemoSort, RestoredNote};
+    let dir = tempfile::tempdir().unwrap();
+    let core = Core::new(Db::open(&dir.path().join("perf.db")).unwrap(), CoreOptions::default()).unwrap();
+    let t = Instant::now();
+    let line = |meeting_id: &str, text: String, minute: usize| {
+        core.restore_note(&RestoredNote {
+            meeting_id: meeting_id.into(),
+            text,
+            ts: format!("2026-03-10T{:02}:{:02}:00+01:00", minute / 60 % 24, minute % 60),
+            at_s: None,
+            kind: "text".into(),
+            source: "user".into(),
+            private: false,
+        })
+        .unwrap();
+    };
+    for m in 0..5_000 {
+        let id = format!("m{m:04}");
+        core.db()
+            .insert_meeting(&Meeting {
+                id: id.clone(),
+                title: Some(format!("Point {m}")),
+                title_source: None,
+                started_at: format!("2026-{:02}-{:02}T10:00:00+01:00", 1 + m % 12, 1 + m % 28),
+                ended_at: None,
+                status: "done".into(),
+                confidential: false,
+                agent_provider: None,
+                agent_session_id: None,
+                correlation: None,
+                call_app: None,
+                project_id: None,
+            })
+            .unwrap();
+        for k in 0..4 {
+            line(&id, format!("Ligne {k} de la réunion {m} sur la recette"), m % 1000 + k);
+        }
+    }
+    for k in 0..3_000 {
+        line("m0000", format!("{k} {}", "brindille ".repeat(200)), k);
+    }
+    eprintln!("fill: {:?} (5,000 meetings with notes, one of 3,000 lines of 2 KB)", t.elapsed());
+
+    for sort in [MemoSort::Updated, MemoSort::Created, MemoSort::Title] {
+        let filter = MemoFilter { sort: Some(sort), ..Default::default() };
+        let page = best_of(&format!("list_meeting_notes {sort:?}, first page"), 100, 3, || {
+            core.list_meeting_notes(&filter, None, Some(50)).unwrap()
+        });
+        assert_eq!((page.meetings.len(), page.total), (50, 5_000));
+        let json = serde_json::to_vec(&page).unwrap().len();
+        assert!(json < 50_000, "page of 50: {json} bytes");
+        let next = best_of(&format!("list_meeting_notes {sort:?}, second page"), 100, 3, || {
+            core.list_meeting_notes(&filter, page.next.clone(), Some(50)).unwrap()
+        });
+        assert_eq!(next.meetings.len(), 50);
+    }
+    let filter = MemoFilter { query: Some("recette".into()), ..Default::default() };
+    let found = best_of("list_meeting_notes, a search every meeting matches", 250, 3, || {
+        core.list_meeting_notes(&filter, None, Some(200)).unwrap()
+    });
+    assert_eq!((found.meetings.len(), found.total), (200, 5_000));
+    let filter = MemoFilter { query: Some("ligne réunion recette".into()), ..Default::default() };
+    let found = best_of("list_meeting_notes, three words every meeting matches", 250, 3, || {
+        core.list_meeting_notes(&filter, None, Some(200)).unwrap()
+    });
+    assert_eq!((found.meetings.len(), found.total), (200, 5_000));
+}

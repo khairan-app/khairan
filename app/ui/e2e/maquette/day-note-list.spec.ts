@@ -165,7 +165,8 @@ test('a filter that leaves the open note out takes its mark off the line', async
 
 test('ticking: the rows of the open group, and « Tout sélectionner » takes what is on screen', async ({ page }) => {
   await open(page);
-  const plain = await list(page).locator('a.mitem').count();
+  // The rows of meetings are never ticked (#1297).
+  const plain = await list(page).locator('a.mitem:not([data-meeting-row])').count();
   await list(page).getByRole('button', { name: 'Sélectionner des notes' }).click();
   const all = list(page).getByRole('checkbox', { name: 'Tout sélectionner' });
   await all.check();

@@ -9,8 +9,8 @@ use crate::events::{CoreEvent, MemoChangeKind, MemosChanged};
 use crate::inbound;
 use crate::inbound::text::{Max, checked_block, checked_line};
 use crate::model::{
-    Memo, MemoCursor, MemoDeletion, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage, MemoVersion, MemoVersionReason,
-    MemoVersionText, MemosDeletion, MemosMove,
+    MeetingNoteCursor, MeetingNotesPage, Memo, MemoCursor, MemoDeletion, MemoFilter, MemoPage, MemoSort, MemoSummary, MemoTrashPage,
+    MemoVersion, MemoVersionReason, MemoVersionText, MemosDeletion, MemosMove,
 };
 use anyhow::{Result, anyhow, bail};
 
@@ -439,6 +439,24 @@ impl Core {
     pub fn list_memos(&self, filter: &MemoFilter) -> Result<Vec<Memo>> {
         let limit = filter.limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
         self.inner.db.list_memos(&MemoFilter { limit: Some(limit), ..filter.clone() })
+    }
+
+    /// The notes taken in meetings for the « Notes » list (#1297): a page of one row per meeting
+    /// whose notepad holds text, those after `after`, `limit` of them (50 by default, between 1 and
+    /// 200). Of `filter`, the query, the project, `sort`, the folder and the tag are read. What is
+    /// typed during an aside is left out and a confidential meeting gives no text.
+    ///
+    /// # Errors
+    ///
+    /// When the database cannot be read.
+    pub fn list_meeting_notes(
+        &self,
+        filter: &MemoFilter,
+        after: Option<MeetingNoteCursor>,
+        limit: Option<i64>,
+    ) -> Result<MeetingNotesPage> {
+        let limit = limit.unwrap_or(PAGE_DEFAULT).clamp(1, PAGE_MAX);
+        self.inner.db.meeting_notes_page(filter, after.as_ref(), usize::try_from(limit)?)
     }
 
     /// A page of note summaries (no body), confidential ones included (the user's own list):

@@ -18,7 +18,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MeetingNoteCursor, MeetingNotesPage, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -496,6 +496,8 @@ export const api = {
   addDayNoteLine: (text: string, writeId?: number) => call<DayNote>('add_day_note_line', { text, writeId }),
   /** The notes of the day a filter keeps, latest day first, those before the day `before` (#1178). */
   listDayNotes: (filter?: MemoFilter, before?: string, limit?: number) => call<DayNotePage>('list_day_notes', { filter, before, limit }),
+  /** The notes taken in meetings for the « Notes » list (#1297): one row per meeting with notes. */
+  listMeetingNotes: (filter?: MemoFilter, after?: MeetingNoteCursor, limit?: number) => call<MeetingNotesPage>('list_meeting_notes', { filter, after, limit }),
   /** A note of the day and its neighbours, `null` for any other note (#1178). */
   getDayNoteAround: (id: number) => call<DayNoteAround | null>('get_day_note_around', { id }),
   // Note templates (#1172).

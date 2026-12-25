@@ -84,6 +84,27 @@ que sur le papier.
 La conservation ne supprime jamais les notes ; « Tout supprimer » si. Votre agent lit les notes non
 confidentielles par `khairan mcp` (`list_notes`, `get_note`).
 
+### Les notes prises en réunion
+
+**Les notes prises en réunion** : ce que vous avez tapé dans « Mes notes » pendant ou avant une
+réunion apparaît aussi dans « Notes », une ligne par réunion, à sa place dans l'ordre choisi : le
+titre de la réunion, le moment où vous y avez écrit pour la dernière fois, la première ligne de vos
+notes, la date de la réunion (« Réunion du … ») et son projet. La ligne est en lecture seule : un clic ouvre la réunion sur « Mes notes », et on ne peut ni la
+sélectionner, ni la déplacer, ni l'épingler, ni la supprimer depuis cette liste.
+
+La liste « Toutes les notes » (au départ, à chaque visite) se limite aussi aux notes « Hors
+réunion » ou « Prises en réunion ». Un projet garde les réunions de ce projet ; un dossier ou une
+étiquette ne concerne que les notes hors réunion. Une recherche trouve aussi les notes prises en
+réunion, sous « Prises en réunion », après les autres : chaque mot tapé doit être dans le titre de la
+réunion ou quelque part dans vos notes, et jusqu'à 200 réunions sont listées. Au retour dans « Notes »
+après avoir ouvert une réunion depuis une ligne, la liste est telle que vous l'avez laissée
+(recherche, filtres, ordre, position), une fois. « Modifiées récemment » suit la dernière
+ligne écrite, « Date de création » la date de la réunion, « Titre » son titre.
+
+Une réunion confidentielle n'y montre que son titre et un cadenas, et ce qui a été tapé pendant un
+aparté n'y est ni montré ni cherché. « Notes récentes » sur l'accueil et l'onglet « Notes » d'un
+projet ne listent que les notes hors réunion.
+
 ### Listes, enregistrement et conflits
 
 Enregistrer une note ne refait que ce qui a changé, et le menu `[[` ne lit jamais le texte des notes

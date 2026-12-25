@@ -75,6 +75,26 @@ its file name, and images are shown on paper only.
 Retention never deletes notes; "Delete everything" does. Your agent reads the non-confidential ones
 through `khairan mcp` (`list_notes`, `get_note`).
 
+### Notes taken in meetings
+
+**Notes taken in meetings**: what you typed in "My notes" during or before a meeting also shows in
+"Notes", one row per meeting, at its place in the order you chose: the meeting's title, when you
+last wrote in them, the first line of your notes, the meeting's date ("Meeting of …") and its
+project. The row is read-only: a click
+opens the meeting on "My notes", and it cannot be selected, moved, pinned or deleted from this list.
+
+"All notes" (the choice at every visit) can be narrowed to "Outside meetings" or "Taken in
+meetings". A project keeps that project's meetings; a folder or a tag is about notes outside
+meetings only. A search also finds the notes taken in meetings, under "Taken in meetings", after
+the others: every word you type must be in the meeting's title or somewhere in your notes, and up
+to 200 meetings are listed. When you come back to "Notes" after opening a meeting from a row, the
+list is as you left it (search, filters, order, position), once. "Last edited" follows the last line written, "Date created" the meeting's date,
+"Title" its title.
+
+A confidential meeting shows its title and a lock only, and what was typed during an aside is
+neither shown nor searched there. "Recent notes" on the home screen and the "Notes" tab of a project
+list only the notes written outside meetings.
+
 ### Lists, saving and conflicts
 
 Saving a note only redoes what changed, and the `[[` menu never reads note texts; the `@` menu reads

@@ -9,6 +9,7 @@ import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import { canCarry, plannedPoints } from './points';
 import type { Backend, Unlisten } from './api';
 import type {
+  MeetingNotesPage,
   CarriedPoint,
   NotePoint,
   PointState,
@@ -37,6 +38,7 @@ import { isLinux, isWindows } from './platform';
 import { plainLine } from './plainLine';
 import { linkKey, linkScore } from './editor/linkMatch';
 import { LINK_KINDS, referenceText, scanFileReferences, scanReferences, withActionStatuses } from './references';
+import { meetingNotesPage } from './mock-meeting-notes';
 import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
 
 // Skill « Khairan » simulé : pas encore installé.
@@ -2603,6 +2605,7 @@ export function createMockBackend(): Backend {
       const f = (a.filter ?? {}) as MemoFilter;
       return dayNotes.page(filteredMemos(f)?.list ?? [], { ...a, pinsFirst: f.pinsFirst }, summaryOf);
     },
+    list_meeting_notes: (a): MeetingNotesPage => meetingNotesPage(meetings, projects, a),
     get_day_note_around: (a) => dayNotes.around(Number(a.id), summaryOf),
     list_note_templates: () => noteTemplates.list(),
     get_note_template: (a) => noteTemplates.get(a),

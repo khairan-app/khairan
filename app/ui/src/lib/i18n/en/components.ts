@@ -933,5 +933,13 @@ const en: Record<string, string> = {
   '{n} notes confidentielles non écrites': '{n} confidential notes not written',
   'Appel terminé': 'Call ended',
   'Identifiants de {name}': 'Identifiers of {name}',
+  // The notes taken in meetings, in the « Notes » list (#1297).
+  'Origine des notes': 'Where the notes were written',
+  'Toutes les notes': 'All notes',
+  'Hors réunion': 'Outside meetings',
+  'Prises en réunion': 'Taken in meetings',
+  'Notes prises en réunion': 'Notes taken in a meeting',
+  'Les notes tapées pendant une réunion arrivent ici.': 'Notes typed during a meeting show up here.',
+  'Aucune note hors réunion pour l’instant.': 'No note written outside meetings yet.',
 };
 export default en;

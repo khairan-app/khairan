@@ -15,6 +15,7 @@ mod jobs;
 mod links;
 mod maintenance;
 mod meeting_audio;
+mod meeting_notes;
 mod meetings;
 pub(crate) mod memo_files;
 pub(crate) mod memo_folders;

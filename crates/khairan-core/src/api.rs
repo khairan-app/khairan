@@ -59,6 +59,7 @@ pub const COMMANDS: &[&str] = &[
     "get_day_note",
     "add_day_note_line",
     "list_day_notes",
+    "list_meeting_notes",
     "get_day_note_around",
     "list_note_templates",
     "get_note_template",
@@ -565,6 +566,10 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             let filter = a.opt::<MemoFilter>("filter")?.unwrap_or_default();
             let before = a.opt::<String>("before")?;
             ok(core.list_day_notes(&filter, before.as_deref(), a.opt("limit")?).map_err(e)?)
+        }
+        "list_meeting_notes" => {
+            let filter = a.opt::<MemoFilter>("filter")?.unwrap_or_default();
+            ok(core.list_meeting_notes(&filter, a.opt("after")?, a.opt("limit")?).map_err(e)?)
         }
         "get_day_note_around" => ok(core.day_note_around(a.get("id")?).map_err(e)?),
         "duplicate_memo" => ok(core.duplicate_memo(a.get("id")?).map_err(e)?),
