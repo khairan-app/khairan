@@ -439,7 +439,7 @@ internal class Tile(private val context: Context, private val what: What, privat
             val n = notes[i]
             val day = seen.dayOf(n.at)
             val at = Words(R.id.hour, if (day == seen.today) hour(n.at, seen) else name(day, seen).capital(), 13f)
-            val title = Words(R.id.title, n.title.ifEmpty { word("untitled") }, 15f, bold = true, lines = 2, less = size.width(at) + 9)
+            val title = Words(R.id.title, n.title.ifEmpty { said("dMMMMyyyy").format(seen.dayOf(n.made)) }, 15f, bold = true, lines = 2, less = size.width(at) + 9)
             val about = n.line.ifEmpty { null }?.let { Words(R.id.about, it, 13f) }
             val tall = listOfNotNull(title, about).map { size.height(it, width - 32) ?: return@rows null }.sum()
             // As high as the finger wants it.

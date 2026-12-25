@@ -34,7 +34,7 @@ internal data class Glance(
     /** `done`: when it was ticked, for the app that took it in. */
     data class Action(val id: Long, val text: String, val due: String?, val done: Long?)
 
-    data class Note(val id: Long, val title: String, val line: String, val at: Long)
+    data class Note(val id: Long, val title: String, val line: String, val made: Long, val at: Long)
 
     fun word(key: String, vararg fill: Pair<String, String>) =
         fill.fold(words[key].orEmpty()) { text, (name, value) -> text.replace("{$name}", value) }
@@ -62,7 +62,7 @@ internal data class Glance(
             },
             open = o.getInt("open"),
             due = o.getJSONObject("due").let { due -> due.keys().asSequence().associateWith(due::getInt) },
-            notes = o.getJSONArray("notes").all { Note(it.getLong("id"), it.getString("title"), it.getString("line"), it.getLong("at")) },
+            notes = o.getJSONArray("notes").all { Note(it.getLong("id"), it.getString("title"), it.getString("line"), it.optLong("made"), it.getLong("at")) },
             words = o.getJSONObject("words").let { words -> words.keys().asSequence().associateWith(words::getString) },
             tickedStays = o.getLong("ticked_stays"),
         )

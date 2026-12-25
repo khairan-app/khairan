@@ -106,7 +106,6 @@ fn words(lang: &str) -> BTreeMap<&'static str, String> {
         ("photo", tr(lang, "Prendre une photo", "Take a photo")),
         ("notes", tr(lang, "Notes", "Notes")),
         ("no_note", tr(lang, "Aucune note pour l’instant", "No notes yet")),
-        ("untitled", tr(lang, "Sans titre", "Untitled")),
         ("confidential", tr(lang, "Réunion confidentielle", "Confidential meeting")),
     ]
     .into()
@@ -548,7 +547,7 @@ mod tests {
             calendar: "granted".into(),
             actions: vec![todo(1, "Envoyer les photos"), todo(2, "Prévenir le support"), todo(3, "Ajouter la reprise")],
             open: 3,
-            notes: vec![LastNote { id: 7, title: "Idées".into(), line: "Une".into(), at: 900 }],
+            notes: vec![LastNote { id: 7, title: "Idées".into(), line: "Une".into(), made: 800, at: 900 }],
             ..Glance::default()
         }
     }

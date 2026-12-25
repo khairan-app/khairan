@@ -97,9 +97,11 @@ impl ToDo {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct LastNote {
     pub id: i64,
-    /// Its title, or its first line; empty when it has neither.
+    /// Its title, or its first line; empty when it has neither, as a photo alone: the day it was made then names it.
     pub title: String,
     pub line: String,
+    /// Seconds since 1970.
+    pub made: i64,
     /// Seconds since 1970.
     pub at: i64,
 }
@@ -216,6 +218,7 @@ impl Core {
                     id: n.id,
                     title: single_line(title, CHARS),
                     line: single_line(line, CHARS),
+                    made: seconds(&n.created_at).unwrap_or(0),
                     at: seconds(&n.updated_at).unwrap_or(0),
                 }
             })
@@ -474,6 +477,7 @@ mod tests {
         assert_eq!(notes.len(), 6);
         let untitled = notes.iter().find(|n| n.title == "Prendre des cartes").unwrap();
         assert_eq!(untitled.line, "Le support");
+        assert!((0..60).contains(&(untitled.at - untitled.made + 30)), "{untitled:?}");
         assert!(notes.iter().all(|n| !n.title.contains("Noé") && !n.title.contains("Brindille")), "{notes:?}");
     }
 }
