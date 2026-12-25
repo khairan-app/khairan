@@ -18,7 +18,7 @@
   project, another note…) becomes confidential, and says which reference is the reason; only you
   make it public again, once no confidential reference is left. Exports and `khairan mcp` show a
   cited person as typed in the note, never looked up. With `khairan` ticked as a connector of
-  Sténo's searches, your agent may read any public note while it answers: once a public note with
+  Khairan's searches, your agent may read any public note while it answers: once a public note with
   text turns confidential or is deleted, a search still running is stopped, and the answers that may quote a
   note are no longer sent to an agent again nor returned by `khairan mcp` (you still see them).
 - **Everything is stored locally**: database `~/Library/Application Support/Khairan/khairan.db` on
