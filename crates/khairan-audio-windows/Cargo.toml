@@ -45,7 +45,7 @@ wasapi = "0.28"
 # low-level keyboard hook (`hotkeys.rs`: `Win32_UI_Input_KeyboardAndMouse` for the keyboard state
 # of the keys whose key-up the hook missed, `Win32_System_Threading` for the hook thread's id, to
 # end its message loop). Same version as `wasapi` and Tauri use.
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Media_Audio",
