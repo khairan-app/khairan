@@ -41,6 +41,7 @@ export const pullDown: Action<HTMLElement, Pull> = (node, given) => {
   node.addEventListener('touchmove', move, { passive: false });
   node.addEventListener('touchend', up);
   node.addEventListener('touchcancel', end);
+  addEventListener('resize', end);
   return {
     update: (next) => (g = next),
     destroy() {
@@ -48,6 +49,7 @@ export const pullDown: Action<HTMLElement, Pull> = (node, given) => {
       node.removeEventListener('touchmove', move);
       node.removeEventListener('touchend', up);
       node.removeEventListener('touchcancel', end);
+      removeEventListener('resize', end);
     },
   };
 };

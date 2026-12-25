@@ -5,7 +5,7 @@
   import ExchangeCard from '../components/ExchangeCard.svelte';
   import Ico from '../components/Ico.svelte';
   import { keepScreenOn } from '../native';
-  import { nav } from '../nav.svelte';
+  import { nav, restart } from '../nav.svelte';
   import { sync } from '../sync.svelte';
   import { isFirst, mainDevice } from '../syncWords';
 
@@ -18,7 +18,7 @@
 
   function start() {
     nav.instant = false;
-    nav.piles.today = [];
+    restart('today');
     nav.tab = 'today';
   }
 </script>

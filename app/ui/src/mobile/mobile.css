@@ -12,8 +12,10 @@
   --fs-meta: 1.45rem;
   --fs-micro: 1.3rem;
 
+  /* How wide the page is: beside a list, less than the screen (« Two pages side by side »). */
+  --w: 100vw;
   /* A title is never larger: its longest word (« Synchronisation ») keeps to one line. */
-  --one-word: 11.2vw;
+  --one-word: calc(var(--w) * 0.112);
   /* The column of the hours in a day: « 09:30 », or « 12:45 PM » (`wide-clock`). */
   --hours: 4.5rem;
 
@@ -21,6 +23,8 @@
   --touch: 44px;
   --safe-t: max(env(safe-area-inset-top), var(--sim-t, 0px));
   --safe-b: max(env(safe-area-inset-bottom), var(--sim-b, 0px));
+  --safe-l: max(env(safe-area-inset-left), var(--sim-l, 0px));
+  --safe-r: max(env(safe-area-inset-right), var(--sim-r, 0px));
   --tabs-h: 50px;
   /* Kept above the tabs for « a recording goes on » (`RecordingBar.svelte`); 0 while there is none. */
   --above-tabs: 0px;
@@ -30,6 +34,8 @@
 }
 /* « A recording goes on ». */
 :root[data-app='phone'].on-air { --above-tabs: 69px; }
+/* « Tomorrow », above an hour. */
+:root[data-app='phone']:lang(en) { --hours: 5.6rem; }
 :root[data-app='phone'].wide-clock { --hours: 6.5rem; }
 :root[data-app='phone'].android {
   --touch: 48px;
@@ -154,13 +160,49 @@ html[data-app='phone'] #app {
 .st.late { color: var(--live-text); }
 .xl .st { margin-top: 24px !important; }
 
+/* ---------- Two pages side by side, and the tabs on a side (`room.svelte.ts` gives the sizes) ---------- */
+:root[data-app='phone'] { --rail-l: 0px; --rail-r: 0px; --rail-from: 0px; --list-w: 0px; --gap: 0px; --fold-top: 0px; --fold-bottom: 0px; --room: calc(100vw - var(--rail-l) - var(--rail-r)); --page-l: var(--rail-l); --column: 640px; }
+:root[data-app='phone'].side { --tabs-h: 0px; }
+:root[data-app='phone'].two { --page-l: calc(var(--rail-l) + var(--list-w) + var(--gap)); }
+.pg, .cover, .layer { --one-word: calc(var(--w) * 0.112); }
+/* A page alone is a column: a line of text as long as an open phone is hard to read. */
+.side .pg[data-place='alone']:not(.whole), .side .pg[data-place='hidden']:not(.whole) { --w: min(var(--column), var(--room)); --more: max(0px, (var(--room) - var(--column)) / 2); left: var(--rail-l); padding-left: var(--more); padding-right: calc(var(--rail-r) + var(--more)); }
+:root[data-app='phone'].two:not(.table) .pg[data-tab='today']:not([data-kind]) { --column: 960px; }
+.two .pg[data-place='list'] { --w: var(--list-w); left: var(--rail-l); right: auto; width: var(--list-w); }
+.two .pg[data-place='page'] { --w: calc(var(--room) - var(--list-w) - var(--gap)); --above-tabs: 0px; left: var(--page-l); padding-right: var(--rail-r); }
+/* A tab that holds nothing yet: nothing to choose in it, it is alone. */
+.two:not(.table) .pane:has(> .nothing) > [data-place='list']:has(> .none) { --w: min(var(--column), var(--room)); --more: max(0px, (var(--room) - var(--column)) / 2); right: 0; width: auto; padding-left: var(--more); padding-right: calc(var(--rail-r) + var(--more)); }
+.two:not(.table) .pane:has(> [data-place='list'] > .none) > .nothing { display: none; }
+.side .pg.whole[data-kind='linked'] { --more: max(0px, (100vw - var(--column)) / 2); padding-left: var(--more); padding-right: var(--more); }
+.two:not(.table) .pg[data-place='page'] { border-left: 1px solid var(--line-strong); }
+.pg-nav.first { min-height: calc(var(--safe-t) + 50px); }
+/* Half folded on a table: what is read above the fold, what is touched below, nothing in between. */
+.table .pg[data-place='page'], .table .swapped .pg[data-place='list'] { --w: var(--room); --safe-b: 0px; top: 0; bottom: auto; left: var(--rail-l); right: 0; width: auto; height: min(100%, var(--fold-top)); }
+.table .pg[data-place='list'], .table .swapped .pg[data-place='page'] { --w: var(--room); --safe-t: 6px; top: var(--fold-bottom); bottom: 0; left: var(--rail-l); right: var(--rail-r); width: auto; height: auto; }
+.table .swapped .pg[data-place='list'] { --safe-t: max(env(safe-area-inset-top), var(--sim-t, 0px)); }
+.table .pg[data-place='page'] { left: 0; --w: calc(100vw - var(--rail-r)); }
+.table .pg[data-tab='today'][data-place='alone']:not([data-kind], .whole) { --w: var(--room); --safe-b: 0px; left: 0; bottom: auto; width: auto; height: min(100%, var(--fold-top)); padding-left: 0; padding-right: 0; }
+/* Written in, with the keyboard on the lower half: what is left between the two is for the bar alone. */
+.table.kb .pg[data-place='list'], .table.kb .swapped .pg[data-place='page'], .table.kb .rail { visibility: hidden; }
+.table.kb .swapped .pg[data-place='list'] { visibility: visible; }
+/* The buttons of the page go to the side where the phone has its clock, above the tabs. */
+.side-right .pg:not([data-place='list']) .pg-top .rbs { position: fixed; z-index: 6; top: calc(var(--rail-from) + 10px); right: calc((var(--rail-r) - 48px) / 2); flex-direction: column; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 26px; background: var(--surface); box-shadow: var(--shadow-xs), 0 3px 12px rgba(20, 40, 32, 0.07); }
+.side-right .pg:not([data-place='list']) .rbs .rb:not(.full) { width: 42px; height: 44px; border: 0; background: none; box-shadow: none; }
+.side-right .pg:not([data-place='list']) .pg-nav.first { min-height: calc(var(--safe-t) + 16px); }
+/* The line of what is open next to it. */
+[data-app='phone'] [aria-current='true']:is([data-slide], .main, .rw) { --text-3: var(--text-2); position: relative; isolation: isolate; }
+[aria-current='true']:is([data-slide], .main, .rw)::before { content: ''; position: absolute; z-index: -1; inset: 2px 8px; border-radius: 15px; background: var(--accent-soft); }
+.ev > [aria-current='true']::before, .rw[aria-current='true']::before { inset: 0 !important; border-radius: 0 !important; }
+.act:has([aria-current='true']) { background: var(--accent-soft); }
+.act > [aria-current='true']::before { display: none; }
+
 /* ---------- Fields ---------- */
 [data-app='phone'] .srch {
   display: flex;
   align-items: center;
   gap: 9px;
   width: calc(100% - 2 * var(--side));
-  min-height: max(42px, 2.6rem);
+  min-height: max(44px, 2.6rem);
   margin: 12px var(--side) 0;
   padding: 4px 13px;
   border-radius: 12px;
@@ -223,6 +265,9 @@ html[data-app='phone'] #app {
 .ln[data-ready] > .under.del { background: var(--live-solid); color: #fff; }
 .it { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-content: center; min-height: var(--touch); padding: 12px var(--side) 13px; }
 .lst > .ln:first-child .it { padding-top: 4px; }
+/* In two panes the first line can be the chosen one: its ground goes as far above the words as below. */
+.two .lst > .ln:first-child { margin-top: -4px; }
+.two .lst > .ln:first-child .it { padding-top: 12px; }
 .it b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; font-size: 1.65rem; line-height: 1.3; overflow-wrap: anywhere; }
 .it > time { justify-self: end; white-space: nowrap; font-size: 1.4rem; line-height: 2.1rem; color: var(--text-3); }
 .it p { grid-column: 1; margin-top: 2px; font-size: 1.5rem; line-height: 1.38; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
@@ -251,8 +296,12 @@ html[data-app='phone'] #app {
 .ev.plan { background: transparent; box-shadow: none; }
 [data-app='phone'] .go { display: grid; place-items: center; width: 44px; height: 44px; margin-right: 13px; border-radius: 50%; background: var(--accent-soft-2); color: var(--accent-text); }
 .xl .ev > .main { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 14px 16px 15px; }
-.xl .ev small { flex-wrap: wrap; }
-.xl .ev small > span:not(.cp) { white-space: normal; }
+:is(.xl, .two) .ev small { flex-wrap: wrap; }
+:is(.xl, .two) .ev small > span, :is(.xl, .two) .ev .cp { white-space: normal; }
+@media (max-width: 359px) {
+  .ev small { flex-wrap: wrap; }
+  .ev small > span:not(.cp) { white-space: normal; }
+}
 .xl .go { width: 56px; height: 56px; }
 .now { display: flex; align-items: center; gap: 9px; font-size: 1.3rem; color: var(--accent-text); font-variant-numeric: tabular-nums; }
 .now::after { content: ''; flex: 1; height: 1px; background: var(--accent); opacity: 0.6; }
@@ -269,9 +318,9 @@ html[data-app='phone'] #app {
 /* ---------- Menus and settings ---------- */
 [data-app='phone'] .rw { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 13px; align-items: center; width: 100%; min-height: 54px; padding: 9px 14px; }
 .rw > i:first-child { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); }
-.rw b { display: block; font-weight: 500; font-size: 1.65rem; line-height: 1.3; }
+.rw b { display: block; font-weight: 500; font-size: min(1.65rem, calc(var(--w) * 0.083)); line-height: 1.3; }
 .rw small { display: block; font-size: 1.4rem; line-height: 1.36; color: var(--text-2); }
-.rw > .v { display: flex; align-items: center; gap: 5px; max-width: 48vw; font-size: 1.55rem; color: var(--text-3); }
+.rw > .v { display: flex; align-items: center; gap: 5px; max-width: calc(var(--w) * 0.48); font-size: 1.55rem; color: var(--text-3); }
 .rw > .v > span { text-align: right; overflow-wrap: anywhere; }
 .rw.noic { grid-template-columns: minmax(0, 1fr) auto; }
 .rw.dgr b { color: var(--live-text); }

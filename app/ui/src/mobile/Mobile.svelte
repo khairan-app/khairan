@@ -1,6 +1,7 @@
 <script lang="ts">
   // The frame of the phone app: the four tabs with their piles of pages, the sheets above them, and
-  // the questions and messages of the shared code.
+  // the questions and messages of the shared code. It alone knows how the screen is shared out (`room.svelte.ts`): a page is
+  // the same one whether it has the whole screen or stands beside a list, and moves from one to the other without being made again.
   import { onMount } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { api, onEvent } from '../lib/api';
@@ -17,6 +18,7 @@
   import RecordingCover from './components/RecordingCover.svelte';
   import RecordSheet from './components/RecordSheet.svelte';
   import MeetingMenu from './components/MeetingMenu.svelte';
+  import NothingChosen from './components/NothingChosen.svelte';
   import NoteMenu from './components/NoteMenu.svelte';
   import PageOf from './components/PageOf.svelte';
   import TabBar from './components/TabBar.svelte';
@@ -26,7 +28,9 @@
   import { keepFocus } from './focus';
   import { edgeBack } from './gestures';
   import { hideInSwitcher, lightClock, onSystemBack, setAppearance, tellLanguage } from './native';
-  import { back, isWhole, nav, shownLayers, startNavigation, TABS, topEntry, type Tab } from './nav.svelte';
+  import { back, isWhole, nav, ROOT, shownLayers, startNavigation, TABS, topEntry, touched, viewOf, wayBack, type Tab, type View } from './nav.svelte';
+  import { paneName, tabName } from './pageName';
+  import { layout, startRoom } from './room.svelte';
   import ActionsPage from './pages/ActionsPage.svelte';
   import MeetingsPage from './pages/MeetingsPage.svelte';
   import NotesPage from './pages/NotesPage.svelte';
@@ -65,6 +69,7 @@
         },
       );
     void read();
+    const stopRoom = startRoom();
     const stopSync = startSync();
     const stopRecording = followRecording();
     const stopSpeech = followSpeech();
@@ -80,6 +85,7 @@
     const offs = [onEvent('steno://settings', () => void read())];
     return () => {
       for (const off of offs) off();
+      stopRoom();
       stopSync();
       stopRecording();
       stopSpeech();
@@ -125,6 +131,40 @@
   });
   const top = $derived(topEntry());
   const covered = $derived(shownLayers.count > 0);
+  /** The recording leaves the tabs their place on a side: they stay in reach. */
+  const beside = $derived(layout.side !== 'none' && !layout.table && rec.open && !!rec.meeting);
+  const railCovered = $derived(shownLayers.count > (beside ? 1 : 0));
+
+  $effect.pre(() => {
+    nav.bare = first;
+  });
+  /** Where the page `i` of a tab is: its list, beside it, alone, or under another. */
+  const place = (v: View, i: number) => (i === v.page ? (v.list === null ? 'alone' : 'page') : i === v.list ? 'list' : 'hidden');
+  const views = $derived(Object.fromEntries(TABS.map((tab) => [tab, viewOf(tab)])) as Record<Tab, View>);
+  /** Written in, above the fold: the keyboard has the other half. */
+  const swapped = $derived(!!layout.table && screen.keyboard && nav.at[nav.tab] === (nav.piles[nav.tab][views[nav.tab].list ?? ROOT]?.key ?? 0));
+
+  /** A keyboard plugged in: Escape goes back, and from a page beside its list to that list. F6 goes from one to the other. */
+  function keys(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing) return;
+    const { list, page } = views[nav.tab];
+    const inPage = !!document.activeElement?.closest('[data-place="page"]');
+    if (e.key === 'Escape') {
+      const way = wayBack(nav.tab);
+      const here = list === null ? page : inPage ? page : list;
+      if (covered || (way && way.key === nav.piles[nav.tab][here ?? ROOT]?.key)) {
+        e.preventDefault();
+        back();
+        return;
+      }
+      if (!inPage) return;
+    } else if (e.key !== 'F6') return;
+    if (covered || list === null) return;
+    e.preventDefault();
+    const pane = document.querySelector<HTMLElement>(`.pane:not(.off) > [data-place="${inPage ? 'list' : 'page'}"]`);
+    const line = inPage ? pane?.querySelector<HTMLElement>('[aria-current]') : null;
+    (line ?? pane)?.focus({ preventScroll: true });
+  }
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
   /** iPhone: the page comes from the right. Android: it slides a little as it appears. */
@@ -149,26 +189,37 @@
   }
 </script>
 
-<div class="frame" use:edgeBack>
+<svelte:window onkeydown={keys} />
+
+<div class="frame" class:swapped use:edgeBack>
   <main class="pages" inert={covered}>
     {#if ready}
       {#each TABS as tab (tab)}
         {@const pile = nav.piles[tab]}
+        {@const v = views[tab]}
         <div class="pane" class:off={nav.tab !== tab} inert={nav.tab !== tab}>
           {#if made[tab]}
-            <div class="pg" class:whole={tab === 'today' && welcome.open} class:left={pile.length > 0} class:still={nav.instant} inert={pile.length > 0} data-page data-tab={tab} use:pullDown={{ enabled: () => sync.isOn && !pull.busy, pulled: (px, ready) => ((pull.px = px), (pull.ready = ready)), go: () => void pulled() }}>
+            {@const at = place(v, ROOT)}
+            <div class="pg" class:whole={tab === 'today' && welcome.open} class:left={at === 'hidden'} class:still={nav.instant} inert={at === 'hidden'} tabindex="-1" role={v.list === null ? undefined : 'region'} aria-label={v.list === null ? undefined : tabName(tab)} data-page data-place={at} data-tab={tab} onpointerdowncapture={() => touched(0)} onfocusincapture={() => touched(0)} use:pullDown={{ enabled: () => sync.isOn && !pull.busy, pulled: (px, ready) => ((pull.px = px), (pull.ready = ready)), go: () => void pulled() }}>
               {#if tab === 'today' && welcome.open}<WelcomePage />{:else if tab === 'today'}<TodayPage />{:else if tab === 'notes'}<NotesPage />{:else if tab === 'meetings'}<MeetingsPage />{:else}<ActionsPage />{/if}
             </div>
           {/if}
           {#each pile as entry, i (entry.key)}
+            {@const at = place(v, i)}
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex (the reader is brought to the page that has just opened) -->
             <div
               class="pg"
               class:whole={isWhole(entry.page)}
-              class:left={i < pile.length - 1}
+              class:left={at === 'hidden'}
               class:still={nav.instant}
-              inert={i < pile.length - 1}
+              inert={at === 'hidden'}
               tabindex="-1"
+              role={v.list === null ? undefined : 'region'}
+              aria-label={v.list === null ? undefined : paneName(entry.page)}
+              onpointerdowncapture={() => touched(entry.key)}
+              onfocusincapture={() => touched(entry.key)}
               data-page
+              data-place={at}
               data-tab={tab}
               data-kind={entry.page.kind}
               transition:slide
@@ -178,7 +229,10 @@
               <PageOf {entry} />
             </div>
           {/each}
-          {#if !pile.length && nav.tab === tab}<PullSpin {...pull} />{/if}
+          {#if v.list !== null && v.page === null}
+            <div class="pg nothing" data-place="page"><NothingChosen {tab} list={pile[v.list]?.page ?? null} /></div>
+          {/if}
+          {#if (v.list ?? v.page) === ROOT && nav.tab === tab}<PullSpin {...pull} />{/if}
         </div>
       {/each}
     {:else}
@@ -191,7 +245,7 @@
       </div>
     {/if}
   </main>
-  {#if broken === null && top?.page.kind !== 'search' && !isWhole(top?.page) && !first}<div class="bar" inert={covered}>{#if rec.meeting && !screen.keyboard && !screen.writing}<RecordingBar />{/if}<TabBar /></div>{/if}
+  {#if broken === null && (top?.page.kind !== 'search' || layout.side !== 'none') && !isWhole(top?.page) && !first}<div class="bar" class:over={beside && !railCovered} inert={railCovered}>{#if rec.meeting && !screen.keyboard && !screen.writing}<div class="going" inert={beside}><RecordingBar /></div>{/if}<TabBar /></div>{/if}
   <!-- The bar of the note being written, above the keyboard. -->
   <div id="strip"></div>
   <div id="layers"></div>
@@ -216,10 +270,17 @@
   .left { visibility: hidden; transition: visibility 0s 360ms; }
   .left.still { transition: none; }
   .left:global(.peek) { visibility: visible; transition: none; }
-  .bar { display: contents; }
-  #strip { position: absolute; left: 0; right: 0; bottom: calc(var(--tabs-h) + var(--safe-b)); z-index: 29; }
+  .bar, .going { display: contents; }
+  .over > :global(.rail) { z-index: 51; }
+  .nothing { display: grid; align-content: center; padding-top: 0; }
+  .nothing > :global(.none) { padding-top: 0; }
+  #strip { position: absolute; left: var(--page-l); right: var(--rail-r); bottom: calc(var(--tabs-h) + var(--safe-b)); z-index: 29; }
   :global(.wr) #strip { bottom: 0; padding-bottom: var(--safe-b); background: var(--bg); }
   :global(.kb) #strip { bottom: 0; padding-bottom: 0; }
+  /* On a table, the page is above the fold and so is its bar. */
+  :global(.table) #strip { bottom: max(0px, 100% - var(--fold-top)); left: 0; padding-bottom: 0; }
+  /* The keyboard is on the lower half: the bar is on it, or above the fold when it would be in it. */
+  :global(.table.kb) #strip { --bar-h: calc(var(--touch) + 3px); bottom: clamp(0px, (var(--fold-bottom) + var(--bar-h) - 100%) * 999, max(0px, 100% - var(--fold-top))); }
   #layers { position: absolute; inset: 0; z-index: 50; pointer-events: none; }
   #layers > :global(*) { pointer-events: auto; }
 </style>

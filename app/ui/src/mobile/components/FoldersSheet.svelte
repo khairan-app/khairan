@@ -8,7 +8,7 @@
   import { projects } from '../../lib/projects.svelte';
   import { confirmDialog, promptDialog, selectDialog, toast, toastError } from '../../lib/ui.svelte';
   import { line } from '../gestures';
-  import { nav, push } from '../nav.svelte';
+  import { nav, push, restart } from '../nav.svelte';
   import { count, tn } from '../numbers';
   import { place } from '../place.svelte';
   import { sheets } from '../sheets.svelte';
@@ -29,7 +29,8 @@
   function show(run: () => void) {
     place.tag = '';
     run();
-    nav.piles.notes = [];
+    // Beside its list, the note open stays.
+    if (!nav.two) restart('notes');
     nav.tab = 'notes';
     close();
   }

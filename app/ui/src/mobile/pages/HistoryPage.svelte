@@ -73,7 +73,7 @@
         toast(t('Version restaurée.'), 'ok');
       }
       picked = null;
-      await pop();
+      await pop({ key: entry.key });
     } catch (e) {
       toastError(e);
     } finally {

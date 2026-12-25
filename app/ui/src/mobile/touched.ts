@@ -4,7 +4,7 @@ import { tick } from 'svelte';
 import { api } from '../lib/api';
 import type { Meeting, UpcomingEvent } from '../lib/types';
 import { asTouched, onOpened, takeOpened, type Opened } from './native';
-import { closeLayers, nav, push, switchTab, topEntry, type Tab } from './nav.svelte';
+import { closeLayers, nav, onTop, push, switchTab, topEntry, type Tab } from './nav.svelte';
 import { refreshCalendar, showCalendar } from './phoneCalendar.svelte';
 import { rec, startRecording } from './recording.svelte';
 import { isSecretProject } from './secret.svelte';
@@ -23,6 +23,7 @@ async function show(): Promise<void> {
   // What is open above the page is about something else. The page itself stays under the new one, with what is typed in it.
   closeLayers();
   await tick();
+  onTop();
   await open(touched);
 }
 

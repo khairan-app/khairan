@@ -20,6 +20,8 @@ import android.view.WindowManager
 import android.webkit.WebView
 import androidx.activity.result.ActivityResult
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import app.tauri.PermissionState
 import app.tauri.annotation.ActivityCallback
 import app.tauri.annotation.Command
@@ -415,6 +417,17 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     /** Android waits for no answer. */
     @Command
     fun looked(invoke: Invoke) = invoke.resolve()
+
+    /** The fold of the screen and the keyboard, in points of the page. */
+    @Command
+    fun screenShape(invoke: Invoke) = activity.runOnUiThread { invoke.resolve(page?.let(ScreenShape::of) ?: JSObject()) }
+
+    /** For the field of the page that has the focus, once its size has settled. */
+    @Command
+    fun showKeyboard(invoke: Invoke) {
+        page?.postDelayed({ page?.let { WindowCompat.getInsetsController(activity.window, it).show(WindowInsetsCompat.Type.ime()) } }, 150)
+        invoke.resolve()
+    }
 
     /** The size of the system's text, 1 as the phone was sold. */
     @Command

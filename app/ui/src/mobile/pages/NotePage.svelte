@@ -227,7 +227,7 @@
     try {
       const m = await api.createMemo({ ...deletedText, projectId: usable ? memo?.project_id : undefined, confidential: memo?.confidential ?? false });
       // It is another note, with a page of its own in place of this one.
-      await pop({ force: true, instant: true });
+      await pop({ force: true, instant: true, key });
       push({ kind: 'note', id: m.id });
     } catch (e) {
       toastError(e);

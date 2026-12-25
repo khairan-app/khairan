@@ -55,7 +55,11 @@ targets:
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
+          # The folding phones; an ordinary one stays upright (`ScreenShape.swift`).
           - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
         CFBundleLocalizations: [fr, en]
         NSCalendarsFullAccessUsageDescription: Khairan shows your meetings of the day. It never writes in your calendar.
         NSCameraUsageDescription: Khairan adds the photo you take to your note, and reads the code your computer shows to link the two.
@@ -121,6 +125,8 @@ targets:
           mkdir -p "$to"
           rm -rf "$to/SherpaOnnxC.framework"
           ditto "${PROJECT_DIR:?}/Externals/speech/${PLATFORM_NAME:?}/SherpaOnnxC.framework" "$to/SherpaOnnxC.framework"
+          # What it reads and why: its authors say nothing of it.
+          cp "${PROJECT_DIR:?}/Speech/PrivacyInfo.xcprivacy" "$to/SherpaOnnxC.framework/"
           if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
             codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$to/SherpaOnnxC.framework"
           fi

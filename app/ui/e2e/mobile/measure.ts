@@ -6,6 +6,7 @@ import { sharpEnough, type Ink } from './contrast';
 /** Controls whose own touched area is under `size` points: what is drawn, what is added around it, less what a neighbour takes. */
 export const smallTargets = (page: Page, size: number) =>
   page.evaluate((size) => {
+    const BARS = 'nav, .pg-top, #strip, .sh, .ends, section.on-air';
     const found: string[] = [];
     for (const el of document.querySelectorAll<HTMLElement>('button, input, textarea, [role="switch"]')) {
       if (el.matches('.sr-only, [hidden], [tabindex="-1"]') || el.closest('[inert]')) continue;
@@ -15,13 +16,16 @@ export const smallTargets = (page: Page, size: number) =>
       // A field is touched through its label.
       const own = (e: Element | null) => !!e && (el.contains(e) || (el.matches('input, textarea') && !!e.closest('label, .boxed')?.contains(el)));
       if (cx < 0 || cx > innerWidth || !own(document.elementFromPoint(cx, cy))) continue;
+      // Half out of what scrolls: a finger brings the rest.
+      const scroller = el.closest('.strip, .pg, .in-sheet, [data-scroll], .open')?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight);
       /** How far the control goes on that side, or all that is needed when it is the screen or a bar over the list that cuts it. */
       const reach = (dx: number, dy: number) => {
         for (let n = 1; n < size; n++) {
           const [x, y] = [cx + dx * n, cy + dy * n];
-          if (x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return size;
+          if (x < Math.max(0, scroller.left) || x >= Math.min(innerWidth, scroller.right) || y < Math.max(0, scroller.top) || y >= Math.min(innerHeight, scroller.bottom)) return size;
           const e = document.elementFromPoint(x, y);
-          if (!own(e)) return e?.closest('nav, .pg-top, #strip, .sh') && !el.closest('nav, .pg-top, #strip, .sh') ? size : n - 1;
+          if (!e) return size;
+          if (!own(e)) return (e.closest(BARS) && !el.closest(BARS)) || e.closest('.hide') ? size : n - 1;
         }
         return size;
       };
@@ -36,7 +40,7 @@ export const smallTargets = (page: Page, size: number) =>
 export const cutText = (page: Page) =>
   page.evaluate(() => {
     const found: string[] = [];
-    const seen = (e: Element) => !e.closest('[inert], .sr-only, .under, [hidden]') && getComputedStyle(e).visibility !== 'hidden';
+    const seen = (e: Element) => !e.closest('[inert], .sr-only, .under, [hidden]') && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).clipPath === 'none' && e.checkVisibility({ contentVisibilityAuto: true });
     const say = (e: Element, why: string) => found.push(`${why}: « ${(e.textContent ?? '').trim().slice(0, 40)} » ${e.tagName.toLowerCase()}.${e.className}`);
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
@@ -70,7 +74,7 @@ export async function paleText(page: Page): Promise<string[]> {
     const add = (e: Element, rects: Iterable<DOMRect>, text: string) => {
       const s = getComputedStyle(e);
       // Nothing to read: a control that cannot be used, and what is under a sheet.
-      if (e.closest('[inert], :disabled, .sr-only, .under, .av') || s.visibility === 'hidden') return;
+      if (e.closest('[inert], :disabled, .sr-only, .under, .av') || s.visibility === 'hidden' || s.clipPath !== 'none') return;
       let opacity = 1;
       for (let x: Element | null = e; x; x = x.parentElement) opacity *= +getComputedStyle(x).opacity;
       const px = parseFloat(s.fontSize);
@@ -79,8 +83,13 @@ export async function paleText(page: Page): Promise<string[]> {
         if (q.width < 2 || q.height < 2) continue;
         const top = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
         if (!top || !(top === e || e.contains(top) || top.contains(e)) || top.matches('.pg, .sheet, .in-sheet')) continue;
-        // Half under the tabs: it scrolls.
-        if (document.elementFromPoint(q.x + q.width / 2, q.bottom - 1)?.closest('nav') && !e.closest('nav')) continue;
+        // Half out of what scrolls, or under a bar and its shadow: a finger brings the rest.
+        const home = e.closest('.pg, .in-sheet, [data-scroll], .open') ?? document.body;
+        const covered = (y: number, by: Element | null = document.elementFromPoint(q.x + q.width / 2, y)) => !!by && (!home.contains(by) || (!!by.closest('nav, section.on-air') && !e.closest('nav, section.on-air')));
+        // The same for a line of choices that slides sideways.
+        const row = e.closest('.cps, .strip')?.getBoundingClientRect();
+        if (row && (q.right > Math.min(innerWidth, row.right) + 1 || q.left < Math.max(0, row.left) - 1)) continue;
+        if (!e.closest('nav, section.on-air') && (covered(q.y + 1) || covered(q.bottom - 1) || document.elementFromPoint(q.x + q.width / 2, q.bottom + 14)?.closest('section.on-air') || document.elementFromPoint(q.x + q.width / 2, q.y - 14)?.closest('section.on-air'))) continue;
         items.push({ x: q.x, y: q.y, w: q.width, h: q.height, color: s.color, opacity, large, what: `« ${text || 'icon'} » ${e.parentElement?.className} > ${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''}` });
       }
     };

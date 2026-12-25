@@ -11,6 +11,7 @@
     danger = false,
     more = false,
     disabled = false,
+    current,
     onclick,
   }: {
     icon?: string;
@@ -23,11 +24,13 @@
     /** The arrow of what opens something else. */
     more?: boolean;
     disabled?: boolean;
+    /** What it opens is on screen, next to it. */
+    current?: 'true';
     onclick: () => void;
   } = $props();
 </script>
 
-<button type="button" class="rw" class:dgr={danger} class:noic={!icon} {disabled} role={checked === undefined ? undefined : 'switch'} aria-checked={checked} {onclick}>
+<button type="button" class="rw" class:dgr={danger} class:noic={!icon} {disabled} role={checked === undefined ? undefined : 'switch'} aria-checked={checked} aria-current={current} {onclick}>
   {#if icon}<i><Ico name={icon} size={19} stroke={1.8} /></i>{/if}
   <span><b>{label}</b>{#if sub}<small>{sub}</small>{/if}</span>
   {#if checked !== undefined}

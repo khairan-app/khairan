@@ -9,11 +9,13 @@ import android.webkit.WebView
 object Page {
     fun made(activity: Activity, page: WebView) {
         page.settings.textZoom = 100
+        ScreenShape.follow(activity, page)
         var scale = activity.resources.configuration.fontScale
         // Also changed from the quick settings, over the app: the page is told (`system.svelte.ts`).
         activity.registerComponentCallbacks(object : ComponentCallbacks {
             override fun onConfigurationChanged(config: Configuration) {
                 Appearance.afterChange(activity)
+                ScreenShape.hold(activity)
                 if (config.fontScale == scale) return
                 scale = config.fontScale
                 page.post { page.evaluateJavascript("window.dispatchEvent(new Event('textsizechange'))", null) }

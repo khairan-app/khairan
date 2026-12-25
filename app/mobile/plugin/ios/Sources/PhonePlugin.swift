@@ -104,11 +104,13 @@ class PhonePlugin: Plugin {
   private var camera: CodeCamera?
   private weak var page: WKWebView?
   private var textSize: (any NSObjectProtocol)?
+  private var shape: ScreenShape?
 
   override func load(webview: WKWebView) {
     PageView.prepare(webview)
     page = webview
     MainActor.assumeIsolated {
+      shape = ScreenShape.follow(webview)
       cover = Cover()
       life = Life()
       outside = Outside()
@@ -450,6 +452,16 @@ class PhonePlugin: Plugin {
       invoke.resolve(TextScale(scale: Double(UIFontMetrics(forTextStyle: .body).scaledValue(for: 16)) / 16))
     }
   }
+
+  /// The fold of the screen and what the system keeps of it, in points of the page.
+  @objc public func screenShape(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      MainActor.assumeIsolated { invoke.resolve(self.shape?.now ?? Shape()) }
+    }
+  }
+
+  /// iOS keeps its keyboard while the phone is folded.
+  @objc public func showKeyboard(_ invoke: Invoke) { invoke.resolve() }
 
   /// iOS has no way to leave an app, and asks for none.
   @objc public func leaveApp(_ invoke: Invoke) { invoke.resolve() }

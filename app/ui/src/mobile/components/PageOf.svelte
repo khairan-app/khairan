@@ -6,6 +6,7 @@
   import NotePage from '../pages/NotePage.svelte';
   import SearchPage from '../pages/SearchPage.svelte';
   import SettingsPage from '../pages/SettingsPage.svelte';
+  import ActionPage from '../pages/ActionPage.svelte';
   import TrashPage from '../pages/TrashPage.svelte';
   import DevicePage from '../pages/DevicePage.svelte';
   import HeldPage from '../pages/HeldPage.svelte';
@@ -26,4 +27,5 @@
 {:else if entry.page.kind === 'sync'}<SyncPage {entry} />
 {:else if entry.page.kind === 'device'}<DevicePage {entry} id={entry.page.id} />
 {:else if entry.page.kind === 'held'}<HeldPage {entry} />
+{:else if entry.page.kind === 'action'}<ActionPage {entry} page={entry.page} />
 {:else}<SettingsPage {entry} part={entry.page.part} />{/if}
