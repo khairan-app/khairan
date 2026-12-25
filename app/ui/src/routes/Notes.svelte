@@ -103,6 +103,14 @@
   let listing = false;
 
   const filtered = $derived(!!query.trim() || notesPlace.project !== 'all' || notesPlace.folder !== null || !!tag);
+  // The selects are too narrow for some names: hovering one gives what it is set to, in full.
+  const projectFilterTitle = $derived(
+    notesPlace.project === 'all'
+      ? t('Tous les projets')
+      : notesPlace.project === 'none'
+        ? t('Sans projet')
+        : (projectName(projects.list, Number(notesPlace.project)) ?? t('Projet')),
+  );
   // « Nouvelle note » files the note where the list is: its folder, or its project's root (#1243).
   const newNoteRoute = $derived(
     notesPlace.folder !== null ? `/notes/new?folder=${notesPlace.folder}` : /^\d+$/.test(notesPlace.project) ? `/notes/new?project=${notesPlace.project}` : '/notes/new',
@@ -814,21 +822,20 @@
       {/if}
       {#if shownLink}<MemoSyncBanner link={shownLink} />{/if}
       <div class="filters">
-        <!-- On a line of its own: the other filters keep their width. -->
-        <select class="input origin" bind:value={origin} aria-label={t('Origine des notes')}>
+        <select class="input" bind:value={origin} aria-label={t('Origine des notes')}>
           <option value="all">{t('Toutes les notes')}</option>
           <option value="outside">{t('Hors réunion')}</option>
           <option value="meeting">{t('Prises en réunion')}</option>
         </select>
         {#if projects.list.length && notesPlace.folder === null}
-          <select class="input" bind:value={notesPlace.project} aria-label={t('Projet')} title={t('Tous les projets')}>
+          <select class="input" bind:value={notesPlace.project} aria-label={t('Projet')} title={projectFilterTitle}>
             <option value="all">{t('Projets')}</option>
             <option value="none">{t('Sans projet')}</option>
             {#each pickable(projects.list, notesPlace.project === 'all' || notesPlace.project === 'none' ? null : Number(notesPlace.project)) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
           </select>
         {/if}
         {#if tagList.length || tag}
-          <select class="input" bind:value={tag} aria-label={t('Étiquette')} title={t('Toutes les étiquettes')}>
+          <select class="input" bind:value={tag} aria-label={t('Étiquette')} title={tag || t('Toutes les étiquettes')}>
             <option value="">{t('Étiquettes')}</option>
             {#if tag && !tagList.some((x) => tagKey(x.tag) === tagKey(tag))}<option value={tag}>{tag}</option>{/if}
             {#each tagList as x (x.tag)}<option value={x.tag}>{x.tag} ({x.memos})</option>{/each}
@@ -994,8 +1001,10 @@
   }
   .chip-x { display: inline-grid; place-items: center; width: 22px; height: 22px; border: 0; border-radius: 6px; background: transparent; color: var(--text-3); cursor: pointer; }
   .chip-x:hover { background: var(--hover); color: var(--text); }
-  .filters .input { flex: 1; min-width: 90px; height: 28px; font-size: 12.5px; }
-  .filters .input.origin { flex-basis: 100%; }
+  /* Two on a line, and more lines rather than a name cut short: the order takes the width of its
+     longest choice, the others at least that of « Toutes les notes ». */
+  .filters .input { flex: 1 1 134px; width: auto; min-width: 0; height: 28px; font-size: 12.5px; }
+  .filters .input.sort-sel { flex: 1 0 auto; max-width: 100%; }
   .pin-heading {
     display: flex;
     align-items: center;
