@@ -372,6 +372,10 @@
     cursor: pointer;
   }
   .icon-btn:hover { background: var(--side-hover); color: var(--side-text); }
+  /* The « … » is `Menu`'s button, in the page's colours otherwise: nearly invisible here (#1264). */
+  .head :global(.menu > .btn) { color: var(--side-text-2); }
+  .head :global(.menu > .btn:hover:not(:disabled)), .head :global(.menu > .btn[aria-expanded='true']) { background: var(--side-hover); color: var(--side-text); }
+  .icon-btn:focus-visible, .head :global(.menu > .btn:focus-visible) { outline: 2px solid var(--side-accent); outline-offset: -2px; }
   .tree { list-style: none; margin: 0; padding: 0; }
   .node {
     display: flex;
