@@ -153,6 +153,15 @@ et `khairan mcp` écrivent cet état ; les fichiers d'un dossier lié gardent le
 écrit. Dans le menu `/`, « Actions de la réunion… » et « Mes actions ouvertes » insèrent de telles
 listes.
 
+Les autres cases à cocher de vos notes sont listées dans « Décisions & actions », sous les actions,
+dans « À cocher dans vos notes » : par note, la dernière modifiée en premier. En cocher une là la
+coche dans la note, avec « Annuler » ; cliquer sur ses mots ouvre la note à cette ligne. Les filtres
+de statut et de projet s'appliquent ; choisir une personne ou une date masque le groupe, une case
+n'ayant ni l'une ni l'autre. Les cases sans texte, celles d'un bloc de code et celles qui commencent
+par une action (déjà listée au-dessus) sont laissées de côté, comme les cases écrites dans les notes
+d'une réunion. Les cases des notes confidentielles n'y apparaissent pas, et une ligne le dit.
+L'accueil ne les liste pas.
+
 « Cité dans » liste les notes qui citent ce que vous consultez, les plus récemment modifiées
 d'abord, avec la ligne qui le cite : en bas d'une note, sous le compte rendu d'une réunion (notes
 citant la réunion, ses actions, décisions ou extraits), sur la page d'une personne (sous toutes les

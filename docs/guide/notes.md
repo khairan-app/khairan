@@ -135,6 +135,14 @@ done, wherever you ticked it, and ticking it in the note does the action. Export
 `khairan mcp` write that status; the files of a linked folder keep the text as written. In the `/`
 menu, "Actions of the meeting…" and "My open actions" insert such lists.
 
+The other checkboxes of your notes are listed in « Decisions & actions », under the actions, in
+"To tick in your notes": by note, the most recently changed first. Ticking one there ticks it in
+the note, with « Undo »; clicking its words opens the note at that line. The status and project
+filters apply; choosing a person or a date hides the group, since a box has neither. Boxes without
+words, boxes in code blocks and boxes that start with an action (already listed above) are left
+out, as are the boxes written in a meeting's notes. The boxes of confidential notes are not shown
+there, and a line says so. The home screen does not list them.
+
 "Cited in" lists the notes that cite what you are looking at, most recently changed first, with the
 line that cites it: at the bottom of a note, under a meeting's summary (notes citing the meeting,
 its actions, decisions or extracts), on a person's page (under every spelling merged into them) and

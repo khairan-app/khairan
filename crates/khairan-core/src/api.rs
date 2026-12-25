@@ -176,6 +176,8 @@ pub const COMMANDS: &[&str] = &[
     "search",
     "list_actions",
     "set_action_status",
+    "list_note_boxes",
+    "tick_note_box",
     "update_action",
     "update_decision",
     "remove_action",
@@ -989,6 +991,12 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
                 return Err(ApiError::InvalidArgument("statut inconnu".into()));
             }
             ok(db.set_action_status(a.get("id")?, &st).map_err(e)?)
+        }
+        // The checkboxes written in notes (#1324).
+        "list_note_boxes" => ok(core.list_note_boxes(&a.opt("filter")?.unwrap_or_default()).map_err(e)?),
+        "tick_note_box" => {
+            let (id, revision, line, text): (i64, i64, u32, String) = (a.get("id")?, a.get("revision")?, a.get("line")?, a.get("text")?);
+            ok(core.tick_note_box(id, revision, line, &text, a.get("done")?, a.opt("writeId")?).map_err(e)?)
         }
         "update_action" => {
             let (text, owner, due): (Option<String>, Option<String>, Option<String>) = (a.opt("text")?, a.opt("owner")?, a.opt("due")?);

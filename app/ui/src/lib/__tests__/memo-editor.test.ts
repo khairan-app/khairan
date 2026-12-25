@@ -1092,6 +1092,19 @@ describe('Note editor, a note changed elsewhere (#1152)', () => {
     expect(toastTexts()).toEqual([]);
   });
 
+  // A box of the note ticked in « Décisions & actions » (#1324) is one more write elsewhere.
+  it('a box ticked elsewhere while something typed is not saved: the text stays, the tick is not written over', async () => {
+    stored = { ...stored, body: '- [ ] Acheter des piles' };
+    await edit(1);
+    typeInBody('- [ ] Acheter des piles\ntapé ici');
+    stored = { ...stored, body: '- [x] Acheter des piles', revision: stored.revision + 1, updated_at: 'V' };
+    emitMemo(1, 'body');
+    await settle(400);
+    expect(bodyText()).toBe('- [ ] Acheter des piles\ntapé ici');
+    expect(stored.body).toBe('- [x] Acheter des piles');
+    expect(conflictBanner()?.textContent).toContain('ce que vous avez écrit n’est pas enregistré');
+  });
+
   it('« Garder ma version » writes what is shown here over the other version', async () => {
     await edit(1);
     await changedElsewhereWhileComposing('Changé ailleurs');

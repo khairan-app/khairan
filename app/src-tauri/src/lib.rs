@@ -814,6 +814,8 @@ pub fn run() {
             commands::search,
             commands::list_actions,
             commands::set_action_status,
+            commands::list_note_boxes,
+            commands::tick_note_box,
             commands::update_action,
             commands::update_decision,
             commands::remove_action,

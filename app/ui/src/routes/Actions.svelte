@@ -8,6 +8,7 @@
   import { refocusList, toastError } from '../lib/ui.svelte';
   import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import NoteBoxes from '../lib/components/NoteBoxes.svelte';
   import SourceLinks from '../lib/components/SourceLinks.svelte';
   import { hasSource } from '../lib/sources';
   import EditButton from '../lib/components/EditButton.svelte';
@@ -93,6 +94,12 @@
   let list: HTMLUListElement | undefined = $state();
   let statusFilter: HTMLSelectElement | undefined = $state();
   let announcement = $state('');
+
+  // A checkbox of a note has neither an owner nor a date (#1324).
+  const withBoxes = $derived(!owner && !from && !to);
+  let noBoxes = $state(false);
+  // Only what was read says there is nothing.
+  const nothing = $derived(!actions.length && (!withBoxes || noBoxes));
 
   /** Said by the status region; emptied first so that the same message twice is read twice. */
   async function announce(message: string) {
@@ -189,8 +196,15 @@
             </li>
           {/each}
         </ul>
-      {:else}
-        <div class="empty"><Icon name="check" size={24} stroke={1.5} /><p>{status === 'open' ? t('Aucune action en attente.') : t('Aucune action.')}</p></div>
+      {:else if nothing}
+        <div class="empty">
+          <Icon name="check" size={24} stroke={1.5} />
+          <p>{status === 'open' ? t('Aucune action en attente.') : t('Aucune action.')}</p>
+          {#if withBoxes}<p class="small faint">{t('Les actions viennent des comptes rendus de vos réunions. Les cases à cocher de vos notes s’affichent aussi ici.')}</p>{/if}
+        </div>
+      {/if}
+      {#if withBoxes}
+        <NoteBoxes {status} projectId={project ? Number(project) : null} fallback={statusFilter} bind:empty={noBoxes} />
       {/if}
     {:else}
       {#if decisions.length}

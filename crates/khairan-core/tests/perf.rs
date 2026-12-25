@@ -871,6 +871,59 @@ fn fifty_thousand_notes_stay_fast() {
         id -= 1;
         core.update_memo(id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap()
     });
+    note_boxes_of_fifty_thousand_notes(&core, &path);
+}
+
+/// The checkboxes of notes (#1324) among the same 50,000 notes, with one note of 4 MiB and one of
+/// 20,000 boxes, written straight into the database (the core refuses a note over 1 MiB).
+fn note_boxes_of_fifty_thousand_notes(core: &khairan_core::core::Core, path: &std::path::Path) {
+    use khairan_core::model::{NoteBoxFilter, NoteBoxStatus};
+    let c = rusqlite::Connection::open(path).unwrap();
+    let insert = |title: &str, body: &str| {
+        c.execute("INSERT INTO memos (title, created_at, updated_at) VALUES (?1, '2020-01-05T09:00:00Z', '2020-01-05T09:00:00Z')", [title])
+            .unwrap();
+        c.execute(
+            "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1, ?2, '')",
+            rusqlite::params![c.last_insert_rowid(), body],
+        )
+        .unwrap();
+    };
+    let mut rng = Rng(5);
+    let mut huge = String::new();
+    for n in 0..40 {
+        huge.push_str(&format!("- [ ] point {n}\n"));
+        let size = huge.len() + 100_000;
+        pad_with_words(&mut huge, size, &mut rng);
+        huge.push('\n');
+    }
+    insert("Très grand cahier", &huge);
+    insert("Liste", &(0..20_000).map(|n| format!("- [ ] case **{n}** à faire\n")).collect::<String>());
+
+    let open = NoteBoxFilter { status: Some(NoteBoxStatus::Open), ..Default::default() };
+    let first_page = |what: &str, filter: &NoteBoxFilter| best_of(what, 150, 3, || core.list_note_boxes(filter).unwrap());
+    // The two only notes with boxes are the oldest: every body is walked, confidential ones too.
+    let page = first_page("note boxes, two old notes among 50,000, to do", &open);
+    assert_eq!(page.notes.len(), 2);
+    assert!(!page.confidential_left_out);
+    first_page("note boxes, two old notes among 50,000, all", &NoteBoxFilter::default());
+    // The same two notes on the first page.
+    c.execute("UPDATE memos SET updated_at='2030-01-05T09:00:00Z' WHERE updated_at='2020-01-05T09:00:00Z'", []).unwrap();
+    first_page("note boxes, two recent notes among 50,000, to do", &open);
+    // One public note in ten holds boxes: a full page of notes.
+    c.execute("UPDATE memo_bodies SET body = body || char(10) || '- [ ] à faire' WHERE memo_id <= 45000 AND memo_id % 10 = 0", []).unwrap();
+    let page = first_page("note boxes, one note in ten, first page", &open);
+    assert_eq!(page.notes.len(), 20);
+    let next = NoteBoxFilter { after: page.next.clone(), ..open.clone() };
+    assert!(page.next.is_some());
+    first_page("note boxes, one note in ten, next page", &next);
+    let (id, revision) = (page.notes[0].id, page.notes[0].revision);
+    let mut done = false;
+    let mut revision = revision;
+    best_of("tick a box of the note of 4 MiB or of 20,000 boxes", 1_000, 2, || {
+        done = !done;
+        let line = &page.notes[0].boxes[0];
+        revision = core.tick_note_box(id, revision, line.line, &line.text, done, None).unwrap().revision;
+    });
 }
 
 /// Note folders (#1221) with 50,000 notes and about 500,000 references: the tree with its counts,

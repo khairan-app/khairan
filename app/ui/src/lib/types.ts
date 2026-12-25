@@ -1272,6 +1272,17 @@ export type UpdateStatus = {
 
 export type ActionFilter = { status?: 'open' | 'done'; owner?: string; from?: string; to?: string; projectId?: number };
 
+// --- Checkboxes written in notes (#1324) ---
+
+/** The filter of `list_note_boxes`: `projectId` is the note's project, `after` the `next` of the previous page. */
+export type NoteBoxFilter = { status?: 'open' | 'done'; projectId?: number; after?: MemoCursor; limit?: number };
+/** A checkbox written in a note: its line (from 1), its words as plain text, their start as typed. */
+export type NoteBox = { line: number; text: string; find: string; done: boolean };
+/** The boxes of one note: the first 20, and how many `more` it has. */
+export type NoteBoxes = { id: number; title: string; first_line: string; created_at: string; revision: number; boxes: NoteBox[]; more: number };
+/** A page of `list_note_boxes`; `confidential_left_out` is said on the first page only. */
+export type NoteBoxesPage = { notes: NoteBoxes[]; next: MemoCursor | null; confidential_left_out: boolean };
+
 // --- Projets ---
 
 /** Projet : réunions regroupées à la main, avec un contexte de base et un format communs. */

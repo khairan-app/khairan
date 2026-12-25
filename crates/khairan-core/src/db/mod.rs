@@ -21,6 +21,7 @@ mod memo_lines;
 pub(crate) mod memo_sync;
 pub(crate) mod memo_sync_attachments;
 pub(crate) mod memo_versions;
+pub(crate) mod note_boxes;
 mod plain_line;
 pub(crate) use plain_line::plain_line;
 pub(crate) mod memos;
