@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="recording">Enregistrement</string>
+    <string name="next">Prochaine réunion</string>
+    <string name="next_about">Son heure, son lieu, et un bouton pour l’enregistrer</string>
+    <string name="to_do">À faire</string>
+    <string name="to_do_about">Vos prochaines actions ouvertes</string>
+    <string name="record">Enregistrer une réunion</string>
+    <string name="note">Dicter une note</string>
+    <string name="sample">Atelier maquettes</string>
+</resources>

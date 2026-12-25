@@ -155,10 +155,41 @@ fn announced(mut frame: Vec<u8>, what: u8) -> Result<Vec<u8>> {
     Ok(frame)
 }
 
+/// Everything this process sends, as it is before it is deflated and encrypted, from the moment a test asks for it. The
+/// other tests' too: only words that nobody else writes can be looked for.
+#[cfg(test)]
+pub(in crate::device_sync) mod sent {
+    use std::sync::Mutex;
+
+    static KEPT: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+
+    pub(in crate::device_sync) fn keep() {
+        *KEPT.lock().unwrap() = Some(vec![]);
+    }
+
+    pub(super) fn add(bytes: &[u8]) {
+        if let Some(kept) = &mut *KEPT.lock().unwrap() {
+            kept.extend_from_slice(bytes);
+        }
+    }
+
+    pub(in crate::device_sync) fn has(word: &str) -> bool {
+        let kept = KEPT.lock().unwrap();
+        kept.as_ref().unwrap().windows(word.len()).any(|w| w == word.as_bytes())
+    }
+}
+
+#[cfg(not(test))]
+mod sent {
+    /// Kept by the tests alone.
+    pub(super) const fn add(_: &[u8]) {}
+}
+
 /// `message` as a frame; `None` when its payload would be of more than `max` bytes, once inflated.
 pub(super) fn pack(message: &Message, max: usize) -> Result<Option<Vec<u8>>> {
     let mut json = vec![0; HEAD];
     serde_json::to_writer(&mut json, message)?;
+    sent::add(&json);
     if json.len() - HEAD > max {
         return Ok(None);
     }
@@ -186,6 +217,7 @@ pub(super) fn send_packed(to: &mut impl Write, frame: &[u8]) -> Result<()> {
 
 /// Sends the content of an attachment, [`MAX_FRAME`] bytes at most.
 pub(super) fn send_content(to: &mut impl Write, content: &[u8]) -> Result<()> {
+    sent::add(content);
     let [a, b, c, d] = u32::try_from(content.len())?.to_be_bytes();
     to.write_all(&[a, b, c, d, CONTENT])?;
     to.write_all(content)?;

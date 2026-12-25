@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The examples of the list of widgets: made up. -->
+    <string name="khairan_example_when">Dans 24:59</string>
+    <string name="khairan_example_meeting">Atelier Brindille</string>
+    <string name="khairan_example_where">14:30, Salle Pléiade</string>
+    <string name="khairan_example_late">dont 1 en retard</string>
+    <string name="khairan_example_open">3 ouvertes</string>
+    <string name="khairan_example_do_1">Envoyer les photos de la visite</string>
+    <string name="khairan_example_do_2"><strike>Prévenir le support de la date</strike></string>
+    <string name="khairan_example_do_3">Ajouter la reprise en cas d’erreur</string>
+    <string name="khairan_example_day_1">aujourd’hui</string>
+    <string name="khairan_example_day_2">demain</string>
+    <string name="khairan_example_day_3">jeudi</string>
+    <string name="khairan_example_date">mar. 19 janv.</string>
+    <string name="khairan_example_hour_1">14:30</string>
+    <string name="khairan_example_hour_2">17:00</string>
+    <string name="khairan_example_hour_3">13:52</string>
+    <string name="khairan_example_hour_4">10:12</string>
+    <string name="khairan_example_place">Salle Pléiade</string>
+    <string name="khairan_example_meeting_2">Point client Hublot</string>
+    <string name="khairan_example_call">Teams, sur l’ordinateur</string>
+    <string name="khairan_example_note_1">Questions pour l’atelier Brindille</string>
+    <string name="khairan_example_line_1">Qui valide les droits d’accès ?</string>
+    <string name="khairan_example_note_2">Idées pour la reprise</string>
+    <string name="khairan_example_line_2">Commencer par le stock.</string>
+    <string name="khairan_example_note_3">Visite des locaux Hublot</string>
+    <string name="khairan_example_line_3">Accueil au 2e étage. Badge à demander la veille.</string>
+    <string name="khairan_example_day">Hier</string>
+</resources>

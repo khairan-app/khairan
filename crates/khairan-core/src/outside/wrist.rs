@@ -1,0 +1,197 @@
+//! What the watch of the user is given: less than the widgets, and never what the user keeps off it.
+
+use super::{Coming, ToDo, meeting_title, single_line};
+use crate::core::Core;
+use crate::text::normalize;
+use anyhow::Result;
+use jiff::Timestamp;
+use serde::Serialize;
+
+/// Longest « En bref » given, in characters.
+const BRIEF: usize = 400;
+/// How long the last report stays on the wrist, in days.
+const REPORT_STAYS: i64 = 7;
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ForWrist {
+    /// `None`: the user keeps them off the wrist.
+    pub meetings: Option<Vec<Coming>>,
+    pub calendar: String,
+    /// `None`: the user keeps them off the wrist.
+    pub actions: Option<Vec<ToDo>>,
+    pub open: i64,
+    pub report: Option<LastReport>,
+}
+
+/// The last meeting whose report is there.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LastReport {
+    pub title: String,
+    pub minutes: i64,
+    pub project: Option<String>,
+    /// « En bref », a line for each of its points.
+    pub brief: String,
+    /// Those still open.
+    pub actions: Vec<ToDo>,
+}
+
+/// What « En bref » says, without its marks. As `report.ts` finds it in the pages of the app.
+fn brief(markdown: &str) -> String {
+    const NAMES: [&str; 6] = ["en bref", "resume", "tl dr", "tldr", "summary", "in brief"];
+    let heading = |l: &str| l.starts_with('#').then(|| normalize(l.trim_start_matches('#')));
+    let named = |l: &&str| heading(l).is_some_and(|h| NAMES.iter().any(|n| h == *n || h.starts_with(&format!("{n} "))));
+    let mut lines = markdown.lines().map(str::trim).skip_while(|l| !named(l)).skip(1);
+    let mut said = String::new();
+    for line in lines.by_ref().take_while(|l| heading(l).is_none()) {
+        let line = line.trim_start_matches(['-', '*', '•', '>', ' ']).replace("**", "").replace(['`', '|'], "");
+        let line = single_line(&line, BRIEF);
+        let long = said.chars().count() + line.chars().count();
+        if line.is_empty() || (long > BRIEF && !said.is_empty()) {
+            continue;
+        }
+        if !said.is_empty() {
+            said.push('\n');
+        }
+        said.push_str(&line);
+    }
+    said
+}
+
+impl Core {
+    /// What the wrist shows from `now` on: the meetings with their reports, and the actions, if the user wants them there.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn for_wrist(&self, now: Timestamp, meetings: bool, actions: bool) -> Result<ForWrist> {
+        let glance = self.glance(now)?;
+        let report = if meetings { self.last_report(now)? } else { None };
+        Ok(ForWrist {
+            meetings: meetings.then_some(glance.meetings),
+            calendar: glance.calendar,
+            open: if actions { glance.open } else { 0 },
+            actions: actions.then_some(glance.actions),
+            report: report.map(|r| if actions { r } else { LastReport { actions: vec![], ..r } }),
+        })
+    }
+
+    fn last_report(&self, now: Timestamp) -> Result<Option<LastReport>> {
+        let (db, settings) = (&self.inner.db, self.inner.settings());
+        let since = now.as_second() - REPORT_STAYS * 24 * 3600;
+        let Some((id, project)) = db.last_public_report(since)? else { return Ok(None) };
+        let (Some(m), Some(report)) = (db.get_meeting(&id)?, db.public_report(&id)?) else { return Ok(None) };
+        let second = |iso: Option<&str>| iso.and_then(super::seconds);
+        let lasted = second(m.ended_at.as_deref()).zip(second(Some(&m.started_at))).map_or(0, |(end, start)| (end - start).max(0));
+        Ok(Some(LastReport {
+            title: meeting_title(&m, settings.lang()),
+            minutes: (lasted + 30) / 60,
+            project: project.map(|p| single_line(&p, super::CHARS)),
+            brief: brief(&report.markdown),
+            actions: db.public_actions_of(&id)?,
+        }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::{CoreOptions, DeviceKind};
+    use crate::db::Db;
+    use crate::model::{Meeting, NewAction, ProjectSettings};
+    use crate::planning::CalendarEvent;
+
+    const REPORT: &str =
+        "# Atelier Brindille\n\n## En bref\n- L’export part en **CSV**.\n- Un fichier par jour.\n\n## Décisions\n- Garder `CSV`.\n";
+
+    fn now() -> Timestamp {
+        "2026-11-26T14:05:00+01:00".parse().unwrap()
+    }
+
+    fn phone() -> Core {
+        Core::new(Db::open_in_memory().unwrap(), CoreOptions { device: DeviceKind::Phone, ..Default::default() }).unwrap()
+    }
+
+    fn held(core: &Core, title: &str, day: &str, action: &str) -> String {
+        let planned = core.plan_meeting(title, &format!("2026-11-{day}T10:00:00+01:00"), None).unwrap();
+        let ended_at = Some(format!("2026-11-{day}T10:42:10+01:00"));
+        let m = Meeting { id: format!("{}-held", planned.id), status: "done".into(), ended_at, ..planned };
+        core.db().insert_meeting(&m).unwrap();
+        let _ = core.db().delete_meeting(&planned.id);
+        core.db().save_report(&m.id, REPORT, None, None, false).unwrap();
+        core.db().replace_decisions_actions(&m.id, &[], &[NewAction { text: action.into(), ..NewAction::default() }]).unwrap();
+        m.id
+    }
+
+    #[test]
+    fn the_wrist_has_the_last_report_in_short() {
+        let core = phone();
+        assert_eq!(core.for_wrist(now(), true, true).unwrap().report, None);
+        held(&core, "Trop ancienne", "10", "Rien");
+        assert_eq!(core.for_wrist(now(), true, true).unwrap().report, None, "more than a week ago");
+        held(&core, "Daily CYGNE", "24", "Relire la page");
+        let id = held(&core, "Atelier", "25", "Envoyer un fichier d’exemple");
+        let project = core.create_project("Brindille").unwrap().project.id;
+        core.set_meetings_project(&[id], Some(project)).unwrap();
+        let report = core.for_wrist(now(), true, true).unwrap().report.unwrap();
+        assert_eq!((report.title.as_str(), report.minutes, report.project.as_deref()), ("Atelier", 42, Some("Brindille")));
+        assert_eq!(report.brief, "L’export part en CSV.\nUn fichier par jour.");
+        assert_eq!(report.actions.iter().map(|a| a.text.as_str()).collect::<Vec<_>>(), ["Envoyer un fichier d’exemple"]);
+    }
+
+    #[test]
+    fn a_report_without_a_summary_says_nothing_and_a_long_one_is_cut_between_two_points() {
+        assert_eq!(brief("# Titre\n\nDu texte.\n"), "");
+        assert_eq!(brief("## TL;DR\nOne.\n### More\nTwo."), "One.");
+        let point = "mot ".repeat(60);
+        assert_eq!(brief(&format!("## Résumé\n- {point}\n- {point}\n- Fin.")), format!("{}\nFin.", point.trim()));
+    }
+
+    #[test]
+    fn nothing_confidential_is_on_a_wrist() {
+        let core = phone();
+        let mut settings = core.settings();
+        settings.privacy.excluded_titles = vec!["salaires".into()];
+        core.save_settings(settings).unwrap();
+        let event = CalendarEvent {
+            id: "s".into(),
+            title: "Révision des salaires".into(),
+            start: "2026-11-26T15:00:00+01:00".into(),
+            end: "2026-11-26T16:00:00+01:00".into(),
+            location: Some("Bureau de Noé".into()),
+            ..CalendarEvent::default()
+        };
+        core.set_phone_calendar("granted", vec![event]).unwrap();
+        let locked = held(&core, "Entretien de Noé", "25", "Parler à Noé");
+        let filed = held(&core, "Offre Brindille", "24", "Chiffrer Brindille");
+        let gone = held(&core, "Point Hublot", "23", "Appeler Hublot");
+        let to_come = core.plan_meeting("Bilan de Noé", "2026-11-26T17:00:00+01:00", None).unwrap();
+        let project = core.create_project("Brindille").unwrap().project.id;
+        core.set_meetings_project(&[filed], Some(project)).unwrap();
+        let said = |core: &Core| serde_json::to_string(&core.for_wrist(now(), true, true).unwrap()).unwrap().to_lowercase();
+        let before = said(&core);
+        for word in ["noé", "brindille", "hublot"] {
+            assert!(before.contains(word), "{word}: {before}");
+        }
+        core.set_confidential(&locked, true).unwrap();
+        core.set_confidential(&to_come.id, true).unwrap();
+        let _ = core.db().set_project_settings(project, &ProjectSettings { confidential: true, ..ProjectSettings::default() }).unwrap();
+        core.trash_meeting(&gone).unwrap();
+        let after = said(&core);
+        for word in ["noé", "noe", "brindille", "hublot", "salaires", "csv"] {
+            assert!(!after.contains(word), "{word}: {after}");
+        }
+        assert_eq!(after.matches("réunion confidentielle").count(), 2, "their hours stay");
+    }
+
+    #[test]
+    fn what_the_user_keeps_off_the_wrist_is_not_given_even_in_a_count() {
+        let core = phone();
+        held(&core, "Atelier Brindille", "25", "Envoyer les photos");
+        core.plan_meeting("Point Hublot", "2026-11-26T17:00:00+01:00", None).unwrap();
+        let without = core.for_wrist(now(), false, true).unwrap();
+        assert_eq!((without.meetings, without.report, without.open), (None, None, 1));
+        let without = core.for_wrist(now(), true, false).unwrap();
+        assert_eq!((&without.actions, without.open), (&None, 0));
+        assert_eq!(without.report.unwrap().actions, []);
+    }
+}

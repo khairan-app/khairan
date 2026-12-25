@@ -1,0 +1,161 @@
+name: khairan-mobile
+options:
+  bundleIdPrefix: app.khairan.mobile
+  deploymentTarget:
+    iOS: 26.0
+fileGroups: [../../src]
+configs:
+  debug: debug
+  release: release
+settingGroups:
+  app:
+    base:
+      PRODUCT_NAME: Khairan
+      PRODUCT_BUNDLE_IDENTIFIER: app.khairan.mobile
+      # iPhone only.
+      TARGETED_DEVICE_FAMILY: "1"
+targetTemplates:
+  app:
+    type: application
+    sources:
+      - path: Sources
+    scheme:
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      groups: [app]
+targets:
+  khairan-mobile_iOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      - path: Assets.xcassets
+      # Exclude built static libs: regenerating with xcodegen after a build
+      # otherwise turns the per-configuration libapp.a copies into colliding
+      # resources ("Multiple commands produce …/libapp.a"). They are linked
+      # via LIBRARY_SEARCH_PATHS, never bundled as resources.
+      - path: Externals
+        excludes: ["**/*.a", "speech/**"]
+      - path: khairan-mobile_iOS
+      # The permission texts in each language.
+      - path: Strings
+      - path: assets
+        buildPhase: resources
+        type: folder
+      - path: LaunchScreen.storyboard
+      # The buttons of the island and of the widgets, which the system runs in the app.
+      - path: Intents
+      - path: ../../plugin/ios/Sources/WidgetFolder.swift
+    info:
+      path: khairan-mobile_iOS/Info.plist
+      properties:
+        LSRequiresIPhoneOS: true
+        UILaunchStoryboardName: LaunchScreen
+        UIRequiredDeviceCapabilities: [arm64, metal]
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        CFBundleLocalizations: [fr, en]
+        NSCalendarsFullAccessUsageDescription: Khairan shows your meetings of the day. It never writes in your calendar.
+        NSCameraUsageDescription: Khairan adds the photo you take to your note, and reads the code your computer shows to link the two.
+        NSLocalNetworkUsageDescription: Khairan reaches your computer to keep your notes and meetings the same on both.
+        # The menu of « Joindre un fichier » offers to film: iOS stops an app that does without this sentence.
+        NSMicrophoneUsageDescription: Khairan records a meeting when you ask it to, and its sound stays on this phone. The microphone is also for the video you add to a note.
+        # Asked by no part of the app, which only uses the phone's own engine; iOS would stop it if a version came to ask.
+        NSSpeechRecognitionUsageDescription: Khairan writes the text of your meetings on this phone. Nothing is sent to Apple or to anyone else.
+        # A meeting goes on with the screen locked, or another app shown. `fetch`: a look at the calendar now and then, for the widgets.
+        UIBackgroundModes: [audio, fetch]
+        # The island and the lock screen.
+        NSSupportsLiveActivities: true
+        # The rest of a long text, once the phone is put away. The calendar, for the widgets.
+        BGTaskSchedulerPermittedIdentifiers: [app.khairan.mobile.text, app.khairan.mobile.calendar]
+        CFBundleShortVersionString: 1.0.0
+        CFBundleVersion: "1.0.0"
+    entitlements:
+      path: khairan-mobile_iOS/khairan-mobile_iOS.entitlements
+      properties:
+        # The folder the widgets read (`WidgetFolder.swift`).
+        com.apple.security.application-groups: [group.app.khairan.mobile]
+    scheme:
+      environmentVariables:
+        RUST_BACKTRACE: full
+        RUST_LOG: info
+    settings:
+      base:
+        ENABLE_BITCODE: false
+        ARCHS: [arm64]
+        VALID_ARCHS: arm64 
+        LIBRARY_SEARCH_PATHS[arch=x86_64]: $(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        LIBRARY_SEARCH_PATHS[arch=arm64]: $(inherited) $(PROJECT_DIR)/Externals/arm64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)
+        ALWAYS_EMBED_SWIFT_STANDARD_LIBRARIES: true
+        EXCLUDED_ARCHS[sdk=iphoneos*]: x86_64
+        # The speech library, put there by app/mobile/build.rs.
+        FRAMEWORK_SEARCH_PATHS: $(inherited) $(PROJECT_DIR)/Externals/speech/$(PLATFORM_NAME)
+        OTHER_LDFLAGS: $(inherited) -framework SherpaOnnxC
+      groups: [app]
+    dependencies:
+      - target: KhairanIsland
+      - framework: libapp.a
+        embed: false
+      - sdk: CoreGraphics.framework
+      - sdk: Metal.framework
+      - sdk: MetalKit.framework
+      - sdk: QuartzCore.framework
+      - sdk: Security.framework
+      - sdk: UIKit.framework
+      - sdk: WebKit.framework
+    preBuildScripts:
+      - script: |
+          node ../../../ui/node_modules/.bin/tauri ios xcode-script -v --platform "${PLATFORM_DISPLAY_NAME:?}" --sdk-root "${SDKROOT:?}" --framework-search-paths "${FRAMEWORK_SEARCH_PATHS:?}" --header-search-paths "${HEADER_SEARCH_PATHS:?}" --gcc-preprocessor-definitions "${GCC_PREPROCESSOR_DEFINITIONS:-}" --configuration "${CONFIGURATION:?}" ${FORCE_COLOR} ${ARCHS:?}
+        name: Build Rust Code
+        basedOnDependencyAnalysis: false
+        outputFiles:
+          - $(SRCROOT)/Externals/x86_64/${CONFIGURATION}/libapp.a
+          - $(SRCROOT)/Externals/arm64/${CONFIGURATION}/libapp.a
+    postBuildScripts:
+      # By hand: Xcode checks that a framework it embeds is there before the Rust build brings it.
+      - script: |
+          set -e
+          to="${TARGET_BUILD_DIR:?}/${FRAMEWORKS_FOLDER_PATH:?}"
+          mkdir -p "$to"
+          rm -rf "$to/SherpaOnnxC.framework"
+          ditto "${PROJECT_DIR:?}/Externals/speech/${PLATFORM_NAME:?}/SherpaOnnxC.framework" "$to/SherpaOnnxC.framework"
+          if [ "${CODE_SIGNING_ALLOWED:-NO}" = YES ] && [ -n "${EXPANDED_CODE_SIGN_IDENTITY:-}" ]; then
+            codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" --timestamp=none "$to/SherpaOnnxC.framework"
+          fi
+        name: Ship the speech library
+        basedOnDependencyAnalysis: false
+      - script: ../../watch/apple/embed.sh
+        name: Ship the watch's app
+        basedOnDependencyAnalysis: false
+  # Draws the recording on the island and on the lock screen, and the widgets. It reads one small file, never the data.
+  KhairanIsland:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Island
+      - path: Intents
+      - path: ../../plugin/ios/Sources/RecordingAttributes.swift
+      - path: ../../plugin/ios/Sources/WidgetFolder.swift
+    info:
+      path: KhairanIsland/Info.plist
+      properties:
+        CFBundleDisplayName: Khairan
+        CFBundleLocalizations: [fr, en]
+        CFBundleShortVersionString: 1.0.0
+        CFBundleVersion: "1.0.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: KhairanIsland/KhairanIsland.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.khairan.mobile]
+    settings:
+      base:
+        PRODUCT_NAME: KhairanIsland
+        PRODUCT_BUNDLE_IDENTIFIER: app.khairan.mobile.island
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+        ARCHS: [arm64]
+        VALID_ARCHS: arm64

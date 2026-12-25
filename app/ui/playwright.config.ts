@@ -1,5 +1,6 @@
 // Tests de bout en bout.
 //  - « maquette » : `vite preview` + faux backend en mémoire (mock.ts) ;
+//  - « mobile »   : the phone app's interface, at the size of a phone, on the same fake backend;
 //  - « reel »     : `steno serve` (cœur réel, base neuve, faux CLI `claude`, simulateur audio) ;
 //  - « captures » : comme « reel », produit les captures de docs/screenshots (hors `npm test`).
 import { chromium, defineConfig, devices } from '@playwright/test';
@@ -103,6 +104,15 @@ if (wanted.has('maquette')) {
     timeout: 60_000,
   });
 }
+if (wanted.has('mobile')) {
+  // The phone app's interface (`npm run build:mobile`) on the fake backend.
+  servers.push({
+    command: `npx vite preview --config vite.mobile.config.ts --port ${PORTS.mobile} --strictPort --host 127.0.0.1 --bypass-lock`,
+    url: `http://127.0.0.1:${PORTS.mobile}/mobile.html`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+  });
+}
 if (wanted.has('reel')) {
   servers.push(stenoServer('reel', path.join(ROOT, 'fixtures/daily-45min.jsonl'), 40));
   servers.push(stenoServer('voix', path.join(UI, 'e2e/fixtures/arret-voix.jsonl'), 10));
@@ -133,6 +143,17 @@ const desktop = {
   launchOptions: { args: ['--lang=fr-FR'], ...(executablePath ? { executablePath } : {}) },
 };
 
+/** The size of an iPhone 18 Pro; a test asks for Android with `openPhone(page, { os: 'android' })`. */
+const phone = {
+  viewport: { width: 402, height: 874 },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+  locale: 'fr-FR',
+  timezoneId: 'Europe/Paris',
+  launchOptions: desktop.launchOptions,
+};
+
 export default defineConfig({
   testDir: './e2e',
   outputDir: './test-results',
@@ -151,6 +172,12 @@ export default defineConfig({
       // largest files do not each weigh on one part. With one worker, the order stays the same.
       fullyParallel: true,
       use: { ...desktop, baseURL: `http://127.0.0.1:${PORTS.maquette}` },
+    },
+    {
+      name: 'mobile',
+      testDir: './e2e/mobile',
+      fullyParallel: true,
+      use: { ...phone, baseURL: `http://127.0.0.1:${PORTS.mobile}` },
     },
     {
       name: 'reel',

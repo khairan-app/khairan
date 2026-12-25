@@ -15,6 +15,8 @@ Contents:
 8. Desktop app: command-line actions
 9. Inputs: the data that reaches Sténo from outside, and their contracts
 10. Sync between the user's devices: what they exchange, and how it is merged
+11. Phone app: its commands, and what it shows outside itself
+12. Watches: what they say to the phone, and the sound they record
 
 > **Product rule**: listening **never** starts automatically and **never** stops
 > automatically. A detected call (Teams, Slack, Zoom…) gives at most a notification offering to
@@ -56,8 +58,8 @@ again to use it. Files from a newer format version are refused as above.
 
 These may change in any version, without notice or deprecation:
 
-- the HTTP backend (`khairan serve`, [§7](#7-http-backend-khairan-serve)) and the app API
-  ([§5](#5-app-api-tauri-2)): made for Sténo's own interface and tests;
+- the HTTP backend (`khairan serve`, [§7](#7-http-backend-khairan-serve)), the app API
+  ([§5](#5-app-api-tauri-2)) and the phone app's ([§11](#11-phone-app)): made for Sténo's own interface and tests;
 - the sidecar protocol ([§2](#2-khairan-audio-sidecar-protocol)): the sidecars ship with the core;
 - the SQLite schema ([§1](#1-sqlite-schema)): only the core writes it (`khairan mcp` reads it
   through the core); read your data through the MCP server, the CLI or the exports instead;
@@ -401,7 +403,8 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
 - Backups, in `backups/` next to the database (mode `0600`): `steno-YYYY-MM-DD.db` taken by the
   maintenance task, at most 7, none older than 7 days or than `transcript_retention_days` if
   shorter; `avant-migration-v{N}-{YYYYmmdd-HHMMSS}.db`, the last 2 (none older than the
-  retention either). `runtime` key `backups_outdated` (new random value): set when meetings
+  retention either). A phone makes neither, and removes those it finds when it opens the database.
+  `runtime` key `backups_outdated` (new random value): set when meetings
   are deleted (`delete_meeting`, `delete_project` with its meetings), a note is deleted
   (`delete_memo`, also used when an emptied note is left), or a retention purge deletes
   transcripts. Within a minute (or at the next start), the maintenance task takes
@@ -884,6 +887,37 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   Same rule as Linux: on with loudspeakers, off with a headset, `KHAIRAN_AEC=0|1` forces it.
 - **`play`**: the cue on the given output (`device` id, or the default one).
 - No signal handling: the core stops the sidecar with `shutdown` or by closing stdin.
+
+#### Recorder inside the phone app (`crates/khairan-audio-phone`)
+
+A phone lets an app start no program: the app hands the core a recorder (`CoreOptions.recorder`) that speaks the
+same lines through two channels (`InAppRecorder`). Only in-person meetings (`room: true`); no call, no other
+sound, no title of a window.
+
+- **The sound first.** The system's own code (Swift, Kotlin) adds what the microphone gives at the end of
+  `<audio_dir>/me.wav` (16 kHz, mono, 16 bits) and syncs it every second. It does nothing else. The
+  length in the header is completed at the end and never needed: a file cut anywhere is still read. Everything else reads that file: the time, the
+  level, the text, the speakers. `journal.jsonl` next to it says when each stretch started and which are an aside;
+  `voices.jsonl` holds the voice of each sentence, so that nothing is computed twice.
+- **Times** are seconds of the recording, pauses left out. `start.text_from`: the second its text stands at, for a
+  meeting taken up again.
+- `{"type":"recorded","t":12.5}`: seconds of sound the recording holds.
+- `{"type":"interrupted","reason":"call"}` (`call`, `app`, `microphone`): something else took the microphone, Android
+  silencing it included. What was recorded is kept, the capture is paused, and only `resume` opens it again.
+- `{"type":"space","left":840}`: seconds of sound there is room for, 150 MB being left to the phone. Said under half an
+  hour, and when there is enough again. At 0 the microphone is closed and the meeting ends.
+- `{"cmd":"transcribe_rest","meeting_id":"…","audio_dir":"…","from":0.0,"silence_ms":800,"language":"fr","vocabulary":[]}`:
+  writes the text a stopped meeting still lacks. Answers `rest_segment` (as `segment`, in seconds of the recording),
+  `rest_progress` (`done`, `total`), then `rest_done`, or the error `rest_failed`. A `start` ends it.
+- **After « Arrêter »** the core queues a `diarize` job, the only kind a phone runs: the rest of the text, then who speaks,
+  then the meeting is `done` and goes to the user's other devices. Cut by the system, it starts again from the last
+  sentence written. The sound is then removed, unless the meeting keeps its audio ([§5](#kept-meeting-audio)); it stays while
+  the meeting may be taken up again. An app that was stopped in the middle of a recording ends the meeting at its
+  next start, at the last second kept, and writes its text.
+- **Who writes the text**: Apple's `SpeechAnalyzer` on an iPhone, Parakeet v3 (sherpa-onnx, the file and the sum of the
+  computers) on Android. **Who speaks**: the voice of each sentence (3D-Speaker), gathered at the end.
+- `made-up` (debug builds only): the sound and its text come from files, for simulators, whose microphone is the
+  computer's.
 
 Simulator: `khairan replay <fixture.jsonl> [--speed N] [--exit]` speaks exactly this protocol
 (it replays a sample file). Like the real sidecar, it announces the call (Teams or another) at
@@ -1570,6 +1604,9 @@ type DeviceSyncStatus = { name: string;
 // for a project and a folder.
 type DeviceSyncHeldItem = { kind: "note" | "meeting" | "project" | "folder"; id: string; title: string; at: string | null;
   confidential: boolean };
+// What was written here and that no other device was told of yet, by id. `actions`: those of meetings where nothing else
+// was written.
+type DeviceSyncWaiting = { notes: number[]; meetings: string[]; actions: number[] };
 // What links another device. `code`: the text to paste there (`khairan://link#…`); `qr`: the same as a QR code, the SVG
 // path of its dark squares, one unit each, on a grid of `size` by `size`, without the margin of 4 squares a reader needs
 // around it; `expires_at`: RFC 3339.
@@ -1803,7 +1840,13 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
   /* the call the meeting started from has ended and listening goes on (#1291): the message is shown
      on the Live screen and the island until the user stops, closes it, or the call comes back */
   call_ended: boolean;
-  keep_audio: boolean /* the meeting being listened to keeps its audio once it ends (D-004): shown while on */ };
+  keep_audio: boolean /* the meeting being listened to keeps its audio once it ends (D-004): shown while on */;
+  /* the four below: recorder inside the app only (a phone, §2), always null on a computer */
+  recorded_s: number | null /* seconds of sound recorded so far, pauses left out: the time shown, and the time of a note */;
+  interrupted: { reason: "call" | "app" | "microphone"; at_s: number } | null /* paused by something else than the
+     user, at this second of the recording; `resume_meeting` only, on the user's tap */;
+  space_left_s: number | null /* seconds of sound the phone has room for, when little is left */;
+  writing: { meeting_id: string; speakers: boolean; done_s: number; total_s: number } | null /* text of a stopped meeting being written; `speakers`: the text is there, who speaks is being told apart */ };
 type AgentInfo = { id: string; name: string; support: "supported" | "experimental" | "generic";
   installed: boolean; version: string | null; error: string | null;
   capabilities: { resume_session: boolean; stream_json: boolean; read_only_files: boolean;
@@ -2020,6 +2063,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `device_sync_spaces` | — | `DeviceSyncSpaceChoice[]`: the online spaces found on this computer, by the names of their folders alone |
 | `device_sync_set_space` | `dir: string \| null` | `DeviceSyncStatus`: exchanges encrypted files through the folder `dir` (one of `device_sync_spaces`, or any other), in place of the one before; `null` stops, the files stay. A folder the user's other devices use, when this computer is not linked to them, is refused with the code `space_of_others`: `device_sync_join` with this `dir` links it to them. Khairan works in a `Khairan` sub-folder of it, unless it is such a folder. Refused too: a folder where that one would be inside, around or equal to one linked to notes (`link_memo_folder`, which refuses the reverse) or to the data folder, one that is not there, that Khairan may not read or where nothing can be written, one written by a later version. The same folder again: what kept it from being used is looked at once more |
 | `device_sync_now` | — | `null`: exchanges now with every device that can be reached and through the online space, without waiting for the next time, whatever failed before. « Aucun appareil relié. » without a device nor a space |
+| `device_sync_waiting` | — | `DeviceSyncWaiting`: what was written here and that no other device was told of yet: what goes as soon as one answers. Never what is confidential nor what is in the trash; empty before the first exchange. The phone app shows it while its computer is out of reach |
 | `device_sync_held_items` | — | `DeviceSyncHeldItem[]`: what `held` counts, one by one, the last first; empty when `held` is `null` |
 | `device_sync_answer_deletions` | `delete: boolean` | `DeviceSyncStatus`: the user's answer to `held`: the same deletions done here (`true`), or everything kept here and put back on the other devices (`false`). « Aucune suppression n'attend votre réponse. » when `held` is `null` |
 | `device_sync_leave` | — | `DeviceSyncStatus`: this computer leaves the group: nothing is exchanged any more. Its data stays, here and on the others; the folders of `link_memo_folder` stay linked |
@@ -2077,7 +2121,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `keep_extract_suggestion` | `id: number, title?: string` (empty or absent: the suggestion's title; same bounds as `create_extract`'s) | `Extract`: the suggestion's sentences still in the transcript saved as an extract, as `create_extract` would; the suggestion is gone. Refused, nothing written: an unknown suggestion (« extrait suggéré introuvable »), one whose passage is no longer in the transcript, a confidential meeting. `steno://meetings` follows |
 | `dismiss_extract_suggestion` | `id: number` | `null`: the suggestion is deleted, nothing else changes. Refused for an unknown one. `steno://meetings` follows |
 | `regenerate_report` | `id` | `null` (a summary waiting for the agent's quota starts at once instead of being queued twice) |
-| `get_meeting_context` | `id` | `MeetingContext` `{meeting_id, resumable_until, text, template, files: ContextFile[], report_at, inherited_template, inherited_source, series?, series_title?, series_project_id?}` (without the documents' text; `resumable_until`: UTC time until which `resume_stopped_meeting` accepts this meeting, else `null`; `report_at`: UTC time when writing starts if it is still waiting; without a format of its own, `inherited_template` is the project's format (`inherited_source = "project"`), else the last meeting with the same title's (`"title"`); `series`: calendar series of the recurring event the meeting comes from, its title, and the project the series is linked to; `quota`: `QuotaWait {kind: "report" \| "correlate", agent, until}` when the summary or the correlation waits for the agent's quota, `until` being the next try in UTC, `report_at` is then `null`; `in_progress: ("report" \| "correlate")[]`: the summary and the correlation being written or queued to start now, not those waiting for `report_at` or `quota`; `report` also while a summary asked for waits for the diarization (the report tab shows them in progress whatever tab was open when they were asked); `failure`: `JobFailure {kind: "report" \| "correlate", error}` when the meeting's last summary or correlation failed, `error` in the user's language (500 characters at most), `null` once a newer one is queued). A `steno://meetings` follows the end of every summary and correlation, whatever the outcome |
+| `get_meeting_context` | `id` | `MeetingContext` `{meeting_id, resumable_until, text, template, files: ContextFile[], report_at, inherited_template, inherited_source, series?, series_title?, series_project_id?}` (without the documents' text; `resumable_until`: UTC time until which `resume_stopped_meeting` accepts this meeting, else `null`; `report_at`: UTC time when writing starts if it is still waiting; without a format of its own, `inherited_template` is the project's format (`inherited_source = "project"`), else the last meeting with the same title's (`"title"`); `series`: calendar series of the recurring event the meeting comes from, its title, and the project the series is linked to; `quota`: `QuotaWait {kind: "report" \| "correlate", agent, until}` when the summary or the correlation waits for the agent's quota, `until` being the next try in UTC, `report_at` is then `null`; `in_progress: ("report" \| "correlate")[]`: the summary and the correlation being written or queued to start now, not those waiting for `report_at` or `quota`; `report` also while a summary asked for waits for the diarization (the report tab shows them in progress whatever tab was open when they were asked); `failure`: `JobFailure {kind: "report" \| "correlate", error}` when the meeting's last summary or correlation failed, `error` in the user's language (500 characters at most), `null` once a newer one is queued; `recorded_here`: `RecordedHere {text: "waiting" \| "writing" \| "failed" \| "written", error, cut_at_s, no_space, no_voices}` for a meeting this phone recorded, else `null`: where its text is (`waiting`: for another meeting's, or for what writes it to be there), why it failed, and the last second kept when the recording did not end by the user's hand: `no_space` when the phone was full, else the app was stopped in the middle of it; `no_voices`: the text is written, but who says what could not be told). A `steno://meetings` follows the end of every summary and correlation, whatever the outcome |
 | `set_meeting_context` | `id, text, template?` | `MeetingContext` (`template`: a format's id, `null` = the settings' default format) |
 | `add_context_file` | `id, name, data` (content in base64, 20 MB max) | `ContextFile` `{id, meeting_id, name, kind, size, chars, truncated, added_at}`: text extracted when added (PDF — an encrypted one is refused: its size once decompressed cannot be checked —, xlsx/ods (read cell by cell) — legacy binary `.xls` is refused: save it as `.xlsx` —, csv, docx/odt/rtf/html read in Rust — `textutil` first on macOS —, doc through `antiword` or `catdoc` on Linux, md/txt/json…), 60,000 characters kept. Text files and HTML are read as UTF-8 (a byte order mark dropped), UTF-16 with a byte order mark, or Windows-1252 when they are not UTF-8; an HTML file's `charset` declared in its first kilobyte (UTF-8, Windows-1252, ISO-8859-1) is honoured. Bounded memory: a document that would decompress to more than 200 MB (zip archive, or all the streams of a PDF) is refused, and text beyond 16 MB before tidying is cut (`truncated`) |
 | `delete_context_file` | `fileId` | `null` (like any context change: pushes a pending summary back by at least 30 s) |
@@ -2085,6 +2129,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `report_now` | `id` | `null`: "Write now": a summary waiting for the context delay starts at once, and one is queued when none is (as by `regenerate_report`, following the diarization if it is not over; nothing while one is being written); "Try again now": a summary, or else a correlation, waiting for the agent's quota starts at once |
 | `take_stop_prompt` | — | `string \| null`: the id of the meeting whose window after a stop is to be shown, once (§1); `null` when there is none, or the meeting is gone or confidential by now |
 | `resume_stopped_meeting` | `{ id }` | `Meeting`: listens to a stopped meeting again, only while `MeetingContext.resumable_until` is set (§1 "Resuming a stopped meeting"); main window only in the app |
+| `retry_transcription` | `id` | `null`: a phone writes the text of a meeting it recorded again, from its recording, after it failed; refused when it did not (always on a computer). `steno://meetings` follows |
 | `get_update_status` | — | `UpdateStatus` `{current, latest, available, url, notes, published_at, checked_at, state, message, source_dir, can_install, prebuilt_fallback, log_path}`; `state`: `idle \| checking \| installing \| installed \| error`. `installed` (waiting for a restart) lasts until Sténo restarts: later checks, failed ones included, keep it and its message (only `latest`, `available`, `url`, `notes`, `published_at`, `checked_at` are refreshed), and the automatic install does not run again |
 | `check_update` | — | `UpdateStatus` after reading the latest published version (public GitHub API, no authentication) |
 | `install_update` | `prebuilt?: boolean` | `null`: starts the update in the background: from source (tag `v<version>`, fast-forward on `main` or detached tag, then `make install`, run at low priority: `nice -n 19`, plus `ionice -c 3` on Linux; a clone already on that version is refused, unless its last build of that release commit did not finish (failed or interrupted): it is then built again) if Sténo was built here, otherwise the verified prebuilt version (embedded `scripts/install.sh`; on Windows, the core downloads the NSIS installer and checks `SHA256SUMS.sig` and its hash itself, then keeps it for `restart_app` or "Quit": `state` becomes `installed` before the files are replaced). Refused during a meeting. From source is never possible on Windows. Source blocked (changes, another branch, missing tools): refused, except `prebuilt: true` when `UpdateStatus.prebuilt_fallback` (the user confirmed the replacement by the prebuilt version). Progress through `steno://update` |
@@ -2999,6 +3044,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Summary JSON block | the JSON block at the end of a summary written by an agent | [Summary JSON block](#summary-json-block) below |
 | Correlation references | the references block at the end of a correlation written by an agent | [Correlation references](#correlation-references) below |
 | Sidecar JSON lines | the audio sidecar's standard output, and its log on standard error | [Sidecar JSON lines](#sidecar-json-lines) below, and [§2](#2-khairan-audio-sidecar-protocol) |
+| The sound of a watch | what the app of a watch says of a recording, and the pieces of its sound, carried by the phone's system (phone app only) | `crates/khairan-core/src/inbound/wrist.rs`, [§12](#12-watches): a message of 100 KB at most, version 1; the recording's id is a lowercase UUID (it names a folder); 48 hours, 3,000 pieces, 500 stretches, 500 asides and 2,000 marks at most, every moment within the recording's two days; a piece of 4 MiB at most, whose length and SHA-256 are those the watch said. Refused whole otherwise, and never said to be here: the watch keeps what it has. The sound itself is read frame by frame (ADTS): what is not whole is silence |
 | Transcripts | the sentences of a meeting, and the user's corrections of them (`edit_segment`) | [Transcripts](#transcripts) below |
 | Call-window titles | the titles of the call apps' windows | [Call-window titles](#call-window-titles) below |
 | Calendars | the calendar sources of the computer, read by the audio sidecar (`calendar` answers) | [Calendars](#calendars) below |
@@ -4399,3 +4445,183 @@ the level of whoever deletes (none: 1), or what an older version deletes would c
   directly is said in the space 10 minutes later, and the others show it in step by the space.
 - A computer that quits during its first exchange after a link by the space alone does not say there that it left
   or what it wrote last.
+
+---
+
+## 11. Phone app
+
+`app/mobile` (`khairan-mobile`, identifier `app.khairan.mobile`): the core of the computer in an iPhone and
+an Android app, in development. It opens its own database, in the app's own folder, before its page loads;
+the core is still the only writer. That folder is left out of the phone's cloud backups, and on an iPhone
+it cannot be read before the phone is unlocked once after it starts.
+
+### What a phone does not do
+
+`CoreOptions.device` is `DeviceKind::Phone`: no agent, no local model, no sidecar, no update, no folder of notes on
+disk, and no job but the end of the text of a meeting it recorded ([§2](#recorder-inside-the-phone-app-cratessteno-audio-phone)). `agent_capabilities` answers `agent_features: false`, and `device_sync`
+announces the type `phone`.
+
+### Commands
+
+The page has one door to the core, `core_call({ cmd, args })`: a command of §5 with the same arguments and
+answer, if it is in `ALLOWED` (`app/mobile/src/commands.rs`); any other is refused before the core sees it.
+A failure is `{ message, code }`, `code` being null or one of §5. Events are those of §5, under the same
+names. The others ask the system for something:
+
+| Command | Arguments | Answer |
+|---|---|---|
+| `system_language` | `code: string` (`navigator.language`) | nothing: the language of « Comme le système » |
+| `set_appearance` | `mode: "system" \| "light" \| "dark"` | nothing: the bars, the keyboard and the system's sheets |
+| `text_scale` | none | `number`: the size of the system's text, 1 as the phone was sold |
+| `share_text` | `title, text: string` | nothing: the share sheet |
+| `share_pdf` | `title, html: string` (a page made by the interface, images inside) | nothing: the share sheet with a PDF on iPhone, the print screen, which saves as PDF, on Android |
+| `open_attached_file` | `id: number` | nothing: the system's viewer, on a copy the core removes |
+| `open_url` | `url: string` | nothing; refused unless `https:`, `http:` or `mailto:` |
+| `open_app_settings` | none | nothing: the app's page in the system's settings |
+| `read_calendar` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"`; the events of the next 14 days go to the core and stay in memory |
+| `light_clock` | `on: boolean` | nothing: the clock and the icons at the top drawn light, over a page that is dark there |
+| `hide_in_switcher` | `on: boolean` | nothing: what is on screen is left out of the list of open apps |
+| `share_attached_file` | `id: number` | nothing: the share sheet on an attached file |
+| `save_attached_file` | `id: number` | Android: `boolean`, `false` when the user changed their mind |
+| `keep_screen_on` | `on: boolean` | nothing: the screen stays on, during a first exchange shown |
+| `local_network` | `ask: boolean` (true only as the user links a computer) | `"granted" \| "denied" \| "unknown"`: Android 17 asks, and refused once is `denied`; an iPhone asks by itself at the first connection and never says the answer |
+| `start_scan` | none | iPhone: `"granted" \| "denied" \| "unknown"`; the camera shows behind the page, and each QR code seen is sent as the event `phone://code` (its text) |
+| `stop_scan` | none | nothing |
+| `read_code` | `width: number, pixels: string` (grey levels, base64) | Android: the text of the QR code in a picture of the camera, or `null` |
+| `leave_app` | none | nothing: Android's back button with nothing left to go back to |
+| `microphone`, `notifications` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"` |
+| `recording_room` | none | `number \| null`: seconds of sound there is room for |
+| `feel` | none | nothing: a light vibration |
+| `speech_state` | none | `{ state, done, total, any_network, why, writes }`: what writes the text. `state`: `unsupported` (this phone records no meeting), `missing`, `fetching`, `waiting` (for a network it may use), `installing`, `failed` (`why`: `network`, `space` or `damaged`), `ready`; `done` and `total` in bytes, of what was still missing when the download started; `writes`: an iPhone whose voices' file did not come writes the text all the same, without telling the voices apart. The event `phone://speech` follows it |
+| `speech_fetch`, `speech_cancel` | none | nothing: the download, by the system, which goes on with the app closed and from where it was cut; each file is checked by its sum before it is used |
+| `speech_any_network` | `on: boolean` | nothing: not only over Wi-Fi |
+| `ask_report` | `meeting: string` | nothing: « Générer dès que possible »; refused for a confidential meeting. Only remembered for now: no computer is told yet |
+| `asked_reports` | none | `string[]`: the meetings whose report was asked for and is not there yet |
+| `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification 5 minutes before a meeting of the phone's calendar that is not a call |
+| `take_opened` | none | `{ open, id } \| null`: the notification or the widget touched last, once; the event `phone://opened` says that there is one |
+| `watch` | none | `{ watch, meetings, actions, mic, ready, waiting, notes, full, recorded }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist, `ready` whether a report asked for is announced, on the phone and there; `recorded` is the meetings a watch recorded lately; `full` says that this phone had no room for a sound and has none yet; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
+| `set_watch` | `choice: { meetings, actions, mic, ready }` | nothing: the watch is told at once if it is beside the phone |
+| `without_watch` | `meeting: string` | nothing: no longer waits for what is left on the watch; the text is written from what came |
+| `as_touched` | none | nothing: iPhone, the event `astouched` comes back to the page as if the user had touched it, for the keyboard and the camera |
+
+### Sync on a phone
+
+The sync of [§10](#10-sync-between-the-users-devices), with what a phone changes. Everything goes directly from
+one device to the other: there is no server of Khairan's, and no account.
+
+- **Linking**: `device_sync_join` with the code read by the camera or pasted. No address scheme is registered:
+  a `khairan://` link opened elsewhere does nothing. A code links the phone to the devices of the one that
+  shows it, and leaves those it had.
+- **Asleep**: when the app leaves the screen, it says what was just written in the seconds the system gives,
+  then closes its connections and stops listening. Back on the screen it exchanges at once. A phone that
+  sleeps is out of reach for the others, never an error.
+- **First exchange**: cut by a lock, another app or the network, it goes on from the last page received. The
+  core then counts what is left; the page keeps the count it had.
+- **Identity**: the app gives the core the phone's name and an id of this installation that no backup and no
+  move to another phone takes.
+- **Addresses given to the others**: the Wi-Fi's, Tailscale's, and those of a connection the phone shares;
+  never the mobile network's.
+- **Out of reach** is said once a device asked did not answer, without waiting for the core to change its `state`.
+- The online space (`device_sync_spaces`, `device_sync_set_space`) is not offered on a phone.
+
+### Outside the app
+
+- The Dynamic Island and the lock screen (iPhone), the notification of the recording (Android) show the time, the
+  real level and « Marquer », « Pause » or « Reprendre », « Arrêter », which go through the same commands as the page. Nothing
+  else starts, resumes or stops a recording.
+- A confidential meeting is « Réunion confidentielle » there, from the second it is made so.
+- Android: swiped out of the recent apps, the app goes on without a screen while it records or writes a text.
+- Notifications: a recording paused or stopped by something else than the user, a report asked for from this phone, the
+  reminders. None shows what was said, nor an answer.
+
+### Widgets
+
+A widget starts nothing by itself: it opens the app where it says, ticks an action, or stops a recording. It never opens the
+database. The app writes what it shows in `glance.json` (version 1), in the folder shared with its own extension on an iPhone
+(`group.app.khairan.mobile`), in `files/widgets/` on Android; protected as the database is, and left out of the backups.
+
+- What may be there is chosen in one place, `khairan_core::outside`: the meetings and the calendar's events of the next 7 days, the
+  20 first open actions with how many are open and due each day, the 6 last notes (title and first words). Of a confidential meeting, only its
+  hour, under « Réunion confidentielle », and as an address its hour too (its id is made from its title); of a confidential note or project, and of the
+  actions of either, nothing, not even in a count.
+- The file also has the words, in the app's language, and its theme: a widget follows the app's settings, not the phone's.
+- It is written again when something in it changes, at most every 3 seconds; at once when something has to go (made confidential, deleted) and
+  when a recording starts, pauses or stops. The widgets that show a changed part are drawn again, no other.
+- What time changes (« Dans 25 minutes », « Demain », late, a recording without news of the app for 12 minutes) is worked out by the
+  widget from the hours in the file. The rules are the same on both systems: `app/mobile/widget-cases.json`, played by the tests of each.
+- **A tick** is a file of its own, `ticks/<id of the action>` (`done <seconds since 1970>` or `open <…>`), that the app takes in when it runs or starts; the core stays
+  the only writer. The line stays 5 minutes, struck through, or until the app starts, and a second touch takes it back.
+- Android, with the app closed: `plans.json` has the meetings of the database, and the phone's calendar is read by the widgets' own
+  receiver, with the permission the user gave.
+
+The attached files come from `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Android), and the kept
+sound of a meeting from `stenoaudio://localhost/<meeting id>` (same form on Android, with ranges), with
+the rules of the desktop app. The native side tells the page that the text size changed while it is open
+with a `textsizechange` event on `window`.
+
+## 12. Watches
+
+Two small apps of their own, in development: SwiftUI on an Apple Watch (`app/mobile/watch/apple`), Compose on Wear OS
+(`app/mobile/watch/wear`). A watch has no core, no database, no account and no network: it shows what the phone chose for it,
+says what was touched, and records with its own microphone. It only ever talks to the phone it is paired with, and only while
+that phone is beside it: nothing goes through a server. One thing is left with the system to be handed over later, on Apple's side only,
+where it goes from one device to the other (`updateApplicationContext`), so that a watch face is right before the app is opened: `rev`, `live`
+(`paused`, `recorded`, `since`) and `next` (`start`, `end`, `title`). Nothing of a confidential meeting is in it, not even that there is one.
+It is emptied when the recording ends and nothing else comes in the day, and when the user takes the meetings off their wrist.
+
+### What is said
+
+JSON, version 1 (`v`), one question and one answer. The watch asks; a question may come twice, or late. `app` is the version of the
+app that speaks: the two may differ, and a field that is not known is left alone. What is not understood has no answer.
+
+| `ask` | With | Answer |
+|---|---|---|
+| `hello` | none | `state`: what the watch shows |
+| `head` | `head`: where a recording is | `told`: what the phone has of it |
+| `do` | `id`, `do` and what it needs | `done`, and `state` when the app is open |
+
+`state`, also sent by the phone when it changes: `rev` (milliseconds; an older one is left alone), `lang`, `mic` (the watch may use its own
+microphone), `warn` (« Prévenez les personnes présentes »), `live` (the phone's own recording: `title`, `secret`, `paused`, `aside`,
+`interrupted`, `recorded`, `since`; or null), `meetings` (`key`, `start`, `end`, `title`, `place`, `call`; null when the user does not want
+them on their wrist), `until`, `calendar`, `actions` (`id`, `text`, `due`; or null), `open` (how many), `report` (`title`, `minutes`, `project`,
+`brief`, `actions`; or null), `secret` (the recordings of the watch whose meeting is confidential). The core chooses it
+(`Core::for_wrist`), by the rules of the widgets: nothing confidential, not even its title.
+
+`do`, a closed list, each done by the code of the phone's own button, once for an `id`: `mark` (`at`, the time of day it was touched),
+`pause`, `resume`, `stop`, `aside` (`on`), `tick` (`action`, `done`, `at`), `start` (`key` or null: records with the phone's microphone if
+Khairan is on its screen, otherwise a notification asks to touch it and `done` is false), `forget` (takes that notification back). With
+the app closed, on Android, only a `tick` is taken in.
+
+`head`: `id` (a UUID of the watch), `kind` (`meeting` or `note`), `rev` (higher at each change; an older one says nothing), `key` (the
+meeting, as the phone named it, or null), `stretches` (from an opening of the microphone to a pause: `day`, RFC 3339; `piece`, its first
+one; `skip`, samples to leave out at the beginning; `samples`, null while it goes on), `marks` (seconds of the recording), `asides`
+(`[from, to]`, `to` null while it goes on), `seconds`, `pieces` (how many are finished), `lost` (those the watch can no longer give),
+`over`, `why` (`user`, `battery`, `space`, `killed`; another one, of a later watch, refuses nothing).
+
+`told`: `id`, `have` (the pieces on the phone's disk), `all` (nothing is missing: the watch forgets the recording), `secret` (the
+meeting is confidential: the watch keeps its time and nothing else), `full` (no room left on the phone).
+
+### The sound
+
+- AAC-LC, one channel, 16 kHz, 32 kbit/s: 14 MB an hour. Whole ADTS frames of 1,024 samples, in pieces of 938 frames (one
+  minute), made by one encoder from an opening of the microphone to a pause: pieces read one after the other give the sound back to the
+  sample. A piece lost for good is a silence of its length.
+- A piece is a file sent with `{ v, id, n, bytes, sum }`. The phone checks it, writes it to its disk, and has it in `have` from then on; **only
+  then does the watch erase it**. The same piece twice counts once.
+- On the watch, the files are left out of the backups and cannot be read before it is unlocked once. An app stopped in the
+  middle keeps all but its last frames, in pause if it comes back within ten minutes; it never records again by itself.
+- On the phone they wait in `wrist/<id>/`, taken in even when the app is closed on Android. The core makes the meeting from the first
+  word (`Core::take_in_wrist`), with the title of the one it was started from; one that is already recorded makes a second one. Its text
+  is written once everything is here, or when the user no longer wants to wait. The recording is then one of the phone like any other.
+
+### Faces, tiles and the stack
+
+- They show the next meeting, how many actions are left, « En cours » or « En pause » while the watch itself records, and two shortcuts
+  (record, note). A touch opens a page: none of them opens the microphone, not even the shortcut to record. Actions are ticked in the
+  app, not there. Nothing of a confidential meeting is shown, not even that there is one.
+- Apple: the app writes one file, `face.json`, in the App Group (`group.app.khairan.mobile`), and its widgets read nothing else: `lang`, `mic`,
+  `meetings` (null: not wanted on the wrist), `actions`, `open`, `recording` (`title`, `paused`, `recorded`, `since`). A file that is absent
+  or cannot be read is an empty one. Wear OS: the tiles are in the app and read its state.
+- On its page, an action that was ticked stays until the page is left, to be read and taken back, though the phone no longer gives it.
+- The reminder of a meeting (§11) is the phone's own notification, shown on the wrist by the system. Its button « Enregistrer », on
+  Apple's side, opens the page before recording on the device that was touched.

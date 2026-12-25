@@ -2,7 +2,7 @@
 //! it waiting for long: a pass takes with it what it needs, and gives back what it found once it is over.
 
 use super::passes::{Pace, Pass, Passes, Went};
-use super::{CoreEngine, Now, Reading, Service, reason, status};
+use super::{CoreEngine, Now, Reading, Service, reason};
 use crate::core::Inner;
 use crate::device_sync::direct::{DirectError, Newcomer, OnShow, Peers, SECRET_BYTES, Shown};
 use crate::device_sync::exchange::{LeftOut, Progress};
@@ -249,7 +249,7 @@ impl Service {
             engine: open.engine.clone(),
             identity: open.identity.clone(),
             on_show: open.code.clone(),
-            name: told.as_ref().map_or_else(|| status::own_name(inner.lang()), |(name, _)| name.clone()),
+            name: told.as_ref().map_or_else(|| inner.device_sync.own_name(inner), |(name, _)| name.clone()),
             dir: online.dir.clone(),
             space: online.space.clone(),
             code: online.code.clone(),

@@ -786,6 +786,23 @@ impl Db {
         project_id: Option<i64>,
         confidential: bool,
     ) -> Result<Withdrawn> {
+        self.planned_becomes("live", meeting_id, started_at, call_app, project_id, confidential)
+    }
+
+    /// A planned meeting was held in front of a watch: what it recorded is still to come.
+    pub(crate) fn planned_was_held(&self, meeting_id: &str, started_at: &str, call_app: &str) -> Result<Withdrawn> {
+        self.planned_becomes("ended", meeting_id, started_at, Some(call_app), None, false)
+    }
+
+    fn planned_becomes(
+        &self,
+        status: &str,
+        meeting_id: &str,
+        started_at: &str,
+        call_app: Option<&str>,
+        project_id: Option<i64>,
+        confidential: bool,
+    ) -> Result<Withdrawn> {
         let ((), withdrawn) = self.withdraw(|t, w| {
             // Still planned while it changes project: an empty one takes nothing away.
             let current = live_membership(t, meeting_id)?.context("réunion introuvable")?.0;
@@ -795,8 +812,8 @@ impl Db {
             }
             attach(t, meeting_id, project_id.or(current), w)?;
             t.execute(
-                "UPDATE meetings SET status='live', started_at=?2, call_app=COALESCE(?3, call_app) WHERE id=?1 AND status='planned'",
-                params![meeting_id, started_at, call_app],
+                "UPDATE meetings SET status=?4, started_at=?2, call_app=COALESCE(?3, call_app) WHERE id=?1 AND status='planned'",
+                params![meeting_id, started_at, call_app, status],
             )?;
             Ok(())
         })?;

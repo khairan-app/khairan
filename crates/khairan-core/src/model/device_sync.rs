@@ -162,6 +162,15 @@ pub enum DeviceSyncItemKind {
     Folder,
 }
 
+/// What was written here and that no other device was told of yet, by id.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct DeviceSyncWaiting {
+    pub notes: Vec<i64>,
+    pub meetings: Vec<String>,
+    /// Of meetings where nothing else was written.
+    pub actions: Vec<i64>,
+}
+
 /// What became of a code shown here.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]

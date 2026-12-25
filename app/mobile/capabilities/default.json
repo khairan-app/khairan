@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/mobile-schema.json",
+  "identifier": "default",
+  "description": "The app's only page: follows the core's events and Android's back button. Everything else goes through the app's own commands (src/commands.rs), which hold the list of what a phone may ask the core.",
+  "platforms": ["iOS", "android"],
+  "windows": ["main"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:app:allow-register-listener", "core:app:allow-remove-listener"]
+}

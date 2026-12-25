@@ -1,0 +1,7 @@
+include ':app'
+
+// The app of a Wear OS watch.
+include ':wear'
+project(':wear').projectDir = new File(settingsDir, '../../watch/wear')
+
+apply from: 'tauri.settings.gradle'

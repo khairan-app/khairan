@@ -1,7 +1,7 @@
 //! What keeps the user's devices in step while Khairan is open: the ways between them are opened and
 //! closed here, each device is gone to when its time comes ([`turns`]), the online space is used when it
-//! is time ([`online`], [`passes`]), and the settings page is told where things are ([`status`]) and says
-//! what is to change ([`commands`]).
+//! is time ([`online`], [`passes`]), a phone sleeps and wakes ([`phone`]), and the settings page is told where
+//! things are ([`status`]) and says what is to change ([`commands`]).
 //!
 //! One process does it, the one that owns the heartbeat. Everything blocks, on threads of its own;
 //! [`worker`] says when. Two locks:
@@ -17,6 +17,9 @@ mod online_tests;
 #[cfg(test)]
 mod pass_tests;
 mod passes;
+mod phone;
+#[cfg(test)]
+mod phone_tests;
 mod status;
 #[cfg(test)]
 mod tests;
@@ -40,6 +43,7 @@ use crate::model::{DeviceSyncCodeState, DeviceSyncPause, DeviceSyncStatus};
 use anyhow::{Error, Result, anyhow};
 use online::Online;
 use passes::Pass;
+use phone::Gone;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -178,6 +182,14 @@ pub(crate) struct Service {
     quiet: AtomicUsize,
     /// What is stored changed: what is open may not be what is to be.
     look_again: AtomicBool,
+    /// The app is frozen, or is about to be: nothing is opened. Never so on a computer.
+    asleep: AtomicBool,
+    /// The threads that went to other devices and are not back.
+    gone: AtomicUsize,
+    /// What the system calls this phone, as the app said.
+    name: Mutex<Option<String>>,
+    /// How long the first connection of all is tried again: [`Core::device_sync_waits_for_an_answer`].
+    question: Mutex<Duration>,
     wake: Notify,
 }
 
@@ -205,6 +217,10 @@ impl Service {
             shown: Mutex::default(),
             quiet: AtomicUsize::new(0),
             look_again: AtomicBool::new(true),
+            asleep: AtomicBool::new(false),
+            gone: AtomicUsize::new(0),
+            name: Mutex::default(),
+            question: Mutex::default(),
             wake: Notify::new(),
         }
     }
@@ -247,6 +263,11 @@ impl Service {
 
     /// Opens or closes what is to be, as it is stored. `acting` is held.
     fn settle(&self, inner: &Arc<Inner>) -> Result<()> {
+        if self.is_asleep() {
+            self.close();
+            self.look_again.store(true, Ordering::SeqCst);
+            return Ok(());
+        }
         let Standing::On(identity) = self.standing(&inner.db)? else {
             self.close();
             return Ok(());
@@ -348,7 +369,7 @@ impl Service {
         if told.as_ref() == Some(&addresses) {
             return Ok(false);
         }
-        let name = status::own_name(inner.lang());
+        let name = self.own_name(inner);
         let changed = inner.db.sync_describe(&name, listens, &as_json(&addresses)?)?;
         let mut now = self.now();
         now.told = Some((name, addresses));
@@ -409,12 +430,14 @@ impl Service {
                 continue;
             };
             let (inner, identity, engine) = (inner.clone(), identity.clone(), engine.clone());
+            let away = Gone::new(inner.clone());
             let gone = std::thread::Builder::new().name("khairan.sync".into()).spawn(move || {
                 let service = &inner.device_sync;
                 let asked: Arc<dyn Engine> = engine.clone();
                 let exchange = || direct::exchange(&identity, &peer, &asked, &mut |p| service.reading(&inner, &engine, id, p));
                 let done = catch_unwind(AssertUnwindSafe(exchange)).unwrap_or_else(|_panic| Err(anyhow!("échange interrompu")));
                 service.over(&inner, &engine, id, done, true);
+                drop(away);
             });
             if let Err(e) = gone {
                 tracing::warn!("device sync: no thread for an exchange: {e}");
@@ -533,6 +556,7 @@ impl Service {
     /// `most` at most: this one is about to close, or to leave them. `acting` is held.
     fn farewell(&self, inner: &Arc<Inner>, most: Duration, last: Pass) {
         let (until, mut last) = (Instant::now() + most, Some(last));
+        let falls_asleep = self.is_asleep();
         let mut told = self.capture(inner, most).map(|_left| ());
         loop {
             // One that is at it already, whoever went, is gone to again for what came since.
@@ -542,6 +566,10 @@ impl Service {
                 return;
             }
             let (mut now, left) = (self.now(), until.saturating_duration_since(Instant::now()));
+            if falls_asleep && !self.is_asleep() {
+                // The user is back.
+                return;
+            }
             let is_online = Self::last_pass(inner, &mut now, &mut last);
             if left.is_zero() || (!is_online && now.visits.is_empty() && now.turns.under_way().next().is_none()) {
                 return;

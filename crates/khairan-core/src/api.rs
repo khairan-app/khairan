@@ -19,6 +19,7 @@ pub const COMMANDS: &[&str] = &[
     "dismiss_call_end_notice",
     "take_stop_prompt",
     "resume_stopped_meeting",
+    "retry_transcription",
     "set_aside",
     "set_live_confidential",
     "dictation_state",
@@ -88,6 +89,7 @@ pub const COMMANDS: &[&str] = &[
     "device_sync_join",
     "device_sync_remove_device",
     "device_sync_now",
+    "device_sync_waiting",
     "device_sync_held_items",
     "device_sync_answer_deletions",
     "device_sync_leave",
@@ -348,8 +350,10 @@ impl ApiError {
         }
     }
 
-    fn localized(self, lang: &str) -> ApiError {
-        let tr = |m: &str| crate::i18n_messages::localize(lang, m);
+    /// In the language of the settings and the words of the device.
+    fn said_by(self, core: &Core) -> ApiError {
+        let settings = core.settings();
+        let tr = |m: &str| core.inner.device.says(settings.lang(), m);
         match self {
             ApiError::UnknownCommand { command, message } => ApiError::UnknownCommand { message: tr(&message), command },
             ApiError::InvalidArgument(m) => ApiError::InvalidArgument(tr(&m)),
@@ -500,7 +504,7 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> 
 /// since the revision `update_memo` was made on, [`ApiError::Failed`] when the command itself
 /// fails.
 pub async fn dispatch(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
-    run(core, cmd, args).await.map_err(|err| err.localized(core.settings().lang()))
+    run(core, cmd, args).await.map_err(|err| err.said_by(core))
 }
 
 async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
@@ -514,6 +518,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "stop_meeting" => ok(core.stop_meeting().await.map_err(e)?),
         "dismiss_call_end_notice" => ok(core.dismiss_call_end_notice().await.map_err(e)?),
         "take_stop_prompt" => ok(core.take_stop_prompt().map_err(e)?),
+        "retry_transcription" => ok(core.retry_transcription(&a.s("id")?).map_err(e)?),
         "resume_stopped_meeting" => ok(core.resume_stopped_meeting(&a.s("id")?).await.map_err(e)?),
         "set_aside" => {
             core.set_aside(a.get("on")?);
@@ -676,6 +681,10 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "device_sync_now" => {
             let c = core.clone();
             ok(blocking(move || c.device_sync_now()).await?.map_err(e)?)
+        }
+        "device_sync_waiting" => {
+            let c = core.clone();
+            ok(blocking(move || c.device_sync_waiting()).await?.map_err(e)?)
         }
         "device_sync_held_items" => {
             let c = core.clone();
@@ -1275,6 +1284,7 @@ mod tests {
         "device_sync_join",
         "device_sync_remove_device",
         "device_sync_now",
+        "device_sync_waiting",
         "device_sync_held_items",
         "device_sync_answer_deletions",
         "device_sync_leave",

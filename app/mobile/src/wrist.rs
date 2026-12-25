@@ -1,0 +1,971 @@
+//! The app of a watch: what it says to this phone, and what it is answered. The native side only carries: every word is read
+//! here, and what may be seen on a wrist is chosen by the core (`khairan_core::outside`). The words are in `docs/contracts.md` §12.
+//!
+//! The sound a watch sends is taken in even when the app is closed (`khairan_core::wrist`); what needs the core waits for it.
+
+use khairan_core::events::LiveState;
+use khairan_core::outside::{ForWrist, meeting_title};
+use khairan_core::wrist::Inbox;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+
+/// Of the words between the two apps. The watch says its own.
+const VERSION: u32 = 1;
+/// What a wrist shows, as it was last told: for a watch that asks while the app is closed.
+const STATE: &str = "state.json";
+
+/// What the user wants on their wrist.
+const CHOICE: &str = "choice.json";
+/// What was asked already, with its answer.
+const ASKED: &str = "asked.json";
+/// Asks remembered: more than a watch keeps of those it could not say.
+const REMEMBERED: usize = 500;
+/// How far the clock of a recording may be from the truth before the watch is told again, in seconds.
+const DRIFT: i64 = 2;
+
+/// What the user wants on their wrist: everything, until they say otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct Choice {
+    /// Meetings and reports.
+    pub meetings: bool,
+    pub actions: bool,
+    /// The watch may record with its own microphone.
+    pub mic: bool,
+    /// The notification that a report asked for is ready: the system shows it on the wrist too.
+    pub ready: bool,
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        Choice { meetings: true, actions: true, mic: true, ready: true }
+    }
+}
+
+/// What a watch asks to be done.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "do", rename_all = "lowercase")]
+pub(crate) enum Act {
+    /// Of the recording under way, or of the one that was at that time of day.
+    Mark {
+        at: String,
+    },
+    Pause,
+    Resume,
+    Stop,
+    Aside {
+        on: bool,
+    },
+    Tick {
+        action: i64,
+        done: bool,
+        at: String,
+    },
+    /// Record with the phone's microphone: `Coming::key`, or another meeting.
+    Start {
+        #[serde(default)]
+        key: Option<String>,
+    },
+    /// The user no longer wants to start.
+    Forget,
+}
+
+/// The recording of the phone as the wrist shows it.
+#[expect(clippy::cast_possible_truncation, reason = "seconds of a recording")]
+fn live(s: &LiveState, lang: &str, now: i64) -> Option<Value> {
+    let m = s.meeting.as_ref().filter(|_| matches!(s.state.as_str(), "listening" | "paused"))?;
+    let recorded = s.recorded_s.unwrap_or(0.0) as i64;
+    let title = if m.confidential { String::new() } else { meeting_title(m, lang) };
+    Some(json!({
+        "title": title, "secret": m.confidential, "paused": s.state == "paused", "aside": s.aside,
+        "interrupted": s.interrupted.as_ref().map(|i| &i.reason), "recorded": recorded, "since": now - recorded,
+    }))
+}
+
+/// All that a watch is told, but its number.
+pub(crate) fn state(seen: &ForWrist, choice: Choice, s: &LiveState, lang: &str, warn: bool, secret: &[String], now: i64) -> Value {
+    json!({
+        "lang": lang, "mic": choice.mic, "warn": warn, "live": live(s, lang, now),
+        "meetings": seen.meetings, "until": now + khairan_core::outside::DAYS * 24 * 3600, "calendar": seen.calendar,
+        "actions": seen.actions, "open": seen.open, "report": seen.report, "secret": secret,
+    })
+}
+
+/// The little an Apple Watch's face shows while its app is off the screen. It is the only thing left with the system to be handed over
+/// later, so nothing else is ever in it: whether the phone records and since when, and the next meeting. Of what is confidential, not even
+/// that it is there. Empty as soon as there is nothing to show, or when the user takes the meetings off their wrist.
+pub(crate) fn face(state: &Value, now: i64) -> Value {
+    const A_DAY: i64 = 24 * 3600;
+    let Some(meetings) = state["meetings"].as_array() else { return json!({}) };
+    let live = &state["live"];
+    let live = (live["secret"] == false).then(|| json!({ "paused": live["paused"], "recorded": live["recorded"], "since": live["since"] }));
+    let coming = |m: &&Value| {
+        let secret = m["key"].as_str().is_none_or(|k| k.starts_with("secret:"));
+        !secret && m["end"].as_i64() > Some(now) && m["start"].as_i64() < Some(now + A_DAY)
+    };
+    let next = meetings.iter().find(coming).map(|m| json!({ "start": m["start"], "end": m["end"], "title": m["title"] }));
+    if live.is_none() && next.is_none() {
+        return json!({});
+    }
+    json!({ "rev": state["rev"], "live": live, "next": next })
+}
+
+/// Whether a watch that was told `old` has to be told `new`. A clock that runs, and how far the meetings go, say nothing new.
+fn differs(old: &Value, new: &Value) -> bool {
+    let without = |v: &Value| {
+        let mut v = v.clone();
+        v["rev"] = Value::Null;
+        v["until"] = Value::Null;
+        if !v["live"].is_null() && v["live"]["paused"] == false {
+            v["live"]["since"] = Value::Null;
+            v["live"]["recorded"] = Value::Null;
+        }
+        v
+    };
+    let since = |v: &Value| v["live"]["since"].as_i64().unwrap_or(0);
+    let day = |v: &Value| v["until"].as_i64().unwrap_or(0) / (12 * 3600);
+    let runs = new["live"]["paused"] == false && (since(old) - since(new)).abs() > DRIFT;
+    without(old) != without(new) || runs || day(old) != day(new)
+}
+
+/// What the phone's own recording was, and when: a mark comes from a watch long after it was made.
+#[derive(Debug, Default)]
+pub(crate) struct Course(Vec<Moment>);
+
+#[derive(Debug, Clone, PartialEq)]
+struct Moment {
+    /// Milliseconds since 1970.
+    at: i64,
+    meeting: String,
+    recorded: f64,
+    runs: bool,
+    aside: bool,
+}
+
+impl Course {
+    pub(crate) fn follows(&mut self, s: &LiveState, now: i64) {
+        const MOST: usize = 2_000;
+        let runs = s.state == "listening";
+        let new = s.meeting.as_ref().filter(|_| runs || s.state == "paused").map(|m| Moment {
+            at: now,
+            meeting: m.id.clone(),
+            recorded: s.recorded_s.unwrap_or(0.0),
+            runs,
+            aside: s.aside,
+        });
+        let last = self.0.last();
+        let same = |m: &Moment| last.is_some_and(|l| (&l.meeting, l.runs, l.aside) == (&m.meeting, m.runs, m.aside));
+        match new {
+            Some(m) if !same(&m) => self.0.push(m),
+            // It is over: nothing runs any more.
+            None if last.is_some_and(|l| l.runs) => {
+                #[expect(clippy::cast_precision_loss, reason = "milliseconds of a recording")]
+                let over = last.map(|l| Moment { at: now, recorded: l.recorded + (now - l.at) as f64 / 1000.0, runs: false, ..l.clone() });
+                self.0.extend(over);
+            }
+            _ => {}
+        }
+        if self.0.len() > MOST {
+            self.0.drain(..MOST / 2);
+        }
+    }
+
+    /// The meeting recorded at that time, its second, and whether an aside was on.
+    fn at(&self, at: i64) -> Option<(&str, f64, bool)> {
+        let i = self.0.iter().rposition(|m| m.at <= at)?;
+        let m = &self.0[i];
+        #[expect(clippy::cast_precision_loss, reason = "milliseconds of a recording")]
+        let since = if m.runs { (at - m.at) as f64 / 1000.0 } else { 0.0 };
+        Some((&m.meeting, m.recorded + since, m.aside))
+    }
+}
+
+fn file<T: serde::de::DeserializeOwned>(folder: &Path, name: &str) -> Option<T> {
+    serde_json::from_slice(&std::fs::read(folder.join(name)).ok()?).ok()
+}
+
+/// Written whole, or not at all.
+fn write(folder: &Path, name: &str, what: &impl Serialize) -> std::io::Result<()> {
+    let new = folder.join(format!("{name}.new"));
+    std::fs::write(&new, serde_json::to_vec(what)?)?;
+    std::fs::rename(new, folder.join(name))
+}
+
+/// The folder of the watch, in the data of the app.
+pub(crate) fn folder(data: &Path) -> PathBuf {
+    // On Android, beside the one of the widgets: it is written to while the app is closed.
+    data.join(if cfg!(target_os = "android") { "files/wrist" } else { "wrist" })
+}
+
+/// What only the open app can do.
+pub(crate) trait Open {
+    /// Something came: it is taken in, soon.
+    fn came(&self);
+    /// What the wrist shows now.
+    fn state(&self) -> Value;
+    /// Does what the phone's own buttons do. `false`: it could not, or the user has to touch the phone.
+    fn does(&self, act: &Act) -> bool;
+}
+
+#[derive(Deserialize)]
+struct Message {
+    v: u32,
+    ask: String,
+    #[serde(default)]
+    head: Value,
+    #[serde(default)]
+    id: String,
+}
+
+/// Does what is asked, once: a watch that did not hear the answer asks again. With the app closed, only what can wait for it.
+fn does(folder: &Path, id: &str, act: &Act, app: Option<&dyn Open>) -> bool {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut asked: Vec<(String, bool)> = file(folder, ASKED).unwrap_or_default();
+    if let Some((_, done)) = asked.iter().find(|(known, _)| known == id) {
+        return *done;
+    }
+    let done = match (app, act) {
+        (Some(app), act) => app.does(act),
+        (None, Act::Tick { action, done, at }) => crate::widgets::tick(&folder.with_file_name("widgets"), *action, *done, at).is_ok(),
+        (None, _) => false,
+    };
+    asked.push((id.into(), done));
+    let over = asked.len().saturating_sub(REMEMBERED);
+    if let Err(e) = write(folder, ASKED, &&asked[over..]) {
+        tracing::warn!("what a watch asked is not remembered: {e}");
+    }
+    done
+}
+
+fn reply(with: Value) -> Value {
+    let mut all = json!({ "v": VERSION, "app": env!("CARGO_PKG_VERSION") });
+    if let (Some(all), Value::Object(with)) = (all.as_object_mut(), with) {
+        all.extend(with);
+    }
+    all
+}
+
+/// Answers what the watch said. `None`: not understood, the watch keeps what it has.
+pub(crate) fn answer(folder: &Path, text: &[u8], app: Option<&dyn Open>) -> Option<Value> {
+    let message: Message = serde_json::from_slice(text).ok().filter(|m: &Message| m.v == VERSION)?;
+    let inbox = Inbox::new(folder.into());
+    match message.ask.as_str() {
+        "hello" => {
+            let state = match app {
+                Some(app) => app.state(),
+                None => serde_json::from_slice(&std::fs::read(folder.join(STATE)).ok()?).ok()?,
+            };
+            Some(reply(json!({ "state": state })))
+        }
+        "do" => {
+            let act = serde_json::from_slice(text).inspect_err(|e| tracing::warn!("a watch asks for something unknown: {e}")).ok()?;
+            let done = !message.id.is_empty() && does(folder, &message.id, &act, app);
+            Some(reply(json!({ "done": done, "state": app.map(Open::state) })))
+        }
+        "head" => {
+            let told = inbox.head(message.head.to_string().as_bytes()).inspect_err(|e| tracing::warn!("a watch says {e:?}")).ok()?;
+            if let Some(app) = app {
+                app.came();
+            }
+            Some(reply(json!({ "told": told })))
+        }
+        _ => None,
+    }
+}
+
+/// A piece came, in `file`, which is taken away.
+pub(crate) fn piece(folder: &Path, text: &[u8], file: &Path, app: Option<&dyn Open>) -> Option<Value> {
+    let told = Inbox::new(folder.into()).piece(text, file).inspect_err(|e| tracing::warn!("a piece of a watch: {e:?}")).ok()?;
+    if let Some(app) = app {
+        app.came();
+    }
+    Some(reply(json!({ "told": told })))
+}
+
+/// Puts the sound of a recording together, as the core asks.
+pub(crate) fn join(sound: &khairan_core::wrist::Sound, to: &Path) -> anyhow::Result<()> {
+    let stretches: Vec<_> = sound
+        .stretches
+        .iter()
+        .map(|s| khairan_audio_phone::wrist::Stretch { day: s.day.clone(), skip: s.skip, samples: s.samples, pieces: s.pieces.clone() })
+        .collect();
+    khairan_audio_phone::wrist::join(&stretches, &sound.asides, to)
+}
+
+#[cfg(mobile)]
+pub(crate) mod phone {
+    use super::{Act, CHOICE, Choice, Course, Open, STATE, answer, differs, face, file, folder, join, piece, state, write};
+    use khairan_audio_phone::Work;
+    use khairan_core::core::Core;
+    use khairan_core::events::CoreEvent;
+    use khairan_core::i18n::tr;
+    use khairan_core::wrist::{Inbox, OnWatch};
+    use khairan_phone::{FromWrist, Opened, PhoneExt, Watch};
+    use serde::Serialize;
+    use serde_json::{Value, json};
+    use std::path::{Path, PathBuf};
+    use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+    use std::time::Duration;
+    use tauri::{AppHandle, Emitter, Manager, Runtime};
+    use tokio::sync::Notify;
+    use tokio::sync::broadcast::error::RecvError;
+
+    /// Many changes come together.
+    const TOGETHER: Duration = Duration::from_millis(150);
+    /// How often what waited for something else is looked at again: a note, for the text of a meeting to be written.
+    const AGAIN: Duration = Duration::from_secs(20);
+    /// Sent to the page when what waits on the watch changed.
+    const CHANGED: &str = "phone://watch";
+    /// What stands for the notification that asks the user to start on the phone.
+    const START: &str = "wrist";
+
+    pub(crate) struct Wrist {
+        app: AppHandle,
+        core: Core,
+        folder: PathBuf,
+        came: Notify,
+        /// A note may have come, or there is time for it now.
+        said: Notify,
+        changed: Notify,
+        waiting: Mutex<Vec<OnWatch>>,
+        /// Notes on their way, or without their text yet.
+        notes: Mutex<usize>,
+        /// This phone has no room for the rest.
+        full: Mutex<bool>,
+        choice: Mutex<Choice>,
+        course: Mutex<Course>,
+        told: Mutex<Value>,
+    }
+
+    static OPEN: OnceLock<Arc<Wrist>> = OnceLock::new();
+
+    /// The app, if it is open. Android asks when it is not.
+    fn open() -> Option<&'static dyn Open> {
+        OPEN.get().map(|w| w.as_ref() as &dyn Open)
+    }
+
+    fn of<T>(kept: &Mutex<T>) -> MutexGuard<'_, T> {
+        kept.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Called by the native side, on a thread of its own: may take a while.
+    pub(crate) fn said(folder: &Path, text: &[u8], file: Option<&Path>) -> Option<Value> {
+        match file {
+            Some(file) => piece(folder, text, file, open()),
+            None => answer(folder, text, open()),
+        }
+    }
+
+    impl Open for Wrist {
+        fn came(&self) {
+            self.came.notify_one();
+            self.said.notify_one();
+        }
+
+        fn state(&self) -> Value {
+            self.tell();
+            of(&self.told).clone()
+        }
+
+        fn does(&self, act: &Act) -> bool {
+            let done = match act {
+                Act::Mark { at } => self.mark(at),
+                Act::Pause => self.core.pause_meeting(true),
+                Act::Resume => self.core.pause_meeting(false),
+                Act::Stop => tauri::async_runtime::block_on(self.core.stop_meeting()),
+                Act::Aside { on } => {
+                    self.core.set_aside(*on);
+                    Ok(())
+                }
+                Act::Tick { action, done, .. } => self.core.tick_outside(*action, *done).map(|_| ()),
+                Act::Start { key } => return self.start(key.clone()),
+                Act::Forget => {
+                    let _ = tauri::async_runtime::block_on(self.app.phone().take_back(START));
+                    Ok(())
+                }
+            };
+            // The answer says how things stand, and the recorder answers by an event of its own.
+            if matches!(act, Act::Pause | Act::Resume | Act::Aside { .. }) {
+                std::thread::sleep(TOGETHER);
+            }
+            done.inspect_err(|e| tracing::warn!("what a watch asked was not done: {e:#}")).is_ok()
+        }
+    }
+
+    impl Wrist {
+        fn mark(&self, at: &str) -> anyhow::Result<()> {
+            let at = khairan_protocol::parse_rfc3339(at).map(|at| at.timestamp().as_millisecond());
+            let there = at.and_then(|at| of(&self.course).at(at).map(|(meeting, second, aside)| (meeting.to_string(), second, aside)));
+            match there {
+                Some((meeting, second, aside)) => self.core.mark_moment_at(&meeting, second, aside).map(|_| ()),
+                // Before the app was started again: at least the one of now.
+                None => self.core.mark_moment(None).map(|_| ()),
+            }
+        }
+
+        /// On the screen, the page starts as its own button does. Otherwise the system lets no app open the microphone: the user is
+        /// asked to touch the phone.
+        fn start(&self, key: Option<String>) -> bool {
+            if crate::life::awake(&self.app) {
+                crate::outside::phone::opens(&self.app, Opened { open: "start".into(), id: key });
+                return true;
+            }
+            let lang = self.core.settings().lang().to_string();
+            let title = tr(&lang, "Enregistrer avec ce téléphone", "Record with this phone");
+            let body = tr(&lang, "Demandé depuis votre montre. Touchez pour continuer.", "Asked from your watch. Touch to go on.");
+            let told = tauri::async_runtime::block_on(self.app.phone().ask_to_start(&title, &body, START, key.as_deref()));
+            if let Err(e) = told {
+                tracing::warn!("the phone does not ask to start: {e}");
+            }
+            false
+        }
+
+        fn take_in(&self) {
+            let inbox = Inbox::new(self.folder.clone());
+            let waiting = match self.core.take_in_wrist(&inbox, &join) {
+                Ok(waiting) => waiting,
+                Err(e) => return tracing::error!("what a watch sent waits: {e:#}"),
+            };
+            let full = inbox.full();
+            let was = (std::mem::replace(&mut *of(&self.waiting), waiting.clone()), std::mem::replace(&mut *of(&self.full), full));
+            if was != (waiting, full) {
+                let _ = self.app.emit(CHANGED, ());
+            }
+        }
+
+        /// Writes the text of the notes that are here, one after the other. A meeting being recorded or written comes first: two
+        /// models at once would be too much for a phone.
+        async fn write_notes(&self) -> anyhow::Result<()> {
+            let inbox = Inbox::new(self.folder.clone());
+            let (ready, all) = self.core.notes_of_the_watch(&inbox, &join)?;
+            self.count(all);
+            for (i, note) in ready.into_iter().enumerate() {
+                let live = self.core.live_state();
+                if live.meeting.is_some() || live.writing.is_some() {
+                    return Ok(());
+                }
+                let Some(engine) = crate::recording::engine_of(&self.app) else { return Ok(()) };
+                engine.ready().await;
+                let s = self.core.settings();
+                let (tell, mut heard) = tokio::sync::mpsc::unbounded_channel();
+                let work = Work {
+                    to: Some(khairan_audio_phone::seconds(&note.file)),
+                    file: note.file,
+                    from: 0.0,
+                    language: s.live_language(),
+                    vocabulary: s.audio.vocabulary.clone(),
+                    silence_ms: s.audio.silence_ms,
+                };
+                engine.write(work, tell).await?;
+                let mut text = vec![];
+                while let Some(said) = heard.recv().await {
+                    text.push(said.text);
+                }
+                self.core.write_note_of_the_watch(&inbox, &note.id, &text.join(" "))?;
+                self.count(all - i - 1);
+            }
+            Ok(())
+        }
+
+        fn count(&self, notes: usize) {
+            if std::mem::replace(&mut *of(&self.notes), notes) != notes {
+                let _ = self.app.emit(CHANGED, ());
+            }
+        }
+
+        /// Whether there is something new for the watch.
+        fn tell(&self) -> bool {
+            let (now, s, choice) = (jiff::Timestamp::now(), self.core.settings(), *of(&self.choice));
+            let seen = match self.core.for_wrist(now, choice.meetings, choice.actions) {
+                Ok(seen) => seen,
+                Err(e) => {
+                    tracing::warn!("the watch keeps what it shows: {e:#}");
+                    return false;
+                }
+            };
+            let secret = Inbox::new(self.folder.clone()).secrets();
+            let mut told = of(&self.told);
+            let mut new = state(&seen, choice, &self.core.live_state(), s.lang(), s.privacy.consent_reminder, &secret, now.as_second());
+            if !differs(&told, &new) {
+                return false;
+            }
+            new["rev"] = now.as_millisecond().max(told["rev"].as_i64().unwrap_or(0) + 1).into();
+            if let Err(e) = write(&self.folder, STATE, &new) {
+                tracing::warn!("what the watch shows is not kept: {e}");
+            }
+            *told = new;
+            true
+        }
+    }
+
+    /// What the page « Montre » and the lists show.
+    #[derive(Debug, Clone, Default, Serialize)]
+    pub(crate) struct Shown {
+        /// The watch, as the system names it; `None`: none is paired with this phone.
+        watch: Option<Watch>,
+        #[serde(flatten)]
+        choice: Choice,
+        /// The meetings that wait for it.
+        waiting: Vec<OnWatch>,
+        /// The notes that wait for it, or for their text.
+        notes: usize,
+        /// This phone has no room for the rest.
+        full: bool,
+        /// The meetings it recorded lately.
+        recorded: Vec<String>,
+    }
+
+    fn wrist(app: &AppHandle) -> Option<Arc<Wrist>> {
+        app.try_state::<Arc<Wrist>>().map(|w| w.inner().clone())
+    }
+
+    #[tauri::command]
+    pub(crate) async fn watch(app: AppHandle) -> Shown {
+        let Some(wrist) = wrist(&app) else { return Shown::default() };
+        let watch = app.phone().watch().await.unwrap_or_default();
+        // The made-up link has no pair for the system to tell of.
+        #[cfg(feature = "made-up")]
+        let watch = watch.or(Some(Watch { name: None, app: true, near: true }));
+        let (full, recorded) = (*of(&wrist.full), Inbox::new(wrist.folder.clone()).meetings());
+        Shown { watch, choice: *of(&wrist.choice), waiting: of(&wrist.waiting).clone(), notes: *of(&wrist.notes), full, recorded }
+    }
+
+    /// Whether the user wants to be told that a report is ready.
+    pub(crate) fn tells_ready(app: &AppHandle) -> bool {
+        wrist(app).is_none_or(|wrist| of(&wrist.choice).ready)
+    }
+
+    /// What the user wants on their wrist.
+    #[tauri::command]
+    pub(crate) async fn set_watch(app: AppHandle, choice: Choice) -> Result<(), String> {
+        let Some(wrist) = wrist(&app) else { return Ok(()) };
+        write(&wrist.folder, CHOICE, &choice).map_err(|e| e.to_string())?;
+        *of(&wrist.choice) = choice;
+        wrist.changed.notify_one();
+        Ok(())
+    }
+
+    /// The user no longer waits for what is left on the watch.
+    #[tauri::command]
+    pub(crate) async fn without_watch(app: AppHandle, meeting: String) -> Result<(), String> {
+        let Some(wrist) = wrist(&app) else { return Ok(()) };
+        wrist.core.go_without_the_watch(&Inbox::new(wrist.folder.clone()), &meeting).map_err(|e| format!("{e:#}"))?;
+        wrist.came();
+        Ok(())
+    }
+
+    /// Something changed that the core has no event for.
+    pub(crate) fn look_again<R: Runtime>(app: &AppHandle<R>) {
+        if let Some(wrist) = app.try_state::<Arc<Wrist>>() {
+            wrist.changed.notify_one();
+        }
+    }
+
+    /// Before the sync starts: a meeting that waits for its sound does not go to the other devices.
+    pub(crate) fn follow(app: &AppHandle, core: &Core, data: &Path) {
+        let folder = folder(data);
+        if let Err(e) = std::fs::create_dir_all(&folder) {
+            return tracing::error!("no watch with this phone: {e}");
+        }
+        let wrist = Arc::new(Wrist {
+            app: app.clone(),
+            core: core.clone(),
+            came: Notify::new(),
+            said: Notify::new(),
+            changed: Notify::new(),
+            waiting: Mutex::default(),
+            notes: Mutex::default(),
+            full: Mutex::default(),
+            choice: Mutex::new(file(&folder, CHOICE).unwrap_or_default()),
+            course: Mutex::default(),
+            told: Mutex::new(file(&folder, STATE).unwrap_or_else(|| json!({}))),
+            folder: folder.clone(),
+        });
+        wrist.take_in();
+        wrist.tell();
+        app.manage(wrist.clone());
+        let _ = OPEN.set(wrist.clone());
+        #[cfg(feature = "made-up")]
+        super::made_up::listen(folder.clone());
+        let mut events = core.subscribe();
+        let heard = wrist.clone();
+        tauri::async_runtime::spawn(async move {
+            let mut recording = None;
+            loop {
+                match events.recv().await {
+                    Ok(CoreEvent::Live(s)) => {
+                        of(&heard.course).follows(&s, jiff::Timestamp::now().as_millisecond());
+                        // Four a second while it records: only what a wrist shows of it counts.
+                        let now = (s.state, s.aside, s.interrupted.map(|i| i.reason), s.meeting.map(|m| (m.id, m.title, m.confidential)));
+                        if recording.as_ref() == Some(&now) {
+                            continue;
+                        }
+                        recording = Some(now);
+                    }
+                    Ok(CoreEvent::MeetingsChanged) | Err(RecvError::Lagged(_)) => heard.came.notify_one(),
+                    Ok(CoreEvent::Report { .. } | CoreEvent::SettingsChanged(_)) => {}
+                    Ok(_) => continue,
+                    Err(RecvError::Closed) => return,
+                }
+                heard.changed.notify_one();
+                heard.said.notify_one();
+            }
+        });
+        let came = wrist.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                let _ = tokio::time::timeout(AGAIN, came.came.notified()).await;
+                tokio::time::sleep(TOGETHER).await;
+                let now = came.clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || now.take_in()).await;
+                // What became confidential is told.
+                came.changed.notify_one();
+            }
+        });
+        let notes = wrist.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                if let Err(e) = notes.write_notes().await {
+                    tracing::warn!("a note said to the watch waits: {e:#}");
+                }
+                let _ = tokio::time::timeout(AGAIN, notes.said.notified()).await;
+            }
+        });
+        tauri::async_runtime::spawn(async move {
+            let (app, of_watch) = (wrist.app.clone(), folder.clone());
+            let heard = move |s: FromWrist| {
+                let (app, folder) = (app.clone(), of_watch.clone());
+                tauri::async_runtime::spawn(async move {
+                    let answer = tauri::async_runtime::spawn_blocking(move || said(&folder, s.text.as_bytes(), s.file.as_deref())).await;
+                    let answer = answer.ok().flatten().map(|a| a.to_string());
+                    if let Err(e) = app.phone().answer_wrist(s.which, answer.as_deref()).await {
+                        tracing::warn!("a watch waits for its answer: {e}");
+                    }
+                });
+            };
+            if let Err(e) = wrist.app.phone().watch_wrist(&folder, heard).await {
+                tracing::error!("no watch speaks to this phone: {e}");
+            }
+            loop {
+                let now = wrist.clone();
+                if tauri::async_runtime::spawn_blocking(move || now.tell()).await.unwrap_or(false) {
+                    let told = of(&wrist.told).clone();
+                    let face = face(&told, jiff::Timestamp::now().as_second());
+                    if let Err(e) = wrist.app.phone().tell_wrist(&told.to_string(), &face.to_string()).await {
+                        tracing::warn!("the watch is told later: {e}");
+                    }
+                }
+                wrist.changed.notified().await;
+                tokio::time::sleep(TOGETHER).await;
+            }
+        });
+    }
+}
+
+/// Called by `Wrist.kt`, also when the app is closed.
+#[cfg(target_os = "android")]
+mod native {
+    use jni::JNIEnv;
+    use jni::objects::{JClass, JString};
+    use jni::sys::jstring;
+    use std::path::PathBuf;
+
+    #[expect(unsafe_code, reason = "the name Android looks for")]
+    // SAFETY: no other function of the library has the name of this Kotlin function.
+    #[unsafe(no_mangle)]
+    extern "system" fn Java_app_khairan_phone_Wrist_said(
+        mut env: JNIEnv<'_>,
+        _: JClass<'_>,
+        folder: JString<'_>,
+        text: JString<'_>,
+        file: JString<'_>,
+    ) -> jstring {
+        let mut read = |s: &JString<'_>| env.get_string(s).map(String::from).ok();
+        let (folder, text) = (read(&folder), read(&text));
+        let file = if file.is_null() { None } else { read(&file).map(PathBuf::from) };
+        let said = folder.zip(text).and_then(|(folder, text)| super::phone::said(&PathBuf::from(folder), text.as_bytes(), file.as_deref()));
+        said.and_then(|said| env.new_string(said.to_string()).ok()).map_or(std::ptr::null_mut(), JString::into_raw)
+    }
+}
+
+/// The link of the simulators and emulators, which cannot be paired without an account: the same words, over a socket of this
+/// phone only. Each message: the length of its text and of its file, on four bytes each, then both. The answer: the length of its
+/// text, then it; no length, not understood.
+#[cfg(all(feature = "made-up", any(mobile, test)))]
+#[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
+mod made_up {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+    use std::path::Path;
+
+    fn length(link: &mut TcpStream) -> std::io::Result<u64> {
+        let mut bytes = [0; 4];
+        link.read_exact(&mut bytes)?;
+        Ok(u32::from_be_bytes(bytes).into())
+    }
+
+    pub(super) fn serve(
+        link: &mut TcpStream,
+        folder: &Path,
+        said: impl Fn(&Path, &[u8], Option<&Path>) -> Option<serde_json::Value>,
+    ) -> std::io::Result<()> {
+        loop {
+            let (text, file) = (length(link)?, length(link)?);
+            let mut words = vec![];
+            link.take(text).read_to_end(&mut words)?;
+            let came = folder.join(format!("came-{:?}", std::thread::current().id()));
+            if file > 0 {
+                let mut sound = link.take(file);
+                // A disk that is full: the rest is read all the same.
+                if std::io::copy(&mut sound, &mut std::fs::File::create(&came)?).is_err() {
+                    std::io::copy(&mut sound, &mut std::io::sink())?;
+                }
+            }
+            let answer = said(folder, &words, (file > 0).then_some(came.as_path())).map(|a| a.to_string()).unwrap_or_default();
+            link.write_all(&u32::try_from(answer.len()).unwrap_or(0).to_be_bytes())?;
+            link.write_all(answer.as_bytes())?;
+        }
+    }
+
+    #[cfg(mobile)]
+    pub(super) fn listen(folder: std::path::PathBuf) {
+        const PORT: u16 = 47_815;
+        let Ok(listener) = std::net::TcpListener::bind(("127.0.0.1", PORT)) else { return tracing::error!("no made-up watch") };
+        std::thread::spawn(move || {
+            for mut link in listener.incoming().flatten() {
+                let folder = folder.clone();
+                std::thread::spawn(move || serve(&mut link, &folder, super::phone::said));
+            }
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use khairan_core::model::MeetingFilter;
+    use sha2::{Digest, Sha256};
+    use std::cell::{Cell, RefCell};
+
+    /// Ten seconds of a made-up sound, as a watch writes it.
+    const CHIRP: &[u8] = include_bytes!("../../../fixtures/wrist/chirp.aac");
+    const ID: &str = "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5";
+
+    #[derive(Default)]
+    struct Told(Cell<u32>, RefCell<Vec<Act>>);
+
+    impl Open for Told {
+        fn came(&self) {
+            self.0.set(self.0.get() + 1);
+        }
+
+        fn state(&self) -> Value {
+            json!({ "lang": "fr" })
+        }
+
+        fn does(&self, act: &Act) -> bool {
+            self.1.borrow_mut().push(act.clone());
+            *act != Act::Stop
+        }
+    }
+
+    fn ask(folder: &Path, what: &Value, app: Option<&dyn Open>) -> Option<Value> {
+        answer(folder, what.to_string().as_bytes(), app)
+    }
+
+    fn head(rev: u64, over: bool) -> Value {
+        json!({ "v": 1, "ask": "head", "head": {
+            "v": 1, "id": ID, "kind": "meeting", "rev": rev, "seconds": 10, "pieces": 3, "over": over, "why": "user", "marks": [4.0],
+            "stretches": [{ "day": "2026-12-25T14:05:00+01:00", "piece": 0, "skip": 2112, "samples": 160_000 }],
+        }})
+    }
+
+    fn send(folder: &Path, n: usize, sound: &[u8], app: Option<&dyn Open>) -> Option<Value> {
+        let file = folder.join("came");
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(&file, sound).unwrap();
+        let sum: String = Sha256::digest(sound).iter().map(|b| format!("{b:02x}")).collect();
+        piece(folder, json!({ "v": 1, "id": ID, "n": n, "bytes": sound.len(), "sum": sum }).to_string().as_bytes(), &file, app)
+    }
+
+    #[test]
+    fn a_sound_in_three_pieces_one_of_them_lost_becomes_a_meeting_of_the_phone() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = folder(dir.path());
+        let ends = khairan_audio_common::adts::ends(CHIRP);
+        let pieces = [&CHIRP[..ends[49]], &CHIRP[ends[49]..ends[99]], &CHIRP[ends[99]..]];
+        let app = Told::default();
+        let told = ask(&folder, &head(1, true), Some(&app)).unwrap();
+        assert_eq!((&told["told"]["have"], &told["told"]["all"], &told["v"]), (&json!([]), &json!(false), &json!(1)));
+        // The app is closed for the second one, and the third is lost.
+        send(&folder, 0, pieces[0], Some(&app)).unwrap();
+        send(&folder, 2, pieces[2], None).unwrap();
+        assert_eq!(ask(&folder, &head(1, true), None).unwrap()["told"]["have"], json!([0, 2]));
+        assert_eq!(send(&folder, 1, pieces[1], Some(&app)).unwrap()["told"]["all"], true);
+        assert_eq!(app.0.get(), 3);
+
+        let core = crate::testing::phone();
+        assert_eq!(core.take_in_wrist(&Inbox::new(folder), &join).unwrap(), []);
+        let m = core.db().list_meetings(&MeetingFilter::default()).unwrap().remove(0).meeting;
+        assert_eq!((m.started_at.as_str(), m.ended_at.as_deref()), ("2026-12-25T14:05:00+01:00", Some("2026-12-25T14:05:10+01:00")));
+        assert_eq!(khairan_audio_phone::seconds(&crate::testing::folder().join("work").join(&m.id).join("me.wav")), 10.0);
+        assert_eq!(core.db().notes(&m.id).unwrap()[0].at_s, Some(4.0));
+    }
+
+    #[test]
+    fn a_watch_that_says_hello_is_told_what_it_may_show_even_when_the_app_is_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        let hello = json!({ "v": 1, "ask": "hello", "app": "9.0.0", "more": 1 });
+        assert_eq!(ask(dir.path(), &hello, Some(&Told::default())).unwrap()["state"]["lang"], "fr");
+        assert_eq!(ask(dir.path(), &hello, None), None, "the app was never opened");
+        std::fs::write(dir.path().join(STATE), r#"{"lang":"en"}"#).unwrap();
+        assert_eq!(ask(dir.path(), &hello, None).unwrap()["state"]["lang"], "en");
+    }
+
+    #[test]
+    fn what_a_later_watch_says_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        for unknown in [json!({ "v": 2, "ask": "hello" }), json!({ "v": 1, "ask": "sing" }), json!({ "v": 1, "ask": "head" }), json!([])] {
+            assert_eq!(ask(dir.path(), &unknown, Some(&Told::default())), None);
+        }
+    }
+
+    fn wants(id: &str, what: &str, with: &Value) -> Value {
+        let mut ask = json!({ "v": 1, "ask": "do", "id": id, "do": what });
+        ask.as_object_mut().unwrap().extend(with.as_object().unwrap().clone());
+        ask
+    }
+
+    #[test]
+    fn what_a_watch_asks_twice_is_done_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = Told::default();
+        let mark = wants("a", "mark", &json!({ "at": "2026-12-25T14:05:00+01:00" }));
+        for _ in 0..2 {
+            let said = ask(dir.path(), &mark, Some(&app)).unwrap();
+            assert_eq!((&said["done"], &said["state"]["lang"]), (&json!(true), &json!("fr")));
+        }
+        for _ in 0..2 {
+            assert_eq!(ask(dir.path(), &wants("b", "stop", &json!({})), Some(&app)).unwrap()["done"], false);
+        }
+        assert_eq!(*app.1.borrow(), [Act::Mark { at: "2026-12-25T14:05:00+01:00".into() }, Act::Stop]);
+        ask(dir.path(), &wants("c", "start", &json!({ "key": "meeting:cygne" })), Some(&app)).unwrap();
+        ask(dir.path(), &wants("d", "start", &json!({ "key": null })), Some(&app)).unwrap();
+        assert_eq!(app.1.borrow()[2..], [Act::Start { key: Some("meeting:cygne".into()) }, Act::Start { key: None }]);
+        // Of a later watch, or without what tells it from another.
+        assert_eq!(ask(dir.path(), &wants("e", "sing", &json!({})), Some(&app)), None);
+        assert_eq!(ask(dir.path(), &wants("", "pause", &json!({})), Some(&app)).unwrap()["done"], false);
+        assert_eq!(app.1.borrow().len(), 4);
+    }
+
+    #[test]
+    fn a_tick_waits_for_the_app_to_be_opened_and_nothing_else_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("wrist");
+        std::fs::create_dir_all(&folder).unwrap();
+        let tick = wants("a", "tick", &json!({ "action": 4, "done": true, "at": "2026-12-25T14:05:00+01:00" }));
+        assert_eq!(ask(&folder, &tick, None).unwrap()["done"], true);
+        assert_eq!(ask(&folder, &wants("b", "stop", &json!({})), None).unwrap()["done"], false);
+        let mut taken = vec![];
+        crate::widgets::take_in(&dir.path().join("widgets"), |tick| {
+            taken.push((tick.id, tick.done, tick.at));
+            true
+        });
+        assert_eq!(taken, [(4, true, 1_798_203_900)]);
+    }
+
+    fn recording(state: &str, recorded: f64, confidential: bool) -> LiveState {
+        let meeting = serde_json::from_value(json!({
+            "id": "2026-12-25-1400-hublot", "title": "Point Hublot", "started_at": "2026-12-25T14:00:00+01:00", "status": "live", "confidential": confidential,
+        }));
+        LiveState { state: state.into(), meeting: Some(meeting.unwrap()), recorded_s: Some(recorded), ..LiveState::default() }
+    }
+
+    fn shown(s: &LiveState, now: i64) -> Value {
+        let seen = crate::testing::phone().for_wrist(jiff::Timestamp::from_second(now).unwrap(), true, true).unwrap();
+        state(&seen, Choice::default(), s, "fr", true, &[], now)
+    }
+
+    #[test]
+    fn a_watch_is_told_again_only_when_what_it_shows_changes() {
+        let now = 1_798_203_900;
+        let first = shown(&recording("listening", 60.2, false), now);
+        assert_eq!((&first["live"]["title"], &first["live"]["since"]), (&json!("Point Hublot"), &json!(now - 60)));
+        assert!(differs(&json!({}), &first));
+        assert!(!differs(&first, &shown(&recording("listening", 90.9, false), now + 30)), "its clock runs");
+        assert!(differs(&first, &shown(&recording("listening", 62.0, false), now + 30)), "it does not");
+        assert!(differs(&first, &shown(&recording("paused", 90.0, false), now + 30)));
+        assert!(differs(&first, &shown(&LiveState::default(), now)));
+        assert!(differs(&first, &shown(&recording("listening", 60.2, false), now + 24 * 3600)), "the days go by");
+        let secret = shown(&recording("listening", 60.2, true), now);
+        assert!(differs(&first, &secret) && !secret.to_string().contains("ublot"), "{secret}");
+        assert_eq!(secret["live"]["secret"], true);
+    }
+
+    #[test]
+    fn what_the_system_keeps_for_a_watch_is_only_what_its_face_shows() {
+        let now = 1_798_203_900;
+        let meeting = |key: &str, title: &str, start: i64| json!({ "key": key, "start": now + start, "end": now + start + 1800, "title": title, "place": "Salle Pléiade", "call": null });
+        let mut state = shown(&recording("listening", 60.2, false), now);
+        state["rev"] = json!(7);
+        state["actions"] = json!([{ "id": 1, "text": "Prévenir le support", "due": null }]);
+        state["meetings"] = json!([
+            meeting("a", "Finie", -3600),
+            meeting("secret:b", "Réunion confidentielle", 600),
+            meeting("c", "Atelier Brindille", 3600)
+        ]);
+        assert_eq!(
+            face(&state, now),
+            json!({ "rev": 7, "live": { "paused": false, "recorded": 60, "since": now - 60 },
+                "next": { "start": now + 3600, "end": now + 5400, "title": "Atelier Brindille" } })
+        );
+        // It became confidential: nothing says that there is one.
+        let next = face(&state, now)["next"].clone();
+        state["live"]["secret"] = json!(true);
+        assert_eq!(face(&state, now), json!({ "rev": 7, "live": null, "next": next }));
+        state["meetings"] = json!([meeting("secret:b", "Réunion confidentielle", 600), meeting("d", "Demain", 25 * 3600)]);
+        assert_eq!(face(&state, now), json!({}));
+        // It ended, and nothing else comes.
+        let over = shown(&LiveState::default(), now);
+        assert_eq!(face(&over, now), json!({}));
+        // The user took the meetings off their wrist, even in the middle of one.
+        let mut off = shown(&recording("listening", 60.2, false), now);
+        off["meetings"] = Value::Null;
+        assert_eq!(face(&off, now), json!({}));
+    }
+
+    #[test]
+    fn a_mark_that_comes_late_is_where_it_was_made() {
+        let mut course = Course::default();
+        assert_eq!(course.at(5_000), None);
+        for (at, s) in [
+            (10_000, recording("listening", 0.0, false)),
+            (11_000, recording("listening", 1.0, false)),
+            (70_000, recording("paused", 60.0, false)),
+            (100_000, recording("listening", 60.0, false)),
+            (110_000, LiveState { aside: true, ..recording("listening", 70.0, false) }),
+            (130_000, LiveState::default()),
+            (131_000, LiveState::default()),
+        ] {
+            course.follows(&s, at);
+        }
+        let at = |t: i64| course.at(t).map(|(_, second, aside)| (second, aside));
+        assert_eq!(at(9_000), None);
+        assert_eq!(
+            [40_000, 80_000, 105_000, 112_000, 200_000].map(at),
+            [Some((30.0, false)), Some((60.0, false)), Some((65.0, false)), Some((72.0, true)), Some((90.0, true))]
+        );
+        assert_eq!(course.0.len(), 5);
+    }
+
+    #[test]
+    fn the_user_has_everything_on_the_wrist_until_they_say_otherwise() {
+        let choice: Choice = serde_json::from_str(r#"{"mic":false}"#).unwrap();
+        assert_eq!(choice, Choice { mic: false, ..Choice::default() });
+        let all = Choice::default();
+        assert!(all.mic && all.meetings && all.actions && all.ready);
+    }
+}

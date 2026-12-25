@@ -88,28 +88,34 @@ impl Session {
     /// sentence, with its recordings finalized, then queues its end-of-meeting processing.
     async fn close_stale_meeting(&self) -> Result<()> {
         let Some(m) = self.inner.db.live_meeting()? else { return Ok(()) };
-        if let Some(dir) = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id).filter(|d| d.is_dir())
+        let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id).filter(|d| d.is_dir());
+        // Before the repair, which writes in the file: the recorder inside the app may be far ahead of the text.
+        let heard = dir.as_deref().filter(|_| self.records_itself()).and_then(recording::last_written);
+        if let Some(dir) = dir
             && let Err(e) = tokio::task::spawn_blocking(move || recording::repair_interrupted_recordings(&dir)).await
         {
             tracing::warn!("recordings of meeting {} not repaired: {e}", m.id);
         }
-        let last_ts = self.inner.db.last_segment_ts(&m.id)?;
+        let last_ts = if heard.is_some() { heard } else { self.inner.db.last_segment_ts(&m.id)? };
         let ended_at = stale_meeting_end(&m.started_at, last_ts.as_deref(), self.inner.db.max_segment_end_s(&m.id)?);
         self.inner.db.end_meeting(&m.id, &ended_at)?;
         tracing::info!("meeting {} left live closed at {ended_at}", m.id);
-        if let Err(e) = self.after_end(&m, false) {
+        if let Err(e) = self.after_end(&m, false, false) {
             tracing::warn!("meeting {} closed at {ended_at}, but its processing was not queued: {e:#}", m.id);
         }
         Ok(())
     }
 
     pub(super) async fn start_sidecar(&mut self) {
-        let Some(spec) = self.inner.sidecar_spec.clone() else {
+        let (recorder, spec) = (self.inner.recorder.clone(), self.inner.sidecar_spec.clone());
+        if recorder.is_none() && spec.is_none() {
             self.inner.set_live_state(|s| s.sidecar = "missing".into());
             return;
-        };
+        }
         self.inner.set_live_state(|s| s.sidecar = "starting".into());
-        match SidecarProcess::spawn(&spec.program, &spec.args) {
+        let spec = spec.unwrap_or(SidecarSpec { program: String::new(), args: vec![] });
+        let started = recorder.map_or_else(|| SidecarProcess::spawn(&spec.program, &spec.args), |r| Ok(SidecarProcess::inside(&r)));
+        match started {
             Ok((p, rx)) => {
                 self.sidecar = Some(p);
                 self.events = Some(rx);
@@ -163,6 +169,8 @@ impl Session {
         if self.sidecar.is_none() {
             return Ok(());
         }
+        // Whatever text was being written stops at `start`: it is asked for again after this meeting.
+        self.no_more_rest(None);
         let s = self.inner.settings();
         let Some(m) = &self.meeting else { return Ok(()) };
         let mut vocab = vec![s.voice.wake_word.clone()];
@@ -170,12 +178,16 @@ impl Session {
         let dir = crate::paths::cache_dir().join(&m.id);
         let (resume_dir, last_end) = (dir.clone(), self.t_max);
         let lang = self.inner.lang();
-        self.t_offset = tokio::task::spawn_blocking(move || {
+        let recorded = tokio::task::spawn_blocking(move || {
             crate::paths::create_private_dir(&resume_dir)?;
             recording::prepare_resume(&resume_dir, last_end, lang)
         })
         .await
         .with_context(|| self.inner.tr("préparation de l'enregistrement", "prepare recording task"))??;
+        // The recorder inside the app tells every time in seconds of the recording, and writes the text from the disk:
+        // what was not written yet when the capture stopped is.
+        let text_from = self.records_itself().then_some(self.t_max.max(recording::recorded_from(&dir)));
+        self.t_offset = if text_from.is_some() { 0.0 } else { recorded };
         self.accepting_segments = false;
         // Son capté : celui de l'app de l'appel ; sans appel connu, toutes les apps surveillées ;
         // en présentiel, aucune app (micro seul).
@@ -190,6 +202,7 @@ impl Session {
             input_device: s.audio.input_device.clone(),
             room,
             language: crate::report::meeting_language(&self.inner, m)?.unwrap_or_else(|| s.live_language()),
+            text_from,
         });
         Ok(())
     }
@@ -277,19 +290,13 @@ impl Session {
         let call_title = self.current_call().and_then(|c| c.1.clone()).or_else(|| title.clone());
         // Réunion prévue à cette heure-ci : on la reprend (contexte, documents, participants).
         // Not when the user typed another title: that is another meeting (#234).
-        let due = self.inner.db.due_planned_meeting(&now, crate::planning::DUE_BEFORE, crate::planning::DUE_AFTER)?;
+        let due = if self.records_itself() {
+            None
+        } else {
+            self.inner.db.due_planned_meeting(&now, crate::planning::DUE_BEFORE, crate::planning::DUE_AFTER)?
+        };
         if let Some(p) = due.filter(|p| source != "user" || title.as_deref().is_none_or(|t| same_meeting_title(t, p.title.as_deref()))) {
-            let started = khairan_protocol::iso8601(&now);
-            // A planned meeting of a confidential project (or moved into one) is confidential, and so
-            // are the one the user asked to keep so before it started and an excluded meeting
-            // (Settings → Privacy).
-            let confidential = self.next_confidential || self.title_excluded(p.title.as_deref());
-            let withdrawn = self.inner.db.activate_planned(&p.id, &started, call_app.as_deref(), project_id, confidential)?;
-            self.inner.settle(&withdrawn);
-            let m = self.inner.db.get_meeting(&p.id)?.context("réunion prévue introuvable")?;
-            // The id, not the title: khairan.log ends up in bug reports.
-            tracing::info!("planned meeting {} resumed", m.id);
-            return self.begin_created(m, call_title).await;
+            return self.take_up(&p, &now, call_app, project_id, call_title).await;
         }
         let id = self.inner.db.new_meeting_id(&now, title.as_deref())?;
         let m = Meeting {
@@ -312,6 +319,40 @@ impl Session {
         // Read again: a confidential project makes it confidential.
         let m = self.inner.db.get_meeting(&m.id)?.context("réunion introuvable")?;
         self.begin_created(m, call_title).await
+    }
+
+    /// The planned meeting `p` becomes the one listened to.
+    async fn take_up(
+        &mut self,
+        p: &Meeting,
+        now: &jiff::ZonedDateTime,
+        call_app: Option<String>,
+        project_id: Option<i64>,
+        call_title: Option<String>,
+    ) -> Result<Meeting> {
+        let started = khairan_protocol::iso8601(now);
+        // A planned meeting of a confidential project (or moved into one) is confidential, and so
+        // are the one the user asked to keep so before it started and an excluded meeting
+        // (Settings → Privacy).
+        let confidential = self.next_confidential || self.title_excluded(p.title.as_deref());
+        let withdrawn = self.inner.db.activate_planned(&p.id, &started, call_app.as_deref(), project_id, confidential)?;
+        self.inner.settle(&withdrawn);
+        let m = self.inner.db.get_meeting(&p.id)?.context("réunion prévue introuvable")?;
+        // The id, not the title: khairan.log ends up in bug reports.
+        tracing::info!("planned meeting {} resumed", m.id);
+        self.begin_created(m, call_title).await
+    }
+
+    /// Records the planned meeting `id` (recorder inside the app).
+    pub(super) async fn start_planned(&mut self, id: &str) -> Result<Meeting> {
+        if self.meeting.is_some() {
+            bail!("une écoute est déjà en cours");
+        }
+        let p = self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
+        if p.status != "planned" {
+            bail!("cette réunion n'est pas une réunion prévue");
+        }
+        self.take_up(&p, &jiff::ZonedDateTime::now(), Some(crate::model::ROOM.to_string()), None, None).await
     }
 
     /// Starts a meeting created as the user asked. "Confidential", ticked before listening, is only
@@ -476,7 +517,8 @@ impl Session {
     /// has ended, the interface is asked to show the window offering context and the summary. A
     /// quit, a shutdown or a recovery ends the meeting with [`Session::end_meeting`] instead.
     pub(super) async fn stop_by_user(&mut self) -> Result<()> {
-        self.user_stop = self.meeting.is_some();
+        // Without room left on a phone, the meeting ends the same way, but not by the user's hand.
+        self.user_stop = self.meeting.is_some() && !self.no_space;
         self.end_meeting().await
     }
 
@@ -526,6 +568,9 @@ impl Session {
         self.clear_capture_failure();
         let Some(m) = self.meeting.take() else { return Ok(()) };
         self.inner.live_dictated_memos.lock().unwrap_or_else(|e| e.into_inner()).remove(&m.id);
+        if self.records_itself() {
+            self.complete_recording(&m.id).await;
+        }
         let ended = self.inner.db.end_meeting(&m.id, &now_iso());
         // Published even if the write failed: the session no longer holds the meeting, and a
         // state left `processing` would keep the UI's start button disabled.
@@ -535,6 +580,9 @@ impl Session {
             st.aside = false;
             st.call_ended = false;
             st.keep_audio = false;
+            st.recorded_s = None;
+            st.interrupted = None;
+            st.space_left_s = None;
             st.levels = Levels { me: -90.0, them: -90.0 };
         });
         self.call_end_notice = None;
@@ -548,7 +596,8 @@ impl Session {
             self.inner.set_live_state(|s| s.mic_muted = false);
         }
         let by_user = std::mem::take(&mut self.user_stop);
-        self.after_end(&m, by_user)?;
+        let no_space = std::mem::take(&mut self.no_space);
+        self.after_end(&m, by_user, no_space)?;
         Ok(())
     }
 
@@ -586,7 +635,10 @@ impl Session {
 
     /// After the end: diarization, then the summary when it is written automatically (never for a
     /// confidential meeting without the local AI). `by_user`: see [`Session::stop_by_user`].
-    pub(super) fn after_end(&self, m: &Meeting, by_user: bool) -> Result<()> {
+    pub(super) fn after_end(&self, m: &Meeting, by_user: bool, no_space: bool) -> Result<()> {
+        if self.records_itself() {
+            return self.after_recorded(m, by_user, no_space);
+        }
         // The one meeting that may be resumed, until another starts.
         self.inner.db.set_runtime(crate::core::RESUMABLE, &m.id)?;
         let fresh = self.inner.db.get_meeting(&m.id)?.unwrap_or_else(|| m.clone());
@@ -645,7 +697,7 @@ impl Session {
         Ok(())
     }
 
-    fn release_audio(&self, meeting_id: &str) {
+    pub(super) fn release_audio(&self, meeting_id: &str) {
         if let Err(e) = crate::maintenance::release_audio_if_done(&self.inner, meeting_id) {
             tracing::warn!("cannot tell whether the audio of meeting {meeting_id} may be deleted: {e:#}");
         }
@@ -718,7 +770,7 @@ pub(super) fn stale_meeting_end(started_at: &str, last_segment_ts: Option<&str>,
 
 /// Title of a meeting started without one and without a call window title, in the interface
 /// language: « Réunion du 30/11 à 14:05 », "Meeting on Nov 30 at 14:05".
-pub(super) fn inferred_title(now: &jiff::ZonedDateTime, lang: &str) -> String {
+pub(crate) fn inferred_title(now: &jiff::ZonedDateTime, lang: &str) -> String {
     crate::i18n::tr(
         lang,
         &format!("Réunion du {}", now.strftime("%d/%m à %H:%M")),

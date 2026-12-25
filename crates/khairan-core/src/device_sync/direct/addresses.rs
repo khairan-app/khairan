@@ -77,7 +77,7 @@ pub(super) fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Address>, D::
 
 /// The addresses of this computer another device of the user can reach it at: those of its local
 /// networks first, then Tailscale's, then its name. Never those that lead nowhere from another device:
-/// loopback, link-local, containers and virtual machines, another VPN.
+/// loopback, link-local, containers and virtual machines, another VPN, the mobile network of a phone.
 pub(crate) fn local_addresses() -> Vec<Address> {
     let interfaces = if_addrs::get_if_addrs().unwrap_or_else(|e| {
         tracing::warn!("the network addresses of this computer cannot be read: {e}");
@@ -96,7 +96,7 @@ pub(crate) fn local_addresses() -> Vec<Address> {
             name: i.name,
         })
         .collect();
-    let mut out = reachable(&interfaces);
+    let mut out = reachable(&interfaces, cfg!(target_os = "ios"));
     out.extend(local_name().map(|value| Address { kind: AddressKind::Name, value }));
     out
 }
@@ -113,7 +113,8 @@ struct Interface {
     tunnel: bool,
 }
 
-fn reachable(interfaces: &[Interface]) -> Vec<Address> {
+/// `iphone`: these are the interfaces of an iPhone.
+fn reachable(interfaces: &[Interface], iphone: bool) -> Vec<Address> {
     let kind = |i: &Interface| {
         let IpAddr::V4(ip) = i.ip else { return None };
         if is_tailscales(i.ip) {
@@ -123,7 +124,7 @@ fn reachable(interfaces: &[Interface]) -> Vec<Address> {
             return is.then_some(AddressKind::Tailscale);
         }
         // Nobody else is in a network of one or two addresses: a tunnel.
-        let network = ip.is_private() && !i.tunnel && i.prefix < 31 && !is_virtual(&i.name);
+        let network = ip.is_private() && !i.tunnel && i.prefix < 31 && !is_virtual(&i.name, iphone);
         network.then_some(AddressKind::Wifi)
     };
     let mut out: Vec<Address> = Vec::new();
@@ -180,13 +181,18 @@ const VIRTUAL: &[&str] = &[
     "zerotier",
 ];
 
-fn is_virtual(name: &str) -> bool {
+/// How the interfaces of a phone's mobile network start: iOS, then the makers of the chips of Android phones. Carriers
+/// give private addresses too, and nobody reaches a phone there.
+const MOBILE: &[&str] = &["pdp_ip", "rmnet", "r_rmnet", "v4-rmnet", "ccmni", "seth_", "sipa_", "clat"];
+
+fn is_virtual(name: &str, iphone: bool) -> bool {
     let name = name.to_lowercase();
     // A network of Docker's: `br-` and the 12 digits of its id.
     let docker = name.strip_prefix("br-").is_some_and(|id| id.len() == 12 && id.bytes().all(|b| b.is_ascii_hexdigit()));
-    // macOS numbers from 100 the bridges it makes for virtual machines and for a shared connection.
-    let macos = name.strip_prefix("bridge").and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n >= 100);
-    docker || macos || name.contains("vpn") || VIRTUAL.iter().any(|start| name.starts_with(start))
+    // macOS numbers from 100 the bridges it makes for virtual machines and for a shared connection. On an iPhone,
+    // which runs no virtual machine, such a bridge is where the computer it lends its connection to finds it.
+    let macos = !iphone && name.strip_prefix("bridge").and_then(|n| n.parse::<u32>().ok()).is_some_and(|n| n >= 100);
+    docker || macos || name.contains("vpn") || VIRTUAL.iter().chain(MOBILE).any(|start| name.starts_with(start))
 }
 
 /// End of the names of the local network (mDNS).
@@ -269,7 +275,7 @@ mod tests {
     }
 
     fn found(interfaces: &[Interface]) -> Vec<(AddressKind, String)> {
-        reachable(interfaces).into_iter().map(|a| (a.kind, a.value)).collect()
+        reachable(interfaces, false).into_iter().map(|a| (a.kind, a.value)).collect()
     }
 
     fn wifi(ip: &str) -> (AddressKind, String) {
@@ -357,6 +363,39 @@ mod tests {
             up("Bureau distant", "10.2.0.2/32", false),
         ];
         assert_eq!(found(&windows), [wifi("192.168.1.50"), wifi("10.0.5.6"), tailscale("100.77.1.2")]);
+    }
+
+    #[test]
+    fn a_phone_gives_its_wifi_and_tailscale_and_never_its_mobile_network() {
+        let iphone = [
+            up("lo0", "127.0.0.1/8", false),
+            up("pdp_ip0", "10.45.12.7/32", true),
+            up("pdp_ip1", "10.60.1.2/8", false),
+            up("en0", "192.168.10.31/24", false),
+            up("ipsec1", "10.9.0.6/32", true),
+            up("utun3", "100.88.7.6/32", true),
+            up("utun3", "fd7a:115c:a1e0::6/128", true),
+            // The computer it lends its connection to is in this network.
+            up("bridge100", "172.20.10.1/28", false),
+        ];
+        let given: Vec<String> = reachable(&iphone, true).into_iter().map(|a| a.value).collect();
+        assert_eq!(given, ["192.168.10.31", "172.20.10.1", "100.88.7.6"]);
+
+        let android = [
+            up("lo", "127.0.0.1/8", false),
+            up("rmnet_data0", "10.170.3.4/29", false),
+            up("rmnet_ipa0", "10.171.3.4/30", false),
+            up("v4-rmnet_data2", "192.0.0.4/32", false),
+            up("ccmni1", "10.33.1.9/8", false),
+            up("sipa_eth0", "10.34.1.9/24", false),
+            up("wlan0", "192.168.1.60/24", false),
+            // It lends its connection, by Wi-Fi and by a cable.
+            up("ap0", "192.168.187.1/24", false),
+            up("rndis0", "192.168.42.129/24", false),
+            up("tun0", "100.88.7.7/32", true),
+            up("tun0", "fd7a:115c:a1e0::7/128", true),
+        ];
+        assert_eq!(found(&android), [wifi("192.168.1.60"), wifi("192.168.187.1"), wifi("192.168.42.129"), tailscale("100.88.7.7")]);
     }
 
     #[test]

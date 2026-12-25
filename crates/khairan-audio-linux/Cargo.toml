@@ -23,7 +23,7 @@ libc = "0.2"
 # ce crate y compile en binaire vide pour que `cargo test --workspace` reste vert).
 # The system-independent code lives in `khairan-audio-common`, whose tests run on every system.
 [target.'cfg(target_os = "linux")'.dependencies]
-khairan-audio-common = { workspace = true, features = ["speech"] }
+khairan-audio-common = { workspace = true, features = ["download"] }
 khairan-protocol = { workspace = true }
 jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 anyhow = { workspace = true }
@@ -35,7 +35,7 @@ ureq = { version = "2.12", default-features = false, features = ["tls", "native-
 rusqlite = { workspace = true }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-khairan-audio-common = { workspace = true, features = ["speech", "test-support"] }
+khairan-audio-common = { workspace = true, features = ["download", "test-support"] }
 
 [dev-dependencies]
 serde_json = { workspace = true }

@@ -33,6 +33,10 @@ pub enum SidecarCommand {
         /// Spoken language hint for the live recognizer (ISO code, e.g. `fr`, `en`).
         #[serde(default, skip_serializing_if = "String::is_empty")]
         language: String,
+        /// Recorder inside the app (a phone): the second of the recording its text stands at. The
+        /// recorder writes the text of the file from there, and tells every time in seconds of the file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text_from: Option<f64>,
     },
     /// Changes the microphone (during the capture or for the next `start`).
     SetInput {
@@ -89,6 +93,18 @@ pub enum SidecarCommand {
         /// (in-person meeting).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<String>,
+    },
+    /// Recorder inside the app: writes the text a stopped meeting still lacks, from the second `from`
+    /// of its recording to the end. Answered by `rest_segment`, `rest_progress` and one `rest_done`,
+    /// or the error `rest_failed`. A `start` ends it: the capture goes on from where it stood.
+    TranscribeRest {
+        meeting_id: String,
+        audio_dir: String,
+        from: f64,
+        silence_ms: u32,
+        language: String,
+        #[serde(default)]
+        vocabulary: Vec<String>,
     },
     /// End-of-meeting transcription in a given language.
     Retranscribe {
@@ -206,11 +222,22 @@ mod tests {
             input_device: None,
             room: false,
             language: language.into(),
+            text_from: None,
         };
         let c = serde_json::to_string(&start("en")).unwrap();
         assert!(c.ends_with(r#""input_device":null,"language":"en"}"#), "{c}");
         // An empty language is left out, so the sidecar keeps its default.
         let c = serde_json::to_string(&start("")).unwrap();
         assert!(!c.contains("language"), "{c}");
+    }
+
+    #[test]
+    fn a_recorder_inside_the_app_is_told_where_the_text_stands() {
+        let start = r#"{"cmd":"start","vocabulary":[],"silence_ms":800,"keep_audio":true,"audio_dir":"/a","apps":[],"input_device":null,"room":true,"language":"fr","text_from":12.5}"#;
+        let read = serde_json::from_str::<SidecarCommand>(start).unwrap();
+        assert!(matches!(read, SidecarCommand::Start { text_from: Some(t), .. } if t == 12.5));
+        assert_eq!(serde_json::to_string(&read).unwrap(), start);
+        let rest = r#"{"cmd":"transcribe_rest","meeting_id":"m","audio_dir":"/a","from":0.0,"silence_ms":800,"language":"fr","vocabulary":["Cygne"]}"#;
+        assert_eq!(serde_json::to_string(&serde_json::from_str::<SidecarCommand>(rest).unwrap()).unwrap(), rest);
     }
 }

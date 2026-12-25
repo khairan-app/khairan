@@ -9,6 +9,8 @@ impl Session {
             SidecarEvent::Ready { version, asr } => {
                 tracing::info!("sidecar prêt (v{version}, {asr})");
                 self.backoff = Duration::from_secs(2);
+                self.inner.writes_text.store(true, std::sync::atomic::Ordering::SeqCst);
+                self.inner.jobs_notify.notify_one();
                 self.send_watch(true);
                 self.send_hotkeys(true);
                 // A new process knows nothing of a key the old one saw go down.
@@ -102,6 +104,10 @@ impl Session {
                 // message: the text match stays for one release as a fallback for them.
                 let legacy = matches!(code.as_str(), "asr_failed" | "model_missing" | "bad_command" | "mic_denied" | "device_changed");
                 let lower = message.to_lowercase();
+                if code == "rest_failed" {
+                    self.no_more_rest(Some(&msg));
+                    return;
+                }
                 if code == "retranscribe_failed" || (legacy && lower.contains("retranscription")) {
                     for (_, w) in self.retranscribe_waiters.drain() {
                         let _ = w.send(Err(anyhow!(msg.clone())));
@@ -186,6 +192,14 @@ impl Session {
                     self.inner.emit(CoreEvent::Hotkey { id, pressed });
                 }
             }
+            SidecarEvent::Recorded { t } => self.on_recorded(t),
+            SidecarEvent::Interrupted { reason } => self.on_interrupted(reason),
+            SidecarEvent::Space { left } => self.on_space(left),
+            SidecarEvent::RestSegment { meeting_id, ts, t0, t1, text, private } => {
+                self.on_rest_sentence(recorder::RestSentence { meeting_id, ts, t0, t1, text, private });
+            }
+            SidecarEvent::RestProgress { meeting_id, done, total } => self.on_rest_progress(meeting_id, done, total),
+            SidecarEvent::RestDone { meeting_id } => self.rest_over(&meeting_id, Ok(())),
             // A recording import runs in a sidecar of its own (`recording_import`): never this one.
             SidecarEvent::FileProgress { .. }
             | SidecarEvent::FileSegment { .. }
@@ -198,6 +212,7 @@ impl Session {
     /// restart is scheduled with a growing backoff.
     pub(super) fn on_sidecar_exit(&mut self) {
         self.accepting_segments = false;
+        self.inner.writes_text.store(false, std::sync::atomic::Ordering::SeqCst);
         self.release_hotkeys();
         self.sidecar = None;
         self.events = None;
@@ -219,6 +234,7 @@ impl Session {
         for (_, w) in self.retranscribe_waiters.drain() {
             let _ = w.send(Err(anyhow!("le sidecar audio s'est arrêté")));
         }
+        self.no_more_rest(Some("le sidecar audio s'est arrêté"));
         self.on_dictation_sidecar_exit();
         self.fail_calendar_requests("le sidecar audio s'est arrêté");
         self.inner.set_live_state(|s| s.sidecar = "error".into());
@@ -316,7 +332,7 @@ impl Session {
         // Canal « them » : intervenant reconnu en direct (« S3 » → « Eux-3 »), sinon « Eux ».
         segment.speaker = if segment.channel == "me" && m.in_person() {
             // Présentiel : toutes les voix passent par le micro ; intervenants identifiés en fin de réunion.
-            "Salle".to_string()
+            ROOM_SPEAKER.to_string()
         } else if segment.channel == "me" {
             "Moi".to_string()
         } else {
@@ -340,6 +356,9 @@ impl Session {
         let text = text.trim();
         if text.is_empty() {
             return Ok(());
+        }
+        if self.records_itself() {
+            return self.save_recorded(&m, &IncomingSegment { ts, t0, t1, channel, text, private, live_speaker });
         }
         let t0 = t0.map(|t| t + self.t_offset);
         let t1 = t1.map(|t| t + self.t_offset);

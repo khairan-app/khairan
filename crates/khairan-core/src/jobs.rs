@@ -132,8 +132,11 @@ pub(crate) fn spawn_runner(inner: Arc<Inner>, recovered: bool) {
                     recover_drained_jobs(&inner);
                 }
                 let settings = inner.settings();
-                for lane in &lanes {
-                    lane.spawn_ready(&inner, &settings);
+                // A phone waits for what writes the text: its model may be downloading.
+                if inner.recorder.is_none() || inner.writes_text.load(Ordering::SeqCst) {
+                    for lane in &lanes {
+                        lane.spawn_ready(&inner, &settings);
+                    }
                 }
             }
             tokio::select! {
@@ -426,7 +429,7 @@ pub(crate) fn live_project_block(inner: &Inner, meeting: &crate::model::Meeting)
     Ok((!block.is_empty()).then_some(block))
 }
 
-pub(crate) async fn execute(inner: &Inner, job: Job) {
+pub(crate) async fn execute(inner: &Arc<Inner>, job: Job) {
     let id = job.id;
     #[cfg(test)]
     if job.payload.get("test_panic").is_some() {
@@ -561,7 +564,7 @@ fn defer_local_summary(inner: &Inner, job: &Job) {
     }
 }
 
-async fn run(inner: &Inner, job: &Job) -> Result<()> {
+async fn run(inner: &Arc<Inner>, job: &Job) -> Result<()> {
     #[cfg(test)]
     if job.payload.get("test_listening").is_some() {
         return Err(crate::local_summary::ListeningStarted.into());
@@ -1153,12 +1156,15 @@ async fn run_report(inner: &Inner, job: &Job, limit: Option<&RunOrigin>) -> Resu
     Ok(())
 }
 
-async fn run_diarize(inner: &Inner, job: &Job) -> Result<()> {
+async fn run_diarize(inner: &Arc<Inner>, job: &Job) -> Result<()> {
     let mid = job.meeting_id.clone().context("réunion manquante")?;
     // A meeting listened to again is processed when it stops, over all of it.
     let superseded = inner.post_meeting_work(&mid);
     if inner.db.get_meeting(&mid)?.is_some_and(|m| m.status == "live") {
         return Ok(());
+    }
+    if !inner.device.has_agents() {
+        return write_up(inner, &mid, &superseded).await;
     }
     // Retranscription d'abord (même audio, mêmes bornes) : le compte rendu lira le texte final.
     match crate::live::retranscribe(inner, &mid, &superseded).await {
@@ -1192,6 +1198,57 @@ pub(crate) const ON_REQUEST: &str = "on_request";
 /// Whether this job leaves its meeting's summary on request (`ON_REQUEST`).
 pub(crate) fn left_on_request(job: &Job) -> bool {
     job.payload.get(ON_REQUEST).and_then(serde_json::Value::as_bool).unwrap_or(false)
+}
+
+/// How long the text of a meeting waits after each failure in a row.
+const TEXT_RETRIES: [Duration; 3] = [Duration::from_secs(2), Duration::from_secs(15), Duration::from_secs(60)];
+
+/// A meeting recorded by a phone, once stopped: the rest of its text, then its speakers. It is over then, and goes to
+/// the other devices.
+async fn write_up(inner: &Arc<Inner>, mid: &str, superseded: &CancellationToken) -> Result<()> {
+    let mut waits = TEXT_RETRIES.iter();
+    while let Err(e) = crate::live::transcribe_rest(inner, mid, superseded).await {
+        if superseded.is_cancelled() {
+            break;
+        }
+        let Some(wait) = waits.next() else { return Err(e) };
+        tracing::warn!("the text of meeting {mid} stopped, and starts again in {} s: {e:#}", wait.as_secs());
+        tokio::select! {
+            () = tokio::time::sleep(*wait) => {}
+            () = superseded.cancelled() => {}
+        }
+    }
+    if superseded.is_cancelled() {
+        return Ok(());
+    }
+    let speakers = crate::events::Writing { meeting_id: mid.into(), speakers: true, done_s: 0.0, total_s: 0.0 };
+    inner.set_live_state(|s| s.writing = Some(speakers));
+    if let Err(e) = crate::live::diarize(inner, mid, superseded).await {
+        tracing::warn!("the speakers of meeting {mid} are not told apart: {e:#}");
+        inner.db.voices_not_told(mid)?;
+    }
+    let settled = !superseded.is_cancelled() && inner.db.settle_without_summary(mid)?;
+    if settled {
+        inner.emit(CoreEvent::MeetingsChanged);
+        // While the phone still lets the app run: a long one is minutes of sound to read again.
+        if inner.db.meeting_audio(mid)?.is_some() {
+            keep_audio(inner, mid).await;
+        }
+    }
+    inner.set_live_state(|s| s.writing = None);
+    Ok(())
+}
+
+/// The kept audio of a meeting whose text has just been written.
+async fn keep_audio(inner: &Arc<Inner>, mid: &str) {
+    let (inner, id) = (inner.clone(), mid.to_string());
+    let keep = move || crate::meeting_audio::keep(&inner, &id);
+    // In unit tests at once: their folders belong to their own thread.
+    if cfg!(test) {
+        keep();
+    } else if let Err(e) = tokio::task::spawn_blocking(keep).await {
+        tracing::warn!("kept audio of meeting {mid}, left to the maintenance: {e}");
+    }
 }
 
 /// After a diarization: queues the automatic summary unless one is already pending or running. It

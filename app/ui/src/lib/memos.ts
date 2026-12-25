@@ -437,6 +437,13 @@ export class MemoAutosave {
     openSavers.delete(this);
   }
 
+  /** The note deleted elsewhere was restored: writes go on, on what was read of it before ([`merge`] what it is now). */
+  back(): void {
+    if (!this.removed || this.id === null) return;
+    this.removed = this.done = false;
+    openSavers.add(this);
+  }
+
   /**
    * "Supprimer": deletes the note, after the writes already queued; nothing is written after.
    * Gives what the core did (`null` for a note never created).

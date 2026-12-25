@@ -4,7 +4,7 @@
 use super::{CodedError, R, coded, main_window_only};
 use crate::AppState;
 use khairan_core::core::Core;
-use khairan_core::model::{DeviceSyncCode, DeviceSyncHeldItem, DeviceSyncSpaceChoice, DeviceSyncStatus};
+use khairan_core::model::{DeviceSyncCode, DeviceSyncHeldItem, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting};
 use tauri::State;
 
 async fn ask<T: Send + 'static>(
@@ -96,6 +96,12 @@ pub(crate) async fn device_sync_remove_device(window: tauri::WebviewWindow, st: 
 #[tauri::command]
 pub(crate) async fn device_sync_now(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<()> {
     ask(&window, &st, Core::device_sync_now).await
+}
+
+/// What no other device was told of yet.
+#[tauri::command]
+pub(crate) async fn device_sync_waiting(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<DeviceSyncWaiting> {
+    ask(&window, &st, Core::device_sync_waiting).await
 }
 
 /// The deletions held, one by one.

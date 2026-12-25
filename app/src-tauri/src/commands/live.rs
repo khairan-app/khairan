@@ -45,6 +45,12 @@ pub(crate) async fn resume_stopped_meeting(window: tauri::WebviewWindow, st: Sta
     st.core.resume_stopped_meeting(&id).await.map_err(er)
 }
 
+/// Writes the text of a meeting recorded by this phone again (never the case of a computer, whose core refuses).
+#[tauri::command(async)]
+pub(crate) fn retry_transcription(st: State<'_, AppState>, id: String) -> R<()> {
+    st.core.retry_transcription(&id).map_err(er)
+}
+
 #[tauri::command(async)]
 pub(crate) fn pause_meeting(st: State<'_, AppState>) -> R<()> {
     st.core.pause_meeting(true).map_err(er)

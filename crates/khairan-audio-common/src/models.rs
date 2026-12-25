@@ -14,16 +14,22 @@
 //! (`make install` les télécharge d'avance avec `--prefetch-models`) ; aucun audio ne sort.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use sherpa_onnx::{
     OfflineCanaryModelConfig, OfflineRecognizer, OfflineRecognizerConfig, OfflineSpeakerDiarization, OfflineSpeakerDiarizationConfig,
-    OfflineTransducerModelConfig, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector,
+    OfflineTransducerModelConfig, SileroVadModelConfig, SpeakerEmbeddingExtractor, SpeakerEmbeddingExtractorConfig, VadModelConfig,
+    VoiceActivityDetector,
 };
 
-const RELEASES: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
+/// The release of this repository that holds the models: exact copies of files the sherpa-onnx
+/// project publishes, with their licenses. GitHub refuses to change the files of a published
+/// release of ours, while that project replaces its own under the same name, and every install
+/// then refused them ([`Asset::sha256`]). Other files need a new release (`RELEASING.md`,
+/// "Speech models").
+const RELEASE: &str = "https://github.com/khairan-app/khairan/releases/download/models-1";
 
 pub const PARAKEET: &str = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
 pub const CANARY: &str = "sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8";
@@ -36,13 +42,33 @@ pub const FINAL_LANGUAGES: [&str; 4] = ["fr", "en", "es", "de"];
 
 pub const ASR_NAME: &str = "parakeet-tdt-v3";
 
+static KEPT_IN: OnceLock<PathBuf> = OnceLock::new();
+
+/// Says where the models are, once, before any is used: an app on a phone has a folder of its own.
+pub fn keep_in(dir: PathBuf) {
+    let _ = KEPT_IN.set(dir);
+}
+
 pub fn models_dir() -> PathBuf {
+    if let Some(d) = KEPT_IN.get() {
+        return d.clone();
+    }
     if let Some(d) = crate::env::var_os("MODELS_DIR") {
         return PathBuf::from(d);
     }
     if let Some(h) = crate::env::var_os("HOME") {
         return PathBuf::from(h).join("models");
     }
+    default_dir()
+}
+
+#[cfg(not(feature = "download"))]
+fn default_dir() -> PathBuf {
+    PathBuf::from("models")
+}
+
+#[cfg(feature = "download")]
+fn default_dir() -> PathBuf {
     // The core's data folder (`khairan_core::paths::data_dir`): on Windows the local
     // `%LOCALAPPDATA%`, not the roaming `%APPDATA%` that `dirs::data_dir()` names there (about
     // 700 MB of models must not follow a roaming profile to a server).
@@ -147,13 +173,14 @@ impl Asset {
     /// failure on a large one does not leave it missing.
     pub const ALL: [Asset; 5] = [Asset::Silero, Asset::Parakeet, Asset::Canary, Asset::Segmentation, Asset::Embedding];
 
-    fn url(self) -> String {
+    #[must_use]
+    pub fn url(self) -> String {
         match self {
-            Asset::Parakeet => format!("{RELEASES}/asr-models/{PARAKEET}.tar.bz2"),
-            Asset::Silero => format!("{RELEASES}/asr-models/{SILERO}"),
-            Asset::Canary => format!("{RELEASES}/asr-models/{CANARY}.tar.bz2"),
-            Asset::Segmentation => format!("{RELEASES}/speaker-segmentation-models/{SEGMENTATION}.tar.bz2"),
-            Asset::Embedding => format!("{RELEASES}/speaker-recongition-models/{EMBEDDING}"),
+            Asset::Parakeet => format!("{RELEASE}/{PARAKEET}.tar.bz2"),
+            Asset::Silero => format!("{RELEASE}/{SILERO}"),
+            Asset::Canary => format!("{RELEASE}/{CANARY}.tar.bz2"),
+            Asset::Segmentation => format!("{RELEASE}/{SEGMENTATION}.tar.bz2"),
+            Asset::Embedding => format!("{RELEASE}/{EMBEDDING}"),
         }
     }
 
@@ -170,9 +197,10 @@ impl Asset {
     /// SHA-256 of the file at [`Asset::url`], as published when this version was tested. The
     /// release tags of these models are not versioned (an asset can be replaced upstream): a
     /// download that does not match is refused, never installed.
-    fn sha256(self) -> &'static str {
+    #[must_use]
+    pub fn sha256(self) -> &'static str {
         match self {
-            Asset::Parakeet => "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9",
+            Asset::Parakeet => "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
             Asset::Silero => "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
             Asset::Canary => "7a38ed8b13f014ad632b09ff8d22e0c6f1359dd046af9235d281dfae841b9ab9",
             Asset::Segmentation => "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488",
@@ -218,16 +246,48 @@ pub fn ensure(asset: Asset) -> Result<()> {
     }
     std::fs::create_dir_all(&dir).with_context(|| format!("création de {}", dir.display()))?;
     remove_stale_partials(&dir);
-    let url = asset.url();
-    crate::log::info(&format!("téléchargement de {} ({url})", asset.label()));
     let started = std::time::Instant::now();
-    let agent = download_agent(READ_TIMEOUT).build();
-    download(&agent, &url, asset.sha256(), &dir, &asset.target(&dir), asset.label())?;
+    fetch(asset, &dir)?;
     if !asset.present(&dir) {
         bail!("{} incomplet après téléchargement", asset.label());
     }
     crate::log::info(&format!("{} prêt ({:.0} s)", asset.label(), started.elapsed().as_secs_f64()));
     Ok(())
+}
+
+/// Puts `asset` in place from the file at its address, already on the disk: `file` is checked, then no longer needed.
+pub fn install(asset: Asset, file: &Path) -> Result<()> {
+    install_in(&models_dir(), asset, file)
+}
+
+fn install_in(dir: &Path, asset: Asset, file: &Path) -> Result<()> {
+    let _guard = DOWNLOAD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    std::fs::create_dir_all(dir).with_context(|| format!("création de {}", dir.display()))?;
+    remove_stale_partials(dir);
+    let open = || Ok::<_, std::io::Error>(std::io::BufReader::with_capacity(1 << 20, std::fs::File::open(file)?));
+    // Nothing is read out of a file that is not the right one.
+    let mut whole = HashingReader::new(open()?);
+    std::io::copy(&mut whole, &mut std::io::sink())?;
+    check_sha256(&whole.hex_digest(), asset.sha256(), asset.label())?;
+    let reader = open()?;
+    unpack(reader, &asset.url(), asset.sha256(), dir, &asset.target(dir), asset.label())?;
+    if !asset.present(dir) {
+        bail!("{} incomplet après téléchargement", asset.label());
+    }
+    Ok(())
+}
+
+#[cfg(not(feature = "download"))]
+fn fetch(asset: Asset, _dir: &Path) -> Result<()> {
+    bail!("{} missing", asset.label())
+}
+
+#[cfg(feature = "download")]
+fn fetch(asset: Asset, dir: &Path) -> Result<()> {
+    let url = asset.url();
+    crate::log::info(&format!("téléchargement de {} ({url})", asset.label()));
+    let agent = download_agent(READ_TIMEOUT).build();
+    download(&agent, &url, asset.sha256(), dir, &asset.target(dir), asset.label())
 }
 
 /// Pure decision (tested): `KHAIRAN_MODELS_OFFLINE=1` makes a missing model fail at once instead of
@@ -236,6 +296,7 @@ fn downloads_disabled(value: Option<&std::ffi::OsStr>) -> bool {
     value.is_some_and(|v| v == "1")
 }
 
+#[cfg(feature = "download")]
 /// Longest wait for the server to accept the connection.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -245,12 +306,14 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// stops forwarding) must fail instead of blocking transcription and `stop` forever.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
+#[cfg(feature = "download")]
 /// The download client: HTTPS only (redirects included), proxy from the environment, bounded
 /// connection and reads, and no overall timeout.
 fn download_agent(read_timeout: Duration) -> ureq::AgentBuilder {
     ureq::AgentBuilder::new().https_only(true).try_proxy_from_env(true).timeout_connect(CONNECT_TIMEOUT).timeout_read(read_timeout)
 }
 
+#[cfg(feature = "download")]
 /// Downloads `url`, whose SHA-256 must be `sha256`, into `target` (a `.tar.bz2` archive is
 /// extracted: it must hold a folder named like `target`), through a temporary folder in `dir`.
 fn download(agent: &ureq::Agent, url: &str, sha256: &str, dir: &Path, target: &Path, label: &str) -> Result<()> {
@@ -439,11 +502,27 @@ pub struct Transcript {
     /// The model's confidence in `text`, on the scale of the macOS pipeline (see
     /// [`token_confidence`]); `None` when the model gives no per-token score.
     pub confidence: Option<f32>,
+    /// The pieces of the text as the model gave them, each with the second of the utterance it starts at. Empty when
+    /// the model does not say.
+    pub pieces: Vec<(f64, String)>,
 }
 
 /// The decoding behind a [`Recognizer`]: sherpa-onnx's Parakeet, or a stand-in in tests.
 pub(crate) trait Decoder: Send + Sync {
     fn decode(&self, samples: &[f32]) -> Result<Transcript>;
+}
+
+/// How sherpa-onnx runs the Parakeet of `dir`: on the CPU, with the settings its authors put next
+/// to it (`ort.config`). They leave the weights in their file, which the system maps, instead of
+/// also keeping a rearranged copy in memory: the text is the same.
+/// The archive installed before 2.0 has no such file.
+fn parakeet_provider(dir: &Path) -> String {
+    let settings = dir.join("ort.config");
+    // sherpa-onnx ends the whole process when it cannot open the file it is given.
+    match settings.to_str() {
+        Some(path) if std::fs::File::open(&settings).is_ok() => format!("cpu:{path}"),
+        _ => "cpu".into(),
+    }
 }
 
 /// Parakeet TDT v3 (transcription en direct, langue détectée par le modèle).
@@ -465,7 +544,7 @@ impl Recognizer {
         config.model_config.tokens = s(d.join("tokens.txt"));
         config.model_config.model_type = Some("nemo_transducer".into());
         config.model_config.num_threads = threads();
-        config.model_config.provider = Some("cpu".into());
+        config.model_config.provider = Some(parakeet_provider(&d));
         let inner = OfflineRecognizer::create(&config)
             .ok_or_else(|| anyhow!("chargement de Parakeet impossible (fichiers dans {})", d.display()))?;
         Ok(Recognizer { decoder: Box::new(Parakeet { inner, lock: Mutex::new(()) }) })
@@ -507,7 +586,10 @@ impl Decoder for Parakeet {
         self.inner.decode(&stream);
         let r = stream.get_result().ok_or_else(|| anyhow!("aucun résultat du modèle"))?;
         let confidence = token_confidence(&r.ys_log_probs, r.tokens.len());
-        Ok(Transcript { text: r.text.trim().to_string(), confidence })
+        let starts = r.timestamps.unwrap_or_default();
+        let told = starts.len() == r.tokens.len();
+        let pieces = if told { starts.into_iter().map(f64::from).zip(r.tokens).collect() } else { vec![] };
+        Ok(Transcript { text: r.text.trim().to_string(), confidence, pieces })
     }
 }
 
@@ -629,6 +711,39 @@ pub fn diarize(samples: &[f32]) -> Result<Vec<crate::post::RawSpeakerTurn>> {
         .into_iter()
         .map(|s| crate::post::RawSpeakerTurn { speaker: s.speaker, start: s.start as f64, end: s.end as f64 })
         .collect())
+}
+
+/// Measures voices, one sentence at a time.
+#[expect(missing_debug_implementations, reason = "wraps a sherpa-onnx handle, which has no Debug")]
+pub struct VoiceMeter {
+    inner: SpeakerEmbeddingExtractor,
+}
+
+impl VoiceMeter {
+    pub fn load() -> Result<Self> {
+        ensure(Asset::Embedding)?;
+        let config = SpeakerEmbeddingExtractorConfig {
+            model: s(models_dir().join(EMBEDDING)),
+            // A sentence takes a fraction of a second: not worth more of the phone's cores.
+            num_threads: 1,
+            debug: false,
+            provider: Some("cpu".into()),
+        };
+        let inner =
+            SpeakerEmbeddingExtractor::create(&config).ok_or_else(|| anyhow!("chargement des modèles de diarisation impossible"))?;
+        Ok(VoiceMeter { inner })
+    }
+
+    /// The voice of `samples` (16 kHz) as a vector. `None`: too short to say.
+    pub fn measure(&self, samples: &[f32]) -> Option<Vec<f32>> {
+        let stream = self.inner.create_stream()?;
+        stream.accept_waveform(16_000, samples);
+        stream.input_finished();
+        if !self.inner.is_ready(&stream) {
+            return None;
+        }
+        self.inner.compute(&stream)
+    }
 }
 
 // MARK: - Partage
@@ -912,10 +1027,10 @@ mod tests {
         assert!(!downloads_disabled(Some(std::ffi::OsStr::new(""))));
         assert!(!downloads_disabled(None));
     }
-    use std::io::Write;
-    use std::net::TcpListener;
-    use std::time::Instant;
+    #[cfg(feature = "download")]
+    use std::{io::Write, net::TcpListener, time::Instant};
 
+    #[cfg(feature = "download")]
     /// A server that accepts one request, sends the headers and the start of the body, then
     /// stays silent with the connection open (a network cut without a reset).
     fn stalling_server() -> (String, std::thread::JoinHandle<()>) {
@@ -934,6 +1049,7 @@ mod tests {
         (url, server)
     }
 
+    #[cfg(feature = "download")]
     #[test]
     fn stalled_download_fails_after_the_read_timeout() {
         let (url, server) = stalling_server();
@@ -958,6 +1074,7 @@ mod tests {
     }
 
     /// Names of the temporary download folders left in `dir`.
+    #[cfg(feature = "download")]
     #[test]
     fn the_download_client_never_sends_a_plain_http_request() {
         let agent = download_agent(READ_TIMEOUT).try_proxy_from_env(false).build();
@@ -982,6 +1099,18 @@ mod tests {
         header.set_cksum();
         builder.append_data(&mut header, format!("{folder}/tokens.txt"), &vec![b'a'; size][..]).unwrap();
         builder.into_inner().unwrap().finish().unwrap()
+    }
+
+    /// A file the phone's system has downloaded is refused like any other when it is not the one expected.
+    #[test]
+    fn a_file_that_is_not_the_model_is_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (models, file) = (dir.path().join("models"), dir.path().join("download"));
+        std::fs::write(&file, b"not a model").unwrap();
+        let why = install_in(&models, Asset::Silero, &file).unwrap_err().to_string();
+        assert!(why.contains("SHA-256"), "{why}");
+        assert!(!Asset::Silero.present(&models));
+        assert_eq!(partial_dirs(&models), Vec::<String>::new());
     }
 
     #[test]
@@ -1050,6 +1179,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_vendor = "apple", ignore = "no /proc there: an iPhone's app is one process, what it finds is always stale")]
     fn stale_partial_folders_of_ended_processes_are_removed() {
         let dir = tempfile::tempdir().unwrap();
         // A process id above the kernel's limit (pid_max ≤ 2^22) is never running.

@@ -83,6 +83,9 @@ jobs:
         run: git fetch --depth=1 --no-tags origin tag v0.2.2
       - name: Rust tests (unit, CLI functional, acceptance with the fake agent, command conformance)
         run: make sidecar-placeholder && cargo test --workspace --locked
+      # The phone app's made-up data exists only with this feature, refused in a release build.
+      - name: Rust tests (phone app, with its made-up data)
+        run: cargo test -p khairan-mobile --features demo --locked
       - name: The local AI helper holds no network code
         # khairan-llm (llama.cpp) must never reach the network: no socket, resolver, TLS or curl
         # function, no libssl or libcurl. `cargo test` only builds the crate's test harness: the
@@ -142,6 +145,38 @@ jobs:
         if: failure()
         with:
           name: rapport-playwright-maquette-${{ matrix.shard }}
+          path: app/ui/test-results
+          retention-days: 7
+
+  # The phone app's screens (Playwright project `mobile`) on the same fake backend, at the size of a
+  # phone. The iPhone and Android apps themselves are not built here: only on a developer's machine.
+  mobile:
+    name: Tests (phone app's screens in the browser, Kotlin)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # The newest 26.x, not the one cached on the runner: security releases apply at once.
+          node-version: 26
+          check-latest: true
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+      - name: UI (dependencies, build)
+        working-directory: app/ui
+        run: npm ci && npm run build:mobile
+      - name: e2e tests (mock backend)
+        working-directory: app/ui
+        run: npx playwright install chromium && npx playwright test --project=mobile
+      # What the widgets draw and what a watch records and sends: the runner's own JDK, without the Android SDK or the app.
+      - name: Android tests that need nothing of Android
+        working-directory: app/mobile
+        run: ./gen/android/gradlew --console=plain -p kotlin-tests test
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rapport-playwright-mobile
           path: app/ui/test-results
           retention-days: 7
 
@@ -357,7 +392,7 @@ jobs:
           else
             echo "install=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -qE '^(audio/KhairanAudio/|fixtures/protocol/|app/src-tauri/|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          if grep -qE '^(audio/KhairanAudio/|fixtures/protocol/|app/src-tauri/|app/mobile/(Package\.swift|widget-cases\.json|gen/apple/Island|plugin/ios/|watch/(apple|words)/)|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
@@ -426,6 +461,18 @@ jobs:
       - name: Sidecar
         working-directory: audio/KhairanAudio
         run: swift build && swift test
+      # What the phone and watch apps do without either: the widgets' rules, downloads, languages, what a watch records and
+      # sends. Written for the SDK of version 26, which is not the runner's default Xcode.
+      - name: Phone and watch apps (Swift)
+        working-directory: app/mobile
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: swift test
+      - name: Apple Watch app (build)
+        working-directory: app/mobile/watch/apple
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: xcodebuild -quiet -project KhairanWatch.xcodeproj -target KhairanWatch -configuration debug -sdk watchos CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/watch" OBJROOT="$RUNNER_TEMP/watch/objects" build
       - name: App
         run: make app PROFILE=debug
       # The Linux lint job never compiles the `cfg(target_os = "macos")` code. `make app` has
@@ -561,8 +608,8 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
           RUSTDOCFLAGS: -C target-feature=+crt-static
         run: |
-          cargo clippy -p khairan-audio-common --features speech,aec --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
-          cargo test -p khairan-audio-common --features speech,aec --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
+          cargo clippy -p khairan-audio-common --features download,aec --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
+          cargo test -p khairan-audio-common --features download,aec --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
       # The Windows sidecar links the speech code, so it takes the same flags and target folder.
       # Its default features include `aec`.
       - name: Windows audio sidecar (clippy, test)
@@ -570,7 +617,7 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
           RUSTDOCFLAGS: -C target-feature=+crt-static
         run: |
-          cargo clippy -p khairan-audio-common -p khairan-audio-windows --features khairan-audio-common/speech,khairan-audio-common/test-support --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
+          cargo clippy -p khairan-audio-common -p khairan-audio-windows --features khairan-audio-common/download,khairan-audio-common/test-support --all-targets --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked -- -D warnings
           cargo test -p khairan-audio-windows --target x86_64-pc-windows-msvc --target-dir target/crt-static --locked
 
   # The Windows installer (issue #971): the per-user NSIS bundle (tauri.windows.conf.json) that
@@ -761,7 +808,7 @@ jobs:
   ci-ok:
     name: CI
     if: always()
-    needs: [linux, maquette, lint, msrv, deb, changes, macos, windows, windows-installer, install]
+    needs: [linux, maquette, mobile, lint, msrv, deb, changes, macos, windows, windows-installer, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

@@ -48,12 +48,18 @@ pub(crate) fn checked(ev: SidecarEvent) -> SidecarEvent {
         }
         SidecarEvent::TeamsCall { active, title: t } => SidecarEvent::TeamsCall { active, title: title(t) },
         SidecarEvent::Segment { ts, t0, t1, channel, text, private, speaker } => {
-            let ts = if ts.len() <= MAX_TS_BYTES && inbound::date::rfc3339("ts", &ts).is_ok() { ts } else { crate::now_iso() };
-            SidecarEvent::Segment { ts, t0, t1, channel, text: block(&text, MAX_SENTENCE_CHARS), private, speaker }
+            SidecarEvent::Segment { ts: checked_ts(ts), t0, t1, channel, text: block(&text, MAX_SENTENCE_CHARS), private, speaker }
         }
         SidecarEvent::WakeTest { text } => SidecarEvent::WakeTest { text: block(&text, MAX_SENTENCE_CHARS) },
         SidecarEvent::FileSegment { request_id, t0, t1, text } => {
             SidecarEvent::FileSegment { request_id, t0, t1, text: block(&text, MAX_SENTENCE_CHARS) }
+        }
+        SidecarEvent::RestSegment { meeting_id, ts, t0, t1, text, private } => {
+            SidecarEvent::RestSegment { meeting_id, ts: checked_ts(ts), t0, t1, text: block(&text, MAX_SENTENCE_CHARS), private }
+        }
+        // A reason this version does not know: another app, as far as the user is concerned.
+        SidecarEvent::Interrupted { reason } if !khairan_protocol::INTERRUPTIONS.contains(&reason.as_str()) => {
+            SidecarEvent::Interrupted { reason: "app".into() }
         }
         SidecarEvent::FileProgress { request_id, stage, done, total } => {
             SidecarEvent::FileProgress { request_id, stage: single_line(&stage, MAX_NAME_CHARS), done, total }
@@ -82,6 +88,11 @@ pub(crate) fn checked(ev: SidecarEvent) -> SidecarEvent {
         },
         other => other,
     }
+}
+
+/// `ts` when it is a time, else the core's own.
+fn checked_ts(ts: String) -> String {
+    if ts.len() <= MAX_TS_BYTES && inbound::date::rfc3339("ts", &ts).is_ok() { ts } else { crate::now_iso() }
 }
 
 /// Label of a speaker the sidecar recognized live (`S3` or `3` → `Eux-3`): `None`, plain `Eux`,
@@ -227,10 +238,32 @@ fn protocol_name(name: &str) -> &str {
 /// drains stdout: killing it earlier can leave `me.wav` / `them.wav` unreadable.
 const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(7);
 
-/// Processus sidecar lancé.
+/// The two ends of a recorder inside the app: what it is asked, and what it says.
+pub type RecorderChannels = (mpsc::UnboundedSender<SidecarCommand>, mpsc::UnboundedReceiver<SidecarEvent>);
+
+/// A recorder inside the app, for a system where an app starts no program (a phone): it speaks the same
+/// protocol through two channels, and is started again as a program is when its events end.
+#[derive(Clone)]
+pub struct InAppRecorder(std::sync::Arc<dyn Fn() -> RecorderChannels + Send + Sync>);
+
+impl InAppRecorder {
+    /// `start` runs on the core's async runtime.
+    pub fn new(start: impl Fn() -> RecorderChannels + Send + Sync + 'static) -> Self {
+        InAppRecorder(std::sync::Arc::new(start))
+    }
+}
+
+impl std::fmt::Debug for InAppRecorder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("InAppRecorder")
+    }
+}
+
+/// A running sidecar.
 pub(crate) struct SidecarProcess {
     pub commands: mpsc::UnboundedSender<SidecarCommand>,
-    child: Child,
+    /// `None`: the recorder inside the app.
+    child: Option<Child>,
 }
 
 impl SidecarProcess {
@@ -274,7 +307,21 @@ impl SidecarProcess {
         let tx = ev_tx.clone();
         tokio::spawn(async move { read_events(BufReader::new(stdout), &tx).await });
         tokio::spawn(copy_log(BufReader::new(stderr)));
-        Ok((SidecarProcess { commands: cmd_tx, child }, ev_rx))
+        Ok((SidecarProcess { commands: cmd_tx, child: Some(child) }, ev_rx))
+    }
+
+    /// Starts the recorder inside the app. What it says is cleaned as a program's lines are.
+    pub(crate) fn inside(recorder: &InAppRecorder) -> (SidecarProcess, mpsc::UnboundedReceiver<SidecarEvent>) {
+        let (commands, mut said) = recorder.0();
+        let (tx, rx) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Some(ev) = said.recv().await {
+                if tx.send(checked(ev)).is_err() {
+                    break;
+                }
+            }
+        });
+        (SidecarProcess { commands, child: None }, rx)
     }
 
     pub(crate) fn send(&self, cmd: SidecarCommand) {
@@ -283,8 +330,12 @@ impl SidecarProcess {
 
     pub(crate) async fn shutdown(mut self) {
         self.send(SidecarCommand::Shutdown);
-        let _ = tokio::time::timeout(SHUTDOWN_GRACE, self.child.wait()).await;
-        let _ = self.child.kill().await;
+        let Some(child) = &mut self.child else {
+            let _ = tokio::time::timeout(SHUTDOWN_GRACE, self.commands.closed()).await;
+            return;
+        };
+        let _ = tokio::time::timeout(SHUTDOWN_GRACE, child.wait()).await;
+        let _ = child.kill().await;
     }
 }
 

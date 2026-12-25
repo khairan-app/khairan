@@ -107,7 +107,7 @@ impl<H: Host> Visit<'_, H> {
             };
             engine.db()?.space_reads_lost_file()?;
             let before = left_out;
-            also_left_out(&mut left_out, take(engine, &page, &mut written))?;
+            also_left_out(&mut left_out, take(engine, &page, &mut written, &mut |_| {}))?;
             if left_out == before {
                 read.push(file.0.written);
             }

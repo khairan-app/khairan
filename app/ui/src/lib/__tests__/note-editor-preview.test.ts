@@ -6,7 +6,7 @@ import { EditorState } from '@codemirror/state';
 import { EditorView, runScopeHandlers } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
 import { LONG_BLOCK, SPLIT_MAX_LINES, noteMarkdown, parseToEnd, startsBlock } from '../editor/noteMarkdown';
-import { previewDecorations, SAFE_LINK } from '../editor/livePreview';
+import { listsStayDrawn, previewDecorations, SAFE_LINK } from '../editor/livePreview';
 
 let view: EditorView | undefined;
 
@@ -258,6 +258,20 @@ describe('live preview', () => {
     expect(lines(v)[0].classList.contains('cm-h2')).toBe(true);
     expect(lines(v)[1].textContent).toBe('');
     expect(lines(v)[1].classList.contains('cm-h1')).toBe(true);
+  });
+
+  it('keeps the box and the bullet of the line being written when the page asks for it (the phone), and strikes what is done', async () => {
+    const doc = '- [x] fait\n- [ ] à faire\n- point\n**gras**';
+    const parent = document.createElement('div');
+    document.body.appendChild(parent);
+    view = createNoteEditor(parent, { doc, label: 'x', placeholder: '', onChange: () => {}, onBlur: () => {}, openLink: () => {}, extensions: [listsStayDrawn.of(true)] });
+    view.dispatch({ selection: { anchor: 0, head: doc.length } });
+    await focus(view);
+    expect(view.contentDOM.querySelectorAll('input[type="checkbox"]')).toHaveLength(2);
+    expect(view.contentDOM.querySelectorAll('.cm-bullet')).toHaveLength(1);
+    expect([...view.contentDOM.querySelectorAll('.cm-task-done')].map((e) => e.textContent)).toEqual(['fait']);
+    // The rest of the line stays as typed while it is written.
+    expect(lines(view)[3].textContent).toBe('**gras**');
   });
 
   it('shows a task item as its checkbox only, a bullet item with its bullet', async () => {

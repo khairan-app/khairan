@@ -18,6 +18,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use zeroize::{Zeroize, Zeroizing};
 
 /// Version of the file written, and the highest one read.
@@ -288,8 +289,20 @@ pub(super) mod text {
     }
 }
 
+/// What the app says names this phone among all others.
+static GIVEN: OnceLock<String> = OnceLock::new();
+
+/// A phone tells its id to no program: the app asks for it. To be called before the sync starts, once.
+pub(crate) fn use_machine_id(id: &str) {
+    let _ = GIVEN.set(id.to_string());
+}
+
 /// The system's own id of this computer: `IOPlatformUUID` on macOS, `/etc/machine-id` on Linux,
-/// `MachineGuid` on Windows. `None` elsewhere (a phone), and when it cannot be read.
+/// `MachineGuid` on Windows. `None` when it cannot be read.
+///
+/// On a phone, what the app gave. Its data folder is in no backup of the system, and Android moves it to no other
+/// phone (`data_extraction_rules.xml`). Apple does not say that a move from one iPhone to the next leaves out what is
+/// not backed up: the id is then what tells that the copy is not the phone it was made on.
 fn machine_id() -> Option<String> {
     #[cfg(target_os = "macos")]
     let id = paths::command("/usr/sbin/ioreg")
@@ -303,7 +316,7 @@ fn machine_id() -> Option<String> {
     #[cfg(windows)]
     let id = paths::registry::read_string(true, r"SOFTWARE\Microsoft\Cryptography", "MachineGuid");
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-    let id: Option<String> = None;
+    let id = GIVEN.get().cloned();
     id.map(|id| id.trim().to_string()).filter(|id| !id.is_empty())
 }
 

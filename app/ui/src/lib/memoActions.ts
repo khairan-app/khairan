@@ -31,7 +31,8 @@ export async function renameMemo(m: MemoSummary): Promise<void> {
   }
 }
 
-async function togglePin(m: MemoSummary) {
+/** Pins the note, or takes it down. */
+export async function togglePin(m: Pick<MemoSummary, 'id' | 'pinned_at'>) {
   try {
     await api.setMemoPinned(m.id, !m.pinned_at);
   } catch (e) {
@@ -39,7 +40,8 @@ async function togglePin(m: MemoSummary) {
   }
 }
 
-async function duplicate(m: MemoSummary) {
+/** Makes a copy of the note and opens it. */
+export async function duplicate(m: Pick<MemoSummary, 'id'>) {
   try {
     const copy = await api.duplicateMemo(m.id);
     navigate(`/notes/${copy.id}`);
@@ -49,7 +51,7 @@ async function duplicate(m: MemoSummary) {
 }
 
 /** « Déplacer vers… » (#1221): a folder, or a project's root. */
-async function move(m: MemoSummary) {
+export async function move(m: Pick<MemoSummary, 'id' | 'project_id' | 'folder_id' | 'confidential'>) {
   const options = (await readPlaceOptions(null, m.project_id)).map((o) => ({
     value: o.value,
     label: `${'\u00a0\u00a0\u00a0'.repeat(o.depth)}${o.label ?? t('Sans projet')}`,

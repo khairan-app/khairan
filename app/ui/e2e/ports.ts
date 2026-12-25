@@ -7,7 +7,7 @@
 // does for the API token. Set `KHAIRAN_E2E_PORTS` yourself (JSON, same keys) to choose them.
 import { execFileSync } from 'node:child_process';
 
-const KEYS = ['maquette', 'reel', 'voix', 'captures', 'slack'] as const;
+const KEYS = ['maquette', 'reel', 'voix', 'captures', 'slack', 'mobile'] as const;
 export type ServerKey = (typeof KEYS)[number];
 const VAR = 'KHAIRAN_E2E_PORTS';
 

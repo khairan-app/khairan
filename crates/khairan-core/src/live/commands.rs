@@ -8,7 +8,8 @@ impl Session {
             LiveCmd::Start { title, in_person, project_id, reply } => {
                 let r = match &self.meeting {
                     Some(m) => Ok(m.clone()),
-                    None if in_person => {
+                    // A phone hears the room, and nothing of a call.
+                    None if in_person || self.records_itself() => {
                         let given = title.filter(|t| !t.trim().is_empty());
                         let src = if given.is_some() { "user" } else { "inferred" };
                         self.create_meeting(given, src, Some(crate::model::ROOM.to_string()), project_id).await
@@ -25,6 +26,9 @@ impl Session {
                     }
                 };
                 let _ = reply.send(r);
+            }
+            LiveCmd::StartPlanned { id, reply } => {
+                let _ = reply.send(self.start_planned(&id).await);
             }
             LiveCmd::Resume { meeting_id, reply } => {
                 let _ = reply.send(self.resume_meeting(&meeting_id).await);
@@ -48,7 +52,10 @@ impl Session {
                 }
                 self.paused = on;
                 self.send(if on { SidecarCommand::Pause } else { SidecarCommand::Resume });
-                self.inner.set_live_state(|s| s.state = if on { "paused".into() } else { "listening".into() });
+                self.inner.set_live_state(|s| {
+                    s.state = if on { "paused".into() } else { "listening".into() };
+                    s.interrupted = None;
+                });
                 self.update_call_end(Instant::now());
                 self.publish_call_end();
             }
@@ -143,6 +150,7 @@ impl Session {
                     let _ = reply.send(Err(anyhow!("sidecar absent")));
                 }
             }
+            LiveCmd::TranscribeRest { meeting_id, reply } => self.transcribe_rest(meeting_id, reply),
             LiveCmd::Shutdown => {}
         }
     }

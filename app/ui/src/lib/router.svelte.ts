@@ -31,8 +31,22 @@ const parse = () => parseHash(location.hash);
  * this, not the route, before it leaves the page: what the user has just opened must stay.
  */
 export function openedId(section: string): string | undefined {
+  if (navigator_) return navigator_.opened(section);
   const [first, id] = parse().parts;
   return first === section ? id : undefined;
+}
+
+/** What shows the screens instead of this router: the phone app, whose pages are not in the address. */
+export type Navigator = {
+  go: (route: Route) => void;
+  /** The id of the page shown, when it is one of this section's ([`openedId`]). */
+  opened: (section: string) => string | undefined;
+};
+let navigator_: Navigator | null = null;
+
+/** Hands every [`navigate`] to `n` from now on. */
+export function setNavigator(n: Navigator | null): void {
+  navigator_ = n;
 }
 
 export const router = $state<{ route: Route }>({ route: parse() });
@@ -144,6 +158,7 @@ function goTo(hash: string, opts: NavOpts) {
  */
 export function navigate(to: string, opts: NavOpts = {}): void {
   const hash = '#' + (to.startsWith('/') ? to : '/' + to);
+  if (navigator_) return navigator_.go(parseHash(hash));
   if (heldBack(parseHash(hash), hash, opts)) return;
   goTo(hash, opts);
 }

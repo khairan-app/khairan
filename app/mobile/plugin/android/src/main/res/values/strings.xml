@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The kinds of notifications, in the settings of Android. -->
+    <string name="khairan_recordings">Recording in progress</string>
+    <string name="khairan_notices">Meetings</string>
+    <!-- A download by Android itself, among its notifications. -->
+    <string name="khairan_fetch">Khairan’s model for writing meetings</string>
+    <!-- The widgets, in the list of Android and before the app was opened. -->
+    <string name="khairan_next">Next meeting</string>
+    <string name="khairan_next_about">Its title, its time and its place.</string>
+    <string name="khairan_today">Today</string>
+    <string name="khairan_today_about">The meetings of the day.</string>
+    <string name="khairan_todo">To do</string>
+    <string name="khairan_todo_about">Your open actions. Tick them without opening Khairan.</string>
+    <string name="khairan_write">Write a note…</string>
+    <string name="khairan_write_about">Write a note, take a photo or record a meeting.</string>
+    <string name="khairan_notes">Notes</string>
+    <string name="khairan_notes_about">Your latest notes.</string>
+    <string name="khairan_count">To do, in one figure</string>
+    <string name="khairan_count_about">How many actions you have open.</string>
+    <string name="khairan_photo">Take a photo</string>
+    <string name="khairan_record">Record a meeting</string>
+    <string name="khairan_never">Open Khairan once</string>
+</resources>

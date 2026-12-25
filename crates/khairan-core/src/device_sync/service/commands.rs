@@ -2,7 +2,7 @@
 //! it, and leaving a group as long as telling the others.
 
 use super::passes::Pass;
-use super::{Now, Service, Standing, Ways, status};
+use super::{Now, Service, Standing, Ways};
 use crate::core::{Core, Inner};
 use crate::db::Db;
 use crate::db::device_sync::NewSync;
@@ -13,7 +13,9 @@ use crate::device_sync::identity::{Group, Identity, hex};
 use crate::device_sync::space::{self, Space, SpaceError};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
-use crate::model::{DeviceSyncCode, DeviceSyncCodeState, DeviceSyncHeldItem, DeviceSyncItemKind, DeviceSyncSpaceChoice, DeviceSyncStatus};
+use crate::model::{
+    DeviceSyncCode, DeviceSyncCodeState, DeviceSyncHeldItem, DeviceSyncItemKind, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting,
+};
 use anyhow::{Context, Error, Result, bail};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -232,6 +234,19 @@ impl Core {
         Ok(())
     }
 
+    /// What was written here and that no other device was told of yet.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn device_sync_waiting(&self) -> Result<DeviceSyncWaiting> {
+        let (inner, service) = (&self.inner, &self.inner.device_sync);
+        // What was written a moment ago is part of it.
+        service.capture(inner, service.rhythm.capture)?;
+        let waiting = inner.db.sync_waiting()?;
+        Ok(DeviceSyncWaiting { notes: waiting.notes, meetings: waiting.meetings, actions: waiting.actions })
+    }
+
     /// The deletions held, one by one, the last first.
     ///
     /// # Errors
@@ -395,13 +410,14 @@ impl Service {
         let identity = self.own_identity()?;
         let me = Newcomer {
             key: identity.public_key(),
-            name: status::own_name(inner.lang()),
-            kind: "computer".into(),
+            name: self.own_name(inner),
+            kind: inner.device.sync_kind().into(),
             // It does not listen in this group yet: it says where in the first exchange.
             port: None,
             addresses: Vec::new(),
         };
-        let e = match direct::join(&identity, code, &me) {
+        let is_first = inner.db.device_sync_state()?.is_none();
+        let e = match self.answered(is_first, || direct::join(&identity, code, &me)) {
             Ok(joined) => {
                 tracing::info!("device sync: {} let this computer in, by {}", joined.host.id, joined.via.as_str());
                 let direct::Joined { group, host, .. } = joined;
@@ -535,11 +551,12 @@ impl Service {
             group: &id,
             device: identity.id(),
             key: &hex(&identity.public_key()),
-            name: &status::own_name(inner.lang()),
+            name: &self.own_name(inner),
             joining: host.is_some(),
             host,
             host_file: file,
-        })
+        })?;
+        inner.db.sync_is_a(inner.device.sync_kind())
     }
 
     /// The key of this computer, a new one when there is none, or none that is its own.

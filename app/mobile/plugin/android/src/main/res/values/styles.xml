@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The texts of the widgets. The names given by the user may be long: they end with an ellipsis. -->
+    <style name="KhairanWidget">
+        <item name="android:ellipsize">end</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:textAlignment">viewStart</item>
+        <item name="android:textColor">@color/khairan_soft</item>
+        <item name="android:textSize">13sp</item>
+    </style>
+    <style name="KhairanWidget.Name">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/khairan_accent</item>
+    </style>
+    <style name="KhairanWidget.Title">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:textColor">@color/khairan_text</item>
+        <item name="android:textSize">18sp</item>
+    </style>
+    <style name="KhairanWidget.Line">
+        <item name="android:maxLines">2</item>
+        <item name="android:textColor">@color/khairan_text</item>
+        <item name="android:textSize">15sp</item>
+    </style>
+    <style name="KhairanWidget.Late">
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textColor">@color/khairan_late</item>
+    </style>
+</resources>

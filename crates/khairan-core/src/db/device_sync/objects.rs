@@ -56,7 +56,7 @@ pub(super) fn integer(n: u64) -> i64 {
 pub(super) struct Counters {
     pub device: DeviceId,
     /// What gives the values written here.
-    writer: DeviceId,
+    pub(super) writer: DeviceId,
     /// The one that gave those written before `since`, in milliseconds.
     former: Option<DeviceId>,
     since: i64,
@@ -132,6 +132,11 @@ impl Counters {
             now_ms: jiff::Timestamp::now().as_millisecond(),
             before: (seq, clock),
         }))
+    }
+
+    /// The one that gave the values before the database turned out to be an older copy, `-` when it never did.
+    pub(super) fn former_name(&self) -> String {
+        self.former.map_or_else(|| "-".into(), |id| id.to_string())
     }
 
     /// The stamp of what is given here now.

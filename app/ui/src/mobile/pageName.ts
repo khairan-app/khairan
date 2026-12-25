@@ -1,0 +1,32 @@
+import { t } from '../lib/i18n.svelte';
+import type { Page, Tab } from './nav.svelte';
+
+export const tabName = (tab: Tab): string =>
+  ({ today: t('Aujourd’hui'), notes: t('Notes'), meetings: t('Réunions'), actions: t('Actions') })[tab];
+
+/** What the way back to a page is called; `null`: the tab's own page. */
+export function pageName(page: Page | null, tab: Tab): string {
+  switch (page?.kind) {
+    case undefined:
+      return tabName(tab);
+    case 'note':
+    case 'history':
+      return t('Note');
+    case 'meeting':
+    case 'example':
+      return t('Réunion');
+    case 'search':
+      return t('Recherche');
+    case 'trash':
+      return t('Corbeille');
+    case 'link':
+    case 'linked':
+    case 'sync':
+    case 'device':
+      return t('Synchronisation');
+    case 'held':
+      return t('Suppressions');
+    case 'settings':
+      return t('Réglages');
+  }
+}

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="fr" data-app="phone">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The page draws under the status bar and the home indicator (safe areas in `mobile.css`), and
+         the keyboard covers it: the screens follow the visible part (`viewport.svelte.ts`). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
+    <title>Khairan</title>
+    <!-- Nothing shows it here: without this, the page asks for a file that is not there. -->
+    <link rel="icon" href="data:," />
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/mobile/main.ts"></script>
+  </body>
+</html>

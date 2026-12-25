@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="khairan_text">@color/khairan_dark_text</color>
+    <color name="khairan_soft">@color/khairan_dark_soft</color>
+    <color name="khairan_accent">@color/khairan_dark_accent</color>
+    <color name="khairan_late">@color/khairan_dark_late</color>
+    <color name="khairan_card">@color/khairan_dark_card</color>
+    <color name="khairan_row">@color/khairan_dark_row</color>
+    <color name="khairan_line">@color/khairan_dark_line</color>
+    <color name="khairan_rule">@color/khairan_dark_rule</color>
+</resources>
