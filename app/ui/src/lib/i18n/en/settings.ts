@@ -591,6 +591,7 @@ const en: Record<string, string> = {
   'Un téléphone se synchronise quand Khairan y est ouvert.': 'A phone syncs while Khairan is open on it.',
   '« {name} » est relié.': '“{name}” is linked.',
   'L’autre ordinateur est relié.': 'The other computer is linked.',
+  'Relier un autre appareil': 'Link another device',
   'Relier un autre ordinateur': 'Link another computer',
   'Copiez le code et envoyez-le à l’autre ordinateur, par exemple dans un message à vous-même.': 'Copy the code and send it to the other computer, for example in a message to yourself.',
   'Sur l’autre ordinateur, ouvrez Réglages › Synchronisation et activez « En direct entre vos appareils ».': 'On the other computer, open Settings › Sync and turn on “Directly between your devices”.',
@@ -617,8 +618,8 @@ const en: Record<string, string> = {
   'Ouvrez Khairan sur le téléphone.': 'Open Khairan on the phone.',
   'Touchez « Relier à un ordinateur », puis scannez ce code.': 'Tap “Link to a computer”, then scan this code.',
   'Relier cet ordinateur à un autre': 'Link this computer to another one',
-  'Sur l’autre ordinateur, ouvrez Réglages › Synchronisation, choisissez « Relier un autre ordinateur » et copiez le code.':
-    'On the other computer, open Settings › Sync, choose “Link another computer” and copy the code.',
+  'Sur l’autre ordinateur, ouvrez Réglages › Synchronisation, choisissez « Relier un autre appareil » et copiez le code.':
+    'On the other computer, open Settings › Sync, choose “Link another device” and copy the code.',
   'Code de l’autre ordinateur': 'Code from the other computer',
   'Les notes, projets et réunions des deux ordinateurs seront réunis. Rien n’est effacé.': 'The notes, projects and meetings of both computers will be brought together. Nothing is erased.',
   'Cet ordinateur quittera les appareils auxquels il est déjà relié.': 'This computer will leave the devices it is already linked to.',

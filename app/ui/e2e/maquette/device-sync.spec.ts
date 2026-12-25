@@ -31,7 +31,7 @@ function parts(page: Page) {
     space: main.getByRole('region', { name: 'Par votre espace en ligne' }),
     toggle: direct.getByRole('switch', { name: 'En direct entre vos appareils' }),
     /** Opens the code to copy, or the field to paste one. */
-    give: direct.getByRole('button', { name: 'Relier un autre ordinateur', exact: true }),
+    give: direct.getByRole('button', { name: 'Relier un autre appareil', exact: true }),
     take: direct.getByRole('button', { name: 'Relier cet ordinateur à un autre', exact: true }),
     code: direct.getByRole('group', { name: 'Relier un autre ordinateur' }),
     devices: direct.getByRole('list', { name: 'Appareils reliés' }).getByRole('listitem'),
@@ -359,7 +359,7 @@ test('through the online space alone, its block lists the devices and links anot
   const { direct, space, toggle, give } = await open(page, 'space');
   await expect(space.getByRole('listitem')).toHaveText([/Ordinateur du bureau\s*Par votre espace en ligne, à jour/]);
   await expect(toggle).not.toBeChecked();
-  await space.getByRole('button', { name: 'Relier un autre ordinateur', exact: true }).click();
+  await space.getByRole('button', { name: 'Relier un autre appareil', exact: true }).click();
   const code = space.getByRole('group', { name: 'Relier un autre ordinateur' });
   await expect(code).toContainText('Dans « Par votre espace en ligne », choisissez le même dossier.');
   await expect(code.getByRole('checkbox')).toHaveCount(0);
@@ -370,7 +370,7 @@ test('through the online space alone, its block lists the devices and links anot
   await toggle.check();
   await expect(direct.getByRole('listitem')).toHaveCount(1);
   await expect(space.getByRole('listitem')).toHaveCount(0);
-  await expect(space.getByRole('button', { name: 'Relier un autre ordinateur', exact: true })).toHaveCount(0);
+  await expect(space.getByRole('button', { name: 'Relier un autre appareil', exact: true })).toHaveCount(0);
   await give.click();
   await expect(direct).toContainText('Jamais sur le même réseau ?');
 });
@@ -580,7 +580,7 @@ test('the page in English, in every state', async ({ page }) => {
   await english();
 
   await direct.getByRole('switch').check();
-  const link = direct.getByRole('button', { name: 'Link another computer', exact: true });
+  const link = direct.getByRole('button', { name: 'Link another device', exact: true });
   await expect(link).toBeVisible();
   const now = new Date();
   const computer = { ...OFFICE, id: 'office', name: 'Office computer' };
@@ -610,7 +610,7 @@ test('the page in English, in every state', async ({ page }) => {
   await english();
   const space = main.getByRole('region', { name: 'Through your online storage' });
   await mock(page).set({ direct: { on: false, port: null, addresses: [], error: null } });
-  await space.getByRole('button', { name: 'Link another computer', exact: true }).click();
+  await space.getByRole('button', { name: 'Link another device', exact: true }).click();
   await expect(space).toContainText('Paste the code there, then “Link”. Keep this page open until then: it can take a minute or two.');
   await english();
   await space.getByRole('button', { name: 'Change…' }).click();
@@ -659,7 +659,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await check('code to paste, refused');
 
     await mock(page).set({ held: null, progress: null, space: { service: 'icloud', dir: '/home/demo/iCloud Drive', state: 'active', last_at: null, error: null }, direct: { on: false, port: null, addresses: [], error: null } });
-    await space.getByRole('button', { name: 'Relier un autre ordinateur', exact: true }).click();
+    await space.getByRole('button', { name: 'Relier un autre appareil', exact: true }).click();
     await expect(space).toContainText('Encore ');
     await check('the online space alone, its code');
 

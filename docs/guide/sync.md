@@ -43,7 +43,7 @@ What arrives starts nothing: no AI call, no notification, no export.
 ## Linking two computers
 
 1. On the first computer, in Settings → Sync, turn on "Directly between your devices", then "Link
-   another computer". A code appears. It is good for 10 minutes, once.
+   another device". A code appears. It is good for 10 minutes, once.
 2. Copy it and send it to the other computer, in a message to yourself for example. Keep it to
    yourself: it gives access to your notes and meetings.
 3. On the other computer, choose "Link this computer to another one", paste the code, then "Link".
