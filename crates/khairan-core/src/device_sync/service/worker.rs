@@ -129,6 +129,7 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::core::DeviceKind;
 
     #[test]
     fn a_computer_that_slept_is_noticed_once() {
@@ -144,7 +145,7 @@ mod tests {
 
     #[test]
     fn something_written_is_told_once_the_user_stops_or_after_a_while() {
-        let service = Service::new(std::env::temp_dir());
+        let service = Service::new(std::env::temp_dir(), DeviceKind::Computer);
         let (settled, at_most) = (service.rhythm.settled, service.rhythm.at_most);
         let start = Instant::now();
         let mut written = Written::default();

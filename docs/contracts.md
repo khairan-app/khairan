@@ -4382,8 +4382,8 @@ Khairan works in the `Khairan` sub-folder of the folder the user picked, or in t
 
 One process does it, the one that owns the heartbeat (`device_sync/service/`), from 3 s after it opens. What
 was written here goes to the other devices 2 s after the last change, 10 s after the first at most; what an
-exchange brought here goes on to the others at once. Whatever happens, each device is gone to every minute,
-4 at a time. One that does not answer is tried again after 5, 15, 30, 60, 120, then every 300 s, and at once
+exchange brought here goes on to the others at once. Whatever happens, each device is gone to every minute
+(every 15 s by a phone with its app open: the others often cannot go to it), 4 at a time. One that does not answer is tried again after 5, 15, 30, 60, 120, then every 300 s, and at once
 when this computer changes network or wakes up. A device is shown out of reach once its last exchange is
 2 minutes 30 old, unless the two are in step by the space. When Khairan quits, what was written last is told
 first, for half a second at most.

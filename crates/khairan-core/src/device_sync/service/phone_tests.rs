@@ -85,6 +85,18 @@ fn a_phone_that_wakes_does_not_wait_for_its_next_try() {
     computer.hears_of("Cygne");
 }
 
+/// What many networks do: the phone can go to the computer, and not the reverse.
+#[test]
+fn a_phone_nobody_can_go_to_hears_of_what_is_new_by_itself() {
+    assert!(Rhythm::of(DeviceKind::Phone).regular * 4 <= Rhythm::of(DeviceKind::Computer).regular);
+    let (computer, phone) = (Computer::new(), Computer::phone_with(Rhythm { regular: Duration::from_millis(100), ..RHYTHM }));
+    phone.joins(&computer);
+    let unknown = "UPDATE sync_devices SET port=NULL, addresses='[]' WHERE id=?1";
+    computer.core.inner.db.with(|c| c.execute(unknown, [&phone.id()])).unwrap();
+    computer.writes("Cygne");
+    phone.hears_of("Cygne");
+}
+
 #[test]
 fn going_to_sleep_does_not_wait_for_a_computer_that_is_not_there() {
     let (computer, phone) = linked();

@@ -36,7 +36,7 @@ use super::exchange::{Engine, LeftOut, Progress};
 use super::host::{CoreHost, as_json, peer_of};
 use super::identity::Identity;
 use super::stamp::DeviceId;
-use crate::core::Inner;
+use crate::core::{DeviceKind, Inner};
 use crate::db::Db;
 use crate::db::device_sync::space::InSpace;
 use crate::model::{DeviceSyncCodeState, DeviceSyncPause, DeviceSyncStatus};
@@ -200,9 +200,9 @@ impl std::fmt::Debug for Service {
 }
 
 impl Service {
-    /// The sync of the data folder `dir`.
-    pub(crate) fn new(dir: PathBuf) -> Service {
-        Self::with(dir, Rhythm::default(), Network { listen: Listener::start, addresses: direct::local_addresses })
+    /// The sync of the data folder `dir`, on a device of this kind.
+    pub(crate) fn new(dir: PathBuf, device: DeviceKind) -> Service {
+        Self::with(dir, Rhythm::of(device), Network { listen: Listener::start, addresses: direct::local_addresses })
     }
 
     fn with(dir: PathBuf, rhythm: Rhythm, network: Network) -> Service {

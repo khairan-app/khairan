@@ -585,7 +585,8 @@ impl std::fmt::Debug for Core {
 
 impl Core {
     pub fn new(db: Db, opts: CoreOptions) -> Result<Core> {
-        Self::with_sync(db, opts, crate::device_sync::service::Service::new(crate::paths::home()))
+        let device_sync = crate::device_sync::service::Service::new(crate::paths::home(), opts.device);
+        Self::with_sync(db, opts, device_sync)
     }
 
     pub(crate) fn with_sync(db: Db, opts: CoreOptions, device_sync: crate::device_sync::service::Service) -> Result<Core> {
