@@ -136,8 +136,13 @@ fn the_copy_of_a_meeting_that_is_opened_follows_it() {
 /// Nothing in it is of its user alone, whichever was corrected last.
 #[test]
 fn a_copy_that_was_corrected_alike_is_opened_with_the_other_one() {
+    let alike = |d: &Db, id: &String| {
+        correct_all(d, id);
+        // A summary says when it was written.
+        run(d, "UPDATE reports SET generated_at='2026-12-20T10:00:00+01:00' WHERE meeting_id=?1", &[id]);
+    };
     for since in [false, true] {
-        let (a, b, id, _dir) = both(secret_meeting, since, &|d, id| correct_all(d, id), &|d, id| correct_all(d, id));
+        let (a, b, id, _dir) = both(secret_meeting, since, &alike, &alike);
         a.set_confidential(&id, false).unwrap();
         sync(&a, &b);
         assert_eq!((said(&a, &id), said(&b, &id)), ((corrected(), false), (corrected(), false)), "since: {since}");
