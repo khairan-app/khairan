@@ -54,6 +54,10 @@ pub mod hallucination {
         "huh",
     ];
 
+    /// Fillers that are also real answers in a meeting: short by nature, they are dropped only when the model is unsure
+    /// of them. Same list as `HallucinationFilter.answers` (macOS).
+    pub const ANSWERS: &[&str] = &["yes", "no", "ok", "okay", "yeah", "right"];
+
     /// Raison de l'écart, ou `None` si la phrase est conservée.
     pub fn rejection(text: &str, confidence: Option<f32>, duration: f64, rms_db: f64) -> Option<String> {
         let norm = normalized(text);
@@ -64,7 +68,8 @@ pub mod hallucination {
             return Some(format!("énoncé presque silencieux ({rms_db:.0} dBFS)"));
         }
         let words = norm.split(' ').count();
-        if FILLERS.contains(&norm.as_str()) && (duration < 1.5 || confidence.unwrap_or(1.0) < FILLER_CONFIDENCE) {
+        let unsure = confidence.unwrap_or(1.0) < FILLER_CONFIDENCE;
+        if FILLERS.contains(&norm.as_str()) && (unsure || (duration < 1.5 && !ANSWERS.contains(&norm.as_str()))) {
             return Some("interjection isolée typique d'une hallucination".into());
         }
         if words <= 3
@@ -827,6 +832,24 @@ mod tests {
         assert!(rejection("on y va", Some(0.2), 1.0, -30.0).is_some());
         assert_eq!(normalized("  D'accord,   OK! "), "d accord ok");
         assert_eq!(rms_db(&[]), -120.0);
+    }
+
+    /// As on the Mac (`HallucinationFilterTests.testConfidentShortAnswersKept`): a French « OK » is written "Okay.".
+    #[test]
+    fn a_short_answer_is_kept_when_the_model_is_sure_of_it() {
+        for answer in ["Yes.", "No.", "OK.", "Okay.", "Yeah.", "Right."] {
+            assert_eq!(rejection(answer, Some(0.95), 0.5, -30.0), None, "{answer}");
+        }
+        // Nothing says it is a noise.
+        assert_eq!(rejection("Yes.", None, 0.5, -30.0), None);
+    }
+
+    #[test]
+    fn a_short_answer_the_model_is_not_sure_of_is_dropped() {
+        assert!(rejection("Yes.", Some(0.6), 0.5, -30.0).is_some());
+        assert!(rejection("Okay.", Some(0.5), 2.0, -30.0).is_some());
+        // Not an answer: what a noise gives, however sure the model is.
+        assert!(rejection("Thank you.", Some(0.99), 0.6, -30.0).is_some());
     }
 
     #[test]

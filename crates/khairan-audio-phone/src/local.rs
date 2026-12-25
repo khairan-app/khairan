@@ -3,13 +3,14 @@
 
 use crate::engine::{Said, Work};
 use crate::sound::{RATE, Reader};
-use crate::utterances::{Utterances, Voice};
+use crate::utterances::{Utterances, Voice, louder};
 use crate::voices::{self, Spoken, measured};
 use crate::words::{Heard, Sentences};
 use anyhow::{Context, Result};
 use khairan_audio_common::filters::{VocabularyCorrector, hallucination, normalize_letters};
 use khairan_audio_common::models::{Asset, ChannelVad, Recognizer, Transcript, VoiceMeter, models_dir};
 use khairan_audio_common::segmenter::Utterance;
+use std::fmt::{Display, Formatter};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -67,16 +68,69 @@ impl Parakeet {
 
     pub(crate) fn write(&self, work: &Work, said: &UnboundedSender<Said>, wanted: &Wanted) -> Result<()> {
         let mut vad = ChannelVad::make();
-        let voice: Voice = Box::new(move |frame| vad.probability(frame));
+        let voice = louder(Box::new(move |frame| vad.probability(frame)));
         // Loaded at the first voice, and by one writing at a time: the memory of a phone holds it once.
         let mut recognizer = None;
-        transcribe(work, voice, wanted, said, |samples| {
+        let tally = transcribe(work, voice, wanted, said, |samples| {
             if recognizer.is_none() {
                 recognizer = Some(self.load()?);
             }
             recognizer.as_ref().context("no model")?.transcribe_scored(samples)
-        })
+        })?;
+        tracing::info!("{tally}");
+        Ok(())
     }
+}
+
+/// How many utterances, and the level of the quietest and of the loudest one, in dBFS.
+#[derive(Debug, Default, Clone, Copy)]
+struct Levels {
+    count: usize,
+    quietest: f64,
+    loudest: f64,
+}
+
+impl Levels {
+    fn add(&mut self, level: f64) {
+        if self.count == 0 {
+            (self.quietest, self.loudest) = (level, level);
+        }
+        self.count += 1;
+        self.quietest = self.quietest.min(level);
+        self.loudest = self.loudest.max(level);
+    }
+}
+
+impl Display for Levels {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        match self.count {
+            0 => write!(f, "0"),
+            n => write!(f, "{n} ({:.0} to {:.0} dBFS)", self.quietest, self.loudest),
+        }
+    }
+}
+
+/// What the log says of a writing, never its words: whether the people around the phone are in the text is read there.
+#[derive(Debug, Default)]
+struct Tally {
+    written: Levels,
+    left_out: Levels,
+    /// Noises, in which the model found no word.
+    empty: Levels,
+}
+
+impl Display for Tally {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(f, "utterances written: {}, left out: {}, without words: {}", self.written, self.left_out, self.empty)
+    }
+}
+
+/// As on the computers, except that being quiet is no reason to leave a sentence out when the model is sure of it: Android
+/// asks phones for a quiet sound, and someone two metres away is under what a computer takes for silence.
+fn is_left_out(heard: &Transcript, duration: f64, level: f64) -> bool {
+    let sure = heard.confidence.is_some_and(|c| c >= hallucination::FILLER_CONFIDENCE);
+    let level = if sure { level.max(hallucination::SILENCE_DB) } else { level };
+    hallucination::rejection(&heard.text, heard.confidence, duration, level).is_some()
 }
 
 /// One utterance after the other, as on the computers.
@@ -86,17 +140,22 @@ fn transcribe(
     wanted: &Wanted,
     said: &UnboundedSender<Said>,
     mut write: impl FnMut(&[f32]) -> Result<Transcript>,
-) -> Result<()> {
+) -> Result<Tally> {
     let corrector = VocabularyCorrector::new(&work.vocabulary);
+    let mut tally = Tally::default();
     let mut utterances = Utterances::open(&work.file, work.from, work.silence_ms, voice)?;
     let mut on = |u: Utterance| -> Result<()> {
         if wanted.over() {
             return Ok(());
         }
         let heard = write(&u.samples)?;
-        if hallucination::rejection(&heard.text, heard.confidence, u.duration(), hallucination::rms_db(&u.samples)).is_some() {
+        let level = hallucination::rms_db(&u.samples);
+        let empty = hallucination::normalized(&heard.text).is_empty();
+        if empty || is_left_out(&heard, u.duration(), level) {
+            if empty { &mut tally.empty } else { &mut tally.left_out }.add(level);
             return Ok(());
         }
+        tally.written.add(level);
         for sentence in sentences(&u, &heard) {
             let text = corrector.correct(&normalize_letters(&sentence.text, Some(&work.language)));
             said.send(Said { text, ..sentence })?;
@@ -110,7 +169,8 @@ fn transcribe(
             None => std::thread::sleep(LOOK),
         }
     }
-    utterances.end().into_iter().try_for_each(&mut on)
+    utterances.end().into_iter().try_for_each(&mut on)?;
+    Ok(tally)
 }
 
 /// Gives `said` what comes from `written`, once the voice of each sentence is measured and noted next to `file`. A voice
@@ -174,8 +234,13 @@ mod tests {
     use tokio::sync::mpsc::unbounded_channel;
 
     fn recording(dir: &Path) -> Work {
-        let voice = |on: bool, s: usize| (0..s * RATE).flat_map(move |i| (if on && i % 2 == 0 { 8_000i16 } else { 0 }).to_le_bytes());
-        let sound: Vec<u8> = std::iter::repeat_n(0, 44).chain(voice(true, 2)).chain(voice(false, 2)).chain(voice(true, 3)).collect();
+        recording_at(dir, [8_000, 8_000])
+    }
+
+    /// Two utterances, from 0 to 2 s and from 4 to 7 s, and how high each is.
+    fn recording_at(dir: &Path, [first, second]: [i16; 2]) -> Work {
+        let voice = |high: i16, s: usize| (0..s * RATE).flat_map(move |i| (if i % 2 == 0 { high } else { 0 }).to_le_bytes());
+        let sound: Vec<u8> = std::iter::repeat_n(0, 44).chain(voice(first, 2)).chain(voice(0, 2)).chain(voice(second, 3)).collect();
         let file = dir.join("me.wav");
         std::fs::write(&file, sound).unwrap();
         Work { file, from: 0.0, to: Some(7.0), language: "fr".into(), vocabulary: vec!["Brindille".into()], silence_ms: 800 }
@@ -196,6 +261,47 @@ mod tests {
         assert_eq!(s.text, "L'atelier Brindille commence.");
         assert!((s.t0 - 4.0).abs() < 0.3 && (s.t1 - 7.0).abs() < 0.3, "{s:?}");
         assert!(said.try_recv().is_err());
+    }
+
+    /// Someone two metres away: -61 dBFS, -62 with the silence kept around what is said.
+    const FAR: i16 = 40;
+
+    #[test]
+    fn a_quiet_sentence_is_left_out_only_when_the_model_is_not_sure_of_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tell, mut said) = unbounded_channel();
+        let (_wants, wanted) = Wanted::new();
+        let mut heard = [("On tire tout", 0.6), ("On garde Hublot.", 0.9)].into_iter();
+        let noticed: Voice = Box::new(|frame| if frame.iter().any(|s| *s != 0.0) { 1.0 } else { 0.0 });
+        transcribe(&recording_at(dir.path(), [FAR, FAR]), noticed, &wanted, &tell, |_| {
+            let (text, sure) = heard.next().unwrap();
+            Ok(Transcript { text: text.into(), confidence: Some(sure), pieces: vec![] })
+        })
+        .unwrap();
+        assert_eq!(said.try_recv().unwrap().text, "On garde Hublot.");
+        assert!(said.try_recv().is_err());
+    }
+
+    #[test]
+    fn the_log_counts_what_is_left_out_and_how_loud_it_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tell, _said) = unbounded_channel();
+        let (_wants, wanted) = Wanted::new();
+        let told = |heard: [(&str, f32); 2]| {
+            let mut heard = heard.into_iter();
+            let work = recording_at(dir.path(), [FAR, 8_000]);
+            transcribe(&work, louder(by_loudness()), &wanted, &tell, |_| {
+                let (text, sure) = heard.next().unwrap();
+                Ok(Transcript { text: text.into(), confidence: Some(sure), pieces: vec![] })
+            })
+            .unwrap()
+            .to_string()
+        };
+        assert_eq!(
+            told([("On tire tout", 0.6), ("On garde Hublot.", 0.9)]),
+            "utterances written: 1 (-16 to -16 dBFS), left out: 1 (-62 to -62 dBFS), without words: 0"
+        );
+        assert_eq!(told([("", 0.1), (".", 0.1)]), "utterances written: 0, left out: 0, without words: 2 (-62 to -16 dBFS)");
     }
 
     #[test]

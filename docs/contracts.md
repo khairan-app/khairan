@@ -921,6 +921,11 @@ sound, no title of a window.
   next start, at the last second kept, and writes its text.
 - **Who writes the text**: Apple's `SpeechAnalyzer` on an iPhone, Parakeet v3 (sherpa-onnx, the file and the sum of the
   computers) on Android. **Who speaks**: the voice of each sentence (3D-Speaker), gathered at the end.
+- **Quiet voices** (Android): phones are asked for a quiet sound, about -52 dBFS for someone who speaks a metre away. The
+  voice detection hears it up to 20 dB louder (what is written comes from the sound as it is), and a sentence is never
+  left out for being quiet when the model is sure of it (0.8). The rest of the false-sentence filter is the one of the
+  computers. `khairan.log` counts, for each writing, the utterances written, left out and without words, and how loud they
+  were, never what they said.
 - `made-up` (debug builds only): the sound and its text come from files, for simulators, whose microphone is the
   computer's.
 
