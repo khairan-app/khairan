@@ -200,7 +200,7 @@ describe('Notes list', () => {
 
   it('New note goes to /notes/new', async () => {
     await open();
-    const link = [...target.querySelectorAll('a')].find((e) => e.textContent?.includes('Nouvelle note'));
+    const link = target.querySelector('a[aria-label="Nouvelle note"]');
     expect(link?.getAttribute('href')).toBe('#/notes/new');
     await open('/notes/new');
     const body = target.querySelector<HTMLElement>('[data-memo-body]')!;

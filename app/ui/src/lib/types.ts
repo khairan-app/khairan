@@ -277,6 +277,12 @@ export type DayNotePage = { memos: MemoSummary[]; next: string | null; total: nu
 /** A note of the day and the notes of the nearest days before (`previous`) and after it (`next`). */
 export type DayNoteAround = { memo: MemoSummary; previous: number | null; next: number | null };
 
+/** A meeting's notepad as the « Notes » list shows it (`list_meeting_notes`, #1297). `first_line` is empty for a confidential meeting; `updated_at`: when its last line was written. */
+export type MeetingNoteSummary = { meeting_id: string; title: string | null; started_at: string; project_id: number | null; confidential: boolean; first_line: string; updated_at: string };
+/** Where a page ends: the sort value of its last row (a date, or the normalized title) and its meeting. */
+export type MeetingNoteCursor = { key: string; id: string };
+export type MeetingNotesPage = { meetings: MeetingNoteSummary[]; next: MeetingNoteCursor | null; total: number };
+
 /** What `delete_memos` did with several notes (#1242), each list in the order given. */
 export type MemosDeletion = {
   /** Moved to the trash. */

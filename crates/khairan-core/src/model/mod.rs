@@ -1638,6 +1638,42 @@ pub struct MemoPage {
     pub total: i64,
 }
 
+/// A meeting's notepad as the « Notes » list shows it (`list_meeting_notes`, #1297): a read-only row
+/// that opens the meeting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MeetingNoteSummary {
+    pub meeting_id: String,
+    pub title: Option<String>,
+    /// The meeting's start.
+    pub started_at: String,
+    pub project_id: Option<i64>,
+    /// The meeting's flag or its project's.
+    pub confidential: bool,
+    /// The first line of the notepad as plain text, 200 characters at most; empty for a
+    /// confidential meeting.
+    pub first_line: String,
+    /// When its last line was written.
+    pub updated_at: String,
+}
+
+/// Where a page of [`MeetingNoteSummary`] ends: the sort value of its last row (a date, or the
+/// normalized title) and its meeting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MeetingNoteCursor {
+    pub key: String,
+    pub id: String,
+}
+
+/// A page of the notes taken in meetings ([`crate::core::Core::list_meeting_notes`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MeetingNotesPage {
+    pub meetings: Vec<MeetingNoteSummary>,
+    /// The `after` of the next page; `None` on the last page and for a search.
+    pub next: Option<MeetingNoteCursor>,
+    /// How many meetings the filter keeps, all pages together.
+    pub total: i64,
+}
+
 /// A folder of notes (`memo_folders`, #1221): inside a project or outside any project, nested in
 /// another folder or at the root. A folder has no confidentiality of its own: its notes follow their
 /// project's rules.

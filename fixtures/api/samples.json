@@ -2105,6 +2105,57 @@
       "imported_at": "2026-03-02T09:00:00+01:00"
     }
   ],
+  "MeetingNoteCursor": [
+    {
+      "id": "m1",
+      "key": "2026-03-12T10:00:00+01:00"
+    }
+  ],
+  "MeetingNoteSummary": [
+    {
+      "confidential": false,
+      "first_line": "Budget du printemps",
+      "meeting_id": "m1",
+      "project_id": 1,
+      "started_at": "2026-03-12T09:00:00+01:00",
+      "title": "Point Cygne",
+      "updated_at": "2026-03-12T10:00:00+01:00"
+    },
+    {
+      "confidential": true,
+      "first_line": "",
+      "meeting_id": "m1",
+      "project_id": null,
+      "started_at": "2026-03-12T09:00:00+01:00",
+      "title": null,
+      "updated_at": "2026-03-12T10:00:00+01:00"
+    }
+  ],
+  "MeetingNotesPage": [
+    {
+      "meetings": [
+        {
+          "confidential": false,
+          "first_line": "Budget du printemps",
+          "meeting_id": "m1",
+          "project_id": 1,
+          "started_at": "2026-03-12T09:00:00+01:00",
+          "title": "Point Cygne",
+          "updated_at": "2026-03-12T10:00:00+01:00"
+        }
+      ],
+      "next": {
+        "id": "m1",
+        "key": "point"
+      },
+      "total": 2
+    },
+    {
+      "meetings": [],
+      "next": null,
+      "total": 0
+    }
+  ],
   "MeetingOrigin": [
     {
       "imported_at": "2026-03-02T09:00:00+01:00",

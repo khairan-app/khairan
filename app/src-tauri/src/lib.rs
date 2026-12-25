@@ -606,6 +606,7 @@ pub fn run() {
             commands::cancel_request,
             commands::recent_requests,
             commands::list_meetings,
+            commands::list_meeting_notes,
             commands::get_meeting,
             commands::get_transcript,
             commands::get_report_version,

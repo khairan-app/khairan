@@ -152,8 +152,7 @@ test('Settings lists the synced folders and unlinks one (#1245)', async ({ page 
 
 test('a folder imported and kept in sync becomes a linked note folder (#1245)', async ({ page }) => {
   const { tree } = await openNotes(page);
-  await page.locator('main').getByRole('button', { name: 'Actions sur les notes' }).click();
-  await page.getByRole('menuitem', { name: 'Importer des notes…' }).click();
+  await page.locator('main').getByRole('button', { name: 'Importer des notes…', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Importer des notes' });
   await dialog.getByRole('textbox').fill('/home/demo/Depots/Carnet');
   await dialog.getByRole('button', { name: 'Continuer', exact: true }).click();

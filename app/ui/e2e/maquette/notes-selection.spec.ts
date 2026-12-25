@@ -37,7 +37,7 @@ test('select notes with the keyboard and the mouse, then move them all to the tr
   await expect(bar).toBeHidden();
 
   // ⇧-click: from the note clicked last to this one, both included.
-  const links = list.locator('a.mitem');
+  const links = list.locator('a.mitem:not([data-meeting-row])');
   await expect(links).toHaveCount(4);
   await links.nth(0).click();
   await links.nth(2).click({ modifiers: ['Shift'] });

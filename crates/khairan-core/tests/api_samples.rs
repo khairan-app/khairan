@@ -14,7 +14,7 @@
 
 #![cfg(test)]
 // The `json!` of the type samples is past the default depth (128).
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 use khairan_core::agents::skill::{CliLink, McpTarget, SkillStatus, SkillTarget};
 use khairan_core::agents::{AgentInfo, Capabilities, ModelInfo, Support};
@@ -169,6 +169,18 @@ fn note_boxes() -> NoteBoxes {
 
 fn day_note_line(full: bool) -> DayNoteLine {
     DayNoteLine { time: full.then(|| "09:10".into()), text: "Relire le plan".into() }
+}
+
+fn meeting_note(full: bool) -> MeetingNoteSummary {
+    MeetingNoteSummary {
+        meeting_id: "m1".into(),
+        title: full.then(|| "Point Cygne".into()),
+        started_at: "2026-03-12T09:00:00+01:00".into(),
+        project_id: full.then_some(1),
+        confidential: !full,
+        first_line: if full { "Budget du printemps".into() } else { String::new() },
+        updated_at: "2026-03-12T10:00:00+01:00".into(),
+    }
 }
 
 fn memo_summary(full: bool) -> MemoSummary {
@@ -1407,6 +1419,12 @@ fn nested_samples() -> Value {
         "DayNotePage": pair(
             DayNotePage { memos: vec![memo_summary(true)], next: Some("2026-03-12".into()), total: 4 },
             DayNotePage { memos: vec![], next: None, total: 0 },
+        ),
+        "MeetingNoteSummary": pair(meeting_note(true), meeting_note(false)),
+        "MeetingNoteCursor": json!([MeetingNoteCursor { key: "2026-03-12T10:00:00+01:00".into(), id: "m1".into() }]),
+        "MeetingNotesPage": pair(
+            MeetingNotesPage { meetings: vec![meeting_note(true)], next: Some(MeetingNoteCursor { key: "point".into(), id: "m1".into() }), total: 2 },
+            MeetingNotesPage { meetings: vec![], next: None, total: 0 },
         ),
         "DayNoteAround": pair(
             DayNoteAround { memo: memo_summary(true), previous: Some(2), next: Some(3) },
