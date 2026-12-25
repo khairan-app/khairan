@@ -131,6 +131,118 @@ fn a_decision_stays_replaced_where_the_meeting_that_replaced_it_is_locked_too() 
     }
 }
 
+/// Whether the devices tell each other something that holds `word`.
+fn tells(d: &Device, word: &str) -> bool {
+    d.all().values().any(|value| value.to_string().contains(word))
+}
+
+/// What another meeting replaced in a decision, whoever says so, quotes that meeting: it goes no further once that one is
+/// known to be confidential, or gone.
+#[test]
+fn what_a_withdrawn_meeting_had_replaced_is_told_no_further_by_who_knows_it_is() {
+    let ways: [(&str, Delete); 2] = [("locked", |d, id| d.set_confidential(id, true).unwrap()), ("deleted", erase_meeting)];
+    for (what, withdraw) in ways {
+        let (a, b) = pair();
+        let [old, next] = ["Point", "Suite"].map(|title| meeting(&a, title, &["Bonjour."]));
+        summarize(&a, &old, "# Point", &["Livrer mardi"], &[]);
+        sync(&a, &b);
+        let c = third(&a, &b);
+        let [old_there, next_there] = [&old, &next].map(|id| b.meeting_of(&a, id));
+        withdraw(&b, &next_there);
+        capture(&b);
+        // Written by one that has not heard of it.
+        later();
+        let replaced = ReplacedDecision { id: decision(&a, &old, "Livrer mardi"), by: "Livrer vendredi".into() };
+        a.set_replaced_decisions(&next, &[replaced]).unwrap();
+        b.read(&a);
+        assert_eq!((b.waiting(), tells(&b, "vendredi")), (vec![], false), "{what}");
+        c.read(&b);
+        assert!(!tells(&c, "vendredi"), "{what}");
+        // The one that said so hears of it: they all say the same.
+        sync(&a, &b);
+        sync(&b, &c);
+        for d in [&a, &b, &c] {
+            assert_eq!((d.waiting(), tells(d, "vendredi")), (vec![], false), "{what}");
+        }
+        assert_eq!(of_meetings(&a), of_meetings(&b), "{what}");
+        assert_eq!(of_meetings(&b), of_meetings(&c), "{what}");
+        if what == "locked" {
+            // Its user still sees what replaced the decision, and the others too once that is public again.
+            let by = |d: &Db, id: &str| d.decisions(id).unwrap()[0].replaced_by.clone();
+            assert_eq!([by(&a, &old), by(&b, &old_there)], [Some("Livrer vendredi".to_string()), Some("Livrer vendredi".into())]);
+            b.set_confidential(&next_there, false).unwrap();
+            sync(&a, &b);
+            sync(&b, &c);
+            for (d, id) in [(&a, &old), (&b, &old_there), (&c, &c.meeting_of(&a, &old))] {
+                assert_eq!((by(d, id).as_deref(), d.waiting(), tells(d, "vendredi")), (Some("Livrer vendredi"), vec![], true));
+            }
+        }
+    }
+}
+
+/// A computer that joined since knows the lock of the meeting, and nothing else of it.
+#[test]
+fn what_a_meeting_that_never_came_had_replaced_is_told_no_further_once_it_is_known_to_be_confidential() {
+    let (a, b) = pair();
+    let [old, next] = ["Point", "Suite"].map(|title| meeting(&a, title, &["Bonjour."]));
+    summarize(&a, &old, "# Point", &["Livrer mardi"], &[]);
+    sync(&a, &b);
+    b.set_confidential(&b.meeting_of(&a, &next), true).unwrap();
+    capture(&b);
+    later();
+    let replaced = ReplacedDecision { id: decision(&a, &old, "Livrer mardi"), by: "Livrer vendredi".into() };
+    a.set_replaced_decisions(&next, &[replaced]).unwrap();
+    let c = Device::joining(3);
+    let told = a.name(&old);
+    // Nothing is known of the other meeting yet: it may come.
+    c.read_only(&a, |want| want.u == told);
+    assert_eq!((c.waiting().len(), tells(&c, "vendredi")), (1, true));
+    c.read(&b);
+    assert_eq!((c.waiting(), tells(&c, "vendredi")), (vec![], false));
+    // The one that said so has heard of the lock, and told others it was over, when it comes off: it says it again.
+    a.read(&b);
+    capture(&a);
+    b.set_confidential(&b.meeting_of(&a, &next), false).unwrap();
+    for (to, from) in [(&a, &b), (&b, &a), (&c, &a), (&c, &b), (&a, &c), (&b, &c)] {
+        to.read(from);
+    }
+    for d in [&a, &b, &c] {
+        assert_eq!((d.waiting(), tells(d, "vendredi")), (vec![], true));
+    }
+}
+
+/// What was drawn from something by a computer that had not heard it was withdrawn is over once it has: it is to go from the
+/// files of the others too, though they had taken back what they said long before.
+#[test]
+fn what_was_drawn_from_something_withdrawn_is_said_too_much_everywhere_once_it_is_over() {
+    // The lock of the project is that of the meeting itself.
+    for (what, withdraw) in &WITHDRAWS[1..] {
+        let (a, b, p, meetings, read) = quoting_a_note();
+        let c = third(&a, &b);
+        withdraw(&b, b.same(&a, Kind::Project, p), &meetings.each_ref().map(|id| b.meeting_of(&a, id)), b.same(&a, Kind::Note, read));
+        c.read(&b);
+        later();
+        // Not from it, or said again: nothing goes.
+        assert!(
+            !takes_back(&c, &|| {
+                derive_as(&a, p, &meetings[..1], "Presque", "Tout est presque prêt");
+                c.read(&a);
+            }),
+            "{what}"
+        );
+        let quotes = |markdown: &str| format!("# Relu\n\n{markdown}\n\n## {}\n\nVu dans une note.\n", crate::correlate::SECTION);
+        assert!(
+            !takes_back(&c, &|| {
+                ignore(a.edit_report(&meetings[0], &quotes("Le point relu.")).unwrap());
+                c.read(&a);
+            }),
+            "{what}"
+        );
+        a.read(&b);
+        assert!(takes_back(&c, &|| c.read(&a)), "{what}");
+    }
+}
+
 /// What follows from the lock of a meeting is as old as it is, not what the user does next.
 #[test]
 fn what_is_written_after_a_lock_came_was_not_written_with_it() {

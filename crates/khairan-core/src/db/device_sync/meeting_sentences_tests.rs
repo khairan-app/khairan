@@ -304,6 +304,59 @@ fn what_three_computers_corrected_in_what_each_heard_stays() {
     }
 }
 
+/// A computer that still shows the former correction hears of the later one together with the sentence as another one
+/// understood it: what arrived while it was listening to the meeting is written at once.
+#[test]
+fn the_later_correction_of_a_sentence_understood_otherwise_meanwhile_stays() {
+    for case in 0..8 {
+        let [corrected_first, read_first, taken_back] = [1, 2, 4].map(|bit| case & bit != 0);
+        let devices = shared_by_three();
+        let [(a, id), (b, there), (c, third)] = &devices;
+        correct(a, id, 2, "Hublot est livré.");
+        b.read(a);
+        b.reopen_meeting(there).unwrap();
+        let correct_again = || {
+            if taken_back {
+                ignore(a.edit_segment_text(sentence(a, id, 2), None).unwrap());
+            } else {
+                correct(a, id, 2, "Hublot est livré, enfin.");
+            }
+            capture(a);
+            later();
+        };
+        if corrected_first {
+            correct_again();
+        }
+        understand(c, third, 2, "Le hublot est prêt.");
+        capture(c);
+        later();
+        if !corrected_first {
+            correct_again();
+        }
+        for from in if read_first { [a, c] } else { [c, a] } {
+            b.read(from);
+        }
+        assert_eq!(transcript(b, there)[1], "2 Hublot est livré.", "case {case}");
+        b.end_meeting(there, END).unwrap();
+        b.set_meeting_status(there, "done").unwrap();
+        let second = if taken_back { "2 Le hublot est prêt." } else { "2 Hublot est livré, enfin." };
+        assert_eq!(all_alike(&devices), ["1 Bonjour Camille.", second, "3 On livre mardi."], "case {case}");
+    }
+}
+
+/// The same sentence is corrected on one computer, understood otherwise on another and corrected there: the later correction
+/// stays, though it was made on the other words, and whichever computer hears of the other first.
+#[test]
+fn the_later_of_two_corrections_of_a_sentence_understood_otherwise_on_one_of_two_computers_stays() {
+    let otherwise = |d: &Db, id: &str| {
+        understand(d, id, 2, "Le hublot est prêt.");
+        correct(d, id, 2, "Le hublot est livré.");
+    };
+    let read = at_the_same_time(|d, id| correct(d, id, 2, "Hublot est livré, enfin."), otherwise);
+    let expected = ["2 Le hublot est livré.", "2 Le hublot est livré.", "2 Hublot est livré, enfin.", "2 Hublot est livré, enfin."];
+    assert_eq!(read.iter().map(|all| all[1].as_str()).collect::<Vec<_>>(), expected);
+}
+
 #[test]
 fn a_sentence_understood_otherwise_then_hidden_is_hidden_where_it_was_corrected() {
     for case in 0..8 {

@@ -3,9 +3,9 @@
 
 use super::apply::{Values, Work};
 use super::ids::{self, Part};
-use super::objects::Known;
+use super::objects::{self, Known};
 use super::sentences::{cut, seen};
-use super::snapshot::{Snapshot, flag, instant, line, object, text};
+use super::snapshot::{self, Snapshot, flag, instant, line, object, text};
 use crate::db::corrections::{remove_action, restore_action};
 use crate::db::extracts::RANGE_SLACK_S;
 use crate::db::item_sources::{SourceTable, replace_item_sources};
@@ -13,7 +13,7 @@ use crate::db::privacy::notes_rev;
 use crate::db::reports::{StoredReport, store_report};
 use crate::db::shares::local_text;
 use crate::db::{MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
-use crate::device_sync::state::{ACTIONS, CHAPTERS, CHECK, DECISIONS, EXTRACTS, FROM, Kind, REPLACED, SUMMARY};
+use crate::device_sync::state::{ACTIONS, CHAPTERS, CHECK, DECISIONS, DONE, EXTRACTS, FROM, Kind, REMOVED, REPLACED, SUMMARY};
 use crate::device_sync::transcript::Quoted;
 use crate::inbound::device_sync::MAX_WORD_CHARS;
 use crate::inbound::url::checked_url;
@@ -22,14 +22,10 @@ use crate::share::{
     LINK_SCHEMES, MAX_CHAPTER_TITLE, MAX_CHAPTERS, MAX_ITEM_TEXT, MAX_NAME, MAX_NOTE, MAX_REF_KEY, MAX_REF_TITLE, MAX_REFS,
     MAX_SUMMARY_BYTES, MAX_URL,
 };
+use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
-
-/// Where the actions the user removed are.
-pub(super) const REMOVED: &str = "removed/";
-/// What follows the path of an action for its box.
-const STATUS: &str = "/status";
 
 /// A text of `max` characters at most, none when it is empty.
 fn cut_text(s: Option<String>, max: usize) -> Value {
@@ -187,7 +183,7 @@ impl Action {
     /// under its own name whichever the group, whether it is done and the sentences it comes from.
     fn tell(self, s: &mut Snapshot, path: String, own: &str, from: Value, written: &str) {
         set_by_hand(s, path, object(self.members), written, self.by_hand);
-        s.set_at(format!("{own}{STATUS}"), if self.done { "done".into() } else { Value::Null }, written);
+        s.set_at(format!("{own}{DONE}"), if self.done { "done".into() } else { Value::Null }, written);
         s.set_at(format!("{own}{FROM}"), from, written);
     }
 }
@@ -352,7 +348,7 @@ fn read_extracts(t: &Connection, id: &str, known: &Known, told: &HashMap<i64, Qu
 
 /// Writes what `values` say came out of the meeting `known`, whose row is `id` and whose transcript is
 /// written, but the passages kept of it ([`write_extracts`]).
-pub(super) fn write(w: &mut Work<'_>, known: &mut Known, id: &str, values: &mut Values) -> rusqlite::Result<()> {
+pub(super) fn write(w: &mut Work<'_>, known: &mut Known, id: &str, values: &mut Values) -> Result<()> {
     let t = w.t;
     let rev = notes_rev(t)?;
     if let Some(summary) = values.get(SUMMARY) {
@@ -479,27 +475,17 @@ struct Here {
     id: i64,
     /// The user removed it.
     removed: bool,
-    /// They typed it, or changed it.
-    by_hand: bool,
 }
-
-/// Whether the user typed an action, or changed it.
-pub(super) const BY_HAND: &str = "source = 'user' OR summary_text IS NOT NULL OR owner_edited <> 0 OR due_edited_at IS NOT NULL";
 
 /// The row of the action of the meeting `id` named `uid`.
 fn action_here(t: &Connection, id: &str, uid: &str) -> rusqlite::Result<Option<Here>> {
     let Some(row) = ids::part_local(t, Part::Action, uid)? else { return Ok(None) };
-    t.prepare_cached(&format!(
-        "SELECT id, 0, {BY_HAND} FROM actions WHERE id=?1 AND meeting_id=?2 \
-         UNION ALL SELECT id, 1, {BY_HAND} FROM removed_actions WHERE id=?1 AND meeting_id=?2"
-    ))?
-    .query_row(params![row, id], |r| Ok(Here { id: r.get(0)?, removed: r.get(1)?, by_hand: r.get(2)? }))
+    t.prepare_cached(
+        "SELECT id, 0 FROM actions WHERE id=?1 AND meeting_id=?2 \
+         UNION ALL SELECT id, 1 FROM removed_actions WHERE id=?1 AND meeting_id=?2",
+    )?
+    .query_row(params![row, id], |r| Ok(Here { id: r.get(0)?, removed: r.get(1)? }))
     .optional()
-}
-
-/// Whether the action, or the decision, at `path` is known to be no longer anywhere.
-fn is_over(known: &Known, path: &str) -> bool {
-    known.state.f.get(path).is_some_and(|f| f.h.is_none())
 }
 
 /// Writes what `values` say of the action named `uid`: in the list, among those the user removed, or
@@ -515,25 +501,18 @@ fn write_action(
 ) -> rusqlite::Result<()> {
     let t = w.t;
     let (own, aside) = (format!("{ACTIONS}{uid}"), format!("{REMOVED}{uid}"));
-    let [status, from, check] = [STATUS, FROM, CHECK].map(|part| format!("{own}{part}"));
+    let [status, from, check] = [DONE, FROM, CHECK].map(|part| format!("{own}{part}"));
     let here = action_here(t, id, uid)?;
     let says = |path: &str, here: bool| values.get(path).map_or(here, |value| !value.is_null());
     let listed = says(&own, here.is_some_and(|row| !row.removed));
     let removed = says(&aside, here.is_some_and(|row| row.removed));
     if !listed && !removed {
-        match here {
-            // A summary written again elsewhere left it out, without knowing what the user made of it here.
-            Some(Here { by_hand: true, removed: false, .. }) => values.keep_ours(known, &own),
-            Some(Here { id: row, removed, .. }) => {
-                let table = if removed { "removed_actions" } else { "actions" };
-                t.prepare_cached(&format!("DELETE FROM {table} WHERE id=?1"))?.execute([row])?;
-            }
-            None => {}
+        if let Some(Here { id: row, removed }) = here {
+            let table = if removed { "removed_actions" } else { "actions" };
+            t.prepare_cached(&format!("DELETE FROM {table} WHERE id=?1"))?.execute([row])?;
         }
-        if is_over(known, &own) {
-            for path in [&status, &from, &check] {
-                values.keep_ours(known, path);
-            }
+        for path in [&status, &from, &check] {
+            values.keep_ours(known, path);
         }
         return Ok(());
     }
@@ -625,6 +604,16 @@ fn write_check(t: &Connection, row: i64, check: &Value, rev: i64) -> rusqlite::R
     Ok(())
 }
 
+/// Whether nobody is to hear any more of what the meeting named `uid` replaced: it is known here to be confidential, or to be
+/// gone. Where it is not, it may still come until all is read.
+fn is_withdrawn(w: &Work<'_>, uid: &str) -> Result<bool> {
+    let Some(known) = objects::by_uid(w.t, Kind::Meeting, uid)? else { return Ok(false) };
+    Ok(match known.here_as() {
+        Some(id) => snapshot::is_locked(w.t, Kind::Meeting, id)?,
+        None => w.all_read && (known.state.is_secret() || known.state.is_dead()),
+    })
+}
+
 /// Writes what `values` say of the decision named `uid`.
 fn write_decision(
     w: &mut Work<'_>,
@@ -633,33 +622,26 @@ fn write_decision(
     values: &mut Values,
     uid: &str,
     seen: &HashMap<Quoted, i64>,
-) -> rusqlite::Result<()> {
+) -> Result<()> {
     let t = w.t;
     let own = format!("{DECISIONS}{uid}");
     let [from, replaced] = [FROM, REPLACED].map(|part| format!("{own}{part}"));
-    let here: Option<(i64, bool)> = match ids::part_local(t, Part::Decision, uid)? {
+    let here: Option<i64> = match ids::part_local(t, Part::Decision, uid)? {
         Some(row) => t
-            .prepare_cached("SELECT id, summary_text IS NOT NULL FROM decisions WHERE id=?1 AND meeting_id=?2")?
-            .query_row(params![row, id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .prepare_cached("SELECT id FROM decisions WHERE id=?1 AND meeting_id=?2")?
+            .query_row(params![row, id], |r| r.get(0))
             .optional()?,
         None => None,
     };
     if values.get(&own).map_or(here.is_none(), Value::is_null) {
-        match here {
-            // As an action: left out by a summary that did not know it was corrected.
-            Some((_, true)) => values.keep_ours(known, &own),
-            Some((row, _)) => {
-                t.prepare_cached("DELETE FROM decisions WHERE id=?1")?.execute([row])?;
-            }
-            None => {}
+        if let Some(row) = here {
+            t.prepare_cached("DELETE FROM decisions WHERE id=?1")?.execute([row])?;
         }
-        if is_over(known, &own) {
-            [&from, &replaced].iter().for_each(|path| values.keep_ours(known, path));
-        }
+        [&from, &replaced].iter().for_each(|path| values.keep_ours(known, path));
         return Ok(());
     }
     let row = match here {
-        Some((row, _)) => row,
+        Some(row) => row,
         None => {
             t.prepare_cached("INSERT INTO decisions (id, meeting_id, text) VALUES (?1, ?2, '')")?
                 .execute(params![ids::part_it_had(t, Part::Decision, uid)?, id])?;
@@ -678,16 +660,22 @@ fn write_decision(
             word(d, "merged"),
         ])?;
     }
-    if let Some(replaced) = values.get(&replaced) {
+    if let Some(said) = values.get(&replaced) {
+        let meeting = word(said, "in");
         // In a meeting that is not here yet: tried again at the end of the reading.
-        let by = word(replaced, "in").map(|meeting| ids::local_of(t, Kind::Meeting, meeting)).transpose()?.flatten();
-        let replaced = by.is_some().then_some(replaced);
+        let by = meeting.map(|uid| ids::local_of(t, Kind::Meeting, uid)).transpose()?.flatten();
+        let withdrawn = meeting.map(|uid| is_withdrawn(w, uid)).transpose()?.unwrap_or(false);
+        let said = by.is_some().then_some(said);
         t.prepare_cached("UPDATE decisions SET replaced_in=?2, replaced_by=?3, replaced_at=?4 WHERE id=?1")?.execute(params![
             row,
             by,
-            replaced.and_then(|r| word(r, "by")),
-            replaced.and_then(|r| time(r, "at"))
+            said.and_then(|r| word(r, "by")),
+            said.and_then(|r| time(r, "at"))
         ])?;
+        if withdrawn {
+            // Whoever said so had not heard of it: it is over for all, though the user goes on seeing it here.
+            values.keep_ours(known, &replaced);
+        }
     }
     if let Some(from) = values.get(&from) {
         replace_item_sources(t, id, SourceTable::Decisions, row, &rows(Some(from), seen))?;

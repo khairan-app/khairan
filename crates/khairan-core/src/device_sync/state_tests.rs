@@ -405,6 +405,13 @@ fn what_is_given_under_a_lock_is_not_announced_until_it_is_unlocked_here() {
     mine.set_here(Kind::Note, [(BODY.to_string(), Digest::of(&json!("private again")))], at(8, 1), true);
     mine.absorb(&object(None, [(BODY, value(at(9, 2), json!("public there")))]));
     assert!(!mine.has_private());
+    // Nor one that is said elsewhere too, whoever gave it last.
+    for (s, theirs, is_private) in [(at(11, 2), "typed here", false), (at(9, 2), "typed here", false), (at(9, 2), "public there", true)] {
+        let mut mine = mine.clone();
+        mine.set_here(Kind::Note, [(BODY.to_string(), Digest::of(&json!("typed here")))], at(10, 1), true);
+        mine.absorb(&object(None, [(BODY, value(s, json!(theirs)))]));
+        assert_eq!(mine.has_private(), is_private, "{s} {theirs}");
+    }
 }
 
 /// Here, a text typed under a lock, then the lock told; there, the same note before the text.
@@ -488,6 +495,36 @@ fn what_was_not_seen_when_thrown_away_takes_the_note_out_of_the_trash() {
     assert!(!other.is_missed(Kind::Note));
 }
 
+/// Thrown away with the folder or the project it was in, by a user who had not heard that it was put elsewhere.
+#[test]
+fn what_was_put_elsewhere_does_not_go_to_the_trash_with_what_it_was_in() {
+    let trashed = json!("2026-01-05T10:00:00Z");
+    for (k, place, body, since) in [(Kind::Note, PLACE, BODY, CREATED), (Kind::Meeting, PROJECT, TRANSCRIPT, WHEN)] {
+        let put_elsewhere = |n| Object { k, ..object(None, [(place, value(at(n, 2), json!({"in": n})))]) };
+        let mut kept = ObjectState::default();
+        let values = [(place, json!({"in": 5})), (body, json!("text")), (since, json!("2026-01-01T10:00:00Z"))];
+        kept.set_here(k, values.clone().map(|(p, v)| (p.to_string(), Digest::of(&v))), at(5, 1), false);
+        for fell_out in [true, false] {
+            let mut thrown = kept.clone();
+            let now = Reading { fell_out, ..reading(&[values[1].clone(), values[2].clone(), (TRASHED, trashed.clone())]) };
+            let instead = |path: &str, was: Option<Stamp>| was.filter(|_| path == place).map_or(at(8, 1), Stamp::follow);
+            assert!(thrown.notice(k, &now, instead) && !thrown.is_missed(k));
+            let mut there = thrown.clone();
+            there.absorb(&put_elsewhere(6));
+            assert_eq!(there.is_missed(k), fell_out, "{k:?}");
+            // Deleted for good somewhere, it comes back: in the trash, as it was.
+            let mut gone = thrown.clone();
+            gone.bury(at(9, 3));
+            thrown.absorb(&Object { k, ..grave(&gone) });
+            assert!(thrown.is_dead());
+            thrown.give_again(k, |_| at(10, 1));
+            assert!(!thrown.is_dead() && !thrown.is_missed(k));
+            thrown.absorb(&put_elsewhere(11));
+            assert_eq!(thrown.is_missed(k), fell_out, "{k:?}");
+        }
+    }
+}
+
 #[test]
 fn an_object_given_again_survives_its_deletion() {
     let mut mine = ObjectState::default();
@@ -497,15 +534,71 @@ fn an_object_given_again_survives_its_deletion() {
     gone.bury(at(6, 2));
     mine.absorb(&grave(&gone));
     assert!(mine.is_dead());
-    mine.give_again(Kind::Note, at(7, 1));
+    mine.give_again(Kind::Note, |over| Stamp { clock: over + STEP, ..at(0, 1) });
     assert!(!mine.is_dead());
     let want = gone.wants(&mine.header(Kind::Note, "u", |_| true)).unwrap();
     assert_eq!(want.p, [BODY, "title"]);
 }
 
+/// What brings it back is said just after what whoever deleted it had seen of that, the rest is as old as it was: what
+/// neither device had heard of stays the later.
+#[test]
+fn an_object_given_again_is_no_more_recent_than_it_was() {
+    let just_after = |over: u64| Stamp { clock: over + STEP, ..at(0, 1) };
+    let mut there = ObjectState::default();
+    for (path, v) in [(CREATED, json!("2026-01-01T10:00:00Z")), ("title", json!("Cygne")), (SECRET, Value::Null)] {
+        give(&mut there, path, v, at(5, 1));
+    }
+    let deleted = |there: &ObjectState, by: Stamp| {
+        let mut gone = there.clone();
+        // Whoever deletes it had given it another title, that nobody else has.
+        give(&mut gone, "title", json!("Hublot"), at(8, 2));
+        gone.bury(by);
+        let mut mine = there.clone();
+        mine.absorb(&grave(&gone));
+        assert!(mine.is_dead());
+        (mine, gone)
+    };
+    let (mut mine, mut gone) = deleted(&there, at(9, 2));
+    mine.give_again(Kind::Note, just_after);
+    let marks = |s: &ObjectState| s.header(Kind::Note, "u", |_| true).f.into_iter().map(|(path, m)| (path, m.s)).collect::<Vec<_>>();
+    let expected = [(CREATED, at(6, 1)), (SECRET, at(5, 1)), ("title", at(5, 1))].map(|(path, s)| (path.to_string(), s));
+    assert_eq!(marks(&mine), expected);
+    assert!(!mine.is_dead() && gone.wants(&mine.header(Kind::Note, "u", |_| true)).unwrap().all);
+    let whole = [(CREATED, at(6, 1), json!("2026-01-01T10:00:00Z")), ("title", at(5, 1), json!("Cygne")), (SECRET, at(5, 1), Value::Null)];
+    gone.absorb(&Object { all: true, ..object(None, whole.map(|(path, s, v)| (path, value(s, v)))) });
+    assert_eq!(marks(&gone), expected);
+    // A third device made something else of it.
+    give(&mut there, "title", json!("Corrigé"), at(6, 3));
+    give(&mut there, SECRET, json!(true), at(6, 3));
+    let theirs = there.header(Kind::Note, "u", |_| true);
+    assert_eq!(mine.wants(&theirs).unwrap().p, [SECRET, "title"]);
+
+    // One this device had deleted too, before it came back, is given again after that.
+    let (mut mine, _) = deleted(&mine, at(12, 1));
+    mine.give_again(Kind::Note, just_after);
+    assert!(!mine.is_dead());
+    assert_eq!(mine.f[CREATED].s, at(13, 1));
+
+    // Of a confidential one, only the lock is said.
+    let mut locked = ObjectState::default();
+    locked.set_here(
+        Kind::Note,
+        [(CREATED, json!("x")), (SECRET, json!(true))].map(|(p, v)| (p.to_string(), Digest::of(&v))),
+        at(5, 1),
+        true,
+    );
+    let (mut mine, _) = deleted(&locked, at(9, 2));
+    mine.give_again(Kind::Note, just_after);
+    assert_eq!((mine.f[SECRET].s, mine.f[CREATED].s, mine.f[CREATED].p), (at(6, 1), at(5, 1), true));
+    assert!(!mine.is_dead());
+}
+
 /// What the tables hold: the note's values, by path.
 fn reading(values: &[(&str, Value)]) -> Reading {
-    Reading { values: values.iter().map(|(p, v)| ((*p).to_string(), Digest::of(v))).collect(), ..Default::default() }
+    let digests = values.iter().map(|(p, v)| ((*p).to_string(), Digest::of(v)));
+    let typed = values.iter().filter_map(|(p, v)| Some(((*p).to_string(), typed(p, v)?)));
+    Reading { values: digests.collect(), typed: typed.collect(), ..Default::default() }
 }
 
 #[test]
@@ -637,11 +730,12 @@ fn give_meeting(state: &mut ObjectState, values: &[(&str, Value)], s: Stamp, loc
 fn what_a_lock_deletes_is_told_with_it() {
     let mut mine = ObjectState::default();
     let all = [(CHAPTERS, json!([1])), ("actions/a/check", json!({"status": "done"})), ("extracts/a", json!({"title": "Hublot"}))];
-    give_meeting(&mut mine, &[&all[..], &[(SUMMARY, json!("s"))]].concat(), at(5, 1), false);
-    let locked = Reading { locked: true, ..reading(&[(SECRET, json!(true)), (SUMMARY, json!("rewritten"))]) };
+    let stays = ("actions/a", json!({"text": "Relire"}));
+    give_meeting(&mut mine, &[&all[..], &[(SUMMARY, json!("s")), stays.clone()]].concat(), at(5, 1), false);
+    let locked = Reading { locked: true, ..reading(&[(SECRET, json!(true)), (SUMMARY, json!("rewritten")), stays]) };
     assert!(mine.notice(Kind::Meeting, &locked, |_, _| at(6, 1)));
     let told = mine.header(Kind::Meeting, "u", |_| true).f;
-    assert_eq!(told.keys().collect::<Vec<_>>(), ["actions/a/check", CHAPTERS, "extracts/a", SECRET]);
+    assert_eq!(told.keys().collect::<Vec<_>>(), ["actions/a", "actions/a/check", CHAPTERS, "extracts/a", SECRET]);
     assert!(mine.has_private(), "the summary written under the lock stays here");
     // Nothing else was typed under it: another device may unlock the meeting.
     let locked = Reading { locked: true, ..reading(&[(SECRET, json!(true)), (SUMMARY, json!("s"))]) };
@@ -775,4 +869,271 @@ fn what_waits_for_the_end_of_a_meeting_is_neither_asked_for_again_nor_lost() {
     assert_eq!(serde_json::from_str::<ObjectState>(&text).unwrap(), mine);
     mine.bury(at(11, 1));
     assert!(mine.q.is_empty() && mine.is_dead());
+}
+
+fn meeting_object(f: impl IntoIterator<Item = (&'static str, FieldValue)>) -> Object {
+    Object { k: Kind::Meeting, ..object(None, f) }
+}
+
+/// What the tables hold is `values` now: whether there is something to tell. All of it is given at `s`.
+fn now_holds(state: &mut ObjectState, values: &[(&str, Value)], s: Stamp) -> bool {
+    state.notice(Kind::Meeting, &reading(values), |_, _| s)
+}
+
+/// What `state` tells of its values, but their stamps.
+fn tells(state: &ObjectState) -> Vec<String> {
+    state.header(Kind::Meeting, "u", |_| true).f.into_keys().collect()
+}
+
+#[test]
+fn what_is_said_of_an_item_goes_with_it_and_comes_back_with_it() {
+    let (action, decision) = (json!({"text": "Relire"}), json!({"text": "Livrer mardi"}));
+    let all = [
+        ("actions/a", action.clone()),
+        ("actions/a/from", json!([1])),
+        ("actions/a/status", json!("done")),
+        ("decisions/a", decision.clone()),
+        ("decisions/a/replaced", json!({"by": "Livrer jeudi"})),
+    ];
+    let mut mine = ObjectState::default();
+    assert!(now_holds(&mut mine, &all, at(5, 1)));
+    let theirs = mine.clone();
+    // Left out here: nothing is said of them any more, not even that it is over. No doubt remains of the rest.
+    assert!(now_holds(&mut mine, &[], at(6, 1)));
+    assert_eq!(tells(&mine), ["actions/a", "decisions/a"]);
+    assert!(!mine.is_pending() && !now_holds(&mut mine, &[], at(7, 1)));
+    // Another device that has not heard of it still says all: nothing of that is asked for, and nothing taken.
+    assert_eq!(mine.wants(&theirs.header(Kind::Meeting, "u", |_| true)), None);
+    let whole = |s: u64| meeting_object(all.iter().map(|(path, v)| (*path, value(at(s, 1), v.clone()))));
+    assert_eq!(mine.absorb(&whole(5)), Absorbed::default());
+    let ticked = meeting_object([("actions/a/status", value(at(9, 2), Value::Null)), ("actions/b/status", value(at(9, 2), json!("done")))]);
+    assert_eq!(mine.absorb(&ticked), Absorbed::default());
+    assert_eq!(tells(&mine), ["actions/a", "decisions/a"]);
+
+    // Corrected there, it comes back: all that is said of it comes with it, though none of that is any later.
+    let mut corrected = theirs.clone();
+    give_meeting(&mut corrected, &[("actions/a", json!({"text": "Relire le devis"}))], at(8, 2), false);
+    let want = mine.wants(&corrected.header(Kind::Meeting, "u", |_| true)).unwrap();
+    assert_eq!(want.p, ["actions/a", "actions/a/from", "actions/a/status"]);
+    let back = meeting_object([
+        ("actions/a", value(at(8, 2), json!({"text": "Relire le devis"}))),
+        ("actions/a/from", value(at(5, 1), json!([1]))),
+        ("actions/a/status", value(at(5, 1), json!("done"))),
+    ]);
+    let done = mine.absorb(&back);
+    assert_eq!((done.taken, done.changed), (want.p.clone(), true));
+    assert_eq!(mine.wants(&corrected.header(Kind::Meeting, "u", |_| true)), None, "asked once");
+    assert_eq!(tells(&mine), ["actions/a", "actions/a/from", "actions/a/status", "decisions/a"]);
+}
+
+#[test]
+fn what_is_said_of_an_action_the_user_removed_goes_on_being_said() {
+    let mut mine = ObjectState::default();
+    now_holds(&mut mine, &[("actions/a", json!("x")), ("actions/a/status", json!("done"))], at(5, 1));
+    let removed = [("removed/a", json!("x")), ("actions/a/status", json!("done"))];
+    assert!(now_holds(&mut mine, &removed, at(6, 1)));
+    assert_eq!(tells(&mine), ["actions/a", "actions/a/status", "removed/a"]);
+    // What is asked of it is asked by whoever hears that it is removed, too.
+    let want = ObjectState::default().wants(&mine.header(Kind::Meeting, "u", |_| true)).unwrap();
+    assert_eq!(want.p, tells(&mine));
+    let mut other = absorbing(&[&meeting_object([("actions/a", value(at(6, 1), Value::Null))])]);
+    let back = meeting_object([("actions/a/status", value(at(5, 1), json!("done"))), ("removed/a", value(at(6, 1), json!("x")))]);
+    assert_eq!(other.absorb(&back).taken, ["removed/a", "actions/a/status"]);
+}
+
+/// An action came back without what this device had said of it: what is said of it from now on is said now.
+#[test]
+fn what_is_said_again_of_an_item_that_came_back_is_said_now() {
+    let mut mine = ObjectState::default();
+    now_holds(&mut mine, &[("actions/a", json!("x")), ("actions/a/status", json!("done"))], at(5, 1));
+    now_holds(&mut mine, &[], at(6, 1));
+    assert_eq!(mine.absorb(&meeting_object([("actions/a", value(at(8, 2), json!("y")))])).taken, ["actions/a"]);
+    assert!(!now_holds(&mut mine, &[("actions/a", json!("y"))], at(9, 1)), "nothing was said since");
+    assert!(now_holds(&mut mine, &[("actions/a", json!("y")), ("actions/a/status", json!("done"))], at(10, 1)));
+    assert_eq!(mine.header(Kind::Meeting, "u", |_| true).f["actions/a/status"].s, at(10, 1));
+}
+
+/// The sentences an action comes from are kept apart too where a retention deleted them: those of an action that comes back
+/// are not asked for.
+#[test]
+fn a_transcript_deleted_here_does_not_come_back_with_an_action() {
+    let mut mine = ObjectState::default();
+    let all = [(TRANSCRIPT, json!([1])), ("actions/a", json!("x")), ("actions/a/from", json!([1])), ("actions/a/status", json!("done"))];
+    now_holds(&mut mine, &all, at(5, 1));
+    let mut theirs = mine.clone();
+    mine.leave_transcript(Kind::Meeting);
+    let apart = |all: &[(&str, Value)]| Reading { apart: [TRANSCRIPT.to_string()].into(), ..reading(all) };
+    mine.notice(Kind::Meeting, &apart(&[]), |_, _| at(6, 1));
+    give_meeting(&mut theirs, &[("actions/a", json!("y"))], at(8, 2), false);
+    assert_eq!(mine.wants(&theirs.header(Kind::Meeting, "u", |_| true)).unwrap().p, ["actions/a", "actions/a/status"]);
+    let back =
+        [("actions/a", at(8, 2), json!("y")), ("actions/a/from", at(5, 1), json!([1])), ("actions/a/status", at(5, 1), json!("done"))];
+    let back = meeting_object(back.map(|(path, s, v)| (path, value(s, v))));
+    assert_eq!(mine.absorb(&back).taken, ["actions/a", "actions/a/status"]);
+    assert_eq!(tells(&mine), ["actions/a", "actions/a/status"]);
+}
+
+/// A meeting that is listened to hears of an action that comes back: what is said of it later is asked for.
+#[test]
+fn what_is_said_of_an_action_that_waits_is_asked_for() {
+    let mut mine = ObjectState::default();
+    now_holds(&mut mine, &[("actions/a", json!("x"))], at(5, 1));
+    now_holds(&mut mine, &[], at(6, 1));
+    let mut theirs = absorbing(&[&meeting_object([("actions/a", value(at(8, 2), json!("y")))])]);
+    mine.put_off(&meeting_object([("actions/a", value(at(8, 2), json!("y")))]), false);
+    give_meeting(&mut theirs, &[("actions/a/status", json!("done"))], at(9, 2), false);
+    assert_eq!(mine.wants(&theirs.header(Kind::Meeting, "u", |_| true)).unwrap().p, ["actions/a/status"]);
+    mine.put_off(&meeting_object([("actions/a/status", value(at(9, 2), json!("done")))]), false);
+    assert_eq!(mine.wants(&theirs.header(Kind::Meeting, "u", |_| true)), None);
+}
+
+/// Three devices whose summaries leave actions out while the others correct, remove or tick them, and that ask each other
+/// only for what they lack, end the same.
+#[test]
+fn devices_agree_on_what_is_said_of_the_items_that_stay() {
+    const PATHS: [&str; 6] = ["actions/a", "removed/a", "actions/a/status", "actions/a/check", "decisions/a", "decisions/a/from"];
+    /// Reads `s` as the tables would: what is said of nothing is not there.
+    fn settle(s: &mut ObjectState) {
+        let here = s.f.iter().filter(|(path, f)| !f.x && !f.h.is_none() && Kind::Meeting.said_of(path).is_none_or(|item| s.has(item)));
+        let read = Reading { values: here.map(|(path, f)| (path.clone(), f.h.clone())).collect(), ..Default::default() };
+        assert!(!s.notice(Kind::Meeting, &read, |path, _| panic!("{path} was not given here")));
+    }
+    let mut dice = Dice(29);
+    for case in 0..3_000 {
+        let mut values: HashMap<Digest, Value> = HashMap::new();
+        let mut states: [ObjectState; 3] = Default::default();
+        for s in &mut states {
+            for _ in 0..2 {
+                let mut o = meeting_object([]);
+                for path in PATHS {
+                    let s = at(1 + dice.below(8), 1 + dice.below(3));
+                    let v = if dice.one_in(3) { Value::Null } else { json!(format!("{path} {s}")) };
+                    let is_there = |item: &str| is_somewhere(item, |path| o.f.get(path).is_some_and(|f| !f.v.is_null()));
+                    if !dice.one_in(4) && Kind::Meeting.said_of(path).is_none_or(is_there) {
+                        // One device gives one value at a time.
+                        let v = if (s.clock / STEP).is_multiple_of(3) {
+                            Value::Null
+                        } else if v.is_null() {
+                            json!(format!("{path} {s}"))
+                        } else {
+                            v
+                        };
+                        values.insert(Digest::of(&v), v.clone());
+                        o.f.insert(path.to_string(), value(s, v));
+                    }
+                }
+                s.absorb(&o);
+                settle(s);
+            }
+        }
+        let (mut quiet, mut rounds) = (0, 0);
+        while quiet < 9 {
+            let (from, to) = (rounds % 3, (rounds / 3) % 3);
+            rounds += 1;
+            assert!(rounds < 200, "case {case}: never quiet");
+            let header = states[from].header(Kind::Meeting, "u", |_| true);
+            let Some(want) = states[to].wants(&header) else {
+                quiet += 1;
+                continue;
+            };
+            quiet = 0;
+            let f = want.p.iter().map(|p| (p.clone(), value(states[from].f[p].s, values[&states[from].f[p].h].clone())));
+            let answer = Object { all: want.all, f: f.collect(), ..meeting_object([]) };
+            assert!(states[to].absorb(&answer).changed, "case {case}: asked for nothing new");
+            settle(&mut states[to]);
+        }
+        for s in &states[1..] {
+            let marks = |s: &ObjectState| s.header(Kind::Meeting, "u", |_| true);
+            assert_eq!(marks(s), marks(&states[0]), "case {case}");
+        }
+    }
+}
+
+#[test]
+fn what_a_summary_writes_again_is_told_from_what_the_user_made_of_it() {
+    let item = |v: Value| [("actions/a", v)];
+    let said = json!({"text": "Relire le devis", "owner": "Camille"});
+    let corrected = json!({"text": "Relire le contrat", "owner": "Camille", "summary_text": "Relire le devis"});
+    let given_to = |owner: &str| json!({"text": "Relire le devis", "owner": owner, "owner_edited": true, "summary_owner": "Camille"});
+    let due = |on: Value, set: &str| json!({"text": "Relire le devis", "due": on, "due_edited": set});
+    let [on_monday, on_tuesday] = ["2026-11-30T09:00:00Z", "2026-12-01T09:00:00Z"];
+    let with = |v: &Value, key: &str, to: Value| {
+        let mut v = v.clone();
+        v[key] = to;
+        v
+    };
+    let decided = json!({"text": "Livrer mardi"});
+    // What there was, what there is now, and whether the user has something to do with it.
+    let cases = [
+        // The words, or whom it is for, of a summary written again: what the user had made of the rest is as it was.
+        (item(said.clone()), item(with(&said, "text", json!("Relire le devis du port"))), false),
+        (item(said.clone()), item(with(&said, "owner", json!("Camille Martin"))), false),
+        (item(corrected.clone()), item(with(&corrected, "owner", json!("Paul"))), false),
+        (item(given_to("Zoé")), item(with(&given_to("Zoé"), "text", json!("Relire le devis du port"))), false),
+        (item(with(&given_to("Zoé"), "owner_edited", json!(false))), item(with(&said, "owner", json!("Paul"))), false),
+        // Corrected, corrected again, and taken back.
+        (item(said.clone()), item(corrected.clone()), true),
+        (item(corrected.clone()), item(with(&corrected, "text", json!("Signer le contrat"))), true),
+        (item(corrected.clone()), item(said.clone()), true),
+        (item(said.clone()), item(given_to("Zoé")), true),
+        (item(given_to("Zoé")), item(given_to("Paul")), true),
+        (item(due(json!("mardi"), on_monday)), item(due(json!("jeudi"), on_tuesday)), true),
+        (item(due(json!("mardi"), on_monday)), item(due(Value::Null, on_tuesday)), true),
+        // The date they set is moved by a later meeting.
+        (item(due(json!("mardi"), on_monday)), item(with(&due(json!("jeudi"), on_monday), "restated", json!(true))), false),
+        ([("decisions/a", decided.clone())], [("decisions/a", with(&decided, "text", json!("Livrer mardi !")))], false),
+        ([("decisions/a", decided.clone())], [("decisions/a", with(&decided, "summary_text", json!("Livrer jeudi")))], true),
+        // The title of the window of a call, and one the user typed.
+        ([("title", json!({"text": "Appel"}))], [("title", json!({"text": "Point", "source": "call_window"}))], false),
+        ([("title", json!({"text": "Appel"}))], [("title", json!({"text": "Point", "source": "user"}))], true),
+        ([("title", json!({"text": "Point", "source": "user"}))], [("title", json!({"text": "Cygne", "source": "user"}))], true),
+        // Nobody but the user writes anything else.
+        ([("actions/a/status", json!("done"))], [("actions/a/status", json!("open"))], true),
+        ([(SUMMARY, json!("a"))], [(SUMMARY, json!("b"))], true),
+    ];
+    for (was, now, by_hand) in cases {
+        let mut mine = ObjectState::default();
+        now_holds(&mut mine, &was, at(5, 1));
+        let rewritten = mine.rewritten(Kind::Meeting, &reading(&now));
+        assert_eq!(rewritten.is_empty(), by_hand, "{was:?} {now:?}");
+        // The same once it was received.
+        let received = absorbing(&[&meeting_object([(was[0].0, value(at(5, 1), was[0].1.clone()))])]);
+        assert_eq!(received.rewritten(Kind::Meeting, &reading(&now)), rewritten, "{was:?} {now:?}");
+        assert_eq!(rewritten.iter().next().map(String::as_str), (!by_hand).then_some(now[0].0));
+        assert!(mine.rewritten(Kind::Meeting, &reading(&was)).is_empty());
+    }
+    // Left out, or removed by the user, or put back by them.
+    let mut mine = ObjectState::default();
+    now_holds(&mut mine, &item(corrected.clone()), at(5, 1));
+    assert_eq!(mine.rewritten(Kind::Meeting, &reading(&[])).len(), 1);
+    let removed = [("removed/a", corrected.clone())];
+    assert!(mine.rewritten(Kind::Meeting, &reading(&removed)).is_empty());
+    now_holds(&mut mine, &removed, at(6, 1));
+    assert!(mine.rewritten(Kind::Meeting, &reading(&item(corrected))).is_empty());
+    // A note has a title too, and nobody but the user writes it.
+    let mut note = ObjectState::default();
+    give(&mut note, "title", json!("Budget"), at(5, 1));
+    assert!(note.rewritten(Kind::Note, &reading(&[("title", json!("Planning"))])).is_empty());
+}
+
+/// The device that deletes the meeting only knows that an action is over: what is said of it elsewhere, where nobody has
+/// heard of that yet, went with it.
+#[test]
+fn what_was_said_of_an_action_that_is_over_does_not_bring_the_meeting_back() {
+    let all = [("actions/a", json!("x")), ("actions/a/from", json!([1])), ("actions/a/status", json!("done")), ("decisions/a", json!("x"))];
+    let mut there = ObjectState::default();
+    now_holds(&mut there, &all, at(5, 1));
+    now_holds(&mut there, &[&all[..], &[("decisions/a/from", json!([1]))]].concat(), at(5, 1));
+    let over = ["actions/a", "decisions/a"].map(|path| (path, value(at(5, 1).follow(), Value::Null)));
+    let mut gone = absorbing(&[&meeting_object(over)]);
+    gone.bury(at(9, 3));
+    let grave = Object { d: gone.d.clone(), ..meeting_object([]) };
+    let mut hears = there.clone();
+    assert!(hears.absorb(&grave).changed && hears.is_dead());
+    // What was given since is not covered.
+    give_meeting(&mut there, &[("actions/a/status", Value::Null)], at(6, 2), false);
+    assert!(there.absorb(&grave).changed && !there.is_dead());
+    // Every path of the deletion is one of a meeting.
+    let told = serde_json::to_value(&gone.d.unwrap().seen).unwrap();
+    assert!(told.as_object().unwrap().keys().all(|path| Kind::Meeting.knows(path)), "{told}");
 }

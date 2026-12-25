@@ -22,7 +22,11 @@ fn retention(db: &Db, id: i64) -> Option<i64> {
 
 /// Two computers whose databases were one: `before` was done before the second was copied from the first,
 /// then `one` on the first and `two` on the second. The first starts a group, the second joins it.
-fn copied<T>(before: impl FnOnce(&Db) -> T, one: impl FnOnce(&Db, &T), two: impl FnOnce(&Db, &T)) -> (Device, Device, T, TempDir) {
+pub(super) fn copied<T>(
+    before: impl FnOnce(&Db) -> T,
+    one: impl FnOnce(&Db, &T),
+    two: impl FnOnce(&Db, &T),
+) -> (Device, Device, T, TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let first = Db::open(&dir.path().join("1.db")).unwrap();
     let made = before(&first);

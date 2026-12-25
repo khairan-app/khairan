@@ -4,7 +4,7 @@
 use super::objects;
 use super::testing::*;
 use crate::db::shares::{ImportedMeeting, local_text};
-use crate::db::{Db, NewChapter, NewNote, NewSegment, NewSummary};
+use crate::db::{ContinuedAction, Db, NewChapter, NewNote, NewSegment, NewSummary};
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS};
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::Want;
@@ -127,6 +127,17 @@ pub(super) fn summarize(db: &Db, id: &str, markdown: &str, decisions: &[&str], a
             NewAction { owner: Some(owner.into()), text: text.into(), due: None }
         })
         .collect();
+    write_summary(db, id, markdown, (&decisions, &actions), &[]);
+}
+
+/// The same, which also moves the dates of actions of the meetings before that one (`carried_on`).
+pub(super) fn write_summary(
+    db: &Db,
+    id: &str,
+    markdown: &str,
+    (decisions, actions): (&[String], &[NewAction]),
+    carried_on: &[ContinuedAction],
+) {
     let first: Vec<i64> = db.segments(id, false, false).unwrap().first().map(|s| s.id).into_iter().collect();
     let chapters: Vec<NewChapter> = first.iter().map(|&segment_id| NewChapter { segment_id, title: "Ouverture".into() }).collect();
     db.save_summary(&NewSummary {
@@ -135,9 +146,9 @@ pub(super) fn summarize(db: &Db, id: &str, markdown: &str, decisions: &[&str], a
         markdown,
         provider: Some("claude"),
         model: None,
-        decisions: &decisions,
-        actions: &actions,
-        continued: &[],
+        decisions,
+        actions,
+        continued: carried_on,
         replaced: &[],
         chapters: &chapters,
         suggestions: &[],
@@ -189,9 +200,9 @@ pub(super) fn later() {
 /// What a user does to a meeting.
 pub(super) type Act<'a> = &'a dyn Fn(&Db, &str);
 
-/// What two users do to one meeting, each on a device that does not know of what the other does; the
-/// first one's is the earlier, unless it is `reversed`.
-pub(super) fn apart(mut acts: [(&Device, &str, Act<'_>); 2], reversed: bool) {
+/// What users do to one meeting, each on a device that does not know of what the others do: one after the other, in
+/// that order, unless it is `reversed`.
+pub(super) fn apart<const N: usize>(mut acts: [(&Device, &str, Act<'_>); N], reversed: bool) {
     if reversed {
         acts.reverse();
     }

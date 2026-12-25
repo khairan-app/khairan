@@ -14,14 +14,13 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
-/// A few digits of the SHA-256 of a sentence as it was transcribed: what tells it from another that
-/// took its number.
+/// What tells a sentence from another that took its number ([`Sentence::print`]): the first digits of a SHA-256.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Print(u32);
 
 impl Print {
-    pub(crate) fn of(original: &str) -> Print {
-        Print::parse(&hex_prefix(original.as_bytes(), 4)).unwrap_or(Print(0))
+    pub(crate) fn of(what: &str) -> Print {
+        Print::parse(&hex_prefix(what.as_bytes(), 4)).unwrap_or(Print(0))
     }
 
     /// Eight lowercase hexadecimal digits.
@@ -37,8 +36,8 @@ impl fmt::Display for Print {
     }
 }
 
-/// A sentence, as what is said of it names it: by its number, and by what it is of. Another that took its number, or that
-/// had it on another device, is not the one that is quoted.
+/// A sentence, as what is said of it names it: by its number, and by what tells it from the others. Another that took its
+/// number, or that had it on another device, is not the one that is quoted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Quoted {
     pub seq: i64,
@@ -73,24 +72,23 @@ pub(crate) struct Sentence {
 }
 
 impl Sentence {
+    /// The digits that name it: of when it was said, and of which side of the call, as [`Sentence::identity`]. Without its
+    /// place in the recording, of what was transcribed.
     pub(crate) fn print(&self) -> Print {
-        Print::of(&self.text)
+        match self.start {
+            Some(start) => Print::of(&format!("{}\n{start}\n{}", self.ts, self.channel)),
+            None => Print::of(&self.text),
+        }
     }
 
     pub(crate) fn quoted(&self) -> Quoted {
         Quoted { seq: self.seq, of: self.print() }
     }
 
-    /// What tells it from the others whatever its number.
-    pub(crate) fn identity(&self) -> (&str, Option<i64>, &str, &str) {
-        (&self.ts, self.start, &self.channel, &self.text)
-    }
-
-    /// Whether `other`, which has the same number, is this sentence: said at the same moment, even if
-    /// one device understood it otherwise. Without its time, only its text tells.
-    pub(crate) fn is_at_the_same_moment(&self, other: &Sentence) -> bool {
-        (&self.ts, self.start, &self.channel) == (&other.ts, other.start, &other.channel)
-            && (self.start.is_some() || self.text == other.text)
+    /// What tells it from the others whatever its number: when it was said, and by which side of the call. One device may
+    /// understand it otherwise. Without its place in the recording, only its text tells.
+    pub(crate) fn identity(&self) -> (&str, Option<i64>, &str, Option<&str>) {
+        (&self.ts, self.start, &self.channel, self.start.is_none().then_some(self.text.as_str()))
     }
 
     /// Whether `other`, which has the same number, was given it once this one was deleted: the meeting
@@ -129,7 +127,7 @@ pub(crate) enum Fix {
 }
 
 impl Fix {
-    /// Its value, for the sentence `of`.
+    /// Its value, for the sentence that `of` names.
     pub(crate) fn to_value(&self, of: Print) -> Value {
         let of = of.to_string();
         match self {
@@ -167,7 +165,7 @@ pub(crate) fn union(stays: Vec<Sentence>, goes: Vec<Sentence>) -> Vec<Sentence> 
     let mut others = Vec::new();
     for g in goes {
         match by_seq.get(&g.seq) {
-            Some(&i) if stays[i].is_at_the_same_moment(&g) => {
+            Some(&i) if stays[i].identity() == g.identity() => {
                 found.insert(i);
             }
             _ => others.push(g),
@@ -337,9 +335,33 @@ mod tests {
     fn a_sentence_understood_otherwise_is_the_same_one() {
         let (first, again) = (vec![said(1, 0, "Le signe est livré.")], vec![said(1, 0, "Le cygne est livré.")]);
         assert_eq!(union(again.clone(), first), again);
+        // Whatever number an earlier union gave it.
+        assert_eq!(union(again.clone(), vec![said(4, 0, "Le signe est livré.")]), again);
         // Without its time, nothing says it is the same: both stay.
         let (a, b) = (vec![untimed(1, "Le signe.")], vec![untimed(1, "Le cygne.")]);
         assert_eq!(texts(&union(a, b)), [(1, "Le signe."), (2, "Le cygne.")]);
+    }
+
+    /// The digits are what other versions of Khairan find too.
+    #[test]
+    fn a_sentence_is_named_after_when_it_was_said_or_else_after_its_words() {
+        let first = said(2, 5, "Le signe est livré.");
+        assert_eq!(first.quoted().to_value(), json!({"seq": 2, "of": "54a18f09"}));
+        assert_eq!(first.print(), Print::of("2026-12-01T08:30:05Z\n5000\nthem"));
+        // Understood otherwise, by another number, cut otherwise, said by someone else: still that one.
+        let again = Sentence { seq: 9, end: None, speaker: "Eux-2".into(), ..said(2, 5, "Le cygne est livré.") };
+        assert_eq!((again.print(), again.identity()), (first.print(), first.identity()));
+        let others = [
+            said(2, 6, "Le signe est livré."),
+            Sentence { start: Some(5_001), ..first.clone() },
+            Sentence { ts: "2026-12-01T08:30:06Z".into(), ..first.clone() },
+            Sentence { channel: "me".into(), ..first.clone() },
+        ];
+        for other in others {
+            assert!(other.print() != first.print() && other.identity() != first.identity(), "{other:?}");
+        }
+        assert_eq!(untimed(1, "Le cygne.").print(), Print::of("Le cygne."));
+        assert_ne!(untimed(1, "Le cygne.").print(), untimed(1, "Le signe.").print());
     }
 
     #[test]

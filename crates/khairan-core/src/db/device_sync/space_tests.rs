@@ -159,16 +159,6 @@ fn what_was_said_then_deleted_or_locked_is_said_too_much() {
     assert!(a.space_says_too_much(end).unwrap());
 }
 
-/// Whether what `d` had said until now says too much once `act` is done; what it says from then on does not.
-fn takes_back(d: &Device, act: &dyn Fn()) -> bool {
-    capture(d);
-    let end = d.seq();
-    act();
-    capture(d);
-    assert!(!d.space_says_too_much(d.seq()).unwrap());
-    d.space_says_too_much(end).unwrap()
-}
-
 #[test]
 fn what_was_said_then_taken_out_of_an_object_is_said_too_much() {
     let a = Device::first(1);
@@ -207,6 +197,9 @@ fn what_another_device_takes_out_of_an_object_is_said_too_much_here_too() {
     };
     assert!(!reads(&|| ignore(line(&a, &id, "Rappeler Camille"))));
     assert!(!reads(&|| correct(&a, &id, 1, "On livre lundi.")));
+    for decided in ["Livrer le module mardi", "Livrer le module mardi soir"] {
+        assert!(!reads(&|| summarize(&a, &id, "# Point", &[decided], &[])));
+    }
     assert!(reads(&|| ignore(a.delete_segment(sentence(&a, &id, 2)).unwrap())));
     assert!(reads(&|| a.delete_note(code).unwrap()));
     // Here and gone between two exchanges: nothing of it was ever written.

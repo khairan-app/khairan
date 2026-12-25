@@ -6,7 +6,7 @@ use super::objects::Known;
 use super::projects::KEEP_DAYS;
 use super::{devices, folders, meetings, notes, projects};
 use crate::device_sync::stamp::Stamp;
-use crate::device_sync::state::{IMPORT, Kind, PROJECT, Reading, SECRET, TRASHED};
+use crate::device_sync::state::{IMPORT, Kind, PROJECT, Reading, SECRET, TRASHED, typed};
 use crate::device_sync::transcript::Told;
 use crate::device_sync::value::Digest;
 use crate::inbound::text::fitted_line;
@@ -27,6 +27,8 @@ pub(super) struct Snapshot {
     pub worth: bool,
     /// It is confidential.
     pub locked: bool,
+    /// What it was in was deleted here, and the user did not move it since ([`Reading::fell_out`]).
+    pub fell_out: bool,
     /// Of a meeting: its sentences that were exchanged, once this reading is; `None` when it may not say.
     pub told: Option<Told>,
     /// When it was last changed, in milliseconds.
@@ -107,7 +109,9 @@ impl Snapshot {
             values: self.values.iter().map(|(path, v)| (path.clone(), Digest::of(v))).collect(),
             apart: self.apart.clone(),
             whole: self.whole.clone(),
+            typed: self.values.iter().filter_map(|(path, v)| Some((path.clone(), typed(path, v)?))).collect(),
             locked: self.locked,
+            fell_out: self.fell_out,
         }
     }
 }

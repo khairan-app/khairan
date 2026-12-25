@@ -151,20 +151,39 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
     }
     let (mut stamp, over, is_new) = (None, known.state.latest_clock(), known.state.is_unread());
     let of_the_text = |path: &str, s: Stamp| if kind.is_text(path) { s.of_text(&read.of(path)) } else { s };
-    let news = known.state.notice(kind, &read, |path, was| match since {
-        Since::With(at) if !kind.is_text(path) => following(at, was, counters),
-        Since::With(_) => *stamp.get_or_insert_with(|| counters.stamp()),
-        // The same file may be imported on another computer, and what it says be changed there meanwhile.
-        Since::Written(at) => match now.of_the_file(path).filter(|_| is_new) {
-            Some(s) => of_the_text(path, s),
-            None => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
-        },
-        Since::Before => of_the_text(path, now.before(path)),
-        Since::Always => of_the_text(path, Stamp::before(0, 0)),
+    let rewritten = known.state.rewritten(kind, &read);
+    let news = known.state.notice(kind, &read, |path, was| {
+        let nobody_typed_it = (read.fell_out && kind.place() == Some(path)) || rewritten.contains(path);
+        if let Some(was) = was.filter(|_| nobody_typed_it) {
+            return counters.stamp_instead_of(was);
+        }
+        match since {
+            Since::With(at) if !kind.is_text(path) => following(at, was, counters),
+            Since::With(_) => *stamp.get_or_insert_with(|| counters.stamp()),
+            // The same file may be imported on another computer, and what it says be changed there meanwhile.
+            Since::Written(at) => match now.of_the_file(path).filter(|_| is_new) {
+                Some(s) => of_the_text(path, s),
+                None => *stamp.get_or_insert_with(|| counters.stamp_of(at, over)),
+            },
+            Since::Before => of_the_text(path, now.before(path)),
+            Since::Always => of_the_text(path, Stamp::before(0, 0)),
+        }
     });
     known.arrived(id.to_string());
     known.remember(now);
     news | left | std::mem::take(&mut known.state.r)
+}
+
+/// The same, of an object that another device heard of or tells of now (`told`), or that the user would look for on another
+/// device. Nobody hears that any other is here (it always was confidential, or in the trash): it is read for this device
+/// alone.
+pub(super) fn take_in_or_apart(counters: &mut Counters, known: &mut Known, id: &str, now: &Snapshot, since: Since, told: bool) -> bool {
+    if told || now.worth {
+        return take_in(counters, known, id, now, since) || !told;
+    }
+    counters.alone(|counters| take_in(counters, known, id, now, since));
+    known.set_apart();
+    false
 }
 
 /// The object `known`, whose row is `id`, as the user of this device left it: `None` when it is not there any
@@ -193,17 +212,17 @@ pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &
         return Ok(());
     }
     let mark = unmark(t, kind, id)?.unwrap_or_default();
-    let Some(now) = written_here(t, id, &known)? else { return Ok(()) };
-    if known.state.is_blank() && !now.worth {
-        return Ok(());
-    }
+    let told = !known.state.is_blank();
+    known.bring_out();
+    let Some(mut now) = written_here(t, id, &known)? else { return Ok(()) };
+    now.fell_out = mark.fell_out;
     // The same thing was received, and waits for something: the two meet at the end of the next
     // exchange (`Work::retry`).
-    if !known.here && !known.state.is_blank() && !known.state.is_dead() {
+    if !known.here && told && !known.state.is_dead() {
         return Ok(());
     }
     let since = if known.state.is_unread() { mark.untold_since() } else { mark.since() };
-    let news = take_in(counters, &mut known, id, &now, since);
+    let news = take_in_or_apart(counters, &mut known, id, &now, since, told);
     known.save(t, counters, news)
 }
 
@@ -239,16 +258,16 @@ pub(super) fn read_an_older_copy(c: &Connection) -> Result<()> {
 fn note(t: &Connection, counters: &mut Counters, kind: Kind, id: &str) -> Result<()> {
     let Some(uid) = ids::uid_of(t, kind, id)? else { return Ok(()) };
     let mut known = objects::by_uid(t, kind, &uid)?.unwrap_or_else(|| Known::new(kind, uid));
-    if !known.state.is_unread() {
+    if !known.state.is_unread() || known.is_apart() {
         return Ok(());
     }
     let (Some(mark), Some(now)) = (mark_of(t, kind, id)?, written_here(t, id, &known)?) else { return Ok(()) };
-    if !now.worth {
-        // Confidential, for one: nobody hears that there is such a thing.
+    let told = !known.state.is_blank();
+    if told && !now.worth {
         return Ok(());
     }
-    take_in(counters, &mut known, id, &now, mark.untold_since());
-    known.state.r = true;
+    take_in_or_apart(counters, &mut known, id, &now, mark.untold_since(), told);
+    known.state.r = !known.is_apart();
     known.save(t, counters, false)
 }
 
@@ -263,12 +282,15 @@ pub(super) struct Mark {
     pub made: bool,
     /// All that was written only follows from what another device did then ([`super::tracking::follow_from`]).
     follows: Option<Stamp>,
+    /// What it was in was deleted, and the user did not move it since.
+    pub fell_out: bool,
 }
 
 impl Mark {
     fn of(r: &Row<'_>) -> rusqlite::Result<Mark> {
         let follows: Option<String> = r.get(3)?;
-        Ok(Mark { before: r.get(0)?, at: r.get(1)?, made: r.get(2)?, follows: follows.as_deref().and_then(Stamp::parse) })
+        let follows = follows.as_deref().and_then(Stamp::parse);
+        Ok(Mark { before: r.get(0)?, at: r.get(1)?, made: r.get(2)?, follows, fell_out: r.get(4)? })
     }
 
     /// Since when an object that was read before holds what was written.
@@ -284,14 +306,14 @@ impl Mark {
 
 /// What was noted of the object `id`, written since it was last read.
 fn mark_of(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<Mark>> {
-    t.prepare_cached("SELECT before, at, made > 0, follows FROM sync_dirty WHERE kind=?1 AND id=?2")?
+    t.prepare_cached("SELECT before, at, made > 0, follows, fell_out FROM sync_dirty WHERE kind=?1 AND id=?2")?
         .query_row([kind.as_str(), id], Mark::of)
         .optional()
 }
 
 /// The object `id` is read: only what is written from now on counts. What was noted, when it had been written.
 pub(super) fn unmark(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<Mark>> {
-    t.prepare_cached("DELETE FROM sync_dirty WHERE kind=?1 AND id=?2 RETURNING before, at, made > 0, follows")?
+    t.prepare_cached("DELETE FROM sync_dirty WHERE kind=?1 AND id=?2 RETURNING before, at, made > 0, follows, fell_out")?
         .query_row([kind.as_str(), id], Mark::of)
         .optional()
 }

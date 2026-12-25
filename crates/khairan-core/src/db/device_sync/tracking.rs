@@ -72,6 +72,29 @@ fn triggers() -> Vec<(String, String, String)> {
         add(&format!("{kind}_u"), &format!("AFTER UPDATE OF {columns} ON {table}"), mark(kind, "NEW.id"));
         add(&format!("{kind}_d"), &format!("AFTER DELETE ON {table}"), cut(kind));
     }
+    // What was in a folder or a project is put out of it when that is deleted: where it is then is no choice of the
+    // user's, until they move it.
+    let of_a_project = "OLD.project_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM projects WHERE id = OLD.project_id)";
+    let falls_out = |kind: &str, fell_out: &str| {
+        let fell_out = format!("UPDATE sync_dirty SET fell_out = {fell_out} WHERE kind = '{kind}' AND id = CAST(NEW.id AS TEXT); ");
+        mark(kind, "NEW.id") + &fell_out
+    };
+    for (kind, table, folder) in [("folder", "memo_folders", "parent_id"), ("note", "memos", "folder_id")] {
+        let of_a_folder = format!("NOT EXISTS (SELECT 1 FROM memo_folders WHERE id = OLD.{folder})");
+        add(
+            &format!("{kind}_place"),
+            &format!(
+                "AFTER UPDATE OF {folder}, project_id ON {table} \
+                 WHEN OLD.{folder} IS NOT NEW.{folder} OR OLD.project_id IS NOT NEW.project_id"
+            ),
+            falls_out(kind, &format!("CASE WHEN OLD.{folder} IS NULL THEN {of_a_project} ELSE {of_a_folder} END")),
+        );
+    }
+    add(
+        "meeting_place",
+        "AFTER UPDATE OF project_id ON meetings WHEN OLD.project_id IS NOT NEW.project_id",
+        falls_out("meeting", of_a_project),
+    );
     // A project made confidential, or public again, says something of its folders.
     add(
         "project_folders",
