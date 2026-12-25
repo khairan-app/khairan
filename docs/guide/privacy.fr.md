@@ -7,7 +7,8 @@
   échec, ou dès la fin d'une réunion confidentielle sans compte rendu local (rétention réglable, 0 jour par défaut).
   Seul l'audio que vous avez demandé à conserver pour réécouter une réunion reste plus longtemps
   (désactivé par défaut, réunion par réunion) : un fichier compact par réunion dans le dossier
-  `audio/` à côté de la base (droits 600), sans les apartés, jamais pour une réunion
+  `audio/` à côté de la base (droits 600), où votre micro est muet pendant toute la durée d'un
+  aparté et d'où les phrases dites en aparté sont coupées, jamais pour une réunion
   confidentielle (la marquer confidentielle le supprime), supprimé avec la réunion, par la durée
   de conservation des transcriptions ou avec « Supprimer l'audio » ; une réunion à la corbeille le
   garde jusqu'à sa suppression définitive, 30 jours au plus. Il n'est dans aucun export,

@@ -189,6 +189,11 @@ pub enum Outgoing {
         id: String,
         pressed: bool,
     },
+    /// The aside started (`on`) or ended at the second `t` of the recording.
+    Aside {
+        on: bool,
+        t: f64,
+    },
     Level {
         me: f64,
         them: f64,
@@ -268,6 +273,7 @@ impl Outgoing {
             Outgoing::Hotkey { id, pressed } => {
                 json!({"type": "hotkey", "id": id, "state": if *pressed { "pressed" } else { "released" }})
             }
+            Outgoing::Aside { on, t } => json!({"type": "aside", "on": on, "t": round(*t, 2)}),
             Outgoing::Level { me, them } => json!({"type": "level", "me": round(*me, 1), "them": round(*them, 1)}),
             Outgoing::Devices(list) => json!({"type": "devices", "inputs": list.inputs, "outputs": list.outputs}),
             Outgoing::State(s) => json!({"type": "state", "state": s}),

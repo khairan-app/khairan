@@ -214,6 +214,7 @@ fn event_name(e: &SidecarEvent) -> Option<&'static str> {
         SidecarEvent::Permissions { .. } => "permissions",
         SidecarEvent::Call { .. } => "call",
         SidecarEvent::Hotkey { .. } => "hotkey",
+        SidecarEvent::Aside { .. } => "aside",
         SidecarEvent::Segment { .. } => "segment",
         SidecarEvent::Level { .. } => "level",
         SidecarEvent::Devices { .. } => "devices",
@@ -272,6 +273,8 @@ fn expected_events() -> Vec<SidecarEvent> {
         },
         SidecarEvent::Hotkey { id: s("aside"), state: s("pressed") },
         SidecarEvent::Hotkey { id: s("aside"), state: s("released") },
+        SidecarEvent::Aside { on: true, t: 668.2 },
+        SidecarEvent::Aside { on: false, t: 676.45 },
         SidecarEvent::Level { me: -32.5, them: -24.1 },
         SidecarEvent::Devices {
             inputs: vec![
@@ -391,6 +394,7 @@ fn the_core_reads_every_event_of_the_swift_sidecar() {
         "call",
         "segment",
         "hotkey",
+        "aside",
         "level",
         "devices",
         "state",

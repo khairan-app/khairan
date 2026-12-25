@@ -6,6 +6,7 @@ use std::path::Path;
 
 use crate::i18n::tr;
 use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
 
 const RATE: f64 = 16_000.0;
 const MAX_SAMPLES: u32 = (u32::MAX - 64) / 2;
@@ -179,6 +180,92 @@ pub(super) fn mark_recorded_from(dir: &Path, seconds: f64) -> std::io::Result<()
 /// 0 unless [`mark_recorded_from`] said otherwise.
 pub(crate) fn recorded_from(dir: &Path) -> f64 {
     std::fs::read_to_string(dir.join(RECORDED_FROM)).ok().and_then(|s| s.trim().parse().ok()).filter(|s: &f64| s.is_finite()).unwrap_or(0.0)
+}
+
+/// File of a meeting's audio folder noting, as it happens, what the recording does not say by
+/// itself (docs/contracts.md §2, « The recording's journal »): when each part of it started, and
+/// its asides. One JSON object a line, in the format the phone app writes too.
+const JOURNAL: &str = "journal.jsonl";
+
+/// Longest a recording can be, in seconds: what a 16 kHz mono PCM WAV holds.
+pub(crate) const MAX_SECONDS: f64 = MAX_SAMPLES as f64 / RATE;
+
+/// Sound said before an aside was ended may still have been on its way to the recording: the end
+/// is noted this much later, as on the phone.
+const STILL_ASIDE_S: f64 = 0.6;
+
+#[derive(Serialize, Deserialize)]
+struct JournalLine {
+    /// The second of the recording, over the whole meeting.
+    at: f64,
+    /// The microphone was opened, at this time of day (RFC 3339).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    opened: Option<String>,
+    /// An aside began, or ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    aside: Option<bool>,
+}
+
+fn note(dir: &Path, line: &JournalLine) -> std::io::Result<()> {
+    let mut options = OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    // A line break before too: the line written before may have been cut by a crash.
+    let text = format!("\n{}\n", serde_json::to_string(line)?);
+    let mut file = options.open(dir.join(JOURNAL))?;
+    file.write_all(text.as_bytes())?;
+    file.sync_data()
+}
+
+/// A part of the recording starts at its second `at`.
+pub(super) fn note_opened(dir: &Path, at: f64) -> std::io::Result<()> {
+    note(dir, &JournalLine { at, opened: Some(crate::now_iso()), aside: None })
+}
+
+/// An aside started (`on`) or ended at the second `at` of the recording.
+pub(super) fn note_aside(dir: &Path, at: f64, on: bool) -> std::io::Result<()> {
+    note(dir, &JournalLine { at: if on { at } else { at + STILL_ASIDE_S }, opened: None, aside: Some(on) })
+}
+
+/// The asides the journal of `dir` notes, as `[start, end]` in seconds of the recording. One with
+/// no end lasts until the next part of the recording starts, or for ever. A line that cannot be
+/// read (cut by a crash, where the recording stops too) or is of a later kind is passed over. In
+/// doubt, silence: a journal that is there and cannot be read is one aside over everything.
+pub(crate) fn aside_spans(dir: &Path) -> Vec<[f64; 2]> {
+    let text = match std::fs::read(dir.join(JOURNAL)) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
+        Err(e) => {
+            tracing::warn!("asides of recording {} not read, the microphone is left out: {e}", log_name(dir));
+            return vec![[0.0, f64::INFINITY]];
+        }
+    };
+    let mut spans = Vec::new();
+    let mut since: Option<f64> = None;
+    for line in String::from_utf8_lossy(&text).lines() {
+        let Ok(line) = serde_json::from_str::<JournalLine>(line) else { continue };
+        if !(line.at.is_finite() && line.at >= 0.0) {
+            continue;
+        }
+        if line.aside == Some(true) {
+            since.get_or_insert(line.at);
+        } else if (line.aside == Some(false) || line.opened.is_some())
+            && let Some(from) = since.take()
+        {
+            spans.push([from, line.at.max(from)]);
+        }
+    }
+    spans.extend(since.map(|from| [from, f64::INFINITY]));
+    spans
+}
+
+/// Whether the journal of `dir` notes an aside that has no end yet.
+pub(super) fn aside_open(dir: &Path) -> bool {
+    aside_spans(dir).last().is_some_and(|s| s[1].is_infinite())
 }
 
 fn open_channel(path: &Path, lang: &str) -> Result<(File, u32)> {

@@ -125,6 +125,21 @@ struct Flags {
     next_collector: u64,
 }
 
+/// Turns the aside of `intervals` on or off at `now`: the event telling the core, when it changed.
+fn switch_aside(intervals: &mut Vec<(f64, Option<f64>)>, on: bool, now: f64) -> Option<Outgoing> {
+    match intervals.last_mut() {
+        Some(last) if last.1.is_none() => {
+            if on {
+                return None;
+            }
+            last.1 = Some(now);
+        }
+        _ if on => intervals.push((now, None)),
+        _ => return None,
+    }
+    Some(Outgoing::Aside { on, t: now })
+}
+
 /// State shared with the sound server's callbacks.
 ///
 /// No code path holds two of its locks at once.
@@ -445,15 +460,9 @@ impl SessionCore {
 
     pub fn set_aside(&self, on: bool) {
         let now = self.now();
-        let mut f = lock(&self.shared.flags);
-        if on {
-            if f.aside.last().map(|l| l.1.is_some()).unwrap_or(true) {
-                f.aside.push((now, None));
-            }
-        } else if let Some(last) = f.aside.last_mut()
-            && last.1.is_none()
-        {
-            last.1 = Some(now);
+        let changed = switch_aside(&mut lock(&self.shared.flags).aside, on, now);
+        if let Some(event) = changed {
+            self.output.unless_closed(|| log::send(&event));
         }
     }
 
@@ -587,6 +596,18 @@ mod tests {
             them_feed: Mutex::new(Some(them)),
         };
         (shared, Box::new(me_received), Box::new(them_received))
+    }
+
+    /// #1449: the core is told when the aside starts and ends, once each.
+    #[test]
+    fn the_aside_is_announced_when_it_changes_only() {
+        let mut intervals = vec![];
+        assert!(switch_aside(&mut intervals, false, 1.0).is_none(), "not in an aside");
+        assert_eq!(switch_aside(&mut intervals, true, 2.0).map(|e| e.to_line()), Some(Outgoing::Aside { on: true, t: 2.0 }.to_line()));
+        assert!(switch_aside(&mut intervals, true, 3.0).is_none(), "turned on twice");
+        assert_eq!(switch_aside(&mut intervals, false, 4.5).map(|e| e.to_line()), Some(Outgoing::Aside { on: false, t: 4.5 }.to_line()));
+        assert!(switch_aside(&mut intervals, false, 5.0).is_none(), "turned off twice");
+        assert_eq!(intervals, vec![(2.0, Some(4.5))]);
     }
 
     #[test]

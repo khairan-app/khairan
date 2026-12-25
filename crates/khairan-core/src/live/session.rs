@@ -131,6 +131,10 @@ impl Session {
                 if self.mic_muted {
                     self.send(SidecarCommand::Mute { on: true });
                 }
+                // The new process is out of aside: told again, after `start`.
+                if self.capturing && self.aside {
+                    self.send(SidecarCommand::Aside { on: true });
+                }
                 if self.capturing && self.paused {
                     self.send(SidecarCommand::Pause);
                 }
@@ -169,10 +173,19 @@ impl Session {
         vocab.extend(s.audio.vocabulary.iter().cloned());
         let dir = crate::paths::cache_dir().join(&m.id);
         let (resume_dir, last_end) = (dir.clone(), self.t_max);
-        let lang = self.inner.lang();
+        let (lang, aside) = (self.inner.lang(), self.aside);
         self.t_offset = tokio::task::spawn_blocking(move || {
             crate::paths::create_private_dir(&resume_dir)?;
-            recording::prepare_resume(&resume_dir, last_end, lang)
+            let offset = recording::prepare_resume(&resume_dir, last_end, lang)?;
+            // An aside the sidecar noted and that goes on (it restarted) covers the new part from
+            // its start, before the new sidecar says so.
+            let goes_on = aside && recording::aside_open(&resume_dir);
+            let noted = recording::note_opened(&resume_dir, offset)
+                .and_then(|()| if goes_on { recording::note_aside(&resume_dir, offset, true) } else { Ok(()) });
+            if let Err(e) = noted {
+                tracing::warn!("journal of the recording not written: {e}");
+            }
+            anyhow::Ok(offset)
         })
         .await
         .with_context(|| self.inner.tr("préparation de l'enregistrement", "prepare recording task"))??;

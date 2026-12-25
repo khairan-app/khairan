@@ -36,8 +36,9 @@ tag or the latest `main`.
   retention period (0 days by default).
 - **Kept meeting audio** (D-004, off by default, per meeting): when you ask Khairan to keep a
   meeting's audio to play it back, the two recordings are mixed into one compact file
-  (`audio/<meeting id>.m4a` on macOS, `.ogg` on Linux, next to the database, mode 600), with
-  the asides cut out. Never for a confidential meeting or project (marking it confidential
+  (`audio/<meeting id>.m4a` on macOS, `.ogg` on Linux, next to the database, mode 600). Your
+  microphone is silent in it for the whole time an aside is on, and the private sentences are cut
+  out; what the others said in the call meanwhile stays. Never for a confidential meeting or project (marking it confidential
   deletes the file), never in an export, a `.khairan` file, the MCP server, a prompt or the API
   data; only the meeting page's player reads it (the app's `stenoaudio:` scheme, main window
   only; `GET /api/audio/<id>` with the token for `khairan serve`). Deleted with the meeting when

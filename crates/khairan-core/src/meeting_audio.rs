@@ -1,6 +1,7 @@
 //! Kept meeting audio (D-004, issue #943): when the user chose to keep the audio of a meeting, its
 //! two recordings (`me.wav`, `them.wav`, 16 kHz mono PCM in the cache folder) are mixed into one
-//! track once it ends, the asides cut out, and encoded compactly into the data folder's `audio/`:
+//! track once it ends, the microphone silent during the asides and the private sentences cut out,
+//! and encoded compactly into the data folder's `audio/`:
 //! AAC (`.m4a`) on macOS with the system's `afconvert`, Opus (`.ogg`) on Linux with GStreamer
 //! (`gst-launch-1.0`), `ffmpeg` or `opusenc`, whichever is installed. Both are what the platform's
 //! web view plays. Windows has none of these tools: the mixed track is kept as it is, 16 kHz mono
@@ -27,8 +28,14 @@ use std::sync::{LazyLock, Mutex};
 /// Sample rate of the recordings, and of the mixed track.
 const RATE: f64 = 16_000.0;
 
-/// Margin cut around an aside sentence, in seconds: its first and last syllables are not kept.
+/// Margin cut around an aside sentence, and silenced around an aside, in seconds: its first and
+/// last syllables are not kept.
 const ASIDE_MARGIN_S: f64 = 0.3;
+
+/// How far a recording may run behind the clock the sidecars time an aside on: they fill a hole in
+/// the sound with silence only once it is longer than this (a microphone that opens late). The
+/// words said when an aside starts may sit that much earlier in the recording.
+const RECORDING_BEHIND_S: f64 = 0.5;
 
 /// Largest answer to a range request: the web view asks again for the rest.
 const MAX_CHUNK: u64 = 4 * 1024 * 1024;
@@ -87,6 +94,18 @@ pub(crate) fn aside_cuts(segments: &[Segment]) -> Vec<[f64; 2]> {
             let t1 = s.t1.unwrap_or(t0).max(t0);
             (t0.is_finite() && t1.is_finite()).then(|| [(t0 - ASIDE_MARGIN_S).max(0.0), t1 + ASIDE_MARGIN_S])
         })
+        .collect();
+    merge_spans(&mut spans)
+}
+
+/// Spans of the recording where the microphone is silent in the kept audio: each aside the
+/// journal notes, with its margin, whether or not a sentence was written during it (#1449). The
+/// call goes on being heard: no time is removed. Before the start, the margin also covers a
+/// recording behind the clock ([`RECORDING_BEHIND_S`]).
+fn aside_silences(dir: &Path) -> Vec<[f64; 2]> {
+    let mut spans: Vec<[f64; 2]> = crate::live::aside_spans(dir)
+        .iter()
+        .map(|[from, to]| [(from - ASIDE_MARGIN_S - RECORDING_BEHIND_S).max(0.0), to + ASIDE_MARGIN_S])
         .collect();
     merge_spans(&mut spans)
 }
@@ -151,9 +170,10 @@ impl Channel {
 }
 
 /// Mixes the meeting's two recordings in `dir` into one 16 kHz mono WAV at `out`, without the
-/// spans of `cuts` (removed, not muted). Returns the number of samples written; 0 when neither
+/// spans of `cuts` (removed, not muted), and with the microphone silent over those of `silent`
+/// (both in order, without overlap). Returns the number of samples written; 0 when neither
 /// recording holds a sample.
-pub(crate) fn mix(dir: &Path, cuts: &[[f64; 2]], out: &Path) -> Result<u32> {
+pub(crate) fn mix(dir: &Path, cuts: &[[f64; 2]], silent: &[[f64; 2]], out: &Path) -> Result<u32> {
     let mut me = Channel::open(&dir.join("me.wav"));
     let mut them = Channel::open(&dir.join("them.wav"));
     let total = me.left.max(them.left);
@@ -162,19 +182,28 @@ pub(crate) fn mix(dir: &Path, cuts: &[[f64; 2]], out: &Path) -> Result<u32> {
     }
     #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to 0..=u32::MAX samples")]
     let at = |t: f64| (t * RATE).round().clamp(0.0, f64::from(u32::MAX)) as u32;
-    let cuts: Vec<(u32, u32)> = cuts.iter().map(|c| (at(c[0]), at(c[1]))).collect();
+    let in_samples = |spans: &[[f64; 2]]| spans.iter().map(|c| (at(c[0]), at(c[1]))).collect::<Vec<_>>();
+    let (cuts, silent) = (in_samples(cuts), in_samples(silent));
     let mut w = BufWriter::new(File::create(out).context("création de l'audio mixé")?);
     w.write_all(&wav_header(0))?;
     let mut written: u32 = 0;
-    let mut cut = cuts.iter().peekable();
-    for i in 0..total {
-        let sample = (me.next() + them.next()).clamp(i32::from(i16::MIN), i32::from(i16::MAX));
-        while cut.peek().is_some_and(|c| c.1 <= i) {
-            cut.next();
+    // Whether sample `i` is in one of `spans`, asked for every `i` in turn.
+    fn inside<'a>(spans: &mut std::iter::Peekable<impl Iterator<Item = &'a (u32, u32)>>, i: u32) -> bool {
+        while spans.peek().is_some_and(|s| s.1 <= i) {
+            spans.next();
         }
-        if cut.peek().is_some_and(|c| c.0 <= i && i < c.1) {
+        spans.peek().is_some_and(|s| s.0 <= i)
+    }
+    let (mut cut, mut quiet) = (cuts.iter().peekable(), silent.iter().peekable());
+    for i in 0..total {
+        let (mut mine, theirs) = (me.next(), them.next());
+        if inside(&mut quiet, i) {
+            mine = 0;
+        }
+        if inside(&mut cut, i) {
             continue;
         }
+        let sample = (mine + theirs).clamp(i32::from(i16::MIN), i32::from(i16::MAX));
         #[expect(clippy::cast_possible_truncation, reason = "clamped to the i16 range above")]
         w.write_all(&(sample as i16).to_le_bytes())?;
         written += 1;
@@ -327,7 +356,7 @@ fn encode_meeting(inner: &Inner, meeting_id: &str) -> Result<bool> {
         cuts = merge_spans(&mut cuts);
     }
     let mixed = dir.join("kept-mix.wav");
-    let samples = mix(&dir, &cuts, &mixed);
+    let samples = mix(&dir, &cuts, &aside_silences(&dir), &mixed);
     let samples = match samples {
         Ok(0) => {
             let _ = std::fs::remove_file(&mixed);

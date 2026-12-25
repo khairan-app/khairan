@@ -203,6 +203,20 @@ is processed. Other local tools offer playback synced with the transcript (#943)
 
 Issue #943, pull request #562 (merging a `.steno` file). Decided by the maintainer.
 
+### Amendment, 2026-12-25 (#1449)
+
+Cutting the private sentences left in the sound what was said during an aside and written nowhere
+(whispered, another language, dropped by a filter, between two sentences). Point 5 now reads:
+
+- For the whole time the aside is on, from 0.8 s before it starts to 0.3 s after it ends, the
+  **microphone is silent** in the kept audio, whether a sentence was written or not. What the others
+  said in the call at that moment stays. Before the start, that is the 0.3 s margin plus the 0.5 s a
+  recording may run behind the clock the aside is timed on (a gap in the sound is filled with
+  silence only above 0.5 s), so the first words of an aside can sit that much earlier in it.
+- Private sentences are still cut from both, as before.
+- In doubt, silence: an aside whose end was never noted lasts until the recording of that part ends.
+- Audio already kept cannot be corrected: its recording is gone.
+
 ---
 
 ## D-005 — Windows is first distributed as an unsigned preview
