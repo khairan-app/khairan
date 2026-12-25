@@ -115,16 +115,16 @@ export const remindersOn = () => (isTauri ? call<boolean>('reminders_on') : Prom
 export const setReminders = (on: boolean) =>
   isTauri ? call<boolean>('set_reminders', { on }) : Promise.resolve((playedReminders = on && new URLSearchParams(location.search).get('notifications') !== 'denied'));
 
-/** « Générer dès que possible »: asks a linked computer to write the report with its own AI, once it has the text. What
- * carries the request between the devices is behind this one function. In a browser: the report comes after a moment. */
-export async function askReport(meeting: string): Promise<void> {
-  if (isTauri) return call('ask_report', { meeting });
-  playedAsks.add(meeting);
-  (window as { __stenoMock?: { askReport(id: string): void } }).__stenoMock?.askReport(meeting);
-}
-const playedAsks = new Set<string>();
-/** The meetings whose report was asked for from this phone, and is not there yet. */
-export const askedReports = (): Promise<string[]> => (isTauri ? call('asked_reports') : Promise.resolve([...playedAsks]));
+/** A summary asked for from this phone that is not there yet. `computer`: the name of the one that writes it.
+ * `waiting`: it has not heard of it, or does not have the text; `failed`: it says why on its page of the meeting. */
+export type AskedReport = { meeting_id: string; computer: string; state: 'waiting' | 'writing' | 'failed' };
+type PlayedAsks = { askReport(id: string): void; askedReports(): AskedReport[] };
+const playedAsks = () => (window as { __stenoMock?: PlayedAsks }).__stenoMock;
+/** « Générer dès que possible »: asks a linked computer to write the summary with its own AI, once it has the text. In a
+ * browser: it comes after a moment. */
+export const askReport = async (meeting: string): Promise<void> => (isTauri ? call('ask_report', { meeting }) : playedAsks()?.askReport(meeting));
+/** Those asked for, the last one last. What becomes of them is told with the meetings. */
+export const askedReports = async (): Promise<AskedReport[]> => (isTauri ? call('asked_reports') : (playedAsks()?.askedReports() ?? []));
 
 /** What a notification or a widget that was touched opens. `id`: a meeting or an event of the calendar, by its id or by the key
  * the core gave the widget (`khairan_core::outside`), or a note. */

@@ -625,6 +625,13 @@ export function createMockBackend(): Backend {
   /** As the core: said before the start, for the next meeting. */
   let nextConfidential = false;
   let writingHere: ReturnType<typeof setTimeout> | undefined;
+  /** Phone: the summaries asked for from there, as they stand. */
+  const askedOf = new Map<string, 'waiting' | 'writing' | 'failed'>();
+  const asksUnderWay = new Map<string, ReturnType<typeof setTimeout>[]>();
+  function tellAsked(id: string, state: 'waiting' | 'writing' | 'failed') {
+    askedOf.set(id, state);
+    emit('steno://meetings', null);
+  }
   /** As the core on a phone: the rest of the text, then who speaks, then the meeting is done, without a summary. */
   const writeHere = (store: MeetingStore) => {
     const id = store.meeting.id;
@@ -5709,9 +5716,19 @@ export function createMockBackend(): Backend {
     setDeviceSyncWaiting(waiting: DeviceSyncWaiting): void {
       deviceSync().setWaiting(waiting);
     },
-    /** Phone: a report was asked for from there. The computer, which has the text, writes it. */
+    /** Phone: a summary asked for from there. The computer hears of it, then writes it. */
     askReport(id: string): void {
-      setTimeout(() => handlers.regenerate_report({ id }), 1500);
+      mockApi.answerReport(id, 'waiting');
+      asksUnderWay.set(id, [setTimeout(() => tellAsked(id, 'writing'), 1000), setTimeout(() => {
+        askedOf.delete(id);
+        handlers.regenerate_report({ id });
+      }, 3000)]);
+    },
+    askedReports: () => [...askedOf].map(([meeting_id, state]) => ({ meeting_id, computer: deviceSync().status().devices.find((d) => d.type === 'computer')?.name ?? '', state })),
+    /** Test helper: what the computer says of it, and no more. */
+    answerReport(id: string, state: 'waiting' | 'writing' | 'failed'): void {
+      asksUnderWay.get(id)?.forEach(clearTimeout);
+      tellAsked(id, state);
     },
     /** Test helper: the recorder of the phone is there (`live`), and the text of this meeting stands so (`here`). */
     recorder(o: { live?: Partial<LiveState>; here?: RecordedHere & { id: string; status: Meeting['status'] } }): void {

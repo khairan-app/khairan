@@ -5,7 +5,6 @@
 //! the `khairan-phone` plugin.
 
 #[cfg(any(mobile, test))]
-#[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
 mod asked;
 mod code;
 pub mod commands;

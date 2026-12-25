@@ -21,7 +21,6 @@ pub(crate) fn run() {
         // Before the page, which asks as soon as it is there.
         .manage(Started::default())
         .manage(crate::outside::phone::Touched::default())
-        .manage(crate::asked::phone::Kept::default())
         .plugin(khairan_phone::init())
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, files::handle)
         .register_asynchronous_uri_scheme_protocol(files::SOUND_SCHEME, files::handle_sound)

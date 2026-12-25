@@ -101,7 +101,28 @@ test('a report is asked for once the text is written, and comes to the page', as
   await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
   await ask.tap();
   await expect(shown(page)).toContainText('Compte rendu demandé');
+  await expect(shown(page)).toContainText('La demande part vers « MacBook de Camille ». Gardez Khairan ouvert un instant.');
+  await page.clock.runFor(1200);
+  await expect(shown(page)).toContainText('MacBook de Camille l’écrit avec son IA.');
   await page.clock.runFor(6000);
+  await expect(shown(page)).toContainText('En bref');
+});
+
+test('a report the computer could not write is asked for again', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  const id = await startsRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole('button', { name: 'Arrêter' }).tap();
+  await expect(shown(page)).toContainText('Compte rendu');
+  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
+  await shown(page).getByRole('button', { name: 'Générer dès que possible' }).tap();
+  await expect(shown(page)).toContainText('Compte rendu demandé');
+  await page.evaluate((m) => (window as unknown as { __stenoMock: { answerReport(id: string, state: string): void } }).__stenoMock.answerReport(m, 'failed'), id);
+  await expect(shown(page)).toContainText('Le compte rendu n’a pas pu être écrit');
+  await expect(shown(page)).toContainText('Ouvrez cette réunion sur « MacBook de Camille » pour savoir pourquoi.');
+  await shown(page).getByRole('button', { name: 'Redemander' }).tap();
+  await expect(shown(page)).toContainText('La demande part vers');
+  await page.clock.runFor(8000);
   await expect(shown(page)).toContainText('En bref');
 });
 
