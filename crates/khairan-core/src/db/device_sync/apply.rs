@@ -851,7 +851,7 @@ impl Work<'_> {
                 // What someone else gives meanwhile, not knowing, is later, and whoever deleted the object having seen
                 // what it was misses nothing. Of a text, others take what this device gave it for all it had given before.
                 (_, Some(was)) if !kind.is_text(path) => counters.stamp_instead_of(was),
-                _ => match read.was_written_at(path).filter(|_| was.is_none()) {
+                _ => match read.was_written_at(path) {
                     Some(at) => counters.stamp_of(at, 0),
                     None => *stamp.get_or_insert_with(|| counters.stamp()),
                 },

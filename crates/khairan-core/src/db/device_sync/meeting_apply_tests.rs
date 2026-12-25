@@ -97,6 +97,19 @@ fn same(a: &Device, id: &str, b: &Device) {
     assert_eq!(a.all(), b.all());
 }
 
+/// Wherever that is read, and however late.
+#[test]
+fn an_action_is_removed_since_its_user_removed_it() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    summarize(&a, &id, "# Point", &[], &["Camille: Relire"]);
+    sync(&a, &b);
+    a.remove_action(action(&a, &id, "Relire")).unwrap();
+    run(&a, "UPDATE removed_actions SET removed_at='2026-12-02T10:00:00+01:00'", &[]);
+    sync(&a, &b);
+    assert_eq!(column(&b, "SELECT unixepoch(removed_at) - unixepoch('2026-12-02T09:00:00Z') FROM removed_actions"), ["0"]);
+}
+
 #[test]
 fn a_meeting_comes_whole_to_the_other_computer() {
     let a = Device::first(1);

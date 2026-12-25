@@ -5,6 +5,7 @@ use super::capture::capture as capture_one;
 use super::copies_tests::{back_up, put_back};
 use super::joining_tests::copied;
 use super::meeting_testing::*;
+use super::objects;
 use super::testing::*;
 use crate::db::Db;
 use crate::db::memos::MemoChange;
@@ -85,6 +86,22 @@ fn both<T>(make: impl FnOnce(&Db) -> T, since: bool, one: &dyn Fn(&Db, &T), two:
     }
     later();
     (a, b, id, dir)
+}
+
+/// Nobody else hears of it: each of its values is noted as this device's alone, but that it is in the trash or locked.
+#[test]
+fn what_is_read_for_this_device_alone_is_noted_as_its_own() {
+    let d = Device::first(1);
+    let (thrown, secret) = (note(&d, "Idées", "Une idée"), secret_note(&d));
+    ignore(d.trash_memo(thrown).unwrap());
+    capture(&d);
+    for id in [thrown, secret] {
+        let known = d.with(|c| Ok(objects::by_local(c, Kind::Note, &id.to_string()).unwrap().unwrap())).unwrap();
+        assert!(known.is_apart());
+        let read = &known.read_as().unwrap().f;
+        assert!(read.contains_key("title") && read.contains_key("body"));
+        assert!(read.iter().all(|(path, f)| f.p != matches!(path.as_str(), "secret" | "trashed")), "{read:?}");
+    }
 }
 
 #[test]

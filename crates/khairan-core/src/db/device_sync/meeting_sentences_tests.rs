@@ -243,6 +243,33 @@ fn a_meeting_resumed_on_two_computers_has_what_was_said_on_both() {
     }
 }
 
+/// Both went on with the meeting, and what each said is put together: but for what one of them deleted meanwhile, that goes
+/// as soon as the other hears of it, and never comes back.
+#[test]
+fn a_sentence_deleted_where_the_meeting_was_resumed_goes_where_it_was_resumed_too() {
+    let elsewhere = |d: &Db, id: &str| {
+        resume(d, id, &["Un là."]);
+        run(d, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE text='Un là.'", &[]);
+    };
+    let here = |d: &Db, id: &str| {
+        delete(d, id, 2);
+        resume(d, id, &["Un ici."]);
+    };
+    let shows = |d: &Db| texts(d, "SELECT text FROM segments WHERE private = 0 ORDER BY text");
+    for (here_is_first, a_is_read_first) in [(true, true), (true, false), (false, true), (false, false)] {
+        let (a, b, id, there) = shared();
+        apart([(&a, &id, &here), (&b, &there, &elsewhere)], !here_is_first);
+        for a_is_read in [a_is_read_first, !a_is_read_first] {
+            let (from, to) = if a_is_read { (&a, &b) } else { (&b, &a) };
+            to.read(from);
+            assert!(!shows(to).contains(&"Hublot est prêt.".to_string()));
+        }
+        sync(&a, &b);
+        alike(&a, &id, &b);
+        assert_eq!(shows(&a), ["Bonjour Camille.", "On livre mardi.", "Un ici.", "Un là."]);
+    }
+}
+
 #[test]
 fn a_correction_stays_on_a_sentence_understood_otherwise_since() {
     let read = at_the_same_time(|d, id| correct(d, id, 2, "Hublot est livré."), |d, id| understand(d, id, 2, "Le hublot est prêt."));

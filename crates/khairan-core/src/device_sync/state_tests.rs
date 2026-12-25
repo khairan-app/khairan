@@ -494,6 +494,22 @@ fn what_was_not_seen_when_thrown_away_takes_the_note_out_of_the_trash() {
     assert!(!other.is_missed(Kind::Note));
 }
 
+/// What the user ticked, what a check found, what replaced a decision and where either comes from say nothing the user would
+/// look for: only what was said, typed or written does.
+#[test]
+fn what_is_ticked_or_checked_meanwhile_does_not_take_a_meeting_out_of_the_trash() {
+    let mut thrown = ObjectState::default();
+    let said = [(SUMMARY, json!("# Point")), ("actions/a", json!({"text": "Relire"})), ("decisions/a", json!({"text": "Livrer mardi"}))];
+    now_holds(&mut thrown, &[said.as_slice(), &[(TRASHED, json!("2026-01-05T10:00:00Z"))]].concat(), at(5, 1));
+    let of_an_item = ["actions/a/status", "actions/a/check", "actions/a/from", "decisions/a/replaced", "decisions/a/from"];
+    for path in of_an_item.into_iter().chain([SUMMARY, "actions/a", "decisions/a", "actions/b", "lines/a", "tags/a"]) {
+        let mut there = thrown.clone();
+        there.absorb(&Object { k: Kind::Meeting, ..object(None, [(path, value(at(9, 2), json!("meanwhile")))]) });
+        assert!(there.f.contains_key(path));
+        assert_eq!(there.is_missed(Kind::Meeting), !of_an_item.contains(&path) && path != "tags/a", "{path}");
+    }
+}
+
 /// Thrown away with the folder or the project it was in, by a user who had not heard that it was put elsewhere.
 #[test]
 fn what_was_put_elsewhere_does_not_go_to_the_trash_with_what_it_was_in() {
@@ -1300,6 +1316,16 @@ fn what_is_left_of_what_quotes_a_sentence_is_told_from_what_is_written() {
         assert_eq!(mine.rewritten(Kind::Meeting, &now), nobody, "{was:?} {now:?}");
         assert!(mine.rewritten(Kind::Meeting, &reading(&was)).is_empty());
     }
+
+    // While another summary waits to be written, it is the one that is there that they were written with.
+    let mut mine = ObjectState::default();
+    now_holds(&mut mine, &summary("a", json!([1, 2])), at(5, 1));
+    let waits = mine.f.get_mut(SUMMARY).unwrap();
+    (waits.l, waits.v) = (Some(std::mem::replace(&mut waits.h, Digest::of(&json!("b")))), Some(json!("b")));
+    assert_eq!(
+        mine.rewritten(Kind::Meeting, &reading(&summary("a", json!([1])))),
+        quoting.iter().map(|path| (*path).to_string()).collect()
+    );
 }
 
 /// The device that deletes the meeting only knows that an action is over: what is said of it elsewhere, where nobody has

@@ -878,6 +878,26 @@ fn a_passage_made_while_its_meeting_is_locked_elsewhere_goes_with_the_lock() {
     assert_eq!((extracts(&a, &id), extracts(&b, &there)), (0, 0));
 }
 
+/// Nobody else has the passage: that it is over follows from the lock, as where the user locked the meeting.
+#[test]
+fn what_a_received_lock_deletes_is_over_since_that_lock() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    ignore(b.create_extract(&there, &[sentence(&b, &there, 1)], None).unwrap());
+    capture(&b);
+    let known = || b.with(|c| Ok(objects::by_local(c, Kind::Meeting, &there).unwrap().unwrap().state.f)).unwrap();
+    let passage = known().into_keys().find(|path| path.starts_with("extracts/")).unwrap();
+    later();
+    a.set_confidential(&id, true).unwrap();
+    b.read(&a);
+    let known = known();
+    assert_eq!(extracts(&b, &there), 0);
+    assert!(known[&passage].h.is_none() && known[&passage].s.only_follows());
+    assert_eq!(known[&passage].s.origin(), known[SECRET].s);
+}
+
 /// While it was in the trash, its project became confidential here, and the note that cites it is not.
 #[test]
 fn a_confidential_meeting_taken_out_of_the_trash_elsewhere_makes_the_notes_that_cite_it_confidential() {
