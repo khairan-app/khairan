@@ -329,11 +329,9 @@ pub async fn read_calendar<R: Runtime>(app: AppHandle<R>, ask: bool) -> Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
-    use khairan_core::core::{CoreOptions, DeviceKind};
 
     fn phone_core() -> Core {
-        let db = khairan_core::db::Db::open_in_memory().unwrap();
-        Core::new(db, CoreOptions { device: DeviceKind::Phone, ..Default::default() }).unwrap()
+        crate::testing::phone()
     }
 
     #[test]

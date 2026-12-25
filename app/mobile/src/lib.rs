@@ -29,6 +29,8 @@ mod speech;
 #[cfg(mobile)]
 mod start;
 pub mod started;
+#[cfg(test)]
+mod testing;
 #[cfg(any(mobile, test))]
 #[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
 mod widgets;

@@ -33,7 +33,6 @@ impl Started {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use khairan_core::core::{CoreOptions, DeviceKind};
     use std::time::Duration;
 
     #[tokio::test]
@@ -45,8 +44,7 @@ mod tests {
         });
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(!early.is_finished());
-        let db = khairan_core::db::Db::open_in_memory().unwrap();
-        started.over(Ok(Core::new(db, CoreOptions { device: DeviceKind::Phone, ..Default::default() }).unwrap()));
+        started.over(Ok(crate::testing::phone()));
         early.await.unwrap().unwrap();
         started.core().await.unwrap();
 

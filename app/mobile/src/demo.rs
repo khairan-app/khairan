@@ -243,12 +243,10 @@ fn meeting(core: &Core, meeting: &Value, project_id: Option<i64>) -> anyhow::Res
 #[cfg(all(test, not(feature = "demo-large")))]
 mod tests {
     use super::*;
-    use khairan_core::core::{CoreOptions, DeviceKind};
 
     #[test]
     fn the_app_is_filled_once() {
-        let db = khairan_core::db::Db::open_in_memory().unwrap();
-        let core = Core::new(db, CoreOptions { device: DeviceKind::Phone, ..Default::default() }).unwrap();
+        let core = crate::testing::phone();
         fill(&core).unwrap();
         fill(&core).unwrap();
         let notes = ask(&core, "list_memo_summaries", json!({ "filter": { "limit": 200, "pinsFirst": true } })).unwrap();

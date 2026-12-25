@@ -438,11 +438,7 @@ mod tests {
     }
 
     fn played(confidential: bool) -> Played {
-        let core = khairan_core::core::Core::new(
-            khairan_core::db::Db::open_in_memory().unwrap(),
-            khairan_core::core::CoreOptions { device: khairan_core::core::DeviceKind::Phone, ..Default::default() },
-        )
-        .unwrap();
+        let core = crate::testing::phone();
         let mut meeting = core.plan_meeting("Atelier Brindille", "2026-11-26T14:30:00+01:00", None).unwrap();
         meeting.confidential = confidential;
         Played { meeting, here: None }

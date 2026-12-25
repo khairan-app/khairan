@@ -669,10 +669,7 @@ mod tests {
 
     #[test]
     fn a_calendar_that_changes_while_the_app_is_closed_is_read_by_the_same_rules() {
-        use khairan_core::core::{Core, CoreOptions, DeviceKind};
-        let core =
-            Core::new(khairan_core::db::Db::open_in_memory().unwrap(), CoreOptions { device: DeviceKind::Phone, ..Default::default() })
-                .unwrap();
+        let core = crate::testing::phone();
         let mut settings = core.settings();
         settings.privacy.excluded_titles = vec!["salaire".into()];
         core.save_settings(settings).unwrap();

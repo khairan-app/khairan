@@ -21,7 +21,7 @@ pub(crate) fn read(width: usize, pixels: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use khairan_core::core::{Core, CoreOptions};
+    use khairan_core::core::CoreOptions;
     use khairan_core::db::Db;
 
     /// The picture a camera takes of a code drawn by the core: `turn` in degrees, `dark` and `light` its extreme greys.
@@ -55,7 +55,7 @@ mod tests {
     #[test]
     fn the_code_of_a_computer_is_read_turned_and_in_poor_light() {
         let dir = tempfile::tempdir().unwrap();
-        let core = Core::new(Db::open(&dir.path().join("khairan.db")).unwrap(), CoreOptions::default()).unwrap();
+        let core = crate::testing::core_on(|| Db::open(&dir.path().join("khairan.db")).unwrap(), CoreOptions::default());
         let _ = core.device_sync_set_direct(true).unwrap();
         let shown = core.device_sync_new_code(true, true).unwrap();
         let size = usize::try_from(shown.qr.size).unwrap();

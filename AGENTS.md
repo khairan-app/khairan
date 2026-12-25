@@ -216,6 +216,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   the user's real ones, and a folder is never shared between threads (a test's spawned threads
   and tokio workers each get their own). Integration tests and the CLI do not go through it:
   set `KHAIRAN_HOME` on the child process.
+- Another crate whose tests make a `Core` in their own process is not covered either: the core then uses the real data
+  folder of whoever runs them (`sync/identity.json`, `files/`), even over a database in memory. Choose a temporary one
+  first with `paths::use_app_folders`, as `app/mobile/src/testing.rs` does.
 - Playwright `getByText('…')` matches substrings, case-insensitively: right after a click it can
   match the button just clicked and pass before the screen changes. Use `{ exact: true }`, or a
   role locator for what the action should produce (its `name` is a substring match too unless

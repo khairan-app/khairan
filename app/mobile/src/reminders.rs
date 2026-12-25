@@ -143,7 +143,6 @@ pub(crate) mod phone {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use khairan_core::core::{Core, CoreOptions, DeviceKind};
     use khairan_core::planning::UpcomingEvent;
     use khairan_protocol::CalendarEvent;
 
@@ -162,8 +161,7 @@ mod tests {
 
     #[test]
     fn only_the_meetings_around_the_phone_are_announced_and_a_confidential_one_without_its_name() {
-        let options = CoreOptions { device: DeviceKind::Phone, ..Default::default() };
-        let core = Core::new(khairan_core::db::Db::open_in_memory().unwrap(), options).unwrap();
+        let core = crate::testing::phone();
         let mut planned = vec![
             core.plan_meeting("Point Hublot", "2026-11-26T16:00:00+01:00", None).unwrap(),
             core.plan_meeting("Entretien de Noé", "2026-11-26T15:00:00+01:00", None).unwrap(),
