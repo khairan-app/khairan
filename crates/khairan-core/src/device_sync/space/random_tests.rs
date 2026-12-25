@@ -413,11 +413,10 @@ impl Game {
         match self.copies[at].take() {
             None if self.w.dice.one_in(12) => {
                 let path = self.aside.path().join(format!("{step}.db"));
-                self.w.dbs[at].backup_to(&path).unwrap();
+                self.w.copy(at, &path);
                 if self.are_unmarked {
                     unmark(&path);
                 }
-                self.w.say(format!("{at} is copied"));
                 let mut known = self.written_on(at);
                 known.retain(|word| self.unaware[at].as_ref().is_none_or(|u| !u.lost.contains(word)));
                 self.copies[at] = Some((path, known));

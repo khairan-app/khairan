@@ -2,9 +2,11 @@
 //! The world of the random games (`random_tests`): three computers, what their users do, and what goes
 //! wrong between them.
 
+mod kept;
 mod meetings;
 
-pub(crate) use self::meetings::{Meetings, words_of_value};
+pub(crate) use self::kept::Meetings;
+pub(crate) use self::meetings::words_of_value;
 use super::ids;
 use super::objects::{self, Known};
 use super::sentences::Row;
@@ -281,6 +283,7 @@ impl World {
         reader.engine.met(other.id, other.engine.read_so_far(Source::Direct(reader.id)).unwrap().as_ref()).unwrap();
         other.engine.met(reader.id, reader.engine.read_so_far(Source::Direct(other.id)).unwrap().as_ref()).unwrap();
         let heard = self.heard_of(from);
+        let mut silent: BTreeSet<String> = [reader, other].into_iter().flat_map(kept::silent_on).collect();
         let mut line = Line {
             other: Direct(&other.engine, reader.id),
             cuts: None,
@@ -307,9 +310,17 @@ impl World {
         let told = hidden_words(other, false).into_iter().filter(|word| line.said.contains(word) || is_named(word));
         self.check(&format!("{from} tells what it may not"), &told.collect::<Vec<_>>());
         self.told_of(from, line.names, &heard);
-        if let Err(e) = done {
-            assert!(self.troubled, "{e:#}\n{}", self.log.join("\n"));
-            self.say(format!("   {e:#}"));
+        match done {
+            Err(e) => {
+                assert!(self.troubled, "{e:#}\n{}", self.log.join("\n"));
+                self.say(format!("   {e:#}"));
+            }
+            // Until it has read the group once, it tells nothing of what it holds.
+            Ok(_) if self.devices[from].is_new() => {}
+            Ok(_) => {
+                silent.extend([to, from].into_iter().flat_map(|at| kept::silent_on(&self.devices[at])));
+                self.meetings.iter_mut().for_each(|m| m.deeds.hears(to, from, &silent));
+            }
         }
         self.answer(to);
     }
@@ -345,6 +356,7 @@ impl World {
     /// The user of the computer `at` says what is to become of what others deleted, if they are asked.
     pub(crate) fn answer(&mut self, at: usize) {
         self.look_at_what_is_left_out(at);
+        self.look_at_what_is_locked(at);
         let d = &self.devices[at];
         if d.sync_held().unwrap().is_none() {
             return;
@@ -357,7 +369,10 @@ impl World {
             gone.extend(dying("project").iter().flat_map(|id| all_of_a_project(d, id.parse().unwrap())));
             gone.extend(dying("meeting").iter().flat_map(|id| meetings::words(d, Some(id))).map(|(word, _)| word));
         }
+        let dying = "SELECT local_id FROM sync_objects WHERE dying=1 AND here=1 AND kind='meeting'";
+        let kept = if delete { Vec::new() } else { column(d, dying).iter().map(|id| kept::start_of(d, id)).collect() };
         d.sync_answer(delete, "fr", &mut |_| {}).unwrap();
+        self.meetings.iter_mut().for_each(|m| kept.iter().for_each(|start| m.deeds.done(at, start, false)));
         self.give_up(gone);
         self.say(format!("   the user of {at} lets things go: {delete}"));
     }
@@ -409,6 +424,13 @@ impl World {
         self.give_up(gone);
     }
 
+    /// The database of the computer `at` is copied, as `copy`.
+    pub(crate) fn copy(&mut self, at: usize, copy: &Path) {
+        self.dbs[at].backup_to(copy).unwrap();
+        self.say(format!("{at} is copied"));
+        self.meetings.iter_mut().for_each(|m| m.deeds.copied(at, copy));
+    }
+
     /// The database of the computer `at` is put back to `copy`. What no other one had read is gone with the
     /// disk. `told`: what is on its way to them.
     pub(crate) fn put_back(&mut self, at: usize, copy: &Path, told: &[Object]) {
@@ -423,6 +445,7 @@ impl World {
         let hidden = meetings::hidden_sentences(&self.dbs[at]);
         self.dbs[at] = Db::open(copy).unwrap();
         self.devices[at] = Device::on(self.dbs[at].clone());
+        self.meetings.iter_mut().for_each(|m| m.deeds.put_back(at, copy));
         let left = self.words_that_stay(told);
         self.given_up.extend(had.difference(&left).cloned());
         let by_hand = meetings::worded_by_hand(&self.dbs, told);
@@ -500,18 +523,27 @@ impl World {
         }
     }
 
-    /// One more computer, whose database, `db`, is a copy of that of the computer `from`.
-    pub(crate) fn add_copy(&mut self, db: Db, from: usize) {
+    /// One more computer, whose database, at `copy`, is that of the computer `from`.
+    pub(crate) fn add_copy(&mut self, from: usize, copy: &Path) {
+        self.copy(from, copy);
+        self.meetings.iter_mut().for_each(|m| m.deeds.put_back(self.dbs.len(), copy));
         for on in self.private.values_mut().filter(|on| on.contains(&from)) {
             on.insert(self.dbs.len());
         }
         let was_public: Vec<_> = self.was_public.iter().filter(|(at, ..)| *at == from).cloned().collect();
         self.was_public.extend(was_public.into_iter().map(|(_, kind, id)| (self.dbs.len(), kind, id)));
-        self.dbs.push(db);
+        self.dbs.push(Db::open(copy).unwrap());
     }
 
     fn look_at_what_is_public(&mut self, at: usize) {
         self.was_public.extend(objects_of(&self.dbs[at], false).map(|(kind, id)| (at, kind, id)));
+    }
+
+    /// A meeting that is confidential on the computer `at` has no passage and no chapter any more, nor will have once it is
+    /// public.
+    fn look_at_what_is_locked(&mut self, at: usize) {
+        let locked = column(&self.dbs[at], "SELECT unixepoch(started_at) FROM meetings WHERE confidential <> 0");
+        self.meetings.iter_mut().for_each(|m| m.lose_what_quotes(&locked));
     }
 
     /// Takes in what a new summary, or what it reads of the others, has just made the computer `at` leave out.
@@ -526,6 +558,7 @@ impl World {
     /// public is not any more.
     fn look_at_locks(&mut self, at: usize, words: &[String]) {
         self.look_at_what_is_public(at);
+        self.look_at_what_is_locked(at);
         let held = words_held(&self.dbs[at], false);
         let is_hidden = |word: &str| held.get(word) == Some(&false);
         for word in words.iter().filter(|word| is_hidden(word)) {

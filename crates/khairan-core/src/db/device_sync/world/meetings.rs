@@ -1,16 +1,17 @@
 #![cfg(test)]
 //! The meetings of the random games: what their users do to them, and what has to stay of it.
 
-use super::super::meeting_testing::{import_file, meeting, say, write_summary};
+use super::super::meeting_testing::{import_file, meeting, opening, say, write_summary};
 use super::super::testing::{Device, column, count, ignore, run, text_of};
 use super::super::{notepad, objects, snapshot};
+use super::kept::{Meetings, Sent, chapter_of, start_of};
 use super::{World, all_of_a_project, name_of, numbers, word, words_of};
 use crate::core::RunScope;
 use crate::correlate::SECTION;
 use crate::db::links::{MEMO_CONFIDENTIAL, cites_confidential};
 use crate::db::privacy::FromTrash;
 use crate::db::shares::local_text;
-use crate::db::{ContinuedAction, Db, NewNote};
+use crate::db::{ContinuedAction, Db, NewChapter, NewNote};
 use crate::device_sync::memory::Dice;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{Field, Kind};
@@ -19,12 +20,14 @@ use crate::device_sync::wire::Object;
 use crate::model::{CheckStatus, NewAction, ReplacedDecision};
 use crate::planning::Participant;
 use crate::share::ImportOptions;
-use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use serde_json::Value;
+use std::collections::BTreeSet;
 
 /// What users do to the meetings without a lock; past that, they lock and unlock them.
 const ACTS: u64 = 26;
 const LOCKS: u64 = 3;
+/// Those that are about its sentences and what quotes them.
+const QUOTES: [u64; 7] = [6, 16, 17, 19, 19, 19, 20];
 
 /// Whether the user typed an action, or changed it.
 const BY_HAND: &str = "source = 'user' OR summary_text IS NOT NULL OR owner_edited <> 0 OR due_edited_at IS NOT NULL";
@@ -150,12 +153,6 @@ pub(crate) fn words_of_value(value: &Value) -> Vec<String> {
     }
 }
 
-/// When the meeting `id` started. No other one did at that second: that is what it is known by on every computer, named
-/// or not.
-fn start_of(db: &Db, id: &str) -> String {
-    column(db, &format!("SELECT unixepoch(started_at) FROM meetings WHERE id='{id}'")).remove(0)
-}
-
 /// `text` is said in the meeting `id`, that many seconds after it started.
 fn speak(db: &Db, id: &str, text: &str, at: u32) -> i64 {
     let row = say(db, id, text);
@@ -163,163 +160,6 @@ fn speak(db: &Db, id: &str, text: &str, at: u32) -> i64 {
     let ts = local_text(&start.checked_add(jiff::SignedDuration::from_secs(at.into())).unwrap().to_string());
     run(db, "UPDATE segments SET ts=?2, t0=?3, t1=?3 + 4 WHERE id=?1", &[&row, &ts, &f64::from(at)]);
     row
-}
-
-/// The meeting number `n` of a colleague, who sent its file: its words are its title's, what was said, typed and summed
-/// up, what was decided and what is to be done.
-#[derive(Clone)]
-struct Sent {
-    n: u32,
-    day: u64,
-    words: [String; 6],
-}
-
-impl Sent {
-    fn meeting(&self) -> Value {
-        let Sent { n, day, words: [title, said, typed, summary, decision, action] } = self;
-        let at = |hour| format!("2026-11-{day:02}T{hour:02}:{:02}:{:02}Z", n / 60, n % 60);
-        let start: jiff::Timestamp = "2026-11-01T08:00:00Z".parse().unwrap();
-        let ts = start.checked_add(jiff::SignedDuration::from_secs((10 * n).into())).unwrap().to_string();
-        json!({
-            "share_id": format!("{n:08}-0000-4000-8000-000000000001"), "title": format!("Réunion {title}"),
-            "started_at": at(8), "ended_at": at(9),
-            "summary": { "markdown": summary, "provider": "claude" },
-            "decisions": [{ "text": decision }],
-            "actions": [{ "owner": "Camille", "text": action, "status": "open" }],
-            "segments": [{ "ts": ts, "t0": f64::from(10 * n), "t1": f64::from(10 * n + 4), "speaker": "Camille", "text": said }],
-            "notes": [{ "ts": ts, "text": typed }],
-            "chapters": [{ "segment": 0, "title": "Ouverture" }],
-        })
-    }
-}
-
-/// What has to stay of the meetings, beyond the texts [`World`] knows of.
-#[derive(Default)]
-pub(crate) struct Meetings {
-    /// The files that were imported, on one computer or more.
-    sent: Vec<Sent>,
-    /// The words given to one thing (the title of a meeting, the correction of a sentence): one of them stays.
-    given: BTreeMap<String, BTreeSet<String>>,
-    /// What the things that were removed were called then: that is kept with them, and stays instead of the name another
-    /// user gave, when the one who removed them had not seen it.
-    removed: BTreeMap<String, BTreeSet<String>>,
-    /// The things of which nothing has to stay.
-    let_go: BTreeSet<String>,
-    /// What the sentences that were heard again are heard as, and what they were first.
-    first: BTreeMap<String, String>,
-    /// The first and the last moment of what each passage quotes, by its title.
-    quoted: BTreeMap<String, (i64, i64)>,
-    /// When the meetings started whose transcript the retention of a computer deleted: the others still have it.
-    purged: BTreeSet<String>,
-    /// The words of the sentences and of the lines that were deleted.
-    pub(super) taken_out: BTreeSet<String>,
-    /// The sentences that were deleted and that nobody corrected since, as they were first heard: on which computer, and
-    /// in which meeting of it.
-    cut: BTreeMap<String, (usize, String)>,
-}
-
-impl Meetings {
-    fn named(&self, what: &str, thing: &str) -> String {
-        format!("the {what} of {}", self.first.get(thing).map_or(thing, String::as_str))
-    }
-
-    /// The `what` of `thing`, called by its first word, is `text` now.
-    fn gave(&mut self, what: &str, thing: &str, text: &str) {
-        self.given.entry(self.named(what, thing)).or_default().extend(words_of(text));
-    }
-
-    /// Of the words given as the `what` of `thing`, nothing but those that are `left` has to stay.
-    fn leaves(&mut self, what: &str, thing: &str, left: impl Fn(&String) -> bool) {
-        if let Some(words) = self.given.get_mut(&self.named(what, thing)) {
-            words.retain(|word| left(word));
-        }
-    }
-
-    /// What the files say, imported on a computer or another: once a user changed it, that does not count any more.
-    fn files_say(&self) -> impl Iterator<Item = String> {
-        self.sent.iter().flat_map(|file| file.words.clone())
-    }
-
-    /// The `what` of `thing` is `text` as it is removed: its user does not need that any more.
-    fn removed(&mut self, what: &str, thing: &str, text: &str) {
-        let words: BTreeSet<String> = words_of(text).collect();
-        self.leaves(what, thing, |word| !words.contains(word));
-        self.removed.entry(self.named(what, thing)).or_default().extend(words);
-    }
-
-    /// Nothing has to stay of what was given as the `what` of `thing`.
-    fn took_back(&mut self, what: &str, thing: &str) {
-        self.let_go.insert(self.named(what, thing));
-    }
-
-    /// What the sentence heard as `heard` was first heard as.
-    fn first_heard(&self, heard: &str) -> String {
-        self.first.get(heard).map_or(heard, String::as_str).to_string()
-    }
-
-    /// The deleted sentences that are to be seen again in their meeting, on the computer where they were deleted.
-    pub(crate) fn came_back(&self, dbs: &[Db]) -> Vec<String> {
-        let is_shown = |first: &String, at: usize, id: &str| {
-            let shown = "SELECT coalesce(original_text, text) FROM segments WHERE private = 0 AND is_echo = 0";
-            column(&dbs[at], &format!("{shown} AND meeting_id = '{id}'")).iter().any(|text| self.first_heard(text) == *first)
-        };
-        let back = self.cut.iter().filter(|(first, (at, id))| is_shown(first, *at, id));
-        back.map(|(first, (at, _))| format!("{first} on {at}")).collect()
-    }
-
-    /// The sentence `was` is heard as `now`: one of the two stays.
-    fn heard(&mut self, was: &str, now: &str) {
-        self.gave("hearing", was, was);
-        self.gave("hearing", was, now);
-        let first = self.first_heard(was);
-        self.first.insert(now.into(), first);
-    }
-
-    /// A user replaced or deleted what `word` was in, having seen it.
-    pub(super) fn gave_up(&mut self, word: &str) {
-        for what in ["correction", "hearing", "wording"] {
-            self.took_back(what, word);
-        }
-        let with_it = self.given.iter().filter(|(_, words)| words.contains(word)).map(|(thing, _)| thing.clone());
-        self.let_go.extend(with_it.collect::<Vec<_>>());
-    }
-
-    /// A database was put back to an older copy: the words that are `left`, and those a user worded ([`worded_by_hand`]).
-    pub(super) fn put_back(&mut self, left: &BTreeSet<String>, by_hand: &BTreeSet<String>) {
-        let is_lost = |thing: &str, words: &BTreeSet<String>| {
-            words.is_disjoint(left) || (thing.starts_with("the wording of ") && words.is_disjoint(by_hand))
-        };
-        let lost = self.given.iter().filter(|(thing, words)| is_lost(thing, words)).map(|(thing, _)| thing.clone());
-        self.let_go.extend(lost.collect::<Vec<_>>());
-        self.cut.clear();
-    }
-
-    /// The things of which no word is `there`, and one should be.
-    pub(crate) fn lost(&self, there: &BTreeSet<String>) -> Vec<String> {
-        let is_there = |thing: &str, words: &BTreeSet<String>| {
-            words.is_empty() || !words.is_disjoint(there) || self.removed.get(thing).is_some_and(|words| !words.is_disjoint(there))
-        };
-        let lost = self.given.iter().filter(|(thing, words)| !self.let_go.contains(*thing) && !is_there(thing, words));
-        lost.map(|(thing, words)| format!("{thing}: {words:?}")).collect()
-    }
-
-    /// Which passages of `d` quote something said at another moment than what they were made of.
-    pub(crate) fn quote_another(&self, d: &Db) -> Vec<String> {
-        let sql = "SELECT e.title || ' ' || CAST(s.t0 AS INTEGER) FROM extracts e JOIN extract_segments x ON x.extract_id = e.id \
-                   JOIN segments s ON s.id = x.segment_id";
-        let is_wrong = |row: &String| {
-            let (title, at) = row.rsplit_once(' ').unwrap();
-            let (from, to) = self.quoted[title];
-            !(from..=to).contains(&at.parse().unwrap())
-        };
-        column(d, sql).into_iter().filter(is_wrong).collect()
-    }
-
-    /// The names of the meetings of `d` whose transcript the retention of a computer deleted.
-    pub(crate) fn purged(&self, d: &Device) -> BTreeSet<String> {
-        let ids = column(d, "SELECT id FROM meetings");
-        ids.iter().filter(|id| self.purged.contains(&start_of(d, id))).filter_map(|id| name_of(d, Kind::Meeting, id)).collect()
-    }
 }
 
 impl World {
@@ -353,17 +193,23 @@ impl World {
             heard: Vec::new(),
             gone: BTreeSet::new(),
             deleted: Vec::new(),
+            erased: Vec::new(),
             imported: Vec::new(),
             cut: None,
+            changed: Vec::new(),
         };
         what(&mut act);
-        let Act { said, wrote, heard, gone, deleted, imported, cut, .. } = act;
+        let Act { said, wrote, heard, gone, deleted, erased, imported, cut, changed, .. } = act;
         if said.is_empty() {
             return;
         }
-        kept.cut.extend(cut.map(|(sentence, id)| (sentence, (at, id))));
+        changed.iter().for_each(|(start, apart)| kept.deeds.done(at, start, *apart));
+        erased.iter().for_each(|(uid, start)| kept.deeds.erased(at, uid, start));
+        kept.cut.extend(cut.map(|(gone, id)| (gone, (at, id))));
         // The file says it again; and a meeting that comes back does with all it had.
-        kept.cut.retain(|sentence, _| deleted.is_empty() && !imported.contains(sentence));
+        let is_erased =
+            |at: usize, id: &String| name_of(&self.dbs[at], Kind::Meeting, id).is_some_and(|uid| erased.iter().any(|(of, _)| *of == uid));
+        kept.cut.retain(|gone, (at, id)| !imported.contains(gone) && !is_erased(*at, id));
         // It is there because of its user.
         self.private.iter_mut().filter(|(word, _)| imported.contains(word)).for_each(|(_, on)| ignore(on.insert(at)));
         self.say(format!("{at}: {said}"));
@@ -394,10 +240,14 @@ struct Act<'a> {
     gone: BTreeSet<String>,
     /// The meetings and the projects deleted for good.
     deleted: Vec<(Kind, String)>,
+    /// Those of these meetings that the others know of: their names, and when they started.
+    erased: Vec<(String, String)>,
     /// The words of the file that was imported.
     imported: Vec<String>,
-    /// The sentence that was deleted, as it was first heard, and its meeting.
+    /// The sentence that was deleted, as it was first heard, or the passage, as it was first called, and its meeting.
     cut: Option<(String, String)>,
+    /// The meetings something was done to, by when they started, and whether only this computer will know.
+    changed: Vec<(String, bool)>,
 }
 
 impl Act<'_> {
@@ -409,6 +259,7 @@ impl Act<'_> {
     fn does(&mut self, what: impl std::fmt::Display, id: &str) {
         let name = name_of(self.d, Kind::Meeting, id).map_or_else(|| id.to_string(), |uid| uid[..8].to_string());
         self.said = format!("{what} (meeting {name})");
+        self.changed.push((start_of(self.d, id), false));
     }
 
     fn one_of(&mut self, all: &[String]) -> Option<String> {
@@ -417,7 +268,9 @@ impl Act<'_> {
 
     /// One of the finished meetings that are not in the trash.
     fn finished(&mut self) -> Option<String> {
-        self.one_of(&column(self.d, "SELECT id FROM meetings WHERE deleted_at IS NULL AND status = 'done' ORDER BY id"))
+        let all = column(self.d, "SELECT id FROM meetings WHERE deleted_at IS NULL AND status = 'done' ORDER BY unixepoch(started_at)");
+        let is_the_same = self.kept.on_one && !self.dice.one_in(4);
+        if is_the_same { all.into_iter().next() } else { self.one_of(&all) }
     }
 
     fn listened_to(&self) -> Option<String> {
@@ -459,7 +312,10 @@ impl Act<'_> {
     }
 
     fn anything(&mut self, locks: bool) {
-        let what = self.dice.below(if locks { ACTS + LOCKS } else { ACTS });
+        let what = match self.dice.pick(&QUOTES).filter(|_| self.kept.on_one && self.dice.one_in(2)) {
+            Some(what) => what,
+            None => self.dice.below(if locks { ACTS + LOCKS } else { ACTS }),
+        };
         match (what, self.finished()) {
             (0 | 1, _) => self.new_meeting(),
             (2..=5, other) => self.listen(other),
@@ -491,6 +347,10 @@ impl Act<'_> {
             (26.., Some(id)) => {
                 let on = self.is_open(&id);
                 self.does(if on { "locks" } else { "unlocks" }, &id);
+                if on {
+                    // That brings nothing back.
+                    self.changed.clear();
+                }
                 // Refused in a confidential project.
                 ignore(self.d.change_confidentiality(&id, on));
             }
@@ -537,6 +397,7 @@ impl Act<'_> {
         let id = &done.meeting_id;
         self.does(format_args!("imports {:?} into {:?}, confidential: {}", file.words, options.project_id, options.confidential), id);
         self.imported = file.words.to_vec();
+        self.kept.drew(d, id, &file.words[3]);
         if is_new {
             let [title, said, typed, summary, ..] = file.words.clone();
             self.kept.gave("title", &start_of(d, id), &title);
@@ -611,7 +472,11 @@ impl Act<'_> {
     fn on_a_sentence(&mut self, id: &str) {
         let Some(s) = self.dice.pick(&self.sentences(id)) else { return };
         let (d, text, first) = (self.d, self.cell("segments", "text", s), self.cell("segments", "original_text, text", s));
-        match self.dice.below(8) {
+        let what = self.dice.below(if self.kept.on_one { 5 } else { 8 });
+        if what < 3 {
+            self.kept.withholds(&first);
+        }
+        match what {
             0 => {
                 self.kept.taken_out.extend([text.clone(), first.clone()]);
                 self.gone.extend([text.clone(), first.clone()]);
@@ -621,7 +486,7 @@ impl Act<'_> {
                 let sql = format!("SELECT original_text FROM segments WHERE original_text IS NOT NULL AND text<>'{text}'");
                 let is_corrected = |db: &&Db| column(db, &sql).iter().any(|other| self.kept.first_heard(other) == heard);
                 let comes_back = !self.is_followed(id) || self.others.iter().any(is_corrected);
-                self.cut = (!comes_back).then_some((heard, id.to_string()));
+                self.cut = (!comes_back).then(|| (heard, id.to_string()));
                 self.does(format_args!("deletes the sentence {first}"), id);
                 ignore(d.delete_segment(s).unwrap());
             }
@@ -659,6 +524,7 @@ impl Act<'_> {
             2 => self.dice.pick(&self.rows("actions", id)).map(|a| format!("action/{id}/{a}")),
             _ => None,
         };
+        let cites = cited.is_some();
         let text = cited.map_or_else(|| word.clone(), |cited| format!("{word} [voir](steno:{cited})"));
         // A few seconds only, for two lines to be of the same one.
         let ts = local_text(&format!("2026-11-01T08:31:0{}Z", self.dice.below(3)));
@@ -666,6 +532,8 @@ impl Act<'_> {
         let line = NewNote { meeting_id: id, text: &text, source: "user", kind: "text", at_s: Some(60.25), private, ts: Some(&ts) };
         ignore(d.insert_note(&line).unwrap());
         self.does(format_args!("{text} typed at {ts}{}", if private { ", private" } else { "" }), id);
+        // What it cites may be confidential, and be told of later.
+        self.changed = vec![(start_of(d, id), private || cites)];
         self.wrote.push(word);
     }
 
@@ -714,6 +582,7 @@ impl Act<'_> {
             let word = self.word();
             self.does(format_args!("{word} is a new action"), id);
             ignore(d.add_action(id, Some("Camille"), &word, None).unwrap());
+            self.kept.quotes_nothing(&word);
             return self.kept.gave("wording", &word, &word);
         };
         let (first, was) = (self.thing("actions", a), self.cell("actions", "text", a));
@@ -815,7 +684,10 @@ impl Act<'_> {
         let actions = self.says_again("actions", "coalesce(summary_owner, owner, 'Camille')", id, &action);
         let (is_open, carried_on) = (self.is_open(id), self.carries_on(id));
         let mut what = format!("{word} is the summary, {decisions:?} {actions:?} {carried_on:?}");
-        write_summary(d, id, &word, (&decisions, &actions), carried_on.as_slice());
+        write_summary(d, id, &word, (&decisions, &actions), carried_on.as_slice(), &self.chapters_of(&word, id));
+        self.kept.drew(d, id, &word);
+        let moved = carried_on.iter().map(|action| self.cell("actions", "meeting_id", action.id)).collect::<Vec<_>>();
+        self.changed.extend(moved.iter().map(|id| (start_of(d, id), false)));
         let earlier = numbers(d, &format!("SELECT id FROM decisions WHERE meeting_id <> '{id}' ORDER BY id"));
         if let Some(earlier) = self.dice.pick(&earlier).filter(|_| self.dice.one_in(3)) {
             what += &format!(", {} is replaced", self.cell("decisions", "text", earlier));
@@ -833,6 +705,14 @@ impl Act<'_> {
         }
         self.does(what, id);
         self.wrote.push(word);
+    }
+
+    /// The chapters that go with the summary `word`: from some of the sentences, the first one at least.
+    fn chapters_of(&mut self, word: &str, id: &str) -> Vec<NewChapter> {
+        let mut some = self.sentences(id);
+        some.retain(|_| self.dice.one_in(3));
+        let from: Vec<i64> = if some.is_empty() { opening(self.d, id).iter().map(|first| first.segment_id).collect() } else { some };
+        from.into_iter().map(|segment_id| NewChapter { segment_id, title: chapter_of(word) }).collect()
     }
 
     /// Some of what the last summary said in `table`, not always as it did, and one thing more, the word `new`.
@@ -873,19 +753,31 @@ impl Act<'_> {
             if d.create_extract(id, &some, Some(&word)).is_ok() {
                 let moments: Vec<i64> = some.iter().map(|s| self.cell("segments", "CAST(t0 AS INTEGER)", *s).parse().unwrap()).collect();
                 self.does(format_args!("{word} is a passage, {moments:?}"), id);
+                self.kept.gave("passage", &word, &word);
+                self.kept.passages.insert(word.clone(), start_of(d, id));
                 self.kept.quoted.insert(word, (*moments.iter().min().unwrap(), *moments.iter().max().unwrap()));
             }
             return;
         };
         let title = self.cell("extracts", "title", extract);
+        let first = self.kept.first_heard(&title);
         if self.dice.one_in(2) {
             self.does(format_args!("deletes the passage {title}"), id);
+            // As a sentence, it comes back when it was deleted before the link, or renamed elsewhere without a word.
+            let is_renamed = |other: &String| *other != title && self.kept.first_heard(other) == first;
+            let mut elsewhere = self.others.iter().flat_map(|db| column(db, "SELECT title FROM extracts"));
+            let comes_back = !self.is_followed(id) || elsewhere.any(|other| is_renamed(&other));
+            self.cut = (!comes_back).then(|| (first, id.to_string()));
+            self.kept.took_back("passage", &title);
             ignore(d.delete_extract(extract).unwrap());
         } else {
             let word = self.word();
+            self.gives(id, "passage", &title, &title, &word);
+            self.kept.cut.remove(&first);
             self.does(format_args!("{word} is the passage {title}"), id);
             ignore(d.rename_extract(extract, Some(&word)).unwrap());
-            self.kept.quoted.insert(word, self.kept.quoted[&title]);
+            self.kept.quoted.insert(word.clone(), self.kept.quoted[&title]);
+            self.kept.first.insert(word, first);
         }
     }
 
@@ -917,6 +809,8 @@ impl Act<'_> {
 
     /// The meeting `id` is about to be deleted for good.
     fn erases(&mut self, id: &str) {
+        let uid = name_of(self.d, Kind::Meeting, id).filter(|_| self.is_followed(id));
+        self.erased.extend(uid.map(|uid| (uid, start_of(self.d, id))));
         self.gone.extend(words(self.d, Some(id)).into_iter().map(|(word, _)| word));
         self.deleted.extend(name_of(self.d, Kind::Meeting, id).map(|uid| (Kind::Meeting, uid)));
     }
@@ -954,6 +848,7 @@ impl Act<'_> {
                 self.said += &format!(" {}", name_of(d, Kind::Meeting, &id).unwrap_or_else(|| id.clone()));
                 self.gone.extend(said.iter().flat_map(|text| words_of(text)));
                 self.kept.purged.insert(start_of(d, &id));
+                self.kept.lose_what_quotes(&[start_of(d, &id)]);
             }
         }
         ignore(d.purge_transcripts_before(&before).unwrap());

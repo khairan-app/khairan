@@ -280,11 +280,16 @@ impl Device {
 }
 
 /// Each of the two reads the other, twice: what the first reading made it change is told by the
-/// second.
+/// second. All they hold is then known to the sync, and all it says they hold is there.
+#[track_caller]
 pub(crate) fn sync(a: &Device, b: &Device) {
     for _ in 0..2 {
         b.read(a);
         a.read(b);
+    }
+    for d in [a, b] {
+        capture(d);
+        assert_eq!(unnoticed(d), [""; 0]);
     }
 }
 
