@@ -209,7 +209,10 @@
           />
           <a class="pitem" class:sel={selected === p.id} href={href(`/projects/${p.id}`)} aria-current={selected === p.id ? 'true' : undefined} oncontextmenu={(e) => openRowContext(e, p)}>
             <div class="row top">
-              <span class="title grow ellipsis">{p.name}</span>
+              <span class="name grow">
+                <span class="title ellipsis">{p.name}</span>
+                {#if p.confidential}<span class="lock" title={t('Confidentiel')}><Icon name="lock" size={12} /><span class="sr-only">{t('Confidentiel')}</span></span>{/if}
+              </span>
               {#if p.last_meeting_at}<span class="when" title={t('Dernière réunion')}><span class="sr-only">{t('Dernière réunion :')}</span> {relDay(p.last_meeting_at)}</span>{/if}
             </div>
             <div class="row meta">
@@ -272,6 +275,8 @@
   .pitem.sel::before { content: ''; position: absolute; left: 0; top: 12px; bottom: 12px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
   .pitem:focus-visible { outline-offset: -2px; }
   .title { font-weight: 600; font-size: 13.5px; }
+  .name { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .lock { display: inline-flex; flex: none; color: var(--text-3); }
   .when { font-size: var(--fs-meta); color: var(--text-3); }
   .top { gap: 8px; }
   .meta { gap: 6px; color: var(--text-3); font-size: var(--fs-meta); margin-top: 4px; flex-wrap: wrap; align-items: center; }
