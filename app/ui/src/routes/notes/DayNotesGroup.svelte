@@ -96,5 +96,5 @@
   .chev { color: var(--text-3); display: inline-flex; }
   .chev.open { transform: rotate(90deg); }
   .kids { margin: 0 0 8px 12px; padding-left: 6px; border-left: 2px solid var(--line); }
-  .month { margin: 0; padding: 4px 12px; font-size: var(--fs-micro); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+  .month { margin: 0; padding: 4px 12px; font-size: var(--fs-micro); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.02em; }
 </style>

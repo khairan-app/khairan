@@ -60,7 +60,7 @@
 
 <style>
   .bar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
-  .pin-head { display: flex; align-items: center; gap: 5px; padding: 4px 10px 2px; font-size: var(--fs-micro); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.04em; }
+  .pin-head { display: flex; align-items: center; gap: 5px; padding: 4px 10px 2px; font-size: var(--fs-micro); font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: 0.02em; }
   .nrow { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 10px; text-decoration: none; color: inherit; }
   .nrow:hover { background: var(--hover); }
   .nrow:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }

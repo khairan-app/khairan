@@ -845,7 +845,7 @@
     margin-bottom: 8px;
     font-size: var(--fs-micro);
     font-weight: 650;
-    letter-spacing: 0.07em;
+    letter-spacing: 0.05em;
     text-transform: uppercase;
     color: var(--accent-text);
   }
@@ -904,7 +904,7 @@
   .dec-row { display: flex; align-items: flex-start; gap: 8px; }
   .dec-row .grow { flex: 1; min-width: 0; }
   .correct { margin: 6px 0 0 8px; }
-  .dec-items > li :global(.src) { margin: 2px 0 0 -6px; }
+  .dec-items > li :global(.src) { margin: 2px 0 0 -10px; max-width: calc(100% + 64px); }
   .md-actions :global(.md > ul > li::before) {
     content: '';
     position: absolute;
@@ -956,7 +956,7 @@
   .act-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 12px; min-width: 0; margin-left: auto; }
   .actions li.done .check span { color: var(--text-3); text-decoration: line-through; text-decoration-color: var(--line-strong); }
   .who { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); flex: none; }
-  .avatar.xs { width: 20px; height: 20px; font-size: 10px; }
+  .avatar.xs { width: 20px; height: 20px; font-size: var(--fs-micro); }
   .due { color: var(--text-3); margin-left: 4px; padding-left: 8px; border-left: 1px solid var(--line-strong); }
   .refs li { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border-top: 1px solid var(--line); }
   .kind {

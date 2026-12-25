@@ -37,6 +37,8 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
     await expect(rail(page)).toHaveCount(4);
     await expect(rail(page).last()).toContainText('Facultatif');
     await expect(button(page, 'Terminer')).toHaveClass(/primary/);
+    // The wake word's check comes a moment after the step, and pushes the block down.
+    await expect(page.locator('#ob-wake-checks p')).toBeVisible();
     // The optional block scrolls fully above the buttons.
     const entry = button(page, ENTRY);
     await entry.scrollIntoViewIfNeeded();

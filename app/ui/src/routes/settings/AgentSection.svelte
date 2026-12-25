@@ -316,5 +316,5 @@
   :global(.field-body.grid3) { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-items: end; }
   :global(.field-body.grid3) > label, :global(.field-body.grid3) > .cell { display: flex; flex-direction: column; gap: 4px; }
   .skill-list { margin: 0 0 6px; padding-left: 18px; line-height: 1.6; }
-  .skill-list code { font-size: 0.92em; }
+  .skill-list code { font-size: max(var(--fs-micro), 0.92em); }
 </style>

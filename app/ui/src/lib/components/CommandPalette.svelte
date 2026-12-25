@@ -491,13 +491,13 @@
     letter-spacing: -0.005em;
   }
   .qfield input::placeholder { color: var(--text-3); }
-  .esc { font-family: var(--font); font-size: 10.5px; height: 20px; padding: 0 6px; }
+  .esc { font-family: var(--font); font-size: var(--fs-micro); height: 20px; padding: 0 6px; }
 
   .list { flex: 1; min-height: 0; padding: 6px 8px 8px; scroll-padding: 8px 0; }
   .group + .group { margin-top: 4px; }
   .glabel {
     padding: 10px 10px 6px;
-    font-size: 11px;
+    font-size: var(--fs-micro);
     font-weight: 600;
     letter-spacing: 0.04em;
     color: var(--text-3);
@@ -533,9 +533,9 @@
   .oic.live { color: var(--live); }
   .otext { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .otitle { font-size: 13.5px; font-weight: 500; color: var(--text); }
-  .osub { font-size: 11.5px; color: var(--text-3); }
-  .sc { font-family: var(--font); font-size: 11px; height: 22px; min-width: 24px; padding: 0 7px; background: var(--surface-2); flex: none; }
-  .hint { font-size: 11.5px; color: var(--text-3); flex: none; }
+  .osub { font-size: var(--fs-micro); color: var(--text-3); }
+  .sc { font-family: var(--font); font-size: var(--fs-micro); height: 22px; min-width: 24px; padding: 0 7px; background: var(--surface-2); flex: none; }
+  .hint { font-size: var(--fs-micro); color: var(--text-3); flex: none; }
   /* --text-3 drops under 4.5:1 on the row tint (WCAG 1.4.3, #278). */
   .opt[aria-selected='true'] .osub, .opt[aria-selected='true'] .hint { color: var(--text-2); }
   .none { padding: 36px 16px; text-align: center; color: var(--text-3); }
@@ -548,11 +548,11 @@
     padding: 0 14px;
     border-top: 1px solid var(--line);
     background: color-mix(in srgb, var(--surface-2) 55%, transparent);
-    font-size: 11.5px;
+    font-size: var(--fs-micro);
     color: var(--text-3);
     flex: none;
   }
   .foot span { display: inline-flex; align-items: center; gap: 4px; }
-  .foot kbd { font-family: var(--font); height: 18px; min-width: 18px; font-size: 10.5px; padding: 0 4px; }
+  .foot kbd { font-family: var(--font); height: 18px; min-width: 18px; font-size: var(--fs-micro); padding: 0 4px; }
   .brand { font-weight: 600; letter-spacing: 0.02em; }
 </style>

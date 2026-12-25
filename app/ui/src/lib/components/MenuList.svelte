@@ -122,6 +122,8 @@
   /* `all: unset` above also resets the outline; restore the keyboard focus ring (WCAG 2.4.7). */
   .pop button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .hint { color: var(--text-3); font-size: var(--fs-micro); }
+  /* A long word of the label is never squeezed under its hint, which wraps instead. */
+  .pop .grow:not(.stacked) { min-width: min-content; }
   .stacked { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
   .heading { padding: 4px 10px; font-size: var(--fs-micro); color: var(--text-3); line-height: 1.4; }
   .sep { height: 1px; margin: 4px 6px; background: var(--line); }

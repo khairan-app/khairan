@@ -63,9 +63,9 @@
   .head { gap: 8px; }
   .head > :global(.icon:first-child) { color: var(--accent-text); }
   .target { font-weight: 600; }
-  .mono { font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+  .mono { font-family: var(--mono); font-size: var(--fs-micro); overflow-wrap: anywhere; }
   .dir { color: var(--text-2); }
-  .state { font-size: var(--fs-micro, 11px); font-weight: 600; padding: 1px 8px; border-radius: var(--r-pill, 999px); white-space: nowrap; }
+  .state { font-size: var(--fs-micro); font-weight: 600; padding: 1px 8px; border-radius: var(--r-pill, 999px); white-space: nowrap; }
   .state.ok { background: var(--ok-soft); color: var(--ok-text); }
   .state.warn { background: var(--warn-soft); color: var(--warn-text); }
   .state.error { background: var(--err-soft); color: var(--err-text); }

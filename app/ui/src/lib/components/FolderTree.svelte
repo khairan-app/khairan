@@ -359,7 +359,7 @@
 <style>
   .folders { margin: 2px 0 8px 12px; }
   .head { display: flex; align-items: center; gap: 2px; padding: 4px 4px 2px 10px; }
-  .label { font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--side-text-2); }
+  .label { font-size: var(--fs-micro); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--side-text-2); }
   .icon-btn {
     display: inline-grid;
     place-items: center;
@@ -393,9 +393,9 @@
   .twisty { display: inline-grid; place-items: center; width: 14px; height: 14px; flex: none; transition: transform var(--t-fast) var(--ease); }
   .twisty.open { transform: rotate(90deg); }
   .twisty.none { visibility: hidden; }
-  .count { font-size: 11px; color: var(--side-text-2); }
+  .count { font-size: var(--fs-micro); color: var(--side-text-2); }
   /* The sidebar is dark in every theme: bright amber and red, 3:1 or more on it (WCAG 1.4.11). */
-  .sync { display: inline-flex; align-items: center; gap: 2px; flex: none; font-size: 11px; color: var(--side-text-2); }
+  .sync { display: inline-flex; align-items: center; gap: 2px; flex: none; font-size: var(--fs-micro); color: var(--side-text-2); }
   .sync.warn { color: #f2b45a; }
   .sync.error { color: #ff9c94; }
 </style>

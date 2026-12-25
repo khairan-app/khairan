@@ -143,7 +143,7 @@
     font-size: var(--fs-micro);
     font-weight: 600;
     text-transform: uppercase;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.04em;
     color: var(--text-2);
   }
   .origin { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-2); color: var(--text-3); }
@@ -169,7 +169,7 @@
   /* A command longer than a narrow card wraps; a shorter one stays whole (#1260). */
   .answer :global(.md :not(pre) > code) { display: inline-block; max-width: 100%; line-height: 1.3; white-space: normal; }
   /* Dans une carte, les intertitres de la réponse restent discrets. */
-  .answer :global(.md h2) { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: 0.07em; color: var(--text-3); margin: 16px 0 4px; }
+  .answer :global(.md h2) { font-size: var(--fs-micro); text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); margin: 16px 0 4px; }
   .answer :global(.md h2::before) { display: none; }
   .answer :global(.md > h2:first-child) { margin-top: 4px; }
   .thinking { display: flex; flex-direction: column; gap: 0; padding: 4px 0 2px; }
@@ -197,7 +197,7 @@
     transition: background var(--t-fast) var(--ease);
   }
   .chip:hover { background: var(--accent-soft-2); }
-  .tool { font-size: 11px; color: var(--text-2); padding: 2px 7px; border-radius: 6px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
+  .tool { font-size: var(--fs-micro); color: var(--text-2); padding: 2px 7px; border-radius: 6px; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line); }
   .spin {
     width: 9px;
     height: 9px;

@@ -69,6 +69,6 @@
   .dsc > p { display: flex; gap: 6px; align-items: flex-start; line-height: 1.45; }
   .dsc ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
   .dsc li { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) auto; align-items: center; gap: 10px; }
-  .dsc code { font-size: 11.5px; padding: 3px 6px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
+  .dsc code { font-size: var(--fs-micro); padding: 3px 6px; border-radius: 6px; background: var(--surface); border: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: all; }
   .lbl { color: var(--text-2); }
 </style>

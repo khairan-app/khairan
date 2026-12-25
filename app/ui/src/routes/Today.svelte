@@ -601,7 +601,7 @@
   .body { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
   .ti { font-weight: 600; font-size: 13.5px; }
   .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; min-width: 0; }
-  .nowline { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--accent-text); }
+  .nowline { display: flex; align-items: center; gap: 8px; font-size: var(--fs-micro); color: var(--accent-text); }
   .nowline::after { content: ''; flex: 1; height: 1px; background: var(--accent); opacity: 0.5; }
   .nowline [role='separator'] { flex: none; }
   .pill {
