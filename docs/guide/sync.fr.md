@@ -43,7 +43,7 @@ Ce qui arrive ne déclenche rien : ni appel à une IA, ni notification, ni expor
 ## Relier deux ordinateurs
 
 1. Sur le premier ordinateur, dans Réglages → Synchronisation, activez « En direct entre vos
-   appareils », puis « Relier un autre ordinateur ». Un code s'affiche. Il est valable 10 minutes, une
+   appareils », puis « Relier un autre appareil ». Un code s'affiche. Il est valable 10 minutes, une
    seule fois.
 2. Copiez-le et envoyez-le à l'autre ordinateur, par exemple dans un message à vous-même. Gardez-le
    pour vous : il donne accès à vos notes et à vos réunions.

@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The devices linked to this computer, and the two ways to link one more computer: give it a code made
-  // here, or paste here the one it made. In the block of the direct way, or in the online space's when
+  // The devices linked to this computer, and the two ways to link one more: give it a code made here, or
+  // paste here the one another computer made. In the block of the direct way, or in the online space's when
   // that one is off.
   import { t } from '../../lib/i18n.svelte';
   import type { DeviceSyncDevice, DeviceSyncStatus } from '../../lib/types';
@@ -32,7 +32,7 @@
     <SyncJoin linked={status.devices.length > 0} onclose={() => close('join')} />
   {:else}
     <div class="row wrap links">
-      <button type="button" class="btn" data-open="code" onclick={() => (open = 'code')}>{t('Relier un autre ordinateur')}</button>
+      <button type="button" class="btn" data-open="code" onclick={() => (open = 'code')}>{t('Relier un autre appareil')}</button>
       <button type="button" class="btn" data-open="join" onclick={() => (open = 'join')}>{t('Relier cet ordinateur à un autre')}</button>
     </div>
   {/if}

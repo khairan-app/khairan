@@ -49,7 +49,7 @@
 
 <form onsubmit={join} aria-labelledby="sync-join-title" data-sync-join>
   <h3 id="sync-join-title">{t('Relier cet ordinateur à un autre')}</h3>
-  <p>{t('Sur l’autre ordinateur, ouvrez Réglages › Synchronisation, choisissez « Relier un autre ordinateur » et copiez le code.')}</p>
+  <p>{t('Sur l’autre ordinateur, ouvrez Réglages › Synchronisation, choisissez « Relier un autre appareil » et copiez le code.')}</p>
   <div class="field-col">
     <label for="sync-join-code">{t('Code de l’autre ordinateur')}</label>
     <input
