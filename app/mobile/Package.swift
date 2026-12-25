@@ -13,5 +13,7 @@ let package = Package(
     .testTarget(name: "GlanceTests", dependencies: ["Glance"], path: "gen/apple/IslandTests"),
     .target(name: "Phone", path: "plugin/ios/Sources", sources: ["FileFetch.swift", "Languages.swift"], swiftSettings: [.swiftLanguageMode(.v5)]),
     .testTarget(name: "PhoneTests", dependencies: ["Phone"], path: "plugin/ios/Tests"),
+    .target(name: "Wrist", path: "watch/apple/Wrist"),
+    .testTarget(name: "WristTests", dependencies: ["Wrist"], path: "watch/apple/WristTests"),
   ]
 )

@@ -151,7 +151,7 @@ jobs:
   # The phone app's screens (Playwright project `mobile`) on the same fake backend, at the size of a
   # phone. The iPhone and Android apps themselves are not built here: only on a developer's machine.
   mobile:
-    name: Tests (phone app's screens in the browser)
+    name: Tests (phone app's screens in the browser, Kotlin)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -169,6 +169,10 @@ jobs:
       - name: e2e tests (mock backend)
         working-directory: app/ui
         run: npx playwright install chromium && npx playwright test --project=mobile
+      # What the widgets draw and what a watch records and sends: the runner's own JDK, without the Android SDK or the app.
+      - name: Android tests that need nothing of Android
+        working-directory: app/mobile
+        run: ./gen/android/gradlew --console=plain -p kotlin-tests test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
