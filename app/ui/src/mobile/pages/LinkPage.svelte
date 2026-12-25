@@ -137,7 +137,7 @@
       <ol class="plain">
         <li><i>1</i><span>{#each splitPlaceholders(t('Sur l’ordinateur, ouvrez {place}.')) as p, n (n)}{#if typeof p === 'string'}{p}{:else}<b>{t('Réglages › Synchronisation')}</b>{/if}{/each}</span></li>
         <li><i>2</i><span>{t('Activez « En direct entre vos appareils ».')}</span></li>
-        <li><i>3</i><span>{t('Visez le code affiché à l’écran.')}</span></li>
+        <li><i>3</i><span>{t('Choisissez « Relier un autre appareil », puis visez le code.')}</span></li>
       </ol>
     {/if}
     <button type="button" class="bt paste" disabled={joining} onclick={() => void paste()}><Ico name="clip" size={20} />{t('Coller un code')}</button>

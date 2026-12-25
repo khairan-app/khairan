@@ -177,7 +177,7 @@ const mobile: Record<string, string> = {
   'Sur l’ordinateur, ouvrez {place}.': 'On the computer, open {place}.',
   'Réglages › Synchronisation': 'Settings › Sync',
   'Activez « En direct entre vos appareils ».': 'Turn on “Directly between your devices”.',
-  'Visez le code affiché à l’écran.': 'Aim at the code on the screen.',
+  'Choisissez « Relier un autre appareil », puis visez le code.': 'Choose “Link another device”, then aim at the code.',
   'Coller un code': 'Paste a code',
   'Le code marche une fois, pendant 10 minutes.': 'The code works once, for 10 minutes.',
   'Ce n’est pas un code de Khairan. Visez celui que l’ordinateur affiche.': 'This is not a Khairan code. Aim at the one the computer shows.',
