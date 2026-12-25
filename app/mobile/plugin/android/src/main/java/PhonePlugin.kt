@@ -421,7 +421,7 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     fun setAppearance(invoke: Invoke) {
         val mode = invoke.parseArgs(AppearanceArgs::class.java).mode
         onScreen(invoke) {
-            Appearance.apply(mode)
+            Appearance.apply(activity, mode)
             invoke.resolve()
         }
     }

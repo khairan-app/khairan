@@ -21,7 +21,9 @@ object Appearance {
         if (isLight) activity.window.decorView.post { lightClock(activity, isLight) }
     }
 
-    fun apply(mode: String) {
+    /** The manifest says that the activity takes such a change itself: the views are then told by nobody when it comes from here
+     * and not from the phone, and the page keeps its colours. */
+    fun apply(activity: Activity, mode: String) {
         AppCompatDelegate.setDefaultNightMode(
             when (mode) {
                 "light" -> AppCompatDelegate.MODE_NIGHT_NO
@@ -29,5 +31,7 @@ object Appearance {
                 else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
             },
         )
+        activity.window.decorView.dispatchConfigurationChanged(activity.resources.configuration)
+        lightClock(activity, isLight)
     }
 }
