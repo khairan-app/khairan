@@ -126,6 +126,9 @@ targets:
           fi
         name: Ship the speech library
         basedOnDependencyAnalysis: false
+      - script: ../../watch/apple/embed.sh
+        name: Ship the watch's app
+        basedOnDependencyAnalysis: false
   # Draws the recording on the island and on the lock screen, and the widgets. It reads one small file, never the data.
   KhairanIsland:
     type: app-extension

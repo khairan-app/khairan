@@ -1,0 +1,577 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0021AA3ABC0AE5F41186F68F /* Wrist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2193DC3D91F89D3C68E0214E /* Wrist.swift */; };
+		0EB9F6B6D9AD57F6D9B4DA3F /* Asks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 131D8DE4A24ECA871A53DBD7 /* Asks.swift */; };
+		1473DEAB6780691AA00A56DD /* Parts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1C47090216E3338513BB9FF2 /* Parts.swift */; };
+		19EF344650F0AD47546DFE93 /* FaceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 696CCD847EA1306B14138557 /* FaceViews.swift */; };
+		1ED535E750A009EFC2EE3B80 /* PhoneLink.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1BEA16BFF88214784430C5F /* PhoneLink.swift */; };
+		258E058B2912F8FD04C76EBC /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 664681AF722D374A162E33CC /* InfoPlist.strings */; };
+		2845D8205A2D6BDAD9708B18 /* State.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF6C46EF9695B784E1CE76F /* State.swift */; };
+		2C57F0CC01C28B01811A4A41 /* Recorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1E03F1D55401975F0B95996 /* Recorder.swift */; };
+		318C4D6039DD1437B6992AAA /* During.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9078CC53CBBFF53C437A7C7B /* During.swift */; };
+		430C6C800C4D82DD8895C74A /* SoundFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0679DEFD9AEF5AE0771BB /* SoundFrames.swift */; };
+		64A414A5D4F73BD8105E5CCE /* words.json in Resources */ = {isa = PBXBuildFile; fileRef = 2CF662C9FA5C011D8D8ED884 /* words.json */; };
+		67715B40A5F8A8513F65F160 /* Sender.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCD55AD31941D810DF50568F /* Sender.swift */; };
+		695147E206A740AA1B3A079C /* WatchMicrophone.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F1E8E8854B908116543BF66 /* WatchMicrophone.swift */; };
+		6A8CD273D631ABAEF82A0A46 /* Model.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89F7A55FBFCBB60A3F511669 /* Model.swift */; };
+		6BD9CAC8EAC1407C7AECAABE /* Look.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04D2E9AFA3F5F274F9FFDAE6 /* Look.swift */; };
+		7017593FDAB77AEE32336B31 /* WatchWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCCFC68CAE4DB4B666E7BAC9 /* WatchWidgets.swift */; };
+		70903C9DA4CF634FEC3B705D /* Screens.swift in Sources */ = {isa = PBXBuildFile; fileRef = FF0422116B9252E93B7DCE27 /* Screens.swift */; };
+		70EC415CC9426FBEF0A336A3 /* FaceFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD16705CAF062D89E1FD75DE /* FaceFile.swift */; };
+		75383BB3414AD9D222C4C59D /* Faces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 532B3D0467E119FD8933969D /* Faces.swift */; };
+		75BC89305942A6BE1507A07B /* Sender.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCD55AD31941D810DF50568F /* Sender.swift */; };
+		889D59D406808FCC41CC9E54 /* Words.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BE92C7E9AB731BEB8781A4F /* Words.swift */; };
+		8BC6AE5456AA3BDF098AB8F9 /* SoundFrames.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCB0679DEFD9AEF5AE0771BB /* SoundFrames.swift */; };
+		8C62E234CBFCC30D738B535F /* MadeUp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 619998118C84FB169B0D2ED2 /* MadeUp.swift */; };
+		9272843875182890018D1BFF /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = 909378933BC79B0823F01619 /* PrivacyInfo.xcprivacy */; };
+		998B432A3BDBA3D4365BA762 /* State.swift in Sources */ = {isa = PBXBuildFile; fileRef = DCF6C46EF9695B784E1CE76F /* State.swift */; };
+		9EC8595EBE10C6E99E4970CB /* KhairanWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5ED80F875FF93BBD8A0739B8 /* KhairanWatch.swift */; };
+		A8820EBD041102ABD9CD29FB /* KhairanWatchFaces.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = DE64596F5F1D27C57DC83445 /* KhairanWatchFaces.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		B359DD3BD4A29DE12B74D40B /* Recorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1E03F1D55401975F0B95996 /* Recorder.swift */; };
+		BEB2A6C39551E08A9324F728 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 64F67BE334636F523E362F3B /* Assets.xcassets */; };
+		C0A0FD609CCA8917C54550DE /* Words.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5BE92C7E9AB731BEB8781A4F /* Words.swift */; };
+		C76E5AB85EFB321B5B0F66A9 /* FaceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 696CCD847EA1306B14138557 /* FaceViews.swift */; };
+		C9E39546880560D066573DB7 /* words.json in Resources */ = {isa = PBXBuildFile; fileRef = 2CF662C9FA5C011D8D8ED884 /* words.json */; };
+		CB211DA79ADED0BD1C036754 /* Faces.swift in Sources */ = {isa = PBXBuildFile; fileRef = 532B3D0467E119FD8933969D /* Faces.swift */; };
+		D2FC4F642C802D37AD6259D8 /* FaceFile.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD16705CAF062D89E1FD75DE /* FaceFile.swift */; };
+		DC02CA32AE4DC8B87069EA5F /* Look.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04D2E9AFA3F5F274F9FFDAE6 /* Look.swift */; };
+		DD5C126A00EEBD7A42DDD3A0 /* Wrist.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2193DC3D91F89D3C68E0214E /* Wrist.swift */; };
+		E7B93E9BE0ED747E9C82C0A7 /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 596413DBC8F14DC71E869B3C /* Store.swift */; };
+		F5BC9DF8240935F69F3D92AE /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = 596413DBC8F14DC71E869B3C /* Store.swift */; };
+		F5C2EEDA5C5E3173A24620C5 /* Asks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 131D8DE4A24ECA871A53DBD7 /* Asks.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C3ECEF5A3AD8918974F89952 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = C9C7808BEC8F7F13A6F84B8C /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B0545A007A12E64BF91186CB;
+			remoteInfo = KhairanWatchFaces;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		F02FF3A11D09CE85F8847A46 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A8820EBD041102ABD9CD29FB /* KhairanWatchFaces.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		04D2E9AFA3F5F274F9FFDAE6 /* Look.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Look.swift; sourceTree = "<group>"; };
+		131D8DE4A24ECA871A53DBD7 /* Asks.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Asks.swift; sourceTree = "<group>"; };
+		1C47090216E3338513BB9FF2 /* Parts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Parts.swift; sourceTree = "<group>"; };
+		2193DC3D91F89D3C68E0214E /* Wrist.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Wrist.swift; sourceTree = "<group>"; };
+		2CB5F9A63123F926F8A133EE /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		2CF662C9FA5C011D8D8ED884 /* words.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = words.json; sourceTree = "<group>"; };
+		4F1E8E8854B908116543BF66 /* WatchMicrophone.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchMicrophone.swift; sourceTree = "<group>"; };
+		532B3D0467E119FD8933969D /* Faces.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Faces.swift; sourceTree = "<group>"; };
+		596413DBC8F14DC71E869B3C /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+		5BE92C7E9AB731BEB8781A4F /* Words.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Words.swift; sourceTree = "<group>"; };
+		5ED80F875FF93BBD8A0739B8 /* KhairanWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KhairanWatch.swift; sourceTree = "<group>"; };
+		619998118C84FB169B0D2ED2 /* MadeUp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MadeUp.swift; sourceTree = "<group>"; };
+		64F67BE334636F523E362F3B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		696CCD847EA1306B14138557 /* FaceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceViews.swift; sourceTree = "<group>"; };
+		89F7A55FBFCBB60A3F511669 /* Model.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Model.swift; sourceTree = "<group>"; };
+		9078CC53CBBFF53C437A7C7B /* During.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = During.swift; sourceTree = "<group>"; };
+		909378933BC79B0823F01619 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		ABD772A501245E16210EEC99 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		B1BEA16BFF88214784430C5F /* PhoneLink.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLink.swift; sourceTree = "<group>"; };
+		C1E03F1D55401975F0B95996 /* Recorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Recorder.swift; sourceTree = "<group>"; };
+		C9418FD8CF0905EA20556C10 /* KhairanWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KhairanWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DCF6C46EF9695B784E1CE76F /* State.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = State.swift; sourceTree = "<group>"; };
+		DD16705CAF062D89E1FD75DE /* FaceFile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FaceFile.swift; sourceTree = "<group>"; };
+		DE64596F5F1D27C57DC83445 /* KhairanWatchFaces.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KhairanWatchFaces.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		FCB0679DEFD9AEF5AE0771BB /* SoundFrames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SoundFrames.swift; sourceTree = "<group>"; };
+		FCCFC68CAE4DB4B666E7BAC9 /* WatchWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchWidgets.swift; sourceTree = "<group>"; };
+		FCD55AD31941D810DF50568F /* Sender.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sender.swift; sourceTree = "<group>"; };
+		FF0422116B9252E93B7DCE27 /* Screens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Screens.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		120B8B79E61F11CE0B741518 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				5ED80F875FF93BBD8A0739B8 /* KhairanWatch.swift */,
+				1C47090216E3338513BB9FF2 /* Parts.swift */,
+				B1BEA16BFF88214784430C5F /* PhoneLink.swift */,
+				4F1E8E8854B908116543BF66 /* WatchMicrophone.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		92E15EB4AEC9A13FAFF808B6 /* Wrist */ = {
+			isa = PBXGroup;
+			children = (
+				131D8DE4A24ECA871A53DBD7 /* Asks.swift */,
+				9078CC53CBBFF53C437A7C7B /* During.swift */,
+				DD16705CAF062D89E1FD75DE /* FaceFile.swift */,
+				532B3D0467E119FD8933969D /* Faces.swift */,
+				696CCD847EA1306B14138557 /* FaceViews.swift */,
+				04D2E9AFA3F5F274F9FFDAE6 /* Look.swift */,
+				619998118C84FB169B0D2ED2 /* MadeUp.swift */,
+				89F7A55FBFCBB60A3F511669 /* Model.swift */,
+				C1E03F1D55401975F0B95996 /* Recorder.swift */,
+				FF0422116B9252E93B7DCE27 /* Screens.swift */,
+				FCD55AD31941D810DF50568F /* Sender.swift */,
+				FCB0679DEFD9AEF5AE0771BB /* SoundFrames.swift */,
+				DCF6C46EF9695B784E1CE76F /* State.swift */,
+				596413DBC8F14DC71E869B3C /* Store.swift */,
+				5BE92C7E9AB731BEB8781A4F /* Words.swift */,
+				2193DC3D91F89D3C68E0214E /* Wrist.swift */,
+			);
+			path = Wrist;
+			sourceTree = "<group>";
+		};
+		9B76F0146391E5D1458429ED = {
+			isa = PBXGroup;
+			children = (
+				120B8B79E61F11CE0B741518 /* App */,
+				D78B429235AF2EA9C6732628 /* Project */,
+				F362F1E329F2957A8289EB47 /* Widgets */,
+				E1851A3FD8E23B3BD89005E6 /* words */,
+				92E15EB4AEC9A13FAFF808B6 /* Wrist */,
+				D3E11059AC16F63CF59E4C4D /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		D3E11059AC16F63CF59E4C4D /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				C9418FD8CF0905EA20556C10 /* KhairanWatch.app */,
+				DE64596F5F1D27C57DC83445 /* KhairanWatchFaces.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		D78B429235AF2EA9C6732628 /* Project */ = {
+			isa = PBXGroup;
+			children = (
+				64F67BE334636F523E362F3B /* Assets.xcassets */,
+				909378933BC79B0823F01619 /* PrivacyInfo.xcprivacy */,
+				664681AF722D374A162E33CC /* InfoPlist.strings */,
+			);
+			path = Project;
+			sourceTree = "<group>";
+		};
+		E1851A3FD8E23B3BD89005E6 /* words */ = {
+			isa = PBXGroup;
+			children = (
+				2CF662C9FA5C011D8D8ED884 /* words.json */,
+			);
+			name = words;
+			path = ../words;
+			sourceTree = "<group>";
+		};
+		F362F1E329F2957A8289EB47 /* Widgets */ = {
+			isa = PBXGroup;
+			children = (
+				FCCFC68CAE4DB4B666E7BAC9 /* WatchWidgets.swift */,
+			);
+			path = Widgets;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A7A6F39F21ACC83717D2673A /* KhairanWatch */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 9679C10F9D43827B388B976D /* Build configuration list for PBXNativeTarget "KhairanWatch" */;
+			buildPhases = (
+				5E862054503FFBF27CC02086 /* Sources */,
+				A149EC37CFD0C70E4C31045E /* Resources */,
+				F02FF3A11D09CE85F8847A46 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				802C1B31C2DDAF953402FFD4 /* PBXTargetDependency */,
+			);
+			name = KhairanWatch;
+			packageProductDependencies = (
+			);
+			productName = KhairanWatch;
+			productReference = C9418FD8CF0905EA20556C10 /* KhairanWatch.app */;
+			productType = "com.apple.product-type.application";
+		};
+		B0545A007A12E64BF91186CB /* KhairanWatchFaces */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 96980CA709EED8CAF2BA375C /* Build configuration list for PBXNativeTarget "KhairanWatchFaces" */;
+			buildPhases = (
+				164A5235F3902020DBACDA03 /* Sources */,
+				313B92990191D3A147795E19 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KhairanWatchFaces;
+			packageProductDependencies = (
+			);
+			productName = KhairanWatchFaces;
+			productReference = DE64596F5F1D27C57DC83445 /* KhairanWatchFaces.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		C9C7808BEC8F7F13A6F84B8C /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = 85B133CC551B634D2C1ED5FA /* Build configuration list for PBXProject "KhairanWatch" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+				fr,
+			);
+			mainGroup = 9B76F0146391E5D1458429ED;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = D3E11059AC16F63CF59E4C4D /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A7A6F39F21ACC83717D2673A /* KhairanWatch */,
+				B0545A007A12E64BF91186CB /* KhairanWatchFaces */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		313B92990191D3A147795E19 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C9E39546880560D066573DB7 /* words.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A149EC37CFD0C70E4C31045E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				BEB2A6C39551E08A9324F728 /* Assets.xcassets in Resources */,
+				258E058B2912F8FD04C76EBC /* InfoPlist.strings in Resources */,
+				9272843875182890018D1BFF /* PrivacyInfo.xcprivacy in Resources */,
+				64A414A5D4F73BD8105E5CCE /* words.json in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		164A5235F3902020DBACDA03 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0EB9F6B6D9AD57F6D9B4DA3F /* Asks.swift in Sources */,
+				70EC415CC9426FBEF0A336A3 /* FaceFile.swift in Sources */,
+				C76E5AB85EFB321B5B0F66A9 /* FaceViews.swift in Sources */,
+				CB211DA79ADED0BD1C036754 /* Faces.swift in Sources */,
+				DC02CA32AE4DC8B87069EA5F /* Look.swift in Sources */,
+				2C57F0CC01C28B01811A4A41 /* Recorder.swift in Sources */,
+				75BC89305942A6BE1507A07B /* Sender.swift in Sources */,
+				430C6C800C4D82DD8895C74A /* SoundFrames.swift in Sources */,
+				998B432A3BDBA3D4365BA762 /* State.swift in Sources */,
+				E7B93E9BE0ED747E9C82C0A7 /* Store.swift in Sources */,
+				7017593FDAB77AEE32336B31 /* WatchWidgets.swift in Sources */,
+				C0A0FD609CCA8917C54550DE /* Words.swift in Sources */,
+				0021AA3ABC0AE5F41186F68F /* Wrist.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		5E862054503FFBF27CC02086 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F5C2EEDA5C5E3173A24620C5 /* Asks.swift in Sources */,
+				318C4D6039DD1437B6992AAA /* During.swift in Sources */,
+				D2FC4F642C802D37AD6259D8 /* FaceFile.swift in Sources */,
+				19EF344650F0AD47546DFE93 /* FaceViews.swift in Sources */,
+				75383BB3414AD9D222C4C59D /* Faces.swift in Sources */,
+				9EC8595EBE10C6E99E4970CB /* KhairanWatch.swift in Sources */,
+				6BD9CAC8EAC1407C7AECAABE /* Look.swift in Sources */,
+				8C62E234CBFCC30D738B535F /* MadeUp.swift in Sources */,
+				6A8CD273D631ABAEF82A0A46 /* Model.swift in Sources */,
+				1473DEAB6780691AA00A56DD /* Parts.swift in Sources */,
+				1ED535E750A009EFC2EE3B80 /* PhoneLink.swift in Sources */,
+				B359DD3BD4A29DE12B74D40B /* Recorder.swift in Sources */,
+				70903C9DA4CF634FEC3B705D /* Screens.swift in Sources */,
+				67715B40A5F8A8513F65F160 /* Sender.swift in Sources */,
+				8BC6AE5456AA3BDF098AB8F9 /* SoundFrames.swift in Sources */,
+				2845D8205A2D6BDAD9708B18 /* State.swift in Sources */,
+				F5BC9DF8240935F69F3D92AE /* Store.swift in Sources */,
+				695147E206A740AA1B3A079C /* WatchMicrophone.swift in Sources */,
+				889D59D406808FCC41CC9E54 /* Words.swift in Sources */,
+				DD5C126A00EEBD7A42DDD3A0 /* Wrist.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		802C1B31C2DDAF953402FFD4 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B0545A007A12E64BF91186CB /* KhairanWatchFaces */;
+			targetProxy = C3ECEF5A3AD8918974F89952 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin PBXVariantGroup section */
+		664681AF722D374A162E33CC /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				2CB5F9A63123F926F8A133EE /* en */,
+				ABD772A501245E16210EEC99 /* fr */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
+
+/* Begin XCBuildConfiguration section */
+		25986803B8A284BD60F65519 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Project/Faces.entitlements;
+				INFOPLIST_FILE = Project/Faces.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile.watch.faces;
+				PRODUCT_NAME = KhairanWatchFaces;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = release;
+		};
+		39770EDBD814DD76C04D317E /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Project/Watch.entitlements;
+				INFOPLIST_FILE = Project/Watch.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile.watch;
+				PRODUCT_NAME = KhairanWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = debug;
+		};
+		46C877D3AB6991F08C03E9BB /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1.0.0;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = debug;
+		};
+		6E7D6B5CD7407C0396B845FE /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1.0.0;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				MARKETING_VERSION = 1.0.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+				WATCHOS_DEPLOYMENT_TARGET = 26.0;
+			};
+			name = release;
+		};
+		7B38973F9B63F97407347738 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Project/Faces.entitlements;
+				INFOPLIST_FILE = Project/Faces.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile.watch.faces;
+				PRODUCT_NAME = KhairanWatchFaces;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = debug;
+		};
+		B38129CCE39445C6430C4147 /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Project/Watch.entitlements;
+				INFOPLIST_FILE = Project/Watch.plist;
+				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile.watch;
+				PRODUCT_NAME = KhairanWatch;
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				TARGETED_DEVICE_FAMILY = 4;
+			};
+			name = release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		85B133CC551B634D2C1ED5FA /* Build configuration list for PBXProject "KhairanWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				46C877D3AB6991F08C03E9BB /* debug */,
+				6E7D6B5CD7407C0396B845FE /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		9679C10F9D43827B388B976D /* Build configuration list for PBXNativeTarget "KhairanWatch" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				39770EDBD814DD76C04D317E /* debug */,
+				B38129CCE39445C6430C4147 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+		96980CA709EED8CAF2BA375C /* Build configuration list for PBXNativeTarget "KhairanWatchFaces" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7B38973F9B63F97407347738 /* debug */,
+				25986803B8A284BD60F65519 /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = C9C7808BEC8F7F13A6F84B8C /* Project object */;
+}

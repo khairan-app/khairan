@@ -77,6 +77,7 @@
 		47D2D1B20BABE610724A9FCF /* RecordingIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingIntents.swift; sourceTree = "<group>"; };
 		4DA4E1A839F2BAD6F5028119 /* recording.rs */ = {isa = PBXFileReference; path = recording.rs; sourceTree = "<group>"; };
 		4DE3C805724B252A5CC51D87 /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
+		4FC3D5F19F5DD6EEBC19B82D /* testing.rs */ = {isa = PBXFileReference; path = testing.rs; sourceTree = "<group>"; };
 		54826125B36B4FA953BDA7C5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		564F327F2927788D24B60907 /* speech.rs */ = {isa = PBXFileReference; path = speech.rs; sourceTree = "<group>"; };
 		65A13500EF70A4F07544095D /* Glance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glance.swift; sourceTree = "<group>"; };
@@ -93,6 +94,7 @@
 		8FE680214F3ACE4610E69E9D /* khairan-mobile_iOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = "khairan-mobile_iOS.entitlements"; sourceTree = "<group>"; };
 		90E84EDD0824551046A0CE94 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		9A75FA424B0C0B8A6DA421B6 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
+		9EB255EE07DDC18DEFA3D0B4 /* wrist.rs */ = {isa = PBXFileReference; path = wrist.rs; sourceTree = "<group>"; };
 		A38F53C664767CBFDC5A7AB8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		AD73EA12E8993B379F0BFA83 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
 		BBA3E42B7AAE41FA2A2F93A4 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
@@ -223,7 +225,9 @@
 				564F327F2927788D24B60907 /* speech.rs */,
 				04A955483FBBC44A45F65C98 /* start.rs */,
 				6BC38918025C4BB2C07CFD22 /* started.rs */,
+				4FC3D5F19F5DD6EEBC19B82D /* testing.rs */,
 				46727633FBAA24E28CEBA609 /* widgets.rs */,
+				9EB255EE07DDC18DEFA3D0B4 /* wrist.rs */,
 			);
 			name = src;
 			path = ../../src;
@@ -278,14 +282,14 @@
 			path = Sources;
 			sourceTree = "<group>";
 		};
-		"TEMP_AFC9A2DF-97AB-4D7F-95CE-7F2C5174313C" /* x86_64 */ = {
+		"TEMP_32B7B1FB-ACB3-43BA-934C-9F3113B36C4D" /* x86_64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = x86_64;
 			sourceTree = "<group>";
 		};
-		"TEMP_DF84B1CB-0389-4732-A7EA-8E98CFA4B02F" /* arm64 */ = {
+		"TEMP_B2B4AED2-3455-4E2F-86CF-E78A4AB6E453" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
@@ -323,6 +327,7 @@
 				0A321B04848FF91C47ADCD90 /* Frameworks */,
 				A96A3E3B7A1991746D95F738 /* Embed Foundation Extensions */,
 				8681988957E5E25C0AF56E64 /* Ship the speech library */,
+				E14A6DF7CC1D172D33052E3D /* Ship the watch's app */,
 			);
 			buildRules = (
 			);
@@ -431,6 +436,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
 			shellScript = "node ../../../ui/node_modules/.bin/tauri ios xcode-script -v --platform \"${PLATFORM_DISPLAY_NAME:?}\" --sdk-root \"${SDKROOT:?}\" --framework-search-paths \"${FRAMEWORK_SEARCH_PATHS:?}\" --header-search-paths \"${HEADER_SEARCH_PATHS:?}\" --gcc-preprocessor-definitions \"${GCC_PREPROCESSOR_DEFINITIONS:-}\" --configuration \"${CONFIGURATION:?}\" ${FORCE_COLOR} ${ARCHS:?}\n";
+		};
+		E14A6DF7CC1D172D33052E3D /* Ship the watch's app */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Ship the watch's app";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = ../../watch/apple/embed.sh;
 		};
 /* End PBXShellScriptBuildPhase section */
 
