@@ -32,7 +32,8 @@ l'écoute, et une échéance qu'une réunion suivante a déplacée.
 Un projet peut aussi restreindre les réglages de Khairan pour ses réunions : dossiers lisibles et
 connecteurs, vérification avec le code et les outils, conservation plus courte des transcriptions,
 ou toutes confidentielles. Il peut aussi utiliser un autre agent, modèle ou niveau de réflexion par
-usage (recherches, compte rendu, notes).
+usage (recherches, compte rendu, notes). Un projet confidentiel porte un cadenas dans son en-tête et
+dans la liste des projets.
 
 ### Exporter, fusionner et chercher
 

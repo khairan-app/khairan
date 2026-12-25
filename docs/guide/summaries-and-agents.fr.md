@@ -72,6 +72,8 @@ répond aussi à vos questions à la voix en cherchant dans votre code, Jira, Co
   transcription est conservée et la page de la réunion propose Réglages → Agent IA, vos autres
   agents installés pour ce compte rendu, ou l'IA locale. Rien n'est envoyé à un autre agent sans
   votre clic.
+- **Pas encore d'agent** : quand aucun n'est installé, Réglages → Agent IA explique ce qu'est un
+  agent et comment en avoir un, avec « Détecter à nouveau » et l'IA locale.
 
 ## IA locale
 

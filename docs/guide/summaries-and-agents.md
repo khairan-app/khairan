@@ -63,6 +63,8 @@ your spoken questions by searching your code, Jira, Confluence or Datadog.
 - **AI agent missing**: when the agent chosen for summaries is not installed, the transcript is kept
   and the meeting page offers Settings → AI agent, your other installed agents for this summary, or
   the local AI. Nothing is sent to another agent without your click.
+- **No agent yet**: when none is installed, Settings → AI agent explains what an agent is and how to
+  get one, with "Detect again" and the local AI.
 
 ## Local AI
 
