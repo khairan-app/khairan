@@ -23,8 +23,9 @@ after conversion to the CoreML format by FluidInference, without any other modif
 ### Linux
 
 On Linux, the `khairan-audio` sidecar (`crates/khairan-audio-linux`) uses the ONNX conversions
-published by the sherpa-onnx project (downloaded from its GitHub releases, stored in
-`~/.local/share/Khairan/models`):
+published by the sherpa-onnx project, stored in `~/.local/share/Khairan/models`. They are downloaded
+from the [`models-1`](https://github.com/khairan-app/khairan/releases/tag/models-1) release of this
+repository: exact copies, with their licenses (`speech-models-licenses.txt`):
 
 | Use in Sténo | Model | Author | License |
 |---|---|---|---|

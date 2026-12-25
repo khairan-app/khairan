@@ -310,8 +310,9 @@ tag or the latest `main`.
     checksum. With the version Khairan builds with (0.18.5), the speaker identification model is
     fetched at a fixed repository commit and the others from the `main` branch, over HTTPS; a
     new download is checked for its size, not against a checksum;
-  - Linux: from the GitHub releases of the sherpa-onnx project
-    (`https://github.com/k2-fsa/sherpa-onnx/releases/download/…`), over HTTPS, with the usual
+  - Linux: from a release of this repository that holds nothing else
+    (`https://github.com/khairan-app/khairan/releases/download/models-1/…`, exact copies of files of
+    the sherpa-onnx project; GitHub does not let them change), over HTTPS, with the usual
     proxy environment variables (`HTTPS_PROXY`…). The SHA-256 of each of the five downloads is
     pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that does not match is
     refused and nothing of it is kept. Once installed, the files are not checked again.
@@ -371,7 +372,7 @@ its own vendor, under its own configuration, and is not listed here):
 | Host | When |
 |---|---|
 | `api.github.com` | Update check (at startup, then every 6 hours, unless turned off); `install.sh` run without a version, to find the latest release |
-| `github.com` | Installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux audio models (sherpa-onnx releases); `git fetch` of an update built from source |
+| `github.com` | Installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux audio models (the `models-1` release); `git fetch` of an update built from source |
 | `release-assets.githubusercontent.com` | Where `github.com` redirects release downloads (observed in December 2026; GitHub may change it) |
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
 | The `https` addresses in `calendars.txt` | Linux, only for the calendars you listed |

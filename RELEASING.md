@@ -301,6 +301,38 @@ to anything else; installed Windows apps then see no update for that version (no
 download). Once Windows is published for good, make the installer mandatory in
 `sign-release.sh` (move it into `PACKAGES`).
 
+## Speech models
+
+The speech models of the Linux and Windows sidecars are the files of a release of their own,
+`models-1`: exact copies of files of the sherpa-onnx project, which replaces its own under the same
+name. It is a prerelease, so it never becomes the "Latest" release (what the apps' update check
+and `install.sh` read), and its tag starts no workflow. **Never delete it, nor its tag**: every
+version that names it downloads from it. Its files cannot change: another model, or another build
+of one, takes a new release.
+
+1. Download the new file into an empty folder. Compare it with the current one (accuracy,
+   memory and time: `docs/spikes.md`, S6, and `crates/khairan-audio-linux/README.md`, "Memory"),
+   and read its license: only one that lets anyone copy the file, for any use.
+2. Create the release as a draft with **all** the files, since a version downloads them from one
+   release, and `speech-models-licenses.txt` (author, license, what was changed, where and when it was
+   copied):
+
+   ```sh
+   gh release create models-2 -R khairan-app/khairan --draft --prerelease --latest=false \
+     --target main --title "Speech models 2" --notes-file notes.md <files> speech-models-licenses.txt
+   ```
+3. Compare the SHA-256 GitHub computed with yours, then publish, and check that the latest version
+   is still the app's:
+
+   ```sh
+   gh release view models-2 -R khairan-app/khairan --json assets --jq '.assets[] | .digest + "  " + .name'
+   gh release edit models-2 -R khairan-app/khairan --draft=false --prerelease --latest=false
+   gh api repos/khairan-app/khairan/releases/latest --jq .tag_name
+   ```
+4. In a pull request, change `RELEASE` and `Asset::sha256`
+   (`crates/khairan-audio-common/src/models.rs`), the table of
+   `crates/khairan-audio-linux/README.md`, `SECURITY.md` and `NOTICE.md`.
+
 ## If something fails
 
 - **A package job fails**: the release stays an unpublished draft that users never see, with no
