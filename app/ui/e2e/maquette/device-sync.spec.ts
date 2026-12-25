@@ -96,30 +96,32 @@ test('another computer is linked by a code copied here, with the keyboard alone'
   // There is no phone app yet.
   await expect(code.getByRole('img')).toHaveCount(0);
   await expect(direct).not.toContainText(/téléphone/);
-  const ways = code.getByRole('group', { name: 'L’autre ordinateur joindra celui-ci par' });
+  const ways = code.getByRole('group', { name: 'L’autre appareil joindra celui-ci par' });
   const wifi = ways.getByRole('checkbox', { name: 'Wi-Fi 192.168.1.24' });
   const tailscale = ways.getByRole('checkbox', { name: 'Tailscale 100.101.102.103' });
   await expect(wifi).toBeChecked();
   await expect(tailscale).toBeChecked();
   await page.keyboard.press('Tab');
-  await expect(wifi).toBeFocused();
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
   const copy = code.getByRole('button', { name: 'Copier le code' });
   await expect(copy).toBeFocused();
+  // In full as well: it can be read, or selected by hand.
+  await expect(code.getByText('khairan://link#exemple-1-wifi-tailscale', { exact: true })).toBeVisible();
   await page.keyboard.press('Enter');
-  await said(page, 'Code copié : collez-le dans Khairan sur l’autre ordinateur.');
+  await said(page, 'Code copié : collez-le dans Khairan sur l’autre appareil.');
   expect(await copied()).toBe('khairan://link#exemple-1-wifi-tailscale');
 
   // Another address: another code, and the last box ticked stays so.
-  await page.keyboard.press('Shift+Tab');
-  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(wifi).toBeFocused();
   await page.keyboard.press('Space');
   await expect(wifi).not.toBeChecked();
   await expect(code.getByRole('status')).toHaveText('Le code a changé : copiez-le à nouveau.');
   await expect(tailscale).toBeChecked();
   await expect(tailscale).toBeDisabled();
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Shift+Tab');
+  await page.keyboard.press('Shift+Tab');
+  await expect(copy).toBeFocused();
   await page.keyboard.press('Enter');
   await expect.poll(copied).toBe('khairan://link#exemple-2-tailscale');
 
