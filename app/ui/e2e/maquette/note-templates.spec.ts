@@ -194,6 +194,10 @@ test('the templates menu works with the keyboard, and stays usable with many lon
   await expect(main(page).getByRole('heading', { name: 'Projets', exact: true })).toBeVisible();
   await page.goto(`/#/notes/${id}`);
   await expect(bodyField(page)).toBeVisible();
+  await expect(templatesButton(page)).toBeVisible();
+  // Opened before the page has read them, the menu keeps the focus on a built-in template and gets
+  // the 200 others above it: open it once they are there.
+  await expect.poll(async () => (await menuNames(page)).length).toBe(204);
   await templatesButton(page).press('Enter');
   await expect(page.getByRole('menuitem')).toHaveCount(204);
   const menu = page.getByRole('menu');

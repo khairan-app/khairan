@@ -176,10 +176,16 @@ describe('copying a code block', () => {
     const write = vi.fn(() => Promise.resolve());
     Object.defineProperty(navigator, 'clipboard', { value: { writeText: write }, configurable: true });
     const v = make('```rust\nfn main() {}\n```\n\nAprès');
-    const button = v.contentDOM.querySelector<HTMLButtonElement>('.cm-code-copy');
-    expect(button?.getAttribute('aria-label')).toBe('Copier le code');
-    expect(button?.textContent).toBe('Copier');
-    button!.click();
+    // The editor stops parsing after 20 ms and goes on when idle: on a busy computer the button
+    // comes a moment after the text.
+    const button = await vi.waitFor(() => {
+      const found = v.contentDOM.querySelector<HTMLButtonElement>('.cm-code-copy');
+      expect(found).not.toBeNull();
+      return found!;
+    });
+    expect(button.getAttribute('aria-label')).toBe('Copier le code');
+    expect(button.textContent).toBe('Copier');
+    button.click();
     await vi.waitFor(() => expect(write).toHaveBeenCalledWith('fn main() {}'));
     await vi.waitFor(() => expect(toasts.list.map((t) => t.text)).toContain('Code copié.'));
     expect(v.state.doc.toString()).toBe('```rust\nfn main() {}\n```\n\nAprès');

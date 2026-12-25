@@ -134,7 +134,8 @@ test('projects: deleting one that is not checked leaves the others checked', asy
     const dialog = page.getByRole('dialog', { name: 'Nouveau projet' });
     await dialog.getByRole('textbox').fill(name);
     await dialog.getByRole('button', { name: 'Créer', exact: true }).click();
-    await expect(list.getByRole('link', { name: new RegExp(name) })).toBeVisible();
+    // Listed first, then opened: a menu opened in between closes when the address changes.
+    await expect(list.getByRole('link', { name: new RegExp(name) })).toHaveAttribute('aria-current', 'true');
   }
   await list.getByRole('link', { name: /CYGNE/ }).click({ button: 'right' });
   await menu.getByRole('menuitem', { name: 'Sélectionner', exact: true }).click();

@@ -145,7 +145,13 @@ describe('ContextMenu', () => {
       },
     ],
     ['a resize', () => window.dispatchEvent(new Event('resize'))],
-    ['a route change', () => window.dispatchEvent(new Event('hashchange'))],
+    [
+      'a route change',
+      () => {
+        history.replaceState(null, '', '#/ailleurs');
+        window.dispatchEvent(new Event('hashchange'));
+      },
+    ],
     ['the window losing the focus', () => window.dispatchEvent(new Event('blur'))],
   ])('closes on %s', async (_, what) => {
     await rightClick();
@@ -157,6 +163,13 @@ describe('ContextMenu', () => {
   it('stays open when the end of an earlier scroll is reported after the right-click', async () => {
     await rightClick();
     list.dispatchEvent(new Event('scroll'));
+    expect(contextMenu.current).not.toBeNull();
+  });
+
+  it('stays open when an earlier change of address is reported after the right-click', async () => {
+    history.replaceState(null, '', '#/projects/7');
+    await rightClick();
+    window.dispatchEvent(new Event('hashchange'));
     expect(contextMenu.current).not.toBeNull();
   });
 

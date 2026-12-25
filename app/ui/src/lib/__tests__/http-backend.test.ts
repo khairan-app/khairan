@@ -1,8 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { httpBackend, httpErrorMessage, httpToken } from '../api';
 import { ApiError, PASSWORD_REQUIRED, apiError, errorCode } from '../errors';
 
 afterEach(() => vi.unstubAllGlobals());
+// `api.ts` starts loading the fake backend when it is imported, and these tests may end first: jsdom
+// would be gone when the modules it needs run (« addHook is not a function », DOMPurify).
+afterAll(() => import('../mock'));
 
 describe('httpErrorMessage', () => {
   it('lit {"error": "…"}', () => {

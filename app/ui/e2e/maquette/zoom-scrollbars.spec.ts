@@ -37,6 +37,8 @@ test('zoomed out: the content clears the window buttons and the list does not sc
   await page.setViewportSize({ width: 2000, height: 1300 });
   await page.addInitScript(() => localStorage.setItem('steno.sidebar.collapsed', '1'));
   await page.goto('/#/today');
+  // The fake backend is loaded after the page.
+  await page.waitForFunction(() => '__stenoMock' in window);
   await page.evaluate((z) => {
     (window as unknown as { __stenoMock: { permission(k: string, v: string): void } }).__stenoMock.permission('calendar', 'unknown');
     document.documentElement.classList.add('native-vibrancy');
