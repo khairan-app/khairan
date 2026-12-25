@@ -32,6 +32,7 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import app.tauri.plugin.PluginManager
+import org.json.JSONObject
 import java.io.File
 
 @InvokeArg
@@ -309,8 +310,30 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     @Command
     fun notify(invoke: Invoke) {
         val args = invoke.parseArgs(NoticeArgs::class.java)
-        if (!shown) Notices.tell(activity.applicationContext, args.title, args.body, args.meeting)
+        if (!shown) Notices.tell(activity.applicationContext, args.title, args.body, args.meeting, args.before)
         invoke.resolve()
+    }
+
+    /** Android starts [WristService] for what the watch says: nothing to follow here. */
+    @Command
+    fun watchWrist(invoke: Invoke) = invoke.resolve()
+
+    @Command
+    fun tellWrist(invoke: Invoke) {
+        val state = invoke.parseArgs(WristArgs::class.java).text
+        aside(invoke) {
+            Wrist.tell(activity.applicationContext, state)
+            invoke.resolve()
+        }
+    }
+
+    @Command
+    fun watch(invoke: Invoke) = aside(invoke) {
+        val context = activity.applicationContext
+        val (with, paired) = Near.all(context) to Near.paired(context)
+        val one = with.firstOrNull() ?: paired.firstOrNull()
+        val watch = one?.let { JSObject().put("name", it.displayName).put("app", with.isNotEmpty()).put("near", it.isNearby) }
+        invoke.resolve(JSObject().put("watch", watch ?: JSONObject.NULL))
     }
 
     @Command

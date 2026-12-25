@@ -4334,7 +4334,8 @@ names. The others ask the system for something:
 | `asked_reports` | none | `string[]`: the meetings whose report was asked for and is not there yet |
 | `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification 5 minutes before a meeting of the phone's calendar that is not a call |
 | `take_opened` | none | `{ open, id } \| null`: the notification or the widget touched last, once; the event `phone://opened` says that there is one |
-| `on_watch` | none | `{ meeting, left_s, going_on }[]`: the meetings whose sound is not all here ([§12](#12-watches)); the event `phone://watch` says that it changed |
+| `watch` | none | `{ watch, meetings, actions, mic, waiting, notes }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
+| `set_watch` | `choice: { meetings, actions, mic }` | nothing: the watch is told at once if it is beside the phone |
 | `without_watch` | `meeting: string` | nothing: no longer waits for what is left on the watch; the text is written from what came |
 | `as_touched` | none | nothing: iPhone, the event `astouched` comes back to the page as if the user had touched it, for the keyboard and the camera |
 
@@ -4398,7 +4399,8 @@ with a `textsizechange` event on `window`.
 Two small apps of their own, in development: SwiftUI on an Apple Watch (`app/mobile/watch/apple`), Compose on Wear OS
 (`app/mobile/watch/wear`). A watch has no core, no database, no account and no network: it shows what the phone chose for it,
 says what was touched, and records with its own microphone. It only ever talks to the phone it is paired with, and only while
-that phone is beside it: nothing is left with the system to be sent later, and nothing goes through a server.
+that phone is beside it: nothing goes through a server. One thing is left with the system to be handed over later, on Apple's side only,
+where it goes from one device to the other: the last `state`, so that a watch face is right before the app is opened.
 
 ### What is said
 
@@ -4409,6 +4411,19 @@ app that speaks: the two may differ, and a field that is not known is left alone
 |---|---|---|
 | `hello` | none | `state`: what the watch shows |
 | `head` | `head`: where a recording is | `told`: what the phone has of it |
+| `do` | `id`, `do` and what it needs | `done`, and `state` when the app is open |
+
+`state`, also sent by the phone when it changes: `rev` (milliseconds; an older one is left alone), `lang`, `mic` (the watch may use its own
+microphone), `warn` (« Prévenez les personnes présentes »), `live` (the phone's own recording: `title`, `secret`, `paused`, `aside`,
+`interrupted`, `recorded`, `since`; or null), `meetings` (`key`, `start`, `end`, `title`, `place`, `call`; null when the user does not want
+them on their wrist), `until`, `calendar`, `actions` (`id`, `text`, `due`; or null), `open` (how many), `report` (`title`, `minutes`, `project`,
+`brief`, `actions`; or null), `secret` (the recordings of the watch whose meeting is confidential). The core chooses it
+(`Core::for_wrist`), by the rules of the widgets: nothing confidential, not even its title.
+
+`do`, a closed list, each done by the code of the phone's own button, once for an `id`: `mark` (`at`, the time of day it was touched),
+`pause`, `resume`, `stop`, `aside` (`on`), `tick` (`action`, `done`, `at`), `start` (`key` or null: records with the phone's microphone if
+Khairan is on its screen, otherwise a notification asks to touch it and `done` is false), `forget` (takes that notification back). With
+the app closed, on Android, only a `tick` is taken in.
 
 `head`: `id` (a UUID of the watch), `kind` (`meeting` or `note`), `rev` (higher at each change; an older one says nothing), `key` (the
 meeting, as the phone named it, or null), `stretches` (from an opening of the microphone to a pause: `day`, RFC 3339; `piece`, its first

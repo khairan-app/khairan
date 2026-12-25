@@ -291,6 +291,16 @@ pub(crate) fn forget(taken: &[PathBuf]) {
     }
 }
 
+/// What a watch ticked while the app is closed waits as what a widget ticked. `at`: RFC 3339.
+pub(crate) fn tick(folder: &Path, action: i64, done: bool, at: &str) -> anyhow::Result<()> {
+    let at = khairan_protocol::parse_rfc3339(at).map_or_else(jiff::Timestamp::now, |at| at.timestamp()).as_second();
+    let folder = folder.join(TICKS);
+    std::fs::create_dir_all(&folder)?;
+    let new = folder.join(format!("{action}.new"));
+    std::fs::write(&new, format!("{} {at}", if done { "done" } else { "open" }))?;
+    Ok(std::fs::rename(new, folder.join(action.to_string()))?)
+}
+
 /// « done 1795699800 » or « open 1795699800 », in a file named after the action.
 fn read_tick(file: &Path) -> Option<Tick> {
     let id = file.file_stem()?.to_str()?.parse().ok()?;
@@ -450,6 +460,7 @@ pub(crate) mod phone {
         let calendar = app.phone().calendar(ask, CALENDAR_DAYS).await?;
         core.set_phone_calendar(&calendar.state, calendar.events)?;
         crate::reminders::phone::look_again(app);
+        crate::wrist::phone::look_again(app);
         if let Some(kept) = app.try_state::<Arc<Kept>>() {
             kept.again.notify_one();
         }

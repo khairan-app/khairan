@@ -324,7 +324,8 @@ pub(crate) mod phone {
         app.state::<Touched>().0.lock().unwrap_or_else(PoisonError::into_inner).take()
     }
 
-    fn opens(app: &AppHandle, what: Opened) {
+    /// The page shows it, now or as soon as it is there.
+    pub(crate) fn opens(app: &AppHandle, what: Opened) {
         *app.state::<Touched>().0.lock().unwrap_or_else(PoisonError::into_inner) = Some(what);
         let _ = app.emit(OPENED, ());
     }

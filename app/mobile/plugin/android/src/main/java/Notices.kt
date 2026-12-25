@@ -17,6 +17,9 @@ class NoticeArgs {
     lateinit var title: String
     lateinit var body: String
     lateinit var meeting: String
+
+    /** A touch opens « Avant » for that meeting; empty, for the one of this hour. */
+    var before: String? = null
 }
 
 @InvokeArg
@@ -43,10 +46,10 @@ internal const val ABOUT = "khairan.about"
 
 internal object Notices {
     /** `leaves`: for how long it may stay, in milliseconds. */
-    fun tell(context: Context, title: String, body: String, meeting: String, reminder: Boolean = false, leaves: Long = 0) {
+    fun tell(context: Context, title: String, body: String, meeting: String, before: String? = null, leaves: Long = 0) {
         val system = context.getSystemService(NotificationManager::class.java)
         system.createNotificationChannel(NotificationChannel("notices", context.getString(R.string.khairan_notices), NotificationManager.IMPORTANCE_HIGH))
-        val touched = openApp(context, { putExtra(OPEN, if (reminder) "before" else "meeting").putExtra(ABOUT, meeting) }, meeting.hashCode())
+        val touched = openApp(context, { putExtra(OPEN, if (before != null) "before" else "meeting").putExtra(ABOUT, (before ?: meeting).ifEmpty { null }) }, meeting.hashCode())
         val notification = Notification.Builder(context, "notices")
             .setSmallIcon(R.drawable.khairan_microphone)
             .setContentTitle(title)
@@ -90,6 +93,6 @@ class ReminderReceiver : BroadcastReceiver() {
         val left = TimeUnit.MILLISECONDS.toMinutes(until + 30_000)
         val (title, body, id) = Triple(intent.getStringExtra("title"), intent.getStringExtra("body"), intent.action)
         if (left < 1 || title == null || body == null || id == null) return
-        Notices.tell(context, title.replace("{n}", left.toString()), body, id, true, until + TimeUnit.MINUTES.toMillis(10))
+        Notices.tell(context, title.replace("{n}", left.toString()), body, id, id, until + TimeUnit.MINUTES.toMillis(10))
     }
 }

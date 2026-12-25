@@ -90,6 +90,12 @@ pub(crate) fn follow(app: &AppHandle, core: &Core) {
     });
 }
 
+/// Whether the app is on the screen.
+#[cfg(mobile)]
+pub(crate) fn awake(app: &AppHandle) -> bool {
+    app.try_state::<Arc<Life>>().is_some_and(|life| life.asleep().is_none())
+}
+
 /// The app is not on the screen, and has something new for the other devices: a meeting that has just been written.
 /// Nothing when it is there: it tells them as it goes.
 #[cfg(mobile)]

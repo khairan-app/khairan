@@ -15,8 +15,19 @@ use {khairan_core::live::InAppRecorder, std::sync::Arc};
 #[cfg(mobile)]
 pub(crate) fn recorder(app: &AppHandle, data: &Path) -> InAppRecorder {
     khairan_audio_phone::keep_in(data.join("models"));
-    let (app, data) = (app.clone(), data.to_path_buf());
-    InAppRecorder::new(move || khairan_audio_phone::start(Arc::new(PhoneMicrophone(app.clone())), engine(&app, &data)))
+    let made = engine(app, data);
+    app.manage(TheEngine(made.clone()));
+    let app = app.clone();
+    InAppRecorder::new(move || khairan_audio_phone::start(Arc::new(PhoneMicrophone(app.clone())), made.clone()))
+}
+
+#[cfg(mobile)]
+struct TheEngine(Arc<dyn khairan_audio_phone::Engine>);
+
+/// What writes the text of the meetings: it writes that of the notes too, never both at once.
+#[cfg(mobile)]
+pub(crate) fn engine_of(app: &AppHandle) -> Option<Arc<dyn khairan_audio_phone::Engine>> {
+    app.try_state::<TheEngine>().map(|e| e.0.clone())
 }
 
 /// The system's own encoder, for the sound the user keeps.

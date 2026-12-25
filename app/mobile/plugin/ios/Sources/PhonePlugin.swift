@@ -98,6 +98,7 @@ class PhonePlugin: Plugin {
   private var outside: Outside?
   private let notices = Notices()
   private let widgets = Widgets()
+  private let wrist = Wrist()
   private var leftToOpen: (any NSObjectProtocol)?
   private var camera: CodeCamera?
   private weak var page: WKWebView?
@@ -304,6 +305,26 @@ class PhonePlugin: Plugin {
       self.widgets.watch { news in channel.send(["news": news] as JsonObject) }
       invoke.resolve()
     }
+  }
+
+  @objc public func watchWrist(_ invoke: Invoke) throws {
+    wrist.watch(try invoke.parseArgs(ChannelArgs.self).channel)
+    invoke.resolve()
+  }
+
+  @objc public func answerWrist(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(WristAnswerArgs.self)
+    wrist.answer(args.which, args.text)
+    invoke.resolve()
+  }
+
+  @objc public func tellWrist(_ invoke: Invoke) throws {
+    wrist.tell(try invoke.parseArgs(WristArgs.self).text)
+    invoke.resolve()
+  }
+
+  @objc public func watch(_ invoke: Invoke) {
+    invoke.resolve(wrist.now())
   }
 
   @objc public func looked(_ invoke: Invoke) {

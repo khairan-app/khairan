@@ -156,6 +156,27 @@ pub enum Outdated {
     Calendar,
 }
 
+/// What the user's watch says.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct FromWrist {
+    /// To be given back with the answer.
+    pub which: i64,
+    pub text: String,
+    /// A piece of sound, to be taken away.
+    pub file: Option<std::path::PathBuf>,
+}
+
+/// The user's watch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Watch {
+    /// As the system names it, when it does.
+    pub name: Option<String>,
+    /// Khairan is installed on it.
+    pub app: bool,
+    /// It is beside the phone now.
+    pub near: bool,
+}
+
 /// A notification to come, that the system shows by itself.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Reminder {
@@ -412,6 +433,36 @@ impl<R: Runtime> Phone<R> {
     }
 
     /// The notifications to come: these, and no other.
+    /// A notification that shows « Avant » for `about`, a meeting or none, once touched. It starts nothing.
+    pub async fn ask_to_start(&self, title: &str, body: &str, id: &str, about: Option<&str>) -> Result<(), Unavailable> {
+        self.tell("notify", serde_json::json!({ "title": title, "body": body, "meeting": id, "before": about.unwrap_or("") })).await
+    }
+
+    /// Tells `said` what the user's watch says, for as long as the app runs: each wants its [`Phone::answer_wrist`]. `folder`:
+    /// where Android takes in what comes while the app is closed.
+    pub async fn watch_wrist(&self, folder: &std::path::Path, said: impl Fn(FromWrist) + Send + Sync + 'static) -> Result<(), Unavailable> {
+        self.tell("watchWrist", serde_json::json!({ "folder": folder, "channel": channel(said) })).await
+    }
+
+    /// `None`: what the watch said is not understood, and it is told nothing.
+    pub async fn answer_wrist(&self, which: i64, text: Option<&str>) -> Result<(), Unavailable> {
+        self.tell("answerWrist", serde_json::json!({ "which": which, "text": text })).await
+    }
+
+    /// Gives the watch what it shows, now if it is beside the phone. Nothing is said to a watch that is not.
+    pub async fn tell_wrist(&self, state: &str) -> Result<(), Unavailable> {
+        self.tell("tellWrist", serde_json::json!({ "text": state })).await
+    }
+
+    /// The watch of the user, if one is paired with this phone.
+    pub async fn watch(&self) -> Result<Option<Watch>, Unavailable> {
+        #[derive(Deserialize)]
+        struct Answer {
+            watch: Option<Watch>,
+        }
+        self.ask::<Answer>("watch", serde_json::json!({})).await.map(|a| a.watch)
+    }
+
     pub async fn remind(&self, all: &[Reminder]) -> Result<(), Unavailable> {
         self.tell("remind", serde_json::json!({ "all": all })).await
     }

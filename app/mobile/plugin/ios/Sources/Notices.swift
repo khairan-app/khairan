@@ -6,6 +6,8 @@ struct NoticeArgs: Decodable {
   let title: String
   let body: String
   let meeting: String
+  /// A touch opens « Avant » for that meeting; empty, for the one of this hour.
+  var before: String?
 }
 
 struct MeetingArgs: Decodable {
@@ -53,7 +55,7 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
   }
 
   func tell(_ what: NoticeArgs) async throws {
-    try await center.add(UNNotificationRequest(identifier: "now \(what.meeting)", content: content(what.title, what.body, what.meeting, false), trigger: nil))
+    try await center.add(UNNotificationRequest(identifier: "now \(what.meeting)", content: content(what.title, what.body, what.before ?? what.meeting, what.before != nil), trigger: nil))
   }
 
   func takeBack(_ meeting: String) {
