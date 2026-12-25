@@ -1249,7 +1249,10 @@ meeting are enough, on macOS and on Linux. With about a minute of speech and a c
 1. **Off by default.** Settings → Privacy has the switch, with a reminder that the people concerned must
    agree.
 2. **One person at a time.** With the switch on, naming a speaker offers to remember their voice; the
-   box is never ticked beforehand. Nobody is remembered because they were named.
+   box is never ticked beforehand. Nobody is remembered because they were named. The sound is often
+   gone by then: with the switch on, the voiceprints of a meeting's voices wait for a name for **7 days
+   at most**, in the same file. They are compared with nothing, listed nowhere, and deleted with the
+   meeting, when it becomes confidential, or when the switch is turned off.
 3. **A name is proposed, never applied.** At the end of a later meeting, once the voices are told apart,
    a voice that matches shows the name with a question mark, and the user accepts or refuses it. Until
    then no summary, export, question or search uses it. During the meeting, nothing is recognised.
@@ -1273,7 +1276,7 @@ meeting are enough, on macOS and on Linux. With about a minute of speech and a c
   same model.
 - `SECURITY.md`, `docs/files.md`, `docs/contracts.md` and the privacy and meetings pages of the
   guide, in both languages, change in the pull request that adds the feature.
-- Tests with made-up data: off by default; nothing kept without the box; nothing from nor for a
+- Tests with made-up data: off by default; nothing kept past the 7 days without the box; nothing from nor for a
   confidential meeting; absent from every export, backup and exchange; deleted on request and by
   "Delete everything".
 - Without the switch, nothing changes.
