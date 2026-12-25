@@ -16,7 +16,6 @@ use crate::device_sync::exchange::{Engine, Remote, Source, pull};
 use crate::device_sync::memory::{Dice, Direct};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{BODY, CONTEXT, FIXES, Kind};
-use crate::device_sync::transcript::Print;
 use crate::device_sync::wire::{Object, Page, Place, Want};
 use crate::inbound::links::references;
 use crate::model::{LinkKind, LinkRef};
@@ -293,7 +292,9 @@ impl World {
             refuse_some(reader, None);
         }
         // Not even what names a sentence, when it was under a lock from the start.
-        let is_named = |word: &String| self.private.contains_key(word) && line.prints.contains(&Print::of(word).to_string());
+        let named = sentences_of(other).into_iter().filter(|(_, r)| line.prints.contains(&r.sentence.print().to_string()));
+        let named: BTreeSet<String> = named.flat_map(|(_, r)| words_of(&r.sentence.text).collect::<Vec<_>>()).collect();
+        let is_named = |word: &String| self.private.contains_key(word) && named.contains(word);
         let told = hidden_words(other, false).into_iter().filter(|word| line.said.contains(word) || is_named(word));
         self.check(&format!("{from} tells what it may not"), &told.collect::<Vec<_>>());
         self.told_of(from, line.names, &heard);

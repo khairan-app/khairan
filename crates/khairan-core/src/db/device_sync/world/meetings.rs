@@ -1,8 +1,7 @@
 #![cfg(test)]
 //! The meetings of the random games: what their users do to them, and what has to stay of it.
 
-use super::super::meeting_testing::{import_file, meeting, say, summarize};
-use super::super::outcomes::BY_HAND;
+use super::super::meeting_testing::{import_file, meeting, say, write_summary};
 use super::super::testing::{Device, column, count, ignore, run, text_of};
 use super::super::{notepad, objects, snapshot};
 use super::{World, all_of_a_project, name_of, numbers, word, words_of};
@@ -11,13 +10,13 @@ use crate::correlate::SECTION;
 use crate::db::links::{MEMO_CONFIDENTIAL, cites_confidential};
 use crate::db::privacy::FromTrash;
 use crate::db::shares::local_text;
-use crate::db::{Db, NewNote};
+use crate::db::{ContinuedAction, Db, NewNote};
 use crate::device_sync::memory::Dice;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::{Field, Kind};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::Object;
-use crate::model::{CheckStatus, ReplacedDecision};
+use crate::model::{CheckStatus, NewAction, ReplacedDecision};
 use crate::planning::Participant;
 use crate::share::ImportOptions;
 use serde_json::{Value, json};
@@ -26,6 +25,13 @@ use std::collections::{BTreeMap, BTreeSet};
 /// What users do to the meetings without a lock; past that, they lock and unlock them.
 const ACTS: u64 = 26;
 const LOCKS: u64 = 3;
+
+/// Whether the user typed an action, or changed it.
+const BY_HAND: &str = "source = 'user' OR summary_text IS NOT NULL OR owner_edited <> 0 OR due_edited_at IS NOT NULL";
+
+/// What an agent says next to the word of an action or a decision, up to a day: another day, and it is the same one.
+const NEXT_TO_IT: &str = " pour le client avant la livraison de ";
+const DAYS: [&str; 3] = ["lundi", "mardi", "jeudi"];
 
 /// Where the words of a meeting are, but its title and its summary: a table, its column, and when what is there may
 /// leave the computer, the meeting being public.
@@ -226,10 +232,9 @@ impl Meetings {
         }
     }
 
-    /// The user gave the `what` of `thing`: what a file says of it, imported here or elsewhere, does not count any more.
-    fn no_file_says(&mut self, what: &str, thing: &str) {
-        let said: BTreeSet<String> = self.sent.iter().flat_map(|file| file.words.clone()).collect();
-        self.leaves(what, thing, |word| !said.contains(word));
+    /// What the files say, imported on a computer or another: once a user changed it, that does not count any more.
+    fn files_say(&self) -> impl Iterator<Item = String> {
+        self.sent.iter().flat_map(|file| file.words.clone())
     }
 
     /// The `what` of `thing` is `text` as it is removed: its user does not need that any more.
@@ -412,6 +417,21 @@ impl Act<'_> {
         column(self.d, &format!("SELECT coalesce({what}, '') FROM {table} WHERE id={id}")).remove(0)
     }
 
+    /// Whether the meeting `id` is not confidential.
+    fn is_open(&self, id: &str) -> bool {
+        column(self.d, &format!("SELECT confidential FROM meetings WHERE id='{id}'")) == ["0"]
+    }
+
+    /// What the action or the decision `id` of `table` is called by: the word the summary, or whoever added it, gave it first.
+    fn thing(&self, table: &str, id: i64) -> String {
+        words_of(&self.cell(table, "summary_text, text", id)).next().unwrap()
+    }
+
+    /// A day of the coming month, for something to be done.
+    fn a_date(&mut self) -> String {
+        format!("2026-12-{:02}", 1 + self.dice.below(31))
+    }
+
     fn anything(&mut self, locks: bool) {
         let what = self.dice.below(if locks { ACTS + LOCKS } else { ACTS });
         match (what, self.finished()) {
@@ -443,7 +463,7 @@ impl Act<'_> {
             },
             (24 | 25, _) => self.imports(locks),
             (26.., Some(id)) => {
-                let on = column(self.d, &format!("SELECT confidential FROM meetings WHERE id='{id}'")) == ["0"];
+                let on = self.is_open(&id);
                 self.does(if on { "locks" } else { "unlocks" }, &id);
                 // Refused in a confidential project.
                 ignore(self.d.change_confidentiality(&id, on));
@@ -507,11 +527,23 @@ impl Act<'_> {
     /// The user gives the `what` of `thing`, in the meeting `id`: it is `text`, after they saw that it `was` something else.
     fn gives(&mut self, id: &str, what: &str, thing: &str, was: &str, text: &str) {
         if self.is_followed(id) {
-            self.kept.no_file_says(what, thing);
-            let was: BTreeSet<String> = words_of(was).collect();
-            self.kept.leaves(what, thing, |word| !was.contains(word));
+            let seen: BTreeSet<String> = words_of(was).chain(self.kept.files_say()).collect();
+            let still_given = self.given_to_someone_else(thing);
+            self.kept.leaves(what, thing, |word| !seen.contains(word) || still_given.contains(word));
         }
         self.kept.gave(what, thing, text);
+    }
+
+    /// The words of the action `thing` where a user gave it to someone else, or another date: an action is given whole, and
+    /// may stay as they had it.
+    fn given_to_someone_else(&self, thing: &str) -> BTreeSet<String> {
+        let of = |db: &Db, what: &str| {
+            column(db, &format!("SELECT {what} FROM actions WHERE coalesce(summary_text, text) || ' ' LIKE '{thing} %'"))
+        };
+        let by_hand = "iif(owner_edited, coalesce(owner, ''), '') || iif(due_edited_at IS NULL, '', due_edited_at || coalesce(due, ''))";
+        let whose = of(self.d, by_hand);
+        let elsewhere = self.others.iter().flat_map(|db| of(db, by_hand).into_iter().zip(of(db, "text")));
+        elsewhere.filter(|(by_hand, _)| !whose.contains(by_hand)).flat_map(|(_, text)| words_of(&text).collect::<Vec<_>>()).collect()
     }
 
     /// The user goes on listening, stops, or listens again to `other`, which was over.
@@ -650,17 +682,32 @@ impl Act<'_> {
             ignore(d.add_action(id, Some("Camille"), &word, None).unwrap());
             return self.kept.gave("wording", &word, &word);
         };
-        let first = self.cell("actions", "summary_text, text", a);
-        let word = self.word();
-        if self.dice.one_in(3) {
-            // A summary written again keeps it.
-            self.kept.gave("wording", &first, &self.cell("actions", "text", a));
-            self.does(format_args!("gives the action {first} to {word}"), id);
-            ignore(d.update_action(a, None, Some(Some(&word)), None).unwrap());
-        } else {
-            self.gives(id, "wording", &first, &self.cell("actions", "text", a), &word);
-            self.does(format_args!("{word} is the action {first}"), id);
-            ignore(d.update_action(a, Some(&word), None, None).unwrap());
+        let (first, was) = (self.thing("actions", a), self.cell("actions", "text", a));
+        match self.dice.below(5) {
+            0 => {
+                let word = self.word();
+                // A summary written again keeps it.
+                self.kept.gave("wording", &first, &was);
+                self.does(format_args!("gives the action {first} to {word}"), id);
+                ignore(d.update_action(a, None, Some(Some(&word)), None).unwrap());
+            }
+            1 => {
+                let date = self.a_date();
+                *self.made += 1;
+                self.kept.gave("wording", &first, &was);
+                self.does(format_args!("the action {first} is for {date}"), id);
+                if d.update_action(a, None, None, Some(Some(&date))).unwrap() {
+                    // Before any meeting: a summary may move it.
+                    let set = format!("2026-10-01T{:02}:{:02}:{:02}Z", *self.made / 3600, *self.made / 60 % 60, *self.made % 60);
+                    run(d, "UPDATE actions SET due_edited_at=?2 WHERE id=?1", &[&a, &set]);
+                }
+            }
+            _ => {
+                let word = self.word();
+                self.gives(id, "wording", &first, &was, &word);
+                self.does(format_args!("{word} is the action {first}"), id);
+                ignore(d.update_action(a, Some(&word), None, None).unwrap());
+            }
         }
     }
 
@@ -670,7 +717,7 @@ impl Act<'_> {
             let text = self.cell("removed_actions", "text", a);
             if count(d, &format!("removed_actions WHERE id={a} AND ({BY_HAND})")) == 1 {
                 // Another one goes with the next summary that does not say it.
-                self.kept.gave("wording", &self.cell("removed_actions", "summary_text, text", a), &text);
+                self.kept.gave("wording", &self.thing("removed_actions", a), &text);
             }
             self.does(format_args!("restores the action {text}"), id);
             return d.restore_action(a).unwrap();
@@ -678,7 +725,7 @@ impl Act<'_> {
         let Some(a) = self.dice.pick(&self.rows("actions", id)) else { return };
         let text = self.cell("actions", "text", a);
         if self.dice.one_in(3) {
-            let first = self.cell("actions", "summary_text, text", a);
+            let first = self.thing("actions", a);
             self.kept.removed("wording", &first, &text);
             if !self.is_followed(id) {
                 // It may come back from another computer, as it is there.
@@ -716,7 +763,7 @@ impl Act<'_> {
 
     fn on_a_decision(&mut self, id: &str) {
         let Some(decision) = self.dice.pick(&self.rows("decisions", id)) else { return };
-        let (first, word) = (self.cell("decisions", "summary_text, text", decision), self.word());
+        let (first, word) = (self.thing("decisions", decision), self.word());
         self.gives(id, "wording", &first, &self.cell("decisions", "text", decision), &word);
         self.does(format_args!("{word} is the decision {first}"), id);
         ignore(self.d.update_decision(decision, &word).unwrap());
@@ -728,29 +775,21 @@ impl Act<'_> {
             self.does(format_args!("{word} is the summary, by hand"), id);
             return self.wrote.push(word);
         }
-        // Some of what the last one said, and one thing more.
-        let mut again = |table: &str, text: &str, more: String| {
-            let mut all = column(d, &format!("SELECT {text} FROM {table} WHERE meeting_id='{id}' ORDER BY id"));
-            all.retain(|_| self.dice.one_in(2));
-            all.push(more);
-            all
-        };
         *self.made += 2;
         let [decision, action] = [*self.made - 1, *self.made].map(super::word);
-        let decisions = again("decisions", "coalesce(summary_text, text)", decision.clone());
-        let actions = "coalesce(summary_owner, owner, 'Camille') || ': ' || coalesce(summary_text, text)";
-        let actions = again("actions", actions, format!("Camille: {action}"));
-        let mut what = format!("{word} is the summary, {decisions:?} {actions:?}");
-        let [decisions, actions] = [&decisions, &actions].map(|all| all.iter().map(String::as_str).collect::<Vec<_>>());
-        summarize(d, id, &word, &decisions, &actions);
+        let decisions: Vec<String> = self.says_again("decisions", "'Camille'", id, &decision).into_iter().map(|one| one.text).collect();
+        let actions = self.says_again("actions", "coalesce(summary_owner, owner, 'Camille')", id, &action);
+        let (is_open, carried_on) = (self.is_open(id), self.carries_on(id));
+        let mut what = format!("{word} is the summary, {decisions:?} {actions:?} {carried_on:?}");
+        write_summary(d, id, &word, (&decisions, &actions), carried_on.as_slice());
         let earlier = numbers(d, &format!("SELECT id FROM decisions WHERE meeting_id <> '{id}' ORDER BY id"));
         if let Some(earlier) = self.dice.pick(&earlier).filter(|_| self.dice.one_in(3)) {
             what += &format!(", {} is replaced", self.cell("decisions", "text", earlier));
-            d.set_replaced_decisions(id, &[ReplacedDecision { id: earlier, by: decision }]).unwrap();
+            let by = decisions.last().unwrap().clone();
+            d.set_replaced_decisions(id, &[ReplacedDecision { id: earlier, by }]).unwrap();
         }
         // What the agent read in the notes, once it wrote the summary.
         let notes = numbers(d, &format!("SELECT id FROM memos WHERE deleted_at IS NULL AND NOT {MEMO_CONFIDENTIAL} ORDER BY id"));
-        let is_open = column(d, &format!("SELECT confidential FROM meetings WHERE id='{id}'")) == ["0"];
         if let Some(read) = self.dice.pick(&notes).filter(|_| self.dice.one_in(2) && is_open) {
             let quoted = text_of(d, read).1;
             what += &format!(", quoting {quoted}");
@@ -760,6 +799,34 @@ impl Act<'_> {
         }
         self.does(what, id);
         self.wrote.push(word);
+    }
+
+    /// Some of what the last summary said in `table`, not always as it did, and one thing more, the word `new`.
+    fn says_again(&mut self, table: &str, owner: &str, id: &str, new: &str) -> Vec<NewAction> {
+        let sql = format!("SELECT {owner} || ': ' || coalesce(summary_text, text) FROM {table} WHERE meeting_id='{id}' ORDER BY id");
+        let mut all = column(self.d, &sql);
+        all.retain(|_| self.dice.one_in(2));
+        all.push(format!("Camille: {new}{NEXT_TO_IT}{}", DAYS[0]));
+        let mut says = |one: &String| {
+            let (owner, text) = one.split_once(": ").unwrap();
+            let owner = if owner.starts_with("Camille") { self.dice.pick(&["Camille", "Camille Martin"]).unwrap() } else { owner };
+            let day = self.dice.pick(&DAYS).unwrap();
+            let text = text.split_once(NEXT_TO_IT).map_or_else(|| text.to_string(), |(word, _)| format!("{word}{NEXT_TO_IT}{day}"));
+            NewAction { owner: Some(owner.into()), text, due: self.dice.one_in(3).then(|| self.a_date()) }
+        };
+        all.iter().map(&mut says).collect()
+    }
+
+    /// An action of another meeting to which the summary of the meeting `id` gives another date: that of a confidential one
+    /// changes nothing of the others.
+    fn carries_on(&mut self, id: &str) -> Option<ContinuedAction> {
+        let open = format!(
+            "SELECT a.id FROM actions a JOIN meetings m ON m.id = a.meeting_id JOIN meetings this ON this.id = '{id}' \
+             WHERE m.id <> this.id AND this.confidential = 0 AND m.confidential = 0 AND m.deleted_at IS NULL AND m.status = 'done' \
+             AND a.status = 'open' ORDER BY a.id"
+        );
+        let action = self.dice.pick(&numbers(self.d, &open)).filter(|_| self.dice.one_in(3))?;
+        Some(ContinuedAction { id: action, text: self.cell("actions", "text", action), due: self.a_date() })
     }
 
     fn on_a_passage(&mut self, id: &str) {
