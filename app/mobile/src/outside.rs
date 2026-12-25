@@ -276,6 +276,21 @@ fn words(stage: Stage, title: String, line: String, lang: &str) -> Outside {
     }
 }
 
+/// Asks the page to record, as its own button does.
+#[cfg(any(mobile, test))]
+const START: &str = "start";
+
+/// What was touched outside the page: a notification, a widget. Never a recording: any app of an Android phone can send
+/// what a touch sends, and only the user starts one, here or on their watch.
+#[cfg(any(mobile, test))]
+fn touched(what: Opened) -> Option<Opened> {
+    if what.open == START {
+        tracing::warn!("a recording was asked for from outside the app: refused");
+        return None;
+    }
+    Some(what)
+}
+
 /// The scheme of the addresses the widgets of an iPhone open, `khairan://open?open=note&id=12`. The app declares it nowhere: only
 /// its own widgets can use it.
 #[cfg(any(target_os = "ios", test))]
@@ -325,7 +340,18 @@ pub(crate) mod phone {
     }
 
     /// The page shows it, now or as soon as it is there.
-    pub(crate) fn opens(app: &AppHandle, what: Opened) {
+    fn opens(app: &AppHandle, what: Opened) {
+        if let Some(what) = super::touched(what) {
+            tells(app, what);
+        }
+    }
+
+    /// The user touched « Démarrer » on their watch.
+    pub(crate) fn starts(app: &AppHandle, id: Option<String>) {
+        tells(app, Opened { open: super::START.into(), id });
+    }
+
+    fn tells(app: &AppHandle, what: Opened) {
         *app.state::<Touched>().0.lock().unwrap_or_else(PoisonError::into_inner) = Some(what);
         let _ = app.emit(OPENED, ());
     }
@@ -501,6 +527,14 @@ mod tests {
         assert_eq!(did(), ["told", "Hide"], "hidden once all is told");
         drop(tell);
         ends.await.unwrap();
+    }
+
+    /// Any app of an Android phone can send what a touch sends.
+    #[test]
+    fn nothing_from_outside_the_app_starts_a_recording() {
+        let asked = |open: &str| touched(Opened { open: open.into(), id: Some("event:a".into()) });
+        assert_eq!(asked("start"), None);
+        assert_eq!(asked("before"), Some(Opened { open: "before".into(), id: Some("event:a".into()) }));
     }
 
     #[test]

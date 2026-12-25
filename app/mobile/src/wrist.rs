@@ -308,7 +308,7 @@ pub(crate) mod phone {
     use khairan_core::events::CoreEvent;
     use khairan_core::i18n::tr;
     use khairan_core::wrist::{Inbox, OnWatch};
-    use khairan_phone::{FromWrist, Opened, PhoneExt, Watch};
+    use khairan_phone::{FromWrist, PhoneExt, Watch};
     use serde::Serialize;
     use serde_json::{Value, json};
     use std::path::{Path, PathBuf};
@@ -415,7 +415,7 @@ pub(crate) mod phone {
         /// asked to touch the phone.
         fn start(&self, key: Option<String>) -> bool {
             if crate::life::awake(&self.app) {
-                crate::outside::phone::opens(&self.app, Opened { open: "start".into(), id: key });
+                crate::outside::phone::starts(&self.app, key);
                 return true;
             }
             let lang = self.core.settings().lang().to_string();
