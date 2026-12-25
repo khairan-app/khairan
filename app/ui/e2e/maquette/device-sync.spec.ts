@@ -44,6 +44,12 @@ async function open(page: Page, scene = '') {
   await page.waitForFunction(() => '__stenoMock' in window);
   return parts(page);
 }
+/** « hier », at any hour: for the page, whose time zone is not the one of the test. */
+const yesterday = (page: Page) =>
+  page.evaluate(() => {
+    const d = new Date();
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 1, 12).toISOString();
+  });
 const said = (page: Page, text: string) => expect(page.getByText(text, { exact: true })).toBeVisible();
 
 test('nothing is on by default: the three ways, and what never leaves', async ({ page }) => {
@@ -284,8 +290,7 @@ test('a phone that is away is no fault, and taking a device away tells of the on
   const { main, direct, devices } = await open(page, 'linked');
   const note = direct.getByText('Un téléphone se synchronise quand Khairan y est ouvert.');
   await expect(note).toBeVisible();
-  const now = new Date();
-  const phone = { ...OFFICE, id: 'telephone', name: 'iPhone de Camille', type: 'phone', state: 'unreachable', last_at: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).toISOString() };
+  const phone = { ...OFFICE, id: 'telephone', name: 'iPhone de Camille', type: 'phone', state: 'unreachable', last_at: await yesterday(page) };
   await mock(page).set({ devices: [phone, OFFICE], space: { service: 'icloud', dir: '/home/demo/iCloud Drive', state: 'active', last_at: null, error: null } });
   await expect(devices).toHaveText([/iPhone de Camille\s*Dernière synchronisation : hier/, /Ordinateur du bureau\s*Jamais relié depuis son ajout/]);
   await devices.getByRole('button', { name: 'Retirer iPhone de Camille' }).click();
@@ -597,13 +602,12 @@ test('the page in English, in every state', async ({ page }) => {
   await direct.getByRole('switch').check();
   const link = direct.getByRole('button', { name: 'Link another device', exact: true });
   await expect(link).toBeVisible();
-  const now = new Date();
   const computer = { ...OFFICE, id: 'office', name: 'Office computer' };
   await mock(page).set({
     name: 'Studio computer',
     devices: [
       { ...computer, state: 'up_to_date', via: 'tailscale', version: 'older' },
-      { ...computer, id: 'home', name: 'Home computer', version: 'newer', state: 'unreachable', last_at: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).toISOString() },
+      { ...computer, id: 'home', name: 'Home computer', version: 'newer', state: 'unreachable', last_at: await yesterday(page) },
       { ...computer, id: 'old', name: 'Old computer' },
     ],
     space: { service: 'nextcloud', dir: '/home/demo/Nextcloud', state: 'missing', last_at: null, error: null },
