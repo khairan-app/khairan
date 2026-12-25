@@ -10,7 +10,7 @@
 //!
 //! Folder: `KHAIRAN_MODELS_DIR`, else `$KHAIRAN_HOME/models`, else `models` in Sténo's data folder
 //! (`~/.local/share/Steno/models` on Linux, `%LOCALAPPDATA%\Steno\models` on Windows).
-//! They are downloaded from [`RELEASE`], a release of ours (ahead of time by `make install`, with
+//! They are downloaded from `RELEASE`, a release of ours (ahead of time by `make install`, with
 //! `--prefetch-models`); no audio leaves the computer.
 
 use std::path::{Path, PathBuf};
