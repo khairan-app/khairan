@@ -335,7 +335,7 @@ fn a_summary_that_words_an_action_otherwise_elsewhere_changes_nothing_of_what_th
     let long = "Relire le devis du port avant la réunion";
     let first = |d: &Db, id: &str| summarize(d, id, "# Point", &["Attendre"], &[&format!("Camille: {long}")]);
     let otherwise = |d: &Db, id: &str| {
-        summarize(d, id, "# Encore", &["Attendre"], &["Camille Martin: Relire le devis du port avant la grande réunion"])
+        summarize(d, id, "# Encore", &["Attendre"], &["Camille Martin: Relire le devis du port avant la grande réunion"]);
     };
     let removed = |d: &Db, id: &str| column(d, &format!("SELECT text FROM removed_actions WHERE meeting_id='{id}'"));
     for by_hand_first in [true, false] {

@@ -34,7 +34,7 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("db/device_sync/meetings.rs", "write_context", "the same"),
     ("db/device_sync/meetings.rs", "write_origins", "the same; a recording of the trash is not another meeting's"),
     ("db/device_sync/notepad.rs", "holds_a_line_back", "the same"),
-    ("db/device_sync/notepad.rs", "read", "the same"),
+    ("db/device_sync/notepad.rs", "lines_of", "the same"),
     ("db/device_sync/notepad.rs", "relink", "the same"),
     ("db/device_sync/notepad.rs", "row_of", "the same"),
     ("db/device_sync/notes.rs", "write_tags", "{table} is memo_tags, or meeting_tags as the user's devices exchange the trash"),

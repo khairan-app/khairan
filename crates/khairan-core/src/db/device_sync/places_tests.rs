@@ -345,9 +345,9 @@ fn what_was_deleted_for_good_does_not_come_back_when_what_it_was_in_is_deleted_e
         ignore(a.delete_memo_folder(ateliers).unwrap());
         ignore(a.delete_meeting(&point).unwrap());
         if reads_first {
-            a.read(&b)
+            a.read(&b);
         } else {
-            b.read(&a)
+            b.read(&a);
         }
         for _ in 0..2 {
             sync(&a, &b);

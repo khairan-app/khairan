@@ -1011,7 +1011,7 @@ fn a_meeting_that_came_back_for_a_passage_stays_without_it() {
             let passage: i64 = d.with(|c| c.query_row("SELECT id FROM extracts WHERE meeting_id=?1", [id], |r| r.get(0))).unwrap();
             ignore(d.delete_extract(passage).unwrap());
         }),
-        ("a lock", |d, id| ignore(d.set_confidential(id, true).unwrap())),
+        ("a lock", |d, id| d.set_confidential(id, true).unwrap()),
     ];
     for (what, end) in ends {
         for on_the_first in [true, false] {
@@ -1112,8 +1112,9 @@ fn a_meeting_deleted_elsewhere_stays_in_the_trash_with_the_lines_that_never_left
             sync(&a, &b);
             sync(&a, &b);
             assert_eq!((count(&a, "meetings"), count(&b, "live_meetings"), count(&b, "notes")), (1, 1, 2), "{what}");
-            // What it had replaced stands again.
+            // What it had replaced stands again, and it is read under its new name, for this computer alone.
             assert_eq!(stands(), [true, true], "{what}");
+            assert_eq!(unnoticed(&b), Vec::<String>::new(), "{what} {in_the_trash}");
             let told = b.told();
             assert_eq!(told.iter().map(|done| done.meetings_gone.len()).sum::<usize>(), 0, "{what}");
             assert!(told.iter().any(|done| done.meetings.contains(&there)), "{what}");
@@ -1143,7 +1144,7 @@ fn what_links_to_a_meeting_that_stayed_here_alone_leads_to_it_once_it_is_back() 
     assert_eq!((count(&a, "meetings"), count(&b, "meetings"), a.all()), (0, 1, b.all()));
     ignore(b.update_memo(cites_there, &MemoChange { title: Some("Cite encore"), ..Default::default() }).unwrap());
     ignore(b.restore_meetings(std::slice::from_ref(&there)).unwrap());
-    ignore(b.rename_meeting(&there, "Suite").unwrap());
+    b.rename_meeting(&there, "Suite").unwrap();
     sync(&a, &b);
     let back = a.meeting_of(&b, &there);
     assert_ne!(back, id);

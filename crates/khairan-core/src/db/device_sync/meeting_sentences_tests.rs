@@ -73,6 +73,12 @@ fn delete(db: &Db, id: &str, seq: i64) {
     ignore(db.delete_segment(sentence(db, id, seq)).unwrap());
 }
 
+/// Where what is changed in the sentence number `seq` is told.
+fn change_of(db: &Db, id: &str, seq: i64) -> String {
+    let row = sentences_of(db).into_iter().map(|(_, r)| r).find(|r| r.id == sentence(db, id, seq));
+    format!("fixes/{}", row.unwrap().of)
+}
+
 #[test]
 fn corrections_of_two_computers_are_put_together() {
     let both = at_the_same_time(|d, id| correct(d, id, 1, "Bonjour à tous."), |d, id| correct(d, id, 2, "Hublot est livré."));
@@ -158,12 +164,13 @@ fn a_deleted_sentence_comes_back_only_for_what_was_typed_in_it_since() {
 #[test]
 fn a_deletion_received_is_said_as_it_was_given() {
     let (a, b, id, there) = shared();
+    let change = change_of(&a, &id, 2);
     delete(&a, &id, 2);
     capture(&a);
-    let given = value(&a, Kind::Meeting, &id, "fixes/2");
-    assert_eq!(given["cut"], json!(true));
+    let given = value(&a, Kind::Meeting, &id, &change);
+    assert_eq!(given, json!({"cut": true}));
     b.read(&a);
-    assert_eq!((transcript(&b, &there).len(), value(&b, Kind::Meeting, &there, "fixes/2")), (2, given));
+    assert_eq!((transcript(&b, &there).len(), value(&b, Kind::Meeting, &there, &change)), (2, given));
     assert!(unnoticed(&b).is_empty());
 }
 
@@ -353,7 +360,7 @@ fn a_correction_typed_before_the_meeting_moved_stays_on_a_sentence_that_takes_an
 }
 
 /// Both computers go on with the meeting at once. The one that hears of it first gives the sentence of the other another
-/// number; what is done to it meanwhile on the other, under the former one, is done to that sentence.
+/// number; what is done to it meanwhile on the other, under the former one, is done to that sentence and to no other.
 #[test]
 fn what_is_done_to_a_sentence_stays_when_it_takes_another_number_meanwhile() {
     let acts: [(&str, Act<'_>, Option<&str>); 4] = [
@@ -382,10 +389,29 @@ fn what_is_done_to_a_sentence_stays_when_it_takes_another_number_meanwhile() {
             let read = alike(&a, &id, &b);
             let mut texts: Vec<&str> = read.iter().skip(3).map(|s| s.split_once(' ').unwrap().1).collect();
             texts.sort_unstable();
-            let there = if other_is_corrected { "Un, là." } else { "Un là." };
-            let mut all: Vec<&str> = expected.into_iter().chain([there]).collect();
+            let mut all: Vec<&str> = expected.into_iter().chain([if other_is_corrected { "Un, là." } else { "Un là." }]).collect();
             all.sort_unstable();
-            eprintln!("{what} {other_is_corrected}: {} {texts:?} expected {all:?}", if texts == all { "ok" } else { "WRONG" });
+            assert_eq!(texts, all, "{what} {other_is_corrected}");
+            assert_eq!((a.waiting(), b.waiting()), (Vec::new(), Vec::new()), "{what} {other_is_corrected}");
+        }
+    }
+}
+
+/// What is said next has the number of a sentence deleted just before: it stays deleted all the same, whatever another
+/// computer does to the transcript meanwhile.
+#[test]
+fn a_sentence_whose_number_is_given_again_at_once_stays_deleted() {
+    let instead_of_the_last = |d: &Db, id: &str| {
+        delete(d, id, 3);
+        resume(d, id, &["On reprend."]);
+        run(d, "UPDATE segments SET t0=t0+60, t1=t1+60 WHERE text='On reprend.'", &[]);
+    };
+    let meanwhile: [Act<'_>; 2] = [&|d, id| understand(d, id, 1, "Bonjour, Camille !"), &|d, id| resume(d, id, &["Un là."])];
+    for (i, act) in meanwhile.into_iter().enumerate() {
+        for read in at_the_same_time(instead_of_the_last, act) {
+            let texts: Vec<&str> = read.iter().map(|s| s.split_once(' ').unwrap().1).collect();
+            assert!(!texts.contains(&"On livre mardi.") && texts.contains(&"On reprend."), "{i}: {texts:?}");
+            assert_eq!(texts.contains(&"Un là."), i == 1, "{texts:?}");
         }
     }
 }
@@ -398,10 +424,10 @@ fn what_is_said_here_keeps_a_meeting_another_computer_went_on_with_then_deleted(
         let (a, b, id, there) = shared();
         a.reopen_meeting(&id).unwrap();
         say(&a, &id, "Un ici.");
-        ignore(a.set_meeting_context(&id, "Contexte d'ici.", None).unwrap());
+        a.set_meeting_context(&id, "Contexte d'ici.", None).unwrap();
         resume(&b, &there, &["Un là."]);
         run(&b, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE seq=4", &[]);
-        ignore(b.set_meeting_context(&there, "Contexte de là.", None).unwrap());
+        b.set_meeting_context(&there, "Contexte de là.", None).unwrap();
         a.read(&b);
         later();
         ignore(b.trash_meeting(&there).unwrap());
@@ -789,18 +815,71 @@ fn a_file_imported_again_while_the_meeting_goes_on_elsewhere_loses_no_correction
 }
 
 #[test]
-fn a_file_imported_again_understands_a_sentence_otherwise_and_what_quotes_it_follows() {
-    let (a, b, id, there) = shared();
-    ignore(b.create_extract(&there, &[sentence(&b, &there, 2)], Some("Le hublot")).unwrap());
-    sync(&a, &b);
-    let row = sentence(&b, &there, 2);
-    // Nearly at the same time.
-    run(&a, "UPDATE segments SET text='Le hublot est prêt.', t0=t0+0.3, t1=t1+0.3 WHERE seq=2", &[]);
-    sync(&a, &b);
-    assert_eq!(alike(&a, &id, &b)[1], "2 Le hublot est prêt.");
-    assert_eq!(sentence(&b, &there, 2), row);
-    for (d, id) in [(&a, &id), (&b, &there)] {
-        assert_eq!(passages(d, id), ["Le hublot: Le hublot est prêt."]);
+fn a_file_imported_again_says_a_sentence_otherwise_and_what_quotes_it_follows() {
+    for has_times in [true, false] {
+        let (a, b, id, there) = if has_times { shared() } else { shared_without_times() };
+        ignore(b.create_extract(&there, &[sentence(&b, &there, 2)], Some("La deuxième")).unwrap());
+        sync(&a, &b);
+        let row = sentence(&b, &there, 2);
+        run(&a, "UPDATE segments SET text='Une autre.', t0=t0+0.3, t1=t1+0.3 WHERE seq=2", &[]);
+        sync(&a, &b);
+        assert_eq!(alike(&a, &id, &b)[1], "2 Une autre.", "{has_times}");
+        // Another moment is another sentence; without one, it is what the file says there now.
+        assert_eq!(sentence(&b, &there, 2) == row, !has_times);
+        for (d, id) in [(&a, &id), (&b, &there)] {
+            assert_eq!(passages(d, id), ["La deuxième: Une autre."], "{has_times}");
+        }
+    }
+}
+
+/// The sentences of a text without times are named after their numbers: a correction typed elsewhere stays when the file
+/// that is imported again gives them others.
+#[test]
+fn a_text_without_times_imported_again_loses_no_correction_typed_elsewhere() {
+    for reversed in [false, true] {
+        let (a, b, id, there) = shared_without_times();
+        apart([(&a, &id, &one_more_at_the_start), (&b, &there, &|db, id| correct(db, id, 2, "Peut-être bien."))], reversed);
+        sync(&a, &b);
+        sync(&a, &b);
+        let read = alike(&a, &id, &b);
+        let mut texts: Vec<&str> = read.iter().map(|s| s.split_once(' ').unwrap().1).collect();
+        texts.sort_unstable();
+        assert_eq!(texts, ["Non.", "On se retrouve.", "Oui.", "Peut-être bien."], "{reversed}");
+    }
+}
+
+/// As a file of subtitles may have them: two people who speak at once.
+#[test]
+fn of_two_sentences_said_at_the_same_moment_neither_takes_what_was_changed_in_the_other() {
+    // Nothing but its number tells the second from the first when they end at once too.
+    let said_at_once = |end: &str| {
+        let (a, b) = pair();
+        let id = meeting(&a, "Point", &SAID);
+        run(&a, &format!("UPDATE segments SET ts='2026-12-01T09:30:10+01:00', t0=10, t1={end} WHERE seq > 1"), &[]);
+        sync(&a, &b);
+        let there = b.meeting_of(&a, &id);
+        (a, b, id, there)
+    };
+    for end in ["11 + seq", "14"] {
+        let (a, b, id, there) = said_at_once(end);
+        correct(&a, &id, 2, "Hublot est livré.");
+        sync(&a, &b);
+        assert_eq!(alike(&a, &id, &b), ["1 Bonjour Camille.", "2 Hublot est livré.", "3 On livre mardi."], "{end}");
+        correct(&b, &there, 3, "On livre jeudi.");
+        correct(&a, &id, 1, "Bonsoir.");
+        sync(&a, &b);
+        // What is changed in the second is not told then, and stays where it was typed.
+        let elsewhere = if end == "14" { "3 On livre mardi." } else { "3 On livre jeudi." };
+        assert_eq!(transcript(&a, &id), ["1 Bonsoir.", "2 Hublot est livré.", elsewhere]);
+        assert_eq!(transcript(&b, &there), ["1 Bonsoir.", "2 Hublot est livré.", "3 On livre jeudi."]);
+        for seq in [2, 3] {
+            let (a, b, id, there) = said_at_once(end);
+            delete(&a, &id, seq);
+            correct(&b, &there, 1, "Bonsoir.");
+            sync(&a, &b);
+            let left = if seq == 2 { "3 On livre mardi." } else { "2 Hublot est prêt." };
+            assert_eq!(alike(&a, &id, &b), ["1 Bonsoir.", left], "{end}");
+        }
     }
 }
 
@@ -933,14 +1012,15 @@ fn a_transcript_without_times_is_put_together_all_the_same() {
     run(&a, "UPDATE segments SET t0=NULL, t1=NULL, ts='2026-12-01T09:30:00+01:00'", &[]);
     sync(&a, &b);
     let there = b.meeting_of(&a, &id);
+    let [first, last] = [1, 3].map(|seq| change_of(&b, &there, seq));
     correct(&a, &id, 2, "Oui, oui.");
     capture(&a);
     later();
     delete(&b, &there, 1);
     sync(&a, &b);
     assert_eq!(alike(&a, &id, &b), ["2 Oui, oui.", "3 Non."]);
-    assert_eq!(value(&b, Kind::Meeting, &there, "fixes/1")["cut"], json!(true));
-    assert_eq!(value(&b, Kind::Meeting, &there, "fixes/3"), Value::Null);
+    assert_eq!(value(&b, Kind::Meeting, &there, &first), json!({"cut": true}));
+    assert_eq!(value(&b, Kind::Meeting, &there, &last), Value::Null);
 }
 
 /// Two devices that have the same meeting, whose sentences say nothing of when they were said.

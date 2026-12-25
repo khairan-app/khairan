@@ -21,12 +21,20 @@ pub(super) const SPEAKERS: &str = "speakers/";
 #[derive(Debug, Clone)]
 pub(super) struct Row {
     pub id: i64,
+    /// What names its sentence.
+    pub of: Print,
     /// With the text it was transcribed with.
     pub sentence: Sentence,
     /// The text the user gave it instead.
     pub corrected: Option<String>,
     /// An aside or an echo: nothing of it is told.
     pub hidden: bool,
+}
+
+impl Row {
+    pub(super) fn quoted(&self) -> Quoted {
+        Quoted { seq: self.sentence.seq, of: self.of }
+    }
 }
 
 /// A place in the recording, in whole milliseconds.
@@ -60,17 +68,19 @@ pub(super) fn rows(t: &Connection, id: &str) -> rusqlite::Result<Vec<Row>> {
     )?
     .query_map([id], |r| {
         let said = instant(&r.get::<_, String>(2)?);
+        let sentence = Sentence {
+            seq: r.get(1)?,
+            ts: said.as_str().or(started.as_str()).unwrap_or_default().to_string(),
+            start: milliseconds(r.get(3)?),
+            end: milliseconds(r.get(4)?),
+            channel: word(r.get(5)?, MAX_WORD_CHARS),
+            speaker: word(r.get(6)?, MAX_NAME),
+            text: cut(r.get(7)?, MAX_SEGMENT_TEXT),
+        };
         Ok(Row {
             id: r.get(0)?,
-            sentence: Sentence {
-                seq: r.get(1)?,
-                ts: said.as_str().or(started.as_str()).unwrap_or_default().to_string(),
-                start: milliseconds(r.get(3)?),
-                end: milliseconds(r.get(4)?),
-                channel: word(r.get(5)?, MAX_WORD_CHARS),
-                speaker: word(r.get(6)?, MAX_NAME),
-                text: cut(r.get(7)?, MAX_SEGMENT_TEXT),
-            },
+            of: sentence.print(),
+            sentence,
             corrected: r.get::<_, Option<String>>(8)?.map(|text| cut(text, MAX_SEGMENT_TEXT)),
             hidden: r.get(9)?,
         })
@@ -97,30 +107,42 @@ pub(crate) fn about_to_purge(t: &Connection, filter: &str, params: impl rusqlite
     counters.save(t)
 }
 
-/// What the user changed in the sentences, by number, with the sentence it was made on.
-type Changes = BTreeMap<i64, (Fix, Print)>;
+/// What the user changed in the sentences, by what names them.
+type Changes = BTreeMap<Print, Fix>;
 
 /// What the user changed in the sentences `rows`, and what became of those that were exchanged and are no
 /// longer to be seen. Nothing is said of the others: that there is a private one is private.
 fn changes(rows: &[Row], known: &Known) -> Changes {
     let mut all = Changes::new();
-    let (mut shown, mut hidden) = (HashSet::new(), HashSet::new());
+    let (mut shown, mut hidden, mut numbers) = (HashSet::new(), HashSet::new(), HashSet::new());
     for r in rows {
         if r.hidden {
-            hidden.insert(r.sentence.print());
+            hidden.insert(r.of);
             continue;
         }
-        shown.insert(r.sentence.seq);
-        if let Some(text) = &r.corrected {
-            all.insert(r.sentence.seq, (Fix::Text(text.clone()), r.sentence.print()));
+        numbers.extend(r.sentence.number());
+        // Of two said at the same moment, the first.
+        if shown.insert(r.of)
+            && let Some(text) = &r.corrected
+        {
+            all.insert(r.of, Fix::Text(text.clone()));
         }
     }
-    for (seq, of) in known.state.m.iter().filter(|(seq, _)| !shown.contains(seq)) {
-        // As another device says it, when one does.
-        let says = known.state.f.get(&format!("{FIXES}{seq}")).map(|f| &f.h);
-        let is = |fix: &Fix| says == Some(&Digest::of(&fix.to_value(of)));
-        let is_cut = !is(&Fix::Gone) && (is(&Fix::Cut) || !hidden.contains(&of));
-        all.insert(seq, (if is_cut { Fix::Cut } else { Fix::Gone }, of));
+    // As a device says it, when one does, whether the sentence was ever here or not.
+    let said = [Fix::Gone, Fix::Cut].map(|fix| (Digest::of(&fix.to_value()), fix));
+    for (of, f) in known.state.members(FIXES).filter(|(_, f)| !f.x) {
+        let fix = said.iter().find(|(h, _)| *h == f.h).map(|(_, fix)| fix.clone());
+        if let Some((of, fix)) = Print::parse(of).filter(|of| !shown.contains(of)).zip(fix) {
+            all.insert(of, fix);
+        }
+    }
+    for (of, number) in known.state.m.iter().filter(|(of, _)| !shown.contains(of)) {
+        if hidden.contains(&of) {
+            all.entry(of).or_insert(Fix::Gone);
+        } else if number.is_none_or(|number| !numbers.contains(&number)) {
+            // Where another one has the number that named it, a file imported again only says it otherwise.
+            all.entry(of).or_insert(Fix::Cut);
+        }
     }
     all
 }
@@ -129,19 +151,19 @@ fn changes(rows: &[Row], known: &Known) -> Changes {
 /// their rows.
 pub(super) fn read(t: &Connection, id: &str, known: &Known, s: &mut Snapshot) -> rusqlite::Result<HashMap<i64, Quoted>> {
     let rows = rows(t, id)?;
-    for (seq, (fix, of)) in changes(&rows, known) {
-        s.set(format!("{FIXES}{seq}"), fix.to_value(of));
+    for (of, fix) in changes(&rows, known) {
+        s.set(format!("{FIXES}{of}"), fix.to_value());
     }
     let shown: Vec<Row> = rows.into_iter().filter(|r| !r.hidden).collect();
-    let quoted: HashMap<i64, Quoted> = shown.iter().map(|r| (r.id, r.sentence.quoted())).collect();
     // What is written under a lock is not exchanged.
     if !s.locked {
         let mut told = known.state.m.clone();
-        for Quoted { seq, of } in quoted.values() {
-            told.insert(*seq, *of);
+        for r in &shown {
+            told.insert(r.of, r.sentence.number());
         }
         s.told = Some(told);
     }
+    let quoted = shown.iter().map(|r| (r.id, r.quoted())).collect();
     s.set(TRANSCRIPT, to_value(&shown.into_iter().map(|r| r.sentence).collect::<Vec<_>>()));
 
     let names = t
@@ -158,7 +180,7 @@ pub(super) fn read(t: &Connection, id: &str, known: &Known, s: &mut Snapshot) ->
 
 /// The ids of the sentences of the meeting `id` that are to be seen, by what names them.
 pub(super) fn seen(t: &Connection, id: &str) -> rusqlite::Result<HashMap<Quoted, i64>> {
-    Ok(rows(t, id)?.into_iter().filter(|r| !r.hidden).map(|r| (r.sentence.quoted(), r.id)).collect())
+    Ok(rows(t, id)?.into_iter().filter(|r| !r.hidden).map(|r| (r.quoted(), r.id)).collect())
 }
 
 /// Gives the speakers of the meeting `id` the names of `values`.
@@ -177,28 +199,11 @@ pub(super) fn write_speakers(t: &Connection, id: &str, values: &Values) -> rusql
     Ok(())
 }
 
-/// Where a sentence received goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Place {
-    /// The row that holds it, whatever its number was: a hidden one stays so.
-    Own(usize),
-    /// The row that had its number, for another sentence: what named that one by its number names this one.
-    Numbered(usize),
-    New,
-}
-
-impl Place {
-    fn row(self) -> Option<usize> {
-        match self {
-            Place::Own(i) | Place::Numbered(i) => Some(i),
-            Place::New => None,
-        }
-    }
-}
-
-/// Where each sentence of `all` goes among `rows`; `withdrawn`: those that go.
-fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool) -> Vec<Place> {
-    let mut places = vec![Place::New; all.len()];
+/// The row each sentence of `all` goes to among `rows`, if any; `withdrawn`: those that go. It is the row that holds it,
+/// whatever its number was; or else, for one that is named after its number, the row of what was said otherwise there:
+/// what quotes that row goes on quoting it.
+fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool) -> Vec<Option<usize>> {
+    let mut places = vec![None; all.len()];
     let mut free = vec![true; rows.len()];
     // The sentences that are to be seen first.
     let (shown, hidden): (Vec<usize>, Vec<usize>) = (0..rows.len()).partition(|&i| !rows[i].hidden);
@@ -210,7 +215,7 @@ fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool)
     for (s, place) in all.iter().zip(&mut places) {
         let mut same = numbered.get(&s.seq).into_iter().flatten().filter(|&&i| free[i]);
         if let Some(&i) = same.find(|&&i| rows[i].sentence.identity() == s.identity()) {
-            (free[i], *place) = (false, Place::Own(i));
+            (free[i], *place) = (false, Some(i));
         }
     }
     // Under another number.
@@ -218,41 +223,18 @@ fn places(all: &[Sentence], rows: &[Row], withdrawn: impl Fn(&Sentence) -> bool)
     for &i in hidden.iter().rev().chain(shown.iter().rev()).filter(|&&i| free[i]) {
         alike.entry(rows[i].sentence.identity()).or_default().push(i);
     }
-    for (s, place) in all.iter().zip(&mut places).filter(|(_, place)| **place == Place::New) {
+    for (s, place) in all.iter().zip(&mut places).filter(|(_, place)| place.is_none()) {
         if let Some(i) = alike.get_mut(&s.identity()).and_then(Vec::pop) {
-            (free[i], *place) = (false, Place::Own(i));
+            (free[i], *place) = (false, Some(i));
         }
     }
-    for (s, place) in all.iter().zip(&mut places).filter(|(_, place)| **place == Place::New) {
+    for (s, place) in all.iter().zip(&mut places).filter(|(s, place)| place.is_none() && s.number().is_some()) {
         let mut same = numbered.get(&s.seq).into_iter().flatten().filter(|&&i| free[i] && !rows[i].hidden);
-        if let Some(&i) = same.find(|&&i| !withdrawn(&rows[i].sentence) && !s.is_of_another_time(&rows[i].sentence)) {
-            (free[i], *place) = (false, Place::Numbered(i));
+        if let Some(&i) = same.find(|&&i| rows[i].sentence.number().is_some() && !withdrawn(&rows[i].sentence)) {
+            (free[i], *place) = (false, Some(i));
         }
     }
     places
-}
-
-/// A sentence that is to be seen, once the transcript is written.
-struct Shown {
-    id: i64,
-    of: Print,
-    /// Its text as it was transcribed, and the one the user gave it.
-    said: String,
-    corrected: Option<String>,
-}
-
-impl Shown {
-    /// Its text is `text` from now on, the one it was transcribed with when there is none.
-    fn correct(&self, t: &Connection, text: Option<&str>) -> rusqlite::Result<()> {
-        if text != self.corrected.as_deref() {
-            t.prepare_cached("UPDATE segments SET text=?2, original_text=?3 WHERE id=?1")?.execute(params![
-                self.id,
-                text.unwrap_or(&self.said),
-                text.map(|_| &self.said)
-            ])?;
-        }
-        Ok(())
-    }
 }
 
 /// Writes the transcript of the meeting `id` and what was changed in it, as `values` say. `others`: the
@@ -281,102 +263,110 @@ pub(super) fn write(t: &Connection, known: &mut Known, id: &str, values: &mut Va
     let before = t.total_changes();
     let rows = rows(t, id)?;
     let mut changes = changes(&rows, known);
-    for (key, value) in values.members(FIXES) {
-        let Ok(seq) = key.parse() else { continue };
+    for (of, value) in values.members(FIXES) {
+        let Some(of) = Print::parse(of) else { continue };
         match Fix::from_value(value) {
-            Some(change) => {
-                changes.insert(seq, change);
+            Some(fix) => {
+                changes.insert(of, fix);
             }
             // A correction was taken back. What was hidden or deleted here was not.
-            None if changes.get(&seq).is_some_and(|(fix, _)| !fix.withdraws()) => {
-                changes.remove(&seq);
+            None if changes.get(&of).is_some_and(|fix| !fix.withdraws()) => {
+                changes.remove(&of);
             }
             None => {}
         }
     }
-    let change_of = |s: &Sentence| changes.get(&s.seq).filter(|(_, of)| *of == s.print()).map(|(fix, _)| fix);
-    let withdrawn = |s: &Sentence| change_of(s).is_some_and(Fix::withdraws);
-    // The correction of what a row holds, as it was last given: another one, or that it was taken back, may have just
-    // been received.
-    let corrected = |r: &Row| match changes.get(&r.sentence.seq) {
-        Some((Fix::Text(text), of)) if *of == r.sentence.print() => Some(text.clone()),
-        Some(_) => r.corrected.clone(),
-        None => None,
-    };
+    let withdrawn = |s: &Sentence| changes.get(&s.print()).is_some_and(Fix::withdraws);
     let left = |all: &[Sentence]| -> Vec<Sentence> { all.iter().filter(|s| !withdrawn(s)).cloned().collect() };
 
     let received = values.get(TRANSCRIPT).map(from_value);
-    let shown = |wanted: &dyn Fn(&Sentence) -> bool| -> Vec<Sentence> {
-        rows.iter().filter(|r| !r.hidden && wanted(&r.sentence)).map(|r| r.sentence.clone()).collect()
+    let shown = |wanted: &dyn Fn(Option<&Fix>) -> bool| -> Vec<Sentence> {
+        rows.iter().filter(|r| !r.hidden && wanted(changes.get(&r.of))).map(|r| r.sentence.clone()).collect()
     };
-    let mut all = received.as_ref().map_or_else(|| shown(&|s| !withdrawn(s)), |received| left(received));
+    let mut all = received.as_ref().map_or_else(|| shown(&|fix| !fix.is_some_and(Fix::withdraws)), |received| left(received));
     for other in others {
         all = union(all, left(&other.sentences));
     }
     if received.is_some() {
-        all = union(all, shown(&|s| matches!(change_of(s), Some(Fix::Text(_)))));
+        all = union(all, shown(&|fix| matches!(fix, Some(Fix::Text(_)))));
     }
-    all.retain(|s| !withdrawn(s));
 
     let places = places(&all, &rows, withdrawn);
 
     // What goes, first: its number may be another's now.
-    let used: HashSet<usize> = places.iter().filter_map(|place| place.row()).collect();
+    let used: HashSet<usize> = places.iter().copied().flatten().collect();
     for (_, r) in rows.iter().enumerate().filter(|(i, r)| !r.hidden && !used.contains(i)) {
-        if change_of(&r.sentence) == Some(&Fix::Gone) {
+        if changes.get(&r.of) == Some(&Fix::Gone) {
             t.prepare_cached("UPDATE segments SET private=1 WHERE id=?1")?.execute([r.id])?;
         } else {
             t.prepare_cached("DELETE FROM segments WHERE id=?1")?.execute([r.id])?;
         }
     }
-    let hidden: HashSet<Print> = rows.iter().filter(|r| r.hidden).map(|r| r.sentence.print()).collect();
-    let mut shown: HashMap<i64, Shown> = HashMap::with_capacity(all.len());
-    for (s, place) in all.into_iter().zip(places) {
+    let mut shown = HashSet::with_capacity(all.len());
+    for (s, row) in all.iter().zip(places).map(|(s, place)| (s, place.map(|i| &rows[i]))) {
         let of = s.print();
-        let (row, corrected) = match place {
-            Place::Own(i) if rows[i].hidden => {
-                // The others see it, perhaps understood otherwise: they are to hear of it. Its words stay here.
-                let r = &rows[i];
-                rewrite(t, r, &s, Some(r.corrected.as_ref().unwrap_or(&r.sentence.text)))?;
-                known.state.m.insert(s.seq, of);
-                continue;
+        if let Some(r) = row.filter(|r| r.hidden) {
+            // The others see it, perhaps understood otherwise: they are to hear of it. Its words stay here.
+            rewrite(t, r, s, Some(r.corrected.as_ref().unwrap_or(&r.sentence.text)))?;
+            known.state.m.insert(of, s.number());
+            continue;
+        }
+        let same = row.filter(|r| r.sentence.identity() == s.identity());
+        let corrected = if shown.insert(of) {
+            // Named after its number, it had another name.
+            match changes.get(&of).or_else(|| changes.get(&same?.of)) {
+                Some(Fix::Text(text)) => Some(text.as_str()),
+                _ => None,
             }
-            Place::Own(i) => {
-                let r = &rows[i];
-                let former = format!("{FIXES}{}", r.sentence.seq);
-                if let Some(text) = r.corrected.as_ref().filter(|_| r.sentence.seq != s.seq && !values.has(&former)) {
-                    // Its correction is told under its new number, and stays under the former one: the sentence
-                    // may have that one again.
-                    values.insert(former, Fix::Text(text.clone()).to_value(r.sentence.print()));
-                }
-                (r.id, rewrite(t, r, &s, corrected(r).as_deref())?)
-            }
-            Place::Numbered(i) => (rows[i].id, rewrite(t, &rows[i], &s, None)?),
-            Place::New => (add(t, id, &s)?, None),
+        } else {
+            same.and_then(|r| r.corrected.as_deref())
         };
-        shown.insert(s.seq, Shown { id: row, of, said: s.text, corrected });
+        match row {
+            Some(r) => rewrite(t, r, s, corrected)?,
+            None => add(t, id, s, corrected)?,
+        }
     }
 
-    write_changes(t, known, values, &shown, &hidden)?;
-    // What is there now is given again when it is not what was received.
+    // What is there now is given again when it is not what was received; a correction waits for its sentence.
     values.keep_ours(known, TRANSCRIPT);
+    let hidden: HashMap<Print, Option<i64>> = rows.iter().filter(|r| r.hidden).map(|r| (r.of, r.sentence.number())).collect();
+    for path in values.paths(|path| path.starts_with(FIXES)) {
+        let Some(of) = path.strip_prefix(FIXES).and_then(Print::parse) else { continue };
+        if let Some(&number) = hidden.get(&of) {
+            // The others know it, and are to hear that it is hidden here.
+            known.state.m.insert(of, number);
+        } else if !shown.contains(&of) && matches!(values.get(&path).and_then(Fix::from_value), Some(Fix::Text(_))) {
+            continue;
+        }
+        values.keep_ours(known, &path);
+    }
     Ok(t.total_changes() != before)
 }
 
-/// Adds the sentence `s` to the meeting `id`: its row.
-fn add(t: &Connection, id: &str, s: &Sentence) -> rusqlite::Result<i64> {
+/// Adds the sentence `s` to the meeting `id`, `corrected` being the text the user gave it.
+fn add(t: &Connection, id: &str, s: &Sentence, corrected: Option<&str>) -> rusqlite::Result<()> {
+    let corrected = corrected.filter(|text| *text != s.text);
     t.prepare_cached(
-        "INSERT INTO segments (meeting_id, seq, ts, t0, t1, channel, speaker, text) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        "INSERT INTO segments (meeting_id, seq, ts, t0, t1, channel, speaker, text, original_text) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?
-    .execute(params![id, s.seq, local_text(&s.ts), seconds(s.start), seconds(s.end), s.channel, s.speaker, s.text])?;
-    Ok(t.last_insert_rowid())
+    .execute(params![
+        id,
+        s.seq,
+        local_text(&s.ts),
+        seconds(s.start),
+        seconds(s.end),
+        s.channel,
+        s.speaker,
+        corrected.unwrap_or(&s.text),
+        corrected.map(|_| &s.text)
+    ])?;
+    Ok(())
 }
 
-/// Writes the sentence `s` to the row `r`, `corrected` being the text the user gave it, if it is still that
-/// one. The correction it has then: what the user typed over a sentence stays when it is understood
-/// otherwise.
-fn rewrite(t: &Connection, r: &Row, s: &Sentence, corrected: Option<&str>) -> rusqlite::Result<Option<String>> {
+/// Writes the sentence `s` to the row `r`, `corrected` being the text the user gave it: that stays when the sentence is
+/// understood otherwise.
+fn rewrite(t: &Connection, r: &Row, s: &Sentence, corrected: Option<&str>) -> rusqlite::Result<()> {
     let was = &r.sentence;
     let moved = (was.seq, was.start, was.end) != (s.seq, s.start, s.end);
     if moved || (&was.ts, &was.channel, &was.speaker) != (&s.ts, &s.channel, &s.speaker) {
@@ -403,36 +393,6 @@ fn rewrite(t: &Connection, r: &Row, s: &Sentence, corrected: Option<&str>) -> ru
             corrected.unwrap_or(&s.text),
             corrected.map(|_| &s.text)
         ])?;
-    }
-    Ok(corrected.map(String::from))
-}
-
-/// Writes what `values` say was changed in the sentences `shown`, by number.
-fn write_changes(
-    t: &Connection,
-    known: &mut Known,
-    values: &mut Values,
-    shown: &HashMap<i64, Shown>,
-    hidden: &HashSet<Print>,
-) -> rusqlite::Result<()> {
-    for path in values.paths(|path| path.starts_with(FIXES)) {
-        let Some(seq) = path.strip_prefix(FIXES).and_then(|seq| seq.parse().ok()) else { continue };
-        let change = values.get(&path).and_then(Fix::from_value);
-        match (change, shown.get(&seq)) {
-            (None, Some(s)) => s.correct(t, None)?,
-            (Some((Fix::Text(text), of)), Some(s)) if of == s.of => s.correct(t, Some(&text))?,
-            // Made on another sentence. What is said of the one that is there goes on being said.
-            (Some(_), Some(s)) if s.corrected.is_some() => values.keep_ours(known, &path),
-            (Some(_), Some(_)) => {}
-            (Some((fix, of)), None) if fix.withdraws() => known.state.m.insert(seq, of),
-            // Hidden here: it is said again.
-            (Some((_, of)), None) if hidden.contains(&of) => {
-                known.state.m.insert(seq, of);
-                values.keep_ours(known, &path);
-            }
-            (Some(_), None) => {}
-            (None, None) => values.keep_ours(known, &path),
-        }
     }
     Ok(())
 }

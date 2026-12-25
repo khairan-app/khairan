@@ -854,6 +854,11 @@ impl ObjectState {
         done
     }
 
+    /// What is known of the values whose path starts with `prefix`, by what follows it.
+    pub(crate) fn members<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = (&'a str, &'a Field)> {
+        self.f.range(prefix.to_string()..).map_while(move |(path, f)| path.strip_prefix(prefix).map(|key| (key, f)))
+    }
+
     /// Whether there is a value at `path`.
     fn holds(&self, path: &str) -> bool {
         self.f.get(path).is_some_and(|f| !f.h.is_none())

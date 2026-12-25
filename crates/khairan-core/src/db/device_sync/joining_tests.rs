@@ -250,7 +250,7 @@ fn a_context_written_from_the_one_a_computer_brought_hides_no_other() {
     let b = with_a_project(2, "Cygne", "Du deuxième");
     sync(&a, &b);
     assert_eq!(column(&a, "SELECT context FROM projects"), ["Du deuxième"]);
-    ignore(a.update_project(p, "Cygne", Some("Du deuxième, revu"), None, None).unwrap());
+    a.update_project(p, "Cygne", Some("Du deuxième, revu"), None, None).unwrap();
     let c = with_a_project(3, "Cygne", "Du troisième");
     sync(&a, &c);
     sync(&a, &b);
@@ -423,7 +423,9 @@ fn what_is_said_during_the_link_keeps_a_meeting_the_other_copy_deletes() {
     }
     let back = b.meeting_of(&a, &id);
     for (d, id) in [(&a, &id), (&b, &back)] {
-        eprintln!("{:?} {:?}", transcript(d, id), d.meeting_context(id).unwrap());
+        // What was said there went with it.
+        assert_eq!(transcript(d, id), ["1 Bonjour.", "2 Un ici."]);
+        assert_eq!(d.meeting_context(id).unwrap().text, "Contexte d'ici.");
     }
     assert_eq!(a.all(), b.all());
 }

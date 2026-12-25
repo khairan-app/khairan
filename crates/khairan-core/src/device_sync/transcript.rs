@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 
-/// What tells a sentence from another that took its number ([`Sentence::print`]): the first digits of a SHA-256.
+/// What names a sentence, whatever its number ([`Sentence::print`]): the first digits of a SHA-256.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Print(u32);
 
@@ -72,32 +72,30 @@ pub(crate) struct Sentence {
 }
 
 impl Sentence {
-    /// The digits that name it: of when it was said, and of which side of the call, as [`Sentence::identity`]. Without its
-    /// place in the recording, of what was transcribed.
+    /// The digits that name it: of when it was said, and of which side of the call, as [`Sentence::identity`]. One that has
+    /// no moment of its own is named after its number and what was transcribed.
     pub(crate) fn print(&self) -> Print {
-        match self.start {
-            Some(start) => Print::of(&format!("{}\n{start}\n{}", self.ts, self.channel)),
-            None => Print::of(&self.text),
+        match self.moment() {
+            Some((start, end)) => Print::of(&format!("{}\n{start}\n{end}\n{}", self.ts, self.channel)),
+            None => Print::of(&format!("{}\n{}", self.seq, self.text)),
         }
     }
 
-    pub(crate) fn quoted(&self) -> Quoted {
-        Quoted { seq: self.seq, of: self.print() }
+    /// Where it starts and ends in the recording, when that is a moment of its own: in a text that was imported, several
+    /// sentences may be at one, that lasts nothing.
+    fn moment(&self) -> Option<(i64, i64)> {
+        self.start.zip(self.end).filter(|(start, end)| end > start)
+    }
+
+    /// Its number, when that is what names it, having no moment of its own.
+    pub(crate) fn number(&self) -> Option<i64> {
+        self.moment().is_none().then_some(self.seq)
     }
 
     /// What tells it from the others whatever its number: when it was said, and by which side of the call. One device may
-    /// understand it otherwise. Without its place in the recording, only its text tells.
-    pub(crate) fn identity(&self) -> (&str, Option<i64>, &str, Option<&str>) {
-        (&self.ts, self.start, &self.channel, self.start.is_none().then_some(self.text.as_str()))
-    }
-
-    /// Whether `other`, which has the same number, was given it once this one was deleted: the meeting
-    /// was listened to again. Said at nearly the same time, or without one, it is what a file imported
-    /// again has in its place.
-    pub(crate) fn is_of_another_time(&self, other: &Sentence) -> bool {
-        const NEARLY: u64 = 5;
-        let said = |s: &Sentence| s.start.and(s.ts.parse::<jiff::Timestamp>().ok()).map(jiff::Timestamp::as_second);
-        said(self).zip(said(other)).is_some_and(|(a, b)| a.abs_diff(b) > NEARLY)
+    /// understand it otherwise. Without a moment of its own, only its text tells.
+    pub(crate) fn identity(&self) -> (&str, Option<i64>, Option<i64>, &str, Option<&str>) {
+        (&self.ts, self.start, self.end, &self.channel, self.number().map(|_| self.text.as_str()))
     }
 }
 
@@ -127,27 +125,22 @@ pub(crate) enum Fix {
 }
 
 impl Fix {
-    /// Its value, for the sentence that `of` names.
-    pub(crate) fn to_value(&self, of: Print) -> Value {
-        let of = of.to_string();
+    pub(crate) fn to_value(&self) -> Value {
         match self {
-            Fix::Text(text) => json!({"text": text, "of": of}),
-            Fix::Gone => json!({"gone": true, "of": of}),
-            Fix::Cut => json!({"cut": true, "of": of}),
+            Fix::Text(text) => json!({"text": text}),
+            Fix::Gone => json!({"gone": true}),
+            Fix::Cut => json!({"cut": true}),
         }
     }
 
-    /// The change `value` holds, and the sentence it was made on.
-    pub(crate) fn from_value(value: &Value) -> Option<(Fix, Print)> {
-        let of = Print::parse(value.get("of")?.as_str()?)?;
+    pub(crate) fn from_value(value: &Value) -> Option<Fix> {
         let is = |key: &str| value.get(key).and_then(Value::as_bool) == Some(true);
-        let fix = match value.get("text").and_then(Value::as_str) {
-            Some(text) => Fix::Text(text.to_string()),
-            None if is("gone") => Fix::Gone,
-            None if is("cut") => Fix::Cut,
-            None => return None,
-        };
-        Some((fix, of))
+        match value.get("text").and_then(Value::as_str) {
+            Some(text) => Some(Fix::Text(text.to_string())),
+            None if is("gone") => Some(Fix::Gone),
+            None if is("cut") => Some(Fix::Cut),
+            None => None,
+        }
     }
 
     /// Whether the sentence is no longer to be seen.
@@ -194,46 +187,43 @@ pub(crate) fn union(stays: Vec<Sentence>, goes: Vec<Sentence>) -> Vec<Sentence> 
     all
 }
 
-/// The sentences of a meeting that were exchanged, by number: those its transcript has, and those that
-/// went since. Kept here, never sent.
+/// The sentences of a meeting that were exchanged: those its transcript has, and those that went since. One that is named
+/// after its number ([`Sentence::number`]) with that. Kept here, never sent.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Told(BTreeMap<i64, Print>);
+pub(crate) struct Told(BTreeMap<Print, Option<i64>>);
 
 impl Told {
     pub(crate) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
 
-    pub(crate) fn insert(&mut self, seq: i64, of: Print) {
-        self.0.insert(seq, of);
+    pub(crate) fn insert(&mut self, of: Print, number: Option<i64>) {
+        self.0.insert(of, number);
     }
 
-    pub(crate) fn iter(&self) -> impl Iterator<Item = (i64, Print)> + '_ {
-        self.0.iter().map(|(&seq, &of)| (seq, of))
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (Print, Option<i64>)> + '_ {
+        self.0.iter().map(|(&of, &number)| (of, number))
     }
 }
 
-impl FromIterator<(i64, Print)> for Told {
-    fn from_iter<I: IntoIterator<Item = (i64, Print)>>(sentences: I) -> Told {
+impl FromIterator<(Print, Option<i64>)> for Told {
+    fn from_iter<I: IntoIterator<Item = (Print, Option<i64>)>>(sentences: I) -> Told {
         Told(sentences.into_iter().collect())
     }
 }
 
-/// `1:<8 digits for each sentence>;120:…`: the first number of each run of numbers that follow each
-/// other. A transcript of 500 sentences takes 4 KB.
+/// `<8 digits for each sentence>`, then `;3:<8 digits for each>` for each run of numbers that follow each other. A
+/// transcript of 500 sentences takes 4 KB.
 impl Serialize for Told {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        let mut out = String::with_capacity(self.0.len() * 8 + 8);
+        let mut out = String::with_capacity(self.0.len() * 8);
         let mut next = None;
-        for (&seq, of) in &self.0 {
-            if next != Some(seq) {
-                if next.is_some() {
-                    out.push(';');
-                }
-                out.push_str(&format!("{seq}:"));
+        for (number, of) in self.iter().map(|(of, number)| (number, of)).collect::<BTreeSet<_>>() {
+            if let Some(number) = number.filter(|_| number != next) {
+                out.push_str(&format!(";{number}:"));
             }
             out.push_str(&of.to_string());
-            next = seq.checked_add(1);
+            next = number.and_then(|number| number.checked_add(1));
         }
         s.serialize_str(&out)
     }
@@ -244,12 +234,14 @@ impl<'de> Deserialize<'de> for Told {
         let text = std::borrow::Cow::<'de, str>::deserialize(d)?;
         let wrong = || D::Error::custom("not a list of sentences");
         let mut told = BTreeMap::new();
-        for run in text.split(';').filter(|run| !run.is_empty()) {
-            let (first, prints) = run.split_once(':').ok_or_else(wrong)?;
-            let first: i64 = first.parse().map_err(D::Error::custom)?;
-            for (seq, print) in (first..).zip(prints.as_bytes().chunks(8)) {
+        for run in text.split(';') {
+            let (first, prints) = match run.split_once(':') {
+                Some((first, prints)) => (Some(first.parse::<i64>().map_err(D::Error::custom)?), prints),
+                None => (None, run),
+            };
+            for (i, print) in (0..).zip(prints.as_bytes().chunks(8)) {
                 let print = std::str::from_utf8(print).ok().and_then(Print::parse).ok_or_else(wrong)?;
-                told.insert(seq, print);
+                told.insert(print, first.and_then(|first| first.checked_add(i)));
             }
         }
         Ok(Told(told))
@@ -300,13 +292,10 @@ mod tests {
 
     #[test]
     fn a_change_of_a_sentence_reads_back_as_it_was_written() {
-        let of = Print::of("Le cygne est livré.");
         for fix in [Fix::Text("Cygne est livré.".into()), Fix::Gone, Fix::Cut] {
-            assert_eq!(Fix::from_value(&fix.to_value(of)), Some((fix, of)));
+            assert_eq!(Fix::from_value(&fix.to_value()), Some(fix));
         }
-        for bad in
-            [json!({"text": "x"}), json!({"of": "0123abcd"}), json!({"gone": false, "of": "0123abcd"}), json!({"gone": true, "of": "3"})]
-        {
+        for bad in [Value::Null, json!({}), json!({"gone": false}), json!({"text": 3})] {
             assert_eq!(Fix::from_value(&bad), None, "{bad}");
         }
     }
@@ -346,32 +335,31 @@ mod tests {
     #[test]
     fn a_sentence_is_named_after_when_it_was_said_or_else_after_its_words() {
         let first = said(2, 5, "Le signe est livré.");
-        assert_eq!(first.quoted().to_value(), json!({"seq": 2, "of": "54a18f09"}));
-        assert_eq!(first.print(), Print::of("2026-12-01T08:30:05Z\n5000\nthem"));
-        // Understood otherwise, by another number, cut otherwise, said by someone else: still that one.
-        let again = Sentence { seq: 9, end: None, speaker: "Eux-2".into(), ..said(2, 5, "Le cygne est livré.") };
+        assert_eq!(first.print().to_string(), "c4109e9d");
+        assert_eq!(first.print(), Print::of("2026-12-01T08:30:05Z\n5000\n5800\nthem"));
+        // Understood otherwise, by another number, said by someone else: still that one.
+        let again = Sentence { seq: 9, speaker: "Eux-2".into(), ..said(2, 5, "Le cygne est livré.") };
         assert_eq!((again.print(), again.identity()), (first.print(), first.identity()));
         let others = [
             said(2, 6, "Le signe est livré."),
             Sentence { start: Some(5_001), ..first.clone() },
+            Sentence { end: Some(5_801), ..first.clone() },
             Sentence { ts: "2026-12-01T08:30:06Z".into(), ..first.clone() },
             Sentence { channel: "me".into(), ..first.clone() },
         ];
         for other in others {
             assert!(other.print() != first.print() && other.identity() != first.identity(), "{other:?}");
         }
-        assert_eq!(untimed(1, "Le cygne.").print(), Print::of("Le cygne."));
-        assert_ne!(untimed(1, "Le cygne.").print(), untimed(1, "Le signe.").print());
-    }
-
-    #[test]
-    fn a_number_given_again_names_another_sentence() {
-        let last = said(3, 9, "On livre mardi.");
-        assert!(last.is_of_another_time(&said(3, 40, "On reprend.")) && said(3, 40, "On reprend.").is_of_another_time(&last));
-        // What a file imported again has in its place.
-        assert!(!last.is_of_another_time(&said(3, 11, "On livre jeudi.")));
-        assert!(!last.is_of_another_time(&untimed(3, "On livre jeudi.")));
-        assert!(!last.is_of_another_time(&Sentence { ts: "hier".into(), ..said(3, 40, "On livre jeudi.") }));
+        // Without a time, or at one where another is said too (in a text that was imported): its number and its words.
+        let at_once = Sentence { end: Some(5_000), ..said(2, 5, "Le cygne.") };
+        for s in [untimed(2, "Le cygne."), at_once.clone(), Sentence { end: None, ..at_once }] {
+            assert_eq!(s.print(), Print::of("2\nLe cygne."));
+            let others = [Sentence { seq: 3, ..s.clone() }, Sentence { text: "Le signe.".into(), ..s.clone() }];
+            assert!(others.iter().all(|other| other.print() != s.print()), "{s:?}");
+            assert_eq!(others.map(|other| other.identity() == s.identity()), [true, false]);
+            assert_eq!(s.number(), Some(2));
+        }
+        assert_eq!(first.number(), None);
     }
 
     #[test]
@@ -397,12 +385,20 @@ mod tests {
 
     #[test]
     fn the_sentences_told_take_little_room() {
-        let told: Told = [(1, "Un."), (2, "Deux."), (7, "Sept.")].map(|(seq, text)| (seq, Print::of(text))).into_iter().collect();
-        let text = serde_json::to_string(&told).unwrap();
-        assert_eq!(text, format!("\"1:{}{};7:{}\"", Print::of("Un."), Print::of("Deux."), Print::of("Sept.")));
-        assert_eq!(serde_json::from_str::<Told>(&text).unwrap(), told);
-        assert_eq!(serde_json::from_str::<Told>("\"\"").unwrap(), Told::default());
-        for bad in ["\"1\"", "\"1:abc\"", "\"x:0123abcd\"", "\"1:0123ABCD\"", "3"] {
+        let told = |all: &[(&str, Option<i64>)]| all.iter().map(|&(of, number)| (Print::parse(of).unwrap(), number)).collect::<Told>();
+        let written = |told: &Told| {
+            let text = serde_json::to_string(told).unwrap();
+            assert_eq!(serde_json::from_str::<Told>(&text).unwrap(), *told);
+            text
+        };
+        assert_eq!(written(&Told::default()), r#""""#);
+        assert_eq!(written(&told(&[("89ab0123", None), ("0123abcd", None)])), r#""0123abcd89ab0123""#);
+        // Two were named after the number 2, one after the other.
+        let numbered = [("eeeeeeee", Some(1)), ("0123abcd", Some(2)), ("4567cdef", Some(7)), ("89ab0123", Some(2))];
+        assert_eq!(written(&told(&numbered)), r#"";1:eeeeeeee0123abcd;2:89ab0123;7:4567cdef""#);
+        let both = [&numbered[2..], &[("ffff0000", None)]].concat();
+        assert_eq!(written(&told(&both)), r#""ffff0000;2:89ab0123;7:4567cdef""#);
+        for bad in [r#""1""#, r#""1:abc""#, r#""x:0123abcd""#, r#""1:0123ABCD""#, "3"] {
             assert!(serde_json::from_str::<Told>(bad).is_err(), "{bad}");
         }
     }
