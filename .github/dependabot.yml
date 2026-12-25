@@ -15,6 +15,12 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps(cargo)"
+    ignore:
+      # Our Windows sidecar hands audio devices to and from the `wasapi` crate, whose types are
+      # those of the `windows` version it uses (0.62): a newer one here does not build. Remove
+      # once wasapi moves, and raise both together.
+      - dependency-name: windows
+        versions: [">=0.63"]
     groups:
       cargo-minor:
         update-types: [minor, patch]
