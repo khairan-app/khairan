@@ -313,6 +313,17 @@ const en: Record<string, string> = {
   'Action rouverte.': 'Action reopened.',
   'Aucune action en attente.': 'No pending actions.',
   'Aucune action.': 'No actions.',
+  'Les actions viennent des comptes rendus de vos réunions. Les cases à cocher de vos notes s’affichent aussi ici.':
+    'Actions come from the summaries of your meetings. The checkboxes of your notes show here too.',
+  'À cocher dans vos notes': 'To tick in your notes',
+  'Aller aux cases de vos notes': 'Go to the boxes in your notes',
+  'Case cochée. « {text} »': 'Box ticked. “{text}”',
+  'Case décochée. « {text} »': 'Box unticked. “{text}”',
+  'Case décochée.': 'Box unticked.',
+  'Cette note a changé : la case n’a pas été modifiée.': 'This note has changed: the box was left as it was.',
+  'Voir l’autre dans la note': 'See the other one in the note',
+  'Voir les {n} autres dans la note': 'See the {n} others in the note',
+  'Les cases de vos notes confidentielles n’apparaissent pas ici.': 'The boxes of your confidential notes do not show here.',
   'En retard :': 'Overdue:',
   'Aucune décision sur la période.': 'No decisions in this period.',
 

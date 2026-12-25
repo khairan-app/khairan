@@ -3,6 +3,7 @@
 
 import { mockNoteTemplates } from './mock-note-templates';
 import { daysAgo, mockDayNotes } from './mock-day-note';
+import { mockNoteBoxes } from './mock-note-boxes';
 import { createMockTranslations } from './mock-translations';
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import { canCarry, plannedPoints } from './points';
@@ -12,7 +13,7 @@ import type {
   NotePoint,
   PointState,
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -2582,7 +2583,20 @@ export function createMockBackend(): Backend {
     create: (a) => handlers.create_memo(a) as Memo,
     update: (a) => handlers.update_memo(a),
   });
+  const noteBoxes = mockNoteBoxes({
+    memos: () => memos,
+    confidential: (m) => m.confidential || projectConfidential(m.project_id),
+    citesAction: (words) => {
+      const [first] = scanReferences(words);
+      return first?.from === 0 && first.ref.kind === 'action' && !first.embed
+        && meetings.some((s) => s.actions.some((x) => first.ref.target === `${x.meeting_id}/${x.id}`));
+    },
+    plain: plainLine,
+    update: (a) => handlers.update_memo(a),
+  });
   const handlers: Record<string, (a: Args) => unknown> = {
+    list_note_boxes: (a) => noteBoxes.list((a.filter ?? {}) as NoteBoxFilter),
+    tick_note_box: (a) => noteBoxes.tick(a),
     get_day_note: () => dayNotes.get(),
     add_day_note_line: (a) => dayNotes.add(a),
     list_day_notes: (a) => {

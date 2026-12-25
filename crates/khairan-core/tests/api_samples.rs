@@ -150,6 +150,23 @@ fn memo_sync_link(full: bool) -> MemoSyncLink {
     }
 }
 
+fn note_box() -> NoteBox {
+    NoteBox { line: 3, text: "Relire le plan".into(), find: "Relire le **plan**".into(), done: false }
+}
+
+fn note_boxes() -> NoteBoxes {
+    NoteBoxes {
+        id: 1,
+        title: "Idée Hublot".into(),
+        first_line: "Trois écrans, deux salles.".into(),
+        created_at: AT.into(),
+        updated_at: AT.into(),
+        revision: 3,
+        boxes: vec![note_box()],
+        more: 2,
+    }
+}
+
 fn day_note_line(full: bool) -> DayNoteLine {
     DayNoteLine { time: full.then(|| "09:10".into()), text: "Relire le plan".into() }
 }
@@ -1374,6 +1391,18 @@ fn nested_samples() -> Value {
         "MemoPage": pair(
             MemoPage { memos: vec![memo_summary(true)], pinned: vec![memo_summary(true)], next: Some(memo_cursor(true)), total: 2 },
             MemoPage { memos: vec![], pinned: vec![], next: None, total: 0 },
+        ),
+        "NoteBoxFilter": json!([NoteBoxFilter {
+            status: Some(NoteBoxStatus::Open),
+            project_id: Some(1),
+            after: Some(memo_cursor(false)),
+            limit: Some(20),
+        }]),
+        "NoteBox": json!([note_box()]),
+        "NoteBoxes": json!([note_boxes()]),
+        "NoteBoxesPage": pair(
+            NoteBoxesPage { notes: vec![note_boxes()], next: Some(memo_cursor(false)), confidential_left_out: true },
+            NoteBoxesPage { notes: vec![], next: None, confidential_left_out: false },
         ),
         "DayNotePage": pair(
             DayNotePage { memos: vec![memo_summary(true)], next: Some("2026-03-12".into()), total: 4 },

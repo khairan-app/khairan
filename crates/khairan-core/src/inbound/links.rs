@@ -482,7 +482,7 @@ pub(crate) fn file_references(body: &str) -> Vec<Reference<i64>> {
 /// The references `parse` reads in a body, in document order (see [`references`]).
 fn scan_body<T>(body: &str, parse: fn(&str) -> Option<T>) -> Vec<Reference<T>> {
     let mut out = Vec::new();
-    text_lines(body, |line, start| scan_line(line, start, parse, &mut out));
+    text_lines(body, |line, start, _| scan_line(line, start, parse, &mut out));
     out
 }
 
@@ -504,7 +504,7 @@ pub(crate) fn wikilinks(body: &str) -> Vec<Wikilink> {
     let mut out = Vec::new();
     // Most bodies hold none: no scan for them.
     if body.contains("[[") {
-        text_lines(body, |line, start| scan_wikilinks(line, start, &mut out));
+        text_lines(body, |line, start, _| scan_wikilinks(line, start, &mut out));
     }
     out
 }
@@ -650,7 +650,7 @@ pub(crate) fn embeds(body: &str) -> Vec<Embed> {
     let mut out = Vec::new();
     // Most bodies hold none: no scan for them.
     if body.contains("![") {
-        text_lines(body, |line, _| scan_embeds(line, &mut out));
+        text_lines(body, |line, _, _| scan_embeds(line, &mut out));
     }
     out
 }
@@ -793,8 +793,9 @@ fn markdown_embed_at(line: &str, at: usize, close: usize) -> Option<(Option<Embe
     Some((Some(Embed { target, label: unescape_label(&embed_label(&line[from..close])) }), end))
 }
 
-/// Gives each line of `body` outside fenced code to `read`, with where it starts.
-fn text_lines<'a>(body: &'a str, mut read: impl FnMut(&'a str, usize)) {
+/// Gives each line of `body` outside fenced code to `read`, with where it starts and where its
+/// content does, past its quote marks and list markers.
+pub(crate) fn text_lines<'a>(body: &'a str, mut read: impl FnMut(&'a str, usize, usize)) {
     let mut fence: Option<Fence> = None;
     // The containers the last line left open, outside fences.
     let mut stack: Vec<Container> = Vec::new();
@@ -826,7 +827,7 @@ fn text_lines<'a>(body: &'a str, mut read: impl FnMut(&'a str, usize)) {
         let at = open_containers(bytes, at, &mut stack);
         match fence_open(&line[at..]) {
             Some(f) => fence = Some(Fence { fence: f, containers: stack.clone() }),
-            None => read(line, offset),
+            None => read(line, offset, at),
         }
         offset += raw.len();
     }

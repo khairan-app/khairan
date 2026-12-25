@@ -5,9 +5,10 @@
   import { href } from '../lib/router.svelte';
   import type { Action, ActionFilter, Decision } from '../lib/types';
   import { dayLabel } from '../lib/format';
-  import { refocusList, toastError } from '../lib/ui.svelte';
+  import { refocusList, scrollBehavior, toastError } from '../lib/ui.svelte';
   import DueDate from '../lib/components/DueDate.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import NoteBoxes from '../lib/components/NoteBoxes.svelte';
   import SourceLinks from '../lib/components/SourceLinks.svelte';
   import { hasSource } from '../lib/sources';
   import EditButton from '../lib/components/EditButton.svelte';
@@ -94,6 +95,19 @@
   let statusFilter: HTMLSelectElement | undefined = $state();
   let announcement = $state('');
 
+  // A checkbox of a note has neither an owner nor a date (#1324).
+  const withBoxes = $derived(!owner && !from && !to);
+  let boxes = $state<boolean | null>(null);
+  // Only what was read says there is nothing.
+  const nothing = $derived(!actions.length && (!withBoxes || boxes === false));
+
+  /** The group of boxes is under every action: a way down to it. */
+  function toBoxes() {
+    const heading = document.getElementById('note-boxes-h');
+    heading?.focus({ preventScroll: true });
+    heading?.scrollIntoView?.({ behavior: scrollBehavior(), block: 'start' });
+  }
+
   /** Said by the status region; emptied first so that the same message twice is read twice. */
   async function announce(message: string) {
     announcement = '';
@@ -161,6 +175,9 @@
       {#if owner || from || to || project}
         <button class="btn ghost sm" onclick={() => { owner = ''; from = ''; to = ''; project = ''; }}><Icon name="x" size={12} />{t('Effacer les filtres')}</button>
       {/if}
+      {#if view === 'actions' && withBoxes && boxes && actions.length}
+        <button class="btn ghost sm to-boxes" onclick={toBoxes}>{t('Aller aux cases de vos notes')}</button>
+      {/if}
     </div>
 
     <p class="sr-only" role="status">{announcement}</p>
@@ -189,8 +206,15 @@
             </li>
           {/each}
         </ul>
-      {:else}
-        <div class="empty"><Icon name="check" size={24} stroke={1.5} /><p>{status === 'open' ? t('Aucune action en attente.') : t('Aucune action.')}</p></div>
+      {:else if nothing}
+        <div class="empty">
+          <Icon name="check" size={24} stroke={1.5} />
+          <p>{status === 'open' ? t('Aucune action en attente.') : t('Aucune action.')}</p>
+          {#if withBoxes}<p class="small faint">{t('Les actions viennent des comptes rendus de vos réunions. Les cases à cocher de vos notes s’affichent aussi ici.')}</p>{/if}
+        </div>
+      {/if}
+      {#if withBoxes}
+        <NoteBoxes {status} projectId={project ? Number(project) : null} fallback={statusFilter} bind:found={boxes} />
       {/if}
     {:else}
       {#if decisions.length}
@@ -227,6 +251,7 @@
   .filters { gap: 8px; margin-bottom: 16px; }
   .filters .input { width: auto; height: 30px; font-size: 12.5px; }
   .filters .dl { gap: 6px; }
+  .filters .to-boxes { color: var(--accent-text); }
   .list {
     list-style: none;
     margin: 0;

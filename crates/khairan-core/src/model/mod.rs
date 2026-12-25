@@ -1566,6 +1566,65 @@ pub struct MemoCursor {
     pub key: Option<String>,
 }
 
+/// Which checkboxes of notes are asked for ([`crate::core::Core::list_note_boxes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NoteBoxStatus {
+    Open,
+    Done,
+}
+
+/// The filter of `list_note_boxes`: everything unset keeps every box.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NoteBoxFilter {
+    pub status: Option<NoteBoxStatus>,
+    /// The note's project.
+    pub project_id: Option<i64>,
+    /// Where the previous page ended.
+    pub after: Option<MemoCursor>,
+    /// Notes in the page (20 when unset, 200 at most).
+    pub limit: Option<i64>,
+}
+
+/// A checkbox written in a note (#1324).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteBox {
+    /// Its line in the note's body, from 1.
+    pub line: u32,
+    /// Its words as plain text.
+    pub text: String,
+    /// The start of its words as typed, to find them in the note.
+    pub find: String,
+    pub done: bool,
+}
+
+/// The checkboxes of one note, in text order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteBoxes {
+    pub id: i64,
+    pub title: String,
+    pub first_line: String,
+    pub created_at: String,
+    /// With `id`, the `after` that resumes the list past this note.
+    pub updated_at: String,
+    /// The note's revision they were read at: what `tick_note_box` is made on.
+    pub revision: i64,
+    /// The first 20.
+    pub boxes: Vec<NoteBox>,
+    /// How many more the note has.
+    pub more: usize,
+}
+
+/// A page of notes with checkboxes, most recently changed first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteBoxesPage {
+    pub notes: Vec<NoteBoxes>,
+    pub next: Option<MemoCursor>,
+    /// Some confidential note holds such a box (said on the first page only).
+    pub confidential_left_out: bool,
+}
+
 /// A page of notes ([`crate::core::Core::list_memo_summaries`]).
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct MemoPage {

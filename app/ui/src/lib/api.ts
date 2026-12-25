@@ -18,7 +18,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, DayNote, DayNotePage, DayNoteAround, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
 } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
@@ -861,6 +861,14 @@ export const api = {
     call<SearchHit[]>('search', { query, ...(projectId ? { projectId } : {}), ...(tag ? { tag } : {}) }),
   listActions: (filter: ActionFilter = {}) => call<Action[]>('list_actions', { filter }),
   setActionStatus: (id: number, status: 'open' | 'done') => call<null>('set_action_status', { id, status }),
+  /** The checkboxes written in notes, by note, the latest changed first (#1324). */
+  listNoteBoxes: (filter: NoteBoxFilter = {}) => call<NoteBoxesPage>('list_note_boxes', { filter }),
+  /**
+   * Ticks or unticks the box of line `line` of the note, read at `revision` with the words `text`;
+   * rejects with `memo_conflict` when it is no longer there. `writeId` as for `updateMemo`.
+   */
+  tickNoteBox: (id: number, box: { revision: number; line: number; text: string; done: boolean; writeId?: number }) =>
+    call<MemoSummary>('tick_note_box', { id, ...box }),
   /** Corrects what is given of an action; an empty owner or due date clears it. */
   updateAction: (id: number, change: { text?: string; owner?: string; due?: string }) => call<null>('update_action', { id, ...change }),
   updateDecision: (id: number, text: string) => call<null>('update_decision', { id, text }),

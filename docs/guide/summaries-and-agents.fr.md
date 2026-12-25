@@ -50,6 +50,8 @@ répond aussi à vos questions à la voix en cherchant dans votre code, Jira, Co
   version corrigée.
 - **Cocher une action comme faite** sur l'accueil, dans « Décisions & actions », sur un projet ou
   sur une personne : un message le dit, et son « Annuler » remet l'action à sa place.
+- **Cases à cocher de vos notes** : « Décisions & actions » liste aussi celles écrites hors
+  réunion, dans un groupe à part ([Notes](notes.fr.md)).
 
 ## Votre agent et vos outils
 

@@ -6,7 +6,8 @@ use khairan_core::core::{MemoInput, NoteTemplate, NoteTemplateText};
 use khairan_core::model::{
     BacklinkPage, DayNote, DayNoteAround, DayNotePage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion,
     MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink,
-    MemoSyncPreview, MemoTrashPage, MemoVersion, MemoVersionReason, MemoVersionText, MemosDeletion, MemosMove, ResolvedLink,
+    MemoSyncPreview, MemoTrashPage, MemoVersion, MemoVersionReason, MemoVersionText, MemosDeletion, MemosMove, NoteBoxFilter,
+    NoteBoxesPage, ResolvedLink,
 };
 use tauri::{AppHandle, State};
 
@@ -112,6 +113,29 @@ pub(crate) fn update_memo(
     let project_id = project_patch(project_id, clear_project);
     let input = MemoInput { title, body, project_id, confidential, replacing: replacing.unwrap_or_default() };
     st.core.update_memo_as(id, input, base_revision, write_id).map_err(coded)
+}
+
+/// The checkboxes written in notes, by note (#1324).
+#[tauri::command(async)]
+pub(crate) fn list_note_boxes(st: State<'_, AppState>, filter: Option<NoteBoxFilter>) -> R<NoteBoxesPage> {
+    st.core.list_note_boxes(&filter.unwrap_or_default()).map_err(er)
+}
+
+/// Ticks or unticks a box of a note: `memo_conflict` when it is no longer there.
+#[tauri::command(async)]
+#[expect(clippy::too_many_arguments, reason = "one parameter per argument of the command (docs/contracts.md §5)")]
+pub(crate) fn tick_note_box(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: i64,
+    revision: i64,
+    line: u32,
+    text: String,
+    done: bool,
+    write_id: Option<i64>,
+) -> Result<MemoSummary, CodedError> {
+    main_window_only(&window)?;
+    st.core.tick_note_box(id, revision, line, &text, done, write_id).map_err(coded)
 }
 
 #[tauri::command(async)]

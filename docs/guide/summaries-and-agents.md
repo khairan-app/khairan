@@ -44,6 +44,8 @@ your spoken questions by searching your code, Jira, Confluence or Datadog.
   `khairan mcp` show the corrected version.
 - **Tick an action off** on the home screen, « Decisions & actions », a project or a person: a
   message says so, and its « Undo » puts the action back where it was.
+- **Checkboxes of your notes**: « Decisions & actions » also lists those written outside meetings,
+  in a group of their own ([Notes](notes.md)).
 
 ## Your agent and your tools
 
