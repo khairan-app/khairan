@@ -189,15 +189,6 @@ describe('ReportTab: translation of the summary', () => {
     expect(target.querySelector('[role="tooltip"]')!.textContent).toBe('installez un modèle local');
   });
 
-  it('shows the translated actions without the empty boxes of an older summary', async () => {
-    await show(detail({ list: [english] }));
-    button(/^Anglais$/)!.click();
-    await settle();
-    expect(article().textContent).toContain('Review the quote');
-    // `.md-actions` draws an empty box before each item, which would read as « not done ».
-    expect(article().querySelector('.md-actions')).toBeNull();
-  });
-
   it('offers to try a failed translation again, or to close the failure', async () => {
     mocks.translateReport.mockResolvedValue(null);
     mocks.cancelReportTranslation.mockResolvedValue(null);

@@ -28,7 +28,8 @@ not duplicated). Regenerating a summary keeps your progress on its actions: the 
 
 A project can also narrow Khairan's settings for its meetings: readable folders and connectors,
 check against the code and tools, a shorter transcript retention, or make them all confidential. It
-can also use another agent, model or reasoning level per use (searches, summary, notes).
+can also use another agent, model or reasoning level per use (searches, summary, notes). A
+confidential project shows a lock in its header and in the list of projects.
 
 ### Export, merge and search
 

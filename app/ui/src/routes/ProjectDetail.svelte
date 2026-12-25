@@ -841,6 +841,8 @@
         </div>
       {/if}
       <div class="row meta wrap">
+        <!-- Decides what may be sent to an AI for all the project holds (#1424). -->
+        {#if project.confidential}<span class="badge"><Icon name="lock" size={11} />{t('Confidentiel')}</span>{/if}
         <span class="mi"><Icon name="meetings" size={13} />{tn(counts.meetings ? Number(counts.meetings) : 0, '{n} réunion', '{n} réunions')}</span>
         {#if openActions.length}<span class="mi"><Icon name="actions" size={13} />{tn(openActions.length, '{n} action en attente', '{n} actions en attente')}</span>{/if}
         <span class="mi"><Icon name="note" size={13} />{t('Format : {name}', { name: templateName(project.template) })}</span>

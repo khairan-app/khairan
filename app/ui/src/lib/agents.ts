@@ -31,6 +31,15 @@ export function effortLabel(effort: string | null | undefined): string {
   return l ? t(l) : e;
 }
 
+/**
+ * Why an agent cannot be used, when there is more to say than « Non installé »: the core's
+ * « « claude » introuvable dans le PATH », translated to « “claude” not found in PATH » in English,
+ * says nothing else (#1424).
+ */
+export function agentProblem(a: Pick<AgentInfo, 'installed' | 'error'>): string | null {
+  return !a.installed && a.error && / (introuvable dans le|not found in) PATH$/.test(a.error) ? null : a.error;
+}
+
 /** Agents mis en avant, dans cet ordre ; les autres (Gemini, OpenCode, commande) viennent après. */
 export const FEATURED_AGENTS = ['claude-code', 'codex', 'antigravity', 'grok'] as const;
 

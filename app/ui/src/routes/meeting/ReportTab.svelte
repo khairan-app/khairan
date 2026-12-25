@@ -665,8 +665,8 @@
             <span class="rc-ic"><Icon name="checkcircle" size={14} stroke={1.8} /></span>
             {t('Actions')}
           </h3>
-          <!-- No empty boxes on a translation: they would read as « not done » beside a done action. -->
-          <div class="rc-body" class:md-actions={!translated}><Markdown source={mdActions.body} /></div>
+          <!-- Nothing to tick here (an older version, a translation): plain bullets (#1424). -->
+          <div class="rc-body"><Markdown source={mdActions.body} /></div>
         </section>
       {/if}
 
@@ -905,15 +905,15 @@
   .dec-row .grow { flex: 1; min-width: 0; }
   .correct { margin: 6px 0 0 8px; }
   .dec-items > li :global(.src) { margin: 2px 0 0 -10px; max-width: calc(100% + 64px); }
-  .md-actions :global(.md > ul > li::before) {
+  .act .rc-body :global(.md > ul > li::before) {
     content: '';
     position: absolute;
-    left: 16px;
-    top: 12px;
-    width: 14px;
-    height: 14px;
-    border-radius: 5px;
-    box-shadow: inset 0 0 0 1.5px var(--text-3);
+    left: 21px;
+    top: 17px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: var(--text-3);
   }
   .rc-body :global(.md > p) { padding: 12px 16px; margin: 0; }
   .rc-body :global(.md > table) { margin: 0; border: 0; border-radius: 0; }

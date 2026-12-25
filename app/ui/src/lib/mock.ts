@@ -42,6 +42,9 @@ import { meetingNotesPage } from './mock-meeting-notes';
 import { mockDeviceSync } from './mock-device-sync';
 import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
 
+/** The programs the core looks for, when they are not the agent's id. */
+const BINARIES: Record<string, string> = { 'claude-code': 'claude', antigravity: 'agy' };
+
 // Skill « Khairan » simulé : pas encore installé.
 // `?mcpStale`: Claude Code runs a former `steno` (moved or deleted), and OpenCode is present.
 const mcpStale = typeof location !== 'undefined' && new URLSearchParams(location.search).has('mcpStale');
@@ -375,7 +378,7 @@ export function createMockBackend(): Backend {
   let nextRepoId = Math.max(0, ...repos.map((r) => r.id)) + 1;
   // `?noAgent` (#1309): a computer with no agent installed.
   const agents = typeof location !== 'undefined' && new URLSearchParams(location.search).has('noAgent')
-    ? seedAgents().map((a) => ({ ...a, installed: false, version: null, error: 'Introuvable dans le PATH' }))
+    ? seedAgents().map((a) => ({ ...a, installed: false, version: null, error: null }))
     : seedAgents();
   const audioDevices = seedAudioDevices();
   const unplugged = new Set<string>();
@@ -5045,7 +5048,13 @@ export function createMockBackend(): Backend {
       emit('steno://settings', clone(settings));
       return clone(settings);
     },
-    detect_agents: () => clone(agents),
+    // As the core does for a program it does not find, in the language of the settings.
+    detect_agents: () =>
+      clone(agents).map((a) => {
+        if (a.installed || a.error) return a;
+        const bin = BINARIES[a.id] ?? a.id;
+        return { ...a, error: settings.profile.language === 'en' ? `“${bin}” not found in PATH` : `« ${bin} » introuvable dans le PATH` };
+      }),
     list_audio_devices: () => ({
       inputs: audioDevices.inputs.filter((d) => !unplugged.has(d.id)),
       outputs: audioDevices.outputs.filter((d) => !unplugged.has(d.id)),
@@ -5566,10 +5575,15 @@ export function createMockBackend(): Backend {
     quota(id: string, minutes = 15, agent = 'Claude Code'): void {
       waitForQuota(find(id), agent, minutes);
     },
+    /** Test helper: `agent` gets installed, or removed, on this computer: the next detection says it. */
+    installAgent(id: string, installed = true): void {
+      const found = agents.find((x) => x.id === id);
+      if (found) Object.assign(found, { installed, version: installed ? '1.0' : null, error: null });
+    },
     /** Simulates a summary that failed because `agent` is not installed: the meeting has no report. */
     agentMissing(id: string, agent = 'claude-code'): void {
       const found = agents.find((x) => x.id === agent);
-      if (found) Object.assign(found, { installed: false, error: 'Introuvable dans le PATH' });
+      if (found) Object.assign(found, { installed: false, error: null });
       const store = find(id);
       store.reports = [];
       store.meeting.status = 'error';
