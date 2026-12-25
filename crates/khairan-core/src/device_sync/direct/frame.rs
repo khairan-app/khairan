@@ -353,6 +353,71 @@ mod tests {
         assert!(pack(&wants(500), len - 1).unwrap().is_none());
     }
 
+    /// An earlier version writes them so, and reads no others: what changes here takes another `FORMAT`.
+    #[test]
+    fn the_messages_never_change() {
+        fn read<T: serde::de::DeserializeOwned>(v: &serde_json::Value) -> T {
+            serde_json::from_value(v.clone()).unwrap()
+        }
+        let stamp = "000001a2ad8c3f700a1b2c3d";
+        let place = || Place { epoch: "e".into(), next: 3 };
+        let header = json!({"k": "note", "u": "n1", "f": {"title": stamp}});
+        let deleted = json!({"k": "note", "u": "n2", "d": {"by": {"0a1b2c3d": "000001a2ad8c3f70"}, "seen": {"title": stamp, "body": {"0a1b2c3d": "000001a2ad8c3f70"}}}});
+        let object = json!({"k": "note", "u": "n1", "all": true, "f": {
+            "body": {"s": stamp, "v": "Une ligne", "b": {"0a1b2c3d": "000001a2ad8c3f70"}},
+            "trashed": {"s": stamp, "v": "2026-12-01T10:00:00Z", "o": {"title": stamp}},
+            "title": {"s": stamp, "v": null},
+        }});
+        let gone = json!({"k": "device", "u": "0a1b2c3d", "f": {"removed": {"s": stamp, "v": "2026-12-01T10:00:00Z"}}});
+        let group = Group { id: "ab".repeat(16), key: [7; 32] };
+        let pair = Pair {
+            format: 1,
+            secret: [7; 16],
+            name: "iPhone de Camille".into(),
+            kind: "phone".into(),
+            port: Some(49_321),
+            addresses: vec![Address { kind: AddressKind::Tailscale, value: "100.64.0.10".into() }],
+        };
+        let wanted = |u: &str, all, p: &[&str]| Want { k: Kind::Note, u: u.into(), all, p: p.iter().map(|p| (*p).to_string()).collect() };
+        for (message, sent) in [
+            (Message::Hello { format: 1, read: None }, json!({"hello": {"format": 1, "read": null}})),
+            (Message::Hello { format: 1, read: Some(place()) }, json!({"hello": {"format": 1, "read": {"epoch": "e", "next": 3}}})),
+            (Message::Changes { since: Some(place()) }, json!({"changes": {"since": {"epoch": "e", "next": 3}}})),
+            (
+                Message::Values { wants: vec![wanted("n1", true, &["title"]), wanted("n2", false, &[])] },
+                json!({"values": {"wants": [{"k": "note", "u": "n1", "all": true, "p": ["title"]}, {"k": "note", "u": "n2"}]}}),
+            ),
+            (Message::File { sha256: "ab".into() }, json!({"file": {"sha256": "ab"}})),
+            (Message::Turn, json!("turn")),
+            (Message::Bye, json!("bye")),
+            (
+                Message::Page(Page { epoch: "e".into(), objects: vec![read(&header), read(&deleted)], next: 3, left: 1 }),
+                json!({"page": {"epoch": "e", "objects": [header, deleted.clone()], "next": 3, "left": 1}}),
+            ),
+            (Message::Objects(vec![read(&object), read(&deleted)]), json!({"objects": [object, deleted]})),
+            (Message::NoFile, json!("no_file")),
+            (
+                Message::Pair(pair),
+                json!({"pair": {"format": 1, "secret": "BwcHBwcHBwcHBwcHBwcHBw", "name": "iPhone de Camille", "type": "phone", "port": 49_321,
+                                "addresses": [{"kind": "tailscale", "value": "100.64.0.10"}]}}),
+            ),
+            (Message::Welcome(group), json!({"welcome": {"id": "ab".repeat(16), "key": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc"}})),
+            (Message::Refused(Refused::Unknown), json!({"refused": {"why": "unknown"}})),
+            (Message::Refused(Refused::Removed { last: Box::new(read(&gone)) }), json!({"refused": {"why": "removed", "last": gone}})),
+            (Message::Refused(Refused::Code), json!({"refused": {"why": "code"}})),
+            (Message::Refused(Refused::Format { format: 2 }), json!({"refused": {"why": "format", "format": 2}})),
+            (Message::Refused(Refused::Busy), json!({"refused": {"why": "busy"}})),
+            (Message::Refused(Refused::Failed), json!({"refused": {"why": "failed"}})),
+        ] {
+            assert_eq!(serde_json::to_value(&message).unwrap(), sent, "{message:?}");
+            assert_eq!(serde_json::to_value(read::<Message>(&sent)).unwrap(), sent, "{message:?}");
+        }
+        let mut bytes = Vec::new();
+        send(&mut bytes, &Message::Bye).unwrap();
+        send_content(&mut bytes, b"ab").unwrap();
+        assert_eq!(bytes, b"\0\0\0\x05\x01\"bye\"\0\0\0\x02\x03ab");
+    }
+
     #[test]
     fn what_a_later_version_adds_is_left_aside() {
         let pair = json!({"pair": {

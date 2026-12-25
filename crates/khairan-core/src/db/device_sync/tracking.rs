@@ -65,7 +65,7 @@ fn triggers() -> Vec<(String, String, String)> {
         ("folder", "memo_folders", "parent_id, project_id, name, position, created_at, private"),
         ("note", "memos", "title, project_id, folder_id, confidential, source, created_at, updated_at, pinned_at, deleted_at"),
         ("meeting", "meetings", "title, title_source, started_at, ended_at, status, confidential, call_app, project_id, deleted_at"),
-        ("device", "sync_devices", "key, name, type, addresses, port, added_at, removed_at, mirrors, asks, answers"),
+        ("device", "sync_devices", "key, name, type, addresses, port, added_at, removed_at, mirrors, asks, answers, level"),
     ];
     for (kind, table, columns) in objects {
         add(&format!("{kind}_i"), &format!("AFTER INSERT ON {table}"), mark_new(kind));

@@ -24,7 +24,10 @@ with no data loss. The database is `khairan.db` in the data folder
 5. A new column or table of a note, a folder, a project or a meeting either goes to the user's other
    devices or stays on this one (`docs/contracts.md` §10, « What never leaves »). Decide which, and say
    it in the lists of `db/device_sync/tracking_tests.rs` or `meeting_reading_tests.rs`: their tests
-   `everything_there_is_of_…` fail until then.
+   `everything_there_is_of_…` fail until then. If it goes there, it takes a path of its own in the
+   tables of `inbound/device_sync.rs`, `FORMAT_LEVEL` goes up, and `fixtures/device-sync.json` is
+   written again: the user's other devices may stay at an older version (`docs/contracts.md` §10,
+   « Between versions »).
 6. Test: a test that opens a database, applies every migration and checks the new column;
    plus the perf test if search is affected
    (`cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1`).

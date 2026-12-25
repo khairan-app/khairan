@@ -1,7 +1,7 @@
 //! The summaries the user asks a computer for from another device: written once, by one computer, never of what is
 //! confidential.
 
-use super::asks::Settled;
+use super::asks::{LEVEL, Settled};
 use super::copies_tests::{back_up, put_back};
 use super::meeting_testing::*;
 use super::testing::*;
@@ -25,6 +25,11 @@ fn is_a_phone(d: &Device) {
 fn in_touch(d: &Device, with: &Device, at: &str) {
     d.sync_exchanged(with.id, Ok("wifi")).unwrap();
     run(d, "UPDATE sync_peers SET last_at=?2 WHERE device=?1", &[&with.id.to_string(), &at]);
+}
+
+/// `d` was told that the version of `of` is of the level `level`.
+fn has_level(d: &Device, of: &Device, level: Option<i64>) {
+    run(d, "UPDATE sync_devices SET level=?2 WHERE id=?1", &[&of.id.to_string(), &level]);
 }
 
 /// The summaries to be written here.
@@ -323,8 +328,12 @@ fn a_computer_that_came_stays_the_one_asked() {
     assert!(!phone.sync_settle_asks().unwrap().news, "it did not come since either");
     in_touch(&phone, &laptop, "2037-12-01T09:00:00+01:00");
     in_touch(&phone, &computer, "2037-12-01T10:00:00+01:00");
-    assert!(!phone.sync_settle_asks().unwrap().news);
-    assert_eq!(phone.sync_asked_reports().unwrap()[0].computer, "Ordinateur 3");
+    // Its version is the first that writes, or it has not said it yet.
+    for level in [Some(LEVEL), None] {
+        has_level(&phone, &laptop, level);
+        assert!(!phone.sync_settle_asks().unwrap().news);
+        assert_eq!(phone.sync_asked_reports().unwrap()[0].computer, "Ordinateur 3");
+    }
 }
 
 #[test]
@@ -355,6 +364,54 @@ fn what_was_asked_of_a_computer_that_left_is_asked_of_another_or_forgotten() {
     assert!(phone.sync_settle_asks().unwrap().news);
     assert_eq!(phone.sync_asked_reports().unwrap(), asked(&m, Waiting));
     assert!(phone.sync_remove_device(computer.id).unwrap());
+    assert!(phone.sync_settle_asks().unwrap().news);
+    assert_eq!(phone.sync_asked_reports().unwrap(), []);
+}
+
+/// It would leave the ask aside, and the user would wait for ever.
+#[test]
+fn a_computer_whose_version_writes_none_is_not_asked() {
+    let (computer, phone) = computer_and_phone();
+    let laptop = Device::joining(3);
+    sync(&computer, &laptop);
+    sync(&laptop, &phone);
+    in_touch(&phone, &computer, "2026-12-01T08:00:00+01:00");
+    in_touch(&phone, &laptop, "2026-12-01T09:00:00+01:00");
+    has_level(&phone, &laptop, Some(LEVEL - 1));
+    let m = meeting(&phone, "Atelier Brindille", &["On commence."]);
+    phone.sync_ask_report(&m).unwrap();
+    assert_eq!(phone.sync_asked_reports().unwrap(), asked(&m, Waiting), "the other one does");
+
+    has_level(&phone, &computer, Some(LEVEL - 1));
+    let next = meeting(&phone, "Point Cygne", &["Bonjour."]);
+    let says = "mettez à jour Khairan sur « Ordinateur 3 » : sa version n'écrit pas encore les comptes rendus demandés d'un autre appareil";
+    assert_eq!(phone.sync_ask_report(&next).unwrap_err().to_string(), says);
+    assert!(phone.sync_asked_reports().unwrap().iter().all(|a| a.meeting_id == m));
+    // Linked a moment ago, it has not said it yet; updated, it says so.
+    for level in [None, Some(LEVEL), Some(LEVEL + 1)] {
+        has_level(&phone, &laptop, level);
+        phone.sync_ask_report(&next).unwrap();
+        assert_eq!(phone.sync_asked_reports().unwrap().last().unwrap().computer, "Ordinateur 3");
+    }
+}
+
+#[test]
+fn what_was_asked_of_a_version_that_writes_none_is_asked_of_another_or_forgotten() {
+    let (computer, phone) = computer_and_phone();
+    let laptop = Device::joining(3);
+    sync(&computer, &laptop);
+    sync(&laptop, &phone);
+    in_touch(&phone, &laptop, "2026-12-01T09:00:00+01:00");
+    has_level(&phone, &laptop, None);
+    let m = meeting(&phone, "Atelier Brindille", &["On commence."]);
+    phone.sync_ask_report(&m).unwrap();
+    assert_eq!(phone.sync_asked_reports().unwrap()[0].computer, "Ordinateur 3");
+    // It came, left the ask aside, and said which version it has.
+    in_touch(&phone, &laptop, "2037-12-01T09:00:00+01:00");
+    has_level(&phone, &laptop, Some(LEVEL - 1));
+    assert!(phone.sync_settle_asks().unwrap().news);
+    assert_eq!(phone.sync_asked_reports().unwrap(), asked(&m, Waiting));
+    has_level(&phone, &computer, Some(LEVEL - 1));
     assert!(phone.sync_settle_asks().unwrap().news);
     assert_eq!(phone.sync_asked_reports().unwrap(), []);
 }

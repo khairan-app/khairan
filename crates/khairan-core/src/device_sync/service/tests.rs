@@ -5,15 +5,18 @@ use super::turns::Rhythm;
 use super::{Network, Service};
 use crate::core::{Core, CoreOptions, MemoInput};
 use crate::db::Db;
+use crate::db::device_sync::FORMAT_LEVEL;
 use crate::db::device_sync::meeting_testing::{meeting, sentence};
 use crate::device_sync::direct::{Address, AddressKind, Listener};
 use crate::device_sync::identity::Identity;
 use crate::events::CoreEvent;
 use crate::i18n_messages::localize;
 use crate::model::{
-    DeviceSyncCodeState, DeviceSyncDevice, DeviceSyncDeviceState, DeviceSyncHeld, DeviceSyncPause, DeviceSyncStatus, MemoFilter,
+    DeviceSyncCodeState, DeviceSyncDevice, DeviceSyncDeviceState, DeviceSyncHeld, DeviceSyncPause, DeviceSyncStatus, DeviceSyncVersion,
+    MemoFilter,
 };
 use anyhow::Result;
+use rusqlite::params;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::thread::{self, JoinHandle};
@@ -318,6 +321,26 @@ fn a_computer_says_itself_where_it_is() {
     until("it said it again", || known() == port);
     a.writes("Cygne");
     b.hears_of("Cygne");
+}
+
+#[test]
+fn a_device_with_another_version_is_shown_as_such() {
+    let (a, b) = Computer::linked();
+    let of_b = b.id();
+    let version = || a.device(&of_b).unwrap().version;
+    assert_eq!((version(), b.device(&a.id()).unwrap().version), (DeviceSyncVersion::Same, DeviceSyncVersion::Same));
+    let level = |d: &Computer, level: Option<i64>| {
+        d.core.inner.db.with(|c| c.execute("UPDATE sync_devices SET level=?1 WHERE id=?2", params![level, of_b])).unwrap();
+    };
+    // As a version before this one says of itself, then one after it.
+    for (says, shown) in [(FORMAT_LEVEL - 1, DeviceSyncVersion::Older), (FORMAT_LEVEL + 1, DeviceSyncVersion::Newer)] {
+        level(&b, Some(says));
+        b.writes("Hublot");
+        until("it said its version", || version() == shown);
+    }
+    // One that has just been linked says it at its first exchange: nothing to update as far as is known.
+    level(&a, None);
+    assert_eq!(version(), DeviceSyncVersion::Same);
 }
 
 #[test]

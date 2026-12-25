@@ -34,6 +34,14 @@ export function deviceLine(d: DeviceSyncDevice): string {
   }
 }
 
+/** What to update when a device has another version of Khairan; not next to an error, which comes first. */
+export function versionLine(d: DeviceSyncDevice): string | null {
+  if (d.error || d.version === 'same') return null;
+  return d.version === 'older'
+    ? t('Sa version de Khairan est plus ancienne. Mettez-la à jour pour qu’il reçoive tout.')
+    : t('Sa version de Khairan est plus récente. Mettez à jour Khairan sur cet ordinateur pour tout recevoir.');
+}
+
 /** A way another device can join this computer by, as `device_sync_new_code` names them. */
 export type CodeWay = DeviceSyncAddress['kind'];
 export type CodeWays = Record<CodeWay, boolean>;

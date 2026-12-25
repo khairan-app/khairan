@@ -585,6 +585,10 @@ const en: Record<string, string> = {
   'Hors de portée': 'Out of reach',
   'Hors de portée depuis {when}': 'Out of reach since {when}',
   'Jamais relié depuis son ajout': 'Never connected since it was added',
+  'Sa version de Khairan est plus ancienne. Mettez-la à jour pour qu’il reçoive tout.':
+    'Its version of Khairan is older. Update it so that it receives everything.',
+  'Sa version de Khairan est plus récente. Mettez à jour Khairan sur cet ordinateur pour tout recevoir.':
+    'Its version of Khairan is newer. Update Khairan on this computer to receive everything.',
   'Retirer « {name} » ?': 'Remove “{name}”?',
   'Les notes et les réunions déjà sur cet appareil y restent. Il n’en recevra plus de nouvelles.': 'The notes and meetings already on that device stay there. It will not receive new ones.',
   'S’il n’est plus à vous, retirez-lui aussi l’accès à votre espace en ligne, dans les réglages de ce service.':

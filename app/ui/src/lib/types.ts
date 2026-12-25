@@ -276,6 +276,8 @@ export type DeviceSyncDevice = {
   last_at: string | null;
   /** What keeps it from being synced, in the interface's language. */
   error: string | null;
+  /** Its version of Khairan next to this one's: the older of the two leaves aside what the other one added. */
+  version: 'same' | 'older' | 'newer';
 };
 
 /** What became of the code made here: `shown`, it can be used; `used`, it linked `device`; `over`, tried too many times. */

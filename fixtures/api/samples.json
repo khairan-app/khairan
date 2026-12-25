@@ -863,6 +863,7 @@
       "name": "iPhone de Camille",
       "state": "up_to_date",
       "type": "phone",
+      "version": "older",
       "via": "wifi"
     },
     {
@@ -872,6 +873,7 @@
       "name": "Ordinateur du bureau",
       "state": "syncing",
       "type": "computer",
+      "version": "newer",
       "via": "tailscale"
     },
     {
@@ -881,6 +883,7 @@
       "name": "Ordinateur du bureau",
       "state": "unreachable",
       "type": "computer",
+      "version": "same",
       "via": "tailscale"
     },
     {
@@ -890,6 +893,7 @@
       "name": "Ordinateur du bureau",
       "state": "never",
       "type": "computer",
+      "version": "same",
       "via": null
     }
   ],
@@ -936,6 +940,7 @@
           "name": "iPhone de Camille",
           "state": "up_to_date",
           "type": "phone",
+          "version": "older",
           "via": "wifi"
         },
         {
@@ -945,6 +950,7 @@
           "name": "Ordinateur du bureau",
           "state": "syncing",
           "type": "computer",
+          "version": "newer",
           "via": "tailscale"
         },
         {
@@ -954,6 +960,7 @@
           "name": "Ordinateur du bureau",
           "state": "unreachable",
           "type": "computer",
+          "version": "same",
           "via": "tailscale"
         },
         {
@@ -963,6 +970,7 @@
           "name": "Ordinateur du bureau",
           "state": "never",
           "type": "computer",
+          "version": "same",
           "via": null
         }
       ],
@@ -1143,6 +1151,7 @@
           "name": "iPhone de Camille",
           "state": "up_to_date",
           "type": "phone",
+          "version": "older",
           "via": "wifi"
         },
         {
@@ -1152,6 +1161,7 @@
           "name": "Ordinateur du bureau",
           "state": "syncing",
           "type": "computer",
+          "version": "newer",
           "via": "tailscale"
         },
         {
@@ -1161,6 +1171,7 @@
           "name": "Ordinateur du bureau",
           "state": "unreachable",
           "type": "computer",
+          "version": "same",
           "via": "tailscale"
         },
         {
@@ -1170,6 +1181,7 @@
           "name": "Ordinateur du bureau",
           "state": "never",
           "type": "computer",
+          "version": "same",
           "via": null
         }
       ],

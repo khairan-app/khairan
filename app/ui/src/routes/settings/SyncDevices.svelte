@@ -1,7 +1,7 @@
 <script lang="ts">
   // The devices linked to this computer: how the sync goes with each one, and « Retirer ».
   import { api } from '../../lib/api';
-  import { deviceLine } from '../../lib/deviceSync';
+  import { deviceLine, versionLine } from '../../lib/deviceSync';
   import { applySync } from '../../lib/deviceSync.svelte';
   import { t } from '../../lib/i18n.svelte';
   import type { DeviceSyncDevice } from '../../lib/types';
@@ -35,11 +35,13 @@
 
 <ul aria-label={t('Appareils reliés')} bind:this={list}>
   {#each devices as d (d.id)}
+    {@const version = versionLine(d)}
     <li data-device={d.id}>
       <Icon name={d.type === 'phone' ? 'mobile' : 'laptop'} size={18} />
       <div class="grow">
         <p class="name">{d.name}</p>
         <p class="line" class:err={!!d.error}>{deviceLine(d)}</p>
+        {#if version}<p class="line">{version}</p>{/if}
       </div>
       <button type="button" class="btn sm" data-remove onclick={() => remove(d)} aria-label={t('Retirer {name}', { name: d.name })}>{t('Retirer')}</button>
     </li>

@@ -39,8 +39,8 @@ const off = (): DeviceSyncStatus => ({
   paused: null,
 });
 const DIRECT = { on: true, port: 47810, addresses: ADDRESSES, error: null };
-const phone = (): DeviceSyncDevice => ({ id: 'telephone', name: 'iPhone de Camille', type: 'phone', state: 'up_to_date', via: 'wifi', last_at: ago(HOUR / 60), error: null });
-const office = (): DeviceSyncDevice => ({ id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'unreachable', via: 'tailscale', last_at: yesterday(), error: null });
+const phone = (): DeviceSyncDevice => ({ id: 'telephone', name: 'iPhone de Camille', type: 'phone', state: 'up_to_date', via: 'wifi', last_at: ago(HOUR / 60), error: null, version: 'same' });
+const office = (): DeviceSyncDevice => ({ id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'unreachable', via: 'tailscale', last_at: yesterday(), error: null, version: 'same' });
 
 /** The online space in the folder `dir`. */
 const spaceIn = (dir: string, last_at: string | null = null): NonNullable<DeviceSyncStatus['space']> => ({

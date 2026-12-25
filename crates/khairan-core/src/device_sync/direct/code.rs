@@ -304,6 +304,11 @@ mod tests {
         assert_eq!(read, shown);
         assert_eq!((read.port(), read.addresses()), (49_321, &addresses[..]));
         assert_eq!((read.host(), read.secret()), (&hash_of(&KEY), &SECRET));
+        // As other versions show and read it.
+        assert_eq!(
+            shown.to_string(),
+            "khairan://link#AcCpBATAqAEyBiABDbgAAAAAAAAAAAAAAFAUZGNYTRb9ehFcoeAAAAAAAAAAAAB3ZIqlxXn7MPOK90TZfW7IQKWlpaWlpaWlpaWlpaWlpaU"
+        );
         // As a message gives it back.
         let text = shown.to_string();
         let (start, end) = text.split_at(40);

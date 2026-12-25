@@ -18,6 +18,9 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+/// The level of the first version that writes a summary asked for from another device ([`super::FORMAT_LEVEL`]).
+pub(super) const LEVEL: i64 = 2;
+
 /// A summary asked of a computer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Ask {
@@ -111,16 +114,29 @@ fn say<T: Serialize>(t: &Connection, id: &str, column: &str, list: &[T]) -> Resu
     Ok(())
 }
 
-/// The computer to ask: of those linked to the device `me`, the one last in touch. `since`: in touch since then.
-fn computer(t: &Connection, me: &str, since: Option<&str>) -> rusqlite::Result<Option<String>> {
+/// A computer linked to this device.
+struct Computer {
+    id: String,
+    name: String,
+    /// Its version writes what is asked of it, as far as is known: one linked a moment ago has not said it yet.
+    writes: bool,
+}
+
+/// The computers linked to the device `me`, the one last in touch first. `since`: those in touch since then.
+fn computers(t: &Connection, me: &str, since: Option<&str>) -> rusqlite::Result<Vec<Computer>> {
     t.prepare_cached(
-        "SELECT d.id FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id \
+        "SELECT d.id, d.name, coalesce(d.level >= ?3, 1) FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id \
          WHERE d.id <> ?1 AND d.type = 'computer' AND d.removed_at IS NULL AND (?2 IS NULL OR unixepoch(p.last_at) > unixepoch(?2)) \
          AND EXISTS (SELECT 1 FROM sync_devices WHERE id = ?1 AND removed_at IS NULL) \
-         ORDER BY unixepoch(p.last_at) DESC NULLS LAST, d.id LIMIT 1",
+         ORDER BY unixepoch(p.last_at) DESC NULLS LAST, d.id",
     )?
-    .query_row(params![me, since], |r| r.get(0))
-    .optional()
+    .query_map(params![me, since, LEVEL], |r| Ok(Computer { id: r.get(0)?, name: r.get(1)?, writes: r.get(2)? }))?
+    .collect()
+}
+
+/// The computer to ask, of [`computers`].
+fn computer(t: &Connection, me: &str, since: Option<&str>) -> rusqlite::Result<Option<String>> {
+    Ok(computers(t, me, since)?.into_iter().find(|c| c.writes).map(|c| c.id))
 }
 
 /// What became of `ask` on its computer. `None`: it said nothing of it yet.
@@ -159,7 +175,14 @@ impl Db {
             if m.is_silent() {
                 bail!("rien n'a été dit dans cette réunion");
             }
-            let to = computer(t, &me, None)?.context("aucun ordinateur n'est relié à cet appareil")?;
+            let Some(to) = computer(t, &me, None)? else {
+                match computers(t, &me, None)?.first() {
+                    None => bail!("aucun ordinateur n'est relié à cet appareil"),
+                    Some(Computer { name, .. }) => bail!(
+                        "mettez à jour Khairan sur « {name} » : sa version n'écrit pas encore les comptes rendus demandés d'un autre appareil"
+                    ),
+                }
+            };
             let report = ids::uid_of(t, Kind::Meeting, id)?.context("réunion introuvable")?;
             let mut asks: Vec<Ask> = list(t, &me, "asks")?;
             asks.retain(|a| a.report != report);
@@ -216,15 +239,17 @@ impl Db {
     }
 }
 
-/// Whether the computer `ask` is made to is in the group, and whether it was in touch since.
+/// Whether the computer `ask` is made to is in the group, with a version that acts on it, and whether it was in touch since.
 fn is_there(t: &Connection, ask: &Ask) -> rusqlite::Result<(bool, bool)> {
-    let there = "SELECT d.removed_at IS NULL, coalesce(unixepoch(p.last_at) > unixepoch(?2), 0) \
-                 FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id WHERE d.id = ?1";
-    Ok(t.prepare_cached(there)?.query_row([&ask.to, &ask.at], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.unwrap_or_default())
+    let there = "SELECT 1, coalesce(unixepoch(p.last_at) > unixepoch(?2), 0) FROM sync_devices d \
+                 LEFT JOIN sync_peers p ON p.device = d.id WHERE d.id = ?1 AND d.removed_at IS NULL AND coalesce(d.level >= ?3, 1)";
+    let row = t.prepare_cached(there)?.query_row(params![ask.to, ask.at, LEVEL], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    Ok(row.unwrap_or_default())
 }
 
 /// Of what the device `me` asks, forgets what no AI reads any more, or can. Asks another computer when the one asked does not
-/// come and that one does, or when it left the group: with no other, nobody is asked. Whether something changed.
+/// come and that one does, or when it left the group or turns out to have a version that writes none: with no other, nobody
+/// is asked. Whether something changed.
 fn keep_asks(t: &Connection, me: &str) -> Result<bool> {
     let before: Vec<Ask> = list(t, me, "asks")?;
     let mut asks = Vec::with_capacity(before.len());
