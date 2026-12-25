@@ -39,6 +39,15 @@ impl Journal {
         Journal { path, lines }
     }
 
+    /// There is no journal in `dir` any more.
+    #[cfg(feature = "models")]
+    pub(crate) fn forget(dir: &Path) -> Result<()> {
+        match std::fs::remove_file(dir.join(FILE)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     fn add(&mut self, line: Line) -> Result<()> {
         // Before the line too: the one before may have been cut.
         let text = format!("\n{}\n", serde_json::to_string(&line)?);

@@ -24,6 +24,8 @@ mod utterances;
 mod voices;
 #[cfg(feature = "models")]
 mod words;
+#[cfg(feature = "models")]
+pub mod wrist;
 
 pub use engine::{Engine, Said, Work};
 #[cfg(feature = "models")]
