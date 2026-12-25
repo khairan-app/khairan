@@ -127,7 +127,13 @@ fn devices(a: &Device, phone: &Device, id: &str) {
     let asks = ["1", "2", "3"].map(|n| UID.replace('0', n));
     let answers: Vec<Value> =
         asks.iter().zip(["writing", "written", "failed"]).map(|(ask, state)| json!({"ask": ask, "state": state})).collect();
-    let mirrors = json!([a.uid(Kind::Project, 1)]);
+    let copies = "SELECT json_group_array(json_object('of', m.uid, 'at', 'attachments/' || f.name, 'is', f.sha256)) \
+                  FROM memo_files f JOIN memos m ON m.id = f.memo_id";
+    let wrote: Value = serde_json::from_str(&column(a, copies)[0]).unwrap();
+    let mirrors = json!([
+        {"of": a.uid(Kind::Project, 1), "since": "2026-12-01T08:30:00Z"},
+        {"of": a.uid(Kind::Folder, 1), "since": "2026-12-02T08:30:00Z", "from": [phone.id.to_string()], "wrote": wrote},
+    ]);
     let own = "UPDATE sync_devices SET port=49321, addresses=?2, answers=?3, mirrors=?4 WHERE id=?1";
     run(a, own, &[&a.id.to_string(), &json!(addresses).to_string(), &json!(answers).to_string(), &mirrors.to_string()]);
     let ask = json!([{"id": asks[0], "report": a.name(id), "to": a.id.to_string(), "at": "2026-12-01T10:00:00Z"}]);

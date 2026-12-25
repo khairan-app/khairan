@@ -15,7 +15,7 @@ pub(crate) enum CopyState {
     Away,
     /// The attachment or its note was deleted, or the note left the link.
     Stale,
-    /// Its note is confidential.
+    /// Its note is confidential, or was when another device deleted it for good.
     Secret,
 }
 
@@ -45,7 +45,7 @@ impl Db {
         self.with(|c| {
             c.prepare_cached(&format!(
                 "SELECT w.memo_id, w.file_id, w.path, w.sha256, w.size, w.mtime_ns, w.written, w.made, w.error, \
-                   CASE WHEN memos.id IS NOT NULL AND {MEMO_CONFIDENTIAL} THEN 3 \
+                   CASE WHEN w.secret = 1 OR (memos.id IS NOT NULL AND {MEMO_CONFIDENTIAL}) THEN 3 \
                      WHEN f.id IS NULL OR s.memo_id IS NULL OR memos.id IS NULL THEN 2 \
                      WHEN memos.deleted_at IS NOT NULL OR s.rel_path IS NULL THEN 1 ELSE 0 END \
                  FROM memo_sync_attachments w LEFT JOIN memos ON memos.id = w.memo_id \

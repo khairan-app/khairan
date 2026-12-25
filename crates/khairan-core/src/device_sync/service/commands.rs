@@ -511,7 +511,7 @@ impl Service {
 
     /// This computer is in no group, and nothing is followed any more.
     fn forget(&self, inner: &Inner) -> Result<()> {
-        self.close();
+        self.close(Some(Instant::now()));
         inner.db.stop_device_sync()?;
         inner.db.delete_runtime(super::WAYS)?;
         match Identity::load(&self.dir) {
@@ -527,7 +527,7 @@ impl Service {
     /// This computer is in `group` from now on. `host`, the device that let it in, is read whole before
     /// anything of this one is told; `file`: in the online space, as far as that file of its at least.
     fn enter(&self, inner: &Inner, mut identity: Identity, group: Group, host: Option<Described<'_>>, file: Option<u64>) -> Result<()> {
-        self.close();
+        self.close(Some(Instant::now()));
         let id = group.id.clone();
         // First: cut here, this computer is to be linked again, and does not talk meanwhile.
         identity.set_group(Some(group))?;

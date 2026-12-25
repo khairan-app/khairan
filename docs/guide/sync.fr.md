@@ -84,6 +84,28 @@ votre service en ligne, d'ordinaire en une ou deux minutes.
   fichiers ne peuvent plus être lus.
 - « Arrêter » cesse d'utiliser cet espace et y laisse les fichiers déjà écrits.
 
+## Un même dossier Markdown sur deux ordinateurs
+
+Si vos notes sont aussi dans un dossier de fichiers Markdown, un coffre Obsidian par exemple, votre
+service en ligne ou git peut amener ce dossier sur vos deux ordinateurs. Quand ils sont reliés, **un
+seul le tient à jour** : celui qui le fait depuis le plus longtemps. Sinon, chaque changement y
+arriverait deux fois. Sur l'autre, Réglages → Synchronisation indique « « Ordinateur du bureau » tient
+déjà ce dossier à jour », et vos notes y restent synchronisées.
+
+- **« Le tenir à jour ici »** fait prendre la suite à cet ordinateur, et l'autre s'arrête dès qu'il
+  l'apprend. Ce que vous avez écrit dans les fichiers entre-temps rejoint vos notes, ou est gardé à
+  côté. Un fichier renommé renomme sa note, sauf si elle a changé aussi ; un fichier déplacé revient à
+  la place de sa note.
+- **« Tenir les deux à jour »** est fait pour deux dossiers séparés, qu'aucun service en ligne ni
+  dépôt git ne relie.
+- Si plus aucun ordinateur ne tient ce dossier à jour, Khairan vous le dit dans la liste des notes et
+  attend votre choix : rien ne reprend tout seul.
+
+À son démarrage et au réveil de l'ordinateur, Khairan prend des nouvelles de vos autres ordinateurs
+avant de toucher à ces dossiers, 30 secondes au plus. L'ordinateur qui prend la suite laisse aussi un
+petit fichier dans le dossier caché `.khairan`, pour que l'autre le sache même hors de portée :
+laissez-le en place.
+
 ## Quand deux appareils changent la même chose
 
 Le changement le plus récent l'emporte, chose par chose : le titre changé sur l'un et le tag ajouté

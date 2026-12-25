@@ -8,8 +8,10 @@
 //! unreadable sub-folder, root gone) never trashes anything, and neither does a pass that sees
 //! many files disappear at once (the link pauses and asks).
 
+pub(crate) mod taking;
+
 use super::format::{DiskNote, folder_dir_name, name_key, note_file_name};
-use crate::db::memo_sync::{LinkRow, ScopeNote, SyncRow};
+use crate::db::memo_sync::{LinkRow, ScopeNote, Stray, SyncRow};
 use crate::model::{MemoFolder, MemoSyncFileError, MemoSyncState};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -37,6 +39,8 @@ pub(crate) struct DiskView {
     pub complete: bool,
     /// The folder is gone or is not a folder.
     pub root_missing: bool,
+    /// Nothing at all is in the folder, not even a hidden file.
+    pub bare: bool,
     /// The other files whose name the walk was asked for ([`super::disk::walk_for`]).
     pub files: Vec<DiskStat>,
     /// Temporary files of writes a crash interrupted (`.<name>.khairan-tmp`), removed at the pass.
@@ -89,6 +93,8 @@ pub(crate) struct Snapshot {
     pub folders: Vec<MemoFolder>,
     /// Ids of the files read that a note of another link holds.
     pub elsewhere: HashMap<String, Elsewhere>,
+    /// Of a folder taken from another device ([`taking`]): the other ids of the files read that a note has or had.
+    pub strays: HashMap<String, Stray>,
     /// First pass only: notes an import made from a file of this folder, by its path: the note,
     /// the file's SHA-256 then, and when it was imported.
     pub origins: HashMap<String, (i64, String, String)>,
@@ -147,13 +153,22 @@ pub(crate) enum Action {
     MoveNote { memo: i64, dir: String },
     /// Write the note's id into its file (nothing else changes).
     WriteId { memo: i64, rel_path: String },
+    /// The file is the note's, whoever wrote it last and whenever ([`taking`]).
+    Meet { memo: i64, rel_path: String },
+    /// The file is not the one of a note of the link ([`taking`]): `memo` is somewhere else, is confidential or has another file.
+    /// `is_ours`: a device wrote it. Any other one is a copy that the user made.
+    Leave { memo: i64, rel_path: String, is_ours: bool },
+    /// Another device deleted the note of the file for good ([`taking`]): into the vault's `.trash/` or deleted.
+    PutAway { rel_path: String, to_trash: bool },
+    /// The note's file is not where its row says ([`taking`]).
+    Lose { memo: i64 },
 }
 
 impl Action {
     /// The note it is about (`None` for a new file).
     pub(crate) fn memo(&self) -> Option<i64> {
         match self {
-            Action::Import { .. } => None,
+            Action::Import { .. } | Action::PutAway { .. } => None,
             Action::Write { memo, .. }
             | Action::Move { memo, .. }
             | Action::Remove { memo, .. }
@@ -164,7 +179,10 @@ impl Action {
             | Action::Forget { memo }
             | Action::Restore { memo, .. }
             | Action::MoveNote { memo, .. }
-            | Action::WriteId { memo, .. } => Some(*memo),
+            | Action::WriteId { memo, .. }
+            | Action::Meet { memo, .. }
+            | Action::Leave { memo, .. }
+            | Action::Lose { memo } => Some(*memo),
         }
     }
 }
@@ -358,6 +376,37 @@ enum Found<'a> {
     None,
 }
 
+/// The notes an import made from a file of the folder, each with that file (`matches`): linked to it.
+fn plan_origins(
+    s: &Snapshot,
+    reads: &BTreeMap<&str, &ReadFile>,
+    notes: &HashMap<i64, &ScopeNote>,
+    mut matches: Vec<(&str, i64)>,
+    p: &mut Plan,
+) {
+    matches.sort_unstable();
+    for (path, m) in matches {
+        let Some(n) = notes.get(&m) else { continue };
+        let Some((_, sha, imported_at)) = s.origins.get(path) else { continue };
+        let disk_changed = reads.get(path).is_some_and(|r| &r.sha256 != sha);
+        let note_changed = match (instant(&n.updated_at), instant(imported_at)) {
+            (Some(u), Some(i)) => u > i,
+            _ => false,
+        };
+        let rel_path = path.to_string();
+        p.origins.insert(m);
+        match (disk_changed, note_changed) {
+            (false, false) => p.actions.push(Action::Adopt { memo: m, rel_path }),
+            (true, false) => p.actions.push(Action::ApplyDisk { memo: m, rel_path, base_revision: n.revision }),
+            (false, true) => {
+                p.actions.push(Action::WriteId { memo: m, rel_path: rel_path.clone() });
+                p.actions.push(Action::Write { memo: m, rel_path });
+            }
+            (true, true) => p.actions.push(Action::Conflict { memo: m, rel_path }),
+        }
+    }
+}
+
 /// The actions that bring the link's notes and folder in step.
 pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope) -> Plan {
     let mut p = Plan::default();
@@ -472,12 +521,15 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
             continue;
         }
         let Some(n) = notes.get(&id) else {
-            // Out of the link's scope (moved elsewhere in Khairan): its file goes, unless it was
-            // edited on disk since (then it is left for a later pass to import).
-            if let (Some(r), Found::At(path)) = (row, file)
-                && !changed_on_disk(path, Some(r))
-            {
-                p.actions.push(Action::Remove { memo: id, rel_path: path.to_string(), to_trash: true, keep_row: false });
+            // Out of the link's scope (moved elsewhere in Khairan): its file goes. One written in
+            // since is looked at first: what the user typed there is a note of its own.
+            if let (Some(r), Found::At(path)) = (row, file) {
+                let rel_path = path.to_string();
+                if changed_on_disk(path, Some(r)) {
+                    p.actions.extend([Action::Leave { memo: id, rel_path, is_ours: true }, Action::Forget { memo: id }]);
+                } else {
+                    p.actions.push(Action::Remove { memo: id, rel_path, to_trash: true, keep_row: false });
+                }
             }
             continue;
         };
@@ -603,27 +655,7 @@ pub(crate) fn plan(s: &Snapshot, d: &DiskView, read: &[ReadFile], scope: &Scope)
         }
         p.actions.push(Action::MoveNote { memo: e.memo, dir: dir_of(path).to_string() });
     }
-    origin_matches.sort_unstable();
-    for (path, m) in origin_matches {
-        let Some(n) = notes.get(&m) else { continue };
-        let Some((_, sha, imported_at)) = s.origins.get(path) else { continue };
-        let disk_changed = reads.get(path).is_some_and(|r| &r.sha256 != sha);
-        let note_changed = match (instant(&n.updated_at), instant(imported_at)) {
-            (Some(u), Some(i)) => u > i,
-            _ => false,
-        };
-        let rel_path = path.to_string();
-        p.origins.insert(m);
-        match (disk_changed, note_changed) {
-            (false, false) => p.actions.push(Action::Adopt { memo: m, rel_path }),
-            (true, false) => p.actions.push(Action::ApplyDisk { memo: m, rel_path, base_revision: n.revision }),
-            (false, true) => {
-                p.actions.push(Action::WriteId { memo: m, rel_path: rel_path.clone() });
-                p.actions.push(Action::Write { memo: m, rel_path });
-            }
-            (true, true) => p.actions.push(Action::Conflict { memo: m, rel_path }),
-        }
-    }
+    plan_origins(s, &reads, &notes, origin_matches, &mut p);
     imports.sort();
     imports.dedup();
     for (path, uid) in imports {

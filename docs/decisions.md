@@ -1151,7 +1151,7 @@ translation behaves when the meeting changes, and which languages are offered.
 ## D-025 — From the phone, the user may have a linked computer write a meeting's summary
 
 - **Date**: 2026-12-25
-- **Status**: accepted
+- **Status**: implemented (#1428)
 - **Replaces**: in D-023, point 6, "the question of point 10 is the only exception": the summary asked for
   on the user's action is another one.
 

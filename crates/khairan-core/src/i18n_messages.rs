@@ -393,6 +393,10 @@ static TABLE: &[(&str, &str)] = &[
     ),
     ("choisissez un projet ou un dossier de notes à synchroniser", "choose a project or a note folder to sync"),
     ("choisissez quoi faire des fichiers disparus", "choose what to do with the files that disappeared"),
+    (
+        "vos appareils se synchronisent pour la première fois : réessayez ensuite",
+        "your devices are syncing for the first time: try again afterwards",
+    ),
     ("le projet est confidentiel : rien n'est écrit dans ce dossier", "the project is confidential: nothing is written to this folder"),
     ("fichier non pris en charge", "unsupported file"),
     ("pièce jointe hors de l'import", "attachment outside the import"),

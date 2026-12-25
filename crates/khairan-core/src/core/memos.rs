@@ -264,6 +264,7 @@ impl Core {
             base_revision,
             keep_date: false,
             replacing: input.replacing,
+            always_kept: false,
         };
         let (summary, write) = self.inner.db.update_memo(id, &change)?;
         // The runs about the notes it made confidential stop now (their jobs went with the change).

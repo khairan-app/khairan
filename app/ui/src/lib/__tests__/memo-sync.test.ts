@@ -26,8 +26,8 @@ vi.mock('../api', () => ({
   },
 }));
 
-import { canLink, coveringLink, freeFolderName, insideLink, linkBlocker, linkForRow, linkTargetLabel, syncStatus } from '../memoSync';
-import { closeMemoSync, memoSync, openMemoSync, resumeLink, unlinkMemoSync, updateRenamedWikilinks, useMemoSync } from '../memoSync.svelte';
+import { canLink, coveringLink, freeFolderName, insideLink, linkBlocker, linkForRow, linkTargetLabel, syncStatus, syncWord } from '../memoSync';
+import { closeMemoSync, keepFolderHere, memoSync, openMemoSync, resumeLink, unlinkMemoSync, updateRenamedWikilinks, useMemoSync } from '../memoSync.svelte';
 import { treeRows } from '../memoFolders';
 import { memoFolders } from '../memoFolders.svelte';
 import { projects } from '../projects.svelte';
@@ -43,7 +43,8 @@ const project = (id: number, name: string, confidential = false): ProjectSummary
 });
 const link = (id: number, at: { project?: number; folder?: number }, patch: Partial<MemoSyncLink> = {}): MemoSyncLink => ({
   id, project_id: at.project ?? null, folder_id: at.folder ?? null, dir: `/home/demo/Coffre${id}`, state: 'active',
-  last_sync_at: null, last_error: null, files: 3, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: false, pending_wikilinks: null, ...patch,
+  last_sync_at: null, last_error: null, files: 3, conflicts: 0, withheld: 0, pending_deletions: 0, kept_by: null, waiting: false, file_errors: [], git: false,
+  pending_wikilinks: null, ...patch,
 });
 
 // « Cygne » (1) holds « Plans › 2027 »; « Hublot » (2) holds « Idées »; « Phare » (3) is confidential; « Vrac » is in no project.
@@ -105,6 +106,19 @@ describe('a link’s state', () => {
     const errors = syncStatus(link(1, { project: 1 }, { file_errors: [{ path: 'Plans/Trop.md', error: 'Fichier trop gros.' }], withheld: 1 }));
     expect(errors).toEqual({ tone: 'warn', text: 'Synchronisé avec /home/demo/Coffre1 · 1 fichier en erreur · 1 note confidentielle non écrite' });
     expect(syncStatus(link(1, { project: 1 }, { last_error: 'Accès refusé.' })).tone).toBe('error');
+  });
+
+  it('says which computer keeps the folder, or that none does any more', () => {
+    const at = (patch: Partial<MemoSyncLink>) => link(1, { project: 1 }, patch);
+    const elsewhere = at({ state: 'paused_elsewhere', kept_by: 'Ordinateur du bureau' });
+    expect(syncStatus(elsewhere)).toEqual({ tone: 'ok', text: 'Tenu à jour par « Ordinateur du bureau » : /home/demo/Coffre1' });
+    const nobody = at({ state: 'paused_elsewhere' });
+    expect(syncStatus(nobody)).toEqual({ tone: 'warn', text: 'En pause : plus aucun ordinateur ne tient ce dossier à jour' });
+    // Whatever its state is until then.
+    const waiting = [at({ state: 'active', waiting: true }), at({ state: 'syncing', waiting: true }), at({ state: 'paused_elsewhere', waiting: true })];
+    for (const l of waiting) expect(syncStatus(l)).toEqual({ tone: 'ok', text: 'En attente : vos appareils se synchronisent pour la première fois.' });
+    const words = [at({}), at({ state: 'syncing' }), elsewhere, nobody, waiting[0], at({ state: 'missing' })].map(syncWord);
+    expect(words).toEqual(['À jour', 'Première synchronisation…', 'Sur un autre ordinateur', 'À vérifier', 'En pause', 'Erreur']);
   });
 });
 
@@ -182,6 +196,24 @@ describe('the links store', () => {
     expect(mocks.resumeMemoSync).toHaveBeenCalledWith(2, 'trash');
     expect(memoSync.links[0].state).toBe('active');
     expect(toasts.list.map((x) => x.text)).toContain('Les notes des fichiers disparus sont dans la corbeille.');
+  });
+
+  it('has this computer keep a folder that another one does, or its own beside it', async () => {
+    const elsewhere = link(1, { project: 1 }, { state: 'paused_elsewhere', kept_by: 'Ordinateur du bureau' });
+    for (const [apart, says] of [[false, 'Cet ordinateur tient maintenant ce dossier à jour.'], [true, 'Chaque ordinateur tient maintenant son dossier à jour.']] as const) {
+      memoSync.links = [elsewhere];
+      mocks.resumeMemoSync.mockResolvedValue(link(1, { project: 1 }));
+      await keepFolderHere(elsewhere, apart);
+      expect(mocks.resumeMemoSync).toHaveBeenLastCalledWith(1, undefined, apart);
+      expect(memoSync.links[0].state).toBe('active');
+      expect(toasts.list.at(-1)?.text).toBe(says);
+    }
+    // Refused: the folder stays as it was.
+    memoSync.links = [elsewhere];
+    mocks.resumeMemoSync.mockRejectedValue(new Error('Vos appareils se synchronisent pour la première fois : réessayez ensuite.'));
+    await keepFolderHere(elsewhere);
+    expect(memoSync.links[0].kept_by).toBe('Ordinateur du bureau');
+    expect(toasts.list.at(-1)).toMatchObject({ kind: 'err', text: 'Vos appareils se synchronisent pour la première fois : réessayez ensuite.' });
   });
 
   it('sends the user’s choice about the links to renamed notes, and says what waits', async () => {

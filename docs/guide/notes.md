@@ -206,7 +206,9 @@ drive unplugged, a `git checkout`), syncing pauses and trashes nothing until you
 drive not mounted), syncing pauses too and resumes by itself once it is back. The tree marks synced
 rows with their state, and Settings → Sync lists every link with "Unlink" (notes and files
 both stay). Each file gets a `khairan_id` line in its front matter, its other properties kept as
-written; hidden files, and files of other kinds that Khairan did not write, are never changed.
+written; hidden files, and files of other kinds that Khairan did not write, are never changed. When
+another of your linked computers already keeps that folder up to date, this one leaves it to that one:
+see [The same Markdown folder on two computers](sync.md#the-same-markdown-folder-on-two-computers).
 
 An image or a file of the folder that a note embeds (`![[plan.png]]`, `![](../../Images/plan.png)`) shows
 in the note and becomes one of its attachments, 20 MB at most, updated when the file changes. The

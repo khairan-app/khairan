@@ -311,6 +311,10 @@ impl Inner {
 
     /// Records the result of a heartbeat beat; taking the heartbeat over wakes the job runner.
     pub(crate) fn set_heartbeat_owner(&self, owner: bool) {
+        if owner && !self.owns_heartbeat.load(Ordering::SeqCst) {
+            // Before any loop sees it.
+            self.device_sync.takes_over();
+        }
         let was = self.owns_heartbeat.swap(owner, Ordering::SeqCst);
         if owner && !was {
             tracing::info!("this process now owns the heartbeat and runs the job queue");

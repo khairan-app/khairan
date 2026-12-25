@@ -54,7 +54,7 @@ pub(crate) fn walk_for(root: &Path, embedded: &HashSet<String>) -> DiskView {
     {
         probe::walking(root);
     }
-    let mut view = DiskView { complete: true, ..DiskView::default() };
+    let mut view = DiskView { complete: true, bare: true, ..DiskView::default() };
     let mut folders = 0usize;
     // (folder, its path from the root, its depth)
     let mut stack: Vec<(PathBuf, String, usize)> = vec![(root.to_path_buf(), String::new(), 0)];
@@ -73,6 +73,7 @@ pub(crate) fn walk_for(root: &Path, embedded: &HashSet<String>) -> DiskView {
             }
         };
         for entry in entries {
+            view.bare = false;
             let Ok(entry) = entry else {
                 view.complete = false;
                 continue;

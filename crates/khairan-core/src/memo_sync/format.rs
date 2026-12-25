@@ -8,7 +8,7 @@ use crate::export::vault::{safe_title, yaml};
 use crate::inbound::file_name::distinct;
 use crate::inbound::links::{address, file_references, references, rewrite_file_references, rewrite_references};
 use crate::memo_import::{decode_text, parse_date_to_rfc3339, parse_inline_tags, unquote};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet, VecDeque};
 
 /// What a file of a linked folder says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -265,6 +265,25 @@ pub(crate) fn note_file_name(title: &str, display_title: &str, taken: &mut HashS
     distinct(&format!("{safe}.md"), taken)
 }
 
+/// The name that a note titled `title` gives its file, as [`name_key`] compares names, without its extension.
+pub(crate) fn named_after(title: &str) -> String {
+    let given = note_file_name(title, "", &mut HashSet::new());
+    name_key(given.strip_suffix(".md").unwrap_or(&given))
+}
+
+/// `stem` without the number that sets a file apart from another of the same name: « Devis » for « Devis (2) ». `None`: it
+/// has none.
+pub(crate) fn without_number(stem: &str) -> Option<&str> {
+    let (alone, number) = stem.strip_suffix(')')?.rsplit_once(" (")?;
+    number.parse::<u32>().is_ok_and(|n| n > 1).then_some(alone)
+}
+
+/// Whether a file named `stem` has the name that a note titled `title` gives its file, whatever was taken beside it.
+pub(crate) fn is_named_after(stem: &str, title: &str) -> bool {
+    let given = named_after(title);
+    name_key(stem) == given || without_number(stem).is_some_and(|alone| name_key(alone) == given)
+}
+
 /// The name of the disk folder of a note folder, made safe and distinct from `taken`.
 pub(crate) fn folder_dir_name(name: &str, taken: &mut HashSet<String>) -> String {
     let safe = safe_title(name);
@@ -343,6 +362,28 @@ pub(crate) fn keep_known_references(body: &str, known: &HashSet<String>) -> Stri
     let unknown = references(&out).iter().any(|r| !known.contains(&address(&r.link)))
         || file_references(&out).iter().any(|r| !known.contains(&format!("steno:file/{}", r.link)));
     if unknown || out.contains([MARK_OPEN, MARK_CLOSE]) { neutralize_all(&out) } else { out }
+}
+
+/// `body`, the text of a file that another computer may have written, of the note whose text is `own`: each link of a label
+/// that `own` has is to what `own` gives it, and any other becomes its label. What an address means there is not known here.
+pub(crate) fn relabelled(body: &str, own: &str) -> String {
+    let mut meant: HashMap<String, VecDeque<String>> = HashMap::new();
+    for r in references(own) {
+        meant.entry(r.label).or_default().push_back(address(&r.link));
+    }
+    for r in file_references(own) {
+        meant.entry(r.label).or_default().push_back(format!("steno:file/{}", r.link));
+    }
+    if meant.is_empty() {
+        return neutralize_all(body);
+    }
+    let known: HashSet<String> = meant.values().flatten().cloned().collect();
+    // Of several links of a label, each in its turn.
+    let mut of = |label: &str| meant.get_mut(label).and_then(|all| if all.len() > 1 { all.pop_front() } else { all.front().cloned() });
+    let mut to = |label: &str, link: &str| of(label).map_or_else(|| label.to_string(), |address| format!("{link}]({address})"));
+    let out = rewrite_references(body, |r| to(&r.label, &body[r.span.start..r.label_span.end]));
+    let out = rewrite_file_references(&out, |r| to(&r.label, &out[r.span.start..r.label_span.end]));
+    keep_known_references(&out, &known)
 }
 
 /// The title of the copy a conflict makes: « Budget (conflit 2026-03-12 10-00) ».

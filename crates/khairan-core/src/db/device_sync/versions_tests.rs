@@ -165,6 +165,7 @@ fn written(shape: &Shape) -> Value {
         Shape::FileName => json!("file name"),
         Shape::MediaType => json!("media type"),
         Shape::Link => json!("link"),
+        Shape::Place(most) => json!(["place", most]),
         Shape::List(most, each) => json!(["list", most, written(each)]),
         Shape::Object(all) => members(all),
         Shape::Either(all) => json!(["either", members(all)]),
@@ -241,7 +242,7 @@ fn clashes(at: &str, then: &Value, now: &Value) -> Vec<String> {
         (Value::Array(a), Value::Array(b)) if a[0] == b[0] => match a[0].as_str().unwrap() {
             "number" if most(now, 1) <= most(then, 1) && most(now, 2) >= most(then, 2) => vec![],
             "list" if most(now, 1) >= most(then, 1) => clashes(&format!("{at}[]"), &a[2], &b[2]),
-            "line" | "text" | "bytes" | "tag" if most(now, 1) >= most(then, 1) => vec![],
+            "line" | "text" | "bytes" | "tag" | "place" if most(now, 1) >= most(then, 1) => vec![],
             "either" => clashes(at, &a[1], &b[1]),
             "one of" if a == b => vec![],
             _ => clash(),
@@ -372,6 +373,11 @@ fn what_two_versions_do_not_read_the_same_is_found() {
         }
         asks
     };
+    let mirrors = |most: i64| {
+        let mut mirrors = now["device mirrors"].clone();
+        mirrors[2]["wrote?"][2]["at"] = json!(["place", most]);
+        mirrors
+    };
     let title = json!({"text": ["line", 300], "source": ["line", 60]});
     for (path, then, found) in [
         ("note habit", json!("flag"), "note habit"),
@@ -386,6 +392,7 @@ fn what_two_versions_do_not_read_the_same_is_found() {
         ("device port", json!(["number", 1, 65_536]), "device port"),
         ("device asks", asks(101, ""), "device asks"),
         ("device asks", asks(100, "until"), "device asks[].until"),
+        ("device mirrors", mirrors(1_001), "device mirrors[].wrote?[].at"),
         ("meeting title", title, "meeting title.source"),
     ] {
         let clashes = clashes_of(&with(path, &then), &now);
@@ -395,6 +402,7 @@ fn what_two_versions_do_not_read_the_same_is_found() {
         ("note title", json!(["line", 10])),
         ("device port", json!(["number", 1_024, 2_048])),
         ("device asks", asks(1, "")),
+        ("device mirrors", mirrors(10)),
         ("note title", now["note title"].clone()),
     ] {
         assert_eq!(clashes_of(&with(path, &then), &now), [""; 0], "{path}: {then}");

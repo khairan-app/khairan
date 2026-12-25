@@ -2,11 +2,17 @@
 //! connection held, plan, then apply: each note's database write in its own short transaction
 //! through the core, the file operations between them, never inside one.
 
+mod taking;
+
 use super::attachments::{self, Copies, with_paths};
+use super::claims;
 use super::disk;
 use super::disk::{Expect, WriteRefused};
 use super::embeds;
-use super::format::{RenderInput, addresses, conflict_title, insert_uid, keep_known_references, name_key, render_file};
+use super::format::{
+    DiskNote, RenderInput, addresses, conflict_title, insert_uid, is_named_after, keep_known_references, name_key, render_file,
+};
+use super::plan::taking::plan_taking;
 use super::plan::{Action, DiskStat, DiskView, Elsewhere, Plan, ReadFile, Scope, Snapshot, files_to_read, instant, plan};
 use super::wikilinks::path_key;
 use crate::core::{Core, MemoConflict};
@@ -17,9 +23,10 @@ use crate::events::{CoreEvent, MemosChanged};
 use crate::i18n::tr;
 use crate::inbound::file_name::distinct;
 use crate::memo_import::{decode_text, fence_unknown_front_matter, sha256_hex, title_from_key};
-use crate::model::{MemoSyncFileError, MemoSyncState};
+use crate::model::{Memo, MemoSyncFileError, MemoSyncState};
 use anyhow::{Context, Result, anyhow, bail};
 use std::collections::{HashMap, HashSet};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 /// Files read at a time.
@@ -58,10 +65,11 @@ pub(crate) struct PassReport {
     /// Conflicts: the note, and the copy holding the file's version.
     pub conflicts: Vec<(i64, i64)>,
     /// Notes whose file was removed because they became confidential.
-    pub removed_secret: Vec<i64>,
+    pub removed_secret: usize,
     /// The link's state after the pass.
     pub state: MemoSyncState,
-    /// A pass of some notes saw a file gone: a full pass is to follow.
+    /// A full pass is to follow: a pass of some notes saw a file gone, or this one left the next one something that nothing
+    /// else asks for (the file of a conflict's copy, the new name of a note's file).
     pub needs_full: bool,
     /// Files read and not synced (an error), as the pass's walk saw them: the polls leave them
     /// until they change.
@@ -77,7 +85,7 @@ impl PassReport {
             trashed: 0,
             attached: 0,
             conflicts: Vec::new(),
-            removed_secret: Vec::new(),
+            removed_secret: 0,
             state,
             needs_full: false,
             unsynced: Vec::new(),
@@ -155,6 +163,8 @@ struct Pass<'a> {
     root: PathBuf,
     project: Option<i64>,
     rows: HashMap<i64, SyncRow>,
+    /// The title of each note when the pass was planned: the names it gives the files come from them.
+    titles: HashMap<i64, &'a str>,
     reads: HashMap<String, ReadFile>,
     stats: HashMap<String, DiskStat>,
     plan: &'a Plan,
@@ -176,6 +186,8 @@ struct Pass<'a> {
 /// A file to be imported as a new note, read and checked (`Pass::prepare_import`).
 struct NewFile {
     rel: String,
+    /// The note it calls its own is confidential, or was: so is this one.
+    confidential: bool,
     title: String,
     body: String,
     created: String,
@@ -261,10 +273,12 @@ impl Pass<'_> {
     /// Renders the note `id` (`None`: confidential, never written) for a file of the folder `dir`,
     /// with what its row keeps of its file. The attachments it cites are copied first, and cited by
     /// the path of their copy.
-    fn render(&mut self, id: i64, dir: &str, row: Option<&SyncRow>) -> Result<Option<(String, crate::model::Memo)>> {
+    fn render(&mut self, id: i64, dir: &str, row: Option<&SyncRow>) -> Result<Option<(String, Memo)>> {
         let Some(memo) = self.db().public_memo(id)? else { return Ok(None) };
         let mut failed = Vec::new();
-        let (dests, wrote) = self.copies.place(self.core, &memo, dir, &mut failed)?;
+        let is_there = |old: &str| disk::stat_embedded(&self.root, old).is_some();
+        let is_back = self.copies.has(id) && !row.and_then(|r| r.rel_path.as_deref()).is_some_and(is_there);
+        let (dests, wrote) = self.copies.place(self.core, &memo, dir, is_back, &mut failed)?;
         self.report.wrote += wrote;
         for (name, e) in failed {
             self.fail(&name, &e);
@@ -311,6 +325,11 @@ impl Pass<'_> {
             }
         }
         let Some((text, memo)) = self.render(id, dir_of(rel), row.as_ref())? else { return Ok(()) };
+        if let Some(row) = &row
+            && self.says_already(row, rel, &text)
+        {
+            return self.found_as_it_is(row, &memo);
+        }
         let db = self.db().clone();
         let synced = row.as_ref().filter(|r| r.rel_path.as_deref() == Some(rel)).and_then(|r| r.disk_sha256.clone());
         let mut rel = rel.to_string();
@@ -350,7 +369,7 @@ impl Pass<'_> {
             disk_mtime_ns: Some(stat.mtime_ns),
             note_sha256: Some(sha),
             synced_revision: memo.revision,
-            synced_title: memo.title.clone(),
+            synced_title: self.named_from(id, rel, Some(&base), &memo.title),
             refs: addresses(&memo.body),
             named_at: match base.rel_path.as_deref() {
                 Some(old) => named_at(old, rel, base.named_at),
@@ -472,7 +491,7 @@ impl Pass<'_> {
 
     /// The file `rel` as it is now, read again (a pass keeps only what it planned with): refused
     /// when it is not what was planned with any more (the next pass sees it).
-    fn read_of(&mut self, rel: &str) -> Result<(ReadFile, super::format::DiskNote)> {
+    fn read_of(&mut self, rel: &str) -> Result<(ReadFile, DiskNote)> {
         let planned = self.reads.get(rel).with_context(|| format!("chemin illisible : {rel}"))?;
         let (r, bytes) = disk::read_note_bytes(&self.root, rel);
         if r.sha256 != planned.sha256 {
@@ -484,8 +503,29 @@ impl Pass<'_> {
         Ok((r, n))
     }
 
+    /// The title that the name of the file `rel` comes from ([`SyncRow::synced_title`]): the one the note `id` had when this pass
+    /// was planned (`title` for a note the plan did not have), unless the file kept the name that an earlier one gave it (`base`).
+    /// A note that has another title by now gives its file another name at the next pass.
+    fn named_from(&self, id: i64, rel: &str, base: Option<&SyncRow>, title: &str) -> String {
+        let title = self.titles.get(&id).copied().unwrap_or(title);
+        let kept = base.filter(|b| b.rel_path.as_deref().is_some_and(|old| file_name_of(old) == file_name_of(rel)));
+        kept.filter(|_| !is_named_after(&stem_of(rel), title)).map_or(title, |b| b.synced_title.as_str()).to_string()
+    }
+
+    /// [`Pass::named_from`] for the file `n` of the note `memo`: a name that another device gave it does not last. That is one
+    /// from an earlier title of the note, or any when the file came with no word of it here (`base`).
+    fn named_since(&self, memo: &Memo, rel: &str, n: &DiskNote, base: Option<&SyncRow>) -> Result<String> {
+        let (stem, named) = (stem_of(rel), self.named_from(memo.id, rel, base, &memo.title));
+        if n.title.is_some() || is_named_after(&stem, &named) {
+            return Ok(named);
+        }
+        let is_known = base.is_some() || self.plan.origins.contains(&memo.id) || memo.title.trim().is_empty();
+        let is_late = (!is_known && self.db().device_sync_state()?.is_some()) || self.db().sync_past_of(memo.id)?.has_name(&stem);
+        Ok(if is_late { stem } else { named })
+    }
+
     /// The row a file's version is recorded with.
-    fn row_for(&self, id: i64, rel: &str, read: &ReadFile, n: &super::format::DiskNote, base: Option<&SyncRow>, title: &str) -> SyncRow {
+    fn row_for(&self, id: i64, rel: &str, read: &ReadFile, n: &DiskNote, base: Option<&SyncRow>, title: &str) -> SyncRow {
         let stat = self.stats.get(rel);
         SyncRow {
             memo_id: id,
@@ -525,20 +565,24 @@ impl Pass<'_> {
         if base.is_none() && !origin && body != memo.body {
             return self.conflict(id, rel);
         }
-        // The title: the file's `title:` key, else its name when it was renamed, else the note's.
-        // A name changed in case or Unicode form only (a file system that ignores them) is no rename.
-        let renamed =
-            base.as_ref().and_then(|b| b.rel_path.as_deref()).is_some_and(|old| name_key(&stem_of(old)) != name_key(&stem_of(rel)));
+        // The title: the file's `title:` key, when the file is not as it was, else its name when it was renamed, else the note's.
+        // A name changed in case or Unicode form only (a file system that ignores them) is no rename, nor is the one that
+        // the note's new title gives: another device renamed both.
+        let renamed = base.as_ref().is_some_and(|b| {
+            let is_new = b.rel_path.as_deref().is_some_and(|old| name_key(&stem_of(old)) != name_key(&stem_of(rel)));
+            is_new && (b.synced_title == memo.title || !is_named_after(&stem_of(rel), &memo.title))
+        });
         let title = match &n.title {
-            Some(t) => Some(t.clone()),
+            Some(t) => disk_changed.then(|| t.clone()),
             None if renamed => Some(crate::inbound::text::single_line(&stem_of(rel), 500)),
             None => None,
         }
         .filter(|t| *t != memo.title);
-        let new_title = title.clone().unwrap_or_else(|| memo.title.clone());
         let body_change = (disk_changed && body != memo.body).then_some(body.as_str());
         let tags = (disk_changed && n.has_front_matter).then_some(n.tags.as_slice());
-        let mut row = self.row_for(id, rel, &read, &n, base.as_ref(), &new_title);
+        let named = title.clone().map_or_else(|| self.named_since(&memo, rel, &n, base.as_ref()), Ok)?;
+        self.report.needs_full |= named != *title.as_ref().unwrap_or(&memo.title);
+        let mut row = self.row_for(id, rel, &read, &n, base.as_ref(), &named);
         row.refs = addresses(body_change.unwrap_or(&memo.body));
         let (summary, write) = match self.db().apply_synced_edit(id, title.as_deref(), body_change, tags, base_revision, &row) {
             Ok(done) => done,
@@ -561,8 +605,41 @@ impl Pass<'_> {
         Ok(())
     }
 
+    /// Both sides changed, and the file's text is not to be kept beside the note `memo`, that has it, or had it: the note
+    /// takes the tags it lacks, and its file takes the rest from it. Nothing is written when they are the same (`is_same`: as
+    /// far as their texts go).
+    fn settle_on_note(&mut self, memo: &Memo, rel: &str, (read, n): (&ReadFile, &DiskNote), is_same: bool) -> Result<()> {
+        let id = memo.id;
+        let key = |tag: &String| crate::inbound::tags::key(tag);
+        let has: HashSet<String> = memo.tags.iter().map(key).collect();
+        let lacks: Vec<String> = n.tags.iter().filter(|tag| !has.contains(&key(tag))).cloned().collect();
+        let is_same = is_same
+            && n.title.as_ref().is_none_or(|title| *title == memo.title)
+            && lacks.is_empty()
+            && n.tags.iter().map(key).collect::<HashSet<_>>() == has;
+        let tags: Option<Vec<String>> = (!lacks.is_empty()).then(|| memo.tags.iter().cloned().chain(lacks).collect());
+        let base = self.rows.get(&id).cloned();
+        let named = self.named_since(memo, rel, n, base.as_ref())?;
+        self.report.needs_full |= named != memo.title;
+        let mut row = self.row_for(id, rel, read, n, base.as_ref(), &named);
+        row.refs = addresses(&memo.body);
+        let (summary, write) = self.db().apply_synced_edit(id, None, None, tags.as_deref(), memo.revision, &row)?;
+        self.core.inner.stop_runs(&write.withdrawn);
+        self.report.applied += usize::from(write.changed);
+        row.synced_revision = summary.revision;
+        self.rows.insert(id, row);
+        if !is_same {
+            return self.write_as(id, rel, false);
+        }
+        if n.uid.as_deref() != Some(self.db().ensure_memo_uid(id)?.as_str()) {
+            self.write_id(id, rel)?;
+        }
+        Ok(())
+    }
+
     /// Both sides changed: the note keeps its text and is written to its file; a copy beside it
     /// (same project and folder) holds the file's version, and gets its own file at the next pass.
+    /// No copy of a text the note has, or had while the user's devices exchange it.
     fn conflict(&mut self, id: i64, rel: &str) -> Result<()> {
         let (read, n) = self.read_of(rel)?;
         let memo = self.db().memo(id)?.context("note introuvable")?;
@@ -571,10 +648,27 @@ impl Pass<'_> {
         // The attachments are the note's: the copy keeps the paths its file gives them, as any file
         // embedded in the folder.
         let body = keep_known_references(&n.body, &known);
+        let (db, base) = (self.db().clone(), self.rows.get(&id).cloned());
+        let (text, stale_paths) = self.copies.read_back(&db, &body, &memo, rel, base.as_ref())?;
+        if text == memo.body || (db.device_sync_state()?.is_some() && self.is_late(&memo, &n, &text)?) {
+            return self.settle_on_note(&memo, rel, (&read, &n), text == memo.body && !stale_paths);
+        }
+        self.keep_beside(&memo, rel, &n, &body)?;
+        // The note's own row now holds the file's place, then its text goes to the file.
+        let mut row = self.row_for(id, rel, &read, &n, base.as_ref(), &self.named_since(&memo, rel, &n, base.as_ref())?);
+        row.synced_revision = memo.revision;
+        self.rows.insert(id, row);
+        self.write_as(id, rel, false)?;
+        self.report.needs_full = true;
+        Ok(())
+    }
+
+    /// A copy of the note `memo`, beside it, takes `body`, the text of its file `rel`, with the tags the file has.
+    fn keep_beside(&mut self, memo: &Memo, rel: &str, n: &DiskNote, body: &str) -> Result<()> {
         let named = if memo.title.trim().is_empty() { stem_of(rel) } else { memo.title.clone() };
         let title = conflict_title(&named, &local_stamp(), self.lang);
         let inserted = self.db().insert_memo_in(
-            &NewMemo { title: &title, body: &body, project_id: memo.project_id, confidential: memo.confidential, source: "typed" },
+            &NewMemo { title: &title, body, project_id: memo.project_id, confidential: memo.confidential, source: "typed" },
             memo.folder_id,
         )?;
         self.core.inner.stop_runs(&inserted.withdrawn);
@@ -594,13 +688,8 @@ impl Pass<'_> {
             conflict_at: Some(crate::now_iso()),
             ..Default::default()
         })?;
-        // The note's own row now holds the file's place, then its text goes to the file.
-        let base = self.rows.get(&id).cloned();
-        let mut row = self.row_for(id, rel, &read, &n, base.as_ref(), &memo.title);
-        row.synced_revision = memo.revision;
-        self.rows.insert(id, row);
-        self.report.conflicts.push((id, copy));
-        self.write_as(id, rel, false)
+        self.report.conflicts.push((memo.id, copy));
+        Ok(())
     }
 
     /// New notes from the files `items` (each with the id it holds, if not another note's), by
@@ -655,6 +744,7 @@ impl Pass<'_> {
         row.refs = addresses(&body);
         Ok(NewFile {
             rel: rel.to_string(),
+            confidential: n.uid.as_deref().map(|its| self.db().is_uid_secret(its)).transpose()?.unwrap_or(false),
             title,
             body,
             created,
@@ -683,7 +773,7 @@ impl Pass<'_> {
                         title: &f.title,
                         body: &f.body,
                         project_id: self.project,
-                        confidential: false,
+                        confidential: f.confidential,
                         created_at: &f.created,
                         updated_at: &f.updated,
                         tags: &f.tags,
@@ -719,7 +809,12 @@ impl Pass<'_> {
             row.synced_revision = revision;
             self.rows.insert(id, row);
             self.report.imported += 1;
-            if f.write_id {
+            if f.confidential {
+                // What it says is in the note: nothing of it stays in the folder.
+                if let Err(e) = self.put_away(&f.rel, false).and_then(|()| self.without_file(id)) {
+                    errors.push((f.rel, e));
+                }
+            } else if f.write_id {
                 self.last_read = f.bytes.map(|b| (f.rel.clone(), b));
                 if let Err(e) = self.write_id(id, &f.rel) {
                     errors.push((f.rel, e));
@@ -755,6 +850,9 @@ impl Pass<'_> {
                 let stat = disk::move_file(&self.root, from, to)?;
                 if let Some(row) = self.rows.get_mut(memo) {
                     row.rel_path = Some(to.clone());
+                    if let Some(title) = self.titles.get(memo) {
+                        row.synced_title = (*title).to_string();
+                    }
                     row.named_at = named_at(from, to, row.named_at);
                     row.disk_size = i64::try_from(stat.size).ok();
                     row.disk_mtime_ns = Some(stat.mtime_ns);
@@ -770,20 +868,10 @@ impl Pass<'_> {
                 Ok(())
             }
             Action::Remove { memo, rel_path, to_trash, keep_row } => {
-                disk::remove_file(&self.root, rel_path, *to_trash)?;
-                self.report.wrote += 1;
-                if !to_trash {
-                    self.report.removed_secret.push(*memo);
-                }
+                // Nothing of a confidential note goes to the vault's trash, whatever else became of it.
+                self.put_away(rel_path, *to_trash && !self.db().is_memo_secret(*memo)?)?;
                 if *keep_row {
-                    if let Some(row) = self.rows.get_mut(memo) {
-                        row.rel_path = None;
-                        row.disk_sha256 = None;
-                        row.disk_size = None;
-                        row.disk_mtime_ns = None;
-                        let row = row.clone();
-                        self.db().upsert_sync_row(&row)?;
-                    }
+                    self.without_file(*memo)?;
                 } else {
                     self.db().delete_sync_row(*memo)?;
                     self.rows.remove(memo);
@@ -799,21 +887,17 @@ impl Pass<'_> {
             Action::Conflict { memo, rel_path } => self.conflict(*memo, rel_path),
             Action::Trash { memo } => {
                 self.core.delete_memo(*memo)?;
-                if let Some(row) = self.rows.get_mut(memo) {
-                    row.rel_path = None;
-                    row.disk_sha256 = None;
-                    row.disk_size = None;
-                    row.disk_mtime_ns = None;
-                    let row = row.clone();
-                    // A blank note is deleted outright, its row with it.
-                    if self.db().sync_row(*memo)?.is_some() {
-                        self.db().upsert_sync_row(&row)?;
-                    }
+                // A blank note is deleted outright, its row with it.
+                if self.db().sync_row(*memo)?.is_some() {
+                    self.without_file(*memo)?;
                 }
                 self.report.trashed += 1;
                 Ok(())
             }
-            Action::Forget { memo } => self.db().delete_sync_row(*memo),
+            Action::Forget { memo } => {
+                self.rows.remove(memo);
+                self.db().delete_sync_row(*memo)
+            }
             Action::Restore { memo, rel_path, apply_disk } => {
                 self.core.restore_memo(*memo)?;
                 self.report.applied += 1;
@@ -835,7 +919,80 @@ impl Pass<'_> {
                 Ok(())
             }
             Action::WriteId { memo, rel_path } => self.write_id(*memo, rel_path),
+            Action::Meet { memo, rel_path } => self.meet(*memo, rel_path),
+            Action::Leave { memo, rel_path, is_ours } => self.leave(*memo, rel_path, *is_ours),
+            Action::PutAway { rel_path, to_trash } => self.put_away(rel_path, *to_trash),
+            Action::Lose { memo } => self.without_file(*memo),
         }
+    }
+
+    /// The row of the note `memo` has no file any more.
+    fn without_file(&mut self, memo: i64) -> Result<()> {
+        let Some(row) = self.rows.get_mut(&memo) else { return Ok(()) };
+        row.rel_path = None;
+        row.disk_sha256 = None;
+        row.disk_size = None;
+        row.disk_mtime_ns = None;
+        let row = row.clone();
+        self.db().upsert_sync_row(&row)
+    }
+
+    /// Applies the actions of the plan, one note at a time. A note whose action failed gets none of the others of this pass
+    /// (its file is never removed after its text could not be applied, say): those notes.
+    fn apply_all(&mut self) -> HashSet<i64> {
+        let actions = &self.plan.actions;
+        let mut failed: HashSet<i64> = HashSet::new();
+        let mut next = 0;
+        while let Some(action) = actions.get(next) {
+            next += 1;
+            if matches!(action, Action::Import { .. }) {
+                // The files to import that follow each other, in batches.
+                let items: Vec<(&str, Option<&str>)> = actions
+                    .iter()
+                    .skip(next - 1)
+                    .map_while(|a| match a {
+                        Action::Import { rel_path, uid } => Some((rel_path.as_str(), uid.as_deref())),
+                        _ => None,
+                    })
+                    .collect();
+                next += items.len() - 1;
+                for (path, e) in self.import_all(&items) {
+                    self.fail(&path, &e);
+                }
+                continue;
+            }
+            // A note's id written back goes to its file before anything else is done to it.
+            if action.memo().is_some_and(|m| self.id_pending(m)) {
+                self.flush_ids();
+            }
+            failed.extend(self.ids_failed.drain());
+            if action.memo().is_some_and(|m| failed.contains(&m)) {
+                continue;
+            }
+            if let Err(e) = self.apply(action) {
+                failed.extend(action.memo());
+                let path = match action {
+                    Action::Write { rel_path, .. }
+                    | Action::Remove { rel_path, .. }
+                    | Action::Import { rel_path, .. }
+                    | Action::Adopt { rel_path, .. }
+                    | Action::ApplyDisk { rel_path, .. }
+                    | Action::Conflict { rel_path, .. }
+                    | Action::Restore { rel_path, .. }
+                    | Action::WriteId { rel_path, .. }
+                    | Action::Meet { rel_path, .. }
+                    | Action::Leave { rel_path, .. }
+                    | Action::PutAway { rel_path, .. } => rel_path.clone(),
+                    Action::Move { to, .. } => to.clone(),
+                    Action::MoveNote { dir, .. } => dir.clone(),
+                    Action::Trash { memo } | Action::Forget { memo } | Action::Lose { memo } => format!("#{memo}"),
+                };
+                self.fail(&path, &e);
+            }
+        }
+        self.flush_ids();
+        failed.extend(self.ids_failed.drain());
+        failed
     }
 
     /// Writes again the files of the notes whose attachments have no copy yet: synced before the
@@ -872,6 +1029,36 @@ impl Pass<'_> {
             }
         }
         Ok(())
+    }
+}
+
+/// What one step of a pass did ([`Core::step`]).
+struct Done {
+    report: PassReport,
+    errors: Vec<MemoSyncFileError>,
+    /// The folder, as it was before.
+    view: DiskView,
+    /// The names of the files that notes embed, which the walk looked for.
+    embedded: HashSet<String>,
+    /// Copies of no attachment any more ([`Copies::take_over`]).
+    orphans: Vec<CopyRow>,
+}
+
+impl Done {
+    /// `first` was done just before.
+    fn comes_after(&mut self, first: Done) {
+        let (report, first_report) = (&mut self.report, first.report);
+        report.wrote += first_report.wrote;
+        report.applied += first_report.applied;
+        report.imported += first_report.imported;
+        report.trashed += first_report.trashed;
+        report.attached += first_report.attached;
+        report.conflicts.extend(first_report.conflicts);
+        report.removed_secret += first_report.removed_secret;
+        report.unsynced.extend(first_report.unsynced);
+        self.orphans.extend(first.orphans);
+        let new: Vec<_> = first.errors.into_iter().filter(|e| !self.errors.contains(e)).collect();
+        self.errors.extend(new);
     }
 }
 
@@ -923,7 +1110,13 @@ impl Core {
 
     fn reconcile_pass(&self, link_id: i64, scope: &Scope, deletions_confirmed: bool) -> Result<PassReport> {
         let db = &self.inner.db;
-        let mut link = db.sync_link(link_id)?.context("dossier synchronisé introuvable")?;
+        // Another device may keep this folder from now on.
+        db.sync_settle_folders()?;
+        let link = db.sync_link(link_id)?.context("dossier synchronisé introuvable")?;
+        if db.sync_is_first_reading()? {
+            // Nor is it known yet which device keeps it.
+            return Ok(PassReport::new(link.state));
+        }
         // A link's first pass looks at everything (imported notes are matched to their files then).
         let scope = if link.last_sync_at.is_none() { &Scope::All } else { scope };
         let lang = self.settings().lang();
@@ -938,171 +1131,38 @@ impl Core {
         if before.paused() && before != MemoSyncState::Missing {
             return Ok(PassReport::new(before));
         }
-        // (1) The database: short reads only.
-        let (notes, rows, folders) = db.sync_scope(&link)?;
-        let project = db.sync_link_project(&link)?;
-        // (2) The disk, with no connection held.
+        let is_exchanged = db.device_sync_state()?.is_some();
+        if is_exchanged && db.sync_heed(link.id, &claims::read(Path::new(&link.dir)))? {
+            // The device that keeps it left word of it there: that comes with the files, and this one did not hear of it yet.
+            return Ok(PassReport::new(MemoSyncState::PausedElsewhere));
+        }
+        // Another device may have written these files: whose each is, and what it says, is settled first.
+        let taking = before == MemoSyncState::Syncing && is_exchanged;
+        let taken = if taking {
+            match self.step(&link, &Scope::All, false, true, lang)? {
+                ControlFlow::Break(paused) => return Ok(paused),
+                ControlFlow::Continue(done) => Some(done),
+            }
+        } else {
+            None
+        };
+        let scope = if taking { &Scope::All } else { scope };
+        let mut done = match self.step(&link, scope, deletions_confirmed, false, lang)? {
+            ControlFlow::Break(paused) => return Ok(paused),
+            ControlFlow::Continue(done) => done,
+        };
+        if let Some(taken) = taken {
+            done.comes_after(taken);
+        }
+        let Done { mut report, mut errors, mut view, embedded, orphans } = done;
         let root = PathBuf::from(&link.dir);
-        let embedded_rows = db.link_embeds(link.id)?;
-        let copies = db.attachment_copies(link.id)?;
-        let mut embedded = embeds::names(&embedded_rows);
-        embedded.extend(attachments::names(&copies));
-        let mut view: DiskView = disk::walk_for(&root, &embedded);
-        if view.root_missing {
-            if before != MemoSyncState::Missing {
-                db.set_sync_link_state(link.id, MemoSyncState::Missing, 0, None, &[])?;
-                self.notify_link(&link, MemoSyncState::Missing, 0, lang);
-            }
-            return Ok(PassReport::new(MemoSyncState::Missing));
-        }
-        if before == MemoSyncState::Missing {
-            // The folder is back (a drive mounted again).
-            link.state = MemoSyncState::Active;
-        }
-        let mut snapshot = Snapshot {
-            link: link.clone(),
-            notes,
-            rows,
-            folders,
-            elsewhere: HashMap::new(),
-            origins: HashMap::new(),
-            deletions_confirmed,
-            recently_trashed: self.inner.memo_sync.recent_trashes(link_id),
-        };
-        disk::remove_leftovers(&root, &view.leftovers);
-        // Only what the plan needs is kept of each file (not its text): the few applied are read
-        // again, so memory stays small whatever the folder holds.
-        let mut reads: Vec<ReadFile> = Vec::new();
-        for batch in files_to_read(&snapshot, &view, scope).chunks(READ_BATCH) {
-            reads.extend(batch.iter().map(|rel| disk::read_note(&root, rel).light()));
-        }
-        // What the files read point at outside this link's notes: short reads again.
-        let own: HashSet<&str> = snapshot.notes.iter().filter_map(|n| n.uid.as_deref()).collect();
-        let uids: Vec<String> =
-            reads.iter().filter_map(|r| r.note.as_ref().ok()?.uid.clone()).filter(|u| !own.contains(u.as_str())).collect();
-        for u in db.sync_rows_by_uid(&uids)? {
-            if u.link != link.id {
-                let present = u.rel_path.as_deref().is_some_and(|rel| std::fs::symlink_metadata(Path::new(&u.dir).join(rel)).is_ok());
-                let e = Elsewhere { memo: u.memo, link: u.link, revision: u.synced_revision, deleted: u.deleted, present };
-                snapshot.elsewhere.insert(u.uid, e);
-            }
-        }
-        if link.last_sync_at.is_none() {
-            let rowed: HashSet<&str> = snapshot.rows.iter().filter_map(|r| r.rel_path.as_deref()).collect();
-            let paths: Vec<String> = reads.iter().map(|r| r.rel_path.clone()).filter(|p| !rowed.contains(p.as_str())).collect();
-            for (path, memo, sha, at) in db.memos_by_origin_path(&link, &paths)? {
-                snapshot.origins.entry(path).or_insert((memo, sha, at));
-            }
-        }
-        // (3) The plan.
-        let planned = plan(&snapshot, &view, &reads, scope);
-        if let Some(state) = planned.pause {
-            db.set_sync_link_state(link.id, state, planned.pending_deletions, None, &[])?;
-            if state != before {
-                self.notify_link(&link, state, planned.pending_deletions, lang);
-            }
-            return Ok(PassReport::new(state));
-        }
-        // Who names the notes whose file is about to be renamed: their wikilinks follow (#1279).
-        let renamed = self.renamed_files(&link, &planned.actions, &snapshot.rows)?;
-        if let Some(r) = &renamed {
-            self.record_renames(&link, r)?;
-        }
-        // (4) Apply, one note at a time.
-        let gone: HashSet<i64> = snapshot.notes.iter().filter(|n| n.gone).map(|n| n.id).collect();
-        let mut pass = Pass {
-            core: self,
-            link: &link,
-            root: root.clone(),
-            project,
-            rows: snapshot.rows.iter().filter(|r| !gone.contains(&r.memo_id)).map(|r| (r.memo_id, r.clone())).collect(),
-            reads: reads.into_iter().map(|r| (r.rel_path.clone(), r)).collect(),
-            stats: view.stats.iter().map(|s| (s.rel_path.clone(), s.clone())).collect(),
-            plan: &planned,
-            report: PassReport::new(MemoSyncState::Active),
-            errors: planned
-                .errors
-                .iter()
-                .map(|e| MemoSyncFileError { path: e.path.clone(), error: crate::i18n_messages::localize(lang, &e.error) })
-                .collect(),
-            lang,
-            ids: Vec::new(),
-            ids_bytes: 0,
-            ids_failed: HashSet::new(),
-            last_read: None,
-            copies: Copies::new(link.id, &root, &copies, &embedded_rows),
-        };
-        // A note whose action failed gets none of the others of this pass (its file is never
-        // removed after its text could not be applied, say).
-        let mut failed: HashSet<i64> = HashSet::new();
-        let mut next = 0;
-        while let Some(action) = planned.actions.get(next) {
-            next += 1;
-            if matches!(action, Action::Import { .. }) {
-                // The files to import that follow each other, in batches.
-                let items: Vec<(&str, Option<&str>)> = planned
-                    .actions
-                    .iter()
-                    .skip(next - 1)
-                    .map_while(|a| match a {
-                        Action::Import { rel_path, uid } => Some((rel_path.as_str(), uid.as_deref())),
-                        _ => None,
-                    })
-                    .collect();
-                next += items.len() - 1;
-                for (path, e) in pass.import_all(&items) {
-                    pass.fail(&path, &e);
-                }
-                continue;
-            }
-            // A note's id written back goes to its file before anything else is done to it.
-            if action.memo().is_some_and(|m| pass.id_pending(m)) {
-                pass.flush_ids();
-            }
-            failed.extend(pass.ids_failed.drain());
-            if action.memo().is_some_and(|m| failed.contains(&m)) {
-                continue;
-            }
-            if let Err(e) = pass.apply(action) {
-                failed.extend(action.memo());
-                let path = match action {
-                    Action::Write { rel_path, .. }
-                    | Action::Remove { rel_path, .. }
-                    | Action::Import { rel_path, .. }
-                    | Action::Adopt { rel_path, .. }
-                    | Action::ApplyDisk { rel_path, .. }
-                    | Action::Conflict { rel_path, .. }
-                    | Action::Restore { rel_path, .. }
-                    | Action::WriteId { rel_path, .. } => rel_path.clone(),
-                    Action::Move { to, .. } => to.clone(),
-                    Action::MoveNote { dir, .. } => dir.clone(),
-                    Action::Trash { memo } | Action::Forget { memo } => format!("#{memo}"),
-                };
-                pass.fail(&path, &e);
-            }
-        }
-        pass.flush_ids();
-        failed.extend(pass.ids_failed.drain());
-        if matches!(scope, Scope::All) {
-            pass.copy_missing(&failed)?;
-        }
-        pass.restat()?;
-        if let Some(r) = &renamed {
-            // A link typed on disk before the rename may only have come in with this pass.
-            self.record_renames(&link, r)?;
-        }
-        let unsynced: Vec<DiskStat> = pass.errors.iter().filter_map(|e| pass.stats.get(&e.path).cloned()).collect();
-        let mut report = pass.report;
-        let mut errors = pass.errors;
-        report.needs_full = planned.needs_full;
-        report.unsynced = unsynced;
         // (5) The images and files the notes embed, now that their texts are in.
         let rows = db.link_embeds(link.id)?;
         if !rows.is_empty() {
             let mut names = embeds::names(&rows);
             if !names.is_subset(&embedded) {
                 // Texts that came in with this pass embed files the walk was not asked for.
-                names.extend(attachments::names(&copies));
+                names.extend(attachments::names(&db.attachment_copies(link.id)?));
                 view = disk::walk_for(&root, &names);
             }
             match self.take_embeds(&root, &view, &rows, matches!(scope, Scope::All)) {
@@ -1114,8 +1174,8 @@ impl Core {
         }
         // The copies of the attachments: those changed on disk, then those to remove.
         let copies = db.attachment_copies(link.id)?;
-        if !copies.is_empty() {
-            match self.sync_copies(&link, &root, &view, &copies, matches!(scope, Scope::All)) {
+        if !copies.is_empty() || !orphans.is_empty() {
+            match self.sync_copies(&link, &root, &view, (&copies, orphans), matches!(scope, Scope::All)) {
                 Ok((taken, removed)) => {
                     report.attached += taken;
                     report.wrote += removed;
@@ -1138,12 +1198,168 @@ impl Core {
         Ok(report)
     }
 
-    /// Takes the copies changed on disk, then removes those that are not to be there any more.
+    /// Looks at the notes of `link` and at its folder, plans what brings them in step, and does it. `Break`: the link pauses.
+    /// `taking`: another device may have kept the folder until now ([`plan_taking`]).
+    fn step(
+        &self,
+        link: &LinkRow,
+        scope: &Scope,
+        deletions_confirmed: bool,
+        taking: bool,
+        lang: &'static str,
+    ) -> Result<ControlFlow<PassReport, Done>> {
+        let db = &self.inner.db;
+        let (mut link, before) = (link.clone(), link.state);
+        // (1) The database: short reads only.
+        let (notes, rows, folders) = db.sync_scope(&link)?;
+        let project = db.sync_link_project(&link)?;
+        // (2) The disk, with no connection held.
+        let root = PathBuf::from(&link.dir);
+        let embedded_rows = db.link_embeds(link.id)?;
+        let copies = db.attachment_copies(link.id)?;
+        let mut embedded = embeds::names(&embedded_rows);
+        embedded.extend(attachments::names(&copies));
+        let view: DiskView = disk::walk_for(&root, &embedded);
+        if view.root_missing {
+            if before != MemoSyncState::Missing {
+                db.set_sync_link_state(link.id, MemoSyncState::Missing, 0, None, &[])?;
+                self.notify_link(&link, MemoSyncState::Missing, 0, lang);
+            }
+            return Ok(ControlFlow::Break(PassReport::new(MemoSyncState::Missing)));
+        }
+        if before == MemoSyncState::Missing {
+            // The folder is back (a drive mounted again).
+            link.state = MemoSyncState::Active;
+        }
+        let mut snapshot = Snapshot {
+            link: link.clone(),
+            notes,
+            rows,
+            folders,
+            elsewhere: HashMap::new(),
+            strays: HashMap::new(),
+            origins: HashMap::new(),
+            deletions_confirmed,
+            recently_trashed: self.inner.memo_sync.recent_trashes(link.id),
+        };
+        // Only what the plan needs is kept of each file (not its text): the few applied are read
+        // again, so memory stays small whatever the folder holds.
+        let mut reads: Vec<ReadFile> = Vec::new();
+        for batch in files_to_read(&snapshot, &view, scope).chunks(READ_BATCH) {
+            reads.extend(batch.iter().map(|rel| disk::read_note(&root, rel).light()));
+        }
+        let uids = || reads.iter().filter_map(|r| r.note.as_ref().ok()?.uid.clone());
+        if taking && link.last_sync_at.is_none() && db.sync_first_look(link.id, &uids().collect::<Vec<_>>())? {
+            // Another of the user's devices writes these files.
+            return Ok(ControlFlow::Break(PassReport::new(MemoSyncState::PausedElsewhere)));
+        }
+        disk::remove_leftovers(&root, &view.leftovers);
+        // What the files read point at outside this link's notes: short reads again.
+        let own: HashSet<&str> = snapshot.notes.iter().filter_map(|n| n.uid.as_deref()).collect();
+        let uids: Vec<String> = uids().filter(|u| !own.contains(u.as_str())).collect();
+        for u in db.sync_rows_by_uid(&uids)? {
+            if u.link != link.id {
+                let present = u.rel_path.as_deref().is_some_and(|rel| std::fs::symlink_metadata(Path::new(&u.dir).join(rel)).is_ok());
+                // Of a folder that another device keeps, or that is not there, nothing says that the file left it.
+                let is_kept = || Ok::<_, anyhow::Error>(db.sync_link(u.link)?.is_some_and(|l| l.state == MemoSyncState::Active));
+                let present = present || (taking && !(is_kept()? && Path::new(&u.dir).is_dir()));
+                let e = Elsewhere { memo: u.memo, link: u.link, revision: u.synced_revision, deleted: u.deleted, present };
+                snapshot.elsewhere.insert(u.uid, e);
+            }
+        }
+        if taking {
+            let gone = snapshot.notes.iter().filter(|n| n.gone).filter_map(|n| n.uid.clone());
+            snapshot.strays = db.sync_strays(&uids.into_iter().chain(gone).collect::<Vec<_>>())?;
+        }
+        if link.last_sync_at.is_none() {
+            let rowed: HashSet<&str> = snapshot.rows.iter().filter_map(|r| r.rel_path.as_deref()).collect();
+            let paths: Vec<String> = reads.iter().map(|r| r.rel_path.clone()).filter(|p| !rowed.contains(p.as_str())).collect();
+            for (path, memo, sha, at) in db.memos_by_origin_path(&link, &paths)? {
+                snapshot.origins.entry(path).or_insert((memo, sha, at));
+            }
+        }
+        // (3) The plan.
+        let planned = if taking { plan_taking(&snapshot, &view, &reads) } else { plan(&snapshot, &view, &reads, scope) };
+        if let Some(state) = planned.pause {
+            db.set_sync_link_state(link.id, state, planned.pending_deletions, None, &[])?;
+            if state != before {
+                self.notify_link(&link, state, planned.pending_deletions, lang);
+            }
+            return Ok(ControlFlow::Break(PassReport::new(state)));
+        }
+        if matches!(scope, Scope::All)
+            && let Some(claim) = db.sync_claim(link.id)?
+            && let Err(e) = claims::leave(&root, &claim)
+        {
+            // Before all the rest, that is to reach the other devices after it.
+            tracing::warn!(link = link.id, "notes sync: {e:#}");
+        }
+        // Who names the notes whose file is about to be renamed: their wikilinks follow (#1279).
+        let renamed = self.renamed_files(&link, &planned.actions, &snapshot.rows)?;
+        if let Some(r) = &renamed {
+            self.record_renames(&link, r)?;
+        }
+        // (4) Apply, one note at a time.
+        let there = db.sync_copies_there(link.id)?;
+        let gone: HashSet<i64> = snapshot.notes.iter().filter(|n| n.gone).map(|n| n.id).collect();
+        let mut pass = Pass {
+            core: self,
+            link: &link,
+            root: root.clone(),
+            project,
+            rows: snapshot.rows.iter().filter(|r| !gone.contains(&r.memo_id)).map(|r| (r.memo_id, r.clone())).collect(),
+            titles: snapshot.notes.iter().map(|n| (n.id, n.title.as_str())).collect(),
+            reads: reads.into_iter().map(|r| (r.rel_path.clone(), r)).collect(),
+            stats: view.stats.iter().map(|s| (s.rel_path.clone(), s.clone())).collect(),
+            plan: &planned,
+            report: PassReport::new(MemoSyncState::Active),
+            errors: planned
+                .errors
+                .iter()
+                .map(|e| MemoSyncFileError { path: e.path.clone(), error: crate::i18n_messages::localize(lang, &e.error) })
+                .collect(),
+            lang,
+            ids: Vec::new(),
+            ids_bytes: 0,
+            ids_failed: HashSet::new(),
+            last_read: None,
+            copies: Copies::new(link.id, &root, &copies, &embedded_rows, &there),
+        };
+        if taking {
+            // Before any text is read: a file names the copies by where they are.
+            pass.copies.take_over(db, &copies, &there)?;
+        }
+        let failed = pass.apply_all();
+        if matches!(scope, Scope::All) && !taking {
+            pass.copy_missing(&failed)?;
+        }
+        pass.restat()?;
+        if let Some(r) = &renamed {
+            // A link typed on disk before the rename may only have come in with this pass.
+            self.record_renames(&link, r)?;
+        }
+        let unsynced: Vec<DiskStat> = pass.errors.iter().filter_map(|e| pass.stats.get(&e.path).cloned()).collect();
+        let (mut report, errors, orphans) = (pass.report, pass.errors, pass.copies.orphans());
+        report.needs_full |= planned.needs_full;
+        report.unsynced = unsynced;
+        Ok(ControlFlow::Continue(Done { report, errors, view, embedded, orphans }))
+    }
+
+    /// Takes the copies changed on disk, then removes those that are not to be there any more, and those of no attachment.
     /// Returns how many notes changed, and how many files were removed.
-    fn sync_copies(&self, link: &LinkRow, root: &Path, view: &DiskView, copies: &[CopyRow], retry: bool) -> Result<(usize, usize)> {
+    fn sync_copies(
+        &self,
+        link: &LinkRow,
+        root: &Path,
+        view: &DiskView,
+        (copies, orphans): (&[CopyRow], Vec<CopyRow>),
+        retry: bool,
+    ) -> Result<(usize, usize)> {
         let taken = self.take_copies(link.id, root, view, copies, retry, attachments::QUIET)?;
-        let removed = self.drop_copies(link.id, root, &self.inner.db.attachment_copies(link.id)?, &self.inner.db.link_embeds(link.id)?)?;
-        Ok((taken, removed))
+        let mut rows = self.inner.db.attachment_copies(link.id)?;
+        rows.extend(orphans);
+        let shown = embeds::shown(&self.inner.db.link_embeds(link.id)?, view);
+        Ok((taken, self.drop_copies(link.id, root, &rows, shown)?))
     }
 
     /// Tells the user a link paused, or went on again.
@@ -1165,7 +1381,8 @@ impl Core {
                 "Dossier introuvable : {dir}. La synchronisation reprendra quand il sera de retour.",
                 "Folder not found: {dir}. Syncing resumes when it is back.",
             ),
-            MemoSyncState::Active | MemoSyncState::Syncing => return,
+            // What another device does is no news of this one's: the settings say it.
+            MemoSyncState::Active | MemoSyncState::Syncing | MemoSyncState::PausedElsewhere => return,
         };
         self.inner.emit(CoreEvent::Notify {
             title: tr(lang, "Synchronisation en pause", "Sync paused"),
@@ -1197,7 +1414,7 @@ impl Core {
                 route: Some(SETTINGS_ROUTE.into()),
             });
         }
-        if !report.removed_secret.is_empty() {
+        if report.removed_secret > 0 {
             self.inner.emit(CoreEvent::Notify {
                 title: tr(lang, "Note confidentielle retirée du dossier", "Confidential note removed from the folder"),
                 body: tr(

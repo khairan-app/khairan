@@ -183,6 +183,36 @@ fn what_was_written_is_there_for_a_computer_turned_on_later() {
     Computer::with(&of_a, RHYTHM).hears_of("Hublot");
 }
 
+/// What a computer that is off wrote last is in the space.
+#[test]
+fn a_computer_that_is_back_hears_from_the_others_by_the_space() {
+    let (drive, a, b) = linked_both_ways();
+    until("each heard from the other", || [&a, &b].iter().all(|c| !c.core.inner.device_sync.is_catching_up()));
+    a.quits();
+    let b = Computer::with(&b.quits(), RHYTHM);
+    until("it read what the other left there", || !b.core.inner.device_sync.is_catching_up());
+    assert!(b.device(&b.id()).is_none());
+
+    // The drive is not there: nobody said anything.
+    let (of_b, away) = (b.quits(), drive.path().with_extension("away"));
+    moves(drive.path(), &away);
+    let b = Computer::with(&of_b, RHYTHM);
+    until("it looked for it", || b.space().error.is_some());
+    thread::sleep(A_WHILE);
+    assert!(b.core.inner.device_sync.is_catching_up());
+    moves(&away, drive.path());
+    until("it is back", || !b.core.inner.device_sync.is_catching_up());
+
+    // Nor is it when the computer wakes up: who writes there says nothing of what they wrote since.
+    moves(drive.path(), &away);
+    b.core.inner.device_sync.clocks.lock().unwrap().wall -= Duration::from_mins(20);
+    until("it looked for it again", || b.space().error.is_some());
+    thread::sleep(A_WHILE);
+    assert!(b.core.inner.device_sync.is_catching_up());
+    moves(&away, drive.path());
+    until("it read it again", || !b.core.inner.device_sync.is_catching_up());
+}
+
 #[test]
 fn what_was_written_last_is_said_when_khairan_quits_and_nothing_else() {
     // Nothing is written before it quits.

@@ -1294,6 +1294,7 @@
       "folder_id": null,
       "git": true,
       "id": 1,
+      "kept_by": "Ordinateur du bureau",
       "last_error": "certains fichiers n'ont pas été synchronisés",
       "last_sync_at": "2026-03-02T09:00:00+01:00",
       "pending_deletions": 23,
@@ -1304,6 +1305,7 @@
       },
       "project_id": 1,
       "state": "paused_deletions",
+      "waiting": false,
       "withheld": 1
     }
   ],
@@ -3104,6 +3106,7 @@
       "folder_id": null,
       "git": true,
       "id": 1,
+      "kept_by": "Ordinateur du bureau",
       "last_error": "certains fichiers n'ont pas été synchronisés",
       "last_sync_at": "2026-03-02T09:00:00+01:00",
       "pending_deletions": 23,
@@ -3114,6 +3117,7 @@
       },
       "project_id": 1,
       "state": "paused_deletions",
+      "waiting": false,
       "withheld": 1
     },
     {
@@ -3124,12 +3128,14 @@
       "folder_id": 2,
       "git": false,
       "id": 1,
+      "kept_by": null,
       "last_error": null,
       "last_sync_at": null,
       "pending_deletions": 0,
       "pending_wikilinks": null,
       "project_id": null,
       "state": "syncing",
+      "waiting": true,
       "withheld": 0
     }
   ],
@@ -3154,6 +3160,7 @@
     "active",
     "paused_confidential",
     "paused_deletions",
+    "paused_elsewhere",
     "missing"
   ],
   "MemoTrashPage": [

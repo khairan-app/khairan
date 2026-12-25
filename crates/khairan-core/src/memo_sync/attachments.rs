@@ -7,7 +7,7 @@
 //! Khairan never writes over a file of the folder it did not write, nor removes one: a name taken
 //! gives way to the next free one, and a file already there with the same content is used as it is.
 //! A copy changed on disk becomes a new attachment of its note; one removed there is not written
-//! again, and the attachment stays in the note.
+//! again, unless the note's file went too and is, and the attachment stays in the note.
 
 use super::disk::{self, WriteRefused};
 use super::embeds::{MAX_FILES, MAX_PASS_BYTES, name_of};
@@ -15,8 +15,9 @@ use super::format::{addresses, name_key};
 use super::plan::{DiskStat, DiskView};
 use crate::core::{Core, MemoConflict, checked_body};
 use crate::db::Db;
+use crate::db::device_sync::Written;
 use crate::db::embeds::EmbedRow;
-use crate::db::memo_sync::SyncRow;
+use crate::db::memo_sync::{Stray, SyncRow};
 use crate::db::memo_sync_attachments::{CopyRow, CopyState};
 use crate::db::memos::MemoChange;
 use crate::inbound::file_name::{disk_name, distinct};
@@ -81,6 +82,11 @@ fn cited(body: &str) -> Vec<i64> {
     ids
 }
 
+/// Whether the text of the note `memo` cites its attachment `file`.
+pub(super) fn is_cited(db: &Db, memo: i64, file: i64) -> Result<bool> {
+    Ok(db.memo(memo)?.is_some_and(|m| cited(&m.body).contains(&file)))
+}
+
 /// Whether an attachment of that name gets a copy: a Markdown file would come back as a note.
 fn copied(name: &str) -> bool {
     !is_markdown_ext(name)
@@ -140,10 +146,16 @@ pub(super) struct Copies {
     /// The usual folder of the files the vault's notes embed, and their names.
     vault_dir: Option<String>,
     vault_names: HashSet<String>,
+    /// The files that Khairan wrote, for one note or another: two that show the same image have the same copy.
+    ours: HashSet<String>,
+    /// What the copies hold that another of the user's devices wrote there, when it kept the folder (SHA-256): Khairan's too.
+    theirs: HashSet<String>,
+    /// Of these, those of no attachment any more ([`Self::take_over`]).
+    orphans: Vec<CopyRow>,
 }
 
 impl Copies {
-    pub(super) fn new(link: i64, root: &Path, rows: &[CopyRow], embeds: &[EmbedRow]) -> Copies {
+    pub(super) fn new(link: i64, root: &Path, rows: &[CopyRow], embeds: &[EmbedRow], there: &[Written]) -> Copies {
         let kept = rows.iter().filter(|r| r.state != CopyState::Stale);
         Copies {
             link,
@@ -152,7 +164,14 @@ impl Copies {
             place: None,
             vault_dir: usual(embeds.iter().filter_map(|e| Some(dir_of(&e.read.as_ref()?.0))).filter(|d| !d.is_empty())),
             vault_names: super::embeds::names(embeds),
+            ours: rows.iter().filter(|r| r.written).map(|r| name_key(&r.path)).collect(),
+            theirs: there.iter().map(|w| w.is.clone()).collect(),
+            orphans: Vec::new(),
         }
+    }
+
+    pub(super) fn orphans(self) -> Vec<CopyRow> {
+        self.orphans
     }
 
     fn of(&self, memo: i64) -> impl Iterator<Item = &CopyRow> {
@@ -163,16 +182,25 @@ impl Copies {
         self.of(memo).next().is_some()
     }
 
+    /// Whether Khairan wrote the file `path`, which holds what `sha` says.
+    fn is_ours(&self, path: &str, sha: &str) -> bool {
+        self.theirs.contains(sha) || self.ours.contains(&name_key(path))
+    }
+
     fn keep(&mut self, db: &Db, row: CopyRow) -> Result<()> {
         db.put_attachment_copy(self.link, &row)?;
+        if row.written {
+            self.ours.insert(name_key(&row.path));
+        }
         self.rows.insert((row.memo_id, row.file_id), row);
         Ok(())
     }
 
     /// The attachments `body` cites that note `memo` owns and that have no copy, though they are to
-    /// have one.
-    fn missing(&self, db: &Db, memo: i64, body: &str) -> Result<Vec<(MemoFile, String)>> {
-        let ids: Vec<i64> = cited(body).into_iter().filter(|id| !self.rows.contains_key(&(memo, *id))).collect();
+    /// have one. `is_back`: a copy that went from the folder with the note's file is written again with it.
+    fn missing(&self, db: &Db, memo: i64, body: &str, is_back: bool) -> Result<Vec<(MemoFile, String)>> {
+        let has_one = |r: &CopyRow| !is_back || disk::stat_embedded(&self.root, &r.path).is_some();
+        let ids: Vec<i64> = cited(body).into_iter().filter(|id| !self.rows.get(&(memo, *id)).is_some_and(has_one)).collect();
         let mut owned = db.owned_memo_files(memo, &ids)?;
         Ok(ids.iter().filter_map(|id| owned.remove(id)).filter(|(f, _)| copied(&f.name)).collect())
     }
@@ -186,11 +214,13 @@ impl Copies {
     /// Writes the copies the attachments cited by `memo` do not have yet, and says what the note's
     /// file, in the folder `dir`, writes for each attachment. One that could not be written is left
     /// out (its address stays in the file) and told in `errors`. Second: how many files were written.
+    /// `is_back`: the note had no file in the folder any more ([`Self::missing`]).
     pub(super) fn place(
         &mut self,
         core: &Core,
         memo: &Memo,
         dir: &str,
+        is_back: bool,
         errors: &mut Vec<(String, anyhow::Error)>,
     ) -> Result<(HashMap<i64, String>, usize)> {
         let ids = cited(&memo.body);
@@ -198,10 +228,16 @@ impl Copies {
             return Ok((HashMap::new(), 0));
         }
         let mut wrote = 0;
-        for (file, sha) in self.missing(&core.inner.db, memo.id, &memo.body)? {
+        for (file, sha) in self.missing(&core.inner.db, memo.id, &memo.body, is_back)? {
             match self.write(core, memo.id, &file, &sha) {
                 Ok(new) => wrote += usize::from(new),
-                Err(e) => errors.push((file.name, e)),
+                Err(e) => {
+                    if self.rows.remove(&(memo.id, file.id)).is_some() {
+                        // The one it had is gone: it waits for another, as any that never had one.
+                        core.inner.db.forget_attachment_copy(self.link, memo.id, file.id)?;
+                    }
+                    errors.push((file.name, e));
+                }
             }
         }
         let dest = |id: &i64| Some((*id, path_destination(&relative(dir, &self.rows.get(&(memo.id, *id))?.path))?));
@@ -220,6 +256,7 @@ impl Copies {
             None => self.new_place(),
         };
         let first = join(&dir, &name);
+        let made = self.rows.get(&(memo, file.id)).is_some_and(|r| r.made);
         let row = |path: String, stat: &DiskStat, written: bool| CopyRow {
             memo_id: memo,
             file_id: file.id,
@@ -228,7 +265,7 @@ impl Copies {
             size: stat.size,
             mtime_ns: stat.mtime_ns,
             written,
-            made: false,
+            made,
             error: None,
             state: CopyState::Live,
         };
@@ -239,8 +276,7 @@ impl Copies {
                 && let Some(stat) = disk::stat_embedded(&self.root, &first)
                 && holds(&self.root, &first, bytes.len() as u64, sha)
             {
-                let written = self.rows.values().any(|r| r.written && name_key(&r.path) == name_key(&first));
-                return Ok((row(first.clone(), &stat, written), false));
+                return Ok((row(first.clone(), &stat, self.is_ours(&first, sha)), false));
             }
             let public = || match db.memo_writable(memo) {
                 Ok(w) => w,
@@ -326,7 +362,7 @@ impl Copies {
             return Ok(());
         }
         let mut files: Vec<(MemoFile, String)> =
-            db.owned_memo_files(memo.id, &lost)?.into_values().filter(|(f, _)| copied(&f.name)).collect();
+            db.owned_memo_files_or_trashed(memo.id, &lost)?.into_values().filter(|(f, _)| copied(&f.name)).collect();
         files.sort_by_key(|(f, _)| f.id);
         let mut used: HashSet<String> = self.of(memo.id).filter(|r| !lost.contains(&r.file_id)).map(|r| name_key(&r.path)).collect();
         for path in destinations(body).iter().filter_map(|d| resolved(dir, d)) {
@@ -343,7 +379,7 @@ impl Copies {
                 continue;
             };
             let (file, sha) = files.remove(at);
-            let had = self.rows.get(&(memo.id, file.id));
+            let (had, is_ours) = (self.rows.get(&(memo.id, file.id)), self.is_ours(&path, &sha));
             let row = CopyRow {
                 memo_id: memo.id,
                 file_id: file.id,
@@ -351,10 +387,74 @@ impl Copies {
                 sha256: sha,
                 size: stat.size,
                 mtime_ns: stat.mtime_ns,
-                written: had.is_some_and(|r| r.written),
+                written: is_ours || had.is_some_and(|r| r.written),
                 made: had.is_some_and(|r| r.made),
                 error: None,
                 state: CopyState::Live,
+            };
+            self.keep(db, row)?;
+        }
+        Ok(())
+    }
+
+    /// The folder was taken from another device, which wrote the copies `there`: each is Khairan's here too, the one of the
+    /// attachment of its note that holds the same. One of no attachment any more goes at the end of the pass, to the vault's trash,
+    /// or for good when its note is confidential, or was. `rows`: the copies this device knows of.
+    pub(super) fn take_over(&mut self, db: &Db, rows: &[CopyRow], there: &[Written]) -> Result<()> {
+        if there.is_empty() {
+            return Ok(());
+        }
+        let uids: HashSet<&String> = there.iter().map(|w| &w.of).collect();
+        let notes = db.sync_strays(&uids.into_iter().cloned().collect::<Vec<_>>())?;
+        // Where the attachments have theirs already.
+        let is_there = |r: &&CopyRow| disk::stat_embedded(&self.root, &r.path).is_some();
+        let mut at: HashMap<(i64, i64), String> =
+            rows.iter().filter(is_there).map(|r| ((r.memo_id, r.file_id), name_key(&r.path))).collect();
+        for w in there.iter().filter(|w| !is_markdown_ext(&w.at)) {
+            let Some(stat) = disk::stat_embedded(&self.root, &w.at) else { continue };
+            // Of a note that this device never heard of, nothing says what it became.
+            let Some(note) = notes.get(&w.of) else { continue };
+            let (memo, is_secret, files) = match note {
+                Stray::Here(id) => (*id, db.is_memo_secret(*id)?, db.memo_files_of_content(*id, &w.is)?),
+                Stray::Gone { was_secret, .. } => (0, *was_secret, Vec::new()),
+            };
+            let (key, name) = (name_key(&w.at), name_key(name_of(&w.at)));
+            let has_it = files.iter().find(|(file, ..)| at.get(&(memo, *file)) == Some(&key));
+            // Of those that hold the same and have none, the one that its name says.
+            let mut without = files.iter().filter(|(file, ..)| !at.contains_key(&(memo, *file)));
+            let named = without.clone().find(|(.., its)| name_key(&disk_name(its)) == name);
+            let Some((file, size, _)) = has_it.or(named).or_else(|| without.next()) else {
+                self.orphans.push(CopyRow {
+                    memo_id: 0,
+                    file_id: 0,
+                    path: w.at.clone(),
+                    sha256: w.is.clone(),
+                    size: stat.size,
+                    mtime_ns: stat.mtime_ns,
+                    written: true,
+                    made: false,
+                    error: None,
+                    state: if is_secret { CopyState::Secret } else { CopyState::Stale },
+                });
+                continue;
+            };
+            if u64::try_from(*size) != Ok(stat.size) {
+                // The user put another file there.
+                continue;
+            }
+            at.insert((memo, *file), key);
+            let had = rows.iter().find(|r| (r.memo_id, r.file_id) == (memo, *file));
+            let row = CopyRow {
+                memo_id: memo,
+                file_id: *file,
+                path: w.at.clone(),
+                sha256: w.is.clone(),
+                size: stat.size,
+                mtime_ns: stat.mtime_ns,
+                written: true,
+                made: had.is_some_and(|r| r.made),
+                error: None,
+                state: if is_secret { CopyState::Secret } else { CopyState::Live },
             };
             self.keep(db, row)?;
         }
@@ -494,15 +594,15 @@ impl Core {
 
     /// Removes the copies that have no reason to be in the folder any more, among `rows`: into the
     /// vault's trash, or for good when their note is confidential. Only a file Khairan wrote, still
-    /// as it was, and that no other note uses. Returns how many files were removed.
-    pub(super) fn drop_copies(&self, link: i64, root: &Path, rows: &[CopyRow], embeds: &[EmbedRow]) -> Result<usize> {
+    /// as it was, and that no other note uses (`shown`: [`super::embeds::shown`]). Returns how many
+    /// files were removed.
+    pub(super) fn drop_copies(&self, link: i64, root: &Path, rows: &[CopyRow], shown: HashSet<String>) -> Result<usize> {
         let gone: Vec<&CopyRow> = rows.iter().filter(|r| matches!(r.state, CopyState::Stale | CopyState::Secret)).collect();
         if gone.is_empty() {
             return Ok(0);
         }
-        let mut used: HashSet<String> =
-            rows.iter().filter(|r| matches!(r.state, CopyState::Live | CopyState::Away)).map(|r| name_key(&r.path)).collect();
-        used.extend(embeds.iter().filter_map(|e| Some(name_key(&e.read.as_ref()?.0))));
+        let mut used = shown;
+        used.extend(rows.iter().filter(|r| matches!(r.state, CopyState::Live | CopyState::Away)).map(|r| name_key(&r.path)));
         let mut removed = 0;
         for row in gone {
             if row.written && !used.contains(&name_key(&row.path)) && holds(root, &row.path, row.size, &row.sha256) {

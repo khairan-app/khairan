@@ -2,6 +2,7 @@
 //! A linked folder kept in step both ways through `Core`: a temporary vault next to an in-memory
 //! database, made-up notes of the project « Cygne ».
 
+use super::disk::probe;
 use super::format::parse_file;
 use super::plan::Scope;
 use crate::Db;
@@ -221,6 +222,202 @@ fn an_edit_on_both_sides_keeps_both() {
     assert_eq!(v.core.db().sync_conflicts(v.link).unwrap(), 1);
 }
 
+/// Nothing is kept beside the note then, and what the rest of the file says is seen to.
+#[test]
+fn the_same_text_typed_on_both_sides_is_no_conflict() {
+    let v = vault();
+    v.pass();
+    let id = v.by_title("Budget").id;
+    let of_the_file = || parse_file(v.read("Budget.md").as_bytes());
+    let uid = of_the_file().uid;
+    // The note takes `text` and `tags`, and its file the same text, after its head as `edit` makes it.
+    let both = |text: &str, tags: &[&str], edit: &dyn Fn(&str) -> String| {
+        let file = v.read("Budget.md");
+        v.core.update_memo(id, MemoInput { body: Some(text.into()), ..Default::default() }).unwrap();
+        v.core.set_memo_tags(id, &tags.iter().map(|tag| (*tag).to_string()).collect::<Vec<_>>()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        v.put("Budget.md", &format!("{}\n---\n{text}", edit(&file[..file[4..].find("\n---\n").unwrap() + 4])));
+        let r = v.pass();
+        let memo = v.core.memo(id).unwrap();
+        assert_eq!((r.conflicts.len(), v.notes().len(), memo.title.as_str(), memo.body.as_str()), (0, 2, "Budget", text));
+        assert_eq!((v.pass().wrote, of_the_file().body.as_str(), of_the_file().uid), (0, text, uid.clone()));
+        (r.wrote, memo.tags, of_the_file().tags)
+    };
+    let tags = |tags: &[&str]| tags.iter().map(|tag| (*tag).to_string()).collect::<Vec<_>>();
+    assert_eq!(both("Quatre postes.\n", &[], &str::to_string), (0, vec![], vec![]), "the file is as the note is");
+    // A tag that only the note has, then one that only its file has.
+    let one = tags(&["Suivi"]);
+    assert_eq!(both("Cinq postes.\n", &["Suivi"], &str::to_string), (1, one.clone(), one));
+    let two = tags(&["Relance", "Suivi"]);
+    assert_eq!(both("Six postes.\n", &["Suivi"], &|head| format!("{head}\n  - Relance")), (1, two.clone(), two));
+    // Another title, then no id any more.
+    both("Sept postes.\n", &["Relance", "Suivi"], &|head| format!("{head}\ntitle: Devis"));
+    assert_eq!(of_the_file().title.as_deref(), Some("Budget"));
+    let without_id = |head: &str| head.lines().filter(|line| !line.starts_with("khairan_id")).collect::<Vec<_>>().join("\n");
+    both("Huit postes.\n", &["Relance", "Suivi"], &without_id);
+}
+
+/// The devices of the user exchange nothing: a text that the note once had is as good as any other.
+#[test]
+fn a_folder_linked_again_keeps_the_text_of_a_file_that_its_note_no_longer_has() {
+    let v = vault();
+    let id = v.by_title("Budget").id;
+    v.core.db().with(|c| c.execute("UPDATE memos SET created_at='2026-01-12T09:00:00+01:00'", [])).unwrap();
+    v.pass();
+    v.core.unlink_memo_folder(v.link).unwrap();
+    v.core.update_memo(id, MemoInput { body: Some("Quatre postes.\n".into()), ..Default::default() }).unwrap();
+    assert_eq!(v.core.memo_versions(id).unwrap().len(), 1);
+    let link = v.core.db().insert_sync_link(&v.root.to_string_lossy(), Some(v.project), None).unwrap();
+    let r = v.core.reconcile_link(link, &Scope::All).unwrap();
+    let kept = r.conflicts.iter().map(|(_, copy)| v.core.memo(*copy).unwrap().body).collect::<Vec<_>>();
+    assert_eq!((kept, v.core.memo(id).unwrap().body.as_str()), (vec!["Trois postes à revoir.\n".to_string()], "Quatre postes.\n"));
+}
+
+/// The user put back, in a folder, a file that the note had before it was confidential.
+#[test]
+fn a_file_that_names_a_confidential_note_does_not_stay() {
+    let v = vault();
+    v.pass();
+    let other = v.core.create_project("Hublot").unwrap().project.id;
+    let secret = note(&v.core, "Salaires", "Une ligne.\n", other);
+    let uid = v.core.db().ensure_memo_uid(secret).unwrap();
+    v.core.update_memo(secret, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    v.put("Salaires.md", &format!("---\nkhairan_id: {uid}\n---\nDeux lignes.\n"));
+    v.pass();
+    let made = v.by_title("Salaires");
+    assert_eq!((made.confidential, made.body.as_str(), v.files()), (true, "Deux lignes.\n", vec!["Budget.md".into(), "Recette.md".into()]));
+    assert_eq!(v.core.memo(secret).unwrap().body, "Une ligne.\n");
+}
+
+/// The computer was turned off right after a pass gave a file its new name: its row still has the one before.
+#[test]
+fn the_name_that_a_title_gives_a_file_is_not_another_title() {
+    // Left as it is, or called otherwise by the user since.
+    for (renamed, title) in [(None, "Budget : 2026/2027"), (Some("Lots.md"), "Lots")] {
+        let v = vault();
+        let id = v.by_title("Budget").id;
+        v.core.update_memo(id, MemoInput { title: Some("Budget : 2026/2027".into()), ..Default::default() }).unwrap();
+        v.pass();
+        let file = v.files().remove(0);
+        assert_ne!(file, "Budget : 2026/2027.md");
+        let as_before = "UPDATE memo_sync_files SET rel_path='Budget.md', synced_title='Budget' WHERE memo_id=?1";
+        v.core.db().with(|c| c.execute(as_before, [id])).unwrap();
+        if let Some(name) = renamed {
+            std::fs::rename(v.root.join(&file), v.root.join(name)).unwrap();
+        }
+        v.pass();
+        assert_eq!((v.core.memo(id).unwrap().title.as_str(), v.files().remove(0)), (title, renamed.map_or(file, String::from)));
+    }
+}
+
+#[test]
+fn a_note_renamed_while_its_file_is_written_in_gives_it_its_new_name() {
+    // The text of the file is another one, or what the note says by now; the file is where it was, or in another folder (it
+    // comes back beside its note); and it is written in once more, or not.
+    let texts = [("Version du disque.\n", 3), ("Version de Khairan.\n", 2)];
+    for ((typed, notes), dir, again) in texts.into_iter().flat_map(|t| [(t, "", false), (t, "Mai/", false), (t, "", true)]) {
+        let v = vault();
+        v.pass();
+        let id = v.by_title("Budget").id;
+        let change = MemoInput { title: Some("Budget de mai".into()), body: Some("Version de Khairan.\n".into()), ..Default::default() };
+        v.core.update_memo(id, change).unwrap();
+        v.edit_body("Budget.md", typed);
+        let file = format!("{dir}Budget.md");
+        std::fs::create_dir_all(v.root.join(dir)).unwrap();
+        std::fs::rename(v.root.join("Budget.md"), v.root.join(&file)).unwrap();
+        assert_eq!(v.pass().conflicts.len(), notes - 2);
+        if again {
+            v.edit_body(&file, "Version de Khairan, relue.\n");
+            v.pass();
+        }
+        v.pass();
+        let files = v.files();
+        assert!(files.contains(&"Budget de mai.md".to_string()) && !files.contains(&file), "{files:?}");
+        assert!(v.read("Budget de mai.md").ends_with(if again { "Version de Khairan, relue.\n" } else { "Version de Khairan.\n" }));
+        assert_eq!((v.pass().wrote, v.files(), v.notes().len()), (0, files, notes));
+        assert_eq!(v.core.memo(id).unwrap().title, "Budget de mai");
+    }
+}
+
+#[test]
+fn a_note_renamed_while_a_pass_goes_on_gives_its_file_its_new_name() {
+    // The pass gives the file of « Budg » a name, for the first time or not, while the user finishes the title.
+    for is_new in [true, false] {
+        let v = vault();
+        let id = v.by_title("Budget").id;
+        let titled = |title: &str| MemoInput { title: Some(title.into()), ..Default::default() };
+        if !is_new {
+            v.pass();
+        }
+        v.core.update_memo(id, titled("Budg")).unwrap();
+        let (core, done) = (v.core.clone(), std::sync::Once::new());
+        probe::on_walk(&v.root, move || {
+            done.call_once(|| drop(core.update_memo(id, titled("Budget de mai")).unwrap()));
+        });
+        v.pass();
+        assert_eq!(v.files(), vec!["Budg.md", "Recette.md"]);
+        v.pass();
+        assert_eq!(v.files(), vec!["Budget de mai.md", "Recette.md"], "{is_new}");
+        assert_eq!((v.pass().wrote, v.core.memo(id).unwrap().title.as_str()), (0, "Budget de mai"));
+    }
+}
+
+/// It is the one that the user gave it: nothing says that a device did.
+#[test]
+fn a_file_renamed_while_its_folder_was_not_linked_keeps_its_name() {
+    let v = vault();
+    v.pass();
+    v.core.unlink_memo_folder(v.link).unwrap();
+    std::fs::rename(v.root.join("Budget.md"), v.root.join("Chiffres.md")).unwrap();
+    let link = v.core.db().insert_sync_link(&v.root.to_string_lossy(), Some(v.project), None).unwrap();
+    for _ in 0..2 {
+        assert!(!v.core.reconcile_link(link, &Scope::All).unwrap().needs_full);
+        assert_eq!((v.files(), v.notes().len()), (vec!["Chiffres.md".to_string(), "Recette.md".into()], 2));
+        assert_eq!(v.by_title("Budget").body, "Trois postes à revoir.\n");
+    }
+}
+
+/// A file that says the title of its note may have any name: the one that the user gives it stays, though the note gets
+/// another title at the same time, which stays too. The title is changed there as in Khairan.
+#[test]
+fn a_file_that_says_its_title_keeps_the_name_that_the_user_gives_it() {
+    let v = vault();
+    v.pass();
+    let id = v.by_title("Budget").id;
+    v.put("Budget.md", &v.read("Budget.md").replacen("\n---\n", "\ntitle: Budget\n---\n", 1));
+    v.pass();
+    v.core.update_memo(id, MemoInput { title: Some("Budget de mai".into()), ..Default::default() }).unwrap();
+    std::fs::rename(v.root.join("Budget.md"), v.root.join("Chiffres.md")).unwrap();
+    for _ in 0..3 {
+        v.pass();
+        assert_eq!(
+            (v.files(), v.core.memo(id).unwrap().title.as_str()),
+            (vec!["Chiffres.md".to_string(), "Recette.md".into()], "Budget de mai")
+        );
+    }
+    assert_eq!(parse_file(v.read("Chiffres.md").as_bytes()).title.as_deref(), Some("Budget de mai"));
+    v.put("Chiffres.md", &v.read("Chiffres.md").replacen("Budget de mai", "Budget de juin", 1));
+    v.pass();
+    assert_eq!((v.files().remove(0).as_str(), v.core.memo(id).unwrap().title.as_str()), ("Chiffres.md", "Budget de juin"));
+}
+
+#[test]
+fn a_file_keeps_the_name_that_its_note_gives_it_under_another_title() {
+    // « Budget: » and « Budget » give the same one, which another note has.
+    let v = vault();
+    v.pass();
+    let id = note(&v.core, "Budget", "Le second.\n", v.project);
+    v.pass();
+    assert_eq!(v.files(), vec!["Budget (2).md", "Budget.md", "Recette.md"]);
+    v.core.update_memo(id, MemoInput { title: Some("Budget:".into()), ..Default::default() }).unwrap();
+    v.pass();
+    let first = v.notes().into_iter().find(|n| n.title == "Budget").unwrap().id;
+    v.core.delete_memo(first).unwrap();
+    v.pass();
+    assert_eq!(v.files(), vec!["Budget (2).md", "Recette.md"]);
+    assert_eq!(v.pass().wrote, 0);
+}
+
 #[test]
 fn a_confidential_note_is_never_written() {
     let v = vault();
@@ -247,7 +444,7 @@ fn a_note_made_confidential_loses_its_file_and_warns() {
     let id = v.by_title("Budget").id;
     v.core.update_memo(id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
     let r = v.pass();
-    assert_eq!(r.removed_secret, vec![id]);
+    assert_eq!(r.removed_secret, 1);
     assert_eq!(v.files(), vec!["Recette.md"]);
     let mut warned = false;
     while let Ok(e) = events.try_recv() {
@@ -260,6 +457,28 @@ fn a_note_made_confidential_loses_its_file_and_warns() {
     v.core.update_memo(id, MemoInput { body: Some("Encore secret.\n".into()), ..Default::default() }).unwrap();
     v.pass();
     assert_eq!(v.files(), vec!["Recette.md"]);
+}
+
+/// Whatever else became of it before the next pass.
+#[test]
+fn the_file_of_a_confidential_note_never_goes_to_the_vault_s_trash() {
+    for how in ["thrown away", "moved"] {
+        let v = vault();
+        std::fs::create_dir(v.root.join(".trash")).unwrap();
+        v.pass();
+        let id = v.by_title("Budget").id;
+        if how == "thrown away" {
+            v.core.update_memo(id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+            v.core.delete_memo(id).unwrap();
+        } else {
+            let hublot = v.core.create_project("Hublot").unwrap().project.id;
+            v.core.set_project_settings(hublot, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+            v.core.move_memo(id, None, Some(hublot)).unwrap();
+        }
+        assert_eq!(v.pass().removed_secret, 1, "{how}");
+        assert_eq!(v.files(), vec!["Recette.md"], "{how}");
+        assert_eq!(std::fs::read_dir(v.root.join(".trash")).unwrap().count(), 0, "{how}");
+    }
 }
 
 #[test]
@@ -517,6 +736,66 @@ fn a_note_moved_to_another_link_keeps_its_old_file_when_edited_there() {
     assert_eq!(kept.body, "Modifié sur le disque, pas synchronisé.\n");
 }
 
+/// Moved in Khairan just after its file was written in: the file belongs to nobody else.
+#[test]
+fn a_note_moved_out_of_the_link_keeps_its_old_file_when_edited_there() {
+    let v = vault();
+    v.pass();
+    let elsewhere = v.core.create_project("Hublot").unwrap().project.id;
+    let id = v.by_title("Budget").id;
+    v.edit_body("Budget.md", "Modifié sur le disque, pas synchronisé.\n");
+    v.core.move_memo(id, None, Some(elsewhere)).unwrap();
+    v.pass();
+    assert_eq!(v.core.memo(id).unwrap().body, "Trois postes à revoir.\n");
+    let kept = v.by_title("Budget");
+    assert_ne!(kept.id, id, "the file is a note of its own");
+    assert_eq!(kept.body, "Modifié sur le disque, pas synchronisé.\n");
+    assert!(v.read("Budget.md").ends_with("Modifié sur le disque, pas synchronisé.\n"));
+    // What is written there next goes to that note.
+    v.edit_body("Budget.md", "Modifié encore.\n");
+    assert_eq!((v.pass().applied, v.by_title("Budget").body.as_str()), (1, "Modifié encore.\n"));
+    assert_eq!(v.core.memo(id).unwrap().body, "Trois postes à revoir.\n");
+}
+
+/// The devices of the user exchange nothing: there too, a text that the note once had is as good as any other.
+#[test]
+fn a_note_moved_out_of_the_link_keeps_its_old_file_when_an_older_text_was_put_back_there() {
+    let v = vault();
+    let id = v.by_title("Budget").id;
+    v.core.db().with(|c| c.execute("UPDATE memos SET created_at='2026-01-12T09:00:00+01:00'", [])).unwrap();
+    v.core.update_memo(id, MemoInput { body: Some("Quatre postes.\n".into()), ..Default::default() }).unwrap();
+    assert_eq!(v.core.memo_versions(id).unwrap().len(), 1);
+    v.pass();
+    v.edit_body("Budget.md", "Trois postes à revoir.\n");
+    let elsewhere = v.core.create_project("Hublot").unwrap().project.id;
+    v.core.move_memo(id, None, Some(elsewhere)).unwrap();
+    v.pass();
+    let kept = v.by_title("Budget");
+    assert_eq!((kept.id == id, kept.body.as_str(), v.files().len()), (false, "Trois postes à revoir.\n", 2));
+    assert_eq!(v.core.memo(id).unwrap().body, "Quatre postes.\n");
+}
+
+/// The text typed in the file stays confidential, and the file does not stay in the folder.
+#[test]
+fn a_confidential_note_moved_out_of_the_link_leaves_nothing_there() {
+    let v = vault();
+    v.pass();
+    let elsewhere = v.core.create_project("Hublot").unwrap().project.id;
+    let id = v.by_title("Budget").id;
+    v.edit_body("Budget.md", "Modifié sur le disque, pas synchronisé.\n");
+    v.core.update_memo(id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    v.core.move_memo(id, None, Some(elsewhere)).unwrap();
+    let r = v.pass();
+    assert_eq!((v.files(), r.removed_secret), (vec!["Recette.md".to_string()], 1));
+    assert_eq!(v.core.memo(id).unwrap().body, "Trois postes à revoir.\n");
+    let kept: Vec<Memo> = v.project_notes(elsewhere).into_iter().filter(|m| m.id != id).collect();
+    assert_eq!(
+        kept.iter().map(|m| (m.body.as_str(), m.confidential)).collect::<Vec<_>>(),
+        [("Modifié sur le disque, pas synchronisé.\n", true)]
+    );
+    assert_eq!((v.pass().wrote, v.files()), (0, vec!["Recette.md".to_string()]));
+}
+
 #[test]
 fn a_note_moved_to_another_link_unchanged_on_disk_moves_its_file() {
     let v = vault();
@@ -637,10 +916,10 @@ fn linking_a_folder_writes_every_id_back_over_several_batches() {
     }
     // No temporary file left, and the next pass finds nothing to do.
     assert!(v.files().iter().all(|f| !f.contains(".khairan-tmp")));
-    let reads = super::disk::probe::reads(&v.root);
+    let reads = probe::reads(&v.root);
     let again = v.pass();
     assert_eq!((again.wrote, again.imported, again.applied), (0, 0, 0));
-    assert_eq!(super::disk::probe::reads(&v.root), reads, "no file read again");
+    assert_eq!(probe::reads(&v.root), reads, "no file read again");
 }
 
 #[test]
@@ -711,6 +990,25 @@ fn a_text_replaced_by_its_file_is_kept_once() {
     assert_eq!(versions.len(), 1);
     assert_eq!(versions[0].reason, MemoVersionReason::Sync);
     assert_eq!(v.core.memo_version(id, versions[0].id).unwrap().body, "Trois postes à revoir.\n");
+}
+
+/// The file was written in meanwhile: it brings the note back, and nothing else still has what was typed here last.
+#[test]
+fn what_was_typed_before_the_note_was_thrown_away_is_kept() {
+    let v = vault();
+    v.pass();
+    let id = v.by_title("Budget").id;
+    let file = v.read("Budget.md");
+    v.put("Budget.md", &file.replace("Trois", "Quatre"));
+    v.pass();
+    v.core.update_memo(id, MemoInput { body: Some("Cinq postes.\n".into()), ..Default::default() }).unwrap();
+    v.core.delete_memo(id).unwrap();
+    v.put("Budget.md", &file.replace("Trois", "Six"));
+    v.pass();
+    assert_eq!(v.core.memo(id).unwrap().body, "Six postes à revoir.\n");
+    let versions = v.core.memo_versions(id).unwrap();
+    let texts: Vec<String> = versions.iter().map(|version| v.core.memo_version(id, version.id).unwrap().body).collect();
+    assert_eq!(texts, ["Cinq postes.\n", "Trois postes à revoir.\n"]);
 }
 
 /// #1097: an action's status is not the note's text. Ticking it rewrites no file, and a box ticked

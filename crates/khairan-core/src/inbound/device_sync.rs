@@ -6,11 +6,13 @@ mod meetings;
 pub(crate) mod shape;
 
 pub(crate) use meetings::MAX_LINE_CHARS;
+pub(crate) use shape::is_place;
 
 use super::links::valid_uid;
 use super::tags;
 use crate::context::{MAX_FILE_CHARS, MAX_PROJECT_CHARS};
 use crate::core::{MAX_BODY_BYTES, MAX_FOLDER_NAME_CHARS, MAX_PROJECT_NAME_CHARS};
+use crate::db::device_sync::Claim;
 use crate::device_sync::stamp::{DeviceId, is_centuries_away};
 use crate::device_sync::state::{BODY, CONTEXT, Kind, PLACE, SECRET, STATUS, TRASHED, UPDATED};
 use crate::device_sync::transcript::Print;
@@ -18,7 +20,9 @@ use crate::device_sync::wire::{Object, Page};
 use crate::settings::MAX_TEMPLATE_ID;
 use crate::share::MAX_NAME;
 use serde_json::Value;
-use shape::Shape::{self, Bytes, Device, Either, FileName, Flag, Instant, Key, Line, List, MediaType, Number, OneOf, Tag, Text, Uid};
+use shape::Shape::{
+    self, Bytes, Device, Either, FileName, Flag, Instant, Key, Line, List, MediaType, Number, OneOf, Place, Tag, Text, Uid,
+};
 
 /// Characters of a device's name.
 pub(crate) const MAX_DEVICE_NAME_CHARS: usize = 60;
@@ -27,7 +31,13 @@ const MAX_LEVEL: i64 = 1_000_000;
 /// Addresses of a device.
 const MAX_ADDRESSES: usize = 16;
 /// Objects a device keeps in folders of Markdown files.
-const MAX_MIRRORS: usize = 1_000;
+pub(crate) const MAX_MIRRORS: usize = 1_000;
+/// Devices one of them was taken from.
+pub(crate) const MAX_TAKEN: usize = 100;
+/// Copies of attachments a device says it wrote in them.
+pub(crate) const MAX_COPIES: usize = 5_000;
+/// Characters of where each is in its folder.
+pub(crate) const MAX_PLACE_CHARS: usize = 1_000;
 /// Things a device asks of the others at once.
 pub(crate) const MAX_ASKS: usize = 100;
 /// Asks of the others a device answers at once.
@@ -78,6 +88,15 @@ pub(crate) fn objects(objects: &[Object]) -> Vec<Object> {
     kept
 }
 
+/// What the device `device` left in a folder that it took from another one (`memo_sync::claims`), read from the file it named
+/// after itself. What a later version says there besides is left out. `None`: no device of ours left that.
+pub(crate) fn claim(device: &str, text: &[u8]) -> Option<Claim> {
+    let mut said: Value = serde_json::from_slice(text).ok()?;
+    said.as_object_mut()?.retain(|key, _| MIRROR.iter().any(|(name, _)| name.trim_end_matches('?') == key));
+    let fits = named(Kind::Device, device) && Shape::Object(MIRROR).fits(&said);
+    fits.then(|| serde_json::from_value(said).ok()).flatten().map(|mirror| Claim { device: device.to_string(), mirror })
+}
+
 /// Whether `uid` may name an object of the kind `kind`.
 fn named(kind: Kind, uid: &str) -> bool {
     match kind {
@@ -114,10 +133,20 @@ const DEVICE: Values = &[
     ("added", Instant),
     ("removed", Instant),
     ("level", Number(1, MAX_LEVEL)),
-    ("mirrors", List(MAX_MIRRORS, &Uid)),
+    // Folders of Markdown files it keeps.
+    ("mirrors", List(MAX_MIRRORS, &Shape::Object(MIRROR))),
     // Summaries asked of a computer: nothing but which meeting.
     ("asks", List(MAX_ASKS, &Shape::Object(&[("id", Uid), ("report", Uid), ("to", Device), ("at", Instant)]))),
     ("answers", List(MAX_ANSWERS, &Shape::Object(&[("ask", Uid), ("state", OneOf(&["writing", "written", "failed"]))]))),
+];
+
+/// What a device keeps in a folder of Markdown files: since when, which devices it was taken from, and the copies of attachments
+/// it wrote there: of which note, where in the folder, and the SHA-256 of each.
+const MIRROR: &[shape::Member] = &[
+    ("of", Uid),
+    ("since", Instant),
+    ("from?", List(MAX_TAKEN, &Device)),
+    ("wrote?", List(MAX_COPIES, &Shape::Object(&[("of", Uid), ("at", Place(MAX_PLACE_CHARS)), ("is", Key)]))),
 ];
 
 const PROJECT: Values = &[
@@ -358,6 +387,72 @@ mod tests {
         assert_eq!(kept(Kind::Device, &uid, &[("key", json!(hex)), ("name", json!("iPhone de Camille"))]), ["key", "name"]);
         assert_eq!(kept(Kind::Device, "0000000a", &[("key", json!(hex)), ("port", json!(0))]), Vec::<String>::new());
         assert!(objects(&[Object { k: Kind::Device, u: "00000000".into(), all: true, d: None, f: BTreeMap::new() }]).is_empty());
+    }
+
+    /// Where the folder is on the computer that keeps it is nobody else's.
+    #[test]
+    fn a_folder_kept_elsewhere_is_told_by_names_alone() {
+        const DEVICE: &str = "0000000a";
+        let copy = json!({"of": UID, "at": "Lectures/attachments/plan (2).png", "is": "ab".repeat(32)});
+        let mirror = json!({"of": UID, "since": "2026-12-01T08:30:00Z", "from": [DEVICE], "wrote": [copy]});
+        let fits = |v: Value| kept(Kind::Device, DEVICE, &[("mirrors", v)]) == ["mirrors"];
+        let with = |key: &str, other: &Value| {
+            let mut v = mirror.clone();
+            v[key] = other.clone();
+            json!([v])
+        };
+        assert!(fits(json!([mirror])) && fits(json!([{"of": UID, "since": "2026-12-01T08:30:00Z"}])));
+        // As the versions before gave it.
+        assert!(!fits(json!([UID])));
+        for (key, v) in [
+            ("of", json!("../3")),
+            ("of", Value::Null),
+            ("since", json!("2026-12-01T09:30:00+01:00")),
+            ("since", Value::Null),
+            ("from", json!(DEVICE)),
+            ("from", json!(["Ordinateur"])),
+            ("from", json!(vec![DEVICE; MAX_TAKEN + 1])),
+            ("wrote", json!(["ab".repeat(32)])),
+            ("wrote", json!([{"at": "plan.png", "is": "ab".repeat(32)}])),
+            ("wrote", json!([{"of": UID, "at": "/Coffre/plan.png", "is": "ab".repeat(32)}])),
+            ("wrote", json!([{"of": UID, "at": "../plan.png", "is": "ab".repeat(32)}])),
+            ("wrote", json!([{"of": UID, "at": format!("{}/plan.png", "n".repeat(MAX_PLACE_CHARS)), "is": "ab".repeat(32)}])),
+            ("wrote", json!([{"of": UID, "at": ".khairan/plan.png", "is": "ab".repeat(32)}])),
+            ("wrote", json!([{"of": UID, "at": "plan.png", "is": "plan"}])),
+            ("wrote", json!(vec![copy.clone(); MAX_COPIES + 1])),
+            ("dir", json!("/Coffre")),
+        ] {
+            assert!(!fits(with(key, &v)), "{key}: {v}");
+        }
+        assert!(fits(json!(vec![mirror.clone(); MAX_MIRRORS])) && !fits(json!(vec![mirror.clone(); MAX_MIRRORS + 1])));
+    }
+
+    /// Whoever can write in the folder can write there.
+    #[test]
+    fn what_a_device_left_in_a_folder_is_checked_like_the_rest() {
+        const DEVICE: &str = "0000000a";
+        let said = json!({"of": UID, "since": "2026-12-01T08:30:00Z", "from": ["0000000b"]});
+        let left = |device: &str, v: &Value| claim(device, v.to_string().as_bytes());
+        let read = left(DEVICE, &said).unwrap();
+        assert_eq!((read.device.as_str(), json!(read.mirror)), (DEVICE, said.clone()));
+        let with = |key: &str, other: Value| {
+            let mut v = said.clone();
+            v[key] = other;
+            v
+        };
+        assert_eq!(left(DEVICE, &with("later", json!("said by a later version"))), Some(read));
+        for device in ["00000000", "a", "../a", "Ordinateur", ""] {
+            assert_eq!(left(device, &said), None, "{device}");
+        }
+        for (key, v) in
+            [("of", json!("../3")), ("since", json!("hier")), ("from", json!([3])), ("from", json!(vec![DEVICE; MAX_TAKEN + 1]))]
+        {
+            assert_eq!(left(DEVICE, &with(key, v.clone())), None, "{key}: {v}");
+        }
+        for text in ["", "[]", "{}", "{", "\u{0}", "\"0000000a\""] {
+            assert_eq!(claim(DEVICE, text.as_bytes()), None, "{text}");
+        }
+        assert_eq!(claim(DEVICE, b"\xff\xfe"), None);
     }
 
     /// Nothing else than which meeting comes with an ask: no text that an AI would read.

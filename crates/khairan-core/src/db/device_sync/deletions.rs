@@ -113,6 +113,7 @@ impl Db {
             if files::waits_for_contents_alone(w.t, *kind, uid)? { Ok(()) } else { w.retry(*kind, uid) }
         });
         also_left_out(&mut left_out, tried)?;
+        also_left_out(&mut left_out, self.sync_meet_folders(lang, done))?;
         let ask = self
             .with_sync(|t, counters| {
                 let held = Held::read(t)?;
@@ -240,7 +241,7 @@ fn delete(w: &mut Work<'_>, kind: Kind, uid: &str) -> Result<()> {
         let number = |id: &str| id.parse().context("identifiant illisible");
         let at = met.known.state.d.as_ref().and_then(|d| d.by.latest());
         w.with_what_follows(at, |w| match kind {
-            Kind::Note => delete_note(w, number(&id)?),
+            Kind::Note => delete_note(w, number(&id)?, met.known.state.was_secret()),
             Kind::Folder => delete_folder(w, number(&id)?),
             Kind::Project => delete_project(w, number(&id)?),
             Kind::Meeting if notepad::holds_a_line_back(w.t, &id)? => keep_meeting(w, &id, at),
@@ -286,7 +287,8 @@ fn keep_meeting(w: &mut Work<'_>, id: &str, at: Option<Stamp>) -> Result<()> {
     Ok(())
 }
 
-fn delete_note(w: &mut Work<'_>, id: i64) -> Result<()> {
+/// `was_secret`: see [`ObjectState::was_secret`].
+fn delete_note(w: &mut Work<'_>, id: i64, was_secret: bool) -> Result<()> {
     let t = w.t;
     let readable: bool = t
         .prepare_cached(&format!("SELECT deleted_at IS NULL AND NOT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1"))?
@@ -295,7 +297,7 @@ fn delete_note(w: &mut Work<'_>, id: i64) -> Result<()> {
         .unwrap_or(false);
     let unread = if readable && memo_has_text(t, id)? { Vec::new() } else { vec![id] };
     keep_recordings(t, id)?;
-    keep_file_of(t, id)?;
+    keep_file_of(t, id, was_secret)?;
     w.out.released.extend(shas_of_memo(t, id)?);
     t.prepare_cached("DELETE FROM memos WHERE id=?1")?.execute([id])?;
     let raised = memos_withdrawn(t, &[], &[id], &unread)?;

@@ -547,8 +547,12 @@ export const api = {
   unlinkMemoFolder: (id: number) => call<null>('unlink_memo_folder', { id }),
   /** Every link with a folder on disk, oldest first (#1245). */
   listMemoSyncLinks: () => call<MemoSyncLink[]>('list_memo_sync_links'),
-  /** Resumes a paused link; after many files disappeared, `deletions` says what to do with their notes (#1245). */
-  resumeMemoSync: (id: number, deletions?: MemoSyncDeletions) => call<MemoSyncLink>('resume_memo_sync', { id, deletions }),
+  /**
+   * Resumes a paused link; after many files disappeared, `deletions` says what to do with their notes (#1245). A folder left
+   * to another computer is kept by this one instead, or by both when these are two folders (`apart`).
+   */
+  resumeMemoSync: (id: number, deletions?: MemoSyncDeletions, apart?: boolean) =>
+    call<MemoSyncLink>('resume_memo_sync', { id, deletions, apart }),
   updateRenamedWikilinks: (id: number, update: boolean) => call<MemoSyncLink>('update_renamed_wikilinks', { id, update }),
   /** The sync between the user's own devices, whole; then followed by `steno://device-sync`. */
   deviceSyncStatus: () => call<DeviceSyncStatus>('device_sync_status'),

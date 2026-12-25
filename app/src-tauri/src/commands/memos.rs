@@ -374,10 +374,12 @@ pub(crate) async fn resume_memo_sync(
     st: State<'_, AppState>,
     id: i64,
     deletions: Option<MemoSyncDeletions>,
+    apart: Option<bool>,
 ) -> R<MemoSyncLink> {
     main_window_only(&window)?;
     let core = st.core.clone();
-    tauri::async_runtime::spawn_blocking(move || core.resume_memo_sync(id, deletions)).await.map_err(|e| e.to_string())?.map_err(er)
+    let resume = move || core.resume_memo_sync(id, deletions, apart.unwrap_or(false));
+    tauri::async_runtime::spawn_blocking(resume).await.map_err(|e| e.to_string())?.map_err(er)
 }
 
 /// Writes the new name of renamed notes in the wikilinks that still hold the old one, or leaves them (#1279).

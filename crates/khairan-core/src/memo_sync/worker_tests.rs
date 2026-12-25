@@ -3,6 +3,7 @@
 //! « Cygne », the loop started by hand (`memo_sync::spawn`) with or without the heartbeat.
 
 use super::plan::Scope;
+use super::poll::POLL_INTERVAL;
 use super::worker::{STARTUP_DELAY, WRITE_DEBOUNCE, WRITE_MAX_DELAY};
 use crate::Db;
 use crate::core::{Core, MemoInput};
@@ -53,6 +54,27 @@ impl Vault {
 
     fn save(&self, body: &str) {
         self.core.update_memo(self.budget, MemoInput { body: Some(body.into()), ..Default::default() }).unwrap();
+    }
+
+    /// The Markdown files of the vault, in order.
+    fn files(&self) -> Vec<String> {
+        let entries = std::fs::read_dir(&self.root).unwrap();
+        let mut names: Vec<String> =
+            entries.map(|e| e.unwrap().file_name().into_string().unwrap()).filter(|n| n.ends_with(".md")).collect();
+        names.sort();
+        names
+    }
+
+    /// The note « Budget » is renamed « Budget de mai » and written in, and its file too, that keeps its name meanwhile.
+    fn write_on_both_sides(&self, in_the_file: &str) {
+        let text = self.read("Budget.md").replace("Trois postes à revoir.", in_the_file);
+        std::fs::write(self.root.join("Budget.md"), text).unwrap();
+        self.rename_note();
+    }
+
+    fn rename_note(&self) {
+        let input = MemoInput { title: Some("Budget de mai".into()), body: Some("Écrit dans Khairan.\n".into()), ..Default::default() };
+        self.core.update_memo(self.budget, input).unwrap();
     }
 
     /// Starts the loop, this process owning the heartbeat or not, and lets the start-up check run.
@@ -123,6 +145,41 @@ async fn a_second_core_without_the_heartbeat_does_not_sync() {
     v.core.shutdown();
 }
 
+/// The computer is in the user's group, and none of the others answers.
+fn linked_to_others(v: &Vault) {
+    use crate::db::device_sync::NewSync;
+    use crate::device_sync::stamp::DeviceId;
+    let device = DeviceId::parse("00000001").unwrap();
+    let alone = NewSync { group: "group", device, key: "01", name: "Ordinateur 1", joining: false, host: None, host_file: None };
+    v.core.db().start_device_sync(alone).unwrap();
+}
+
+/// One of them may keep the folder by now.
+#[tokio::test(start_paused = true)]
+async fn no_file_is_written_before_the_users_other_computers_had_time_to_answer() {
+    let v = vault();
+    linked_to_others(&v);
+    v.start(true).await;
+    v.save("Écrit au retour.\n");
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    assert_eq!(full_passes(&v), 0);
+    assert!(v.read("Budget.md").ends_with("---\nTrois postes à revoir.\n"));
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    assert_eq!(full_passes(&v), 1, "not for ever: they may be off");
+    assert!(v.read("Budget.md").ends_with("---\nÉcrit au retour.\n"));
+    v.core.shutdown();
+}
+
+#[tokio::test(start_paused = true)]
+async fn nor_when_khairan_quits_meanwhile() {
+    let v = vault();
+    linked_to_others(&v);
+    v.start(true).await;
+    v.save("Écrit au retour.\n");
+    assert!(v.core.shutdown_and_wait(Duration::from_secs(5)).await);
+    assert!(v.read("Budget.md").ends_with("---\nTrois postes à revoir.\n"), "written at the next start");
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_shutdown_writes_the_saves_still_waiting() {
     let v = vault();
@@ -144,6 +201,50 @@ async fn a_file_gone_during_a_save_pass_asks_for_a_full_pass() {
     // The full pass found the renamed file and wrote the saved text into it.
     assert!(!v.root.join("Budget.md").exists());
     assert!(v.read("Budget renommé.md").ends_with("---\nAprès le renommage.\n"), "{}", v.read("Budget renommé.md"));
+    v.core.shutdown();
+}
+
+/// The note has its text and its new name in the vault, and the text of its file is beside it.
+fn both_texts_are_there(v: &Vault) {
+    let files = v.files();
+    assert_eq!(files.len(), 3, "{files:?}");
+    assert!(v.read("Budget de mai.md").ends_with("---\nÉcrit dans Khairan.\n"), "{files:?}");
+    let copy = files.iter().find(|f| f.starts_with("Budget de mai (")).unwrap();
+    assert!(v.read(copy).ends_with("---\nÉcrit dans le dossier.\n"), "{}", v.read(copy));
+}
+
+/// What a pass leaves to the next one is not left to the next start.
+#[tokio::test(start_paused = true)]
+async fn the_copy_of_a_conflict_gets_its_file_right_after() {
+    let v = vault();
+    v.start(true).await;
+    v.write_on_both_sides("Écrit dans le dossier.");
+    tokio::time::sleep(WRITE_DEBOUNCE + Duration::from_millis(500)).await;
+    both_texts_are_there(&v);
+    v.core.shutdown();
+}
+
+#[tokio::test(start_paused = true)]
+async fn and_when_the_poll_finds_it() {
+    let v = vault();
+    v.start(true).await;
+    let text = v.read("Budget.md").replace("Trois postes à revoir.", "Écrit dans le dossier.");
+    std::fs::write(v.root.join("Budget.md"), text).unwrap();
+    // The second poll takes the file, before the save of the note is due.
+    tokio::time::sleep(POLL_INTERVAL * 2 - Duration::from_millis(1100)).await;
+    v.rename_note();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    both_texts_are_there(&v);
+    v.core.shutdown();
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_file_of_a_renamed_note_gets_its_name_though_it_was_written_in() {
+    let v = vault();
+    v.start(true).await;
+    v.write_on_both_sides("Écrit dans Khairan.");
+    tokio::time::sleep(WRITE_DEBOUNCE + Duration::from_millis(500)).await;
+    assert_eq!(v.files(), ["Budget de mai.md", "Recette.md"]);
     v.core.shutdown();
 }
 

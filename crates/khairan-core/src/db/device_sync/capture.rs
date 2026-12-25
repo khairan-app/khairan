@@ -4,7 +4,7 @@
 use super::derived::following;
 use super::objects::{self, Counters, Known, Mode};
 use super::snapshot::{self, Snapshot};
-use super::{folders, ids, meetings};
+use super::{folders, ids, meetings, past};
 use crate::db::Db;
 use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::Kind;
@@ -230,6 +230,9 @@ pub(super) fn capture(t: &Connection, counters: &mut Counters, kind: Kind, id: &
     known.bring_out();
     let Some(mut now) = written_here(t, id, &known)? else { return Ok(()) };
     now.fell_out = mark.fell_out;
+    if kind == Kind::Note {
+        past::keep(t, id, &now)?;
+    }
     // The same thing was received, and waits for something: the two meet at the end of the next
     // exchange (`Work::retry`).
     if !known.here && told && !known.state.is_dead() {

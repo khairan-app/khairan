@@ -9,6 +9,7 @@ use super::Db;
 use super::links::MEMO_CONFIDENTIAL;
 use super::memos::{ImportedMemo, MemoChange, MemoWrite, insert_imported_in, memo_summary_in, update_memo_in};
 use super::privacy::Withdrawn;
+use crate::device_sync::stamp::Stamp;
 use crate::model::{MemoFolder, MemoSummary, MemoSyncFileError, MemoSyncState};
 use crate::now_iso;
 use anyhow::{Context, Result};
@@ -31,6 +32,8 @@ pub(crate) struct LinkRow {
     pub last_sync_at: Option<String>,
     pub last_error: Option<String>,
     pub file_errors: Vec<MemoSyncFileError>,
+    /// The user has just had this device take the folder from another one, which wrote its files: until a pass of it ends.
+    pub taken: bool,
 }
 
 /// What a synced note and its file held at the last sync.
@@ -78,6 +81,15 @@ pub(crate) struct UidRow {
     pub dir: String,
 }
 
+/// A note that a file of a link's folder names, and that is not in its scope.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stray {
+    /// It is somewhere else in Khairan, in the trash or not.
+    Here(i64),
+    /// One of the user's devices deleted it for good.
+    Gone { at: Stamp, was_secret: bool },
+}
+
 /// A note of a link's scope, as the sync reads it: never its body.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct ScopeNote {
@@ -88,7 +100,7 @@ pub(crate) struct ScopeNote {
     /// Its title, else its first line: what names its file.
     pub display_title: String,
     pub folder_id: Option<i64>,
-    /// Confidential: its own flag or its project's.
+    /// Confidential: its own flag or its project's. It was, of one that is `gone`.
     pub secret: bool,
     /// In the trash.
     pub deleted: bool,
@@ -97,7 +109,8 @@ pub(crate) struct ScopeNote {
     pub updated_at: String,
 }
 
-const LINK_COLS: &str = "id, project_id, folder_id, dir, state, pending_deletions, last_sync_at, last_error, file_errors";
+const LINK_COLS: &str = "id, project_id, folder_id, dir, state, pending_deletions, last_sync_at, last_error, file_errors, \
+     copies_there IS NOT NULL";
 
 fn link_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
     let state: String = r.get(4)?;
@@ -112,6 +125,7 @@ fn link_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
         last_sync_at: r.get(6)?,
         last_error: r.get(7)?,
         file_errors: serde_json::from_str(&errors).unwrap_or_default(),
+        taken: r.get(9)?,
     })
 }
 
@@ -190,13 +204,18 @@ fn upsert(c: &Connection, row: &SyncRow) -> rusqlite::Result<()> {
 }
 
 /// The note `id` is about to be deleted because another device deleted it: what is known of its file is kept
-/// for the link's next pass.
-pub(super) fn keep_file_of(c: &Connection, id: i64) -> rusqlite::Result<()> {
+/// for the link's next pass. `was_secret`: it was confidential there, whether or not this device heard of it.
+pub(super) fn keep_file_of(c: &Connection, id: i64, was_secret: bool) -> rusqlite::Result<()> {
+    let read = format!("SELECT {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1");
+    let was_secret = was_secret || c.prepare_cached(&read)?.query_row([id], |r| r.get(0)).optional()?.unwrap_or(false);
     c.prepare_cached(&format!(
-        "INSERT OR REPLACE INTO memo_sync_gone (uid, {ROW_COLS}, synced_at) \
-         SELECT (SELECT uid FROM memos WHERE id=?1), {ROW_COLS}, synced_at FROM memo_sync_files WHERE memo_id=?1 AND rel_path IS NOT NULL"
+        "INSERT OR REPLACE INTO memo_sync_gone (uid, {ROW_COLS}, synced_at, secret) \
+         SELECT (SELECT uid FROM memos WHERE id=?1), {ROW_COLS}, synced_at, ?2 FROM memo_sync_files WHERE memo_id=?1 AND rel_path IS NOT NULL"
     ))?
-    .execute([id])?;
+    .execute(params![id, was_secret])?;
+    if was_secret {
+        c.prepare_cached("UPDATE memo_sync_attachments SET secret=1 WHERE memo_id=?1")?.execute([id])?;
+    }
     Ok(())
 }
 
@@ -215,6 +234,27 @@ pub(super) fn give_file_back(c: &Connection, id: i64, uid: &str) -> rusqlite::Re
         c.prepare_cached("DELETE FROM memo_sync_gone WHERE uid=?1")?.execute([uid])?;
     }
     Ok(())
+}
+
+/// [`Db::sync_scope_taken`].
+pub(super) fn scope_taken(c: &Connection, project: Option<i64>, folder: Option<i64>) -> rusqlite::Result<bool> {
+    if let Some(f) = folder {
+        return c
+            .prepare_cached(
+                "WITH RECURSIVE up(id) AS ( \
+                   SELECT ?1 UNION ALL SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id WHERE f.parent_id IS NOT NULL), \
+                 down(id) AS (SELECT ?1 UNION ALL SELECT f.id FROM memo_folders f JOIN down ON f.parent_id = down.id) \
+                 SELECT EXISTS (SELECT 1 FROM memo_sync_links l WHERE l.folder_id IN (SELECT id FROM up) \
+                   OR l.folder_id IN (SELECT id FROM down) \
+                   OR l.project_id = (SELECT project_id FROM memo_folders WHERE id = ?1))",
+            )?
+            .query_row([f], |r| r.get(0));
+    }
+    c.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM memo_sync_links l LEFT JOIN memo_folders f ON f.id = l.folder_id \
+         WHERE l.project_id = ?1 OR f.project_id = ?1)",
+    )?
+    .query_row([project], |r| r.get(0))
 }
 
 impl Db {
@@ -274,10 +314,10 @@ impl Db {
         })
     }
 
-    /// Records that a pass of the link ended at `at`.
+    /// Records that a pass of the link ended at `at`: it knows all the copies that are there.
     pub(crate) fn mark_link_synced(&self, id: i64, at: &str) -> Result<()> {
         self.with(|c| {
-            c.prepare_cached("UPDATE memo_sync_links SET last_sync_at=?2 WHERE id=?1")?.execute(params![id, at])?;
+            c.prepare_cached("UPDATE memo_sync_links SET last_sync_at=?2, copies_there=NULL WHERE id=?1")?.execute(params![id, at])?;
             Ok(())
         })
     }
@@ -292,7 +332,7 @@ impl Db {
                 let mut st = c.prepare_cached(&format!(
                     "SELECT id, uid, revision, title, CASE WHEN trim(title) <> '' THEN title ELSE first_line END, \
                      folder_id, {MEMO_CONFIDENTIAL}, deleted_at IS NOT NULL, updated_at, 0 FROM memos WHERE {} \
-                     UNION ALL SELECT memo_id, uid, synced_revision, synced_title, synced_title, NULL, 0, 1, synced_at, 1 \
+                     UNION ALL SELECT memo_id, uid, synced_revision, synced_title, synced_title, NULL, secret, 1, synced_at, 1 \
                      FROM memo_sync_gone WHERE link_id=?3 ORDER BY 1",
                     in_scope("memos")
                 ))?;
@@ -419,6 +459,27 @@ impl Db {
         })
     }
 
+    /// Whether the note `id` is confidential, in the trash or not, or was when another device deleted it for good.
+    pub(crate) fn is_memo_secret(&self, id: i64) -> Result<bool> {
+        let secret = format!(
+            "SELECT EXISTS (SELECT 1 FROM memos WHERE id=?1 AND {MEMO_CONFIDENTIAL}) \
+             OR EXISTS (SELECT 1 FROM memo_sync_gone WHERE memo_id=?1 AND secret=1)"
+        );
+        self.with(|c| c.prepare_cached(&secret)?.query_row([id], |r| r.get(0)))
+    }
+
+    /// The same of the note that a file calls `uid`, whether or not it ever was here.
+    pub(crate) fn is_uid_secret(&self, uid: &str) -> Result<bool> {
+        let here = format!(
+            "SELECT EXISTS (SELECT 1 FROM memos WHERE uid=?1 AND {MEMO_CONFIDENTIAL}) \
+             OR EXISTS (SELECT 1 FROM memo_sync_gone WHERE uid=?1 AND secret=1)"
+        );
+        if self.with(|c| c.prepare_cached(&here)?.query_row([uid], |r| r.get(0)))? {
+            return Ok(true);
+        }
+        Ok(matches!(self.sync_strays(&[uid.to_string()])?.get(uid), Some(Stray::Gone { was_secret: true, .. })))
+    }
+
     /// Whether a note holds the stable id `uid`.
     pub(crate) fn uid_taken(&self, uid: &str) -> Result<bool> {
         self.with(|c| c.prepare_cached("SELECT EXISTS (SELECT 1 FROM memos WHERE uid=?1)")?.query_row([uid], |r| r.get(0)))
@@ -517,25 +578,7 @@ impl Db {
     /// links: the project or a folder of it is linked; for a folder, its project, a folder above
     /// it or one of its sub-folders is.
     pub(crate) fn sync_scope_taken(&self, project: Option<i64>, folder: Option<i64>) -> Result<bool> {
-        self.with(|c| {
-            if let Some(f) = folder {
-                return c
-                    .prepare_cached(
-                        "WITH RECURSIVE up(id) AS ( \
-                           SELECT ?1 UNION ALL SELECT f.parent_id FROM memo_folders f JOIN up ON f.id = up.id WHERE f.parent_id IS NOT NULL), \
-                         down(id) AS (SELECT ?1 UNION ALL SELECT f.id FROM memo_folders f JOIN down ON f.parent_id = down.id) \
-                         SELECT EXISTS (SELECT 1 FROM memo_sync_links l WHERE l.folder_id IN (SELECT id FROM up) \
-                           OR l.folder_id IN (SELECT id FROM down) \
-                           OR l.project_id = (SELECT project_id FROM memo_folders WHERE id = ?1))",
-                    )?
-                    .query_row([f], |r| r.get(0));
-            }
-            c.prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM memo_sync_links l LEFT JOIN memo_folders f ON f.id = l.folder_id \
-                 WHERE l.project_id = ?1 OR f.project_id = ?1)",
-            )?
-            .query_row([project], |r| r.get(0))
-        })
+        self.with(|c| scope_taken(c, project, folder))
     }
 
     /// Whether moving the folder `id` under `parent`, or to the root of `project`, would nest two
@@ -652,11 +695,16 @@ impl Db {
         row: &SyncRow,
     ) -> Result<(MemoSummary, MemoWrite)> {
         self.try_tx(|t| {
+            // What was typed here since the file was last as the note is, before the note was thrown away: nothing else has it.
+            let is_as_the_file_was: bool = t
+                .prepare_cached("SELECT EXISTS (SELECT 1 FROM memo_sync_files WHERE memo_id=?1 AND synced_revision=?2)")?
+                .query_row([id, base_revision], |r| r.get(0))?;
             let change = MemoChange {
                 title,
                 body,
                 base_revision: Some(base_revision),
                 replacing: crate::model::MemoVersionReason::Sync,
+                always_kept: !is_as_the_file_was,
                 ..Default::default()
             };
             let (_, mut write) = update_memo_in(t, id, &change)?;

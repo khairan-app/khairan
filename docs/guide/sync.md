@@ -82,6 +82,27 @@ usually within a minute or two.
   longer be read.
 - "Stop" no longer uses that storage, and leaves the files already written there.
 
+## The same Markdown folder on two computers
+
+If your notes are also in a folder of Markdown files, an Obsidian vault for example, your online
+service or git may bring that folder to both of your computers. Once they are linked, **only one keeps
+it up to date**: the one that has for the longest time. Otherwise each change would come there twice.
+On the other one, Settings → Sync says "“Office computer” already keeps this folder up to date", and
+your notes stay in sync there.
+
+- **"Keep it up to date here"** has this computer take over, and the other one stops as soon as it
+  hears of it. What you wrote in the files meanwhile joins your notes, or is kept next to them. A file
+  you renamed renames its note, unless that one changed too; a file you moved goes back to where its
+  note is.
+- **"Keep both up to date"** is for two separate folders, with no online service or git repository
+  between them.
+- If no computer keeps that folder up to date any more, Khairan says so in the list of notes and waits
+  for your choice: nothing resumes by itself.
+
+When it starts, and when the computer wakes up, Khairan checks with your other computers before it
+touches these folders, for 30 seconds at most. The computer that takes over also leaves a small file in
+the hidden folder `.khairan`, so that the other one knows even when it is out of reach: leave it there.
+
 ## When two devices change the same thing
 
 The latest change wins, one thing at a time: the title changed on one and the tag added on the other

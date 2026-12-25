@@ -8,6 +8,7 @@ use super::super::{file_name, recording, tags};
 use super::{key_bytes, named};
 use crate::device_sync::state::Kind;
 use crate::device_sync::transcript::Print;
+use crate::memo_import::normalize_confined_path;
 use crate::share::{LINK_SCHEMES, MAX_URL};
 use serde_json::Value;
 
@@ -46,6 +47,8 @@ pub(crate) enum Shape {
     MediaType,
     /// The address of a page.
     Link,
+    /// Where a file is in a folder ([`is_place`]).
+    Place(usize),
     /// That many of them at most.
     List(usize, &'static Shape),
     /// These members and no other. One whose name ends with `?` may be missing.
@@ -75,6 +78,7 @@ impl Shape {
             Shape::Tag(max) => is(&|s| tags::cleaned(s).as_deref() == Some(s) && is_of(s, *max)),
             Shape::FileName => is(&|s| file_name::checked(s).is_ok_and(|checked| checked == s) && !recording::is_recording(s, &[])),
             Shape::MediaType => is(&is_a_media_type),
+            Shape::Place(max) => is(&|s| is_place(s, *max)),
             Shape::Link => is(&|s| checked_url(s, MAX_URL, LINK_SCHEMES).as_deref() == Some(s)),
             Shape::List(max, each) => v.as_array().is_some_and(|all| all.len() <= *max && all.iter().all(|v| each.fits(v))),
             Shape::Object(members) => have(v, members) && members.iter().all(|(name, _)| name.ends_with('?') || v.get(name).is_some()),
@@ -87,6 +91,11 @@ impl Shape {
 fn have(v: &Value, members: &[Member]) -> bool {
     let known = |key: &str| members.iter().find(|(name, _)| name.strip_suffix('?').unwrap_or(name) == key);
     v.as_object().is_some_and(|m| m.iter().all(|(key, v)| known(key).is_some_and(|(_, shape)| shape.fits(v))))
+}
+
+/// Whether `s`, of `max` characters at most, is the path of a file from a folder that it is in, or below, and not hidden there.
+pub(crate) fn is_place(s: &str, max: usize) -> bool {
+    is_of(s, max) && normalize_confined_path("", s).as_deref() == Some(s)
 }
 
 /// Whether `s` has `max` characters at most.

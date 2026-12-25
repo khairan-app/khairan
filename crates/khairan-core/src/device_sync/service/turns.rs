@@ -38,6 +38,8 @@ pub(super) struct Rhythm {
     pub last_word: Duration,
     /// For the computer that shows a code to answer by the online space.
     pub answer: Duration,
+    /// To hear from the others when this computer is back, before what may have changed meanwhile is touched.
+    pub patience: Duration,
     pub space: Pace,
 }
 
@@ -57,6 +59,7 @@ impl Default for Rhythm {
             goodbye: Duration::from_secs(5),
             last_word: Duration::from_millis(500),
             answer: Duration::from_mins(2),
+            patience: Duration::from_secs(30),
             space: Pace::default(),
         }
     }
@@ -75,6 +78,8 @@ struct Turn {
     news: Option<Instant>,
     /// Failures in a row.
     failures: usize,
+    /// When the last exchange that went well started, whoever went: all the device had then is here.
+    heard: Option<Instant>,
 }
 
 impl Turn {
@@ -116,7 +121,7 @@ impl Turns {
     pub(super) fn keep(&mut self, devices: &BTreeSet<DeviceId>, now: Instant) {
         self.all.retain(|id, _| devices.contains(id));
         for id in devices {
-            self.all.entry(*id).or_insert(Turn { next: now, running: None, again: false, news: None, failures: 0 });
+            self.all.entry(*id).or_insert(Turn { next: now, running: None, again: false, news: None, failures: 0, heard: None });
         }
     }
 
@@ -154,6 +159,11 @@ impl Turns {
         self.all.get(&id).map_or(0, |t| t.failures)
     }
 
+    /// The devices whose word is older than `since`, or that never said one.
+    pub(super) fn unheard(&self, since: Instant) -> impl Iterator<Item = DeviceId> + '_ {
+        self.all.iter().filter(move |(_, t)| t.heard.is_none_or(|at| at < since)).map(|(id, _)| *id)
+    }
+
     /// Since when `id` is under way.
     pub(super) fn running(&self, id: DeviceId) -> Option<Instant> {
         self.all.get(&id)?.running
@@ -188,9 +198,10 @@ impl Turns {
     pub(super) fn ended(&mut self, id: DeviceId, well: bool, now: Instant) {
         let rhythm = self.rhythm;
         let Some(turn) = self.all.get_mut(&id) else { return };
-        turn.running = None;
+        let since = turn.running.take();
         let again = std::mem::take(&mut turn.again);
         if well {
+            turn.heard = turn.heard.max(since);
             turn.failures = 0;
             turn.news = turn.news.filter(|_| again);
             turn.next = if again { now } else { now + rhythm.regular };
@@ -205,7 +216,9 @@ impl Turns {
     /// there when it came. There is nothing more to tell it for a while, unless something came since.
     pub(super) fn came(&mut self, id: DeviceId, since: Option<Instant>, now: Instant) {
         let regular = self.rhythm.regular;
-        if let Some(turn) = self.all.get_mut(&id).filter(|t| t.running.is_none()) {
+        let Some(turn) = self.all.get_mut(&id) else { return };
+        turn.heard = turn.heard.max(since);
+        if turn.running.is_none() {
             turn.news = turn.news.filter(|at| since.is_none_or(|since| *at >= since));
             turn.next = if turn.news.is_some() { now } else { now + regular };
             turn.failures = 0;
@@ -363,6 +376,30 @@ mod tests {
             assert_eq!(turns.next(), Some(after(t, 82)));
             turns.came(device(1), Some(after(t, 82)), after(t, 83));
         }
+    }
+
+    /// What it said in an exchange that started before may be older.
+    #[test]
+    fn a_device_is_heard_from_once_an_exchange_started_since_went_well() {
+        let t = Instant::now();
+        let mut turns = reached(&[1, 2], t);
+        let unheard = |turns: &Turns, s: u64| turns.unheard(after(t, s)).collect::<Vec<_>>();
+        assert_eq!((unheard(&turns, 0), unheard(&turns, 1)), (vec![], vec![device(1), device(2)]));
+        turns.start(after(t, 60));
+        assert_eq!(unheard(&turns, 60), [device(1), device(2)], "not before it is over");
+        turns.ended(device(1), true, after(t, 65));
+        turns.ended(device(2), false, after(t, 65));
+        assert_eq!((unheard(&turns, 60), unheard(&turns, 61)), (vec![device(2)], vec![device(1), device(2)]));
+        // It comes by itself, even while it is gone to.
+        turns.start(after(t, 70));
+        turns.came(device(2), Some(after(t, 71)), after(t, 72));
+        assert_eq!(unheard(&turns, 71), [device(1)]);
+        // Nobody knows when it came, or it came long ago.
+        turns.came(device(2), None, after(t, 80));
+        turns.came(device(2), Some(after(t, 50)), after(t, 80));
+        assert_eq!((unheard(&turns, 71), unheard(&turns, 72)), (vec![device(1)], vec![device(1), device(2)]));
+        turns.keep(&[device(2), device(3)].into(), after(t, 90));
+        assert_eq!(unheard(&turns, 0), [device(3)], "one that joined never said a word");
     }
 
     #[test]

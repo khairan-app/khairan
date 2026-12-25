@@ -5,7 +5,7 @@ use super::folders::Spot;
 use super::ids::{self, Part};
 use super::objects::Known;
 use super::snapshot::{Snapshot, flag, instant, text};
-use super::{folders, links, waits};
+use super::{folders, links, mirrors, waits};
 use crate::db::embeds::embedded_as;
 use crate::db::links::{MEMO_CONFIDENTIAL, Seeds, confidential_labels, reindex_links, reindex_memo, spread};
 use crate::db::memo_sync::give_file_back;
@@ -156,7 +156,9 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, keep: 
     let was = before(t, id)?;
 
     let (mut project, mut folder) = (was.project, was.folder);
-    if let Some(place) = values.get("place") {
+    // While the group is read for the first time, the folder a file is in is not known to be another device's.
+    let stays = !new && w.counters.mode.is_first_reading() && mirrors::holds(t, id)?;
+    if let Some(place) = values.get("place").filter(|_| !stays) {
         match folders::find(t, place)? {
             Spot::Here { project: p, folder: f } => (project, folder) = (p, f),
             Spot::Missing => folders::wait_for(t, place, known)?,
