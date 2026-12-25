@@ -5,13 +5,11 @@ import { asBlock, everyTheme } from './themeTokens';
 
 // WCAG 1.4.11 (non-text contrast): the unchecked "done" box of an action must keep a 3:1 outline
 // against the colours next to it, in both themes, or a low-vision user cannot find where to click
-// nor tell open actions from done ones (#281). Two places draw that box: the `.tick` checkbox
-// (meeting report, Decisions & actions page, project page) and the fake box ReportTab draws
-// before Markdown action items. Colours are read from the sources so a later change to a theme
-// token or to those rules cannot silently bring the 1.81:1 outline back.
+// nor tell open actions from done ones (#281). That box is the `.tick` checkbox (meeting report,
+// Decisions & actions page, project page). Colours are read from the sources so a later change to
+// a theme token or to those rules cannot silently bring the 1.81:1 outline back.
 
 const css = readFileSync(join(__dirname, '../../app.css'), 'utf8');
-const reportTab = readFileSync(join(__dirname, '../../routes/meeting/ReportTab.svelte'), 'utf8');
 
 /** Body of the first block opened by `selector {`, braces balanced. */
 function block(source: string, selector: string): string {
@@ -71,19 +69,16 @@ const tick = block(css, "input[type='checkbox'].tick");
 const tickBorder = tick.match(/border: [\d.]+px solid (.+);/)?.[1];
 const tickBackground = tick.match(/background: (var\(--[\w-]+\));/)?.[1];
 const tickHover = block(css, "input[type='checkbox'].tick:hover").match(/border-color: (.+?);/)?.[1];
-const fakeBox = block(reportTab, '.md-actions :global(.md > ul > li::before)').match(/box-shadow: inset 0 0 0 [\d.]+px (.+);/)?.[1];
 
 describe('action "done" box outline contrast (WCAG 1.4.11)', () => {
   it('finds the outline colours in the sources', () => {
     expect(tickBorder).toBeTruthy();
     expect(tickBackground).toBeTruthy();
     expect(tickHover).toBeTruthy();
-    expect(fakeBox).toBeTruthy();
   });
 
   for (const [theme, t] of themes) {
-    // Every list holding these boxes is a `--surface` card; the `.tick` rows highlight on hover
-    // (Markdown items do not, so checking them there too is only stricter).
+    // Every list holding these boxes is a `--surface` card; the rows highlight on hover.
     const surface = over(t.surface, [0, 0, 0]);
     const rows = { surface, 'hovered row': over(t.hover, surface) };
 
@@ -93,12 +88,6 @@ describe('action "done" box outline contrast (WCAG 1.4.11)', () => {
         const inside = over(resolve(tickBackground ?? '', t), row);
         const line = over(resolve(tickBorder ?? '', t), inside);
         expect(contrast(line, inside)).toBeGreaterThanOrEqual(3);
-        expect(contrast(line, row)).toBeGreaterThanOrEqual(3);
-      });
-
-      it(`${theme} theme, ${rowName}: the Markdown action box outline reaches 3:1`, () => {
-        // No background of its own: the inset shadow sits on the row.
-        const line = over(resolve(fakeBox ?? '', t), row);
         expect(contrast(line, row)).toBeGreaterThanOrEqual(3);
       });
     }
