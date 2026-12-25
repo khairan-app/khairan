@@ -748,7 +748,7 @@ fn diarisation_finale_garde_les_etiquettes_du_direct() {
     // Hors ligne : numérotation différente et un intervenant de plus.
     let off: Vec<(i64, String)> =
         vec![(1, "Eux-2".into()), (2, "Eux-2".into()), (3, "Eux-1".into()), (4, "Eux-1".into()), (5, "Eux-3".into())];
-    let r = reconcile_with_live(&segs, &off);
+    let r = reconcile_with_live(&segs, &[], &off, "them", None);
     assert_eq!(
         r,
         vec![
@@ -762,7 +762,7 @@ fn diarisation_finale_garde_les_etiquettes_du_direct() {
     // Sans étiquettes du direct : résultat hors ligne inchangé.
     let plain = vec![seg(1, "Eux"), seg(2, "Eux")];
     let off2: Vec<(i64, String)> = vec![(1, "Eux-1".into()), (2, "Eux-2".into())];
-    assert_eq!(reconcile_with_live(&plain, &off2), off2);
+    assert_eq!(reconcile_with_live(&plain, &[], &off2, "them", None), off2);
 }
 
 #[test]

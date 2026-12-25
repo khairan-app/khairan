@@ -45,7 +45,9 @@ seul document, avec la transcription dans un panneau latéral.
   distingués en fin de réunion.
 - **Retranscription de fin de réunion** avec un modèle plus précis et la langue imposée (celle de
   l'interface par défaut) : fini le mélange français/anglais du direct.
-- **Intervenants** : identification en fin de réunion (« Intervenant 1, 2… »), renommables.
+- **Intervenants** : identification en fin de réunion (« Intervenant 1, 2… »), renommables. Si vous
+  reprenez une réunion, vos noms restent sur leurs voix ; une voix que Khairan ne peut pas rattacher
+  à une précédente reçoit un nouveau numéro, à vous de la nommer.
 
 ## Avant et pendant une réunion
 

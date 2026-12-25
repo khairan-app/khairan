@@ -348,6 +348,7 @@ impl Session {
             crate::paths::create_private_dir(&dir)?;
             recording::mark_recorded_from(&dir, t_max)?;
         }
+        post_meeting::mark_resumed(&dir, speaker_offset);
         // Live before the recording is touched: nothing deletes the audio of a live meeting.
         self.inner.db.reopen_meeting(id)?;
         // "Confidential", ticked before listening again, applies to what is about to be said.

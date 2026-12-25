@@ -281,3 +281,241 @@ async fn post_meeting_tokens_are_dropped_after_the_window() {
     assert!(recent_work.is_cancelled(), "resumed within the window");
     assert!(core.inner.post_meeting_tokens().is_empty());
 }
+
+// ---- Who is who after a resume (#1441): the names the user gave stay with their voices.
+
+/// A core keeping recordings a week: the folder is still there after a stop, as it is until the
+/// diarization has read it.
+fn keeping_recordings() -> Core {
+    let core = core();
+    let mut s = core.settings();
+    s.privacy.audio_retention_days = 7;
+    core.save_settings(s).unwrap();
+    core
+}
+
+/// A voice heard by the diarization between `t0` and `t1`, on the meeting's timeline.
+fn turn(speaker: &str, t0: f64, t1: f64) -> Turn {
+    Turn { t0, t1, speaker: speaker.into() }
+}
+
+fn diarized(core: &Core, id: &str, turns: &[Turn]) {
+    post_meeting::label_speakers(&core.inner, &get(core, id), turns).unwrap();
+}
+
+fn name(core: &Core, id: &str, label: &str, name: &str) {
+    core.db().rename_speaker(id, label, name).unwrap();
+}
+
+/// Each sentence's label, followed by the name the user gave it.
+fn who(core: &Core, id: &str) -> Vec<String> {
+    let names = crate::prompts::speaker_names(&core.db().speakers(id).unwrap());
+    let segments = core.db().segments(id, true, true).unwrap();
+    segments.iter().map(|s| names.get(&s.speaker).map_or(s.speaker.clone(), |n| format!("{} {n}", s.speaker))).collect()
+}
+
+/// A meeting in the room with two voices, told apart and named, then stopped.
+async fn room_with_two_names(core: &Core, session: &mut Session) -> Meeting {
+    let m = session.create_meeting(Some("Revue Nova".into()), "user", Some("room".into()), None).await.unwrap();
+    say(session, "me", None, 1.0, 4.0, "On garde le plan Hublot.");
+    say(session, "me", None, 5.0, 9.0, "Rendez-vous jeudi.");
+    session.stop_by_user().await.unwrap();
+    diarized(core, &m.id, &[turn("a", 0.0, 4.5), turn("b", 4.6, 10.0)]);
+    name(core, &m.id, "Eux-1", "Camille");
+    name(core, &m.id, "Eux-2", "Sacha");
+    m
+}
+
+/// Resumes a meeting whose recording is still there (`sound`) or already deleted.
+async fn resume(session: &mut Session, id: &str, sound: bool) {
+    let dir = crate::paths::cache_dir().join(id);
+    if sound {
+        crate::paths::create_private_dir(&dir).unwrap();
+        recording::prepare_resume(&dir, session.inner.db.max_segment_end_s(id).unwrap().unwrap(), "en").unwrap();
+    } else {
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    session.resume_meeting(id).await.unwrap();
+}
+
+/// The issue's steps: the recording is gone and a third person speaks first. The turn starting a
+/// little early does not take the sentence before the resume, which has no sound.
+#[tokio::test]
+async fn resumed_without_sound_new_voices_take_new_numbers() {
+    let core = keeping_recordings();
+    let mut session = Session::new(core.inner.clone(), false);
+    let m = room_with_two_names(&core, &mut session).await;
+    resume(&mut session, &m.id, false).await;
+    say(&mut session, "me", None, 1.0, 4.0, "C'est la première fois que je parle.");
+    say(&mut session, "me", None, 5.0, 8.0, "On garde le plan.");
+    session.stop_by_user().await.unwrap();
+    diarized(&core, &m.id, &[turn("a", 8.5, 13.5), turn("b", 13.6, 18.0)]);
+    assert_eq!(who(&core, &m.id), ["Eux-1 Camille", "Eux-2 Sacha", "Eux-3", "Eux-4"]);
+}
+
+/// One new voice only still gets its number, after the meeting's highest one, that of a named
+/// speaker whose sentences were deleted included.
+#[tokio::test]
+async fn resumed_without_sound_a_single_new_voice_is_numbered() {
+    for deleted in [false, true] {
+        let core = keeping_recordings();
+        let mut session = Session::new(core.inner.clone(), false);
+        let m = room_with_two_names(&core, &mut session).await;
+        if deleted {
+            let last = core.db().segments(&m.id, true, true).unwrap().pop().unwrap();
+            core.db().delete_segment(last.id).unwrap();
+        }
+        resume(&mut session, &m.id, false).await;
+        say(&mut session, "me", None, 1.0, 4.0, "C'est la première fois que je parle.");
+        session.stop_by_user().await.unwrap();
+        diarized(&core, &m.id, &[turn("a", 4.0, 14.0)]);
+        assert_eq!(who(&core, &m.id).last().unwrap(), "Eux-3", "deleted: {deleted}");
+        // Ids are made from the time: the next round's meeting may get the same one.
+        let _ = std::fs::remove_dir_all(crate::paths::cache_dir().join(&m.id));
+    }
+}
+
+/// With the sound of both parts, one voice covers both and keeps its name, whoever speaks first.
+#[tokio::test]
+async fn resumed_with_sound_names_stay_with_their_voices() {
+    let core = keeping_recordings();
+    let mut session = Session::new(core.inner.clone(), false);
+    let m = room_with_two_names(&core, &mut session).await;
+    resume(&mut session, &m.id, true).await;
+    say(&mut session, "me", None, 1.0, 4.0, "C'est la première fois que je parle.");
+    say(&mut session, "me", None, 5.0, 8.0, "On garde le plan.");
+    session.stop_by_user().await.unwrap();
+    let turns = [turn("b", 0.0, 4.5), turn("a", 4.6, 9.0), turn("c", 9.0, 13.5), turn("b", 13.6, 18.0)];
+    diarized(&core, &m.id, &turns);
+    assert_eq!(who(&core, &m.id), ["Eux-1 Camille", "Eux-2 Sacha", "Eux-3", "Eux-1 Camille"]);
+}
+
+/// With the sound of both parts, the voices are numbered again in the order they are now heard: a
+/// sentence deleted in between must not give one voice the other's name.
+#[tokio::test]
+async fn resumed_with_sound_a_deleted_sentence_moves_no_name() {
+    let core = keeping_recordings();
+    let mut session = Session::new(core.inner.clone(), false);
+    let m = session.create_meeting(Some("Revue Nova".into()), "user", Some("room".into()), None).await.unwrap();
+    say(&mut session, "me", None, 1.0, 4.0, "On garde le plan Hublot.");
+    say(&mut session, "me", None, 5.0, 9.0, "Rendez-vous jeudi.");
+    say(&mut session, "me", None, 10.0, 12.0, "Parfait.");
+    session.stop_by_user().await.unwrap();
+    let turns = [turn("a", 0.0, 4.5), turn("b", 4.6, 9.5), turn("a", 9.6, 12.0)];
+    diarized(&core, &m.id, &turns);
+    name(&core, &m.id, "Eux-1", "Camille");
+    name(&core, &m.id, "Eux-2", "Sacha");
+    core.db().delete_segment(core.db().segments(&m.id, true, true).unwrap()[0].id).unwrap();
+    resume(&mut session, &m.id, true).await;
+    session.stop_by_user().await.unwrap();
+    diarized(&core, &m.id, &turns);
+    assert_eq!(who(&core, &m.id), ["Eux-2 Sacha", "Eux-1 Camille"]);
+}
+
+/// A call whose speakers are recognised live: a first part with `first` (live speaker, sentences),
+/// resumed with its sound, then `then`. Each sentence lasts one second, one after the other.
+async fn resumed_call(core: &Core, session: &mut Session, first: &[(&str, u32)], named: &[(&str, &str)], then: &[(&str, u32)]) -> Meeting {
+    let m = session.create_meeting(Some("Point Atlas".into()), "user", None, None).await.unwrap();
+    let speak = |session: &mut Session, part: &[(&str, u32)]| {
+        let mut t = 0.0;
+        for (speaker, n) in part {
+            for _ in 0..*n {
+                say(session, "them", Some(speaker), t, t + 1.0, "Oui.");
+                t += 1.0;
+            }
+        }
+    };
+    speak(session, first);
+    session.stop_by_user().await.unwrap();
+    for (label, n) in named {
+        name(core, &m.id, label, n);
+    }
+    resume(session, &m.id, true).await;
+    speak(session, then);
+    session.stop_by_user().await.unwrap();
+    m
+}
+
+fn count(labels: &[String], label: &str) -> usize {
+    labels.iter().filter(|l| *l == label).count()
+}
+
+/// Camille, named, says more after the resume, under a shifted label: the one the user named is
+/// kept, for both parts.
+#[tokio::test]
+async fn resumed_call_the_named_label_wins() {
+    let core = keeping_recordings();
+    let mut session = Session::new(core.inner.clone(), false);
+    // Camille is S1 (5 sentences) then S1 again, shifted to Eux-3 (20).
+    let m = resumed_call(&core, &mut session, &[("S1", 5), ("S2", 2)], &[("Eux-1", "Camille")], &[("S1", 20)]).await;
+    diarized(&core, &m.id, &[turn("a", 0.0, 5.0), turn("b", 5.0, 7.0), turn("a", 7.0, 27.0)]);
+    let labels = who(&core, &m.id);
+    assert_eq!((count(&labels, "Eux-1 Camille"), count(&labels, "Eux-2")), (25, 2), "{labels:?}");
+}
+
+/// A name given to the later label wins over an earlier label without one; without any name, the
+/// earlier label wins.
+#[tokio::test]
+async fn resumed_call_named_then_earlier_then_most_sentences() {
+    for named in [true, false] {
+        let core = keeping_recordings();
+        let mut session = Session::new(core.inner.clone(), false);
+        let m = resumed_call(&core, &mut session, &[("S1", 5), ("S2", 2)], &[], &[("S1", 20)]).await;
+        if named {
+            name(&core, &m.id, "Eux-3", "Camille");
+        }
+        diarized(&core, &m.id, &[turn("a", 0.0, 5.0), turn("b", 5.0, 7.0), turn("a", 7.0, 27.0)]);
+        let expected = if named { "Eux-3 Camille" } else { "Eux-1" };
+        let labels = who(&core, &m.id);
+        assert_eq!(count(&labels, expected), 25, "named: {named}, {labels:?}");
+        let _ = std::fs::remove_dir_all(crate::paths::cache_dir().join(&m.id));
+    }
+}
+
+/// The diarization hears one voice where two have a name: they are not merged.
+#[tokio::test]
+async fn resumed_call_two_named_voices_are_never_merged() {
+    let core = keeping_recordings();
+    let mut session = Session::new(core.inner.clone(), false);
+    let names = [("Eux-1", "Camille"), ("Eux-2", "Sacha")];
+    let m = resumed_call(&core, &mut session, &[("S1", 5), ("S2", 3)], &names, &[("S3", 2)]).await;
+    diarized(&core, &m.id, &[turn("a", 0.0, 8.0), turn("b", 8.0, 10.0)]);
+    let labels = who(&core, &m.id);
+    assert_eq!((count(&labels, "Eux-1 Camille"), count(&labels, "Eux-2 Sacha")), (5, 3), "{labels:?}");
+}
+
+/// Resumed twice, the recording gone each time: every part's voices keep their own numbers.
+#[tokio::test]
+async fn resumed_twice_without_sound() {
+    let core = keeping_recordings();
+    let mut session = Session::new(core.inner.clone(), false);
+    let m = room_with_two_names(&core, &mut session).await;
+    resume(&mut session, &m.id, false).await;
+    say(&mut session, "me", None, 1.0, 4.0, "C'est la première fois que je parle.");
+    session.stop_by_user().await.unwrap();
+    diarized(&core, &m.id, &[turn("a", 9.0, 14.0)]);
+    name(&core, &m.id, "Eux-3", "Noor");
+    resume(&mut session, &m.id, false).await;
+    say(&mut session, "me", None, 1.0, 4.0, "Et moi aussi.");
+    session.stop_by_user().await.unwrap();
+    diarized(&core, &m.id, &[turn("a", 13.0, 18.0)]);
+    assert_eq!(who(&core, &m.id), ["Eux-1 Camille", "Eux-2 Sacha", "Eux-3 Noor", "Eux-4"]);
+}
+
+/// Never resumed: two voices are numbered from 1, and a lone voice stays unnumbered. So does a lone
+/// new voice after a resume when no earlier voice was numbered.
+#[tokio::test]
+async fn one_voice_in_all_stays_unnumbered() {
+    let core = keeping_recordings();
+    let mut session = Session::new(core.inner.clone(), false);
+    let m = session.create_meeting(Some("Revue Cygne".into()), "user", Some("room".into()), None).await.unwrap();
+    say(&mut session, "me", None, 1.0, 4.0, "Je suis seul.");
+    session.stop_by_user().await.unwrap();
+    diarized(&core, &m.id, &[turn("a", 0.0, 4.5)]);
+    assert_eq!(who(&core, &m.id), ["Salle"]);
+    resume(&mut session, &m.id, false).await;
+    say(&mut session, "me", None, 1.0, 4.0, "Moi aussi.");
+    session.stop_by_user().await.unwrap();
+    diarized(&core, &m.id, &[turn("a", 4.0, 9.0)]);
+    assert_eq!(who(&core, &m.id), ["Salle", "Salle"]);
+}

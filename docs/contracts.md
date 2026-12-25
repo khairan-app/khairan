@@ -698,7 +698,16 @@ it. How the core reads the sidecar's lines and log
   they are deleted (`privacy.audio_retention_days`). When the user keeps the meeting's audio
   (D-004), the core mixes them into one track first (§5, "Kept meeting audio").
 - `diarize`: the sidecar reads `them.wav` and answers with `diarization` (or `error`).
-  The core then gives `Eux-1`, `Eux-2`… to the `them` segments by overlap.
+  The core then gives `Eux-1`, `Eux-2`… to the `them` segments by overlap (in person, to those of
+  `me`, read from `me.wav`), by "Speaker labels of the diarization" below. It writes nothing when
+  the meeting holds fewer than two voices.
+- **Speaker labels of the diarization**: each voice takes the `Eux-N` its sentences already have
+  most often, so a name stays with its voice; a voice tied to none is numbered after the highest
+  `Eux-N` of the meeting and has no name. Sentences from before `recorded-from` have no sound: they
+  keep their label, and count among the meeting's voices. After a resume, where one voice may have a
+  label in each part, a label the user named comes first, then the one of the earlier part (up to
+  the number in `speakers-before-resume`, in the meeting's audio folder, written at the first
+  resume), then the number of sentences; two labels that both have a name are never merged.
 - `retranscribe` (end of meeting, before diarization, if `audio.final_transcription` ≠ `off`):
   each sentence is transcribed again from `me.wav` / `them.wav`, in a set language. The model is
   Canary 1B v2 on macOS and Canary 180M Flash (`fr`, `en`, `es`, `de`) on Linux.
