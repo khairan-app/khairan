@@ -52,6 +52,8 @@ modification.
 | [Svelte](https://svelte.dev), [Vite](https://vitejs.dev) (UI) | MIT |
 | [marked](https://marked.js.org), [DOMPurify](https://github.com/cure53/DOMPurify) (Markdown rendering) | MIT, Apache-2.0 / MPL-2.0 |
 | [rusqlite](https://github.com/rusqlite/rusqlite) / SQLite (local database) | MIT / public domain |
+| [rustls](https://github.com/rustls/rustls), [ring](https://github.com/briansmith/ring) (encrypted link between the user's own devices) | MIT / Apache-2.0 / ISC, Apache-2.0 / ISC |
+| [if-addrs](https://github.com/messense/if-addrs) (network addresses of the computer), [qrcodegen](https://www.nayuki.io/page/qr-code-generator-library) (QR codes) | MIT / BSD-3-Clause, MIT |
 | [calamine](https://github.com/tafia/calamine) (spreadsheet reading) | MIT |
 | [pdf-extract](https://github.com/jrmuizel/pdf-extract) (PDF reading) | MIT |
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) / ggml, through [llama-cpp-2](https://github.com/utilityai/llama-cpp-rs) (local AI for the summaries, `khairan-llm`) | MIT, MIT / Apache-2.0 |

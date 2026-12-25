@@ -12,10 +12,14 @@
 //! - [`wire`]: what they send each other.
 //! - [`exchange`]: how one reads the other, whatever links them.
 //! - [`engine`]: what this device's own database answers to it (`db::device_sync`).
+//! - [`identity`]: the key that names this device, and the group it is in.
+//! - [`direct`]: the direct way, over a connection between two devices.
 #![expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)")]
 
+pub(crate) mod direct;
 pub(crate) mod engine;
 pub(crate) mod exchange;
+pub(crate) mod identity;
 #[cfg(test)]
 pub(crate) mod memory;
 pub(crate) mod stamp;
