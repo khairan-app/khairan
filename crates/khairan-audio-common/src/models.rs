@@ -10,8 +10,8 @@
 //!
 //! Folder: `KHAIRAN_MODELS_DIR`, else `$KHAIRAN_HOME/models`, else `models` in Sténo's data folder
 //! (`~/.local/share/Steno/models` on Linux, `%LOCALAPPDATA%\Steno\models` on Windows).
-//! Les modèles sont téléchargés depuis les publications de sherpa-onnx sur GitHub
-//! (`make install` les télécharge d'avance avec `--prefetch-models`) ; aucun audio ne sort.
+//! They are downloaded from [`RELEASE`], a release of ours (ahead of time by `make install`, with
+//! `--prefetch-models`); no audio leaves the computer.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -23,7 +23,12 @@ use sherpa_onnx::{
     OfflineTransducerModelConfig, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector,
 };
 
-const RELEASES: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download";
+/// The release of this repository that holds the models: exact copies of files the sherpa-onnx
+/// project publishes, with their licenses. GitHub refuses to change the files of a published
+/// release of ours, while that project replaces its own under the same name, and every install
+/// then refused them ([`Asset::sha256`]). Other files need a new release (`RELEASING.md`,
+/// "Speech models").
+const RELEASE: &str = "https://github.com/khairan-app/khairan/releases/download/models-1";
 
 pub const PARAKEET: &str = "sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
 pub const CANARY: &str = "sherpa-onnx-nemo-canary-180m-flash-en-es-de-fr-int8";
@@ -149,11 +154,11 @@ impl Asset {
 
     fn url(self) -> String {
         match self {
-            Asset::Parakeet => format!("{RELEASES}/asr-models/{PARAKEET}.tar.bz2"),
-            Asset::Silero => format!("{RELEASES}/asr-models/{SILERO}"),
-            Asset::Canary => format!("{RELEASES}/asr-models/{CANARY}.tar.bz2"),
-            Asset::Segmentation => format!("{RELEASES}/speaker-segmentation-models/{SEGMENTATION}.tar.bz2"),
-            Asset::Embedding => format!("{RELEASES}/speaker-recongition-models/{EMBEDDING}"),
+            Asset::Parakeet => format!("{RELEASE}/{PARAKEET}.tar.bz2"),
+            Asset::Silero => format!("{RELEASE}/{SILERO}"),
+            Asset::Canary => format!("{RELEASE}/{CANARY}.tar.bz2"),
+            Asset::Segmentation => format!("{RELEASE}/{SEGMENTATION}.tar.bz2"),
+            Asset::Embedding => format!("{RELEASE}/{EMBEDDING}"),
         }
     }
 
@@ -167,12 +172,11 @@ impl Asset {
         })
     }
 
-    /// SHA-256 of the file at [`Asset::url`], as published when this version was tested. The
-    /// release tags of these models are not versioned (an asset can be replaced upstream): a
-    /// download that does not match is refused, never installed.
+    /// SHA-256 of the file at [`Asset::url`], the one this version was tested with. A download that
+    /// does not match is refused, never installed.
     fn sha256(self) -> &'static str {
         match self {
-            Asset::Parakeet => "1495e91b59d7fc53ddca91f3431758ec99f8fa253fdb0e1e851be0f72b14b0f9",
+            Asset::Parakeet => "45894326b0394a80b928be7f80dad937e94275acd0ebbd8de356c95f4d539f9d",
             Asset::Silero => "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6",
             Asset::Canary => "7a38ed8b13f014ad632b09ff8d22e0c6f1359dd046af9235d281dfae841b9ab9",
             Asset::Segmentation => "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488",
@@ -293,9 +297,7 @@ fn unpack(reader: impl std::io::Read, url: &str, sha256: &str, dir: &Path, targe
 /// Refuses a download whose SHA-256 (`got`) is not the pinned one.
 fn check_sha256(got: &str, expected: &str, label: &str) -> Result<()> {
     if !got.eq_ignore_ascii_case(expected) {
-        bail!(
-            "download of {label} refused: its SHA-256 ({got}) is not the expected one ({expected}); the file may have been replaced upstream"
-        );
+        bail!("download of {label} refused: its SHA-256 ({got}) is not the expected one ({expected}); it was altered on the way");
     }
     Ok(())
 }
@@ -446,6 +448,20 @@ pub(crate) trait Decoder: Send + Sync {
     fn decode(&self, samples: &[f32]) -> Result<Transcript>;
 }
 
+/// How sherpa-onnx runs the Parakeet of `dir`: on the CPU, with the settings its archive holds
+/// (`ort.config`). They leave the weights in their file, which the system maps, instead of also
+/// keeping a rearranged copy in memory: same text, 500 MB less, more time to write it
+/// (`crates/khairan-audio-linux/README.md`, "Memory"). The archive installed before 2.0 has no
+/// such file.
+fn parakeet_provider(dir: &Path) -> String {
+    let settings = dir.join("ort.config");
+    // sherpa-onnx ends the whole process when it cannot open the file it is given.
+    match settings.to_str() {
+        Some(path) if std::fs::File::open(&settings).is_ok() => format!("cpu:{path}"),
+        _ => "cpu".into(),
+    }
+}
+
 /// Parakeet TDT v3 (transcription en direct, langue détectée par le modèle).
 #[expect(missing_debug_implementations, reason = "wraps a sherpa-onnx handle, which has no Debug")]
 pub struct Recognizer {
@@ -465,7 +481,7 @@ impl Recognizer {
         config.model_config.tokens = s(d.join("tokens.txt"));
         config.model_config.model_type = Some("nemo_transducer".into());
         config.model_config.num_threads = threads();
-        config.model_config.provider = Some("cpu".into());
+        config.model_config.provider = Some(parakeet_provider(&d));
         let inner = OfflineRecognizer::create(&config)
             .ok_or_else(|| anyhow!("chargement de Parakeet impossible (fichiers dans {})", d.display()))?;
         Ok(Recognizer { decoder: Box::new(Parakeet { inner, lock: Mutex::new(()) }) })
@@ -1023,6 +1039,28 @@ mod tests {
             let d = a.sha256();
             assert!(d.len() == 64 && d.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()), "{a:?}: {d}");
         }
+    }
+
+    #[test]
+    fn the_models_come_from_a_release_of_ours_that_cannot_change() {
+        for a in Asset::ALL {
+            let url = a.url();
+            let file = url.strip_prefix("https://github.com/khairan-app/khairan/releases/download/models-1/").unwrap_or("elsewhere/");
+            assert!(!file.contains('/'), "{url}");
+            // What the archive holds, or the file itself, is what the app loads.
+            let target = a.target(Path::new("")).to_string_lossy().into_owned();
+            assert!(file == target || file == format!("{target}.tar.bz2"), "{url}: {target}");
+        }
+    }
+
+    #[test]
+    fn parakeet_is_loaded_with_the_settings_that_came_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        // The archive installed by the versions before 2.0 has none: it stays, and loads as before.
+        assert_eq!(parakeet_provider(dir.path()), "cpu");
+        let settings = dir.path().join("ort.config");
+        std::fs::write(&settings, "SessionConfig.session.disable_prepacking=1\n").unwrap();
+        assert_eq!(parakeet_provider(dir.path()), format!("cpu:{}", settings.display()));
     }
 
     #[test]
