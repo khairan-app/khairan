@@ -33,7 +33,7 @@ targets:
         WKApplication: true
         WKCompanionAppBundleIdentifier: app.khairan.mobile
         # A recording goes on with the wrist down.
-        WKBackgroundModes: [audio]
+        UIBackgroundModes: [audio]
         NSMicrophoneUsageDescription: Khairan records a meeting when you ask it to. The sound goes to your iPhone, and is then erased from the watch.
     entitlements:
       path: Project/Watch.entitlements

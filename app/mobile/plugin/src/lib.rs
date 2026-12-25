@@ -692,6 +692,14 @@ mod tests {
         }
     }
 
+    /// A recording on an Apple Watch goes on with the wrist down. `WKBackgroundModes` knows nothing of sound.
+    #[test]
+    fn an_apple_watch_may_record_with_the_wrist_down() {
+        let plist: String = include_str!("../../watch/apple/Project/Watch.plist").split_whitespace().collect();
+        assert!(plist.contains("<key>UIBackgroundModes</key><array><string>audio</string></array>"), "{plist}");
+        assert!(include_str!("../../watch/apple/project.yml").contains("UIBackgroundModes: [audio]"), "xcodegen would take it away");
+    }
+
     #[test]
     fn the_appearance_has_the_names_of_the_native_side() {
         assert_eq!(
