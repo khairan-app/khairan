@@ -57,6 +57,23 @@
   });
   const search = new SettingsSearch();
   let content: HTMLElement | undefined = $state();
+  // The results show from the top; leaving them gives the section back its place.
+  let scroller: HTMLElement | undefined = $state();
+  let place: { section: string; top: number } | null = null;
+  $effect.pre(() => {
+    if (search.on) untrack(() => (place ??= { section: section.id, top: scroller?.scrollTop ?? 0 }));
+  });
+  $effect(() => {
+    const on = search.on;
+    untrack(() => {
+      if (!scroller) return;
+      if (on) scroller.scrollTop = 0;
+      else if (place) {
+        if (place.section === section.id) scroller.scrollTop = place.top;
+        place = null;
+      }
+    });
+  });
   // A setting chosen in the search or in ⌘K (#1320): reached once its section is on screen.
   $effect(() => {
     const id = router.route.query.setting;
@@ -185,7 +202,7 @@
     <div class="notice small" role="alert" data-field-error={path}>{t('Non enregistré : {reason}', { reason: r.message })}</div>
   {/each}
 
-  <div class="sbody scroll" {@attach fields}>
+  <div class="sbody scroll" bind:this={scroller} {@attach fields}>
     <div class="inner">
       {#if search.on}<SearchResults {search} />{/if}
       <!-- Only out of sight during a search: « Échap » brings it back as it was. -->

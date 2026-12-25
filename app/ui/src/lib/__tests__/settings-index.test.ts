@@ -9,7 +9,7 @@ import { api } from '../api';
 import { setLang, t } from '../i18n.svelte';
 import { navigate } from '../router.svelte';
 import { SETTINGS_SECTIONS } from '../sections';
-import { locate, settingsHere, type Setting } from '../settingsIndex';
+import { locate, searchSettings, settingName, settingPlace, settingsHere, type Setting } from '../settingsIndex';
 import SettingsScreen from '../../routes/Settings.svelte';
 
 const system = vi.hoisted(() => {
@@ -125,11 +125,24 @@ for (const platform of ['macos', 'linux', 'windows'] as const) {
         const folded = (e: Setting) => !!locate(root, e)[0]?.closest('[data-advanced]');
         expect(entries.filter((e) => folded(e) !== !!e.advanced).map((e) => e.id), '`advanced` does not match the screen').toEqual([]);
 
+        // The place of a result is given in full: the row, else the group heading, it sits under.
+        const squash = (x?: string | null) => (x ?? '').replace(/\s+/g, ' ').trim();
+        const titleAbove = (e: Setting) => {
+          const el = locate(root, e)[0];
+          const row = squash(el.closest('.field')?.querySelector('.field-label > :first-child')?.textContent);
+          const headings = [...root.querySelectorAll('h2, h3')].filter((h) => h === el || el.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_PRECEDING);
+          // A folded setting follows the last heading without belonging to it.
+          const title = row || (e.advanced ? '' : squash(headings.at(-1)?.textContent));
+          return title === settingName(e) ? '' : title;
+        };
+        const unplaced = entries.filter((e) => titleAbove(e) && squash(e.under && t(e.under)) !== titleAbove(e)).map((e) => `${e.id}: ${titleAbove(e)}`);
+        expect(unplaced, '`under` is not the title the setting sits under').toEqual([]);
+
         // Never a second wording: each name and description is what the screen says.
         // A list, or a whole card, may bear the section's title.
         // The Linux title of the permissions section: `sections.ts` picks it once, when loaded.
         const text = `${target.querySelector('h1')!.textContent} ${platform === 'linux' ? t('Son et raccourcis') : ''} ${said(root)}`;
-        const elsewhere = entries.flatMap((e) => [e.name, ...(e.desc ?? [])]).filter((key) => !text.includes(t(key)));
+        const elsewhere = entries.flatMap((e) => [e.name, ...(e.desc ?? []), ...(e.under ? [e.under] : [])]).filter((key) => !text.includes(t(key)));
         expect(elsewhere, 'texts that are not on screen').toEqual([]);
       });
     }
@@ -142,4 +155,29 @@ it('every entry has an id of its own, and falls back on an entry of its section'
   const ids = all.map((e) => `${e.section}/${e.id}`);
   expect(new Set(all.map((e) => e.id)).size, ids.join(' ')).toBe(all.length);
   for (const e of all.filter((x) => x.or)) expect(all.find((x) => x.id === e.or)?.section, e.id).toBe(e.section);
+});
+
+const ids = (found: Setting[]) => found.map((s) => s.id);
+
+it('a place in full: the section, « Avancé » when folded, then the title on screen', () => {
+  system.platform = 'macos';
+  const place = (id: string) => settingPlace(settingsHere().find((s) => s.id === id)!);
+  expect(place('tier-summary')).toBe('Agent IA › Modèles et réflexion');
+  expect(place('shortcut-new_note')).toBe('Audio & transcription › Raccourcis globaux');
+  expect(place('prefixes')).toBe('Voix › Mode strict');
+  expect(place('export-wikilinks')).toBe('Confidentialité › Export automatique');
+  expect(place('max-parallel')).toBe('Agent IA › Avancé › Limites');
+  expect(place('name')).toBe('Profil');
+});
+
+it('in ⌘K, a setting is found by its name or its other words, not by its description or section', () => {
+  system.platform = 'macos';
+  // « réunion » is in many descriptions, « audio » in the name of a section.
+  for (const query of ['réunion', 'note', 'audio']) {
+    const short = searchSettings(query, { short: true });
+    expect(short.length, query).toBeLessThan(searchSettings(query).length);
+    for (const s of short) expect(`${settingName(s)} ${s.words ? t(s.words) : ''}`.toLowerCase(), s.id).toContain(query);
+  }
+  expect(ids(searchSettings('sombre', { short: true }))).toContain('appearance');
+  expect(ids(searchSettings('silence', { short: true }))).toContain('silence');
 });

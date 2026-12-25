@@ -95,7 +95,7 @@ export type BuildInput<T extends PaletteItem> = {
  * Les groupes vides sont omis.
  */
 export function buildGroups<T extends PaletteItem>(input: BuildInput<T>): PaletteGroup<T>[] {
-  const lim = { recent: 5, meetings: 8, notes: 5, actions: 20, settings: 6, ...input.limits };
+  const lim = { recent: 5, meetings: 8, notes: 5, actions: 20, settings: 4, ...input.limits };
   const q = normalize(input.query);
   const recent = filterItems(input.recent, q).slice(0, lim.recent);
   const seen = new Set(recent.map((r) => r.id));

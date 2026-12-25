@@ -53,7 +53,7 @@ const settingsSearch: Record<string, string> = {
   'île pendant l’écoute encoche notch fenêtre flottante': 'island while listening notch floating window',
   'clavier touches hotkey': 'keyboard keys hotkey shortcut',
   'raccourci clavier touches': 'shortcut keyboard keys',
-  'pause coupure millisecondes': 'pause silence milliseconds',
+  'silence pause coupure millisecondes': 'silence pause cut-off milliseconds',
   'visio identifiant bundle programme flatpak technique': 'video call identifier bundle program flatpak technical',
   'pulseaudio pipewire': 'pulseaudio pipewire',
   'autorisation droit microphone': 'permission access microphone',

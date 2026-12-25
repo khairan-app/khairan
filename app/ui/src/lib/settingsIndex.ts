@@ -17,6 +17,8 @@ export type Setting = {
   section: SettingsSection;
   /** Marked with `tk`: the name read on screen. */
   name: string;
+  /** The title it sits under on screen (its row, else its group), when that is not its name. */
+  under?: string;
   /** Sentences of its description, as on screen. */
   desc?: string[];
   /** Other words it is looked for by. */
@@ -41,20 +43,20 @@ const windows = () => isWindows;
 
 const AGENT: Entry[] = [
   { id: 'provider', name: tk('Agent par défaut'), desc: [tk('Agent officiel utilisé avec votre abonnement, pour tout usage sans réglage particulier. Aucun appel d’API payante.')], words: tk('ia intelligence artificielle claude codex gemini fournisseur abonnement'), group: true },
-  { id: 'agent-test', name: tk('Tester l’agent') },
-  { id: 'agent-detect', name: tk('Détecter à nouveau') },
+  { id: 'agent-test', name: tk('Tester l’agent'), under: tk('Agent par défaut') },
+  { id: 'agent-detect', name: tk('Détecter à nouveau'), under: tk('Agent par défaut') },
   { id: 'custom-command', name: tk('Commande'), words: tk('chemin programme personnalisé ligne de commande'), at: '#custom-cmd', or: 'provider' },
   { id: 'tiers', name: tk('Modèles et réflexion'), desc: [tk('Les recherches consomment le plus : un modèle rapide avec une réflexion moyenne convient souvent en direct. Le compte rendu peut viser plus haut.')], words: tk('modèle effort rapide qualité'), at: '.tiers' },
-  ...TIER_ROWS.map((r): Entry => ({ id: `tier-${r.id}`, name: r.label, desc: [r.hint], words: tk('modèle réflexion effort agent'), at: `[data-tier="${r.id}"]`, group: true })),
+  ...TIER_ROWS.map((r): Entry => ({ id: `tier-${r.id}`, name: r.label, under: tk('Modèles et réflexion'), desc: [r.hint], words: tk('modèle réflexion effort agent'), at: `[data-tier="${r.id}"]`, group: true })),
   { id: 'local-ai', name: tk('IA locale (comptes rendus)'), desc: [tk('Un modèle qui tourne sur cet ordinateur rédige les comptes rendus, sans connexion ni abonnement : rien ne sort de l’ordinateur. Il ne répond à aucune question, ne compare pas les comptes rendus avec le code et ne vérifie pas les actions : ces usages restent à votre agent IA.')], words: tk('hors ligne télécharger modèle confidentiel'), at: '[data-section="local-models"]', group: true },
   { id: 'quota-backup', name: tk('Agent de secours si le quota est épuisé'), words: tk('limite quota remplacement') },
-  { id: 'skills', name: tk('Utiliser mes skills'), desc: [tk('Claude Code : l’agent peut charger vos skills (Jira, Datadog, code…) pour aller droit aux bonnes requêtes. Toujours en lecture seule : un skill qui publie reste bloqué.')], words: tk('compétences recherches jira') },
+  { id: 'skills', name: tk('Utiliser mes skills'), under: tk('Pendant les recherches'), desc: [tk('Claude Code : l’agent peut charger vos skills (Jira, Datadog, code…) pour aller droit aux bonnes requêtes. Toujours en lecture seule : un skill qui publie reste bloqué.')], words: tk('compétences recherches jira') },
   { id: 'agent-skill', name: tk('Khairan dans votre agent'), words: tk('skill mcp installer claude code') },
   { id: 'cli-link', name: tk('Commande « khairan » dans le Terminal'), words: tk('chemin programme path ligne de commande'), or: 'agent-skill', when: mac },
-  { id: 'api-key', name: tk('Autoriser l’utilisation d’une clé API'), desc: [tk('Désactivé par défaut : Khairan n’utilise que l’abonnement connecté dans l’agent. Une clé API peut entraîner une facturation.')], words: tk('clé api payant facturation coût token') },
-  { id: 'max-parallel', name: tk('Tâches IA en parallèle'), words: tk('limites simultanées vitesse quota'), advanced: true },
-  { id: 'tool-budget', name: tk('Appels d’outils par demande'), words: tk('limites budget quota recherches'), at: '#live-budget', advanced: true },
-  { id: 'live-context', name: tk('Contexte envoyé (secondes)'), words: tk('limites transcription durée'), advanced: true },
+  { id: 'api-key', name: tk('Autoriser l’utilisation d’une clé API'), under: tk('Clé API'), desc: [tk('Désactivé par défaut : Khairan n’utilise que l’abonnement connecté dans l’agent. Une clé API peut entraîner une facturation.')], words: tk('clé api payant facturation coût token') },
+  { id: 'max-parallel', name: tk('Tâches IA en parallèle'), under: tk('Limites'), words: tk('limites simultanées vitesse quota'), advanced: true },
+  { id: 'tool-budget', name: tk('Appels d’outils par demande'), under: tk('Limites'), words: tk('limites budget quota recherches'), at: '#live-budget', advanced: true },
+  { id: 'live-context', name: tk('Contexte envoyé (secondes)'), under: tk('Limites'), words: tk('limites transcription durée'), advanced: true },
 ];
 
 const REPOS: Entry[] = [
@@ -82,17 +84,17 @@ const CORRELATION: Entry[] = [
 const REPORTS: Entry[] = [
   { id: 'report-format', name: tk('Format par défaut'), words: tk('résumé modèle de compte rendu') },
   { id: 'report-delay', name: tk('Délai avant la rédaction'), desc: [tk('« Me demander à chaque fois » : vous rédigez le compte rendu quand vous voulez. Avec un délai, il est toujours rédigé, après ce temps laissé pour ajouter contexte et documents.')], words: tk('résumé automatique attente') },
-  { id: 'report-ask', name: tk('Proposer contexte, documents et format à l’arrêt'), words: tk('à l’arrêt de l’écoute fenêtre résumé') },
+  { id: 'report-ask', name: tk('Proposer contexte, documents et format à l’arrêt'), under: tk('À l’arrêt de l’écoute'), words: tk('à l’arrêt de l’écoute fenêtre résumé') },
   { id: 'report-templates', name: tk('Mes formats'), desc: [tk('Enregistrés sur cet ordinateur, réutilisables pour toutes les réunions.')], words: tk('modèles personnalisés résumé consignes exemple'), group: true },
 ];
 
 const VOICE: Entry[] = [
   { id: 'wake-word', name: tk('Mot d’appel'), words: tk('réveil commande vocale ok khairan') },
-  { id: 'wake-test', name: tk('Tester…'), words: tk('essayer mot d’appel micro') },
+  { id: 'wake-test', name: tk('Tester…'), under: tk('Mot d’appel'), words: tk('essayer mot d’appel micro') },
   { id: 'strict', name: tk('Mode strict'), desc: [tk('Exige un préfixe avant le mot d’appel.')], words: tk('faux déclenchements'), group: true },
-  { id: 'prefixes', name: tk('Préfixes'), words: tk('ok dis mot d’appel'), or: 'strict' },
+  { id: 'prefixes', name: tk('Préfixes'), under: tk('Mode strict'), words: tk('ok dis mot d’appel'), or: 'strict' },
   { id: 'feedback', name: tk('Retour sonore'), desc: [tk('Quand une commande est détectée. Jamais dans l’audio de l’appel.')], words: tk('son bip signal casque') },
-  { id: 'feedback-device', name: tk('Jouer sur'), words: tk('sortie audio haut-parleur casque'), or: 'feedback' },
+  { id: 'feedback-device', name: tk('Jouer sur'), under: tk('Retour sonore'), words: tk('sortie audio haut-parleur casque'), or: 'feedback' },
   { id: 'aside', name: tk('Aparté'), words: tk('couper le micro privé raccourci') },
   { id: 'variants', name: tk('Variantes acceptées'), desc: [tk('Erreurs de transcription courantes du mot d’appel. Les mots courants en réunion sont refusés.')], words: tk('mot d’appel orthographe'), advanced: true, group: true },
   { id: 'verbs', name: tk('Verbes par intention'), words: tk('commandes vocales cherche vérifie note résume annule arrête'), advanced: true, group: true },
@@ -100,16 +102,16 @@ const VOICE: Entry[] = [
 
 const AUDIO: Entry[] = [
   { id: 'microphone', name: tk('Micro'), words: tk('microphone casque entrée périphérique'), group: true },
-  { id: 'call-detect', name: tk('Proposer de démarrer l’écoute quand un appel commence'), desc: [tk('Une notification seulement : l’appel reste aussi signalé dans Khairan.')], words: tk('notification détection visio'), at: '[data-setting="call-detect"]' },
-  { id: 'call-end', name: tk('Signaler la fin d’un appel pendant l’écoute'), words: tk('notification visio'), at: '[data-setting="call-end"]' },
+  { id: 'call-detect', name: tk('Proposer de démarrer l’écoute quand un appel commence'), under: tk('Apps de visio'), desc: [tk('Une notification seulement : l’appel reste aussi signalé dans Khairan.')], words: tk('notification détection visio'), at: '[data-setting="call-detect"]' },
+  { id: 'call-end', name: tk('Signaler la fin d’un appel pendant l’écoute'), under: tk('Apps de visio'), words: tk('notification visio'), at: '[data-setting="call-end"]' },
   { id: 'call-apps', name: tk('Apps de visio'), words: tk('teams slack zoom webex discord navigateur meet appel'), at: '.apps, .apps [data-app] input[role="switch"]' },
   { id: 'final-transcription', name: tk('Retranscription finale'), desc: [tk('À la fin de la réunion, un modèle plus précis réécrit la transcription dans la langue choisie (évite le mélange français / anglais). Premier usage : téléchargement d’environ 1 Go.')], words: tk('langue transcription anglais français') },
   { id: 'vocabulary', name: tk('Vocabulaire'), desc: [tk('Noms de services, d’équipe, produits : aide la transcription.')], words: tk('mots noms propres orthographe') },
-  { id: 'island', name: tk('Afficher l’île'), words: tk('île pendant l’écoute encoche notch fenêtre flottante'), when: mac },
+  { id: 'island', name: tk('Afficher l’île'), under: tk('Île pendant l’écoute'), words: tk('île pendant l’écoute encoche notch fenêtre flottante'), when: mac },
   { id: 'shortcuts', name: tk('Raccourcis globaux'), words: tk('clavier touches hotkey') },
-  ...SHORTCUT_IDS.map((s): Entry => ({ id: `shortcut-${s.id}`, name: s.label, words: tk('raccourci clavier touches'), at: `[data-setting="shortcut-${s.id}"]` })),
-  { id: 'silence', name: tk('Fin de phrase'), desc: [tk('Silence qui termine une phrase.')], words: tk('pause coupure millisecondes'), advanced: true },
-  { id: 'call-add', name: tk('Ajouter une app'), words: tk('visio identifiant bundle programme flatpak technique'), advanced: true },
+  ...SHORTCUT_IDS.map((s): Entry => ({ id: `shortcut-${s.id}`, name: s.label, under: tk('Raccourcis globaux'), words: tk('raccourci clavier touches'), at: `[data-setting="shortcut-${s.id}"]` })),
+  { id: 'silence', name: tk('Fin de phrase'), desc: [tk('Silence qui termine une phrase.')], words: tk('silence pause coupure millisecondes'), advanced: true },
+  { id: 'call-add', name: tk('Ajouter une app'), under: tk('Apps de visio'), words: tk('visio identifiant bundle programme flatpak technique'), advanced: true },
 ];
 
 const PERMISSIONS: Entry[] = [
@@ -125,25 +127,25 @@ const PERMISSIONS: Entry[] = [
 ];
 
 const PRIVACY: Entry[] = [
-  { id: 'keep-audio', name: tk('Conserver l’audio des nouvelles réunions'), desc: [tk('Pour réécouter une phrase depuis la transcription. Une seule piste compacte, sans les apartés, qui reste sur cet ordinateur : jamais exportée, partagée ni envoyée à une IA, et jamais pour une réunion confidentielle.')], words: tk('réécoute des réunions enregistrement') },
+  { id: 'keep-audio', name: tk('Conserver l’audio des nouvelles réunions'), under: tk('Réécoute des réunions'), desc: [tk('Pour réécouter une phrase depuis la transcription. Une seule piste compacte, sans les apartés, qui reste sur cet ordinateur : jamais exportée, partagée ni envoyée à une IA, et jamais pour une réunion confidentielle.')], words: tk('réécoute des réunions enregistrement') },
   { id: 'audio-retention', name: tk('Fichiers audio temporaires'), words: tk('durée de conservation supprimer jours'), at: '#audio-ret' },
-  { id: 'transcript-forever', name: tk('Conserver indéfiniment'), words: tk('transcriptions durée de conservation') },
+  { id: 'transcript-forever', name: tk('Conserver indéfiniment'), under: tk('Transcriptions'), words: tk('transcriptions durée de conservation') },
   { id: 'transcript-retention', name: tk('Transcriptions'), words: tk('durée de conservation supprimer jours'), at: '#transcript-ret', or: 'transcript-forever' },
   { id: 'export-dir', name: tk('Export automatique'), desc: [tk('Un fichier markdown par réunion terminée.')], words: tk('dossier obsidian sauvegarde fichiers') },
-  { id: 'export-vault', name: tk('Format coffre de notes (Obsidian…)'), words: tk('export yaml cases à cocher'), or: 'export-dir' },
-  { id: 'export-wikilinks', name: tk('Liens [[…]] vers le projet et les participants'), words: tk('export obsidian wikilinks'), or: 'export-dir' },
-  { id: 'consent-reminder', name: tk('Le rappeler au début de chaque écoute'), words: tk('prévenir les participants rgpd consentement') },
+  { id: 'export-vault', name: tk('Format coffre de notes (Obsidian…)'), under: tk('Export automatique'), words: tk('export yaml cases à cocher'), or: 'export-dir' },
+  { id: 'export-wikilinks', name: tk('Liens [[…]] vers le projet et les participants'), under: tk('Export automatique'), words: tk('export obsidian wikilinks'), or: 'export-dir' },
+  { id: 'consent-reminder', name: tk('Le rappeler au début de chaque écoute'), under: tk('Prévenir les participants'), words: tk('prévenir les participants rgpd consentement') },
   { id: 'consent-message', name: tk('Prévenir les participants'), desc: [tk('Le RGPD impose d’informer les personnes transcrites. Le message se copie depuis la vue En direct, pour le coller dans le chat de l’appel.')], words: tk('message consentement avis copier invitation'), at: '#consent-msg, .field:has(#consent-msg)' },
   { id: 'excluded-titles', name: tk('Réunions exclues'), desc: [tk('Transcrites, mais marquées confidentielles si le titre contient l’un de ces mots.')], words: tk('titres confidentiel') },
-  { id: 'confidential-summary', name: tk('Compte rendu local pour les réunions confidentielles'), desc: [tk('Aucun appel à une IA qui quitte l’ordinateur : ni agent IA, ni agent de secours, ni vérification avec le code et les outils, ni question, ni export automatique.')], words: tk('confidentialité ia locale') },
+  { id: 'confidential-summary', name: tk('Compte rendu local pour les réunions confidentielles'), under: tk('Réunions confidentielles'), desc: [tk('Aucun appel à une IA qui quitte l’ordinateur : ni agent IA, ni agent de secours, ni vérification avec le code et les outils, ni question, ni export automatique.')], words: tk('confidentialité ia locale') },
   { id: 'memo-files', name: tk('Pièces jointes des notes'), words: tk('taille stockage disque fichiers') },
   { id: 'wipe', name: tk('Tout supprimer'), desc: [tk('Efface toutes les données de Khairan sur cet ordinateur. Les réglages sont conservés.')], words: tk('effacer données réinitialiser') },
 ];
 
 const UPDATES: Entry[] = [
   { id: 'update-status', name: tk('Mises à jour'), words: tk('version installer vérifier redémarrer'), at: '.upd' },
-  { id: 'update-check', name: tk('Vérifier les nouvelles versions'), desc: [tk('Au démarrage, puis toutes les 6 heures.')], words: tk('mise à jour') },
-  { id: 'update-auto', name: tk('Installer les nouvelles versions automatiquement'), desc: [tk('Jamais pendant une réunion. Le redémarrage reste à votre initiative.')], words: tk('mise à jour') },
+  { id: 'update-check', name: tk('Vérifier les nouvelles versions'), under: tk('Vérification des mises à jour'), desc: [tk('Au démarrage, puis toutes les 6 heures.')], words: tk('mise à jour') },
+  { id: 'update-auto', name: tk('Installer les nouvelles versions automatiquement'), under: tk('Installation automatique'), desc: [tk('Jamais pendant une réunion. Le redémarrage reste à votre initiative.')], words: tk('mise à jour') },
 ];
 
 const PROFILE: Entry[] = [
@@ -154,8 +156,8 @@ const PROFILE: Entry[] = [
   { id: 'appearance', name: tk('Apparence'), desc: [tk('Auto suit le réglage du système.')], words: tk('sombre clair nuit dark mode'), group: true },
   { id: 'color-theme', name: tk('Thème'), desc: [tk('Barre latérale, fonds, texte et boutons, en clair comme en sombre. Chaque thème garde les contrastes de lecture (WCAG AA ; AAA pour Contraste élevé).')], words: tk('couleurs contraste'), group: true },
   { id: 'app-icon', name: tk('Icône de l’app'), words: tk('dock logo'), group: true },
-  { id: 'launch-at-login', name: tk('Ouvrir Khairan à l’ouverture de session'), words: tk('démarrage automatique au démarrage de l’ordinateur') },
-  { id: 'slash-search', name: tk('Touche « / » pour chercher'), words: tk('raccourci de recherche clavier') },
+  { id: 'launch-at-login', name: tk('Ouvrir Khairan à l’ouverture de session'), under: tk('Ouverture de session'), words: tk('démarrage automatique au démarrage de l’ordinateur') },
+  { id: 'slash-search', name: tk('Touche « / » pour chercher'), under: tk('Raccourci de recherche'), words: tk('raccourci de recherche clavier') },
   { id: 'jira-pattern', name: tk('Motif des clés Jira'), desc: [tk('Expression régulière.')], words: tk('ticket regex'), advanced: true },
 ];
 
@@ -170,8 +172,8 @@ const NOTES_SYNC: Entry[] = [
 
 const HELP: Entry[] = [
   { id: 'documentation', name: tk('Documentation'), words: tk('aide manuel guide faq questions fréquentes'), at: '.links' },
-  { id: 'doctor', name: tk('Vérifier l’installation'), words: tk('diagnostic problème doctor') },
-  { id: 'report-problem', name: tk('Signaler un problème'), words: tk('bug erreur contact') },
+  { id: 'doctor', name: tk('Vérifier l’installation'), under: tk('Installation'), words: tk('diagnostic problème doctor') },
+  { id: 'report-problem', name: tk('Signaler un problème'), under: tk('Un problème ?'), words: tk('bug erreur contact') },
   { id: 'keyboard-help', name: tk('Raccourcis clavier'), words: tk('touches aide-mémoire'), at: '.card:has(dl)' },
 ];
 
@@ -201,19 +203,20 @@ export const settingName = (s: Setting) => t(s.name).replace(/\s*:$/, '');
 
 export const sectionName = (s: Setting) => t(SETTINGS_SECTIONS.find((x) => x.id === s.section)!.label);
 
-/** « Audio & transcription », followed by « Avancé » when the setting is folded. */
-export const settingPlace = (s: Setting) => (s.advanced ? `${sectionName(s)} › ${t('Avancé')}` : sectionName(s));
+/** Where a setting is, in full: « Audio & transcription › Avancé › Apps de visio ». */
+export const settingPlace = (s: Setting) => [sectionName(s), s.advanced ? t('Avancé') : '', s.under ? t(s.under) : ''].filter(Boolean).join(' › ');
 
 /**
  * The settings that hold every word of `query`, in the language of the interface, without minding
  * accents or capitals: by their name first, then by their description, other words and section.
+ * `short`, for ⌘K where settings must leave room to notes and meetings: name and other words only.
  */
-export function searchSettings(query: string): Setting[] {
+export function searchSettings(query: string, { short = false } = {}): Setting[] {
   if (normalize(query).length < 2) return [];
   return settingsHere()
     .map((s, i) => {
       const byName = matchScore(settingName(s), query);
-      const rest = [settingName(s), sectionName(s), s.words ? t(s.words) : '', ...(s.desc ?? []).map((d) => t(d))].join(' ');
+      const rest = [settingName(s), s.words ? t(s.words) : '', ...(short ? [] : [sectionName(s), ...(s.desc ?? []).map((d) => t(d))])].join(' ');
       return { s, i, score: byName ? 100 + byName : matchScore(rest, query) ? 1 : 0 };
     })
     .filter((x) => x.score)

@@ -263,7 +263,7 @@
 
   // The settings themselves, as the search of Settings finds them (#1320). Only while typing.
   const settingItems = $derived(
-    searchSettings(query).map((s): Item => ({
+    searchSettings(query, { short: true }).map((s): Item => ({
       id: `set:${s.id}`,
       title: settingName(s),
       subtitle: t('Réglage · {section}', { section: settingPlace(s) }),

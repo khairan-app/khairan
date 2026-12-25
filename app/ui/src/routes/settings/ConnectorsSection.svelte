@@ -11,12 +11,15 @@
   let { provider }: { provider: string } = $props();
   let list = $state<Connector[]>([]);
   let refreshing = $state(false);
+  let loaded = $state(false);
 
   onMount(async () => {
     try {
       list = await api.listConnectors();
     } catch (e) {
       toastError(e);
+    } finally {
+      loaded = true;
     }
   });
 
@@ -47,7 +50,7 @@
   <button class="btn" onclick={refresh} disabled={refreshing}><Icon name="refresh" size={14} />{refreshing ? t('Détection…') : t('Rafraîchir')}</button>
 </div>
 
-<table class="tbl">
+<table class="tbl" data-reading={loaded ? undefined : ''}>
   <thead>
     <tr><th>{t('Connecteur')}</th><th>{t('État')}</th><th class="c">{t('En direct')}</th><th class="c">{t('Vérification du code')}</th></tr>
   </thead>

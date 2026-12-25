@@ -36,11 +36,14 @@
   // Skill « Khairan » dans les agents de l'utilisateur (hors de l'app).
   let skill = $state<SkillStatus | null>(null);
   let installing = $state(false);
+  let skillRead = $state(false);
   onMount(async () => {
     try {
       skill = await api.stenoSkillStatus();
     } catch {
       skill = null;
+    } finally {
+      skillRead = true;
     }
   });
   const skillInstalled = $derived(!!skill && skill.targets.length > 0 && skill.targets.every((x) => x.state === 'current') && skill.mcp.every((m) => m.registered));
@@ -237,7 +240,7 @@
         </div>
       {/if}
     {:else}
-      <p class="faint small">{t('Vérification…')}</p>
+      <p class="faint small" data-reading={skillRead ? undefined : ''}>{t('Vérification…')}</p>
     {/if}
 </SettingsRow>
 

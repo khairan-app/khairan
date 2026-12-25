@@ -160,3 +160,99 @@ test('⌘K: the same settings, after the sections, with the same behaviour', asy
   await palette.getByRole('combobox').fill('voix');
   await expect(palette.getByRole('option').first()).toContainText('Réglages › Voix');
 });
+
+/** Opens a setting from the search of the screen, by the name of the setting. */
+async function choose(page: Page, query: string, name: string) {
+  await search(page).fill(query);
+  await found(page).filter({ hasText: name }).first().click();
+}
+
+/** Where the top of an element is, below the top of the view that scrolls. */
+const below = (page: Page, selector: string) =>
+  page.evaluate((s) => document.querySelector(s)!.getBoundingClientRect().top - document.querySelector('.sbody')!.getBoundingClientRect().top, selector);
+
+test('search: a block taller than the view shows its top, with its heading', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 780 });
+  await open(page, 'agent');
+  await choose(page, 'IA locale', 'IA locale');
+  await expect(content(page).locator('[data-found]')).toBeVisible();
+  // At the top once the block has loaded and is taller than the view.
+  await expect.poll(async () => Math.round((await below(page, '#local-ai')) / 40)).toBe(0);
+
+  await choose(page, 'raccourcis clavier', 'Raccourcis clavier');
+  await expect(page).toHaveURL(/section=help/);
+  const card = content(page).locator('[data-found]');
+  await expect(card).toBeVisible();
+  const top = async (of: ReturnType<Page['locator']>) => (await of.boundingBox())!.y - (await page.locator('.sbody').boundingBox())!.y;
+  const heading = content(page).getByRole('heading', { name: 'Raccourcis clavier' });
+  await expect.poll(() => top(heading)).toBeGreaterThanOrEqual(-1);
+  expect(await top(card)).toBeGreaterThan(0);
+});
+
+type Mock = { slow(cmd: string, ms: number): void; unplug(id: string): void };
+const slow = (page: Page, cmd: string, ms: number) => page.evaluate(([c, n]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.slow(c as string, n as number), [cmd, ms]);
+
+/** Whether the focus is on the marked block or on a control inside it. */
+const onBlock = (page: Page, block: string) => page.evaluate((s) => !!document.querySelector(s)?.contains(document.activeElement), block);
+
+test('search: the focus stays on the block when its controls turn out disabled', async ({ page }) => {
+  await open(page, 'agent');
+  // No microphone to list: the choices are disabled once the list has been read.
+  await page.evaluate(async () => {
+    const mock = (window as unknown as { __stenoMock: Mock }).__stenoMock;
+    for (const id of ['BuiltInMicrophoneDevice', 'AirPodsPro-UID:input', 'ScarlettSolo-UID']) mock.unplug(id);
+    mock.slow('list_audio_devices', 400);
+  });
+  await choose(page, 'micro', 'Micro');
+  await expect(content(page).getByRole('radio').first()).toBeDisabled();
+  await page.waitForTimeout(1000);
+  expect(await onBlock(page, 'main.content [role="radiogroup"]')).toBe(true);
+});
+
+test('search: the focus is still there when the section draws its rows again', async ({ page }) => {
+  await open(page, 'agent');
+  await slow(page, 'get_permissions', 500);
+  await choose(page, 'audio du système', 'Audio du système');
+  const row = content(page).locator('.perms li').nth(1);
+  // The buttons of the row change once the permissions are read.
+  await expect(row.getByRole('button', { name: 'Réglages Système' })).toBeVisible();
+  await page.waitForTimeout(1000);
+  await expect(row.getByRole('button').first()).toBeFocused();
+});
+
+test('search: a disabled control gets the focus once it is enabled, unless the user moved it', async ({ page }) => {
+  await open(page, 'profile');
+  await slow(page, 'detect_agents', 600);
+  const button = content(page).getByRole('button', { name: 'Détecter à nouveau' });
+  await choose(page, 'détecter', 'Détecter à nouveau');
+  await expect(button).toBeDisabled();
+  expect(await onBlock(page, 'main.content [data-found]')).toBe(true);
+  await expect(button).toBeEnabled();
+  await expect(button).toBeFocused();
+
+  // Moved by the user while it is still disabled: left where they put it.
+  await open(page, 'profile');
+  await choose(page, 'détecter', 'Détecter à nouveau');
+  await expect(button).toBeDisabled();
+  await search(page).click();
+  await expect(button).toBeEnabled();
+  await page.waitForTimeout(300);
+  await expect(search(page)).toBeFocused();
+});
+
+test('search: Escape, or emptying the field, gives the section back its place', async ({ page }) => {
+  await open(page, 'privacy');
+  const view = page.locator('.sbody');
+  const at = () => view.evaluate((v) => v.scrollTop);
+  await view.evaluate((v) => (v.scrollTop = 500));
+  expect(await at()).toBe(500);
+  await search(page).fill('micro');
+  await expect(found(page).first()).toBeInViewport();
+  await search(page).press('Escape');
+  await expect.poll(at).toBe(500);
+
+  await search(page).fill('micro');
+  await expect(found(page).first()).toBeInViewport();
+  await search(page).fill('');
+  await expect.poll(at).toBe(500);
+});
