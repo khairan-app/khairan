@@ -177,7 +177,12 @@ test('search: a block taller than the view shows its top, with its heading', asy
   await choose(page, 'IA locale', 'IA locale');
   await expect(content(page).locator('[data-found]')).toBeVisible();
   // At the top once the block has loaded and is taller than the view.
-  await expect.poll(async () => Math.round((await below(page, '#local-ai')) / 40)).toBe(0);
+  await expect
+    .poll(async () => {
+      const top = await below(page, '#local-ai');
+      return top > -1 && top < 40;
+    })
+    .toBe(true);
 
   await choose(page, 'raccourcis clavier', 'Raccourcis clavier');
   await expect(page).toHaveURL(/section=help/);
