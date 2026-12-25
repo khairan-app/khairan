@@ -5,6 +5,7 @@
   import { SPOKEN_LANGUAGES, cannotRetranscribe, languageName, unlistedLanguage } from '../../lib/languages';
   import { isLinux, isWindows } from '../../lib/platform';
   import { t, tk } from '../../lib/i18n.svelte';
+  import { isUnknownFormat } from '../../lib/reportFormats';
   import Icon from '../../lib/components/Icon.svelte';
   import { GUIDE } from './guide';
 
@@ -130,8 +131,12 @@
         {#each templates.filter((x) => !x.builtin) as tpl (tpl.id)}<option value={tpl.id}>{tpl.name}</option>{/each}
       </optgroup>
     {/if}
+    {#if isUnknownFormat(project.template, templates)}<option value={project.template}>{t('Format absent de cet ordinateur')}</option>{/if}
   </select>
-  <p class="faint small">{t('Utilisé pour les réunions du projet qui n’ont pas de format choisi.')}</p>
+  <p class="faint small">
+    {t('Utilisé pour les réunions du projet qui n’ont pas de format choisi.')}
+    {#if isUnknownFormat(project.template, templates)}{t('Un compte rendu écrit sur cet ordinateur suit le format « Standard ».')}{/if}
+  </p>
 
   <label class="lbl" for="plang-{id}">{t('Langue des réunions')}</label>
   <select id="plang-{id}" class="input tpl" value={project.language ?? ''} onchange={(e) => save({ language: e.currentTarget.value || null })}>
