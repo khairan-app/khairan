@@ -69,12 +69,19 @@ export function progressLabel(p: { done: number; total: number }): string {
 }
 
 /** What the deletion guard holds: « 25 notes et 3 réunions ont été supprimées sur un autre appareil. » */
-export function heldLabel({ notes, meetings }: { notes: number; meetings: number }): string {
-  const n = tn(notes, '{n} note', '{n} notes');
-  const m = tn(meetings, '{n} réunion', '{n} réunions');
-  if (notes && meetings) return t('{notes} et {meetings} ont été supprimées sur un autre appareil.', { notes: n, meetings: m });
-  const what = notes ? n : m;
-  return tn(notes + meetings, '{what} a été supprimée sur un autre appareil.', '{what} ont été supprimées sur un autre appareil.', { what });
+export function heldLabel({ notes, meetings, projects, folders }: NonNullable<DeviceSyncStatus['held']>): string {
+  const counted = [
+    notes ? tn(notes, '{n} note', '{n} notes') : '',
+    meetings ? tn(meetings, '{n} réunion', '{n} réunions') : '',
+    projects ? tn(projects, '{n} projet', '{n} projets') : '',
+    folders ? tn(folders, '{n} dossier', '{n} dossiers') : '',
+  ].filter(Boolean);
+  const what = new Intl.ListFormat(locale(), { type: 'conjunction' }).format(counted);
+  const n = notes + meetings + projects + folders;
+  // In French a note and a meeting are feminine; one project or one folder makes the whole masculine.
+  return projects || folders
+    ? tn(n, '{what} a été supprimé sur un autre appareil.', '{what} ont été supprimés sur un autre appareil.', { what })
+    : tn(n, '{what} a été supprimée sur un autre appareil.', '{what} ont été supprimées sur un autre appareil.', { what });
 }
 
 const SERVICES: Record<DeviceSyncService, string> = {

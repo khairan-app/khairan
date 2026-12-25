@@ -763,6 +763,7 @@ const en: Record<string, string> = {
   'Avant une restauration': 'Before a restoration',
   'Remplacée par « Garder ma version »': 'Replaced by “Keep my version”',
   'Avant une modification dans le dossier synchronisé': 'Before a change in the synced folder',
+  'Avant la synchronisation avec un autre appareil': 'Before syncing with another device',
   'Affichage de la version': 'How the version is shown',
   'Différences': 'Differences',
   'Aperçu de la version': 'Preview of the version',

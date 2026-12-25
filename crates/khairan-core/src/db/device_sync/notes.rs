@@ -131,11 +131,11 @@ pub(super) fn body_of(t: &Connection, id: i64) -> rusqlite::Result<String> {
 }
 
 /// Writes `values` to the note `known`, made now when it is not here and its text is known.
-/// `replacing`: why its text is replaced.
+/// `keep`: its history keeps the text that is replaced, however lately it kept one.
 ///
 /// The rules of `db::memos` for the user's own changes, but for what they refuse: the note may be in the
 /// trash, and its project archived.
-pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, replacing: MemoVersionReason) -> Result<()> {
+pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, keep: bool) -> Result<()> {
     let t = w.t;
     let new = !known.here;
     let id = match known.number().filter(|_| known.here) {
@@ -182,7 +182,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, replac
         let edit = body_edit(t, id, &local.text)?;
         if edit.changed {
             if values.has(BODY) {
-                keep_replaced(t, id, edit, replacing, &was.created)?;
+                keep_replaced(t, id, edit, MemoVersionReason::Device, keep, &was.created)?;
             }
             write_body(t, id, &local.text)?;
             links_changed = reindex_links(t, id, &local.text)?.changed;

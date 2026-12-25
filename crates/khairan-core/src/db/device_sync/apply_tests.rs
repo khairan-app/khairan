@@ -4,6 +4,7 @@ use crate::db::memos::MemoChange;
 use crate::device_sync::exchange::{Engine, LeftOut, Source};
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Object, Want};
+use crate::model::MemoVersionReason;
 use std::time::Duration;
 
 fn set(db: &Db, id: i64, change: MemoChange<'_>) {
@@ -173,8 +174,12 @@ fn a_text_written_from_the_other_one_replaces_it() {
     }
     assert_eq!(text_of(&b, there).1, "Du premier, 2");
     assert_eq!((titles(&a).len(), titles(&b).len()), (1, 1));
-    // The first text it replaced is in its history.
-    assert!(!b.memo_versions(there).unwrap().is_empty());
+    // The first text it replaced is in its history. The others came just after: they are spaced like typing.
+    for (d, n, first) in [(&a, n, "Une ligne"), (&b, there, "Du second, 0")] {
+        let versions = d.memo_versions(n).unwrap();
+        assert_eq!(versions.iter().map(|v| v.reason).collect::<Vec<_>>(), [MemoVersionReason::Device]);
+        assert_eq!(d.memo_version(n, versions[0].id).unwrap().body, first);
+    }
 }
 
 /// Two computers whose databases are copies of one, where the note 1 was written since on both: on the
@@ -212,7 +217,7 @@ fn two_copies_of_one_database_hold_the_same_notes_once() {
         // it is.
         let versions = b.memo_versions(1).unwrap();
         assert_eq!(versions.len(), 1);
-        assert_eq!(b.memo_version(1, versions[0].id).unwrap().body, goes);
+        assert_eq!((versions[0].reason, b.memo_version(1, versions[0].id).unwrap().body.as_str()), (MemoVersionReason::Device, goes));
         assert_eq!(a.all(), b.all());
     }
 }

@@ -117,13 +117,17 @@ describe('the other sentences', () => {
   });
 
   it('counts what was deleted on another device', () => {
-    expect(heldLabel({ notes: 25, meetings: 3 })).toBe('25 notes et 3 réunions ont été supprimées sur un autre appareil.');
-    expect(heldLabel({ notes: 1, meetings: 1 })).toBe('1 note et 1 réunion ont été supprimées sur un autre appareil.');
-    expect(heldLabel({ notes: 25, meetings: 0 })).toBe('25 notes ont été supprimées sur un autre appareil.');
-    expect(heldLabel({ notes: 0, meetings: 1 })).toBe('1 réunion a été supprimée sur un autre appareil.');
+    const none = { notes: 0, meetings: 0, projects: 0, folders: 0 };
+    expect(heldLabel({ ...none, notes: 25, meetings: 3 })).toBe('25 notes et 3 réunions ont été supprimées sur un autre appareil.');
+    expect(heldLabel({ ...none, notes: 1, meetings: 1 })).toBe('1 note et 1 réunion ont été supprimées sur un autre appareil.');
+    expect(heldLabel({ ...none, notes: 25 })).toBe('25 notes ont été supprimées sur un autre appareil.');
+    expect(heldLabel({ ...none, meetings: 1 })).toBe('1 réunion a été supprimée sur un autre appareil.');
+    expect(heldLabel({ ...none, folders: 1 })).toBe('1 dossier a été supprimé sur un autre appareil.');
+    expect(heldLabel({ notes: 25, meetings: 3, projects: 1, folders: 4 })).toBe('25 notes, 3 réunions, 1 projet et 4 dossiers ont été supprimés sur un autre appareil.');
     setLang('en');
-    expect(heldLabel({ notes: 25, meetings: 3 })).toBe('25 notes and 3 meetings were deleted on another device.');
-    expect(heldLabel({ notes: 1, meetings: 0 })).toBe('1 note was deleted on another device.');
+    expect(heldLabel({ ...none, notes: 25, meetings: 3 })).toBe('25 notes and 3 meetings were deleted on another device.');
+    expect(heldLabel({ ...none, notes: 1 })).toBe('1 note was deleted on another device.');
+    expect(heldLabel({ notes: 25, meetings: 3, projects: 1, folders: 4 })).toBe('25 notes, 3 meetings, 1 project, and 4 folders were deleted on another device.');
   });
 
   it('names the online spaces, with their folder when a service is there twice', () => {

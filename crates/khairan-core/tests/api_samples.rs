@@ -1448,7 +1448,7 @@ fn nested_samples() -> Value {
         "ActionFilter": json!([action_filter]),
         "Memo": pair(memo(true), memo(false)),
         "MemoRewrite": json!([memo_rewrite()]),
-        "MemoVersionReason": variants!(MemoVersionReason: Edit, Ai, Restore, Conflict, Sync),
+        "MemoVersionReason": variants!(MemoVersionReason: Edit, Ai, Restore, Conflict, Sync, Device),
         "MemoVersion": json!([memo_version(MemoVersionReason::Ai)]),
         "MemoVersionText": json!([MemoVersionText { version: memo_version(MemoVersionReason::Edit), body: "Trois écrans.".into() }]),
         "MemoAssistAction": variants!(MemoAssistAction: Fix, Clarify, Shorten, Expand, Translate, Structure, Link, ExtractActions),
