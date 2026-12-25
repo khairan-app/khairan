@@ -507,6 +507,8 @@ private fun Sent(hands: Hands, place: Place.Sent, seen: Seen) {
     LaunchedEffect(gone) {
         if (gone) {
             hands.app.vibrate(Khairan.LIGHT)
+            // Why it stopped by itself is left to read.
+            if (place.why != null) return@LaunchedEffect
             delay(2_500)
             if (hands.stack.last() == place) hands.home()
         }
@@ -515,9 +517,9 @@ private fun Sent(hands: Hands, place: Place.Sent, seen: Seen) {
     val time = kept?.let { words.long(it.head.seconds) }.orEmpty()
     when {
         gone -> Notice(seen, Icons.check, words[if (place.note) "note_sent" else "sent"], why, words["ok"]) { hands.home() }
-        seen.near -> Notice(seen, null, words["sending"], why ?: words["sending_more"], words["ok"], going = true) { hands.home() }
-        place.note -> Notice(seen, Icons.watch, words["note_kept"], words["note_kept_more"], words["ok"]) { hands.home() }
-        else -> Notice(seen, Icons.watch, why ?: if (time.startsWith("1 min")) words["kept_one"] else words.say("kept", "time" to time), words["kept_more"], words["ok"]) { hands.home() }
+        seen.near && !seen.waiting.full -> Notice(seen, null, words["sending"], why ?: words["sending_more"], words["ok"], going = true) { hands.home() }
+        place.note -> Notice(seen, Icons.watch, words["note_kept"], words[if (seen.near) "phone_full" else "note_kept_more"], words["ok"]) { hands.home() }
+        else -> Notice(seen, Icons.watch, why ?: if (time.startsWith("1 min")) words["kept_one"] else words.say("kept", "time" to time), words[if (seen.near) "phone_full" else "kept_more"], words["ok"]) { hands.home() }
     }
 }
 

@@ -333,6 +333,8 @@ pub(crate) mod phone {
         waiting: Mutex<Vec<OnWatch>>,
         /// Notes on their way, or without their text yet.
         notes: Mutex<usize>,
+        /// This phone has no room for the rest.
+        full: Mutex<bool>,
         choice: Mutex<Choice>,
         course: Mutex<Course>,
         told: Mutex<Value>,
@@ -427,8 +429,9 @@ pub(crate) mod phone {
                 Ok(waiting) => waiting,
                 Err(e) => return tracing::error!("what a watch sent waits: {e:#}"),
             };
-            let changed = std::mem::replace(&mut *of(&self.waiting), waiting.clone()) != waiting;
-            if changed {
+            let full = inbox.full();
+            let was = (std::mem::replace(&mut *of(&self.waiting), waiting.clone()), std::mem::replace(&mut *of(&self.full), full));
+            if was != (waiting, full) {
                 let _ = self.app.emit(CHANGED, ());
             }
         }
@@ -509,6 +512,8 @@ pub(crate) mod phone {
         waiting: Vec<OnWatch>,
         /// The notes that wait for it, or for their text.
         notes: usize,
+        /// This phone has no room for the rest.
+        full: bool,
         /// The meetings it recorded lately.
         recorded: Vec<String>,
     }
@@ -524,8 +529,8 @@ pub(crate) mod phone {
         // The made-up link has no pair for the system to tell of.
         #[cfg(feature = "made-up")]
         let watch = watch.or(Some(Watch { name: None, app: true, near: true }));
-        let recorded = Inbox::new(wrist.folder.clone()).meetings();
-        Shown { watch, choice: *of(&wrist.choice), waiting: of(&wrist.waiting).clone(), notes: *of(&wrist.notes), recorded }
+        let (full, recorded) = (*of(&wrist.full), Inbox::new(wrist.folder.clone()).meetings());
+        Shown { watch, choice: *of(&wrist.choice), waiting: of(&wrist.waiting).clone(), notes: *of(&wrist.notes), full, recorded }
     }
 
     /// Whether the user wants to be told that a report is ready.
@@ -573,6 +578,7 @@ pub(crate) mod phone {
             changed: Notify::new(),
             waiting: Mutex::default(),
             notes: Mutex::default(),
+            full: Mutex::default(),
             choice: Mutex::new(file(&folder, CHOICE).unwrap_or_default()),
             course: Mutex::default(),
             told: Mutex::new(file(&folder, STATE).unwrap_or_else(|| json!({}))),
@@ -712,7 +718,11 @@ mod made_up {
             link.take(text).read_to_end(&mut words)?;
             let came = folder.join(format!("came-{:?}", std::thread::current().id()));
             if file > 0 {
-                std::io::copy(&mut link.take(file), &mut std::fs::File::create(&came)?)?;
+                let mut sound = link.take(file);
+                // A disk that is full: the rest is read all the same.
+                if std::io::copy(&mut sound, &mut std::fs::File::create(&came)?).is_err() {
+                    std::io::copy(&mut sound, &mut std::io::sink())?;
+                }
             }
             let answer = said(folder, &words, (file > 0).then_some(came.as_path())).map(|a| a.to_string()).unwrap_or_default();
             link.write_all(&u32::try_from(answer.len()).unwrap_or(0).to_be_bytes())?;

@@ -297,7 +297,10 @@ private func files(_ store: Store, _ id: String) -> [String] {
   try rec.open()
   try hear(rec, sound(12_000))
   await Sender(store: store, asks: asks(), link: phone, app: "2.0.0").pass()
-  #expect(phone.sent.isEmpty && files(store, rec.id).contains("0.aac"))
+  #expect(phone.sent.isEmpty && files(store, rec.id).contains("0.aac") && store.waiting.full)
+  phone.full = false
+  await Sender(store: store, asks: asks(), link: phone, app: "2.0.0").pass()
+  #expect(!phone.sent.isEmpty && !store.waiting.full)
 }
 
 @Test func aPieceThatIsGoneFromTheWatchIsSaidToBe() async throws {

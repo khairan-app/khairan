@@ -24,6 +24,8 @@ use std::time::{Duration, SystemTime};
 const REMEMBERED: Duration = Duration::from_secs(60 * 24 * 3600);
 /// Recordings under way at once: more than a watch ever keeps.
 const MAX_KEPT: usize = 200;
+/// Bytes that must be free before a refused sound is asked for again: a few pieces.
+const ROOM: usize = 1 << 20;
 
 const HEAD: &str = "head.json";
 const KNOWN: &str = "phone.json";
@@ -87,6 +89,12 @@ fn alone() -> MutexGuard<'static, ()> {
     ALONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// The folders that a sound was refused in, for want of room.
+fn refused() -> MutexGuard<'static, BTreeSet<PathBuf>> {
+    static REFUSED: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+    REFUSED.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 fn no_room(e: &io::Error) -> bool {
     matches!(e.kind(), io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded)
 }
@@ -124,6 +132,34 @@ impl Inbox {
         }
     }
 
+    /// The phone refused a sound for want of room, and still has none: the watch does not send it in vain.
+    #[must_use]
+    pub fn full(&self) -> bool {
+        if !refused().contains(&self.folder) {
+            return false;
+        }
+        let room = self.has_room();
+        if room {
+            refused().remove(&self.folder);
+        }
+        !room
+    }
+
+    fn has_room(&self) -> bool {
+        let trial = self.folder.join("room");
+        let room = std::fs::write(&trial, vec![1; ROOM]).is_ok();
+        let _ = std::fs::remove_file(trial);
+        room
+    }
+
+    fn cannot(&self, e: &io::Error) -> bool {
+        let full = no_room(e);
+        if full {
+            refused().insert(self.folder.clone());
+        }
+        full
+    }
+
     fn room_for(&self, id: &str) -> io::Result<()> {
         let dir = self.dir(id);
         if !dir.is_dir() && self.ids().len() >= MAX_KEPT {
@@ -150,10 +186,10 @@ impl Inbox {
             Ok(()) => kept.head = Some(head),
             Err(e) => {
                 tracing::warn!("what a watch says of a recording is not kept: {e}");
-                return Ok(kept.told(&id, no_room(&e)));
+                return Ok(kept.told(&id, self.cannot(&e)));
             }
         }
-        Ok(kept.told(&id, false))
+        Ok(kept.told(&id, self.full()))
     }
 
     /// A piece came, in `file`, which is taken away. The answer has it only if it is what the watch sent, and on the disk.
@@ -170,6 +206,10 @@ impl Inbox {
     fn take(&self, text: &[u8], file: &Path) -> Result<Told, Refused> {
         let piece = inbound::piece(text)?;
         if !inbound::same(file, &piece).map_err(|_unread| Refused::Damaged)? {
+            // Cut short by a disk that is full, maybe: the watch is told so at its next word.
+            if !self.has_room() {
+                refused().insert(self.folder.clone());
+            }
             return Err(Refused::Damaged);
         }
         let _alone = alone();
@@ -192,7 +232,8 @@ impl Inbox {
             }
             Err(e) => {
                 tracing::warn!("a piece of a watch is not kept: {e}");
-                Ok(kept.told(&piece.id, no_room(&e)))
+                let _ = std::fs::remove_file(to.with_extension("new"));
+                Ok(kept.told(&piece.id, self.cannot(&e)))
             }
         }
     }

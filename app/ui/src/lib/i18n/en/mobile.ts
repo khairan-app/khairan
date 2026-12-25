@@ -388,6 +388,8 @@ const mobile: Record<string, string> = {
     'There was no space left on this phone: the recording stopped at {time}. Everything before is kept.',
   'Il reste peu de place : environ {n} min d’enregistrement.': 'Little space is left: about {n} min of recording.',
   'Khairan s’arrêtera avant que le téléphone soit plein, et gardera tout ce qui précède.': 'Khairan will stop before the phone is full, and keep everything before.',
+  'Il n’y a plus de place sur ce téléphone. Libérez-en pour recevoir la suite : elle attend sur votre montre.':
+    'There is no space left on this phone. Free some to get the rest: it waits on your watch.',
   'Il n’y a plus de place sur ce téléphone.': 'There is no space left on this phone.',
   'Libérez-en pour enregistrer une réunion.': 'Free some to record a meeting.',
   '{done} sur {total} Mo': '{done} of {total} MB',

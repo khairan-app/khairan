@@ -73,6 +73,7 @@ class Words(json: String, val lang: String) {
 
     /** What waits here for the phone; `null`: nothing. */
     fun waiting(waiting: Waiting): String? = when {
+        waiting.full && (waiting.seconds > 0 || waiting.notes > 0) -> get("phone_full")
         waiting.seconds > 0 -> say("to_send", "time" to long(waiting.seconds))
         waiting.notes > 0 -> if (waiting.notes == 1) get("to_send_note") else say("to_send_notes", "n" to waiting.notes)
         else -> null

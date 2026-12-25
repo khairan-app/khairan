@@ -308,7 +308,10 @@ class WristTest {
         rec.open()
         rec.hear(sound(12_000))
         sender(store, phone).pass()
-        assertTrue(phone.sent.isEmpty() && "0.aac" in store.files(rec.id))
+        assertTrue(phone.sent.isEmpty() && "0.aac" in store.files(rec.id) && store.waiting.full)
+        phone.full = false
+        sender(store, phone).pass()
+        assertTrue(phone.sent.isNotEmpty() && !store.waiting.full)
     }
 
     @Test

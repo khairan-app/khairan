@@ -223,11 +223,11 @@ export type OnWatch = { meeting: string; left_s: number; going_on: boolean };
 /** What the user wants on their wrist. `ready`: told that a report is ready, here and there. */
 export type WatchChoice = { meetings: boolean; actions: boolean; mic: boolean; ready: boolean };
 /** The watch paired with this phone (`app/mobile/src/wrist.rs`). `name`: when the system gives one. `notes`: said to the watch, without
- * their text yet. `recorded`: the meetings it recorded lately. */
-export type WatchState = WatchChoice & { watch: { name: string | null; app: boolean; near: boolean } | null; waiting: OnWatch[]; notes: number; recorded: string[] };
+ * their text yet. `full`: this phone has no room for the rest. `recorded`: the meetings it recorded lately. */
+export type WatchState = WatchChoice & { watch: { name: string | null; app: boolean; near: boolean } | null; waiting: OnWatch[]; notes: number; full: boolean; recorded: string[] };
 
 // In a browser: none, or `?watch=near`, `far`, `bare` (without Khairan on it). An event of the page changes it, for the tests.
-const playedWatch: WatchState = { watch: null, meetings: true, actions: true, mic: true, ready: true, waiting: [], notes: 0, recorded: [] };
+const playedWatch: WatchState = { watch: null, meetings: true, actions: true, mic: true, ready: true, waiting: [], notes: 0, full: false, recorded: [] };
 const watching = new Set<() => void>();
 function playWatch(change: Partial<WatchState>): Promise<void> {
   Object.assign(playedWatch, change);

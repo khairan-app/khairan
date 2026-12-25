@@ -79,7 +79,7 @@
       <i></i>
       <div>
         <b>{onWrist(waits)}</b>
-        <p>{waits.going_on ? t('Le son arrive ici au fur et à mesure. Le texte sera écrit à la fin.') : t('Il arrivera dès que votre montre sera à côté de ce téléphone. Le texte sera écrit ensuite.')}</p>
+        <p>{watch.now?.full ? t('Il n’y a plus de place sur ce téléphone. Libérez-en pour recevoir la suite : elle attend sur votre montre.') : waits.going_on ? t('Le son arrive ici au fur et à mesure. Le texte sera écrit à la fin.') : t('Il arrivera dès que votre montre sera à côté de ce téléphone. Le texte sera écrit ensuite.')}</p>
         {#if !waits.going_on}<span class="does"><button type="button" class="bt sm tap" disabled={leaving} onclick={() => void goWithout()}>{t('Faire sans la suite')}</button></span>{/if}
       </div>
     </li>

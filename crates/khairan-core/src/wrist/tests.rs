@@ -134,6 +134,24 @@ fn what_is_not_on_the_disk_is_not_told_to_be() {
 }
 
 #[test]
+fn a_phone_that_refused_a_sound_says_so_until_there_is_room() {
+    let (_dir, inbox) = inbox();
+    assert!(!inbox.full() && inbox.cannot(&io::ErrorKind::StorageFull.into()));
+    let trial = inbox.folder.join("room");
+    std::fs::create_dir_all(&trial).unwrap();
+    assert!(inbox.full() && say(&inbox, &head(1, 1, true)).full);
+    std::fs::remove_dir(&trial).unwrap();
+    let cut = || send_as(&inbox, 0, b"sound", b"sou").unwrap_err() == Refused::Damaged;
+    assert!(!inbox.full() && cut() && !inbox.full());
+    // What the system could not write whole says so too.
+    std::fs::create_dir(&trial).unwrap();
+    assert!(cut() && inbox.full());
+    std::fs::remove_dir(&trial).unwrap();
+    assert!(!inbox.full() && !trial.exists());
+    assert!(send(&inbox, 0).all);
+}
+
+#[test]
 fn no_room_left_is_told_as_such() {
     assert!(no_room(&io::ErrorKind::StorageFull.into()) && !no_room(&io::ErrorKind::PermissionDenied.into()));
 }

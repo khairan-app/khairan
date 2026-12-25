@@ -146,6 +146,9 @@ test('a meeting that is still on the watch says so, and the user may go without 
   await setWatch(page, { waiting: [{ meeting, left_s: 4210, going_on: false }] });
   await expect(shown(page)).toContainText('Sur votre montre, 1 h 10 à recevoir');
   await expect(shown(page)).not.toContainText('Transcription');
+  await setWatch(page, { full: true });
+  await expect(shown(page)).toContainText('Libérez-en pour recevoir la suite');
+  await setWatch(page, { full: false });
   await tab(page, 'meetings').tap();
   await expect(shown(page).locator(`.ln [data-meeting="${meeting}"]`)).toContainText('Sur votre montre, 1 h 10 à recevoir');
   await shown(page).locator(`.ln [data-meeting="${meeting}"]`).tap();

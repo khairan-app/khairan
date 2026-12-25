@@ -61,10 +61,18 @@ struct Kept: Equatable {
   var own: Own
 }
 
+/// `full`: the phone has no room for them.
+struct Waiting: Equatable {
+  var seconds = 0.0
+  var notes = 0
+  var full = false
+}
+
 final class Store: @unchecked Sendable {
   let folder: URL
   private let lock = NSLock()
   private var all: [String: Kept] = [:]
+  private var full = false
   /// Something changed: what is shown, and what is left to send.
   var changed: @Sendable () -> Void = {}
 
@@ -120,9 +128,10 @@ final class Store: @unchecked Sendable {
   func recording(_ id: String) -> Kept? { lock.withLock { all[id] } }
 
   /// Seconds of the meetings that are over and not all sent; how many notes.
-  var waiting: (seconds: Double, notes: Int) {
+  var waiting: Waiting {
     let over = recordings.filter(\.head.over)
-    return (over.filter { $0.head.kind == "meeting" }.map(\.head.seconds).reduce(0, +), over.filter { $0.head.kind == "note" }.count)
+    let seconds = over.filter { $0.head.kind == "meeting" }.map(\.head.seconds).reduce(0, +)
+    return Waiting(seconds: seconds, notes: over.filter { $0.head.kind == "note" }.count, full: lock.withLock { full })
   }
 
   private func dir(_ id: String) -> URL { folder.appending(path: id) }
@@ -173,6 +182,11 @@ final class Store: @unchecked Sendable {
 
   /// The phone said what it has: only now is it erased here.
   func told(_ told: Told) throws {
+    let new = lock.withLock {
+      defer { full = told.full }
+      return full != told.full
+    }
+    if new { changed() }
     guard let kept = recording(told.id) else { return }
     if told.secret && !kept.own.secret {
       try change(told.id) { _, own in

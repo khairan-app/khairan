@@ -35,7 +35,7 @@ enum Tap { case light, strong }
   private(set) var state: State
   private(set) var run: Run?
   private(set) var note = false
-  private(set) var waiting: (seconds: Double, notes: Int) = (0, 0)
+  private(set) var waiting = Waiting()
   /// Seconds of each recording that is over and not all sent.
   private(set) var kept: [String: Double] = [:]
   private(set) var ticks: [Int: Bool] = [:]

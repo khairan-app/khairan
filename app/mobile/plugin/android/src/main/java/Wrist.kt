@@ -97,13 +97,17 @@ class WristService : WearableListenerService() {
             val text = DataInputStream(from).use { stream ->
                 val said = ByteArray(stream.readInt().also { if (it !in 1..MOST) throw IOException("not a piece") })
                 stream.readFully(said)
-                file.outputStream().use(stream::copyTo)
+                try {
+                    file.outputStream().use(stream::copyTo)
+                } catch (e: IOException) {
+                    // The phone is full, or the watch went away: the Rust side finds out which, and the watch sends it again.
+                    Log.i("khairan", "a piece did not come whole: ${e.message}")
+                }
                 said.decodeToString()
             }
             Wrist.answer(this, text, file)
         } catch (e: IOException) {
-            // The watch went away: it sends it again.
-            Log.i("khairan", "a piece did not come whole: ${e.message}")
+            Log.i("khairan", "a piece did not come: ${e.message}")
         } finally {
             file.delete()
             channels.close(channel)

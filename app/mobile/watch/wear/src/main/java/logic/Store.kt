@@ -81,7 +81,8 @@ data class Told(val id: String, val have: List<Int>, val all: Boolean, val secre
 
 class Piece(val recording: String, val n: Int, val file: File)
 
-class Waiting(val seconds: Double, val notes: Int)
+/** [full]: the phone has no room for them. */
+class Waiting(val seconds: Double, val notes: Int, val full: Boolean = false)
 
 /** Reads what is there. A recording that was going on has ended with the app: what it had is kept, in pause if that was
  * [lately], so that the user may go on. */
@@ -91,6 +92,9 @@ class Store(val folder: File, lately: (File) -> Boolean = ::lately) {
     /** Something changed: what is shown, and what is left to send. */
     @Volatile
     var changed: () -> Unit = {}
+
+    @Volatile
+    private var full = false
 
     init {
         folder.mkdirs()
@@ -116,7 +120,7 @@ class Store(val folder: File, lately: (File) -> Boolean = ::lately) {
     val waiting: Waiting
         get() {
             val over = recordings.map { it.head }.filter { it.over }
-            return Waiting(over.filter { it.kind == "meeting" }.sumOf { it.seconds }, over.count { it.kind == "note" })
+            return Waiting(over.filter { it.kind == "meeting" }.sumOf { it.seconds }, over.count { it.kind == "note" }, full)
         }
 
     private fun dir(id: String) = File(folder, id)
@@ -166,6 +170,10 @@ class Store(val folder: File, lately: (File) -> Boolean = ::lately) {
 
     /** The phone said what it has: only now is it erased here. */
     fun told(told: Told) {
+        if (full != told.full) {
+            full = told.full
+            changed()
+        }
         val kept = recording(told.id) ?: return
         if (told.secret && !kept.own.secret) own(told.id) { it.copy(secret = true, title = "", place = null) }
         for (n in told.have) file(told.id, n).delete()

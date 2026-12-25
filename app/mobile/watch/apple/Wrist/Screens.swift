@@ -278,14 +278,14 @@ private struct Sent: View {
         Seal(icon: "checkmark", size: 34)
         title(words[note ? "note_sent" : "sent"])
         if let reason { soft(reason) }
-      } else if model.near {
+      } else if model.near && !model.waiting.full {
         Journey(words: words)
         title(words["sending"])
         soft(reason ?? words["sending_more"])
       } else {
         Seal(icon: "applewatch", size: 34)
         title(note ? words["note_kept"] : reason ?? (time == words.long(60) ? words["kept_one"] : words.say("kept", ["time": time])))
-        soft(words[note ? "note_kept_more" : "kept_more"])
+        soft(words[model.near ? "phone_full" : note ? "note_kept_more" : "kept_more"])
       }
     } button: {
       Bottom(words: words["ok"], quiet: true) { model.home() }
@@ -293,6 +293,8 @@ private struct Sent: View {
     .task(id: gone) {
       guard gone else { return }
       model.said(id)
+      // Why it stopped by itself is left to read.
+      guard why == nil else { return }
       try? await Task.sleep(for: .seconds(2.5))
       if model.path.last == .sent(id: id, note: note, why: why) { model.home() }
     }

@@ -86,7 +86,8 @@ struct Words: Sendable {
   static func today() -> String { Date().formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()) }
 
   /// What waits here for the phone; `nil`: nothing.
-  func waiting(_ waiting: (seconds: Double, notes: Int)) -> String? {
+  func waiting(_ waiting: Waiting) -> String? {
+    if waiting.full && (waiting.seconds > 0 || waiting.notes > 0) { return self["phone_full"] }
     if waiting.seconds > 0 { return say("to_send", ["time": long(waiting.seconds)]) }
     if waiting.notes == 1 { return self["to_send_note"] }
     return waiting.notes > 1 ? say("to_send_notes", ["n": waiting.notes]) : nil
