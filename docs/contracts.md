@@ -3961,7 +3961,8 @@ send) in `crates/khairan-core/src/`. Nothing here runs until the sync is turned 
   deleted.
 - What is about one computer or its agent in a meeting: the calendar event, the agent's session, the correlation
   mode, the drafts, the questions, the suggestions, the earlier versions of the summary, its translations
-  (#1028, of an earlier version once another summary comes), what a file merged into it says of itself.
+  (#1028, of an earlier version once another summary comes), what became of its points to raise (#1098: covered or
+  not, carried over to which meeting), what a file merged into it says of itself.
 - Note templates (#1172): each stays on the computer it was made on.
 - The day a note is the note of (#1178): what comes from another computer is an ordinary note, and
   each computer keeps its own note of the day.

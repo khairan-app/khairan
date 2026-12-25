@@ -611,7 +611,7 @@ const TOLD: [(&str, &[&str]); 17] = [
     ("meeting_shares", &["share_id"]),
     ("meeting_tags", &[]),
     ("meetings", &["agent_provider", "agent_session_id", "correlation"]),
-    ("notes", &[]),
+    ("notes", &["point_state", "point_by", "point_at_s", "carried_to"]),
     ("removed_actions", &[]),
     ("report_refs", &[]),
     ("reports", &["version"]),
