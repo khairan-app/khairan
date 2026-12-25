@@ -53,7 +53,7 @@ fn kept(db: &Db) -> String {
 /// What names the sentence number `seq` of the meeting `id`.
 fn of(db: &Db, id: &str, seq: i64) -> String {
     let sentence = sentences_of(db).into_iter().find(|(meeting, r)| meeting == id && r.sentence.seq == seq);
-    sentence.unwrap().1.sentence.print().to_string()
+    sentence.unwrap().1.of.to_string()
 }
 
 #[test]
@@ -76,9 +76,10 @@ fn a_finished_meeting_is_told_whole() {
     db.remove_action(action(&db, &id, "Relire")).unwrap();
     capture(&db);
 
-    let expected = "actions/~ actions/~/from actions/~/status app chapters context decisions/~ decisions/~/from docs/~ extracts/~ fixes/2 \
+    let expected = "actions/~ actions/~/from actions/~/status app chapters context decisions/~ decisions/~/from docs/~ extracts/~ \
                     lines/~ people project removed/~ speakers/Eux-1 summary tags/suivi template title transcript when";
-    assert_eq!(shape(&db, &id), expected.split_whitespace().map(String::from).collect());
+    let correction = format!("fixes/{}", of(&db, &id, 2));
+    assert_eq!(shape(&db, &id), expected.split_whitespace().chain([&*correction]).map(String::from).collect());
     assert_eq!(told(&db, &id, "when"), json!({"start": "2026-12-01T08:30:00Z", "end": "2026-12-01T09:30:00Z"}));
     assert_eq!(told(&db, &id, "title"), json!({"text": "Point Cygne", "source": "user"}));
     assert_eq!(told(&db, &id, "app"), json!("teams"));
@@ -94,7 +95,7 @@ fn a_finished_meeting_is_told_whole() {
         told(&db, &id, "transcript"),
         json!([said(1, "2026-12-01T08:30:00Z", 0, "Bonjour Camille."), said(2, "2026-12-01T08:30:10Z", 10_000, "Hublot est prêt.")])
     );
-    assert_eq!(told(&db, &id, "fixes/2"), json!({"text": "Hublot est livré.", "of": of(&db, &id, 2)}));
+    assert_eq!(told(&db, &id, &correction), json!({"text": "Hublot est livré."}));
     assert_eq!(
         told(&db, &id, &only(&db, &id, "lines/")),
         json!({"ts": "2026-12-01T08:31:00Z", "at": 60_250, "kind": "text", "source": "user", "text": "Rappeler Camille"})
@@ -255,8 +256,9 @@ fn a_sentence_told_then_hidden_or_deleted_is_told_as_such() {
     correct(&db, &id, 2, "La paie.");
     correct(&db, &id, 5, "Merci à tous.");
     capture(&db);
-    assert_eq!(paths(&db, &id, "fixes/"), ["fixes/2", "fixes/5"]);
-    let [salary, echo, bye] = [2, 3, 4].map(|seq| of(&db, &id, seq));
+    let [salary, echo, bye, thanks] = [2, 3, 4, 5].map(|seq| format!("fixes/{}", of(&db, &id, seq)));
+    let corrected: BTreeSet<String> = paths(&db, &id, "fixes/").into_iter().collect();
+    assert_eq!(corrected, [salary.clone(), thanks.clone()].into());
     assert_eq!(
         news(&db, |db| {
             hide(db, &id, 2);
@@ -267,16 +269,15 @@ fn a_sentence_told_then_hidden_or_deleted_is_told_as_such() {
     );
     let numbers: Vec<Value> = told(&db, &id, "transcript").as_array().unwrap().iter().map(|s| s["seq"].clone()).collect();
     assert_eq!(numbers, [1, 5]);
-    assert_eq!(told(&db, &id, "fixes/2"), json!({"gone": true, "of": salary}));
-    assert_eq!(told(&db, &id, "fixes/3"), json!({"gone": true, "of": echo}));
-    assert_eq!(told(&db, &id, "fixes/4"), json!({"cut": true, "of": bye}));
-    assert_eq!(told(&db, &id, "fixes/5")["text"], "Merci à tous.");
+    let [gone, cut] = ["gone", "cut"].map(|what| json!({what: true}));
+    assert_eq!([&salary, &echo, &bye].map(|path| told(&db, &id, path)), [gone.clone(), gone, cut]);
+    assert_eq!(told(&db, &id, &thanks), json!({"text": "Merci à tous."}));
     // Said once: the sentence deleted since, nothing more is known of it here.
     assert_eq!(news(&db, |db| run(db, "UPDATE segments SET text='x' WHERE seq=2", &[])), 0);
     assert_eq!(news(&db, |db| run(db, "DELETE FROM segments WHERE seq=2", &[])), 0);
-    // The transcript was written again: each number says what it is now.
+    // The transcript was written again: each sentence says what it is now.
     assert_eq!(news(&db, |db| run(db, "UPDATE segments SET text='Reprise.', original_text=NULL WHERE seq=5", &[])), 1);
-    assert_eq!(told(&db, &id, "fixes/5"), Value::Null);
+    assert_eq!(told(&db, &id, &thanks), Value::Null);
 }
 
 #[test]

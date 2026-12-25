@@ -213,8 +213,9 @@ pub(crate) struct Meetings {
     purged: BTreeSet<String>,
     /// The words of the sentences and of the lines that were deleted.
     pub(super) taken_out: BTreeSet<String>,
-    /// The sentences that were deleted and that nobody corrected since, as they were first heard, and on which computer.
-    cut: BTreeMap<String, usize>,
+    /// The sentences that were deleted and that nobody corrected since, as they were first heard: on which computer, and
+    /// in which meeting of it.
+    cut: BTreeMap<String, (usize, String)>,
 }
 
 impl Meetings {
@@ -256,11 +257,14 @@ impl Meetings {
         self.first.get(heard).map_or(heard, String::as_str).to_string()
     }
 
-    /// The deleted sentences that are to be seen again on the computer where they were deleted.
+    /// The deleted sentences that are to be seen again in their meeting, on the computer where they were deleted.
     pub(crate) fn came_back(&self, dbs: &[Db]) -> Vec<String> {
-        let shown = |db: &Db| column(db, "SELECT coalesce(original_text, text) FROM segments WHERE private = 0 AND is_echo = 0");
-        let shown: Vec<BTreeSet<String>> = dbs.iter().map(|db| shown(db).iter().map(|text| self.first_heard(text)).collect()).collect();
-        self.cut.iter().filter(|(first, at)| shown[**at].contains(*first)).map(|(first, at)| format!("{first} on {at}")).collect()
+        let is_shown = |first: &String, at: usize, id: &str| {
+            let shown = "SELECT coalesce(original_text, text) FROM segments WHERE private = 0 AND is_echo = 0";
+            column(&dbs[at], &format!("{shown} AND meeting_id = '{id}'")).iter().any(|text| self.first_heard(text) == *first)
+        };
+        let back = self.cut.iter().filter(|(first, (at, id))| is_shown(first, *at, id));
+        back.map(|(first, (at, _))| format!("{first} on {at}")).collect()
     }
 
     /// The sentence `was` is heard as `now`: one of the two stays.
@@ -357,7 +361,7 @@ impl World {
         if said.is_empty() {
             return;
         }
-        kept.cut.extend(cut.map(|sentence| (sentence, at)));
+        kept.cut.extend(cut.map(|(sentence, id)| (sentence, (at, id))));
         // The file says it again; and a meeting that comes back does with all it had.
         kept.cut.retain(|sentence, _| deleted.is_empty() && !imported.contains(sentence));
         // It is there because of its user.
@@ -391,8 +395,8 @@ struct Act<'a> {
     deleted: Vec<(Kind, String)>,
     /// The words of the file that was imported.
     imported: Vec<String>,
-    /// The sentence that was deleted, as it was first heard.
-    cut: Option<String>,
+    /// The sentence that was deleted, as it was first heard, and its meeting.
+    cut: Option<(String, String)>,
 }
 
 impl Act<'_> {
@@ -609,9 +613,14 @@ impl Act<'_> {
         match self.dice.below(8) {
             0 => {
                 self.kept.taken_out.extend([text.clone(), first.clone()]);
-                self.gone.extend([text, first.clone()]);
-                // One deleted before the link comes back from whoever still has it.
-                self.cut = Some(self.kept.first_heard(&first)).filter(|_| self.is_followed(id));
+                self.gone.extend([text.clone(), first.clone()]);
+                // One deleted before the link comes back from whoever still has it, and so does one that was corrected
+                // elsewhere without a word: when that was typed is only known once it is read.
+                let heard = self.kept.first_heard(&first);
+                let sql = format!("SELECT original_text FROM segments WHERE original_text IS NOT NULL AND text<>'{text}'");
+                let is_corrected = |db: &&Db| column(db, &sql).iter().any(|other| self.kept.first_heard(other) == heard);
+                let comes_back = !self.is_followed(id) || self.others.iter().any(is_corrected);
+                self.cut = (!comes_back).then_some((heard, id.to_string()));
                 self.does(format_args!("deletes the sentence {first}"), id);
                 ignore(d.delete_segment(s).unwrap());
             }

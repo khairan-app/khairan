@@ -55,7 +55,7 @@ pub(super) fn part_fits(group: &str, key: &str, v: &Value) -> bool {
     }
     let (key, part) = key.split_once('/').map_or((key, None), |(key, part)| (key, Some(part)));
     match (group, part) {
-        ("fixes", None) => key.parse().is_ok_and(|seq: i64| seq > 0 && seq.to_string() == key) && fix(v),
+        ("fixes", None) => Print::parse(key).is_some() && fix(v),
         ("lines", None) => valid_uid(key) && notepad_line(v),
         ("actions", None) => valid_uid(key) && action(v, &[]),
         ("actions", Some("status")) => valid_uid(key) && line(v, MAX_WORD_CHARS),
@@ -121,13 +121,10 @@ fn sentence(v: &Value) -> bool {
     })
 }
 
-/// A sentence corrected, `{"text", "of"}`, or gone, `{"gone": true, "of"}` or `{"cut": true, "of"}`.
+/// A sentence corrected, `{"text"}`, or gone, `{"gone": true}` or `{"cut": true}`.
 fn fix(v: &Value) -> bool {
-    members(v, &["text", "gone", "cut", "of"]).is_some_and(|m| {
-        let change = m.iter().find(|(key, _)| *key != "of");
-        m.len() == 2
-            && m.get("of").and_then(Value::as_str).and_then(Print::parse).is_some()
-            && change.is_some_and(|(key, v)| if key == "text" { chars(v, MAX_SEGMENT_TEXT) } else { v.as_bool() == Some(true) })
+    members(v, &["text", "gone", "cut"]).is_some_and(|m| {
+        m.len() == 1 && m.iter().all(|(key, v)| if key == "text" { chars(v, MAX_SEGMENT_TEXT) } else { v.as_bool() == Some(true) })
     })
 }
 
@@ -270,9 +267,9 @@ mod tests {
             ("speakers/Eux-1", json!("Camille")),
             ("speakers/Salle A/B", json!("Noé")),
             (&*format!("docs/{UID}"), json!({"name": "plan.md", "kind": "md", "size": 12, "text": "# Plan", "added": AT})),
-            ("fixes/1", json!({"text": "Bonjour Camille.", "of": "0123abcd"})),
-            ("fixes/2", json!({"gone": true, "of": "0123abcd"})),
-            ("fixes/3", json!({"cut": true, "of": "0123abcd"})),
+            ("fixes/0123abcd", json!({"text": "Bonjour Camille."})),
+            ("fixes/4567cdef", json!({"gone": true})),
+            ("fixes/89ab0123", json!({"cut": true})),
             (
                 &*format!("lines/{UID}"),
                 json!({"ts": AT, "at": 1_200, "kind": "text", "source": "user", "text": "voir [Cygne](steno:note/~x)"}),
@@ -332,12 +329,13 @@ mod tests {
             ("summary", json!({"markdown": "", "refs": [{"url": "javascript:alert(1)"}]})),
             ("chapters", json!([{"seq": 1, "of": "0123abcd"}])),
             ("chapters", json!([{"seq": 1, "title": "Le démarrage"}])),
-            ("fixes/1", json!({"text": "x"})),
-            ("fixes/1", json!({"gone": false, "of": "0123abcd"})),
-            ("fixes/1", json!({"gone": true, "text": "x", "of": "0123abcd"})),
-            ("fixes/1", json!({"gone": true, "of": "0123"})),
-            ("fixes/01", json!({"gone": true, "of": "0123abcd"})),
-            ("fixes/x", json!({"gone": true, "of": "0123abcd"})),
+            ("fixes/0123abcd", json!({})),
+            ("fixes/0123abcd", json!({"text": 3})),
+            ("fixes/0123abcd", json!({"gone": false})),
+            ("fixes/0123abcd", json!({"gone": true, "text": "x"})),
+            ("fixes/0123abcd", json!({"gone": true, "of": "0123abcd"})),
+            ("fixes/0123ABCD", json!({"gone": true})),
+            ("fixes/1", json!({"gone": true})),
             ("speakers/Eux-1", json!(["Camille"])),
             ("lines/3", json!({"kind": "text", "text": "x"})),
             (&*format!("lines/{UID}"), json!({"kind": "audio", "text": "x"})),

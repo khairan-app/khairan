@@ -68,7 +68,7 @@ fn says_nothing_of(d: &Device, other: &Device, kind: Kind, id: impl ToString) {
 fn both<T>(make: impl FnOnce(&Db) -> T, since: bool, one: &dyn Fn(&Db, &T), two: &dyn Fn(&Db, &T)) -> (Device, Device, T, TempDir) {
     let before = |act: &dyn Fn(&Db, &T), d: &Db, id: &T| {
         if !since {
-            act(d, id)
+            act(d, id);
         }
     };
     let (a, b, id, dir) = copied(make, |d, id| before(one, d, id), |d, id| before(two, d, id));

@@ -151,8 +151,7 @@ impl Remote for Line<'_> {
             }
         };
         self.said += &serde_json::to_string(&objects)?;
-        let fixes = objects.iter().flat_map(|o| &o.f).filter(|(path, _)| path.starts_with(FIXES));
-        self.prints.extend(fixes.filter_map(|(_, f)| Some(f.v.get("of")?.as_str()?.to_string())));
+        self.prints.extend(objects.iter().flat_map(|o| o.f.keys()).filter_map(|path| Some(path.strip_prefix(FIXES)?.to_string())));
         Ok(objects)
     }
 
@@ -292,7 +291,7 @@ impl World {
             refuse_some(reader, None);
         }
         // Not even what names a sentence, when it was under a lock from the start.
-        let named = sentences_of(other).into_iter().filter(|(_, r)| line.prints.contains(&r.sentence.print().to_string()));
+        let named = sentences_of(other).into_iter().filter(|(_, r)| line.prints.contains(&r.of.to_string()));
         let named: BTreeSet<String> = named.flat_map(|(_, r)| words_of(&r.sentence.text).collect::<Vec<_>>()).collect();
         let is_named = |word: &String| self.private.contains_key(word) && named.contains(word);
         let told = hidden_words(other, false).into_iter().filter(|word| line.said.contains(word) || is_named(word));

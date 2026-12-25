@@ -231,9 +231,8 @@ fn differences(w: &World, story: Story) -> Vec<String> {
         all.retain(|path, _| !out_of_sight.contains(path));
         all
     };
-    // Nothing else is known and not written: the name of a folder is, when another has it there; and the correction of
-    // a sentence, at the number it had before two transcripts were put together.
-    let in_reserve = |path: &String| path.starts_with("folder ") && path.ends_with(" name") || path.contains(" fixes/");
+    // Nothing else is known and not written: the name of a folder is, when another has it there.
+    let in_reserve = |path: &String| path.starts_with("folder ") && path.ends_with(" name");
     let waits = |path: &String| is_shared(path) && !out_of_sight.contains(path) && !in_reserve(path);
     let mut out = Vec::new();
     for (at, d) in devices.iter().enumerate() {
@@ -302,7 +301,7 @@ fn out_of_sight(devices: &[Device], apart: &BTreeSet<String>, story: Story) -> B
 fn quotes_what_is_gone(devices: &[Device], story: Story) -> BTreeSet<String> {
     let said = |d: &Device| -> Vec<(String, Quoted)> {
         let shown = sentences_of(d).into_iter().filter(|(_, r)| !r.hidden);
-        shown.filter_map(|(id, r)| Some((name_of(d, Kind::Meeting, &id)?, r.sentence.quoted()))).collect()
+        shown.filter_map(|(id, r)| Some((name_of(d, Kind::Meeting, &id)?, r.quoted()))).collect()
     };
     let said: BTreeSet<(String, Quoted)> = devices.iter().flat_map(said).collect();
     let deleted = "SELECT uid FROM sync_objects WHERE kind = 'meeting' AND state ->> '$.d' IS NOT NULL";

@@ -206,6 +206,8 @@ fn forget_meeting(w: &mut Work<'_>, id: &str, at: Option<Stamp>) -> Result<()> {
 
 /// The meeting `id` was deleted elsewhere `at`, by someone who never heard of a line that is here alone: it
 /// stays in the trash of this computer, under another name. The others hear of it if its user restores it.
+///
+/// Even one that was there already is read again, under that name.
 fn keep_meeting(w: &mut Work<'_>, id: &str, at: Option<Stamp>) -> Result<()> {
     if snapshot::is_live(w.t, Kind::Meeting, id)? {
         let mut withdrawn = Withdrawn::default();
@@ -215,6 +217,7 @@ fn keep_meeting(w: &mut Work<'_>, id: &str, at: Option<Stamp>) -> Result<()> {
     w.t.prepare_cached("UPDATE meeting_shares SET share_id=?2 WHERE meeting_id=?1")?.execute([id, &uuid::Uuid::new_v4().to_string()])?;
     // For the others, the decisions it had replaced stand again.
     w.t.prepare_cached("UPDATE decisions SET replaced_in=NULL, replaced_by=NULL, replaced_at=NULL WHERE replaced_in=?1")?.execute([id])?;
+    w.t.prepare_cached("UPDATE meetings SET deleted_at=deleted_at WHERE id=?1")?.execute([id])?;
     w.out.meetings.insert(id.to_string());
     Ok(())
 }

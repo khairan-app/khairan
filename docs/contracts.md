@@ -4083,11 +4083,11 @@ What the merge does with some of the values:
   of the note. The end has the stamp of that change, or of the value when it is the later, and what is left of a value
   that of the value: with the last bit set. So it undoes nothing given since, anywhere, and brings nothing deleted
   back.
-- **What nobody typed** is no later than what it replaces. An action or a decision that a new summary words otherwise
-  or leaves out, a due date that a later meeting moves (one the user had set, too), and the title an app gives its
-  call, are stamped just after the one they replace, as long as what the user typed of it stays as it was: a
-  correction made on another device stays, even one made before that summary was written. So is what this device
-  changes in putting two changes together, but a text, which is of the moment it does.
+- **What nobody typed** is no later than what it replaces. An action or a decision that a new summary words otherwise,
+  leaves out, or says again after another left it out, a due date that a later meeting moves (one the user had set,
+  too), and the title an app gives its call, are stamped just after the one they replace, as long as what the user
+  typed of it stays as it was: a correction made on another device stays, even one made before that summary was
+  written. So is what this device changes in putting two changes together, but a text, which is of the moment it does.
   What only the new summary says, that summary, and what the user does (a correction, one taken back, an action
   removed or put back) have the instant they were written.
 - **Places and names that cannot be**: a folder moved into itself through others (the one with the greatest
@@ -4118,7 +4118,7 @@ announced. A summary received is one more version, and the one it replaces stays
 | `context`, `template`, `docs/<uid>`, `tags/<key>` | what the user gave it, a document and a tag being as a project's and a note's |
 | `origin`, `import` | the file it was imported from: `{kind, name, id, at}`; for a `.khairan` one, `{from, at, exported}` |
 | `transcript` | the sentences as they were transcribed, by number: `[{seq, ts, start, end, channel, speaker, text}]` (`start` and `end`: milliseconds of the recording) |
-| `fixes/<seq>` | what the user changed in a sentence: `{text, of}`; it became an aside or an echo, `{gone: true, of}`; it was deleted, `{cut: true, of}` |
+| `fixes/<of>` | what the user changed in the sentence `of` names (below): `{text}`; it became an aside or an echo, `{gone: true}`; it was deleted, `{cut: true}` |
 | `speakers/<label>` | the name of a speaker |
 | `lines/<uid>` | a line of the notepad: `{ts, at, kind, source, text}` (`kind`: `text` or `mark`; `at`: milliseconds of the recording) |
 | `summary` | `{markdown, generated, provider, model, correlated, notes, edited, refs}` (`notes`: the run that correlated it could read the user's notes; `refs`: `[{kind, ref, title, url, verified, note, merged}]`) |
@@ -4129,18 +4129,24 @@ announced. A summary received is one more version, and the one it replaces stays
 | `extracts/<uid>` | a passage kept: `{title, from, created}`, `from` as an action's |
 | `trashed`, `secret` | as a note's |
 
-- **Asides.** Each device remembers the sentences that were exchanged, and says `gone` or `cut` of these alone: of
-  the others, it says nothing. One hidden here stays hidden, whatever the others say of it.
+- **Asides.** Each device remembers the sentences that were exchanged, and says `gone` or `cut` of these alone, as long
+  as they are not to be seen here, whatever has their numbers since: of the others, it says nothing. One hidden here
+  stays hidden, whatever the others say of it.
 - **Two transcripts** neither of which knew the other (a meeting listened to again on one device, a sentence deleted
   on another) become one: the sentences of both, but those that were taken out. The same moment of the recording is
   the same sentence, whatever each understood; one whose number another has goes after all the others.
 - **A number is not a sentence**: until two transcripts are one, the same number may be another sentence's on another
-  device. Whatever says something of a sentence names it by its number and by `of`: the first 8 digits of the SHA-256
-  of `{ts}\n{start}\n{channel}`, or of what was transcribed when nothing says where it is in the recording. So it is
-  the same sentence whatever each device understood, and another one at the same number is not. What is changed in it
-  is changed in no other; what quotes it (`chapters`, `extracts/`, `…/from`) shows no other, and waits for it while it
-  is not here. Of two corrections of one sentence, the later stays. A sentence that was corrected stays, whoever
-  deleted it without knowing.
+  device, and what is said next takes that of the last one, once deleted. Whatever says something of a sentence names it
+  by `of`: the first 8 digits of the SHA-256 of `{ts}\n{start}\n{end}\n{channel}`. So it is the same sentence whatever
+  its number and whatever each device understood, and another one at the same number is not. A sentence without a moment
+  of its own (a text imported without times, or with one time for several sentences) is named by its number and its
+  words, `{seq}\n{text}`: in a file imported again, one that says something else at that number takes its place.
+- What is changed in a sentence is changed in no other, and waits for it while it is not here; so does what quotes it
+  (`chapters`, `extracts/`, `…/from`), which also says its number and shows no other. Of two corrections of one
+  sentence, the later stays. A sentence that was corrected stays, whoever deleted it without knowing.
+- **A line that cites something confidential here** and that the others know stays what they make of it: what another
+  device changes in it, or its deletion, is done here too, and its deletion here is told. What is typed in it here
+  meanwhile is told to nobody: once the line is changed or deleted elsewhere, it is another line, kept here as well.
 - An action or a decision is named after what the summary wrote, a line after when it was typed, a passage after when
   it was kept: two copies of a meeting name them the same. One the user typed or corrected stays when a summary
   written elsewhere, without knowing, leaves it out. Of an action removed on one device and changed on another,
@@ -4369,9 +4375,9 @@ the level of whoever deletes (none: 1), or what an older version deletes would c
   that yet, until that device says it without the note.
 - A decision is shown as standing again when the meeting that replaced it was made confidential on another device, then
   public, before the one that said so heard of the first.
-- Several devices that go on with one recording at once, none knowing of the others, give their sentences new numbers
-  when they meet: a correction made meanwhile may be shown on another sentence, or an earlier one of the same sentence
-  stay.
+- Of two sentences said at once by the same side of a call, from one same instant to another, only what is changed in
+  the first is told; and a sentence without a moment of its own that takes another number when two transcripts meet
+  leaves behind what another device changes in it meanwhile.
 - A page that was sent and never received counts as told: what was typed just before it in a note then locked
   is public again once another device unlocks that note.
 - A whole disk put back to an earlier state keeps the identity of its files: the older copy is recognized only
