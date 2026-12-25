@@ -89,6 +89,9 @@ pub enum SidecarCommand {
         /// (in-person meeting).
         #[serde(default, skip_serializing_if = "Option::is_none")]
         file: Option<String>,
+        /// Also send a [`crate::Voiceprint`] per speaker.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        voiceprints: bool,
     },
     /// End-of-meeting transcription in a given language.
     Retranscribe {
@@ -113,6 +116,9 @@ pub enum SidecarCommand {
         vocabulary: Vec<String>,
         #[serde(default)]
         diarize: bool,
+        /// With `diarize`, also send a [`crate::Voiceprint`] per speaker.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        voiceprints: bool,
     },
     /// Stops the transcription of a file: the sidecar answers `file_cancelled` and sends nothing
     /// more for it.
@@ -155,7 +161,7 @@ mod tests {
         let none = r#"{"cmd":"hotkeys","keys":[]}"#;
         assert_eq!(serde_json::to_string(&SidecarCommand::Hotkeys { keys: vec![] }).unwrap(), none);
         assert_eq!(serde_json::from_str::<SidecarCommand>(none).unwrap(), SidecarCommand::Hotkeys { keys: vec![] });
-        let d = SidecarCommand::Diarize { meeting_id: "m".into(), audio_dir: "/a".into(), file: None };
+        let d = SidecarCommand::Diarize { meeting_id: "m".into(), audio_dir: "/a".into(), file: None, voiceprints: false };
         assert_eq!(serde_json::to_string(&d).unwrap(), r#"{"cmd":"diarize","meeting_id":"m","audio_dir":"/a"}"#);
         let c = SidecarCommand::CalendarEvents { from: None, to: None };
         assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"cmd":"calendar_events"}"#);
@@ -166,6 +172,7 @@ mod tests {
             language: "fr".into(),
             vocabulary: vec![],
             diarize: true,
+            voiceprints: false,
         };
         assert_eq!(
             serde_json::to_string(&f).unwrap(),
@@ -183,6 +190,15 @@ mod tests {
             serde_json::to_string(&SidecarCommand::DictateCancel { id: "d-1".into() }).unwrap(),
             r#"{"cmd":"dictate_cancel","id":"d-1"}"#
         );
+    }
+
+    /// Voiceprints are asked for by name: left out otherwise, so the lines sent today do not change.
+    #[test]
+    fn voiceprints_are_written_only_when_asked_for() {
+        let d = SidecarCommand::Diarize { meeting_id: "m".into(), audio_dir: "/a".into(), file: None, voiceprints: true };
+        let line = r#"{"cmd":"diarize","meeting_id":"m","audio_dir":"/a","voiceprints":true}"#;
+        assert_eq!(serde_json::to_string(&d).unwrap(), line);
+        assert_eq!(serde_json::from_str::<SidecarCommand>(line).unwrap(), d);
     }
 
     #[test]

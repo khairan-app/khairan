@@ -20,7 +20,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow, bail};
 use sherpa_onnx::{
     OfflineCanaryModelConfig, OfflineRecognizer, OfflineRecognizerConfig, OfflineSpeakerDiarization, OfflineSpeakerDiarizationConfig,
-    OfflineTransducerModelConfig, SileroVadModelConfig, VadModelConfig, VoiceActivityDetector,
+    OfflineTransducerModelConfig, SileroVadModelConfig, SpeakerEmbeddingExtractor, SpeakerEmbeddingExtractorConfig, VadModelConfig,
+    VoiceActivityDetector,
 };
 
 /// The release of this repository that holds the models: exact copies of files the sherpa-onnx
@@ -645,6 +646,28 @@ pub fn diarize(samples: &[f32]) -> Result<Vec<crate::post::RawSpeakerTurn>> {
         .into_iter()
         .map(|s| crate::post::RawSpeakerTurn { speaker: s.speaker, start: s.start as f64, end: s.end as f64 })
         .collect())
+}
+
+/// The voiceprint of each speaker of `turns` (`crate::voiceprint`), in the recording `samples`
+/// that [`diarize`] read. Called once it returned: the diarizer is dropped before the embedding
+/// model is loaded, so the two are never in memory together. `cancelled` is asked before each speaker.
+pub fn voiceprints(
+    samples: &[f32],
+    turns: &[khairan_protocol::Turn],
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<khairan_protocol::Voiceprint>> {
+    ensure(Asset::Embedding)?;
+    let config = SpeakerEmbeddingExtractorConfig { model: s(models_dir().join(EMBEDDING)), num_threads: threads(), ..Default::default() };
+    let extractor = SpeakerEmbeddingExtractor::create(&config).ok_or_else(|| anyhow!("voice model not loaded"))?;
+    Ok(crate::voiceprint::voiceprints(turns, samples, &mut |speech| {
+        if cancelled() {
+            return None;
+        }
+        let stream = extractor.create_stream()?;
+        stream.accept_waveform(16_000, speech);
+        stream.input_finished();
+        extractor.is_ready(&stream).then(|| extractor.compute(&stream))?
+    }))
 }
 
 // MARK: - Partage

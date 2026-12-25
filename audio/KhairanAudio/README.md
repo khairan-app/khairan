@@ -21,7 +21,9 @@ Swift binary launched by the Khairan core. It only turns audio into text:
   reading of the call title (accessibility);
 - end-of-meeting **retranscription** (`retranscribe`): each sentence again from the kept WAV
   files, with Canary 1B v2 and the language forced;
-- on-demand offline diarization of `them.wav` (`me.wav` for an in-person meeting);
+- on-demand offline diarization of `them.wav` (`me.wav` for an in-person meeting), with a
+  voiceprint per speaker when the command asks (`"voiceprints": true`: the vectors of
+  `speakerDatabase` scaled to unit length, never logged nor written; `docs/contracts.md` §2);
 - reading of the macOS **calendar** (`calendar_events`, EventKit, read only, optional
   permission) and system permission prompts on request (`request_permission`);
 - listing of **audio devices** (microphones, outputs), microphone selection (at `start` or during

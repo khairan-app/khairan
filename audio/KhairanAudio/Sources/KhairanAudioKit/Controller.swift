@@ -216,8 +216,8 @@ actor Controller {
         case let .dictateCancel(id):
             cancelDictation(id: id)
 
-        case let .diarize(meetingId, audioDir, file):
-            Task { await self.diarize(meetingId: meetingId, audioDir: audioDir, file: file) }
+        case let .diarize(meetingId, audioDir, file, voiceprints):
+            Task { await self.diarize(meetingId: meetingId, audioDir: audioDir, file: file, voiceprints: voiceprints) }
 
         case let .retranscribe(meetingId, audioDir, language, vocabulary, items):
             Task {
@@ -596,7 +596,7 @@ actor Controller {
         }
     }
 
-    private func diarize(meetingId: String, audioDir: String, file: String) async {
+    private func diarize(meetingId: String, audioDir: String, file: String, voiceprints: Bool) async {
         // `them.wav` n'est lisible qu'une fois la capture complètement arrêtée.
         if let pendingStop {
             await pendingStop.value
@@ -618,8 +618,8 @@ actor Controller {
             return
         }
         do {
-            let turns = try await runDiarization(fileURL: url, diarizer: diarizer)
-            output.send(.diarization(meetingId: meetingId, turns: turns))
+            let found = try await runDiarization(fileURL: url, diarizer: diarizer, voiceprints: voiceprints)
+            output.send(.diarization(meetingId: meetingId, turns: found.turns, voiceprints: found.voiceprints))
         } catch SpeakerDiarizerError.noSpeech {
             // Personne n'a parlé côté appel (test seul, micro coupé…) : rien à attribuer.
             Log.info("diarisation : aucune voix dans \(file)")
@@ -735,8 +735,8 @@ actor Controller {
     /// answered. `cancel_file` reaches it through `handle(line:)` meanwhile.
     func runJob(line: String) async {
         switch CommandParser.parse(line) {
-        case let .success(.diarize(meetingId, audioDir, file)):
-            await diarize(meetingId: meetingId, audioDir: audioDir, file: file)
+        case let .success(.diarize(meetingId, audioDir, file, voiceprints)):
+            await diarize(meetingId: meetingId, audioDir: audioDir, file: file, voiceprints: voiceprints)
         case let .success(.retranscribe(meetingId, audioDir, language, vocabulary, items)):
             await retranscribe(meetingId: meetingId, audioDir: audioDir, language: language,
                                vocabulary: vocabulary, items: items)
@@ -795,14 +795,15 @@ actor Controller {
             Log.info("file transcribed: \(sentences) sentences (\(vad.name) voice detection)")
 
             var turns: [DiarizationTurn] = []
+            var voiceprints: [Voiceprint] = []
             if request.diarize && sentences > 0 {
                 try cancel.check()
                 throttle.report(.diarize, done: 0, total: duration, force: true)
-                turns = await fileTurns(wav)
+                (turns, voiceprints) = await fileTurns(wav, voiceprints: request.voiceprints)
                 throttle.report(.diarize, done: duration, total: duration, force: true)
             }
             try cancel.check()
-            output.send(.fileDone(requestId: id, duration: duration, turns: turns))
+            output.send(.fileDone(requestId: id, duration: duration, turns: turns, voiceprints: voiceprints))
             Log.info("file transcription done in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
         } catch {
             let failure = MediaDecoder.classify(error)
@@ -836,15 +837,15 @@ actor Controller {
     }
 
     /// Speaker turns of the decoded file; none when diarization fails (the transcript is kept).
-    private func fileTurns(_ wav: URL) async -> [DiarizationTurn] {
+    private func fileTurns(_ wav: URL, voiceprints: Bool) async -> (turns: [DiarizationTurn], voiceprints: [Voiceprint]) {
         do {
             let diarizer = try await models.diarizer(captureRunning: session != nil)
-            return try await runDiarization(fileURL: wav, diarizer: diarizer)
+            return try await runDiarization(fileURL: wav, diarizer: diarizer, voiceprints: voiceprints)
         } catch SpeakerDiarizerError.noSpeech {
-            return []
+            return ([], [])
         } catch {
             Log.warn("file diarization failed (\(error)): speakers left unnamed")
-            return []
+            return ([], [])
         }
     }
 

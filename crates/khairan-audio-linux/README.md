@@ -19,6 +19,10 @@ logs **only on stderr**. No audio ever leaves the computer; only the models are 
 | Calendar | EventKit | Evolution Data Server (local cache), `.ics` files or `https://` addresses from `calendars.txt` (`calendar.rs`, `ical.rs`) |
 | Permissions | TCC | none: `microphone` / `system_audio` = `granted` as soon as the sound server responds, `accessibility` = `granted` if X11 is reachable, `calendar` = `granted` if a source exists |
 
+Voiceprints (`"voiceprints": true`, `docs/contracts.md` §2): sherpa-onnx's diarization does not give
+its vectors, so the embedding model runs once more, per speaker, on their own speech, once the
+diarizer is freed (`khairan-audio-common`, `voiceprint.rs`). Never logged nor written to disk.
+
 The system-independent parts are faithful ports of the Swift code, with their tests: protocol,
 segmenter, false-sentence filter, vocabulary correction, spelled-out letters, re-transcription, diarization
 formatting, title heuristics, device sorting, sound cue.
@@ -72,7 +76,7 @@ be shared with a future sidecar for another system (`docs/spikes.md`, S6): proto
 (`protocol.rs`), logs, speech models (`models.rs`: download, SHA-256 checks, loading), the live
 pipeline (`pipeline.rs`, `backlog.rs`, `segmenter.rs`, `levels.rs`, `resample.rs`), sentence
 filters and post-processing (`filters.rs`, `post.rs`), WebRTC echo cancellation (`aec.rs`), WAV
-files (`wav.rs`), recording import (`media.rs`, `filejob.rs`), iCalendar expansion (`ical.rs`),
+files (`wav.rs`), recording import (`media.rs`, `filejob.rs`), voiceprints (`voiceprint.rs`), iCalendar expansion (`ical.rs`),
 and the pure heuristics: call start and end and process attribution (`calls.rs`), window titles
 (`titles.rs`), device order and sound cue (`devices.rs`), and the system-independent half of a
 capture session (`session.rs`: pipelines, files, levels, mixing of the app streams, aside, pause

@@ -260,7 +260,7 @@ pub(crate) async fn follow(
                     current.sentences = transcript.sentences.len();
                 }
             }
-            SidecarEvent::FileDone { request_id, duration, turns } if request_id == id => {
+            SidecarEvent::FileDone { request_id, duration, turns, .. } if request_id == id => {
                 if cancelled {
                     return Err(Failure::Cancelled);
                 }
@@ -597,6 +597,7 @@ async fn run(inner: &Arc<Inner>, job: &Job, spec: &crate::live::SidecarSpec, can
         language: job.language.clone(),
         vocabulary: job.vocabulary.clone(),
         diarize: true,
+        voiceprints: false,
     });
     let transcript = follow(
         &mut events,
@@ -697,7 +698,7 @@ mod tests {
             SidecarEvent::FileSegment { request_id: "r1".into(), t0: 4.0, t1: 5.0, text: "   ".into() },
             SidecarEvent::FileProgress { request_id: "r1".into(), stage: "transcribe".into(), done: 10.0, total: 10.0 },
             SidecarEvent::Error { code: "model_missing".into(), message: "x".into(), recoverable: true },
-            SidecarEvent::FileDone { request_id: "r1".into(), duration: 10.0, turns: vec![turn(0.0, 3.0, "S1")] },
+            SidecarEvent::FileDone { request_id: "r1".into(), duration: 10.0, turns: vec![turn(0.0, 3.0, "S1")], voiceprints: vec![] },
         ] {
             tx.send(e).unwrap();
         }

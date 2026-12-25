@@ -39,7 +39,7 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
   with the last one. It never swallows a key (`CallNextHookEx`) and sends only the shortcut's id,
   never a key. `Fn` bindings are skipped (Windows never sees that key).
 - **Transcription**: the shared pipeline of `khairan-audio-common` (Silero VAD, Parakeet v3,
-  Canary for retranscription, pyannote diarization), with sherpa-onnx linked statically.
+  Canary for retranscription, pyannote diarization, voiceprints when asked), with sherpa-onnx linked statically.
 
 ## Not yet
 

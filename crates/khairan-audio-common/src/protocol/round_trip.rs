@@ -4,7 +4,9 @@
 
 use super::*;
 use crate::hotkeys::Mod;
-use khairan_protocol::{AudioDevice, CalendarAttendee, HotkeyBinding as WireBinding, SidecarCommand, SidecarEvent, WatchApp};
+use khairan_protocol::{
+    AudioDevice, CalendarAttendee, HotkeyBinding as WireBinding, SidecarCommand, SidecarEvent, Turn, Voiceprint, WatchApp,
+};
 
 /// Number of `SidecarCommand` variants: `command_index` stops compiling when one is added.
 const COMMAND_VARIANTS: usize = 23;
@@ -147,12 +149,17 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
         (SidecarCommand::Pause, Command::Pause),
         (SidecarCommand::Resume, Command::Resume),
         (
-            SidecarCommand::Diarize { meeting_id: "m1".into(), audio_dir: "/tmp/steno/m1".into(), file: None },
-            Command::Diarize { meeting_id: "m1".into(), audio_dir: "/tmp/steno/m1".into(), file: "them.wav".into() },
+            SidecarCommand::Diarize { meeting_id: "m1".into(), audio_dir: "/tmp/steno/m1".into(), file: None, voiceprints: false },
+            Command::Diarize { meeting_id: "m1".into(), audio_dir: "/tmp/steno/m1".into(), file: "them.wav".into(), voiceprints: false },
         ),
         (
-            SidecarCommand::Diarize { meeting_id: "m1".into(), audio_dir: "/tmp/steno/m1".into(), file: Some("me.wav".into()) },
-            Command::Diarize { meeting_id: "m1".into(), audio_dir: "/tmp/steno/m1".into(), file: "me.wav".into() },
+            SidecarCommand::Diarize {
+                meeting_id: "m1".into(),
+                audio_dir: "/tmp/steno/m1".into(),
+                file: Some("me.wav".into()),
+                voiceprints: true,
+            },
+            Command::Diarize { meeting_id: "m1".into(), audio_dir: "/tmp/steno/m1".into(), file: "me.wav".into(), voiceprints: true },
         ),
         (
             SidecarCommand::Retranscribe {
@@ -185,6 +192,7 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
                 language: "fr".into(),
                 vocabulary: strings(&["Nova", " Nova "]),
                 diarize: true,
+                voiceprints: true,
             },
             Command::TranscribeFile(FileRequest {
                 request_id: "import-1".into(),
@@ -193,6 +201,7 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
                 language: "fr".into(),
                 vocabulary: strings(&["Nova"]),
                 diarize: true,
+                voiceprints: true,
             }),
         ),
         (
@@ -335,8 +344,12 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
             SidecarEvent::DictationDone { id: "d-1".into(), text: "Relire le devis Hublot.".into() },
         ),
         (
-            Outgoing::Diarization { meeting_id: "m1".into(), turns: turns.clone() },
-            SidecarEvent::Diarization { meeting_id: "m1".into(), turns },
+            Outgoing::Diarization { meeting_id: "m1".into(), turns: turns.clone(), voiceprints: vec![] },
+            SidecarEvent::Diarization { meeting_id: "m1".into(), turns: turns.clone(), voiceprints: vec![] },
+        ),
+        (
+            Outgoing::Diarization { meeting_id: "m2".into(), turns: turns.clone(), voiceprints: voiceprints() },
+            SidecarEvent::Diarization { meeting_id: "m2".into(), turns, voiceprints: voiceprints() },
         ),
         (Outgoing::Calendar { events: vec![event.clone()] }, SidecarEvent::Calendar { events: vec![event] }),
         (
@@ -366,8 +379,8 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
         SidecarEvent::FileSegment { request_id: "import-1".into(), t0: 1.25, t1: 4.5, text: "On valide la date.".into() },
     ));
     v.push((
-        Outgoing::FileDone { request_id: "import-1".into(), duration: 612.5, turns: turns_for_file() },
-        SidecarEvent::FileDone { request_id: "import-1".into(), duration: 612.5, turns: turns_for_file() },
+        Outgoing::FileDone { request_id: "import-1".into(), duration: 612.5, turns: turns_for_file(), voiceprints: voiceprints() },
+        SidecarEvent::FileDone { request_id: "import-1".into(), duration: 612.5, turns: turns_for_file(), voiceprints: voiceprints() },
     ));
     for (state, name) in [(CaptureState::Listening, "listening"), (CaptureState::Paused, "paused"), (CaptureState::Stopped, "stopped")] {
         v.push((Outgoing::State(state), SidecarEvent::State { state: name.into() }));
@@ -399,6 +412,10 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
         ));
     }
     v
+}
+
+fn voiceprints() -> Vec<Voiceprint> {
+    vec![Voiceprint { speaker: "S1".into(), model: "exemple-voix-1".into(), seconds: 41.25, vector: vec![0.6, -0.8] }]
 }
 
 fn turns_for_file() -> Vec<Turn> {

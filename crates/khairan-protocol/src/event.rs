@@ -1,7 +1,8 @@
 //! Sidecar → core messages.
 
-use crate::types::{AudioDevice, CalendarEvent, RetranscribedItem, Turn};
-use serde::{Deserialize, Serialize};
+use crate::types::{AudioDevice, CalendarEvent, RetranscribedItem, Turn, Voiceprint};
+use serde::de::IgnoredAny;
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Event sent by a sidecar (`"type"` field), parsed leniently: missing optional fields take
 /// their default, unknown fields are ignored and an unknown `type` gives [`SidecarEvent::Unknown`].
@@ -93,6 +94,9 @@ pub enum SidecarEvent {
         #[serde(default)]
         meeting_id: String,
         turns: Vec<Turn>,
+        /// Only when the command asked for them, with the same labels as `turns`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "readable_voiceprints")]
+        voiceprints: Vec<Voiceprint>,
     },
     /// Answer to `calendar_events`.
     Calendar {
@@ -134,6 +138,9 @@ pub enum SidecarEvent {
         duration: f64,
         #[serde(default)]
         turns: Vec<Turn>,
+        /// Only when the command asked for them, with the same labels as `turns`.
+        #[serde(default, skip_serializing_if = "Vec::is_empty", deserialize_with = "readable_voiceprints")]
+        voiceprints: Vec<Voiceprint>,
     },
     Error {
         code: String,
@@ -155,9 +162,31 @@ pub enum SidecarEvent {
     Unknown,
 }
 
+/// The voiceprints that decode: one that does not (or a value that is not a list) is left out,
+/// never the message and its turns.
+fn readable_voiceprints<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<Voiceprint>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Entry {
+        Readable(Voiceprint),
+        Unreadable(IgnoredAny),
+    }
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Entries {
+        List(Vec<Entry>),
+        Other(IgnoredAny),
+    }
+    Ok(match Entries::deserialize(deserializer)? {
+        Entries::List(list) => list.into_iter().filter_map(|e| if let Entry::Readable(v) = e { Some(v) } else { None }).collect(),
+        Entries::Other(_) => vec![],
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Voiceprint;
 
     fn parse(line: &str) -> SidecarEvent {
         serde_json::from_str(line).unwrap()
@@ -187,7 +216,7 @@ mod tests {
         );
         assert_eq!(
             parse(r#"{"type":"file_done","request_id":"r1"}"#),
-            SidecarEvent::FileDone { request_id: "r1".into(), duration: 0.0, turns: vec![] }
+            SidecarEvent::FileDone { request_id: "r1".into(), duration: 0.0, turns: vec![], voiceprints: vec![] }
         );
         assert_eq!(
             parse(r#"{"type":"dictation","id":"d-1","state":"recording"}"#),
@@ -197,5 +226,31 @@ mod tests {
             parse(r#"{"type":"dictation_done","id":"d-1","text":"Relire le devis."}"#),
             SidecarEvent::DictationDone { id: "d-1".into(), text: "Relire le devis.".into() }
         );
+    }
+
+    /// A voiceprint that does not decode is left out: the turns and the other voiceprints stay.
+    #[test]
+    fn an_unreadable_voiceprint_never_loses_the_turns() {
+        let line = r#"{"type":"diarization","meeting_id":"m","turns":[{"t0":0,"t1":1,"speaker":"S1"}],"voiceprints":[
+            {"speaker":"S1","model":"a","seconds":2,"vector":[1,null]},
+            {"speaker":"S2","model":"a","seconds":2,"vector":[0.6,0.8]},
+            {"speaker":"S3"}, 7]}"#;
+        let SidecarEvent::Diarization { turns, voiceprints, .. } = serde_json::from_str(line).unwrap() else { panic!("not a diarization") };
+        assert_eq!(turns.len(), 1);
+        assert_eq!(voiceprints, vec![Voiceprint { speaker: "S2".into(), model: "a".into(), seconds: 2.0, vector: vec![0.6, 0.8] }]);
+        for other in ["null", "5", r#""x""#, "{}"] {
+            let line = format!(r#"{{"type":"file_done","request_id":"r","turns":[],"voiceprints":{other}}}"#);
+            let SidecarEvent::FileDone { voiceprints, .. } = serde_json::from_str(&line).unwrap() else { panic!("not file_done") };
+            assert!(voiceprints.is_empty(), "{other}");
+        }
+    }
+
+    /// A voiceprint is personal data: `{:?}` (a log line, a panic) never holds its numbers.
+    #[test]
+    fn debug_output_never_holds_the_vector() {
+        let v = Voiceprint { speaker: "S1".into(), model: "a".into(), seconds: 2.0, vector: vec![0.125, 0.875] };
+        let out = format!("{v:?}");
+        assert!(!out.contains("0.125") && !out.contains("0.875"), "{out}");
+        assert!(out.contains("S1"), "{out}");
     }
 }

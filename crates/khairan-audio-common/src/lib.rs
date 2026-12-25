@@ -52,6 +52,7 @@ pub mod resample;
 pub mod segmenter;
 pub mod text;
 pub mod titles;
+pub mod voiceprint;
 pub mod wav;
 
 #[cfg(feature = "speech")]
