@@ -55,6 +55,7 @@ cd app/ui && npm run check && npm run test:unit   # types (warnings are errors) 
 cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via khairan serve)
 cd app/ui && npm run test:e2e:mobile   # Playwright: the phone app's screens, on the fake backend
 cargo test -p khairan-mobile -p khairan-phone --features khairan-mobile/demo   # the phone app's Rust side
+cd app/mobile && swift test       # Mac: the widgets' rules, downloads and languages of the iPhone app, without a phone
 cd app/mobile && ../ui/node_modules/.bin/tauri ios build --debug --target aarch64-sim --ci      # iPhone simulator (Mac, Xcode)
 cd app/mobile && ../ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 --ci # Android (SDK, NDK, JDK)
 cd audio/KhairanAudio && swift test # macOS sidecar (macOS only)
@@ -70,7 +71,7 @@ Run at least the tests for the area you touched before handing back. CI (Ubuntu)
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
 test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
 (mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt, and so
-does the `mobile` project (the phone app's screens). CI does not build the iPhone and Android apps. A
+does the `mobile` project (the phone app's screens). CI does not build the iPhone and Android apps, and runs no Kotlin test: `cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest` by hand. A
 Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in
 the `speed` pass of `npm run test:unit`, after the other files and one file at a time
 (`vitest.config.ts`). On macOS, CI runs `swift build` and
@@ -296,6 +297,20 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   `KHAIRAN_HOME`, never the user's data. The iPhone simulator shares the Mac's network and has no camera
   (the code is pasted). The Android emulator goes out but nobody can call it: what the computer writes
   arrives at the phone's next turn, about a minute later, and not at once.
+- Phone app, trying the widgets: a computer's clipboard is not yours. Start simulators and emulators without their window, which
+  share it (`simctl boot`, `emulator -no-window`), and use `simctl pbcopy <device>`, never `pbcopy`. `am force-stop` also takes the
+  touch from every widget of the app: to play an app that is closed, go home and `am kill`.
+- Phone app, iPhone widgets: `Toggle(isOn:intent:)` dims the whole line and does not draw it again; use `Button(intent:)`. A widget is
+  drawn again as soon as the intent of its button has answered: the intent waits for the file to say what it did
+  (`gen/apple/Intents/RecordingIntents.swift`).
+- Phone app, iPhone: WebKit opens the keyboard and the camera for the user's own touch only, and one on a widget is none.
+  `PhonePlugin.asTouched` gives the page the focus, hides it and shows it again, then runs a script of the app: try it again after
+  each version of iOS (« Nouvelle note » from the home screen, app closed and open).
+- Phone app, Android: with `uiMode` in `configChanges`, a light or dark chosen in the app reaches the page only once the window is told
+  (`decorView.dispatchConfigurationChanged`, `Appearance.kt`). An alarm that does not wake the phone may come minutes late: a widget
+  counts from the hours in its file, never from how many times it was drawn.
+- Phone app, iPhone: `SpeechAnalyzer` answers a request to conclude only once it was given a little more sound, and cuts the word
+  that starts in what it was already given (`crates/khairan-audio-phone/src/system.rs`). It runs on a Mac too (macOS 26): measure there.
 
 ## Skills
 

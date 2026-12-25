@@ -4324,13 +4324,14 @@ names. The others ask the system for something:
 | `microphone`, `notifications` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"` |
 | `recording_room` | none | `number \| null`: seconds of sound there is room for |
 | `feel` | none | nothing: a light vibration |
-| `speech_state` | none | `{ state, done, total, any_network, why }`: what writes the text. `state`: `unsupported` (this phone records no meeting), `missing`, `fetching`, `waiting` (for a network it may use), `installing`, `failed` (`why`: `network`, `space` or `damaged`), `ready`; `done` and `total` in bytes. The event `phone://speech` follows it |
+| `speech_state` | none | `{ state, done, total, any_network, why, writes }`: what writes the text. `state`: `unsupported` (this phone records no meeting), `missing`, `fetching`, `waiting` (for a network it may use), `installing`, `failed` (`why`: `network`, `space` or `damaged`), `ready`; `done` and `total` in bytes; `writes`: an iPhone whose voices' file did not come writes the text all the same, without telling the voices apart. The event `phone://speech` follows it |
 | `speech_fetch`, `speech_cancel` | none | nothing: the download, by the system, which goes on with the app closed and from where it was cut; each file is checked by its sum before it is used |
 | `speech_any_network` | `on: boolean` | nothing: not only over Wi-Fi |
 | `ask_report` | `meeting: string` | nothing: « Générer dès que possible »; refused for a confidential meeting. Only remembered for now: no computer is told yet |
 | `asked_reports` | none | `string[]`: the meetings whose report was asked for and is not there yet |
 | `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification 5 minutes before a meeting of the phone's calendar that is not a call |
-| `take_opened` | none | `{ meeting, reminder } \| null`: the notification touched last, once; the event `phone://opened` says that there is one |
+| `take_opened` | none | `{ open, id } \| null`: the notification or the widget touched last, once; the event `phone://opened` says that there is one |
+| `as_touched` | none | nothing: iPhone, the event `astouched` comes back to the page as if the user had touched it, for the keyboard and the camera |
 
 ### Sync on a phone
 
@@ -4361,6 +4362,26 @@ one device to the other: there is no server of Khairan's, and no account.
 - Android: swiped out of the recent apps, the app goes on without a screen while it records or writes a text.
 - Notifications: a recording paused or stopped by something else than the user, a report asked for from this phone, the
   reminders. None shows what was said, nor an answer.
+
+### Widgets
+
+A widget starts nothing by itself: it opens the app where it says, ticks an action, or stops a recording. It never opens the
+database. The app writes what it shows in `glance.json` (version 1), in the folder shared with its own extension on an iPhone
+(`group.app.khairan.mobile`), in `files/widgets/` on Android; protected as the database is, and left out of the backups.
+
+- What may be there is chosen in one place, `khairan_core::outside`: the meetings and the calendar's events of the next 7 days, the
+  20 first open actions with how many are open and due each day, the 6 last notes (title and first words). Of a confidential meeting, only its
+  hour, under « Réunion confidentielle », and as an address its hour too (its id is made from its title); of a confidential note or project, and of the
+  actions of either, nothing, not even in a count.
+- The file also has the words, in the app's language, and its theme: a widget follows the app's settings, not the phone's.
+- It is written again when something in it changes, at most every 3 seconds; at once when something has to go (made confidential, deleted) and
+  when a recording starts, pauses or stops. The widgets that show a changed part are drawn again, no other.
+- What time changes (« Dans 25 minutes », « Demain », late, a recording without news of the app for 12 minutes) is worked out by the
+  widget from the hours in the file. The rules are the same on both systems: `app/mobile/widget-cases.json`, played by the tests of each.
+- **A tick** is a file of its own, `ticks/<id of the action>` (`done <seconds since 1970>` or `open <…>`), that the app takes in when it runs or starts; the core stays
+  the only writer. The line stays 5 minutes, struck through, and a second touch takes it back.
+- Android, with the app closed: `plans.json` has the meetings of the database, and the phone's calendar is read by the widgets' own
+  receiver, with the permission the user gave.
 
 The attached files come from `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Android), and the kept
 sound of a meeting from `stenoaudio://localhost/<meeting id>` (same form on Android, with ranges), with
