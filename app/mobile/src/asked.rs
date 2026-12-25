@@ -39,10 +39,18 @@ impl Asked {
     }
 
     /// Takes out what has come, and what will never come: deleted since, or made confidential, which no AI reads.
-    pub(crate) fn come(&mut self, lang: &str, known: impl Fn(&str) -> Option<Known>) -> Vec<Ready> {
+    /// What could not be read is looked at again the next time.
+    pub(crate) fn come(&mut self, lang: &str, known: impl Fn(&str) -> anyhow::Result<Option<Known>>) -> Vec<Ready> {
         let mut ready = vec![];
         self.meetings.retain(|id| {
-            let Some(k) = known(id).filter(|k| !k.meeting.confidential) else { return false };
+            let k = match known(id) {
+                Ok(Some(k)) if !k.meeting.confidential => k,
+                Ok(_) => return false,
+                Err(e) => {
+                    tracing::warn!("a report asked for could not be looked at: {e:#}");
+                    return true;
+                }
+            };
             let Some(actions) = k.written else { return true };
             let body = match actions {
                 0 => tr(lang, "Le compte rendu est prêt", "The summary is ready"),
@@ -89,10 +97,10 @@ pub(crate) mod phone {
         paths::db_path().with_file_name("asked-reports.json")
     }
 
-    fn known(core: &Core, id: &str) -> Option<Known> {
-        let meeting = core.db().get_meeting(id).ok().flatten()?;
-        let written = core.db().get_report(id).ok().flatten().map(|_| core.db().actions(id).map_or(0, |a| a.len()));
-        Some(Known { meeting, written })
+    fn known(core: &Core, id: &str) -> anyhow::Result<Option<Known>> {
+        let Some(meeting) = core.db().get_meeting(id)? else { return Ok(None) };
+        let written = core.db().get_report(id)?.map(|_| core.db().actions(id)).transpose()?.map(|a| a.len());
+        Ok(Some(Known { meeting, written }))
     }
 
     /// Remembers what was asked for from here on, and says when it has come.
@@ -163,8 +171,13 @@ mod tests {
         assert!(asked.add("a") && asked.add("b") && asked.add("c") && asked.add("gone"));
         assert!(!asked.add("a"), "a second tap asks nothing more");
         let known = |written: Option<usize>| {
-            move |id: &str| (id != "gone").then(|| Known { meeting: meeting(id, id == "c"), written: written.filter(|_| id != "b") })
+            move |id: &str| {
+                let there = Known { meeting: meeting(id, id == "c"), written: written.filter(|_| id != "b") };
+                Ok((id != "gone").then_some(there))
+            }
         };
+        assert_eq!(asked.come("fr", |_| Err(anyhow::anyhow!("the database is busy"))), []);
+        assert_eq!(asked.meetings, ["a", "b", "c", "gone"], "looked at again later");
         assert_eq!(asked.come("fr", known(None)), []);
         assert_eq!(asked.meetings, ["a", "b"], "a confidential one and a deleted one are not waited for");
         let ready = Ready { meeting: "a".into(), title: "Atelier Brindille".into(), body: "Le compte rendu est prêt : 2 actions".into() };
