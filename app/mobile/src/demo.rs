@@ -215,6 +215,9 @@ fn long(now: &Zoned) -> anyhow::Result<Value> {
         "ended_at": iso(&start.checked_add(180.minutes())?),
         "speakers": [{ "label": "Eux-1", "display_name": "Inès" }, { "label": "Eux-2", "display_name": "Thomas" }],
         "participants": [{ "name": "Inès" }],
+        "actions": (1..=30)
+            .map(|n| Ok(json!({ "owner": "Moi", "text": format!("Relire le relevé {n} de l’import des stations"), "due": due(now, n)?, "status": "open" })))
+            .collect::<anyhow::Result<Vec<_>>>()?,
         "segments": segments,
     }))
 }
