@@ -4379,7 +4379,7 @@ database. The app writes what it shows in `glance.json` (version 1), in the fold
 - What time changes (« Dans 25 minutes », « Demain », late, a recording without news of the app for 12 minutes) is worked out by the
   widget from the hours in the file. The rules are the same on both systems: `app/mobile/widget-cases.json`, played by the tests of each.
 - **A tick** is a file of its own, `ticks/<id of the action>` (`done <seconds since 1970>` or `open <…>`), that the app takes in when it runs or starts; the core stays
-  the only writer. The line stays 5 minutes, struck through, and a second touch takes it back.
+  the only writer. The line stays 5 minutes, struck through, or until the app starts, and a second touch takes it back.
 - Android, with the app closed: `plans.json` has the meetings of the database, and the phone's calendar is read by the widgets' own
   receiver, with the permission the user gave.
 
