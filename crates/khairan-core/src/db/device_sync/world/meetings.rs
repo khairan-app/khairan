@@ -204,12 +204,15 @@ impl World {
             return;
         }
         changed.iter().for_each(|(start, apart)| kept.deeds.done(at, start, *apart));
-        erased.iter().for_each(|(uid, start)| kept.deeds.erased(at, uid, start));
+        erased.iter().for_each(|gone| kept.deeds.erased(at, &gone.uid, &gone.start));
         kept.cut.extend(cut.map(|(gone, id)| (gone, (at, id))));
-        // The file says it again; and a meeting that comes back does with all it had.
-        let is_erased =
-            |at: usize, id: &String| name_of(&self.dbs[at], Kind::Meeting, id).is_some_and(|uid| erased.iter().any(|(of, _)| *of == uid));
-        kept.cut.retain(|gone, (at, id)| !imported.contains(gone) && !is_erased(*at, id));
+        // The file says it again; and a meeting that comes back does with all it had. Once deleted here with its project, it has
+        // no name here any more.
+        let is_erased = |on: usize, id: &String| {
+            let uid = name_of(&self.dbs[on], Kind::Meeting, id);
+            erased.iter().any(|gone| (on == at && gone.id == *id) || uid.as_ref() == Some(&gone.uid))
+        };
+        kept.cut.retain(|gone, (on, id)| !imported.contains(gone) && !is_erased(*on, id));
         // It is there because of its user.
         self.private.iter_mut().filter(|(word, _)| imported.contains(word)).for_each(|(_, on)| ignore(on.insert(at)));
         self.say(format!("{at}: {said}"));
@@ -221,6 +224,15 @@ impl World {
         // Another computer may have deleted the meeting: what was added there, and is told to no other one, goes with it.
         self.give_up_with_what_is_deleted(at, |kind| kind == Kind::Meeting);
     }
+}
+
+/// A meeting its user deletes for good.
+struct Erased {
+    id: String,
+    /// Its name on every device.
+    uid: String,
+    /// When it started.
+    start: String,
 }
 
 /// Something a user does to a meeting.
@@ -241,7 +253,7 @@ struct Act<'a> {
     /// The meetings and the projects deleted for good.
     deleted: Vec<(Kind, String)>,
     /// Those of these meetings that the others know of: their names, and when they started.
-    erased: Vec<(String, String)>,
+    erased: Vec<Erased>,
     /// The words of the file that was imported.
     imported: Vec<String>,
     /// The sentence that was deleted, as it was first heard, or the passage, as it was first called, and its meeting.
@@ -810,7 +822,7 @@ impl Act<'_> {
     /// The meeting `id` is about to be deleted for good.
     fn erases(&mut self, id: &str) {
         let uid = name_of(self.d, Kind::Meeting, id).filter(|_| self.is_followed(id));
-        self.erased.extend(uid.map(|uid| (uid, start_of(self.d, id))));
+        self.erased.extend(uid.map(|uid| Erased { id: id.into(), uid, start: start_of(self.d, id) }));
         self.gone.extend(words(self.d, Some(id)).into_iter().map(|(word, _)| word));
         self.deleted.extend(name_of(self.d, Kind::Meeting, id).map(|uid| (Kind::Meeting, uid)));
     }

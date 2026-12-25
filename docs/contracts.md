@@ -4387,6 +4387,8 @@ the level of whoever deletes (none: 1), or what an older version deletes would c
   another imports their file again under other numbers, the other one may take its place.
 - A sentence deleted from a confidential meeting that two copies of one database have comes back when the other copy
   was resumed meanwhile and both are made public: nothing says that it was deleted, nor that there was one.
+- A sentence or a passage deleted just before its whole meeting, when no other device had heard of that, comes back with
+  the meeting when another device brings it back.
 - A passage that quotes nothing any more on one of two copies of a database, and was called something else there before
   the link, takes the name it has on the copy that still has its sentence: nothing told of it here.
 - A project imported from a file and called something else while the computer reads the group for the first time may take

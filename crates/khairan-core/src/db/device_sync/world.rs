@@ -356,6 +356,8 @@ impl World {
     /// The user of the computer `at` says what is to become of what others deleted, if they are asked.
     pub(crate) fn answer(&mut self, at: usize) {
         self.look_at_what_is_left_out(at);
+        // What came may be under a lock at the next reading, before its user does anything.
+        self.look_at_what_is_public(at);
         self.look_at_what_is_locked(at);
         let d = &self.devices[at];
         if d.sync_held().unwrap().is_none() {
