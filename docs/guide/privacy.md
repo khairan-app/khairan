@@ -7,7 +7,8 @@
   confidential meeting without a local summary ends (configurable retention, 0 days by default).
   The only audio kept longer is the one you asked to keep to play a meeting back (off by default,
   per meeting): one compact file per meeting in the `audio/` folder next to the database (mode
-  600), without the asides, never for a confidential meeting (marking a meeting confidential
+  600), where your microphone is silent for the whole time of an aside and the sentences said aside
+  are cut out, never for a confidential meeting (marking a meeting confidential
   deletes it), deleted with the meeting (when it is permanently deleted; up to 30 days in the
   trash before that), by the transcript retention or with "Delete the audio".
   It is in no export, `.khairan` file, MCP tool or prompt ([`docs/decisions.md`](../decisions.md), D-004).

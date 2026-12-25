@@ -53,6 +53,11 @@ pub enum SidecarEvent {
         #[serde(default)]
         speaker: Option<String>,
     },
+    /// The aside started (`on`) or ended at the second `t` of the capture's recording (#1449).
+    Aside {
+        on: bool,
+        t: f64,
+    },
     Level {
         me: f64,
         them: f64,

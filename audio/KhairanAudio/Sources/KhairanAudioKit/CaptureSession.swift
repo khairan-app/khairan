@@ -475,14 +475,19 @@ final class CaptureSession {
     func setAside(_ on: Bool) {
         let now = ProcessInfo.processInfo.systemUptime - startUptime
         lock.lock()
-        defer { lock.unlock() }
+        var changed = false
         if on {
             if asideIntervals.last.map({ $0.end != nil }) ?? true {
                 asideIntervals.append((start: now, end: nil))
+                changed = true
             }
         } else if let last = asideIntervals.last, last.end == nil {
             asideIntervals[asideIntervals.count - 1].end = now
+            changed = true
         }
+        lock.unlock()
+        // The core notes it next to the recording: the kept audio leaves out what is said meanwhile.
+        if changed { output.send(.aside(on: on, t: now)) }
     }
 
     /// Un énoncé est privé si l'aparté a été actif à un moment quelconque pendant [t0, t1].

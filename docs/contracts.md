@@ -515,6 +515,7 @@ it. How the core reads the sidecar's lines and log
 {"type":"teams_call","active":true,"title":"Daily CYGNE"}
 {"type":"segment","ts":"2026-11-26T10:41:12+01:00","t0":668.2,"t1":672.9,"channel":"me","text":"Sténo, cherche…","private":false}
 {"type":"hotkey","id":"aside","state":"pressed"}
+{"type":"aside","on":true,"t":668.2}
 {"type":"level","me":-32.5,"them":-24.1}
 {"type":"devices","inputs":[{"id":"BuiltInMicrophoneDevice","name":"Micro du MacBook Pro","default":true,"transport":"builtin"}],"outputs":[{"id":"AirPodsUID","name":"AirPods Pro","default":true,"transport":"bluetooth"}]}
 {"type":"state","state":"listening"}
@@ -555,8 +556,34 @@ it. How the core reads the sidecar's lines and log
   the internal `CoreEvent::Hotkey` (never sent to the UI), which the app answers with the same
   action as the global shortcut plugin. When the sidecar sends `ready` again or exits, the core
   emits `released` for any shortcut still held, so that the aside never stays on.
+- `aside`: the aside started (`on: true`) or ended (`on: false`) in the running capture, at `t`
+  seconds since `start` (same clock as `t0`). Sent when it changes only, and not for an aside still
+  on when the capture stops. The core adds its offset and notes it in
+  [the recording's journal](#the-recordings-journal). An older core ignores the event; with an older
+  sidecar, which sends none, only the private sentences are left out of the kept audio. A sidecar
+  restarted during an aside is sent `aside` again after `start`.
 - `teams_call`: **former format**, still accepted by the core; same as
   `{"type":"call","app":"teams",…}`.
+#### The recording's journal
+
+`journal.jsonl`, in a meeting's audio folder next to its recording: what the sound does not say by
+itself. **The computer and the phone app write the same file.** One JSON object a line, each written
+as it happens, with a line break before and after it:
+
+```jsonl
+{"at":0.0,"opened":"2026-11-26T10:30:00+01:00"}
+{"at":668.2,"aside":true}
+{"at":676.8,"aside":false}
+```
+
+- `at`: seconds of the recording, over the whole meeting (the offset of a resumed or restarted
+  capture already added).
+- `opened`: a part of the recording starts, at this time of day (RFC 3339).
+- `aside`: an aside starts (`true`) or ends (`false`). The writer notes the end **0.6 s later** than
+  it happened: sound said just before may still have been on its way.
+- A reader passes over a line it cannot read (cut by a crash, where the recording stops too) or
+  does not know. An aside with no end lasts until the next `opened`, or to the end of the recording.
+
 - `devices`: available microphones (`inputs`) and outputs (`outputs`). `id` = Core Audio UID
   (stable from one plug-in to the next), `default` = the system's default device,
   `transport` = `builtin | usb | bluetooth | virtual | aggregate | other`. Sent after `ready`,
@@ -2257,8 +2284,12 @@ for the meeting being listened to.
 
 - **What is kept**: when the meeting ends (a stop, a quit, a shutdown or the recovery of a crash
   alike), the core mixes its two recordings (`me.wav` and `them.wav`, §2) into one 16 kHz mono
-  track, **cuts** every aside sentence (`segments.private`) with 0.3 s on each side (removed, not
-  muted: `MeetingAudio.cuts`), and encodes it into the data folder's `audio/<meeting id>.<ext>`
+  track with the **microphone silent** over every aside of
+  [the recording's journal](#the-recordings-journal), from 0.8 s before it starts (the 0.3 s margin,
+  plus the 0.5 s a recording may run behind the clock: a shorter gap in the sound is not filled) to
+  0.3 s after its noted end (no time removed, the call still heard), **cuts** every aside sentence
+  (`segments.private`) with 0.3 s on each side (removed, not muted: `MeetingAudio.cuts`), and
+  encodes it into the data folder's `audio/<meeting id>.<ext>`
   (mode 600): AAC in `.m4a` (`audio/mp4`, about 25 kbit/s) on macOS with the system's
   `/usr/bin/afconvert`, Opus in `.ogg` (`audio/ogg`, 24 kbit/s) on Linux with the first of
   `gst-launch-1.0` (GStreamer), `ffmpeg` and `opusenc` found (the `.deb` recommends
@@ -3476,6 +3507,8 @@ kinds). Unknown fields and event types are ignored. Then, per event:
 - `error`: `code` on a single line, at most 64 characters; `message` on a single line, at most 300
   characters, before it reaches khairan.log, the live state or a notification.
 - `ready`: `version` and `asr` on a single line, at most 64 characters each.
+- `aside`: `t` is from 0 to the longest a recording can be (that of a 16 kHz mono PCM WAV), otherwise
+  the event is dropped.
 - `hotkey`: `state` is `pressed` or `released`, otherwise the event is dropped; `id` on a single line,
   at most 32 characters. The core then keeps the event only for an id it sent in its last `hotkeys`
   command.

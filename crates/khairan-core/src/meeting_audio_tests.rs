@@ -116,7 +116,7 @@ fn keeps_one_mixed_track_without_the_asides() {
     let dir = tempfile::tempdir().unwrap();
     write_wav(&dir.path().join("me.wav"), &[30_000; 10]);
     write_wav(&dir.path().join("them.wav"), &[30_000; 5]);
-    assert_eq!(mix(dir.path(), &[], &dir.path().join("out.wav")).unwrap(), 10);
+    assert_eq!(mix(dir.path(), &[], &[], &dir.path().join("out.wav")).unwrap(), 10);
     assert_eq!(read_wav(&dir.path().join("out.wav")), [[i16::MAX; 5], [30_000; 5]].concat());
 }
 
@@ -446,4 +446,164 @@ fn an_imported_recording_keeps_no_audio() {
     assert_eq!(core.meeting_audio(&id).unwrap(), MeetingAudio::off(&id), "the default for new meetings is for listened ones");
     assert!(core.set_keep_audio(&id, true).is_err());
     assert_eq!(core.meeting_audio(&id).unwrap().state, "off");
+}
+
+/// The lines of the recording's journal, in the format the computer and the phone share.
+fn aside_on(at: f64) -> String {
+    format!("\n{{\"at\":{at},\"aside\":true}}\n")
+}
+
+fn aside_off(at: f64) -> String {
+    format!("\n{{\"at\":{at},\"aside\":false}}\n")
+}
+
+fn opened(at: f64) -> String {
+    format!("\n{{\"at\":{at},\"opened\":\"2026-11-20T10:00:00+01:00\"}}\n")
+}
+
+/// An ended meeting of `seconds` s recorded on the channels of `channels` (the microphone says
+/// 100, the call 20), with `journal` next to its recording and the private sentences `private`.
+/// Returns what is kept: its samples and its cuts.
+fn kept_with_journal(id: &str, seconds: usize, channels: &[&str], journal: &str, private: &[(f64, f64)]) -> (Vec<i16>, Vec<[f64; 2]>) {
+    let core = core();
+    add_meeting(&core, id, "2026-11-20T10:00:00+01:00", "done");
+    for (t0, t1) in private {
+        add_sentence(&core, id, *t0, *t1, "Le dragon garde son secret sous la colline", true);
+    }
+    let dir = crate::paths::cache_dir().join(id);
+    for channel in channels {
+        let level = if *channel == "me.wav" { 100 } else { 20 };
+        write_wav(&dir.join(channel), &vec![level; seconds * 16_000]);
+    }
+    std::fs::write(dir.join("journal.jsonl"), journal).unwrap();
+    assert_eq!(core.set_keep_audio(id, true).unwrap().state, "kept");
+    let cuts = core.meeting_audio(id).unwrap().cuts;
+    (read_wav(&crate::paths::audio_dir().join(file_name(id))), cuts)
+}
+
+const BOTH: &[&str] = &["me.wav", "them.wav"];
+
+/// `seconds` s of both voices, the microphone silent over each of `silent` (seconds).
+fn both_but(seconds: usize, silent: &[(f64, f64)]) -> Vec<i16> {
+    (0..seconds * 16_000)
+        .map(|i| {
+            let t = i as f64 / 16_000.0;
+            if silent.iter().any(|(a, b)| *a <= t && t < *b) { 20 } else { 120 }
+        })
+        .collect()
+}
+
+/// Asserted on the first sample that differs: a failure does not print the whole tracks.
+fn assert_samples(got: &[i16], want: &[i16]) {
+    assert_eq!(got.len(), want.len(), "length");
+    let differs = got.iter().zip(want).position(|(g, w)| g != w);
+    assert_eq!(differs.map(|i| (i as f64 / 16_000.0, got[i], want[i])), None);
+}
+
+/// Issue #1449: whatever was said during an aside and written nowhere is not in the sound. The
+/// call keeps its own, to the sample, and no time is removed.
+#[test]
+fn the_microphone_is_silent_during_an_aside_without_a_sentence() {
+    let journal = opened(0.0) + &aside_on(1.5) + &aside_off(2.0);
+    let (samples, cuts) = kept_with_journal("m-quiet", 4, BOTH, &journal, &[]);
+    assert_eq!(cuts, Vec::<[f64; 2]>::new());
+    assert_samples(&samples, &both_but(4, &[(0.7, 2.3)]));
+}
+
+/// The recording may run up to 0.5 s behind the clock the aside is timed on (a microphone that
+/// opened late): the first words of the aside then sit that much earlier in it, and are silent too.
+#[test]
+fn the_first_words_of_an_aside_are_silent_in_a_recording_behind_the_clock() {
+    let core = core();
+    add_meeting(&core, "m-behind", "2026-11-20T10:00:00+01:00", "done");
+    let dir = crate::paths::cache_dir().join("m-behind");
+    // Said from the second 2.0 of the clock, written from the second 1.5 of the recording.
+    let mut me = vec![0; 24_000];
+    me.extend([100; 16_000]);
+    write_wav(&dir.join("me.wav"), &me);
+    std::fs::write(dir.join("journal.jsonl"), aside_on(2.0) + &aside_off(3.0)).unwrap();
+    assert_eq!(core.set_keep_audio("m-behind", true).unwrap().state, "kept");
+    assert_samples(&read_wav(&crate::paths::audio_dir().join(file_name("m-behind"))), &[0; 40_000]);
+}
+
+/// The private sentences are cut from both voices as before; between them, only the microphone is
+/// silent.
+#[test]
+fn an_aside_is_silent_between_its_private_sentences() {
+    let journal = aside_on(1.0) + &aside_off(5.0);
+    let (samples, cuts) = kept_with_journal("m-between", 6, BOTH, &journal, &[(1.5, 2.0), (4.0, 4.5)]);
+    assert_eq!(cuts, vec![[1.2, 2.3], [3.7, 4.8]]);
+    // Up to 0.2 s as recorded, then silent; the two cuts remove their time.
+    let mut want = both_but(6, &[(0.2, 5.3)]);
+    want.drain(59_200..76_800);
+    want.drain(19_200..36_800);
+    assert_samples(&samples, &want);
+}
+
+#[test]
+fn asides_at_the_very_start_and_end_and_close_together() {
+    let journal = aside_on(0.0) + &aside_off(0.5) + &aside_on(2.0) + &aside_off(2.2) + &aside_on(2.6) + &aside_off(2.9) + &aside_on(5.9);
+    let (samples, _) = kept_with_journal("m-edges", 6, BOTH, &journal, &[]);
+    assert_samples(&samples, &both_but(6, &[(0.0, 0.8), (1.2, 3.2), (5.1, 6.0)]));
+}
+
+#[test]
+fn an_aside_is_silent_in_a_meeting_in_the_room() {
+    let journal = aside_on(1.0) + &aside_off(2.0);
+    let (samples, _) = kept_with_journal("m-room-aside", 3, &["me.wav"], &journal, &[]);
+    let want: Vec<i16> = both_but(3, &[(0.2, 2.3)]).iter().map(|s| if *s == 120 { 100 } else { 0 }).collect();
+    assert_samples(&samples, &want);
+}
+
+/// An aside never ended lasts until the capture starts again, or to the end of the recording. Each
+/// part of a resumed meeting keeps its asides.
+#[test]
+fn an_aside_left_open_lasts_until_the_capture_starts_again() {
+    let journal = opened(0.0) + &aside_on(1.0) + &opened(3.0) + &aside_on(4.0) + &aside_off(4.5);
+    let (samples, _) = kept_with_journal("m-parts", 6, BOTH, &journal, &[]);
+    assert_samples(&samples, &both_but(6, &[(0.2, 3.3), (3.2, 4.8)]));
+    let journal = opened(0.0) + &aside_on(1.0) + &aside_off(1.5) + &opened(3.0) + &aside_on(4.0);
+    let (samples, _) = kept_with_journal("m-open", 6, BOTH, &journal, &[]);
+    assert_samples(&samples, &both_but(6, &[(0.2, 1.8), (3.2, 6.0)]));
+}
+
+/// A line cut by a crash, or one this version does not know, is passed over: what is around it is
+/// read as usual, so a lost end leaves the aside open.
+#[test]
+fn a_damaged_line_of_the_journal_is_passed_over() {
+    let cut = "\n{\"at\":2.0,\"asi";
+    let journal = opened(0.0) + "\nnot json\n{\"at\":0.5,\"later\":1}\n" + &aside_on(1.0) + cut + &aside_on(2.5);
+    let (samples, _) = kept_with_journal("m-damaged", 4, BOTH, &journal, &[]);
+    assert_samples(&samples, &both_but(4, &[(0.2, 4.0)]));
+}
+
+/// In doubt, silence: a journal that cannot be read at all silences the whole microphone.
+#[test]
+fn an_unreadable_journal_silences_the_microphone() {
+    let core = core();
+    add_meeting(&core, "m-folder", "2026-11-20T10:00:00+01:00", "done");
+    let dir = crate::paths::cache_dir().join("m-folder");
+    write_wav(&dir.join("me.wav"), &[100; 16_000]);
+    write_wav(&dir.join("them.wav"), &[20; 16_000]);
+    std::fs::create_dir(dir.join("journal.jsonl")).unwrap();
+    assert_eq!(core.set_keep_audio("m-folder", true).unwrap().state, "kept");
+    assert_samples(&read_wav(&crate::paths::audio_dir().join(file_name("m-folder"))), &[20; 16_000]);
+}
+
+/// Without an aside, the kept file is the same to the byte, with or without a journal.
+#[test]
+fn a_meeting_without_an_aside_keeps_the_same_file() {
+    let core = core();
+    let kept = |id: &str, journal: Option<String>| {
+        add_meeting(&core, id, "2026-11-20T10:00:00+01:00", "done");
+        let dir = crate::paths::cache_dir().join(id);
+        write_wav(&dir.join("me.wav"), &[100; 16_000]);
+        write_wav(&dir.join("them.wav"), &[20; 16_000]);
+        if let Some(journal) = journal {
+            std::fs::write(dir.join("journal.jsonl"), journal).unwrap();
+        }
+        core.set_keep_audio(id, true).unwrap();
+        std::fs::read(crate::paths::audio_dir().join(file_name(id))).unwrap()
+    };
+    assert!(kept("m-without", None) == kept("m-journal", Some(opened(0.0))));
 }

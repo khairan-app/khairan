@@ -101,8 +101,10 @@ seul document, avec la transcription dans un panneau latéral.
   réunion » avant ou pendant l'écoute (ou pour toutes les nouvelles réunions dans Réglages →
   Confidentialité), puis cliquez une phrase de la transcription pour l'entendre : lecture/pause, ±5
   s, vitesse. Une seule piste compacte (votre micro et l'appel mélangés, environ 11 Mo par heure),
-  apartés coupés, conservée sur cet ordinateur seulement : jamais dans un export, un fichier
-  `.khairan`, le serveur MCP ou un compte rendu, et jamais pour une réunion confidentielle. «
+  conservée sur cet ordinateur seulement : jamais dans un export, un fichier
+  `.khairan`, le serveur MCP ou un compte rendu, et jamais pour une réunion confidentielle. Pendant
+  toute la durée d'un aparté, votre micro y est muet (ce que les autres ont dit reste), et les
+  phrases dites en aparté sont coupées. «
   Supprimer l'audio » sur la page de la réunion ; il part aussi avec la réunion (quand elle quitte
   la corbeille) et avec la durée de conservation des transcriptions. Les phrases reçues dans un
   fichier `.khairan` fusionné n'ont pas d'audio. Prévenez les participants que la réunion est

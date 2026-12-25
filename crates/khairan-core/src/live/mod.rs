@@ -21,7 +21,7 @@ mod stop_tests;
 mod tests;
 
 pub(crate) use post_meeting::{diarize, retranscribe};
-pub(crate) use recording::{open_samples, recorded_from as recording_starts_at};
+pub(crate) use recording::{MAX_SECONDS, aside_spans, open_samples, recorded_from as recording_starts_at};
 
 use crate::core::{Inner, create_request};
 use crate::echo::EchoFilter;

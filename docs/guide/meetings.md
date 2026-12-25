@@ -90,8 +90,10 @@ the transcript in a side panel.
 - **Play a meeting back** (optional, off by default): turn on "Keep the meeting audio" before or
   while listening (or for every new meeting in Settings → Privacy), then click a sentence of the
   transcript to hear it: play/pause, ±5 s, speed. One compact track (your mic and the call mixed,
-  about 11 MB per hour), asides cut out, kept on this computer only: never in an export, a
-  `.khairan` file, the MCP server or a summary, and never for a confidential meeting. "Delete the
+  about 11 MB per hour), kept on this computer only: never in an export, a
+  `.khairan` file, the MCP server or a summary, and never for a confidential meeting. For the whole
+  time of an aside your microphone is silent in it (what the others said stays), and the sentences
+  you said aside are cut out. "Delete the
   audio" on the meeting's page; it also goes with the meeting (once that one leaves the trash) and
   with the transcript retention. Sentences received in a merged `.khairan` file have no audio. Tell
   the participants the meeting is recorded.

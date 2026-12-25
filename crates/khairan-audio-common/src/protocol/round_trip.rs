@@ -38,7 +38,7 @@ fn command_index(c: &SidecarCommand) -> usize {
 }
 
 /// Number of `Outgoing` variants: `outgoing_index` stops compiling when one is added.
-const OUTGOING_VARIANTS: usize = 18;
+const OUTGOING_VARIANTS: usize = 19;
 
 fn outgoing_index(o: &Outgoing) -> usize {
     match o {
@@ -60,6 +60,7 @@ fn outgoing_index(o: &Outgoing) -> usize {
         Outgoing::Hotkey { .. } => 15,
         Outgoing::Dictation { .. } => 16,
         Outgoing::DictationDone { .. } => 17,
+        Outgoing::Aside { .. } => 18,
     }
 }
 
@@ -343,6 +344,9 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
             SidecarEvent::Retranscription { meeting_id: "m1".into(), items },
         ),
     ];
+    for on in [true, false] {
+        v.push((Outgoing::Aside { on, t: 12.345 }, SidecarEvent::Aside { on, t: 12.35 }));
+    }
     for (pressed, state) in [(true, "pressed"), (false, "released")] {
         v.push((Outgoing::Hotkey { id: "aside".into(), pressed }, SidecarEvent::Hotkey { id: "aside".into(), state: state.into() }));
     }
