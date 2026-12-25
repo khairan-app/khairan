@@ -224,12 +224,14 @@ impl Db {
                     break;
                 }
                 let id = row.get(0)?;
-                last = Some(MemoCursor { updated_at: row.get(4)?, id, key: None });
+                let updated_at: String = row.get(4)?;
+                last = Some(MemoCursor { updated_at: updated_at.clone(), id, key: None });
                 notes.push(NoteBoxes {
                     id,
                     title: row.get(1)?,
                     first_line: row.get(2)?,
                     created_at: row.get(3)?,
+                    updated_at,
                     revision: row.get(5)?,
                     boxes: shown,
                     more,

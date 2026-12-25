@@ -1811,7 +1811,7 @@ type Settings = /* section 4 */;
 
 // The checkboxes written in notes (`list_note_boxes`, #1324).
 type NoteBox = { line: number; text: string; find: string; done: boolean }   // `text`: plain text; `find`: its start as typed
-type NoteBoxes = { id: number; title: string; first_line: string; created_at: string; revision: number; boxes: NoteBox[]; more: number }
+type NoteBoxes = { id: number; title: string; first_line: string; created_at: string; updated_at: string; revision: number; boxes: NoteBox[]; more: number }
 type NoteBoxesPage = { notes: NoteBoxes[]; next: MemoCursor | null; confidential_left_out: boolean }
 ```
 

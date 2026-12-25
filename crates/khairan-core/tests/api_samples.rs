@@ -160,6 +160,7 @@ fn note_boxes() -> NoteBoxes {
         title: "Idée Hublot".into(),
         first_line: "Trois écrans, deux salles.".into(),
         created_at: AT.into(),
+        updated_at: AT.into(),
         revision: 3,
         boxes: vec![note_box()],
         more: 2,

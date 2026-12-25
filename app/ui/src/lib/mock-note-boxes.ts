@@ -51,7 +51,7 @@ export function mockNoteBoxes(deps: Deps) {
           if (!boxes.length) return [];
           const note = {
             id: m.id, title: m.title, first_line: deps.plain(m.body.split('\n').find((l) => deps.plain(l)) ?? ''),
-            created_at: m.created_at, revision: m.revision, boxes: boxes.slice(0, SHOWN), more: Math.max(0, boxes.length - SHOWN),
+            created_at: m.created_at, updated_at: m.updated_at, revision: m.revision, boxes: boxes.slice(0, SHOWN), more: Math.max(0, boxes.length - SHOWN),
           };
           return [{ m, note }];
         });

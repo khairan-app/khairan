@@ -55,6 +55,66 @@ for (const [width, height] of [[1200, 780], [860, 560]]) {
     ]);
     await toActions(page);
     await expect(group(page).getByRole('link', { name: 'Voir les 5 autres dans la note' })).toBeVisible();
+    // The group is under every action: the link beside the filters goes down to it.
+    await page.getByRole('button', { name: 'Aller aux cases de vos notes' }).click();
+    const heading = group(page).getByRole('heading', { name: 'À cocher dans vos notes' });
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
     expect((await measureLayout(page, 'main')).defects).toEqual([]);
+  });
+}
+
+/** Notes written one after the other, so the last one is listed first. */
+async function writeNotes(page: Page, notes: [string, string[]][]) {
+  for (const [title, boxes] of notes) {
+    await writeNote(page, title, boxes.map((b) => `- [ ] ${b}`));
+    await expect(page).toHaveURL(/#\/notes\/\d+$/);
+  }
+}
+const titles = (page: Page) => group(page).locator('h3').allTextContents();
+const boxNamed = (page: Page, text: string) => group(page).getByRole('checkbox', { name: `Fait : ${text}`, exact: true });
+
+/** Ticks two boxes of « Phare », the second note listed, without moving the pointer or the focus. */
+async function tickTwice(page: Page, how: 'mouse' | 'keyboard') {
+  const first = boxNamed(page, 'phare 1');
+  await first.scrollIntoViewIfNeeded();
+  const before = await titles(page);
+  expect(before[1].trim()).toBe('Phare');
+  if (how === 'mouse') {
+    const at = (await first.boundingBox())!;
+    const press = () => page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    await press();
+    await expect(first).toHaveCount(0);
+    await press();
+  } else {
+    await first.focus();
+    await page.keyboard.press('Space');
+    await expect(first).toHaveCount(0);
+    await expect(boxNamed(page, 'phare 2')).toBeFocused();
+    await page.keyboard.press('Space');
+  }
+  await expect(boxNamed(page, 'phare 2')).toHaveCount(0);
+  await expect(boxNamed(page, 'phare 3')).toBeVisible();
+  expect(await titles(page)).toEqual(before);
+}
+
+const PHARE: [string, string[]] = ['Phare', ['phare 1', 'phare 2', 'phare 3']];
+
+for (const how of ['mouse', 'keyboard'] as const) {
+  test(`two boxes of the second note are ticked in a row, with the ${how}`, async ({ page }) => {
+    await writeNotes(page, [['Courses', ['pain']], PHARE, ['Longue liste', ['case 1', 'case 2']]]);
+    await toActions(page);
+    await tickTwice(page, how);
+  });
+
+  test(`and after « Afficher plus », with the ${how}`, async ({ page }) => {
+    test.slow();
+    // 20 notes a page: « Courses » comes with the second one.
+    const others = Array.from({ length: 18 }, (_, i): [string, string[]] => [`Note ${i}`, [`ligne ${i}`]]);
+    await writeNotes(page, [['Courses', ['pain']], ...others, PHARE, ['Longue liste', ['case 1', 'case 2']]]);
+    await toActions(page);
+    await page.getByRole('button', { name: 'Afficher plus' }).click();
+    await expect(boxNamed(page, 'pain')).toBeVisible();
+    await tickTwice(page, how);
   });
 }

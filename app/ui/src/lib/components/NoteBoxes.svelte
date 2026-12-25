@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../api';
   import { i18n, t, tn } from '../i18n.svelte';
   import { memoListLabel } from '../memos';
@@ -14,14 +14,14 @@
     status,
     projectId,
     fallback,
-    empty = $bindable(false),
+    found = $bindable(null),
   }: {
     status: 'open' | 'done' | 'all';
     projectId: number | null;
     /** Where the focus goes when the last box leaves the list. */
     fallback?: HTMLElement;
-    /** Read, and no box. */
-    empty?: boolean;
+    /** Whether there is a box; `null` until read. */
+    found?: boolean | null;
   } = $props();
 
   const PAGE = 20;
@@ -38,28 +38,60 @@
   // Only the answer to the last request is shown.
   let seq = 0;
   let reading = false;
-  /** Notes asked for: what « Afficher plus » added stays on a reload. */
-  let limit = PAGE;
+  let latest = Promise.resolve();
+  /**
+   * The notes shown since the filters were chosen, in their order: a tick changes its note, which
+   * must not move under the pointer. The most recently changed first is the order of the first read.
+   */
+  let order: number[] = [];
 
   const filter = (): NoteBoxFilter => ({
     ...(status === 'all' ? {} : { status }),
     ...(projectId === null ? {} : { projectId }),
   });
 
-  async function load() {
+  /** Reads the list again; resolves once the latest read asked for is shown. */
+  const load = () => (latest = read());
+
+  async function read(): Promise<void> {
     const my = ++seq;
     reading = true;
     try {
-      const page = await api.listNoteBoxes({ ...filter(), limit });
-      if (my !== seq) return;
-      notes = page.notes ?? [];
-      next = page.next;
-      leftOut = !!page.confidential_left_out;
-      empty = notes.length === 0;
+      const shown = notes.filter((n) => order.includes(n.id));
+      // Room for the notes new since, above those shown.
+      let page = await api.listNoteBoxes({ ...filter(), limit: shown.length ? Math.min(shown.length + PAGE, MOST) : PAGE });
+      if (my !== seq) return latest;
+      // A shown note pushed past that room stays shown.
+      const ids = new Set(page.notes?.map((n) => n.id));
+      if (page.next && shown.some((n) => !ids.has(n.id))) {
+        page = await api.listNoteBoxes({ ...filter(), limit: MOST });
+        if (my !== seq) return latest;
+      }
+      arrange(page);
     } catch (e) {
       if (my === seq) toastError(e);
     }
     if (my === seq) reading = false;
+  }
+
+  function arrange(page: NoteBoxesPage) {
+    const read = page.notes ?? [];
+    const known = new Set(order);
+    // What comes after the last note shown is the next page: not brought under the pointer.
+    let end = read.length;
+    if (order.length) {
+      const lastShown = read.map((n) => known.has(n.id)).lastIndexOf(true);
+      end = lastShown < 0 ? Math.min(read.length, PAGE) : lastShown + 1;
+    }
+    const kept = read.slice(0, end);
+    const fresh = kept.filter((n) => !known.has(n.id)).map((n) => n.id);
+    order = kept.some((n) => known.has(n.id)) ? [...fresh, ...order] : [...order, ...fresh];
+    const byId = new Map(kept.map((n) => [n.id, n]));
+    notes = order.flatMap((id) => byId.get(id) ?? []);
+    const last = kept.at(-1);
+    next = last && (end < read.length || page.next) ? { updated_at: last.updated_at, id: last.id } : null;
+    leftOut = !!page.confidential_left_out;
+    found = notes.length > 0;
   }
 
   async function more() {
@@ -68,10 +100,11 @@
     try {
       const page = await api.listNoteBoxes({ ...filter(), limit: PAGE, after: next! });
       if (my !== seq) return;
-      const known = new Set(notes.map((n) => n.id));
-      notes = [...notes, ...page.notes.filter((n) => !known.has(n.id))];
+      const shown = new Set(notes.map((n) => n.id));
+      const added = page.notes.filter((n) => !shown.has(n.id));
+      order = [...order, ...added.map((n) => n.id).filter((id) => !order.includes(id))];
+      notes = [...notes, ...added];
       next = page.next;
-      limit = Math.min(notes.length, MOST);
     } catch (e) {
       toastError(e);
     }
@@ -80,8 +113,8 @@
 
   $effect(() => {
     void [status, projectId];
-    limit = PAGE;
-    void load();
+    order = [];
+    untrack(() => void load());
   });
 
   /** The writes of this screen, so that their own events do not read the list again. */
@@ -124,7 +157,7 @@
   function toggle(note: NoteBoxes, box: NoteBox, input: HTMLInputElement) {
     const done = input.checked;
     const offerUndo = boxChange({ id: note.id, line: box.line, text: box.text }, done);
-    const index = [...(container?.querySelectorAll('input.tick') ?? [])].indexOf(input);
+    const following = notes.slice(notes.findIndex((n) => n.id === note.id) + 1).map((n) => n.id);
     const write = async () => {
       const writeId = Math.floor(Math.random() * Number.MAX_SAFE_INTEGER);
       writes.add(writeId);
@@ -150,10 +183,23 @@
       // The row leaves the filtered list shortly after: the focus goes on to the next box.
       setTimeout(async () => {
         await load();
-        await refocusList(container, 'input.tick', index, fallback);
+        await refocusList(container, `input[data-box="${nextBox(note.id, box.line, following)}"]`, 0, fallback);
       }, 600);
     };
     queues.set(note.id, (queues.get(note.id) ?? Promise.resolve()).then(write));
+  }
+
+  /**
+   * Where the focus goes after a tick: the next box of the same note, else the first of a note
+   * that followed, else the last box left (`undefined` without one).
+   */
+  function nextBox(id: number, line: number, following: number[]): string | undefined {
+    const same = notes.find((n) => n.id === id)?.boxes.find((b) => b.line > line);
+    if (same) return `${id}:${same.line}`;
+    const after = following.map((f) => notes.find((n) => n.id === f)).find((n) => n !== undefined);
+    const note = after ?? notes.at(-1);
+    const box = after ? note?.boxes[0] : note?.boxes.at(-1);
+    return note && box ? `${note.id}:${box.line}` : undefined;
   }
 
   const noteLabel = (n: NoteBoxes) => memoListLabel({ ...n, confidential: false }, i18n.lang);
@@ -162,7 +208,7 @@
 <p class="sr-only" role="status">{announcement}</p>
 {#if notes.length}
   <section class="boxes" aria-labelledby="note-boxes-h">
-    <h2 id="note-boxes-h">{t('À cocher dans vos notes')}</h2>
+    <h2 id="note-boxes-h" tabindex="-1">{t('À cocher dans vos notes')}</h2>
     <div class="card" bind:this={container}>
       {#each notes as n (n.id)}
         <div class="note">

@@ -1606,6 +1606,8 @@ pub struct NoteBoxes {
     pub title: String,
     pub first_line: String,
     pub created_at: String,
+    /// With `id`, the `after` that resumes the list past this note.
+    pub updated_at: String,
     /// The note's revision they were read at: what `tick_note_box` is made on.
     pub revision: i64,
     /// The first 20.

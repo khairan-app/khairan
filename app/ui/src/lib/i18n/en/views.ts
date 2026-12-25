@@ -316,6 +316,7 @@ const en: Record<string, string> = {
   'Les actions viennent des comptes rendus de vos réunions. Les cases à cocher de vos notes s’affichent aussi ici.':
     'Actions come from the summaries of your meetings. The checkboxes of your notes show here too.',
   'À cocher dans vos notes': 'To tick in your notes',
+  'Aller aux cases de vos notes': 'Go to the boxes in your notes',
   'Case cochée. « {text} »': 'Box ticked. “{text}”',
   'Case décochée. « {text} »': 'Box unticked. “{text}”',
   'Case décochée.': 'Box unticked.',
