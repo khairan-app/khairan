@@ -126,6 +126,29 @@ test('a report the computer could not write is asked for again', async ({ page }
   await expect(shown(page)).toContainText('En bref');
 });
 
+test('the report of a meeting of the computer is asked for too, once a computer is linked', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  await call(page, 'import_transcript', { path: '/tmp/atelier.vtt', title: 'Atelier Brindille', startedAt: '2026-11-26T11:00:00+01:00' });
+  await tab(page, 'meetings').tap();
+  await shown(page).getByText('Atelier Brindille').tap();
+  await expect(shown(page)).toContainText('Pas encore de compte rendu');
+  await shown(page).getByRole('button', { name: 'Générer dès que possible' }).tap();
+  await expect(shown(page)).toContainText('La demande part vers « MacBook de Camille ».');
+  await page.clock.runFor(1200);
+  await expect(shown(page)).toContainText('Compte rendu en cours');
+  await page.clock.runFor(6000);
+  await expect(shown(page)).toContainText('En bref');
+});
+
+test('without a computer, a meeting without a report has nobody to ask', async ({ page }) => {
+  await openPhone(page);
+  await call(page, 'import_transcript', { path: '/tmp/atelier.vtt', title: 'Atelier Brindille', startedAt: '2026-11-26T11:00:00+01:00' });
+  await tab(page, 'meetings').tap();
+  await shown(page).getByText('Atelier Brindille').tap();
+  await expect(shown(page)).toContainText('Pas encore de compte rendu. Il est rédigé par l’agent IA de votre ordinateur.');
+  await expect(shown(page).getByRole('button', { name: 'Générer dès que possible' })).toHaveCount(0);
+});
+
 test('a confidential meeting stays here: no report to ask for, nothing to listen to', async ({ page }) => {
   await openPhone(page, { sync: 'linked' });
   await page.locator('nav .rec').tap();

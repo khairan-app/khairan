@@ -4,11 +4,12 @@
   import { t } from '../../lib/i18n.svelte';
   import type { Meeting, RecordedHere } from '../../lib/types';
   import { confirmDialog, toastError } from '../../lib/ui.svelte';
-  import { askedReports, askReport, withoutWatch, type AskedReport } from '../native';
+  import { withoutWatch } from '../native';
   import { second } from '../numbers';
   import { rec, resumeStopped } from '../recording.svelte';
   import { push } from '../nav.svelte';
   import { speech } from '../speech.svelte';
+  import { summaryAsked } from '../summaryAsked.svelte';
   import { sync } from '../sync.svelte';
   import { onWrist, readWatch, watch } from '../watch.svelte';
   import Ico from './Ico.svelte';
@@ -35,23 +36,7 @@
       here = c.recorded_here ?? null;
     }, () => {});
   });
-  /** The summary asked for from here, as it stands. */
-  let asked = $state.raw<AskedReport | null>(null);
-  let asking = $state(false);
-  // The meeting is read again when what became of it is told.
-  $effect(() => void readAsked(m.id));
-  const readAsked = (id: string) => askedReports().then((all) => void (id === m.id && (asked = all.find((a) => a.meeting_id === id) ?? null)), () => {});
-  async function askIt() {
-    asking = true;
-    try {
-      await askReport(m.id);
-      await readAsked(m.id);
-    } catch (e) {
-      toastError(e);
-    } finally {
-      asking = false;
-    }
-  }
+  const asked = summaryAsked(() => m.id);
   /** What is still on the watch. */
   const waits = $derived(watch.waits(m.id));
   let leaving = $state(false);
@@ -129,20 +114,16 @@
         {:else}<b>{t('Texte envoyé à votre ordinateur')}</b>{/if}
       </div>
     </li>
-    <li class:doing={asked && asked.state !== 'failed'} class:bad={asked?.state === 'failed'}>
-      <i>{#if asked?.state === 'failed'}<Ico name="warn" size={16} stroke={2.2} />{/if}</i>
+    <li class:doing={asked.state && asked.state !== 'failed'} class:bad={asked.state === 'failed'}>
+      <i>{#if asked.state === 'failed'}<Ico name="warn" size={16} stroke={2.2} />{/if}</i>
       <div>
-        {#if asked?.state === 'failed'}
-          <b>{t('Le compte rendu n’a pas pu être écrit')}</b><p>{t('Ouvrez cette réunion sur « {name} » pour savoir pourquoi.', { name: asked.computer })}</p>
-          <span class="does"><button type="button" class="bt sm tap" disabled={asking} onclick={() => void askIt()}>{t('Redemander')}</button></span>
-        {:else if asked?.state === 'writing'}
-          <b>{t('Compte rendu en cours')}</b><p>{t('{name} l’écrit avec son IA. Vous pouvez quitter Khairan : vous le trouverez ici en revenant.', { name: asked.computer })}</p>
-        {:else if asked}
-          <b>{t('Compte rendu demandé')}</b><p>{sync.away ? t('{name} est hors de portée. La demande partira dès qu’il revient, avec Khairan ouvert ici.', { name: asked.computer }) : t('La demande part vers « {name} ». Gardez Khairan ouvert un instant.', { name: asked.computer })}</p>
+        {#if asked.words}
+          <b>{asked.words.title}</b><p>{asked.words.text}</p>
+          {#if asked.state === 'failed'}<span class="does"><button type="button" class="bt sm tap" disabled={asked.asking} onclick={() => void asked.ask()}>{t('Redemander')}</button></span>{/if}
         {:else}
           <b>{t('Compte rendu')}</b>
           {#if !writing}<p>{t('Avec l’IA choisie sur l’ordinateur, à votre demande.')}</p>
-          <span class="does"><button type="button" class="bt sm tap" disabled={asking} onclick={() => void askIt()}><Ico name="ask" size={18} stroke={1.8} />{t('Générer dès que possible')}</button></span>{/if}
+          <span class="does"><button type="button" class="bt sm tap" disabled={asked.asking} onclick={() => void asked.ask()}><Ico name="ask" size={18} stroke={1.8} />{t('Générer dès que possible')}</button></span>{/if}
         {/if}
       </div>
     </li>

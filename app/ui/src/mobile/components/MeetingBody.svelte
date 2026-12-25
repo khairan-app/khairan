@@ -20,6 +20,7 @@
   import Listen from './Listen.svelte';
   import MeetingNotes from './MeetingNotes.svelte';
   import MeetingSteps from './MeetingSteps.svelte';
+  import NoSummary from './NoSummary.svelte';
   import Transcript from './Transcript.svelte';
 
   let {
@@ -112,7 +113,7 @@
     <div class="inf"><Ico name="shield" size={19} /><p>{t('Le son ne quitte jamais ce téléphone. Il est effacé après la transcription, sauf si vous choisissez de le conserver.')}</p></div>
   {/if}
 {:else if !planned && !reportText(detail)}
-  <div class="inf"><Ico name="info" size={19} /><div>{t('Pas encore de compte rendu. Il est rédigé par l’agent IA de votre ordinateur.')}</div></div>
+  <NoSummary meeting={m} />
 {:else if planned}
   <div class="inf"><Ico name="info" size={19} /><div>{t('Cette réunion est prévue. Son compte rendu sera ici ensuite.')}</div></div>
 {/if}

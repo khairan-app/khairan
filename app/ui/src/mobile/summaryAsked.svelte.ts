@@ -1,0 +1,47 @@
+// The summary of a meeting asked of the computer from this phone: where it stands, and its words.
+import { t } from '../lib/i18n.svelte';
+import { toastError } from '../lib/ui.svelte';
+import { askedReports, askReport, type AskedReport } from './native';
+import { sync } from './sync.svelte';
+
+function words({ computer: name, state }: AskedReport): { title: string; text: string } {
+  if (state === 'failed') return { title: t('Le compte rendu n’a pas pu être écrit'), text: t('Ouvrez cette réunion sur « {name} » pour savoir pourquoi.', { name }) };
+  if (state === 'writing') return { title: t('Compte rendu en cours'), text: t('{name} l’écrit avec son IA. Vous pouvez quitter Khairan : vous le trouverez ici en revenant.', { name }) };
+  const text = sync.away
+    ? t('{name} est hors de portée. La demande partira dès qu’il revient, avec Khairan ouvert ici.', { name })
+    : t('La demande part vers « {name} ». Gardez Khairan ouvert un instant.', { name });
+  return { title: t('Compte rendu demandé'), text };
+}
+
+/** For the meeting `id()`, asked for again each time it is read. Made as its component is. */
+export function summaryAsked(id: () => string) {
+  let asked = $state.raw<AskedReport | null>(null);
+  let asking = $state(false);
+  const read = (of: string) => askedReports().then((all) => void (of === id() && (asked = all.find((a) => a.meeting_id === of) ?? null)), () => {});
+  // What becomes of it is told with the meetings, which are read again then.
+  $effect(() => void read(id()));
+  return {
+    /** `null`: it was not asked for. */
+    get state() {
+      return asked?.state ?? null;
+    },
+    get words() {
+      return asked && words(asked);
+    },
+    /** The question is on its way: not twice. */
+    get asking() {
+      return asking;
+    },
+    async ask(): Promise<void> {
+      asking = true;
+      try {
+        await askReport(id());
+        await read(id());
+      } catch (e) {
+        toastError(e);
+      } finally {
+        asking = false;
+      }
+    },
+  };
+}
