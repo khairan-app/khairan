@@ -1,0 +1,88 @@
+// The words of the watch, the same on both systems (`words.json`), and what the clock and the calendar make of them. The Swift
+// twin is `Words.swift`.
+package app.khairan.wrist
+
+import org.json.JSONObject
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+
+/** The due day of an action, in words. */
+class Due(val text: String, val late: Boolean)
+
+class Words(json: String, val lang: String) {
+    private val all: Map<String, String> = JSONObject(json).getJSONObject(lang).let { of ->
+        val words = of.getJSONObject("words")
+        val here = of.getJSONObject("wear")
+        words.keys().asSequence().associateWith { key -> here.keys().asSequence().fold(words.getString(key)) { text, name -> text.replace("{$name}", here.getString(name)) } }
+    }
+    private val locale = if (lang == "fr") Locale.FRANCE else Locale.UK
+
+    operator fun get(key: String) = all.getValue(key)
+
+    fun say(key: String, vararg with: Pair<String, Any>) = with.fold(get(key)) { text, (name, value) -> text.replace("{$name}", value.toString()) }
+
+    /** Of a recording: « 24:18 », « 1:02:03 ». */
+    fun clock(seconds: Double): String {
+        val s = seconds.toLong()
+        return if (s < 3_600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3_600, s / 60 % 60, s % 60)
+    }
+
+    /** « 42 min », « 1 h 05 »: at least a minute. */
+    fun long(seconds: Double): String {
+        val minutes = maxOf(1L, Math.round(seconds / 60))
+        return if (minutes < 60) say("minutes", "n" to minutes) else say("hours", "h" to minutes / 60, "m" to "%02d".format(minutes % 60))
+    }
+
+    /** « en cours », « dans 6 min », « 16:00 ». Only what comes within the hour is counted in minutes. */
+    fun at(meeting: Coming, now: Long, zone: ZoneId, short: Boolean = false): String {
+        val left = (meeting.start - now + 59) / 60
+        return when {
+            left <= 0 -> get(if (short) "now_short" else "now")
+            left <= 60 -> say(if (short) "in_short" else "in", "n" to left)
+            else -> hour(meeting.start, zone)
+        }
+    }
+
+    fun hour(at: Long, zone: ZoneId): String = DateTimeFormatter.ofPattern("HH:mm").format(Instant.ofEpochSecond(at).atZone(zone))
+
+    /** « 14:30, Salle Pléiade ». */
+    fun where(meeting: Coming, zone: ZoneId) = listOfNotNull(hour(meeting.start, zone), meeting.place).joinToString(", ")
+
+    fun due(due: String?, today: LocalDate): Due? {
+        due ?: return null
+        val day = try {
+            LocalDate.parse(due)
+        } catch (_: DateTimeParseException) {
+            return Due(due, false)
+        }
+        val away = ChronoUnit.DAYS.between(today, day)
+        val near = DateTimeFormatter.ofPattern(if (away in -6..6) "EEEE" else if (lang == "fr") "d MMM" else "MMM d", locale).format(day)
+        return when {
+            away == -1L -> Due(say("late", "day" to get("yesterday")), true)
+            away < 0 -> Due(say("late", "day" to near), true)
+            away == 0L -> Due(get("today"), false)
+            away == 1L -> Due(get("tomorrow"), false)
+            else -> Due(near.replaceFirstChar { it.titlecase(locale) }, false)
+        }
+    }
+
+    /** What waits here for the phone; `null`: nothing. */
+    fun waiting(waiting: Waiting): String? = when {
+        waiting.seconds > 0 -> say("to_send", "time" to long(waiting.seconds))
+        waiting.notes > 0 -> if (waiting.notes == 1) get("to_send_note") else say("to_send_notes", "n" to waiting.notes)
+        else -> null
+    }
+
+    companion object {
+        /** The phone's language, or the watch's until it said one. */
+        fun choose(said: String, system: String) = when (val lang = said.ifEmpty { system.take(2).lowercase() }) {
+            "fr", "en" -> lang
+            else -> "en"
+        }
+    }
+}

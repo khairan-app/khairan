@@ -18,8 +18,8 @@ interface Link {
     fun send(file: File, text: String)
 }
 
-/** Sends what the phone does not have, in order, as long as it is near. One at a time. */
-class Sender(private val store: Store, private val link: Link, private val app: String) {
+/** Sends what the phone does not have, in order, as long as it is near. One at a time. [answered]: what the phone said, each time. */
+class Sender(private val store: Store, private val asks: Asks, private val link: Link, private val app: String, private val answered: (JSONObject) -> Unit = {}) {
     private var busy = false
     private var again = false
 
@@ -47,6 +47,11 @@ class Sender(private val store: Store, private val link: Link, private val app: 
         // What became confidential is known first, whatever is left to send.
         val told = HashMap<String, Told>()
         for (kept in store.recordings) if (kept.head.stretches.isNotEmpty() || kept.head.over) told[kept.head.id] = say(kept.head.id) ?: return
+        while (true) {
+            val ask = asks.first ?: break
+            if (does(ask) == null) return
+            asks.done(ask)
+        }
         for (kept in store.recordings) {
             val id = kept.head.id
             var now = told[id] ?: continue
@@ -65,12 +70,22 @@ class Sender(private val store: Store, private val link: Link, private val app: 
         }
     }
 
+    /** Asks the phone to do something. The same ask may be sent again: the phone knows it by its id. `null`: no answer. */
+    fun does(ask: JSONObject): JSONObject? = said(JSONObject(ask.toString()).put("ask", "do"))
+
+    fun hello(): Boolean = said(JSONObject().put("ask", "hello")) != null
+
+    private fun said(what: JSONObject): JSONObject? {
+        if (!link.near) return null
+        val reply = link.ask(what.put("v", 1).put("app", app).toString())
+        return runCatching { JSONObject(reply) }.getOrNull()?.takeIf { it.optInt("v") == 1 }?.also(answered)
+    }
+
     /** Says where the recording is, and takes in what the phone has of it. */
     private fun say(id: String): Told? {
         val head = store.recording(id)?.head ?: return null
-        if (!link.near) return null
-        val reply = link.ask(JSONObject().put("v", 1).put("app", app).put("ask", "head").put("head", head.json()).toString())
-        val told = runCatching { Told.read(JSONObject(reply).getJSONObject("told")) }.getOrNull()?.takeIf { it.id == id } ?: return null
+        val reply = said(JSONObject().put("ask", "head").put("head", head.json())) ?: return null
+        val told = runCatching { Told.read(reply.getJSONObject("told")) }.getOrNull()?.takeIf { it.id == id } ?: return null
         store.told(told)
         return told
     }

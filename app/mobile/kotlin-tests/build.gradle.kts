@@ -26,7 +26,8 @@ sourceSets {
     main {
         kotlin.srcDir("../watch/wear/src/main/java/logic")
         kotlin.srcDir("../plugin/android/src/main/java")
-        kotlin.include("Glance.kt", "Frames.kt", "Store.kt", "Recorder.kt", "Sender.kt")
+        // Of the plugin, only what the widgets show.
+        kotlin.include { it.isDirectory || it.name == "Glance.kt" || it.file.parentFile.name == "logic" }
     }
     test {
         kotlin.srcDir("../watch/wear/src/test/java")

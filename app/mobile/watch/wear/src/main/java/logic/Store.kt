@@ -237,7 +237,7 @@ class Store(val folder: File, lately: (File) -> Boolean = ::lately) {
         fun lately(file: File) = System.currentTimeMillis() - file.lastModified() < TimeUnit.MINUTES.toMillis(10)
 
         /** Written whole, or not at all, and on the disk when it returns. */
-        private fun whole(file: File, bytes: ByteArray) {
+        fun whole(file: File, bytes: ByteArray) {
             val new = File(file.path + ".new")
             FileOutputStream(new).use {
                 it.write(bytes)

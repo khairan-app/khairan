@@ -122,6 +122,8 @@ class WristTest {
 
     private fun go(store: Store, id: String, day: String = DAY) = Recorder(store, id, { day }, 10) { Plain() }
 
+    private fun sender(store: Store, phone: Phone) = Sender(store, Asks(File(folder.root, "asks.json")), phone, "2.0.0")
+
     /** As a microphone gives it: a tenth of a second at a time. */
     private fun Recorder.hear(samples: ShortArray) = samples.toList().chunked(1_600).forEach { add(it.toShortArray()) }
 
@@ -135,7 +137,7 @@ class WristTest {
         val all = sound(28_000)
         val store = store()
         val rec = recorder(store)
-        val sender = Sender(store, phone, "2.0.0")
+        val sender = sender(store, phone)
         rec.open()
         rec.hear(all.copyOf(16_000))
         assertEquals("a piece is whole every ten frames here", listOf("0.aac", "1.part"), store.files(rec.id))
@@ -163,7 +165,7 @@ class WristTest {
         rec.hear(sound(5_000))
         rec.stop("user")
         phone.ways += listOf(Way.DAMAGED, Way.DAMAGED, Way.DAMAGED)
-        val sender = Sender(store, phone, "2.0.0")
+        val sender = sender(store, phone)
         sender.pass()
         assertEquals("not for ever", listOf(0, 0, 0), phone.sent)
         assertEquals(listOf("0.aac"), store.files(rec.id))
@@ -178,7 +180,7 @@ class WristTest {
         phone.near = false
         val store = store()
         val rec = recorder(store)
-        val sender = Sender(store, phone, "2.0.0")
+        val sender = sender(store, phone)
         rec.open()
         rec.hear(sound(40_000))
         rec.stop("user")
@@ -225,7 +227,7 @@ class WristTest {
         rec.hear(sound(3_000))
         rec.mark()
         rec.stop("user")
-        Sender(again, phone, "2.0.0").pass()
+        sender(again, phone).pass()
         val head = phone.heads.getValue(id)
         assertEquals(listOf(0 to samples, 3 to 3_000), head.stretches.map { it.piece to it.samples })
         assertEquals(listOf((samples + 3_000) / 16_000.0), head.marks)
@@ -253,7 +255,7 @@ class WristTest {
         val again = store()
         val kept = again.kept(rec.id)
         assertTrue(kept.head.over && kept.head.stretches.isEmpty())
-        Sender(again, Phone(), "2.0.0").pass()
+        sender(again, Phone()).pass()
         assertTrue(again.recordings.isEmpty())
     }
 
@@ -291,7 +293,7 @@ class WristTest {
         rec.hear(sound(12_000))
         phone.secret = true
         phone.ways += Way.DROPS
-        Sender(store, phone, "2.0.0").pass()
+        sender(store, phone).pass()
         assertEquals(Own("", null, secret = true), store.kept(rec.id).own)
         val kept = File(folder.root, "${rec.id}/own.json").readText()
         assertFalse(kept.contains("Cygne") || kept.contains("Pléiade"))
@@ -305,7 +307,7 @@ class WristTest {
         val rec = recorder(store)
         rec.open()
         rec.hear(sound(12_000))
-        Sender(store, phone, "2.0.0").pass()
+        sender(store, phone).pass()
         assertTrue(phone.sent.isEmpty() && "0.aac" in store.files(rec.id))
     }
 
@@ -318,7 +320,7 @@ class WristTest {
         rec.hear(sound(24_000))
         rec.stop("user")
         File(folder.root, "${rec.id}/1.aac").delete()
-        val sender = Sender(store, phone, "2.0.0")
+        val sender = sender(store, phone)
         sender.pass()
         sender.pass()
         assertEquals(listOf(1), phone.heads.getValue(rec.id).lost)
