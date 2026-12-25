@@ -204,6 +204,12 @@ impl Inbox {
         ids
     }
 
+    /// The meetings that a watch recorded lately, or still does.
+    #[must_use]
+    pub fn meetings(&self) -> Vec<String> {
+        self.ids().iter().filter_map(|id| self.kept(id).known.meeting).collect()
+    }
+
     /// The recordings under way whose meeting is confidential: the watch says no more of them than that.
     #[must_use]
     pub fn secrets(&self) -> Vec<String> {

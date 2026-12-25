@@ -15,6 +15,8 @@ const phone = vi.hoisted(() => ({
   touched: null as unknown,
   look: () => {},
   rec: { open: false },
+  started: [] as unknown[],
+  starts: 'started',
 }));
 vi.mock('../../lib/api', () => ({
   api: {
@@ -38,7 +40,7 @@ vi.mock('../phoneCalendar.svelte', () => ({
   },
   showCalendar: () => Promise.resolve(void phone.asked++),
 }));
-vi.mock('../recording.svelte', () => ({ rec: phone.rec }));
+vi.mock('../recording.svelte', () => ({ rec: phone.rec, startRecording: (o: unknown) => (phone.started.push(o), Promise.resolve(phone.starts)) }));
 
 import { nav, openLayer, push, resetNavigation, type Page } from '../nav.svelte';
 import { sheets } from '../sheets.svelte';
@@ -47,7 +49,7 @@ import { followTouched } from '../touched';
 beforeEach(() => {
   resetNavigation();
   sheets.record = null;
-  Object.assign(phone, { read: 0, asked: 0, events: [event], planned: [planned, secret], live: null, touched: null });
+  Object.assign(phone, { read: 0, asked: 0, events: [event], planned: [planned, secret], live: null, touched: null, started: [], starts: 'started' });
   phone.rec.open = false;
   followTouched();
 });
@@ -92,6 +94,26 @@ it('shows the recording that goes on instead of « Avant »', async () => {
   phone.rec.open = false;
   await touch('meeting', 'm1');
   expect([phone.rec.open, pages()]).toEqual([false, [{ kind: 'meeting', id: 'm1' }]]);
+});
+
+it('starts what the watch asked, with the microphone of this phone', async () => {
+  await touch('start', 'event:e1');
+  await touch('start', `secret:${Date.parse(secret.started_at) / 1000}`);
+  await touch('start');
+  expect(phone.started).toEqual([
+    { meeting: undefined, event, title: 'Atelier Brindille', project: null, confidential: false },
+    { meeting: secret, event: undefined, title: 'Revue du stock', project: null, confidential: true },
+    { meeting: undefined, event: undefined, title: '', project: null, confidential: false },
+  ]);
+  expect(sheets.record).toBeNull();
+  // The user refused the microphone: the sheet says what to do.
+  phone.starts = 'denied';
+  await touch('start', 'event:e1');
+  expect(sheets.record).toEqual({ event });
+  // It records already.
+  phone.live = { id: 'm9' };
+  await touch('start', 'event:e1');
+  expect([phone.started.length, phone.rec.open]).toEqual([4, true]);
 });
 
 it('closes what is above the page, and keeps the page with what is typed in it', async () => {

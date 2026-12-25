@@ -42,6 +42,7 @@
   import { startSync, sync, syncNow } from './sync.svelte';
   import { isAndroid, screen } from './system.svelte';
   import { followTouched } from './touched';
+  import { followWatch } from './watch.svelte';
   import { welcome } from './welcome.svelte';
 
   startNavigation();
@@ -67,6 +68,7 @@
     const stopSync = startSync();
     const stopRecording = followRecording();
     const stopSpeech = followSpeech();
+    const stopWatch = followWatch();
     const stopTouched = followTouched();
     void refreshCalendar();
     if (isAndroid) void onSystemBack(back);
@@ -81,6 +83,7 @@
       stopSync();
       stopRecording();
       stopSpeech();
+      stopWatch();
       stopTouched();
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('languagechange', relearn);

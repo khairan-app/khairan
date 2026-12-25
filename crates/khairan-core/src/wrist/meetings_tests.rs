@@ -305,4 +305,5 @@ fn a_watch_is_told_which_of_its_recordings_became_confidential() {
     core.set_confidential(&of(&core)[0].id, true).unwrap();
     take(&core, &inbox);
     assert_eq!(inbox.secrets(), [ID]);
+    assert_eq!(inbox.meetings(), [of(&core)[0].id.clone()]);
 }

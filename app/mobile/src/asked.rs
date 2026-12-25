@@ -111,7 +111,8 @@ pub(crate) mod phone {
         tauri::async_runtime::spawn(async move {
             loop {
                 let come = app.state::<Kept>().change(|asked| asked.come(core.settings().lang(), |id| known(&core, id)));
-                for r in come.unwrap_or_default() {
+                let told = crate::wrist::phone::tells_ready(&app);
+                for r in come.unwrap_or_default().into_iter().filter(|_| told) {
                     if let Err(e) = app.phone().notify(&r.title, &r.body, &r.meeting).await {
                         tracing::warn!("a report that has come is not announced: {e}");
                     }

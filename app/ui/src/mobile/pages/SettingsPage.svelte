@@ -11,6 +11,7 @@
   import NavBar from '../components/NavBar.svelte';
   import Row from '../components/Row.svelte';
   import TranscriptionPart from '../components/TranscriptionPart.svelte';
+  import WatchPart from '../components/WatchPart.svelte';
   import { microphone, openAppSettings, remindersOn, setReminders, type Allowed } from '../native';
   import { push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
@@ -18,6 +19,7 @@
   import { sync } from '../sync.svelte';
   import { settingsLine } from '../syncWords';
   import { isAndroid } from '../system.svelte';
+  import { readWatch, watch } from '../watch.svelte';
 
   let { entry, part }: { entry: Entry; part?: SettingsPart } = $props();
   let settings = $state.raw<Settings | null>(null);
@@ -69,6 +71,7 @@
     return () => document.removeEventListener('visibilitychange', again);
   });
   let reminded = $state(false);
+  onMount(() => void readWatch());
   onMount(() => void remindersOn().then((on) => (reminded = on), () => {}));
   async function remind() {
     const on = !reminded;
@@ -112,6 +115,8 @@
   <p class="pp said">{t('Khairan écoute par le micro de ce téléphone, posé près de vous. Un casque Bluetooth qui se connecte n’y change rien.')}</p>
 {:else if part === 'transcription'}
   <TranscriptionPart {settings} {save} />
+{:else if part === 'watch'}
+  <WatchPart {reminded} {remind} />
 {:else if part === 'about'}
   <h1 class="t1 inner">{t('À propos')}</h1>
   <div class="cd first text">
@@ -135,6 +140,7 @@
     <Row icon="wave" label={t('Transcription')} sub={speech.now?.state === 'unsupported' ? t('Impossible sur ce téléphone') : speech.coming ? t('Le modèle se télécharge') : speech.missing ? t('Modèle à télécharger') : speech.now?.writes ? t('Sans distinguer les voix') : t('Faite sur ce téléphone')} more onclick={() => open('transcription')} />
     <Row icon="speaker" label={t('Conserver l’audio')} sub={t('Sur ce téléphone seulement')} checked={!!settings?.privacy.keep_meeting_audio} disabled={!settings} onclick={() => void save((s) => (s.privacy.keep_meeting_audio = !s.privacy.keep_meeting_audio))} />
     <Row icon="clock" label={t('Rappel avant une réunion')} sub={t('Quelques minutes avant, ici et à votre poignet')} checked={reminded} onclick={() => void remind()} />
+    {#if watch.now?.watch}<Row icon="watch" label={t('Montre')} sub={watch.now.watch.app ? t('Ce qu’elle montre, son micro') : t('Khairan n’y est pas installé')} more onclick={() => open('watch')} />{/if}
     <Row icon="info" label={t('Rappel de prévenir')} sub={t('Avant chaque enregistrement')} checked={!!settings?.privacy.consent_reminder} disabled={!settings} onclick={() => void save((s) => (s.privacy.consent_reminder = !s.privacy.consent_reminder))} />
   </div>
   <h2 class="st">Khairan</h2>

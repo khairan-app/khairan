@@ -9,9 +9,11 @@
   import { push } from '../nav.svelte';
   import { duration, time, tn } from '../numbers';
   import { sheets } from '../sheets.svelte';
+  import { onWrist, watch } from '../watch.svelte';
   import Ico from './Ico.svelte';
 
   let { meeting }: { meeting: MeetingSummary } = $props();
+  const waits = $derived(watch.waits(meeting.id));
   const project = $derived(projectName(projects.list, meeting.project_id));
 </script>
 
@@ -22,7 +24,7 @@
       <b>{meetingTitle(meeting)}</b>
       <time datetime={meeting.started_at}>{time(meeting.started_at)}</time>
       <span class="tgs">
-        {#if meeting.ended_at}{duration(meeting.started_at, meeting.ended_at)}{/if}
+        {#if waits}<span class="cp acc"><Ico name="watch" size={14} stroke={1.8} /><span>{onWrist(waits)}</span></span>{:else if meeting.ended_at}{duration(meeting.started_at, meeting.ended_at)}{/if}
         {#if meeting.confidential}<span class="cp"><Ico name="lock" size={14} stroke={1.8} />{t('Confidentielle')}</span>{/if}
         {#if project}<span class="cp"><Ico name="project" size={14} stroke={1.8} /><span>{project}</span></span>{/if}
         {#each meeting.tags ?? [] as tag (tag)}<span class="cp"><Ico name="tag" size={14} stroke={1.8} /><span>{tag}</span></span>{/each}

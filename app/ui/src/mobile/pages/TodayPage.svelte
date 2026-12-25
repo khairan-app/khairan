@@ -27,6 +27,7 @@
   import { sheets } from '../sheets.svelte';
   import { sync } from '../sync.svelte';
   import { syncLine, waitingWords } from '../syncWords';
+  import { onWrist, watch } from '../watch.svelte';
 
   /** Actions shown before « Tout voir ». */
   const ACTIONS = 5;
@@ -169,13 +170,14 @@
         {#if i === day.nowIndex}{@render nowLine()}{/if}
         {#if item.kind === 'meeting'}
           {@const m = item.meeting}
+          {@const waits = watch.waits(m.id)}
           <div class="ev">
             <button type="button" class="main" use:line={{ onHold: () => (sheets.meeting = m) }} onclick={() => push({ kind: 'meeting', id: m.id })}>
               <time datetime={item.at}>{time(item.at)}</time>
               <span>
                 <b>{meetingTitle(m)}</b>
                 <small>
-                  {#if m.ended_at}<span>{duration(m.started_at, m.ended_at)}</span>{/if}
+                  {#if waits}<span class="cp acc"><Ico name="watch" size={14} stroke={1.8} /><span>{onWrist(waits)}</span></span>{:else if m.ended_at}<span>{duration(m.started_at, m.ended_at)}</span>{/if}
                   {#if m.confidential}<span class="cp"><Ico name="lock" size={14} stroke={1.8} />{t('Confidentielle')}</span>{/if}
                   {#if m.open_actions}<span class="cp acc"><Ico name="actions" size={14} stroke={1.8} />{tn(m.open_actions, '{n} action', '{n} actions')}</span>{/if}
                 </small>

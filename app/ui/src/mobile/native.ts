@@ -129,7 +129,7 @@ export const askedReports = (): Promise<string[]> => (isTauri ? call('asked_repo
 /** What a notification or a widget that was touched opens. `id`: a meeting or an event of the calendar, by its id or by the key
  * the core gave the widget (`khairan_core::outside`), or a note. */
 export type Opened = {
-  open: 'meeting' | 'before' | 'recording' | 'new' | 'list' | 'photo' | 'note' | 'notes' | 'actions' | 'today' | 'calendar';
+  open: 'meeting' | 'before' | 'start' | 'recording' | 'new' | 'list' | 'photo' | 'note' | 'notes' | 'actions' | 'today' | 'calendar';
   id: string | null;
 };
 let playedTouch = isTauri ? null : (new URLSearchParams(location.search).get('open') as Opened['open'] | null);
@@ -216,4 +216,36 @@ export function onSpeech(then: (s: SpeechState) => void): () => void {
     return () => playing.delete(then);
   }
   return heard('phone://speech', then);
+}
+
+/** A meeting whose sound is not all on this phone. `going_on`: the watch still records. */
+export type OnWatch = { meeting: string; left_s: number; going_on: boolean };
+/** What the user wants on their wrist. `ready`: told that a report is ready, here and there. */
+export type WatchChoice = { meetings: boolean; actions: boolean; mic: boolean; ready: boolean };
+/** The watch paired with this phone (`app/mobile/src/wrist.rs`). `name`: when the system gives one. `notes`: said to the watch, without
+ * their text yet. `recorded`: the meetings it recorded lately. */
+export type WatchState = WatchChoice & { watch: { name: string | null; app: boolean; near: boolean } | null; waiting: OnWatch[]; notes: number; recorded: string[] };
+
+// In a browser: none, or `?watch=near`, `far`, `bare` (without Khairan on it). An event of the page changes it, for the tests.
+const playedWatch: WatchState = { watch: null, meetings: true, actions: true, mic: true, ready: true, waiting: [], notes: 0, recorded: [] };
+const watching = new Set<() => void>();
+function playWatch(change: Partial<WatchState>): Promise<void> {
+  Object.assign(playedWatch, change);
+  watching.forEach((then) => then());
+  return Promise.resolve();
+}
+if (!isTauri) {
+  const asked = new URLSearchParams(location.search).get('watch');
+  if (asked) playedWatch.watch = { name: null, app: asked !== 'bare', near: asked === 'near' };
+  window.addEventListener('playedwatch', (e) => void playWatch((e as CustomEvent<Partial<WatchState>>).detail));
+}
+export const watchState = (): Promise<WatchState> => (isTauri ? call('watch') : Promise.resolve({ ...playedWatch }));
+export const setWatch = (choice: WatchChoice) => (isTauri ? call<void>('set_watch', { choice }) : playWatch(choice));
+/** The text is written from what came, and the rest is erased from the watch. */
+export const withoutWatch = (meeting: string) =>
+  isTauri ? call<void>('without_watch', { meeting }) : playWatch({ waiting: playedWatch.waiting.filter((w) => w.meeting !== meeting) });
+export function onWatch(then: () => void): () => void {
+  if (isTauri) return heard('phone://watch', then);
+  watching.add(then);
+  return () => watching.delete(then);
 }

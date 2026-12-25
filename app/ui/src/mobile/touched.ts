@@ -1,18 +1,20 @@
 // What a notification or a widget opens once touched, on the phone or on a wrist. It starts nothing: « Avant » is shown
-// before a meeting, and only its button records.
+// before a meeting, and only its button records, here or on the watch (`start`).
 import { tick } from 'svelte';
 import { api } from '../lib/api';
+import type { Meeting, UpcomingEvent } from '../lib/types';
 import { asTouched, onOpened, takeOpened, type Opened } from './native';
 import { closeLayers, nav, push, switchTab, topEntry, type Tab } from './nav.svelte';
 import { refreshCalendar, showCalendar } from './phoneCalendar.svelte';
-import { rec } from './recording.svelte';
+import { rec, startRecording } from './recording.svelte';
+import { isSecretProject } from './secret.svelte';
 import { sheets } from './sheets.svelte';
 
 async function show(): Promise<void> {
   const touched = await takeOpened();
   if (!touched) return;
   const live = (await api.liveState()).meeting;
-  if (live && (touched.open === 'recording' || touched.open === 'before' || (touched.open === 'meeting' && live.id === bare(touched.id)))) {
+  if (live && (['recording', 'before', 'start'].includes(touched.open) || (touched.open === 'meeting' && live.id === bare(touched.id)))) {
     if (rec.open) return;
     closeLayers();
     rec.open = true;
@@ -29,6 +31,16 @@ async function open({ open, id }: Opened): Promise<void> {
     case 'before':
       sheets.record = (id && (await known(id))) || {};
       return;
+    // The user touched « Démarrer » on their watch, with the microphone of this phone, whose screen shows Khairan.
+    case 'start': {
+      const what = (id && (await known(id))) || {};
+      const { meeting, event }: { meeting?: Meeting; event?: UpcomingEvent } = what;
+      const project = meeting?.project_id ?? null;
+      const title = event?.title || meeting?.title || '';
+      const done = await startRecording({ meeting, event, title, project, confidential: !!meeting?.confidential || isSecretProject(project) });
+      if (done !== 'started') sheets.record = what;
+      return;
+    }
     case 'meeting': {
       const named = id && /^(event|secret):/.test(id) ? await known(id) : null;
       const meeting = named ? named.meeting?.id : id && !/^(event|secret):/.test(id) ? bare(id) : undefined;

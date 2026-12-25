@@ -1,6 +1,6 @@
 // Every screen of the phone app, and how a finger gets there. The checks go through all of them.
 import type { Page } from '@playwright/test';
-import { call, CODE, longPress, recorder, setWaiting, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
+import { call, CODE, longPress, recorder, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
 
 export type Screen = { name: string; phone?: Phone; /** Never seen on Android. */ iphone?: true; go: (page: Page) => Promise<void> };
 
@@ -113,6 +113,21 @@ export const SCREENS: Screen[] = [
   },
   { name: 'stopped-writing', go: async (p) => void (await stopped(p, { text: 'writing' })) },
   { name: 'stopped-no-model', phone: { plays: { speech: 'missing' } }, go: async (p) => void (await stopped(p, {})) },
+  {
+    name: 'stopped-on-watch',
+    go: async (p) => {
+      const meeting = await stopped(p, {});
+      await setWatch(p, { waiting: [{ meeting, left_s: 720, going_on: false }], recorded: [meeting] });
+    },
+  },
+  {
+    name: 'today-on-watch',
+    go: async (p) => {
+      const meeting = await stopped(p, {});
+      await setWatch(p, { waiting: [{ meeting, left_s: 720, going_on: true }], notes: 2 });
+      await tab(p, 'today').tap();
+    },
+  },
   { name: 'stopped-failed', go: async (p) => void (await stopped(p, { text: 'failed', error: 'Le modèle ne répond pas.' })) },
   { name: 'stopped-cut', phone: { sync: 'linked' }, go: async (p) => void (await stopped(p, { text: 'written', cut_at_s: 1458, no_space: true })) },
   { name: 'stopped-listen', go: async (p) => {
@@ -231,6 +246,15 @@ export const SCREENS: Screen[] = [
     },
   },
   { name: 'settings', go: settings },
+  {
+    name: 'settings-watch',
+    phone: { plays: { watch: 'near' } },
+    go: async (p) => {
+      await settings(p);
+      await shown(p).getByRole('button', { name: /^(Montre|Watch)/ }).tap();
+      await shown(p).getByRole('switch').first().waitFor();
+    },
+  },
   {
     name: 'colours',
     go: async (p) => {

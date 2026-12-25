@@ -34,11 +34,13 @@ pub(crate) struct Choice {
     pub actions: bool,
     /// The watch may record with its own microphone.
     pub mic: bool,
+    /// The notification that a report asked for is ready: the system shows it on the wrist too.
+    pub ready: bool,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { meetings: true, actions: true, mic: true }
+        Choice { meetings: true, actions: true, mic: true, ready: true }
     }
 }
 
@@ -507,6 +509,8 @@ pub(crate) mod phone {
         waiting: Vec<OnWatch>,
         /// The notes that wait for it, or for their text.
         notes: usize,
+        /// The meetings it recorded lately.
+        recorded: Vec<String>,
     }
 
     fn wrist(app: &AppHandle) -> Option<Arc<Wrist>> {
@@ -517,7 +521,16 @@ pub(crate) mod phone {
     pub(crate) async fn watch(app: AppHandle) -> Shown {
         let Some(wrist) = wrist(&app) else { return Shown::default() };
         let watch = app.phone().watch().await.unwrap_or_default();
-        Shown { watch, choice: *of(&wrist.choice), waiting: of(&wrist.waiting).clone(), notes: *of(&wrist.notes) }
+        // The made-up link has no pair for the system to tell of.
+        #[cfg(feature = "made-up")]
+        let watch = watch.or(Some(Watch { name: None, app: true, near: true }));
+        let recorded = Inbox::new(wrist.folder.clone()).meetings();
+        Shown { watch, choice: *of(&wrist.choice), waiting: of(&wrist.waiting).clone(), notes: *of(&wrist.notes), recorded }
+    }
+
+    /// Whether the user wants to be told that a report is ready.
+    pub(crate) fn tells_ready(app: &AppHandle) -> bool {
+        wrist(app).is_none_or(|wrist| of(&wrist.choice).ready)
     }
 
     /// What the user wants on their wrist.
@@ -942,6 +955,7 @@ mod tests {
     fn the_user_has_everything_on_the_wrist_until_they_say_otherwise() {
         let choice: Choice = serde_json::from_str(r#"{"mic":false}"#).unwrap();
         assert_eq!(choice, Choice { mic: false, ..Choice::default() });
-        assert!(Choice::default().mic && Choice::default().meetings && Choice::default().actions);
+        let all = Choice::default();
+        assert!(all.mic && all.meetings && all.actions && all.ready);
     }
 }

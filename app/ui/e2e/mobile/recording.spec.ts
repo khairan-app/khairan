@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, openPhone, recorder, sheet, shown, startsRecording, tab } from './phone';
+import { call, openPhone, recorder, setWatch, sheet, shown, startsRecording, tab } from './phone';
 
 const cover = '[data-recording]';
 type Live = { state: string; meeting: { id: string } | null };
@@ -133,4 +133,25 @@ test('the text is written without the file that tells the voices apart, and says
   await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
   await shown(page).getByRole('button', { name: 'Lire la transcription' }).tap();
   await expect(sheet(page)).toContainText('Les voix n’ont pas pu être distinguées dans cette réunion');
+});
+
+test('a meeting that is still on the watch says so, and the user may go without the rest', async ({ page }) => {
+  await openPhone(page);
+  const meeting = await startsRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole('button', { name: 'Arrêter' }).tap();
+  await setWatch(page, { waiting: [{ meeting, left_s: 65, going_on: true }], recorded: [meeting] });
+  await expect(shown(page)).toContainText('En cours sur votre montre');
+  await expect(shown(page).getByRole('button', { name: 'Faire sans la suite' })).toHaveCount(0);
+  await setWatch(page, { waiting: [{ meeting, left_s: 4210, going_on: false }] });
+  await expect(shown(page)).toContainText('Sur votre montre, 1 h 10 à recevoir');
+  await expect(shown(page)).not.toContainText('Transcription');
+  await tab(page, 'meetings').tap();
+  await expect(shown(page).locator(`.ln [data-meeting="${meeting}"]`)).toContainText('Sur votre montre, 1 h 10 à recevoir');
+  await shown(page).locator(`.ln [data-meeting="${meeting}"]`).tap();
+  await shown(page).getByRole('button', { name: 'Faire sans la suite' }).tap();
+  await expect(sheet(page)).toContainText('sera effacé de votre montre');
+  await sheet(page).getByRole('button', { name: 'Faire sans la suite' }).tap();
+  await expect(shown(page)).toContainText('Enregistrée avec votre montre');
+  await expect(shown(page)).toContainText('Transcription');
 });

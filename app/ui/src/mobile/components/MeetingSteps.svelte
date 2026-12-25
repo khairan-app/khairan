@@ -3,13 +3,14 @@
   import { api } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import type { Meeting, RecordedHere } from '../../lib/types';
-  import { toastError } from '../../lib/ui.svelte';
-  import { askedReports, askReport } from '../native';
+  import { confirmDialog, toastError } from '../../lib/ui.svelte';
+  import { askedReports, askReport, withoutWatch } from '../native';
   import { second } from '../numbers';
   import { rec, resumeStopped } from '../recording.svelte';
   import { push } from '../nav.svelte';
   import { speech } from '../speech.svelte';
   import { sync } from '../sync.svelte';
+  import { onWrist, readWatch, watch } from '../watch.svelte';
   import Ico from './Ico.svelte';
   import Listen from './Listen.svelte';
 
@@ -51,6 +52,17 @@
       asking = false;
     }
   }
+  /** What is still on the watch. */
+  const waits = $derived(watch.waits(m.id));
+  let leaving = $state(false);
+  async function goWithout() {
+    const message = t('Le texte sera écrit avec ce qui est déjà arrivé. Le reste du son sera effacé de votre montre.');
+    if (!(await confirmDialog({ title: t('Faire sans la suite ?'), message, confirm: t('Faire sans la suite'), danger: true }))) return;
+    leaving = true;
+    await withoutWatch(m.id).catch(toastError);
+    await readWatch();
+    leaving = false;
+  }
   let again = $state(0);
   async function retry() {
     await api.retryTranscription(m.id).catch(toastError);
@@ -62,10 +74,20 @@
   <p class="cut"><Ico name="warn" size={18} stroke={1.8} /><span>{here.no_space ? t('Il n’y avait plus de place sur ce téléphone : l’enregistrement s’est arrêté à {time}. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) }) : t('L’app s’est arrêtée à {time} de l’enregistrement. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) })}</span></p>
 {/if}
 <ol class="plain steps">
+  {#if waits}
+    <li class="doing">
+      <i></i>
+      <div>
+        <b>{onWrist(waits)}</b>
+        <p>{waits.going_on ? t('Le son arrive ici au fur et à mesure. Le texte sera écrit à la fin.') : t('Il arrivera dès que votre montre sera à côté de ce téléphone. Le texte sera écrit ensuite.')}</p>
+        {#if !waits.going_on}<span class="does"><button type="button" class="bt sm tap" disabled={leaving} onclick={() => void goWithout()}>{t('Faire sans la suite')}</button></span>{/if}
+      </div>
+    </li>
+  {:else}
   <li class="done">
     <i><Ico name="check" size={16} stroke={2.6} /></i>
     <div>
-      <b>{writing ? t('Enregistrée sur ce téléphone') : t('Transcrite sur ce téléphone')}</b>
+      <b>{writing ? (watch.recorded(m.id) ? t('Enregistrée avec votre montre') : t('Enregistrée sur ce téléphone')) : t('Transcrite sur ce téléphone')}</b>
       <span class="does">
         {#if !writing}<button type="button" class="bt sm tap" data-transcript onclick={onread}><Ico name="wave" size={18} stroke={1.8} />{t('Lire la transcription')}</button>{/if}
         {#if resumable && !rec.meeting}<button type="button" class="bt sm tap" disabled={rec.asking} onclick={() => void resumeStopped(m.id)}><Ico name="mic" size={18} stroke={1.8} />{t('Reprendre l’enregistrement')}</button>{/if}
@@ -73,7 +95,8 @@
       </span>
     </div>
   </li>
-  {#if writing && here?.text === 'failed'}
+  {/if}
+  {#if waits}{:else if writing && here?.text === 'failed'}
     <li class="bad">
       <i><Ico name="warn" size={16} stroke={2.2} /></i>
       <div>

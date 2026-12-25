@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, openPhone, sheet, shown } from './phone';
+import { call, openPhone, setWatch, sheet, shown } from './phone';
 
 test('the appearance, the colours and the language are kept', async ({ page }) => {
   await openPhone(page);
@@ -50,4 +50,23 @@ test('the language of the phone, changed while the app is open, is followed at o
     window.dispatchEvent(new Event('languagechange'));
   });
   await expect(page.getByRole('navigation')).toContainText('Meetings');
+});
+
+test('a watch: what it shows and its microphone, as the user wants', async ({ page }) => {
+  await openPhone(page);
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  // No page for a watch that is not there.
+  await expect(shown(page).getByRole('button', { name: /^Montre/ })).toHaveCount(0);
+  await setWatch(page, { watch: { name: null, app: true, near: true } });
+  await shown(page).getByRole('button', { name: /^Montre/ }).tap();
+  await expect(shown(page)).toContainText('À portée');
+  await expect(shown(page)).toContainText('Jamais rien de confidentiel');
+  const mic = shown(page).getByRole('switch', { name: /Micro de la montre/ });
+  await expect(mic).toHaveAttribute('aria-checked', 'true');
+  await mic.tap();
+  await expect(mic).toHaveAttribute('aria-checked', 'false');
+  await expect(shown(page).getByRole('switch', { name: /Réunions et comptes rendus/ })).toHaveAttribute('aria-checked', 'true');
+  await setWatch(page, { watch: { name: 'Montre de Camille', app: false, near: false } });
+  await page.clock.runFor(5100);
+  await expect(shown(page)).toContainText('Khairan n’y est pas installé');
 });

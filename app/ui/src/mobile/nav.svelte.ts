@@ -19,7 +19,7 @@ export type Page =
   | { kind: 'sync' }
   | { kind: 'device'; id: string }
   | { kind: 'held' };
-export type SettingsPart = 'appearance' | 'colours' | 'language' | 'calendar' | 'mic' | 'transcription' | 'privacy' | 'about';
+export type SettingsPart = 'appearance' | 'colours' | 'language' | 'calendar' | 'mic' | 'transcription' | 'watch' | 'privacy' | 'about';
 
 export type Entry = { key: number; page: Page };
 

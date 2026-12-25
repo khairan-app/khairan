@@ -4334,8 +4334,8 @@ names. The others ask the system for something:
 | `asked_reports` | none | `string[]`: the meetings whose report was asked for and is not there yet |
 | `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification 5 minutes before a meeting of the phone's calendar that is not a call |
 | `take_opened` | none | `{ open, id } \| null`: the notification or the widget touched last, once; the event `phone://opened` says that there is one |
-| `watch` | none | `{ watch, meetings, actions, mic, waiting, notes }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
-| `set_watch` | `choice: { meetings, actions, mic }` | nothing: the watch is told at once if it is beside the phone |
+| `watch` | none | `{ watch, meetings, actions, mic, ready, waiting, notes, recorded }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist, `ready` whether a report asked for is announced, on the phone and there; `recorded` is the meetings a watch recorded lately; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
+| `set_watch` | `choice: { meetings, actions, mic, ready }` | nothing: the watch is told at once if it is beside the phone |
 | `without_watch` | `meeting: string` | nothing: no longer waits for what is left on the watch; the text is written from what came |
 | `as_touched` | none | nothing: iPhone, the event `astouched` comes back to the page as if the user had touched it, for the keyboard and the camera |
 

@@ -110,4 +110,6 @@ export const setWaiting = (page: Page, waiting: { notes?: number[]; meetings?: s
   page.evaluate((w) => (window as unknown as { __stenoMock: Mock }).__stenoMock.setDeviceSyncWaiting(w), { notes: [], meetings: [], actions: [], ...waiting });
 /** The camera reads `text`. */
 export const showCode = (page: Page, text: string) => page.evaluate((t) => window.dispatchEvent(new CustomEvent('codeseen', { detail: t })), text);
+/** The watch paired with the phone, what is on it still (`WatchState` in `native.ts`). */
+export const setWatch = (page: Page, state: Record<string, unknown>) => page.evaluate((s) => window.dispatchEvent(new CustomEvent('playedwatch', { detail: s })), state);
 export const CODE = 'khairan://link#exemple-1-wifi';

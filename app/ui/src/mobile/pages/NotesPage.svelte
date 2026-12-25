@@ -17,8 +17,11 @@
   import { writeNote } from '../noteActions';
   import { NoteList } from '../noteList.svelte';
   import { place } from '../place.svelte';
+  import { tn } from '../numbers';
   import { nearEnd } from '../seen';
   import { sheets } from '../sheets.svelte';
+  import { speech } from '../speech.svelte';
+  import { watch } from '../watch.svelte';
 
   const list = new NoteList();
   const everything = $derived(notesPlace.project === 'all' && notesPlace.folder === null && !place.tag);
@@ -98,6 +101,9 @@
   </div>
 {/if}
 
+{#if watch.now?.notes}
+  <div class="inf"><Ico name="watch" size={19} /><p>{tn(watch.now.notes, 'Une note dite à votre montre arrive.', '{n} notes dites à votre montre arrivent.')} {speech.missing ? t('Il manque le modèle qui écrit leur texte.') : t('Le texte est écrit sur ce téléphone.')}</p></div>
+{/if}
 {#if !list.loaded}
   <Late />
 {:else if !list.notes.length && !list.pinned.length}
