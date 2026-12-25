@@ -16,8 +16,9 @@ your spoken questions by searching your code, Jira, Confluence or Datadog.
   editing the summary by hand keeps them, writing it again replaces them.
 - **Context and documents**: free text and attached documents (PDF, Excel, CSV, Word, Markdown…; not
   encrypted PDFs) to steer the summary; an "⚠️ Important changes" section flags whatever contradicts
-  the context. The summary is written when you ask for it. Settings → Summaries can write it on its
-  own instead, immediately or after a delay that leaves time to add them.
+  the context. The summary is written when you ask for it. It can be written on its own instead,
+  immediately or after a delay that leaves time to add them: choose "Always write the summary" in
+  the window after a stop, or a delay in Settings → Summaries ("Ask me every time" goes back).
 - **Output formats**: standard, daily, client meeting, workshop, decision meeting, summary email,
   Slack/Teams message, and your own formats saved on your computer, written by hand or derived from
   a summary you like. A recurring meeting reuses the format chosen last time.

@@ -154,6 +154,10 @@ pub struct MeetingSummary {
     pub open_actions: i64,
     pub segment_count: i64,
     pub snippet: Option<String>,
+    /// Ended, without a summary, none on its way and none that failed: it can still be asked for
+    /// (#1292). Absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub summary_missing: bool,
     /// The tags the user put on the meeting (#1034), in reading order (case, accents and punctuation
     /// aside); absent when it has none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

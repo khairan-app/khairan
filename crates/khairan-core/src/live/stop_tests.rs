@@ -159,3 +159,36 @@ async fn immediate_writing_waits_for_the_stop_window() {
     assert_eq!(held.db().pending_job_start(JobKind::Report, &m.id).unwrap(), Some(None), "not a stop by the user");
     assert!(has_summary_job(&held, &m.id));
 }
+
+/// With speakers still to be told apart, the job remembers that the window offered this summary on
+/// request (#1292). Without the window, or with automatic writing, the setting read at the end of
+/// the job decides, as before.
+#[cfg(unix)]
+#[tokio::test]
+async fn diarization_remembers_a_summary_left_on_request() {
+    for (ask, auto, on_request) in [(true, false, true), (false, false, false), (true, true, false)] {
+        let spec = SidecarSpec {
+            program: "sh".into(),
+            args: vec!["-c".into(), r#"while IFS= read -r line; do case "$line" in *'"cmd":"shutdown"'*) exit 0;; esac; done"#.into()],
+        };
+        let core = Core::new(crate::db::Db::open_in_memory().unwrap(), CoreOptions { sidecar: Some(spec), ..Default::default() }).unwrap();
+        let mut s = core.settings();
+        (s.report.ask_context_on_stop, s.report.auto_summary) = (ask, auto);
+        core.save_settings(s).unwrap();
+        let mut session = Session::new(core.inner.clone(), false);
+        session.start_sidecar().await;
+        let m = live_meeting(&core, false);
+        let dir = crate::paths::cache_dir().join(&m.id);
+        crate::paths::create_private_dir(&dir).unwrap();
+        recording::prepare_resume(&dir, 0.0, "en").unwrap();
+        use std::io::Write;
+        std::fs::OpenOptions::new().append(true).open(dir.join("them.wav")).unwrap().write_all(&[1, 0, 2, 0]).unwrap();
+        recording::repair_interrupted_recordings(&dir);
+
+        session.after_end(&m, true).unwrap();
+        let jobs = core.db().pending_jobs().unwrap();
+        let job = jobs.iter().find(|j| j.kind == JobKind::Diarize).unwrap();
+        assert_eq!(job.payload.get("on_request").and_then(serde_json::Value::as_bool).unwrap_or(false), on_request, "{ask} {auto}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}

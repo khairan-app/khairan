@@ -168,6 +168,12 @@ impl Db {
             } else {
                 sql.push_str(&format!("NULL AS snip, 1 AS non_note_match, {} ", super::tags::TAGS_OF_M));
             }
+            // After the tags, column 18: the fixed columns before it are read by their index.
+            sql.push_str(
+                ", (m.status='done' AND NOT EXISTS (SELECT 1 FROM live_reports r WHERE r.meeting_id=m.id) \
+                   AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.meeting_id=m.id AND (j.type='report' AND j.status IN ('pending','running','error') \
+                     OR j.type='diarize' AND j.status IN ('pending','running')))) ",
+            );
             sql.push_str("FROM live_meetings m WHERE 1=1 ");
             if f.public_only {
                 sql.push_str("AND m.confidential = 0 ");
@@ -227,6 +233,7 @@ impl Db {
                         open_actions: r.get(13)?,
                         segment_count: r.get(14)?,
                         snippet: r.get(15)?,
+                        summary_missing: b(r.get(18)?),
                         tags: super::tags::split(r.get(17)?),
                     },
                     b(r.get(16)?),
@@ -669,5 +676,69 @@ impl Db {
             let rows = st.query_map([meeting_id], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? != 0)))?;
             rows.collect()
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Db;
+    use crate::model::{JobKind, Meeting, MeetingFilter};
+    use serde_json::json;
+
+    fn add(db: &Db, id: &str, status: &str, confidential: bool) {
+        db.insert_meeting(&Meeting {
+            id: id.into(),
+            title: Some("Point Nova".into()),
+            title_source: None,
+            started_at: "2026-11-24T10:00:00+01:00".into(),
+            ended_at: None,
+            status: status.into(),
+            confidential,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: None,
+            project_id: None,
+        })
+        .unwrap();
+    }
+
+    /// `summary_missing` (#1292): an ended meeting with no summary, none on its way and none that
+    /// failed. Absent from the JSON when false.
+    #[test]
+    fn summary_missing_only_when_a_summary_can_still_be_asked_for() {
+        let db = Db::open_in_memory().unwrap();
+        for id in ["none", "written", "queued", "diarizing", "cancelled", "trashed"] {
+            add(&db, id, "done", false);
+        }
+        // A confidential meeting whose summary by the local AI failed is `done`, not `error`.
+        add(&db, "failed", "done", true);
+        for (id, status) in [("error", "error"), ("planned", "planned"), ("live", "live"), ("ended", "ended")] {
+            add(&db, id, status, false);
+        }
+        db.save_report("written", "# Point Nova", None, None, false).unwrap();
+        db.enqueue_job(JobKind::Report, Some("queued"), &json!({})).unwrap();
+        db.enqueue_job(JobKind::Diarize, Some("diarizing"), &json!({})).unwrap();
+        for (id, status) in [("failed", "error"), ("cancelled", "cancelled")] {
+            let job = db.enqueue_job(JobKind::Report, Some(id), &json!({})).unwrap();
+            db.with(|c| c.execute("UPDATE jobs SET status=?1 WHERE id=?2", rusqlite::params![status, job])).unwrap();
+        }
+        // Nothing runs here: no job in flight to stop.
+        let _ = db.trash_meetings(&["trashed".to_string()]).unwrap();
+
+        let list = db.list_meetings(&MeetingFilter::default()).unwrap();
+        let mut missing: Vec<&str> = list.iter().filter(|m| m.summary_missing).map(|m| m.meeting.id.as_str()).collect();
+        missing.sort_unstable();
+        assert_eq!(missing, ["cancelled", "none"]);
+        assert!(!list.iter().any(|m| m.meeting.id == "trashed"));
+        for m in &list {
+            let json = serde_json::to_value(m).unwrap();
+            assert_eq!(
+                json.get("summary_missing"),
+                m.summary_missing.then_some(serde_json::Value::Bool(true)).as_ref(),
+                "{}",
+                m.meeting.id
+            );
+        }
     }
 }

@@ -586,7 +586,7 @@ impl Session {
 
     /// After the end: diarization, then the summary when it is written automatically (never for a
     /// confidential meeting without the local AI). `by_user`: see [`Session::stop_by_user`].
-    fn after_end(&self, m: &Meeting, by_user: bool) -> Result<()> {
+    pub(super) fn after_end(&self, m: &Meeting, by_user: bool) -> Result<()> {
         // The one meeting that may be resumed, until another starts.
         self.inner.db.set_runtime(crate::core::RESUMABLE, &m.id)?;
         let fresh = self.inner.db.get_meeting(&m.id)?.unwrap_or_else(|| m.clone());
@@ -616,7 +616,13 @@ impl Session {
             // A diarization still to come queues the summary once it is over.
             let diarizing = self.inner.db.has_job(JobKind::Diarize, &m.id, &["pending", "running"])?;
             if !diarizing && self.sidecar.is_some() && (readable(diarize_file(&fresh)) || (retranscribed && readable(other))) {
-                self.inner.db.enqueue_job(JobKind::Diarize, Some(&m.id), &serde_json::json!({}))?;
+                // The window offers this summary on request: what it chooses is for the next
+                // meetings, even when this one's speakers are still being told apart (#1292).
+                let payload = match prompt && !report.auto_summary {
+                    true => serde_json::json!({ crate::jobs::ON_REQUEST: true }),
+                    false => serde_json::json!({}),
+                };
+                self.inner.db.enqueue_job(JobKind::Diarize, Some(&m.id), &payload)?;
             } else if !diarizing && report.auto_summary {
                 let start = crate::report::scheduled_start(&self.inner, &fresh)?;
                 self.inner.db.enqueue_report_once(&m.id, start.as_deref())?;

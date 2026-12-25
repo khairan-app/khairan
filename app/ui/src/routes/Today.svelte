@@ -1,7 +1,7 @@
 <script lang="ts">
   // The home screen (« Aujourd’hui »): a capture field that fills the note of the day or writes a new
   // note (#1178), the note of the day's last lines, the day's meetings and notes in time order
-  // with a « now » line, and a rail with the open actions and the recent notes. Nothing starts on
+  // with a « now » line, the recent meetings left without a summary (#1292), and a rail with the open actions and the recent notes. Nothing starts on
   // its own, and it never asks for the calendar permission by itself (on the first day, the start
   // card offers it: #1317).
   import { onMount, tick, untrack } from 'svelte';
@@ -22,6 +22,7 @@
   import { composing } from '../lib/composition';
   import DueDate from '../lib/components/DueDate.svelte';
   import FirstDay from '../lib/components/FirstDay.svelte';
+  import SummaryMissing from '../lib/components/SummaryMissing.svelte';
   import { firstDayHidden, hideFirstDay } from '../lib/firstDay';
   import Icon from '../lib/components/Icon.svelte';
   import OldAppNotice from '../lib/components/OldAppNotice.svelte';
@@ -116,9 +117,10 @@
   async function loadMeetings() {
     const my = ++meetingsSeq;
     now = new Date();
-    const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    // The day shows today's (one started yesterday may cross midnight); « Sans compte rendu » the week's.
+    const week = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7);
     const [m, up, actions, any] = await Promise.allSettled([
-      api.listMeetings({ from: isoDate(yesterday), planned: false }),
+      api.listMeetings({ from: isoDate(week), planned: false }),
       api.upcoming(1),
       api.listActions({ status: 'open' }),
       startHidden ? Promise.resolve([]) : api.listMeetings({ limit: 1 }),
@@ -477,6 +479,7 @@
             <li class="nowline"><span role="separator" aria-label={nowLabel}>{nowLabel}</span></li>
           {/if}
         </ol>
+        <SummaryMissing {meetings} onhidden={() => captureEl?.focus()} />
       </section>
 
       {#if layout && (openActions.length || recentShown.length)}

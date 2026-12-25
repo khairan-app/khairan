@@ -21,6 +21,10 @@
   const MANUAL = -1;
   const choice = $derived(settings.report.auto_summary ? settings.report.context_delay_s : MANUAL);
   function choose(v: number) {
+    // Chosen here: the window after a stop does not ask (#1292).
+    settings.report.summary_choice_made = true;
+    // Back to being asked: the window too, which « Toujours » turned off. Else nothing would ask.
+    if (v === MANUAL && settings.report.auto_summary) settings.report.ask_context_on_stop = true;
     settings.report.auto_summary = v !== MANUAL;
     if (v !== MANUAL) settings.report.context_delay_s = v;
   }
@@ -28,7 +32,7 @@
     const opts = DELAY_PRESETS.map(([v, l]): [number, string] => [v, t(l)]);
     const cur = settings.report.context_delay_s;
     if (!opts.some(([v]) => v === cur)) opts.push([cur, secondsDuration(cur)]);
-    return [[MANUAL, t('Ne pas rédiger automatiquement')] as [number, string], ...opts.sort((a, b) => a[0] - b[0])];
+    return [[MANUAL, t('Me demander à chaque fois')] as [number, string], ...opts.sort((a, b) => a[0] - b[0])];
   });
   onMount(async () => {
     try {
@@ -94,7 +98,7 @@
     {/if}
 </SettingsRow>
 
-<SettingsRow label={t('Délai avant la rédaction')} hint={t('Sans rédaction automatique, vous rédigez le compte rendu quand vous voulez. Avec un délai, il se rédige seul après ce temps laissé pour ajouter contexte et documents.')} for="rep-delay">
+<SettingsRow label={t('Délai avant la rédaction')} hint={t('« Me demander à chaque fois » : vous rédigez le compte rendu quand vous voulez. Avec un délai, il est toujours rédigé, après ce temps laissé pour ajouter contexte et documents.')} for="rep-delay">
     <select id="rep-delay" aria-describedby="rep-delay-desc" class="input w" bind:value={() => choice, choose}>
       {#each delayOptions as [v, l] (v)}<option value={v}>{l}</option>{/each}
     </select>

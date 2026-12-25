@@ -1334,6 +1334,8 @@ test('contexte, documents et format perso pendant la réunion ; arrêt en un cli
   await expect(ended).toBeVisible();
   await expect(nav(page).getByRole('button', { name: 'Démarrer l’écoute' })).toBeVisible();
   await expect(ended).toHaveAccessibleDescription(/^L’écoute est arrêtée\. Rien n’est obligatoire/);
+  // Folded behind one line, which says that the meeting already has some (#1292).
+  await ended.getByText('Contexte, documents et format : déjà renseignés').click();
   await expect(ended.getByLabel('Contexte')).toHaveValue('Point Nova : surveiller la TVA belge.');
   await expect(ended.getByText('regles-tva.md')).toBeVisible();
   // What the window changes shows on the meeting page behind it once it closes.
@@ -1345,13 +1347,26 @@ test('contexte, documents et format perso pendant la réunion ; arrêt en un cli
 test('window after a stop: Enter writes nothing, and it can be turned off', async ({ page }) => {
   await open(page, '/live');
   await nav(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  // A meeting without any sentence would not be listed on the home screen, at the end of this test.
+  await expect(main(page).getByText('On attaque le ticket APP-1260')).toBeVisible({ timeout: 8000 });
   // The sidebar button, from another screen, opens it too (#478).
   await nav(page).getByRole('link', { name: 'Réunions', exact: true }).click();
   await nav(page).getByRole('button', { name: 'Arrêter l’écoute' }).click();
   const dlg = stopWindow(page);
   await expect(dlg.getByRole('button', { name: 'Plus tard' })).toBeFocused();
   await expect(dlg.getByRole('button', { name: 'Continuer l’écoute' })).toHaveCount(0);
+  // The first stop asks about the next meetings, with nothing chosen (#1292).
+  await expect(dlg.getByRole('radio', { checked: false })).toHaveCount(2);
+  await expect(dlg.getByLabel('Ne plus proposer')).toHaveCount(0);
+  await dlg.getByLabel('Me demander à chaque fois').check();
+  await dlg.getByRole('button', { name: 'Plus tard' }).click();
+  await expect(dlg).toBeHidden();
+  await nav(page).getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  await nav(page).getByRole('button', { name: 'Arrêter l’écoute' }).click();
+  // Answered: not asked again.
   await dlg.getByLabel('Ne plus proposer').check();
+  await expect(dlg.getByText('aucun compte rendu ne sera rédigé tout seul')).toBeVisible();
+  await expect(dlg.getByRole('radio')).toHaveCount(0);
   await dlg.getByRole('button', { name: 'Plus tard' }).focus();
   await page.keyboard.press('Enter');
   await expect(dlg).toBeHidden();
@@ -1361,6 +1376,15 @@ test('window after a stop: Enter writes nothing, and it can be turned off', asyn
   await nav(page).getByRole('button', { name: 'Arrêter l’écoute' }).click();
   await expect(nav(page).getByRole('button', { name: 'Démarrer l’écoute' })).toBeVisible({ timeout: 8000 });
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Left without a summary: found again on the home screen (#1292), and hidden there on request.
+  await nav(page).getByRole('link', { name: 'Aujourd’hui', exact: true }).click();
+  const left = main(page).getByRole('region', { name: 'Sans compte rendu' });
+  await expect(left.getByRole('link', { name: /Refinement CYGNE/ }).first()).toBeVisible();
+  await left.getByRole('link', { name: /Refinement CYGNE/ }).first().click();
+  await expect(main(page).getByRole('button', { name: 'Générer le compte rendu', exact: true })).toBeVisible();
+  await nav(page).getByRole('link', { name: 'Aujourd’hui', exact: true }).click();
+  await left.getByRole('button', { name: 'Masquer' }).click();
+  await expect(left).toHaveCount(0);
 });
 
 test('a meeting stopped by mistake is resumed, from the window or from its page', async ({ page }) => {

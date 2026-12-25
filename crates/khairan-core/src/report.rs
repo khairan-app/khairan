@@ -952,7 +952,11 @@ pub(crate) fn report_at(inner: &Inner, m: &Meeting) -> Result<Option<String>> {
     // Retranscription and diarization still running: an automatic summary follows, at the
     // earliest at this time.
     if inner.settings().report.auto_summary
-        && inner.db.has_job(JobKind::Diarize, &m.id, &["pending", "running"])?
+        && inner
+            .db
+            .pending_jobs()?
+            .iter()
+            .any(|j| j.kind == JobKind::Diarize && j.meeting_id.as_deref() == Some(m.id.as_str()) && !crate::jobs::left_on_request(j))
         && !inner.db.summary_asked(&m.id)?
     {
         return scheduled_start(inner, m);

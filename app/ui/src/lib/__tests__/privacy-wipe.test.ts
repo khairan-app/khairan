@@ -2,10 +2,12 @@ import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { defaultSettings } from '../mock-data';
 import { markOpened, opened } from '../opened.svelte';
+import { hiddenSummaries, hideSummaries } from '../summaryMissing';
 import PrivacySection from '../../routes/settings/PrivacySection.svelte';
 
 // Settings → Privacy → "Tout supprimer" also forgets the meetings remembered for the palette
-// (#427): their ids hold the date and the title of meetings that are gone.
+// (#427), and those hidden from the home screen (#1292): their ids hold the date and the title of
+// meetings that are gone.
 
 const mocks = vi.hoisted(() => ({ deleteAllData: vi.fn(async () => null) }));
 vi.mock('../api', () => ({
@@ -27,6 +29,7 @@ afterEach(() => {
 describe('Delete all data', () => {
   it('forgets the meetings remembered for the palette', async () => {
     markOpened('2026-11-27-1630-entretien-annuel');
+    hideSummaries(['2026-11-27-1630-entretien-annuel']);
     expect(localStorage.getItem('steno.palette.recent')).toContain('entretien-annuel');
 
     component = mount(PrivacySection, { target: document.body, props: { settings: defaultSettings() } });
@@ -37,5 +40,7 @@ describe('Delete all data', () => {
     await vi.waitFor(() => expect(mocks.deleteAllData).toHaveBeenCalled());
     await vi.waitFor(() => expect(opened.ids).toEqual([]));
     expect(localStorage.getItem('steno.palette.recent')).toBeNull();
+    expect([...hiddenSummaries()]).toEqual([]);
+    expect(localStorage.getItem('steno.home.summaryMissing.hidden')).toBeNull();
   });
 });

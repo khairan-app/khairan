@@ -11,16 +11,25 @@ seul document, avec la transcription dans un panneau latéral.
 - **Écoute manuelle** : rien n'est enregistré sans votre action. Quand un appel commence dans une
   app de visio, Khairan le propose ; vous démarrez depuis la barre de menu, ⌃⌥S (Ctrl+Alt+S sous
   Linux) ou la fenêtre. Arrêt en un clic, au raccourci ou à la voix (« *OK Khairan, arrête l'écoute*
-  ») : l'écoute s'arrête aussitôt. Khairan propose ensuite d'ajouter contexte et documents, et de
-  rédiger le compte rendu maintenant ou plus tard ; sa fenêtre passe au premier plan quand l'arrêt
-  vient d'ailleurs (barre de menu, îlot, raccourci, voix). Elle peut être désactivée, et une réunion
-  confidentielle ne l'affiche pas. Arrêt par erreur ? « Reprendre l'écoute », dans cette fenêtre ou
-  sur la page de la réunion, continue la même réunion, pendant 15 minutes après l'arrêt et tant
-  qu'aucune autre n'a commencé. Quand l'appel d'où part une réunion se termine, Khairan le signale
-  une fois, si l'appel ne revient pas dans les 30 secondes : une notification et l'écran En direct
-  (et l'îlot) disent que l'appel est terminé et que l'écoute continue, avec un bouton « Arrêter
-  l'écoute ». Rien ne s'arrête tout seul. Pendant une pause, le message est masqué. Réglages → Audio
-  & transcription désactive ce signalement.
+  ») : l'écoute s'arrête aussitôt. Arrêt par erreur ? « Reprendre l'écoute », dans la fenêtre qui
+  s'ouvre alors ou sur la page de la réunion, continue la même réunion, pendant 15 minutes après
+  l'arrêt et tant qu'aucune autre n'a commencé. Quand l'appel d'où part une réunion se termine,
+  Khairan le signale une fois, si l'appel ne revient pas dans les 30 secondes : une notification et
+  l'écran En direct (et l'îlot) disent que l'appel est terminé et que l'écoute continue, avec un
+  bouton « Arrêter l'écoute ». Rien ne s'arrête tout seul. Pendant une pause, le message est masqué.
+  Réglages → Audio & transcription désactive ce signalement.
+- **Après un arrêt** : une fenêtre propose de rédiger le compte rendu maintenant ou plus tard ; elle
+  passe au premier plan quand l'arrêt vient d'ailleurs (barre de menu, îlot, raccourci, voix).
+  Contexte, documents et format sont facultatifs, repliés derrière une ligne. Une réunion
+  confidentielle n'affiche pas la fenêtre.
+  - Elle demande aussi comment faire pour les prochaines réunions : « Toujours rédiger le compte
+    rendu » (rédigé après le délai choisi dans Réglages → Comptes rendus, sans cette fenêtre) ou
+    « Me demander à chaque fois ». La question revient tant que vous n'avez pas répondu ou choisi
+    dans Réglages → Comptes rendus, et n'est pas posée quand aucun agent ne peut rédiger.
+  - « Ne plus proposer » désactive la fenêtre ; aucun compte rendu n'est alors rédigé tout seul,
+    sauf si vous le choisissez.
+  - Les réunions des sept derniers jours restées sans compte rendu sont listées sur l'accueil, trois
+    au plus ; « Masquer » retire celles affichées.
 - **Transcription en direct** sur votre ordinateur, avec votre voix (« Moi », micro) séparée de
   celle des autres (son de l'app de l'appel). Pause, micro coupé dans Khairan, suppression d'une
   phrase, filtre des phrases inventées sur du bruit. Votre vocabulaire (noms de services, d'équipe,

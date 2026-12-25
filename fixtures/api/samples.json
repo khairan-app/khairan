@@ -1222,6 +1222,7 @@
         "auto_summary": false,
         "context_delay_s": 60,
         "default_template": "standard",
+        "summary_choice_made": false,
         "templates": []
       },
       "updates": {
@@ -2127,6 +2128,7 @@
       "snippet": "vendredi",
       "started_at": "2026-03-02T09:00:00+01:00",
       "status": "done",
+      "summary_missing": true,
       "tags": [
         "à relire",
         "recrutement"
@@ -3857,6 +3859,7 @@
       "auto_summary": false,
       "context_delay_s": 60,
       "default_template": "standard",
+      "summary_choice_made": false,
       "templates": []
     }
   ],
@@ -4295,6 +4298,7 @@
         "auto_summary": false,
         "context_delay_s": 60,
         "default_template": "standard",
+        "summary_choice_made": false,
         "templates": []
       },
       "updates": {
@@ -4469,6 +4473,7 @@
         "auto_summary": false,
         "context_delay_s": 60,
         "default_template": "standard",
+        "summary_choice_made": false,
         "templates": []
       },
       "updates": {

@@ -72,7 +72,8 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
 
   // The meeting ends at once; the window then offers to write the summary (nothing automatic).
   const ended = page.getByRole('dialog', { name: 'Réunion terminée' });
-  await expect(ended.getByLabel('Contexte')).toHaveValue('Daily CYGNE : suivre le verrou de créneau.', { timeout: 30_000 });
+  await ended.getByText('Contexte, documents et format : déjà renseignés').click({ timeout: 30_000 });
+  await expect(ended.getByLabel('Contexte')).toHaveValue('Daily CYGNE : suivre le verrou de créneau.');
   await ended.getByRole('button', { name: 'Rédiger maintenant' }).click();
   await expect(ended).toBeHidden();
   const detail = page.getByRole('region', { name: 'Détail de la réunion' });

@@ -11,15 +11,23 @@ the transcript in a side panel.
 - **Manual listening**: nothing is recorded without your action. When a call starts in a
   video-conferencing app, Khairan offers to listen; you start from the menu bar, ⌃⌥S (Ctrl+Alt+S on
   Linux) or the window. Stop with one click, the shortcut, or your voice ("*Hey Khairan, stop
-  listening*"): listening ends at once. Khairan then offers to add context and documents, and to
-  write the summary now or later; its window comes to the front when you stopped from elsewhere
-  (menu bar, island, shortcut, voice). It can be turned off, and a confidential meeting does not
-  show it. Stopped by mistake? "Resume listening", in that window or on the meeting's page, goes on
-  with the same meeting, for 15 minutes after the stop and as long as no other one started. When the
-  call a meeting started from ends, Khairan says so once, if the call does not come back within 30
-  seconds: a notification and the Live screen (and the island) say that the call has ended and that
-  listening goes on, with a "Stop listening" button. Nothing stops by itself. While listening is
-  paused, the message is hidden. Settings → Audio & transcription turns this notice off.
+  listening*"): listening ends at once. Stopped by mistake? "Resume listening", in the window that
+  opens then or on the meeting's page, goes on with the same meeting, for 15 minutes after the stop
+  and as long as no other one started. When the call a meeting started from ends, Khairan says so
+  once, if the call does not come back within 30 seconds: a notification and the Live screen (and
+  the island) say that the call has ended and that listening goes on, with a "Stop listening"
+  button. Nothing stops by itself. While listening is paused, the message is hidden. Settings →
+  Audio & transcription turns this notice off.
+- **After a stop**: a window offers to write the summary now or later; it comes to the front when
+  you stopped from elsewhere (menu bar, island, shortcut, voice). Context, documents and format are
+  optional, folded behind one line. A confidential meeting does not show the window.
+  - It also asks how the next meetings go: "Always write the summary" (written after the delay set
+    in Settings → Summaries, without this window) or "Ask me every time". It asks until you answer,
+    or until you choose in Settings → Summaries, and not when no agent can write.
+  - "Don't ask again" turns the window off; no summary is then written on its own unless you choose
+    so.
+  - The last seven days' meetings left without a summary are listed on the home screen, three at
+    most; "Hide" removes the ones shown.
 - **Live transcription** on your computer, with your voice ("Me", microphone) kept apart from the
   others' (audio of the call app). Pause, mute the mic in Khairan, delete a sentence, filter out
   sentences hallucinated from noise. Your vocabulary fixes the spelling of service, team and product
