@@ -1161,6 +1161,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(target_vendor = "apple", ignore = "no /proc there: an iPhone's app is one process, what it finds is always stale")]
     fn stale_partial_folders_of_ended_processes_are_removed() {
         let dir = tempfile::tempdir().unwrap();
         // A process id above the kernel's limit (pid_max ≤ 2^22) is never running.
