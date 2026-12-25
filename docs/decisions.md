@@ -1228,7 +1228,7 @@ subscription, and can keep the local AI busy for a long time.
 ## D-027 — The voice of a person may be remembered on this computer, to propose their name later
 
 - **Date**: 2026-12-25
-- **Status**: proposed (#1029)
+- **Status**: accepted (#1029)
 
 ### Context
 
@@ -1280,4 +1280,4 @@ meeting are enough, on macOS and on Linux. With about a minute of speech and a c
 
 ### Related
 
-#1029, part of #1024; #1441 (a resumed meeting keeps its names).
+#1029, part of #1024; #1441 (a resumed meeting keeps its names). Decided by the maintainer.
