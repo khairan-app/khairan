@@ -132,7 +132,9 @@ for (const platform of ['macos', 'linux', 'windows'] as const) {
           const row = squash(el.closest('.field')?.querySelector('.field-label > :first-child')?.textContent);
           const headings = [...root.querySelectorAll('h2, h3')].filter((h) => h === el || el.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_PRECEDING);
           // A folded setting follows the last heading without belonging to it.
-          const title = row || (e.advanced ? '' : squash(headings.at(-1)?.textContent));
+          // A whole block that bears its own title sits under no other.
+          const own = squash(root.querySelector(`#${el.getAttribute('aria-labelledby') || 'none'}`)?.textContent);
+          const title = own || row || (e.advanced ? '' : squash(headings.at(-1)?.textContent));
           return title === settingName(e) ? '' : title;
         };
         const unplaced = entries.filter((e) => titleAbove(e) && squash(e.under && t(e.under)) !== titleAbove(e)).map((e) => `${e.id}: ${titleAbove(e)}`);
