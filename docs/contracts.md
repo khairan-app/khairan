@@ -482,6 +482,7 @@ Migrations after `001_init.sql` (the schema above):
 | `060_device_sync_space.sql` | What the database remembers of the online space of that sync ([§10](#the-online-space)); empty until the user picks one. `sync_space_own`: the files this device has there, by their number (`written`), noted before each is there, with the start of the name of their numbering (`epoch`), `lost` (1: there, and unknown to this database: it is an older copy of the one that wrote it, and reads it) and `seen` (when it was last there, in seconds since 1970; `NULL`: it may never have been); forgotten a month after it went. `sync_space_read`: how far the files of each other device were read (`epoch`, `next`), and `after`, the number of the file the device that let this one in must have there before it is read. `sync_space_unnamed`: the contents of attachments nothing names any more, and since when. |
 | `061_device_sync_meetings.sql` | The [meetings](#meetings) in that sync. `sync_dirty.follows TEXT`: of a meeting, the stamp of the change made on another device that all that was written to it only follows from (the lock of its project, for one); `NULL`: the user of this device wrote to it. `sync_dirty.fell_out INTEGER NOT NULL DEFAULT 0`: of a folder, a note or a meeting, `1` when it is where it is because the folder or the project it was in was deleted, the user having moved it nowhere since. `sync_objects.own TEXT`: what this device read, for itself alone, of an object the others are not to hear of (it always was confidential, or in the trash), as `state`, which says nothing then; `NULL`: nothing. `sync_state.taken_back INTEGER NOT NULL DEFAULT 0`: how far the numbering of this device went when something was last taken out of an object that is still there (a sentence deleted, for one): what it wrote in the online space before says too much. The state of a meeting (`sync_objects.state`) also holds the sentences it exchanged (each number with 8 digits of a SHA-256) and what arrived while it was not finished here; `sync_items` also names the lines of its notepad and its documents. |
 | `062_device_sync_asks.sql` | [Summaries asked of a computer](#summaries-asked-of-a-computer) by that sync, both empty lists until one is asked for. `sync_devices.asks TEXT` (JSON): those the device asks for. `sync_devices.answers TEXT` (JSON): what became, on that device, of those the others ask it for. |
+| `063_device_sync_level.sql` | The versions of the devices of that sync ([between versions](#between-versions)): `sync_devices.level INTEGER`, the level each says its version has; `NULL`: not said yet. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
@@ -1548,10 +1549,11 @@ type DeviceSyncAddress = { kind: "wifi" | "tailscale"; value: string };
 // A device linked to this computer. `state`: `never`, no exchange since it was linked; `unreachable`, by no way for now.
 // `via`: the way the two are in step by, else that of their last exchange. `last_at`: the last complete one (RFC 3339); by
 // the space, when the other device wrote what was read last. `error`: what keeps it from being synced, in the interface's
-// language.
+// language. `version`: the one of that device next to this one's: `older` or `newer` when one of the two leaves aside what the
+// other added (§10, Between versions); `same` too for a device that has not said it yet.
 type DeviceSyncDevice = { id: string; name: string; type: "computer" | "phone";
   state: "up_to_date" | "syncing" | "unreachable" | "never"; via: "wifi" | "tailscale" | "space" | null;
-  last_at: string | null; error: string | null };
+  last_at: string | null; error: string | null; version: "same" | "older" | "newer" };
 // `folder`: a folder that is not one of a known service.
 type DeviceSyncService = "icloud" | "google_drive" | "onedrive" | "dropbox" | "nextcloud" | "folder";
 // What became of the code made last on this computer: it can be used until its time is over (`shown`), it linked `device`
@@ -3411,6 +3413,9 @@ hands: only what this version knows is read, of the type and the size the user c
 **A value that does not fit is left out alone**, and the rest of its object is kept. khairan.log says
 which kind of object and which path (`title`, `files`), never the value nor the object's name.
 
+- What each path may hold is written once, as data: the tables of `inbound/device_sync.rs` and
+  `inbound/device_sync/meetings.rs`, made of the shapes of `shape.rs`. The limits below are theirs. They are also a promise
+  to the other versions: a limit only ever goes up ([Between versions](#between-versions)).
 - An object is named by a lowercase UUID with its dashes; a device by the first 8 hexadecimal digits of
   the SHA-256 of its public key, which must be those of the `key` it gives. Any other name: the whole
   object is left out.
@@ -3424,7 +3429,7 @@ which kind of object and which path (`title`, `files`), never the value nor the 
   `kind` (60).
 - Texts: a note's body, 1.5 MiB (a body of 1 MiB whose links became longer); a project's context,
   100,000 characters; its status, 200,000; the text of a document, 100,000.
-- Numbers: `keep_days` 0 to 36,500; `port` 1 to 65,535; `size` 20 MB, the limit of an attachment.
+- Numbers: `keep_days` 0 to 36,500; `port` 1 to 65,535; `level` 1 to 1,000,000; `size` 20 MB, the limit of an attachment.
 - `tags/<key>`: a tag as `inbound::tags` cleans it, 40 characters at most, under its own key.
 - `files/<uid>`: a name `inbound::file_name` accepts as it is (never a path), a media type, a SHA-256 of 64
   hexadecimal digits, at most 1,000 paths by which the note shows it (2,000 characters each). A name of
@@ -3985,7 +3990,7 @@ Kinds are written here in this order, since an object may name those before it.
 
 | Kind | Paths (in bold, without which the object is not written) |
 |---|---|
-| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `mirrors` (uids of the projects and the folders it keeps in a folder of Markdown files), `asks` and `answers` ([summaries asked of a computer](#summaries-asked-of-a-computer)) |
+| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `level` (what its version exchanges and does for the others: [between versions](#between-versions)), `mirrors` (uids of the projects and the folders it keeps in a folder of Markdown files), `asks` and `answers` ([summaries asked of a computer](#summaries-asked-of-a-computer)) |
 | `project` | **`name`**, `context`, `template`, `language`, `archived`, `created`, `keep_days`, `status` (`{markdown, updated}`), `secret`, `docs/<uid>` (`{name, kind, size, text, truncated, added}`) |
 | `folder` | **`name`**, `place` (`{"in": folder}` or `{"project": project}`), `position`, `created` |
 | `note` | `title`, **`body`**, `place` (as a folder's), `created`, `updated`, `source`, `pinned`, `trashed`, `secret`, `tags/<key>`, `files/<uid>` (`{name, mime, size, sha256, added, as}`) |
@@ -4196,6 +4201,9 @@ meeting:
   confidential there either, and has no summary. It never tries again by itself. Otherwise the ask waits, or is answered
   `written` when the summary is there already. A computer that joins the group, or whose database is an
   [older copy](#an-older-copy-of-the-database), first reads what the others know.
+- **Only a computer whose version writes one is asked** ([between versions](#between-versions)). When none of them does, the
+  user reads which one to update; when the one asked turns out not to, the ask goes to another one that does, or is
+  forgotten.
 - The ask is forgotten when the summary has come (`Core::device_sync_take_reports`, which says so once), and when the
   meeting is made confidential, goes to the trash, or has nothing left to summarize (what was said became an aside or
   was deleted).
@@ -4393,13 +4401,39 @@ database and `sync/identity.json` name the same device and the same group, else 
 
 ### Between versions
 
-A kind, a path or a field of a message this version does not know is ignored, never sent back as removed. A
-message it does not know ends the exchange: a version that adds one says so in its `hello`, and sends it
-only to the devices whose own `hello` says they know it. A version that starts reading something it left
-aside raises `FORMAT_LEVEL` (`db/device_sync/mod.rs`), and reads the other devices again from the first
-object. A kind, a path or the shape of a value never changes its meaning: a new shape takes a new path. A
-deletion says nothing of the paths its author did not know: a version that adds one must also write in `d`
-the level of whoever deletes (none: 1), or what an older version deletes would come back.
+The user updates each device when they want, and a store may hold the app of a phone back: **every version from 2.0.0 on
+exchanges with every other one**, both ways. What one of the two does not know waits for its update; nothing is lost.
+
+- **What a version does not know is left aside**, never sent back as removed: a kind of object, a path, a field of a
+  message, a value that is not [what it may be](#objects-of-the-users-other-devices). The rest of the object is kept. So a
+  device passes on what its own version knows, and nothing else: something new reaches a device by those that know it.
+- **What a path means never changes, nor what it may hold**: not its type, nor its members, nor those that may be missing,
+  nor the words of a closed list. An older version leaves the whole value out for one thing in it that it does not know.
+  Something new takes a path of its own; a limit may go up, never down.
+- **A word that a version may not know** (a call app, a language, a format, an AI, what a reference is…: the ones that are
+  a text for `inbound`, not a closed list) comes as it is. A later version may add one: this one keeps it, shows it as it
+  came or leaves it out, and says it again as it came. `versions_tests/later.rs` has them all: it opens every command and
+  every export on such words, on a path and on a kind of object of a later version, and `later-versions.test.ts` every screen.
+- **The level** of a version (`FORMAT_LEVEL`, `db/device_sync/mod.rs`) goes up when it adds a path or raises a limit. A device
+  that is updated then reads the others again from the first object, for what it had left aside. Each one says its level
+  (`level` of its `device`), so that the others show whether it is to be updated (`DeviceSyncDevice.version`).
+- **What a device does for another one** names the level of the first version that does it (`asks::LEVEL`, for the
+  [summaries asked of a computer](#summaries-asked-of-a-computer)). It is asked only of a device of that level at least, or
+  of one that has not said its own yet. With none, the user reads which device to update.
+- **A deletion says nothing of the paths its author did not know**: a version that adds one must write in `d` the level of
+  whoever deletes (none: the one of 2.0.0), or what an older version deletes would come back. So must it in `o`.
+- **Messages.** One that a version does not know ends the exchange: a version that adds one says so in its `hello`, and
+  sends it only to the devices whose own `hello` says they know it. `format` goes up only for two versions that could
+  not understand each other at all. The user then reads which of the two devices to update, as with a code or a folder of
+  the online space that a later version wrote.
+
+`fixtures/device-sync.json` holds what this version exchanges: its level, what each value may be, and an example of
+everything a device says. `KHAIRAN_UPDATE_FIXTURES=1 cargo test -p khairan-core --lib versions_tests` writes it again after a
+deliberate change. The one of a released version is kept with its data folder (`fixtures/data-folders/<tag>/device-sync.json`)
+and never changes. `db/device_sync/versions_tests.rs` has this version read all that each of them says, compares what any two
+of them may say, and fails when `FORMAT_LEVEL` should have gone up. It also pins the names two devices give to the same thing
+before they have met. The messages, the link code and the digests are pinned by the tests of `direct/frame.rs`,
+`direct/code.rs` and `value.rs`.
 
 ### Known limits
 

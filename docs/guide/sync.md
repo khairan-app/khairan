@@ -114,6 +114,12 @@ settings of that service: it still has the key of the files there.
 
 "Stop syncing" takes this computer out of the group. The data stays here and on the others.
 
+## Different versions of Khairan
+
+Your devices do not need the same version: from 2.0.0 on, every version exchanges with every other
+one. When one knows something more, the other leaves it aside without erasing anything, and receives it
+once updated. Settings → Sync says so under the device concerned, and which of the two to update.
+
 ## Backups and copies
 
 After an older backup is put back, Khairan notices, catches up on what is missing with the other devices

@@ -1,234 +1,143 @@
 //! What another device of the user sends of a meeting. The limits are those of the shared files, or
 //! what this application accepts itself when that is more.
 
-use super::{MAX_WORD_CHARS, chars, instant, line, members, optional};
+use super::shape::Shape::{self, Bytes, Either, Flag, Instant, Line, Link, List, Number, OneOf, Print, Tag, Text, True, Uid};
+use super::{DOCUMENT, MAX_WORD_CHARS, Values};
 use crate::context::MAX_CONTEXT_CHARS;
-use crate::device_sync::state::{CHAPTERS, CONTEXT, SUMMARY, TRANSCRIPT};
-use crate::device_sync::transcript::{Print, Quoted};
-use crate::inbound::links::valid_uid;
-use crate::inbound::url::checked_url;
+use crate::db::{MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
+use crate::device_sync::state::{CHAPTERS, CONTEXT, IMPORT, PROJECT, SECRET, SUMMARY, TRANSCRIPT, TRASHED, WHEN};
+use crate::inbound::tags::MAX_TAG_CHARS;
 use crate::share::{
-    LINK_SCHEMES, MAX_CHAPTER_TITLE, MAX_CHAPTERS, MAX_ITEM_TEXT, MAX_NAME, MAX_NOTE, MAX_NOTE_TEXT, MAX_PEOPLE, MAX_REF_KEY,
-    MAX_REF_TITLE, MAX_REFS, MAX_SEGMENT_TEXT, MAX_SEGMENTS, MAX_SUMMARY_BYTES, MAX_TITLE, MAX_URL,
+    MAX_CHAPTER_TITLE, MAX_CHAPTERS, MAX_ITEM_TEXT, MAX_NAME, MAX_NOTE, MAX_NOTE_TEXT, MAX_PEOPLE, MAX_REF_KEY, MAX_REF_TITLE, MAX_REFS,
+    MAX_SEGMENT_TEXT, MAX_SEGMENTS, MAX_SUMMARY_BYTES, MAX_TITLE, MAX_URL,
 };
-use serde_json::{Map, Value};
 
 /// Characters of a line of the notepad: nothing limits what is typed there.
 pub(crate) const MAX_LINE_CHARS: usize = 50 * MAX_NOTE_TEXT;
-/// The end of the longest recording, in milliseconds (over thirty years).
-const MAX_OFFSET: i64 = 1_000_000_000_000;
-
-/// Whether `v` may be the value at `path` of a meeting.
-pub(super) fn fits(path: &str, v: &Value) -> bool {
-    match path {
-        "title" => members(v, &["text", "source"])
-            .is_some_and(|m| m.get("text").is_some_and(|v| line(v, MAX_TITLE)) && optional(m, "source", |v| line(v, MAX_WORD_CHARS))),
-        "when" => members(v, &["start", "end"]).is_some_and(|m| m.get("start").is_some_and(instant) && optional(m, "end", instant)),
-        "app" => line(v, MAX_NAME),
-        "project" => uid(v),
-        "people" => list(v, MAX_PEOPLE, person),
-        "template" => line(v, MAX_WORD_CHARS),
-        CONTEXT => chars(v, MAX_CONTEXT_CHARS),
-        "origin" => members(v, &["kind", "name", "id", "at"]).is_some_and(|m| {
-            m.get("kind").is_some_and(|v| line(v, MAX_WORD_CHARS))
-                && m.get("name").is_some_and(|v| line(v, MAX_TITLE))
-                && optional(m, "id", |v| line(v, MAX_TITLE))
-                && m.get("at").is_some_and(instant)
-        }),
-        "import" => members(v, &["from", "at", "exported"]).is_some_and(|m| {
-            optional(m, "from", |v| line(v, MAX_NAME)) && m.get("at").is_some_and(instant) && optional(m, "exported", instant)
-        }),
-        TRANSCRIPT => list(v, MAX_SEGMENTS, sentence),
-        SUMMARY => summary(v),
-        CHAPTERS => list(v, MAX_CHAPTERS, |v| {
-            members(v, &["seq", "of", "title"])
-                .is_some_and(|m| names_a_sentence(v) && m.get("title").is_some_and(|v| line(v, MAX_CHAPTER_TITLE)))
-        }),
-        _ => false,
-    }
-}
-
-/// Whether `v` may be the value at `<group>/<key>` of a meeting.
-pub(super) fn part_fits(group: &str, key: &str, v: &Value) -> bool {
-    if group == "speakers" {
-        return line(&Value::from(key), MAX_NAME) && line(v, MAX_NAME);
-    }
-    let (key, part) = key.split_once('/').map_or((key, None), |(key, part)| (key, Some(part)));
-    match (group, part) {
-        ("fixes", None) => Print::parse(key).is_some() && fix(v),
-        ("lines", None) => valid_uid(key) && notepad_line(v),
-        ("actions", None) => valid_uid(key) && action(v, &[]),
-        ("actions", Some("status")) => valid_uid(key) && line(v, MAX_WORD_CHARS),
-        ("actions", Some("check")) => valid_uid(key) && check(v),
-        ("actions" | "decisions", Some("from")) => valid_uid(key) && list(v, MAX_SEGMENTS, quoted),
-        ("removed", None) => valid_uid(key) && action(v, &["removed"]),
-        ("decisions", None) => valid_uid(key) && decision(v),
-        ("decisions", Some("replaced")) => valid_uid(key) && replaced(v),
-        ("extracts", None) => valid_uid(key) && extract(v),
-        _ => false,
-    }
-}
-
-fn list(v: &Value, max: usize, fits: impl Fn(&Value) -> bool) -> bool {
-    v.as_array().is_some_and(|all| all.len() <= max && all.iter().all(fits))
-}
-
-fn uid(v: &Value) -> bool {
-    v.as_str().is_some_and(valid_uid)
-}
 
 /// The number of a sentence.
-fn number(v: &Value) -> bool {
-    v.as_i64().is_some_and(|seq| (1..=i64::from(i32::MAX)).contains(&seq))
+const SEQ: Shape = Number(1, i32::MAX as i64);
+/// A place in the recording, in milliseconds (over thirty years).
+const OFFSET: Shape = Number(0, 1_000_000_000_000);
+const WORD: Shape = Line(MAX_WORD_CHARS);
+const NAME: Shape = Line(MAX_NAME);
+/// The sentences something was drawn from.
+const FROM: Shape = List(MAX_SEGMENTS, &QUOTED);
+const QUOTED: Shape = Shape::Object(&[("seq", SEQ), ("of", Print)]);
+
+/// An action, with the members `more`.
+macro_rules! action {
+    ($($more:expr),*) => {
+        Shape::Object(&[
+            ("text", Text(MAX_ITEM_TEXT)),
+            ("owner?", Text(MAX_NAME)),
+            ("due?", Text(MAX_NAME)),
+            ("source?", WORD),
+            ("restated?", Flag),
+            ("summary_text?", Text(MAX_ITEM_TEXT)),
+            ("summary_owner?", Text(MAX_NAME)),
+            ("owner_edited?", Flag),
+            ("due_edited?", Instant),
+            ("merged?", NAME),
+            $($more),*
+        ])
+    };
 }
 
-/// Whether `v`, which may say more, names a sentence.
-fn names_a_sentence(v: &Value) -> bool {
-    v.get("seq").is_some_and(number) && Quoted::from_value(v).is_some()
-}
+pub(super) const MEETING: Values = &[
+    ("title", Shape::Object(&[("text", Line(MAX_TITLE)), ("source?", WORD)])),
+    (WHEN, Shape::Object(&[("start", Instant), ("end?", Instant)])),
+    ("app", NAME),
+    (PROJECT, Uid),
+    ("people", List(MAX_PEOPLE, &Shape::Object(&[("name", NAME), ("email?", Line(MAX_URL)), ("source?", WORD)]))),
+    ("template", WORD),
+    (CONTEXT, Text(MAX_CONTEXT_CHARS)),
+    ("origin", Shape::Object(&[("kind", WORD), ("name", Line(MAX_TITLE)), ("id?", Line(MAX_TITLE)), ("at", Instant)])),
+    (IMPORT, Shape::Object(&[("from?", NAME), ("at", Instant), ("exported?", Instant)])),
+    (
+        TRANSCRIPT,
+        List(
+            MAX_SEGMENTS,
+            &Shape::Object(&[
+                ("seq", SEQ),
+                ("ts", Instant),
+                ("start?", OFFSET),
+                ("end?", OFFSET),
+                ("channel", WORD),
+                ("speaker", NAME),
+                ("text", Text(MAX_SEGMENT_TEXT)),
+            ]),
+        ),
+    ),
+    (
+        SUMMARY,
+        Shape::Object(&[
+            ("markdown", Bytes(MAX_SUMMARY_BYTES)),
+            ("generated?", Instant),
+            ("provider?", NAME),
+            ("model?", NAME),
+            ("correlated?", Flag),
+            ("notes?", Flag),
+            ("edited?", Flag),
+            ("refs?", List(MAX_REFS, &REFERENCE)),
+        ]),
+    ),
+    (CHAPTERS, List(MAX_CHAPTERS, &Shape::Object(&[("seq", SEQ), ("of", Print), ("title", Line(MAX_CHAPTER_TITLE))]))),
+    (TRASHED, Instant),
+    (SECRET, Flag),
+    ("tags/*", Tag(MAX_TAG_CHARS)),
+    ("speakers/*", NAME),
+    ("docs/*", DOCUMENT),
+    (
+        "lines/*",
+        Shape::Object(&[
+            ("ts?", Instant),
+            ("at?", OFFSET),
+            ("kind", OneOf(&["text", "mark"])),
+            ("source?", WORD),
+            ("text", Text(MAX_LINE_CHARS)),
+        ]),
+    ),
+    // A sentence corrected, or gone.
+    ("fixes/*", Either(&[("text", Text(MAX_SEGMENT_TEXT)), ("gone", True), ("cut", True)])),
+    ("actions/*", action!()),
+    ("actions/*/from", FROM),
+    ("actions/*/status", WORD),
+    (
+        "actions/*/check",
+        Shape::Object(&[("status", WORD), ("evidence?", Text(MAX_NOTE)), ("url?", Link), ("at?", Instant), ("notes?", Flag)]),
+    ),
+    ("removed/*", action!(("removed", Instant))),
+    (
+        "decisions/*",
+        Shape::Object(&[("text", Text(MAX_ITEM_TEXT)), ("created?", Instant), ("summary_text?", Text(MAX_ITEM_TEXT)), ("merged?", NAME)]),
+    ),
+    ("decisions/*/from", FROM),
+    // The meeting that replaced it, and by which one.
+    ("decisions/*/replaced", Shape::Object(&[("in", Uid), ("by?", Text(MAX_ITEM_TEXT)), ("at?", Instant)])),
+    (
+        "extracts/*",
+        Shape::Object(&[("title?", Line(MAX_EXTRACT_TITLE)), ("from?", List(MAX_EXTRACT_SENTENCES, &QUOTED)), ("created?", Instant)]),
+    ),
+];
 
-/// A sentence that is quoted, `{"seq", "of"}`.
-fn quoted(v: &Value) -> bool {
-    members(v, &["seq", "of"]).is_some() && names_a_sentence(v)
-}
-
-/// A place in the recording, in milliseconds.
-fn offset(v: &Value) -> bool {
-    v.as_i64().is_some_and(|ms| (0..=MAX_OFFSET).contains(&ms))
-}
-
-fn text(m: &Map<String, Value>, key: &str, max: usize) -> bool {
-    m.get(key).is_some_and(|v| chars(v, max))
-}
-
-fn person(v: &Value) -> bool {
-    members(v, &["name", "email", "source"]).is_some_and(|m| {
-        m.get("name").is_some_and(|v| line(v, MAX_NAME))
-            && optional(m, "email", |v| line(v, MAX_URL))
-            && optional(m, "source", |v| line(v, MAX_WORD_CHARS))
-    })
-}
-
-fn sentence(v: &Value) -> bool {
-    members(v, &["seq", "ts", "start", "end", "channel", "speaker", "text"]).is_some_and(|m| {
-        m.get("seq").is_some_and(number)
-            && m.get("ts").is_some_and(instant)
-            && optional(m, "start", offset)
-            && optional(m, "end", offset)
-            && m.get("channel").is_some_and(|v| line(v, MAX_WORD_CHARS))
-            && m.get("speaker").is_some_and(|v| line(v, MAX_NAME))
-            && text(m, "text", MAX_SEGMENT_TEXT)
-    })
-}
-
-/// A sentence corrected, `{"text"}`, or gone, `{"gone": true}` or `{"cut": true}`.
-fn fix(v: &Value) -> bool {
-    members(v, &["text", "gone", "cut"]).is_some_and(|m| {
-        m.len() == 1 && m.iter().all(|(key, v)| if key == "text" { chars(v, MAX_SEGMENT_TEXT) } else { v.as_bool() == Some(true) })
-    })
-}
-
-fn notepad_line(v: &Value) -> bool {
-    members(v, &["ts", "at", "kind", "source", "text"]).is_some_and(|m| {
-        optional(m, "ts", instant)
-            && optional(m, "at", offset)
-            && matches!(m.get("kind").and_then(Value::as_str), Some("text" | "mark"))
-            && optional(m, "source", |v| line(v, MAX_WORD_CHARS))
-            && text(m, "text", MAX_LINE_CHARS)
-    })
-}
-
-fn summary(v: &Value) -> bool {
-    let known = ["markdown", "generated", "provider", "model", "correlated", "notes", "edited", "refs"];
-    members(v, &known).is_some_and(|m| {
-        m.get("markdown").and_then(Value::as_str).is_some_and(|s| s.len() <= MAX_SUMMARY_BYTES)
-            && optional(m, "generated", instant)
-            && optional(m, "provider", |v| line(v, MAX_NAME))
-            && optional(m, "model", |v| line(v, MAX_NAME))
-            && optional(m, "correlated", Value::is_boolean)
-            && optional(m, "notes", Value::is_boolean)
-            && optional(m, "edited", Value::is_boolean)
-            && optional(m, "refs", |v| list(v, MAX_REFS, reference))
-    })
-}
-
-fn reference(v: &Value) -> bool {
-    members(v, &["kind", "ref", "title", "url", "verified", "note", "merged"]).is_some_and(|m| {
-        optional(m, "kind", |v| chars(v, MAX_REF_KEY))
-            && optional(m, "ref", |v| chars(v, MAX_REF_KEY))
-            && optional(m, "title", |v| chars(v, MAX_REF_TITLE))
-            && optional(m, "url", link)
-            && optional(m, "verified", Value::is_boolean)
-            && optional(m, "note", |v| chars(v, MAX_NOTE))
-            && optional(m, "merged", |v| line(v, MAX_NAME))
-    })
-}
-
-fn link(v: &Value) -> bool {
-    v.as_str().is_some_and(|s| checked_url(s, MAX_URL, LINK_SCHEMES).as_deref() == Some(s))
-}
-
-/// An action, with the members `more` and no other.
-fn action(v: &Value, more: &[&str]) -> bool {
-    let known = [
-        &["text", "owner", "due", "source", "restated", "summary_text", "summary_owner", "owner_edited", "due_edited", "merged"][..],
-        more,
-    ]
-    .concat();
-    members(v, &known).is_some_and(|m| {
-        text(m, "text", MAX_ITEM_TEXT)
-            && optional(m, "owner", |v| chars(v, MAX_NAME))
-            && optional(m, "due", |v| chars(v, MAX_NAME))
-            && optional(m, "source", |v| line(v, MAX_WORD_CHARS))
-            && optional(m, "restated", Value::is_boolean)
-            && optional(m, "summary_text", |v| chars(v, MAX_ITEM_TEXT))
-            && optional(m, "summary_owner", |v| chars(v, MAX_NAME))
-            && optional(m, "owner_edited", Value::is_boolean)
-            && optional(m, "due_edited", instant)
-            && optional(m, "merged", |v| line(v, MAX_NAME))
-            && more.iter().all(|key| m.get(*key).is_some_and(instant))
-    })
-}
-
-fn check(v: &Value) -> bool {
-    members(v, &["status", "evidence", "url", "at", "notes"]).is_some_and(|m| {
-        m.get("status").is_some_and(|v| line(v, MAX_WORD_CHARS))
-            && optional(m, "evidence", |v| chars(v, MAX_NOTE))
-            && optional(m, "url", link)
-            && optional(m, "at", instant)
-            && optional(m, "notes", Value::is_boolean)
-    })
-}
-
-fn decision(v: &Value) -> bool {
-    members(v, &["text", "created", "summary_text", "merged"]).is_some_and(|m| {
-        text(m, "text", MAX_ITEM_TEXT)
-            && optional(m, "created", instant)
-            && optional(m, "summary_text", |v| chars(v, MAX_ITEM_TEXT))
-            && optional(m, "merged", |v| line(v, MAX_NAME))
-    })
-}
-
-/// The meeting that replaced a decision, and by which one.
-fn replaced(v: &Value) -> bool {
-    members(v, &["in", "by", "at"])
-        .is_some_and(|m| m.get("in").is_some_and(uid) && optional(m, "by", |v| chars(v, MAX_ITEM_TEXT)) && optional(m, "at", instant))
-}
-
-fn extract(v: &Value) -> bool {
-    members(v, &["title", "from", "created"]).is_some_and(|m| {
-        optional(m, "title", |v| line(v, crate::db::MAX_EXTRACT_TITLE))
-            && optional(m, "from", |v| list(v, crate::db::MAX_EXTRACT_SENTENCES, quoted))
-            && optional(m, "created", instant)
-    })
-}
+/// Something elsewhere that a summary names.
+const REFERENCE: Shape = Shape::Object(&[
+    ("kind?", Text(MAX_REF_KEY)),
+    ("ref?", Text(MAX_REF_KEY)),
+    ("title?", Text(MAX_REF_TITLE)),
+    ("url?", Link),
+    ("verified?", Flag),
+    ("note?", Text(MAX_NOTE)),
+    ("merged?", NAME),
+]);
 
 #[cfg(test)]
 mod tests {
     use super::super::tests::{UID, fits_at, kept};
-    use super::*;
     use crate::device_sync::state::Kind;
-    use serde_json::json;
+    use crate::share::MAX_NAME;
+    use serde_json::{Value, json};
 
     const AT: &str = "2026-12-01T08:30:00Z";
     const SECOND: &str = "0b7f3c52-6d1e-4a90-8c35-2f9e41d7a6b8";
@@ -337,6 +246,8 @@ mod tests {
             ("fixes/0123ABCD", json!({"gone": true})),
             ("fixes/1", json!({"gone": true})),
             ("speakers/Eux-1", json!(["Camille"])),
+            ("speakers/deux\nlignes", json!("Camille")),
+            (&*format!("speakers/{}", "x".repeat(MAX_NAME + 1)), json!("Camille")),
             ("lines/3", json!({"kind": "text", "text": "x"})),
             (&*format!("lines/{UID}"), json!({"kind": "audio", "text": "x"})),
             (&*format!("lines/{UID}"), json!({"kind": "text", "text": "x", "private": true})),

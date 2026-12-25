@@ -3,23 +3,27 @@
 //! left out, with a warning that says where it was and nothing of what it said; the rest is kept.
 
 mod meetings;
+pub(crate) mod shape;
 
 pub(crate) use meetings::MAX_LINE_CHARS;
 
 use super::links::valid_uid;
-use super::text::is_single_line;
-use super::{file_name, tags};
+use super::tags;
 use crate::context::{MAX_FILE_CHARS, MAX_PROJECT_CHARS};
 use crate::core::{MAX_BODY_BYTES, MAX_FOLDER_NAME_CHARS, MAX_PROJECT_NAME_CHARS};
 use crate::device_sync::stamp::{DeviceId, is_centuries_away};
-use crate::device_sync::state::{BODY, CONTEXT, Kind, SECRET, TRASHED};
-use crate::device_sync::value::has_float;
+use crate::device_sync::state::{BODY, CONTEXT, Kind, PLACE, SECRET, STATUS, TRASHED, UPDATED};
+use crate::device_sync::transcript::Print;
 use crate::device_sync::wire::{Object, Page};
 use crate::settings::MAX_TEMPLATE_ID;
-use serde_json::{Map, Value};
+use crate::share::MAX_NAME;
+use serde_json::Value;
+use shape::Shape::{self, Bytes, Device, Either, FileName, Flag, Instant, Key, Line, List, MediaType, Number, OneOf, Tag, Text, Uid};
 
 /// Characters of a device's name.
 pub(crate) const MAX_DEVICE_NAME_CHARS: usize = 60;
+/// The level of a version, whatever comes after this one.
+const MAX_LEVEL: i64 = 1_000_000;
 /// Addresses of a device.
 const MAX_ADDRESSES: usize = 16;
 /// Objects a device keeps in folders of Markdown files.
@@ -63,7 +67,7 @@ pub(crate) fn objects(objects: &[Object]) -> Vec<Object> {
         // Nothing given here would ever come after it.
         o.d = o.d.take().filter(|d| !is_centuries_away(d.latest_clock()));
         o.f.retain(|path, field| {
-            let fits = o.k.knows(path) && !is_centuries_away(field.s.clock) && !has_float(&field.v) && fits(o.k, &o.u, path, &field.v);
+            let fits = !is_centuries_away(field.s.clock) && fits(o.k, &o.u, path, &field.v);
             if !fits {
                 tracing::warn!("sync: a value of a {} left out ({})", o.k.as_str(), path.split('/').next().unwrap_or_default());
             }
@@ -84,145 +88,127 @@ fn named(kind: Kind, uid: &str) -> bool {
     }
 }
 
-/// Whether `v` may be the value at `path` of the object named `uid`. No value always may.
+/// The values of the objects of one kind: the path of each, `*` standing for the name of one of several, and what it may be.
+pub(crate) type Values = &'static [(&'static str, Shape)];
+
+/// All that this version reads and says of an object. The other versions of Khairan do too: neither what is at a path nor
+/// what it may be changes, but the most there may be of it, that never goes down. Whatever else there is to say takes a path
+/// of its own, and `FORMAT_LEVEL` goes up (`docs/contracts.md` §10, Between versions; a test compares the versions).
+pub(crate) fn values(kind: Kind) -> Values {
+    match kind {
+        Kind::Device => DEVICE,
+        Kind::Project => PROJECT,
+        Kind::Folder => FOLDER,
+        Kind::Note => NOTE,
+        Kind::Meeting => meetings::MEETING,
+        Kind::Unknown => &[],
+    }
+}
+
+const DEVICE: Values = &[
+    ("name", Line(MAX_DEVICE_NAME_CHARS)),
+    ("type", OneOf(&["computer", "phone"])),
+    ("key", Key),
+    ("addresses", List(MAX_ADDRESSES, &Shape::Object(&[("kind", OneOf(&["wifi", "tailscale", "name"])), ("value", Line(255))]))),
+    ("port", Number(1, 65_535)),
+    ("added", Instant),
+    ("removed", Instant),
+    ("level", Number(1, MAX_LEVEL)),
+    ("mirrors", List(MAX_MIRRORS, &Uid)),
+    // Summaries asked of a computer: nothing but which meeting.
+    ("asks", List(MAX_ASKS, &Shape::Object(&[("id", Uid), ("report", Uid), ("to", Device), ("at", Instant)]))),
+    ("answers", List(MAX_ANSWERS, &Shape::Object(&[("ask", Uid), ("state", OneOf(&["writing", "written", "failed"]))]))),
+];
+
+const PROJECT: Values = &[
+    ("name", Line(CUT + MAX_PROJECT_NAME_CHARS)),
+    (CONTEXT, Text(MAX_PROJECT_CHARS)),
+    ("template", Line(MAX_TEMPLATE_ID)),
+    ("language", Line(MAX_WORD_CHARS)),
+    ("archived", Flag),
+    ("created", Instant),
+    ("keep_days", Number(0, 36_500)),
+    (STATUS, Shape::Object(&[("markdown", Text(MAX_STATUS_CHARS)), ("updated?", Instant)])),
+    (SECRET, Flag),
+    ("docs/*", DOCUMENT),
+];
+
+const FOLDER: Values =
+    &[("name", Line(MAX_FOLDER_NAME_CHARS)), (PLACE, IN), ("position", Number(i32::MIN as i64, i32::MAX as i64)), ("created", Instant)];
+
+const NOTE: Values = &[
+    ("title", Line(MAX_TITLE_CHARS)),
+    (BODY, Bytes(MAX_BODY_BYTES + MAX_BODY_BYTES / 2)),
+    (PLACE, IN),
+    ("created", Instant),
+    (UPDATED, Instant),
+    ("source", Line(MAX_WORD_CHARS)),
+    ("pinned", Instant),
+    (TRASHED, Instant),
+    (SECRET, Flag),
+    ("tags/*", Tag(tags::MAX_TAG_CHARS)),
+    (
+        "files/*",
+        Shape::Object(&[
+            ("name", FileName),
+            ("mime", MediaType),
+            ("size", SIZE),
+            ("sha256", Key),
+            ("added?", Instant),
+            ("as?", List(MAX_SHOWN_AS, &Line(MAX_PATH_CHARS))),
+        ]),
+    ),
+];
+
+/// What `text::single_line` adds to what it cuts: `…`.
+const CUT: usize = 1;
+/// The folder or the project a note or a folder is in.
+const IN: Shape = Either(&[("in", Uid), ("project", Uid)]);
+/// Of a document or an attachment.
+#[expect(clippy::cast_possible_wrap, reason = "a few megabytes")]
+const SIZE: Shape = Number(0, crate::memo_files::MAX_BYTES as i64);
+/// Of a project or a meeting.
+const DOCUMENT: Shape = Shape::Object(&[
+    ("name", Line(CUT + MAX_DOC_NAME_CHARS)),
+    ("kind", Line(MAX_WORD_CHARS)),
+    ("size?", SIZE),
+    ("text", Text(if MAX_FILE_CHARS > MAX_PROJECT_CHARS { MAX_FILE_CHARS } else { MAX_PROJECT_CHARS })),
+    ("truncated?", Flag),
+    ("added?", Instant),
+]);
+
+/// The path among those of [`values`] that `path` is, with what is there. `None`: of a later version.
+pub(crate) fn known(kind: Kind, path: &str) -> Option<&'static (&'static str, Shape)> {
+    values(kind).iter().find(|(known, _)| match name_in(known, path) {
+        // A tag and a speaker's label are texts: they may hold a `/`.
+        Some(name) => !name.is_empty() && (!name.contains('/') || matches!(*known, "tags/*" | "speakers/*")),
+        None => *known == path,
+    })
+}
+
+/// What `path` has in place of the `*` of `known`.
+fn name_in<'a>(known: &str, path: &'a str) -> Option<&'a str> {
+    let (group, part) = known.split_once('*')?;
+    path.strip_prefix(group)?.strip_suffix(part)
+}
+
+/// Whether `v` may be the value at `path` of the object named `uid`. No value always may, where there may be one.
 fn fits(kind: Kind, uid: &str, path: &str, v: &Value) -> bool {
-    if v.is_null() {
-        return true;
-    }
-    if let Some((group, key)) = path.split_once('/') {
-        return match (kind, group) {
-            (Kind::Project | Kind::Meeting, "docs") => valid_uid(key) && document(v),
-            (Kind::Note, "files") => valid_uid(key) && attachment(v),
-            (Kind::Note | Kind::Meeting, "tags") => v.as_str().is_some_and(|tag| {
-                tags::cleaned(tag).as_deref() == Some(tag) && tag.chars().count() <= tags::MAX_TAG_CHARS && tags::key(tag) == key
-            }),
-            (Kind::Meeting, _) => meetings::part_fits(group, key, v),
-            _ => false,
-        };
-    }
-    match (kind, path) {
-        (_, TRASHED) => instant(v),
-        (_, SECRET | "archived") => v.is_boolean(),
-        (Kind::Meeting, _) => meetings::fits(path, v),
-        (_, "created" | "updated" | "added" | "removed" | "pinned") => instant(v),
-        (Kind::Device, "name") => line(v, MAX_DEVICE_NAME_CHARS),
-        (Kind::Device, "type") => matches!(v.as_str(), Some("computer" | "phone")),
-        (Kind::Device, "key") => v.as_str().and_then(key_bytes).is_some_and(|key| DeviceId::of_key(&key).to_string() == uid),
-        (Kind::Device, "addresses") => v.as_array().is_some_and(|all| all.len() <= MAX_ADDRESSES && all.iter().all(address)),
-        (Kind::Device, "port") => v.as_u64().is_some_and(|port| (1..=65_535).contains(&port)),
-        (Kind::Device, "mirrors") => {
-            v.as_array().is_some_and(|all| all.len() <= MAX_MIRRORS && all.iter().all(|uid| uid.as_str().is_some_and(valid_uid)))
+    let Some((known, shape)) = known(kind, path) else { return false };
+    // What it is called is its own.
+    let named = || {
+        let text = v.as_str().unwrap_or_default();
+        match name_in(known, path) {
+            Some(name) => match *known {
+                "tags/*" => tags::key(text) == name,
+                "speakers/*" => Line(MAX_NAME).fits(&Value::from(name)),
+                "fixes/*" => Print::parse(name).is_some(),
+                _ => valid_uid(name),
+            },
+            None => (kind, path) != (Kind::Device, "key") || key_bytes(text).is_some_and(|key| DeviceId::of_key(&key).to_string() == uid),
         }
-        (Kind::Device, "asks") => v.as_array().is_some_and(|all| all.len() <= MAX_ASKS && all.iter().all(ask)),
-        (Kind::Device, "answers") => v.as_array().is_some_and(|all| all.len() <= MAX_ANSWERS && all.iter().all(answer)),
-        (Kind::Project, "name") => cut_line(v, MAX_PROJECT_NAME_CHARS),
-        (Kind::Project, CONTEXT) => chars(v, MAX_PROJECT_CHARS),
-        (Kind::Project, "template") => line(v, MAX_TEMPLATE_ID),
-        (Kind::Project, "language") | (Kind::Note, "source") => line(v, MAX_WORD_CHARS),
-        (Kind::Project, "keep_days") => v.as_i64().is_some_and(|days| (0..=36_500).contains(&days)),
-        (Kind::Project, "status") => members(v, &["markdown", "updated"])
-            .is_some_and(|m| m.get("markdown").is_some_and(|v| chars(v, MAX_STATUS_CHARS)) && optional(m, "updated", instant)),
-        (Kind::Folder, "name") => line(v, MAX_FOLDER_NAME_CHARS),
-        (Kind::Folder | Kind::Note, "place") => place(v),
-        (Kind::Folder, "position") => v.as_i64().is_some_and(|n| i32::try_from(n).is_ok()),
-        (Kind::Note, "title") => line(v, MAX_TITLE_CHARS),
-        (Kind::Note, BODY) => v.as_str().is_some_and(|s| s.len() <= MAX_BODY_BYTES + MAX_BODY_BYTES / 2),
-        _ => false,
-    }
-}
-
-/// A text of one line, not empty, of `max` characters at most.
-fn line(v: &Value, max: usize) -> bool {
-    v.as_str().is_some_and(|s| !s.trim().is_empty() && is_single_line(s) && s.chars().count() <= max)
-}
-
-/// [`line`], of what `text::single_line` cuts at `max`: its `…` comes after them.
-fn cut_line(v: &Value, max: usize) -> bool {
-    line(v, max + 1)
-}
-
-fn chars(v: &Value, max: usize) -> bool {
-    v.as_str().is_some_and(|s| s.len() <= max || s.chars().count() <= max)
-}
-
-/// An instant, in UTC and to the second.
-fn instant(v: &Value) -> bool {
-    v.as_str().is_some_and(|s| s.len() == 20 && s.ends_with('Z') && khairan_protocol::parse_rfc3339(s).is_some())
-}
-
-/// The members of an object that has no other than `known`.
-fn members<'a>(v: &'a Value, known: &[&str]) -> Option<&'a Map<String, Value>> {
-    v.as_object().filter(|m| m.keys().all(|key| known.contains(&key.as_str())))
-}
-
-/// Whether the member `key` fits, when it is there.
-fn optional(m: &Map<String, Value>, key: &str, fits: impl Fn(&Value) -> bool) -> bool {
-    m.get(key).is_none_or(fits)
-}
-
-/// `{"in": folder}` or `{"project": project}`.
-fn place(v: &Value) -> bool {
-    members(v, &["in", "project"]).is_some_and(|m| m.len() == 1 && m.values().all(|uid| uid.as_str().is_some_and(valid_uid)))
-}
-
-fn address(v: &Value) -> bool {
-    members(v, &["kind", "value"]).is_some_and(|m| {
-        matches!(m.get("kind").and_then(Value::as_str), Some("wifi" | "tailscale" | "name")) && m.get("value").is_some_and(|v| line(v, 255))
-    })
-}
-
-/// A summary asked of a computer.
-fn ask(v: &Value) -> bool {
-    let word = |m: &Map<String, Value>, key: &str, fits: fn(&str) -> bool| m.get(key).and_then(Value::as_str).is_some_and(fits);
-    members(v, &["id", "report", "to", "at"]).is_some_and(|m| {
-        word(m, "id", valid_uid)
-            && word(m, "report", valid_uid)
-            && word(m, "to", |id| named(Kind::Device, id))
-            && m.get("at").is_some_and(instant)
-    })
-}
-
-/// What became of one.
-fn answer(v: &Value) -> bool {
-    members(v, &["ask", "state"]).is_some_and(|m| {
-        m.get("ask").and_then(Value::as_str).is_some_and(valid_uid)
-            && matches!(m.get("state").and_then(Value::as_str), Some("writing" | "written" | "failed"))
-    })
-}
-
-fn size(v: &Value) -> bool {
-    v.as_u64().is_some_and(|n| n <= crate::memo_files::MAX_BYTES as u64)
-}
-
-fn document(v: &Value) -> bool {
-    members(v, &["name", "kind", "size", "text", "truncated", "added"]).is_some_and(|m| {
-        m.get("name").is_some_and(|v| cut_line(v, MAX_DOC_NAME_CHARS))
-            && m.get("kind").is_some_and(|v| line(v, MAX_WORD_CHARS))
-            && optional(m, "size", size)
-            && m.get("text").is_some_and(|v| chars(v, MAX_FILE_CHARS.max(MAX_PROJECT_CHARS)))
-            && optional(m, "truncated", Value::is_boolean)
-            && optional(m, "added", instant)
-    })
-}
-
-fn attachment(v: &Value) -> bool {
-    members(v, &["name", "mime", "size", "sha256", "added", "as"]).is_some_and(|m| {
-        let name = m.get("name").and_then(Value::as_str);
-        // Its content is not here yet: a sound or a video is told by its name, then by what it holds.
-        name.is_some_and(|name| file_name::checked(name).is_ok_and(|checked| checked == name) && !super::recording::is_recording(name, &[]))
-            && m.get("mime").and_then(Value::as_str).is_some_and(media_type)
-            && m.get("size").is_some_and(size)
-            && m.get("sha256").and_then(Value::as_str).and_then(key_bytes).is_some()
-            && optional(m, "added", instant)
-            && optional(m, "as", |v| {
-                v.as_array().is_some_and(|all| all.len() <= MAX_SHOWN_AS && all.iter().all(|path| line(path, MAX_PATH_CHARS)))
-            })
-    })
-}
-
-fn media_type(s: &str) -> bool {
-    let word = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b".+-".contains(&b));
-    s.len() <= 127 && s.split_once('/').is_some_and(|(a, b)| word(a) && word(b))
+    };
+    v.is_null() || (shape.fits(v) && named())
 }
 
 /// The 32 bytes `s` writes in 64 lowercase hexadecimal digits.
@@ -297,6 +283,7 @@ mod tests {
             (Kind::Note, "tags/cygne", json!("Hublot")),
             (Kind::Note, "secret", json!("oui")),
             (Kind::Note, "later", json!("of a later version")),
+            (Kind::Note, "titles", json!("Cygne")),
             (Kind::Note, "files/3", json!({"name": "a.png", "mime": "image/png", "size": 1, "sha256": "ab".repeat(32)})),
             (Kind::Folder, "name", json!("")),
             (Kind::Folder, "position", json!(1.5)),
@@ -306,6 +293,15 @@ mod tests {
             assert!(!fits_at(kind, path, v.clone()), "{path}: {v}");
         }
         assert_eq!(kept(Kind::Note, UID, &[("title", json!(3)), ("body", json!("ok"))]), ["body"]);
+    }
+
+    #[test]
+    fn a_path_is_known_whole() {
+        for (path, name) in
+            [("actions/3/status", Some("3")), ("actions/3", None), ("actions/3/status/of", None), ("removed/3/status", None)]
+        {
+            assert_eq!(name_in("actions/*/status", path), name, "{path}");
+        }
     }
 
     #[test]
@@ -396,16 +392,18 @@ mod tests {
         }
     }
 
+    /// A later version names as it likes the kinds of objects it adds.
     #[test]
     fn a_page_keeps_what_has_a_name() {
         let header = |k, u: &str| Header { k, u: u.into(), d: None, f: BTreeMap::new() };
+        let kept = [header(Kind::Note, UID), header(Kind::Unknown, "3")];
         let announced = Page {
             epoch: "e".into(),
-            objects: vec![header(Kind::Note, UID), header(Kind::Note, "3"), header(Kind::Project, &UID.to_uppercase())],
+            objects: kept.iter().cloned().chain([header(Kind::Note, "3"), header(Kind::Project, &UID.to_uppercase())]).collect(),
             next: 3,
             left: 0,
         };
-        assert_eq!(page(&announced).objects, [header(Kind::Note, UID)]);
+        assert_eq!(page(&announced).objects, kept);
         assert_eq!(page(&announced).next, 3);
     }
 }

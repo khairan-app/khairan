@@ -15,13 +15,14 @@ vi.mock('../api', () => ({
 
 import {
   addressRows, codeWays, deviceLine, heldLabel, onlyWay, PHONE_APP, progressLabel, secondsLeft, serviceName, spaceLine, spaceOptions,
+  versionLine,
 } from '../deviceSync';
 import { cancelCode, deviceSync, newCode, putDeviceSync, useDeviceSync } from '../deviceSync.svelte';
 import { setLang } from '../i18n.svelte';
 
 const NOW = new Date('2026-11-26T15:00:00+01:00');
 const device = (patch: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({
-  id: 'a1', name: 'Ordinateur du bureau', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:58:00+01:00', error: null, ...patch,
+  id: 'a1', name: 'Ordinateur du bureau', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:58:00+01:00', error: null, version: 'same', ...patch,
 });
 const status = (patch: Partial<DeviceSyncStatus> = {}): DeviceSyncStatus => ({
   name: 'Ordinateur du bureau', direct: { on: false, port: null, addresses: [], error: null }, space: null, devices: [], progress: null, held: null, code: null, paused: null, ...patch,
@@ -74,6 +75,18 @@ describe('a device’s line', () => {
     expect(deviceLine(device({ state: 'syncing' }))).toBe('Synchronisation en cours…');
     expect(deviceLine(device({ state: 'never', via: null, last_at: null }))).toBe('Jamais relié depuis son ajout');
     expect(deviceLine(device({ state: 'unreachable', error: 'Khairan est trop ancien sur cet appareil.' }))).toBe('Khairan est trop ancien sur cet appareil.');
+  });
+
+  it('says which of the two to update when their versions of Khairan differ', () => {
+    expect(versionLine(device())).toBeNull();
+    const [older, newer] = [device({ version: 'older' }), device({ version: 'newer' })];
+    expect(versionLine(older)).toBe('Sa version de Khairan est plus ancienne. Mettez-la à jour pour qu’il reçoive tout.');
+    expect(versionLine(newer)).toBe('Sa version de Khairan est plus récente. Mettez à jour Khairan sur cet ordinateur pour tout recevoir.');
+    // What keeps the two apart comes first, and may be just that.
+    expect(versionLine({ ...older, error: 'Khairan est trop ancien sur cet appareil.' })).toBeNull();
+    setLang('en');
+    expect(versionLine(older)).toBe('Its version of Khairan is older. Update it so that it receives everything.');
+    expect(versionLine(newer)).toBe('Its version of Khairan is newer. Update Khairan on this computer to receive everything.');
   });
 });
 

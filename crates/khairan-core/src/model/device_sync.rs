@@ -104,6 +104,19 @@ pub struct DeviceSyncDevice {
     pub last_at: Option<String>,
     /// What keeps it from being in step, in the interface's language.
     pub error: Option<String>,
+    pub version: DeviceSyncVersion,
+}
+
+/// The version of Khairan of another device, next to the one of this device: what they exchange, not their numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceSyncVersion {
+    /// They exchange the same things, as far as is known: one linked a moment ago has not said what it does yet.
+    Same,
+    /// It leaves aside what this version added, until it is updated.
+    Older,
+    /// This one leaves aside what that version added, until it is updated.
+    Newer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

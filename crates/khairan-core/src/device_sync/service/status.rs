@@ -3,6 +3,7 @@
 use super::online::Online;
 use super::{Now, Service, Standing, Ways};
 use crate::core::Inner;
+use crate::db::device_sync::FORMAT_LEVEL;
 use crate::db::device_sync::group::DeviceRow;
 use crate::db::device_sync::space::SPACE;
 use crate::device_sync::direct::{self, AddressKind, Listener};
@@ -12,9 +13,10 @@ use crate::i18n::tr;
 use crate::i18n_messages::localize;
 use crate::model::{
     DeviceSyncAddress, DeviceSyncAddressKind, DeviceSyncDevice, DeviceSyncDeviceKind, DeviceSyncDeviceState, DeviceSyncDirect,
-    DeviceSyncHeld, DeviceSyncProgress, DeviceSyncSpace, DeviceSyncSpaceState, DeviceSyncStatus,
+    DeviceSyncHeld, DeviceSyncProgress, DeviceSyncSpace, DeviceSyncSpaceState, DeviceSyncStatus, DeviceSyncVersion,
 };
 use anyhow::Result;
+use std::cmp::Ordering;
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -120,6 +122,11 @@ impl Service {
             via: via.map(str::to_string),
             last_at: d.last_at.clone(),
             error: error.map(|e| localize(lang, e)),
+            version: match d.level.map(|level| level.cmp(&FORMAT_LEVEL)) {
+                Some(Ordering::Less) => DeviceSyncVersion::Older,
+                Some(Ordering::Greater) => DeviceSyncVersion::Newer,
+                Some(Ordering::Equal) | None => DeviceSyncVersion::Same,
+            },
         }
     }
 }

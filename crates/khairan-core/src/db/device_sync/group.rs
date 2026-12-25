@@ -21,6 +21,8 @@ pub(crate) struct DeviceRow {
     pub port: Option<u16>,
     /// It was taken out of the group.
     pub removed: bool,
+    /// The [`super::FORMAT_LEVEL`] of its version. `None`: it has not said it yet.
+    pub level: Option<i64>,
     /// The way of the last exchange with it that went to its end, and when that was.
     pub via: Option<String>,
     pub last_at: Option<String>,
@@ -47,7 +49,7 @@ impl Db {
     pub(crate) fn sync_devices(&self) -> Result<Vec<DeviceRow>> {
         let rows: Vec<(String, DeviceRow)> = self.with(|c| {
             c.prepare_cached(
-                "SELECT d.id, d.key, d.name, d.type, d.addresses, d.port, d.removed_at IS NOT NULL, p.via, p.last_at, p.error \
+                "SELECT d.id, d.key, d.name, d.type, d.addresses, d.port, d.removed_at IS NOT NULL, d.level, p.via, p.last_at, p.error \
                  FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id ORDER BY unixepoch(d.added_at), d.id",
             )?
             .query_map([], |r| {
@@ -59,9 +61,10 @@ impl Db {
                     addresses: r.get(4)?,
                     port: r.get(5)?,
                     removed: r.get(6)?,
-                    via: r.get(7)?,
-                    last_at: r.get(8)?,
-                    error: r.get(9)?,
+                    level: r.get(7)?,
+                    via: r.get(8)?,
+                    last_at: r.get(9)?,
+                    error: r.get(10)?,
                 };
                 Ok((r.get(0)?, row))
             })?

@@ -19,7 +19,7 @@ pub(crate) const CONTEXT: &str = "context";
 /// The path of the instant an object was made, which nobody changes.
 const CREATED: &str = "created";
 /// When a meeting took place.
-const WHEN: &str = "when";
+pub(crate) const WHEN: &str = "when";
 /// The path of a meeting's transcript.
 pub(crate) const TRANSCRIPT: &str = "transcript";
 /// Where the changes of a meeting's sentences are, by number.
@@ -93,53 +93,7 @@ impl Kind {
     /// Whether this version knows what the value at `path` is. Another one is a later version's: neither
     /// asked for nor kept.
     pub(crate) fn knows(self, path: &str) -> bool {
-        let member = |prefixes: &[&str]| prefixes.iter().any(|p| path.strip_prefix(p).is_some_and(|key| !key.is_empty()));
-        match self {
-            Kind::Device => {
-                matches!(path, "name" | "type" | "key" | "addresses" | "port" | "added" | "removed" | "mirrors" | "asks" | "answers")
-            }
-            Kind::Project => {
-                matches!(path, "name" | CONTEXT | "template" | "language" | "archived" | "created" | "keep_days" | STATUS | SECRET)
-                    || member(&["docs/"])
-            }
-            Kind::Folder => matches!(path, "name" | "place" | "position" | "created"),
-            Kind::Note => {
-                matches!(path, "title" | BODY | "place" | "created" | UPDATED | "source" | "pinned" | TRASHED | SECRET)
-                    || member(&["tags/", "files/"])
-            }
-            Kind::Meeting => match path.split_once('/') {
-                None => matches!(
-                    path,
-                    "title"
-                        | WHEN
-                        | "app"
-                        | PROJECT
-                        | "people"
-                        | "template"
-                        | CONTEXT
-                        | "origin"
-                        | IMPORT
-                        | TRANSCRIPT
-                        | SUMMARY
-                        | CHAPTERS
-                        | TRASHED
-                        | SECRET
-                ),
-                // A tag and a speaker's label are texts: they may hold a `/`.
-                Some(("tags" | "speakers", key)) => !key.is_empty(),
-                Some((group, key)) => {
-                    let (key, part) = key.split_once('/').map_or((key, None), |(key, part)| (key, Some(part)));
-                    let known = match group {
-                        "docs" | "lines" | "fixes" | "removed" | "extracts" => part.is_none(),
-                        "actions" => matches!(part, None | Some("status" | "from" | "check")),
-                        "decisions" => matches!(part, None | Some("from" | "replaced")),
-                        _ => false,
-                    };
-                    known && !key.is_empty()
-                }
-            },
-            Kind::Unknown => false,
-        }
+        crate::inbound::device_sync::known(self, path).is_some()
     }
 
     /// The path of the folder or the project an object is in.

@@ -10,25 +10,28 @@ use serde_json::Value;
 
 /// The device `id`.
 pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot>> {
-    t.prepare_cached("SELECT added_at, key, name, type, addresses, port, removed_at, mirrors, asks, answers FROM sync_devices WHERE id=?1")?
-        .query_row([id], |r| {
-            let added: String = r.get(0)?;
-            let mut s = Snapshot::of(&added, false);
-            s.set("added", instant(&added));
-            s.set("key", text(r.get(1)?));
-            s.set("name", text(r.get(2)?));
-            s.set("type", text(r.get(3)?));
-            s.set("addresses", list(&r.get::<_, String>(4)?));
-            s.set("port", r.get::<_, Option<u16>>(5)?.map_or(Value::Null, Value::from));
-            if let Some(removed) = r.get::<_, Option<String>>(6)? {
-                s.set_at("removed", instant(&removed), &removed);
-            }
-            s.set("mirrors", list(&r.get::<_, String>(7)?));
-            s.set("asks", list(&r.get::<_, String>(8)?));
-            s.set("answers", list(&r.get::<_, String>(9)?));
-            Ok(s)
-        })
-        .optional()
+    t.prepare_cached(
+        "SELECT added_at, key, name, type, addresses, port, removed_at, mirrors, asks, answers, level FROM sync_devices WHERE id=?1",
+    )?
+    .query_row([id], |r| {
+        let added: String = r.get(0)?;
+        let mut s = Snapshot::of(&added, false);
+        s.set("added", instant(&added));
+        s.set("key", text(r.get(1)?));
+        s.set("name", text(r.get(2)?));
+        s.set("type", text(r.get(3)?));
+        s.set("addresses", list(&r.get::<_, String>(4)?));
+        s.set("port", r.get::<_, Option<u16>>(5)?.map_or(Value::Null, Value::from));
+        if let Some(removed) = r.get::<_, Option<String>>(6)? {
+            s.set_at("removed", instant(&removed), &removed);
+        }
+        s.set("mirrors", list(&r.get::<_, String>(7)?));
+        s.set("asks", list(&r.get::<_, String>(8)?));
+        s.set("answers", list(&r.get::<_, String>(9)?));
+        s.set("level", r.get::<_, Option<i64>>(10)?.map_or(Value::Null, Value::from));
+        Ok(s)
+    })
+    .optional()
 }
 
 /// A JSON list of the tables, none when it is empty.
@@ -55,7 +58,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
         "UPDATE sync_devices SET name=coalesce(?2, name), type=coalesce(?3, type), addresses=coalesce(?4, addresses), \
          port=CASE WHEN ?5 THEN ?6 ELSE port END, added_at=coalesce(?7, added_at), \
          removed_at=CASE WHEN ?8 THEN ?9 ELSE removed_at END, mirrors=coalesce(?10, mirrors), \
-         asks=coalesce(?11, asks), answers=coalesce(?12, answers) WHERE id=?1",
+         asks=coalesce(?11, asks), answers=coalesce(?12, answers), level=coalesce(?13, level) WHERE id=?1",
     )?
     .execute(params![
         known.uid,
@@ -70,6 +73,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
         json("mirrors"),
         json("asks"),
         json("answers"),
+        values.number("level").flatten(),
     ])?;
     w.out.devices = true;
     Ok(())

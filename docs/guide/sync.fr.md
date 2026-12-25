@@ -118,6 +118,13 @@ dans les réglages de ce service : il garde la clé des fichiers qui s'y trouven
 
 « Ne plus synchroniser » sort cet ordinateur du groupe. Les données restent ici et sur les autres.
 
+## Des versions différentes de Khairan
+
+Vos appareils n'ont pas besoin d'avoir la même version : à partir de la 2.0.0, toutes les versions
+échangent entre elles. Quand l'une connaît quelque chose de plus, l'autre le laisse de côté sans rien
+effacer, et le reçoit une fois mise à jour. Réglages → Synchronisation l'indique sous l'appareil
+concerné et dit lequel des deux mettre à jour.
+
 ## Sauvegardes et copies
 
 Après la remise en place d'une ancienne sauvegarde, Khairan le voit, rattrape ce qui manque auprès des

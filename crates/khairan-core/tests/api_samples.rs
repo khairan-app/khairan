@@ -199,6 +199,11 @@ fn device_sync_device(state: DeviceSyncDeviceState) -> DeviceSyncDevice {
         via: met.then(|| if phone { "wifi".into() } else { "tailscale".into() }),
         last_at: met.then(|| AT.into()),
         error: (state == DeviceSyncDeviceState::Unreachable).then(|| "L'autre appareil a rencontré une erreur.".into()),
+        version: match state {
+            DeviceSyncDeviceState::UpToDate => DeviceSyncVersion::Older,
+            DeviceSyncDeviceState::Syncing => DeviceSyncVersion::Newer,
+            DeviceSyncDeviceState::Unreachable | DeviceSyncDeviceState::Never => DeviceSyncVersion::Same,
+        },
     }
 }
 

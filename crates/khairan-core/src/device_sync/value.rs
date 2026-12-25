@@ -83,17 +83,6 @@ fn write(value: &Value, out: &mut String) {
     }
 }
 
-/// Whether `value` holds a floating-point number: two devices could read it back differently, so none
-/// is exchanged.
-pub(crate) fn has_float(value: &Value) -> bool {
-    match value {
-        Value::Number(n) => n.is_f64(),
-        Value::Array(list) => list.iter().any(has_float),
-        Value::Object(map) => map.values().any(has_float),
-        _ => false,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -105,7 +94,8 @@ mod tests {
         let b: Value = serde_json::from_str(r#"{"a":null,"b":[{"a":"é\n","z":1}]}"#).unwrap();
         assert_eq!(canonical(&a), r#"{"a":null,"b":[{"a":"é\n","z":1}]}"#);
         assert_eq!(Digest::of(&a), Digest::of(&b));
-        assert_eq!(Digest::of(&a).to_string().len(), 32);
+        // What other versions of Khairan find too.
+        assert_eq!(Digest::of(&a).to_string(), "fedbb539a5a6446932d60e1953084442");
         assert_ne!(Digest::of(&json!("1")), Digest::of(&json!(1)));
         assert_ne!(Digest::of(&json!([])), Digest::of(&json!("")));
     }
@@ -114,11 +104,5 @@ mod tests {
     fn no_value_has_its_own_digest() {
         assert_eq!(Digest::of(&Value::Null), Digest::none());
         assert!(Digest::none().is_none() && !Digest::of(&json!("")).is_none());
-    }
-
-    #[test]
-    fn floating_point_numbers_are_found_at_any_depth() {
-        assert!(has_float(&json!({"a": [1, {"b": 0.5}]})));
-        assert!(!has_float(&json!({"a": [1, {"b": -5}], "c": "0.5"})));
     }
 }

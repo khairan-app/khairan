@@ -95,6 +95,8 @@ mod tracking_tests;
 #[cfg(test)]
 mod untold_tests;
 #[cfg(test)]
+mod versions_tests;
+#[cfg(test)]
 pub(crate) mod world;
 
 pub(crate) use apply::{Applied, SLICE};
@@ -112,9 +114,11 @@ use rusqlite::{Connection, Transaction, params};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// What a device exchanges, raised when a version reads something the ones before it left aside: the
-/// other devices are then read again from the start.
-const FORMAT_LEVEL: i64 = 2;
+/// What a device exchanges, and does for the others. Raised when a version reads something the ones before it left aside:
+/// the other devices are then read again from the start. Each device says the one of its version: what a version does for
+/// another device that asks it is not asked of one of a lower level, and the user reads which one to update (see
+/// [`asks::LEVEL`]).
+pub(crate) const FORMAT_LEVEL: i64 = 3;
 
 /// A transaction that kept the database this long is followed by a [`BREATH`].
 const LONG: Duration = Duration::from_millis(10);
@@ -164,6 +168,7 @@ pub(super) fn follow(c: &Connection, path: &Path) -> rusqlite::Result<()> {
         tracking::start(c)?;
         tracking::catch_up(c)?;
         read_again(c)?;
+        say_the_level(c)?;
         if is_older && let Err(e) = capture::read_an_older_copy(c) {
             // The user has all there is all the same: what was written last is read later.
             tracing::error!("sync: what an older copy of the database holds could not be read: {e:#}");
@@ -184,6 +189,13 @@ fn read_again(c: &Connection) -> rusqlite::Result<()> {
         c.execute("UPDATE sync_peers SET epoch='', next=0", [])?;
         c.execute("UPDATE sync_space_read SET epoch='', next=0", [])?;
     }
+    Ok(())
+}
+
+/// The other devices are to hear what this version exchanges, when it is not the one that wrote this database last.
+fn say_the_level(c: &Connection) -> rusqlite::Result<()> {
+    let own = "UPDATE sync_devices SET level=?1 WHERE id=(SELECT device FROM sync_state) AND level IS NOT ?1";
+    c.execute(own, [FORMAT_LEVEL])?;
     Ok(())
 }
 
@@ -238,8 +250,8 @@ impl Db {
             }
             tracking::start(t)?;
             t.execute(
-                "INSERT INTO sync_devices (id, key, name, added_at) VALUES (?1, ?2, ?3, ?4)",
-                params![new.device.to_string(), new.key, new.name, crate::now_iso()],
+                "INSERT INTO sync_devices (id, key, name, added_at, level) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![new.device.to_string(), new.key, new.name, crate::now_iso(), FORMAT_LEVEL],
             )?;
             Ok(())
         })

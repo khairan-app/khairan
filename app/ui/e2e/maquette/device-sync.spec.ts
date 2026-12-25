@@ -20,7 +20,7 @@ const mock = (page: Page) => ({
   calls: (cmd: string) => page.evaluate((c) => (window as unknown as { __stenoMock: Mock }).__stenoMock.callCount(c), cmd),
 });
 
-const OFFICE = { id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'never', via: null, last_at: null, error: null };
+const OFFICE = { id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'never', via: null, last_at: null, error: null, version: 'same' };
 
 function parts(page: Page) {
   const main = page.locator('main.content');
@@ -40,6 +40,8 @@ function parts(page: Page) {
 async function open(page: Page, scene = '') {
   await page.goto(`/${scene && `?deviceSync=${scene}`}#/settings?section=notes-sync`);
   await expect(page.getByRole('heading', { level: 1, name: 'Synchronisation', exact: true })).toBeVisible();
+  // The heading does not wait for the fake backend.
+  await page.waitForFunction(() => '__stenoMock' in window);
   return parts(page);
 }
 const said = (page: Page, text: string) => expect(page.getByText(text, { exact: true })).toBeVisible();
@@ -294,6 +296,17 @@ test('a phone that is away is no fault, and taking a device away tells of the on
   await mock(page).set({ devices: [OFFICE] });
   await expect(devices).toHaveCount(1);
   await expect(main.getByText(/téléphone/)).toHaveCount(0);
+});
+
+test('a device with another version of Khairan is in step, and the one to update is said', async ({ page }) => {
+  const { devices } = await open(page, 'linked');
+  await expect(devices.first()).not.toContainText('version');
+  const inStep = { ...OFFICE, state: 'up_to_date', via: 'wifi' };
+  await mock(page).set({ devices: [{ ...inStep, version: 'older' }, { ...inStep, id: 'telephone', name: 'iPhone de Camille', type: 'phone', version: 'newer' }] });
+  await expect(devices).toHaveText([
+    /Relié par le Wi-Fi, à jour\s*Sa version de Khairan est plus ancienne\. Mettez-la à jour pour qu’il reçoive tout\./,
+    /Relié par le Wi-Fi, à jour\s*Sa version de Khairan est plus récente\. Mettez à jour Khairan sur cet ordinateur pour tout recevoir\./,
+  ]);
 });
 
 test('what keeps a device or the direct way from working is said', async ({ page }) => {
@@ -589,8 +602,8 @@ test('the page in English, in every state', async ({ page }) => {
   await mock(page).set({
     name: 'Studio computer',
     devices: [
-      { ...computer, state: 'up_to_date', via: 'tailscale' },
-      { ...computer, id: 'home', name: 'Home computer', state: 'unreachable', last_at: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).toISOString() },
+      { ...computer, state: 'up_to_date', via: 'tailscale', version: 'older' },
+      { ...computer, id: 'home', name: 'Home computer', version: 'newer', state: 'unreachable', last_at: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).toISOString() },
       { ...computer, id: 'old', name: 'Old computer' },
     ],
     space: { service: 'nextcloud', dir: '/home/demo/Nextcloud', state: 'missing', last_at: null, error: null },
