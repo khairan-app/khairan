@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -298,14 +299,14 @@ fun Bottom(words: String, icon: ImageVector? = null, enabled: Boolean = true, qu
     val color by animateColorAsState((if (quiet) Look.raised else Look.button).copy(alpha = if (enabled) 1f else 0.5f))
     Row(
         Modifier.padding(bottom = 3.dp).size((screen.screenWidthDp * 0.74f).dp, 50.dp).clip(edge(screen.screenWidthDp.dp, screen.isScreenRound)).background(color)
-            .clickable(enabled = enabled, role = Role.Button, onClick = touched).padding(horizontal = 10.dp).padding(bottom = 4.dp),
+            .clickable(enabled = enabled, role = Role.Button, onClick = touched).padding(horizontal = 14.dp).padding(bottom = 4.dp),
         Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
     ) {
-        icon?.let { Drawing(it, Color.White, 18.dp) }
-        // Made smaller rather than cut: the largest text.
+        // With the largest text, the words alone, made smaller rather than cut.
+        icon?.takeIf { LocalDensity.current.fontScale <= 1.1f }?.let { Drawing(it, Color.White, 18.dp) }
         BasicText(
             words, style = TextStyle(Color.White, fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false,
-            autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 15.sp, stepSize = 0.5.sp),
+            autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 15.sp, stepSize = 0.5.sp),
         )
     }
 }
@@ -386,6 +387,7 @@ private fun own(hands: Hands, meeting: Coming?, seen: Seen) = when {
 private fun Before(hands: Hands, place: Place.Before, seen: Seen) {
     val (words, meeting) = seen.words to place.meeting
     val secret = meeting?.secret == true
+    val large = LocalDensity.current.fontScale > 1.1f
     val (own, chooses) = own(hands, meeting, seen) to (seen.near && seen.state.mic && !secret)
     val start: @Composable () -> Unit = {
         Bottom(words["start"], enabled = !hands.busy && (own || seen.near)) { if (own) hands.start(meeting) else hands.startOnPhone(meeting) }
@@ -395,7 +397,11 @@ private fun Before(hands: Hands, place: Place.Before, seen: Seen) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 val title = if (secret) words["secret_meeting"] else meeting?.title ?: words["new_meeting"]
                 Line(title, Modifier.padding(horizontal = 14.dp), weight = FontWeight.SemiBold, lines = 2)
+                // Before the choice of the microphone: it is the sentence of this page to be seen, whatever the title; right under it
+                // when the words are large.
+                if (large && seen.state.warn) Line(words["warn"], size = 13)
                 if (!seen.near) Line(words["away"], color = Look.amber, size = 13) else meeting?.let { Line(words.where(it, zone), color = Look.soft, size = 13, lines = 2) }
+                if (!large && seen.state.warn) Line(words["warn"], size = 13)
             }
         }
         if (secret || !seen.state.mic) {
@@ -421,13 +427,9 @@ private fun Before(hands: Hands, place: Place.Before, seen: Seen) {
             val text = when {
                 own && seen.waiting.seconds > MUCH -> words.say("much_waits", "time" to words.long(seen.waiting.seconds))
                 own && !seen.near -> words["nowhere_else"]
-                seen.state.warn -> words["warn"]
                 else -> null
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                text?.let { Line(it, color = Look.soft, size = 13) }
-                if (text != words["warn"] && seen.state.warn) Line(words["warn"], color = Look.soft, size = 13)
-            }
+            text?.let { Line(it, Modifier.fillMaxWidth().padding(horizontal = 10.dp), Look.soft, 13) }
         }
     }
 }

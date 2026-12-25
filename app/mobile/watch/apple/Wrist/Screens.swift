@@ -145,16 +145,22 @@ private struct Before: View {
   private static let much = 3 * 3_600.0
   let model: Model
   let meeting: Coming?
+  @Environment(\.dynamicTypeSize) private var text
+  private var large: Bool { text.isAccessibilitySize }
 
   var body: some View {
     let (words, own, secret) = (model.words, model.own(meeting), meeting?.secret == true)
     Paper {
       VStack(alignment: .leading, spacing: 0) {
         Line(secret ? words["secret_meeting"] : meeting?.title ?? words["new_meeting"], 16, .semibold, lines: 2)
+        if large { warn }
         if !model.near { Line(words["away"], 13, .regular, .amber) } else if let meeting { Line(words.place(meeting, .current), 13, .regular, .soft, lines: 2) }
       }
       .frame(maxWidth: .infinity, alignment: .leading)
       .padding(.leading, 6)
+      // Before the choice of the microphone: it is the sentence of this page to be seen, whatever the title; right under it when
+      // the words are large.
+      if !large { warn.frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 6) }
       if secret || !model.state.mic {
         Line(words[secret ? "secret_phone" : "phone_only"], 14).multilineTextAlignment(.center)
       } else {
@@ -184,7 +190,6 @@ private struct Before: View {
       } else if own, !model.near {
         soft(words["nowhere_else"])
       }
-      if model.state.warn { soft(words["warn"]) }
     } button: {
       Bottom(words: words["start"]) { model.start(meeting) }.disabled(model.busy || !(own || model.near))
     }
@@ -192,6 +197,8 @@ private struct Before: View {
   }
 
   private func soft(_ text: String) -> some View { Line(text, 13, .regular, .soft).multilineTextAlignment(.center) }
+
+  @ViewBuilder private var warn: some View { if model.state.warn { Line(model.words["warn"], 13) } }
 }
 
 private struct Microphones: View {

@@ -90,14 +90,16 @@ struct Bottom: View {
   var icon: String?
   var quiet = false
   let touched: () -> Void
+  @Environment(\.dynamicTypeSize) private var text
 
   var body: some View {
     Button(action: touched) {
       HStack(spacing: 6) {
-        if let icon { Image(systemName: icon).sized(15, .medium).accessibilityHidden(true) }
-        Text(words).sized(16, .semibold).lineLimit(1).minimumScaleFactor(0.7)
+        if let icon, !text.isAccessibilitySize { Image(systemName: icon).sized(15, .medium).accessibilityHidden(true) }
+        Text(words).sized(16, .semibold).lineLimit(1).minimumScaleFactor(0.5)
       }
       .foregroundStyle(.white)
+      .padding(.horizontal, 10)
       .frame(maxWidth: .infinity, minHeight: 44)
       .background(quiet ? AnyShapeStyle(Color.raised) : AnyShapeStyle(.main), in: .capsule)
       .contentShape(.capsule)

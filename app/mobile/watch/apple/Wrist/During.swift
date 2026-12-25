@@ -153,7 +153,7 @@ private struct Paused: View {
     VStack(spacing: 2) {
       Spacer(minLength: 0)
       Line(cut.map(words.cut) ?? run.shown(words), 15, .semibold, lines: 3).fitted().layoutPriority(1)
-      if cut != nil { Line(words["is_kept"], 13, .regular, .soft).multilineTextAlignment(.center) }
+      if cut != nil { Line(words["is_kept"], 13, .regular, .soft, lines: 1).fitted() }
       Line(words.clock(model.wrist.seconds), 32, .light, .amber, lines: 1).monospacedDigit().minimumScaleFactor(0.5)
       Spacer(minLength: 0)
       HStack(spacing: 6) {

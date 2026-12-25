@@ -22,7 +22,7 @@ private struct Stage: View {
         }
         Text(top.title).font(.system(size: 13, weight: .medium)).foregroundStyle(top.color).lineLimit(1)
         Spacer(minLength: 0)
-        if !look.dim { Text(Date(), format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute()).font(.system(size: 14, weight: .medium)) }
+        if !look.dim { Text(Date(), format: .dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)).font(.system(size: 14, weight: .medium)) }
       }
       .padding(.horizontal, look.size.width * 0.1)
       .frame(height: look.size.height * 0.15, alignment: .bottom)
