@@ -399,7 +399,7 @@ pub(crate) mod phone {
         async fn system(&self) -> TextState {
             if cfg!(target_os = "ios") {
                 let language = SystemEngine::language(self).await;
-                return self.app.phone().text_state(&language).await.unwrap_or_else(|e| {
+                return self.app.phone().text_state(&language, &language).await.unwrap_or_else(|e| {
                     tracing::error!("iOS does not say what it can write: {e}");
                     TextState::Unsupported
                 });
@@ -444,11 +444,11 @@ pub(crate) mod phone {
     #[async_trait]
     impl SystemEngine for ThisPhone {
         async fn has(&self, language: &str) -> bool {
-            matches!(self.app.phone().text_state(language).await, Ok(TextState::Ready))
+            matches!(self.app.phone().text_state(language, &SystemEngine::language(self).await).await, Ok(TextState::Ready))
         }
 
         async fn fetch(&self, language: &str) -> Result<()> {
-            Ok(self.app.phone().fetch_text(language, |_| {}).await?)
+            Ok(self.app.phone().fetch_text(language, &SystemEngine::language(self).await, |_| {}).await?)
         }
 
         async fn language(&self) -> String {

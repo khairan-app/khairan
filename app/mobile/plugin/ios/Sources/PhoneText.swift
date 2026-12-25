@@ -42,21 +42,37 @@ struct TextFailure: LocalizedError {
 
 enum PhoneText {
   /// `ready`, `missing` (the language is still to be fetched), or `unsupported`.
-  static func state(_ language: String) async -> String {
+  /// `kept`: the languages this app still needs.
+  static func state(_ language: String, kept: [String]) async -> String {
     #if targetEnvironment(simulator)
       if MadeUpListening.isThere { return "ready" }
     #endif
     guard let writer = await writer(language) else { return "unsupported" }
-    return switch await AssetInventory.status(forModules: [writer]) {
-    case .installed: "ready"
-    case .supported, .downloading: "missing"
-    default: "unsupported"
+    switch await AssetInventory.status(forModules: [writer]) {
+    case .installed: return "ready"
+    case .supported, .downloading:
+      // A language iOS has shows as missing as long as this app has not said that it needs it.
+      guard let locale = writer.selectedLocales.first, await SpeechTranscriber.installedLocales.contains(where: { same($0, locale) }) else { return "missing" }
+      await makeRoom(for: locale, kept: kept + [language])
+      _ = try? await AssetInventory.reserve(locale: locale)
+      return await AssetInventory.status(forModules: [writer]) == .installed ? "ready" : "missing"
+    default: return "unsupported"
     }
   }
 
+  private static func same(_ a: Locale, _ b: Locale) -> Bool { a.identifier(.bcp47) == b.identifier(.bcp47) }
+
+  private static func makeRoom(for locale: Locale, kept: [String]) async {
+    let reserved = await AssetInventory.reservedLocales
+    guard !reserved.contains(where: { same($0, locale) }) else { return }
+    guard let out = Languages.toRelease(reserved, most: AssetInventory.maximumReservedLocales, kept: kept) else { return }
+    await AssetInventory.release(reservedLocale: out)
+  }
+
   /// Asks iOS for the language. It fetches it itself, for all the apps of the phone.
-  static func fetch(_ language: String, progress: @escaping (Double) -> Void) async throws {
+  static func fetch(_ language: String, kept: [String], progress: @escaping (Double) -> Void) async throws {
     guard let writer = await writer(language) else { throw TextFailure.unsupported(language) }
+    if let locale = writer.selectedLocales.first { await makeRoom(for: locale, kept: kept + [language]) }
     guard let request = try await AssetInventory.assetInstallationRequest(supporting: [writer]) else { return }
     let watching = Task {
       while !Task.isCancelled {

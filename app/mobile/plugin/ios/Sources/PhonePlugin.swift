@@ -61,10 +61,13 @@ struct SleptArgs: Decodable {
 
 struct LanguageArgs: Decodable {
   let language: String
+  /// The user's own, kept whatever is written.
+  let own: String
 }
 
 struct FetchTextArgs: Decodable {
   let language: String
+  let own: String
   let channel: Channel
 }
 
@@ -356,15 +359,15 @@ class PhonePlugin: Plugin {
   }
 
   @objc public func textState(_ invoke: Invoke) throws {
-    let language = try invoke.parseArgs(LanguageArgs.self).language
-    Task { invoke.resolve(StateAnswer(state: await PhoneText.state(language))) }
+    let args = try invoke.parseArgs(LanguageArgs.self)
+    Task { invoke.resolve(StateAnswer(state: await PhoneText.state(args.language, kept: await texts.written + [args.own]))) }
   }
 
   @objc public func fetchText(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(FetchTextArgs.self)
     Task {
       do {
-        try await PhoneText.fetch(args.language) { args.channel.send(["done": $0] as JsonObject) }
+        try await PhoneText.fetch(args.language, kept: await texts.written + [args.own]) { args.channel.send(["done": $0] as JsonObject) }
         invoke.resolve()
       } catch { invoke.reject(error.localizedDescription) }
     }
@@ -379,7 +382,7 @@ class PhonePlugin: Plugin {
           let words = words.map { ["t0": $0.t0, "t1": $0.t1, "text": $0.text] as JsonObject }
           channel.send(["words": words, "until": until] as JsonObject)
         }
-        await texts.add(listening, as: work.which)
+        await texts.add(listening, in: work.language, as: work.which)
         invoke.resolve()
       } catch { invoke.reject(error.localizedDescription) }
     }

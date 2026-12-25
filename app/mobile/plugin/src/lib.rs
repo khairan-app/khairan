@@ -482,22 +482,26 @@ impl<R: Runtime> Phone<R> {
         self.tell("stopFetch", serde_json::json!({ "path": to.to_string_lossy() })).await
     }
 
-    /// iPhone: whether the system's engine can write `language`.
-    pub async fn text_state(&self, language: &str) -> Result<TextState, Unavailable> {
+    /// iPhone: whether the system's engine can write `language`. `own`: the user's, which the app keeps when it has to give one back.
+    pub async fn text_state(&self, language: &str, own: &str) -> Result<TextState, Unavailable> {
         #[derive(Deserialize)]
         struct State {
             state: TextState,
         }
-        self.ask::<State>("textState", serde_json::json!({ "language": language })).await.map(|s| s.state)
+        self.ask::<State>("textState", serde_json::json!({ "language": language, "own": own })).await.map(|s| s.state)
     }
 
     /// iPhone: has the system fetch what `language` needs. `progress`: 0 to 1.
-    pub async fn fetch_text(&self, language: &str, progress: impl Fn(f64) + Send + Sync + 'static) -> Result<(), Unavailable> {
+    pub async fn fetch_text(&self, language: &str, own: &str, progress: impl Fn(f64) + Send + Sync + 'static) -> Result<(), Unavailable> {
         #[derive(Deserialize)]
         struct Fetched {
             done: f64,
         }
-        self.tell("fetchText", serde_json::json!({ "language": language, "channel": channel(move |f: Fetched| progress(f.done)) })).await
+        self.tell(
+            "fetchText",
+            serde_json::json!({ "language": language, "own": own, "channel": channel(move |f: Fetched| progress(f.done)) }),
+        )
+        .await
     }
 
     /// iPhone: has the system's engine listen to a recording. `which` names this listening in the calls that follow.
@@ -516,7 +520,7 @@ impl<R: Runtime> Phone<R> {
         self.tell("openText", payload).await
     }
 
-    /// Listens up to the second `to`. `silence`: nobody speaks at that second, all that was said before it is given.
+    /// Listens up to the second `to`. `silence`, a little before `to`: nobody speaks at that second, all that was said before it is given.
     pub async fn go_on_text(&self, which: i64, to: f64, silence: Option<f64>) -> Result<(), Unavailable> {
         self.tell("goOnText", serde_json::json!({ "which": which, "to": to, "silence": silence })).await
     }

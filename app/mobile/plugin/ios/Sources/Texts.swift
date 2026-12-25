@@ -4,16 +4,22 @@ import Tauri
 
 actor Texts {
   private var all: [Int: any Listens] = [:]
+  private var languages: [Int: String] = [:]
   /// Closed, some of them before they were open.
   private var closed: Set<Int> = []
 
-  func add(_ listening: any Listens, as which: Int) async {
+  /// The languages being written.
+  var written: [String] { Array(languages.values) }
+
+  func add(_ listening: any Listens, in language: String, as which: Int) async {
     if closed.contains(which) { return await listening.close() }
     all[which] = listening
+    languages[which] = language
   }
 
   func close(_ which: Int) async {
     closed.insert(which)
+    languages[which] = nil
     await all.removeValue(forKey: which)?.close()
   }
 
