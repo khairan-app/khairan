@@ -7,6 +7,7 @@ use crate::db::Db;
 use crate::device_sync::exchange::{Engine, Source};
 use crate::device_sync::state::Kind;
 use crate::model::CheckStatus;
+use std::time::Duration;
 use tempfile::TempDir;
 
 fn open(dir: &TempDir, name: &str) -> Db {
@@ -459,6 +460,42 @@ fn nobody_hears_of_what_was_being_said_during_a_backup_before_the_meeting_ends()
     sync(&b, &c);
     for d in [&a, &b, &c] {
         assert_eq!(said(d), ["Bonjour.", "Zoé arrive."]);
+    }
+}
+
+/// The same, and the meeting had just been called something else: that is as old as the backup, not as the end of the meeting on
+/// the copy. What the user gave since stays, whether the copy hears of it before that end or after it.
+#[test]
+fn what_was_given_to_a_meeting_before_a_backup_does_not_replace_what_was_given_after_it() {
+    for hears_first in [true, false] {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, ..) = a_note_on_two(&dir);
+        let id = meeting(&b, "Point", &["Bonjour."]);
+        sync(&a, &b);
+        let finish = |d: &Db| {
+            d.end_meeting(&id, END).unwrap();
+            d.set_meeting_status(&id, "done").unwrap();
+        };
+        b.rename_meeting(&id, "Point Cygne").unwrap();
+        listen_again(&b, &id);
+        back_up(&b, &dir);
+        std::thread::sleep(Duration::from_millis(3));
+        b.rename_meeting(&id, "Point Hublot").unwrap();
+        finish(&b);
+        sync(&a, &b);
+        let b = put_back(b, &dir);
+        if hears_first {
+            sync(&a, &b);
+        }
+        say(&b, &id, "Zoé arrive.");
+        finish(&b);
+        sync(&a, &b);
+        for (d, id) in [(&a, a.meeting_of(&b, &id)), (&b, id.clone())] {
+            let m = d.get_meeting(&id).unwrap().unwrap();
+            assert_eq!(m.title.as_deref(), Some("Point Hublot"), "on {}, that hears first: {hears_first}", d.id);
+            assert_eq!(transcript(d, &id), ["1 Bonjour.", "2 Zoé arrive."]);
+        }
+        assert_eq!(a.all(), b.all());
     }
 }
 

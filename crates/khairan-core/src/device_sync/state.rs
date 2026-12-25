@@ -376,6 +376,10 @@ pub(crate) struct ObjectState {
     /// is announced again once it is, and once only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub r: bool,
+    /// What a meeting known to the others already held when its database, an older copy, was opened while it was not
+    /// finished: told once it is, that is as old as this says, unless it was changed since.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub c: BTreeMap<String, (Digest, Stamp)>,
 }
 
 impl ObjectState {
