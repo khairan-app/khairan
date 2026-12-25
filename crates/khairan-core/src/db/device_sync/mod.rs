@@ -1,0 +1,236 @@
+//! The sync between the user's own devices, in the database (D-023, `docs/contracts.md` §10): the only
+//! place that reads the ordinary tables for the other devices, and that writes what they send.
+//!
+//! Nothing here runs, and no table has a row, until the user turns the sync on.
+//!
+//! - [`tracking`]: how a change made here is seen;
+//! - [`ids`], [`links`]: the names things have on every device, alone and in the texts of notes;
+//! - [`objects`]: what is known of each object;
+//! - [`snapshot`], with [`devices`], [`projects`], [`folders`] and [`notes`]: what the tables hold of it;
+//! - [`capture`]: what was written here, taken in;
+//! - [`reading`]: what this device tells the others;
+//! - [`apply`], with [`conflicts`], [`deletions`], [`files`] and [`waits`]: what they tell, written here;
+//! - [`joining`]: the first time the group is read;
+//! - [`copies`]: a database put back to an older copy.
+#![cfg_attr(not(test), expect(dead_code, reason = "the ways of exchanging and the settings page come next (#1180)"))]
+
+mod apply;
+mod capture;
+mod conflicts;
+mod copies;
+mod deletions;
+mod devices;
+mod files;
+mod folders;
+mod ids;
+mod joining;
+mod links;
+mod notes;
+mod objects;
+mod projects;
+mod reading;
+mod snapshot;
+mod tracking;
+mod waits;
+
+#[cfg(test)]
+mod apply_tests;
+#[cfg(test)]
+mod capture_tests;
+#[cfg(test)]
+mod copies_tests;
+#[cfg(test)]
+mod deletions_tests;
+#[cfg(test)]
+mod documents_tests;
+#[cfg(test)]
+mod files_tests;
+#[cfg(test)]
+mod joining_tests;
+#[cfg(test)]
+mod linked_tests;
+#[cfg(test)]
+mod links_tests;
+#[cfg(test)]
+mod locks_tests;
+#[cfg(test)]
+mod perf_tests;
+#[cfg(test)]
+mod places_tests;
+#[cfg(test)]
+mod random_tests;
+#[cfg(test)]
+mod testing;
+#[cfg(test)]
+mod tracking_tests;
+#[cfg(test)]
+mod world;
+
+pub(crate) use apply::{Applied, SLICE};
+pub(super) use copies::mark_copy;
+
+use super::Db;
+use crate::device_sync::stamp::DeviceId;
+use crate::device_sync::state::Kind;
+use anyhow::Result;
+use objects::{Counters, Mode};
+use rusqlite::{Connection, Transaction, params};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+/// What a device exchanges, raised when a version reads something the ones before it left aside: the
+/// other devices are then read again from the start.
+const FORMAT_LEVEL: i64 = 1;
+
+/// A transaction that kept the database this long is followed by a [`BREATH`].
+const LONG: Duration = Duration::from_millis(10);
+/// Long enough for a thread that waits for the database to wake up and take it.
+const BREATH: Duration = Duration::from_millis(2);
+
+/// The sync was turned off while something was exchanged.
+const OFF: &str = "la synchronisation est arrêtée";
+
+/// The sync as it is turned on.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct NewSync<'a> {
+    pub group: &'a str,
+    pub device: DeviceId,
+    /// The device's public key, in hexadecimal.
+    pub key: &'a str,
+    /// What the user reads on the other devices.
+    pub name: &'a str,
+    /// The group is another device's: it is read whole before anything of this one is said.
+    pub joining: bool,
+}
+
+/// The sync, as it is on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SyncState {
+    pub group: String,
+    pub device: DeviceId,
+    pub mode: Mode,
+    /// Deletions wait for the user's answer.
+    pub held: bool,
+}
+
+/// Follows the changes made on the connection `c`, when the sync is on. Each time the database at `path` is
+/// opened.
+pub(super) fn follow(c: &Connection, path: &Path) -> rusqlite::Result<()> {
+    if tracking::is_on(c)? {
+        copies::recognize(c, path)?;
+        copies::name_what_was_made(c)?;
+        tracking::start(c)?;
+        tracking::catch_up(c)?;
+        read_again(c)?;
+    }
+    Ok(())
+}
+
+/// The name of the note `id` on every device, given now when it has none. `None`: it is not there.
+pub(super) fn note_name(t: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
+    ids::uid_of(t, Kind::Note, &id.to_string())
+}
+
+/// The version before this one left aside what it did not know: the other devices are read again from
+/// the start, the first time this one opens the database.
+fn read_again(c: &Connection) -> rusqlite::Result<()> {
+    if c.execute("UPDATE sync_state SET level=?1 WHERE level < ?1", [FORMAT_LEVEL])? > 0 {
+        c.execute("UPDATE sync_peers SET epoch='', next=0", [])?;
+    }
+    Ok(())
+}
+
+/// Everything is about to be deleted: no change is followed any more, and nothing is remembered.
+pub(super) fn forget(c: &Connection) -> rusqlite::Result<()> {
+    tracking::stop(c)?;
+    for table in ["sync_state", "sync_objects", "sync_items", "sync_dirty", "sync_waits", "sync_devices", "sync_peers"] {
+        c.execute(&format!("DELETE FROM {table}"), [])?;
+    }
+    Ok(())
+}
+
+/// Leaves the group: what is here stays, with its names (linked again, it is the same thing), and so
+/// do the names of what is gone, that texts still hold.
+fn leave(c: &Connection) -> rusqlite::Result<()> {
+    tracking::stop(c)?;
+    c.execute_batch(
+        "DELETE FROM sync_state; DELETE FROM sync_dirty; DELETE FROM sync_waits; DELETE FROM sync_devices; DELETE FROM sync_peers;
+         DELETE FROM sync_objects WHERE here = 1 OR local_id IS NULL;
+         UPDATE sync_objects SET state = '{}', seq = 0, gone = 0, dying = 0, pending = 0;",
+    )
+}
+
+impl Db {
+    /// Turns the sync on: everything there is, is to be read, and every change from now on is
+    /// followed. A group already joined is left.
+    pub(crate) fn start_device_sync(&self, new: NewSync<'_>) -> Result<()> {
+        // By batches, the database free between two of them.
+        while breathe(|| self.tx(|t| ids::name_after_what_they_are(t)))? {}
+        self.tx(|t| {
+            // What was created meanwhile.
+            while ids::name_after_what_they_are(t)? {}
+            leave(t)?;
+            t.execute(
+                "INSERT INTO sync_state (id, group_id, device, writer, epoch, level, mode, file) VALUES (1, ?1, ?2, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    new.group,
+                    new.device.to_string(),
+                    new_epoch(),
+                    FORMAT_LEVEL,
+                    if new.joining { Mode::Joining } else { Mode::Steady }.as_str(),
+                    self.path().and_then(copies::identity).unwrap_or_default(),
+                ],
+            )?;
+            tracking::mark_all(t, true)?;
+            tracking::start(t)?;
+            t.execute(
+                "INSERT INTO sync_devices (id, key, name, added_at) VALUES (?1, ?2, ?3, ?4)",
+                params![new.device.to_string(), new.key, new.name, crate::now_iso()],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Turns the sync off. Nothing the user has changes.
+    pub(crate) fn stop_device_sync(&self) -> Result<()> {
+        self.tx(|t| leave(t))
+    }
+
+    /// The sync, `None` when it is off.
+    pub(crate) fn device_sync_state(&self) -> Result<Option<SyncState>> {
+        self.with_sync(|t, counters| {
+            let group = t.query_row("SELECT group_id FROM sync_state", [], |r| r.get(0))?;
+            Ok(SyncState { group, device: counters.device, mode: counters.mode, held: counters.held })
+        })
+    }
+
+    /// Runs `f` in a transaction, with the counters of the sync, saved after it. `None`: the sync is
+    /// off.
+    fn with_sync<R>(&self, f: impl FnOnce(&Transaction<'_>, &mut Counters) -> Result<R>) -> Result<Option<R>> {
+        breathe(|| {
+            self.try_tx(|t| {
+                let Some(mut counters) = Counters::load(t)? else { return Ok(None) };
+                let r = f(t, &mut counters)?;
+                counters.save(t)?;
+                Ok(Some(r))
+            })
+        })
+    }
+}
+
+/// Runs the transaction `f`. After a long one, whoever waits for the database has it before the next:
+/// the connection's lock goes to whoever asks first, and a thread that asks for it again at once would
+/// keep it from all the others for as long as an exchange lasts.
+fn breathe<R>(f: impl FnOnce() -> R) -> R {
+    let start = Instant::now();
+    let r = f();
+    if start.elapsed() >= LONG {
+        std::thread::sleep(BREATH);
+    }
+    r
+}
+
+/// A new name for the numbering of the objects.
+fn new_epoch() -> String {
+    uuid::Uuid::new_v4().simple().to_string()
+}

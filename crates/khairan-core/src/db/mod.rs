@@ -4,6 +4,7 @@ mod backlinks;
 mod chapters;
 pub(crate) mod corrections;
 mod day_notes;
+pub(crate) mod device_sync;
 mod domain;
 mod drain;
 pub(crate) mod embeds;
@@ -134,6 +135,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/056_note_of_the_day.sql"),
     include_str!("migrations/057_report_translations.sql"),
     include_str!("migrations/058_note_points.sql"),
+    include_str!("migrations/059_device_sync.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -271,6 +273,7 @@ impl Db {
                 ));
                 let _ = crate::paths::create_private_dir(&crate::paths::backups_dir());
                 conn.execute("VACUUM INTO ?1", [backup.to_string_lossy().to_string()]).context("sauvegarde avant migration")?;
+                device_sync::mark_copy(&backup).context("sauvegarde avant migration")?;
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::PermissionsExt;
@@ -280,6 +283,7 @@ impl Db {
         }
         migs.to_latest(&mut conn).context("migration de la base")?;
         people::track_people(&conn)?;
+        device_sync::follow(&conn, path)?;
         let db = Db { conn: Arc::new(Mutex::new(conn)), path: Some(path.to_path_buf()) };
         db.reindex_memos_once().context("indexation des références des notes")?;
         db.index_wikilinks_once().context("indexation des liens [[…]] des notes")?;
@@ -361,6 +365,6 @@ impl Db {
                 self.with(copy)?;
             }
         }
-        Ok(())
+        device_sync::mark_copy(dest)
     }
 }

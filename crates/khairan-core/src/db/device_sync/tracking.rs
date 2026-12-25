@@ -1,0 +1,140 @@
+//! How the changes made on this device are seen: TEMP triggers that put the object a write touches in
+//! `sync_dirty`, on every connection that writes and only while the sync is on. Without it, there is
+//! none, and no write costs anything more.
+//!
+//! TEMP, created each time a database is opened (as `people::track_people` does): no migration that
+//! rebuilds a table can lose one. What is only derived from the rest (a note's first line, excerpt,
+//! sort key, search text and revision) does not count.
+
+use rusqlite::Connection;
+
+/// The present instant, in milliseconds.
+const NOW: &str = "CAST(unixepoch('subsec') * 1000 AS INTEGER)";
+
+/// Marks the object of kind `kind` whose id is the expression `id` as written now.
+fn mark(kind: &str, id: &str) -> String {
+    // Not `ON CONFLICT`: the policy of the statement that fires the trigger would replace it.
+    format!(
+        "UPDATE sync_dirty SET at = {NOW} WHERE kind = '{kind}' AND id = CAST({id} AS TEXT); \
+         INSERT INTO sync_dirty (kind, id, at) SELECT '{kind}', {id}, {NOW} \
+         WHERE {id} IS NOT NULL AND NOT EXISTS (SELECT 1 FROM sync_dirty WHERE kind = '{kind}' AND id = CAST({id} AS TEXT)); "
+    )
+}
+
+/// Marks the object `NEW.id`, just made, as [`mark`] does.
+fn mark_new(kind: &str) -> String {
+    format!("{} UPDATE sync_dirty SET made = at WHERE kind = '{kind}' AND id = CAST(NEW.id AS TEXT); ", mark(kind, "NEW.id"))
+}
+
+/// The object `OLD.id` is gone: cut from its row at once, whose id may be given again (a meeting's
+/// is). Its deletion is told later (`capture::take_deletion`).
+fn cut(kind: &str) -> String {
+    format!(
+        "UPDATE sync_objects SET here = 0, gone = 1 WHERE kind = '{kind}' AND local_id = CAST(OLD.id AS TEXT) AND here = 1; \
+         DELETE FROM sync_dirty WHERE kind = '{kind}' AND id = CAST(OLD.id AS TEXT); "
+    )
+}
+
+/// The triggers: a name, what fires it, and what it does.
+fn triggers() -> Vec<(String, String, String)> {
+    let mut all = Vec::new();
+    let mut add = |name: &str, when: &str, does: String| all.push((name.to_string(), when.to_string(), does));
+
+    // The objects themselves, and the columns that are values of theirs.
+    let objects = [
+        ("project", "projects", "name, context, template, language, archived, created_at, confidential, retention_days"),
+        ("folder", "memo_folders", "parent_id, project_id, name, position, created_at, private"),
+        ("note", "memos", "title, project_id, folder_id, confidential, source, created_at, updated_at, pinned_at, deleted_at"),
+        ("device", "sync_devices", "key, name, type, addresses, port, added_at, removed_at, mirrors"),
+    ];
+    for (kind, table, columns) in objects {
+        add(&format!("{kind}_i"), &format!("AFTER INSERT ON {table}"), mark_new(kind));
+        add(&format!("{kind}_u"), &format!("AFTER UPDATE OF {columns} ON {table}"), mark(kind, "NEW.id"));
+        add(&format!("{kind}_d"), &format!("AFTER DELETE ON {table}"), cut(kind));
+    }
+    // A project made confidential, or public again, says something of its folders.
+    add(
+        "project_folders",
+        "AFTER UPDATE OF confidential ON projects WHEN OLD.confidential IS NOT NEW.confidential",
+        format!(
+            "INSERT INTO sync_dirty (kind, id, at) SELECT 'folder', f.id, {NOW} FROM memo_folders f \
+             WHERE f.project_id = NEW.id AND NOT EXISTS (SELECT 1 FROM sync_dirty d WHERE d.kind = 'folder' AND d.id = CAST(f.id AS TEXT)); "
+        ),
+    );
+
+    // The rows that belong to them, and the columns that count.
+    let parts = [
+        ("project_doc", "project_files", "name, kind, size, text, truncated, added_at", "project", "project_id"),
+        ("project_status", "project_status", "markdown, updated_at", "project", "project_id"),
+        ("note_body", "memo_bodies", "body", "note", "memo_id"),
+        ("note_tag", "memo_tags", "tag, tag_key", "note", "memo_id"),
+        ("note_file", "memo_files", "name, mime, size, sha256, added_at", "note", "memo_id"),
+        ("note_embed", "memo_embeds", "file_id", "note", "memo_id"),
+    ];
+    for (name, table, columns, kind, owner) in parts {
+        add(&format!("{name}_i"), &format!("AFTER INSERT ON {table}"), mark(kind, &format!("NEW.{owner}")));
+        add(&format!("{name}_u"), &format!("AFTER UPDATE OF {columns} ON {table}"), mark(kind, &format!("NEW.{owner}")));
+        add(&format!("{name}_d"), &format!("AFTER DELETE ON {table}"), mark(kind, &format!("OLD.{owner}")));
+    }
+    all
+}
+
+/// Whether the sync is on.
+pub(super) fn is_on(c: &Connection) -> rusqlite::Result<bool> {
+    c.query_row("SELECT EXISTS (SELECT 1 FROM sync_state)", [], |r| r.get(0))
+}
+
+/// How many statements a connection keeps ready while the sync is on: writing what another device
+/// sends takes some thirty of them for each object, and rusqlite keeps 16 unless told.
+const STATEMENTS: usize = 128;
+
+/// Creates the triggers on the connection `c`.
+pub(super) fn start(c: &Connection) -> rusqlite::Result<()> {
+    c.set_prepared_statement_cache_capacity(STATEMENTS);
+    let sql: String = triggers()
+        .iter()
+        .map(|(name, when, does)| format!("CREATE TEMP TRIGGER IF NOT EXISTS steno_sync_{name} {when} BEGIN {does}END;\n"))
+        .collect();
+    c.execute_batch(&sql)
+}
+
+/// Drops them.
+pub(super) fn stop(c: &Connection) -> rusqlite::Result<()> {
+    let sql: String = triggers().iter().map(|(name, ..)| format!("DROP TRIGGER IF EXISTS temp.steno_sync_{name};\n")).collect();
+    c.execute_batch(&sql)
+}
+
+/// Marks everything there is: each object not read yet keeps, with `before`, the instant it was last
+/// changed.
+pub(super) fn mark_all(c: &Connection, before: bool) -> rusqlite::Result<()> {
+    for (kind, table) in [("project", "projects"), ("folder", "memo_folders"), ("note", "memos")] {
+        c.execute(
+            &format!("INSERT INTO sync_dirty (kind, id, before) SELECT '{kind}', id, ?1 FROM {table} WHERE true ON CONFLICT DO NOTHING"),
+            [before],
+        )?;
+    }
+    Ok(())
+}
+
+/// What another process wrote while the sync was being turned on: marks the rows no sync object
+/// means, and cuts the objects whose row is gone.
+pub(super) fn catch_up(c: &Connection) -> rusqlite::Result<()> {
+    for (kind, table) in [("project", "projects"), ("folder", "memo_folders"), ("note", "memos")] {
+        c.execute(
+            &format!(
+                "INSERT INTO sync_dirty (kind, id) SELECT '{kind}', id FROM {table} \
+                 WHERE CAST(id AS TEXT) NOT IN (SELECT local_id FROM sync_objects WHERE kind = '{kind}' AND here = 1) \
+                 ON CONFLICT DO NOTHING"
+            ),
+            [],
+        )?;
+        c.execute(
+            &format!(
+                "UPDATE sync_objects SET here = 0, gone = 1 WHERE kind = '{kind}' AND here = 1 \
+                 AND local_id NOT IN (SELECT CAST(id AS TEXT) FROM {table})"
+            ),
+            [],
+        )?;
+    }
+    Ok(())
+}

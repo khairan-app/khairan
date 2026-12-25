@@ -597,6 +597,79 @@ fn member_ids(t: &Transaction<'_>, project_id: i64) -> rusqlite::Result<Vec<Stri
     rows.collect()
 }
 
+/// Ends a change that withdrew `w`: each project that lost a readable meeting forgets what it derived,
+/// once, and what cites something the change made confidential becomes so.
+pub(super) fn conclude(t: &Transaction<'_>, w: &mut Withdrawn) -> rusqlite::Result<()> {
+    for p in &w.members {
+        drop_derived(t, *p)?;
+    }
+    // What the change may have made confidential: the meetings made so, the projects made so (or gone,
+    // or merged into: `members`), the notes made so, and those holding a reference it flagged itself.
+    let seeds = Seeds {
+        memos: w.memos.iter().chain(&w.citers).copied().collect(),
+        meetings: w.confidential.clone(),
+        projects: w.projects.iter().chain(&w.members).copied().collect(),
+    };
+    w.memos.extend(spread(t, &seeds)?);
+    w.memos.sort_unstable();
+    w.memos.dedup();
+    // Each of them was public: made confidential by this change.
+    w.notes_rev_raised = memos_withdrawn(t, &w.memos, &w.deleted_memos, &[])?;
+    Ok(())
+}
+
+/// What a project whose flag was just raised takes away: its meetings and its notes become
+/// confidential, and its queued and running work is cancelled. Ends with [`conclude`].
+pub(super) fn project_locked(t: &Transaction<'_>, id: i64, w: &mut Withdrawn) -> rusqlite::Result<()> {
+    for m in member_ids(t, id)? {
+        if membership(t, &m)?.is_some_and(|(_, confidential)| !confidential) {
+            make_confidential(t, &m, w)?;
+        }
+    }
+    // Only the notes that were not yet: saving the settings again changes none.
+    let mut st = t.prepare("UPDATE memos SET confidential=1, revision=revision+1 WHERE project_id=?1 AND confidential=0 RETURNING id")?;
+    let made = st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
+    w.memos.extend(made);
+    cancel_project_work(t, id, w)?;
+    w.member_lost(id);
+    w.projects.push(id);
+    Ok(())
+}
+
+/// Deletes a project and its documents: see [`Db::delete_project_with`]. Ends with [`conclude`].
+pub(super) fn remove_project(t: &Transaction<'_>, id: i64, delete_meetings: bool, trash: bool, w: &mut Withdrawn) -> Result<Vec<String>> {
+    let (secret, _) = project_flags(t, id)?.context("projet introuvable")?;
+    let live = t.query_row("SELECT EXISTS (SELECT 1 FROM meetings WHERE project_id=?1 AND status='live')", [id], |r| r.get(0))?;
+    if delete_meetings && live {
+        bail!("une réunion du projet est en cours");
+    }
+    cancel_project_work(t, id, w)?;
+    let ids = {
+        let mut st = t.prepare("SELECT id FROM live_meetings WHERE project_id=?1 ORDER BY unixepoch(started_at)")?;
+        st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?
+    };
+    forget_members_runs(t, id)?;
+    for m in &ids {
+        if delete_meetings && trash {
+            trash_meeting(t, m, w)?;
+        } else if delete_meetings {
+            delete_meeting(t, m, w)?;
+        } else {
+            w.moved.push((m.clone(), id));
+        }
+    }
+    // Its notes leave it (`ON DELETE SET NULL`): a change of their project, as a move is.
+    // Its folders go with them to « No project » (`ON DELETE SET NULL` too, #1221), where
+    // the notes keep their folder. Those of a confidential project stay on this computer, as its notes do.
+    t.execute("UPDATE memos SET revision=revision+1 WHERE project_id=?1", [id])?;
+    if secret {
+        t.execute("UPDATE memo_folders SET private=1 WHERE project_id=?1", [id])?;
+    }
+    t.execute("DELETE FROM projects WHERE id=?1", [id])?;
+    w.projects.push(id);
+    Ok(ids)
+}
+
 impl Db {
     /// Runs a change in one transaction, at the end of which each project that lost a readable
     /// meeting forgets what it derived, once.
@@ -604,22 +677,7 @@ impl Db {
         self.try_tx(|t| {
             let mut w = Withdrawn::default();
             let r = f(t, &mut w)?;
-            for p in &w.members {
-                drop_derived(t, *p)?;
-            }
-            // What the change may have made confidential: the meetings made so, the projects made so
-            // (or gone, or merged into: `members`), the notes made so, and those holding a reference
-            // it flagged itself.
-            let seeds = Seeds {
-                memos: w.memos.iter().chain(&w.citers).copied().collect(),
-                meetings: w.confidential.clone(),
-                projects: w.projects.iter().chain(&w.members).copied().collect(),
-            };
-            w.memos.extend(spread(t, &seeds)?);
-            w.memos.sort_unstable();
-            w.memos.dedup();
-            // Each of them was public: made confidential by this change.
-            w.notes_rev_raised = memos_withdrawn(t, &w.memos, &w.deleted_memos, &[])?;
+            conclude(t, &mut w)?;
             Ok((r, w))
         })
     }
@@ -826,19 +884,7 @@ impl Db {
                 bail!("projet introuvable");
             }
             if s.confidential {
-                for m in member_ids(t, id)? {
-                    if membership(t, &m)?.is_some_and(|(_, confidential)| !confidential) {
-                        make_confidential(t, &m, w)?;
-                    }
-                }
-                // Only the notes that were not yet: saving the settings again changes none.
-                let mut st =
-                    t.prepare("UPDATE memos SET confidential=1, revision=revision+1 WHERE project_id=?1 AND confidential=0 RETURNING id")?;
-                let made = st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>()?;
-                w.memos.extend(made);
-                cancel_project_work(t, id, w)?;
-                w.member_lost(id);
-                w.projects.push(id);
+                project_locked(t, id, w)?;
             }
             Ok(())
         })?;
@@ -857,35 +903,7 @@ impl Db {
     /// [`Db::delete_project`]; with `trash`, the meetings it would delete go to the trash. Those
     /// already there stay, and come back without a project.
     pub(crate) fn delete_project_with(&self, id: i64, delete_meetings: bool, trash: bool) -> Result<(Vec<String>, Withdrawn)> {
-        self.withdraw(|t, w| {
-            project_flags(t, id)?.context("projet introuvable")?;
-            let live = t.query_row("SELECT EXISTS (SELECT 1 FROM meetings WHERE project_id=?1 AND status='live')", [id], |r| r.get(0))?;
-            if delete_meetings && live {
-                bail!("une réunion du projet est en cours");
-            }
-            cancel_project_work(t, id, w)?;
-            let ids = {
-                let mut st = t.prepare("SELECT id FROM live_meetings WHERE project_id=?1 ORDER BY unixepoch(started_at)")?;
-                st.query_map([id], |r| r.get(0))?.collect::<rusqlite::Result<Vec<String>>>()?
-            };
-            forget_members_runs(t, id)?;
-            for m in &ids {
-                if delete_meetings && trash {
-                    trash_meeting(t, m, w)?;
-                } else if delete_meetings {
-                    delete_meeting(t, m, w)?;
-                } else {
-                    w.moved.push((m.clone(), id));
-                }
-            }
-            // Its notes leave it (`ON DELETE SET NULL`): a change of their project, as a move is.
-            // Its folders go with them to « No project » (`ON DELETE SET NULL` too, #1221), where
-            // the notes keep their folder.
-            t.execute("UPDATE memos SET revision=revision+1 WHERE project_id=?1", [id])?;
-            t.execute("DELETE FROM projects WHERE id=?1", [id])?;
-            w.projects.push(id);
-            Ok(ids)
-        })
+        self.withdraw(|t, w| remove_project(t, id, delete_meetings, trash, w))
     }
 
     /// Merges `from` into `into`: its meetings, documents, history questions and calendar series
@@ -939,7 +957,10 @@ impl Db {
                 params![from, into, dst_secret],
             )?;
             // Its folders follow its notes (#1221): at the root of `into`, and so do theirs.
-            t.execute("UPDATE memo_folders SET project_id=?2 WHERE project_id=?1", params![from, into])?;
+            t.execute(
+                "UPDATE memo_folders SET project_id=?2, updated_at=CASE WHEN parent_id IS NULL THEN ?3 ELSE updated_at END WHERE project_id=?1",
+                params![from, into, now_iso()],
+            )?;
             t.execute("UPDATE projects SET context=COALESCE(?2, context), updated_at=?3 WHERE id=?1", params![into, merged, now_iso()])?;
             for table in ["project_files", "requests", "project_series", "note_templates"] {
                 t.execute(&format!("UPDATE {table} SET project_id=?2 WHERE project_id=?1"), params![from, into])?;

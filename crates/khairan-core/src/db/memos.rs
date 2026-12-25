@@ -569,8 +569,8 @@ pub(super) fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &Me
 }
 
 /// [`Db::insert_imported_memo`] inside the caller's transaction (also used by the folder sync,
-/// which records the note's sync row in the same transaction).
-pub(super) fn insert_imported_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo<'_>) -> Result<(i64, Withdrawn)> {
+/// which records the note's sync row in the same transaction). `id`: the number it takes, if not the next.
+pub(super) fn insert_imported_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo<'_>, id: Option<i64>) -> Result<(i64, Withdrawn)> {
     let imported_at = now_iso();
     if let Some(f) = m.folder_id {
         super::memo_folders::check_folder_in(t, f, m.project_id)?;
@@ -589,8 +589,8 @@ pub(super) fn insert_imported_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo
     let lines = memo_lines(m.body);
     let title_key = memo_title_key(m.title, &lines.first_line, m.created_at);
     t.execute(
-        "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key, folder_id) \
-         VALUES (?1,?2,?3,'imported',?4,?5,?6,?7,?8,?9)",
+        "INSERT INTO memos (title, project_id, confidential, source, created_at, updated_at, first_line, excerpt, title_key, folder_id, id) \
+         VALUES (?1,?2,?3,'imported',?4,?5,?6,?7,?8,?9,?10)",
         rusqlite::params![
             m.title,
             m.project_id,
@@ -600,7 +600,8 @@ pub(super) fn insert_imported_in(t: &rusqlite::Transaction<'_>, m: &ImportedMemo
             lines.first_line,
             lines.excerpt,
             title_key,
-            m.folder_id
+            m.folder_id,
+            id
         ],
     )?;
     let id = t.last_insert_rowid();
@@ -852,7 +853,7 @@ fn narrow(t: &Connection, id: i64) -> rusqlite::Result<Option<Narrow>> {
 /// Writes a body that differs from the memo's, and its `search_body` only when that differs too
 /// (an edit of a reference's address only leaves the full-text index alone). A memo without a body
 /// row (never written by the core) gets one.
-fn write_body(t: &Connection, id: i64, body: &str) -> rusqlite::Result<()> {
+pub(super) fn write_body(t: &Connection, id: i64, body: &str) -> rusqlite::Result<()> {
     let search = search_text(body);
     let both = t
         .prepare_cached("UPDATE memo_bodies SET body=?2, search_body=?3 WHERE memo_id=?1 AND search_body <> ?3")?
@@ -987,28 +988,8 @@ impl Db {
                 rusqlite::params![title, project_id, confidential, now, folder_id],
             )?;
             let id = t.last_insert_rowid();
-            // The attachments, in the order they were added: old id -> the copy's id.
-            let mut ids = std::collections::HashMap::new();
-            {
-                let mut files = t.prepare("SELECT id FROM memo_files WHERE memo_id=?1 ORDER BY id")?;
-                let old: Vec<i64> = files.query_map([src], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
-                let mut copy = t.prepare(
-                    "INSERT INTO memo_files (memo_id, name, mime, size, sha256, text, truncated, added_at) \
-                     SELECT ?1, name, mime, size, sha256, text, truncated, ?3 FROM memo_files WHERE id=?2",
-                )?;
-                for file in old {
-                    copy.execute(rusqlite::params![id, file, now])?;
-                    ids.insert(file, t.last_insert_rowid());
-                }
-            }
-            let body = if ids.is_empty() {
-                body
-            } else {
-                crate::inbound::links::rewrite_file_references(&body, |r| match ids.get(&r.link) {
-                    Some(new) => format!("{}[{}](steno:file/{new})", if r.embed { "!" } else { "" }, &body[r.label_span.clone()]),
-                    None => body[r.span.clone()].to_string(),
-                })
-            };
+            let ids = super::memo_files::copy_files(t, src, id, &now)?;
+            let body = super::memo_files::with_copied_files(body, &ids);
             t.execute(
                 "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1,?2,?3)",
                 rusqlite::params![id, body, search_text(&body)],
@@ -1050,7 +1031,7 @@ impl Db {
     /// Returns the created memo id and any withdrawn notes (when a pre-existing note had already
     /// typed a `steno:note/<id>` link to this new id and the imported memo is confidential).
     pub(crate) fn insert_imported_memo(&self, m: &ImportedMemo<'_>) -> Result<(i64, Withdrawn)> {
-        self.try_tx(|t| insert_imported_in(t, m))
+        self.try_tx(|t| insert_imported_in(t, m, None))
     }
 
     /// Rewrites an imported memo's body after pass-2 link and attachment resolution, updating its

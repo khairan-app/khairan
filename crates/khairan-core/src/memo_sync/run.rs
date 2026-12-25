@@ -813,6 +813,7 @@ impl Pass<'_> {
                 self.report.trashed += 1;
                 Ok(())
             }
+            Action::Forget { memo } => self.db().delete_sync_row(*memo),
             Action::Restore { memo, rel_path, apply_disk } => {
                 self.core.restore_memo(*memo)?;
                 self.report.applied += 1;
@@ -1008,12 +1009,13 @@ impl Core {
             self.record_renames(&link, r)?;
         }
         // (4) Apply, one note at a time.
+        let gone: HashSet<i64> = snapshot.notes.iter().filter(|n| n.gone).map(|n| n.id).collect();
         let mut pass = Pass {
             core: self,
             link: &link,
             root: root.clone(),
             project,
-            rows: snapshot.rows.iter().map(|r| (r.memo_id, r.clone())).collect(),
+            rows: snapshot.rows.iter().filter(|r| !gone.contains(&r.memo_id)).map(|r| (r.memo_id, r.clone())).collect(),
             reads: reads.into_iter().map(|r| (r.rel_path.clone(), r)).collect(),
             stats: view.stats.iter().map(|s| (s.rel_path.clone(), s.clone())).collect(),
             plan: &planned,
@@ -1074,7 +1076,7 @@ impl Core {
                     | Action::WriteId { rel_path, .. } => rel_path.clone(),
                     Action::Move { to, .. } => to.clone(),
                     Action::MoveNote { dir, .. } => dir.clone(),
-                    Action::Trash { memo } => format!("#{memo}"),
+                    Action::Trash { memo } | Action::Forget { memo } => format!("#{memo}"),
                 };
                 pass.fail(&path, &e);
             }

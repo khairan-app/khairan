@@ -83,11 +83,26 @@ pub(super) fn keep_replaced(t: &Connection, memo_id: i64, edit: BodyEdit, reason
         // The newest version is this text already (an earlier version restored, then left again).
         return Ok(());
     }
+    insert(t, memo_id, &packed, chars, None, reason)
+}
+
+/// Keeps `text`, last written at `written_at`, among the earlier texts of the note: it was one of its
+/// texts on another device, and did not stay. Nothing for a blank one.
+pub(super) fn keep_other(t: &Connection, memo_id: i64, text: &str, written_at: &str) -> Result<()> {
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    insert(t, memo_id, &pack(text)?, text.chars().count(), Some(written_at), MemoVersionReason::Conflict)
+}
+
+/// Writes a version, then trims the note's. `written_at`: when the text was last written, the note's own
+/// `updated_at` when it is not given.
+fn insert(t: &Connection, memo_id: i64, packed: &[u8], chars: usize, written_at: Option<&str>, reason: MemoVersionReason) -> Result<()> {
     t.prepare_cached(
         "INSERT INTO memo_versions (memo_id, saved_at, written_at, reason, chars, body) \
-         SELECT id, ?2, updated_at, ?3, ?4, ?5 FROM memos WHERE id=?1",
+         SELECT id, ?2, coalesce(?6, updated_at), ?3, ?4, ?5 FROM memos WHERE id=?1",
     )?
-    .execute(params![memo_id, crate::now_iso(), reason.as_str(), i64::try_from(chars)?, packed])?;
+    .execute(params![memo_id, crate::now_iso(), reason.as_str(), i64::try_from(chars)?, packed, written_at])?;
     t.prepare_cached(
         "DELETE FROM memo_versions WHERE memo_id=?1 AND (unixepoch(saved_at) < unixepoch() - ?3 \
            OR id <= (SELECT id FROM memo_versions WHERE memo_id=?1 ORDER BY id DESC LIMIT 1 OFFSET ?2))",
@@ -125,10 +140,22 @@ fn pack(text: &str) -> std::io::Result<Vec<u8>> {
     z.finish()
 }
 
-fn unpack(packed: &[u8]) -> std::io::Result<String> {
+pub(super) fn unpack(packed: &[u8]) -> std::io::Result<String> {
     let mut text = String::new();
     flate2::read::ZlibDecoder::new(packed).take(MAX_TEXT_BYTES).read_to_string(&mut text)?;
     Ok(text)
+}
+
+/// Whether `text` is an earlier text of the note `memo_id`, as far as its versions go back.
+pub(super) fn had_text(t: &Connection, memo_id: i64, text: &str) -> Result<bool> {
+    let mut st = t.prepare_cached("SELECT body FROM memo_versions WHERE memo_id=?1 AND chars=?2")?;
+    let mut rows = st.query(params![memo_id, i64::try_from(text.chars().count())?])?;
+    while let Some(r) = rows.next()? {
+        if unpack(r.get_ref(0)?.as_blob()?).context("version illisible")? == text {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Whether the note has versions: a blank one is then not deleted outright.

@@ -97,10 +97,13 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
    not detected (D-012).
    Any change that weakens this policy (tool allowlist, MCP denials, call budget, readable
    repositories) must be explicitly requested and tested. The app itself may send a meeting or a
-   project to a server hosted by the user's company, on the user's action only (D-009).
+   project to a server hosted by the user's company, on the user's action only (D-009), and exchange
+   notes, projects and meetings between the user's own devices once the user linked them (D-023).
 3. **Audio never leaves the computer**; no telemetry, no server operated by the Sténo project (a
    company may host its own: `docs/decisions.md`, D-009; audio never goes there). Only text is
-   sent, and only to the agent the user picked. A confidential meeting or project makes **no AI
+   sent, and only to the agent the user picked; the user's own linked devices, and nobody else, also
+   get the notes with their images and files, the projects and the finished meetings, encrypted, never
+   anything confidential (D-023). A confidential meeting or project makes **no AI
    call that leaves the computer** (only the local model may summarize it, translate its summary or
    rewrite a confidential note on request: `docs/decisions.md`, D-001, D-016, D-024).
 4. **Listening never starts or stops on its own** (the end of a call does not stop it).

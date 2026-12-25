@@ -116,6 +116,63 @@ pub(crate) fn parse_address(dest: &str) -> Option<LinkRef> {
     if valid_target(kind, &target) { Some(LinkRef { kind, target }) } else { None }
 }
 
+/// What a reference names, in a text that goes from one of the user's devices to another
+/// (`db::device_sync::links`): a thing of this device by its local address, or anything by the name it
+/// has on every device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Address {
+    Link(LinkRef),
+    /// An attached file.
+    File(i64),
+    /// `steno:<kind>/~<uid>`. No local id starts with `~`: never taken for a local address, and
+    /// ordinary text for everything else.
+    Named {
+        kind: NamedKind,
+        uid: String,
+    },
+}
+
+/// What has a name on every device: everything a note cites but a person, whose key already is one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NamedKind {
+    Link(LinkKind),
+    File,
+}
+
+impl NamedKind {
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            NamedKind::Link(kind) => kind.as_str(),
+            NamedKind::File => "file",
+        }
+    }
+}
+
+/// Whether `uid` is a name things have on every device: a UUID, as Khairan writes them.
+pub(crate) fn valid_uid(uid: &str) -> bool {
+    uid.len() == 36 && uuid::Uuid::parse_str(uid).is_ok_and(|u| u.hyphenated().to_string() == uid)
+}
+
+/// The address of a thing by the name it has on every device ([`Address::Named`]).
+pub(crate) fn named_address(kind: NamedKind, uid: &str) -> String {
+    format!("steno:{}/~{uid}", kind.as_str())
+}
+
+fn parse_any_address(dest: &str) -> Option<Address> {
+    if let Some(link) = parse_address(dest) {
+        return Some(Address::Link(link));
+    }
+    if let Some(id) = parse_file_address(dest) {
+        return Some(Address::File(id));
+    }
+    let (kind, uid) = dest.strip_prefix("steno:")?.split_once("/~")?;
+    let kind = match kind {
+        "file" => NamedKind::File,
+        _ => NamedKind::Link(kind_of(kind).filter(|&k| k != LinkKind::Person)?),
+    };
+    valid_uid(uid).then(|| Address::Named { kind, uid: uid.to_string() })
+}
+
 /// The address of a reference: the inverse of [`parse_address`].
 pub(crate) fn address(r: &LinkRef) -> String {
     let target = if r.kind == LinkKind::Person { percent_encode(&r.target) } else { r.target.clone() };
@@ -847,6 +904,52 @@ pub(crate) fn rewrite_file_references(body: &str, f: impl FnMut(&Reference<i64>)
     rewrite(body, refs, f)
 }
 
+/// `body` with every address in it changed: `f` gives the one to write in place of what an address
+/// names, `None` to leave it. Labels stay as typed and code is skipped, as for [`references`]. A
+/// reference inside the label of another (an image that links to a note) changes with it, whichever
+/// of the two is the link: none is left behind that would mean something else on another device.
+///
+/// # Errors
+///
+/// The first error of `f`.
+pub(crate) fn try_rewrite_addresses<E>(body: &str, mut f: impl FnMut(&Address) -> Result<Option<String>, E>) -> Result<String, E> {
+    // Most bodies cite nothing: no scan for them.
+    if !body.contains("](steno:") {
+        return Ok(body.to_string());
+    }
+    let mut out = String::with_capacity(body.len());
+    let mut done = 0;
+    for r in scan_nested(body, parse_any_address) {
+        if let Some(to) = f(&r.link)? {
+            // Between `](` and `)`.
+            out.push_str(&body[done..r.label_span.end + 2]);
+            out.push_str(&to);
+            done = r.span.end - 1;
+        }
+    }
+    out.push_str(&body[done..]);
+    Ok(out)
+}
+
+/// The references `parse` reads in a body, those inside the label of another one included, in the
+/// order of their addresses.
+fn scan_nested<T>(body: &str, parse: fn(&str) -> Option<T>) -> Vec<Reference<T>> {
+    let mut out: Vec<Reference<T>> = Vec::new();
+    text_lines(body, |text, start| {
+        let line = Line::new(text, start, parse);
+        let mut within = vec![(0, text.len())];
+        while let Some((from, to)) = within.pop() {
+            line.scan(from, to, false, &mut |r| {
+                within.push((r.label_span.start - start, r.label_span.end - start));
+                out.push(r);
+                true
+            });
+        }
+    });
+    out.sort_by_key(|r| r.label_span.end);
+    out
+}
+
 /// The destination that writes the relative path `path` in a Markdown link: what a destination
 /// cannot hold is percent-encoded, letters of any language kept as they are. `None`: too long.
 pub(crate) fn path_destination(path: &str) -> Option<String> {
@@ -1173,5 +1276,42 @@ mod tests {
         assert_eq!(file_references(nested).iter().map(|r| r.link).collect::<Vec<_>>(), [1]);
         assert_eq!(rewrite_file_references("a ![p](steno:file/3) b", |r| format!("<{}>", r.link)), "a <3> b");
         assert_eq!(rewrite_file_references("rien", |_| unreachable!()), "rien");
+    }
+
+    #[test]
+    fn addresses_change_and_the_rest_of_the_text_stays() {
+        const U: &str = "0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f";
+        let rewrite = |body: &str| {
+            try_rewrite_addresses(body, |a| {
+                Ok::<_, std::convert::Infallible>(match a {
+                    Address::Link(l) if l.kind == LinkKind::Person => None,
+                    Address::Link(l) => Some(named_address(NamedKind::Link(l.kind), U)),
+                    Address::File(_) => Some(named_address(NamedKind::File, U)),
+                    Address::Named { kind, uid } => Some(format!("steno:{}/{}", kind.as_str(), if uid == U { 7 } else { 8 })),
+                })
+            })
+            .unwrap()
+        };
+        let there = format!(
+            "Voir [a \\] b](steno:note/~{U}) et ![Plan](steno:file/~{U}), [Ana](steno:person/ana), `[x](steno:note/5)`\n\
+             [un [deux](steno:project/~{U}) [trois](steno:note/~{U})](steno:note/~{U}) [![Plan](steno:file/~{U})](steno:note/~{U})\n\
+             ```\n[x](steno:note/5)\n```\n"
+        );
+        let here = "Voir [a \\] b](steno:note/7) et ![Plan](steno:file/7), [Ana](steno:person/ana), `[x](steno:note/5)`\n\
+             [un [deux](steno:project/7) [trois](steno:note/7)](steno:note/7) [![Plan](steno:file/7)](steno:note/7)\n\
+             ```\n[x](steno:note/5)\n```\n";
+        assert_eq!(rewrite(here), there);
+        assert_eq!(rewrite(&there), here);
+        assert_eq!(rewrite("no reference"), "no reference");
+        // Not a name: ordinary text, or a person of that key.
+        for text in [format!("[x](steno:note/~{})", U.to_uppercase()), "[x](steno:note/~57)".to_string(), format!("[x](steno:other/~{U})")]
+        {
+            assert_eq!(rewrite(&text), text);
+            assert_eq!(references(&text), []);
+        }
+        let person = format!("[x](steno:person/~{U})");
+        assert_eq!(rewrite(&person), person);
+        // For everything else, a named thing is ordinary text: only the person is cited there.
+        assert_eq!(references(&there).iter().map(|r| r.link.kind).collect::<Vec<_>>(), [LinkKind::Person]);
     }
 }

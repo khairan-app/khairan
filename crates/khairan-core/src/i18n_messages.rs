@@ -309,6 +309,14 @@ static TABLE: &[(&str, &str)] = &[
         "unsupported file (Markdown, text, .zip archive or folder expected)",
     ),
     ("le fichier dépasse 1 Mo", "file exceeds 1 MB"),
+    // The sync between the user's devices (`device_sync`).
+    ("la synchronisation est arrêtée", "the sync is off"),
+    ("état de la synchronisation illisible", "unreadable sync state"),
+    ("la numérotation de l'autre appareil n'avance pas", "the other device's numbering does not move"),
+    ("un élément supprimé ici entre-temps est à relire en entier", "something deleted here meanwhile is to be read again whole"),
+    ("{} objets reçus pour {} demandés", "{} objects received for {} asked"),
+    ("un objet qui n'était pas demandé a été reçu", "an object that was not asked for was received"),
+    ("éléments reçus qui n'ont pas pu être enregistrés : {}", "items received that could not be saved: {}"),
     // Notes synced with a folder on disk (`memo_sync`).
     ("dossier synchronisé introuvable", "synced folder not found"),
     ("le chemin du dossier doit être absolu", "the folder path must be absolute"),

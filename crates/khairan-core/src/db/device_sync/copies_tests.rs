@@ -1,0 +1,338 @@
+//! A database put back to an older copy of itself: a backup, or the file as it was.
+
+use super::objects::Mode;
+use super::testing::*;
+use crate::db::Db;
+use crate::device_sync::exchange::Engine;
+use crate::device_sync::state::Kind;
+use tempfile::TempDir;
+
+fn open(dir: &TempDir, name: &str) -> Db {
+    Db::open(&dir.path().join(name)).unwrap()
+}
+
+/// The backup of the night.
+fn back_up(d: &Device, dir: &TempDir) {
+    d.backup_to(&dir.path().join("older.db")).unwrap();
+}
+
+/// The backup takes the place of the database.
+fn put_back(d: Device, dir: &TempDir) -> Device {
+    drop(d);
+    Device::on(open(dir, "older.db"))
+}
+
+/// A note on two devices, and what it is on each. The database of the second is in `dir`.
+fn a_note_on_two(dir: &TempDir) -> (Device, Device, i64, i64) {
+    let a = Device::first(1);
+    let n = note(&a, "Budget", "Un");
+    let b = Device::of(open(dir, "2.db"), 2, true);
+    sync(&a, &b);
+    let there = b.same(&a, Kind::Note, n);
+    (a, b, n, there)
+}
+
+fn bodies(db: &Db) -> Vec<String> {
+    column(db, "SELECT body FROM memo_bodies ORDER BY body")
+}
+
+fn mode(d: &Device) -> Mode {
+    d.device_sync_state().unwrap().unwrap().mode
+}
+
+#[test]
+fn what_was_written_after_a_backup_stays_once_it_is_put_back() {
+    for (taken_in, reads_first) in [(false, false), (false, true), (true, false), (true, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, _, there) = a_note_on_two(&dir);
+        // On Monday, away from the other one.
+        write(&b, there, "Lundi : une ligne");
+        if taken_in {
+            capture(&b);
+        }
+        back_up(&b, &dir);
+        sync(&a, &b);
+        write(&b, there, "Mardi : trois pages");
+        sync(&a, &b);
+        assert_eq!(bodies(&a), ["Mardi : trois pages"]);
+        // Nothing is typed on the copy.
+        let b = put_back(b, &dir);
+        assert_eq!(mode(&b), Mode::Restored);
+        if reads_first {
+            b.read(&a);
+        }
+        sync(&a, &b);
+        assert_eq!((bodies(&a), bodies(&b)), (vec!["Mardi : trois pages".into()], vec!["Mardi : trois pages".into()]));
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// It may be what the backup was put back for.
+#[test]
+fn the_text_of_a_backup_is_in_the_history_of_the_note_once_a_later_one_replaces_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, n, there) = a_note_on_two(&dir);
+    // A text was replaced a moment ago: the next one would not be kept for a while.
+    write(&a, n, "Dimanche : rien");
+    sync(&a, &b);
+    write(&b, there, "Lundi : une ligne");
+    sync(&a, &b);
+    back_up(&b, &dir);
+    write(&b, there, "Mardi : trois pages");
+    sync(&a, &b);
+    let b = put_back(b, &dir);
+    sync(&a, &b);
+    assert_eq!(bodies(&b), ["Mardi : trois pages"]);
+    let earlier: Vec<String> = b.memo_versions(there).unwrap().iter().map(|v| b.memo_version(there, v.id).unwrap().body).collect();
+    assert_eq!(earlier, ["Lundi : une ligne", "Un"]);
+}
+
+#[test]
+fn what_had_just_been_made_when_a_backup_was_taken_is_the_same_thing_once_it_is_put_back() {
+    for reads_first in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let (a, b, ..) = a_note_on_two(&dir);
+        let p = project(&b, "Cygne", "Un");
+        let f = b.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+        let plan = note_in(&b, "Plan", "Une ligne", Some(p), Some(f));
+        note(&b, "Ordre du jour", &format!("[le plan](steno:note/{plan})"));
+        back_up(&b, &dir);
+        sync(&a, &b);
+        write(&b, plan, "Deux lignes");
+        sync(&a, &b);
+        let told = a.all();
+        let b = put_back(b, &dir);
+        if reads_first {
+            b.read(&a);
+        }
+        sync(&a, &b);
+        assert_eq!((titles(&a).len(), count(&a, "projects"), count(&a, "memo_folders")), (3, 1, 1));
+        assert_eq!((a.all(), b.all()), (told.clone(), told));
+    }
+}
+
+#[test]
+fn the_context_of_a_project_written_after_a_backup_stays_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (Device::first(1), Device::of(open(&dir, "2.db"), 2, true));
+    let p = project(&b, "Cygne", "Un");
+    sync(&a, &b);
+    let say = |d: &Db, text: &str| d.update_project(p, "Cygne", Some(text), None, None).unwrap();
+    say(&b, "Lundi : une ligne");
+    back_up(&b, &dir);
+    sync(&a, &b);
+    say(&b, "Mardi : trois pages");
+    sync(&a, &b);
+    let b = put_back(b, &dir);
+    sync(&a, &b);
+    let all = "SELECT context FROM projects UNION ALL SELECT text FROM project_files";
+    assert_eq!((column(&a, all), column(&b, all)), (vec!["Mardi : trois pages".into()], vec!["Mardi : trois pages".into()]));
+}
+
+#[test]
+fn projects_merged_after_a_backup_stay_so_with_what_both_held() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b) = (Device::first(1), Device::of(open(&dir, "2.db"), 2, true));
+    sync(&a, &b);
+    let (p, q) = (project(&b, "Cygne", "Trois pages de contexte"), project(&b, "Brindille", "Un"));
+    sync(&a, &b);
+    b.update_project(q, "Brindille", Some("Lundi : une ligne"), None, None).unwrap();
+    back_up(&b, &dir);
+    sync(&a, &b);
+    ignore(b.merge_projects(p, q).unwrap());
+    sync(&a, &b);
+    let all = "SELECT context FROM projects UNION ALL SELECT text FROM project_files ORDER BY 1";
+    let merged = column(&a, all);
+    assert!(merged.concat().contains("Trois pages"), "{merged:?}");
+    let b = put_back(b, &dir);
+    sync(&a, &b);
+    // The one that went with the merge is there again: the user is asked before it goes.
+    assert_eq!(b.sync_held().unwrap().map(|held| held.projects), Some(1));
+    b.sync_answer(true, "fr", &mut |_| {}).unwrap();
+    sync(&a, &b);
+    assert_eq!((column(&a, all), column(&b, all)), (merged.clone(), merged));
+}
+
+#[test]
+fn a_text_typed_on_an_older_copy_does_not_stand_for_what_was_written_after_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, _, there) = a_note_on_two(&dir);
+    back_up(&b, &dir);
+    write(&b, there, "Une longue page, le mardi");
+    sync(&a, &b);
+    let b = put_back(b, &dir);
+    write(&b, there, "Un mot, sur la copie");
+    sync(&a, &b);
+    // Neither knew the other: the note, and a copy next to it.
+    for d in [&a, &b] {
+        assert_eq!(bodies(d), ["Un mot, sur la copie", "Une longue page, le mardi"]);
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+/// What was typed under a lock never left: another computer knows of it only because this one told it that it
+/// had kept it aside, in a note the older copy does not have.
+#[test]
+fn a_text_typed_under_a_lock_before_a_backup_is_kept_aside_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, n, there) = a_note_on_two(&dir);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    lock(&b, there, true);
+    write(&b, there, "Sous le verrou");
+    sync(&a, &b);
+    back_up(&b, &dir);
+    lock(&a, n, false);
+    write(&a, n, "Deux");
+    sync(&a, &b);
+    assert_eq!((bodies(&a), bodies(&b)), (vec!["Deux".into()], vec!["Deux".into(), "Sous le verrou".into()]));
+    c.read(&b);
+    write(&c, c.same(&a, Kind::Note, n), "Deux, puis trois");
+    let b = put_back(b, &dir);
+    sync(&c, &b);
+    assert_eq!((bodies(&c), bodies(&b)), (vec!["Deux, puis trois".into()], vec!["Deux, puis trois".into(), "Sous le verrou".into()]));
+    assert_eq!(
+        column(&b, "SELECT b.body FROM memo_bodies b JOIN memos m ON m.id = b.memo_id WHERE m.confidential = 1"),
+        ["Sous le verrou"]
+    );
+}
+
+/// The same, typed just before the lock.
+#[test]
+fn a_text_nobody_had_read_when_its_note_was_locked_is_kept_aside_again_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, n, there) = a_note_on_two(&dir);
+    write(&b, there, "Juste avant le verrou");
+    capture(&b);
+    lock(&b, there, true);
+    back_up(&b, &dir);
+    write(&a, n, "Deux");
+    sync(&a, &b);
+    lock(&b, there, false);
+    write(&b, there, "Deux, puis trois");
+    sync(&a, &b);
+    assert_eq!(bodies(&a), ["Deux, puis trois"]);
+    let b = put_back(b, &dir);
+    sync(&a, &b);
+    assert_eq!(
+        (bodies(&a), bodies(&b)),
+        (vec!["Deux, puis trois".into()], vec!["Deux, puis trois".into(), "Juste avant le verrou".into()])
+    );
+}
+
+#[test]
+fn a_note_taken_out_of_the_trash_after_a_backup_stays_out_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, _, there) = a_note_on_two(&dir);
+    ignore(b.trash_memo(there).unwrap());
+    back_up(&b, &dir);
+    sync(&a, &b);
+    ignore(b.restore_memo(there).unwrap());
+    sync(&a, &b);
+    let b = put_back(b, &dir);
+    sync(&a, &b);
+    assert_eq!((titles(&a), titles(&b)), (vec!["Budget".into()], vec!["Budget".into()]));
+}
+
+/// Three devices, the second and the third meeting only the first. Its database is put back, and it meets
+/// first the one that had read the least of it.
+#[test]
+fn an_older_copy_is_told_again_whole_whoever_it_meets_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Device::of(open(&dir, "1.db"), 1, false);
+    let (b, c) = (Device::joining(2), Device::joining(3));
+    sync(&a, &b);
+    sync(&a, &c);
+    back_up(&a, &dir);
+    (0..5).for_each(|i| ignore(note(&a, &format!("Du premier {i}"), "Une ligne")));
+    sync(&a, &b);
+    (0..10).for_each(|i| ignore(note(&c, &format!("Du troisième {i}"), "Une ligne")));
+    let a = put_back(a, &dir);
+    sync(&a, &c);
+    for _ in 0..2 {
+        sync(&a, &b);
+        sync(&a, &c);
+    }
+    assert_eq!(titles(&a).len(), 15);
+    assert_eq!((titles(&b), titles(&c)), (titles(&a), titles(&a)));
+}
+
+#[test]
+fn a_database_opened_again_or_moved_is_no_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, b, _, there) = a_note_on_two(&dir);
+    let state = |d: &Device| texts(d, "SELECT epoch || mode || writer FROM sync_state");
+    let before = state(&b);
+    back_up(&b, &dir);
+    drop(b);
+    assert_eq!(state(&Device::on(open(&dir, "2.db"))), before);
+    std::fs::rename(dir.path().join("2.db"), dir.path().join("moved.db")).unwrap();
+    let b = Device::on(open(&dir, "moved.db"));
+    assert_eq!(state(&b), before);
+    write(&b, there, "Deux");
+    sync(&a, &b);
+    assert_eq!((bodies(&a), mode(&b)), (vec!["Deux".into()], Mode::Steady));
+    // Its backup is one, once: from then on it is this device's database.
+    let b = put_back(b, &dir);
+    let after = state(&b);
+    assert_ne!(after, before);
+    drop(b);
+    assert_eq!(state(&Device::on(open(&dir, "older.db"))), after);
+}
+
+/// The bytes of an older copy, made by something else than Khairan, written over those of the database: its
+/// file is the same one.
+#[test]
+fn a_copy_nothing_marked_is_known_by_what_the_others_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("2.db");
+    let (a, b, _, there) = a_note_on_two(&dir);
+    write(&b, there, "Lundi : une ligne");
+    drop(b);
+    let older = std::fs::read(&path).unwrap();
+    let b = Device::on(Db::open(&path).unwrap());
+    sync(&a, &b);
+    write(&b, there, "Mardi : trois pages");
+    sync(&a, &b);
+    drop(b);
+    std::fs::write(&path, older).unwrap();
+    let b = Device::on(Db::open(&path).unwrap());
+    assert_eq!(mode(&b), Mode::Steady);
+    b.engine.met(a.id, a.engine.read_so_far(b.id).unwrap().as_ref()).unwrap();
+    assert_eq!(mode(&b), Mode::Restored);
+    sync(&a, &b);
+    // What waited to be told may have been written on the copy as well as before it: it is kept aside.
+    for d in [&a, &b] {
+        assert_eq!(bodies(d), ["Lundi : une ligne", "Mardi : trois pages"]);
+        assert_eq!(count(d, "memos"), 2);
+    }
+    assert_eq!(a.all(), b.all());
+}
+
+/// The same, and the first device it meets never read it: nothing says that it is an older copy.
+#[test]
+fn what_had_just_been_made_is_the_same_thing_on_a_copy_that_nothing_tells_so() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("2.db");
+    let (a, b, ..) = a_note_on_two(&dir);
+    let c = Device::joining(3);
+    sync(&a, &c);
+    let p = project(&b, "Cygne", "Un");
+    let f = b.create_memo_folder("Ateliers", None, Some(p)).unwrap();
+    let plan = note_in(&b, "Plan", "Une ligne", Some(p), Some(f));
+    note(&b, "Ordre du jour", &format!("[le plan](steno:note/{plan})"));
+    drop(b);
+    let older = std::fs::read(&path).unwrap();
+    let b = Device::on(Db::open(&path).unwrap());
+    sync(&a, &b);
+    sync(&a, &c);
+    let told = c.all();
+    drop(b);
+    std::fs::write(&path, older).unwrap();
+    let b = Device::on(Db::open(&path).unwrap());
+    b.read(&c);
+    assert_eq!(mode(&b), Mode::Steady);
+    sync(&b, &c);
+    assert_eq!((titles(&b).len(), count(&b, "projects"), count(&b, "memo_folders")), (3, 1, 1));
+    assert_eq!((b.all(), c.all()), (told.clone(), told));
+}

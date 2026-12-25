@@ -29,6 +29,7 @@ impl Db {
                 let rows = st.query_map([], |r| r.get(0))?;
                 rows.collect::<rusqlite::Result<Vec<String>>>()?
             };
+            super::device_sync::forget(t)?;
             for table in [
                 "extract_segments",
                 "extracts",
@@ -62,6 +63,7 @@ impl Db {
                 "memo_versions",
                 "memo_sync_attachments",
                 "memo_sync_files",
+                "memo_sync_gone",
                 "memo_sync_links",
                 "memos",
                 "memo_folders",
