@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -114,12 +115,16 @@ private fun Recording(hands: Hands, seen: Seen, run: Run, mark: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         if (run.own) Ring(levels)
         Column(Modifier.align(Alignment.TopCenter)) { Top(Look.live, hour()) }
-        Column(Modifier.fillMaxSize().padding(start = 30.dp, end = 30.dp, top = 30.dp, bottom = 60.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        // The ring of what is heard takes some of the sides; away, there is none.
+        val sides = if (away) 16.dp else 30.dp
+        Column(Modifier.fillMaxSize().padding(start = sides, end = sides, top = 30.dp, bottom = 60.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             if (away) {
-                Line(words["away"], size = 15, weight = FontWeight.SemiBold)
-                Line(words["goes_on"], color = Look.soft, size = 13)
+                // What matters least gives way on a small watch or with large words.
+                val scale = LocalDensity.current.fontScale
+                Fitted(words["away"], Modifier, 15, FontWeight.SemiBold, 2)
+                if (scale <= 1.1f && LocalConfiguration.current.screenHeightDp >= 220) Line(words["goes_on"], color = Look.soft, size = 13)
                 Line(words.long(seconds), color = Look.dim, size = 26, weight = FontWeight.Light)
-                Line(words["marks_later"], color = Look.soft, size = 13)
+                if (scale <= 1.1f) Line(words["marks_later"], color = Look.soft, size = 13)
             } else {
                 Row(Modifier, Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
                     if (run.secret) Drawing(Icons.lock, Look.text, 15.dp)

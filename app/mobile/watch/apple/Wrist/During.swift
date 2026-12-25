@@ -52,10 +52,12 @@ private struct Recording: View {
     VStack(spacing: 2) {
       Spacer(minLength: 0)
       if !run.own, !model.near {
-        Line(words["away"], 15, .semibold)
-        Line(words["goes_on"], 13, .regular, .soft)
-        TimelineView(.periodic(from: .now, by: 5)) { _ in Line(words.long(model.wrist.seconds), 28, .light, .dim) }
-        Line(words["marks_later"], 13, .regular, .soft).multilineTextAlignment(.center)
+        // What matters least gives way on a small watch or with large words.
+        ViewThatFits(in: .vertical) {
+          away(words, all: true, marks: true)
+          away(words, all: false, marks: true)
+          away(words, all: false, marks: false)
+        }
       } else {
         HStack(spacing: 4) {
           if run.secret { Image(systemName: "lock").sized(13, .medium) }
@@ -79,6 +81,17 @@ private struct Recording: View {
     }
     .padding(.horizontal, 6)
     .top("● " + words["recording"], .liveWords)
+  }
+
+  private func away(_ words: Words, all: Bool, marks: Bool) -> some View {
+    VStack(spacing: 2) {
+      Line(words["away"], 15, .semibold).fitted()
+      if all { Line(words["goes_on"], 13, .regular, .soft) }
+      TimelineView(.periodic(from: .now, by: 5)) { _ in Line(words.long(model.wrist.seconds), 28, .light, .dim, lines: 1) }
+      if marks { Line(words["marks_later"], 13, .regular, .soft) }
+    }
+    .multilineTextAlignment(.center)
+    .fixedSize(horizontal: false, vertical: true)
   }
 }
 
