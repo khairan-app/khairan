@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -124,7 +125,8 @@ private fun Recording(hands: Hands, seen: Seen, run: Run, mark: () -> Unit) {
                     if (run.secret) Drawing(Icons.lock, Look.text, 15.dp)
                     Line(shownTitle(run, words), weight = FontWeight.Medium, lines = 2)
                 }
-                Line(words.clock(seconds), size = if (!run.own) 32 else if (seconds < 3_600) 42 else 34, weight = FontWeight.Light, lines = 1)
+                // As large as what is above and below leaves, with the largest text too.
+                Fitted(words.clock(seconds), Modifier.weight(1f, fill = false), if (seconds < 3_600) 42 else 34, FontWeight.Light, 1)
                 if (run.aside) Line(words["aside_on"], color = Look.amber, size = 13, weight = FontWeight.Medium) else if (!run.own) Line(words["with_mic_phone"], color = Look.soft, size = 13)
             }
         }
@@ -146,7 +148,9 @@ private fun Controls(hands: Hands, seen: Seen, run: Run) {
             Control(Icons.hand, words["aside"], if (run.aside) Color.Black else Look.text, if (run.aside) Look.amber else Look.raised, !hands.busy) {
                 hands.ask { hands.wrist.aside(run, !run.aside) }
             }
-            Line(words[if (run.own) "with_mic_watch" else "with_mic_phone"], color = Look.soft, size = 13)
+            // The screen is narrow there: only which one, when the text is large.
+            val short = LocalDensity.current.fontScale > 1.1f
+            Line(words[if (run.own) if (short) "watch" else "with_mic_watch" else if (short) "with_mic_phone_short" else "with_mic_phone"], color = Look.soft, size = 13, lines = 1)
         }
         Spacer(Modifier.size(8.dp))
     }
@@ -169,7 +173,7 @@ private fun Paused(hands: Hands, seen: Seen, run: Run) {
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.align(Alignment.TopCenter)) { Top(Look.amber, hour()) }
         Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, top = 28.dp, bottom = 58.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Line(if (cut == null) shownTitle(run, words) else words["cut_$cut"], weight = FontWeight.SemiBold, lines = 2)
+            Fitted(if (cut == null) shownTitle(run, words) else words.cut(cut), Modifier.weight(1f, fill = false), 15, FontWeight.SemiBold, 2)
             Line(words[if (cut == null) "paused" else "is_kept"], color = if (cut == null) Look.amber else Look.soft, size = 13)
             Row(Modifier.padding(top = 4.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
                 Line(words.clock(hands.wrist.seconds()), color = Look.amber, size = 28, weight = FontWeight.Light)

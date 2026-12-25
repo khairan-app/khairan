@@ -137,7 +137,7 @@ private struct Paused: View {
     let cut = run.paused == "user" ? nil : run.paused
     VStack(spacing: 2) {
       Spacer(minLength: 0)
-      Line(cut.map { words["cut_\($0)"] } ?? run.shown(words), 15, .semibold, lines: 3).multilineTextAlignment(.center)
+      Line(cut.map(words.cut) ?? run.shown(words), 15, .semibold, lines: 3).multilineTextAlignment(.center)
       if cut != nil { Line(words["is_kept"], 13, .regular, .soft).multilineTextAlignment(.center) }
       Line(words.clock(model.wrist.seconds), 32, .light, .amber).monospacedDigit()
       Spacer(minLength: 0)

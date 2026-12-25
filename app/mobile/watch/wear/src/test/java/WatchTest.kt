@@ -287,6 +287,7 @@ class WatchTest {
         val words = Words(json, "fr")
         assertTrue(keys("fr").none { "{" in Words(json, "en")[it].replace(Regex("\\{(n|h|m|day|name|time|title|when)}"), "") })
         assertEquals("Touchez votre téléphone", words["touch"])
+        assertEquals(listOf("Un appel a pris le micro", "Le micro s’est arrêté", "Le micro s’est arrêté"), listOf("call", "", "rain").map(words::cut))
         assertEquals(listOf("0:07", "24:18", "1:02:03"), listOf(7.9, 1458.0, 3723.0).map(words::clock))
         assertEquals(listOf("1 min", "42 min", "1 h 05"), listOf(3.0, 2520.0, 3900.0).map(words::long))
         val today = LocalDate.parse("2026-11-26")

@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -17,11 +19,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.ColorScheme
@@ -85,6 +89,13 @@ fun Line(
     words: String, modifier: Modifier = Modifier, color: Color = Look.text, size: Int = 15, weight: FontWeight = FontWeight.Normal, lines: Int = Int.MAX_VALUE,
     align: TextAlign = TextAlign.Center,
 ) = Text(words, modifier, color = color, fontSize = size.sp, lineHeight = (size * 1.22).sp, fontWeight = weight, maxLines = lines, overflow = TextOverflow.Ellipsis, textAlign = align)
+
+/** As large as the room left for it, up to [size]: with the largest text, nothing is cut. */
+@Composable
+fun Fitted(words: String, modifier: Modifier, size: Int, weight: FontWeight, lines: Int) = BasicText(
+    words, modifier, TextStyle(Look.text, fontWeight = weight, textAlign = TextAlign.Center, fontFeatureSettings = "tnum", lineHeight = 1.2.em),
+    overflow = if (lines > 1) TextOverflow.Ellipsis else TextOverflow.Clip, softWrap = lines > 1, maxLines = lines, autoSize = TextAutoSize.StepBased(11.sp, size.sp, 0.5.sp),
+)
 
 @Composable
 fun Dot(color: Color = Look.live, size: Dp = 7.dp) = Spacer(Modifier.size(size).clip(CircleShape).background(color))

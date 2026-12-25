@@ -24,6 +24,9 @@ class Words(json: String, val lang: String) {
 
     operator fun get(key: String) = all.getValue(key)
 
+    /** Why the sound stopped. One that this version does not know is still said. */
+    fun cut(why: String) = all["cut_$why"] ?: get("cut_microphone")
+
     fun say(key: String, vararg with: Pair<String, Any>) = with.fold(get(key)) { text, (name, value) -> text.replace("{$name}", value.toString()) }
 
     /** Of a recording: « 24:18 », « 1:02:03 ». */

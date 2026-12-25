@@ -297,6 +297,7 @@ private func until(_ what: () -> Bool) async throws {
   #expect(words.keys == english.keys && words.keys.count > 80)
   #expect(english.keys.allSatisfy { !english[$0].replacing(/\{(n|h|m|day|name|time|title|when)\}/, with: "").contains("{") })
   #expect(words["touch"] == "Touchez votre iPhone")
+  #expect(["call", "", "rain"].map(words.cut) == ["Un appel a pris le micro", "Le micro s’est arrêté", "Le micro s’est arrêté"])
   #expect([7.9, 1458, 3723].map(words.clock) == ["0:07", "24:18", "1:02:03"])
   #expect([3, 2520, 3900].map(words.long) == ["1 min", "42 min", "1 h 05"])
   let due = [nil, "quand il pourra", "2026-11-23", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-12-08", "2026-11-02"].map {
