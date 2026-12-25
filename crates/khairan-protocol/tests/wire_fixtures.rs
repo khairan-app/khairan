@@ -50,7 +50,9 @@ fn command_name(c: &SidecarCommand) -> &'static str {
         SidecarCommand::RequestPermission { .. } => "request_permission",
         SidecarCommand::CalendarEvents { .. } => "calendar_events",
         SidecarCommand::Shutdown => "shutdown",
-        SidecarCommand::TranscribeRest { .. } => unreachable!("only the recorder inside the phone app gets it"),
+        SidecarCommand::TranscribeRest { .. } | SidecarCommand::DropRest { .. } => {
+            unreachable!("only the recorder inside the phone app gets it")
+        }
     }
 }
 

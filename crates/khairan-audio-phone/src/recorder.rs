@@ -106,7 +106,8 @@ struct Recorder {
     little: bool,
     /// The text of a stopped meeting being written.
     rest: Option<Rest>,
-    speakers: Option<Stops<()>>,
+    /// The meeting whose speakers are being told apart.
+    speakers: Option<(String, Stops<()>)>,
 }
 
 /// A task that stops when it is dropped.
@@ -254,13 +255,18 @@ impl Recorder {
             }
             SidecarCommand::Diarize { meeting_id, audio_dir, file } => {
                 let file = Path::new(&audio_dir).join(file.as_deref().unwrap_or(AUDIO_FILES[1]));
-                let (engine, tell) = (self.engine.clone(), self.tell.clone());
-                self.speakers = Some(Stops(tokio::spawn(async move {
+                let (engine, tell, of) = (self.engine.clone(), self.tell.clone(), meeting_id.clone());
+                let task = tokio::spawn(async move {
                     let _ = tell.send(match engine.speakers(&file).await {
                         Ok(turns) => SidecarEvent::Diarization { meeting_id, turns },
                         Err(e) => SidecarEvent::Error { code: "diarize_failed".into(), message: format!("{e:#}"), recoverable: true },
                     });
-                })));
+                });
+                self.speakers = Some((of, Stops(task)));
+            }
+            SidecarCommand::DropRest { meeting_id } => {
+                self.rest.take_if(|rest| rest.meeting_id == meeting_id);
+                self.speakers.take_if(|(of, _)| *of == meeting_id);
             }
             // What belongs to a computer: calls, shortcuts, sounds, devices, the calendar, dictation, files.
             _ => {}

@@ -97,6 +97,50 @@ impl Played {
         stopped.await.unwrap().unwrap();
     }
 
+    /// What writes the text is there.
+    fn ready(&self) {
+        self.says(SidecarEvent::Ready { version: "1".into(), asr: "played".into() });
+    }
+
+    /// `t0..t1` of the recording of a stopped meeting holds `text`.
+    fn rest(&self, id: &str, t0: f64, t1: f64, text: &str) {
+        self.says(SidecarEvent::RestSegment { meeting_id: id.into(), ts: now_iso(), t0, t1, text: text.into(), private: false });
+    }
+
+    /// All that was said before this was heard.
+    async fn heard(&self) {
+        let name = uuid::Uuid::new_v4().to_string();
+        self.says(SidecarEvent::Devices {
+            inputs: vec![crate::sidecar::AudioDevice { id: name.clone(), ..Default::default() }],
+            outputs: vec![],
+        });
+        until(|| self.core.audio_devices().inputs.iter().any(|d| d.id == name).then_some(())).await;
+    }
+
+    /// Writes the rest of the text of `id`, then who speaks. The second the text was asked from.
+    async fn writes(&mut self, id: &str) -> f64 {
+        let SidecarCommand::TranscribeRest { from, meeting_id, .. } = self.asked().await else { panic!("not the rest") };
+        assert_eq!(meeting_id, id);
+        self.says(SidecarEvent::RestDone { meeting_id });
+        let SidecarCommand::Diarize { meeting_id, .. } = self.asked().await else { panic!("not who speaks") };
+        assert_eq!(meeting_id, id);
+        self.says(SidecarEvent::Diarization { meeting_id, turns: vec![] });
+        until(|| (self.status(id) == "done").then_some(())).await;
+        from
+    }
+
+    /// Deletes a meeting being written: the recorder is told at once, and nothing says that it is.
+    async fn deletes(&mut self, id: &str) {
+        assert!(self.core.live_state().writing.is_some());
+        self.core.trash_meeting(id).unwrap();
+        assert_eq!(self.asked().await, SidecarCommand::DropRest { meeting_id: id.into() });
+        assert!(self.core.live_state().writing.is_none());
+    }
+
+    fn here(&self, id: &str) -> RecordedHere {
+        self.core.meeting_context(id).unwrap().recorded_here.unwrap()
+    }
+
     fn texts(&self, id: &str) -> Vec<(String, f64, bool)> {
         let written = self.core.db().segments(id, true, true).unwrap();
         written.into_iter().map(|s| (s.text, s.t0.unwrap(), s.private)).collect()
@@ -229,15 +273,71 @@ async fn a_failure_to_write_the_text_keeps_the_sound_and_tries_again() {
     phone.says(SidecarEvent::Error { code: "rest_failed".into(), message: "stopped".into(), recoverable: true });
     assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }), "again, a moment later");
     assert!(wav(&m.id).is_file());
-    // Given up: the recording is all there is of the meeting.
-    phone.core.db().with(|c| c.execute("UPDATE jobs SET status='error'", [])).unwrap();
-    crate::maintenance::release_audio_if_done(&phone.core.inner, &m.id).unwrap();
+    // Given up, or left by a version that forgot it with the deletion: the recording is all there is of the meeting.
+    for status in ["error", "cancelled"] {
+        phone.core.db().with(|c| c.execute("UPDATE jobs SET status=?1", [status])).unwrap();
+        crate::maintenance::release_audio_if_done(&phone.core.inner, &m.id).unwrap();
+        assert!(wav(&m.id).is_file());
+        assert_eq!((phone.here(&m.id).text, phone.here(&m.id).cut_at_s), (TextState::Failed, None), "{status}");
+        phone.core.retry_transcription(&m.id).unwrap();
+        assert_ne!(phone.here(&m.id).text, TextState::Failed);
+        assert!(phone.core.retry_transcription(&m.id).is_err(), "it did not fail");
+    }
+}
+
+#[tokio::test]
+async fn a_meeting_deleted_before_its_text_is_written_comes_back_whole() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 30);
+    phone.stop().await;
+    phone.core.trash_meeting(&m.id).unwrap();
+    crate::maintenance::run_once(&phone.core.inner);
+    assert!(wav(&m.id).is_file(), "all there is of the meeting");
+    phone.core.restore_meeting(&m.id).unwrap();
+    assert_eq!(phone.here(&m.id).text, TextState::Waiting);
+    phone.ready();
+    assert_eq!(phone.writes(&m.id).await, 0.0);
+    until(|| (!wav(&m.id).exists()).then_some(())).await;
+}
+
+#[tokio::test]
+async fn a_text_being_written_stops_with_the_deletion_and_goes_on_with_the_return() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 30);
+    phone.stop().await;
+    phone.ready();
+    assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }));
+    phone.rest(&m.id, 1.0, 3.0, "On garde le plan Hublot.");
+    phone.says(SidecarEvent::RestProgress { meeting_id: m.id.clone(), done: 3.0, total: 30.0 });
+    until(|| phone.core.live_state().writing).await;
+    phone.deletes(&m.id).await;
+    phone.rest(&m.id, 8.0, 9.0, "Rendez-vous jeudi.");
+    phone.heard().await;
     assert!(wav(&m.id).is_file());
-    let here = || phone.core.meeting_context(&m.id).unwrap().recorded_here.unwrap();
-    assert_eq!((here().text, here().cut_at_s), (TextState::Failed, None));
-    phone.core.retry_transcription(&m.id).unwrap();
-    assert_ne!(here().text, TextState::Failed);
-    assert!(phone.core.retry_transcription(&m.id).is_err(), "it did not fail");
+    phone.core.restore_meeting(&m.id).unwrap();
+    // The same while the voices are told apart.
+    assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }));
+    phone.says(SidecarEvent::RestDone { meeting_id: m.id.clone() });
+    assert!(matches!(phone.asked().await, SidecarCommand::Diarize { .. }));
+    phone.deletes(&m.id).await;
+    phone.core.restore_meeting(&m.id).unwrap();
+    assert_eq!(phone.writes(&m.id).await, 3.0, "from the last sentence kept");
+    assert_eq!(phone.texts(&m.id), [("On garde le plan Hublot.".into(), 1.0, false)]);
+    assert!(!phone.here(&m.id).no_voices);
+}
+
+#[tokio::test]
+async fn the_sound_of_a_text_never_written_goes_with_its_meeting() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 30);
+    phone.stop().await;
+    phone.core.trash_meeting(&m.id).unwrap();
+    assert!(wav(&m.id).is_file());
+    phone.core.permanently_delete_meeting(&m.id).unwrap();
+    assert!(!wav(&m.id).exists());
 }
 
 #[tokio::test]

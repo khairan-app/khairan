@@ -76,6 +76,51 @@ impl Engine for Falls {
     }
 }
 
+/// An engine that is never done, and how many times it is at work.
+struct Endless(Arc<AtomicUsize>);
+
+struct AtWork(Arc<AtomicUsize>);
+
+impl Drop for AtWork {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+impl Endless {
+    async fn works<T>(&self) -> T {
+        self.0.fetch_add(1, Ordering::SeqCst);
+        let _at_work = AtWork(self.0.clone());
+        std::future::pending().await
+    }
+}
+
+#[async_trait]
+impl Engine for Endless {
+    async fn ready(&self) -> String {
+        "endless".into()
+    }
+
+    async fn write(&self, _: Work, _: UnboundedSender<Said>) -> anyhow::Result<()> {
+        self.works().await
+    }
+
+    async fn speakers(&self, _: &Path) -> anyhow::Result<Vec<Turn>> {
+        self.works().await
+    }
+}
+
+fn rest(meeting_id: &str, audio_dir: String, from: f64) -> SidecarCommand {
+    SidecarCommand::TranscribeRest {
+        meeting_id: meeting_id.into(),
+        audio_dir,
+        from,
+        silence_ms: 800,
+        language: "fr".into(),
+        vocabulary: vec![],
+    }
+}
+
 const SCRIPT: &str = r#"{"seconds":10,"sentences":[
     {"t0":1,"t1":3,"text":"On garde le plan Hublot.","speaker":"a"},
     {"t0":4,"t1":6,"text":"Entre nous, c'est serré.","speaker":"b"},
@@ -251,15 +296,7 @@ async fn the_rest_is_written_after_the_stop_from_where_the_text_stands() {
     scene.asks(SidecarCommand::Stop);
     scene.state("stopped").await;
     assert!(!scene.mouth.is_open());
-    let rest = SidecarCommand::TranscribeRest {
-        meeting_id: "m".into(),
-        audio_dir: scene.folder(),
-        from: 3.0,
-        silence_ms: 800,
-        language: "fr".into(),
-        vocabulary: vec![],
-    };
-    scene.asks(rest);
+    scene.asks(rest("m", scene.folder(), 3.0));
     let first = scene
         .told(|ev| match ev {
             SidecarEvent::RestSegment { t0, private, .. } => Some((t0, private)),
@@ -278,6 +315,21 @@ async fn the_rest_is_written_after_the_stop_from_where_the_text_stands() {
     scene.asks(SidecarCommand::Diarize { meeting_id: "m".into(), audio_dir: scene.folder(), file: None });
     let turns = scene.told(|ev| if let SidecarEvent::Diarization { turns, .. } = ev { Some(turns) } else { None }).await;
     assert_eq!(turns.iter().map(|t| t.speaker.as_str()).collect::<Vec<_>>(), ["a", "b", "a"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_deleted_meeting_is_worked_on_no_more_and_another_one_still_is() {
+    let at_work = Arc::new(AtomicUsize::new(0));
+    let (ask, _told) = start(Arc::new(Mouth::default()), Arc::new(Endless(at_work.clone())));
+    let voices = SidecarCommand::Diarize { meeting_id: "deleted".into(), audio_dir: "/nowhere".into(), file: None };
+    for work in [rest("deleted", "/nowhere".into(), 0.0), voices] {
+        ask.send(work).unwrap();
+        for (dropped, left) in [("another", 1), ("deleted", 0)] {
+            ask.send(SidecarCommand::DropRest { meeting_id: dropped.into() }).unwrap();
+            tokio::time::sleep(TICK).await;
+            assert_eq!(at_work.load(Ordering::SeqCst), left, "{dropped}");
+        }
+    }
 }
 
 #[tokio::test(start_paused = true)]

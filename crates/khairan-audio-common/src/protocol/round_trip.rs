@@ -34,7 +34,9 @@ fn command_index(c: &SidecarCommand) -> usize {
         SidecarCommand::DictateStart { .. } => 20,
         SidecarCommand::DictateStop { .. } => 21,
         SidecarCommand::DictateCancel { .. } => 22,
-        SidecarCommand::TranscribeRest { .. } => unreachable!("only the recorder inside the phone app gets it"),
+        SidecarCommand::TranscribeRest { .. } | SidecarCommand::DropRest { .. } => {
+            unreachable!("only the recorder inside the phone app gets it")
+        }
     }
 }
 

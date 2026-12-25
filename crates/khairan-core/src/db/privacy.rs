@@ -542,7 +542,8 @@ fn blank_planned(t: &Connection, meeting_id: &str) -> rusqlite::Result<bool> {
 }
 
 /// Moves a meeting to the trash (#1258): its requests and jobs are cancelled, its project forgets
-/// what it derived from it, and nothing reads it until [`restore_meeting`]. A blank planned meeting
+/// what it derived from it, and nothing reads it until [`restore_meeting`]. The text a phone had not
+/// finished stays to be written (`Db::text_left`), and its recording with it. A blank planned meeting
 /// is deleted at once. Returns whether it went to the trash. Refused for an unknown or already
 /// trashed meeting, and for one being listened to.
 pub(super) fn trash_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> Result<bool> {
@@ -572,12 +573,13 @@ pub(super) fn trash_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withd
     Ok(true)
 }
 
-/// Takes a meeting out of the trash, as it was. `None` when it is not in it; else the notes that
-/// citing it again made confidential (`links::spread`).
+/// Takes a meeting out of the trash, as it was: the text a phone had not finished is queued again.
+/// `None` when it is not in it; else the notes that citing it again made confidential (`links::spread`).
 pub(super) fn restore_meeting(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<Option<Vec<i64>>> {
     if t.execute("UPDATE meetings SET deleted_at=NULL WHERE id=?1 AND deleted_at IS NOT NULL", [meeting_id])? == 0 {
         return Ok(None);
     }
+    super::jobs::write_text_again(t, meeting_id)?;
     Ok(Some(spread_withdrawing(t, &Seeds::meeting(meeting_id))?))
 }
 

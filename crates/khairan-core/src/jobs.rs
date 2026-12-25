@@ -1223,7 +1223,12 @@ async fn write_up(inner: &Arc<Inner>, mid: &str, superseded: &CancellationToken)
     }
     let speakers = crate::events::Writing { meeting_id: mid.into(), speakers: true, done_s: 0.0, total_s: 0.0 };
     inner.set_live_state(|s| s.writing = Some(speakers));
-    if let Err(e) = crate::live::diarize(inner, mid, superseded).await {
+    let told = tokio::select! {
+        biased;
+        () = superseded.cancelled() => Ok(()),
+        told = crate::live::diarize(inner, mid, superseded) => told,
+    };
+    if let Err(e) = told {
         tracing::warn!("the speakers of meeting {mid} are not told apart: {e:#}");
         inner.db.voices_not_told(mid)?;
     }

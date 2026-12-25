@@ -910,6 +910,8 @@ sound, no title of a window.
 - `{"cmd":"transcribe_rest","meeting_id":"…","audio_dir":"…","from":0.0,"silence_ms":800,"language":"fr","vocabulary":[]}`:
   writes the text a stopped meeting still lacks. Answers `rest_segment` (as `segment`, in seconds of the recording),
   `rest_progress` (`done`, `total`), then `rest_done`, or the error `rest_failed`. A `start` ends it.
+- `{"cmd":"drop_rest","meeting_id":"…"}`: this meeting was deleted; its `transcribe_rest`, or its `diarize`, stops there.
+  Nothing answers.
 - **After « Arrêter »** the core queues a `diarize` job, the only kind a phone runs: the rest of the text, then who speaks,
   then the meeting is `done` and goes to the user's other devices. Cut by the system, it starts again from the last
   sentence written. The sound is then removed, unless the meeting keeps its audio ([§5](#kept-meeting-audio)); it stays while
@@ -2090,10 +2092,10 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `delete_meeting` | `id` | `null`; refused while the meeting is being listened to (`live`): "stop listening before deleting this meeting" (listening never stops on its own; the meeting screen disables its delete button) |
 | `preview_delete_meetings` | `ids: string[]` | `BulkOutcome<string>`: what `delete_meetings` would delete and leave out now; nothing is deleted. The confirmation names the meetings left out before the user confirms |
 | `delete_meetings` | `ids: string[]` | `BulkOutcome<string>`: each meeting deleted as by `delete_meeting` (run and cache folders, the agent's session, its automatic export; backups marked outdated); a meeting being listened to (`live`), a planned one (`planned`) and an unknown id (`not_found`) are left out, each one checked just before its deletion; one whose deletion fails is left out (`failed`) and the others are still deleted. One `steno://meetings` at the end, when something was deleted. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9), refused as a whole before anything is deleted. `khairan meetings delete <id>… [--yes]` runs the same deletion |
-| `trash_meeting` | `id` | `MeetingDeletion` (#1258, D-022): moves the meeting to the 30-day [trash](#meetings-trash): its requests and jobs are cancelled, runs reading it stop, its automatic export is removed, its project forgets what it derived from it. A planned meeting holding nothing the user added is deleted at once (`trashed: false`). Refused while it is being listened to; unknown or already trashed: « réunion introuvable ». Emits `steno://meetings` |
+| `trash_meeting` | `id` | `MeetingDeletion` (#1258, D-022): moves the meeting to the 30-day [trash](#meetings-trash): its requests and jobs are cancelled, runs reading it stop, and so does the text a phone was writing, its automatic export is removed, its project forgets what it derived from it. A planned meeting holding nothing the user added is deleted at once (`trashed: false`). Refused while it is being listened to; unknown or already trashed: « réunion introuvable ». Emits `steno://meetings` |
 | `trash_meetings` | `ids: string[]` | `BulkOutcome<string>`: the same for each, in one transaction and one event; `deleted` holds those moved (a blank planned one is never among them). Those `preview_delete_meetings` leaves out (`live`, `planned`, `not_found`), and those already in the trash (`not_found`), are left out. `ids`: [Bulk deletion ids](#bulk-deletion-ids) (§9) |
 | `list_trashed_meetings` | `limit?: number, offset?: number` | `MeetingTrashPage`: most recently deleted first, 50 by default, 200 at most, with the total |
-| `restore_meeting` | `id` | `Meeting`: out of the trash as it was (without a project if that one was deleted), its automatic export queued again when exports are on. Not in the trash: « réunion introuvable » |
+| `restore_meeting` | `id` | `Meeting`: out of the trash as it was (without a project if that one was deleted), its automatic export queued again when exports are on, and the text a phone had not finished. Not in the trash: « réunion introuvable » |
 | `restore_meetings` | `ids: string[]` | `MeetingsRestoration`: in one transaction and one event. `ids`: as above |
 | `permanently_delete_meeting` | `id` | `null`: deletes a meeting of the trash as `delete_meeting` does. Not in the trash: « réunion introuvable » |
 | `empty_meeting_trash` | — | `number`: every meeting of the trash deleted the same way; how many |
@@ -2273,6 +2275,9 @@ A deleted meeting stays 30 days (`MEETING_TRASH_DAYS`, no setting) in the trash 
 - **Invisible everywhere else**, with what hangs on it: every list, search, export, count, suggestion, prompt and `khairan mcp` reads the `live_*` views (§1), and asked by its id it answers like an unknown meeting. A reference to it in a note resolves as `deleted`, and comes back with it. A new query reads the views: a test (`db/trash_tests.rs`) fails on a direct read that is not listed there with its reason.
 - **What still reaches it**: confidentiality (its own, its project's, what cites it), the transcript and audio retentions (the settings', then the project's), « Delete everything », the permanent deletion, the encoding of audio it was already asked to keep, and the id of a new meeting (never given again).
 - **AI**: its jobs and requests are cancelled and none can be queued. A summary being written is dropped (`processing` becomes `done`); it is not queued again by a restoration.
+- **A text a phone has not finished** ([§2](#recorder-inside-the-phone-app-crateskhairan-audio-phone)) stops being written at once. Its recording, the only
+  trace of the rest, stays whatever the audio retention says, and goes with the permanent deletion. A restoration queues
+  the text again, from its last sentence.
 - **Permanent deletion** (`permanently_delete_meeting`, `empty_meeting_trash`, `delete_meeting`, `delete_meetings` and so `khairan meetings delete`, or 30 days past, by the maintenance pass, without a notification) removes what `delete_meeting` removes and marks backups outdated.
 - **Importing** again a `.khairan` file of a trashed meeting, or a transcript with the same id, restores it rather than making a second one. An audio or video recording imported again makes a new meeting, as it does for a meeting that exists. Merging the file of a trashed meeting into another one is refused (restore it first).
 

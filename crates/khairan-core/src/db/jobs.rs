@@ -63,9 +63,22 @@ pub(crate) struct AbandonedJob {
     pub request_failed: Option<String>,
 }
 
-/// The job of a meeting recorded by this phone whose text could not be written ([`Db::enqueue_text`]), in SQL.
-pub(super) const TEXT_FAILED: &str =
-    "type='diarize' AND status='error' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.text') END";
+/// A job that writes the text of a meeting recorded by this phone ([`Db::enqueue_text`]), in SQL.
+const TEXT: &str = "type='diarize' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.text') END";
+
+/// One that nothing starts again by itself, in SQL: it failed, or its meeting was deleted before its end.
+const TEXT_LEFT: &str = "status IN ('error','cancelled')";
+
+/// The meeting is out of the trash: the text it still lacked is to be written, from where it stood.
+pub(super) fn write_text_again(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<usize> {
+    t.execute(
+        &format!(
+            "UPDATE jobs SET status='pending', attempts=0, claim=NULL, error=NULL, finished_at=NULL \
+             WHERE meeting_id=?1 AND status='cancelled' AND {TEXT}"
+        ),
+        [meeting_id],
+    )
+}
 
 /// Running jobs claimed by a drain of the queue: id and claim.
 fn running_drain_claims(c: &rusqlite::Connection) -> rusqlite::Result<Vec<(i64, String)>> {
@@ -411,7 +424,7 @@ impl Db {
     /// `cut_at_s`: the app was stopped there, in the middle of the recording.
     pub(crate) fn enqueue_text(&self, meeting_id: &str, cut_at_s: Option<f64>, no_space: bool) -> Result<()> {
         self.tx(|t| {
-            t.execute(&format!("DELETE FROM jobs WHERE meeting_id=?1 AND {TEXT_FAILED}"), [meeting_id])?;
+            t.execute(&format!("DELETE FROM jobs WHERE meeting_id=?1 AND {TEXT} AND {TEXT_LEFT}"), [meeting_id])?;
             t.execute(
                 "INSERT INTO jobs (type, meeting_id, payload, status, attempts, created_at) \
                  SELECT ?1, ?2, json_object('text', json('true'), 'cut_at_s', ?4, 'no_space', ?5), 'pending', 0, ?3 \
@@ -427,16 +440,18 @@ impl Db {
         use crate::context::{RecordedHere, TextState};
         self.with(|c| {
             c.query_row(
-                "SELECT status, error, json_extract(payload, '$.cut_at_s'), \
-                 coalesce(json_extract(payload, '$.no_space'), 0), coalesce(json_extract(payload, '$.no_voices'), 0) FROM jobs WHERE meeting_id=?1 AND type=?2 \
-                 AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.text') END ORDER BY id DESC LIMIT 1",
-                params![meeting_id, JobKind::Diarize],
+                &format!(
+                    "SELECT status, error, json_extract(payload, '$.cut_at_s'), \
+                     coalesce(json_extract(payload, '$.no_space'), 0), coalesce(json_extract(payload, '$.no_voices'), 0) \
+                     FROM jobs WHERE meeting_id=?1 AND {TEXT} ORDER BY id DESC LIMIT 1"
+                ),
+                [meeting_id],
                 |r| {
                     let text = match r.get_ref(0)?.as_str()? {
                         "pending" => TextState::Waiting,
                         "running" => TextState::Writing,
-                        "error" => TextState::Failed,
-                        _ => TextState::Written,
+                        "done" => TextState::Written,
+                        _ => TextState::Failed,
                     };
                     let error = if text == TextState::Failed { r.get(1)? } else { None };
                     Ok(RecordedHere { text, error, cut_at_s: r.get(2)?, no_space: r.get(3)?, no_voices: r.get(4)? })
@@ -469,10 +484,13 @@ impl Db {
         Ok(())
     }
 
-    /// The text of the meeting could not be written: its recording is the only trace of what was said.
-    pub(crate) fn text_failed(&self, meeting_id: &str) -> Result<bool> {
+    /// The text of the meeting is not all written, and nothing goes on with it: it failed, or the meeting is in the
+    /// trash. Its recording is the only trace of what was said.
+    pub(crate) fn text_left(&self, meeting_id: &str) -> Result<bool> {
         self.with(|c| {
-            c.query_row(&format!("SELECT EXISTS (SELECT 1 FROM jobs WHERE meeting_id=?1 AND {TEXT_FAILED})"), [meeting_id], |r| r.get(0))
+            c.query_row(&format!("SELECT EXISTS (SELECT 1 FROM jobs WHERE meeting_id=?1 AND {TEXT} AND {TEXT_LEFT})"), [meeting_id], |r| {
+                r.get(0)
+            })
         })
     }
 

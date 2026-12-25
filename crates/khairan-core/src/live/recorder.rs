@@ -161,6 +161,16 @@ impl Session {
         }
     }
 
+    /// The meeting was deleted: the recorder stops writing its text, or telling its speakers apart.
+    pub(super) fn drop_rest(&mut self, meeting_id: String) {
+        let text = self.rest_waiters.remove(&meeting_id).is_some();
+        let speakers = self.diarize_waiters.remove(&meeting_id).is_some();
+        if text || speakers {
+            self.inner.set_live_state(|s| s.writing = None);
+            self.send(SidecarCommand::DropRest { meeting_id });
+        }
+    }
+
     /// No text of a stopped meeting is being written any more: `why`, or a meeting that starts takes its place.
     pub(super) fn no_more_rest(&mut self, why: Option<&str>) {
         if self.rest_waiters.is_empty() {

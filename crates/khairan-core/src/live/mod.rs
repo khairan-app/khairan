@@ -153,6 +153,10 @@ pub(crate) enum LiveCmd {
         meeting_id: String,
         reply: oneshot::Sender<Result<()>>,
     },
+    /// The meeting was deleted: neither its text nor its speakers are wanted any more (the recorder inside the app).
+    DropRest {
+        meeting_id: String,
+    },
     /// Redemande l'état des permissions au sidecar.
     RefreshPermissions,
     /// Déclenche l'invite système d'un droit.

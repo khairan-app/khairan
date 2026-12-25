@@ -151,6 +151,7 @@ impl Session {
                 }
             }
             LiveCmd::TranscribeRest { meeting_id, reply } => self.transcribe_rest(meeting_id, reply),
+            LiveCmd::DropRest { meeting_id } => self.drop_rest(meeting_id),
             LiveCmd::Shutdown => {}
         }
     }

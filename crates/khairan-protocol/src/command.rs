@@ -106,6 +106,11 @@ pub enum SidecarCommand {
         #[serde(default)]
         vocabulary: Vec<String>,
     },
+    /// Recorder inside the app: the meeting was deleted, neither the rest of its text nor who speaks in it is
+    /// wanted any more. Nothing answers.
+    DropRest {
+        meeting_id: String,
+    },
     /// End-of-meeting transcription in a given language.
     Retranscribe {
         meeting_id: String,
@@ -189,6 +194,8 @@ mod tests {
         );
         let c = SidecarCommand::CancelFile { request_id: "r1".into() };
         assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"cmd":"cancel_file","request_id":"r1"}"#);
+        let dropped = SidecarCommand::DropRest { meeting_id: "m1".into() };
+        assert_eq!(serde_json::to_string(&dropped).unwrap(), r#"{"cmd":"drop_rest","meeting_id":"m1"}"#);
         let ds = SidecarCommand::DictateStart { id: "d-1".into(), language: "fr".into(), vocabulary: vec!["Hublot".into()] };
         assert_eq!(serde_json::to_string(&ds).unwrap(), r#"{"cmd":"dictate_start","id":"d-1","language":"fr","vocabulary":["Hublot"]}"#);
         assert_eq!(

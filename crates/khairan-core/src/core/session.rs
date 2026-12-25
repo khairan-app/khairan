@@ -96,6 +96,18 @@ impl Inner {
         self.summary_holds.lock().unwrap_or_else(|e| e.into_inner()).remove(meeting_id);
         self.db.delete_post_meeting_jobs(meeting_id)
     }
+
+    /// The meeting was deleted: a phone stops writing its text. A computer has it all by then.
+    pub(super) fn drop_text(&self, meeting_id: &str) {
+        if self.recorder.is_none() {
+            return;
+        }
+        let token = self.post_meeting.lock().unwrap_or_else(|e| e.into_inner()).remove(meeting_id);
+        if let Some(token) = token {
+            token.cancel();
+            self.send_live(LiveCmd::DropRest { meeting_id: meeting_id.into() });
+        }
+    }
 }
 
 impl Core {
@@ -108,10 +120,10 @@ impl Core {
         rx.await.context("session en direct arrêtée")?
     }
 
-    /// Writes the text of a meeting recorded by this phone again, after it failed.
+    /// Writes the text of a meeting recorded by this phone again, after it failed or was left unfinished.
     pub fn retry_transcription(&self, id: &str) -> Result<()> {
         self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
-        if !self.inner.db.text_failed(id)? {
+        if !self.inner.db.text_left(id)? {
             bail!("la transcription de cette réunion n'a pas échoué");
         }
         let before = self.inner.db.recorded_here(id)?;
