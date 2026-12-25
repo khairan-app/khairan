@@ -21,6 +21,8 @@ private func folder() -> URL {
 
 private func store(_ folder: URL, lately: Bool = true) -> Store { Store(folder: folder, lately: { _ in lately }) }
 
+private func asks() -> Asks { Asks(folder()) }
+
 private let day = "2026-12-25T14:05:00+01:00"
 
 private func recorder(_ store: Store, kind: String = "meeting", perPiece: Int = 10) throws -> Recorder {
@@ -128,7 +130,7 @@ private func files(_ store: Store, _ id: String) -> [String] {
   let (phone, all) = (Phone(), sound(28_000))
   let store = store(folder())
   let rec = try recorder(store)
-  let sender = Sender(store: store, link: phone, app: "2.0.0")
+  let sender = Sender(store: store, asks: asks(), link: phone, app: "2.0.0")
   try rec.open()
   try hear(rec, Array(all[..<16_000]))
   #expect(files(store, rec.id) == ["0.aac", "1.part"], "a piece is whole every ten frames here")
@@ -155,7 +157,7 @@ private func files(_ store: Store, _ id: String) -> [String] {
   try hear(rec, sound(5_000))
   try rec.stop("user")
   phone.ways = [.damaged, .damaged, .damaged]
-  let sender = Sender(store: store, link: phone, app: "2.0.0")
+  let sender = Sender(store: store, asks: asks(), link: phone, app: "2.0.0")
   await sender.pass()
   #expect(phone.sent == [0, 0, 0], "not for ever")
   #expect(files(store, rec.id) == ["0.aac"])
@@ -168,7 +170,7 @@ private func files(_ store: Store, _ id: String) -> [String] {
   phone.near = false
   let store = store(folder())
   let rec = try recorder(store)
-  let sender = Sender(store: store, link: phone, app: "2.0.0")
+  let sender = Sender(store: store, asks: asks(), link: phone, app: "2.0.0")
   try rec.open()
   try hear(rec, sound(40_000))
   try rec.stop("user")
@@ -217,7 +219,7 @@ private func files(_ store: Store, _ id: String) -> [String] {
   try hear(rec, sound(3_000))
   try rec.mark()
   try rec.stop("user")
-  await Sender(store: again, link: phone, app: "2.0.0").pass()
+  await Sender(store: again, asks: asks(), link: phone, app: "2.0.0").pass()
   let head = try #require(phone.heads[id])
   #expect(head.stretches.map(\.piece) == [0, 3] && head.stretches.map(\.samples) == [samples, 3_000])
   #expect(head.marks == [Double(samples + 3_000) / 16_000])
@@ -246,7 +248,7 @@ private func files(_ store: Store, _ id: String) -> [String] {
   let again = store(at)
   let kept = try #require(again.recording(rec.id))
   #expect(kept.head.over && kept.head.stretches.isEmpty)
-  await Sender(store: again, link: phone, app: "2.0.0").pass()
+  await Sender(store: again, asks: asks(), link: phone, app: "2.0.0").pass()
   #expect(again.recordings.isEmpty)
 }
 
@@ -280,7 +282,7 @@ private func files(_ store: Store, _ id: String) -> [String] {
   try hear(rec, sound(12_000))
   phone.secret = true
   phone.ways = [.drops]
-  await Sender(store: store, link: phone, app: "2.0.0").pass()
+  await Sender(store: store, asks: asks(), link: phone, app: "2.0.0").pass()
   let own = try #require(store.recording(rec.id)?.own)
   #expect(own.secret && own.title.isEmpty && own.place == nil)
   let kept = try String(contentsOf: store.folder.appending(path: "\(rec.id)/own.json"), encoding: .utf8)
@@ -294,7 +296,7 @@ private func files(_ store: Store, _ id: String) -> [String] {
   let rec = try recorder(store)
   try rec.open()
   try hear(rec, sound(12_000))
-  await Sender(store: store, link: phone, app: "2.0.0").pass()
+  await Sender(store: store, asks: asks(), link: phone, app: "2.0.0").pass()
   #expect(phone.sent.isEmpty && files(store, rec.id).contains("0.aac"))
 }
 
@@ -306,7 +308,7 @@ private func files(_ store: Store, _ id: String) -> [String] {
   try hear(rec, sound(24_000))
   try rec.stop("user")
   try FileManager.default.removeItem(at: store.folder.appending(path: "\(rec.id)/1.aac"))
-  let sender = Sender(store: store, link: phone, app: "2.0.0")
+  let sender = Sender(store: store, asks: asks(), link: phone, app: "2.0.0")
   await sender.pass()
   await sender.pass()
   #expect(phone.heads[rec.id]?.lost == [1] && store.recordings.isEmpty)

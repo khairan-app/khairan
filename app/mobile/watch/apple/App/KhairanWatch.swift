@@ -1,0 +1,65 @@
+// Khairan on an Apple Watch. A small app of its own: no core, no database, no account, no network; it only speaks to the iPhone it is
+// paired with (`docs/contracts.md` §12).
+
+import AVFoundation
+import SwiftUI
+import WatchKit
+
+@main struct KhairanWatch: App {
+  @WKApplicationDelegateAdaptor private var watch: TheWatch
+  @Environment(\.scenePhase) private var phase
+
+  var body: some Scene {
+    WindowGroup { WatchView(model: watch.model).onOpenURL { watch.model.opened($0.host() ?? "") } }
+      .onChange(of: phase) { if phase == .active { watch.model.pass() } }
+  }
+}
+
+@MainActor final class TheWatch: NSObject, WKApplicationDelegate {
+  let model: Model
+  private let link: any Link
+  private var checks: Timer?
+
+  override init() {
+    let folder = URL.applicationSupportDirectory.appending(path: "wrist")
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let (ear, link) = Parts.make(folder)
+    self.link = link
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+    let wrist = Wrist(folder: folder, ear: ear, link: link, app: version, free: { TheWatch.free(folder) })
+    let json = Bundle.main.url(forResource: "words", withExtension: "json").flatMap { try? Data(contentsOf: $0) } ?? Data()
+    model = Model(wrist: wrist, json: json, tap: TheWatch.tap) { await AVAudioApplication.requestRecordPermission() }
+    super.init()
+    (link as? PhoneLink)?.follow(wrist) { [model] in model.pass() }
+  }
+
+  func applicationDidFinishLaunching() {
+    WKInterfaceDevice.current().isBatteryMonitoringEnabled = true
+    // While it records, the app goes on with the wrist down: so does this.
+    checks = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [model] _ in
+      MainActor.assumeIsolated {
+        let device = WKInterfaceDevice.current()
+        guard model.wrist.run?.own == true || model.wrist.note else { return }
+        if device.batteryLevel >= 0 { model.wrist.battery(Int(device.batteryLevel * 100), charging: device.batteryState == .charging) }
+        model.wrist.space()
+        model.pass()
+      }
+    }
+  }
+
+  /// The iPhone sent something while the app was away.
+  func handle(_ tasks: Set<WKRefreshBackgroundTask>) {
+    Task {
+      await model.wrist.pass()
+      for task in tasks { task.setTaskCompletedWithSnapshot(false) }
+    }
+  }
+
+  private static func tap(_ tap: Tap) { WKInterfaceDevice.current().play(tap == .light ? .click : .notification) }
+
+  nonisolated private static func free(_ folder: URL) -> Int {
+    var here = folder
+    here.removeAllCachedResourceValues()
+    return (try? here.resourceValues(forKeys: [.volumeAvailableCapacityKey]))?.volumeAvailableCapacity ?? .max
+  }
+}

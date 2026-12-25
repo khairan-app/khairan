@@ -1,0 +1,285 @@
+// What each button of the watch does, the phone near or far. The Kotlin twin is `WatchTest.kt`.
+
+import Foundation
+import Testing
+
+@testable import Wrist
+
+/// A microphone that hears what it is given.
+private final class Given: Ear, @unchecked Sendable {
+  var answer = "open"
+  var opened = 0
+  var hear: (([Int16]) -> Void)?
+  var lost: (String) -> Void = { _ in }
+
+  func open(hear: @escaping @Sendable ([Int16]) -> Void, lost: @escaping @Sendable (String) -> Void) -> String {
+    if answer == "open" {
+      opened += 1
+      (self.hear, self.lost) = (hear, lost)
+    }
+    return answer
+  }
+
+  func close() { hear = nil }
+
+  func seconds(_ count: Int) { for _ in 0..<count { hear?([Int16](repeating: 3_000, count: rate)) } }
+}
+
+/// A phone that writes down what it is asked.
+private final class Desk: Link, @unchecked Sendable {
+  var near = true
+  var asked: [[String: Any]] = []
+  var state: State?
+  var deaf = 0
+
+  func ask(_ text: Data) throws -> Data {
+    let ask = try JSONSerialization.jsonObject(with: text) as! [String: Any]
+    if deaf > 0 {
+      deaf -= 1
+      throw SoundError.encoder
+    }
+    asked.append(ask)
+    var reply: [String: Any] = ["v": 1, "app": "9.0.0", "done": true]
+    if let state { reply["state"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) }
+    if let head = ask["head"] as? [String: Any] {
+      reply["told"] = ["id": head["id"]!, "have": [Int](), "all": false, "secret": false, "full": true]
+    }
+    return try JSONSerialization.data(withJSONObject: reply)
+  }
+
+  func send(_ file: URL, _ text: Data) {}
+
+  var done: [[String: Any]] { asked.filter { $0["ask"] as? String == "do" } }
+  var did: [String] { done.map { $0["do"] as! String } }
+}
+
+/// No system encoder needed: a frame is the count of its samples.
+private final class Silent: FrameMaker {
+  let skip = 0
+  private var waiting = 0
+
+  func add(_ samples: [Int16]) -> [Data] {
+    waiting += samples.count
+    defer { waiting %= frameSamples }
+    return (0..<waiting / frameSamples).map { _ in adts(8) + Data(count: 8) }
+  }
+
+  func finish() -> [Data] { waiting > 0 ? [adts(8) + Data(count: 8)] : [] }
+}
+
+/// What a test sees of a watch.
+private final class Scene: @unchecked Sendable {
+  let folder = FileManager.default.temporaryDirectory.appending(path: "watch-\(UUID().uuidString)")
+  let ear = Given()
+  let desk = Desk()
+  var room = 1 << 30
+  private let lock = NSLock()
+  private var said: [News] = []
+  var news: [News] { lock.withLock { said } }
+
+  func wrist() -> Wrist {
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let wrist = Wrist(
+      folder: folder, ear: ear, link: desk, app: "2.0.0", free: { self.room }, lately: { _ in true }, now: { Date(timeIntervalSince1970: at) }, encoder: { Silent() })
+    wrist.news = { news in self.lock.withLock { self.said.append(news) } }
+    return wrist
+  }
+}
+
+/// 2026-12-25T14:05:00+01:00
+private let at = 1_798_203_900.0
+private let atelier = Coming(key: "meeting:cygne", start: 0, end: 0, title: "Point Cygne")
+
+private func live(paused: Bool = false) -> Live {
+  Live(title: "Point Hublot", secret: false, paused: paused, recorded: 60, since: Int(at) - 300, aside: false)
+}
+
+/// What stops by itself does so on a thread of its own.
+private func until(_ what: () -> Bool) async throws {
+  for _ in 0..<4_000 where !what() { try await Task.sleep(for: .milliseconds(5)) }
+  #expect(what())
+}
+
+@Test func theMicrophoneOpensOnDemarrerAndNotBefore() async throws {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  await wrist.pass()
+  #expect(scene.ear.opened == 0)
+  #expect(wrist.start(atelier, untitled: "Réunion") == .yes)
+  #expect(scene.ear.opened == 1)
+  scene.ear.seconds(3)
+  let run = try #require(wrist.run)
+  #expect(run == Run(own: true, title: "Point Cygne", secret: false, paused: nil, aside: false))
+  #expect(wrist.seconds == 3 && !wrist.levels.isEmpty)
+  #expect(wrist.start(nil, untitled: "Réunion") == .busy, "one at a time")
+  #expect(await wrist.stop(run))
+  #expect(wrist.run == nil && wrist.store.waiting.seconds == 3)
+  // Touched twice, and the phone records too: its own goes on.
+  wrist.told(State(rev: 2, live: live()))
+  _ = await wrist.stop(run)
+  #expect(scene.desk.did.isEmpty)
+}
+
+@Test func aMicrophoneThatDoesNotOpenLeavesNoRecording() {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  for (answer, started) in [("denied", Started.denied), ("call", .busy)] {
+    scene.ear.answer = answer
+    #expect(wrist.start(nil, untitled: "Réunion") == started)
+  }
+  scene.room = 1_000
+  scene.ear.answer = "open"
+  #expect(wrist.start(nil, untitled: "Réunion") == .noRoom)
+  #expect(scene.ear.opened == 0 && wrist.store.recordings.isEmpty && wrist.run == nil)
+}
+
+@Test func aCallPausesAndOnlyTheUserGoesOn() async throws {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  _ = wrist.start(nil, untitled: "Réunion")
+  scene.ear.seconds(2)
+  scene.ear.lost("call")
+  try await until { !scene.news.isEmpty }
+  #expect(scene.news == [.interrupted] && wrist.run?.paused == "call" && scene.ear.opened == 1)
+  // Still in the call: it stays in pause.
+  scene.ear.answer = "call"
+  #expect(await wrist.resume(try #require(wrist.run)) == false)
+  #expect(wrist.run?.paused == "call")
+  scene.ear.answer = "open"
+  #expect(await wrist.resume(try #require(wrist.run)))
+  scene.ear.seconds(1)
+  #expect(wrist.run?.paused == nil && wrist.seconds == 3)
+}
+
+@Test func aRecordingFoundAfterTheAppWasStoppedWaitsForTheUser() async throws {
+  let scene = Scene()
+  do {
+    let wrist = scene.wrist()
+    _ = wrist.start(atelier, untitled: "Réunion")
+    scene.ear.seconds(70)
+    scene.ear.close()
+  }
+  let wrist = scene.wrist()
+  let run = try #require(wrist.run)
+  #expect(run.paused == "killed" && scene.ear.opened == 1)
+  _ = wrist.mark(run)
+  #expect(await wrist.resume(run))
+  scene.ear.seconds(1)
+  _ = await wrist.stop(run)
+  let head = try #require(wrist.store.recordings.first?.head)
+  #expect(head.over && head.stretches.count == 2 && head.marks.count == 1)
+}
+
+@Test func anEmptyBatteryAndAFullWatchStopItAndSayWhy() {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  wrist.battery(5, charging: false)
+  _ = wrist.start(nil, untitled: "Réunion")
+  scene.ear.seconds(1)
+  for left in [11, 10, 9, 4] { wrist.battery(left, charging: false) }
+  #expect(scene.news == [.battery], "said once")
+  wrist.battery(3, charging: true)
+  #expect(scene.news.count == 1)
+  wrist.battery(3, charging: false)
+  _ = wrist.start(nil, untitled: "Réunion")
+  scene.ear.seconds(1)
+  wrist.space()
+  scene.room = 1_000
+  wrist.space()
+  #expect(scene.news == [.battery, .batteryStop, .spaceStop])
+  #expect(wrist.store.recordings.compactMap(\.head.why).sorted() == ["battery", "space"])
+}
+
+@Test func aNoteEndsAfterTwoMinutes() async throws {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  #expect(wrist.startNote() == .yes)
+  #expect(wrist.note && wrist.run == nil)
+  scene.ear.seconds(119)
+  #expect(wrist.note)
+  scene.ear.seconds(1)
+  try await until { !wrist.note }
+  #expect(wrist.store.waiting.notes == 1)
+  // Or when the user says so.
+  _ = wrist.startNote()
+  scene.ear.seconds(3)
+  wrist.stopNote()
+  #expect(wrist.store.waiting.notes == 2)
+}
+
+@Test func thePhonesRecordingIsAskedAndMarksWaitForIt() async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  desk.state = State(rev: 5, live: live())
+  await wrist.pass()
+  let run = try #require(wrist.run)
+  #expect(!run.own && run.title == "Point Hublot" && wrist.seconds == 300)
+  desk.deaf = 1
+  #expect(await wrist.pause(run), "asked twice, with one id")
+  desk.state = State(rev: 6, live: live(paused: true))
+  #expect(await wrist.aside(run, true))
+  #expect(wrist.run?.paused == "user" && wrist.seconds == 60)
+  desk.near = false
+  #expect(await wrist.stop(run) == false)
+  _ = wrist.mark(run)
+  #expect(wrist.asks.marks == 1)
+  await wrist.pass()
+  #expect(desk.did == ["pause", "aside"])
+  // Kept if the app stops, said when the phone is back.
+  desk.near = true
+  await scene.wrist().pass()
+  #expect(desk.did == ["pause", "aside", "mark"])
+  let said = try #require(desk.done.last?["at"] as? String)
+  #expect(ISO8601DateFormatter().date(from: said)?.timeIntervalSince1970 == at)
+  #expect(scene.wrist().asks.marks == 0)
+}
+
+@Test func onlyTheLastWordOnAnActionIsSaid() async {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  desk.near = false
+  let action = ToDo(id: 4, text: "Prévenir le support")
+  wrist.tick(action, true)
+  wrist.tick(ToDo(id: 5, text: "Relire la page"), true)
+  wrist.tick(action, false)
+  #expect(wrist.asks.ticks == [5: true, 4: false])
+  desk.near = true
+  await wrist.pass()
+  #expect(desk.done.map { $0["action"] as? Int } == [5, 4] && desk.done.map { $0["done"] as? Bool } == [true, false])
+}
+
+@Test func aStateThatComesLateSaysNothingAndASecretTitleGoesAtOnce() throws {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  _ = wrist.start(atelier, untitled: "Réunion")
+  let id = try #require(wrist.store.recordings.first?.head.id)
+  wrist.told(State(rev: 9, lang: "fr", secret: [id]))
+  #expect(wrist.run?.secret == true && wrist.run?.title == "")
+  wrist.told(State(rev: 8, lang: "en"))
+  #expect(wrist.state.lang == "fr")
+  #expect(scene.wrist().state.rev == 9, "read again")
+  // From a later app: what is not understood is left alone.
+  wrist.told(Data(#"{"rev":12}"#.utf8))
+  #expect(wrist.state.rev == 9)
+}
+
+@Test func theWordsAreThereInBothLanguagesAndSayTheTime() throws {
+  let json = try Data(contentsOf: URL(filePath: #filePath).appending(path: "../../../words/words.json").standardized)
+  let (words, english) = (Words(json, "fr"), Words(json, "en"))
+  #expect(words.keys == english.keys && words.keys.count > 80)
+  #expect(english.keys.allSatisfy { !english[$0].replacing(/\{(n|h|m|day|name|time|title|when)\}/, with: "").contains("{") })
+  #expect(words["touch"] == "Touchez votre iPhone")
+  #expect([7.9, 1458, 3723].map(words.clock) == ["0:07", "24:18", "1:02:03"])
+  #expect([3, 2520, 3900].map(words.long) == ["1 min", "42 min", "1 h 05"])
+  let due = [nil, "quand il pourra", "2026-11-23", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-12-08", "2026-11-02"].map {
+    words.due($0, today: "2026-11-26")
+  }
+  #expect(due.map { $0?.text } == [nil, "quand il pourra", "En retard, lundi", "En retard, hier", "Aujourd’hui", "Demain", "Samedi", "8 déc.", "En retard, 2 nov."])
+  #expect(due.map { $0?.late } == [nil, false, true, true, false, false, false, false, true])
+  let zone = try #require(TimeZone(identifier: "Europe/Paris"))
+  let start = 1_795_699_800
+  let meeting = Coming(key: "event:a", start: start, end: start + 3_600, title: "Atelier Brindille", place: "Salle Pléiade")
+  #expect([3_600, 341, 1, 0, 3_660].map { words.at(meeting, start - $0, zone) } == ["dans 60 min", "dans 6 min", "dans 1 min", "en cours", "14:30"])
+  #expect(words.place(meeting, zone) == "14:30, Salle Pléiade")
+  #expect(Words.choose("", "de-DE") == "en" && Words.choose("", "fr-CA") == "fr")
+}

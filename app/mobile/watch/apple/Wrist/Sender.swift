@@ -13,9 +13,12 @@ protocol Link: AnyObject, Sendable {
   func send(_ file: URL, _ text: Data) async throws
 }
 
-struct Answer: Decodable {
+struct Answer: Decodable, Sendable {
+  var v: Int
   var app: String?
   var told: Told?
+  var done: Bool?
+  var state: State?
 }
 
 /// Sends what the phone does not have, in order, as long as it is near. One at a time.
@@ -23,13 +26,15 @@ actor Sender {
   /// Times a piece is sent in one go before the next chance.
   private static let tries = 3
   private let store: Store
+  private let asks: Asks
   private let link: Link
   private let app: String
   private var busy = false
   private var again = false
 
-  init(store: Store, link: Link, app: String) {
+  init(store: Store, asks: Asks, link: Link, app: String) {
     self.store = store
+    self.asks = asks
     self.link = link
     self.app = app
   }
@@ -55,6 +60,10 @@ actor Sender {
       guard let answer = await say(kept.head.id) else { return }
       told[kept.head.id] = answer
     }
+    while let ask = asks.first {
+      guard await does(ask) != nil else { return }
+      asks.done(ask)
+    }
     for kept in store.recordings {
       guard var now = told[kept.head.id] else { continue }
       var failed = 0
@@ -73,13 +82,25 @@ actor Sender {
     }
   }
 
+  /// Asks the phone to do something. The same ask may be sent again: the phone knows it by its id. `nil`: no answer.
+  func does(_ ask: Ask) async -> Answer? { await said("do", ask) }
+
+  func hello() async -> Answer? { await said("hello", [String: String]()) }
+
+  private func said(_ ask: String, _ with: some Encodable) async -> Answer? {
+    guard link.near, let more = try? JSONEncoder().encode(with), var what = try? JSONSerialization.jsonObject(with: more) as? [String: Any] else { return nil }
+    what["v"] = 1
+    what["app"] = app
+    what["ask"] = ask
+    guard let text = try? JSONSerialization.data(withJSONObject: what), let reply = try? await link.ask(text),
+      let answer = try? JSONDecoder().decode(Answer.self, from: reply), answer.v == 1
+    else { return nil }
+    return answer
+  }
+
   /// Says where the recording is, and takes in what the phone has of it.
   private func say(_ id: String) async -> Told? {
-    guard link.near, let head = store.recording(id)?.head, let head = try? JSONEncoder().encode(head),
-      let head = try? JSONSerialization.jsonObject(with: head),
-      let text = try? JSONSerialization.data(withJSONObject: ["v": 1, "app": app, "ask": "head", "head": head]),
-      let reply = try? await link.ask(text), let told = (try? JSONDecoder().decode(Answer.self, from: reply))?.told, told.id == id
-    else { return nil }
+    guard let head = store.recording(id)?.head, let told = await said("head", ["head": head])?.told, told.id == id else { return nil }
     try? store.told(told)
     return told
   }

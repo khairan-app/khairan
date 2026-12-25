@@ -96,6 +96,15 @@ final class Store: @unchecked Sendable {
     #endif
   }
 
+  /// Written whole, or not at all, and read once the watch was unlocked.
+  static var whole: Data.WritingOptions {
+    #if os(macOS)
+      .atomic
+    #else
+      [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+    #endif
+  }
+
   /// Ten minutes.
   static func lately(_ file: URL) -> Bool {
     let at = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
@@ -198,8 +207,8 @@ final class Store: @unchecked Sendable {
 
   private func save(_ kept: Kept) throws {
     let to = dir(kept.head.id)
-    try JSONEncoder().encode(kept.own).write(to: to.appending(path: "own.json"), options: .atomic)
-    try JSONEncoder().encode(kept.head).write(to: to.appending(path: "head.json"), options: .atomic)
+    try JSONEncoder().encode(kept.own).write(to: to.appending(path: "own.json"), options: Store.whole)
+    try JSONEncoder().encode(kept.head).write(to: to.appending(path: "head.json"), options: Store.whole)
   }
 
   /// The app was stopped while it recorded: what it was writing becomes a piece, without the frame that was cut.
@@ -211,7 +220,7 @@ final class Store: @unchecked Sendable {
       kept.head.pieces += 1
     } else if let bytes = try? Data(contentsOf: part) {
       let good = wholeFrames(bytes)
-      if good.frames > 0, (try? bytes.prefix(good.bytes).write(to: whole, options: .atomic)) != nil { kept.head.pieces += 1 }
+      if good.frames > 0, (try? bytes.prefix(good.bytes).write(to: whole, options: Store.whole)) != nil { kept.head.pieces += 1 }
     }
     try? FileManager.default.removeItem(at: part)
     if let last = kept.head.stretches.last, last.samples == nil {

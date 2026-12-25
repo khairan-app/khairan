@@ -14,6 +14,8 @@ let package = Package(
     .target(name: "Phone", path: "plugin/ios/Sources", sources: ["FileFetch.swift", "Languages.swift"], swiftSettings: [.swiftLanguageMode(.v5)]),
     .testTarget(name: "PhoneTests", dependencies: ["Phone"], path: "plugin/ios/Tests"),
     .target(name: "Wrist", path: "watch/apple/Wrist"),
+    // The watch's screens, on a Mac without the watch's simulator.
+    .executableTarget(name: "WristStage", dependencies: ["Wrist"], path: "watch/apple/Stage"),
     .testTarget(name: "WristTests", dependencies: ["Wrist"], path: "watch/apple/WristTests"),
   ]
 )
