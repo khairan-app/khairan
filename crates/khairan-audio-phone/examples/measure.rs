@@ -95,7 +95,7 @@ async fn main() -> Result<()> {
     std::fs::copy(file, &copy)?;
     let engine: Arc<dyn Engine> = if engine.is_empty() {
         let reads = Reads { left: Mutex::new(script.sentences.clone()), tell: Mutex::default() };
-        Arc::new(Iphone::new(Arc::new(reads)))
+        Arc::new(Iphone::new(Arc::new(reads), Box::new(|| false)))
     } else {
         Arc::new(Android::default())
     };

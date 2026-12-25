@@ -241,6 +241,23 @@ async fn a_failure_to_write_the_text_keeps_the_sound_and_tries_again() {
 }
 
 #[tokio::test]
+async fn a_text_whose_voices_cannot_be_told_apart_is_kept_and_says_so() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 8);
+    phone.sentence(1.0, 4.0, "On garde le plan Hublot.", false);
+    phone.stop().await;
+    phone.says(SidecarEvent::Ready { version: "1".into(), asr: "played".into() });
+    assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }));
+    phone.says(SidecarEvent::RestDone { meeting_id: m.id.clone() });
+    assert!(matches!(phone.asked().await, SidecarCommand::Diarize { .. }));
+    phone.says(SidecarEvent::Error { code: "diarize_failed".into(), message: "no model".into(), recoverable: true });
+    let here = until(|| phone.core.meeting_context(&m.id).unwrap().recorded_here.filter(|h| h.text == TextState::Written)).await;
+    assert!(here.no_voices);
+    assert_eq!((phone.status(&m.id).as_str(), phone.texts(&m.id).len()), ("done", 1));
+}
+
+#[tokio::test]
 async fn only_the_user_goes_on_after_something_took_the_microphone() {
     let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
     let (m, _) = phone.start().await;
@@ -279,7 +296,7 @@ async fn a_phone_without_room_warns_then_ends_the_meeting_and_says_why() {
     assert_eq!(phone.asked().await, SidecarCommand::Stop);
     phone.says(SidecarEvent::State { state: "stopped".into() });
     let here = until(|| phone.core.meeting_context(&m.id).unwrap().recorded_here).await;
-    assert_eq!(here, RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(12.0), no_space: true });
+    assert_eq!(here, RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(12.0), no_space: true, no_voices: false });
 }
 
 #[tokio::test]
@@ -312,7 +329,7 @@ async fn an_app_killed_in_the_middle_leaves_the_meeting_and_its_text_to_write() 
     assert_eq!(ended_at.as_second(), heard.as_second(), "at its last second of sound");
     assert_eq!(std::fs::metadata(wav(&m.id)).unwrap().len(), 44 + 30 * 32_000);
     let here = until(|| again.core.meeting_context(&m.id).unwrap().recorded_here).await;
-    assert_eq!(here, RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(30.0), no_space: false });
+    assert_eq!(here, RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(30.0), no_space: false, no_voices: false });
     again.says(SidecarEvent::Ready { version: "1".into(), asr: "played".into() });
     let SidecarCommand::TranscribeRest { from, .. } = again.asked().await else { panic!("a recording never starts by itself") };
     assert_eq!(from, 4.0);

@@ -566,7 +566,7 @@ mod tests {
         }
         let writing = Some(Writing { meeting_id: p.meeting.id.clone(), speakers: false, done_s: 1.0, total_s: 4.0 });
         all.extend(f.live(&LiveState { writing, sidecar: "running".into(), ..LiveState::default() }, &p, "en", t));
-        p.here = Some(RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(1.0), no_space: true });
+        p.here = Some(RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(1.0), no_space: true, no_voices: false });
         all.extend(f.meetings(&LiveState::default(), &p, "en", t));
         assert!(all.len() > 6, "{all:?}");
         assert!(!format!("{all:?}").contains("Brindille"), "{all:?}");
@@ -579,7 +579,7 @@ mod tests {
         assert_eq!(shown(&f.live(&live(&p, "processing", 60.0), &p, "fr", t)).stage, Stage::Closing);
         let idle = LiveState { sidecar: "running".into(), ..LiveState::default() };
         assert_eq!(shown(&f.live(&idle, &p, "fr", t)).share, None);
-        p.here = Some(RecordedHere { text: TextState::Waiting, error: None, cut_at_s: None, no_space: false });
+        p.here = Some(RecordedHere { text: TextState::Waiting, error: None, cut_at_s: None, no_space: false, no_voices: false });
         assert_eq!(f.meetings(&idle, &p, "fr", t), [], "it comes");
         let writing = |done_s, speakers| LiveState {
             writing: Some(Writing { meeting_id: p.meeting.id.clone(), speakers, done_s, total_s: 60.0 }),
@@ -588,7 +588,7 @@ mod tests {
         let half = f.live(&writing(30.0, false), &p, "fr", t);
         assert_eq!((shown(&half).share, shown(&half).left), (Some(0.5), 30.0));
         assert_eq!(shown(&f.live(&writing(60.0, true), &p, "fr", t)).line, "Qui parle, et quand");
-        p.here = Some(RecordedHere { text: TextState::Written, error: None, cut_at_s: None, no_space: false });
+        p.here = Some(RecordedHere { text: TextState::Written, error: None, cut_at_s: None, no_space: false, no_voices: false });
         assert_eq!(f.meetings(&idle, &p, "fr", t), [Order::Hide]);
         assert_eq!(f.live(&idle, &p, "fr", t), [], "and nothing more");
         // The core says that the work is over after the meeting says that it is written.
@@ -600,7 +600,7 @@ mod tests {
     fn a_text_that_waits_for_its_model_shows_nothing_and_a_full_phone_is_told() {
         let (mut p, mut f, t) = (played(false), Follower::default(), Instant::now());
         f.live(&live(&p, "processing", 60.0), &p, "fr", t);
-        p.here = Some(RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(60.0), no_space: true });
+        p.here = Some(RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(60.0), no_space: true, no_voices: false });
         let orders = f.meetings(&LiveState { sidecar: "starting".into(), ..LiveState::default() }, &p, "fr", t);
         assert!(matches!(orders.as_slice(), [Order::Tell { title, .. }, Order::Hide] if title == "Enregistrement arrêté"), "{orders:?}");
     }

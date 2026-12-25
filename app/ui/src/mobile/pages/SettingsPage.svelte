@@ -132,7 +132,7 @@
   <div class="cd">
     <Row icon="calendar" label={t('Agenda de ce téléphone')} value={CALENDAR[calendarRead.state]} more onclick={() => void (calendarRead.state === 'granted' ? openAppSettings().catch(toastError) : showCalendar())} />
     <Row icon="mic" label={t('Micro')} value={isAndroid ? t('Ce téléphone') : 'iPhone'} more onclick={() => open('mic')} />
-    <Row icon="wave" label={t('Transcription')} sub={speech.now?.state === 'unsupported' ? t('Impossible sur ce téléphone') : speech.coming ? t('Le modèle se télécharge') : speech.missing ? t('Modèle à télécharger') : t('Faite sur ce téléphone')} more onclick={() => open('transcription')} />
+    <Row icon="wave" label={t('Transcription')} sub={speech.now?.state === 'unsupported' ? t('Impossible sur ce téléphone') : speech.coming ? t('Le modèle se télécharge') : speech.missing ? t('Modèle à télécharger') : speech.now?.writes ? t('Sans distinguer les voix') : t('Faite sur ce téléphone')} more onclick={() => open('transcription')} />
     <Row icon="speaker" label={t('Conserver l’audio')} sub={t('Sur ce téléphone seulement')} checked={!!settings?.privacy.keep_meeting_audio} disabled={!settings} onclick={() => void save((s) => (s.privacy.keep_meeting_audio = !s.privacy.keep_meeting_audio))} />
     <Row icon="clock" label={t('Rappel avant une réunion')} sub={t('Quelques minutes avant, ici et à votre poignet')} checked={reminded} onclick={() => void remind()} />
     <Row icon="info" label={t('Rappel de prévenir')} sub={t('Avant chaque enregistrement')} checked={!!settings?.privacy.consent_reminder} disabled={!settings} onclick={() => void save((s) => (s.privacy.consent_reminder = !s.privacy.consent_reminder))} />

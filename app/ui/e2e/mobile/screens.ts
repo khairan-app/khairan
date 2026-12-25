@@ -40,7 +40,7 @@ const stopped = async (page: Page, here: Record<string, unknown>, live: Record<s
   await shown(page).locator('.steps').waitFor();
   await page.waitForFunction(() => !document.documentElement.classList.contains('on-air'));
   const status = here.text === 'written' ? 'done' : 'ended';
-  await recorder(page, { here: { text: 'waiting', error: null, cut_at_s: null, no_space: false, id, status, ...here }, live: { writing: null, ...live } });
+  await recorder(page, { here: { text: 'waiting', error: null, cut_at_s: null, no_space: false, no_voices: false, id, status, ...here }, live: { writing: null, ...live } });
   await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
   return id;
 };
@@ -122,6 +122,12 @@ export const SCREENS: Screen[] = [
     } },
   { name: 'transcription-missing', phone: { plays: { speech: 'missing' } }, go: sound },
   { name: 'transcription-fetching', phone: { plays: { speech: 'fetching' } }, go: sound },
+  { name: 'transcription-voiceless', phone: { plays: { speech: 'failed', writes: '1' } }, go: sound },
+  { name: 'stopped-voiceless', phone: { plays: { speech: 'failed', writes: '1' } }, go: async (p) => {
+      await stopped(p, { text: 'written', no_voices: true });
+      await shown(p).locator('[data-transcript]').tap();
+      await sheet(p).locator('.voices').waitFor();
+    } },
   { name: 'transcription-failed', phone: { plays: { speech: 'failed', why: 'damaged' } }, go: sound },
   { name: 'transcription-ready', go: sound },
   { name: 'notes', go: (p) => tab(p, 'notes').tap() },

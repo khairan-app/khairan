@@ -428,7 +428,7 @@ impl Db {
         self.with(|c| {
             c.query_row(
                 "SELECT status, error, json_extract(payload, '$.cut_at_s'), \
-                 coalesce(json_extract(payload, '$.no_space'), 0) FROM jobs WHERE meeting_id=?1 AND type=?2 \
+                 coalesce(json_extract(payload, '$.no_space'), 0), coalesce(json_extract(payload, '$.no_voices'), 0) FROM jobs WHERE meeting_id=?1 AND type=?2 \
                  AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.text') END ORDER BY id DESC LIMIT 1",
                 params![meeting_id, JobKind::Diarize],
                 |r| {
@@ -439,11 +439,22 @@ impl Db {
                         _ => TextState::Written,
                     };
                     let error = if text == TextState::Failed { r.get(1)? } else { None };
-                    Ok(RecordedHere { text, error, cut_at_s: r.get(2)?, no_space: r.get(3)? })
+                    Ok(RecordedHere { text, error, cut_at_s: r.get(2)?, no_space: r.get(3)?, no_voices: r.get(4)? })
                 },
             )
             .optional()
         })
+    }
+
+    /// Who speaks in a meeting recorded here could not be told, as its text is being written.
+    pub(crate) fn voices_not_told(&self, meeting_id: &str) -> Result<()> {
+        self.with(|c| {
+            c.execute(
+                "UPDATE jobs SET payload=json_set(payload, '$.no_voices', json('true')) WHERE type=?1 AND meeting_id=?2 AND status='running'",
+                params![JobKind::Diarize, meeting_id],
+            )
+        })?;
+        Ok(())
     }
 
     /// The text of the meeting made some way: an app stopped in the middle of it, as phones do, does not count as a

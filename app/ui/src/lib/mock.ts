@@ -634,7 +634,7 @@ export function createMockBackend(): Backend {
       emitLive();
       if (over) emit('steno://meetings', null);
     };
-    recordedHere.set(id, { cut_at_s: null, no_space: false, ...recordedHere.get(id), text: 'waiting', error: null });
+    recordedHere.set(id, { cut_at_s: null, no_space: false, no_voices: false, ...recordedHere.get(id), text: 'waiting', error: null });
     writingHere = setTimeout(next, 1000);
   };
   let scriptPos = 0;

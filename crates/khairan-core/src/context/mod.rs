@@ -144,6 +144,9 @@ pub struct RecordedHere {
     /// It ended because the phone had no room left; the app was stopped in the middle of it otherwise.
     #[serde(default)]
     pub no_space: bool,
+    /// Its text is written, and who says what could not be told.
+    #[serde(default)]
+    pub no_voices: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

@@ -97,7 +97,7 @@ test('a report is asked for once the text is written, and comes to the page', as
   const ask = shown(page).getByRole('button', { name: 'Générer dès que possible' });
   await expect(shown(page)).toContainText('Compte rendu');
   await expect(ask).toHaveCount(0);
-  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false }, live: { writing: null } });
+  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
   await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
   await ask.tap();
   await expect(shown(page)).toContainText('Compte rendu demandé');
@@ -117,4 +117,20 @@ test('a confidential meeting stays here: no report to ask for, nothing to listen
   await page.clock.runFor(8000);
   await expect(shown(page)).toContainText('Transcrite sur ce téléphone');
   for (const name of ['Générer dès que possible', 'Écouter']) await expect(shown(page).getByRole('button', { name })).toHaveCount(0);
+});
+
+test('the text is written without the file that tells the voices apart, and says so', async ({ page }) => {
+  await openPhone(page, { plays: { speech: 'failed', writes: '1' } });
+  await page.locator('nav .rec').tap();
+  await expect(sheet(page).locator('[data-start]')).toBeEnabled();
+  await expect(sheet(page)).not.toContainText('modèle qui écrit le texte');
+  await sheet(page).getByRole('button', { name: 'Fermer' }).tap();
+  const id = await startsRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole('button', { name: 'Arrêter' }).tap();
+  await expect(shown(page)).toContainText('Enregistrée sur ce téléphone');
+  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false, no_voices: true }, live: { writing: null } });
+  await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
+  await shown(page).getByRole('button', { name: 'Lire la transcription' }).tap();
+  await expect(sheet(page)).toContainText('Les voix n’ont pas pu être distinguées dans cette réunion');
 });

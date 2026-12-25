@@ -9,9 +9,13 @@ export const speech = {
   get now(): SpeechState | null {
     return state;
   },
+  /** Something is still to be downloaded. */
+  get incomplete(): boolean {
+    return !!state && state.state !== 'ready' && state.state !== 'unsupported';
+  },
   /** Something has to be downloaded before any text is written. */
   get missing(): boolean {
-    return !!state && state.state !== 'ready' && state.state !== 'unsupported';
+    return this.incomplete && !state?.writes;
   },
   /** It is on its way. */
   get coming(): boolean {

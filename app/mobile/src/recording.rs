@@ -4,6 +4,8 @@ use async_trait::async_trait;
 use khairan_audio_phone::{Lost, Microphone, NotOpened};
 use khairan_phone::{MicrophoneAnswer, PhoneExt};
 use std::path::Path;
+#[cfg(mobile)]
+use tauri::Manager;
 use tauri::{AppHandle, Runtime};
 use tokio::sync::mpsc::UnboundedSender;
 #[cfg(mobile)]
@@ -32,17 +34,24 @@ pub(crate) fn encoder(app: &AppHandle) -> khairan_core::meeting_audio::AudioEnco
 }
 
 #[cfg(all(mobile, feature = "made-up"))]
-fn engine(_app: &AppHandle, data: &Path) -> Arc<dyn khairan_audio_phone::Engine> {
-    Arc::new(khairan_audio_phone::Scripted(khairan_audio_phone::made_up::MadeUp { script: made_up(data).join("script.json") }))
+fn engine(app: &AppHandle, data: &Path) -> Arc<dyn khairan_audio_phone::Engine> {
+    let script = khairan_audio_phone::made_up::MadeUp { script: made_up(data).join("script.json") };
+    Arc::new(khairan_audio_phone::Scripted { script, without_voices: without_voices(app) })
 }
 
 #[cfg(all(mobile, not(feature = "made-up")))]
 fn engine(app: &AppHandle, data: &Path) -> Arc<dyn khairan_audio_phone::Engine> {
     if cfg!(target_os = "ios") {
-        Arc::new(khairan_audio_phone::Iphone::new(Arc::new(crate::speech::phone::ThisPhone::new(app, data))))
+        Arc::new(khairan_audio_phone::Iphone::new(Arc::new(crate::speech::phone::ThisPhone::new(app, data)), without_voices(app)))
     } else {
         Arc::new(khairan_audio_phone::Android::default())
     }
+}
+
+#[cfg(mobile)]
+fn without_voices(app: &AppHandle) -> khairan_audio_phone::WithoutVoices {
+    let app = app.clone();
+    Box::new(move || app.try_state::<Arc<crate::speech::Speech>>().is_some_and(|s| s.without_voices()))
 }
 
 /// Where the made-up sound and its text are put, by hand, in a simulator.

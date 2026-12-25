@@ -1233,6 +1233,8 @@ export type RecordedHere = {
   error: string | null;
   cut_at_s: number | null;
   no_space: boolean;
+  /** The text is written, but who says what could not be told. */
+  no_voices: boolean;
 };
 
 export type JobFailure = {

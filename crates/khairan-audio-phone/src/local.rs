@@ -8,7 +8,7 @@ use crate::voices::{self, Spoken, measured};
 use crate::words::{Heard, Sentences};
 use anyhow::{Context, Result};
 use khairan_audio_common::filters::{VocabularyCorrector, hallucination, normalize_letters};
-use khairan_audio_common::models::{ChannelVad, Recognizer, Transcript, VoiceMeter};
+use khairan_audio_common::models::{Asset, ChannelVad, Recognizer, Transcript, VoiceMeter, models_dir};
 use khairan_audio_common::segmenter::Utterance;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -140,6 +140,10 @@ fn voice(file: &Path, sentence: &Said, meter: &mut Option<VoiceMeter>) -> Result
     let count = ((sentence.t1 - sentence.t0).clamp(0.0, ENOUGH_S) * RATE as f64) as usize;
     let samples: Vec<f32> = Reader::open(file, sentence.t0)?.read(count)?.iter().map(|s| f32::from(*s) / 32_768.0).collect();
     if meter.is_none() {
+        // Not there yet, or never: it may come before the next sentence.
+        if !Asset::Embedding.present(&models_dir()) {
+            return Ok(vec![]);
+        }
         *meter = Some(VoiceMeter::load()?);
     }
     Ok(meter.as_ref().and_then(|m| m.measure(&samples)).map(measured).unwrap_or_default())

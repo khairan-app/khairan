@@ -185,9 +185,23 @@ pub(crate) fn turns(sentences: &[Spoken]) -> Vec<Turn> {
     said.filter_map(|(s, who)| Some(Turn { speaker: format!("S{}", who? + 1), t0: s.t0, t1: s.t1 })).collect()
 }
 
+/// The same, or why there is none: a sentence was written, and the voice of none is known.
+pub(crate) fn told(sentences: &[Spoken]) -> Result<Vec<Turn>> {
+    anyhow::ensure!(sentences.is_empty() || sentences.iter().any(|s| !s.voice.is_empty()), "no voice was measured");
+    Ok(turns(sentences))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sentences_without_a_voice_are_no_one_and_it_is_said() {
+        let silent = Spoken { t0: 0.0, t1: 2.0, voice: vec![] };
+        assert!(told(std::slice::from_ref(&silent)).is_err());
+        assert_eq!(told(&[silent, spoken(4.0, 2.0, 0, 0)]).unwrap().len(), 1);
+        assert!(told(&[]).unwrap().is_empty());
+    }
 
     /// A voice near the axis `who`, more or less by `n`.
     fn spoken(at: f64, seconds: f64, who: usize, n: usize) -> Spoken {

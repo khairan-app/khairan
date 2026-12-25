@@ -31,7 +31,7 @@ pub use khairan_audio_common::models::{Asset, install, keep_in, models_dir};
 #[cfg(all(feature = "models", feature = "made-up"))]
 pub use phones::Scripted;
 #[cfg(feature = "models")]
-pub use phones::{Android, Iphone};
+pub use phones::{Android, Iphone, WithoutVoices};
 pub use recorder::{Channels, Lost, Microphone, NotOpened, sound_left, start};
 pub use sound::{RATE, Reader, seconds};
 #[cfg(feature = "models")]

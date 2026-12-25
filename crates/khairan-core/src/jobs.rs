@@ -1198,6 +1198,7 @@ async fn write_up(inner: &Arc<Inner>, mid: &str, superseded: &CancellationToken)
     inner.set_live_state(|s| s.writing = Some(speakers));
     if let Err(e) = crate::live::diarize(inner, mid, superseded).await {
         tracing::warn!("the speakers of meeting {mid} are not told apart: {e:#}");
+        inner.db.voices_not_told(mid)?;
     }
     let settled = !superseded.is_cancelled() && inner.db.settle_without_summary(mid)?;
     if settled {

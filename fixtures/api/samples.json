@@ -2176,6 +2176,7 @@
         "cut_at_s": 1458.0,
         "error": "transcription interrompue",
         "no_space": true,
+        "no_voices": true,
         "text": "failed"
       },
       "report_at": "2026-03-02T09:00:00+01:00",
@@ -4059,12 +4060,14 @@
       "cut_at_s": 1458.0,
       "error": "transcription interrompue",
       "no_space": true,
+      "no_voices": true,
       "text": "failed"
     },
     {
       "cut_at_s": null,
       "error": null,
       "no_space": false,
+      "no_voices": false,
       "text": "written"
     }
   ],

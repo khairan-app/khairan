@@ -1,6 +1,7 @@
 <script lang="ts">
   // What a meeting's page shows, the same for the example: when and who, the transcript, the
   // summary with its decisions and actions apart, and the notes taken.
+  import { api } from '../../lib/api';
   import Markdown from '../../lib/components/Markdown.svelte';
   import { speakerName } from '../../lib/components/speakers';
   import { t } from '../../lib/i18n.svelte';
@@ -63,6 +64,13 @@
   let transcript = $state<number[] | null>(openAt === undefined ? null : [openAt]);
   $effect(() => {
     if (openAt !== undefined) transcript = [openAt];
+  });
+  /** Recorded by this phone, which could not tell who says what. */
+  let voiceless = $state(false);
+  $effect(() => {
+    if (example || !transcript || !isRoom(m)) return;
+    const id = m.id;
+    void api.getMeetingContext(id).then((c) => id === m.id && (voiceless = !!c.recorded_here?.no_voices), () => {});
   });
   // The example's actions are ticked on the page only.
   let own = $state<Record<number, Action['status']>>({});
@@ -138,7 +146,7 @@
 {/if}
 
 {#if transcript}
-  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} at={transcript} onclose={() => (transcript = null)} />{/key}
+  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} {voiceless} at={transcript} onclose={() => (transcript = null)} />{/key}
 {/if}
 
 <style>

@@ -18,6 +18,7 @@
     read,
     chapters: readChapters,
     speakers,
+    voiceless = false,
     at = [],
     onclose,
   }: {
@@ -26,6 +27,8 @@
     read: () => Promise<Segment[]>;
     chapters: () => Promise<Chapter[]>;
     speakers: Speaker[];
+    /** Who says what could not be told. */
+    voiceless?: boolean;
     /** The sentences to open at. */
     at?: number[];
     onclose: () => void;
@@ -109,6 +112,9 @@
         {#if chapters.length}<button type="button" class="cp f tap" onclick={() => void toChapter()}><Ico name="bullets" size={16} stroke={1.8} />{t('Chapitres')}</button>{/if}
       </div>
     {/if}
+    {#if voiceless && labels.length < 2 && said.length}
+      <div class="inf voices"><Ico name="users" size={19} /><p>{t('Les voix n’ont pas pu être distinguées dans cette réunion : tout est au même nom.')}</p></div>
+    {/if}
     {#if segments === null}
       <Late />
     {:else if !said.length}
@@ -134,6 +140,7 @@
 <style>
   .first { margin-top: 2px !important; }
   .on:global(.rb) { background: var(--accent-soft-2) !important; }
+  .voices { margin: 2px 20px 8px !important; }
   .found { margin-top: 10px; font-size: 1.4rem; }
   .who { padding-left: 6px !important; gap: 7px !important; }
   .who .av { width: 24px; height: 24px; font-size: 11px; background-color: color-mix(in srgb, var(--k) 14%, var(--surface)); }

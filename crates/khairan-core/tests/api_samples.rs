@@ -620,6 +620,7 @@ fn recorded_here(full: bool) -> RecordedHere {
         error: full.then(|| "transcription interrompue".into()),
         cut_at_s: full.then_some(1_458.0),
         no_space: full,
+        no_voices: full,
     }
 }
 

@@ -13,6 +13,8 @@
   let { settings, save }: { settings: Settings | null; save: (change: (s: Settings) => void) => Promise<void> } = $props();
   onMount(() => void readSpeech());
   const now = $derived(speech.now);
+  /** What is downloaded: on an iPhone that already writes, only what tells the voices apart. */
+  const what = $derived(now?.writes ? t('Fichier des voix') : t('Modèle de transcription'));
   const share = $derived(now && now.total > 0 ? Math.min(1, now.done / now.total) : 0);
 
   const LANGUAGES = $derived({ auto: t('Comme l’app'), fr: 'Français', en: 'English', es: 'Español', de: 'Deutsch' });
@@ -36,7 +38,7 @@
 <h1 class="t1 inner">{t('Transcription')}</h1>
 {#if now?.state === 'unsupported'}
   <p class="pp">{t('Ce téléphone ne peut pas écrire le texte d’une réunion. Il n’est pas assez récent, et le son ne part jamais ailleurs. Tout le reste marche.')}</p>
-{:else if now?.state === 'ready'}
+{:else if now?.state === 'ready' || now?.writes}
   <p class="pp">{t('Le texte de vos réunions est écrit par ce téléphone, sans rien envoyer ailleurs.')}</p>
 {:else}
   <p class="pp">{t('Pour écrire le texte de vos réunions, ce téléphone a besoin d’un modèle. Il se télécharge une fois. Ensuite tout se fait ici, sans réseau.')}</p>
@@ -44,7 +46,7 @@
 {#if now && now.state !== 'unsupported'}
   <div class="cd model" aria-live="polite">
     <div class="line">
-      <b>{t('Modèle de transcription')}</b>
+      <b>{what}</b>
       <span>
         {#if now.state === 'ready'}<Ico name="check" size={20} stroke={2.2} />
         {:else if speech.coming}{sizeOf(now.done, now.total)}
@@ -52,7 +54,7 @@
       </span>
     </div>
     {#if speech.coming}
-      <span class="bar" role="progressbar" aria-label={t('Modèle de transcription')} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}><i style:width="{share * 100}%"></i></span>
+      <span class="bar" role="progressbar" aria-label={what} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(share * 100)}><i style:width="{share * 100}%"></i></span>
     {/if}
     <p class:bad={now.state === 'failed'}>
       {#if now.state === 'ready'}{t('Prêt. Tout se fait sur ce téléphone.')}
@@ -62,6 +64,7 @@
       {:else if now.state === 'failed'}{WHY[now.why ?? 'network']}
       {:else}{t('Pas encore sur ce téléphone.')}{/if}
     </p>
+    {#if now.writes && now.state !== 'ready'}<p>{t('En attendant, le texte est écrit sans distinguer les voix.')}</p>{/if}
     {#if now.state === 'missing' || now.state === 'failed'}
       <button type="button" class="bt pri" onclick={() => ask(fetchSpeech)}><Ico name="download" size={18} stroke={1.8} />{now.state === 'failed' ? t('Réessayer') : t('Télécharger')}</button>
     {:else if now.state === 'fetching' || now.state === 'waiting'}
@@ -70,11 +73,11 @@
   </div>
 {/if}
 {#if now && now.state !== 'unsupported'}<div class="cd">
-  {#if speech.missing}<Row icon="wifi" label={t('En Wi-Fi seulement')} checked={!now?.any_network} onclick={() => ask(() => speechOverAnyNetwork(!now?.any_network))} />{/if}
+  {#if speech.incomplete}<Row icon="wifi" label={t('En Wi-Fi seulement')} checked={!now?.any_network} onclick={() => ask(() => speechOverAnyNetwork(!now?.any_network))} />{/if}
   <Row icon="globe" label={t('Langue des réunions')} value={LANGUAGES[language]} more disabled={!settings} onclick={() => void pickLanguage()} />
 </div>{/if}
-{#if speech.missing}
-  <div class="inf"><Ico name="info" size={19} /><p>{t('Vous pouvez enregistrer dès maintenant : le texte sera écrit dès que le modèle sera prêt.')}</p></div>
+{#if speech.incomplete}
+  {#if !now?.writes}<div class="inf"><Ico name="info" size={19} /><p>{t('Vous pouvez enregistrer dès maintenant : le texte sera écrit dès que le modèle sera prêt.')}</p></div>{/if}
   <div class="inf"><Ico name="shield" size={19} /><p>{t('Rien de vos notes ni de vos réunions n’est envoyé pour ce téléchargement.')}</p></div>
 {:else if now?.state === 'ready'}
   <div class="inf"><Ico name="shield" size={19} /><p>{isAndroid ? t('Le modèle est dans l’app. Aucun service de reconnaissance vocale n’est appelé.') : t('Le texte est écrit par l’iPhone lui-même. Rien n’est envoyé à Apple ni à d’autres.')}</p></div>

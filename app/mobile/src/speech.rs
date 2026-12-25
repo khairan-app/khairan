@@ -7,6 +7,7 @@ use khairan_audio_phone::Asset;
 use khairan_phone::{Fetching, TextState};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use tokio::sync::watch;
 
@@ -46,6 +47,8 @@ pub(crate) struct SpeechState {
     pub any_network: bool,
     /// Of [`Stands::Failed`].
     pub why: Option<Why>,
+    /// The text is written all the same, without telling the voices apart ([`Speech::without_voices`]).
+    pub writes: bool,
 }
 
 /// Kept next to the models.
@@ -56,6 +59,9 @@ struct Choice {
     /// Asked for by the user, and not all there yet.
     #[serde(default)]
     wanted: bool,
+    /// What tells the voices apart did not come, and has not since.
+    #[serde(default)]
+    voices_failed: bool,
 }
 
 pub(crate) type Progress = Box<dyn Fn(Fetching) + Send + Sync>;
@@ -95,6 +101,8 @@ pub(crate) struct Speech {
     needs: Vec<Asset>,
     file: PathBuf,
     choice: Mutex<Choice>,
+    /// The system has the language, as last seen.
+    language: AtomicBool,
     seen: watch::Sender<Option<SpeechState>>,
     task: Mutex<Option<tokio::task::AbortHandle>>,
 }
@@ -109,6 +117,7 @@ impl Speech {
             needs: needs.to_vec(),
             file,
             choice: Mutex::new(choice),
+            language: AtomicBool::new(false),
             seen: watch::Sender::new(None),
             task: Mutex::new(None),
         })
@@ -134,7 +143,25 @@ impl Speech {
     }
 
     fn at(&self, state: Stands, done: u64, total: u64, why: Option<Why>) -> SpeechState {
-        SpeechState { state, done, total, any_network: self.choice().any_network, why }
+        SpeechState {
+            state,
+            done,
+            total,
+            any_network: self.choice().any_network,
+            why,
+            writes: self.without_voices() && self.language.load(Ordering::SeqCst),
+        }
+    }
+
+    /// Only what tells the voices apart is missing, and its download failed: the text no longer waits for it.
+    pub(crate) fn without_voices(&self) -> bool {
+        self.choice().voices_failed && !self.needs.iter().all(|a| self.ground.present(*a))
+    }
+
+    async fn system(&self) -> TextState {
+        let system = self.ground.system().await;
+        self.language.store(system == TextState::Ready, Ordering::SeqCst);
+        system
     }
 
     fn tell(&self, state: SpeechState) {
@@ -160,7 +187,7 @@ impl Speech {
             Some(seen) if seen.state == Stands::Failed => return seen,
             _ => {}
         }
-        let system = self.ground.system().await;
+        let system = self.system().await;
         let there = self.needs.iter().all(|a| self.ground.present(*a));
         let state = match system {
             TextState::Unsupported => Stands::Unsupported,
@@ -182,11 +209,17 @@ impl Speech {
             let ended = speech.run().await;
             match ended {
                 Ok(()) => {
-                    speech.choose(|c| c.wanted = false);
+                    speech.choose(|c| (c.wanted, c.voices_failed) = (false, false));
                     let total = speech.total();
                     speech.tell(speech.at(Stands::Ready, total, total, None));
                 }
-                Err(Failure(why)) => speech.tell(speech.at(Stands::Failed, 0, speech.total(), Some(why))),
+                Err(Failure(why)) => {
+                    // On an iPhone the system writes: nothing else is needed for the words.
+                    if matches!(speech.needs[..], [Asset::Embedding]) && speech.system().await == TextState::Ready {
+                        speech.choose(|c| c.voices_failed = true);
+                    }
+                    speech.tell(speech.at(Stands::Failed, 0, speech.total(), Some(why)));
+                }
             }
         });
         *self.task.lock().unwrap_or_else(PoisonError::into_inner) = Some(task.abort_handle());
@@ -234,8 +267,9 @@ impl Speech {
         if !missing.is_empty() && self.ground.room().await.is_some_and(|room| room < needed + SPARE) {
             return Err(Failure(Why::Space));
         }
-        if self.ground.system().await == TextState::Missing {
+        if self.system().await == TextState::Missing {
             self.ground.fetch_system().await.map_err(|e| failed("the language does not come", &e, Why::Network))?;
+            self.system().await;
         }
         let total = self.total();
         let mut before = total - missing.iter().map(|a| sizes(*a).0).sum::<u64>();
@@ -577,6 +611,37 @@ mod tests {
         assert_eq!(until(&speech, Stands::Failed).await.why, Some(Why::Network));
         speech.cancel().await;
         assert_eq!((speech.state().await.state, speech.choice().wanted), (Stands::Missing, false));
+    }
+
+    /// Told where the text is needed, until the file is there: whatever is tried again meanwhile, and after a restart.
+    #[tokio::test(start_paused = true)]
+    async fn words_no_longer_wait_for_the_voices_once_they_failed_to_come() {
+        let dir = tempfile::tempdir().unwrap();
+        let (comes, phone) = Played::new(PLENTY, TextState::Ready);
+        let open = || Speech::new(phone.clone(), &[Asset::Embedding], dir.path());
+        let speech = open();
+        assert!(!speech.without_voices(), "the user was not asked yet");
+        speech.fetch();
+        assert!(!until(&speech, Stands::Waiting).await.writes, "they may come");
+        comes.send(Err(anyhow::anyhow!("no route"))).unwrap();
+        assert!(until(&speech, Stands::Failed).await.writes);
+        assert!(speech.without_voices());
+        drop(speech);
+
+        let speech = open();
+        assert!(speech.without_voices(), "after a restart");
+        speech.go_on();
+        assert!(until(&speech, Stands::Waiting).await.writes);
+        comes.send(Ok("good")).unwrap();
+        assert!(!until(&speech, Stands::Ready).await.writes);
+        assert!(!speech.without_voices());
+
+        // Where the words themselves are missing, nothing is written.
+        let (comes, phone) = Played::new(PLENTY, TextState::Ready);
+        let android = Speech::new(phone, &[Asset::Embedding, Asset::Parakeet], &dir.path().join("android"));
+        android.fetch();
+        comes.send(Err(anyhow::anyhow!("no route"))).unwrap();
+        assert!(!until(&android, Stands::Failed).await.writes);
     }
 
     #[tokio::test(start_paused = true)]

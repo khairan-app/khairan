@@ -182,17 +182,19 @@ export type SpeechState = {
   total: number;
   any_network: boolean;
   why: 'network' | 'space' | 'damaged' | null;
+  /** The text is written all the same, without telling the voices apart: only what does that is missing. */
+  writes: boolean;
 };
 
 // In a browser: `?speech=missing`, and so on. Only the state asked for by the page changes it.
-const played: SpeechState = { state: 'ready', done: 0, total: 529_000_000, any_network: false, why: null };
+const played: SpeechState = { state: 'ready', done: 0, total: 529_000_000, any_network: false, why: null, writes: false };
 const playing = new Set<(s: SpeechState) => void>();
 function play(change: Partial<SpeechState> = {}): Promise<SpeechState> {
   if (!playedOnce) {
     playedOnce = true;
     const query = new URLSearchParams(location.search);
     const asked = query.get('speech') as SpeechState['state'] | null;
-    if (asked) Object.assign(played, { state: asked, done: asked === 'missing' || asked === 'failed' ? 0 : 214_000_000, why: asked === 'failed' ? (query.get('why') ?? 'network') : null });
+    if (asked) Object.assign(played, { state: asked, done: asked === 'missing' || asked === 'failed' ? 0 : 214_000_000, why: asked === 'failed' ? (query.get('why') ?? 'network') : null, writes: query.has('writes') });
   }
   Object.assign(played, change);
   playing.forEach((then) => then({ ...played }));

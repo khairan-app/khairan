@@ -22,6 +22,20 @@ async fn there(assets: &[Asset]) {
     }
 }
 
+/// Whether the text is written without what tells the voices apart, whose download failed: the words matter more.
+pub type WithoutVoices = Box<dyn Fn() -> bool + Send + Sync>;
+
+/// Until the voices can be told apart, or did not come.
+async fn voices_or_not(here: impl Fn() -> bool, without: &WithoutVoices) {
+    while !here() && !without() {
+        tokio::time::sleep(LOOK).await;
+    }
+}
+
+fn voices_here() -> bool {
+    Asset::Embedding.present(&models_dir())
+}
+
 /// What `write` writes, each sentence once its voice is measured.
 async fn with_voices(
     file: PathBuf,
@@ -37,7 +51,7 @@ async fn with_voices(
 
 async fn speakers(file: &Path) -> Result<Vec<Turn>> {
     let dir = file.parent().context("a recording in no folder")?.to_path_buf();
-    Ok(tokio::task::spawn_blocking(move || voices::turns(&voices::noted(&dir))).await?)
+    tokio::task::spawn_blocking(move || voices::told(&voices::noted(&dir))).await?
 }
 
 /// Android: Khairan's own models do everything.
@@ -71,8 +85,11 @@ impl Engine for Android {
 
 /// The voices told apart as on a phone, under the text of a script: for an emulator without the model that writes.
 #[cfg(feature = "made-up")]
-#[derive(Debug)]
-pub struct Scripted(pub crate::made_up::MadeUp);
+#[expect(missing_debug_implementations, reason = "holds a function")]
+pub struct Scripted {
+    pub script: crate::made_up::MadeUp,
+    pub without_voices: WithoutVoices,
+}
 
 #[cfg(feature = "made-up")]
 impl Scripted {
@@ -83,12 +100,12 @@ impl Scripted {
 #[async_trait]
 impl Engine for Scripted {
     async fn ready(&self) -> String {
-        there(&Self::NEEDS).await;
-        self.0.ready().await
+        voices_or_not(voices_here, &self.without_voices).await;
+        self.script.ready().await
     }
 
     async fn write(&self, work: Work, said: UnboundedSender<Said>) -> Result<()> {
-        with_voices(work.file.clone(), said, async |tell| self.0.write(work, tell).await).await
+        with_voices(work.file.clone(), said, async |tell| self.script.write(work, tell).await).await
     }
 
     async fn speakers(&self, file: &Path) -> Result<Vec<Turn>> {
@@ -100,6 +117,7 @@ impl Engine for Scripted {
 #[expect(missing_debug_implementations, reason = "holds the system's engine")]
 pub struct Iphone {
     system: Arc<dyn SystemEngine>,
+    without_voices: WithoutVoices,
 }
 
 impl Iphone {
@@ -107,8 +125,8 @@ impl Iphone {
     pub const NEEDS: [Asset; 1] = [Asset::Embedding];
 
     #[must_use]
-    pub fn new(system: Arc<dyn SystemEngine>) -> Iphone {
-        Iphone { system }
+    pub fn new(system: Arc<dyn SystemEngine>, without_voices: WithoutVoices) -> Iphone {
+        Iphone { system, without_voices }
     }
 }
 
@@ -118,7 +136,7 @@ impl Engine for Iphone {
         while !self.system.has(&self.system.language().await).await {
             tokio::time::sleep(LOOK).await;
         }
-        there(&Self::NEEDS).await;
+        voices_or_not(voices_here, &self.without_voices).await;
         "apple".into()
     }
 
@@ -128,5 +146,22 @@ impl Engine for Iphone {
 
     async fn speakers(&self, file: &Path) -> Result<Vec<Turn>> {
         speakers(file).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[tokio::test(start_paused = true)]
+    async fn the_text_waits_for_the_voices_until_they_are_known_not_to_come() {
+        let failed = Arc::new(AtomicBool::new(false));
+        let known = failed.clone();
+        let without: WithoutVoices = Box::new(move || known.load(Ordering::SeqCst));
+        let minute = Duration::from_secs(60);
+        assert!(tokio::time::timeout(minute, voices_or_not(|| false, &without)).await.is_err(), "they may come");
+        failed.store(true, Ordering::SeqCst);
+        assert!(tokio::time::timeout(minute, voices_or_not(|| false, &without)).await.is_ok(), "the words matter more");
     }
 }
