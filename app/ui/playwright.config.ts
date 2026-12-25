@@ -57,14 +57,25 @@ const withToken = { extraHTTPHeaders: { 'X-Steno-Token': TOKEN } };
 /** Time zone of the browser and of the `khairan serve` instances. */
 const TIME_ZONE = 'Europe/Paris';
 
-function stenoServer(key: keyof typeof PORTS, fixture: string, speed: number) {
+/** The screenshots show a working day, whatever the hour they are taken at: the time zone where it
+ *  is ten in the morning. Drawn once: the workers inherit it from the environment. */
+function morningZone(): string {
+  const ahead = 10 - new Date().getUTCHours();
+  const offset = ahead < -12 ? ahead + 24 : ahead;
+  // The sign of these names is reversed: `Etc/GMT-3` is three hours ahead of UTC.
+  return offset === 0 ? 'Etc/GMT' : `Etc/GMT${offset > 0 ? '-' : '+'}${Math.abs(offset)}`;
+}
+process.env.KHAIRAN_E2E_MORNING ??= morningZone();
+const MORNING = process.env.KHAIRAN_E2E_MORNING;
+
+function stenoServer(key: keyof typeof PORTS, fixture: string, speed: number, timeZone = TIME_ZONE) {
   const env: Record<string, string> = {
     ...(process.env as Record<string, string>),
     KHAIRAN_HOME: freshHome(key),
     // Same language as the browser (`locale: 'fr-FR'`), whatever the computer's.
     LANGUAGE: 'fr',
     // And its time zone: near midnight, « today » would be another day for the page than for the core.
-    TZ: TIME_ZONE,
+    TZ: timeZone,
     PATH: `${FAKE_BIN}${path.delimiter}${process.env.PATH ?? ''}`,
     KHAIRAN_SIDECAR: `${STENO} replay ${fixture} --speed ${speed}`,
     KHAIRAN_SERVE_TOKEN: TOKEN,
@@ -98,7 +109,7 @@ if (wanted.has('reel')) {
   servers.push(stenoServer('slack', path.join(UI, 'e2e/fixtures/appel-slack.jsonl'), 10));
 }
 if (wanted.has('captures')) {
-  servers.push(stenoServer('captures', path.join(ROOT, 'fixtures/daily-45min.jsonl'), 40));
+  servers.push(stenoServer('captures', path.join(ROOT, 'fixtures/daily-45min.jsonl'), 40, MORNING));
 }
 
 // Chromium préinstallé (environnement d'intégration) si celui de Playwright est absent ;
@@ -151,7 +162,7 @@ export default defineConfig({
       name: 'captures',
       testDir: './e2e/captures',
       timeout: 360_000,
-      use: { ...desktop, ...withToken, deviceScaleFactor: 2, baseURL: `http://127.0.0.1:${PORTS.captures}` },
+      use: { ...desktop, ...withToken, timezoneId: MORNING, deviceScaleFactor: 2, baseURL: `http://127.0.0.1:${PORTS.captures}` },
     },
   ],
   webServer: servers,
