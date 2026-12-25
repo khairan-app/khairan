@@ -31,7 +31,6 @@ enum MicrophoneAnswer {
     private var engine: AVAudioEngine?
     private var writer: SoundWriter?
     private var watching: [any NSObjectProtocol] = []
-    private var input: String?
     private var lost: ((MicrophoneLost) -> Void)?
 
     func open(_ path: String, lost: @escaping (MicrophoneLost) -> Void, done: @escaping (MicrophoneAnswer) -> Void) {
@@ -45,13 +44,14 @@ enum MicrophoneAnswer {
         }
         let session = AVAudioSession.sharedInstance()
         do {
-          // No Bluetooth: a headset that comes near takes neither the microphone nor its quality.
-          try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers])
+          // What the phone plays stays in the user's headset, whose microphone is never used.
+          try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothA2DP])
+          Self.useOwn()
           try? session.setPrefersNoInterruptionsFromSystemAlerts(true)
           try session.setActive(true)
         } catch {
           self.stop()
-          return done(.taken(session.isOtherAudioPlaying ? .app : .call))
+          return done(.taken(PhoneCall.isOn ? .call : .app))
         }
         do {
           try self.listen()
@@ -60,7 +60,6 @@ enum MicrophoneAnswer {
           return done(.failed(error.localizedDescription))
         }
         self.lost = lost
-        self.input = Self.currentInput
         self.watch()
         done(.open)
       }
@@ -75,7 +74,11 @@ enum MicrophoneAnswer {
       }
     }
 
-    private static var currentInput: String? { AVAudioSession.sharedInstance().currentRoute.inputs.first?.uid }
+    /// The phone's own microphone, whatever is plugged in: a headset that comes or goes does not stop a meeting.
+    private static func useOwn() {
+      let session = AVAudioSession.sharedInstance()
+      try? session.setPreferredInput(session.availableInputs?.first { $0.portType == .builtInMic })
+    }
 
     private func listen() throws {
       let engine = AVAudioEngine()
@@ -128,12 +131,14 @@ enum MicrophoneAnswer {
       on(AVAudioSession.mediaServicesWereResetNotification) { [weak self] _ in self?.lose(.microphone) }
     }
 
-    /// The system stopped the engine because something of the sound changed. The same microphone goes on at once.
+    /// The system stopped the engine because something of the sound changed, a headset for instance. The phone's own microphone
+    /// goes on at once.
     private func changed() {
       queue.async {
         guard self.lost != nil else { return }
         self.silence()
-        guard Self.currentInput == self.input, (try? self.listen()) != nil else { return self.lose(.microphone) }
+        Self.useOwn()
+        if (try? self.listen()) == nil { self.lose(.microphone) }
       }
     }
   }

@@ -21,7 +21,7 @@ pub enum Lost {
     Call,
     /// Another app, the assistant, an alarm.
     App,
-    /// The microphone itself: unplugged, or its headset out of reach.
+    /// The microphone itself: it does not open.
     Microphone,
 }
 
