@@ -26,6 +26,3 @@ struct RecordingAttributes: ActivityAttributes {
     var gone: String
   }
 }
-
-/// A button touched there: the name of the notification the app hears, its object being `mark`, `pause`, `resume` or `stop`.
-let recordingAsked = Notification.Name("app.khairan.recording.asked")

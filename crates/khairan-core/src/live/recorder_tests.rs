@@ -97,6 +97,26 @@ impl Played {
         stopped.await.unwrap().unwrap();
     }
 
+    /// The system ends the app while it records `m`, at half a sample. The last sound was an hour ago, an hour after the start:
+    /// there were long pauses. Answers when that was.
+    fn killed(&self, db: &crate::db::Db, m: &Meeting) -> jiff::Timestamp {
+        let mut file = std::fs::OpenOptions::new().append(true).open(wav(&m.id)).unwrap();
+        file.write_all(&[7]).unwrap();
+        let start = khairan_protocol::parse_rfc3339(&m.started_at).unwrap().timestamp();
+        let heard = start - jiff::SignedDuration::from_hours(1);
+        db.with(|c| {
+            c.execute(
+                "UPDATE meetings SET started_at=?1",
+                [khairan_protocol::iso8601(&(heard - jiff::SignedDuration::from_hours(1)).to_zoned_datetime(jiff::tz::TimeZone::UTC))],
+            )
+        })
+        .unwrap();
+        file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(heard.as_second()).unwrap())).unwrap();
+        let session = self.core.inner.live.lock().unwrap().take();
+        drop(session);
+        heard
+    }
+
     /// What writes the text is there.
     fn ready(&self) {
         self.says(SidecarEvent::Ready { version: "1".into(), asr: "played".into() });
@@ -465,21 +485,7 @@ async fn an_app_killed_in_the_middle_leaves_the_meeting_and_its_text_to_write() 
     hear(&m.id, 30);
     phone.sentence(1.0, 4.0, "On garde le plan Hublot.", false);
     until(|| (phone.texts(&m.id).len() == 1).then_some(())).await;
-    // Half a sample: killed while writing. The last sound came an hour after the start: there were long pauses.
-    let mut file = std::fs::OpenOptions::new().append(true).open(wav(&m.id)).unwrap();
-    file.write_all(&[7]).unwrap();
-    let start = khairan_protocol::parse_rfc3339(&m.started_at).unwrap().timestamp();
-    let heard = start - jiff::SignedDuration::from_hours(1);
-    db.with(|c| {
-        c.execute(
-            "UPDATE meetings SET started_at=?1",
-            [khairan_protocol::iso8601(&(heard - jiff::SignedDuration::from_hours(1)).to_zoned_datetime(jiff::tz::TimeZone::UTC))],
-        )
-    })
-    .unwrap();
-    file.set_modified(std::time::UNIX_EPOCH + Duration::from_secs(u64::try_from(heard.as_second()).unwrap())).unwrap();
-    let session = phone.core.inner.live.lock().unwrap().take();
-    drop(session);
+    let heard = phone.killed(&db, &m);
 
     let mut again = Played::new(db.clone()).await;
     let ended = until(|| db.get_meeting(&m.id).unwrap().filter(|m| m.status == "ended")).await;
@@ -491,6 +497,32 @@ async fn an_app_killed_in_the_middle_leaves_the_meeting_and_its_text_to_write() 
     again.says(SidecarEvent::Ready { version: "1".into(), asr: "played".into() });
     let SidecarCommand::TranscribeRest { from, .. } = again.asked().await else { panic!("a recording never starts by itself") };
     assert_eq!(from, 4.0);
+}
+
+/// « Reprendre », touched on a locked phone, starts the app that the system had ended during a pause. With the app still there,
+/// a pause has no longest time.
+#[tokio::test]
+async fn a_meeting_left_by_an_app_that_was_ended_goes_on_when_the_user_asks() {
+    let db = crate::db::Db::open_in_memory().unwrap();
+    let mut phone = Played::new(db.clone()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 30);
+    phone.sentence(1.0, 4.0, "On garde le plan Hublot.", false);
+    until(|| (phone.texts(&m.id).len() == 1).then_some(())).await;
+    phone.killed(&db, &m);
+
+    let mut again = Played::new(db.clone()).await;
+    assert_eq!(again.core.resume_left_meeting().await.unwrap().id, m.id);
+    let SidecarCommand::Start { text_from, .. } = again.asked().await else { panic!("not a start") };
+    assert_eq!(text_from, Some(4.0), "from the last sentence");
+    let live = db.get_meeting(&m.id).unwrap().unwrap();
+    assert_eq!((live.status.as_str(), live.ended_at), ("live", None));
+    assert!(!db.has_job(JobKind::Diarize, &m.id, &["pending", "running"]).unwrap(), "its text is written as it goes");
+    again.says(SidecarEvent::State { state: "listening".into() });
+    again.stop().await;
+    // Stopped by the user this time: only the page may resume it.
+    assert!(again.core.resume_left_meeting().await.is_err());
+    assert_eq!(again.status(&m.id), "ended");
 }
 
 #[tokio::test]

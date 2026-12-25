@@ -263,6 +263,13 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     }
 
     @Command
+    fun watchFree(invoke: Invoke) {
+        val channel = invoke.parseArgs(ChannelArgs::class.java).channel
+        microphone.interruption.over = { channel.send(JSObject().put("free", true)) }
+        invoke.resolve()
+    }
+
+    @Command
     fun closeMicrophone(invoke: Invoke) = aside(invoke) {
         microphone.close()
         invoke.resolve()
@@ -312,7 +319,7 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     @Command
     fun notify(invoke: Invoke) {
         val args = invoke.parseArgs(NoticeArgs::class.java)
-        if (!shown) Notices.tell(activity.applicationContext, args.title, args.body, args.meeting, args.before)
+        if (!shown || args.sound) Notices.tell(activity.applicationContext, args.title, args.body, args.meeting, args.before)
         invoke.resolve()
     }
 

@@ -3,7 +3,7 @@
 import CallKit
 
 enum PhoneCall {
-  private static let calls = CXCallObserver()
+  static let calls = CXCallObserver()
 
   static var isOn: Bool { calls.calls.contains { !$0.hasEnded } }
 }

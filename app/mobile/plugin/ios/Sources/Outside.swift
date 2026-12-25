@@ -23,31 +23,56 @@ struct OutsideArgs: Decodable {
 
 @MainActor
 final class Outside {
-  /// Told which button was touched.
-  var asked: ((String) -> Void)?
+  /// Told which button was touched, also the one that started the app.
+  var asked: ((String) -> Void)? {
+    didSet { hears() }
+  }
   private var activity: Activity<RecordingAttributes>?
   private var last: OutsideArgs?
   private var after = AfterStop()
   private var watching: [any NSObjectProtocol] = []
+  private let notices: Notices
+  /// Seconds an app that starts has to resume.
+  private static let waits = 15.0
 
-  init() {
+  init(_ notices: Notices) {
+    self.notices = notices
     let center = NotificationCenter.default
     watching = [
-      center.addObserver(forName: recordingAsked, object: nil, queue: .main) { [weak self] note in
-        guard let what = note.object as? String else { return }
-        MainActor.assumeIsolated { self?.asked?(what) }
+      center.addObserver(forName: LeftToAsk.left, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.hears() }
       },
       // The system ends an activity after some hours, and lets the app start another one only on the screen.
       center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated {
-          guard let self, let last = self.last else { return }
-          self.show(last)
+          guard let self else { return }
+          if let last = self.last { self.show(last) } else { self.nothing() }
         }
       },
     ]
-    // Left by an app that was stopped: it says nothing true any more.
-    let old = Activity<RecordingAttributes>.activities
-    Task { for one in old { await one.end(nil, dismissalPolicy: .immediate) } }
+    // Left by an app that was stopped: it says nothing true any more. But « Reprendre », touched on it, may be what starts this one,
+    // and iOS stops a recording that has no activity beside it.
+    var old = Activity<RecordingAttributes>.activities
+    if UIApplication.shared.applicationState == .background, !old.isEmpty {
+      activity = old.removeFirst()
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.waits) { [weak self] in
+        MainActor.assumeIsolated { if let self, self.last == nil { self.hide() } }
+      }
+    }
+    Task { [old] in for one in old { await one.end(nil, dismissalPolicy: .immediate) } }
+  }
+
+  private func hears() {
+    guard let asked, let what = LeftToAsk.take() else { return }
+    // On what an app that was stopped has left, only « Reprendre » finds something to do.
+    if last == nil, what != "resume" { nothing() }
+    asked(what)
+  }
+
+  /// Nothing is recorded, and the user knows it.
+  private func nothing() {
+    hide()
+    notices.nothingIsPaused()
   }
 
   func show(_ what: OutsideArgs) {
@@ -68,6 +93,8 @@ final class Outside {
   func hide() {
     last = nil
     after.over()
+    // If « Reprendre » waits, it resumed nothing.
+    LeftToAsk.answer(false)
     guard let activity else { return }
     self.activity = nil
     Task { await activity.end(nil, dismissalPolicy: .immediate) }

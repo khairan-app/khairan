@@ -5,18 +5,22 @@
   import AVFoundation
 
   final class Microphone {
+    let interruption = Interruption()
     private let queue = DispatchQueue(label: "app.khairan.made-up")
     private var timer: (any DispatchSourceTimer)?
     private var file: SoundFile?
     private var player: AVAudioPlayer?
+    private var waiting: (any DispatchSourceTimer)?
 
     /// `made-up` in the data folder: `sound.wav`, how many times faster than life in `speed`, and `event`, what
-    /// happens to the microphone (`call`, `app`, `microphone`, `denied`), read once.
+    /// happens to the microphone (`call`, `app`, `microphone`, `denied`, then `free`), read once.
     func open(_ path: String, lost: @escaping (MicrophoneLost) -> Void, done: @escaping (MicrophoneAnswer) -> Void) {
       queue.async {
         self.stop()
+        self.waiting?.cancel()
+        self.interruption.forget()
         let folder = (0..<3).reduce(URL(fileURLWithPath: path)) { url, _ in url.deletingLastPathComponent() }.appendingPathComponent("made-up")
-        if let event = Self.event(folder) { return done(MicrophoneLost(rawValue: event).map { .taken($0) } ?? .denied) }
+        if let event = Self.event(folder) { return done(MicrophoneLost(rawValue: event).map { .taken($0, "made up") } ?? .denied) }
         guard let sound = try? Data(contentsOf: folder.appendingPathComponent("sound.wav"), options: .alwaysMapped).dropFirst(44), sound.count > 3_200,
           let file = try? SoundFile(path: path)
         else { return done(.failed("no made-up sound")) }
@@ -31,8 +35,11 @@
         timer.schedule(deadline: .now() + .milliseconds(100), repeating: .milliseconds(100), leeway: .milliseconds(5))
         timer.setEventHandler {
           if let event = Self.event(folder) {
+            let by = MicrophoneLost(rawValue: event) ?? .app
             self.stop()
-            return lost(MicrophoneLost(rawValue: event) ?? .app)
+            self.interruption.begins(by)
+            self.waits(folder)
+            return lost(by)
           }
           var left = step
           while left > 0 {
@@ -65,11 +72,27 @@
       player = nil
     }
 
-    private static func event(_ folder: URL) -> String? {
+    /// iOS says that the made-up call is over once `event` says `free`.
+    private func waits(_ folder: URL) {
+      let timer = DispatchSource.makeTimerSource(queue: queue)
+      timer.schedule(deadline: .now() + .milliseconds(200), repeating: .milliseconds(200))
+      timer.setEventHandler { [weak self] in
+        guard Self.event(folder, only: "free") != nil else { return }
+        self?.waiting?.cancel()
+        let ended = [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.ended.rawValue]
+        NotificationCenter.default.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: ended)
+      }
+      timer.resume()
+      waiting = timer
+    }
+
+    /// Another one than `only` waits for the next opening.
+    private static func event(_ folder: URL, only: String? = nil) -> String? {
       let url = folder.appendingPathComponent("event")
-      guard let text = try? String(contentsOf: url, encoding: .utf8) else { return nil }
+      guard let text = try? String(contentsOf: url, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+      if let only, only != text { return nil }
       try? FileManager.default.removeItem(at: url)
-      return text.trimmingCharacters(in: .whitespacesAndNewlines)
+      return text
     }
 
     /// An app that records goes on with the screen locked; one that plays does too, and plays nothing here.

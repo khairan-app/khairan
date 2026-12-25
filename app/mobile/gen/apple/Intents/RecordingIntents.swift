@@ -11,14 +11,18 @@ private struct Written: Decodable {
   let live: Live?
 }
 
-private func ask(_ what: String, until said: (Written.Live?) -> Bool = { _ in true }) async {
-  NotificationCenter.default.post(name: Notification.Name("app.khairan.recording.asked"), object: what)
+private func written(until said: (Written.Live?) -> Bool) async {
   guard let file = WidgetFolder.url?.appending(path: "glance.json") else { return }
   for _ in 0..<30 {
     guard let data = try? Data(contentsOf: file), let written = try? JSONDecoder().decode(Written.self, from: data) else { return }
     if said(written.live) { return }
     try? await Task.sleep(for: .milliseconds(100))
   }
+}
+
+private func ask(_ what: String, until said: (Written.Live?) -> Bool = { _ in true }) async {
+  LeftToAsk.leave(what)
+  await written(until: said)
 }
 
 struct MarkMoment: LiveActivityIntent {
@@ -39,12 +43,18 @@ struct PauseRecording: LiveActivityIntent {
   }
 }
 
-/// iOS lets the app open the microphone again without being on the screen, as long as the activity is there.
+/// iOS lets the app open the microphone again without being on the screen, as long as the activity is there. It may have ended the app
+/// meanwhile and start it for this, and freezes it again soon after the end of `perform`: that waits for the microphone.
 struct ResumeRecording: AudioRecordingIntent, LiveActivityIntent {
   static let title: LocalizedStringResource = "Resume"
   static let isDiscoverable = false
+  private static let longest = Duration.seconds(15)
+
   func perform() async throws -> some IntentResult {
-    await ask("resume") { $0?.paused != true }
+    LeftToAsk.leave("resume")
+    let until = ContinuousClock.now + Self.longest
+    while LeftToAsk.opened == nil, .now < until { try? await Task.sleep(for: .milliseconds(100)) }
+    if LeftToAsk.opened == true { await written { $0?.paused == false } }
     return .result()
   }
 }

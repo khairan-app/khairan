@@ -24,7 +24,7 @@ pub(crate) mod phone {
     use khairan_core::events::CoreEvent;
     use khairan_core::i18n_messages::localize;
     use khairan_core::model::AskedReport;
-    use khairan_phone::PhoneExt;
+    use khairan_phone::{Notice, PhoneExt};
     use tauri::{AppHandle, Manager};
     use tokio::sync::broadcast::error::RecvError;
 
@@ -51,7 +51,7 @@ pub(crate) mod phone {
                 });
                 let told = crate::wrist::phone::tells_ready(&app);
                 for (id, title, body) in come.into_iter().filter(|_| told) {
-                    if let Err(e) = app.phone().notify(&title, &body, &id).await {
+                    if let Err(e) = app.phone().notify(&Notice { title, body, meeting: id, ..Notice::default() }).await {
                         tracing::warn!("a summary that has come is not announced: {e}");
                     }
                 }

@@ -33,6 +33,9 @@ impl Session {
             LiveCmd::Resume { meeting_id, reply } => {
                 let _ = reply.send(self.resume_meeting(&meeting_id).await);
             }
+            LiveCmd::ResumeLeft { reply } => {
+                let _ = reply.send(self.resume_left().await);
+            }
             LiveCmd::Stop { reply } => {
                 let _ = reply.send(self.stop_by_user().await);
             }

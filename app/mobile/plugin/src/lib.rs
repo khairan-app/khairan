@@ -70,6 +70,7 @@ struct State {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct MicrophoneAnswer {
     pub state: String,
+    /// The system's own words.
     #[serde(default)]
     pub message: Option<String>,
 }
@@ -147,6 +148,19 @@ pub struct Ended {
     pub body: String,
     /// What a touch opens.
     pub meeting: String,
+}
+
+/// A notification about a meeting, which opens it once touched. The next one about it takes its place.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Notice {
+    pub title: String,
+    pub body: String,
+    pub meeting: String,
+    /// With the sound of the phone, also while Khairan is on the screen. On Android the user chooses which sound, or none, for
+    /// all the notifications of the app.
+    pub sound: bool,
+    /// Seconds the system waits before it shows it, whatever becomes of the app. 0: now. iPhone only.
+    pub after: u32,
 }
 
 /// What a notification or a widget opens once touched. It starts nothing.
@@ -405,6 +419,14 @@ impl<R: Runtime> Phone<R> {
         self.ask("openMicrophone", payload).await
     }
 
+    /// Tells `then` that the call or the app that had taken the microphone gave it back. The system may never say so, nor leave the app
+    /// running until then. The microphone stays closed.
+    pub async fn watch_free(&self, then: impl Fn() + Send + Sync + 'static) -> Result<(), Unavailable> {
+        #[derive(Deserialize)]
+        struct Free {}
+        self.tell("watchFree", serde_json::json!({ "channel": channel(move |_: Free| then()) })).await
+    }
+
     /// Closes it. All it heard is on the disk once this returns.
     pub async fn close_microphone(&self) -> Result<(), Unavailable> {
         self.tell("closeMicrophone", serde_json::json!({})).await
@@ -420,7 +442,7 @@ impl<R: Runtime> Phone<R> {
         self.tell("hideOutside", serde_json::json!({})).await
     }
 
-    /// Tells `then` which button was touched there: `mark`, `pause`, `resume` or `stop`.
+    /// Tells `then` which button was touched there: `mark`, `pause`, `resume` or `stop`, also the one that started the app.
     pub async fn watch_asked(&self, then: impl Fn(String) + Send + Sync + 'static) -> Result<(), Unavailable> {
         #[derive(Deserialize)]
         struct Asked {
@@ -434,17 +456,15 @@ impl<R: Runtime> Phone<R> {
         self.ask::<State>("notificationsAllowed", serde_json::json!({ "ask": ask })).await.map(|s| s.state)
     }
 
-    /// A notification, which opens `meeting`. The next one about it takes its place.
-    pub async fn notify(&self, title: &str, body: &str, meeting: &str) -> Result<(), Unavailable> {
-        self.tell("notify", serde_json::json!({ "title": title, "body": body, "meeting": meeting })).await
+    pub async fn notify(&self, what: &Notice) -> Result<(), Unavailable> {
+        self.tell("notify", what).await
     }
 
-    /// The notification about `meeting`, if it still shows, is no longer true.
+    /// The notification about `meeting`, if it still shows or is to come, is no longer true.
     pub async fn take_back(&self, meeting: &str) -> Result<(), Unavailable> {
         self.tell("takeBack", serde_json::json!({ "meeting": meeting })).await
     }
 
-    /// The notifications to come: these, and no other.
     /// A notification that shows « Avant » for `about`, a meeting or none, once touched. It starts nothing.
     pub async fn ask_to_start(&self, title: &str, body: &str, id: &str, about: Option<&str>) -> Result<(), Unavailable> {
         self.tell("notify", serde_json::json!({ "title": title, "body": body, "meeting": id, "before": about.unwrap_or("") })).await
@@ -475,7 +495,8 @@ impl<R: Runtime> Phone<R> {
         self.ask::<Answer>("watch", serde_json::json!({})).await.map(|a| a.watch)
     }
 
-    /// `record`: the word of the button that opens « Avant », shown by an iPhone and by its watch.
+    /// The reminders to come: these, and no other. `record`: the word of the button that opens « Avant », shown by an iPhone and by
+    /// its watch.
     pub async fn remind(&self, all: &[Reminder], record: &str) -> Result<(), Unavailable> {
         self.tell("remind", serde_json::json!({ "all": all, "record": record })).await
     }

@@ -86,6 +86,10 @@ pub(crate) enum LiveCmd {
         meeting_id: String,
         reply: oneshot::Sender<Result<Meeting>>,
     },
+    /// The user asked to go on with the meeting this start found live, and closed.
+    ResumeLeft {
+        reply: oneshot::Sender<Result<Meeting>>,
+    },
     Stop {
         reply: oneshot::Sender<Result<()>>,
     },
@@ -246,6 +250,8 @@ struct Session {
     last_level_emit: Instant,
     /// A meeting left live by a crash is to be closed, as soon as this session records none.
     close_stale: bool,
+    /// The meeting closed so, until another one begins.
+    left: Option<String>,
     /// Notice of the live model's first download (a recoverable `model_missing`), shown in
     /// `last_error` until the first sentence proves the model is ready.
     model_notice: Option<String>,
@@ -340,6 +346,7 @@ impl Session {
             levels: Levels { me: -90.0, them: -90.0 },
             last_level_emit: Instant::now(),
             close_stale,
+            left: None,
             model_notice: None,
             capture_failure: None,
             hotkey_ids: BTreeSet::new(),

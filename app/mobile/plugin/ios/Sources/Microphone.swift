@@ -11,31 +11,40 @@ enum MicrophoneLost: String {
 enum MicrophoneAnswer {
   case open
   case denied
-  case taken(MicrophoneLost)
+  case taken(MicrophoneLost, String)
   case failed(String)
 
   var fields: [String: String] {
     switch self {
     case .open: ["state": "open"]
     case .denied: ["state": "denied"]
-    case .taken(let by): ["state": by.rawValue]
+    case .taken(let by, let why): ["state": by.rawValue, "message": why]
     case .failed(let why): ["state": "failed", "message": why]
     }
+  }
+
+  var isOpen: Bool {
+    if case .open = self { true } else { false }
   }
 }
 
 #if !targetEnvironment(simulator)
   final class Microphone {
+    let interruption = Interruption()
     /// Everything happens here, but the sound, which comes on a thread of the system.
     private let queue = DispatchQueue(label: "app.khairan.microphone")
     private var engine: AVAudioEngine?
     private var writer: SoundWriter?
     private var watching: [any NSObjectProtocol] = []
     private var lost: ((MicrophoneLost) -> Void)?
+    /// iOS closed the session itself, for a call or another app. It says when that is over to an app that leaves it so.
+    private var taken = false
 
     func open(_ path: String, lost: @escaping (MicrophoneLost) -> Void, done: @escaping (MicrophoneAnswer) -> Void) {
       queue.async {
         self.stop()
+        self.taken = false
+        self.interruption.forget()
         guard AVAudioApplication.shared.recordPermission == .granted else { return done(.denied) }
         do {
           self.writer = try SoundWriter(path: path) { [weak self] in self?.lose(.microphone) }
@@ -51,7 +60,9 @@ enum MicrophoneAnswer {
           try session.setActive(true)
         } catch {
           self.stop()
-          return done(.taken(PhoneCall.isOn ? .call : .app))
+          let by = PhoneCall.isOn ? MicrophoneLost.call : .app
+          if by == .call { self.interruption.begins(by) }
+          return done(.taken(by, error.localizedDescription))
         }
         do {
           try self.listen()
@@ -69,7 +80,7 @@ enum MicrophoneAnswer {
     func close(done: @escaping () -> Void) {
       queue.async {
         self.stop()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        if !self.taken { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
         done()
       }
     }
@@ -113,6 +124,8 @@ enum MicrophoneAnswer {
       queue.async {
         guard let lost = self.lost else { return }
         self.stop()
+        self.taken = how != .microphone
+        self.interruption.begins(how)
         lost(how)
       }
     }
@@ -123,7 +136,7 @@ enum MicrophoneAnswer {
         watching.append(center.addObserver(forName: name, object: nil, queue: nil, using: then))
       }
       on(AVAudioSession.interruptionNotification) { [weak self] note in
-        // Its end changes nothing: the user goes on when they want to.
+        // Its end opens nothing: the user goes on when they want to.
         guard note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue else { return }
         self?.lose(PhoneCall.isOn ? .call : .app)
       }

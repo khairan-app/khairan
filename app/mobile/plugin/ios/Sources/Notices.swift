@@ -8,6 +8,9 @@ struct NoticeArgs: Decodable {
   let meeting: String
   /// A touch opens « Avant » for that meeting; empty, for the one of this hour.
   var before: String?
+  var sound: Bool?
+  /// Seconds the system waits before it shows it, even with the app gone. The next one about the meeting comes instead.
+  var after: Double?
 }
 
 struct MeetingArgs: Decodable {
@@ -55,11 +58,28 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
   }
 
   func tell(_ what: NoticeArgs) async throws {
-    try await center.add(UNNotificationRequest(identifier: "now \(what.meeting)", content: content(what.title, what.body, what.before ?? what.meeting, what.before != nil), trigger: nil))
+    let made = content(what.title, what.body, what.before ?? what.meeting, what.before != nil)
+    if what.sound == true { made.sound = .default }
+    // By another name: iOS takes back at once the one it shows when another is left with it under the same.
+    let later = "later \(what.meeting)"
+    center.removePendingNotificationRequests(withIdentifiers: [later])
+    guard let after = what.after, after > 0 else {
+      return try await center.add(UNNotificationRequest(identifier: "now \(what.meeting)", content: made, trigger: nil))
+    }
+    try await center.add(UNNotificationRequest(identifier: later, content: made, trigger: UNTimeIntervalNotificationTrigger(timeInterval: after, repeats: false)))
   }
 
   func takeBack(_ meeting: String) {
-    center.removeDeliveredNotifications(withIdentifiers: ["now \(meeting)"])
+    center.removePendingNotificationRequests(withIdentifiers: ["later \(meeting)"])
+    center.removeDeliveredNotifications(withIdentifiers: ["now \(meeting)", "later \(meeting)"])
+  }
+
+  /// The user knows that nothing is being recorded: what is said of a pause, or left with iOS to be said, goes.
+  func nothingIsPaused() {
+    Task {
+      let all = await center.pendingNotificationRequests() + center.deliveredNotifications().map(\.request)
+      for one in all where one.identifier.hasPrefix("later ") { takeBack(String(one.identifier.dropFirst("later ".count))) }
+    }
   }
 
   /// The reminders to come: these, and no other.
@@ -78,11 +98,11 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
-  private func content(_ title: String, _ body: String, _ meeting: String, _ reminder: Bool, at: Int = 0) -> UNNotificationContent {
+  /// Without a sound: a meeting may be going on. The phone and the wrist vibrate by their own settings.
+  private func content(_ title: String, _ body: String, _ meeting: String, _ reminder: Bool, at: Int = 0) -> UNMutableNotificationContent {
     let made = UNMutableNotificationContent()
     made.title = title
     made.body = body
-    // No sound: a meeting may be going on. The phone and the wrist vibrate by their own settings.
     made.userInfo = ["meeting": meeting, "reminder": reminder, "at": at]
     if at > 0 { made.categoryIdentifier = "reminder" }
     return made
@@ -91,12 +111,13 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
   // The forms with a function to call when done, never the `async` ones: those answer from another thread than the main
   // one, and UIKit then ends the app when a notification is touched.
 
-  /// Khairan is on the screen, which says it already.
+  /// Khairan is on the screen, which says it already. A sound comes with what it is for.
   func userNotificationCenter(
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
     withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    done(notification.request.identifier.hasPrefix("before ") ? [.banner] : [])
+    let one = notification.request
+    done(one.content.sound != nil ? [.banner, .sound] : one.identifier.hasPrefix("before ") ? [.banner] : [])
   }
 
   func userNotificationCenter(

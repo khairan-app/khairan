@@ -111,7 +111,7 @@ class PhonePlugin: Plugin {
     MainActor.assumeIsolated {
       cover = Cover()
       life = Life()
-      outside = Outside()
+      outside = Outside(notices)
       camera = CodeCamera()
     }
     // Also changed from the Control Centre, over the app: the page is told (`system.svelte.ts`).
@@ -218,7 +218,18 @@ class PhonePlugin: Plugin {
 
   @objc public func openMicrophone(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(MicrophoneArgs.self)
-    microphone.open(args.path, lost: { how in args.channel.send(["lost": how.rawValue] as JsonObject) }) { invoke.resolve($0.fields) }
+    microphone.open(args.path, lost: { how in args.channel.send(["lost": how.rawValue] as JsonObject) }) { answer in
+      LeftToAsk.answer(answer.isOpen)
+      invoke.resolve(answer.fields)
+    }
+  }
+
+  @objc public func watchFree(_ invoke: Invoke) throws {
+    let channel = try invoke.parseArgs(ChannelArgs.self).channel
+    DispatchQueue.main.async {
+      self.microphone.interruption.over = { channel.send(["free": true] as JsonObject) }
+      invoke.resolve()
+    }
   }
 
   @objc public func showOutside(_ invoke: Invoke) throws {

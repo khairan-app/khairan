@@ -102,7 +102,11 @@ impl<R: Runtime> Microphone for PhoneMicrophone<R> {
         let told = move |word: String| {
             let _ = tell.send(lost(&word).unwrap_or(Lost::App));
         };
-        self.0.phone().open_microphone(file, told).await.map_err(|e| NotOpened::Failed(e.to_string())).and_then(opened)
+        let answer = self.0.phone().open_microphone(file, told).await.map_err(|e| NotOpened::Failed(e.to_string()))?;
+        if let Some(why) = &answer.message {
+            tracing::warn!("the microphone does not open ({}): {why}", answer.state);
+        }
+        opened(answer)
     }
 
     async fn close(&self) {
@@ -129,7 +133,7 @@ mod tests {
         assert_eq!(opened(answer("call")), Err(NotOpened::Taken(Lost::Call)));
         assert_eq!(opened(answer("failed")), Err(NotOpened::Failed("why".into())));
         let swift = include_str!("../plugin/ios/Sources/Microphone.swift");
-        let kotlin = include_str!("../plugin/android/src/main/java/Microphone.kt");
+        let kotlin = include_str!("../plugin/android/src/main/java/Interruption.kt");
         for word in khairan_protocol::INTERRUPTIONS {
             assert!(lost(word).is_some(), "{word}");
         }

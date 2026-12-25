@@ -18,14 +18,16 @@ internal object Microphones {
 
 /**
  * `made-up` in the app's data: `sound.wav`, how many times faster than life in `speed`, and `event`, what happens to
- * the microphone (`call`, `app`, `microphone`, `denied`), read once.
+ * the microphone (`call`, `app`, `microphone`, `denied`, then `free`), read once.
  */
 private class MadeUpMicrophone(private val folder: File) : Microphone {
     private var timer: Timer? = null
     private var file: SoundFile? = null
+    override val interruption = Interruption { event(only = "free") != null }
 
     override fun open(path: String, lost: (Lost) -> Unit): Answer {
         close()
+        interruption.forget()
         event()?.let { return Answer(it) }
         val sound = File(folder, "sound.wav")
         if (sound.length() < 3_244) return Answer("failed", "no made-up sound")
@@ -42,6 +44,7 @@ private class MadeUpMicrophone(private val folder: File) : Microphone {
                 if (file !== to) return@fixedRateTimer
                 event()?.let { how ->
                     stop()
+                    interruption.begins(Lost.valueOf(how))
                     return@fixedRateTimer lost(Lost.valueOf(how))
                 }
                 var left = step
@@ -68,7 +71,11 @@ private class MadeUpMicrophone(private val folder: File) : Microphone {
         file = null
     }
 
-    private fun event(): String? = File(folder, "event").takeIf { it.exists() }?.run { readText().trim().also { delete() } }
+    /** Another one than `only` waits for the next opening. */
+    private fun event(only: String? = null): String? {
+        val file = File(folder, "event").takeIf { it.exists() } ?: return null
+        return file.readText().trim().takeIf { only == null || it == only }?.also { file.delete() }
+    }
 
     private companion object {
         const val HEADER = 44L

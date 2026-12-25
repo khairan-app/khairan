@@ -20,6 +20,9 @@ class NoticeArgs {
 
     /** A touch opens « Avant » for that meeting; empty, for the one of this hour. */
     var before: String? = null
+
+    /** Also while Khairan is on the screen. Android makes the sound the user chose for all of them. */
+    var sound: Boolean = false
 }
 
 @InvokeArg

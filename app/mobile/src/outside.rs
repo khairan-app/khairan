@@ -3,11 +3,12 @@
 //! and the core gives no name that is confidential (`khairan_core::outside`).
 
 use khairan_core::context::{RecordedHere, TextState};
+use khairan_core::core::Core;
 use khairan_core::events::LiveState;
 use khairan_core::i18n::tr;
 use khairan_core::model::Meeting;
 use khairan_core::outside::meeting_title as title;
-use khairan_phone::{Ended, Opened, Outside, Stage};
+use khairan_phone::{Ended, Notice, Opened, Outside, Stage};
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -19,6 +20,14 @@ const BARS: usize = 44;
 const PACE: Duration = Duration::from_secs(5);
 /// The clock of the system runs by itself: it is set again when it is that far from the time recorded.
 const DRIFT: f64 = 1.5;
+/// Seconds without a recording before the user is told again. iOS freezes an app that no longer hears anything, and does not promise
+/// to wake it when a call ends: this notification is left with the system beforehand. Android leaves the app running, which tells
+/// the end itself.
+const STILL: Option<u32> = if cfg!(target_os = "android") { None } else { Some(5 * 60) };
+/// Longest wait for the core of an app that a touch has started.
+const STARTS: Duration = Duration::from_secs(10);
+/// The microphone was refused to « Reprendre », touched outside the app, if it is lost that soon.
+const REFUSED: Duration = Duration::from_secs(10);
 
 /// What the native side is asked to do.
 #[derive(Debug, Clone, PartialEq)]
@@ -26,11 +35,7 @@ pub(crate) enum Order {
     Show(Outside),
     Hide,
     /// Told once, on the phone and on any wrist.
-    Tell {
-        title: String,
-        body: String,
-        meeting: String,
-    },
+    Tell(Notice),
     /// What was told of it is no longer true.
     TakeBack {
         meeting: String,
@@ -87,13 +92,27 @@ pub(crate) async fn carry_out(carries: Arc<impl Carries>, mut orders: UnboundedR
     }
 }
 
+/// How it stands with what took the microphone.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cut {
+    /// It has it, or nothing says that it gave it back.
+    Taken,
+    /// It gave it back. Nothing is recorded for all that.
+    Over,
+    /// The system gives it to no app that is not on the screen.
+    Refused,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Follower {
     /// What is shown, and since when.
     shown: Option<(Outside, Instant)>,
     /// The meeting being recorded, or the one whose text is being written.
     meeting: Option<String>,
-    interrupted: bool,
+    /// Something else than the user stopped the recording, which waits for them.
+    cut: Option<Cut>,
+    /// When « Reprendre » was last touched outside the app.
+    asked: Option<Instant>,
     /// It was being recorded, and nothing was said of its end yet.
     recorded: bool,
     bars: VecDeque<u8>,
@@ -103,27 +122,31 @@ pub(crate) struct Follower {
 impl Follower {
     /// The core said how the recording stands.
     pub(crate) fn live(&mut self, s: &LiveState, knows: &impl Knows, lang: &str, now: Instant) -> Vec<Order> {
-        let mut orders = vec![];
+        let mut told = vec![];
         let next = match (&s.meeting, s.state.as_str()) {
             (Some(m), "listening" | "paused" | "processing") => {
                 if self.meeting.as_deref() != Some(&m.id) {
                     self.bars.clear();
                     self.meeting = Some(m.id.clone());
                 }
-                self.recorded = true;
+                // Maybe the rest of a meeting: what the phone still says of its pause or its end, told by an app that was ended since, is
+                // over.
+                if !std::mem::replace(&mut self.recorded, true) && s.interrupted.is_none() {
+                    told.push(Order::TakeBack { meeting: m.id.clone() });
+                }
                 self.hears(s);
-                orders.extend(self.interruption(s, m, lang));
+                told.extend(self.interruption(s, m, lang, now));
                 Some(self.recording(s, m, lang))
             }
             _ => {
-                if std::mem::take(&mut self.interrupted) {
-                    orders.extend(self.meeting.clone().map(|meeting| Order::TakeBack { meeting }));
+                if self.cut.take().is_some() {
+                    told.extend(self.meeting.clone().map(|meeting| Order::TakeBack { meeting }));
                 }
                 self.writing(s, knows, lang)
             }
         };
-        orders.extend(self.becomes(next, now));
-        orders
+        // The card first: a phone may take its time over a notification.
+        self.becomes(next, now).into_iter().chain(told).collect()
     }
 
     /// A meeting changed: the text of the last one may be written, or never be.
@@ -145,7 +168,7 @@ impl Follower {
         };
         let mut orders = vec![];
         if std::mem::take(&mut self.recorded) && here.is_some_and(|h| h.no_space) {
-            orders.push(Order::Tell {
+            orders.push(Order::Tell(Notice {
                 title: tr(lang, "Enregistrement arrêté", "Recording stopped"),
                 body: tr(
                     lang,
@@ -153,7 +176,8 @@ impl Follower {
                     "There is no space left on the phone. What came before is kept.",
                 ),
                 meeting: id,
-            });
+                ..Notice::default()
+            }));
         }
         let next = if goes_on { self.writing(s, knows, lang) } else { None };
         if next.is_none() {
@@ -175,23 +199,74 @@ impl Follower {
         }
     }
 
-    /// Something else took the microphone: the wrist is told, once.
-    fn interruption(&mut self, s: &LiveState, m: &Meeting, lang: &str) -> Option<Order> {
-        let was = std::mem::replace(&mut self.interrupted, s.interrupted.is_some());
-        let Some(cut) = &s.interrupted else { return was.then(|| Order::TakeBack { meeting: m.id.clone() }) };
-        if was {
-            return None;
+    /// Something else took the microphone: the phone and the wrist are told, once.
+    fn interruption(&mut self, s: &LiveState, m: &Meeting, lang: &str, now: Instant) -> Vec<Order> {
+        let Some(by) = &s.interrupted else {
+            return self.cut.take().map(|_| Order::TakeBack { meeting: m.id.clone() }).into_iter().collect();
+        };
+        if self.cut.is_some() {
+            return vec![];
         }
-        let body = match cut.reason.as_str() {
-            "call" => tr(lang, "Un appel a pris le micro. Reprenez sur le téléphone.", "A call took the microphone. Resume on the phone."),
-            "microphone" => tr(lang, "Le micro s’est arrêté. Reprenez sur le téléphone.", "The microphone stopped. Resume on the phone."),
-            _ => tr(
-                lang,
-                "Une autre app a pris le micro. Reprenez sur le téléphone.",
-                "Another app took the microphone. Resume on the phone.",
+        let asked = self.asked.take().is_some_and(|at| now.duration_since(at) < REFUSED);
+        let refused = asked && by.reason != "call";
+        self.cut = Some(if refused { Cut::Refused } else { Cut::Taken });
+        let (title, body) = match by.reason.as_str() {
+            _ if refused => (
+                tr(lang, "L’enregistrement n’a pas repris", "Recording did not resume"),
+                tr(lang, "Ouvrez Khairan pour reprendre.", "Open Khairan to resume."),
+            ),
+            reason => (
+                tr(lang, "Enregistrement en pause", "Recording paused"),
+                match reason {
+                    "call" => {
+                        tr(lang, "Un appel a pris le micro. Reprenez sur le téléphone.", "A call took the microphone. Resume on the phone.")
+                    }
+                    "microphone" => {
+                        tr(lang, "Le micro s’est arrêté. Reprenez sur le téléphone.", "The microphone stopped. Resume on the phone.")
+                    }
+                    _ => tr(
+                        lang,
+                        "Une autre app a pris le micro. Reprenez sur le téléphone.",
+                        "Another app took the microphone. Resume on the phone.",
+                    ),
+                },
             ),
         };
-        Some(Order::Tell { title: tr(lang, "Enregistrement en pause", "Recording paused"), body, meeting: m.id.clone() })
+        let told = Notice { title, body, meeting: m.id.clone(), sound: refused, after: 0 };
+        let still = STILL.map(|after| Notice {
+            title: tr(lang, "Enregistrement toujours en pause", "Recording still paused"),
+            body: tr(
+                lang,
+                "Rien n’est enregistré depuis {n} minutes. Reprenez sur le téléphone.",
+                "Nothing has been recorded for {n} minutes. Resume on the phone.",
+            )
+            .replace("{n}", &(after / 60).to_string()),
+            meeting: m.id.clone(),
+            sound: true,
+            after,
+        });
+        [Some(told), still].into_iter().flatten().map(Order::Tell).collect()
+    }
+
+    /// « Reprendre » was touched outside the app.
+    pub(crate) fn resumes(&mut self, now: Instant) {
+        self.asked = Some(now);
+    }
+
+    /// What had taken the microphone gave it back, says the system. The user, who may have put the phone away, is told: nothing
+    /// opens it again but them.
+    pub(crate) fn free(&mut self, s: &LiveState, lang: &str, now: Instant) -> Vec<Order> {
+        let (Some(m), Some(by), Some(Cut::Taken)) = (&s.meeting, &s.interrupted, self.cut) else { return vec![] };
+        self.cut = Some(Cut::Over);
+        let told = Order::Tell(Notice {
+            title: over(&by.reason, lang),
+            body: tr(lang, "Reprendre l’enregistrement ?", "Resume recording?"),
+            meeting: m.id.clone(),
+            sound: true,
+            after: 0,
+        });
+        let shown = self.recording(s, m, lang);
+        self.becomes(Some(shown), now).into_iter().chain([told]).collect()
     }
 
     fn recording(&self, s: &LiveState, m: &Meeting, lang: &str) -> Outside {
@@ -199,9 +274,12 @@ impl Follower {
         let (stage, title, line) = match (s.state.as_str(), &s.interrupted) {
             ("paused", None) => (Stage::Paused, title(m, lang), tr(lang, "En pause", "Paused")),
             ("paused", Some(cut)) => {
-                let what = match cut.reason.as_str() {
-                    "call" => tr(lang, "Un appel est en cours", "A call is in progress"),
-                    "microphone" => tr(lang, "Le micro s’est arrêté", "The microphone stopped"),
+                // It may be over without a word of the system: what is said of it stays true.
+                let what = match (self.cut, cut.reason.as_str()) {
+                    (Some(Cut::Refused), _) => tr(lang, "Ouvrez Khairan pour reprendre", "Open Khairan to resume"),
+                    (Some(Cut::Over), reason) => over(reason, lang),
+                    (_, "call") => tr(lang, "Un appel a pris le micro", "A call took the microphone"),
+                    (_, "microphone") => tr(lang, "Le micro s’est arrêté", "The microphone stopped"),
                     _ => tr(lang, "Une autre app a pris le micro", "Another app took the microphone"),
                 };
                 (Stage::Paused, what, kept())
@@ -265,6 +343,24 @@ impl Follower {
     }
 }
 
+/// Whoever touched « Reprendre » believes that it records.
+fn not_resumed(lang: &str) -> Order {
+    Order::Tell(Notice {
+        title: tr(lang, "L’enregistrement n’a pas repris", "Recording did not resume"),
+        body: tr(lang, "Ouvrez Khairan pour voir où en est la réunion.", "Open Khairan to see where the meeting stands."),
+        sound: true,
+        ..Notice::default()
+    })
+}
+
+fn over(reason: &str, lang: &str) -> String {
+    if reason == "call" {
+        tr(lang, "L’appel est terminé", "The call is over")
+    } else {
+        tr(lang, "Le micro est libre", "The microphone is free")
+    }
+}
+
 fn words(stage: Stage, title: String, line: String, lang: &str) -> Outside {
     Outside {
         stage,
@@ -296,6 +392,23 @@ fn ended(m: &Meeting, lang: &str) -> Ended {
     }
 }
 
+/// « Reprendre », touched outside the app: what is paused goes on. The system may have ended the app during the pause, and this touch
+/// started it again: the core then goes on with the meeting it finds there, as soon as it has started.
+async fn resumes(core: &Core) -> anyhow::Result<()> {
+    if core.live_state().meeting.is_some() {
+        return core.pause_meeting(false);
+    }
+    let started = async {
+        while !core.live_session_started() {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    };
+    tokio::time::timeout(STARTS, started).await?;
+    let done = core.resume_left_meeting().await;
+    // Touched twice: the first touch did it.
+    if core.live_state().meeting.is_some() { Ok(()) } else { done.map(|_| ()) }
+}
+
 /// Asks the page to record, as its own button does.
 #[cfg(any(mobile, test))]
 const START: &str = "start";
@@ -324,7 +437,7 @@ pub(crate) fn opened_by(url: &tauri::Url) -> Option<Opened> {
 
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{Carries, Follower, Knows, Opened, Order, carry_out};
+    use super::{Carries, Follower, Knows, Opened, Order, carry_out, not_resumed};
     use khairan_core::context::RecordedHere;
     use khairan_core::core::Core;
     use khairan_core::events::CoreEvent;
@@ -334,6 +447,7 @@ pub(crate) mod phone {
     use std::time::Instant;
     use tauri::{AppHandle, Emitter, Manager};
     use tokio::sync::broadcast::error::RecvError;
+    use tokio::sync::mpsc::UnboundedSender;
 
     struct Of<'a>(&'a Core);
 
@@ -400,7 +514,7 @@ pub(crate) mod phone {
             let done = match order {
                 Order::Show(outside) => phone.show_outside(outside).await,
                 Order::Hide => phone.hide_outside().await,
-                Order::Tell { title, body, meeting } => phone.notify(title, body, meeting).await,
+                Order::Tell(what) => phone.notify(what).await,
                 Order::TakeBack { meeting } => phone.take_back(meeting).await,
             };
             if let Err(e) = done {
@@ -413,30 +527,61 @@ pub(crate) mod phone {
         }
     }
 
+    /// What the native side says.
+    enum Heard {
+        /// A button was touched outside the app.
+        Asked(String),
+        /// What had taken the microphone gave it back.
+        Free,
+        /// « Reprendre » resumed nothing.
+        NotResumed,
+    }
+
+    async fn watch(app: &AppHandle, hears: &UnboundedSender<Heard>) {
+        let (asked, free) = (hears.clone(), hears.clone());
+        // Before the buttons: one of them may have started the app, and the microphone be lost again at once.
+        if let Err(e) = app.phone().watch_free(move || drop(free.send(Heard::Free))).await {
+            tracing::error!("the end of a call is not told: {e}");
+        }
+        if let Err(e) = app.phone().watch_asked(move |what| drop(asked.send(Heard::Asked(what)))).await {
+            tracing::error!("the buttons outside the app do nothing: {e}");
+        }
+        watch_opened(app).await;
+    }
+
     pub(crate) fn follow(app: &AppHandle, core: &Core) {
         let (tell, orders) = tokio::sync::mpsc::unbounded_channel();
         tauri::async_runtime::spawn(carry_out(Arc::new(ThisPhone(app.clone(), core.clone())), orders));
         let (app, core, mut events) = (app.clone(), core.clone(), core.subscribe());
         tauri::async_runtime::spawn(async move {
-            let asked = core.clone();
-            let done = app.phone().watch_asked(move |what| does(&asked, &what)).await;
-            if let Err(e) = done {
-                tracing::error!("the buttons outside the app do nothing: {e}");
-            }
-            watch_opened(&app).await;
+            let (hears, mut heard) = tokio::sync::mpsc::unbounded_channel();
+            watch(&app, &hears).await;
             let mut follower = Follower::default();
             loop {
-                let orders = match events.recv().await {
-                    Ok(CoreEvent::Live(s)) => follower.live(&s, &Of(&core), core.settings().lang(), Instant::now()),
-                    // Its title, its project, whether it is confidential, how its text stands.
-                    Ok(CoreEvent::MeetingsChanged) => {
-                        let s = core.live_state();
-                        let mut orders = follower.live(&s, &Of(&core), core.settings().lang(), Instant::now());
-                        orders.extend(follower.meetings(&s, &Of(&core), core.settings().lang(), Instant::now()));
-                        orders
-                    }
-                    Ok(_) | Err(RecvError::Lagged(_)) => continue,
-                    Err(RecvError::Closed) => break,
+                let orders = tokio::select! {
+                    Some(said) = heard.recv() => match said {
+                        Heard::Asked(what) => {
+                            if what == "resume" {
+                                follower.resumes(Instant::now());
+                            }
+                            does(&core, what, hears.clone());
+                            continue;
+                        }
+                        Heard::Free => follower.free(&core.live_state(), core.settings().lang(), Instant::now()),
+                        Heard::NotResumed => vec![not_resumed(core.settings().lang()), Order::Hide],
+                    },
+                    event = events.recv() => match event {
+                        Ok(CoreEvent::Live(s)) => follower.live(&s, &Of(&core), core.settings().lang(), Instant::now()),
+                        // Its title, its project, whether it is confidential, how its text stands.
+                        Ok(CoreEvent::MeetingsChanged) => {
+                            let s = core.live_state();
+                            let mut orders = follower.live(&s, &Of(&core), core.settings().lang(), Instant::now());
+                            orders.extend(follower.meetings(&s, &Of(&core), core.settings().lang(), Instant::now()));
+                            orders
+                        }
+                        Ok(_) | Err(RecvError::Lagged(_)) => continue,
+                        Err(RecvError::Closed) => break,
+                    },
                 };
                 for order in orders {
                     let _ = tell.send(order);
@@ -446,19 +591,21 @@ pub(crate) mod phone {
     }
 
     /// The buttons shown outside the app do what those of its page do.
-    fn does(core: &Core, what: &str) {
+    fn does(core: &Core, what: String, hears: UnboundedSender<Heard>) {
         let core = core.clone();
-        let what = what.to_string();
         tauri::async_runtime::spawn(async move {
             let done = match what.as_str() {
                 "mark" => core.mark_moment(None).map(|_| ()),
                 "pause" => core.pause_meeting(true),
-                "resume" => core.pause_meeting(false),
+                "resume" => super::resumes(&core).await,
                 "stop" => core.stop_meeting().await,
                 _ => Ok(()),
             };
             if let Err(e) = done {
                 tracing::warn!("« {what} » asked outside the app was not done: {e:#}");
+                if what == "resume" {
+                    let _ = hears.send(Heard::NotResumed);
+                }
             }
         });
     }
@@ -504,7 +651,7 @@ mod tests {
 
     fn shown(orders: &[Order]) -> &Outside {
         match orders {
-            [Order::Show(o)] => o,
+            [Order::Show(o)] | [Order::Show(o), Order::TakeBack { .. }] => o,
             _ => panic!("{orders:?}"),
         }
     }
@@ -584,30 +731,140 @@ mod tests {
         assert_eq!(f.live(&live(&p, "paused", 8.5), &p, "fr", at(4_000)), [], "a pause changes nothing");
     }
 
+    /// Something took the microphone.
+    fn cut(p: &Played, reason: &str) -> LiveState {
+        LiveState { interrupted: Some(Interruption { reason: reason.into(), at_s: 1.0 }), ..live(p, "paused", 1.0) }
+    }
+
+    fn notice(p: &Played, title: &str, body: &str) -> Notice {
+        Notice { title: title.into(), body: body.into(), meeting: p.meeting.id.clone(), ..Notice::default() }
+    }
+
+    /// The system may say nothing of its end, nor leave the app running until then.
     #[test]
-    fn a_call_is_told_once_and_said_as_long_as_it_lasts() {
+    fn a_call_is_told_once_and_what_is_said_stays_true_after_it() {
         let (p, mut f, t) = (played(false), Follower::default(), Instant::now());
         f.live(&live(&p, "listening", 0.0), &p, "fr", t);
-        let cut = LiveState { interrupted: Some(Interruption { reason: "call".into(), at_s: 1.0 }), ..live(&p, "paused", 1.0) };
-        let orders = f.live(&cut, &p, "fr", t);
-        let [Order::Tell { title, body, .. }, Order::Show(o)] = orders.as_slice() else { panic!("{orders:?}") };
-        assert_eq!((title.as_str(), body.as_str()), ("Enregistrement en pause", "Un appel a pris le micro. Reprenez sur le téléphone."));
-        assert_eq!((o.title.as_str(), o.line.as_str()), ("Un appel est en cours", "En pause, tout est gardé"));
-        assert_eq!(f.live(&cut, &p, "fr", t), []);
+        let orders = f.live(&cut(&p, "call"), &p, "fr", t);
+        let [Order::Show(o), Order::Tell(now), Order::Tell(later)] = orders.as_slice() else { panic!("{orders:?}") };
+        assert_eq!(*now, notice(&p, "Enregistrement en pause", "Un appel a pris le micro. Reprenez sur le téléphone."), "without a sound");
+        let still = notice(&p, "Enregistrement toujours en pause", "Rien n’est enregistré depuis 5 minutes. Reprenez sur le téléphone.");
+        assert_eq!(*later, Notice { sound: true, after: 300, ..still });
+        assert_eq!((o.title.as_str(), o.line.as_str()), ("Un appel a pris le micro", "En pause, tout est gardé"));
+        assert_eq!(f.live(&cut(&p, "call"), &p, "fr", t), []);
         let back = f.live(&live(&p, "listening", 1.0), &p, "fr", t);
         let gone = Order::TakeBack { meeting: p.meeting.id.clone() };
-        assert_eq!(back[0], gone, "no longer true");
-        assert_eq!(shown(&back[1..]).line, "Enregistrement");
-        f.live(&cut, &p, "fr", t);
+        assert_eq!(shown(&back[..1]).line, "Enregistrement");
+        assert_eq!(&back[1..], std::slice::from_ref(&gone), "no longer true");
+        f.live(&cut(&p, "call"), &p, "fr", t);
         let over = LiveState { meeting: None, state: "idle".into(), interrupted: None, ..live(&p, "idle", 0.0) };
-        assert_eq!(f.live(&over, &p, "fr", t)[0], gone, "stopped without being resumed");
+        assert!(f.live(&over, &p, "fr", t).contains(&gone), "stopped without being resumed");
+    }
+
+    #[test]
+    fn the_end_of_a_call_is_told_once_with_a_sound_and_resumes_nothing() {
+        for (reason, title) in [("call", "L’appel est terminé"), ("app", "Le micro est libre")] {
+            let (p, mut f, t) = (played(false), Follower::default(), Instant::now());
+            f.live(&live(&p, "listening", 0.0), &p, "fr", t);
+            assert_eq!(f.free(&live(&p, "listening", 0.0), "fr", t), [], "nothing was taken");
+            let cut = cut(&p, reason);
+            f.live(&cut, &p, "fr", t);
+            let over = f.free(&cut, "fr", t);
+            let card = shown(&over[..1]);
+            assert_eq!(over[1..], [Order::Tell(Notice { sound: true, ..notice(&p, title, "Reprendre l’enregistrement ?") })]);
+            assert_eq!((card.stage, card.title.as_str(), card.line.as_str()), (Stage::Paused, title, "En pause, tout est gardé"));
+            assert_eq!(f.free(&cut, "fr", t), [], "once");
+            assert_eq!(f.live(&cut, &p, "fr", t), [], "and it waits for the user");
+            let back = f.live(&live(&p, "listening", 1.0), &p, "fr", t);
+            assert_eq!(back[1..], [Order::TakeBack { meeting: p.meeting.id.clone() }]);
+        }
+    }
+
+    /// Said by an app that the system ended since, or of the end of the recording.
+    #[test]
+    fn a_meeting_that_goes_on_takes_back_what_was_said_of_its_pause_or_its_end() {
+        let (p, mut f, t) = (played(false), Follower::default(), Instant::now());
+        for _ in 0..2 {
+            // The recorder has not said yet how much there is.
+            let orders = f.live(&LiveState { recorded_s: None, ..live(&p, "listening", 0.0) }, &p, "fr", t);
+            let [Order::Show(_), Order::TakeBack { meeting }] = orders.as_slice() else { panic!("{orders:?}") };
+            assert_eq!(*meeting, p.meeting.id);
+            let orders = f.live(&live(&p, "listening", 29.2), &p, "fr", t);
+            assert!(matches!(orders.as_slice(), [Order::Show(o)] if o.recorded > 29.0), "once: {orders:?}");
+            let over = Played { meeting: Meeting { status: "done".into(), ..p.meeting.clone() }, here: None };
+            f.live(&LiveState::default(), &over, "fr", t);
+            f.meetings(&LiveState::default(), &over, "fr", t);
+        }
+    }
+
+    /// iOS may refuse the microphone to an app that is not on the screen.
+    #[test]
+    fn a_microphone_refused_to_a_touch_outside_the_app_says_to_open_it() {
+        let refused = |reason: &str, seconds: u64| {
+            let (p, mut f, t) = (played(false), Follower::default(), Instant::now());
+            f.live(&cut(&p, "call"), &p, "fr", t);
+            f.resumes(t);
+            f.live(&live(&p, "listening", 1.0), &p, "fr", t);
+            let orders = f.live(&cut(&p, reason), &p, "fr", t + Duration::from_secs(seconds));
+            let [Order::Show(card), Order::Tell(told), Order::Tell(_)] = orders.as_slice() else { panic!("{orders:?}") };
+            (told.title.clone(), told.body.clone(), told.sound, card.title.clone())
+        };
+        let open = (
+            "L’enregistrement n’a pas repris".into(),
+            "Ouvrez Khairan pour reprendre.".into(),
+            true,
+            "Ouvrez Khairan pour reprendre".into(),
+        );
+        assert_eq!(refused("app", 1), open);
+        assert_eq!(refused("microphone", 1), open);
+        assert_eq!(refused("call", 1).3, "Un appel a pris le micro", "the user is on the phone");
+        assert_eq!(refused("app", 60).3, "Une autre app a pris le micro", "it had resumed");
+    }
+
+    /// The system ends the app during a pause, and « Reprendre » on the locked phone starts it again: the touch is heard before the
+    /// core has found the meeting left there.
+    #[tokio::test]
+    async fn resuming_from_a_locked_phone_goes_on_with_the_meeting_of_an_app_that_was_ended() {
+        let mut left = played(false).meeting;
+        left.status = "live".into();
+        let ends = Arc::new(std::sync::Mutex::new(vec![]));
+        let kept = ends.clone();
+        let recorder = khairan_core::live::InAppRecorder::new(move || {
+            let (commands, asked) = tokio::sync::mpsc::unbounded_channel();
+            let (says, events) = tokio::sync::mpsc::unbounded_channel();
+            kept.lock().unwrap().push((asked, says));
+            (commands, events)
+        });
+        let db = || {
+            let db = khairan_core::db::Db::open_in_memory().unwrap();
+            db.insert_meeting(&left).unwrap();
+            db
+        };
+        let options = khairan_core::core::CoreOptions {
+            device: khairan_core::core::DeviceKind::Phone,
+            recorder: Some(recorder),
+            ..Default::default()
+        };
+        let core = crate::testing::core_on(db, options);
+        let state = || (core.live_state().meeting.map(|m| m.id), core.live_state().state);
+        let touched = tokio::spawn({
+            let core = core.clone();
+            async move { resumes(&core).await }
+        });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        core.start_background();
+        touched.await.unwrap().unwrap();
+        assert_eq!(state(), (Some(left.id.clone()), "listening".into()));
+        resumes(&core).await.expect("touched twice");
+        assert_eq!(state(), (Some(left.id.clone()), "listening".into()));
+        assert!(core.shutdown_and_wait(Duration::from_secs(20)).await);
     }
 
     /// Nothing of the app is left to say it then.
     #[test]
     fn a_recording_carries_what_is_told_if_the_app_is_ended() {
         let (p, mut f, t) = (played(false), Follower::default(), Instant::now());
-        let recording = f.live(&live(&p, "listening", 1.0), &p, "fr", t);
+        let recording = f.live(&live(&p, "listening", 0.0), &p, "fr", t);
         let ended = shown(&recording).ended.clone().unwrap();
         assert_eq!(ended.title, "Enregistrement arrêté à {time}");
         assert_eq!(ended.body, "Khairan s’est arrêté, ce qui précède est gardé. Reprenez sur le téléphone.");
@@ -667,7 +924,7 @@ mod tests {
         f.live(&live(&p, "processing", 60.0), &p, "fr", t);
         p.here = Some(RecordedHere { text: TextState::Waiting, error: None, cut_at_s: Some(60.0), no_space: true, no_voices: false });
         let orders = f.meetings(&LiveState { sidecar: "starting".into(), ..LiveState::default() }, &p, "fr", t);
-        assert!(matches!(orders.as_slice(), [Order::Tell { title, .. }, Order::Hide] if title == "Enregistrement arrêté"), "{orders:?}");
+        assert!(matches!(orders.as_slice(), [Order::Tell(n), Order::Hide] if n.title == "Enregistrement arrêté"), "{orders:?}");
     }
 
     /// The `async` form of these answers from another thread than the main one: iOS then ends the app when a

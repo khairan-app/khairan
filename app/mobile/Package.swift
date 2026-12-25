@@ -11,7 +11,7 @@ let package = Package(
   targets: [
     .target(name: "Glance", path: "gen/apple/Island", exclude: ["Assets.xcassets", "fr.lproj", "en.lproj"], sources: ["Glance.swift"]),
     .testTarget(name: "GlanceTests", dependencies: ["Glance"], path: "gen/apple/IslandTests"),
-    .target(name: "Phone", path: "plugin/ios/Sources", sources: ["FileFetch.swift", "Languages.swift"], swiftSettings: [.swiftLanguageMode(.v5)]),
+    .target(name: "Phone", path: "plugin/ios/Sources", sources: ["FileFetch.swift", "Languages.swift", "WidgetFolder.swift"], swiftSettings: [.swiftLanguageMode(.v5)]),
     .testTarget(name: "PhoneTests", dependencies: ["Phone"], path: "plugin/ios/Tests"),
     .target(name: "Wrist", path: "watch/apple/Wrist"),
     // The watch's screens, on a Mac without the watch's simulator.

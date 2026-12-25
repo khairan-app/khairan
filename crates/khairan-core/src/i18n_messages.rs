@@ -896,6 +896,7 @@ static TABLE: &[(&str, &str)] = &[
         "sound settings not found: install gnome-control-center or pavucontrol",
     ),
     // ------------------------------------------------------------ live/
+    ("aucune réunion à reprendre", "no meeting to resume"),
     ("réunion prévue introuvable", "planned meeting not found"),
     ("sidecar absent", "sidecar missing"),
     ("la capture audio n'est pas disponible (sidecar absent)", "audio capture is not available (sidecar missing)"),

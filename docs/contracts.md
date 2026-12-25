@@ -236,7 +236,9 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   meeting, and `regenerate_report` and `correlate` are refused for one. When the
   recording was already deleted (audio retention), the new one holds silence up to the last
   sentence, noted in `recorded-from` (seconds) in the meeting's audio folder: sentences before it
-  are not transcribed again.
+  are not transcribed again. The meeting left live by the process before, which this start has closed
+  (crash recovery), goes on the same way without the 15 minutes, until another one begins
+  (`Core::resume_left_meeting`): only for « Reprendre » touched outside the phone app (§11).
 - **Overdue actions reminder**: when listening starts in a meeting of a project (or a meeting
   being listened to is attached to one), a notification lists its overdue open actions (due date
   `YYYY-MM-DD` before today, not from confidential meetings; free-text due dates never count),
@@ -4581,6 +4583,13 @@ one device to the other: there is no server of Khairan's, and no account.
   opens the microphone.
 - Notifications: a recording paused or stopped by something else than the user, a report asked for from this phone, the
   reminders. None shows what was said, nor an answer.
+- A call or another app takes the microphone: « Enregistrement en pause » is told without a sound. The end of a call is told once, with a
+  sound: « L’appel est terminé », « Reprendre l’enregistrement ? ». Nothing resumes by itself. iOS promises neither to tell the app of that end
+  nor to leave it running until then: what is shown during the pause stays true after it (« Un appel a pris le micro »), and a
+  notification with a sound is left with iOS for 5 minutes later, « Enregistrement toujours en pause », taken back when the recording goes on.
+- « Reprendre », touched there, is also heard when it is what starts the app, which iOS may have ended during the pause: the meeting
+  goes on, however long the pause was. When iOS refuses the microphone, or nothing is left to resume, a notification with a sound says to
+  open Khairan.
 
 ### Widgets
 

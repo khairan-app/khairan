@@ -120,6 +120,20 @@ impl Core {
         rx.await.context("session en direct arrêtée")?
     }
 
+    /// Listens again, on the user's request, to the meeting that was being recorded when the system ended the app, which this
+    /// start has just closed. However long ago its last sound was: a pause has no longest time either.
+    ///
+    /// # Errors
+    ///
+    /// Fails when this start found no such meeting, and once another one has begun.
+    pub async fn resume_left_meeting(&self) -> Result<Meeting> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::ResumeLeft { reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
+        }
+        rx.await.context("session en direct arrêtée")?
+    }
+
     /// Writes the text of a meeting recorded by this phone again, after it failed or was left unfinished.
     pub fn retry_transcription(&self, id: &str) -> Result<()> {
         self.inner.db.get_meeting(id)?.context("réunion introuvable")?;

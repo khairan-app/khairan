@@ -15,9 +15,6 @@ import java.io.IOException
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
-/** Why the microphone stopped, or does not open: the words of the Rust side. */
-internal enum class Lost { call, app, microphone }
-
 /** `open`, `denied`, one of [Lost], or `failed` with what the system says. */
 internal class Answer(val state: String, val message: String? = null)
 
@@ -26,6 +23,8 @@ internal class Answer(val state: String, val message: String? = null)
  * writes the text. When the system takes it away, it stays closed: only the user opens it again.
  */
 internal interface Microphone {
+    val interruption: Interruption
+
     fun open(path: String, lost: (Lost) -> Unit): Answer
 
     /** All that was heard is on the disk when it returns. */
@@ -35,12 +34,17 @@ internal interface Microphone {
 internal class PhoneMicrophone(private val context: Context) : Microphone {
     private val audio = context.getSystemService(AudioManager::class.java)
     private var hearing: Hearing? = null
+    override val interruption = Interruption { !inCall() && audio.activeRecordingConfigurations.isEmpty() }
 
     @SuppressLint("MissingPermission")
     override fun open(path: String, lost: (Lost) -> Unit): Answer {
         close()
+        interruption.forget()
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return Answer("denied")
-        if (inCall()) return Answer(Lost.call.name)
+        if (inCall()) {
+            interruption.begins(Lost.call)
+            return Answer(Lost.call.name)
+        }
         val least = AudioRecord.getMinBufferSize(SoundFile.RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         // Two seconds: a phone that is busy for a moment loses nothing.
         val record = AudioRecord.Builder()
@@ -115,6 +119,7 @@ internal class PhoneMicrophone(private val context: Context) : Microphone {
                 if (!on) return
                 on = false
             }
+            interruption.begins(how)
             lost(how)
         }
 

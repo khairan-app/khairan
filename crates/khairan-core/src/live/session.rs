@@ -86,7 +86,7 @@ impl Session {
 
     /// Closes the meeting left live by a crash, a forced quit or a power loss at its last
     /// sentence, with its recordings finalized, then queues its end-of-meeting processing.
-    async fn close_stale_meeting(&self) -> Result<()> {
+    async fn close_stale_meeting(&mut self) -> Result<()> {
         let Some(m) = self.inner.db.live_meeting()? else { return Ok(()) };
         let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id).filter(|d| d.is_dir());
         // Before the repair, which writes in the file: the recorder inside the app may be far ahead of the text.
@@ -100,6 +100,7 @@ impl Session {
         let ended_at = stale_meeting_end(&m.started_at, last_ts.as_deref(), self.inner.db.max_segment_end_s(&m.id)?);
         self.inner.db.end_meeting(&m.id, &ended_at)?;
         tracing::info!("meeting {} left live closed at {ended_at}", m.id);
+        self.left = Some(m.id.clone());
         if let Err(e) = self.after_end(&m, false, false) {
             tracing::warn!("meeting {} closed at {ended_at}, but its processing was not queued: {e:#}", m.id);
         }
@@ -377,6 +378,26 @@ impl Session {
         if self.inner.resumable_until(&m)?.is_none() {
             bail!("cette réunion ne peut plus être reprise");
         }
+        self.listen_again(m).await
+    }
+
+    /// Goes on with the meeting left live by the process before this one, that this one has closed.
+    ///
+    /// # Errors
+    ///
+    /// Fails while listening, and when nothing was left.
+    pub(super) async fn resume_left(&mut self) -> Result<Meeting> {
+        if self.meeting.is_some() {
+            bail!("une écoute est déjà en cours");
+        }
+        let id = self.left.clone().context("aucune réunion à reprendre")?;
+        let m = self.inner.db.get_meeting(&id)?.context("réunion introuvable")?;
+        self.listen_again(m).await
+    }
+
+    /// `m` is over and nothing is listened to: it goes on.
+    async fn listen_again(&mut self, m: Meeting) -> Result<Meeting> {
+        let id = m.id.as_str();
         let t_max = self.inner.db.max_segment_end_s(id)?.unwrap_or(0.0).max(0.0);
         let said = self.inner.db.segments(id, true, true)?;
         let speaker_offset = said.iter().filter_map(|s| s.speaker.strip_prefix("Eux-")?.parse::<u32>().ok()).max().unwrap_or(0);
@@ -426,6 +447,7 @@ impl Session {
             Begin::Resume { t_max, speaker_offset, .. } => (*t_max, *speaker_offset),
         };
         self.clear_capture_failure();
+        self.left = None;
         self.meeting = Some(m.clone());
         self.capturing = true;
         self.assembler = CommandAssembler::new();
