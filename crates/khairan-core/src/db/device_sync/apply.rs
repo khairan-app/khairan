@@ -453,6 +453,8 @@ impl Work<'_> {
                 // Unless it gives way, planned only: what was read of it for this device alone is as old as it was then.
                 if since != Since::Always && met.known.bring_out() {
                     met.first = true;
+                    // That it is confidential here, or in the trash, is news to them.
+                    met.news = true;
                     since = mark.map_or(Since::Written(0), Mark::since);
                 }
                 self.take(&mut met, &id, since, mark.is_some_and(|mark| mark.fell_out))?;

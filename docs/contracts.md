@@ -4173,7 +4173,8 @@ What the merge does with some of the values:
   what the lock deletes: a project's `status`; a meeting's `chapters`, `extracts/`, `actions/<uid>/check` and
   `decisions/<uid>/replaced`. A lock received is applied before the rest. An unlock received does not unlock a copy
   that holds something typed here under the lock, or before it and not told yet, that the other device does not say
-  too: only the user of this device makes that public.
+  too: only the user of this device makes that public. What nobody was told of, because it was confidential or in the
+  trash from the start, is no secret to a device that tells of it: it then hears that this one locked it or threw it away.
   - `decisions/<uid>/replaced` quotes another meeting: whoever knows that one to be confidential, or gone, ends it for
     all, whoever said so and whichever meeting it is in; once all was read, when that one is not here. The user still
     sees it on a device that has both, which says it again once that meeting is public.

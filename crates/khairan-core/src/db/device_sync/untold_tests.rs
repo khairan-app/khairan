@@ -408,3 +408,32 @@ fn nothing_is_remembered_of_what_was_deleted_before_it_was_told() {
     capture(&a);
     assert_eq!(count(&a, "sync_objects WHERE own IS NOT NULL"), 0);
 }
+
+/// Both devices have a note that neither told of yet (each read it in a folder that both see). One of them locks it, or throws it
+/// away: the other hears of that as soon as it tells of the note, whichever wrote it last.
+#[test]
+fn a_note_that_another_device_has_too_is_locked_or_thrown_away_there() {
+    for (lock_it, wrote_first) in [(true, true), (true, false), (false, true), (false, false)] {
+        let (a, b) = pair();
+        let has = |d: &Db| {
+            later();
+            let id = note(d, "Idées", "Une idée");
+            run(d, "UPDATE memos SET uid='7b0e1f52-6c3d-4a8e-9f10-2d3c4b5a6978' WHERE id=?1", &[&id]);
+            id
+        };
+        let first = has(if wrote_first { &a } else { &b });
+        let second = has(if wrote_first { &b } else { &a });
+        let (here, there) = if wrote_first { (first, second) } else { (second, first) };
+        later();
+        if lock_it {
+            lock(&a, here, true);
+        } else {
+            ignore(a.trash_memo(here).unwrap());
+        }
+        capture(&a);
+        sync(&a, &b);
+        let is_gone = |d: &Db, id: i64| if lock_it { is_secret(d, id) } else { count(d, "memos WHERE deleted_at IS NOT NULL") == 1 };
+        assert_eq!((is_gone(&a, here), is_gone(&b, there)), (true, true), "locked: {lock_it}, wrote first: {wrote_first}");
+        assert_eq!(a.all(), b.all());
+    }
+}
