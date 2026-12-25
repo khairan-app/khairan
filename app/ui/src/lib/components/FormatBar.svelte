@@ -211,6 +211,13 @@
   /* "1." drawn by CSS: axe reads a text glyph as visible text missing from the button's name. */
   .ordered::before { content: '1.'; }
   .ficon, .overflow { display: none; }
+  /* A note's panel short of a few pixels for the whole bar (625 px in French, 660 in English): « Plan »
+     keeps its icon and its name, without its label, so that the bar holds on one line. */
+  @container note (min-width: 481px) and (max-width: 660px) {
+    .fbar { padding-right: 8px; }
+    .fbar [data-note-outline-toggle] { min-width: 24px; padding: 0 5px; }
+    .fbar [data-note-outline-toggle] .flabel { display: none; }
+  }
   /* A narrow panel (the note's, `container: note` in MemoEditor; elsewhere the bar stays as it is): one
      line. The commands marked `spill` and the attachment and the outline wait in the « … » menu, the
      labels go, and the icons keep the line (issue #1254). */

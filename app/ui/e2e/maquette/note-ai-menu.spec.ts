@@ -43,6 +43,35 @@ for (const size of SIZES) {
   }
 }
 
+// A note with headings adds « Plan » to the bar: it still holds on one line, its label hidden where
+// the panel is short of room, and shown where there is room.
+for (const lang of ['fr', 'en'] as const) {
+  test(`toolbar of a note with headings in ${lang}: one line, « Plan » named even without its label`, async ({ page }) => {
+    await page.setViewportSize(SIZES[0]);
+    if (lang === 'en') {
+      await page.goto('/#/settings?section=profile');
+      await page.getByLabel('Langue').selectOption('en');
+      await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    }
+    await page.goto('/#/notes');
+    await expect(page.locator('main').getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+    const id = await page.evaluate(() =>
+      (window as unknown as { __stenoMock: { createMemo(t: string, b: string): number } }).__stenoMock.createMemo('Plan', '# Un titre\n\nDu texte.'),
+    );
+    await page.evaluate((i) => (window.location.hash = `#/notes/${i}`), id);
+    const bar = page.locator('main').getByRole('toolbar');
+    const outline = bar.getByRole('button', { name: lang === 'fr' ? 'Plan de la note' : 'Note outline', exact: true });
+    await expect(outline).toBeVisible();
+    for (const width of [1200, 1230, 1260, 1300, 1400]) {
+      await page.setViewportSize({ width, height: 780 });
+      await expect.poll(async () => (await bar.boundingBox())!.height, { message: `one line at ${width}` }).toBeLessThan(45);
+    }
+    await expect(outline.locator('.flabel')).toBeVisible();
+    await page.setViewportSize(SIZES[0]);
+    await expect(outline.locator('.flabel')).toBeHidden();
+  });
+}
+
 test('AI menu on an empty note: every entry greyed, reached and without effect', async ({ page }) => {
   await page.goto('/#/notes/new');
   const button = page.locator('[data-memo-ai-trigger]');

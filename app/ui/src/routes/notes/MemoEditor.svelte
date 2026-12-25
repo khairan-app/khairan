@@ -539,13 +539,30 @@
   // `assist::target`); this only says it beforehand.
   let settings = $state.raw<Settings | null>(null);
   let agents = $state.raw<AgentInfo[]>([]);
-  const readSettings = () => void api.getSettings().then((s) => (settings = s)).catch(() => {});
-  function aiMenuOpened() {
-    readSettings();
-    void api.detectAgents().then((a) => (agents = a ?? [])).catch(() => {});
+  const readSettings = () => api.getSettings().then((s) => void (settings = s)).catch(() => {});
+  // Looking for the agents starts every agent's command: once for this editor, then again only while
+  // the note's agent is not known as installed, or when it changed.
+  let detectedFor: string | null | undefined;
+  let detecting = false;
+  async function aiMenuOpened() {
+    await readSettings();
+    const agent = quickAgent;
+    const known = agent === 'local' || !!agents.find((a) => a.id === agent)?.installed;
+    if (detecting || (agent === detectedFor && known)) return;
+    detecting = true;
+    try {
+      agents = (await api.detectAgents()) ?? [];
+      detectedFor = agent;
+    } catch {
+      // Looked for again at the next opening.
+      detectedFor = undefined;
+    } finally {
+      detecting = false;
+    }
   }
+  const projectAgent = $derived(projects.list.find((p) => p.id === projectId)?.agent?.quick.agent.trim() ?? '');
   const quickAgent = $derived(
-    projects.list.find((p) => p.id === projectId)?.agent?.quick.agent.trim() ||
+    projectAgent ||
       (settings?.agent && resolveTierAgent(settings.agent.tiers?.quick, settings.agent.provider)) ||
       null,
   );
@@ -553,7 +570,12 @@
     if (!agent) return { blocked: false };
     const name = agentName(agent, agents);
     if (agents.find((a) => a.id === agent)?.installed === false) {
-      return { blocked: true, line: t('{agent} n’est pas installé : choisissez un agent IA dans Réglages → Agent IA.', { agent: name }) };
+      return {
+        blocked: true,
+        line: projectAgent
+          ? t('{agent} n’est pas installé : choisissez un autre agent IA dans les réglages du projet.', { agent: name })
+          : t('{agent} n’est pas installé : choisissez un agent IA dans Réglages → Agent IA.', { agent: name }),
+      };
     }
     return { blocked: false, line: t('Lu par {agent}, votre agent IA : le texte quitte cet ordinateur.', { agent: name }) };
   }
@@ -1310,8 +1332,8 @@
     const off = onEvent('steno://memos', changed);
     const offMeetings = onEvent('steno://meetings', meetingsChanged);
     const offDictation = onEvent('steno://dictation', onDictationEvent);
-    readSettings();
-    const offSettings = onEvent('steno://settings', readSettings);
+    void readSettings();
+    const offSettings = onEvent('steno://settings', () => void readSettings());
     api
       .dictationState()
       .then((d) => {

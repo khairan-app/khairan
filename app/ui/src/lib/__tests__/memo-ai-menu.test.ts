@@ -198,6 +198,47 @@ describe('MemoEditor « IA » menu (#1323)', () => {
     expect(items().every(greyed)).toBe(true);
   });
 
+  it('sends to the project’s settings when the project chose the agent that is not installed', async () => {
+    projects.list = [{ id: 7, name: 'Phare', agent: { search: tier(), summary: tier(), quick: tier('opencode') } } as never];
+    mocks.detectAgents.mockResolvedValue([{ id: 'opencode', name: 'OpenCode', installed: false }]);
+    await open({ project_id: 7 });
+    expect(lines()).toEqual(['OpenCode n’est pas installé : choisissez un autre agent IA dans les réglages du projet.']);
+  });
+
+  async function reopen() {
+    press('Escape');
+    trigger().click();
+    await settle();
+  }
+
+  it('looks for the agents once, however many times the menu is opened', async () => {
+    await open();
+    await reopen();
+    await reopen();
+    expect(mocks.detectAgents).toHaveBeenCalledTimes(1);
+  });
+
+  it('looks again while the agent is not installed, so that installing it clears the message', async () => {
+    mocks.detectAgents.mockResolvedValue([{ id: 'claude-code', name: 'Claude Code', installed: false }]);
+    await open();
+    mocks.detectAgents.mockResolvedValue([{ id: 'claude-code', name: 'Claude Code', installed: true }]);
+    await reopen();
+    expect(mocks.detectAgents).toHaveBeenCalledTimes(2);
+    expect(greyed(fixItem())).toBe(false);
+    await reopen();
+    expect(mocks.detectAgents).toHaveBeenCalledTimes(2);
+  });
+
+  it('looks again when the note’s agent changed', async () => {
+    const both = [{ id: 'claude-code', name: 'Claude Code', installed: true }, { id: 'codex', name: 'Codex', installed: true }];
+    mocks.detectAgents.mockResolvedValue(both);
+    await open();
+    mocks.getSettings.mockResolvedValue(settings('codex'));
+    await reopen();
+    await reopen();
+    expect(mocks.detectAgents).toHaveBeenCalledTimes(2);
+  });
+
   it('says once that there is nothing to read in an empty note', async () => {
     await open({ body: '  ' });
     expect(trigger().disabled).toBe(false);

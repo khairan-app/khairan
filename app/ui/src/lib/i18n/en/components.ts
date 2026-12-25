@@ -682,6 +682,8 @@ const en: Record<string, string> = {
     'Read by {agent}, your AI agent: the text leaves this computer.',
   '{agent} n’est pas installé : choisissez un agent IA dans Réglages → Agent IA.':
     '{agent} is not installed: choose an AI agent in Settings → AI Agent.',
+  '{agent} n’est pas installé : choisissez un autre agent IA dans les réglages du projet.':
+    '{agent} is not installed: choose another AI agent in the project’s settings.',
   'Écrivez du texte pour utiliser ces actions.': 'Write some text to use these actions.',
   'Note confidentielle : ces actions utilisent votre agent IA, qui ne la lit jamais.':
     'Confidential note: these actions use your AI agent, which never reads it.',

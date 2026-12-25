@@ -157,6 +157,19 @@ describe('MemoEditor remote agent assist (#1101)', () => {
     expect(target.textContent).not.toContain('✨');
   });
 
+  it('names the agent of a proposal as the menu does', async () => {
+    mocks.getMemo.mockResolvedValue(
+      baseMemo({
+        assist: { action: 'shorten', selection: null, original: 'a', text: 'b', links: [], actions: [], base_revision: 4, agent: 'claude-code', created_at: AT },
+      }),
+    );
+    component = mount(MemoEditor, { target, props: { id: 21 } });
+    await settle();
+    const head = target.querySelector('[data-memo-assist-panel] .assist-head')!;
+    expect(head.textContent).toContain('Claude Code');
+    expect(head.textContent).not.toContain('claude-code');
+  });
+
   it('shows raw Markdown tracked changes, lets the user accept/reject per hunk, and applies as one undoable edit', async () => {
     const original = baseMemo().body;
     const proposed = 'Ligne **un** à revoir.\nLigne deux stable\nLigne trois à préciser avec [Phare](steno:project/3).';
