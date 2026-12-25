@@ -110,7 +110,7 @@
 <div class="cover" use:layer inert={under} transition:rise>
   <div bind:this={page} class="page" role="dialog" aria-label={t('Enregistrement en cours')} tabindex="-1" data-scroll data-recording>
     <div class="head">
-      <button type="button" class="rb tap" aria-label={t('Réduire')} onclick={() => (rec.open = false)}><Ico name="chevdown" size={21} stroke={1.9} /></button>
+      <button type="button" class="rb tap" aria-label={t('Réduire l’enregistrement')} onclick={() => (rec.open = false)}><Ico name="chevdown" size={21} stroke={1.9} /></button>
       <span class="what" class:paused={rec.paused} role="status">
         {#if rec.closing}{t('Fin de l’enregistrement…')}{:else if rec.paused}<Ico name="pause" size={17} stroke={2.4} />{t('En pause')}{:else}<i></i>{t('Enregistrement')}{/if}
       </span>

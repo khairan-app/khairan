@@ -62,7 +62,7 @@ test('an interruption says why, and only the user goes on', async ({ page }) => 
 test('the recording follows the user on the other pages', async ({ page }) => {
   await openPhone(page);
   await startsRecording(page);
-  await page.getByRole('button', { name: 'Réduire' }).tap();
+  await page.getByRole('button', { name: 'Réduire l’enregistrement' }).tap();
   await tab(page, 'notes').tap();
   await expect(page.locator('.bar')).toContainText(/\d\d:\d\d/);
   await page.getByRole('button', { name: 'Voir l’enregistrement en cours' }).last().tap();
