@@ -13,7 +13,7 @@ use crate::db::privacy::notes_rev;
 use crate::db::reports::{StoredReport, store_report};
 use crate::db::shares::local_text;
 use crate::db::{MAX_EXTRACT_SENTENCES, MAX_EXTRACT_TITLE};
-use crate::device_sync::state::{ACTIONS, CHAPTERS, CHECK, DECISIONS, DONE, EXTRACTS, FROM, Kind, REMOVED, REPLACED, SUMMARY};
+use crate::device_sync::state::{ACTIONS, CHAPTERS, CHECK, COMES_FROM, DECISIONS, DONE, EXTRACTS, Kind, REMOVED, REPLACED, SUMMARY};
 use crate::device_sync::transcript::Quoted;
 use crate::inbound::device_sync::MAX_WORD_CHARS;
 use crate::inbound::url::checked_url;
@@ -184,7 +184,7 @@ impl Action {
     fn tell(self, s: &mut Snapshot, path: String, own: &str, from: Value, written: &str) {
         set_by_hand(s, path, object(self.members), written, self.by_hand);
         s.set_at(format!("{own}{DONE}"), if self.done { "done".into() } else { Value::Null }, written);
-        s.set_at(format!("{own}{FROM}"), from, written);
+        s.set_at(format!("{own}{COMES_FROM}"), from, written);
     }
 }
 
@@ -290,7 +290,7 @@ fn read_decisions(t: &Connection, id: &str, uid: &str, told: &HashMap<i64, Quote
             ("summary_text", cut_text(summary_text, MAX_ITEM_TEXT)),
             ("merged", line(merged, MAX_NAME)),
         ]);
-        s.set_at(format!("{path}{FROM}"), quotes(sources.remove(&row).unwrap_or_default(), usize::MAX), &created);
+        s.set_at(format!("{path}{COMES_FROM}"), quotes(sources.remove(&row).unwrap_or_default(), usize::MAX), &created);
         set_by_hand(s, path, value, &created, by_hand);
     }
     Ok(())
@@ -354,7 +354,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, id: &str, values: &mut 
     if let Some(summary) = values.get(SUMMARY) {
         write_summary(t, id, summary, rev)?;
     }
-    let of_sentences = values.has(CHAPTERS) || !values.paths(|path| path.ends_with(FROM)).is_empty();
+    let of_sentences = values.has(CHAPTERS) || !values.paths(|path| path.ends_with(COMES_FROM)).is_empty();
     let seen = if of_sentences { seen(t, id)? } else { HashMap::new() };
     if let Some(chapters) = values.get(CHAPTERS) {
         write_chapters(t, id, chapters, &seen)?;
@@ -501,7 +501,7 @@ fn write_action(
 ) -> rusqlite::Result<()> {
     let t = w.t;
     let (own, aside) = (format!("{ACTIONS}{uid}"), format!("{REMOVED}{uid}"));
-    let [status, from, check] = [DONE, FROM, CHECK].map(|part| format!("{own}{part}"));
+    let [status, from, check] = [DONE, COMES_FROM, CHECK].map(|part| format!("{own}{part}"));
     let here = action_here(t, id, uid)?;
     let says = |path: &str, here: bool| values.get(path).map_or(here, |value| !value.is_null());
     let listed = says(&own, here.is_some_and(|row| !row.removed));
@@ -622,7 +622,7 @@ fn write_decision(
 ) -> Result<()> {
     let t = w.t;
     let own = format!("{DECISIONS}{uid}");
-    let [from, replaced] = [FROM, REPLACED].map(|part| format!("{own}{part}"));
+    let [from, replaced] = [COMES_FROM, REPLACED].map(|part| format!("{own}{part}"));
     let here: Option<i64> = match ids::part_local(t, Part::Decision, uid)? {
         Some(row) => t
             .prepare_cached("SELECT id FROM decisions WHERE id=?1 AND meeting_id=?2")?

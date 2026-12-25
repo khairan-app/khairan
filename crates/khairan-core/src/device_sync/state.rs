@@ -35,7 +35,7 @@ pub(crate) const REMOVED: &str = "removed/";
 /// What follows the path of an action or a decision for the sentences it comes from, the one of an action
 /// for whether it is done and for what the agent's check says of it, and the one of a decision for the meeting that
 /// replaced it.
-pub(crate) const FROM: &str = "/from";
+pub(crate) const COMES_FROM: &str = "/from";
 pub(crate) const DONE: &str = "/status";
 pub(crate) const CHECK: &str = "/check";
 pub(crate) const REPLACED: &str = "/replaced";
@@ -213,7 +213,7 @@ impl Kind {
 
     /// Whether the value at `path` quotes sentences of a transcript, or names some: it says nothing without them.
     pub(crate) fn quotes_the_transcript(self, path: &str) -> bool {
-        let is_source = || [ACTIONS, DECISIONS].iter().any(|p| path.starts_with(p)) && path.ends_with(FROM);
+        let is_source = || [ACTIONS, DECISIONS].iter().any(|p| path.starts_with(p)) && path.ends_with(COMES_FROM);
         self == Kind::Meeting
             && (matches!(path, TRANSCRIPT | CHAPTERS) || path.starts_with(FIXES) || path.starts_with(EXTRACTS) || is_source())
     }
@@ -504,7 +504,7 @@ impl ObjectState {
         let is_the_same_summary = summary == read.of(SUMMARY);
         let nobody_typed_it = |path: &str, f: &Field| {
             let is_as_typed = || read.typed.get(path) == f.u.as_ref();
-            if path == CHAPTERS || path.ends_with(FROM) {
+            if path == CHAPTERS || path.ends_with(COMES_FROM) {
                 // Written with the summary. What a lock deletes is over since that lock.
                 is_the_same_summary && !read.locked
             } else if path.starts_with(EXTRACTS) {
@@ -770,7 +770,7 @@ impl ObjectState {
             d.seen.add(path, &f.seen());
             if Kind::Meeting.is_an_item(path) && !self.has(path) {
                 // What was said of it went with it, and may never have been told here.
-                let said = [FROM, DONE, CHECK, REPLACED].map(|part| format!("{path}{part}"));
+                let said = [COMES_FROM, DONE, CHECK, REPLACED].map(|part| format!("{path}{part}"));
                 for path in said.iter().filter(|path| Kind::Meeting.knows(path)) {
                     d.seen.add(path, &SeenValue::Value(f.s));
                 }
