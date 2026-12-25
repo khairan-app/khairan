@@ -25,7 +25,7 @@
 </script>
 
 <div class="devices" bind:this={root}>
-  {#if status.devices.length}<SyncDevices devices={status.devices} />{/if}
+  {#if status.devices.length}<SyncDevices devices={status.devices} space={status.space !== null} />{/if}
   {#if open === 'code'}
     <SyncCode addresses={status.direct.addresses} space={status.space !== null} told={status.code} devices={status.devices} onlinked={linked} onclose={() => close('code')} />
   {:else if open === 'join'}

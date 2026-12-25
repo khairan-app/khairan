@@ -49,7 +49,7 @@ test('nothing is on by default: the three ways, and what never leaves', async ({
   await expect(main).toContainText(
     'Khairan fonctionne sans rien synchroniser. Pour retrouver vos notes et vos réunions sur un autre appareil, choisissez par où elles passent. Vous pouvez en activer plusieurs.',
   );
-  await said(page, 'L’audio et ce qui est confidentiel ne partent jamais.');
+  await said(page, 'Rien ne passe par un serveur de Khairan. L’audio et ce qui est confidentiel ne partent jamais.');
   await expect(main.getByRole('heading', { level: 2 })).toHaveText(['En direct entre vos appareils', 'Par votre espace en ligne', 'Par un dossier ou un dépôt git']);
   await expect(direct).toContainText('Par le Wi-Fi, ou par Tailscale quand vous êtes ailleurs. Chiffré d’un appareil à l’autre.');
   await expect(toggle).toBeEnabled();
@@ -274,6 +274,24 @@ test('a device is removed once confirmed, and the focus goes to the next one', a
   await page.getByRole('dialog', { name: 'Retirer « Ordinateur du bureau » ?' }).getByRole('button', { name: 'Retirer', exact: true }).click();
   await expect(devices).toHaveCount(0);
   await expect(toggle).toBeFocused();
+});
+
+test('a phone that is away is no fault, and taking a device away tells of the online space it can still read', async ({ page }) => {
+  const { main, direct, devices } = await open(page, 'linked');
+  const note = direct.getByText('Un téléphone se synchronise quand Khairan y est ouvert.');
+  await expect(note).toBeVisible();
+  const now = new Date();
+  const phone = { ...OFFICE, id: 'telephone', name: 'iPhone de Camille', type: 'phone', state: 'unreachable', last_at: new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 12).toISOString() };
+  await mock(page).set({ devices: [phone, OFFICE], space: { service: 'icloud', dir: '/home/demo/iCloud Drive', state: 'active', last_at: null, error: null } });
+  await expect(devices).toHaveText([/iPhone de Camille\s*Dernière synchronisation : hier/, /Ordinateur du bureau\s*Jamais relié depuis son ajout/]);
+  await devices.getByRole('button', { name: 'Retirer iPhone de Camille' }).click();
+  const ask = page.getByRole('dialog', { name: 'Retirer « iPhone de Camille » ?' });
+  await expect(ask).toContainText('S’il n’est plus à vous, retirez-lui aussi l’accès à votre espace en ligne, dans les réglages de ce service.');
+  await ask.getByRole('button', { name: 'Annuler' }).click();
+  // Without a phone, nothing of phones.
+  await mock(page).set({ devices: [OFFICE] });
+  await expect(devices).toHaveCount(1);
+  await expect(main.getByText(/téléphone/)).toHaveCount(0);
 });
 
 test('what keeps a device or the direct way from working is said', async ({ page }) => {
@@ -531,7 +549,6 @@ test('a project is linked to a folder on disk from this page too', async ({ page
 test('the page in English, in every state', async ({ page }) => {
   await page.goto('/#/settings?section=profile');
   await page.getByLabel('Langue').selectOption('en');
-  await page.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await page.goto('/#/settings?section=notes-sync');
   const main = page.locator('main.content');
@@ -560,7 +577,7 @@ test('the page in English, in every state', async ({ page }) => {
     progress: { done: 340, total: 1200 },
   });
   await expect(direct.getByRole('listitem')).toHaveText([/Connected over Tailscale, up to date/, /Out of reach since yesterday/, /Never connected since it was added/]);
-  await expect(main).toContainText('25 notes, 3 meetings, 1 project, and 4 folders were deleted on another device.');
+  await expect(main).toContainText('25 notes, 3 meetings, 1 project and 4 folders were deleted on another device.');
   await expect(main.getByRole('progressbar', { name: 'Progress of the first sync' })).toHaveAttribute('aria-valuetext', '340 of 1,200');
   await link.click();
   await expect(direct).toContainText(/Valid for 10 minutes, one use only\. (10:00|9:5\d) left\./);
