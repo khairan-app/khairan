@@ -724,16 +724,12 @@ impl Work<'_> {
         Ok(values)
     }
 
-    /// The lines of the meeting `met` that stay here for what they cite, as they are here, when `o` tells of one, or of one
-    /// that was not told.
+    /// The lines of the meeting `met` that stay here for what they cite, as they are here, when `o` tells of lines.
     fn lines_held_back(&self, met: &Met, o: &Object) -> Result<BTreeMap<String, Value>> {
-        let is_held = |path: &String| path.starts_with(LINES) && met.known.state.f.get(path).is_none_or(|f| f.x);
-        let Some(id) = met.known.here_as().filter(|_| met.known.kind == Kind::Meeting && o.f.keys().any(is_held)) else {
-            return Ok(BTreeMap::new());
-        };
-        let mut held = notepad::held_back(self.t, id)?;
-        held.retain(|path, _| is_held(path));
-        Ok(held)
+        match met.known.here_as().filter(|_| met.known.kind == Kind::Meeting && o.f.keys().any(|path| path.starts_with(LINES))) {
+            Some(id) => Ok(notepad::held_back(self.t, id)?),
+            None => Ok(BTreeMap::new()),
+        }
     }
 
     /// What the tables hold of `known`, `None` when it is not here.
@@ -835,14 +831,14 @@ impl Work<'_> {
     /// several did. A lock it brought, and what that deletes, follow from what another device did `at`. Whether there was
     /// some.
     fn settle(&mut self, known: &mut Known, values: &Values, at: Option<Stamp>) -> Result<bool> {
-        let now = self.read(known)?.unwrap_or_default();
-        known.remember(&now);
-        let mut now = now.reading();
+        let read = self.read(known)?.unwrap_or_default();
+        known.remember(&read);
+        let mut now = read.reading();
         // A folder that is not here is held back by the lock of what it waits for.
         now.locked |= !known.here && folders::waits_for_something_locked(self.t, known)?;
         let typed_under_a_lock = values.stays_locked || known.state.has_private();
         let left = known.state.follow(known.kind, &now);
-        let other = known.state.settle(&now, |path| values.get(path).cloned());
+        let other = known.state.settle(known.kind, &now, |path| values.get(path).cloned());
         // Public again by another device: what little was given under the lock is told.
         let mut news = known.state.opened(now.locked) | left;
         self.counters.gave |= news;
@@ -852,11 +848,13 @@ impl Work<'_> {
             let counters = &mut *self.counters;
             news |= known.state.notice(kind, &now, |path, was| match (at, was) {
                 (Some(at), _) if path == SECRET || ends(path) => derived::following(at, was, counters),
-                (None, Some(was)) if ends(path) => counters.stamp_instead_of(was),
-                // What someone else gives meanwhile, not knowing, is later. Of a text, others take what this
-                // device gave it for all it had given before.
-                (_, Some(was)) if !kind.is_text(path) => counters.stamp_after(was.clock),
-                _ => *stamp.get_or_insert_with(|| counters.stamp()),
+                // What someone else gives meanwhile, not knowing, is later, and whoever deleted the object having seen
+                // what it was misses nothing. Of a text, others take what this device gave it for all it had given before.
+                (_, Some(was)) if !kind.is_text(path) => counters.stamp_instead_of(was),
+                _ => match read.was_written_at(path).filter(|_| was.is_none()) {
+                    Some(at) => counters.stamp_of(at, 0),
+                    None => *stamp.get_or_insert_with(|| counters.stamp()),
+                },
             });
         }
         if !typed_under_a_lock && known.kind != Kind::Folder {

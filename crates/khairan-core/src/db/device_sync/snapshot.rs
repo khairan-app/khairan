@@ -6,7 +6,7 @@ use super::objects::Known;
 use super::projects::KEEP_DAYS;
 use super::{devices, folders, meetings, notes, projects};
 use crate::device_sync::stamp::Stamp;
-use crate::device_sync::state::{IMPORT, Kind, PROJECT, Reading, SECRET, TRASHED, typed};
+use crate::device_sync::state::{EXTRACTS, IMPORT, Kind, PROJECT, Reading, SECRET, TRASHED, typed};
 use crate::device_sync::transcript::Told;
 use crate::device_sync::value::Digest;
 use crate::inbound::text::fitted_line;
@@ -94,6 +94,12 @@ impl Snapshot {
         let s = Stamp::before(at, self.ranks.get(path).copied().unwrap_or(0));
         // Another device may still have it whole.
         if self.whole.contains_key(path) { s.follow() } else { s }
+    }
+
+    /// When the user last wrote the value at `path`, that this computer never told though it knows the object: a passage that
+    /// showed nothing, until a sentence came back. Nobody typed anything then. `None`: another value, which was just given.
+    pub(super) fn was_written_at(&self, path: &str) -> Option<i64> {
+        self.instants.get(path).copied().filter(|_| path.starts_with(EXTRACTS))
     }
 
     /// The stamp of what a file says at `path`: as old as the file, wherever and whenever it is imported. `None`:

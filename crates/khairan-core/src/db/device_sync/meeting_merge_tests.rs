@@ -409,7 +409,7 @@ fn a_date_that_a_later_meeting_moves_does_not_undo_a_correction_made_elsewhere_m
         };
         let moves = |d: &Db, id: &str| {
             let action = ContinuedAction { id: action(d, id, "Relire le devis"), text: "Relire le devis".into(), due: "2026-12-20".into() };
-            write_summary(d, &next, "# Suite", (&[], &[]), &[action]);
+            write_summary(d, &next, "# Suite", (&[], &[]), &[action], &opening(d, &next));
             assert_eq!(texts(d, "SELECT due FROM actions"), ["2026-12-20"]);
         };
         apart([(&a, &id, &correct), (&b, &there, &moves)], summary_first);

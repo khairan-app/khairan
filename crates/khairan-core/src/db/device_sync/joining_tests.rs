@@ -645,6 +645,27 @@ fn a_line_or_a_context_the_group_wrote_since_does_not_hide_the_one_of_a_copy() {
     }
 }
 
+/// Changed on both copies, a line cites something that only one of them made confidential. Never told from there, it is
+/// another line than the one the other copy tells of.
+#[test]
+fn a_line_that_cites_something_confidential_on_one_of_the_copies_is_not_lost() {
+    let before = |db: &Db| {
+        let (id, pay) = (meeting(db, "Point", &["Bonjour."]), note(db, "Paie", "Un montant"));
+        let typed = line(db, &id, &format!("Voir [Paie](steno:note/{pay})"));
+        (id, pay, typed)
+    };
+    let held_back = |db: &Db, (_, pay, typed): &(String, i64, i64)| {
+        lock(db, *pay, true);
+        db.update_note(*typed, &format!("Voir [Paie](steno:note/{pay}), 1234")).unwrap();
+    };
+    let changed = |db: &Db, (.., typed): &(String, i64, i64)| db.update_note(*typed, "Voir plus tard").unwrap();
+    let (a, b, (id, pay, _), _dir) = copied(before, held_back, changed);
+    sync(&a, &b);
+    assert_eq!(lines(&a, &id), [format!("Voir [Paie](steno:note/{pay}), 1234"), "Voir plus tard".into()]);
+    assert_eq!(lines(&b, &id), ["Voir plus tard"]);
+    assert!(b.all().iter().all(|(path, value)| !format!("{path} {value}").contains("1234")));
+}
+
 /// Nothing says when a user corrected what a summary had written, and the summary of the other copy may be a later one: what
 /// an agent wrote never takes the place of what a user did.
 #[test]

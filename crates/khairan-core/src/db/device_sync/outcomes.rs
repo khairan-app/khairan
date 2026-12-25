@@ -511,9 +511,6 @@ fn write_action(
             let table = if removed { "removed_actions" } else { "actions" };
             t.prepare_cached(&format!("DELETE FROM {table} WHERE id=?1"))?.execute([row])?;
         }
-        for path in [&status, &from, &check] {
-            values.keep_ours(known, path);
-        }
         return Ok(());
     }
 
@@ -637,7 +634,6 @@ fn write_decision(
         if let Some(row) = here {
             t.prepare_cached("DELETE FROM decisions WHERE id=?1")?.execute([row])?;
         }
-        [&from, &replaced].iter().for_each(|path| values.keep_ours(known, path));
         return Ok(());
     }
     let row = match here {

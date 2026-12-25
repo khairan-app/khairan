@@ -72,8 +72,8 @@ impl Db {
         let project = project.map(|id| (Kind::Project, id.to_string()));
         for (kind, id) in project.into_iter().chain(meetings.iter().map(|id| (Kind::Meeting, id.to_string()))) {
             let read = self.with_sync(|t, counters| {
-                // See [`written`].
-                if counters.mode.is_first_reading() { Ok(()) } else { note(t, counters, kind, &id) }
+                // See [`written`]: a meeting goes by the name its file gives it.
+                if counters.mode.is_first_reading() && kind == Kind::Project { Ok(()) } else { note(t, counters, kind, &id) }
             });
             if let Err(e) = read {
                 // It is here all the same, and read later.
@@ -156,6 +156,9 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
         let nobody_typed_it = (read.fell_out && kind.place() == Some(path)) || rewritten.contains(path);
         if let Some(was) = was.filter(|_| nobody_typed_it) {
             return counters.stamp_instead_of(was);
+        }
+        if let Some(at) = now.was_written_at(path).filter(|_| was.is_none() && !is_new) {
+            return counters.stamp_of(at, 0);
         }
         match since {
             Since::With(at) if !kind.is_text(path) => following(at, was, counters),
