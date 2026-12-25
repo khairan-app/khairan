@@ -18,7 +18,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MeetingNoteCursor, MeetingNotesPage, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage,
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MeetingNoteCursor, MeetingNotesPage, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage, TranscriptTranslationPlan, TranslatedSentence
 } from './types';
 import type { DeviceSyncCode, DeviceSyncHeldItem, DeviceSyncSpaceChoice, DeviceSyncStatus } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
@@ -745,6 +745,13 @@ export const api = {
     call<string>('export_meeting', { id, ...(format === 'markdown' ? {} : { format }), ...(language ? { language } : {}) }),
   saveExport: (id: string, format: 'markdown' | 'txt' | 'srt' | 'vtt' | 'docx', language?: string) =>
     call<string | null>('save_export', { id, format, ...(language ? { language } : {}) }),
+  transcriptTranslationPlan: (meetingId: string, language: string) =>
+    call<TranscriptTranslationPlan>('transcript_translation_plan', { meetingId, language }),
+  translateTranscript: (meetingId: string, language: string) => call<null>('translate_transcript', { meetingId, language }),
+  transcriptTranslation: (meetingId: string, language: string) =>
+    call<TranslatedSentence[]>('transcript_translation', { meetingId, language }),
+  cancelTranscriptTranslation: (meetingId: string) => call<null>('cancel_transcript_translation', { meetingId }),
+  deleteTranscriptTranslation: (meetingId: string, language: string) => call<null>('delete_transcript_translation', { meetingId, language }),
   translateReport: (meetingId: string, language: string) => call<null>('translate_report', { meetingId, language }),
   reportTranslation: (meetingId: string, language: string) => call<string>('report_translation', { meetingId, language }),
   cancelReportTranslation: (meetingId: string) => call<null>('cancel_report_translation', { meetingId }),

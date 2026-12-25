@@ -2,7 +2,7 @@
 
 use super::{Core, Inner};
 use crate::events::CoreEvent;
-use crate::model::{MeetingDetail, ReportTranslation, ReportTranslations, TranslationJob};
+use crate::model::{JobKind, MeetingDetail, ReportTranslation, ReportTranslations, TranslationJob};
 use crate::translate;
 use anyhow::{Context, Result, bail};
 
@@ -20,7 +20,14 @@ pub(super) fn of(inner: &Inner, d: &MeetingDetail) -> Result<Option<ReportTransl
         .into_iter()
         .map(|t| ReportTranslation { outdated: t.source_hash != now, language: t.language, agent: t.agent, created_at: t.created_at })
         .collect();
-    let job = inner.db.last_translation_run(id)?.and_then(|run| {
+    let job = job_of(inner, JobKind::TranslateReport, id)?;
+    let unavailable = translate::target(inner, &d.meeting).err().map(|e| crate::i18n_messages::localize(inner.lang(), &format!("{e:#}")));
+    Ok(Some(ReportTranslations { source_language: source_language(inner, d, &source)?, list, job, unavailable }))
+}
+
+/// The meeting's translation of this kind being written or waiting, or the one that failed last.
+pub(super) fn job_of(inner: &Inner, kind: JobKind, meeting_id: &str) -> Result<Option<TranslationJob>> {
+    Ok(inner.db.last_translation_run(kind, meeting_id)?.and_then(|run| {
         let waiting = matches!(run.status.as_str(), "pending" | "running");
         let failed = run.status == "error";
         (waiting || failed).then(|| TranslationJob {
@@ -30,9 +37,7 @@ pub(super) fn of(inner: &Inner, d: &MeetingDetail) -> Result<Option<ReportTransl
             quota_until: run.not_before.filter(|_| waiting),
             waiting_local: waiting && run.local_wait,
         })
-    });
-    let unavailable = translate::target(inner, &d.meeting).err().map(|e| crate::i18n_messages::localize(inner.lang(), &format!("{e:#}")));
-    Ok(Some(ReportTranslations { source_language: source_language(inner, d, &source)?, list, job, unavailable }))
+    }))
 }
 
 fn source_language(inner: &Inner, d: &MeetingDetail, source: &str) -> Result<Option<String>> {
@@ -60,7 +65,7 @@ impl Core {
         let target = translate::target(&self.inner, &detail.meeting)?;
         // Refused now rather than once queued: too long for the local AI.
         translate::parts(&self.inner, &source, &target)?;
-        self.inner.db.enqueue_report_translation(meeting_id, &serde_json::json!({ "language": language }))?;
+        self.inner.db.enqueue_translation(JobKind::TranslateReport, meeting_id, &serde_json::json!({ "language": language }))?;
         self.inner.emit(CoreEvent::MeetingsChanged);
         self.inner.jobs_notify.notify_one();
         Ok(())
@@ -69,7 +74,7 @@ impl Core {
     /// Cancels the translation being written: its run is stopped and nothing of it is kept. Also
     /// sets aside the failure of the last one.
     pub fn cancel_report_translation(&self, meeting_id: &str) -> Result<()> {
-        let running = self.inner.db.cancel_report_translation(meeting_id)?;
+        let running = self.inner.db.cancel_translation(JobKind::TranslateReport, meeting_id)?;
         self.inner.cancel_job_runs(&running);
         self.inner.emit(CoreEvent::MeetingsChanged);
         Ok(())
@@ -83,12 +88,13 @@ impl Core {
         Ok(if stale { crate::report::remove_section(&markdown, crate::correlate::SECTION) } else { markdown })
     }
 
-    /// [`Core::export_meeting_as`] with the summary's translation into `language` in its place
-    /// (Markdown and Word), the original without one.
+    /// [`Core::export_meeting_as`] with the translation into `language` in the original's place: the
+    /// summary's for Markdown and Word, the transcript's for text and subtitles. The original
+    /// without a language.
     ///
     /// # Errors
     ///
-    /// Refused when there is no translation into `language`, and for the transcript's formats.
+    /// Refused when there is no translation into `language`.
     pub fn export_meeting_in(&self, id: &str, format: &str, language: Option<&str>) -> Result<String> {
         if language.is_none() {
             return self.export_meeting_as(id, format);
@@ -115,6 +121,9 @@ impl Core {
     }
 
     fn export_bytes_in(&self, id: &str, format: &str, language: Option<&str>) -> Result<Vec<u8>> {
+        if let (Some(language), "txt" | "srt" | "vtt") = (language, format) {
+            return self.translated_transcript_export(id, format, language);
+        }
         let translation = language.map(|l| self.report_translation(id, l)).transpose()?;
         crate::export::meeting_export_bytes_in(&self.inner.db, id, format, self.inner.lang(), translation.as_deref())
     }

@@ -56,10 +56,15 @@ function fill(s: string, vars?: Record<string, string | number>): string {
   return vars ? s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m)) : s;
 }
 
+/** `fr` in `lang`, whatever the interface's: the labels of a file in another language. */
+export function tIn(lang: Lang, fr: string, vars?: Record<string, string | number>): string {
+  const s = lang === 'en' ? ((en as Record<string, string>)[fr] ?? fr) : fr;
+  return fill(s, vars);
+}
+
 /** Texte traduit (français = clé et repli). */
 export function t(fr: string, vars?: Record<string, string | number>): string {
-  const s = i18n.lang === 'en' ? ((en as Record<string, string>)[fr] ?? fr) : fr;
-  return fill(s, vars);
+  return tIn(i18n.lang, fr, vars);
 }
 
 /** A translated sentence cut on its `{markers}`: text pieces and the markers' names, in order. */
@@ -88,16 +93,17 @@ export function tn(n: number, one: string, many: string, vars?: Record<string, s
  * Locale for `Intl` (dates, times, numbers): the first system language (`navigator.languages`)
  * that is in the interface language and names a region, so that a US system gets `en-US` and a
  * Canadian French one `fr-CA` (#445); otherwise `en-GB` / `fr-FR`. A malformed tag is skipped.
+ * `lang`: the language of a file written in another one than the interface's.
  */
-export function locale(): string {
+export function locale(lang: Lang = i18n.lang): string {
   const system = typeof navigator !== 'undefined' ? (navigator.languages ?? [navigator.language]) : [];
   for (const tag of system) {
     try {
       const l = new Intl.Locale(tag);
-      if (l.language === i18n.lang && l.region) return l.toString();
+      if (l.language === lang && l.region) return l.toString();
     } catch {
       // Not a BCP 47 tag (`en_US`): ignored.
     }
   }
-  return i18n.lang === 'en' ? 'en-GB' : 'fr-FR';
+  return lang === 'en' ? 'en-GB' : 'fr-FR';
 }

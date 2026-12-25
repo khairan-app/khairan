@@ -479,6 +479,39 @@ pub(crate) fn export_meeting(st: State<'_, AppState>, id: String, format: Option
 }
 
 #[tauri::command(async)]
+pub(crate) fn transcript_translation_plan(st: State<'_, AppState>, meeting_id: String, language: String) -> R<TranscriptTranslationPlan> {
+    st.core.transcript_translation_plan(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn translate_transcript(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String, language: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.translate_transcript(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn transcript_translation(st: State<'_, AppState>, meeting_id: String, language: String) -> R<Vec<TranslatedSentence>> {
+    st.core.transcript_translation(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn cancel_transcript_translation(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.cancel_transcript_translation(&meeting_id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn delete_transcript_translation(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    meeting_id: String,
+    language: String,
+) -> R<()> {
+    main_window_only(&window)?;
+    st.core.delete_transcript_translation(&meeting_id, &language).map_err(er)
+}
+
+#[tauri::command(async)]
 pub(crate) fn translate_report(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String, language: String) -> R<()> {
     main_window_only(&window)?;
     st.core.translate_report(&meeting_id, &language).map_err(er)

@@ -104,8 +104,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
    sent, and only to the agent the user picked; the user's own linked devices, and nobody else, also
    get the notes with their images and files, the projects and the finished meetings, encrypted, never
    anything confidential (D-023). A confidential meeting or project makes **no AI
-   call that leaves the computer** (only the local model may summarize it, translate its summary or
-   rewrite a confidential note on request: `docs/decisions.md`, D-001, D-016, D-024).
+   call that leaves the computer** (only the local model may summarize it, translate its summary or its
+   transcript, or rewrite a confidential note on request: `docs/decisions.md`, D-001, D-016, D-024,
+   D-026).
 4. **Listening never starts or stops on its own** (the end of a call does not stop it).
 5. **The core is the only writer to the database.** Every write goes through `khairan-core`;
    no other code writes SQL. The `khairan` CLI embeds the same core: `ask` and `jobs --run` queue

@@ -34,7 +34,17 @@ répond aussi à vos questions à la voix en cherchant dans votre code, Jira, Co
   ou l'autre, la traduction est en lecture seule et signalée quand le compte rendu a changé depuis,
   et la copie, le PDF, le Markdown et le Word prennent ce qui est à l'écran. Une réunion
   confidentielle n'est traduite que par l'IA locale (ses traductions n'ont pas encore été mesurées).
-  La transcription et les sous-titres ne sont pas traduits.
+- **Traduire la transcription** (panneau de la transcription, « Traduire… ») : les phrases d'une
+  réunion terminée, dans les mêmes langues. Une transcription est longue : une fenêtre dit d'abord
+  combien de phrases et de demandes cela représente et quel agent les reçoit ; cela compte dans votre
+  abonnement. Les apartés ne sont pas envoyés, ni les noms, les intervenants ou les heures.
+  L'original ne change jamais : un choix affiche l'un ou l'autre, chaque phrase traduite garde son
+  intervenant, son heure et son écoute, et une phrase pas encore traduite reste en version originale.
+  Après une annulation, un échec ou un quota épuisé, « Continuer » n'envoie que les phrases qui
+  manquent ; corriger une phrase (dans l'original) retire sa traduction. La copie, le texte, le
+  `.srt`, le `.vtt` et le PDF prennent ce qui est à l'écran, avec les heures de l'original. Une
+  réunion confidentielle n'est traduite que par l'IA locale, ce qui peut être long (non mesuré). La
+  recherche et `khairan mcp` lisent l'original.
 - **Modifier le compte rendu à la main** (section Compte rendu, « Modifier ») : le texte est
   enregistré comme une nouvelle version, et les versions de l'agent restent dans l'historique ; «
   Restaurer cette version » en refait une version courante, sous forme de copie. Les exports, la
@@ -91,7 +101,8 @@ peut le faire tourner, car un modèle mesuré est un meilleur conseil qu’un mo
 modèle pas encore testé est signalé comme tel ; téléchargez celui que vous voulez (rien n'est
 téléchargé à l'installation), supprimez-le quand vous voulez.
 
-Elle ne fait que rédiger et traduire les comptes rendus et reformuler les notes : comme agent par
+Elle ne fait que rédiger les comptes rendus, les traduire ainsi que les transcriptions, et reformuler
+les notes : comme agent par
 défaut, questions, vérification avec le code et les outils, vérification des actions, état des
 projets et préparation des réunions sont grisés (choisissez un agent IA pour « Recherches et
 vérification du code » et « Notes et récapitulatifs » pour les garder). Elle tourne après la

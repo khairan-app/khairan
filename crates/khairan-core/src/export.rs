@@ -35,12 +35,12 @@ pub(crate) fn meeting_export_bytes(db: &Db, id: &str, format: &str, lang: &str) 
 }
 
 /// [`meeting_export_bytes`] with the summary's `translation` in its place: Markdown and Word only,
-/// the other formats are the transcript.
+/// the other formats are the transcript ([`transcript_export`]).
 pub(crate) fn meeting_export_bytes_in(db: &Db, id: &str, format: &str, lang: &str, translation: Option<&str>) -> Result<Vec<u8>> {
     match format {
         "docx" => docx::meeting(db, id, lang, translation),
         "markdown" => Ok(meeting_markdown_in(db, id, lang, translation)?.into_bytes()),
-        _ if translation.is_some() => bail!("la transcription n'est pas traduite"),
+        _ if translation.is_some() => bail!("ce format ne contient pas le compte rendu"),
         _ => Ok(meeting_export(db, id, format, lang)?.into_bytes()),
     }
 }
@@ -52,25 +52,34 @@ pub(crate) fn meeting_export(db: &Db, id: &str, format: &str, lang: &str) -> Res
     match format {
         "markdown" => meeting_markdown(db, id, lang),
         "docx" => Ok(crate::share::encode_base64(&docx::meeting(db, id, lang, None)?)),
-        "txt" | "srt" | "vtt" => {
-            let d = db.meeting_detail(id)?.context("réunion introuvable")?;
-            let segs: Vec<Segment> = db.segments(id, false, false)?;
-            let names = export_names(&d.speakers, &segs, lang);
-            Ok(match format {
-                "txt" => {
-                    format!(
-                        "{} — {}\n\n{}\n",
-                        crate::report::meeting_title(&d.meeting, lang),
-                        crate::report::meeting_date(&d.meeting, lang),
-                        crate::prompts::transcript_with(&segs, &names, separator(lang))
-                    )
-                }
-                "srt" => subtitles(&segs, &names, false, lang),
-                _ => subtitles(&segs, &names, true, lang),
-            })
-        }
+        "txt" | "srt" | "vtt" => transcript_export(db, id, format, lang, &HashMap::new()),
         other => bail!("format d'export inconnu : {other}"),
     }
+}
+
+/// The transcript as `txt`, `srt` or `vtt`, each sentence of `translated` (by row) in place of the
+/// one said (#1028): the others, the speakers and the times are those of the original. `lang`: the
+/// language of the file, for its labels.
+pub(crate) fn transcript_export(db: &Db, id: &str, format: &str, lang: &str, translated: &HashMap<i64, String>) -> Result<String> {
+    let d = db.meeting_detail(id)?.context("réunion introuvable")?;
+    let mut segs: Vec<Segment> = db.segments(id, false, false)?;
+    for s in &mut segs {
+        if let Some(text) = translated.get(&s.id) {
+            s.text.clone_from(text);
+        }
+    }
+    let names = export_names(&d.speakers, &segs, lang);
+    Ok(match format {
+        "txt" => format!(
+            "{} — {}\n\n{}\n",
+            crate::report::meeting_title(&d.meeting, lang),
+            crate::report::meeting_date(&d.meeting, lang),
+            crate::prompts::transcript_with(&segs, &names, separator(lang))
+        ),
+        "srt" => subtitles(&segs, &names, false, lang),
+        "vtt" => subtitles(&segs, &names, true, lang),
+        other => bail!("format d'export inconnu : {other}"),
+    })
 }
 
 /// Nom de fichier proposé : `2026-11-27-point-dev.md`.

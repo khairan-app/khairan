@@ -52,6 +52,7 @@ pub(crate) mod text;
 pub mod transcript_batch;
 pub mod transcript_import;
 pub(crate) mod translate;
+mod translate_transcript;
 pub mod updates;
 pub mod wake;
 #[cfg(windows)]

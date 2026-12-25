@@ -46,6 +46,7 @@ mod sources;
 mod tags;
 #[cfg(test)]
 mod tests;
+mod transcript_translations;
 #[cfg(test)]
 mod trash_tests;
 pub(crate) mod wikilink_renames;
@@ -141,6 +142,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/061_device_sync_meetings.sql"),
     include_str!("migrations/062_device_sync_asks.sql"),
     include_str!("migrations/063_device_sync_level.sql"),
+    include_str!("migrations/064_segment_translations.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {
@@ -198,6 +200,7 @@ const MEETING_TABLES: &[&str] = &[
     "reports",
     "report_versions",
     "report_translations",
+    "segment_translations",
     "report_refs",
     "meeting_context",
     "context_files",

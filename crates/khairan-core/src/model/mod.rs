@@ -642,6 +642,47 @@ pub struct TranslationJob {
     pub waiting_local: bool,
 }
 
+/// The translations of a meeting's transcript (#1028), without their text.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranscriptTranslations {
+    /// Sentences a translation covers (asides and echoes aside).
+    pub total: usize,
+    pub list: Vec<TranscriptTranslation>,
+    /// The translation being written, or the one that failed last.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<TranslationJob>,
+    /// Why the transcript cannot be translated, in the interface's language.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unavailable: Option<String>,
+}
+
+/// One translation of a transcript.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranscriptTranslation {
+    pub language: String,
+    /// Sentences translated.
+    pub done: usize,
+    /// Id of the agent that wrote the last one, and when.
+    pub agent: String,
+    pub created_at: String,
+}
+
+/// A translated sentence: its transcript row and its text.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranslatedSentence {
+    pub segment_id: i64,
+    pub text: String,
+}
+
+/// What a translation of a transcript would send.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct TranscriptTranslationPlan {
+    pub sentences: usize,
+    pub requests: usize,
+    /// Id of the agent that gets them; `local`: the local AI, on this computer.
+    pub agent: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MeetingDetail {
     pub meeting: Meeting,
@@ -657,6 +698,9 @@ pub struct MeetingDetail {
     /// The summary's translations (#1028), absent without a summary.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub translations: Option<ReportTranslations>,
+    /// The transcript's translations (#1028), absent while listening and without a sentence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcript_translations: Option<TranscriptTranslations>,
     pub report_versions: Vec<ReportVersion>,
     pub refs: Vec<ReportRef>,
     pub decisions: Vec<Decision>,

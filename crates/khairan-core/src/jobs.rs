@@ -54,7 +54,8 @@ const fn lane(kind: JobKind) -> Lane {
         | JobKind::ProjectStatus
         | JobKind::RewriteMemo
         | JobKind::AssistMemo
-        | JobKind::TranslateReport => Lane::Ai,
+        | JobKind::TranslateReport
+        | JobKind::TranslateTranscript => Lane::Ai,
         JobKind::Diarize => Lane::Diarize,
         JobKind::Control | JobKind::Export => Lane::Short,
     }
@@ -76,7 +77,8 @@ const fn is_interactive(kind: JobKind) -> bool {
         | JobKind::Control
         | JobKind::Export
         // As long as a summary: a live question never waits behind it.
-        | JobKind::TranslateReport => false,
+        | JobKind::TranslateReport
+        | JobKind::TranslateTranscript => false,
     }
 }
 
@@ -376,7 +378,7 @@ fn notify_failure(inner: &Inner, job: &Job, msg: &str) {
         JobKind::ProjectStatus => inner.tr("⚠️ État du projet en échec", "⚠️ Project status failed"),
         JobKind::RewriteMemo => inner.tr("⚠️ Reformulation en échec", "⚠️ Rewrite failed"),
         JobKind::AssistMemo => inner.tr("⚠️ Assistant de note en échec", "⚠️ Note assist failed"),
-        JobKind::TranslateReport => inner.tr("⚠️ Traduction en échec", "⚠️ Translation failed"),
+        JobKind::TranslateReport | JobKind::TranslateTranscript => inner.tr("⚠️ Traduction en échec", "⚠️ Translation failed"),
         // A request tells the user itself (`run_request`); the other jobs fail silently.
         JobKind::Request | JobKind::Diarize | JobKind::Control | JobKind::Export => return,
     };
@@ -436,7 +438,7 @@ pub(crate) async fn execute(inner: &Inner, job: Job) {
     // A summary by the local AI waits for its turn outside the job queue: it never holds a slot
     // that a live question of the next meeting needs. The local AI is reserved here, before the
     // job runs, so two summaries due together never both start; then listening is checked.
-    let local = matches!(kind, JobKind::Report | JobKind::RewriteMemo | JobKind::TranslateReport)
+    let local = matches!(kind, JobKind::Report | JobKind::RewriteMemo | JobKind::TranslateReport | JobKind::TranslateTranscript)
         && match crate::quota::with_job_agent(&job, async { writes_locally(inner, &job) }).await {
             Ok(local) => local,
             // The job itself will report what cannot be read.
@@ -509,7 +511,9 @@ fn is_project_job(kind: JobKind) -> bool {
 /// After a summary or a correlation ended, whatever the outcome: the meeting window reads again
 /// what is in progress and what failed (`MeetingContext`), now that the job is no longer running.
 fn refresh_report_tab(inner: &Inner, job: &Job) {
-    if matches!(job.kind, JobKind::Report | JobKind::Correlate | JobKind::TranslateReport) && job.meeting_id.is_some() {
+    if matches!(job.kind, JobKind::Report | JobKind::Correlate | JobKind::TranslateReport | JobKind::TranslateTranscript)
+        && job.meeting_id.is_some()
+    {
         inner.emit(CoreEvent::MeetingsChanged);
     }
 }
@@ -525,7 +529,7 @@ fn writes_locally(inner: &Inner, job: &Job) -> Result<bool> {
         return crate::rewrite::writes_locally(inner, mid);
     }
     let Some(id) = job.meeting_id.as_deref() else { return Ok(false) };
-    if job.kind == JobKind::TranslateReport {
+    if matches!(job.kind, JobKind::TranslateReport | JobKind::TranslateTranscript) {
         return crate::translate::writes_locally(inner, id);
     }
     let Some(m) = inner.db.get_meeting(id)? else { return Ok(false) };
@@ -550,7 +554,7 @@ fn defer_local_summary(inner: &Inner, job: &Job) {
     match inner.db.defer_job(job, &payload, &when, job.error.as_deref().unwrap_or_default()) {
         Ok(true) if first => {
             // The meeting page says the translation waits.
-            if job.kind == JobKind::TranslateReport {
+            if matches!(job.kind, JobKind::TranslateReport | JobKind::TranslateTranscript) {
                 inner.emit(CoreEvent::MeetingsChanged);
             }
             tracing::info!(job = job.id, "local summary deferred: a meeting is being listened to, or the local AI is busy");
@@ -597,6 +601,10 @@ async fn run(inner: &Inner, job: &Job) -> Result<()> {
         },
         JobKind::TranslateReport => match job.meeting_id.as_deref() {
             Some(id) => crate::translate::run(inner, job, id).await,
+            None => Err(anyhow::anyhow!("réunion introuvable")),
+        },
+        JobKind::TranslateTranscript => match job.meeting_id.as_deref() {
+            Some(id) => crate::translate_transcript::run(inner, job, id).await,
             None => Err(anyhow::anyhow!("réunion introuvable")),
         },
     }
@@ -746,7 +754,7 @@ fn after_withdrawal(inner: &Inner, job: &Job, origin: Option<&RunOrigin>) -> Res
         if m.confidential {
             // D-001: its summary is the local AI's whatever its project now says; it starts over
             // from what it may still read. Nothing else runs for a confidential meeting.
-            let local = matches!(job.kind, JobKind::Report | JobKind::TranslateReport);
+            let local = matches!(job.kind, JobKind::Report | JobKind::TranslateReport | JobKind::TranslateTranscript);
             return Ok(if local && inner.confidential_local_summary() { Restart } else { Drop });
         }
         let Some(origin) = origin else { return Ok(Drop) };
@@ -756,7 +764,7 @@ fn after_withdrawal(inner: &Inner, job: &Job, origin: Option<&RunOrigin>) -> Res
             JobKind::Report | JobKind::Correlate if m.project_id == origin.project => Restart,
             JobKind::Report if crate::report::origin(inner, &m)?.same_agent(origin) => Restart,
             // Asked for on the page, which shows the failure: asked again by the user.
-            JobKind::Report | JobKind::TranslateReport => Fail,
+            JobKind::Report | JobKind::TranslateReport | JobKind::TranslateTranscript => Fail,
             JobKind::Correlate => {
                 let now = crate::correlate::origin(inner, &m)?;
                 // Joining a first project takes nothing back from what the user asked for.
@@ -794,7 +802,8 @@ fn after_withdrawal(inner: &Inner, job: &Job, origin: Option<&RunOrigin>) -> Res
         | JobKind::Export
         | JobKind::RewriteMemo
         | JobKind::AssistMemo
-        | JobKind::TranslateReport => false,
+        | JobKind::TranslateReport
+        | JobKind::TranslateTranscript => false,
     };
     Ok(if readable { Restart } else { Drop })
 }
@@ -2523,7 +2532,14 @@ mod tests {
         assert_eq!(lane.interactive, [JobKind::Request, JobKind::RewriteMemo, JobKind::AssistMemo]);
         assert_eq!(
             lane.background,
-            [JobKind::Report, JobKind::Correlate, JobKind::CheckActions, JobKind::ProjectStatus, JobKind::TranslateReport]
+            [
+                JobKind::Report,
+                JobKind::Correlate,
+                JobKind::CheckActions,
+                JobKind::ProjectStatus,
+                JobKind::TranslateReport,
+                JobKind::TranslateTranscript
+            ]
         );
         assert!(Lane::ALL.into_iter().filter(|l| *l != Lane::Ai).all(|l| LaneQueue::new(l).interactive.is_empty()));
     }

@@ -182,7 +182,16 @@ static TABLE: &[(&str, &str)] = &[
         "the meeting is being listened to: correct actions and decisions once listening stops",
     ),
     ("pas encore de compte rendu à modifier", "there is no summary to edit yet"),
-    ("la transcription n'est pas traduite", "the transcript is not translated"),
+    ("ce format ne contient pas le compte rendu", "this format does not hold the summary"),
+    ("la réunion n'est pas terminée", "the meeting is not over"),
+    ("aucune phrase à traduire", "there is no sentence to translate"),
+    ("la transcription est déjà traduite dans cette langue", "the transcript is already translated into this language"),
+    ("une traduction de cette transcription est déjà en cours", "a translation of this transcript is already in progress"),
+    ("la traduction reçue ne correspond pas aux phrases envoyées", "the translation received does not match the sentences sent"),
+    (
+        "phrase trop longue pour l'IA locale : sa traduction serait coupée",
+        "sentence too long for the local AI: its translation would be cut off",
+    ),
     ("langue de traduction inconnue", "unknown translation language"),
     ("le compte rendu est déjà dans cette langue", "the summary is already in that language"),
     ("pas encore de compte rendu à traduire", "there is no summary to translate yet"),
@@ -191,8 +200,8 @@ static TABLE: &[(&str, &str)] = &[
         "confidential meeting: “Local summary for confidential meetings” is turned off, no translation",
     ),
     (
-        "réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour traduire son compte rendu",
-        "confidential meeting: install a local model in Settings → AI agent to translate its summary",
+        "réunion confidentielle : installez un modèle local dans Réglages → Agent IA pour la traduire",
+        "confidential meeting: install a local model in Settings → AI agent to translate it",
     ),
     ("une traduction de ce compte rendu est déjà en cours", "a translation of this summary is already in progress"),
     (

@@ -46,6 +46,14 @@ def translation(prompt):
     return body
 
 
+# The numbered sentences of a transcript, each with the same fake words and a mark.
+def transcript_translation(prompt):
+    body = re.search(r"<<<TRANSCRIPT_DATA[^>]*>>>\n(.*)\n<<<END_TRANSCRIPT_DATA[^>]*>>>", prompt, re.S).group(1)
+    for french, english in TRANSLATED:
+        body = body.replace(french, english)
+    return "\n".join(line + " (in English)" for line in body.split("\n"))
+
+
 def opt(name):
     if name in args:
         i = args.index(name)
@@ -113,6 +121,9 @@ def finish(text):
     out({"type": "result", "subtype": "success", "is_error": False, "result": text, "session_id": session})
     sys.exit(0)
 
+
+if "<<<TRANSCRIPT_DATA" in prompt:
+    finish(transcript_translation(prompt))
 
 if "<<<SUMMARY_DATA" in prompt:
     finish(translation(prompt))

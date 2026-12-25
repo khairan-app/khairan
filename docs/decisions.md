@@ -1180,3 +1180,45 @@ call (point 6). Read strictly, it forbids that button.
 ### Related
 
 D-023 (points 6 and 10), #1180 (phone app). Decided by the maintainer.
+
+---
+
+## D-026 — A meeting's transcript can be translated too, sentence by sentence, on request
+
+- **Date**: 2026-12-25
+- **Status**: accepted (#1028)
+- **Replaces**: D-024's consequence that the transcript and the subtitle files are a second step, and
+  its list of the kinds of job the local AI runs; the matching sentences of `AGENTS.md` (rule 3),
+  `SECURITY.md` and `docs/local-model.md`. D-024's decision on summaries does not change.
+
+### Context
+
+D-024 translated the summary and left the transcript and `.srt` / `.vtt` for a second step (#1028).
+A transcript is far longer than a summary: it leaves in many requests, counts in the user's
+subscription, and can keep the local AI busy for a long time.
+
+### Decision
+
+1. On request only, the sentences of a finished meeting are written in another language. The
+   transcript itself never changes, and search, chapters, extracts, prompts, `.khairan` files,
+   automatic exports, `khairan export` and `khairan mcp` keep reading it.
+2. Same languages, same agent and same confidentiality rules as the summary's translation (D-024,
+   points 2 to 4), decided when **each request** leaves.
+3. Only the text of the sentences is sent: never an aside, an echo, a name, a speaker or a time.
+4. Before anything leaves, the app says how many sentences and requests, and which agent gets them.
+5. A translation is kept sentence by sentence and goes with its sentence: deleted, corrected or made
+   an aside, by whoever writes it. What is written stays after a cancellation or a failure, and only
+   the missing sentences are sent again.
+6. With a translation shown, copying and the files (`.txt`, `.srt`, `.vtt`, PDF) take it, with the
+   times of the original.
+
+### Consequences
+
+- `JobKind::runs_on_the_local_ai` returns `true` for `Report`, `RewriteMemo`, `TranslateReport` and
+  `TranslateTranscript` only (tested).
+- Translations stay on the computer: device sync does not carry them.
+- The quality and the duration of the local AI's translations have not been measured.
+
+### Related
+
+#1028; follows D-024, amends D-007 and D-016. Decided by the maintainer.

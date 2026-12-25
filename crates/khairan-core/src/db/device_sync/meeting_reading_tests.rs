@@ -626,8 +626,17 @@ const NAMING: [&str; 3] = ["action_sources", "decision_sources", "extract_segmen
 const NAMING_HERE: [&str; 1] = ["extract_suggestion_segments"];
 
 /// Those that stay whole.
-const NOT_TOLD: [&str; 8] =
-    ["drafts", "extract_suggestions", "jobs", "meeting_audio", "meeting_merges", "report_translations", "report_versions", "requests"];
+const NOT_TOLD: [&str; 9] = [
+    "drafts",
+    "extract_suggestions",
+    "jobs",
+    "meeting_audio",
+    "meeting_merges",
+    "report_translations",
+    "report_versions",
+    "requests",
+    "segment_translations",
+];
 
 #[test]
 fn everything_there_is_of_a_meeting_marks_it_or_is_known_to_stay() {
