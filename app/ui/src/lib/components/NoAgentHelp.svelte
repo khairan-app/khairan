@@ -1,10 +1,12 @@
 <script lang="ts">
   // First launch, « Agent IA » step, when no agent is installed (#1309): what an agent is and
-  // three ways forward. Nothing is downloaded or chosen without a click.
+  // three ways forward. Nothing is downloaded or chosen without a click. Also at the top of
+  // Settings › « Agent IA » (#1424), where there is nothing to continue: two ways.
+  import { untrack } from 'svelte';
   import { openExternal } from '../api';
   import { resolveTierAgent } from '../agents';
   import { i18n, t } from '../i18n.svelte';
-  import { downloadLabel, gb, isDownloading, useLocalModels, verdictText } from '../localModels.svelte';
+  import { downloadLabel, gb, isDownloading, useLocalModels, verdictText, type LocalModels } from '../localModels.svelte';
   import type { LocalModelStatus, Settings } from '../types';
   import Icon from './Icon.svelte';
 
@@ -15,6 +17,8 @@
     onuselocal,
     onundolocal,
     oncontinue,
+    heading = 'h2',
+    models,
   }: {
     settings: Settings;
     detecting: boolean;
@@ -24,7 +28,11 @@
     onuselocal: (model: string) => Promise<void>;
     /** The download that came with that choice is cancelled. */
     onundolocal: () => Promise<void>;
-    oncontinue: () => void;
+    oncontinue?: () => void;
+    /** The level of the ways' titles, after the page's own. */
+    heading?: 'h2' | 'h3';
+    /** The models of the page, when it shows them elsewhere too. */
+    models?: LocalModels;
   } = $props();
 
   const guide = $derived(
@@ -39,7 +47,7 @@
     stillNone = await ondetect();
   }
 
-  const local = useLocalModels();
+  const local = untrack(() => models) ?? useLocalModels();
   const RANK: Record<string, number> = { best: 0, balanced: 1, fast: 2 };
   /**
    * The model being downloaded, else one already there, else the one of the settings (the
@@ -78,7 +86,7 @@
 <p class="plain">{t('Un agent est un programme installé sur l’ordinateur (Claude Code, Codex…) et connecté à votre propre abonnement. Utiliser Claude ou ChatGPT dans le navigateur ne suffit pas.')}</p>
 
 <section class="way">
-  <h2>{t('Installer un agent')}</h2>
+  <svelte:element this={heading} class="title">{t('Installer un agent')}</svelte:element>
   <p class="small">{t('Le guide vous accompagne pas à pas. Revenez ensuite ici.')}</p>
   <div class="row acts">
     <a class="btn" href={guide} onclick={(e) => (e.preventDefault(), void openExternal(guide))}><Icon name="link" size={14} />{t('Ouvrir le guide')}</a>
@@ -88,7 +96,7 @@
 </section>
 
 <section class="way">
-  <h2>{t('Utiliser l’IA locale')}</h2>
+  <svelte:element this={heading} class="title">{t('Utiliser l’IA locale')}</svelte:element>
   <p class="small">{t('Elle rédige les comptes rendus sur cet ordinateur, sans abonnement. Elle ne répond à aucune question et ne compare pas les comptes rendus avec votre code ou vos outils.')}</p>
   {#if !local.status}
     <p class="faint small">{t('Vérification…')}</p>
@@ -132,17 +140,19 @@
   {/if}
 </section>
 
-<section class="way">
-  <h2>{t('Continuer sans IA')}</h2>
-  <p class="small">{t('Les notes et la transcription fonctionnent. Vous pourrez configurer les comptes rendus plus tard dans Réglages → Agent IA.')}</p>
-  <div class="row acts"><button class="btn" onclick={oncontinue}>{t('Continuer sans IA')}</button></div>
-</section>
+{#if oncontinue}
+  <section class="way">
+    <svelte:element this={heading} class="title">{t('Continuer sans IA')}</svelte:element>
+    <p class="small">{t('Les notes et la transcription fonctionnent. Vous pourrez configurer les comptes rendus plus tard dans Réglages → Agent IA.')}</p>
+    <div class="row acts"><button class="btn" onclick={oncontinue}>{t('Continuer sans IA')}</button></div>
+  </section>
+{/if}
 
 <style>
   .lead { color: var(--text); font-size: 14.5px; font-weight: 600; line-height: 1.6; }
   .plain { color: var(--text-2); line-height: 1.6; }
   .way { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-sm); }
-  .way h2 { margin: 0; font-size: 14.5px; }
+  .way .title { margin: 0; font-size: 14.5px; }
   .way p { margin: 0; line-height: 1.5; }
   .acts { gap: 8px; flex-wrap: wrap; align-items: center; }
   a.btn { text-decoration: none; }

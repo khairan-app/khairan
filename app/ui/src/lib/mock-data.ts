@@ -614,8 +614,8 @@ export function seedAgents(): AgentInfo[] {
     { id: 'codex', name: 'Codex', support: 'supported', installed: true, version: '0.98.0', error: null, capabilities: caps(true), efforts: [...EFFORTS_MAX], lists_models: false },
     { id: 'antigravity', name: 'Antigravity', support: 'experimental', installed: true, version: '1.2.0', error: null, capabilities: { ...caps(true), read_only_files: false, may_write_files: true }, efforts: [...EFFORTS_MAX], lists_models: true },
     { id: 'grok', name: 'Grok Build', support: 'experimental', installed: true, version: '0.4.2', error: null, capabilities: caps(true), efforts: ['low', 'medium', 'high', 'xhigh'], lists_models: true },
-    { id: 'gemini', name: 'Gemini CLI', support: 'experimental', installed: false, version: null, error: 'Introuvable dans le PATH', capabilities: { ...caps(false), resume_session: false }, efforts: [], lists_models: false },
-    { id: 'opencode', name: 'OpenCode', support: 'experimental', installed: false, version: null, error: 'Introuvable dans le PATH', capabilities: caps(false), efforts: [], lists_models: false },
+    { id: 'gemini', name: 'Gemini CLI', support: 'experimental', installed: false, version: null, error: null, capabilities: { ...caps(false), resume_session: false }, efforts: [], lists_models: false },
+    { id: 'opencode', name: 'OpenCode', support: 'experimental', installed: false, version: null, error: null, capabilities: caps(false), efforts: [], lists_models: false },
     { id: 'custom', name: 'Commande personnalisée', support: 'generic', installed: false, version: null, error: 'Aucune commande configurée', capabilities: none, efforts: [], lists_models: false },
     { id: 'local', name: 'IA locale (comptes rendus)', support: 'supported',installed: false, version: null, error: 'modèle local non téléchargé : Réglages → Agent IA → Modèle local', capabilities: { ...none, read_only_files: true, reads_any_file: false }, efforts: [], lists_models: false },
   ];

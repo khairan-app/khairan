@@ -13,7 +13,7 @@
   import AgentLogo from '../lib/components/AgentLogo.svelte';
   import DiskReadWarning from '../lib/components/DiskReadWarning.svelte';
   import NoAgentHelp from '../lib/components/NoAgentHelp.svelte';
-  import { resolveTierAgent, sortAgents, TIER_ROWS } from '../lib/agents';
+  import { agentProblem, resolveTierAgent, sortAgents, TIER_ROWS } from '../lib/agents';
   import { isDownloading } from '../lib/localModels.svelte';
   import { connectorStatus } from '../lib/connectors';
   import { upsertById } from '../lib/group';
@@ -378,7 +378,7 @@
                 <label class="choice" class:sel={settings.agent.provider === a.id} class:off={!a.installed || !!a.error}>
                   <input type="radio" name="ob-agent" value={a.id} bind:group={settings.agent.provider} disabled={!a.installed || !!a.error} />
                   <AgentLogo id={a.id} name={a.name} size={20} />
-                  <span class="grow"><strong>{a.name}</strong> <span class="faint small">{a.error ?? (a.installed ? (a.version ?? t('installé')) : t('non installé'))}</span></span>
+                  <span class="grow"><strong>{a.name}</strong> <span class="faint small">{agentProblem(a) ?? (a.installed ? (a.version ?? t('installé')) : t('non installé'))}</span></span>
                   <span class="badge {a.support === 'supported' ? 'ok' : a.support === 'experimental' ? 'warn' : ''}">{a.support === 'supported' ? t('Supporté') : a.support === 'experimental' ? t('Expérimental') : t('Générique')}</span>
                 </label>
               {/each}

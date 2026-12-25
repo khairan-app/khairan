@@ -56,6 +56,28 @@ test('first launch without an agent: the end says what summaries still need', as
   await expect(page).toHaveURL(/#\/settings\?section=agent/);
 });
 
+// An agent that is missing while others are installed says so once: not the core's « not found in
+// PATH » too, which the fake backend sends in the language of the settings (#1424).
+for (const [locale, next, absent] of [
+  ['fr-FR', /^(Suivant|Terminer)$/, 'non installé'],
+  ['en-US', /^(Next|Finish)$/, 'not installed'],
+] as const) {
+  test(`first launch (${locale}): an agent that is missing says it once`, async ({ page }) => {
+    await page.goto('/#/settings?section=profile');
+    if (locale === 'en-US') {
+      await page.getByLabel('Langue').selectOption('en');
+      await expect(page.locator('[data-save-status]')).toHaveText('Saved');
+    }
+    await page.waitForFunction(() => '__stenoMock' in window);
+    await page.evaluate(() => (window as unknown as { __stenoMock: { installAgent: (id: string, installed: boolean) => void } }).__stenoMock.installAgent('claude-code', false));
+    await page.goto('/#/onboarding');
+    await page.getByRole('button', { name: next }).click();
+    const row = page.locator('main.pane label.choice').filter({ hasText: 'Claude Code' });
+    await expect(row.getByText(absent, { exact: true })).toBeVisible();
+    await expect(page.locator('main.pane').getByText(/dans le PATH|in PATH/)).toHaveCount(0);
+  });
+}
+
 for (const scheme of ['light', 'dark'] as const) {
   test.describe(`accessibility (${scheme} theme)`, () => {
     test.use({ colorScheme: scheme });

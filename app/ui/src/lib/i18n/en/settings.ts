@@ -32,6 +32,8 @@ const en: Record<string, string> = {
   'Test en cours…': 'Testing…',
   'Tester l’agent': 'Test agent',
   'Détecter à nouveau': 'Detect again',
+  '{agent} n’est pas installé sur cet ordinateur. Choisissez un agent installé, ou installez-le puis cliquez sur « Détecter à nouveau ».':
+    '{agent} is not installed on this computer. Choose an installed agent, or install it and then click “Detect again”.',
   'Commande': 'Command',
   'Modèle de commande :': 'Command template:',
   '= fichier contenant la demande (sinon envoyée sur l\'entrée standard),': '= file containing the request (otherwise sent on standard input),',

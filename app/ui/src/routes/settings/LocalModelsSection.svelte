@@ -5,10 +5,12 @@
   import type { LocalModelEntry, Settings } from '../../lib/types';
   import Icon from '../../lib/components/Icon.svelte';
   import { locale, t, tk } from '../../lib/i18n.svelte';
-  import { downloadLabel, gb, isDownloading, useLocalModels, verdictText } from '../../lib/localModels.svelte';
+  import { downloadLabel, gb, isDownloading, useLocalModels, verdictText, type LocalModels } from '../../lib/localModels.svelte';
+  import { untrack } from 'svelte';
 
-  let { settings = $bindable() }: { settings: Settings } = $props();
-  const local = useLocalModels();
+  // `models`: the ones of the page, when something else on it offers a model too (#1424).
+  let { settings = $bindable(), models }: { settings: Settings; models?: LocalModels } = $props();
+  const local = untrack(() => models) ?? useLocalModels();
   const status = $derived(local.status);
   const busy = $derived(local.busy);
 

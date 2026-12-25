@@ -26,6 +26,8 @@ export function verdictText(e: LocalModelEntry, status: LocalModelStatus): strin
   return t('Environ {n} min par réunion de 45 min.', { n: e.minutes_per_meeting ?? '?' });
 }
 
+export type LocalModels = ReturnType<typeof useLocalModels>;
+
 /** To call while a component starts: the listeners live as long as it does. */
 export function useLocalModels() {
   let status = $state<LocalModelStatus | null>(null);
