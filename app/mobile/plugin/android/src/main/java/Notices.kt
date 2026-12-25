@@ -10,6 +10,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.tauri.annotation.InvokeArg
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 @InvokeArg
@@ -63,10 +64,13 @@ internal object Notices {
             .setTimeoutAfter(leaves)
             .setContentIntent(touched)
         if (at != null) notification.setWhen(at).setShowWhen(true)
-        system.notify(meeting, 2, notification.build())
+        system.notify(named(meeting), 2, notification.build())
     }
 
-    fun takeBack(context: Context, meeting: String) = context.getSystemService(NotificationManager::class.java).cancel(meeting, 2)
+    fun takeBack(context: Context, meeting: String) = context.getSystemService(NotificationManager::class.java).cancel(named(meeting), 2)
+
+    /** The apps that may read notifications also read this name, and the meeting's own is made from its title. */
+    private fun named(meeting: String) = UUID.nameUUIDFromBytes(meeting.toByteArray()).toString()
 
     /** The reminders to come: these, and no other. */
     fun remind(context: Context, all: List<ReminderArgs>) {
