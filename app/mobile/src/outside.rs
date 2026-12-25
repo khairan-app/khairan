@@ -9,7 +9,9 @@ use khairan_core::model::Meeting;
 use khairan_core::outside::meeting_title as title;
 use khairan_phone::{Opened, Outside, Stage};
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use tokio::sync::mpsc::UnboundedReceiver;
 
 /// The bars of the sound, four a second in what the core says: one kept a second.
 const BARS: usize = 44;
@@ -39,6 +41,50 @@ pub(crate) enum Order {
 pub(crate) trait Knows {
     fn meeting(&self, id: &str) -> Option<Meeting>;
     fn recorded_here(&self, id: &str) -> Option<RecordedHere>;
+}
+
+/// What carries the orders out.
+#[async_trait::async_trait]
+pub(crate) trait Carries: Send + Sync + 'static {
+    async fn carry(&self, order: &Order);
+    /// Tells the other devices what is new, before what keeps the app running goes. Takes seconds.
+    async fn last_words(&self);
+}
+
+/// Carries the orders out, one after the other and at once: on Android, a recording whose [`Order::Show`] waits has no service,
+/// and a locked phone then silences its microphone. Only [`Order::Hide`] waits, for the last words, and something shown
+/// meanwhile stays.
+pub(crate) async fn carry_out(carries: Arc<impl Carries>, mut orders: UnboundedReceiver<Order>) {
+    // The last words being told, before something is hidden.
+    let mut telling: Option<tokio::task::JoinHandle<()>> = None;
+    loop {
+        let order = match &mut telling {
+            None => orders.recv().await,
+            Some(told) => tokio::select! {
+                biased;
+                order = orders.recv() => order,
+                _ = told => {
+                    telling = None;
+                    carries.carry(&Order::Hide).await;
+                    continue;
+                }
+            },
+        };
+        match order {
+            None => return,
+            Some(Order::Hide) => {
+                let carries = carries.clone();
+                telling = Some(tokio::spawn(async move { carries.last_words().await }));
+            }
+            Some(order) => {
+                if matches!(order, Order::Show(_)) {
+                    // They are told to their end all the same.
+                    telling = None;
+                }
+                carries.carry(&order).await;
+            }
+        }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -243,13 +289,13 @@ pub(crate) fn opened_by(url: &tauri::Url) -> Option<Opened> {
 
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{Follower, Knows, Opened, Order};
+    use super::{Carries, Follower, Knows, Opened, Order, carry_out};
     use khairan_core::context::RecordedHere;
     use khairan_core::core::Core;
     use khairan_core::events::CoreEvent;
     use khairan_core::model::Meeting;
     use khairan_phone::PhoneExt;
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::time::Instant;
     use tauri::{AppHandle, Emitter, Manager};
     use tokio::sync::broadcast::error::RecvError;
@@ -298,7 +344,31 @@ pub(crate) mod phone {
         }
     }
 
+    struct ThisPhone(AppHandle, Core);
+
+    #[async_trait::async_trait]
+    impl Carries for ThisPhone {
+        async fn carry(&self, order: &Order) {
+            let phone = self.0.phone();
+            let done = match order {
+                Order::Show(outside) => phone.show_outside(outside).await,
+                Order::Hide => phone.hide_outside().await,
+                Order::Tell { title, body, meeting } => phone.notify(title, body, meeting).await,
+                Order::TakeBack { meeting } => phone.take_back(meeting).await,
+            };
+            if let Err(e) = done {
+                tracing::warn!("the phone does not show how the recording stands: {e}");
+            }
+        }
+
+        async fn last_words(&self) {
+            crate::life::tells_from_the_pocket(&self.0, &self.1).await;
+        }
+    }
+
     pub(crate) fn follow(app: &AppHandle, core: &Core) {
+        let (tell, orders) = tokio::sync::mpsc::unbounded_channel();
+        tauri::async_runtime::spawn(carry_out(Arc::new(ThisPhone(app.clone(), core.clone())), orders));
         let (app, core, mut events) = (app.clone(), core.clone(), core.subscribe());
         tauri::async_runtime::spawn(async move {
             let asked = core.clone();
@@ -322,20 +392,7 @@ pub(crate) mod phone {
                     Err(RecvError::Closed) => break,
                 };
                 for order in orders {
-                    let phone = app.phone();
-                    let done = match &order {
-                        Order::Show(outside) => phone.show_outside(outside).await,
-                        Order::Hide => {
-                            // Before what keeps the app running goes.
-                            crate::life::tells_from_the_pocket(&app, &core).await;
-                            phone.hide_outside().await
-                        }
-                        Order::Tell { title, body, meeting } => phone.notify(title, body, meeting).await,
-                        Order::TakeBack { meeting } => phone.take_back(meeting).await,
-                    };
-                    if let Err(e) = done {
-                        tracing::warn!("the phone does not show how the recording stands: {e}");
-                    }
+                    let _ = tell.send(order);
                 }
             }
         });
@@ -407,6 +464,46 @@ mod tests {
             [Order::Show(o)] => o,
             _ => panic!("{orders:?}"),
         }
+    }
+
+    #[derive(Default)]
+    struct Carried(std::sync::Mutex<Vec<String>>);
+
+    #[async_trait::async_trait]
+    impl Carries for Carried {
+        async fn carry(&self, order: &Order) {
+            self.0.lock().unwrap().push(match order {
+                Order::Show(o) => o.title.clone(),
+                other => format!("{other:?}"),
+            });
+        }
+
+        async fn last_words(&self) {
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            self.0.lock().unwrap().push("told".into());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_recording_started_while_the_last_words_go_out_is_shown_at_once_and_stays() {
+        let carried = Arc::new(Carried::default());
+        let (tell, orders) = tokio::sync::mpsc::unbounded_channel();
+        let ends = tokio::spawn(carry_out(carried.clone(), orders));
+        let show = |title: &str| tell.send(Order::Show(words(Stage::Recording, title.into(), String::new(), "fr"))).unwrap();
+        let did = || std::mem::take(&mut *carried.0.lock().unwrap());
+        show("the first");
+        tell.send(Order::Hide).unwrap();
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        show("the second");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert_eq!(did(), ["the first", "the second"], "it does not wait");
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(did(), ["told"], "and stays");
+        tell.send(Order::Hide).unwrap();
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        assert_eq!(did(), ["told", "Hide"], "hidden once all is told");
+        drop(tell);
+        ends.await.unwrap();
     }
 
     #[test]
