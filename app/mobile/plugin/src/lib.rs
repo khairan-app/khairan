@@ -463,8 +463,9 @@ impl<R: Runtime> Phone<R> {
         self.ask::<Answer>("watch", serde_json::json!({})).await.map(|a| a.watch)
     }
 
-    pub async fn remind(&self, all: &[Reminder]) -> Result<(), Unavailable> {
-        self.tell("remind", serde_json::json!({ "all": all })).await
+    /// `record`: the word of the button that opens « Avant », shown by an iPhone and by its watch.
+    pub async fn remind(&self, all: &[Reminder], record: &str) -> Result<(), Unavailable> {
+        self.tell("remind", serde_json::json!({ "all": all, "record": record })).await
     }
 
     /// Tells `then` what a notification or a widget that was touched opens, also the one that opened the app.

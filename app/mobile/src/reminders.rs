@@ -108,7 +108,7 @@ pub(crate) mod phone {
                 } else {
                     vec![]
                 };
-                if let Err(e) = app.phone().remind(&all).await {
+                if let Err(e) = app.phone().remind(&all, &khairan_core::i18n::tr(core.settings().lang(), "Enregistrer", "Record")).await {
                     tracing::warn!("no reminder: {e}");
                 }
                 again.notified().await;

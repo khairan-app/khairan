@@ -63,24 +63,28 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
   }
 
   /// The reminders to come: these, and no other.
-  func remind(_ all: [ReminderArgs]) async throws {
+  func remind(_ all: [ReminderArgs], record: String) async throws {
+    // It opens « Avant », on the phone or on the watch that shows the reminder, and starts nothing.
+    let button = UNNotificationAction(identifier: "record", title: record, options: .foreground, icon: UNNotificationActionIcon(systemImageName: "mic"))
+    center.setNotificationCategories([UNNotificationCategory(identifier: "reminder", actions: [button], intentIdentifiers: [])])
     let kept = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("before ") }
     center.removePendingNotificationRequests(withIdentifiers: kept)
     for one in all {
       let wait = one.at / 1000 - Double(Self.before * 60) - Date().timeIntervalSince1970
       guard wait > 0 else { continue }
-      let text = content(one.title.replacingOccurrences(of: "{n}", with: String(Self.before)), one.body, one.id, true)
+      let text = content(one.title.replacingOccurrences(of: "{n}", with: String(Self.before)), one.body, one.id, true, at: Int(one.at / 1000))
       let trigger = UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false)
       try await center.add(UNNotificationRequest(identifier: "before \(one.id)", content: text, trigger: trigger))
     }
   }
 
-  private func content(_ title: String, _ body: String, _ meeting: String, _ reminder: Bool) -> UNNotificationContent {
+  private func content(_ title: String, _ body: String, _ meeting: String, _ reminder: Bool, at: Int = 0) -> UNNotificationContent {
     let made = UNMutableNotificationContent()
     made.title = title
     made.body = body
     // No sound: a meeting may be going on. The phone and the wrist vibrate by their own settings.
-    made.userInfo = ["meeting": meeting, "reminder": reminder]
+    made.userInfo = ["meeting": meeting, "reminder": reminder, "at": at]
+    if at > 0 { made.categoryIdentifier = "reminder" }
     return made
   }
 

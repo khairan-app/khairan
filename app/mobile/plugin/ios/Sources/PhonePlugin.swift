@@ -81,6 +81,7 @@ struct AskArgs: Decodable {
 
 struct RemindersArgs: Decodable {
   let all: [ReminderArgs]
+  let record: String
 }
 
 struct StateAnswer: Encodable {
@@ -264,10 +265,10 @@ class PhonePlugin: Plugin {
   }
 
   @objc public func remind(_ invoke: Invoke) throws {
-    let all = try invoke.parseArgs(RemindersArgs.self).all
+    let args = try invoke.parseArgs(RemindersArgs.self)
     Task {
       do {
-        try await notices.remind(all)
+        try await notices.remind(args.all, record: args.record)
         invoke.resolve()
       } catch { invoke.reject(error.localizedDescription) }
     }
