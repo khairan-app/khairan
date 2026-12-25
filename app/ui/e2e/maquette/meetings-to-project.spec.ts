@@ -71,7 +71,7 @@ test('a confidential project is confirmed from the selection bar, with the count
 });
 
 test('the project page adds several meetings, found by their title, from the keyboard (#1293)', async ({ page }) => {
-  await page.goto('/#/projects/1');
+  await page.goto('/#/projects/1?tab=meetings');
   const panel = page.getByRole('tabpanel');
   await panel.getByRole('button', { name: 'Rattacher des réunions…' }).focus();
   await page.keyboard.press('Enter');

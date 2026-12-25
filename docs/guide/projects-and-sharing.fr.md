@@ -14,6 +14,12 @@ projet.
 Les réunions récurrentes déjà dans l'historique sont suggérées comme projets, à relire avant tout
 rattachement.
 
+Un projet s'ouvre sur une **Vue d'ensemble** : son état, les actions en attente (en retard d'abord),
+la prochaine réunion et les dernières décisions, avec la question à l'IA. Quatre autres onglets
+contiennent le reste : **Réunions** (chaque réunion qui a un compte rendu le déplie sur place, et un
+interrupteur les déplie tous), **Notes et extraits**, **Actions et décisions**, et **Contexte et
+réglages**.
+
 ### Comptes rendus, langue et réglages
 
 Un projet peut fixer la langue de ses réunions (un client anglophone, par exemple) : transcription,
@@ -66,9 +72,10 @@ Tant qu'un projet n'a aucune réunion, sa page propose la suite : démarrer l'é
 réunions, écrire une note, ou préparer son contexte de base avec quelques questions facultatives
 (objectif, interlocuteurs, échéances, vocabulaire, points d'attention).
 
-Avant une réunion, la page du projet et la préparation d'une réunion prévue affichent un brief :
-actions ouvertes (en retard d'abord, avec la vérification de l'agent), décisions de la dernière
-réunion et questions restées ouvertes. Quand l'écoute démarre dans une réunion d'un projet, une
+Avant une réunion, la préparation d'une réunion prévue affiche un brief : actions ouvertes (en
+retard d'abord, avec la vérification de l'agent), décisions de la dernière réunion et questions
+restées ouvertes. La vue d'ensemble du projet montre les mêmes éléments, avec la prochaine réunion
+prévue. Quand l'écoute démarre dans une réunion d'un projet, une
 notification rappelle ses actions en retard. La page du projet permet aussi de poser une question à
 l'IA sur ses seules réunions (« qu'a-t-on décidé pour l'export ? »).
 

@@ -113,7 +113,7 @@ describe('Search page', () => {
 describe('Project deletion dialog', () => {
   const project = { id: 7, name: 'Synthetic Nova', context: '', template: null, archived: false, created_at: '2026-11-01T09:00:00Z', updated_at: null, files: [], doc_chars: 0, doc_limit: 100_000, status: null, status_job: null, check_job: null } as unknown as ProjectDetail;
   async function deleteFromMenu(item: string) {
-    router.route = { path: '/projects/7', parts: ['projects', '7'], query: {} };
+    router.route = { path: '/projects/7', parts: ['projects', '7'], query: { tab: 'notes' } };
     components.push(mount(ProjectPage, { target, props: { id: 7 } }));
     await settle();
     target.querySelector<HTMLButtonElement>('button[title="Actions du projet"]')!.click();
@@ -140,7 +140,7 @@ describe('Project deletion dialog', () => {
     await deleteFromMenu('Supprimer le projet');
     const asked = mocks.confirm.mock.calls[0][0] as { message: string };
     expect(asked.message).toContain('Ses 130 notes restent dans Khairan, sans projet.');
-    expect(target.querySelector('#ptab-notes .cnt')?.textContent).toBe('130');
+    expect(target.querySelector('#psec-notes .cnt')?.textContent).toBe('130');
   });
 
   it('says nothing of notes when the project has none', async () => {

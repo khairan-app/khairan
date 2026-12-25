@@ -107,7 +107,7 @@ Enregistrer comme extrait ».
 Un moment marqué du bloc-notes en devient un aussi (son bouton dans la section Notes : les phrases
 dites 30 s avant et après, son libellé pour titre). Les apartés ne peuvent jamais être choisis.
 
-Les extraits sont listés dans la section « Extraits » de la réunion et dans l’onglet « Extraits » du
+Les extraits sont listés dans la section « Extraits » de la réunion et dans l’onglet « Notes et extraits » du
 projet, et la Recherche les trouve par leur titre.
 
 Chacun se copie ou s'enregistre en texte avec sa ligne de contexte (« Comité hebdomadaire, 12 mars

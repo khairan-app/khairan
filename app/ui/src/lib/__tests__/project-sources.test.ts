@@ -65,16 +65,13 @@ afterEach(() => {
 describe('ProjectDetail: sources', () => {
   it('links the project page decisions and actions to their sources', async () => {
     await open('actions');
-    expect(links().map((a) => a.getAttribute('aria-label'))).toEqual(['Voir dans la transcription : Relancer le fournisseur']);
+    // Actions then decisions, on one tab (#1295).
+    expect(links().map((a) => a.getAttribute('aria-label'))).toEqual([
+      'Voir dans la transcription : Relancer le fournisseur',
+      'Voir dans la transcription : Garder Postgres pour la facturation',
+    ]);
     expect(links()[0].closest('label')).toBeNull();
-    expect(target.querySelector('button.play')).toBeNull();
-    unmount(app!);
-    app = null;
-    target.replaceChildren();
-
-    await open('decisions');
-    expect(links().map((a) => a.getAttribute('aria-label'))).toEqual(['Voir dans la transcription : Garder Postgres pour la facturation']);
-    expect(target.querySelectorAll('.src')).toHaveLength(1);
+    expect(target.querySelectorAll('.src')).toHaveLength(2);
     expect(target.querySelector('button.play')).toBeNull();
   });
 });

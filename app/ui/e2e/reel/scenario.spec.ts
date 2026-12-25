@@ -122,7 +122,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   await expect(checks).toHaveCount(1);
   await expect(checks).toContainText('Rien trouvé');
   // État du projet : rédigé à la demande ; la proposition de contexte attend notre accord.
-  await pd.getByRole('tab', { name: 'État' }).click();
+  await pd.getByRole('tab', { name: 'Vue d’ensemble' }).click();
   await pd.getByRole('button', { name: 'Rédiger l’état du projet' }).click();
   await expect(pd.getByRole('article', { name: 'État du projet' })).toContainText('verrou de créneau', { timeout: 60_000 });
   const proposal = pd.getByRole('region', { name: 'Mise à jour du contexte de base proposée' });

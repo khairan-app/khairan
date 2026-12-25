@@ -1719,8 +1719,9 @@ test.describe('projets', () => {
     await expect(page).toHaveURL(/#\/projects\/1/);
     const detail = page.getByRole('region', { name: 'Détail du projet' });
     await expect(detail.getByRole('heading', { name: 'CYGNE', exact: true })).toBeVisible();
+    await detail.getByRole('tab', { name: /^Réunions/ }).click();
     await expect(detail.getByRole('link', { name: /Daily CYGNE/ })).toBeVisible();
-    await detail.getByRole('tab', { name: /Comptes rendus/ }).click();
+    await detail.getByRole('checkbox', { name: /Afficher les comptes rendus/ }).check();
     await expect(detail.locator('article').first()).toBeVisible();
     await detail.getByRole('tab', { name: /Actions/ }).click();
     await expect(detail.getByLabel('Fait : Ajouter la reprise sur erreur dans ms-booking')).toBeVisible();
@@ -1731,7 +1732,7 @@ test.describe('projets', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
     await expect(page).toHaveURL(/#\/projects\/3$/);
     await expect(detail.getByRole('heading', { name: 'Atlas', exact: true })).toBeVisible();
-    await detail.getByRole('tab', { name: 'Contexte' }).click();
+    await detail.getByRole('tab', { name: 'Contexte et réglages' }).click();
     await detail.getByLabel('Contexte de base').fill('Migration Atlas : bascule prévue le 12 mars.');
     await detail.getByLabel('Format du compte rendu').selectOption('client');
     await expect(detail.getByText('Format : Point client')).toBeVisible();
@@ -1902,12 +1903,12 @@ test.describe('modèles de projet', () => {
     const proposal = detail.getByRole('region', { name: 'Mise à jour du contexte de base proposée' });
     await expect(proposal).toContainText('Mise en production prévue mardi.');
     // Rien ne change sans nous : le contexte de base reste tel quel tant qu'on n'accepte pas.
-    await detail.getByRole('tab', { name: 'Contexte' }).click();
+    await detail.getByRole('tab', { name: 'Contexte et réglages' }).click();
     await expect(detail.getByLabel('Contexte de base', { exact: true })).not.toHaveValue(/mardi/);
     await proposal.getByRole('button', { name: 'Remplacer le contexte' }).click();
     await expect(proposal).toHaveCount(0);
     await expect(detail.getByLabel('Contexte de base', { exact: true })).toHaveValue(/Mise en production prévue mardi\./);
-    await detail.getByRole('tab', { name: 'État' }).click();
+    await detail.getByRole('tab', { name: 'Vue d’ensemble' }).click();
     await expect(detail.getByRole('button', { name: 'Mettre à jour' })).toBeVisible();
   });
 
@@ -1929,12 +1930,17 @@ test.describe('modèles de projet', () => {
     await open(page, '/projects/1?tab=status');
     const brief = page.getByRole('region', { name: 'Brief avant la réunion' });
     await expect(brief.getByRole('link', { name: 'Daily CYGNE' })).toBeVisible();
+    // The overview lists the actions and decisions once, outside the brief (#1295).
+    await expect(brief.getByRole('listitem').filter({ hasText: 'pagination par 500' })).toHaveCount(0);
+    const actions = page.getByRole('region', { name: 'Actions en attente' });
     // Échéances de démonstration à venir : rien en retard.
-    await expect(brief.getByRole('heading', { name: /Actions ouvertes/ })).not.toContainText('en retard');
-    await expect(brief.getByRole('listitem').filter({ hasText: 'Ajouter la reprise sur erreur dans ms-booking' })).toContainText('Moi');
-    await expect(brief.getByRole('listitem').filter({ hasText: 'Vérifier le quota' })).toBeVisible();
-    await expect(brief).toContainText('pagination par 500');
-    await expect(brief).not.toContainText('pagination par 1 000');
+    await expect(actions).not.toContainText('en retard');
+    await expect(actions.getByRole('listitem').filter({ hasText: 'Ajouter la reprise sur erreur dans ms-booking' })).toContainText('Moi');
+    await expect(actions.getByRole('listitem').filter({ hasText: 'Vérifier le quota' })).toBeVisible();
+    await expect(page.getByText('Ajouter la reprise sur erreur dans ms-booking')).toHaveCount(1);
+    const decisions = page.getByRole('region', { name: 'Dernières décisions' });
+    await expect(decisions).toContainText('pagination par 500');
+    await expect(decisions).not.toContainText('pagination par 1 000');
     await expect(brief).toContainText('Le délai d’attente de 2 s'.replace('’', "'"));
   });
 
@@ -2026,6 +2032,7 @@ test.describe('modèles de projet', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Fusionner', exact: true }).click();
     await expect(page).toHaveURL(/#\/projects\/1/);
     await expect(detail.getByRole('heading', { name: 'CYGNE', exact: true })).toBeVisible();
+    await page.getByRole('region', { name: 'Détail du projet' }).getByRole('tab', { name: /^Réunions/ }).click();
     await expect(detail.getByRole('link', { name: /Revue d'architecture — export Brindille/ })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Liste des projets' }).getByRole('link', { name: /Brindille/ })).toHaveCount(0);
   });
