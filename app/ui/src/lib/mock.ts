@@ -14,7 +14,7 @@ import type {
   NotePoint,
   PointState,
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, DeviceSyncHeldItem, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -3105,6 +3105,19 @@ export function createMockBackend(): Backend {
     device_sync_now: () => {
       deviceSync().now();
       return null;
+    },
+    // As many of each as the state counts, among those there are.
+    device_sync_held_items: (): DeviceSyncHeldItem[] => {
+      const held = deviceSync().status().held ?? { notes: 0, meetings: 0, projects: 0, folders: 0 };
+      const last = (a: DeviceSyncHeldItem, b: DeviceSyncHeldItem) => Date.parse(b.at!) - Date.parse(a.at!);
+      return [
+        ...[
+          ...memos.map((m) => ({ kind: 'note' as const, id: String(m.id), title: m.title || (m.confidential ? '' : summaryOf(m).first_line), at: m.updated_at, confidential: !!m.confidential })).sort(last).slice(0, held.notes),
+          ...meetings.map((s) => s.meeting).filter((m) => m.status === 'done').map((m) => ({ kind: 'meeting' as const, id: m.id, title: m.title ?? '', at: m.started_at, confidential: !!m.confidential })).sort(last).slice(0, held.meetings),
+        ].sort(last),
+        ...memoFolders.slice(0, held.folders).map((f) => ({ kind: 'folder' as const, id: String(f.id), title: f.name, at: null, confidential: false })),
+        ...projects.slice(0, held.projects).map((p) => ({ kind: 'project' as const, id: String(p.id), title: p.name, at: null, confidential: !!p.confidential })),
+      ];
     },
     device_sync_answer_deletions: (a) => deviceSync().answerDeletions(a.delete),
     device_sync_leave: () => deviceSync().leave(),

@@ -1,5 +1,7 @@
 //! What is deleted for good on one device, and what that does on the others.
 
+use super::deletions::HeldItem;
+use super::meeting_testing::meeting;
 use super::testing::*;
 use crate::db::memos::MemoChange;
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Source};
@@ -98,6 +100,63 @@ fn what_waits_to_go_is_told_as_deleted_and_nothing_else() {
     sync(&a, &b);
     assert_eq!([&a, &b, &c].map(|d| titles(d).len()), [30, 30, 30]);
     assert_eq!((a.all(), c.all()), (b.all(), b.all()));
+}
+
+#[test]
+fn what_waits_for_the_users_answer_is_listed_as_it_is_counted() {
+    let (a, b) = pair();
+    let mut notes: Vec<i64> = (0..23).map(|i| note(&a, &format!("Note {i:02}"), "Une ligne")).collect();
+    let (bare, secret) = (note(&a, "", "Sans titre\nla suite"), note(&a, "", "Un secret"));
+    notes.extend([bare, secret]);
+    let (p, f) = (project(&a, "Cygne", ""), a.create_memo_folder("Ateliers", None, None).unwrap());
+    let held = meeting(&a, "Cadrage Cygne", &["On garde le jeudi."]);
+    let thrown = note(&a, "Brouillon", "Déjà à la corbeille");
+    lock(&a, secret, true);
+    // Locked after it was exchanged: the other computer has it, and its deletion is told.
+    lock(&a, secret, false);
+    sync(&a, &b);
+    lock(&a, secret, true);
+    ignore(a.trash_memo(thrown).unwrap());
+    sync(&a, &b);
+    assert_eq!(b.sync_held_items().unwrap(), []);
+    let [seventh, secret, held_there, f_there, p_there] = [
+        b.same(&a, Kind::Note, notes[7]).to_string(),
+        b.same(&a, Kind::Note, secret).to_string(),
+        b.meeting_of(&a, &held),
+        b.same(&a, Kind::Folder, f).to_string(),
+        b.same(&a, Kind::Project, p).to_string(),
+    ];
+    for &id in notes.iter().chain([&thrown]) {
+        erase(&a, id);
+    }
+    ignore(a.delete_meeting(&held).unwrap());
+    ignore(a.delete_memo_folder(f).unwrap());
+    ignore(a.delete_project(p, false).unwrap());
+    b.read(&a);
+    let count = b.sync_held().unwrap().unwrap();
+    assert_eq!((count.notes, count.meetings, count.projects, count.folders), (25, 1, 1, 1));
+    run(&b, "UPDATE memos SET updated_at='2026-12-01T08:00:00Z'", &[]);
+    // Ten to ten in Paris is before five to nine in London.
+    run(&b, "UPDATE memos SET updated_at='2026-12-01T09:50:00+01:00' WHERE title='Note 07'", &[]);
+    run(&b, "UPDATE meetings SET started_at='2026-12-01T08:55:00Z'", &[]);
+    let items = b.sync_held_items().unwrap();
+    let named = |kind, id: &str, title: &str, at: Option<&str>, confidential| HeldItem {
+        kind,
+        id: id.into(),
+        title: title.into(),
+        at: at.map(Into::into),
+        confidential,
+    };
+    assert_eq!(items.len(), 28);
+    assert_eq!(items[0], named(Kind::Meeting, &held_there, "Cadrage Cygne", Some("2026-12-01T08:55:00Z"), false));
+    assert_eq!(items[1], named(Kind::Note, &seventh, "Note 07", Some("2026-12-01T09:50:00+01:00"), false));
+    assert_eq!(items[26], named(Kind::Folder, &f_there, "Ateliers", None, false));
+    assert_eq!(items[27], named(Kind::Project, &p_there, "Cygne", None, false));
+    // One without a title says its first line, but not a confidential one.
+    assert!(items.iter().any(|item| item.title == "Sans titre"));
+    assert!(items.contains(&named(Kind::Note, &secret, "", Some("2026-12-01T08:00:00Z"), true)));
+    b.sync_answer(false, "fr", &mut |_| {}).unwrap();
+    assert_eq!(b.sync_held_items().unwrap(), []);
 }
 
 #[test]

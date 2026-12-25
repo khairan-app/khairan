@@ -1540,6 +1540,10 @@ fn nested_samples() -> Value {
         "DeviceSyncDevice": device_sync_devices(),
         "DeviceSyncService": variants!(DeviceSyncService: Icloud, GoogleDrive, Onedrive, Dropbox, Nextcloud, Folder),
         "DeviceSyncSpaceChoice": [DeviceSyncSpaceChoice { service: DeviceSyncService::Dropbox, dir: "/home/demo/Dropbox".into() }],
+        "DeviceSyncHeldItem": pair(
+            DeviceSyncHeldItem { kind: DeviceSyncItemKind::Note, id: "1".into(), title: "Idée Hublot".into(), at: Some(AT.into()), confidential: true },
+            DeviceSyncHeldItem { kind: DeviceSyncItemKind::Project, id: "2".into(), title: "Cygne".into(), at: None, confidential: false },
+        ),
         "DeviceSyncCodeState": device_sync_code_states(),
         "DeviceSyncStatus": [
             device_sync_status(true),

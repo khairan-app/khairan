@@ -12,7 +12,8 @@ use crate::device_sync::host::as_json;
 use crate::device_sync::identity::{Group, Identity, hex};
 use crate::device_sync::space::{self, Space, SpaceError};
 use crate::device_sync::stamp::DeviceId;
-use crate::model::{DeviceSyncCode, DeviceSyncCodeState, DeviceSyncSpaceChoice, DeviceSyncStatus};
+use crate::device_sync::state::Kind;
+use crate::model::{DeviceSyncCode, DeviceSyncCodeState, DeviceSyncHeldItem, DeviceSyncItemKind, DeviceSyncSpaceChoice, DeviceSyncStatus};
 use anyhow::{Context, Error, Result, bail};
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -229,6 +230,27 @@ impl Core {
             Ok(())
         })?;
         Ok(())
+    }
+
+    /// The deletions held, one by one, the last first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn device_sync_held_items(&self) -> Result<Vec<DeviceSyncHeldItem>> {
+        let kind = |kind| match kind {
+            Kind::Note => Some(DeviceSyncItemKind::Note),
+            Kind::Meeting => Some(DeviceSyncItemKind::Meeting),
+            Kind::Project => Some(DeviceSyncItemKind::Project),
+            Kind::Folder => Some(DeviceSyncItemKind::Folder),
+            Kind::Device | Kind::Unknown => None,
+        };
+        let items = self.inner.db.sync_held_items()?.into_iter();
+        Ok(items
+            .filter_map(|i| {
+                Some(DeviceSyncHeldItem { kind: kind(i.kind)?, id: i.id, title: i.title, at: i.at, confidential: i.confidential })
+            })
+            .collect())
     }
 
     /// The user's answer to the deletions held: done here too, or everything given to the other devices

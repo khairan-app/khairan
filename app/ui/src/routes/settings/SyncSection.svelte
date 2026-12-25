@@ -12,6 +12,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import NotesSyncSection from './NotesSyncSection.svelte';
   import SyncDirect from './SyncDirect.svelte';
+  import SyncHeldList from './SyncHeldList.svelte';
   import SyncJoin from './SyncJoin.svelte';
   import SyncSpace from './SyncSpace.svelte';
 
@@ -115,6 +116,7 @@
           <p><strong>{heldLabel(status.held)}</strong></p>
           <p>{t('Rien n’est supprimé ici sans votre accord. « Tout garder » remet aussi tout sur vos autres appareils.')}</p>
         </div>
+        <SyncHeldList held={status.held} />
         <div class="row wrap">
           <button type="button" class="btn sm danger" onclick={() => answer(true)}>{t('Supprimer ici aussi')}</button>
           <button type="button" class="btn sm" onclick={() => answer(false)}>{t('Tout garder')}</button>

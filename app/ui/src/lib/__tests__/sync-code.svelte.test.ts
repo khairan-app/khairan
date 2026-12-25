@@ -1,8 +1,8 @@
 // Settings › « Synchronisation »: when the code that links another computer is asked for, replaced and
-// cancelled, the phone's part kept hidden, and what each answer to the deletion guard sends.
+// cancelled, the phone's part kept hidden, what the deletion guard holds, one by one, and what each answer sends.
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DeviceSyncAddress, DeviceSyncCodeState, DeviceSyncDevice, DeviceSyncStatus } from '../types';
+import type { DeviceSyncAddress, DeviceSyncCodeState, DeviceSyncDevice, DeviceSyncHeldItem, DeviceSyncStatus } from '../types';
 
 const env = vi.hoisted(() => ({ phone: false }));
 const mocks = vi.hoisted(() => ({
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   deviceSyncNewCode: vi.fn(),
   deviceSyncCancelCode: vi.fn(),
   deviceSyncAnswerDeletions: vi.fn(),
+  deviceSyncHeldItems: vi.fn(),
 }));
 vi.mock('../api', () => ({
   isTauri: false,
@@ -23,6 +24,7 @@ vi.mock('../deviceSync', async (original) => ({
   },
 }));
 
+import { putDeviceSync } from '../deviceSync.svelte';
 import { dialogs, toasts } from '../ui.svelte';
 import SyncCode from '../../routes/settings/SyncCode.svelte';
 import SyncSection from '../../routes/settings/SyncSection.svelte';
@@ -266,6 +268,63 @@ describe('the deletions made on another device', () => {
     await settle();
   }
   const question = () => target.querySelector('[data-sync-notice="held"]');
+
+  it('are read when their list is opened, and again when others come', async () => {
+    const item = (kind: DeviceSyncHeldItem['kind'], id: string, title: string, confidential = false): DeviceSyncHeldItem => ({
+      kind, id, title, at: kind === 'note' || kind === 'meeting' ? '2026-11-24T14:32:00+01:00' : null, confidential,
+    });
+    const items = [
+      item('note', '7', 'Plan des quais'), item('meeting', '2026-11-24_1432_cygne', 'Cadrage CYGNE'), item('note', '8', '', true), item('note', '9', ''),
+      item('meeting', 'm2', ''), item('folder', '3', 'Ateliers'), item('project', '1', 'CYGNE'),
+    ];
+    mocks.deviceSyncHeldItems.mockResolvedValue(items);
+    mocks.deviceSyncStatus.mockResolvedValue(status({ notes: 3, meetings: 2, projects: 1, folders: 1 }));
+    component = mount(SyncSection, { target });
+    await settle();
+    expect(mocks.deviceSyncHeldItems).not.toHaveBeenCalled();
+    const toggle = button('Voir la liste');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    toggle.click();
+    await settle();
+    const rows = () => [...target.querySelectorAll('#sync-held-list li')].map((li) => [li.querySelector('.name')!.textContent, li.querySelector('a')?.getAttribute('href') ?? null]);
+    expect(rows()).toEqual([
+      ['Plan des quais', '#/notes/7'],
+      ['Cadrage CYGNE', '#/meetings/2026-11-24_1432_cygne'],
+      ['Note confidentielle', '#/notes/8'],
+      ['Sans titre', '#/notes/9'],
+      ['Réunion sans titre', '#/meetings/m2'],
+      ['Ateliers', null],
+      ['CYGNE', null],
+    ]);
+    // The same count again: not read again. Another one: what came since is there.
+    putDeviceSync(status({ notes: 3, meetings: 2, projects: 1, folders: 1 }));
+    await settle();
+    expect(mocks.deviceSyncHeldItems).toHaveBeenCalledTimes(1);
+    mocks.deviceSyncHeldItems.mockResolvedValue([item('note', '10', 'Budget'), ...items]);
+    putDeviceSync(status({ notes: 4, meetings: 2, projects: 1, folders: 1 }));
+    await settle();
+    expect(rows()[0]).toEqual(['Budget', '#/notes/10']);
+    button('Masquer la liste').click();
+    await settle();
+    expect(target.querySelector<HTMLElement>('#sync-held-list')!.hidden).toBe(true);
+  });
+
+  it('are drawn a hundred at a time', async () => {
+    mocks.deviceSyncHeldItems.mockResolvedValue(Array.from({ length: 230 }, (_, i) => ({ kind: 'note', id: String(i), title: `Note ${i}`, at: null, confidential: false })));
+    mocks.deviceSyncStatus.mockResolvedValue(status({ notes: 230, meetings: 0, projects: 0, folders: 0 }));
+    component = mount(SyncSection, { target });
+    await settle();
+    button('Voir la liste').click();
+    await settle();
+    const drawn = () => target.querySelectorAll('#sync-held-list li').length;
+    expect(drawn()).toBe(100);
+    button('Afficher plus').click();
+    await settle();
+    button('Afficher plus').click();
+    await settle();
+    expect(drawn()).toBe(230);
+    expect(target.textContent).not.toContain('Afficher plus');
+  });
 
   it('are all kept in one click, sent once whatever the clicks', async () => {
     await choose('Tout garder');
