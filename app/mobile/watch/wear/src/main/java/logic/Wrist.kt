@@ -296,7 +296,48 @@ class Wrist(
         answer(Asks.make("forget"))
     }
 
+    /** What was ticked since the page was opened stays on it, to be read and taken back, though the phone no longer gives it. */
+    private class Here(
+        val action: ToDo,
+        var done: Boolean,
+        /** Where it was: in what is left to do, and in the last report; -1: not there. */
+        val toDo: Int,
+        val report: Int,
+    )
+
+    private val here = mutableListOf<Here>()
+
+    /** The page « À faire » or the last report was left. */
+    fun turned() {
+        synchronized(here) { here.clear() }
+        changed()
+    }
+
+    /** [state] for the pages, with what was ticked there. */
+    val page: State
+        get() = synchronized(here) {
+            here.fold(state) { state, one ->
+                state.copy(actions = state.actions?.with(one.action, one.toDo), report = state.report?.run { copy(actions = actions.with(one.action, one.report)) })
+            }
+        }
+
+    private fun List<ToDo>.with(one: ToDo, at: Int) =
+        if (at < 0 || any { it.id == one.id }) this else toMutableList().apply { add(at.coerceAtMost(size), one) }
+
+    val ticks: Map<Long, Boolean> get() = synchronized(here) { here.associate { it.action.id to it.done } } + asks.ticks()
+
     fun tick(action: ToDo, done: Boolean) {
+        val page = page
+        synchronized(here) {
+            val known = here.firstOrNull { it.action.id == action.id }
+            if (known != null) {
+                known.done = done
+            } else {
+                here += Here(action, done, page.actions.orEmpty().indexOf(action), page.report?.actions.orEmpty().indexOf(action))
+                // The first of the page is put back first: each finds its place.
+                here.sortBy { maxOf(it.toDo, it.report) }
+            }
+        }
         asks.add(Asks.make("tick", "action" to action.id, "done" to done, "at" to dayOf(now())))
         changed()
         leaves()

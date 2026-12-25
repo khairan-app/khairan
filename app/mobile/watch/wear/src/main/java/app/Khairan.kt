@@ -82,7 +82,7 @@ class Khairan : Application() {
         private set
 
     private fun look() = Seen(
-        wrist.state, wrist.run, wrist.note, wrist.store.waiting, near, wrist.asks.ticks(),
+        wrist.page, wrist.run, wrist.note, wrist.store.waiting, near, wrist.ticks,
         Words(json, Words.choose(wrist.state.lang, Locale.getDefault().language)), news,
     )
 
@@ -91,7 +91,7 @@ class Khairan : Application() {
 
     @Synchronized
     private fun faces() {
-        val now = shown.value.run { Faces.of(state, run) }
+        val now = Faces.of(wrist.state, wrist.run)
         if (faces == now) return
         faces = now
         drawFacesAgain(this)

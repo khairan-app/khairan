@@ -250,6 +250,30 @@ class WatchTest {
     }
 
     @Test
+    fun whatIsTickedStaysOnItsPageUntilItIsLeft() {
+        val wrist = wrist()
+        val all = (1L..3L).map { ToDo(it, "$it", null) }
+        fun shown(rev: Long, actions: List<ToDo>, report: List<ToDo>): JSONObject {
+            fun List<ToDo>.json() = JSONArray(map { JSONObject().put("id", it.id).put("text", it.text) })
+            val last = JSONObject().put("title", "Point Cygne").put("minutes", 9).put("brief", "").put("actions", report.json())
+            return state(rev).put("actions", actions.json()).put("open", actions.size).put("report", last)
+        }
+        wrist.told(shown(2, all, listOf(all[2])))
+        // The phone answers with what is left.
+        desk.state = shown(3, listOf(all[1]), listOf())
+        wrist.tick(all[2], true)
+        wrist.tick(all[0], true)
+        wrist.pass()
+        assertEquals(mapOf<Long, Boolean>() to listOf(all[1]), wrist.asks.ticks() to wrist.state.actions)
+        assertEquals(all to listOf(all[2]), wrist.page.actions to wrist.page.report?.actions)
+        assertEquals(mapOf(1L to true, 3L to true), wrist.ticks)
+        wrist.tick(all[0], false)
+        assertEquals(mapOf(1L to false, 3L to true), wrist.ticks)
+        wrist.turned()
+        assertEquals("said when the phone is back", listOf(all[1]) to mapOf(1L to false), wrist.page.actions to wrist.ticks)
+    }
+
+    @Test
     fun onlyTheLastWordOnAnActionIsSaid() {
         val wrist = wrist()
         desk.near = false

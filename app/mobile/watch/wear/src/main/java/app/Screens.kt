@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -549,6 +550,7 @@ private fun Journey(seen: Seen) = Row(Modifier.clearAndSetSemantics { contentDes
 @Composable
 private fun ToDo(hands: Hands, seen: Seen) {
     val (words, actions) = seen.words to seen.state.actions
+    DisposableEffect(Unit) { onDispose { hands.wrist.turned() } }
     Bent(null) {
         item { Line(words["to_do"], color = Look.accent, weight = FontWeight.SemiBold) }
         when {
@@ -586,6 +588,7 @@ private fun Action(hands: Hands, action: ToDo, seen: Seen) {
 @Composable
 private fun Report(hands: Hands, seen: Seen) {
     val (words, report) = seen.words to seen.state.report
+    DisposableEffect(Unit) { onDispose { hands.wrist.turned() } }
     Bent(null) {
         if (report == null) return@Bent item { Line(words[if (seen.state.meetings == null) "off" else "nothing_yet"], Modifier.padding(horizontal = 10.dp, vertical = 20.dp), Look.soft, 14) }
         item {

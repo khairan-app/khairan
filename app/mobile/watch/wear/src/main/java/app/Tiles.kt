@@ -95,10 +95,11 @@ class NextTile : KhairanTile() {
 class ToDoTile : KhairanTile() {
     override fun MaterialScope.shown(app: Khairan, now: Long): Timeline {
         val seen = app.seen.value
-        val (words, actions) = seen.words to seen.state.actions
-        val top = line(words[if (seen.state.open == 0) "to_do" else "to_do_many"].replace("{n}", "${seen.state.open}"), Typography.TITLE_SMALL, ACCENT)
+        val (words, state) = seen.words to app.wrist.state
+        val actions = state.actions
+        val top = line(words[if (state.open == 0) "to_do" else "to_do_many"].replace("{n}", "${state.open}"), Typography.TITLE_SMALL, ACCENT)
         if (actions.isNullOrEmpty()) {
-            val why = if (seen.state.rev == 0L) words["never"] else words[if (actions == null) "off" else "nothing"]
+            val why = if (state.rev == 0L) words["never"] else words[if (actions == null) "off" else "nothing"]
             return always(primaryLayout(titleSlot = { top }, mainSlot = { line(why, Typography.BODY_MEDIUM, SOFT, 4) }, onClick = opens(null)))
         }
         val rows = Column.Builder().setWidth(expand()).setHeight(expand())
