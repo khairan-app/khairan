@@ -18,7 +18,7 @@
 Khairan garde vos notes, transcrit vos réunions et en tire des comptes rendus sourcés ; tout reste
 sur votre Mac ou votre ordinateur Linux (Debian, Ubuntu). Il utilise l’agent IA que vous avez déjà
 (Claude Code, Codex, Gemini CLI, OpenCode…), avec votre abonnement, ou un modèle local qui
-fonctionne hors ligne. L’audio et la transcription ne sortent jamais de votre ordinateur, et
+fonctionne hors ligne. L’audio ne sort jamais de votre ordinateur, où il est transcrit, et
 **Khairan ne publie jamais rien** : il lit, vous publiez.
 
 *Visite en une minute (sous-titres en français) :*
@@ -35,6 +35,7 @@ https://github.com/user-attachments/assets/105980e3-199a-4d61-aa63-8473f7afd498
 |---|---|
 | Capture de l'audio et transcription | Sur votre ordinateur, toujours. |
 | Réunions, comptes rendus, recherche, sauvegardes | Sur votre ordinateur (SQLite). Pas de serveur Khairan, pas de compte, pas de télémétrie. |
+| Synchronisation entre vos appareils | Éteinte tant que vous ne l'activez pas : directement de l'un à l'autre, ou par votre propre espace en ligne, chiffrée. Jamais l'audio ni ce qui est confidentiel. |
 | Compte rendu, questions à la voix, liens avec votre code et vos outils | L'agent IA que vous choisissez : votre CLI d'agent (Claude Code, Codex, Gemini CLI…), qui envoie du texte à son éditeur selon ses conditions, ou l'**IA locale**, qui n'envoie rien. Du texte seulement, jamais d'audio. |
 | Réunions confidentielles et apartés | Khairan ne les envoie jamais à une IA qui sort de votre ordinateur (agents qui peuvent lire votre disque : voir [Confidentialité](#confidentialité)). |
 
@@ -52,6 +53,7 @@ propose un message à coller dans le chat de l'appel. Détails dans
 - [**Questions**](docs/guide/summaries-and-agents.fr.md#questions) : à la voix ou sur votre historique, avec votre code et vos outils.
 - [**Projets**](docs/guide/projects-and-sharing.fr.md) : réunions, actions en attente et décisions au même endroit.
 - [**Exports et partage**](docs/guide/projects-and-sharing.fr.md#exports) : Word, PDF, Markdown, sous-titres et fichiers `.khairan`.
+- [**Synchronisation entre vos appareils**](docs/guide/sync.fr.md) : par le Wi-Fi, Tailscale, votre espace en ligne ou un dossier de fichiers Markdown.
 - [**Confidentialité**](docs/guide/privacy.fr.md) : réunions confidentielles, apartés, sauvegardes, tout supprimer.
 - [**Raccourcis, ligne de commande et réglages d’équipe**](docs/guide/usage.fr.md) : et Khairan dans votre agent.
 
@@ -131,9 +133,9 @@ modèles de transcription sous Windows, est décrit dans
 ## Confidentialité
 
 L'audio ne quitte jamais votre ordinateur, et seul du texte est envoyé, seulement à l'agent IA
-choisi. Réunions confidentielles, apartés, sauvegardes et suppression :
-[Confidentialité, en détail](docs/guide/privacy.fr.md). Détails et signalement des failles :
-[`SECURITY.md`](SECURITY.md).
+choisi, et à vos autres appareils si vous en reliez. Réunions confidentielles, apartés, sauvegardes et
+suppression : [Confidentialité, en détail](docs/guide/privacy.fr.md). Détails et signalement des
+failles : [`SECURITY.md`](SECURITY.md).
 
 ### Prévenir les participants
 
@@ -147,6 +149,7 @@ prévenues avant (RGPD en Europe). Le message pour le chat de l'appel et l'avis 
 - [Notes et Aujourd’hui](docs/guide/notes.fr.md)
 - [Projets et partage](docs/guide/projects-and-sharing.fr.md)
 - [Comptes rendus et agents IA](docs/guide/summaries-and-agents.fr.md)
+- [Synchroniser vos appareils](docs/guide/sync.fr.md)
 - [Installation](docs/guide/installation.fr.md)
 - [Utilisation et réglages d’équipe](docs/guide/usage.fr.md)
 - [Confidentialité et participants](docs/guide/privacy.fr.md)

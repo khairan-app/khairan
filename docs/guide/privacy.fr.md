@@ -28,6 +28,10 @@
   macOS, `~/.local/share/Khairan/khairan.db` sous Linux (droits 600). Pas de serveur Khairan, pas de télémétrie,
   pas de compte. Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour
   le personnaliser : [`docs/files.md`](../files.md) (en anglais).
+- **Vos autres appareils** ne reçoivent vos notes, vos projets et vos réunions finies que si vous
+  l'activez dans Réglages → Synchronisation : directement d'un appareil à l'autre, ou par votre propre
+  espace en ligne, chiffrés dans les deux cas. L'audio, les apartés et ce qui est confidentiel ne partent
+  jamais : [Synchroniser vos appareils](sync.fr.md).
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
   et connecteurs enregistrés, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
   texte supprimé n'y reste. Les réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,

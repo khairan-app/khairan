@@ -25,6 +25,9 @@
   macOS, `~/.local/share/Khairan/khairan.db` on Linux (mode 600). No Khairan server, no telemetry,
   no account. Every file and folder Khairan keeps, and the ones you can add to customise it:
   [`docs/files.md`](../files.md).
+- **Your other devices** get your notes, projects and finished meetings only if you turn that on in
+  Settings → Sync: directly from one device to the other, or through your own online storage, encrypted
+  either way. Audio, asides and anything confidential never leave: [Sync your devices](sync.md).
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
   connectors, the trash, backups and logs, and rewrites the database so no deleted text is left in it.
   Settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
