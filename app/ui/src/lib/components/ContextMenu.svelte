@@ -20,12 +20,16 @@
 
   // Anything the user does elsewhere closes it. A scroll counts only when it moves the row the menu
   // is about: the live transcript scrolls by itself, and the end of a scroll made before the
-  // right-click is reported after it.
+  // right-click is reported after it. The same goes for a change of address.
   $effect(() => {
     const opener = contextMenu.current?.opener;
     if (!contextMenu.current) return;
     const at = opener?.getBoundingClientRect();
+    const address = location.hash;
     const close = () => closeContextMenu();
+    const moved = () => {
+      if (location.hash !== address) close();
+    };
     const press = (e: Event) => {
       if (!host?.contains(e.target as Node)) close();
     };
@@ -36,13 +40,13 @@
     window.addEventListener('pointerdown', press, true);
     window.addEventListener('scroll', scroll, true);
     window.addEventListener('resize', close);
-    window.addEventListener('hashchange', close);
+    window.addEventListener('hashchange', moved);
     window.addEventListener('blur', close);
     return () => {
       window.removeEventListener('pointerdown', press, true);
       window.removeEventListener('scroll', scroll, true);
       window.removeEventListener('resize', close);
-      window.removeEventListener('hashchange', close);
+      window.removeEventListener('hashchange', moved);
       window.removeEventListener('blur', close);
     };
   });
