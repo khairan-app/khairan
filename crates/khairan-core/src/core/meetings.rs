@@ -324,11 +324,13 @@ impl Core {
         Ok(c)
     }
 
-    /// Texte libre et modèle de compte rendu (`None` = modèle par défaut des réglages).
+    /// Texte libre et modèle de compte rendu (`None` = modèle par défaut des réglages). The template it has may be
+    /// another computer's (sync): it stays, whether these settings know it or not.
     pub fn set_meeting_context(&self, id: &str, text: &str, template: Option<&str>) -> Result<crate::context::MeetingContext> {
         self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
         let template = template.map(str::trim).filter(|t| !t.is_empty());
-        if let Some(t) = template {
+        let old = self.inner.db.meeting_context(id)?.template;
+        if let Some(t) = template.filter(|_| template != old.as_deref()) {
             crate::report::template(&self.settings(), t).with_context(|| format!("modèle de compte rendu inconnu : {t}"))?;
         }
         let (text, _) = crate::context::cap(text.trim(), crate::context::MAX_FILE_CHARS);
@@ -699,6 +701,20 @@ mod tests {
             std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         names
+    }
+
+    /// The editor sends all it shows: a format made on another computer does not keep the text from being saved.
+    #[test]
+    fn a_meeting_keeps_a_format_these_settings_do_not_have() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = exported(dir.path(), &["m1"]);
+        core.db().set_meeting_context("m1", "", Some("perso-hublot")).unwrap();
+        let changed = core.set_meeting_context("m1", "Complété ici", Some("perso-hublot")).unwrap();
+        assert_eq!((changed.text.as_str(), changed.template.as_deref()), ("Complété ici", Some("perso-hublot")));
+        // Another one is refused as before.
+        assert!(core.set_meeting_context("m1", "", Some("perso-cygne")).is_err());
+        assert_eq!(core.set_meeting_context("m1", "", None).unwrap().template, None);
+        assert!(core.set_meeting_context("m1", "", Some("perso-hublot")).is_err());
     }
 
     #[tokio::test]
