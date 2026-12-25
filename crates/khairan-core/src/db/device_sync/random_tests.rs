@@ -48,9 +48,9 @@ fn play(story: Story, seed: u64) {
     check_the_end(&mut w, story);
 }
 
-/// Half of the games have meetings.
+/// Half of the games have meetings; in half of these, the users do most things to the same one.
 pub(crate) fn have_meetings(seed: u64) -> Option<Meetings> {
-    (seed / 6 % 2 == 1).then(Meetings::default)
+    (seed / 6 % 2 == 1).then(|| Meetings::of(seed % 4 > 1))
 }
 
 /// Once the computers have nothing new to tell each other, they hold the same, and all that was written.
@@ -62,6 +62,8 @@ pub(crate) fn check_the_end(w: &mut World, story: Story) {
         let waiting = "SELECT kind || ' ' || uid FROM sync_objects WHERE gone=1 OR state ->> '$.q' IS NOT NULL";
         w.check(&format!("never taken in on {at}"), &column(d, waiting));
         w.check(&format!("quoted for another on {at}"), &quoted_for_another(w, d));
+        w.check(&format!("quotes nothing on {at}"), &w.meetings.iter().flat_map(|m| m.quote_nothing(d)).collect::<Vec<_>>());
+        w.check(&format!("mixed up on {at}"), &w.meetings.iter().flat_map(|m| m.mix_up(d)).collect::<Vec<_>>());
     }
     w.check_locks();
     w.check("they differ", &differences(w, story));
@@ -92,7 +94,7 @@ fn go_on(w: &mut World, among: usize, locks: bool) {
     w.check_locks();
 }
 
-/// The passages of the meetings of `d` that show something else than what they were made of.
+/// The passages of the meetings of `d`, and what their summaries say, that show something else than what they were made of.
 fn quoted_for_another(w: &World, d: &Db) -> Vec<String> {
     w.meetings.iter().flat_map(|m| m.quote_another(d)).collect()
 }
@@ -128,9 +130,7 @@ pub(crate) fn use_apart(w: &mut World, locks: bool, dir: &Path) {
             w.dbs.push(Db::open_in_memory().unwrap());
         } else {
             w.say(format!("{at} is a copy of 0"));
-            let path = dir.join(format!("{at}.db"));
-            w.dbs[0].backup_to(&path).unwrap();
-            w.add_copy(Db::open(&path).unwrap(), 0);
+            w.add_copy(0, &dir.join(format!("{at}.db")));
         }
     }
     use_them(w, 120);
@@ -144,8 +144,7 @@ fn put_back_now_and_then(w: &mut World, locks: bool, dir: &Path) {
         match copies[at].take() {
             None if w.dice.one_in(12) => {
                 let path = dir.join(format!("{step}.db"));
-                w.dbs[at].backup_to(&path).unwrap();
-                w.say(format!("{at} is copied"));
+                w.copy(at, &path);
                 copies[at] = Some(path);
             }
             Some(copy) if w.dice.one_in(25) => put_back(w, at, &copy, locks),
