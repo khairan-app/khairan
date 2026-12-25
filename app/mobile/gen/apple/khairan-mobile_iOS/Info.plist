@@ -38,6 +38,8 @@
 	<string>Khairan reaches your computer to keep your notes and meetings the same on both.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Khairan records a meeting when you ask it to, and its sound stays on this phone. The microphone is also for the video you add to a note.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Khairan adds to your photos the image you ask it to save. It does not see the others.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Khairan writes the text of your meetings on this phone. Nothing is sent to Apple or to anyone else.</string>
 	<key>NSSupportsLiveActivities</key>

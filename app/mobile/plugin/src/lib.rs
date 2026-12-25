@@ -673,6 +673,25 @@ mod tests {
         }
     }
 
+    /// iOS refuses what is asked without a reason, and may end the app. « Enregistrer l’image », that the system offers for an
+    /// image shown or shared, writes in the user's photos.
+    #[test]
+    fn an_iphone_says_why_it_asks_in_both_languages() {
+        let plist = include_str!("../../gen/apple/khairan-mobile_iOS/Info.plist");
+        let keys = plist.split("<key>").filter_map(|k| k.split("</key>").next());
+        let asked: Vec<&str> = keys.filter(|k| k.ends_with("UsageDescription")).collect();
+        assert!(asked.contains(&"NSPhotoLibraryAddUsageDescription"), "{asked:?}");
+        let project = include_str!("../../gen/apple/project.yml");
+        let words = [
+            include_str!("../../gen/apple/Strings/fr.lproj/InfoPlist.strings"),
+            include_str!("../../gen/apple/Strings/en.lproj/InfoPlist.strings"),
+        ];
+        for key in asked {
+            assert!(project.contains(&format!("{key}: ")), "xcodegen would take {key} away");
+            assert!(words.iter().all(|w| w.contains(&format!("\"{key}\" = \""))), "{key}");
+        }
+    }
+
     #[test]
     fn the_appearance_has_the_names_of_the_native_side() {
         assert_eq!(

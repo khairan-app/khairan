@@ -62,6 +62,8 @@ targets:
         NSLocalNetworkUsageDescription: Khairan reaches your computer to keep your notes and meetings the same on both.
         # The menu of « Joindre un fichier » offers to film: iOS stops an app that does without this sentence.
         NSMicrophoneUsageDescription: Khairan records a meeting when you ask it to, and its sound stays on this phone. The microphone is also for the video you add to a note.
+        # « Enregistrer l’image », that iOS offers for an image shown or shared.
+        NSPhotoLibraryAddUsageDescription: Khairan adds to your photos the image you ask it to save. It does not see the others.
         # Asked by no part of the app, which only uses the phone's own engine; iOS would stop it if a version came to ask.
         NSSpeechRecognitionUsageDescription: Khairan writes the text of your meetings on this phone. Nothing is sent to Apple or to anyone else.
         # A meeting goes on with the screen locked, or another app shown. `fetch`: a look at the calendar now and then, for the widgets.
