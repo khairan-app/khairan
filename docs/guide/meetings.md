@@ -41,7 +41,9 @@ the transcript in a side panel.
   at the end of the meeting.
 - **End-of-meeting re-transcription** with a more accurate model and a fixed language (the interface
   language by default): no more French/English mix from the live pass.
-- **Speakers**: identified at the end of the meeting ("Speaker 1, 2…"), and renamable.
+- **Speakers**: identified at the end of the meeting ("Speaker 1, 2…"), and renamable. If you resume
+  a meeting, your names stay with their voices; a voice Khairan cannot tie to an earlier one gets a
+  new number, for you to name.
 
 ## Before and during a meeting
 
