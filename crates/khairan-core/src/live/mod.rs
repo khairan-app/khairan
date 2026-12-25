@@ -27,6 +27,7 @@ pub use crate::sidecar::{InAppRecorder, RecorderChannels};
 pub(crate) use post_meeting::{diarize, retranscribe};
 pub(crate) use recorder::transcribe_rest;
 pub(crate) use recording::{open_samples, recorded_from as recording_starts_at};
+pub(crate) use session::inferred_title;
 
 use crate::core::{Inner, create_request};
 use crate::echo::EchoFilter;

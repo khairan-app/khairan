@@ -715,7 +715,7 @@ pub(super) fn stale_meeting_end(started_at: &str, last_segment_ts: Option<&str>,
 
 /// Title of a meeting started without one and without a call window title, in the interface
 /// language: « Réunion du 30/11 à 14:05 », "Meeting on Nov 30 at 14:05".
-pub(super) fn inferred_title(now: &jiff::ZonedDateTime, lang: &str) -> String {
+pub(crate) fn inferred_title(now: &jiff::ZonedDateTime, lang: &str) -> String {
     crate::i18n::tr(
         lang,
         &format!("Réunion du {}", now.strftime("%d/%m à %H:%M")),

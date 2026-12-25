@@ -47,6 +47,7 @@ mod tests;
 mod trash_tests;
 pub(crate) mod wikilink_renames;
 mod wikilinks;
+mod wrist;
 
 pub(crate) use backlinks::{AROUND_BYTES, BacklinkRow, BacklinkScope, WIKILINK};
 pub(crate) use chapters::{NewChapter, NewSuggestion};

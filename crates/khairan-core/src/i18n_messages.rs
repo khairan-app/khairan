@@ -82,6 +82,8 @@ static TABLE: &[(&str, &str)] = &[
     ("la capture audio n'est pas démarrée", "audio capture is not started"),
     ("session en direct arrêtée", "live session stopped"),
     ("réunion introuvable", "meeting not found"),
+    ("cette réunion n'attend rien de votre montre", "this meeting waits for nothing from your watch"),
+    ("enregistrement de la montre illisible", "the watch's recording cannot be read"),
     ("le titre est vide", "the title is empty"),
     ("la note est vide", "the note is empty"),
     (

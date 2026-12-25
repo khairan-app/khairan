@@ -33,6 +33,7 @@ pub(crate) mod text;
 pub(crate) mod transcript;
 pub(crate) mod url;
 pub(crate) mod version;
+pub(crate) mod wrist;
 pub(crate) mod zip;
 
 use std::fmt;

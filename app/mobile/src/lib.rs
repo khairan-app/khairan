@@ -34,6 +34,9 @@ mod testing;
 #[cfg(any(mobile, test))]
 #[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
 mod widgets;
+#[cfg(any(mobile, test))]
+#[cfg_attr(not(mobile), expect(dead_code, reason = "a computer only tests it"))]
+mod wrist;
 
 /// The app, started by the native projects (`gen/apple`, `gen/android`).
 #[cfg(mobile)]

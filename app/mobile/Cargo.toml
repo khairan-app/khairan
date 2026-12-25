@@ -58,8 +58,10 @@ jni = "0.21"
 [dev-dependencies]
 async-trait = { workspace = true }
 jiff = { workspace = true }
+khairan-audio-common = { workspace = true }
 khairan-audio-phone = { workspace = true, features = ["models"] }
 khairan-protocol = { workspace = true }
+sha2 = "0.10"
 tempfile = "3"
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }
 

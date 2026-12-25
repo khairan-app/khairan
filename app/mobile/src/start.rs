@@ -50,6 +50,8 @@ pub(crate) fn run() {
             crate::reminders::phone::reminders_on,
             crate::reminders::phone::set_reminders,
             crate::recording::recording_room,
+            crate::wrist::phone::on_watch,
+            crate::wrist::phone::without_watch,
             commands::start_scan,
             commands::stop_scan,
             commands::read_code,
@@ -121,6 +123,7 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     }
     // What was ticked on a widget meanwhile is written before anything else, and before any exchange with a computer.
     crate::widgets::phone::follow(app, &core);
+    crate::wrist::phone::follow(app, &core, &data);
     let background = core.clone();
     tauri::async_runtime::spawn(async move { background.start_background() });
     forward_events(app.clone(), &core);

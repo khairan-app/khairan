@@ -55,6 +55,7 @@ pub mod updates;
 pub mod wake;
 #[cfg(windows)]
 pub(crate) mod win32;
+pub mod wrist;
 
 pub(crate) use db::Db;
 /// Bounded file reads for the programs built on the core (the `steno` CLI): the same check as the

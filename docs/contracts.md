@@ -15,6 +15,8 @@ Contents:
 8. Desktop app: command-line actions
 9. Inputs: the data that reaches Sténo from outside, and their contracts
 10. Sync between the user's devices: what they exchange, and how it is merged
+11. Phone app: its commands, and what it shows outside itself
+12. Watches: what they say to the phone, and the sound they record
 
 > **Product rule**: listening **never** starts automatically and **never** stops
 > automatically. A detected call (Teams, Slack, Zoom…) gives at most a notification offering to
@@ -2969,6 +2971,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Summary JSON block | the JSON block at the end of a summary written by an agent | [Summary JSON block](#summary-json-block) below |
 | Correlation references | the references block at the end of a correlation written by an agent | [Correlation references](#correlation-references) below |
 | Sidecar JSON lines | the audio sidecar's standard output, and its log on standard error | [Sidecar JSON lines](#sidecar-json-lines) below, and [§2](#2-khairan-audio-sidecar-protocol) |
+| The sound of a watch | what the app of a watch says of a recording, and the pieces of its sound, carried by the phone's system (phone app only) | `crates/khairan-core/src/inbound/wrist.rs`, [§12](#12-watches): a message of 100 KB at most, version 1; the recording's id is a lowercase UUID (it names a folder); 48 hours, 3,000 pieces, 500 stretches, 500 asides and 2,000 marks at most, every moment within the recording's two days; a piece of 4 MiB at most, whose length and SHA-256 are those the watch said. Refused whole otherwise, and never said to be here: the watch keeps what it has. The sound itself is read frame by frame (ADTS): what is not whole is silence |
 | Transcripts | the sentences of a meeting, and the user's corrections of them (`edit_segment`) | [Transcripts](#transcripts) below |
 | Call-window titles | the titles of the call apps' windows | [Call-window titles](#call-window-titles) below |
 | Calendars | the calendar sources of the computer, read by the audio sidecar (`calendar` answers) | [Calendars](#calendars) below |
@@ -4331,6 +4334,8 @@ names. The others ask the system for something:
 | `asked_reports` | none | `string[]`: the meetings whose report was asked for and is not there yet |
 | `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification 5 minutes before a meeting of the phone's calendar that is not a call |
 | `take_opened` | none | `{ open, id } \| null`: the notification or the widget touched last, once; the event `phone://opened` says that there is one |
+| `on_watch` | none | `{ meeting, left_s, going_on }[]`: the meetings whose sound is not all here ([§12](#12-watches)); the event `phone://watch` says that it changed |
+| `without_watch` | `meeting: string` | nothing: no longer waits for what is left on the watch; the text is written from what came |
 | `as_touched` | none | nothing: iPhone, the event `astouched` comes back to the page as if the user had touched it, for the keyboard and the camera |
 
 ### Sync on a phone
@@ -4387,3 +4392,42 @@ The attached files come from `stenofile://localhost/<id>` (`http://stenofile.loc
 sound of a meeting from `stenoaudio://localhost/<meeting id>` (same form on Android, with ranges), with
 the rules of the desktop app. The native side tells the page that the text size changed while it is open
 with a `textsizechange` event on `window`.
+
+## 12. Watches
+
+Two small apps of their own, in development: SwiftUI on an Apple Watch (`app/mobile/watch/apple`), Compose on Wear OS
+(`app/mobile/watch/wear`). A watch has no core, no database, no account and no network: it shows what the phone chose for it,
+says what was touched, and records with its own microphone. It only ever talks to the phone it is paired with, and only while
+that phone is beside it: nothing is left with the system to be sent later, and nothing goes through a server.
+
+### What is said
+
+JSON, version 1 (`v`), one question and one answer. The watch asks; a question may come twice, or late. `app` is the version of the
+app that speaks: the two may differ, and a field that is not known is left alone. What is not understood has no answer.
+
+| `ask` | With | Answer |
+|---|---|---|
+| `hello` | none | `state`: what the watch shows |
+| `head` | `head`: where a recording is | `told`: what the phone has of it |
+
+`head`: `id` (a UUID of the watch), `kind` (`meeting` or `note`), `rev` (higher at each change; an older one says nothing), `key` (the
+meeting, as the phone named it, or null), `stretches` (from an opening of the microphone to a pause: `day`, RFC 3339; `piece`, its first
+one; `skip`, samples to leave out at the beginning; `samples`, null while it goes on), `marks` (seconds of the recording), `asides`
+(`[from, to]`, `to` null while it goes on), `seconds`, `pieces` (how many are finished), `lost` (those the watch can no longer give),
+`over`, `why` (`user`, `battery`, `space`, `killed`).
+
+`told`: `id`, `have` (the pieces on the phone's disk), `all` (nothing is missing: the watch forgets the recording), `secret` (the
+meeting is confidential: the watch keeps its time and nothing else), `full` (no room left on the phone).
+
+### The sound
+
+- AAC-LC, one channel, 16 kHz, 32 kbit/s: 14 MB an hour. Whole ADTS frames of 1,024 samples, in pieces of 938 frames (one
+  minute), made by one encoder from an opening of the microphone to a pause: pieces read one after the other give the sound back to the
+  sample. A piece lost for good is a silence of its length.
+- A piece is a file sent with `{ v, id, n, bytes, sum }`. The phone checks it, writes it to its disk, and has it in `have` from then on; **only
+  then does the watch erase it**. The same piece twice counts once.
+- On the watch, the files are left out of the backups and cannot be read before it is unlocked once. An app stopped in the
+  middle keeps all but its last frames, in pause if it comes back within ten minutes; it never records again by itself.
+- On the phone they wait in `wrist/<id>/`, taken in even when the app is closed on Android. The core makes the meeting from the first
+  word (`Core::take_in_wrist`), with the title of the one it was started from; one that is already recorded makes a second one. Its text
+  is written once everything is here, or when the user no longer wants to wait. The recording is then one of the phone like any other.
