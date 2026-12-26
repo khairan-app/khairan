@@ -54,6 +54,8 @@ export const longDate = (iso: string) => safe(O_LONG, iso);
 export function cap(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
+/** What the core says of an error, among sentences: it writes it without a capital or a full stop. */
+export const sentence = (s: string): string => cap(s) + (/[.!?…]$/.test(s) ? '' : '.');
 
 function startOfDay(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();

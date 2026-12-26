@@ -305,7 +305,7 @@ impl Core {
             error: crate::text::truncate(&crate::i18n_messages::localize(self.inner.lang(), &error), 500),
         });
         c.recorded_here = self.inner.db.recorded_here(id)?.map(|mut r| {
-            r.error = r.error.map(|e| crate::text::truncate(&crate::i18n_messages::localize(self.inner.lang(), &e), 500));
+            r.error = r.error.map(|e| crate::text::truncate(&self.inner.device.says(self.inner.lang(), &e), 500));
             r
         });
         // Waiting for the quota is no delay left to add context.

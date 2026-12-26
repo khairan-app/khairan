@@ -4,7 +4,7 @@
 
 use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
-use khairan_audio_phone::{Android, Engine, Heard, Iphone, SystemEngine, Words, Work, seconds};
+use khairan_audio_phone::{Android, Come, Engine, Heard, Iphone, SystemEngine, Words, Work, seconds};
 use khairan_protocol::Turn;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -46,7 +46,7 @@ impl SystemEngine for Reads {
         true
     }
 
-    async fn fetch(&self, _: &str) -> Result<()> {
+    async fn fetch(&self, _: &str, _: Come) -> Result<()> {
         Ok(())
     }
 

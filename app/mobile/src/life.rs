@@ -24,7 +24,7 @@ const OPENS: Duration = Duration::from_secs(4);
 #[derive(Debug)]
 struct Life(Mutex<(u64, bool)>);
 
-/// On the screen, as an app that opens is.
+/// On the screen, as an app that opens is, until the system says where it stands.
 impl Default for Life {
     fn default() -> Self {
         Life(Mutex::new((0, true)))
@@ -57,7 +57,8 @@ impl Life {
     }
 }
 
-/// Follows the app from here on, which is on the screen now.
+/// Follows the app from here on. The system may have started it off the screen, for a watch, and its user may have left it already:
+/// [`awake`] is right once this returns. On another thread than the main one, which answers.
 #[cfg(mobile)]
 pub(crate) fn follow(app: &AppHandle, core: &Core) {
     core.device_sync_wake();
@@ -82,12 +83,9 @@ pub(crate) fn follow(app: &AppHandle, core: &Core) {
             let _ = app.phone().slept(which).await;
         });
     };
-    let app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        if let Err(e) = app.phone().watch_life(changed).await {
-            tracing::error!("the app does not hear when it leaves the screen: {e}");
-        }
-    });
+    if let Err(e) = tauri::async_runtime::block_on(app.phone().watch_life(changed)) {
+        tracing::error!("the app does not hear when it leaves the screen: {e}");
+    }
 }
 
 /// Whether the app is on the screen.

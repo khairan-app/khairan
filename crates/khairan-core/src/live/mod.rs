@@ -226,6 +226,7 @@ struct Session {
     user_stop: bool,
     /// The phone has no room left for the recording: the meeting ends by itself.
     no_space: bool,
+    unsaved: recorder::Unsaved,
     /// Appels en cours (app, titre), du plus ancien au plus récent.
     calls: Vec<(String, Option<String>)>,
     /// Micro demandé au sidecar (UID, `None` = défaut du système).
@@ -329,6 +330,7 @@ impl Session {
             end_at: None,
             user_stop: false,
             no_space: false,
+            unsaved: Default::default(),
             calls: vec![],
             input_device: None,
             next_confidential: false,

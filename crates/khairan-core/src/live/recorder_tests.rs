@@ -89,6 +89,16 @@ impl Played {
         (started.await.unwrap().unwrap(), text_from)
     }
 
+    /// « Reprendre » on the meeting just stopped. The second its text goes on from.
+    async fn resumes(&mut self, id: &str) -> Option<f64> {
+        let (core, id) = (self.core.clone(), id.to_string());
+        let resumed = tokio::spawn(async move { core.resume_stopped_meeting(&id).await });
+        let SidecarCommand::Start { text_from, .. } = self.asked().await else { panic!("not a start") };
+        resumed.await.unwrap().unwrap();
+        self.says(SidecarEvent::State { state: "listening".into() });
+        text_from
+    }
+
     async fn stop(&mut self) {
         let core = self.core.clone();
         let stopped = tokio::spawn(async move { core.stop_meeting().await });
@@ -171,6 +181,15 @@ impl Played {
         assert_eq!((self.here(id).text, tries), (TextState::Waiting, 0));
         self.stop().await;
         m
+    }
+
+    /// The database takes no sentence, as when the disk is full.
+    fn refuses(&self, on: bool) {
+        let sql = match on {
+            true => "CREATE TRIGGER full BEFORE INSERT ON segments BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END",
+            false => "DROP TRIGGER full",
+        };
+        self.core.db().with(|c| c.execute_batch(sql)).unwrap();
     }
 
     fn here(&self, id: &str) -> RecordedHere {
@@ -279,6 +298,15 @@ async fn the_sound_kept_waits_for_the_text_which_says_what_was_an_aside() {
     assert!((kept.duration_s - 8.4).abs() < 0.01, "{}", kept.duration_s);
     assert_eq!(served(&phone), Some(44 + 268_800), "without the aside");
     until(|| phone.core.live_state().writing.is_none().then_some(())).await;
+
+    // Resumed while it may be: the sound of before is still there, and the whole meeting is kept.
+    crate::maintenance::run_once(&phone.core.inner);
+    phone.resumes(&m.id).await;
+    hear(&m.id, 60);
+    phone.stop().await;
+    phone.writes(&m.id).await;
+    let kept = until(|| Some(phone.core.meeting_audio(&m.id).unwrap()).filter(|a| a.state == "kept" && a.duration_s > 11.0)).await;
+    assert!((kept.duration_s - 68.4).abs() < 0.01, "{}", kept.duration_s);
 }
 
 /// The computer takes up a meeting planned at that time; the phone's screen names the one it records.
@@ -323,6 +351,26 @@ async fn a_failure_to_write_the_text_keeps_the_sound_and_tries_again() {
         assert_ne!(phone.here(&m.id).text, TextState::Failed);
         assert!(phone.core.retry_transcription(&m.id).is_err(), "it did not fail");
     }
+}
+
+#[tokio::test]
+async fn why_a_text_is_not_written_is_said_in_the_words_of_a_phone() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 2);
+    phone.stop().await;
+    let (core, id) = (phone.core.clone(), m.id.clone());
+    let writing = tokio::spawn(async move { transcribe_rest(&core.inner, &id, &tokio_util::sync::CancellationToken::new()).await });
+    assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }));
+    let why = "ce qui écrit le texte ne répond plus";
+    phone.says(SidecarEvent::Error { code: "rest_failed".into(), message: why.into(), recoverable: true });
+    assert_eq!(writing.await.unwrap().unwrap_err().to_string(), why, "without the code of the protocol");
+    let shown = |error: &str| {
+        phone.core.db().with(|c| c.execute("UPDATE jobs SET status='error', error=?1", [error])).unwrap();
+        phone.here(&m.id).error.unwrap()
+    };
+    assert_eq!(shown(why), why);
+    assert_eq!(shown("le sidecar audio s'est arrêté"), "ce qui écrit le texte s'est arrêté");
 }
 
 #[tokio::test]
@@ -439,6 +487,81 @@ async fn a_text_whose_voices_cannot_be_told_apart_is_kept_and_says_so() {
     assert_eq!((phone.status(&m.id).as_str(), phone.texts(&m.id).len()), ("done", 1));
 }
 
+/// The text written after the end goes on from the last sentence kept: one that came after the refused one would hide it for
+/// ever.
+#[tokio::test]
+async fn a_sentence_the_database_refuses_is_kept_for_later_before_those_that_follow() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 20);
+    phone.sentence(1.0, 4.0, "On garde le plan Hublot.", false);
+    phone.heard().await;
+    phone.refuses(true);
+    phone.sentence(5.0, 9.0, "Entre nous, c'est serré.", true);
+    phone.heard().await;
+    phone.refuses(false);
+    phone.sentence(10.0, 14.0, "Rendez-vous jeudi.", false);
+    phone.heard().await;
+    let all = [
+        ("On garde le plan Hublot.".into(), 1.0, false),
+        ("Entre nous, c'est serré.".into(), 5.0, true),
+        ("Rendez-vous jeudi.".into(), 10.0, false),
+    ];
+    assert_eq!(phone.texts(&m.id), all);
+
+    // Nobody speaks any more: it is saved all the same.
+    phone.refuses(true);
+    phone.sentence(15.0, 18.0, "À jeudi.", false);
+    phone.heard().await;
+    assert_eq!(phone.texts(&m.id).len(), 3);
+    phone.refuses(false);
+    until(|| (phone.texts(&m.id).len() == 4).then_some(())).await;
+}
+
+#[tokio::test]
+async fn a_sentence_still_refused_at_the_end_is_written_from_the_recording() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 20);
+    phone.sentence(1.0, 4.0, "On garde le plan Hublot.", false);
+    phone.heard().await;
+    phone.refuses(true);
+    phone.sentence(5.0, 9.0, "Entre nous, c'est serré.", true);
+    phone.sentence(10.0, 14.0, "Rendez-vous jeudi.", false);
+    phone.stop().await;
+    phone.refuses(false);
+    phone.ready();
+    assert_eq!(phone.writes(&m.id).await, 4.0, "from the last sentence kept");
+    // Nor in the next meeting.
+    let (next, _) = phone.start().await;
+    phone.sentence(1.0, 2.0, "Bonjour.", false);
+    phone.heard().await;
+    assert_eq!((phone.texts(&m.id).len(), phone.texts(&next.id).len()), (1, 1));
+}
+
+/// The recorder of a phone reads what follows the header, whatever it says: the phone may have gone off before it reached the
+/// disk.
+#[tokio::test]
+async fn a_recording_whose_header_cannot_be_completed_is_written_all_the_same() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 30);
+    let mut whole = std::fs::read(wav(&m.id)).unwrap();
+    whole[..44].fill(0);
+    std::fs::write(wav(&m.id), whole).unwrap();
+    phone.stop().await;
+    assert!(wav(&m.id).is_file(), "all there is of the meeting");
+    assert_eq!(phone.here(&m.id).text, TextState::Waiting);
+    phone.ready();
+    assert_eq!(phone.writes(&m.id).await, 0.0);
+
+    // Nothing was heard: there is nothing to write.
+    let (m, _) = phone.start().await;
+    phone.stop().await;
+    assert_eq!(phone.status(&m.id), "done");
+    assert!(!wav(&m.id).exists());
+}
+
 #[tokio::test]
 async fn only_the_user_goes_on_after_something_took_the_microphone() {
     let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
@@ -538,13 +661,7 @@ async fn stopped_and_resumed_at_once_the_same_text_goes_on() {
     phone.says(SidecarEvent::Ready { version: "1".into(), asr: "played".into() });
     phone.stop().await;
     assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }));
-    let core = phone.core.clone();
-    let id = m.id.clone();
-    let resumed = tokio::spawn(async move { core.resume_stopped_meeting(&id).await });
-    let SidecarCommand::Start { text_from, .. } = phone.asked().await else { panic!("not a start") };
-    assert_eq!(text_from, Some(4.0), "from the last sentence: what was not written yet is");
-    resumed.await.unwrap().unwrap();
-    phone.says(SidecarEvent::State { state: "listening".into() });
+    assert_eq!(phone.resumes(&m.id).await, Some(4.0), "from the last sentence: what was not written yet is");
     // A sentence of the rest that was on its way is not written twice.
     let late = SidecarEvent::RestSegment {
         meeting_id: m.id.clone(),

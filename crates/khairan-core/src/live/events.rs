@@ -108,7 +108,8 @@ impl Session {
                 let legacy = matches!(code.as_str(), "asr_failed" | "model_missing" | "bad_command" | "mic_denied" | "device_changed");
                 let lower = message.to_lowercase();
                 if code == "rest_failed" {
-                    self.no_more_rest(&msg);
+                    // As it is: the phone shows it to the user.
+                    self.no_more_rest(&message);
                     return;
                 }
                 if code == "retranscribe_failed" || (legacy && lower.contains("retranscription")) {
@@ -497,6 +498,7 @@ impl Session {
         {
             tracing::error!("fin de réunion : {e:#}");
         }
+        self.save_again(now);
         self.update_call_end(now);
         self.expire_calendar_request(now);
         self.check_dictation_cap(now);

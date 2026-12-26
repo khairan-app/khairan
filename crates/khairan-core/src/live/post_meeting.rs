@@ -193,7 +193,9 @@ pub(crate) async fn retranscribe(inner: &Inner, meeting_id: &str, superseded: &C
 pub(crate) async fn diarize(inner: &Inner, meeting_id: &str, superseded: &CancellationToken) -> Result<()> {
     let meeting = inner.db.get_meeting(meeting_id)?.context("réunion introuvable")?;
     let wav = crate::paths::meeting_subdir(&crate::paths::cache_dir(), meeting_id).map(|d| d.join(diarize_file(&meeting)));
-    if !wav.as_deref().is_some_and(recording::has_readable_wav) {
+    // A phone's recorder reads what follows the header, whatever it says.
+    let readable = if inner.recorder.is_some() { recording::has_sound } else { recording::has_readable_wav };
+    if !wav.as_deref().is_some_and(readable) {
         bail!("pas d'audio conservé pour cette réunion");
     }
     let (tx, rx) = oneshot::channel();

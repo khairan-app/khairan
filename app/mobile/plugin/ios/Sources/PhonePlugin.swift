@@ -168,7 +168,7 @@ class PhonePlugin: Plugin {
   @objc public func watchLife(_ invoke: Invoke) throws {
     let channel = try invoke.parseArgs(ChannelArgs.self).channel
     DispatchQueue.main.async {
-      self.life?.changed = { awake, which in channel.send(["awake": awake, "which": which] as JsonObject) }
+      self.life?.follow { awake, which in channel.send(["awake": awake, "which": which] as JsonObject) }
       invoke.resolve()
     }
   }

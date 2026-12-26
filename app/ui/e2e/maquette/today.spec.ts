@@ -120,7 +120,8 @@ test('open actions: checking one marks it done', async ({ page }) => {
   await expect(rail.locator('li', { hasText: text }).locator('.m')).toHaveText(/^Moi · \S.* · \S/);
   const boxes = rail.getByRole('checkbox');
   const next = await boxes.nth(1).getAttribute('aria-label');
-  await rail.getByRole('checkbox', { name: `Fait : ${text}` }).check();
+  // It goes away at once: `check` would look for it again, to see that it is ticked.
+  await rail.getByRole('checkbox', { name: `Fait : ${text}` }).click();
   await expect(rail).not.toContainText(text);
   // The focus goes on to the next action, and one status says it is done: the message.
   expect(next).toBeTruthy();

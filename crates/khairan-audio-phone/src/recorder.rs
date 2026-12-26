@@ -48,7 +48,8 @@ pub enum NotOpened {
 /// The phone's microphone, in the system's own code.
 #[async_trait]
 pub trait Microphone: Send + Sync + 'static {
-    /// Opens it: from now on it adds what it hears at the end of `file`, as it comes. `lost`: it was taken away.
+    /// Opens it: from now on it adds what it hears at the end of `file`, as it comes. `lost`: it was taken away. One that is
+    /// open starts afresh.
     async fn open(&self, file: &Path, lost: UnboundedSender<Lost>) -> Result<(), NotOpened>;
 
     /// Closes it. All it heard is on the disk once this returns.
@@ -60,6 +61,11 @@ pub trait Microphone: Send + Sync + 'static {
 
 /// How often the core is told how long the recording is, and how loud.
 const TICK: Duration = Duration::from_millis(250);
+/// How many ticks in a row an open microphone may give nothing for: a silence is sound too. Counted, not timed: an app that the
+/// system froze has had none.
+const STUCK: u32 = 40;
+/// The seconds of sound it gives before it is opened again by itself once more.
+const WORKS: f64 = 60.0;
 /// How often the room left on the phone is looked at.
 const LOOK: Duration = Duration::from_secs(5);
 /// A second of sound on the disk.
@@ -150,6 +156,10 @@ struct Capture {
     again_at: Option<tokio::time::Instant>,
     wait: Duration,
     told: f64,
+    /// Ticks since the recording last grew, the microphone open.
+    still: u32,
+    /// How long it was when the microphone was opened again because it gave nothing.
+    reopened: Option<f64>,
 }
 
 struct Rest {
@@ -180,7 +190,10 @@ impl Recorder {
                 lost = lost(&mut self.lost) => self.on_lost(lost).await,
                 said = live(&mut self.capture) => self.on_live(said),
                 said = rest(&mut self.rest) => self.on_rest(said),
-                _ = tick.tick() => self.on_tick(),
+                _ = tick.tick() => {
+                    self.on_tick();
+                    self.still_hears().await;
+                }
                 _ = look.tick(), if self.lost.is_some() => {
                     self.has_room().await;
                 }
@@ -222,6 +235,8 @@ impl Recorder {
                     again_at: Some(tokio::time::Instant::now()),
                     wait: FIRST_WAIT,
                     told: -1.0,
+                    still: 0,
+                    reopened: None,
                 });
                 // The core takes the sentences of this capture from here on.
                 self.state("listening");
@@ -326,6 +341,26 @@ impl Recorder {
         false
     }
 
+    /// The system does not always say that it stopped the microphone. One that gives nothing is opened again; when that does not
+    /// last, it is lost, and the user is told.
+    async fn still_hears(&mut self) {
+        let Some(capture) = &mut self.capture else { return };
+        capture.still = if self.lost.is_some() { capture.still + 1 } else { 0 };
+        if capture.still < STUCK {
+            return;
+        }
+        capture.still = 0;
+        let now = capture.told;
+        if capture.reopened.is_some_and(|at| now < at + WORKS) {
+            tracing::error!("the microphone gives nothing any more");
+            return self.on_lost(Lost::Microphone).await;
+        }
+        tracing::warn!("the microphone gives nothing: it is opened again");
+        capture.reopened = Some(now);
+        self.lost = None;
+        self.open().await;
+    }
+
     async fn on_lost(&mut self, lost: Lost) {
         // Already stopped; closed so that nothing opens it again but the user.
         self.close().await;
@@ -350,6 +385,7 @@ impl Recorder {
         if now != capture.told {
             let heard = capture.latest(now);
             capture.told = now;
+            capture.still = 0;
             let _ = self.tell.send(SidecarEvent::Recorded { t: now });
             let _ = self.tell.send(SidecarEvent::Level { me: heard, them: -90.0 });
         }

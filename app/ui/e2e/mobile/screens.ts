@@ -53,7 +53,8 @@ const part = async (page: Page, i: number) => {
 /** A meeting that was just stopped, whose text stands so. */
 const stopped = async (page: Page, here: Record<string, unknown>, live: Record<string, unknown> = {}) => {
   const id = await startsRecording(page);
-  await page.clock.runFor(5000);
+  // Two people speak.
+  await page.clock.runFor(6000);
   await page.locator('.ends .red').tap();
   await shown(page).locator('.steps').waitFor();
   await page.waitForFunction(() => !document.documentElement.classList.contains('on-air'));
@@ -159,7 +160,7 @@ export const SCREENS: Screen[] = [
       await tab(p, 'today').tap();
     },
   },
-  { name: 'stopped-failed', go: async (p) => void (await stopped(p, { text: 'failed', error: 'Le modèle ne répond pas.' })) },
+  { name: 'stopped-failed', go: async (p) => void (await stopped(p, { text: 'failed', error: 'ce téléphone n’a pas pu télécharger la langue de cette réunion : connectez-le à Internet, puis réessayez' })) },
   { name: 'stopped-cut', phone: { sync: 'linked' }, go: async (p) => void (await stopped(p, { text: 'written', cut_at_s: 1458, no_space: true })) },
   {
     name: 'ai-first-time',
