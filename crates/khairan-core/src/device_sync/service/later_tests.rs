@@ -16,7 +16,7 @@ use anyhow::Result;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -96,14 +96,27 @@ fn shows(computer: &Computer, title: &str, images: usize, files: usize) {
 const PLENTY: u64 = 50_000_000_000;
 const LITTLE: u64 = 500_000_000;
 
-/// A phone with that much room, on the data folder `dir`.
-fn phone_on(dir: &Arc<TempDir>, room: &Arc<AtomicU64>) -> Computer {
-    let room = room.clone();
-    Computer::phone_on(dir, RHYTHM, Ground::new(|| false, move || Some(room.load(Ordering::SeqCst))))
+/// Where a phone is.
+struct There {
+    costly: AtomicBool,
+    room: AtomicU64,
 }
 
-fn phone(room: u64) -> Computer {
-    phone_on(&Arc::new(tempfile::tempdir().unwrap()), &Arc::new(AtomicU64::new(room)))
+impl There {
+    fn new(costly: bool, room: u64) -> Arc<There> {
+        Arc::new(There { costly: AtomicBool::new(costly), room: AtomicU64::new(room) })
+    }
+}
+
+/// A phone that is `there`, on the data folder `dir`.
+fn phone_on(dir: &Arc<TempDir>, there: &Arc<There>) -> Computer {
+    let (a, b) = (there.clone(), there.clone());
+    let ground = Ground::new(move || a.costly.load(Ordering::SeqCst), move || Some(b.room.load(Ordering::SeqCst)));
+    Computer::phone_on(dir, RHYTHM, ground)
+}
+
+fn phone(there: &Arc<There>) -> Computer {
+    phone_on(&Arc::new(tempfile::tempdir().unwrap()), there)
 }
 
 /// What is still to come on `phone`.
@@ -119,7 +132,7 @@ fn note(on: &Computer, title: &str) -> i64 {
 fn images_come_to_a_phone_by_themselves() {
     let computer = computer();
     shows(&computer, "Cygne", 6, 2);
-    let phone = phone(PLENTY);
+    let phone = phone(&There::new(false, PLENTY));
     let mut told = phone.core.subscribe();
     phone.joins(&computer);
     let all = DeviceSyncFiles { left: 0, bytes: 0, waits: None, any_network: false };
@@ -152,7 +165,7 @@ fn images_come_to_a_phone_by_themselves() {
 fn many_images_hold_back_nothing_that_is_written_meanwhile() {
     let computer = computer();
     shows(&computer, "Cygne", 400, 0);
-    let phone = phone(PLENTY);
+    let phone = phone(&There::new(false, PLENTY));
     phone.core.device_sync_join(&computer.code(), None).unwrap();
     until("the first ones came", || phone.state().files.is_some_and(|f| (1..400).contains(&f.left)));
     computer.writes("Hublot");
@@ -183,13 +196,47 @@ fn many_images_hold_back_nothing_that_is_written_meanwhile() {
 }
 
 #[test]
+fn by_mobile_data_only_the_texts_come_and_the_images_of_the_note_that_is_open() {
+    let computer = computer();
+    shows(&computer, "Cygne", 2, 1);
+    shows(&computer, "Hublot", 3, 0);
+    let there = There::new(true, PLENTY);
+    let phone = phone(&there);
+    phone.joins(&computer);
+    let waits = |left: u64| files(&phone).left == left && files(&phone).waits == Some(DeviceSyncFilesWait::Network);
+    until("they wait for the Wi-Fi", || waits(6));
+    phone.core.device_sync_fetch_files(note(&phone, "Cygne"), None).unwrap();
+    until("the images of the note came", || waits(4));
+    // The texts go on, both ways.
+    computer.writes("Brindille");
+    phone.core.device_sync_now().unwrap();
+    phone.hears_of("Brindille");
+    phone.writes("Verger");
+    computer.hears_of("Verger");
+    assert!(waits(4), "{:?}", files(&phone));
+    // Back at home.
+    there.costly.store(false, Ordering::SeqCst);
+    phone.core.device_sync_now().unwrap();
+    until("the rest came", || files(&phone).left == 0 && files(&phone).waits.is_none());
+
+    // Away again, with a user who counts nothing.
+    there.costly.store(true, Ordering::SeqCst);
+    shows(&computer, "Potager", 2, 0);
+    phone.core.device_sync_now().unwrap();
+    phone.hears_of("Potager");
+    until("they wait again", || waits(2));
+    phone.core.device_sync_set_any_network(true).unwrap();
+    until("they came all the same", || files(&phone).left == 0);
+}
+
+#[test]
 fn a_phone_with_little_room_only_gets_what_its_user_asks_for() {
     let computer = computer();
     for (title, images, files) in [("Cygne", 2, 0), ("Hublot", 1, 1), ("Brindille", 3, 0)] {
         shows(&computer, title, images, files);
     }
-    let (dir, room) = (Arc::new(tempfile::tempdir().unwrap()), Arc::new(AtomicU64::new(LITTLE)));
-    let phone = phone_on(&dir, &room);
+    let there = There::new(false, LITTLE);
+    let phone = phone(&there);
     phone.joins(&computer);
     let is_short = |left: u64| files(&phone).left == left && files(&phone).waits == Some(DeviceSyncFilesWait::Room);
     until("it says that room is short", || is_short(7));
@@ -203,7 +250,7 @@ fn a_phone_with_little_room_only_gets_what_its_user_asks_for() {
     phone.core.device_sync_fetch_files(hublot, Some(&awaited[0].uid)).unwrap();
     until("the file that was touched came", || is_short(5));
     // The rest comes once there is room.
-    room.store(PLENTY, Ordering::SeqCst);
+    there.room.store(PLENTY, Ordering::SeqCst);
     phone.core.device_sync_now().unwrap();
     until("all of them came", || files(&phone).left == 0 && files(&phone).waits.is_none());
 }
@@ -211,8 +258,8 @@ fn a_phone_with_little_room_only_gets_what_its_user_asks_for() {
 #[test]
 fn a_phone_remembers_by_which_networks_they_come() {
     let computer = computer();
-    let (dir, room) = (Arc::new(tempfile::tempdir().unwrap()), Arc::new(AtomicU64::new(PLENTY)));
-    let phone = phone_on(&dir, &room);
+    let (dir, there) = (Arc::new(tempfile::tempdir().unwrap()), There::new(false, PLENTY));
+    let phone = phone_on(&dir, &there);
     phone.joins(&computer);
     let comes_by_any = |phone: &Computer| phone.core.inner.device_sync.later.as_ref().unwrap().comes_by_any_network();
     assert!(!files(&phone).any_network && !comes_by_any(&phone));
@@ -222,7 +269,7 @@ fn a_phone_remembers_by_which_networks_they_come() {
     assert_eq!((said.direct.on, said.direct.port), (true, port));
 
     phone.quits();
-    let phone = phone_on(&dir, &room);
+    let phone = phone_on(&dir, &there);
     until("it is open again", || phone.state().direct.port.is_some());
     assert!(files(&phone).any_network && comes_by_any(&phone));
     // Linked to another computer too, until it leaves them all.

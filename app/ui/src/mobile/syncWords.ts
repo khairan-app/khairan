@@ -68,6 +68,16 @@ export function filesWords(f: Files): { text: string; full: boolean } | null {
   return { text: [what, f.bytes ? weight(f.bytes) : ''].filter(Boolean).join(' · '), full: isFull(f) };
 }
 
+/** The first exchange is over: the texts are there, and their images and files may be long to come. */
+export function arrivedWords(f: Files | null): string {
+  if (!f?.left) return t('Tout est arrivé sur ce téléphone.');
+  const rest =
+    f.waits === 'network' ? t('Vos images et fichiers viendront en Wi-Fi.')
+    : f.waits === 'room' ? t('Vos images et fichiers attendent de la place.')
+    : t('Vos images et fichiers suivent.');
+  return `${t('Vos textes sont arrivés.')} ${rest}`;
+}
+
 /** A file that is not here yet was touched, and asked for: what becomes of it. */
 export function awaitedWords(s: DeviceSyncStatus | null, away: boolean): string {
   const then =

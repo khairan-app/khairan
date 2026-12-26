@@ -59,6 +59,12 @@ test('a phone is linked by the code its camera reads, and the first exchange is 
   await page.clock.runFor(3000);
   await expect(shown(page)).toContainText('Tout est arrivé sur ce téléphone.');
   await expect(page.locator('html')).not.toHaveAttribute('data-screen-on');
+  // The images and files may be long to come, or wait for the Wi-Fi.
+  await setSync(page, { files: { left: 48, bytes: 163_000_000, waits: null, any_network: false } });
+  await expect(shown(page)).toContainText('Vos textes sont arrivés. Vos images et fichiers suivent.');
+  await setSync(page, { files: { left: 48, bytes: 163_000_000, waits: 'network', any_network: false } });
+  await expect(shown(page)).toContainText('Vos textes sont arrivés. Vos images et fichiers viendront en Wi-Fi.');
+  await expect(shown(page)).not.toContainText('Tout est arrivé');
   await shown(page).getByRole('button', { name: 'Commencer' }).tap();
   await expect(line(page)).toHaveText('À jour avec MacBook de Camille');
   await page.reload();

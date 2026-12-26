@@ -79,11 +79,40 @@ pub(super) fn known<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Address>, D::
 /// networks first, then Tailscale's, then its name. Never those that lead nowhere from another device:
 /// loopback, link-local, containers and virtual machines, another VPN, the mobile network of a phone.
 pub(crate) fn local_addresses() -> Vec<Address> {
+    let mut out = reachable(&interfaces(), cfg!(target_os = "ios"));
+    out.extend(local_name().map(|value| Address { kind: AddressKind::Name, value }));
+    out
+}
+
+/// Whether a connection from `here`, an address of this device, to `there` stays on a local network, where nobody counts what
+/// goes. The address of the other device does not say it alone: the VPN of a house leads to its network from anywhere, by mobile
+/// data too.
+pub(super) fn is_near(here: IpAddr, there: IpAddr) -> bool {
+    stays_near(&interfaces(), here, there, cfg!(target_os = "ios"))
+}
+
+/// `iphone`: as in [`reachable`].
+fn stays_near(interfaces: &[Interface], here: IpAddr, there: IpAddr, iphone: bool) -> bool {
+    let (here, there) = (here.to_canonical(), there.to_canonical());
+    // What answers there is another program of this device: it may lead anywhere.
+    if here.is_loopback() {
+        return false;
+    }
+    let same_network = |prefix: u8| match (here, there) {
+        (IpAddr::V4(a), IpAddr::V4(b)) => (a.to_bits() ^ b.to_bits()).leading_zeros() >= u32::from(prefix),
+        (IpAddr::V6(a), IpAddr::V6(b)) => (a.to_bits() ^ b.to_bits()).leading_zeros() >= u32::from(prefix),
+        _ => false,
+    };
+    interfaces.iter().any(|i| i.ip == here && !i.tunnel && !is_virtual(&i.name, iphone) && same_network(i.prefix))
+}
+
+/// The addresses of the network interfaces of this device.
+fn interfaces() -> Vec<Interface> {
     let interfaces = if_addrs::get_if_addrs().unwrap_or_else(|e| {
         tracing::warn!("the network addresses of this computer cannot be read: {e}");
         Vec::new()
     });
-    let interfaces: Vec<Interface> = interfaces
+    interfaces
         .into_iter()
         .map(|i| Interface {
             ip: i.ip(),
@@ -95,10 +124,7 @@ pub(crate) fn local_addresses() -> Vec<Address> {
             tunnel: i.is_p2p(),
             name: i.name,
         })
-        .collect();
-    let mut out = reachable(&interfaces, cfg!(target_os = "ios"));
-    out.extend(local_name().map(|value| Address { kind: AddressKind::Name, value }));
-    out
+        .collect()
 }
 
 /// One address of a network interface.
@@ -396,6 +422,47 @@ mod tests {
             up("tun0", "fd7a:115c:a1e0::7/128", true),
         ];
         assert_eq!(found(&android), [wifi("192.168.1.60"), wifi("192.168.187.1"), wifi("192.168.42.129"), tailscale("100.88.7.7")]);
+    }
+
+    #[test]
+    fn a_connection_is_near_when_both_its_ends_are_on_one_local_network() {
+        let phone = [
+            up("lo", "127.0.0.1/8", false),
+            up("rmnet_data0", "10.170.3.4/29", false),
+            up("wlan0", "192.168.1.60/24", false),
+            up("wlan0", "fe80::60/64", false),
+            // It lends its connection.
+            up("ap0", "192.168.187.1/24", false),
+            // The VPN of the house, then Tailscale.
+            up("tun0", "10.8.0.6/24", true),
+            up("tun1", "100.88.7.7/32", true),
+        ];
+        let is_near = |here: &str, there: &str| stays_near(&phone, here.parse().unwrap(), there.parse().unwrap(), false);
+        for (here, there) in [
+            ("192.168.1.60", "192.168.1.50"),
+            ("::ffff:192.168.1.60", "::ffff:192.168.1.50"),
+            ("fe80::60", "fe80::50"),
+            ("192.168.187.1", "192.168.187.20"),
+        ] {
+            assert!(is_near(here, there), "{here} to {there}");
+        }
+        for (here, there) in [
+            // By the VPN: to the network of the house, and to a computer that has it too.
+            ("10.8.0.6", "192.168.1.50"),
+            ("10.8.0.6", "10.8.0.2"),
+            ("100.88.7.7", "100.77.1.2"),
+            // By the mobile network.
+            ("10.170.3.4", "192.168.1.50"),
+            ("10.170.3.4", "10.170.3.5"),
+            // Another network of the house, maybe.
+            ("192.168.1.60", "192.168.2.50"),
+            // The phone went elsewhere since.
+            ("192.168.1.61", "192.168.1.50"),
+            // Another program of this device leads somewhere.
+            ("127.0.0.1", "127.0.0.1"),
+        ] {
+            assert!(!is_near(here, there), "{here} to {there}");
+        }
     }
 
     #[test]

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLang } from '../../lib/i18n.svelte';
 import type { DeviceSyncDevice, DeviceSyncStatus } from '../../lib/types';
 import { FirstExchange } from '../firstExchange';
-import { awaitedWords, deviceLine, filesWords, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, versionLine, waitingWords, whereItGoes } from '../syncWords';
+import { arrivedWords, awaitedWords, deviceLine, filesWords, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, versionLine, waitingWords, whereItGoes } from '../syncWords';
 
 const NOW = new Date('2026-11-26T14:05:00');
 const laptop = (o: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({ id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00', error: null, version: 'same', ...o });
@@ -195,6 +195,13 @@ describe('the first exchange', () => {
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
   };
   it('is written with the thousands apart', () => expect(progressLabel({ done: 340, total: 1200 })).toBe('340 sur 1\u202f200'));
+  it('is over once the texts are there, whatever the images and files do', () => {
+    const there = 'Vos textes sont arrivés. ';
+    expect([null, files(), files({ waits: 'network' })].map(arrivedWords)).toEqual(Array(3).fill('Tout est arrivé sur ce téléphone.'));
+    expect(arrivedWords(files({ left: 3 }))).toBe(`${there}Vos images et fichiers suivent.`);
+    expect(arrivedWords(files({ left: 3, waits: 'network' }))).toBe(`${there}Vos images et fichiers viendront en Wi-Fi.`);
+    expect(arrivedWords(files({ left: 3, waits: 'room' }))).toBe(`${there}Vos images et fichiers attendent de la place.`);
+  });
   it('stays where it was while it is cut, even when the app was closed in the middle', () => {
     const store = kept();
     const a = new FirstExchange(store);
