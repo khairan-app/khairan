@@ -54,7 +54,8 @@ fn a_question_is_a_request_of_its_meeting_that_waits_for_a_computer() {
         (r.query.as_str(), r.status.as_str(), r.origin.as_str(), r.intent.as_str()),
         ("Qui prévient Karim ?", "queued", "text", "search")
     );
-    assert_eq!(phone.requests(&m).unwrap().iter().map(|r| r.id.clone()).collect::<Vec<_>>(), [r.id.clone()]);
+    let requests = phone.requests(&m).unwrap();
+    assert_eq!(requests.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), [r.id.as_str()]);
     assert_eq!(
         phone.sync_questions().unwrap(),
         Some(Questions { put: vec![put(&r.id, None, true)], computers: vec![computer.id], nobody: None })

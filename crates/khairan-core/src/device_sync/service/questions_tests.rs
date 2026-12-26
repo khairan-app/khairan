@@ -66,13 +66,6 @@ fn of_both(computer: &Computer, phone: &Computer) -> (String, String) {
     (here, there)
 }
 
-/// Khairan opened again on the computer that had closed, with an agent.
-fn reopened(dir: &std::sync::Arc<tempfile::TempDir>) -> (Computer, FakeAgent) {
-    let computer = Computer::with(dir, RHYTHM);
-    let agent = FakeAgent::install(&computer.core);
-    (computer, agent)
-}
-
 #[test]
 fn a_question_is_answered_by_the_computer_and_read_on_the_phone() {
     let (computer, phone, mut agent) = linked();
@@ -134,7 +127,7 @@ fn a_question_waits_for_a_computer_that_is_away() {
     assert_eq!(request(&phone, &id).status, "queued");
     // What was said since goes with it, and where it was put.
     say_since(&phone.core.inner.db, &m, "Finalement mardi.", false, false);
-    let (computer, mut agent) = reopened(&dir);
+    let (computer, mut agent) = Computer::back_with_an_agent(&dir);
     let run = run(&mut agent);
     let prompt = &run.req.prompt;
     assert!(prompt.contains("[05:12] Intervenant 1 : Finalement mardi.") && prompt.contains("a été posée à [00:04]"), "{prompt}");
@@ -151,7 +144,7 @@ fn a_question_that_waits_leaves_as_soon_as_its_computer_comes() {
     let dir = computer.quits();
     let (_, id) = put(&phone);
     until("the question found nobody", || phone.core.inner.device_sync.now().questions.failures(of) > 0);
-    let (_computer, mut agent) = reopened(&dir);
+    let (_computer, mut agent) = Computer::back_with_an_agent(&dir);
     run(&mut agent).answer("Lundi.");
     becomes(&phone, &id, "done");
 }
@@ -178,7 +171,7 @@ fn a_question_is_put_again_to_a_computer_that_closed_before_it_answered() {
     becomes(&phone, &id, "running");
     let dir = computer.quits();
     assert!(first.abandoned());
-    let (computer, mut agent) = reopened(&dir);
+    let (computer, mut agent) = Computer::back_with_an_agent(&dir);
     run(&mut agent).answer("Lundi.");
     assert_eq!(becomes(&phone, &id, "done").answer_md.as_deref(), Some("Lundi."));
     is_settled(&phone, &computer, &id);
@@ -198,8 +191,9 @@ fn another_computer_answers_when_the_one_that_has_the_question_is_gone() {
     let has_it: String = phone.core.inner.db.with(|c| c.query_row(has_it, [&id], |r| r.get(0))).unwrap();
     let ((first, mut of_first), (other, mut of_other)) = if has_it == a.id() { ((a, of_a), (b, of_b)) } else { ((b, of_b), (a, of_a)) };
     let begun = run(&mut of_first);
+    assert_eq!(of_other.pending(), 0);
     first.quits();
-    assert!(begun.abandoned() && of_other.pending() == 0);
+    assert!(begun.abandoned());
     run(&mut of_other).answer("Lundi.");
     assert_eq!(becomes(&phone, &id, "done").answer_md.as_deref(), Some("Lundi."));
     is_settled(&phone, &other, &id);
@@ -243,7 +237,7 @@ fn nothing_goes_or_comes_once_the_meeting_is_confidential_on_the_phone() {
     let dir = computer.quits();
     let (m, id) = put(&phone);
     phone.core.set_confidential(&m, true).unwrap();
-    let (_computer, mut agent) = reopened(&dir);
+    let (_computer, mut agent) = Computer::back_with_an_agent(&dir);
     until("the computer is back", || goes_well(&phone));
     thread::sleep(A_WHILE);
     assert_eq!((agent.pending(), request(&phone, &id).status.as_str()), (0, "cancelled"));
@@ -356,6 +350,9 @@ fn what_goes_with_a_question_is_what_an_ai_may_read() {
     let project = core.create_project("Hublot").unwrap().project.id;
     let m = meeting(db, "Point Hublot", &["On commence."]);
     core.set_meeting_project(&m, Some(project)).unwrap();
+    until("the group knows both", || matches!(names(db, &m, project), (Some(_), Some(_))));
+    // What would go is read here, and nothing goes.
+    core.device_sync_sleep(LONG);
     db.rename_speaker(&m, "Eux-1", "Sophie").unwrap();
     say(db, &m, "Un mot entre nous.", true, false);
     say(db, &m, "On commence, dit l'écho.", false, true);
@@ -378,7 +375,6 @@ fn what_goes_with_a_question_is_what_an_ai_may_read() {
     let later = db.sync_ask(&m, "Qui d'autre ?").unwrap();
     db.with(|c| c.execute("UPDATE requests SET created_at='2099-01-01T10:00:00+01:00' WHERE id=?1", [&later.id])).unwrap();
     answered(db, &later.id, "Personne.");
-    until("the group knows both", || db.sync_told_names(&m, Some(project)).unwrap() != (None, None) && names(db, &m, project).1.is_some());
 
     let question = asked(db, "fr", &id).unwrap().unwrap();
     let about = &question.meeting;
@@ -422,6 +418,7 @@ fn names(db: &Db, meeting: &str, project: i64) -> (Option<String>, Option<String
 #[test]
 fn a_meeting_too_long_to_go_whole_keeps_its_end() {
     let (_computer, phone, _) = linked();
+    phone.core.device_sync_sleep(LONG);
     let db = &phone.core.inner.db;
     let m = meeting(db, "Atelier Brindille", &[]);
     let long = "La serre du fond. ".repeat(500);

@@ -262,6 +262,8 @@ pub(crate) struct Service {
     question: Mutex<Duration>,
     /// When images and files come, on a phone.
     later: Option<Arc<Later>>,
+    /// Held while a question is put, until the interface has it: it leaves after that.
+    putting: Mutex<()>,
     /// The questions of the other devices, on a computer.
     answering: Answering,
     /// Those answered at once.
@@ -306,6 +308,7 @@ impl Service {
             name: Mutex::default(),
             question: Mutex::default(),
             later,
+            putting: Mutex::default(),
             answering: Answering::default(),
             at_once: Semaphore::new(answers::AT_ONCE),
             runtime: OnceLock::new(),
