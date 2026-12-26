@@ -24,6 +24,7 @@ use std::io::{self, ErrorKind, IoSlice, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpStream};
 use std::ops::DerefMut;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Names the protocol when a connection opens (ALPN). A device that only speaks another one refuses it
@@ -253,6 +254,8 @@ pub(super) struct Socket {
     idle: Duration,
     /// When all must be over, whatever comes until then.
     until: Option<Instant>,
+    /// Once it is so, nothing is waited for any more.
+    cut: Option<Arc<AtomicBool>>,
     /// The limits the system has at the moment for a read and for a write.
     reads: Duration,
     writes: Duration,
@@ -266,12 +269,17 @@ impl Socket {
         stream.set_nodelay(true)?;
         stream.set_read_timeout(Some(LOOK))?;
         stream.set_write_timeout(Some(idle))?;
-        Ok(Socket { stream, idle, until: Some(until), reads: LOOK, writes: idle, over: false })
+        Ok(Socket { stream, idle, until: Some(until), cut: None, reads: LOOK, writes: idle, over: false })
     }
 
     /// Moves the end: to `until`, or none but [`Socket::idle`].
     pub(super) fn end_at(&mut self, until: Option<Instant>) {
         self.until = until;
+    }
+
+    /// Ends what is waited for as soon as `cut` is so, in [`LOOK`] at the latest.
+    pub(super) fn cut_by(&mut self, cut: Arc<AtomicBool>) {
+        self.cut = Some(cut);
     }
 
     /// Whether what goes on it stays on a local network.
@@ -287,6 +295,10 @@ impl Socket {
 
     /// How long this connection may still wait for what it has already waited for during `waited`.
     fn left(&mut self, waited: Duration) -> io::Result<Duration> {
+        if self.cut.as_ref().is_some_and(|cut| cut.load(Ordering::SeqCst)) {
+            self.over = true;
+            return Err(io::Error::new(ErrorKind::ConnectionAborted, "la connexion a été coupée ici"));
+        }
         let idle = self.idle.saturating_sub(waited);
         let left = self.until.map_or(idle, |until| until.saturating_duration_since(Instant::now()).min(idle));
         if self.over || left.is_zero() {

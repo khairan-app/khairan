@@ -135,14 +135,15 @@ impl Peers for CoreHost {
         let key = hex(key);
         Ok(match self.db.sync_devices()?.into_iter().find(|d| d.key == key) {
             Some(d) if d.removed => Member::Removed,
-            Some(d) => {
-                if let Some(inner) = self.inner.upgrade() {
-                    inner.device_sync.visited(d.id);
-                }
-                Member::Here(d.id)
-            }
+            Some(d) => Member::Here(d.id),
             None => Member::Unknown,
         })
+    }
+
+    fn visited(&self, id: DeviceId) {
+        if let Some(inner) = self.inner.upgrade() {
+            inner.device_sync.visited(id);
+        }
     }
 
     fn welcome(&self, newcomer: &Newcomer) -> Result<Group> {

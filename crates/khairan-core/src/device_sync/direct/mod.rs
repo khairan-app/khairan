@@ -19,6 +19,18 @@
 //!                                   ←    bye
 //! ```
 //!
+//! A phone opens another connection to put a question to the AI of a computer whose `hello` says that it answers them
+//! ([`super::questions`]):
+//!
+//! ```text
+//! hello {format, read}              →
+//!                                   ←    hello {format, read, knows}
+//! question {…} | wait {id}          →
+//!                                   ←    answer {id, state, text}
+//! … then, once it has the answer:
+//! over {id}, bye                    →
+//! ```
+//!
 //! A device that is not in the group may only say `pair`, once, with the secret of the code it was
 //! shown ([`code`], [`join`]); it hears `welcome`, with the group. Whoever cannot go on says `refused` and
 //! why, then closes. What a device receives and cannot save is no reason to: it says `turn` or `bye` all
@@ -41,12 +53,13 @@ mod tls;
 pub(crate) use {
     addresses::{Address, AddressKind, Via, computer_name, local_addresses},
     code::{Code, OnShow, SECRET_BYTES, Shown, new_secret},
-    dialer::{exchange, join},
+    dialer::{Asking, ask, exchange, join},
     listener::Listener,
     qr::qr,
 };
 
 use super::identity::{Group, text};
+use super::questions::Answers;
 use super::stamp::DeviceId;
 use crate::inbound::text::single_line;
 use anyhow::Result;
@@ -115,6 +128,14 @@ pub(crate) trait Peers: Send + Sync {
     /// `newcomer` showed the secret of the code: it is in the group from now on, even if the connection
     /// is cut before it hears so. It may already be there.
     fn welcome(&self, newcomer: &Newcomer) -> Result<Group>;
+
+    /// `id` came to exchange, and starts reading this device.
+    fn visited(&self, _id: DeviceId) {}
+
+    /// Where the questions of the other devices go. `None`: this one answers none.
+    fn answers(&self) -> Option<&dyn Answers> {
+        None
+    }
 }
 
 /// Another device of the group, that listens.
