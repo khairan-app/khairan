@@ -363,6 +363,23 @@ fn only_documents_and_media_open_from_a_private_copy() {
 }
 
 #[test]
+fn a_note_is_searched_by_the_label_of_its_files_never_by_their_number() {
+    let core = core();
+    let a = note(&core, "Visite de l’atelier", "Rien");
+    let image = core.add_memo_file(a, "croquis.png", &b64(PNG)).unwrap();
+    let body = format!("Huit croquis.\n\n![Façade nord](steno:file/{})\n\nRelire avant jeudi", image.id);
+    core.update_memo(a, MemoInput { body: Some(body), ..Default::default() }).unwrap();
+    let notes = |query: &str| -> Vec<String> {
+        core.db().search(query, 50).unwrap().into_iter().filter(|h| h.kind == "memo").map(|h| h.snippet).collect()
+    };
+    assert_eq!(notes("façade"), ["Huit croquis. Façade nord Relire avant jeudi"]);
+    let number = image.id.to_string();
+    for none in ["file", "steno", number.as_str()] {
+        assert_eq!(notes(none), Vec::<String>::new(), "{none}");
+    }
+}
+
+#[test]
 fn attachment_text_is_searched_apart_from_the_notes() {
     let core = core();
     let a = note(&core, "Réunion fournisseurs", "Rien de particulier");

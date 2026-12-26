@@ -136,9 +136,15 @@ pub(super) struct LinkDiff {
 /// previous value, else the highest flag any note holds for it, else `0`: a reference to deleted
 /// content stays as confidential as it was. Always `0` for a person and for a note citing itself.
 pub(super) fn reindex_memo(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<LinkDiff> {
+    index_search_text(t, memo_id, body)?;
+    reindex_links(t, memo_id, body)
+}
+
+/// Brings `memo_bodies.search_body` in line with `body`; written only when it differs.
+fn index_search_text(t: &Transaction<'_>, memo_id: i64, body: &str) -> rusqlite::Result<()> {
     t.prepare_cached("UPDATE memo_bodies SET search_body=?2 WHERE memo_id=?1 AND search_body <> ?2")?
         .execute(rusqlite::params![memo_id, search_text(body)])?;
-    reindex_links(t, memo_id, body)
+    Ok(())
 }
 
 /// [`reindex_memo`] but `search_body`, for a caller that has just written it with the body.
@@ -986,6 +992,10 @@ pub(super) const INDEXED_KEY: &str = "memo_summaries_indexed";
 /// plain text ([`super::memo_lines::plain_line`], 1.2.1): before, they kept the Markdown marks.
 pub(super) const PLAIN_LINES_KEY: &str = "memo_lines_plain";
 
+/// The `runtime` key that says every note is searched by the labels of its files: a build between 1.2.1, whose notes hold
+/// none, and 2.0.0 kept their addresses.
+const FILES_LABELLED_KEY: &str = "memo_files_labelled";
+
 /// The `runtime` key of migration 034's pass (`search_body` and `memo_links` only): still written
 /// with [`INDEXED_KEY`], no longer read.
 const LINKS_INDEXED_KEY: &str = "memo_links_indexed";
@@ -1066,6 +1076,12 @@ impl Db {
         }
     }
 
+    /// Writes again the text by which the notes that hold a file are searched ([`FILES_LABELLED_KEY`],
+    /// [`Db::index_bodies_once`]).
+    pub(crate) fn label_files_once(&self) -> Result<()> {
+        self.index_bodies_once(FILES_LABELLED_KEY, "](steno:file/", index_search_text)
+    }
+
     /// Runs [`spread`] once, in its own transaction; returns the notes it flagged. For the tests of
     /// the invariant that every write already ran it.
     #[cfg(test)]
@@ -1082,7 +1098,7 @@ impl Db {
 
 /// Most notes one transaction of the one-time pass goes through, and how long it goes on (a 1 MiB
 /// note takes tens of milliseconds): well below the 5 s `busy_timeout` of the other processes.
-const REINDEX_BATCH: usize = 5_000;
+pub(super) const REINDEX_BATCH: usize = 5_000;
 pub(super) const REINDEX_BATCH_TIME: std::time::Duration = std::time::Duration::from_millis(400);
 
 /// The pause between two transactions of the one-time pass: longer than the longest sleep of
@@ -1514,6 +1530,30 @@ mod tests {
         let db = Db::open(&path).unwrap();
         let excerpt: String = db.with(|c| c.query_row("SELECT excerpt FROM memos WHERE id=1", [], |r| r.get(0))).unwrap();
         assert_eq!(excerpt, "à la main");
+    }
+
+    #[test]
+    fn notes_written_when_the_number_of_a_file_was_searched_are_indexed_again_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("khairan.db");
+        let found = |db: &Db, query: &str| db.search(query, 10).unwrap().iter().filter(|h| h.kind == "memo").count();
+        {
+            let db = Db::open(&path).unwrap();
+            db.insert_memo(&new("Le plan ![Croquis](steno:file/12)")).unwrap();
+            // As it was written then: the address of the image among the words of the note.
+            db.with(|c| {
+                c.execute("UPDATE memo_bodies SET search_body = body", [])?;
+                c.execute("DELETE FROM runtime WHERE key = 'memo_files_labelled'", [])
+            })
+            .unwrap();
+            assert_eq!((found(&db, "file"), found(&db, "12"), found(&db, "croquis")), (1, 1, 1));
+        }
+        let db = Db::open(&path).unwrap();
+        assert_eq!((found(&db, "file"), found(&db, "12"), found(&db, "croquis")), (0, 0, 1));
+        // Once: a text changed by hand afterwards stays as it is at the next start.
+        db.with(|c| c.execute("UPDATE memo_bodies SET search_body = 'pistachier'", [])).unwrap();
+        drop(db);
+        assert_eq!(found(&Db::open(&path).unwrap(), "pistachier"), 1);
     }
 
     /// A meeting `id`, confidential or not, and a project `name`, confidential or not: written

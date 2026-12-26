@@ -904,6 +904,7 @@ static TABLE: &[(&str, &str)] = &[
     ("migration de la base", "database migration"),
     ("indexation des liens [[…]] des notes", "indexing the notes' [[…]] links"),
     ("indexation des images des notes", "indexing the notes' images"),
+    ("indexation des fichiers des notes", "indexing the files of the notes"),
     ("indexation des références des notes", "indexing the notes' references"),
     (
         "la base est ouverte par un autre programme : fermez-le puis relancez « Tout supprimer »",

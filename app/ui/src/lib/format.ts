@@ -293,14 +293,19 @@ export function highlight(text: string, query: string): string {
 }
 
 /**
- * Readable search excerpt: removes the markdown syntax of reports (headings, bullets, bold, code)
- * and normalises ellipses. The core's `snippet()` calls add no marker around the matched terms
+ * Readable search excerpt: removes the markdown syntax of reports and notes (headings, bullets, the boxes of a to-do list, bold,
+ * code, the address of what is cited) and normalises ellipses. The core's `snippet()` calls add no marker around the matched terms
  * (the UI highlights them itself), so quotation marks in the text are the speaker's own and are
  * kept. `_query` is unused; it stays so the callers need no change.
  */
 export function cleanSnippet(snippet: string, _query?: string): string {
   return snippet
     .replace(/(^|\s)#{1,6}\s+/g, '$1')
+    // What a line of a meeting's notes cites, whole or cut by the end of the excerpt.
+    .replace(/!?\[([^\][]*)\]\(steno[^\s()…]*(?:\)|(?=…?$))/g, '$1')
+    // An excerpt starts at a word: `x` for a ticked box.
+    .replace(/^(…?)[xX]\]\s+/, '$1')
+    .replace(/(^|\s)([-*])\s+\[[ xX]\](?=\s)/g, '$1$2')
     .replace(/^[-*]\s+/, '')
     .replace(/\s[-*]\s+(?=\S)/g, ' · ')
     .replace(/(\*\*|__|`)/g, '')

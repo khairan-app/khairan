@@ -6,7 +6,7 @@
 //! means a confidential note.
 
 use super::Db;
-use super::links::{MEMO_CONFIDENTIAL, REINDEX_BATCH_TIME, REINDEX_PAUSE};
+use super::links::{MEMO_CONFIDENTIAL, REINDEX_BATCH, REINDEX_BATCH_TIME, REINDEX_PAUSE};
 use super::memo_sync::{LinkRow, in_scope_args};
 use crate::inbound::links::wikilinks;
 use crate::memo_sync::format::name_key;
@@ -17,10 +17,6 @@ use std::collections::{HashMap, HashSet};
 
 /// The `runtime` key that says the notes written before migration 048 have their rows.
 const INDEXED_KEY: &str = "memo_wikilinks_indexed";
-
-/// Most notes one transaction of [`Db::index_bodies_once`] goes through; it also stops after
-/// [`REINDEX_BATCH_TIME`].
-const INDEX_BATCH: usize = 200;
 
 /// Brings the rows of the note `memo_id` in line with `body`: one per distinct name, a row that did
 /// not change left alone.
@@ -77,7 +73,7 @@ impl Db {
                 let mut read = t.prepare_cached("SELECT body FROM memo_bodies WHERE memo_id=?1")?;
                 let started = std::time::Instant::now();
                 let mut done = 0;
-                for &id in rest.iter().take(INDEX_BATCH) {
+                for &id in rest.iter().take(REINDEX_BATCH) {
                     let body: Option<String> = read.query_map([id], |r| r.get(0))?.next().transpose()?;
                     if let Some(body) = body {
                         index(t, id, &body)?;
