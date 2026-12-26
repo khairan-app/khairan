@@ -10,6 +10,8 @@ for (const viewport of [{ width: 1200, height: 780 }, { width: 860, height: 560 
       if (m.text().startsWith('[mock] lien externe ignoré')) opened.push(m.text().split(' : ')[1]);
     });
     await page.goto('/#/today');
+    // No key is heard before the page is drawn.
+    await page.waitForFunction(() => '__stenoMock' in window);
     await page.keyboard.press('Meta+k');
     await page.getByRole('combobox', { name: 'Rechercher une réunion, une note ou une commande' }).fill('raccourcis clavier');
     await page.getByRole('option', { name: /Réglages › Aide/ }).click();
