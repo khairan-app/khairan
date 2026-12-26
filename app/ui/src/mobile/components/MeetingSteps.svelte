@@ -5,7 +5,6 @@
   import type { Meeting, RecordedHere } from '../../lib/types';
   import { confirmDialog, toastError } from '../../lib/ui.svelte';
   import { withoutWatch } from '../native';
-  import { second } from '../numbers';
   import { rec, resumeStopped } from '../recording.svelte';
   import { push } from '../nav.svelte';
   import { speech } from '../speech.svelte';
@@ -55,9 +54,6 @@
   }
 </script>
 
-{#if here?.cut_at_s != null}
-  <p class="cut"><Ico name="warn" size={18} stroke={1.8} /><span>{here.no_space ? t('Il n’y avait plus de place sur ce téléphone : l’enregistrement s’est arrêté à {time}. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) }) : t('L’app s’est arrêtée à {time} de l’enregistrement. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) })}</span></p>
-{/if}
 <ol class="plain steps">
   {#if waits}
     <li class="doing">
@@ -133,7 +129,6 @@
 </ol>
 
 <style>
-  .cut { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; margin: 17px var(--side) 0; padding: 12px 14px; border-radius: 14px; background: var(--warn-soft); color: var(--warn-text); font-size: 1.5rem; line-height: 1.42; }
   .bad > i { border-color: transparent; background: var(--live-soft); color: var(--live-text); }
   .steps { margin: 19px var(--side) 0; }
   li { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 13px; padding-bottom: 20px; }

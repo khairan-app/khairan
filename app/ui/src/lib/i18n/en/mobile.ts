@@ -359,8 +359,6 @@ const mobile: Record<string, string> = {
   'Micro du téléphone, continue écran verrouillé': 'Phone’s microphone, goes on with the screen locked',
   'Micro de l’iPhone, continue écran verrouillé': 'iPhone’s microphone, goes on with the screen locked',
   'Marquer': 'Mark',
-  'Poser une question à l’IA pendant une réunion viendra avec un ordinateur relié. Rien ne part d’ici pour l’instant.':
-    'Asking the AI a question during a meeting will come with a linked computer. Nothing leaves from here for now.',
   'Arrêter': 'Stop',
   'Rendre cette réunion non confidentielle ?': 'Make this meeting no longer confidential?',
   'Son texte ira sur vos appareils reliés une fois la réunion terminée.': 'Its text will go to your linked devices once the meeting is over.',

@@ -8,10 +8,10 @@
   import { projectName, projects } from '../../lib/projects.svelte';
   import { isEmptyBody, notesMarkdown, splitReport } from '../../lib/report';
   import { decisionItems, hasSource, matchDecisions } from '../../lib/sources';
-  import type { Action, Chapter, MeetingDetail, Segment } from '../../lib/types';
+  import type { Action, Chapter, MeetingDetail, RecordedHere, Segment } from '../../lib/types';
   import { dayName } from '../days';
   import { meetingTitle, reportText } from '../meetingActions';
-  import { count, duration, time } from '../numbers';
+  import { count, duration, second, time } from '../numbers';
   import { rec } from '../recording.svelte';
   import { isRoom } from '../toRecord';
   import ActionLine from './ActionLine.svelte';
@@ -67,12 +67,13 @@
   $effect(() => {
     if (openAt !== undefined) transcript = [openAt];
   });
-  /** Recorded by this phone, which could not tell who says what. */
-  let voiceless = $state(false);
+  /** Recorded by this phone: whether its end is missing, and whether who says what could be told. */
+  let here = $state<RecordedHere | null>(null);
   $effect(() => {
-    if (example || !transcript || !isRoom(m)) return;
+    void m.status;
+    if (example || !isRoom(m)) return;
     const id = m.id;
-    void api.getMeetingContext(id).then((c) => id === m.id && (voiceless = !!c.recorded_here?.no_voices), () => {});
+    void api.getMeetingContext(id).then((c) => id === m.id && (here = c.recorded_here ?? null), () => {});
   });
   // The example's actions are ticked on the page only.
   let own = $state<Record<number, Action['status']>>({});
@@ -96,6 +97,9 @@
   {#each detail.tags ?? [] as tag (tag)}<span><Ico name="tag" size={16} />{tag}</span>{/each}
 </div>
 
+{#if here?.cut_at_s != null && !live}
+  <p class="cut"><Ico name="warn" size={18} stroke={1.8} /><span>{here.no_space ? t('Il n’y avait plus de place sur ce téléphone : l’enregistrement s’est arrêté à {time}. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) }) : t('L’app s’est arrêtée à {time} de l’enregistrement. Tout ce qui précède est gardé.', { time: second(here.cut_at_s) })}</span></p>
+{/if}
 {#if live}
   <button type="button" class="bt pri wide" onclick={() => (rec.open = true)}><Ico name="mic" size={19} stroke={1.8} />{t('Voir l’enregistrement en cours')}</button>
 {:else if steps}
@@ -148,10 +152,11 @@
 {/if}
 
 {#if transcript}
-  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} {voiceless} at={transcript} onclose={() => (transcript = null)} />{/key}
+  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} voiceless={!!here?.no_voices} at={transcript} onclose={() => (transcript = null)} />{/key}
 {/if}
 
 <style>
+  .cut { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; margin: 17px var(--side) 0; padding: 12px 14px; border-radius: 14px; background: var(--warn-soft); color: var(--warn-text); font-size: 1.5rem; line-height: 1.42; }
   .heard { margin: 9px var(--side) 0; }
   .meta { display: flex; flex-wrap: wrap; gap: 5px 12px; margin-top: 7px; padding: 0 var(--side); font-size: 1.45rem; line-height: 1.45; color: var(--text-2); }
   .meta span { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow-wrap: anywhere; }

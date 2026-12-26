@@ -33,7 +33,7 @@ const away = async (page: Page) => {
 };
 
 const record = (page: Page) => page.locator('nav .rec').tap();
-/** What is noted, said or asked: a wide screen shows it all at once. */
+/** What is noted, or said: a wide screen shows both at once. */
 const part = async (page: Page, i: number) => {
   const parts = page.locator('[data-recording] [role=tab]');
   if (await parts.count()) await parts.nth(i).tap();
@@ -92,10 +92,12 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    name: 'recording-ask',
+    name: 'recording-text-paused',
     go: async (p) => {
       await startsRecording(p);
-      await part(p, 2);
+      await p.clock.runFor(9000);
+      await p.locator('.ends .bt').first().tap();
+      await part(p, 1);
     },
   },
   {
