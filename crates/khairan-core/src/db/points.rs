@@ -16,7 +16,7 @@ impl Db {
                  (SELECT s.id FROM live_segments s WHERE s.meeting_id = n.meeting_id AND s.private = 0 AND s.is_echo = 0 \
                     AND s.t0 >= n.point_at_s - 0.001 ORDER BY s.t0, s.seq LIMIT 1) \
                  FROM live_notes n LEFT JOIN live_meetings m ON m.id = n.carried_to \
-                 WHERE n.meeting_id=?1 AND (n.point_by IS NOT NULL OR n.carried_to IS NOT NULL) ORDER BY n.ts, n.id",
+                 WHERE n.meeting_id=?1 AND (n.point_by IS NOT NULL OR n.carried_to IS NOT NULL) ORDER BY unixepoch(n.ts), n.id",
             )?;
             let rows = st.query_map([meeting_id], |r| {
                 let to: Option<String> = r.get(4)?;

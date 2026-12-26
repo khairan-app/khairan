@@ -495,3 +495,44 @@ fn a_restored_line_keeps_its_time_kind_and_privacy() {
     });
     assert!(bad_time.is_err());
 }
+
+/// The lines of a notepad are in the order they were started, whatever clock their times are told in: each keeps the offset of
+/// when it was written (a clock change, a journey), and an interface tells the time in UTC. That one is kept in the time of here.
+#[test]
+fn lines_are_in_the_order_they_were_started_whatever_clock_their_times_are_told_in() {
+    let core = core();
+    let db = core.db();
+    db.insert_meeting(&meeting(ID, "2026-10-25T04:00:00+01:00", "planned")).unwrap();
+    // The clocks go back at three: twenty minutes, then twenty more, between each line and the next.
+    let [summer, winter, utc] = ["2026-10-25T02:50:00+02:00", "2026-10-25T02:10:00+01:00", "2026-10-25T01:30:00.250Z"];
+    let put = |text: &str, ts: &str| {
+        let line = RestoredNote {
+            meeting_id: ID.into(),
+            text: text.into(),
+            ts: ts.into(),
+            at_s: None,
+            kind: NOTE_TEXT.into(),
+            private: false,
+            source: "user".into(),
+        };
+        core.restore_note(&line).unwrap()
+    };
+    let third = put("- [ ] le calendrier", utc);
+    let second = put("- [ ] le devis", winter);
+    let first = put("- [ ] le budget", summer);
+    let lines = || db.notes(ID).unwrap().into_iter().map(|n| n.text).collect::<Vec<_>>();
+    assert_eq!(lines(), ["- [ ] le budget", "- [ ] le devis", "- [ ] le calendrier"]);
+    for n in [&third, &second, &first] {
+        db.set_user_point(n.id, "covered").unwrap();
+    }
+    assert_eq!(db.note_points(ID).unwrap().iter().map(|p| p.note_id).collect::<Vec<_>>(), [first.id, second.id, third.id]);
+    let page = db.meeting_notes_page(&MemoFilter::default(), None, 10).unwrap();
+    assert!(page.meetings[0].first_line.contains("le budget"), "{:?}", page.meetings[0].first_line);
+    core.add_note_before(ID, "entre les deux", second.id).unwrap();
+    assert_eq!(lines(), ["- [ ] le budget", "entre les deux", "- [ ] le devis", "- [ ] le calendrier"]);
+
+    assert_eq!((first.ts.as_str(), second.ts.as_str()), (summer, winter), "a time that has its offset stays as it was");
+    let here = khairan_protocol::parse_rfc3339("2026-10-25T01:30:00Z").unwrap().timestamp().to_zoned_datetime(jiff::tz::TimeZone::system());
+    assert_eq!(third.ts, khairan_protocol::iso8601(&here));
+    assert_eq!(db.notes(ID).unwrap()[3].ts, third.ts);
+}

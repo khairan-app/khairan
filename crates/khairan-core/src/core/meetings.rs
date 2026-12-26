@@ -526,6 +526,11 @@ impl Core {
         }
         let at = crate::inbound::date::rfc3339("ts", &r.ts)?;
         crate::inbound::date::not_after("ts", at, jiff::Timestamp::now(), jiff::SignedDuration::from_hours(24))?;
+        // An interface tells the time in UTC: kept in the time of here, as the core writes its own.
+        let ts = match r.ts.ends_with(['Z', 'z']) {
+            true => khairan_protocol::iso8601(&at.to_zoned_datetime(jiff::tz::TimeZone::system())),
+            false => r.ts.clone(),
+        };
         if r.at_s.is_some_and(|t| !t.is_finite() || t < 0.0) {
             bail!("horodatage invalide");
         }
@@ -544,7 +549,7 @@ impl Core {
             kind,
             at_s: r.at_s,
             private: r.private || aside,
-            ts: Some(&r.ts),
+            ts: Some(&ts),
         })?;
         self.inner.emit(CoreEvent::Notes { meeting_id: r.meeting_id.clone() });
         Ok(n)
