@@ -93,8 +93,12 @@ impl Computer {
     }
 
     pub(super) fn still_with(rhythm: Rhythm) -> Computer {
+        Self::still_on(rhythm, HERE)
+    }
+
+    pub(super) fn still_on(rhythm: Rhythm, network: Network) -> Computer {
         let dir = Arc::new(tempfile::tempdir().unwrap());
-        Computer { core: Self::core(&dir, rhythm, HERE), at_work: None, dir }
+        Computer { core: Self::core(&dir, rhythm, network), at_work: None, dir }
     }
 
     /// A phone where the app is open.

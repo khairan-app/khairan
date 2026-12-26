@@ -111,6 +111,7 @@ impl Service {
     /// Khairan quits.
     pub(super) fn stop(&self, inner: &Arc<Inner>) {
         let _acting = self.act();
+        self.rest(true);
         if inner.owns_heartbeat.load(Ordering::SeqCst) && self.is_open() {
             self.farewell(inner, self.rhythm.last_word, Pass::LastWord);
         }

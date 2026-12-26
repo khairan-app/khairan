@@ -17,6 +17,8 @@ mod commands;
 mod folders;
 #[cfg(test)]
 mod folders_tests;
+#[cfg(test)]
+mod later_tests;
 mod online;
 #[cfg(test)]
 mod online_tests;

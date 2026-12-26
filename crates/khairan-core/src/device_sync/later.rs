@@ -134,6 +134,11 @@ impl Later {
         self.any_network.store(any, Ordering::SeqCst);
     }
 
+    #[cfg(test)]
+    pub(super) fn comes_by_any_network(&self) -> bool {
+        self.any_network.load(Ordering::SeqCst)
+    }
+
     /// Whether the user left the app: nothing more is asked for until they are back.
     pub(super) fn rest(&self, rests: bool) {
         self.rests.store(rests, Ordering::SeqCst);
