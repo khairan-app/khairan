@@ -128,6 +128,7 @@ impl Service {
                 Some(Ordering::Greater) => DeviceSyncVersion::Newer,
                 Some(Ordering::Equal) | None => DeviceSyncVersion::Same,
             },
+            answers: d.answers(),
         }
     }
 }

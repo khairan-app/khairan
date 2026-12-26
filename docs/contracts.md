@@ -1707,10 +1707,11 @@ type DeviceSyncAddress = { kind: "wifi" | "tailscale"; value: string };
 // `via`: the way the two are in step by, else that of their last exchange. `last_at`: the last complete one (RFC 3339); by
 // the space, when the other device wrote what was read last. `error`: what keeps it from being synced, in the interface's
 // language. `version`: the one of that device next to this one's: `older` or `newer` when one of the two leaves aside what the
-// other added (§10, Between versions); `same` too for a device that has not said it yet.
+// other added (§10, Between versions); `same` too for a device that has not said it yet. `answers`: it is a computer whose
+// version answers what is asked of its AI from another device (§10, Questions asked of a computer), as far as is known.
 type DeviceSyncDevice = { id: string; name: string; type: "computer" | "phone";
   state: "up_to_date" | "syncing" | "unreachable" | "never"; via: "wifi" | "tailscale" | "space" | null;
-  last_at: string | null; error: string | null; version: "same" | "older" | "newer" };
+  last_at: string | null; error: string | null; version: "same" | "older" | "newer"; answers: boolean };
 // `folder`: a folder that is not one of a known service.
 type DeviceSyncService = "icloud" | "google_drive" | "onedrive" | "dropbox" | "nextcloud" | "folder";
 // What became of the code made last on this computer: it can be used until its time is over (`shown`), it linked `device`

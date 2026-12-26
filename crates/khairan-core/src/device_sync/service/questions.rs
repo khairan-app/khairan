@@ -110,6 +110,16 @@ impl Core {
         service.wake.notify_one();
         Ok(asked)
     }
+
+    /// The questions of this device that wait for the answer of a computer, by id, the oldest one first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn device_sync_awaited_questions(&self) -> Result<Vec<String>> {
+        let put = self.inner.db.sync_questions()?.map(|questions| questions.put).unwrap_or_default();
+        Ok(put.into_iter().filter(|p| p.is_open).map(|p| p.id).collect())
+    }
 }
 
 impl Service {

@@ -91,6 +91,42 @@ fn a_question_is_answered_by_the_computer_and_read_on_the_phone() {
     assert_eq!((count(&computer, "requests"), agent.pending()), (0, 0));
 }
 
+#[test]
+fn the_phone_tells_which_computer_answers() {
+    let (computer, phone, _agent) = linked();
+    assert!(!computer.device(&phone.id()).unwrap().answers, "a phone has no AI to ask");
+    // Nothing is exchanged while the test says which version the computer has.
+    phone.core.device_sync_sleep(LONG);
+    let answers = |level: Option<i64>| {
+        let says = "UPDATE sync_devices SET level=?1 WHERE id=?2";
+        phone.core.inner.db.with(|c| c.execute(says, params![level, computer.id()])).unwrap();
+        phone.device(&computer.id()).unwrap().answers
+    };
+    // Written out: a version that is out never answers more than it did. One linked a moment ago has not said its own yet.
+    assert_eq!([None, Some(4), Some(5), Some(6)].map(answers), [true, false, true, true]);
+}
+
+#[test]
+fn the_app_knows_which_questions_wait_for_an_answer() {
+    let (_computer, phone, mut agent) = linked();
+    let awaited = || phone.core.device_sync_awaited_questions().unwrap();
+    assert!(awaited().is_empty());
+    let (m, first) = put(&phone);
+    let of_first = run(&mut agent);
+    phone.core.device_sync_sleep(LONG);
+    let second = ask(&phone, &m, "Et le reste ?");
+    assert_eq!(awaited(), [first.clone(), second.clone()]);
+    // Given up: the computer that has it is still to be told, and nobody waits for it any more.
+    phone.core.cancel_request(&first).unwrap();
+    assert_eq!(awaited(), [second.clone()]);
+
+    phone.core.device_sync_wake();
+    of_first.abandoned();
+    run(&mut agent).answer("TL;DR: Mardi.");
+    becomes(&phone, &second, "done");
+    assert!(awaited().is_empty());
+}
+
 /// The app is frozen a few seconds after the phone goes back in the pocket: the computer answers all the same.
 #[test]
 fn a_question_put_just_before_the_phone_sleeps_is_answered_meanwhile() {

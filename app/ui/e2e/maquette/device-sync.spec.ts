@@ -20,7 +20,7 @@ const mock = (page: Page) => ({
   calls: (cmd: string) => page.evaluate((c) => (window as unknown as { __stenoMock: Mock }).__stenoMock.callCount(c), cmd),
 });
 
-const OFFICE = { id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'never', via: null, last_at: null, error: null, version: 'same' };
+const OFFICE = { id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'never', via: null, last_at: null, error: null, version: 'same', answers: true };
 
 function parts(page: Page) {
   const main = page.locator('main.content');

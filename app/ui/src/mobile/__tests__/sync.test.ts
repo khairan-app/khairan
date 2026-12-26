@@ -6,7 +6,7 @@ import { FirstExchange } from '../firstExchange';
 import { arrivedWords, awaitedWords, deviceLine, filesWords, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, versionLine, waitingWords, whereItGoes } from '../syncWords';
 
 const NOW = new Date('2026-11-26T14:05:00');
-const laptop = (o: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({ id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00', error: null, version: 'same', ...o });
+const laptop = (o: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({ id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00', error: null, version: 'same', answers: true, ...o });
 const office = laptop({ id: 'bureau', name: 'Ordinateur du bureau', state: 'unreachable', via: 'tailscale', last_at: '2026-11-25T18:30:00' });
 type Files = NonNullable<DeviceSyncStatus['files']>;
 const files = (o: Partial<Files> = {}): Files => ({ left: 0, bytes: 0, waits: null, any_network: false, ...o });

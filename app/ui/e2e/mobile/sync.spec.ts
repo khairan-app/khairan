@@ -96,7 +96,7 @@ test('without the camera, the code is pasted', async ({ page }) => {
 
 test('a first exchange that is cut stays where it was, and says who is awaited', async ({ page }) => {
   await openPhone(page, { sync: 'linked' });
-  const first = { id: 'portable', name: 'MacBook de Camille', type: 'computer', via: 'wifi', last_at: null, error: null, version: 'same' };
+  const first = { id: 'portable', name: 'MacBook de Camille', type: 'computer', via: 'wifi', last_at: null, error: null, version: 'same', answers: true };
   await setSync(page, { devices: [{ ...first, state: 'syncing' }], progress: { done: 340, total: 1200 } });
   await expect(line(page)).toHaveText('Première synchronisation : 340 sur 1 200');
   await setSync(page, { devices: [{ ...first, state: 'never' }], progress: null });
@@ -176,7 +176,7 @@ test('a second computer is linked from the first one, or the phone changes for a
 
 test('a computer with another version of Khairan is in step, and the one to update is said', async ({ page }) => {
   await openPhone(page, { sync: 'linked' });
-  const laptop = { id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00+01:00', error: null };
+  const laptop = { id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00+01:00', error: null, answers: true };
   await setSync(page, { devices: [{ ...laptop, version: 'newer' }, { ...laptop, id: 'bureau', name: 'Ordinateur du bureau', version: 'older' }] });
   await expect(line(page)).toHaveText('À jour avec MacBook de Camille');
   await toSync(page);

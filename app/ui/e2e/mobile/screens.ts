@@ -424,8 +424,8 @@ export const SCREENS: Screen[] = [
     phone: { sync: 'linked' },
     go: async (p) => {
       await sync(p);
-      const computer = { type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00+01:00', error: null };
-      await setSync(p, { devices: [{ ...computer, id: 'portable', name: 'MacBook de Camille', version: 'newer' }, { ...computer, id: 'bureau', name: 'Ordinateur du bureau', version: 'older' }] });
+      const computer = { type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00+01:00', error: null, answers: true };
+      await setSync(p, { devices: [{ ...computer, id: 'portable', name: 'MacBook de Camille', version: 'newer' }, { ...computer, id: 'bureau', name: 'Ordinateur du bureau', version: 'older', answers: false }] });
     },
   },
   { name: 'today-away', phone: { sync: 'away' }, go: away },
