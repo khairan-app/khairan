@@ -19,6 +19,9 @@
     <!-- A phone that started again has forgotten when the widgets are to be drawn. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- « Verrouiller Khairan »: the system's own dialog for a face or a fingerprint. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <application>
         <service
             android:name=".RecordingService"

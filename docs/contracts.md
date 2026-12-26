@@ -4880,6 +4880,8 @@ names. The others ask the system for something:
 | `read_calendar` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"`; the events of the next 14 days go to the core and stay in memory |
 | `light_clock` | `on: boolean` | nothing: the clock and the icons at the top drawn light, over a page that is dark there |
 | `hide_in_switcher` | `on: boolean` | nothing: what is on screen is left out of the list of open apps |
+| `lock_on` | none | Android: `boolean`, whether « Verrouiller Khairan » is on ([lock](#lock-android)) |
+| `set_lock` | `on: boolean` | Android: `"on" \| "off" \| "no_code"`, once the system's question is answered, unchanged when it is cancelled; `no_code`: a phone with no code cannot have the lock |
 | `share_attached_file` | `id: number` | nothing: the share sheet on an attached file |
 | `save_attached_file` | `id: number` | Android: `boolean`, `false` when the user changed their mind |
 | `keep_screen_on` | `on: boolean` | nothing: the screen stays on, during a first exchange shown |
@@ -4975,6 +4977,24 @@ one device to the other: there is no server of Khairan's, and no account.
 - Android: a job every 15 minutes at most, only with a network; Android spaces it out for an app that is seldom opened. With the
   app closed, the core is opened for the sync only, with no job and no listening.
 - Out of reach, the computer is looked at again next time: nothing is lost.
+
+### Lock (Android)
+
+Off by default. A door, not an encryption. An iPhone has none of Khairan's: iOS locks any app, and the settings say how.
+
+- The question is the system's (`BiometricPrompt`: a face, a fingerprint or the phone's code; Android 10 shows its own screen for
+  the code). Khairan keeps the switch and nothing else. It is asked to switch the lock on and off, when the app starts (also
+  swiped away, then opened again), and when it comes back after more than one minute out of sight.
+- Until it is answered, a view of the system's own stands above the page: nothing of the app is seen, touched, typed in, read
+  aloud, captured or given to an assistant (`FLAG_SECURE`). Cancelled, it keeps one button, « Déverrouiller »; « back » leaves the app.
+- A notification or a widget touched waits behind the question, then opens what it says.
+- With the lock on, the app is never drawn in the list of open apps (before Android 13 it cannot be captured either), and the
+  notifications and the widgets hold no title and no text of a meeting or of a note, locked phone or not: a notification says its
+  words for a locked screen (`locked`) and no body; the widgets say « Réunion » and « Note » with the hours, and how many actions
+  are open. The switch turned on redraws what is already shown.
+- Nothing waits for the question otherwise: the recording and its buttons on the notification, the widget and the watch, the text
+  being written and the sync go on.
+- On a phone whose code was since removed, there is nothing to ask: the app opens.
 
 ### Widgets
 

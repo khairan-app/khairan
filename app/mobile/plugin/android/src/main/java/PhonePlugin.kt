@@ -36,6 +36,7 @@ import app.tauri.plugin.Plugin
 import app.tauri.plugin.PluginManager
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 @InvokeArg
 class AppearanceArgs {
@@ -127,6 +128,7 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
         // own copy, nothing is left outside the app's data.
         activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
         Sharing.forget(activity)
+        Lock.opened = { opens(activity.intent) }
         Ended.tell(activity.applicationContext)
     }
 
@@ -377,6 +379,8 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     private fun opens(intent: Intent) {
         // Opened again from the recent apps, it comes with what opened it the first time.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        // Behind the lock it waits, in the intent it came with.
+        if (Lock.shut(activity)) return
         val open = intent.getStringExtra(OPEN) ?: return
         opened?.send(JSObject().put("open", open).put("id", intent.getStringExtra(ABOUT)))
         if (opened != null) intent.removeExtra(OPEN)
@@ -491,18 +495,53 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
         }
     }
 
-    /** The system's list of open apps shows nothing of the screen meanwhile. Before Android 13, nothing of the app can be captured either. */
+    /** The system's list of open apps shows nothing of the screen meanwhile, nor ever with the lock on. */
     @Command
     fun hideInSwitcher(invoke: Invoke) {
         val on = invoke.parseArgs(SwitchArgs::class.java).on
         onScreen(invoke) {
-            when {
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> activity.setRecentsScreenshotEnabled(!on)
-                on -> activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-                else -> activity.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-            }
+            Lock.secret = on
+            Lock.hide(activity)
             invoke.resolve()
         }
+    }
+
+    @Command
+    fun lockOn(invoke: Invoke) = invoke.resolve(JSObject().put("on", Lock.on(activity)))
+
+    /** The system asks first, to switch it on as to switch it off; a phone with no code cannot have it. */
+    @Command
+    fun setLock(invoke: Invoke) {
+        val on = invoke.parseArgs(SwitchArgs::class.java).on
+        onScreen(invoke) {
+            fun done(state: String) = invoke.resolve(JSObject().put("state", state))
+            fun kept() {
+                Lock.set(activity, on)
+                Lock.hide(activity)
+                done(if (on) "on" else "off")
+                lockShows()
+            }
+            val door = Door.current
+            when {
+                !Lock.hasCode(activity) -> if (on) done("no_code") else kept()
+                door == null -> done(if (Lock.on(activity)) "on" else "off")
+                else -> door.confirm { yes -> if (yes) kept() else done(if (Lock.on(activity)) "on" else "off") }
+            }
+        }
+    }
+
+    /** What is shown outside the app already takes the switch at once. */
+    private fun lockShows() {
+        val context = activity.applicationContext
+        if (Lock.on(context)) Notices.hush(context)
+        Outside.now?.let { RecordingService.running?.show(it) }
+        Thread {
+            try {
+                Widgets.draw(context, listOf("look"))
+            } catch (e: IOException) {
+                Log.w("khairan", "a widget is not drawn", e)
+            }
+        }.start()
     }
 
     @Command

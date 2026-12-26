@@ -21,4 +21,7 @@
     <string name="khairan_photo">Take a photo</string>
     <string name="khairan_record">Record a meeting</string>
     <string name="khairan_never">Open Khairan once</string>
+    <!-- The lock: the title of the system's question, and the button that asks again. -->
+    <string name="khairan_unlock_khairan">Unlock Khairan</string>
+    <string name="khairan_unlock">Unlock</string>
 </resources>

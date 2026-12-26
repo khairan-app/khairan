@@ -34,6 +34,8 @@ pub(crate) fn run() {
             commands::screen_shape,
             commands::show_keyboard,
             commands::hide_in_switcher,
+            commands::lock_on,
+            commands::set_lock,
             commands::share_text,
             commands::share_pdf,
             commands::leave_app,

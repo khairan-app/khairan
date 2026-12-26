@@ -39,7 +39,7 @@ internal object Widgets {
     }
 
     fun read(context: Context, now: Long = System.currentTimeMillis() / 1000): What = try {
-        Glance.read(File(folder(context), "glance.json").readText())?.let { What.Shown(Seen(it, ticked(context), now, ZoneId.systemDefault())) } ?: What.Never
+        Glance.read(File(folder(context), "glance.json").readText())?.let { if (Lock.on(context)) it.hidden() else it }?.let { What.Shown(Seen(it, ticked(context), now, ZoneId.systemDefault())) } ?: What.Never
     } catch (_: IOException) {
         What.Never
     }

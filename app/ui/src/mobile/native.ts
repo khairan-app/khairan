@@ -103,6 +103,17 @@ export async function hideInSwitcher(on: boolean): Promise<void> {
   else document.documentElement.toggleAttribute('data-hidden-in-switcher', on);
 }
 
+let playedLock = false;
+/** Android: « Verrouiller Khairan ». An iPhone locks its apps itself. */
+export const lockOn = () => (isTauri ? call<boolean>('lock_on') : Promise.resolve(playedLock));
+/** The system asks first. `no_code`: the phone has none, and cannot have the lock. In a browser: `?lock=no_code`. */
+export async function setLock(on: boolean): Promise<'on' | 'off' | 'no_code'> {
+  if (isTauri) return call('set_lock', { on });
+  if (on && new URLSearchParams(location.search).get('lock') === 'no_code') return 'no_code';
+  playedLock = on;
+  return on ? 'on' : 'off';
+}
+
 export const openAppSettings = () => (isTauri ? call<void>('open_app_settings') : Promise.resolve());
 
 /** Reads the phone's calendar into the core. `ask`: on the user's tap only, the system asks once. */

@@ -93,6 +93,8 @@ fn words(lang: &str) -> BTreeMap<&'static str, String> {
         ("no_meeting_today", tr(lang, "Rien d’autre aujourd’hui", "Nothing more today")),
         ("calendar", tr(lang, "Afficher mon agenda", "Show my calendar")),
         ("to_do", tr(lang, "À faire", "To do")),
+        ("meeting", tr(lang, "Réunion", "Meeting")),
+        ("note", tr(lang, "Note", "Note")),
         ("open_one", tr(lang, "1 ouverte", "1 open")),
         ("open_many", tr(lang, "{n} ouvertes", "{n} open")),
         ("late", tr(lang, "dont {n} en retard", "{n} overdue")),
@@ -753,5 +755,7 @@ mod tests {
         assert_eq!(read["actions"][0], serde_json::json!({ "id": 1, "text": "Envoyer les photos", "due": null }));
         assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
         assert_eq!(words("fr").len(), words("en").len());
+        // What a widget says of a meeting with the lock on (`Discreet.kt`).
+        assert_eq!((words("fr")["meeting"].as_str(), words("fr")["note"].as_str()), ("Réunion", "Note"));
     }
 }

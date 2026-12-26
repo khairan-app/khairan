@@ -60,20 +60,31 @@ internal object Notices {
     fun tell(context: Context, title: String, locked: String, body: String, meeting: String, before: String? = null, leaves: Long = 0, at: Long? = null) {
         val system = context.getSystemService(NotificationManager::class.java)
         system.createNotificationChannel(NotificationChannel("notices", context.getString(R.string.khairan_notices), NotificationManager.IMPORTANCE_HIGH))
+        val lock = Lock.on(context)
+        val said = Said.of(lock, title, locked, body)
         val touched = openApp(context, { putExtra(OPEN, if (before != null) "before" else "meeting").putExtra(ABOUT, (before ?: meeting).ifEmpty { null }) }, meeting.hashCode())
         fun says(words: String?) = Notification.Builder(context, "notices")
             .setSmallIcon(R.drawable.khairan_microphone)
             .setContentTitle(words)
             .setContentIntent(touched)
-            .apply { if (at != null) setWhen(at).setShowWhen(true) }
-        val notification = says(title)
-            .setContentText(body)
-            .setStyle(Notification.BigTextStyle().bigText(body))
-            .setVisibility(Notification.VISIBILITY_PRIVATE)
-            .setPublicVersion(says(locked.ifEmpty { null }).build())
             .setAutoCancel(true)
             .setTimeoutAfter(leaves)
+            .apply { if (at != null) setWhen(at).setShowWhen(true) }
+        val notification = says(said.title)
+            .setContentText(said.body)
+            .setStyle(said.body?.let { Notification.BigTextStyle().bigText(it) })
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(says(if (lock) said.title else locked.ifEmpty { null }).build())
         system.notify(named(meeting), 2, notification.build())
+    }
+
+    /** The lock was just switched on: what still shows is replaced by its own words for a locked screen, without a sound. */
+    fun hush(context: Context) {
+        val system = context.getSystemService(NotificationManager::class.java)
+        system.activeNotifications.filter { it.id == 2 }.forEach { shown ->
+            val discreet = shown.notification.publicVersion ?: return@forEach
+            system.notify(shown.tag, shown.id, Notification.Builder.recoverBuilder(context, discreet).setOnlyAlertOnce(true).build())
+        }
     }
 
     fun takeBack(context: Context, meeting: String) = context.getSystemService(NotificationManager::class.java).cancel(named(meeting), 2)

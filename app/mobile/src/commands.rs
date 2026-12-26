@@ -276,6 +276,17 @@ pub async fn hide_in_switcher<R: Runtime>(app: AppHandle<R>, on: bool) -> Result
     app.phone().hide_in_switcher(on).await.map_err(|e| e.to_string().into())
 }
 
+/// Android: « Verrouiller Khairan ».
+#[tauri::command]
+pub async fn lock_on<R: Runtime>(app: AppHandle<R>) -> Result<bool, CallError> {
+    app.phone().lock_on().await.map_err(|e| e.to_string().into())
+}
+
+#[tauri::command]
+pub async fn set_lock<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<String, CallError> {
+    app.phone().set_lock(on).await.map_err(|e| e.to_string().into())
+}
+
 /// The screen stays on while a page asks for it (the first exchange).
 #[tauri::command]
 pub async fn keep_screen_on<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(), CallError> {

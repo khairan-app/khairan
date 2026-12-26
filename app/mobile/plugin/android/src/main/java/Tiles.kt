@@ -340,8 +340,14 @@ internal class Tile(private val context: Context, private val what: What, privat
         look.paint(context, views, soft = listOf(R.id.aside, R.id.empty), accent = listOf(R.id.name))
         val lines = seen.lines
         val name = Words(R.id.name, word("to_do"), 13f, bold = true)
-        if (lines.isEmpty()) {
-            alone(word("nothing"), "actions", listOf(name))
+        // With the lock on, the widget says how many there are, not what they are.
+        if (lines.isEmpty() || seen.glance.hidden && seen.open > 0) {
+            val says = when (val open = if (seen.glance.hidden) seen.open else 0) {
+                0 -> word("nothing")
+                1 -> word("open_one")
+                else -> word("open_many", "n" to "$open")
+            }
+            alone(says, "actions", listOf(name))
             return views
         }
         val head = listOf(name, Words(R.id.aside, if (seen.open == 1) word("open_one") else word("open_many", "n" to "${seen.open}"), 13f))

@@ -26,6 +26,8 @@ internal data class Glance(
     val notes: List<Note>,
     val words: Map<String, String>,
     val tickedStays: Long,
+    /** With the lock on: no title and no text is left in it (`Discreet.kt`). */
+    val hidden: Boolean = false,
 ) {
     data class Live(val title: String, val paused: Boolean, val recorded: Long, val since: Long, val until: Long)
 

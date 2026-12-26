@@ -44,6 +44,13 @@
   l'activez dans Réglages → Synchronisation : directement d'un appareil à l'autre, ou par votre propre
   espace en ligne, chiffrés dans les deux cas. L'audio, les apartés et ce qui est confidentiel ne partent
   jamais : [Synchroniser vos appareils](sync.fr.md).
+- **Verrouiller l'application du téléphone** (en cours de développement). Sur Android : Réglages →
+  Confidentialité → « Verrouiller Khairan », désactivé par défaut. Votre visage, votre empreinte ou le
+  code du téléphone est demandé à l'ouverture, puis au retour après plus d'une minute. Les
+  notifications et les widgets ne montrent alors plus aucun titre ni texte. Un enregistrement en
+  cours continue, et ses boutons marchent sans déverrouiller. C'est une porte, pas un chiffrement.
+  Sur un iPhone, c'est iOS qui verrouille : maintenez le doigt sur l'icône de Khairan, puis touchez
+  « Exiger Face ID » (ou « Exiger Touch ID », ou « Exiger le code »).
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
   et connecteurs enregistrés, les voix mémorisées, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
   texte supprimé n'y reste. Les réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
