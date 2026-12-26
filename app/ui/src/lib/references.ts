@@ -40,6 +40,12 @@ export type ScannedFileRef = {
   embed: boolean;
 };
 
+/**
+ * What another device holds and is not here yet, cited by the name it has on every device until it comes
+ * (`[label](steno:file/~<uid>)`, `docs/contracts.md` §10). `url`: the whole address.
+ */
+export type ScannedNamed = Omit<ScannedFileRef, 'fileId'> & { url: string };
+
 /** An external `http(s)://` link cited in a note body (never fetched). */
 export type ExternalLink = {
   label: string;
@@ -173,6 +179,14 @@ export function parseFileAddress(url: string): number | null {
   const n = Number(raw);
   return Number.isSafeInteger(n) && n > 0 ? n : null;
 }
+
+const NAMED = /^steno:[a-z]+\/~[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** `url` itself when it cites what is not here yet ([`ScannedNamed`]), `null` otherwise. */
+const parseNamed = (url: string) => (NAMED.test(url) ? url : null);
+
+/** The address by which a note's text cites a file that is not here yet. */
+export const awaitedFileAddress = (uid: string) => `steno:file/~${uid}`;
 
 /** Markdown written into a note when attaching a file (`![name](steno:file/id)` for inline images). */
 export function fileMarkdown(file: Pick<MemoFile, 'id' | 'name' | 'inline'>): string {
@@ -507,6 +521,17 @@ export function scanFileLine(text: string, start = 0, codeSpans = true): Scanned
   return out;
 }
 
+/** What one line of text cites that is not here yet (no fence handling). */
+export function scanNamedLine(text: string, start = 0, codeSpans = true): ScannedNamed[] {
+  const out: ScannedNamed[] = [];
+  if (!text.includes('/~')) return out;
+  new Line(text, start, parseNamed, codeSpans).scan(0, text.length, true, (r) => {
+    out.push({ from: r.from, to: r.to, labelFrom: r.labelFrom, labelTo: r.labelTo, label: r.label, url: r.value, embed: r.embed });
+    return true;
+  });
+  return out;
+}
+
 /** A file embedded by its path: `target`, as the core's `MemoFile.embeds` holds it. */
 export type ScannedEmbed = { from: number; to: number; label: string; target: string };
 
@@ -825,6 +850,16 @@ export function scanFileReferences(text: string): ScannedFileRef[] {
   const out: ScannedFileRef[] = [];
   walkNonCodeLines(text, (line, start) => {
     for (const r of scanFileLine(line, start)) out.push(r);
+  });
+  return out;
+}
+
+/** What a text cites that is not here yet, outside code blocks and inline code. */
+export function scanNamed(text: string): ScannedNamed[] {
+  const out: ScannedNamed[] = [];
+  if (!text.includes('/~')) return out;
+  walkNonCodeLines(text, (line, start) => {
+    for (const r of scanNamedLine(line, start)) out.push(r);
   });
   return out;
 }

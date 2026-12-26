@@ -289,12 +289,12 @@ pub(super) fn write_tags(t: &Connection, table: &str, whose: &str, id: &dyn ToSq
 /// An attachment, as its value says it.
 pub(super) struct Attachment<'a> {
     pub name: &'a str,
-    mime: &'a str,
+    pub mime: &'a str,
     pub size: i64,
     pub sha256: &'a str,
-    added: String,
+    pub added: String,
     /// The paths by which the note shows it.
-    shown_as: Vec<&'a str>,
+    pub shown_as: Vec<&'a str>,
 }
 
 impl Attachment<'_> {

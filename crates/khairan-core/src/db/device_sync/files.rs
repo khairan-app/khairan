@@ -3,34 +3,58 @@
 
 use super::apply::{Applied, Content, Work};
 use super::notes::{Attachment, FILES};
+use super::objects::Known;
 use super::{OFF, objects, waits};
 use crate::db::Db;
 use crate::db::links::MEMO_CONFIDENTIAL;
 use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::WantedFile;
+use crate::model::AwaitedFile;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
+use serde_json::Value;
 use std::collections::BTreeSet;
+
+/// The attachments `known` waits for, by the name they have on every device.
+fn held(known: &Known) -> impl Iterator<Item = (&str, &Value)> {
+    known.state.f.iter().filter(|(_, f)| f.l.is_some() && !f.x).filter_map(|(path, f)| Some((path.strip_prefix(FILES)?, f.v.as_ref()?)))
+}
 
 /// The attachments of the object named `uid` that wait for the content `sha256`: their name and size.
 fn waiting(t: &Connection, kind: Kind, uid: &str, sha256: &str) -> Result<Vec<(String, i64)>> {
     let Some(known) = objects::by_uid(t, kind, uid)? else { return Ok(Vec::new()) };
-    let values =
-        known.state.f.iter().filter(|(path, f)| path.starts_with(FILES) && f.l.is_some() && !f.x).filter_map(|(_, f)| f.v.as_ref());
-    Ok(values.filter_map(Attachment::of).filter(|f| f.sha256 == sha256).map(|f| (f.name.to_string(), f.size)).collect())
+    let files = held(&known).filter_map(|(_, value)| Attachment::of(value));
+    Ok(files.filter(|f| f.sha256 == sha256).map(|f| (f.name.to_string(), f.size)).collect())
 }
 
 /// Whether all that the object named `uid` waits for is the content of attachments, none of which is here:
 /// there is nothing to try again before one comes.
 pub(super) fn waits_for_contents_alone(t: &Connection, kind: Kind, uid: &str) -> Result<bool> {
     let Some(known) = objects::by_uid(t, kind, uid)? else { return Ok(false) };
-    let missing = |v: &serde_json::Value| Attachment::of(v).is_some_and(|f| !crate::memo_files::is_stored(f.sha256));
+    let missing = |v: &Value| Attachment::of(v).is_some_and(|f| !crate::memo_files::is_stored(f.sha256));
     let mut held = known.state.f.iter().filter(|(_, f)| f.l.is_some());
     Ok(known.state.q.is_empty() && held.all(|(path, f)| path.starts_with(FILES) && f.v.as_ref().is_some_and(missing)))
 }
 
 impl Db {
+    /// The attachments of the note `memo_id` whose content is not here yet, in the order they were added. None
+    /// when the sync is off.
+    pub(crate) fn sync_awaited_files(&self, memo_id: i64) -> Result<Vec<AwaitedFile>> {
+        let Some(known) = self.with(|c| Ok(objects::by_local(c, Kind::Note, &memo_id.to_string())))?? else { return Ok(Vec::new()) };
+        let mut files: Vec<_> = held(&known).filter_map(|(uid, value)| Some((uid, Attachment::of(value)?))).collect();
+        files.sort_by(|(_, a), (_, b)| (&a.added, a.name).cmp(&(&b.added, b.name)));
+        let awaited = |(uid, f): (&str, Attachment<'_>)| AwaitedFile {
+            uid: uid.to_string(),
+            name: f.name.to_string(),
+            mime: f.mime.to_string(),
+            size: f.size,
+            inline: crate::memo_files::INLINE_TYPES.contains(&f.mime),
+            embeds: f.shown_as.into_iter().map(String::from).collect(),
+        };
+        Ok(files.into_iter().map(awaited).collect())
+    }
+
     /// The attachments whose content is not here yet, `limit` at most.
     pub(crate) fn sync_wanted_files(&self, limit: usize) -> Result<Vec<WantedFile>> {
         self.with_sync(|t, _| {

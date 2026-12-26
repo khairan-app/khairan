@@ -9,7 +9,9 @@ import { markdown } from '@codemirror/lang-markdown';
 import {
   attachments,
   clipboardFileName,
+  fileReferencesIn,
   setAttachments,
+  setAwaited,
   type AttachmentHost,
 } from '../editor/attachments';
 import { formatBytes } from '../format';
@@ -22,8 +24,9 @@ import {
   pastedUrlMarkdown,
   scanExternalLinks,
   scanFileReferences,
+  scanNamed,
 } from '../references';
-import type { Memo, MemoFile, SearchHit } from '../types';
+import type { AwaitedFile, Memo, MemoFile, SearchHit } from '../types';
 
 const sampleFile = (overrides: Partial<MemoFile> = {}): MemoFile => ({
   id: 1,
@@ -63,6 +66,15 @@ describe('file addresses and helpers', () => {
       { id: 2, embed: false, label: 'spec.pdf' },
       { id: 1, embed: true, label: 'capture' },
       { id: 5, embed: false, label: 'un [crochet]' },
+    ]);
+  });
+
+  it('scans what is not here yet by the name it has on every device', () => {
+    const [plan, note] = ['steno:file/~0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f', 'steno:note/~0191e0a0-7c1e-7cc3-98c4-dc0c0c073990'];
+    const body = [`Voir ![Le plan](${plan}) et [un \\[crochet\\]](${note}), \`[code](${plan})\`.`, '```', `![code](${plan})`, '```', '[a](steno:file/~0191E0A0-7c1e-7cc3-98c4-dc0c0c07398f) [b](steno:file/~1) [c](steno:file/1)'].join('\n');
+    expect(scanNamed(body).map((r) => ({ url: r.url, embed: r.embed, label: r.label, raw: body.slice(r.from, r.to) }))).toEqual([
+      { url: plan, embed: true, label: 'Le plan', raw: `![Le plan](${plan})` },
+      { url: note, embed: false, label: 'un [crochet]', raw: `[un \\[crochet\\]](${note})` },
     ]);
   });
 
@@ -250,6 +262,89 @@ describe('CodeMirror attachments extension', () => {
     } finally {
       cleanup();
     }
+  });
+
+  describe('files that are still on another device', () => {
+    const plan: AwaitedFile = { uid: '0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f', name: 'plan.png', mime: 'image/png', size: 4096, inline: true, embeds: ['Images/plan 1.png'] };
+    const quote: AwaitedFile = { uid: '0191e0a0-7c1e-7cc3-98c4-dc0c0c073990', name: 'devis.pdf', mime: 'application/pdf', size: 10240, inline: false, embeds: [] };
+    const doc = [`![Le plan](steno:file/~${plan.uid})`, `Voir [devis.pdf](steno:file/~${quote.uid}), ![](steno:file/~${plan.uid}) et [liste.txt](steno:file/2)`].join('\n');
+    const list = sampleFile({ id: 2, name: 'liste.txt', mime: 'text/plain', inline: false, size: 2048 });
+    const press = (el: Element | null, init: MouseEventInit = {}) => el!.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true, ...init }));
+    const says = (view: EditorView, sel: string) => [...view.dom.querySelectorAll(sel)].map((e) => e.textContent);
+
+    it('are drawn in their place, and ask for nothing', () => {
+      const awaited = vi.fn();
+      const { view, host, cleanup } = mount(doc, [list], { awaited });
+      try {
+        // Not known yet: their name only.
+        expect(view.dom.querySelector('.cm-file-block, .cm-file-deleted')).toBeNull();
+        expect(says(view, '.cm-file-chip')).toEqual(['Le plan', 'devis.pdf', 'Fichier', 'liste.txt · 2 Ko']);
+        view.dispatch({ effects: setAwaited.of([plan, quote]) });
+        expect(says(view, '.cm-file-awaited .cm-file-none')).toEqual(['Image pas encore arrivée']);
+        expect(says(view, '.cm-file-awaited .cm-file-meta')).toEqual(['Le plan · 4 Ko']);
+        expect(says(view, '.cm-file-chip')).toEqual(['devis.pdf · pas encore arrivé', 'plan.png · pas encore arrivé', 'liste.txt · 2 Ko']);
+        expect([...view.dom.querySelectorAll('.cm-file-awaited button')].map((b) => b.getAttribute('aria-label'))).toEqual(['Modifier (plan.png)']);
+        press(view.dom.querySelector('.cm-file-img-wrap'));
+        press(view.dom.querySelector('.cm-file-chip'));
+        expect(awaited.mock.calls).toEqual([[plan], [quote]]);
+        press(view.dom.querySelector('.cm-file-chip'), { metaKey: true });
+        expect(awaited).toHaveBeenCalledTimes(2);
+        expect([(host.fileUrl as ReturnType<typeof vi.fn>).mock.calls, (host.open as ReturnType<typeof vi.fn>).mock.calls]).toEqual([[], []]);
+      } finally {
+        cleanup();
+      }
+    });
+
+    it('are said to be gone once the note no longer has them', () => {
+      const { view, cleanup } = mount(doc, [list]);
+      try {
+        view.dispatch({ effects: setAwaited.of([quote]) });
+        expect(says(view, '.cm-file-deleted')).toEqual(['Le plan Supprimé', 'Fichier Supprimé']);
+      } finally {
+        cleanup();
+      }
+    });
+
+    it('are drawn too where a linked folder embeds them by their path', () => {
+      const { view, cleanup } = mount('![[Images/plan 1.png]]\nVoir ![](Images/plan%201.png)', []);
+      try {
+        expect(view.dom.querySelector('.cm-file-block, .cm-file-chip')).toBeNull();
+        view.dispatch({ effects: setAwaited.of([plan]) });
+        expect(says(view, '.cm-file-awaited .cm-file-name')).toEqual(['plan.png']);
+        expect(says(view, '.cm-file-chip')).toEqual(['plan.png · pas encore arrivé']);
+      } finally {
+        cleanup();
+      }
+    });
+
+    it('are shown once they come', () => {
+      const { view, host, cleanup } = mount(doc, [list]);
+      try {
+        view.dispatch({ effects: setAwaited.of([plan, quote]) });
+        const from = view.state.doc.toString().indexOf('steno:file/~');
+        view.dispatch({
+          changes: { from, to: from + `steno:file/~${plan.uid}`.length, insert: 'steno:file/7' },
+          effects: [setAttachments.of([list, sampleFile({ id: 7, name: 'plan.png', embeds: plan.embeds })]), setAwaited.of([quote])],
+        });
+        expect(view.dom.querySelector('.cm-file-awaited')).toBeNull();
+        expect(view.dom.querySelector<HTMLImageElement>('.cm-file-block .cm-file-img')?.alt).toBe('Le plan');
+        expect(host.fileUrl).toHaveBeenCalledWith(7);
+      } finally {
+        cleanup();
+      }
+    });
+
+    it('are found in order among the other references', () => {
+      const { view, cleanup } = mount(doc, [list]);
+      try {
+        view.dispatch({ effects: setAwaited.of([plan, quote]) });
+        const found = fileReferencesIn(view.state, [{ from: 0, to: view.state.doc.length }]);
+        expect(found.map((r) => r.file)).toEqual([`steno:file/~${plan.uid}`, `steno:file/~${quote.uid}`, `steno:file/~${plan.uid}`, 2]);
+        expect(found.every((r, i) => !i || found[i - 1].to <= r.from)).toBe(true);
+      } finally {
+        cleanup();
+      }
+    });
   });
 
   it('keeps image blocks right through edits and fenced code (incremental scan, #1111)', () => {

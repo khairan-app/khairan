@@ -4,8 +4,8 @@ use super::{CodedError, R, coded, e, er, main_window_only};
 use crate::AppState;
 use khairan_core::core::{MemoInput, NoteTemplate, NoteTemplateText};
 use khairan_core::model::{
-    BacklinkPage, DayNote, DayNoteAround, DayNotePage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor, MemoDeletion,
-    MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink,
+    AwaitedFile, BacklinkPage, DayNote, DayNoteAround, DayNotePage, LinkKind, LinkRef, LinkTarget, Memo, MemoAssistAction, MemoCursor,
+    MemoDeletion, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoPage, MemoSummary, MemoSyncDeletions, MemoSyncLink,
     MemoSyncPreview, MemoTrashPage, MemoVersion, MemoVersionReason, MemoVersionText, MemosDeletion, MemosMove, NoteBoxFilter,
     NoteBoxesPage, ResolvedLink,
 };
@@ -469,6 +469,13 @@ pub(crate) fn dismiss_memo_assist(window: tauri::WebviewWindow, st: State<'_, Ap
 pub(crate) fn list_memo_files(window: tauri::WebviewWindow, st: State<'_, AppState>, memo_id: i64) -> R<Vec<MemoFile>> {
     main_window_only(&window)?;
     st.core.list_memo_files(memo_id).map_err(er)
+}
+
+/// The files attached to a note on another of the user's devices, not here yet.
+#[tauri::command(async)]
+pub(crate) fn list_awaited_files(window: tauri::WebviewWindow, st: State<'_, AppState>, memo_id: i64) -> R<Vec<AwaitedFile>> {
+    main_window_only(&window)?;
+    st.core.list_awaited_files(memo_id).map_err(er)
 }
 
 /// Attaches a file sent by the interface (content in base64, 20 MB at most); decoded, hashed,

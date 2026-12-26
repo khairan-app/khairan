@@ -7,8 +7,12 @@ export type Mock = {
   invokeNow: (cmd: string, args?: Record<string, unknown>) => unknown;
   emit: (name: string, payload: unknown) => void;
   recorder: (o: Recorder) => void;
+  awaitFile: (memoId: number, file: Awaited) => void;
+  fileComes: (uid: string, data: string) => void;
   permission: (kind: 'calendar', value: 'unknown' | 'granted') => void;
 };
+/** A file attached to a note on another device, and not here yet. */
+export type Awaited = { uid: string; name: string; mime: string; size: number };
 /** How the recorder of the phone stands, and the text of a meeting it recorded. */
 export type Recorder = { live?: Record<string, unknown>; here?: Record<string, unknown> & { id: string; status: string } };
 export type Os = 'ios' | 'android';
@@ -93,6 +97,11 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
 
 export const call = <T = unknown>(page: Page, cmd: string, args?: Record<string, unknown>) =>
   page.evaluate(([c, a]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.invokeNow(c as string, a as Record<string, unknown>), [cmd, args ?? {}] as const) as Promise<T>;
+
+/** The files a note waits for: its text cites them by `steno:file/~<uid>`, until `fileComes`. */
+export const awaitFiles = (page: Page, memoId: number, files: Awaited[]) =>
+  page.evaluate(([id, all]) => all.forEach((f) => (window as unknown as { __stenoMock: Mock }).__stenoMock.awaitFile(id, f)), [memoId, files] as const);
+export const fileComes = (page: Page, uid: string, data: string) => page.evaluate(([u, d]) => (window as unknown as { __stenoMock: Mock }).__stenoMock.fileComes(u, d), [uid, data] as const);
 
 export const recorder = (page: Page, o: Recorder) => page.evaluate((x) => (window as unknown as { __stenoMock: Mock }).__stenoMock.recorder(x), o);
 /** Records the meeting offered, or another when there is none. */

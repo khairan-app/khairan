@@ -6,6 +6,7 @@ use crate::db::memo_files::NewMemoFile;
 use crate::device_sync::exchange::{Engine, LeftOut};
 use crate::device_sync::memory::sha256;
 use crate::device_sync::state::Kind;
+use crate::model::AwaitedFile;
 use std::path::PathBuf;
 
 pub(crate) const PNG: &[u8] = b"\x89PNG\r\n\x1a\nun plan";
@@ -78,6 +79,63 @@ fn an_attachment_comes_with_its_content_and_the_text_that_shows_it() {
     a.read_by(&b);
     assert!(!stored(&sha256(PNG)).exists());
     assert_eq!(attached(&b).len(), 2);
+}
+
+#[test]
+fn a_note_says_which_files_it_still_waits_for() {
+    let a = Apart::new(|| Device::first(1));
+    let text = a.run(|d| {
+        let n = note(d, "Plans", "![[plan.png]]");
+        let (plan, sha) = attach(d, n, "plan.png", PNG);
+        let (minutes, _) = attach(d, n, "Relevé.md", "Trois écrans".as_bytes());
+        attach(d, n, "point.mp3", b"ID3 un son");
+        run(d, "UPDATE memo_files SET mime='image/png' WHERE id=?1", &[&plan]);
+        run(d, "UPDATE memo_embeds SET file_id=?1 WHERE memo_id=?2", &[&plan, &n]);
+        write(d, n, &format!("![[plan.png]]\n\n![Le plan](steno:file/{plan})\n\nVoir [le relevé](steno:file/{minutes})"));
+        // It has lost this one.
+        std::fs::remove_file(stored(&sha)).unwrap();
+        text_of(d, n).1
+    });
+    let b = Device::joining(2);
+    a.read_by(&b);
+    let n = notes(&b)[0];
+    let awaited = b.sync_awaited_files(n).unwrap();
+    let [plan] = awaited.as_slice() else { panic!("{awaited:?}") };
+    let expected = AwaitedFile {
+        uid: plan.uid.clone(),
+        name: "plan.png".into(),
+        mime: "image/png".into(),
+        size: PNG.len() as i64,
+        inline: true,
+        embeds: vec!["plan.png".into()],
+    };
+    assert_eq!(*plan, expected);
+    // The text names it so until then.
+    assert!(text_of(&b, n).1.contains(&format!("![Le plan](steno:file/~{})", plan.uid)), "{}", text_of(&b, n).1);
+    assert_eq!(b.sync_awaited_files(note(&b, "Une autre", "")).unwrap(), []);
+    assert_eq!(b.sync_awaited_files(999).unwrap(), []);
+
+    b.engine.store_file(&sha256(PNG), PNG).unwrap();
+    assert_eq!(b.sync_awaited_files(n).unwrap(), []);
+    assert_eq!(text_of(&b, n).1.matches("steno:file/").count(), text.matches("steno:file/").count());
+    assert!(!text_of(&b, n).1.contains("/~"), "{}", text_of(&b, n).1);
+}
+
+#[test]
+fn a_file_taken_away_elsewhere_is_waited_for_no_more() {
+    let a = Apart::new(|| Device::first(1));
+    a.run(|d| {
+        let n = note(d, "Plans", "Une ligne");
+        let (_, sha) = attach(d, n, "plan.png", PNG);
+        std::fs::remove_file(stored(&sha)).unwrap();
+    });
+    let b = Device::joining(2);
+    a.read_by(&b);
+    let n = notes(&b)[0];
+    assert_eq!(b.sync_awaited_files(n).unwrap().len(), 1);
+    a.run(|d| run(d, "DELETE FROM memo_files", &[]));
+    a.read_by(&b);
+    assert_eq!(b.sync_awaited_files(n).unwrap(), []);
 }
 
 #[test]

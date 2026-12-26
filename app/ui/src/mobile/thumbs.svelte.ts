@@ -9,7 +9,8 @@ export type Pictures = { count: number; url: string | null };
 const SIDE = 174;
 const KEPT = 200;
 
-const known = new Map<string, Promise<Pictures>>();
+const NONE: Pictures = { count: 0, url: null };
+const small = new Map<number, Promise<string | null>>();
 let queue: Promise<unknown> = Promise.resolve();
 
 /** The centre of the image, square. */
@@ -25,26 +26,31 @@ async function shrink(url: string): Promise<string> {
   return URL.createObjectURL(small);
 }
 
-async function read(id: number): Promise<Pictures> {
-  const images = ((await api.listMemoFiles(id)) ?? []).filter((f) => f.inline);
-  if (!images.length) return { count: 0, url: null };
-  const url = await api.memoFileUrl(images[0].id).then(shrink).catch(() => null);
-  return { count: images.length, url };
+/** The small picture of a file, made once: a file never changes, when its note does at every save. */
+function reduced(file: number): Promise<string | null> {
+  const had = small.get(file);
+  if (had) return had;
+  const next = queue
+    .then(() => api.memoFileUrl(file))
+    .then(shrink)
+    .catch(() => {
+      small.delete(file);
+      return null;
+    });
+  queue = next;
+  small.set(file, next);
+  if (small.size > KEPT) {
+    const [oldest, gone] = small.entries().next().value!;
+    small.delete(oldest);
+    // A line that still shows it keeps it a while; it is drawn again if it comes back.
+    void gone.then((url) => url && setTimeout(() => URL.revokeObjectURL(url), 60_000));
+  }
+  return next;
 }
 
 /** Never for a confidential note: its line shows nothing of what it holds. */
-export function picturesOf(m: Pick<MemoSummary, 'id' | 'updated_at' | 'confidential'>): Promise<Pictures> {
-  if (m.confidential) return Promise.resolve({ count: 0, url: null });
-  const key = `${m.id} ${m.updated_at}`;
-  const had = known.get(key);
-  if (had) return had;
-  const next = (queue = queue.then(() => read(m.id)).catch(() => ({ count: 0, url: null }))) as Promise<Pictures>;
-  known.set(key, next);
-  if (known.size > KEPT) {
-    const [oldest, gone] = known.entries().next().value!;
-    known.delete(oldest);
-    // A line that still shows it keeps it a while; it is drawn again if it comes back.
-    void gone.then((p) => p.url && setTimeout(() => URL.revokeObjectURL(p.url!), 60_000));
-  }
-  return next;
+export async function picturesOf(m: Pick<MemoSummary, 'id' | 'confidential'>): Promise<Pictures> {
+  if (m.confidential) return NONE;
+  const images = ((await api.listMemoFiles(m.id).catch(() => null)) ?? []).filter((f) => f.inline);
+  return images.length ? { count: images.length, url: await reduced(images[0].id) } : NONE;
 }

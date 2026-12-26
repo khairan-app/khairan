@@ -1410,6 +1410,21 @@ pub struct MemoFile {
     pub embeds: Vec<String>,
 }
 
+/// A file attached to a note on another of the user's devices, whose content has not come here yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AwaitedFile {
+    /// Its name on every device: the note's text cites it by `steno:file/~<uid>` until it comes.
+    pub uid: String,
+    pub name: String,
+    pub mime: String,
+    /// Bytes.
+    pub size: i64,
+    /// Whether it will be shown in the note ([`MemoFile::inline`]).
+    pub inline: bool,
+    /// The paths by which the note's body embeds it ([`MemoFile::embeds`]).
+    pub embeds: Vec<String>,
+}
+
 /// Space the files attached to notes take on disk (`files/` in the data folder): each content once.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct MemoFilesUsage {

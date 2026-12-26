@@ -10,6 +10,7 @@
   import { api, isHttp, isTauri, MAX_DOCUMENT_BYTES, onEvent } from '../../lib/api';
   import { ApiError } from '../../lib/errors';
   import type {
+    AwaitedFile,
     AssistActionItem,
     AssistLinkSuggestion,
     DictationStatus,
@@ -37,6 +38,7 @@
   import { extractRoute } from '../../lib/extracts';
   import { registerMemoDrop, type DropPoint } from '../../lib/memoDrop.svelte';
   import { copyNote, printNote } from '../../lib/noteExport';
+  import { noteFiles } from '../../lib/noteFiles';
   import { announceMemoDeletion } from '../../lib/memoDeletion';
   import { fileMarkdown, refKey, scanExternalLinks, scanFileReferences, scanReferences, type ExternalLink } from '../../lib/references';
   import { RESOLVE_BATCH, citationNotice, retitle as retitleNote } from '../../lib/editor/references';
@@ -139,6 +141,8 @@
   let bodyView = $state<EditorView | null>(null);
   let fileInput: HTMLInputElement | undefined = $state();
   let files = $state<MemoFile[]>([]);
+  /** Those still on another device; `null` while they are not known. */
+  let awaited = $state.raw<AwaitedFile[] | null>(null);
   let externalLinks = $state<ExternalLink[]>([]);
   let draggingOver = $state(false);
   /** Global dictation state observed by this editor, plus the dictation id started from here. */
@@ -244,7 +248,7 @@
       unsaved: (e) => (unsaved = e === null ? null : e instanceof Error ? e.message : String(e)),
       bytes: (n) => (bodyBytes = n),
       conflict: (on) => (conflict = on),
-      hasFiles: () => files.length > 0,
+      hasFiles: () => files.length > 0 || !!awaited?.length,
     },
     { creates: initialId === null },
   );
@@ -292,6 +296,8 @@
     if (initialId === null) return;
     loadError = null;
     let m: Memo | null;
+    // Asked with the text: a note shows with its images in their places.
+    const asked = filesOf(initialId);
     try {
       m = await api.getMemo(initialId);
     } catch (e) {
@@ -312,7 +318,7 @@
     assistPending = !!m.assist_pending;
     saver.loaded(m);
     syncDerivedTools(m.body);
-    void loadFiles(m.id);
+    void loadFiles(m.id, asked);
   }
 
   let rewriteRun = 0;
@@ -330,16 +336,13 @@
     }
   }
 
+  /** `null` when they could not be read: kept as they were, and the next change asks again. */
+  const filesOf = (memoId: number) => noteFiles(memoId).catch(() => null);
   let filesRun = 0;
-  async function loadFiles(memoId: number) {
+  async function loadFiles(memoId: number, asked = filesOf(memoId)) {
     const run = ++filesRun;
-    try {
-      const list = (await api.listMemoFiles(memoId)) ?? [];
-      if (run !== filesRun || destroyed || saver.id !== memoId) return;
-      files = list;
-    } catch {
-      // Kept as it was; the next change tries again.
-    }
+    const read = await asked;
+    if (read && run === filesRun && !destroyed && saver.id === memoId) ({ files, awaited } = read);
   }
 
   let toolsTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1063,10 +1066,13 @@
     }
   }
 
+  const awaitedFile = () => toast(t('Ce fichier est encore sur un autre de vos appareils. Il arrivera tout seul.'));
+
   const attachmentHost: AttachmentHost = {
     fileUrl: (fileId) => api.memoFileUrl(fileId),
     open: (file) => void openFile(file),
     save: (file) => void saveFile(file),
+    awaited: awaitedFile,
     attachFiles: attachBrowserFiles,
     onDragState: (on) => (draggingOver = on),
   };
@@ -1143,6 +1149,7 @@
       reloadForgets = false;
       if (saver.id === null || destroyed) return;
       let m: Memo | null;
+      const asked = filesOf(saver.id);
       try {
         m = await api.getMemo(saver.id);
       } catch (e) {
@@ -1153,12 +1160,13 @@
       memo = m;
       rewrite = m.rewrite ?? null;
       rewritePending = !!m.rewrite_pending;
+      // With the text that cites it, a file that has just come is not said to be gone for an instant.
+      await loadFiles(m.id, asked);
       show(m, m.revision);
       // The body may cite something else now; references already resolved are not asked again
       // unless several notes changed at once.
       if (forget) cited = null;
       void explainConfidential();
-      void loadFiles(m.id);
     });
   }
 
@@ -1882,6 +1890,7 @@
         attachments={attachmentHost}
         extracts={extractHost}
         {files}
+        {awaited}
         onAttachFile={pickAttachFile}
         onInsertTemplate={insertTemplate}
       />
@@ -1939,11 +1948,13 @@
         <span>{tn(docStats.words, '{n} mot', '{n} mots')} · {tn(docStats.chars, '{n} caractère', '{n} caractères')}</span>
       {/if}
     </div>
-    {#if files.length > 0 || externalLinks.length > 0}
+    {#if files.length > 0 || awaited?.length || externalLinks.length > 0}
       <footer class="cited">
         <MemoAttachments
           {files}
+          awaited={awaited ?? []}
           links={externalLinks}
+          onawaited={awaitedFile}
           oninsert={citeFile}
           onopen={(file) => void openFile(file)}
           onsave={(file) => void saveFile(file)}

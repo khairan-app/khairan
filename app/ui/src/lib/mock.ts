@@ -15,7 +15,7 @@ import type {
   NotePoint,
   PointState,
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, DeviceSyncHeldItem, DeviceSyncWaiting, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, AwaitedFile, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, DeviceSyncHeldItem, DeviceSyncWaiting, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, RecordedHere, LocalDownload, LocalModelStatus,
@@ -1956,6 +1956,8 @@ export function createMockBackend(): Backend {
   type MockMemoFile = MemoFile & { data: string; text: string };
   let memoFiles: MockMemoFile[] = [];
   let nextMemoFileId = 1;
+  /** Those that are still on another of the user's devices, by note (`docs/contracts.md` §10). */
+  const awaitedFiles = new Map<number, AwaitedFile[]>();
   const MEMO_FILE_MAX_BYTES = 20 * 1024 * 1024;
   /** As `inbound::file_name::checked`: the last part of a path, control and invisible characters out, spaces and dots trimmed. */
   const memoFileName = (v: unknown) => {
@@ -3324,6 +3326,7 @@ export function createMockBackend(): Backend {
       const m = findMemo(a.memoId);
       return memoFiles.filter((f) => f.memo_id === m.id).map(fileView);
     },
+    list_awaited_files: (a) => clone(awaitedFiles.get(findMemo(a.memoId).id) ?? []),
     add_memo_file: (a) => {
       const name = memoFileName(a.name);
       const m = findMemo(a.memoId);
@@ -5602,6 +5605,7 @@ export function createMockBackend(): Backend {
       memoLinks.clear();
       searchIndex.clear();
       memoFiles = [];
+      awaitedFiles.clear();
       noteTemplates.clear();
       dayNotes.clear();
       extracts = [];
@@ -5787,6 +5791,23 @@ export function createMockBackend(): Backend {
     /** Test helper: changes a note as another window would (no `writeId`): its event reaches every open editor. */
     editMemo(id: number, patch: { title?: string; body?: string }): void {
       handlers.update_memo({ id, ...patch });
+    },
+    /** Test helper: a file attached to the note on another device, and not here yet: its text may cite it by `steno:file/~<uid>`. */
+    awaitFile(memoId: number, file: Omit<AwaitedFile, 'embeds' | 'inline'>): void {
+      awaitedFiles.set(memoId, [...(awaitedFiles.get(memoId) ?? []), { ...file, inline: file.mime.startsWith('image/'), embeds: [] }]);
+      emit('steno://memos', { id: memoId, change: 'body', memo: null, write_id: null, links_changed: false });
+    },
+    /** Test helper: such a file comes. As the core: the text of the note cites it by its address here. */
+    fileComes(uid: string, data: string): void {
+      const [memoId, waiting] = [...awaitedFiles].find(([, files]) => files.some((f) => f.uid === uid))!;
+      const { uid: _uid, ...file } = waiting.find((f) => f.uid === uid)!;
+      const id = nextMemoFileId++;
+      memoFiles.push({ ...file, id, memo_id: memoId, added_at: iso(new Date()), data, text: '' });
+      awaitedFiles.set(memoId, waiting.filter((f) => f.uid !== uid));
+      const m = findMemo(memoId);
+      m.body = m.body.replaceAll(`steno:file/~${uid}`, `steno:file/${id}`);
+      m.revision += 1;
+      emit('steno://memos', { id: memoId, change: 'body', memo: summaryOf(m), write_id: null, links_changed: false });
     },
     /** Test helper: a link with a folder on disk changes as a pass of the core would leave it (#1245), and says so. */
     setMemoSync(id: number, patch: Partial<MemoSyncLink>): void {

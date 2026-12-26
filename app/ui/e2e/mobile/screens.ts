@@ -1,6 +1,6 @@
 // Every screen of the phone app, and how a finger gets there. The checks go through all of them.
 import type { Page } from '@playwright/test';
-import { call, CODE, longPress, recorder, setSync, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
+import { awaitFiles, call, CODE, longPress, recorder, setSync, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
 
 export type Screen = { name: string; phone?: Phone; /** Never seen on Android. */ iphone?: true; go: (page: Page) => Promise<void> };
 
@@ -13,6 +13,18 @@ const writing = async (page: Page) => {
   await note(page);
   await shown(page).locator('.cm-content').tap();
   await page.locator('#strip button').first().waitFor();
+};
+/** Its photo and its file are still on another device. */
+export const PLAN = { uid: '0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f', name: 'plan-du-stand.png', mime: 'image/png', size: 1_258_291 };
+export const QUOTE = { uid: '0191e0a0-7c1e-7cc3-98c4-dc0c0c073990', name: 'devis-atelier-brindille.pdf', mime: 'application/pdf', size: 402_100 };
+export const awaitedNote = async (page: Page) => {
+  const body = `Le stand fait six mètres sur trois.\n\n![Plan du stand](steno:file/~${PLAN.uid})\n\nVoir aussi le [${QUOTE.name}](steno:file/~${QUOTE.uid}) avant jeudi.`;
+  const { id } = await call<{ id: number }>(page, 'create_memo', { title: 'Salon de Lyon', body });
+  await awaitFiles(page, id, [PLAN, QUOTE]);
+  await tab(page, 'notes').tap();
+  await shown(page).locator(`[data-note="${id}"]`).tap();
+  await shown(page).locator('.cm-file-awaited').waitFor();
+  return id;
 };
 /** At the top of the day, or among the tabs. */
 const settings = async (page: Page) => page.locator('[data-go="settings"]').tap();
@@ -175,6 +187,7 @@ export const SCREENS: Screen[] = [
   },
   { name: 'note', go: note },
   { name: 'note-writing', go: writing },
+  { name: 'note-awaited', go: async (p) => void (await awaitedNote(p)) },
   {
     name: 'note-shapes',
     go: async (p) => {

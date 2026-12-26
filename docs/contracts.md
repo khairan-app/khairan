@@ -1735,6 +1735,9 @@ type DeviceSyncSpaceChoice = { service: DeviceSyncService; dir: string };
 // typed (`![[image.png]]`, `![](Images/image.png)`), once its linked folder gave it (#1277).
 type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number /* bytes */; added_at: string; inline: boolean;
   embeds: string[] };
+// A file attached to a note on another of the user's devices, whose content is not here yet (§10). `uid`: its name on
+// every device: the note's text cites it by `steno:file/~<uid>` until it comes. `inline`, `embeds`: as in `MemoFile`.
+type AwaitedFile = { uid: string; name: string; mime: string; size: number /* bytes */; inline: boolean; embeds: string[] };
 // Space the attached files take in `files/` (each content once): what the folder holds, read from it.
 type MemoFilesUsage = { files: number; bytes: number };
 // What a write did to a note (`steno://memos`): `body`, it was created or its body changed; `meta`, something else
@@ -2156,6 +2159,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `permanently_delete_memo` | `id: number` | `null` (#1169): permanently removes a trashed note, releases its unreferenced attachment files on disk, and marks backups outdated (replaced within a minute). Emits `steno://memos` (`deleted`) |
 | `empty_memo_trash` | — | `number` (#1169): permanently removes every note in the trash, releases their unreferenced attachment files on disk, marks backups outdated, and returns how many notes were removed. Emits `steno://memos` (`many`) |
 | `list_memo_files` | `memoId: number` | `MemoFile[]`: the note's attachments (#1095), in the order they were added; unknown note: « note introuvable » |
+| `list_awaited_files` | `memoId: number` | `AwaitedFile[]`: the note's attachments another of the user's devices holds and whose content is not here yet (§10), in the order they were added; empty when the sync is off; unknown note: « note introuvable » |
 | `add_memo_file` | `memoId: number, name: string, dataBase64: string` (content in base64, 20 MB max) | `MemoFile`: the file stored in `files/` under its SHA-256 (once per content), its text extracted as `add_context_file` does (an image or a format Sténo does not read: no text, never an error). Only a note that exists (a new note gets an id with its first character). Refused: « note introuvable », a name [Note attachments](#note-attachments) (§9) refuses, content that is not base64 or over 20 MB (« « <name> » dépasse 20 Mo »). Decoded, hashed, extracted and written off the database connection. Emits `steno://memos` (`meta`) |
 | `add_memo_file_path` | `memoId: number, path: string` | `MemoFile`, as `add_memo_file`, from a file dropped on the note (Tauri gives its path; app only, `null` under `khairan serve`). The path: [Note attachments](#note-attachments) (§9) |
 | `delete_memo_file` | `id: number` | `null`; the file is removed from `files/` at once when no other attachment has the same content, and the backups are marked outdated (its text is in them: replaced within a minute, as for `delete_memo`); unknown id: « pièce jointe introuvable ». Emits `steno://memos` (`meta`) |

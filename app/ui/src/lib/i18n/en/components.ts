@@ -632,6 +632,10 @@ const en: Record<string, string> = {
   'Enregistrer {name} sous…': 'Save {name} as…',
   'Enregistrer sous…': 'Save as…',
   'Image indisponible': 'Image unavailable',
+  // A file that is still on another of the user's devices (#1458)
+  'Image pas encore arrivée': 'Image not here yet',
+  'pas encore arrivé': 'not here yet',
+  'Ce fichier est encore sur un autre de vos appareils. Il arrivera tout seul.': 'This file is still on another of your devices. It will come on its own.',
   'Pièce jointe : {title}': 'Attachment: {title}',
   // Embedded meeting extracts (#1093)
   'Intégrer un extrait': 'Embed an extract',

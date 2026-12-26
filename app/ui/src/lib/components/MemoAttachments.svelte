@@ -4,20 +4,22 @@
 
 <script lang="ts">
   // Bottom strip of a note (#1095): lists its attached files (insert, open, save as, delete with
-  // confirmation) and external `http(s)://` links cited in its body (never fetched). Removing a
-  // chip or image from the note body leaves the file attached; only the delete button here deletes
-  // it from storage.
+  // confirmation), those that are still on another device, and external `http(s)://` links cited in
+  // its body (never fetched). Removing a chip or image from the note body leaves the file attached;
+  // only the delete button here deletes it from storage.
   import { openExternal } from '../api';
   import { formatBytes } from '../format';
   import { t, tn } from '../i18n.svelte';
   import type { ExternalLink } from '../references';
-  import type { MemoFile } from '../types';
+  import type { AwaitedFile, MemoFile } from '../types';
   import { confirmDialog, refocusList } from '../ui.svelte';
   import Icon from './Icon.svelte';
 
   let {
     files,
+    awaited = [],
     links,
+    onawaited,
     oninsert,
     onopen,
     onsave,
@@ -25,7 +27,10 @@
     onattach,
   }: {
     files: readonly MemoFile[];
+    /** Those that are still on another of the user's devices. */
+    awaited?: readonly AwaitedFile[];
     links: readonly ExternalLink[];
+    onawaited?: (file: AwaitedFile) => void;
     oninsert: (file: MemoFile) => void;
     onopen: (file: MemoFile) => void;
     onsave: (file: MemoFile) => void;
@@ -37,7 +42,8 @@
   let open = $state(true);
   let fileList = $state<HTMLUListElement | undefined>();
   let attachBtn = $state<HTMLButtonElement | undefined>();
-  const total = $derived(files.length + links.length);
+  const attached = $derived(files.length + awaited.length);
+  const total = $derived(attached + links.length);
 
   async function remove(file: MemoFile, index: number) {
     const ok = await confirmDialog({
@@ -60,10 +66,10 @@
       <h2 class="head">
         <button type="button" class="tgl" aria-expanded={open} aria-controls={listId} onclick={() => (open = !open)}>
           <span class="chev" class:open aria-hidden="true"><Icon name="chevron" size={13} /></span>
-          {#if files.length > 0 && links.length > 0}
+          {#if attached > 0 && links.length > 0}
             {t('Pièces jointes et liens')}
-          {:else if files.length > 0}
-            {tn(files.length, 'Pièce jointe', 'Pièces jointes')}
+          {:else if attached > 0}
+            {tn(attached, 'Pièce jointe', 'Pièces jointes')}
           {:else}
             {tn(links.length, 'Lien externe', 'Liens externes')}
           {/if}
@@ -82,7 +88,7 @@
 
     {#if open}
       <div class="body" id={listId}>
-        {#if files.length > 0}
+        {#if attached > 0}
           <ul class="list" bind:this={fileList} aria-label={t('Pièces jointes')}>
             {#each files as file, i (file.id)}
               <li class="row" data-memo-file={file.id}>
@@ -120,6 +126,15 @@
                     onclick={() => void remove(file, i)}
                   ><Icon name="trash" size={13} /></button>
                 </span>
+              </li>
+            {/each}
+            {#each awaited as file (file.uid)}
+              <li class="row" data-awaited-file={file.uid}>
+                <button type="button" class="main" onclick={() => onawaited?.(file)}>
+                  <Icon name={file.inline ? 'image' : 'paperclip'} size={14} />
+                  <span class="name ellipsis">{file.name}</span>
+                  <span class="meta tnum">{formatBytes(file.size)} · {t('pas encore arrivé')}</span>
+                </button>
               </li>
             {/each}
           </ul>

@@ -1,4 +1,5 @@
 // Notes outside meetings (#1081): what the list shows for a note.
+import { arrivals, withArrivals } from './arrivals';
 import { MEMO_CONFLICT, errorCode } from './errors';
 import { t } from './i18n.svelte';
 import { plainLine } from './plainLine';
@@ -266,6 +267,8 @@ export class MemoAutosave {
   private done = false;
   /** Deleted, by the user or when left emptied. */
   private removed = false;
+  /** The addresses that became local while the note is open ([`arrivals`]), which the text typed may still name. */
+  private arrived = new Map<string, string>();
   private readonly creates: boolean;
 
   constructor(
@@ -274,6 +277,24 @@ export class MemoAutosave {
   ) {
     this.creates = opts.creates ?? true;
     openSavers.add(this);
+  }
+
+  /** The text in the editor now, with the addresses of what has come since it was read. */
+  private local(): MemoText {
+    const text = this.io.read();
+    return { title: text.title, body: withArrivals(text.body, this.arrived) };
+  }
+
+  /**
+   * Whether `body` is the text stored before with nothing more than the addresses of what has come from another device
+   * since: nobody changed it, and it is the one the text shown is based on from now on.
+   */
+  private cameFor(body: string): boolean {
+    const found = arrivals(this.saved.body, body);
+    if (!found) return false;
+    for (const [named, address] of found) this.arrived.set(named, address);
+    this.saved.body = body;
+    return true;
   }
 
   /** The note as read from the core: what the editor shows from now on. */
@@ -327,7 +348,7 @@ export class MemoAutosave {
    * proposal written from that revision may replace without losing an edit (saved or not).
    */
   unchangedSince(revision: number): boolean {
-    return this.revision === revision && this.io.read().body === this.saved.body;
+    return this.revision === revision && this.local().body === this.saved.body;
   }
 
   /** Whether `revision` is one this editor's text is already based on, or older. */
@@ -478,7 +499,8 @@ export class MemoAutosave {
    * those values, the next write is made on it; while a value waits for its field, once it is shown.
    */
   merge(server: Partial<MemoText>, focused: Record<MemoField, boolean>, revision?: number): Partial<MemoText> {
-    const local = this.io.read();
+    if (server.body !== undefined) this.cameFor(server.body);
+    const local = this.local();
     const set: Partial<MemoText> = {};
     let waits = false;
     let differs = false;
@@ -495,6 +517,8 @@ export class MemoAutosave {
         waits = true;
       } else set[f] = this.saved[f] = value;
     }
+    // Only addresses move, that the editor does not show: at once, even in what is being typed.
+    if (set.body === undefined && this.arrived.size && this.io.read().body !== local.body) set.body = local.body;
     // A value parked before for a field not given here still waits.
     waits ||= FIELDS.some((f) => this.later[f] !== undefined);
     if (revision !== undefined && !this.knows(revision)) {
@@ -513,7 +537,7 @@ export class MemoAutosave {
     const v = this.later[f];
     delete this.later[f];
     if (v === undefined) return undefined;
-    if (this.io.read()[f] !== this.saved[f]) {
+    if (this.local()[f] !== this.saved[f]) {
       // Changed here meanwhile: the next write meets the conflict.
       this.laterRevision = null;
       return undefined;
@@ -550,7 +574,7 @@ export class MemoAutosave {
     clearTimeout(this.retryTimer);
     return this.run(async () => {
       if (this.id === null || this.done) return false;
-      const text = this.io.read();
+      const text = this.local();
       try {
         const stored = await this.io.get(this.id);
         const m = await this.io.update(this.id, { ...text }, stored.revision);
@@ -605,7 +629,7 @@ export class MemoAutosave {
   /** `attempt`: how many times this write was made again on a revision moved by a change of something else than the text. */
   private async write(attempt = 0): Promise<void> {
     if (this.done || this.conflicting) return;
-    const text = this.io.read();
+    const text = this.local();
     // Emptied: nothing to write (leaving deletes it), unless the note stays for its attached
     // files: then its emptied text is saved, or the old one would come back.
     if (blankMemo(text) && !this.keepsBlank()) return this.succeeded();
@@ -664,14 +688,15 @@ export class MemoAutosave {
 
   /**
    * After a refused write: whether only something else than the text changed since [`revision`]
-   * (the tags, the project, the confidentiality, from this editor or elsewhere). The stored title
+   * (the tags, the project, the confidentiality, from this editor or elsewhere; the addresses of what
+   * has come from another device). The stored title
    * and body are then the ones the text shown is based on: their revision is taken, and the write
    * can be made again without losing anything.
    */
   private async rebase(): Promise<boolean> {
     if (this.id === null) return false;
     const m = await this.io.get(this.id);
-    if (m.title !== this.saved.title || m.body !== this.saved.body) return false;
+    if (m.title !== this.saved.title || (m.body !== this.saved.body && !this.cameFor(m.body))) return false;
     this.revision = m.revision;
     return true;
   }

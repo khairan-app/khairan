@@ -1704,6 +1704,10 @@ fn attachment_samples() -> Value {
             MemoFile { id: 7, memo_id: 1, name: "plan.png".into(), mime: "image/png".into(), size: 48_213, added_at: AT.into(), inline: true, embeds: vec!["Images/plan.png".into()] },
             MemoFile { id: 8, memo_id: 1, name: "devis.pdf".into(), mime: "application/pdf".into(), size: 0, added_at: AT.into(), inline: false, embeds: vec![] },
         ]),
+        "AwaitedFile": json!([
+            AwaitedFile { uid: "0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f".into(), name: "plan.png".into(), mime: "image/png".into(), size: 48_213, inline: true, embeds: vec!["Images/plan.png".into()] },
+            AwaitedFile { uid: "0191e0a0-7c1e-7cc3-98c4-dc0c0c073990".into(), name: "devis.pdf".into(), mime: "application/pdf".into(), size: 0, inline: false, embeds: vec![] },
+        ]),
         "MemoFilesUsage": json!([MemoFilesUsage { files: 2, bytes: 48_213 }, MemoFilesUsage::default()]),
     })
 }
