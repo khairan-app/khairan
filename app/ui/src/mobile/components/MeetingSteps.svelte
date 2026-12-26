@@ -20,7 +20,15 @@
   const now = $derived(rec.state?.writing?.meeting_id === m.id ? rec.state.writing : null);
   const share = $derived(now && now.total_s > 0 ? Math.min(1, now.done_s / now.total_s) : null);
   const computer = $derived(sync.computer);
-  const unsent = $derived(sync.isUnsent('meetings', m.id));
+  /** Whether a computer has the text. `null`: the core has not said yet. It is asked again as the sync moves. */
+  let sent = $state<boolean | null>(null);
+  $effect(() => {
+    const id = m.id;
+    void sync.status;
+    // Nothing is waiting either before the first exchange.
+    if (writing || !sync.computer?.last_at) sent = writing ? null : false;
+    else void api.deviceSyncWaiting().then((w) => id === m.id && (sent = !w.meetings.includes(id)), () => {});
+  });
   /** « Arrêter » is undone for a while: the same meeting goes on. */
   let resumable = $state(false);
   let here = $state<RecordedHere | null>(null);
@@ -36,7 +44,7 @@
       here = c.recorded_here ?? null;
     }, () => {});
   });
-  const asked = summaryAsked(() => m.id);
+  const asked = summaryAsked(() => m.id, () => writing);
   /** What is still on the watch. */
   const waits = $derived(watch.waits(m.id));
   let leaving = $state(false);
@@ -106,12 +114,12 @@
     </li>
   {/if}
   {#if !m.confidential && computer}
-    <li class:done={!writing && !!computer && !unsent} class:doing={!writing && unsent}>
-      <i>{#if !writing && computer && !unsent}<Ico name="check" size={16} stroke={2.6} />{/if}</i>
+    <li class:done={sent === true} class:doing={sent === false}>
+      <i>{#if sent}<Ico name="check" size={16} stroke={2.6} />{/if}</i>
       <div>
-        {#if !writing && unsent && computer}
+        {#if sent === false && sync.away}
           <b>{t('En attente de votre ordinateur')}</b><p>{t('{name} est hors de portée. Le texte partira tout seul dès qu’il revient.', { name: computer.name })}</p>
-        {:else}<b>{t('Texte envoyé à votre ordinateur')}</b>{/if}
+        {:else}<b>{sent === false ? t('Envoi du texte à votre ordinateur') : t('Texte envoyé à votre ordinateur')}</b>{/if}
       </div>
     </li>
     <li class:doing={asked.state && asked.state !== 'failed'} class:bad={asked.state === 'failed'}>
@@ -122,7 +130,7 @@
           {#if asked.state === 'failed'}<span class="does"><button type="button" class="bt sm tap" disabled={asked.asking} onclick={() => void asked.ask()}>{t('Redemander')}</button></span>{/if}
         {:else}
           <b>{t('Compte rendu')}</b>
-          {#if !writing}<p>{t('Avec l’IA choisie sur l’ordinateur, à votre demande.')}</p>
+          {#if here?.text !== 'failed'}<p>{t('Avec l’IA choisie sur l’ordinateur, à votre demande.')}</p>
           <span class="does"><button type="button" class="bt sm tap" disabled={asked.asking} onclick={() => void asked.ask()}><Ico name="ask" size={18} stroke={1.8} />{t('Générer dès que possible')}</button></span>{/if}
         {/if}
       </div>

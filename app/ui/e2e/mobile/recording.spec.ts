@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, openPhone, recorder, setWatch, sheet, shown, startsRecording, tab } from './phone';
+import { call, openPhone, recorder, setSync, setWaiting, setWatch, sheet, shown, startsRecording, tab } from './phone';
 
 const cover = '[data-recording]';
 type Live = { state: string; meeting: { id: string } | null };
@@ -113,23 +113,75 @@ test('a text not written yet says that it waits for the end of the meeting being
   await expect(shown(page)).toContainText('Le texte sera écrit à la fin de l’enregistrement en cours.');
 });
 
-test('a report is asked for once the text is written, and comes to the page', async ({ page }) => {
+test('a report is asked for as soon as the meeting is stopped, and waits for its text', async ({ page }) => {
   await openPhone(page, { sync: 'linked' });
   const id = await startsRecording(page);
   await page.clock.runFor(3000);
   await page.getByRole('button', { name: 'Arrêter' }).tap();
-  const ask = shown(page).getByRole('button', { name: 'Générer dès que possible' });
-  await expect(shown(page)).toContainText('Compte rendu');
-  await expect(ask).toHaveCount(0);
-  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
-  await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
-  await ask.tap();
+  await expect(shown(page)).toContainText('Enregistrée sur ce téléphone');
+  await recorder(page, { here: { id, status: 'ended', text: 'writing', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
+  await shown(page).getByRole('button', { name: 'Générer dès que possible' }).tap();
   await expect(shown(page)).toContainText('Compte rendu demandé');
+  await expect(shown(page)).toContainText('La demande partira vers « MacBook de Camille » avec le texte.');
+  // However long the text takes, nothing is written before it.
+  await page.clock.runFor(8000);
+  await expect(shown(page)).toContainText('Compte rendu demandé');
+  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false, no_voices: false } });
+  await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
   await expect(shown(page)).toContainText('La demande part vers « MacBook de Camille ». Gardez Khairan ouvert un instant.');
   await page.clock.runFor(1200);
   await expect(shown(page)).toContainText('MacBook de Camille l’écrit avec son IA.');
   await page.clock.runFor(6000);
   await expect(shown(page)).toContainText('En bref');
+});
+
+test('the text is ticked as sent once the computer has it, not as soon as it is written', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  const id = await startsRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole('button', { name: 'Arrêter' }).tap();
+  await expect(shown(page)).toContainText('Enregistrée sur ce téléphone');
+  const step = (words: string) => shown(page).locator('.steps li').filter({ hasText: words });
+  await setWaiting(page, { meetings: [id] });
+  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
+  await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
+  // The computer is in reach, and has not been told of the meeting yet.
+  await expect(step('Envoi du texte à votre ordinateur')).not.toHaveClass(/done/);
+  await setWaiting(page, {});
+  await setSync(page, {});
+  await expect(step('Texte envoyé à votre ordinateur')).toHaveClass(/done/);
+});
+
+test('a computer out of reach, or that has had nothing yet, does not have the text', async ({ page }) => {
+  await openPhone(page, { sync: 'away' });
+  const id = await startsRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole('button', { name: 'Arrêter' }).tap();
+  await expect(shown(page)).toContainText('Enregistrée sur ce téléphone');
+  const step = (words: string) => shown(page).locator('.steps li').filter({ hasText: words });
+  await setWaiting(page, { meetings: [id] });
+  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
+  await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
+  await expect(step('En attente de votre ordinateur')).not.toHaveClass(/done/);
+  // Nothing was ever exchanged: the core has nothing to say to be waiting.
+  const { devices } = await call<{ devices: Record<string, unknown>[] }>(page, 'device_sync_status');
+  await setSync(page, { devices: devices.map((d) => ({ ...d, state: 'syncing', last_at: null })) });
+  await setWaiting(page, {});
+  await page.clock.runFor(1000);
+  await expect(step('Envoi du texte à votre ordinateur')).not.toHaveClass(/done/);
+  await expect(step('Texte envoyé à votre ordinateur')).toHaveCount(0);
+});
+
+test('a text that could not be written has no report to ask for yet', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  const id = await startsRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole('button', { name: 'Arrêter' }).tap();
+  await expect(shown(page)).toContainText('Enregistrée sur ce téléphone');
+  await recorder(page, { here: { id, status: 'ended', text: 'failed', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
+  await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
+  await expect(shown(page)).toContainText('Le texte n’a pas pu être écrit');
+  await expect(shown(page).getByRole('button', { name: 'Générer dès que possible' })).toHaveCount(0);
 });
 
 test('a report the computer could not write is asked for again', async ({ page }) => {
