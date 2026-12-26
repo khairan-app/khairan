@@ -393,6 +393,19 @@ class WatchTest {
     }
 
     @Test
+    fun aNoteStoppedAtOnceIsSaidWithoutAnySoundAndForgottenOnceThePhoneTookIt() {
+        val said = examples().first()
+        val wrist = wrist()
+        desk.near = false
+        wrist.startNote()
+        wrist.stopNote()
+        val head = wrist.store.recordings.single().head
+        assertEquals(made(said.getJSONObject("watch").getJSONObject("nothing heard").getJSONObject("head")), made(head.json()))
+        wrist.store.told(Told.read(said.getJSONObject("phone").getJSONObject("taken").getJSONObject("told")).copy(id = head.id))
+        assertTrue(wrist.store.recordings.isEmpty())
+    }
+
+    @Test
     fun aStateThatComesLateSaysNothingAndASecretTitleGoesAtOnce() {
         val wrist = wrist()
         wrist.start(atelier, "Réunion")

@@ -387,6 +387,22 @@ private func made(_ of: Any) -> String {
   }
 }
 
+@Test func aNoteStoppedAtOnceIsSaidWithoutAnySoundAndForgottenOnceThePhoneTookIt() async throws {
+  let said = try examples()[0]
+  let scene = Scene()
+  let wrist = scene.wrist()
+  scene.desk.near = false
+  #expect(wrist.startNote() == .yes)
+  wrist.stopNote()
+  let head = try #require(wrist.store.recordings.first?.head)
+  let expected = try #require((said["watch"] as? [String: [String: Any]])?["nothing heard"]?["head"])
+  #expect(made(try JSONSerialization.jsonObject(with: JSONEncoder().encode(head))) == made(expected))
+  var told: Told = try decoded((said["phone"] as? [String: [String: Any]])?["taken"]?["told"])
+  told.id = head.id
+  try wrist.store.told(told)
+  #expect(wrist.store.recordings.isEmpty)
+}
+
 /// The watch app was never opened since: the face has the phone's hand-over alone.
 @Test func aMeetingOfMondayHandedOverAloneIsOnTheFaceOnMondayMorning() throws {
   let friday = Int(at)

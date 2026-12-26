@@ -885,6 +885,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_note_stopped_at_once_is_answered_as_taken() {
+        let (_, said) = examples().remove(0);
+        let dir = tempfile::tempdir().unwrap();
+        let answer = ask(dir.path(), &said["watch"]["nothing heard"], Some(&Told::default())).unwrap();
+        assert_eq!(answer["told"], said["phone"]["taken"]["told"]);
+    }
+
     /// Where `new` does not say what `old` does, in the same words: a member that is gone, or is something else. Nothing at all is
     /// always an answer.
     fn gone(at: &str, old: &Value, new: &Value) -> Vec<String> {

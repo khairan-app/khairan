@@ -119,6 +119,79 @@ fn a_recording_that_is_over_is_remembered_and_takes_no_place() {
     assert!(!inbox.dir(ID).exists());
 }
 
+/// The head of a recording in which nothing was heard: a note stopped at once.
+fn nothing_heard(rev: u64) -> Value {
+    let mut said = head(rev, 0, true);
+    said["stretches"] = json!([]);
+    said
+}
+
+#[test]
+fn a_recording_without_any_sound_is_taken_and_nothing_is_kept() {
+    let (_dir, inbox) = inbox();
+    for _ in 0..2 {
+        let told = say(&inbox, &nothing_heard(4));
+        assert_eq!((told.all, told.full, told.have), (true, false, vec![]));
+    }
+    assert!(!inbox.dir(ID).exists());
+}
+
+#[test]
+fn what_was_said_of_a_recording_before_it_turned_out_empty_is_replaced() {
+    let (_dir, inbox) = inbox();
+    say(&inbox, &head(1, 0, false));
+    assert!(say(&inbox, &nothing_heard(2)).all);
+    let kept = inbox.kept(ID).head.unwrap();
+    assert!(kept.over && kept.stretches.is_empty(), "the app sees that it is over");
+}
+
+/// Another recording than [`head`]'s, the `n`th.
+fn other(n: usize) -> String {
+    format!("00000000-0000-4000-8000-{n:012}")
+}
+
+fn of_another(inbox: &Inbox, n: usize) -> Told {
+    let mut said = head(1, 1, false);
+    said["id"] = other(n).into();
+    say(inbox, &said)
+}
+
+/// Its name, as a recording that is over leaves it, `age` seconds ago.
+fn remember(inbox: &Inbox, n: usize, age: u64) {
+    std::fs::create_dir_all(inbox.dir(&other(n))).unwrap();
+    inbox.over(&other(n), &Known::default()).unwrap();
+    let known = std::fs::File::options().write(true).open(inbox.dir(&other(n)).join(KNOWN)).unwrap();
+    known.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+}
+
+#[test]
+fn only_the_recordings_under_way_fill_the_phone() {
+    let (_dir, inbox) = inbox();
+    for n in 0..MAX_KEPT {
+        remember(&inbox, n, 0);
+    }
+    for n in MAX_KEPT..2 * MAX_KEPT {
+        assert!(!of_another(&inbox, n).full, "{n}");
+    }
+    let told = of_another(&inbox, 2 * MAX_KEPT);
+    assert!(told.full);
+    assert!(!inbox.dir(&other(2 * MAX_KEPT)).exists());
+}
+
+#[test]
+fn the_names_of_the_recordings_that_are_over_are_no_more_than_so_many() {
+    let (_dir, inbox) = inbox();
+    for n in 0..MAX_REMEMBERED + 2 {
+        // The first ones are the oldest.
+        remember(&inbox, n, (MAX_REMEMBERED + 2 - n) as u64);
+    }
+    say(&inbox, &head(1, 1, false));
+    inbox.clean(SystemTime::now());
+    assert!(!inbox.dir(&other(0)).exists() && !inbox.dir(&other(1)).exists());
+    assert!(inbox.dir(&other(2)).exists() && inbox.dir(ID).exists(), "one under way is never forgotten");
+    assert_eq!(inbox.ids().len(), MAX_REMEMBERED + 1);
+}
+
 #[cfg(unix)]
 #[test]
 fn what_is_not_on_the_disk_is_not_told_to_be() {

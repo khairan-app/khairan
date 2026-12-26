@@ -22,6 +22,10 @@
       "v": 1, "id": "5b1e0d9c-8a7f-4e6d-9c5b-4a3f2e1d0c9b", "kind": "note", "rev": 4, "key": null,
       "stretches": [{ "day": "2026-12-25T18:02:00+01:00", "piece": 0, "skip": 2112, "samples": 64000 }],
       "marks": [], "asides": [], "seconds": 4.0, "pieces": 1, "lost": [], "over": true, "why": "user"
+    } },
+    "nothing heard": { "v": 1, "app": "2.0.0", "ask": "head", "head": {
+      "v": 1, "id": "9d3c7a10-2b4e-4f81-a5c6-7e8d9f0a1b2c", "kind": "note", "rev": 4, "key": null,
+      "stretches": [], "marks": [], "asides": [], "seconds": 0.0, "pieces": 0, "lost": [], "over": true, "why": "user"
     } }
   },
   "piece": { "v": 1, "id": "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5", "n": 2, "bytes": 225000, "sum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
@@ -45,6 +49,7 @@
     } },
     "done": { "v": 1, "app": "2.0.0", "done": true, "state": null },
     "told": { "v": 1, "app": "2.0.0", "told": { "v": 1, "id": "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5", "have": [0, 2], "all": false, "secret": false, "full": false } },
+    "taken": { "v": 1, "app": "2.0.0", "told": { "v": 1, "id": "9d3c7a10-2b4e-4f81-a5c6-7e8d9f0a1b2c", "have": [], "all": true, "secret": false, "full": false } },
     "unknown": { "v": 1, "app": "2.0.0", "unknown": true }
   },
   "face": { "rev": 1798203900000, "live": { "paused": false, "recorded": 60, "since": 1798203840 }, "next": { "start": 1798207200, "end": 1798210800, "title": "Point Cygne" } }

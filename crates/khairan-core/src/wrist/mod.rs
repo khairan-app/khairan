@@ -24,6 +24,8 @@ use std::time::{Duration, SystemTime};
 const REMEMBERED: Duration = Duration::from_secs(60 * 24 * 3600);
 /// Recordings under way at once: more than a watch ever keeps.
 const MAX_KEPT: usize = 200;
+/// Names of the recordings that are over, at most: the oldest are forgotten first, far more than 60 days of notes.
+const MAX_REMEMBERED: usize = 1_000;
 /// Bytes that must be free before a refused sound is asked for again: a few pieces.
 const ROOM: usize = 1 << 20;
 
@@ -161,9 +163,13 @@ impl Inbox {
         full
     }
 
+    fn is_over(&self, id: &str) -> bool {
+        read::<Known>(&self.dir(id).join(KNOWN)).is_some_and(|known| known.over)
+    }
+
     fn room_for(&self, id: &str) -> io::Result<()> {
         let dir = self.dir(id);
-        if !dir.is_dir() && self.ids().len() >= MAX_KEPT {
+        if !dir.is_dir() && self.ids().iter().filter(|id| !self.is_over(id)).count() >= MAX_KEPT {
             return Err(io::ErrorKind::QuotaExceeded.into());
         }
         std::fs::create_dir_all(dir)
@@ -182,6 +188,11 @@ impl Inbox {
             return Ok(kept.told(&head.id, false));
         }
         let id = head.id.clone();
+        // Over without any sound, and nothing was said of it before: taken, and there is nothing to keep.
+        if head.stretches.is_empty() && !self.dir(&id).is_dir() {
+            kept.head = Some(head);
+            return Ok(kept.told(&id, false));
+        }
         let written = self.room_for(&id).and_then(|()| write(&self.dir(&id).join(HEAD), &head));
         match written {
             Ok(()) => kept.head = Some(head),
@@ -276,12 +287,15 @@ impl Inbox {
         Ok(())
     }
 
-    /// Forgets the recordings that were over long before `now`.
+    /// Forgets the recordings that were over long before `now`, then the oldest ones if there are still too many.
     fn clean(&self, now: SystemTime) {
-        for id in self.ids() {
-            let since = std::fs::metadata(self.dir(&id).join(KNOWN)).and_then(|m| m.modified()).ok();
-            let old = since.and_then(|at| now.duration_since(at).ok()).is_some_and(|d| d > REMEMBERED);
-            if old && self.kept(&id).known.over {
+        let over = self.ids().into_iter().filter(|id| self.is_over(id));
+        let since = |id: &String| std::fs::metadata(self.dir(id).join(KNOWN)).and_then(|m| m.modified()).ok();
+        let mut over: Vec<_> = over.map(|id| (since(&id), id)).collect();
+        over.sort_by(|a, b| b.cmp(a));
+        for (n, (at, id)) in over.into_iter().enumerate() {
+            let old = at.and_then(|at| now.duration_since(at).ok()).is_some_and(|d| d > REMEMBERED);
+            if old || n >= MAX_REMEMBERED {
                 let _ = std::fs::remove_dir_all(self.dir(&id));
             }
         }

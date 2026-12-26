@@ -132,8 +132,10 @@ pub(crate) fn head(text: &[u8]) -> Result<Head, Refused> {
     let second = |s: f64| (0.0..=MAX_SECONDS).contains(&s);
     let fits = valid_id(&head.id)
         && head.key.as_ref().is_none_or(|k| !k.is_empty() && k.len() <= MAX_KEY && super::text::is_single_line(k))
-        && (1..=MAX_STRETCHES).contains(&head.stretches.len())
-        && head.stretches[0].piece == 0
+        // None: the recording is over, and nothing of it was heard.
+        && (!head.stretches.is_empty() || head.over && head.pieces == 0)
+        && head.stretches.len() <= MAX_STRETCHES
+        && head.stretches.first().is_none_or(|s| s.piece == 0)
         && head.stretches.windows(2).all(|two| two[0].piece < two[1].piece && two[0].samples.is_some())
         && head.stretches.iter().all(|s| {
             s.piece <= head.pieces
@@ -229,6 +231,24 @@ mod tests {
         }
         assert!(head(b"{").is_err());
         assert!(with(|h| h["more"] = "x".repeat(MAX_MESSAGE).into()).is_err(), "longer than what Wear OS carries");
+    }
+
+    #[test]
+    fn a_recording_that_is_over_without_any_sound_is_read() {
+        let empty = |h: &mut serde_json::Value| {
+            (h["stretches"], h["pieces"], h["seconds"], h["over"]) = (json!([]), 0.into(), 0.into(), true.into());
+        };
+        assert!(with(empty).unwrap().stretches.is_empty());
+        let going_on = with(|h| {
+            empty(h);
+            h["over"] = false.into();
+        });
+        assert_eq!(going_on.unwrap_err(), Refused::NotUnderstood);
+        let with_a_piece = with(|h| {
+            empty(h);
+            h["pieces"] = 1.into();
+        });
+        assert_eq!(with_a_piece.unwrap_err(), Refused::NotUnderstood);
     }
 
     #[test]
