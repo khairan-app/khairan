@@ -17,6 +17,7 @@ Contents:
 10. Sync between the user's devices: what they exchange, and how it is merged
 11. Phone app: its commands, and what it shows outside itself
 12. Watches: what they say to the phone, and the sound they record
+13. Company server: the API between the app and a company's own Khairan server
 
 > **Product rule**: listening **never** starts automatically and **never** stops
 > automatically. A detected call (Teams, Slack, Zoom…) gives at most a notification offering to
@@ -46,6 +47,7 @@ document and in the release notes of a 1.x version, and keeps working until 2.0.
 | `khairan` CLI (also run as `steno`, the link the installers keep for Sténo 1.x's scripts and MCP configurations) | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `khairan settings show`, the files `khairan export` writes, the one-line JSON of `khairan listen status` (`{"listening", "app_running"}`), the exit codes of `khairan listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `khairan mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
 | Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `khairan settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
+| Company server API (`/api/v1`) | Paths, methods, request and answer fields with their types, and error codes: within `/api/v1`, only additions. A change that would break a released app or server is `/api/v2`, served beside `/api/v1`. Not stable: the errors' `message`. | [§13](#13-company-server) |
 | Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
 | Linked folder files (notes kept in step with a folder on disk) | One note per `.md` file named after its title, a note folder per sub-folder; the front matter first, `khairan_id` its first key (the note's identity), the keys Khairan owns (`khairan_id`, `title`, `created`, `updated`, `tags`) and their formats, every other front-matter line kept verbatim. A file written by any 1.x is read by every later 1.x as the same note. Not stable: the order of the owned keys after `khairan_id`, how a name is made safe, and when a file is written again. | [Linked folder files](#linked-folder-files) |
 | Markdown and note-vault exports (`khairan export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
@@ -3193,6 +3195,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Update metadata | the description of a new version, read when checking for updates | [Update metadata](#update-metadata) below |
 | Local model catalogue | `agent/local-models.json`, or the one in the data folder | [§4 Settings](#4-settings), `agent.local_model` |
 | Sténo 1.x's app | the `Info.plist` of a `Steno.app` in `/Applications`, `~/Applications` or the folder `Khairan.app` runs from, and the list of running processes (`/bin/ps -axww -o comm=`), read by `old_app_status` and `trash_old_app` | `crates/khairan-core/src/old_app.rs`: the `Info.plist` is read up to 1 MB (`inbound::bytes::read_bounded_file`) as an XML property list; only the `<string>` right after the `CFBundleIdentifier` key of the top-level `<dict>` counts, compared exactly with `app.getsteno.steno`. A larger, binary, malformed or missing plist, or any other identifier: not Sténo 1.x, never touched. Each `ps` line is the absolute path of a process's executable (other lines dropped); when `ps` fails, the app counts as running and is not moved |
+| Company server | what the server the user connected to answers: its description, lists, the sync manifest, `.khairan` files, team settings, errors | [§13](#13-company-server), Limits on what the app accepts |
 | Policy file | the user's `policy.toml`, the policy file of each run read by `khairan policy-hook`, and the tool call the agent's CLI gives the hook | [Policy file](#policy-file) below |
 
 ### Project template import
@@ -4950,3 +4953,253 @@ from 2.0.0 on says, both ways.
 - On its page, an action that was ticked stays until the page is left, to be read and taken back, though the phone no longer gives it.
 - The reminder of a meeting (§11) is the phone's own notification, shown on the wrist by the system. Its button « Enregistrer », on
   Apple's side, opens the page before recording on the device that was touched.
+
+---
+
+## 13. Company server
+
+The API between the app and a Khairan server that a company hosts (D-009); the server is another program, in
+`khairan-app/Steno-Server`, written to this section. The app does not call it yet (#1042 to #1044), so the sentences
+elsewhere saying that nothing is sent stay true until it does.
+
+### Rules
+
+- The app talks to the server **only from the work space**. With no work space, or the personal one open, it makes no request.
+- **Nothing is sent without the user pressing for it.** The periodic fetch only reads what the user subscribed to; it
+  never shares, updates or withdraws.
+- Never a confidential meeting or project, never an aside, **never audio**. The transcript only when ticked (unticked by
+  default), and never when the server forbids it.
+- The app talks to the **configured address** and to the sign-in service that it announces, which is at that address. The
+  company's identity provider is reached by the browser only. Nobody else.
+- **HTTPS only**, certificates always checked against the system's trust store, through the system's HTTPS proxy when
+  there is one. A debug build and the tests also accept `http://127.0.0.1` and `http://[::1]`; a release build does not.
+- The configured address is an origin, `https://host[:port]`, without path, query or user name.
+
+### Finding the server and signing in
+
+`GET /api/v1/server`, without a token:
+
+```json
+{ "server_id": "6b1f0c9e-2f4a-4c55-9a51-0a9d7e3b4c21", "name": "Orbis", "server_version": "0.1.0", "api_versions": [1],
+  "sign_in": { "authorization_endpoint": "https://khairan.orbis.example/oauth/authorize",
+               "token_endpoint": "https://khairan.orbis.example/oauth/token",
+               "revocation_endpoint": "https://khairan.orbis.example/oauth/revoke" },
+  "policy": { "transcripts_allowed": true, "min_sync_interval_s": 1800, "max_file_bytes": 33554432 } }
+```
+
+`server_id` is a UUID made with the server's database and kept in it: an emptied or reinstalled server has another one.
+The three endpoints must be on the configured origin, or the app refuses the server. `/server` holds no personal data.
+
+Sign-in is OAuth for native apps (RFC 8252): the authorization code flow with PKCE (`S256`) and `state`, in the system
+browser, never a webview. The app listens on `http://127.0.0.1:<random port>/callback` for one answer, 5 minutes at most.
+It is the public client `khairan-app`, without secret.
+
+- `GET {authorization_endpoint}?response_type=code&client_id=khairan-app&redirect_uri=…&state=…&code_challenge=…&code_challenge_method=S256`.
+- `POST {token_endpoint}` (form): `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id`, `code_verifier`,
+  `device_name` (« Khairan (macOS) », « Khairan (Linux) »: never the computer's name). Answer: `{ "access_token": "…",
+  "token_type": "Bearer", "expires_in": 900, "refresh_token": "…", "device_id": "<UUID>" }`.
+- Tokens are the server's own opaque strings (visible ASCII, 4,096 characters at most), **one pair per device**, sent as
+  `Authorization: Bearer <access_token>`. The identity provider's tokens never leave the server.
+- They are kept in the **system's keychain only**: never in the database, a file, a log, an export or a backup. Without a
+  keychain, the app cannot sign in.
+- `grant_type=refresh_token` gives a new pair: the refresh token **rotates**, and a reused one revokes the device. The app
+  refreshes one request at a time and stores the new token before using the access token. A refresh token has a maximum
+  lifetime, set by the server, after which the person signs in again.
+- A refresh **refused** (`400` `invalid_grant`): the app forgets both tokens, stops syncing and asks to sign in again.
+  Nothing is deleted (expired, reused or revoked token, device signed out). Any other failure (network, `429`, `5xx`)
+  keeps the token for later.
+- **A closed account** is the one refusal that deletes, said in full (`400`):
+  `{ "error": "invalid_grant", "account": "closed", "server_id": "…", "person_id": "…" }`. When both ids are those the
+  app signed in to, it deletes their copies as a manifest with `projects: []` would (Sync), forgets the tokens and tells
+  the user the account is closed. Otherwise it is a plain `invalid_grant`. The server answers it, once it knows the
+  account is closed (provisioning or an administrator), to every refresh token it issued to that person, expired or
+  revoked ones included.
+- A request answered `401` is sent again once, after a refresh.
+- **Sign-out**: `POST {revocation_endpoint}` with the refresh token (RFC 7009), then both tokens are removed from the
+  keychain, whether or not the server answered. The copies already fetched stay.
+
+The token endpoint's errors have OAuth's shape (RFC 6749), not the one below.
+
+### Endpoints
+
+Everything is under `/api/v1`, over HTTPS. Bodies are JSON in UTF-8 unless said; times are RFC 3339 in UTC; ids are UUIDs;
+an `etag` is `sha256:` and the 64 lowercase hex digits of the file's SHA-256, quoted in the `ETag` header. Every endpoint
+but `/server` takes a token (`401` without a valid one). A project or a meeting the person may not read answers
+`404 not_found`, as one that does not exist.
+
+Roles, per project: `reader` reads and subscribes, `contributor` also shares, `owner` also manages the rights (on the
+server) and takes over the meetings of authors who left (their account is closed, D-028). An administrator reads a project only as a member. A role the app does not know is `reader`.
+
+| Method and path | Who | Request | Answer | Errors |
+|---|---|---|---|---|
+| `GET /server` | anyone | | `200`, above | |
+| `GET /me` | signed in | | `200` `Me` | |
+| `GET /projects` | signed in | | `200` `{ projects: [Project] }`, those the person is a member of | |
+| `POST /projects` | as the company sets it | `{ name }`, one line, 1 to 120 characters | `201` `Project`, the caller its `owner` | `forbidden`, `invalid_request` |
+| `PUT /projects/{id}/file` | contributor | a project `.khairan` file | `200` `{ meetings: [Shared] }` | upload errors |
+| `GET /projects/{id}/file` | reader | `If-None-Match` | `200` a project file with `meetings: []`, `ETag`; `304` | `not_found` |
+| `PUT /projects/{id}/meetings/{share_id}` | contributor, its author; an owner once the author has left | a meeting `.khairan` file of that `share_id` | `200` `Shared` | upload errors |
+| `DELETE /meetings/{share_id}` | its author; an owner once the author has left | | `204`, file and index deleted at once | `not_found`, `not_author` |
+| `POST /meetings/{share_id}/move` | the same, and contributor of the target | `{ project_id }` | `204`, also when already there | `not_found`, `forbidden`, `not_author`, `limit_reached`, `excluded_title` |
+| `GET /meetings/{share_id}/file` | reader | `If-None-Match` | `200` the stored file, `ETag`; `304` | `not_found` |
+| `PUT` / `DELETE /subscriptions/{project_id}` | reader | | `204`, also when already so | `not_found`, `limit_reached` |
+| `GET /sync` | signed in | `If-None-Match` | `200` the manifest, `ETag`; `304` | `rate_limited` |
+| `GET /team-settings?format=1` | signed in | `If-None-Match` | `200` TOML, `ETag`; `304` | `not_found` (none), `unsupported_format` |
+
+`Me`, with `server_role` `member` or `admin`:
+
+```json
+{ "id": "1c7e…", "name": "Léa Martin", "server_role": "member", "can_create_projects": true,
+  "groups": [{ "id": "90ab…", "name": "Équipe Tamarin" }],
+  "devices": [{ "id": "4d21…", "name": "Khairan (macOS)", "created_at": "2026-12-01T08:00:00Z",
+                "last_seen_at": "2026-12-10T09:31:00Z", "current": true }] }
+```
+
+`Project` is `{ "id": "b5d7…", "name": "Tamarin API",
+"role": "contributor", "subscribed": false }`. `Shared` is `{ "share_id": "0f3a…", "status": "created" | "updated" |
+"unchanged", "etag": "sha256:…", "same_as": ["7c21…"] }` (`same_as`: the other recordings of the same meeting).
+
+### Sharing
+
+The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `format` `"steno"`, `version` 1,
+`Content-Type: application/x-khairan`, **never password-protected**, never an archive (`.zip`) nor an extract. It holds
+`manifest.json`, `project.json` for a project file, and the listed `meetings/<share_id>.json`, nothing else. It is at most
+32 MB and `max_file_bytes`.
+
+- The export's own refusals apply first: a confidential, planned or live meeting and a confidential project are not sent.
+- A project file sent leaves out the copies fetched from a server, and a meeting sent what was merged from such a copy:
+  it is someone else's. A copy is sent only by a project owner, alone, once its author has left.
+- A meeting belongs to one project. Sharing it again replaces the file (**only the current version is kept**): same
+  author, a later `exported_at`. The same bytes are `unchanged`. In another project: `conflict`; move it.
+- Once the author has left, a project owner updates, withdraws and moves the meeting as the author would. `author` still
+  names who first shared it (or what the company replaces the name with); anyone else gets `not_author`.
+- A move keeps the file, its `etag` and its author: nothing is uploaded, and no copy is lost on the way.
+- A shared meeting that becomes confidential is no longer updated, and the app offers to withdraw it.
+- A project file updates the project's template and each of its meetings as if sent one by one. It is taken whole or
+  refused whole, and a refused file is not stored, not even in part.
+- The server reads the file with the app's limits (§5, Reading), takes the author from the token and never from
+  `sender`, and refuses what it can recognise of the rules above (upload errors).
+
+Upload errors: `forbidden`, `not_found`, `not_author`, `conflict`, `outdated`, `limit_reached` (2,000 meetings in a
+project), `too_large`, `invalid_file`, `unsupported_format`, `protected_file`, `confidential` (a confidential
+template), `excluded_title`, `transcript_forbidden`.
+
+### Sync
+
+```json
+{ "server_id": "6b1f0c9e-2f4a-4c55-9a51-0a9d7e3b4c21", "person_id": "1c7e…",
+  "projects": [
+    { "id": "b5d7…", "name": "Tamarin API", "role": "reader", "template_etag": "sha256:…",
+      "meetings": [
+        { "share_id": "0f3a…", "etag": "sha256:…", "exported_at": "2026-12-10T09:30:00Z",
+          "author": "Léa Martin", "author_left": false, "transcript": false, "same_as": [] } ] } ],
+  "team_settings_etag": "sha256:…", "min_interval_s": 1800 }
+```
+
+The manifest lists **every meeting of every project the person subscribed to and may read now**. `template_etag` is
+`null` for a project that never got a project file, `team_settings_etag` when there are no team settings.
+`author_left` says that the author's account is closed: an owner may take the meeting over (Sharing).
+
+**When.** While the work space is open, every N seconds, N being the larger of the manifest's `min_interval_s` and the
+policy's `min_sync_interval_s`, held between 1,800 and 86,400; and on the sync button, **once a minute at most**. The
+server answers `429 rate_limited` with `Retry-After` (seconds) to a device asking more than once a minute; the app
+waits that long (60 s to 86,400 s) before any request, button included. `If-None-Match` answers `304`: nothing to do.
+The app keeps the manifest's `ETag` only once everything it asked for is done; otherwise it asks without it.
+
+**Complete and valid.** A `200` answer read to its end, within the limits, every required field with its type, no
+project or `share_id` twice, the `server_id` and `person_id` the app signed in to. One entry at fault refuses the whole
+manifest. **Only a complete and valid manifest, or the closed account answer above, deletes anything**: an error, a
+timeout, a cut or refused answer, any other refused sign-in or a `304` never does.
+
+**A copy** is a meeting that the sync created here, kept with the `server_id` and `person_id` it came from. A
+`share_id` already here (the user's own meeting, one imported or merged from a file passed on by other means) is never a
+copy: the sync neither changes nor deletes it.
+
+The app then, in this order:
+
+1. **Deletes** its copies of this server and person that no project lists, for good (not to the trash), those already in
+   the trash included, with what the user added to them. What was **merged from such a copy** into another meeting is
+   deleted too, the rest of that meeting staying whole (D-029). Unsubscribing therefore removes the project's copies.
+2. **Fetches** each listed meeting whose `etag` changed, checks that the bytes have that SHA-256, reads them as any
+   `.khairan` file (§5), requires a meeting file of that one `share_id`, and imports it with `update` (§5, Import). A
+   copy holds what the current file holds: a transcript the new file no longer has is deleted. A file that fails keeps
+   the copy as it was, and is asked again next time.
+3. Creates the local project of a subscription at its first fetch, from the template, narrowed as an imported project
+   (§5, Project files); a later template or name does not change it.
+4. Applies the team settings when their `etag` changed.
+
+**Never deleted:** the user's own meetings, meetings from files, local projects, and anything when the server or the
+person differs. A copy the user deletes is not fetched again, unless they unsubscribe and subscribe again; a local
+project they delete is unsubscribed. A copy is not exchanged between the user's devices (§10): each fetches its own.
+
+**An emptied server or a removed person.** A person removed from every project gets a valid manifest with `projects:
+[]`: their copies are deleted. A reinstalled server has another `server_id`: the app says so, asks to sign in again and
+deletes nothing; the old copies stay as imported meetings. A server emptied or restored from a backup **with the same
+`server_id`** cannot be told apart from a removal: the copies it no longer lists are deleted. A person whose account is
+closed loses them at the app's next refresh. A computer that never reaches the server again, or that signed out before,
+keeps its copies; and, as for any removal, an export made before is not undone (D-009).
+
+### Errors
+
+```json
+{ "error": { "code": "not_author", "message": "already shared by its author" } }
+```
+
+| Status | Codes |
+|---|---|
+| 400 | `invalid_request` |
+| 401 | `unauthorized` |
+| 403 | `forbidden`, `not_author` |
+| 404 | `not_found` |
+| 409 | `conflict`, `outdated`, `limit_reached` |
+| 413 | `too_large` |
+| 422 | `invalid_file`, `unsupported_format`, `protected_file`, `confidential`, `excluded_title`, `transcript_forbidden` |
+| 429 | `rate_limited`, with `Retry-After` |
+| 500, 503 | `server_error`, `unavailable` |
+
+The app words what it shows from the `code`, in the interface's language; a code it does not know, or a body of another
+shape, is taken by its status. `message` is for the server's operator: never shown, never logged. After a button press,
+the user reads why it failed. In the background, they see only that they must sign in again, that the app or the server
+must be updated, or that the last sync failed and since when; `rate_limited` says nothing.
+
+### Team settings and the company's AI
+
+`GET /team-settings` returns one [team settings](#4-settings) TOML file for the person (`application/toml`,
+`steno_format = 1`). The app applies it to the **work space** exactly as a settings import (§4): it only narrows, and
+never touches the personal space. `format` is the highest `steno_format` the app reads: the server sends none above it
+(`unsupported_format`). A file the app refuses leaves the settings as they are.
+
+The table `[company_ai]` is **reserved** for the company's AI and its block, defined by #1047 (D-028). Until then the
+server sends none.
+
+### Between versions
+
+The app and the server are updated apart.
+
+- **Unknown fields are ignored**, on both sides, in every answer and in `.khairan` files.
+- **Added within `/api/v1`**: endpoints, answer fields, optional request parameters, error codes, policy fields. Never
+  a new required request field, a removal, a rename or a changed meaning.
+- **A newer server, an older app**: the app ignores what it does not know; a file of a `.khairan` version it cannot read
+  keeps the copy as it was, and the user reads that Khairan must be updated.
+- **A newer app, an older server**: a feature that needs something new is offered only when `/server` announces it (a
+  field), and a `404` on an endpoint added later means "not offered". A file the server cannot read is
+  `unsupported_format`: the user reads that the company's server must be updated.
+- **`/api/v2`** would be served beside `/api/v1`, with the same `server_id` and sign-in; `api_versions` lists both and the
+  app uses the highest it knows. With none in common, it says which of the two to update.
+
+### Limits on what the app accepts
+
+A server may be faulty or hostile: everything it sends is an [input](#9-inputs), checked in `inbound/`. Past a limit,
+the whole answer is refused (nothing cut, nothing deleted).
+
+- **No redirect** is followed, on any request. No cookie is kept or sent.
+- Sizes, after decompression: 1 MB for a JSON answer or an error, **16 MB for the manifest**, 32 MB and
+  `max_file_bytes` for a file, 1 MB for team settings. A connection that gives nothing for 30 s is dropped. One sync
+  downloads 1 GB at most and goes on the next time.
+- Counts: 500 projects, 50,000 meetings in a manifest; 100 groups, 100 devices and 100 `same_as` entries. A server never
+  answers more.
+- Texts (names, `author`): one line, cut at 200 characters (§9); shown as text, never as markup, and never an instruction
+  to an AI.
+- Ids are UUIDs and `etag`s have the form above, checked before they go into a request. **No name, id or header of the
+  server's is used as a path**: `Content-Disposition` is ignored, and a meeting takes its id as one from a file (§5).
+- A link in an answer is never opened; the only addresses used are the configured one and the three sign-in endpoints.
