@@ -1,5 +1,5 @@
-// The calendar changed while the app is closed: Android says so, and the meetings of the widgets are written again, chosen in
-// Rust by the same rules as when the app runs (`widgets.rs`). The app itself does not start.
+// The calendar changed while the app is closed: Android says so, and the meetings of the widgets and of the reminders are
+// chosen again in Rust by the same rules as when the app runs (`widgets.rs`, `reminders.rs`). The app itself does not start.
 package app.khairan.phone
 
 import android.Manifest
@@ -26,10 +26,10 @@ class CalendarJob : JobService() {
         }
         thread {
             try {
-                val state = if (allowed(this)) "granted" else "denied"
-                val events = PhoneCalendar.answer(this, state, DAYS).getJSONArray("events").toString()
+                val events = events(this)
                 System.loadLibrary("khairan_mobile_lib")
-                if (changed(Widgets.folder(this).path, events)) Widgets.draw(this, listOf("meetings"))
+                if (Widgets.showsMeetings(this) && changed(Widgets.folder(this).path, events)) Widgets.draw(this, listOf("meetings"))
+                if (Reminders.on(this)) readReminders(this)
             } catch (e: Exception) {
                 Log.w("khairan", "the calendar is not read", e)
             } catch (e: UnsatisfiedLinkError) {
@@ -58,13 +58,32 @@ class CalendarJob : JobService() {
 
         private fun allowed(context: Context) = context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
+        private fun events(context: Context): String {
+            val state = if (allowed(context)) "granted" else "denied"
+            return PhoneCalendar.answer(context, state, DAYS).getJSONArray("events").toString()
+        }
+
+        /** The reminders chosen again from the calendar as it is now, with the app closed. What is kept stays if they cannot be. */
+        fun readReminders(context: Context, ringing: String? = null) {
+            try {
+                val events = if (allowed(context)) events(context) else ""
+                System.loadLibrary("khairan_mobile_lib")
+                val all = Reminders.read(Widgets.folder(context).path, events) ?: return
+                Reminders.keep(context, Reminders.parse(all), true, ringing)
+            } catch (e: Exception) {
+                Log.w("khairan", "the reminders keep their meetings", e)
+            } catch (e: UnsatisfiedLinkError) {
+                Log.w("khairan", "the reminders keep their meetings", e)
+            }
+        }
+
         private fun scheduler(context: Context) = context.getSystemService(JobScheduler::class.java)
 
         private fun job(context: Context, id: Int) = JobInfo.Builder(id, ComponentName(context, CalendarJob::class.java))
 
         /** For the next change, once: Android forgets it when it has told it, and when the phone stops. */
         fun wait(context: Context, again: Boolean = false): Boolean {
-            if (!allowed(context) || !Widgets.showsMeetings(context)) {
+            if (!allowed(context) || !(Widgets.showsMeetings(context) || Reminders.on(context))) {
                 scheduler(context).cancel(CHANGE)
                 return false
             }
@@ -81,6 +100,11 @@ class CalendarJob : JobService() {
         fun goOn(context: Context) {
             val seen = (Widgets.read(context) as? What.Shown)?.seen ?: return
             if (Widgets.news != null || !Widgets.showsMeetings(context) || seen.glance.until - seen.now > TimeUnit.DAYS.toSeconds(6)) return
+            soon(context)
+        }
+
+        /** A look at the calendar in the minutes to come. */
+        fun soon(context: Context) {
             val soon = job(context, NOW).setMinimumLatency(0).setOverrideDeadline(TimeUnit.MINUTES.toMillis(10))
             scheduler(context).schedule(soon.build())
         }

@@ -247,12 +247,18 @@ fn write_whole(folder: &Path, name: &str, what: &impl Serialize) -> std::io::Res
     std::fs::rename(new, folder.join(name))
 }
 
+/// As [`write_plans`] left them.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn read_plans(folder: &Path) -> anyhow::Result<Plans> {
+    Ok(serde_json::from_slice(&std::fs::read(folder.join(PLANS))?)?)
+}
+
 /// Android says that the calendar changed while the app is closed: its meetings are written again, chosen by the same rules as
 /// when it is open, without opening the data. `events`: as the calendar of the phone gives them.
 #[cfg(any(target_os = "android", test))]
 pub(crate) fn calendar_changed(folder: &Path, events: &str, now: jiff::Timestamp) -> anyhow::Result<()> {
     let events: Vec<khairan_core::planning::CalendarEvent> = serde_json::from_str(events)?;
-    let plans: Plans = serde_json::from_slice(&std::fs::read(folder.join(PLANS))?)?;
+    let plans = read_plans(folder)?;
     let mut shown: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join(FILE))?)?;
     anyhow::ensure!(shown["version"] == VERSION, "written by another version");
     shown["meetings"] = serde_json::to_value(plans.with(&events, now))?;
@@ -476,6 +482,8 @@ pub(crate) mod phone {
         if let Ok(Ok(Next::Write(parts))) = tauri::async_runtime::spawn_blocking(move || now.shown(&of)).await {
             let _ = app.phone().draw_widgets(&parts).await;
         }
+        // Before the system is told that the time it gave is no longer needed: an iPhone may then suspend the app at once.
+        crate::reminders::phone::set(app, core).await;
         let _ = app.phone().looked().await;
     }
 

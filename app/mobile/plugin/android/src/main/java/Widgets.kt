@@ -172,6 +172,11 @@ class WidgetReceiver : BroadcastReceiver() {
             }
             // The clock, the time zone or the language of the phone changed, it started again, the app was updated, or a moment has come.
             Ended.tell(context)
+            if (intent.action != MOMENT) {
+                // Android forgot them if the phone started again; the calendar may have changed meanwhile.
+                Reminders.arm(context)
+                if (Reminders.on(context)) CalendarJob.soon(context)
+            }
             Widgets.draw(context, listOf("look"))
             CalendarJob.wait(context)
             CalendarJob.goOn(context)

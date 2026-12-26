@@ -355,9 +355,9 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
 
     @Command
     fun remind(invoke: Invoke) {
-        val all = invoke.parseArgs(RemindersArgs::class.java).all
+        val args = invoke.parseArgs(RemindersArgs::class.java)
         aside(invoke) {
-            Notices.remind(activity.applicationContext, all)
+            Reminders.keep(activity.applicationContext, args.all, args.on)
             invoke.resolve()
         }
     }

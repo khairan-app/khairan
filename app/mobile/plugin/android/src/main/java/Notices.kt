@@ -1,17 +1,14 @@
 // The notifications told once: short enough for any wrist, and nothing in them needs a button.
 package app.khairan.phone
 
-import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import app.tauri.annotation.InvokeArg
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 @InvokeArg
 class NoticeArgs {
@@ -46,6 +43,9 @@ class ReminderArgs {
 @InvokeArg
 class RemindersArgs {
     var all: List<ReminderArgs> = listOf()
+
+    /** The user wants them, though there may be none for now. */
+    var on: Boolean = false
 }
 
 /** What a touch opens, as `Opened` in Rust, and the meeting or the note. */
@@ -80,36 +80,4 @@ internal object Notices {
 
     /** The apps that may read notifications also read this name, and the meeting's own is made from its title. */
     private fun named(meeting: String) = UUID.nameUUIDFromBytes(meeting.toByteArray()).toString()
-
-    /** The reminders to come: these, and no other. */
-    fun remind(context: Context, all: List<ReminderArgs>) {
-        val kept = context.getSharedPreferences("reminders", Context.MODE_PRIVATE)
-        val alarms = context.getSystemService(AlarmManager::class.java)
-        kept.getStringSet("ids", null).orEmpty().forEach { id -> alarms.cancel(alarm(context, id) {}) }
-        all.forEach {
-            // Android keeps the exact minute for the apps of clocks: it may choose within ten, so the title says how many
-            // are left when it shows.
-            val from = it.at - TimeUnit.MINUTES.toMillis(11)
-            alarms.setWindow(AlarmManager.RTC_WAKEUP, from, TimeUnit.MINUTES.toMillis(10), alarm(context, it.id) {
-                putExtra("at", it.at).putExtra("title", it.title).putExtra("locked", it.locked).putExtra("body", it.body)
-            })
-        }
-        kept.edit().putStringSet("ids", all.map { it.id }.toSet()).apply()
-    }
-
-    private fun alarm(context: Context, id: String, fill: Intent.() -> Unit): PendingIntent {
-        val intent = Intent(context, ReminderReceiver::class.java).setAction(id).apply(fill)
-        return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    }
-}
-
-class ReminderReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        val until = intent.getLongExtra("at", 0) - System.currentTimeMillis()
-        val left = TimeUnit.MILLISECONDS.toMinutes(until + 30_000)
-        val (title, body, id) = Triple(intent.getStringExtra("title"), intent.getStringExtra("body"), intent.action)
-        if (left < 1 || title == null || body == null || id == null) return
-        val locked = intent.getStringExtra("locked").orEmpty().replace("{n}", left.toString())
-        Notices.tell(context, title.replace("{n}", left.toString()), locked, body, id, id, until + TimeUnit.MINUTES.toMillis(10))
-    }
 }

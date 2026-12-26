@@ -4879,7 +4879,7 @@ names. The others ask the system for something:
 | `speech_any_network` | `on: boolean` | nothing: not only over Wi-Fi |
 | `ask_report` | `meeting: string` | nothing: « Générer dès que possible »: a linked computer writes it with its own AI ([§10](#summaries-asked-of-a-computer)), which says what is refused |
 | `asked_reports` | none | `{ meeting_id, computer, state: "waiting" \| "writing" \| "failed" }[]`: the reports asked for from this phone that are not there yet, and the name of the computer each is asked of |
-| `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification 5 minutes before a meeting of the phone's calendar that is not a call |
+| `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification a few minutes before a meeting of the phone's calendar, or planned, that is not a call ([reminders](#reminders)); `false` when notifications are refused |
 | `take_opened` | none | `{ open, id } \| null`: the notification or the widget touched last, once; the event `phone://opened` says that there is one. `start`, which records, only comes from the user's watch: asked for by a touch, it opens the app and nothing more, since any app of an Android phone can send what a touch sends |
 | `watch` | none | `{ watch, meetings, actions, mic, ready, waiting, notes, full, recorded }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist, `ready` whether a report asked for is announced, on the phone and there; `recorded` is the meetings a watch recorded lately; `full` says that this phone had no room for a sound and has none yet; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
 | `set_watch` | `choice: { meetings, actions, mic, ready }` | nothing: the watch is told at once if it is beside the phone |
@@ -4931,6 +4931,19 @@ one device to the other: there is no server of Khairan's, and no account.
 - « Reprendre », touched there, is also heard when it is what starts the app, which iOS may have ended during the pause: the meeting
   goes on, however long the pause was. When iOS refuses the microphone, or nothing is left to resume, a notification with a sound says to
   open Khairan.
+
+### Reminders
+
+- The meetings of the next 14 days, chosen by `khairan_core::outside` as for the widgets, the 60 soonest (an iPhone keeps 64
+  notifications to come). They are chosen again when the meetings, the settings or the calendar change.
+- iPhone: left with the system 5 minutes before each one, which keeps them through a restart. A calendar that changes while the
+  app is closed is read at the next background refresh, whose hour iOS decides.
+- Android: kept on the disk, with an alarm set again after a restart, an update or a change of clock. A job reads the calendar
+  again when it changes and, app closed, so does the alarm before it says anything.
+- Android, the alarm is `setAndAllowWhileIdle`: no permission but that of notifications, and no exact time. It is asked early
+  enough that the window Android may use ends 5 minutes before the meeting, then again closer, and the reminder shows between 15
+  and 5 minutes before, with the minutes left. Battery saver and what some makers add may still hold it back, and « Forcer
+  l’arrêt » removes it until the app is opened.
 
 ### Widgets
 
