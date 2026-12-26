@@ -245,7 +245,7 @@ impl Follower {
                 },
             ),
         };
-        let told = Notice { locked: title.clone(), title, body, meeting: m.id.clone(), sound: refused, after: 0 };
+        let told = Notice { locked: title.clone(), title, body, meeting: m.id.clone(), sound: refused, ..Notice::default() };
         let paused = tr(lang, "Enregistrement toujours en pause", "Recording still paused");
         let still = STILL.map(|after| Notice {
             locked: paused.clone(),
@@ -259,6 +259,7 @@ impl Follower {
             meeting: m.id.clone(),
             sound: true,
             after,
+            ..Notice::default()
         });
         [Some(told), still].into_iter().flatten().map(Order::Tell).collect()
     }
@@ -280,7 +281,7 @@ impl Follower {
             body: tr(lang, "Reprendre l’enregistrement ?", "Resume recording?"),
             meeting: m.id.clone(),
             sound: true,
-            after: 0,
+            ..Notice::default()
         });
         let shown = self.recording(s, m, lang);
         self.becomes(Some(shown), now).into_iter().chain([told]).collect()

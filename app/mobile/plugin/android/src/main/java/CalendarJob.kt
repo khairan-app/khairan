@@ -1,6 +1,6 @@
 // The calendar changed while the app is closed: Android says so, and the meetings of the widgets and of the reminders are
 // chosen again in Rust by the same rules as when the app runs (`widgets.rs`, `reminders.rs`). The app itself does not start.
-// Also: while a summary is awaited, a look at the computer every quarter of an hour at most (`asked.rs`).
+// Also: while a summary or an answer is awaited, a look at the computer every quarter of an hour at most (`asked.rs`).
 package app.khairan.phone
 
 import android.Manifest
@@ -22,7 +22,9 @@ import org.json.JSONObject
 class CalendarJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val news = Widgets.news
-        if (params.jobId == LOOK) return look(params, news)
+        // The app that runs does the waiting. It ended meanwhile: Android starts the job again, and the closed app looks.
+        if (params.jobId == STAY && news != null) return true
+        if (params.jobId == LOOK || params.jobId == STAY) return look(params, news)
         if (news != null) {
             news("calendar")
             over(params)
@@ -73,7 +75,7 @@ class CalendarJob : JobService() {
         for (at in 0 until notices.length()) {
             val one = notices.getJSONObject(at)
             val meeting = one.getString("meeting")
-            Notices.tell(this, one.getString("title"), one.getString("locked"), one.getString("body"), meeting)
+            Notices.tell(this, one.getString("title"), one.getString("locked"), one.getString("body"), meeting, quiet = one.getBoolean("quiet"))
         }
         if (!found.getBoolean("awaits")) awaits(this, false)
         Widgets.draw(this, listOf("look"))
@@ -98,6 +100,7 @@ class CalendarJob : JobService() {
         private const val CHANGE = 1
         private const val NOW = 2
         private const val LOOK = 3
+        private const val STAY = 4
 
         /** The job that waits for the running app to say that it has looked. */
         private var looking: Pair<CalendarJob, JobParameters>? = null
@@ -107,7 +110,22 @@ class CalendarJob : JobService() {
             looking = null
         }
 
-        /** While a summary is awaited, and only then. With a network: without one, there is nobody to look at. */
+        /**
+         * The app that was just left is not frozen, for as long as Android allows: a minute at least with an expedited job. Refused,
+         * it is a job like any other, which may start too late.
+         */
+        fun stays(context: Context, on: Boolean) {
+            if (!on) return scheduler(context).cancel(STAY)
+            fun soon() = job(context, STAY).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                scheduler(context).schedule(soon().setExpedited(true).build()) == JobScheduler.RESULT_SUCCESS
+            ) {
+                return
+            }
+            scheduler(context).schedule(soon().build())
+        }
+
+        /** While a summary or an answer is awaited, and only then. With a network: without one, there is nobody to look at. */
         fun awaits(context: Context, on: Boolean) {
             if (!on) return scheduler(context).cancel(LOOK)
             if (scheduler(context).getPendingJob(LOOK) != null) return

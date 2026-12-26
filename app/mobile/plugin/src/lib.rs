@@ -194,17 +194,21 @@ pub struct Ended {
     pub meeting: String,
 }
 
-/// A notification about a meeting, which opens it once touched. The next one about it takes its place.
+/// A notification about a meeting, which opens it once touched. The next one about the same takes its place.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Notice {
     pub title: String,
     /// All a locked screen says, for who hides there what is sensitive. It holds no name; empty, nothing is said.
     pub locked: String,
     pub body: String,
+    /// The meeting, or `answer:<question>:<meeting>`.
     pub meeting: String,
     /// With the sound of the phone, also while Khairan is on the screen. On Android the user chooses which sound, or none, for
     /// all the notifications of the app.
     pub sound: bool,
+    /// Never with a sound, unless the user chooses one: a meeting may be recorded meanwhile. Android only, an iPhone makes none
+    /// without `sound`.
+    pub quiet: bool,
     /// Seconds the system waits before it shows it, whatever becomes of the app. 0: now. iPhone only.
     pub after: u32,
 }
@@ -215,7 +219,8 @@ pub struct Opened {
     /// `meeting`, `before` (« Avant », for that meeting or the one of this hour), `recording`, `new`, `list`, `photo`, `note`,
     /// `notes`, `actions`, `today` or `calendar`.
     pub open: String,
-    /// The meeting or the note, or what stands for it on a widget (`khairan_core::outside::Coming::key`).
+    /// The meeting or the note, or what stands for it on a widget (`khairan_core::outside::Coming::key`) or in a
+    /// [`Notice`].
     #[serde(default)]
     pub id: Option<String>,
 }
@@ -626,13 +631,19 @@ impl<R: Runtime> Phone<R> {
         self.tell("watchWidgets", serde_json::json!({ "channel": channel(move |n: News| then(n.news)) })).await
     }
 
-    /// The calendar was read, and the widgets drawn if they had to be.
-    /// Whether a summary is awaited: the system then gives the app a moment off the screen now and then, every quarter of
-    /// an hour at most, told as [`Outdated::Calendar`]. An Android app that is closed looks by itself.
+    /// Whether a summary or an answer is awaited: the system then gives the app a moment off the screen now and then, every
+    /// quarter of an hour at most, told as [`Outdated::Calendar`]. An Android app that is closed looks by itself.
     pub async fn awaits(&self, on: bool) -> Result<(), Unavailable> {
         self.tell("awaits", serde_json::json!({ "on": on })).await
     }
 
+    /// The app was left while it waits for something that comes within the minute. Android would freeze it after about ten
+    /// seconds, and leaves it a minute at least until this is said to be over. An iPhone gives half a minute by itself.
+    pub async fn stays(&self, on: bool) -> Result<(), Unavailable> {
+        if cfg!(target_os = "android") { self.tell("stays", serde_json::json!({ "on": on })).await } else { Ok(()) }
+    }
+
+    /// The calendar was read, and the widgets drawn if they had to be.
     pub async fn looked(&self) -> Result<(), Unavailable> {
         self.tell("looked", serde_json::json!({})).await
     }

@@ -24,6 +24,9 @@ class NoticeArgs {
 
     /** Also while Khairan is on the screen. Android makes the sound the user chose for all of them. */
     var sound: Boolean = false
+
+    /** Without a sound: the microphone would hear it. */
+    var quiet: Boolean = false
 }
 
 @InvokeArg
@@ -55,15 +58,26 @@ internal const val ABOUT = "khairan.about"
 internal object Notices {
     /**
      * `locked`: the only words of a locked screen that hides what is sensitive, no name in them; empty, it says none.
-     * `leaves`: for how long it may stay, in milliseconds. `at`: when it happened, if it is told late.
+     * `leaves`: for how long it may stay, in milliseconds. `at`: when it happened, if it is told late. `quiet`: a channel of its
+     * own, with a short vibration and no sound.
      */
-    fun tell(context: Context, title: String, locked: String, body: String, meeting: String, before: String? = null, leaves: Long = 0, at: Long? = null) {
+    fun tell(
+        context: Context, title: String, locked: String, body: String, meeting: String, before: String? = null, leaves: Long = 0,
+        at: Long? = null, quiet: Boolean = false,
+    ) {
         val system = context.getSystemService(NotificationManager::class.java)
-        system.createNotificationChannel(NotificationChannel("notices", context.getString(R.string.khairan_notices), NotificationManager.IMPORTANCE_HIGH))
+        val channel = if (quiet) "answers" else "notices"
+        val words = context.getString(if (quiet) R.string.khairan_answers else R.string.khairan_notices)
+        val made = NotificationChannel(channel, words, NotificationManager.IMPORTANCE_HIGH)
+        if (quiet) {
+            made.setSound(null, null)
+            made.vibrationPattern = longArrayOf(0, 60)
+        }
+        system.createNotificationChannel(made)
         val lock = Lock.on(context)
         val said = Said.of(lock, title, locked, body)
         val touched = openApp(context, { putExtra(OPEN, if (before != null) "before" else "meeting").putExtra(ABOUT, (before ?: meeting).ifEmpty { null }) }, meeting.hashCode())
-        fun says(words: String?) = Notification.Builder(context, "notices")
+        fun says(words: String?) = Notification.Builder(context, channel)
             .setSmallIcon(R.drawable.khairan_microphone)
             .setContentTitle(words)
             .setContentIntent(touched)
