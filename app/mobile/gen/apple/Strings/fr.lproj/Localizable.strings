@@ -1,0 +1,5 @@
+/* Siri and the Shortcuts app, in the language of the phone: the names are those of the two controls (`Island/`). */
+"record.name" = "Enregistrer une réunion";
+"record.opens" = "Ouvre Khairan sur la page qui précède un enregistrement. Rien n’est enregistré tant que vous n’avez pas touché le bouton.";
+"note.name" = "Nouvelle note";
+"note.opens" = "Ouvre Khairan sur une note vide. Aucun son n’est enregistré tant que vous n’avez pas touché un bouton.";

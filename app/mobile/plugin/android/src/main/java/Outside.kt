@@ -43,10 +43,10 @@ private const val RED = 0xFFC8303A.toInt()
 private const val AWAKE_MS = 10 * 60_000L
 
 /** The page of the app, as it was left. */
-internal fun openApp(context: Context, fill: Intent.() -> Unit = {}, which: Int = 0): PendingIntent {
-    val intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()
-    return PendingIntent.getActivity(context, which, intent.apply(fill), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-}
+internal fun openApp(context: Context, fill: Intent.() -> Unit = {}, which: Int = 0): PendingIntent =
+    PendingIntent.getActivity(context, which, launch(context).apply(fill), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+internal fun launch(context: Context): Intent = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: Intent()
 
 /** A button of the recording: of its notification, or of a widget. */
 internal fun touch(context: Context, button: String): PendingIntent =

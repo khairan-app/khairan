@@ -20,6 +20,19 @@ test('only « Démarrer » records, and people are to be told each time', async 
   await expect(page.locator('html')).toHaveAttribute('data-felt', '1');
 });
 
+// What a shortcut of the phone opens (#1459): Siri and Shortcuts, the tile of the Quick Settings, a control.
+test('opened from outside, « Avant » offers the meeting of this hour, or an empty one, and records nothing', async ({ page }) => {
+  await openPhone(page, { at: '2026-11-26T16:20:00+01:00', plays: { open: 'before' } });
+  await expect(sheet(page).getByRole('radio', { checked: true })).toContainText('16:30');
+  expect((await call<Live>(page, 'live_state')).state).toBe('idle');
+  // No meeting at this hour: it waits for a name.
+  await page.clock.setSystemTime(new Date('2026-11-26T14:05:00+01:00'));
+  await page.reload();
+  await expect(sheet(page).getByLabel('Nom de la réunion')).toBeVisible();
+  await expect(sheet(page).getByRole('radio')).toHaveCount(0);
+  expect((await call<Live>(page, 'live_state')).state).toBe('idle');
+});
+
 test('« Terminé » on the keyboard leaves the name of the meeting: nothing hides « Démarrer »', async ({ page }) => {
   await openPhone(page);
   await page.getByRole('button', { name: 'Enregistrer une réunion' }).tap();

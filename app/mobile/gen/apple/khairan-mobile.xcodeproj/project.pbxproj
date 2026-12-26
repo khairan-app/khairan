@@ -35,8 +35,11 @@
 		C93FEE808C779A27C0C8271E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 82E9B4818FA67A37AF05EDA1 /* Assets.xcassets */; };
 		CC907D32932D06005CC19934 /* RecordingAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2874A06BA04A7850979F096 /* RecordingAttributes.swift */; };
 		D8BFECF8271726D26A1981CA /* Tiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02EDC42174F6DF09288C9FEE /* Tiles.swift */; };
+		DB6429CFC4093D8DB292E491 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7ED6AA0B9D7366DD45E50D03 /* AppShortcuts.strings */; };
+		E16F564F349489FD98B62FC6 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 623625F30F1E17C762D2022E /* Shortcuts.swift */; };
 		E78359EDDFCC8EA124277E93 /* KhairanIsland.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 095025A427EDBAEF1C4A8811 /* KhairanIsland.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		E8468FD57FA74FC36E8A52EB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BCBC6B7F5C65A66253CF1756 /* PrivacyInfo.xcprivacy */; };
+		F27CE3BF3C9F62A60DA3B51B /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 9171C4CEE02063F807CE2693 /* Localizable.strings */; };
 		F557DBF4AC4C0341EF675823 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 810F8B642FB89E350FA52466 /* MetalKit.framework */; };
 /* End PBXBuildFile section */
 
@@ -65,6 +68,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		014A9480FE767BCDB75E7E9E /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		02EDC42174F6DF09288C9FEE /* Tiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tiles.swift; sourceTree = "<group>"; };
 		04A955483FBBC44A45F65C98 /* start.rs */ = {isa = PBXFileReference; path = start.rs; sourceTree = "<group>"; };
 		04AB6550F7D1AA1A3582AC95 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
@@ -82,8 +86,10 @@
 		4FC3D5F19F5DD6EEBC19B82D /* testing.rs */ = {isa = PBXFileReference; path = testing.rs; sourceTree = "<group>"; };
 		54826125B36B4FA953BDA7C5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		564F327F2927788D24B60907 /* speech.rs */ = {isa = PBXFileReference; path = speech.rs; sourceTree = "<group>"; };
+		623625F30F1E17C762D2022E /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
 		65A13500EF70A4F07544095D /* Glance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glance.swift; sourceTree = "<group>"; };
 		6BC38918025C4BB2C07CFD22 /* started.rs */ = {isa = PBXFileReference; path = started.rs; sourceTree = "<group>"; };
+		6D3486D729463182C494C0C7 /* takeout.rs */ = {isa = PBXFileReference; path = takeout.rs; sourceTree = "<group>"; };
 		77DD74B0B0829A9D7188A589 /* life.rs */ = {isa = PBXFileReference; path = life.rs; sourceTree = "<group>"; };
 		7B59EAB6BEADB90125780CE5 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 		7D5600C0271720DC165EB7CA /* khairan-mobile_iOS.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = "khairan-mobile_iOS.app"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -99,6 +105,8 @@
 		9EB255EE07DDC18DEFA3D0B4 /* wrist.rs */ = {isa = PBXFileReference; path = wrist.rs; sourceTree = "<group>"; };
 		A38F53C664767CBFDC5A7AB8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		AD73EA12E8993B379F0BFA83 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		ADF05599A6C7175D6CDFDDBD /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		B0B1E24D9DFFA2BC03B21F73 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		B43AAC61E6C2225A17349A15 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BBA3E42B7AAE41FA2A2F93A4 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		BC0D8A88FEB029DDC386FFA1 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
@@ -114,6 +122,7 @@
 		E215735C14C6A924D4664D14 /* reminders.rs */ = {isa = PBXFileReference; path = reminders.rs; sourceTree = "<group>"; };
 		EAE826F06D247A400FA990D4 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		F2874A06BA04A7850979F096 /* RecordingAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingAttributes.swift; sourceTree = "<group>"; };
+		F7AEAD9E2FCF8206D55A5F89 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
 		FE76281021286D4E8BFAC189 /* files.rs */ = {isa = PBXFileReference; path = files.rs; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -209,7 +218,9 @@
 		5A18D73B8A44EB2DAE52A99D /* Strings */ = {
 			isa = PBXGroup;
 			children = (
+				7ED6AA0B9D7366DD45E50D03 /* AppShortcuts.strings */,
 				665BF39F6BE187720A6D682F /* InfoPlist.strings */,
+				9171C4CEE02063F807CE2693 /* Localizable.strings */,
 			);
 			path = Strings;
 			sourceTree = "<group>";
@@ -230,6 +241,7 @@
 				564F327F2927788D24B60907 /* speech.rs */,
 				04A955483FBBC44A45F65C98 /* start.rs */,
 				6BC38918025C4BB2C07CFD22 /* started.rs */,
+				6D3486D729463182C494C0C7 /* takeout.rs */,
 				4FC3D5F19F5DD6EEBC19B82D /* testing.rs */,
 				46727633FBAA24E28CEBA609 /* widgets.rs */,
 				9EB255EE07DDC18DEFA3D0B4 /* wrist.rs */,
@@ -283,6 +295,7 @@
 		F3A06EB85A1BA64B14DBE73B /* Sources */ = {
 			isa = PBXGroup;
 			children = (
+				623625F30F1E17C762D2022E /* Shortcuts.swift */,
 				A4E944AADB85DE46C731E53B /* khairan-mobile */,
 			);
 			path = Sources;
@@ -394,9 +407,11 @@
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DB6429CFC4093D8DB292E491 /* AppShortcuts.strings in Resources */,
 				C93FEE808C779A27C0C8271E /* Assets.xcassets in Resources */,
 				9404AC080361771CE50C7C0E /* InfoPlist.strings in Resources */,
 				0D766CF27128B6D6CF8B1FAB /* LaunchScreen.storyboard in Resources */,
+				F27CE3BF3C9F62A60DA3B51B /* Localizable.strings in Resources */,
 				E8468FD57FA74FC36E8A52EB /* PrivacyInfo.xcprivacy in Resources */,
 				0CE6EDFAD23541FEE6811A8A /* assets in Resources */,
 			);
@@ -490,6 +505,7 @@
 			files = (
 				57023ED3D8C6109D35B827D5 /* OpenIntents.swift in Sources */,
 				6F5B158117F350CA67299DE7 /* RecordingIntents.swift in Sources */,
+				E16F564F349489FD98B62FC6 /* Shortcuts.swift in Sources */,
 				9336B360D84D918C1ACF64F5 /* WidgetFolder.swift in Sources */,
 				1C007C77FCE3151068D4D7B4 /* main.mm in Sources */,
 			);
@@ -515,11 +531,29 @@
 			name = InfoPlist.strings;
 			sourceTree = "<group>";
 		};
+		7ED6AA0B9D7366DD45E50D03 /* AppShortcuts.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				F7AEAD9E2FCF8206D55A5F89 /* en */,
+				ADF05599A6C7175D6CDFDDBD /* fr */,
+			);
+			name = AppShortcuts.strings;
+			sourceTree = "<group>";
+		};
 		8B3508B0D257A3EB2E86B090 /* Localizable.strings */ = {
 			isa = PBXVariantGroup;
 			children = (
 				DF2175CE47531F7BF94E636F /* en */,
 				125D7180A0F4C46F9A935C3A /* fr */,
+			);
+			name = Localizable.strings;
+			sourceTree = "<group>";
+		};
+		9171C4CEE02063F807CE2693 /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				B0B1E24D9DFFA2BC03B21F73 /* en */,
+				014A9480FE767BCDB75E7E9E /* fr */,
 			);
 			name = Localizable.strings;
 			sourceTree = "<group>";
@@ -552,7 +586,7 @@
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				OTHER_LDFLAGS = "$(inherited) -framework SherpaOnnxC";
 				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile;
-				PRODUCT_NAME = "Khairan";
+				PRODUCT_NAME = Khairan;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 				VALID_ARCHS = arm64;
@@ -684,7 +718,7 @@
 				"LIBRARY_SEARCH_PATHS[arch=x86_64]" = "$(inherited) $(PROJECT_DIR)/Externals/x86_64/$(CONFIGURATION) $(SDKROOT)/usr/lib/swift $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/$(PLATFORM_NAME) $(DEVELOPER_DIR)/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift-5.0/$(PLATFORM_NAME)";
 				OTHER_LDFLAGS = "$(inherited) -framework SherpaOnnxC";
 				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile;
-				PRODUCT_NAME = "Khairan";
+				PRODUCT_NAME = Khairan;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
 				VALID_ARCHS = arm64;

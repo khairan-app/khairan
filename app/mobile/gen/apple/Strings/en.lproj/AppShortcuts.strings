@@ -1,0 +1,5 @@
+/* What is said to Siri (`Sources/Shortcuts.swift`). */
+"Record a meeting in ${applicationName}" = "Record a meeting in ${applicationName}";
+"Record a meeting with ${applicationName}" = "Record a meeting with ${applicationName}";
+"New note in ${applicationName}" = "New note in ${applicationName}";
+"Write a note in ${applicationName}" = "Write a note in ${applicationName}";
