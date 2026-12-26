@@ -1,17 +1,22 @@
 <script lang="ts">
   // The transcript, in a sheet above the summary: who spoke, chapters, and a search in its words.
-  import { onMount, tick } from 'svelte';
+  // Its speakers are named and its sentences corrected or removed there (#1447).
+  import { onDestroy, onMount, tick } from 'svelte';
   import { onEvent } from '../../lib/api';
   import { initial, speakerColor, speakerName } from '../../lib/components/speakers';
   import { highlight } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
-  import type { Chapter, Segment, Speaker } from '../../lib/types';
-  import { selectDialog, toastError } from '../../lib/ui.svelte';
+  import { SegmentDeletes } from '../../lib/segmentDeletes.svelte';
+  import type { Chapter, MeetingDetail, Segment, Speaker } from '../../lib/types';
+  import { refocusList, selectDialog, toastError } from '../../lib/ui.svelte';
+  import { line } from '../gestures';
   import { time, tn } from '../numbers';
   import Empty from './Empty.svelte';
   import Ico from './Ico.svelte';
   import Late from './Late.svelte';
+  import SentenceSheet from './SentenceSheet.svelte';
   import Sheet from './Sheet.svelte';
+  import SpeakerSheet from './SpeakerSheet.svelte';
 
   let {
     meeting,
@@ -20,6 +25,7 @@
     speakers,
     voiceless = false,
     at = [],
+    edit,
     onclose,
   }: {
     /** Its id: what another device changes in it shows. */
@@ -31,6 +37,14 @@
     voiceless?: boolean;
     /** The sentences to open at. */
     at?: number[];
+    /** Absent for a meeting that is only read (the example). */
+    edit?: {
+      /** Listened to: its sentences are not corrected. */
+      live: boolean;
+      actions: MeetingDetail['actions'];
+      /** A speaker was given a name. */
+      onnamed: () => void;
+    };
     onclose: () => void;
   } = $props();
 
@@ -41,9 +55,16 @@
   let words = $state('');
   let box: HTMLElement | undefined = $state();
 
-  const said = $derived((segments ?? []).filter((s) => !s.is_echo && !s.private));
+  /** A removed sentence is hidden at once, and deleted once « Annuler » is gone. */
+  const deletes = new SegmentDeletes();
+  onDestroy(() => deletes.flush());
+  const said = $derived((segments ?? []).filter((s) => !s.is_echo && !s.private && !deletes.hidden.has(s.id)));
   /** « Moi » first, the others as they come into the talk. */
   const labels = $derived([...new Set(said.map((s) => s.speaker))].sort((a, b) => Number(b === 'Moi') - Number(a === 'Moi')));
+  // Its last sentence removed, a speaker no longer filters: their chip is gone.
+  $effect(() => {
+    if (only && !labels.includes(only)) only = '';
+  });
   const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   /** Folded once: a search goes through hours of words at every key. */
   const folded = $derived(searching ? said.map((s) => fold(s.text)) : []);
@@ -92,6 +113,22 @@
     show(id);
   }
   const focus = (el: HTMLInputElement) => el.focus();
+
+  let naming = $state<string | null>(null);
+  let held = $state.raw<Segment | null>(null);
+
+  /** The sentence under the finger: one long press for the whole list, hours of it have thousands. */
+  let pressed: Element | null = null;
+  const press = (e: Event) => (pressed = (e.target as Element).closest('.editable'));
+  const hold = () => (held = said.find((s) => s.id === Number(pressed?.getAttribute('data-segment'))) ?? null);
+
+  async function remove(id: number) {
+    const index = shown.findIndex((s) => s.id === id);
+    deletes.remove(id);
+    await tick();
+    // The button that had the focus went with its sentence: the next one's takes it.
+    await refocusList(box, '[data-more]', index);
+  }
 </script>
 
 <Sheet title={t('Transcription')} {onclose} tall closeButton>
@@ -120,6 +157,9 @@
     {:else if !said.length}
       <Empty icon="wave" title={t('Aucune phrase dans cette réunion.')} />
     {:else}
+      <!-- A shorter way to the button of each sentence. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div use:line={edit ? { onHold: hold } : {}} ontouchstartcapture={press} oncontextmenucapture={press}>
       {#each shown as s (s.id)}
         {@const name = speakerName(s.speaker, speakers)}
         {#if titles.has(s.id) && !(searching && wanted) && !only}<h3 class="ch">{titles.get(s.id)}</h3>{/if}
@@ -128,14 +168,38 @@
             <i class="av" aria-hidden="true">{initial(name)}</i><span><b>{name}</b> <time>{time(s.ts)}</time><span class="p">{@html highlight(s.text, words)}</span></span>
           </button>
         {:else}
-          <div class="said" class:hit={marked.has(s.id)} style:--c={speakerColor(s.speaker)} data-segment={s.id}>
-            <i class="av" aria-hidden="true">{initial(name)}</i><div><b>{name}</b> <time>{time(s.ts)}</time><p>{s.text}</p></div>
+          {@const at = time(s.ts)}
+          <!-- Held, or by its button: the same sheet. -->
+          <div class="said" class:editable={!!edit} class:hit={marked.has(s.id)} style:--c={speakerColor(s.speaker)} data-segment={s.id}>
+            <i class="av" aria-hidden="true">{initial(name)}</i>
+            <div>
+              {#if edit}<button type="button" class="name tap" data-speaker aria-label={t('Renommer {name}', { name })} onclick={() => (naming = s.speaker)}><b>{name}</b></button>{:else}<b>{name}</b>{/if}
+              <time>{at}</time>
+              {#if s.original_text !== null}<em>{t('Corrigée')}</em>{/if}
+              <p>{s.text}</p>
+            </div>
+            {#if edit}<button type="button" class="more tap" data-more aria-label={t('Actions de la phrase de {time}', { time: at })} onclick={() => (held = s)}></button>{/if}
           </div>
         {/if}
       {/each}
+      </div>
     {/if}
   </div>
 </Sheet>
+
+{#if edit && naming !== null}
+  <SpeakerSheet {meeting} label={naming} {speakers} actions={edit.actions} onnamed={edit.onnamed} onclose={() => (naming = null)} />
+{/if}
+{#if edit && held}
+  {@const sentence = held}
+  <SentenceSheet
+    {sentence}
+    fixed={edit.live}
+    onchange={(next) => (segments = (segments ?? []).map((x) => (x.id === next.id ? next : x)))}
+    onremove={() => void remove(sentence.id)}
+    onclose={() => (held = null)}
+  />
+{/if}
 
 <style>
   .first { margin-top: 2px !important; }
@@ -150,7 +214,17 @@
   .said .av { width: 31px; height: 31px; font-size: 13px; }
   .said b { font-size: 1.45rem; font-weight: 600; color: color-mix(in srgb, var(--c) 78%, var(--text)); }
   .said time { margin-left: 5px; font-size: 1.45rem; color: var(--text-3); }
-  .said p, .said .p { display: block; margin: 0; font-size: 1.65rem; line-height: 1.42; overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
+  .editable { grid-template-columns: 31px minmax(0, 1fr) 24px; -webkit-touch-callout: none; }
+  /* A row paints nothing outside itself (`content-visibility`): what a finger touches is moved down into it. */
+  .name.tap::after, .more.tap::after { top: calc(50% + 7px); }
+  .name b { overflow-wrap: anywhere; }
+  .more { display: grid; place-items: center; align-self: start; width: 24px; height: 24px; color: var(--text-3); }
+  /* Drawn by the style: an icon per sentence slows the opening of hours of them. */
+  .more::before { content: '⋯'; font-size: 18px; line-height: 1; }
+  .said em { margin-left: 6px; padding: 1px 7px; border-radius: 99px; background: var(--surface-3); font-style: normal; font-size: 1.25rem; color: var(--text-2); }
+  .said p, .said .p { display: block; margin: 0; font-size: 1.65rem; line-height: 1.42; overflow-wrap: anywhere; }
+  /* A sentence held opens its actions, « Copier » among them: the system does not select its words. */
+  .said:not(.editable) p, .said .p { -webkit-user-select: text; user-select: text; }
   .hit { width: auto; margin: 4px 12px; padding: 9px 8px 11px !important; border-radius: 13px; background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
   .hit time { color: var(--text-2); }
 </style>

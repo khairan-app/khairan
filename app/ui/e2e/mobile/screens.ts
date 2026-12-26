@@ -261,6 +261,36 @@ export const SCREENS: Screen[] = [
       await shown(p).locator('[data-transcript]').tap();
     },
   },
+  {
+    name: 'transcript-speaker',
+    go: async (p) => {
+      await meeting(p);
+      await shown(p).locator('[data-transcript]').tap();
+      await sheet(p).locator('[data-speaker]').first().tap();
+      await sheet(p).getByRole('textbox').fill('');
+      await sheet(p).getByRole('textbox').fill('a');
+      await sheet(p).locator('[data-name]').first().waitFor();
+    },
+  },
+  {
+    name: 'transcript-sentence',
+    go: async (p) => {
+      await meeting(p);
+      await shown(p).locator('[data-transcript]').tap();
+      await sheet(p).locator('[data-more]').first().tap();
+      await sheet(p).locator('.rw').first().waitFor();
+    },
+  },
+  {
+    name: 'transcript-correct',
+    go: async (p) => {
+      await meeting(p);
+      await shown(p).locator('[data-transcript]').tap();
+      await sheet(p).locator('[data-more]').first().tap();
+      await sheet(p).locator('.rw').first().tap();
+      await sheet(p).getByRole('textbox').waitFor();
+    },
+  },
   { name: 'actions', go: (p) => tab(p, 'actions').tap() },
   { name: 'actions-empty', phone: { empty: true }, go: (p) => tab(p, 'actions').tap() },
   {
