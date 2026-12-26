@@ -1,14 +1,17 @@
-//! Voiceprints for Linux and Windows (`docs/contracts.md` §2): sherpa-onnx's diarization does not
-//! give its vectors, so each speaker's own speech goes through the embedding model again, only when
-//! the command asked for it. Pure logic, tested here; the model is in `models.rs`.
+//! Voices of a recording on Linux and Windows (`docs/contracts.md` §2): sherpa-onnx's diarization
+//! does not give its vectors, so each speaker's own speech goes through the embedding model again.
+//! That serves to join the voices that are one person ([`joined`]), and to send the voiceprints when
+//! the command asked for them. Pure logic, tested here; the model is in `models.rs`.
 //!
 //! A voiceprint is personal data: never logged, not even in part or in an error, and never written
 //! to disk.
 
+use std::collections::HashMap;
 use std::ops::Range;
 
 use khairan_protocol::{Turn, Voiceprint};
 
+use crate::post::RawSpeakerTurn;
 use crate::resample::samples;
 
 const RATE: f64 = 16_000.0;
@@ -20,6 +23,18 @@ pub const MODEL: &str = "3dspeaker-eres2net-base-sv-zh-cn-16k";
 pub const MAX_SPEECH_SECONDS: f64 = 60.0;
 /// Most voiceprints for one recording (the core keeps no more).
 pub const MAX_VOICEPRINTS: usize = 100;
+
+/// Two voices of one recording this alike (product of their vectors) are one person. Measured with
+/// the values below on 89 made-up meetings (`khairan-audio-linux/README.md`, "Speakers told apart").
+/// Lower, two people of a call become one, and nothing separates them again.
+const ONE_PERSON: f64 = 0.65;
+/// Under this much speech a vector says less of the voice: [`ONE_PERSON_SHORT`] is enough to join it
+/// to another.
+const SHORT_SECONDS: f64 = 8.0;
+const ONE_PERSON_SHORT: f64 = 0.3;
+/// A voice heard alone for less than this, and like no other, is a noise or a piece of a word said
+/// over somebody else: not one more person.
+const SOMEBODY_SECONDS: f64 = 0.5;
 
 /// Where `speaker` speaks alone, in 16 kHz samples of a recording of `length` samples: their
 /// longest stretches first, [`MAX_SPEECH_SECONDS`] in all.
@@ -68,9 +83,59 @@ pub fn unit(v: Vec<f32>) -> Option<Vec<f32>> {
     Some(scaled)
 }
 
-/// One voiceprint per speaker of `turns` (at most [`MAX_VOICEPRINTS`]), `embed` being the model,
+/// `turns` with the voices that are one person joined, `voices` holding their vectors.
+///
+/// sherpa-onnx's clustering only joins two groups of sentences when all of them are alike: it splits
+/// a person in several voices, more of them as the recording gets longer, and no threshold of it
+/// suits short and long recordings alike. Here the closest two voices are joined first, their vector
+/// becoming the average by seconds of speech, until none are close enough. The turns of a voice under
+/// `SOMEBODY_SECONDS`, or without a vector, are then left out.
+pub fn joined(turns: &[Turn], mut voices: Vec<Voiceprint>) -> Vec<Turn> {
+    let mut renamed: HashMap<String, String> = HashMap::new();
+    while let Some((a, b)) = closest(&voices) {
+        let gone = voices.swap_remove(b); // `b` comes after `a`, which does not move.
+        let kept = &mut voices[a];
+        #[expect(clippy::cast_possible_truncation, reason = "seconds of speech, far within f32")]
+        let (x, y) = (kept.seconds as f32, gone.seconds as f32);
+        let sum = kept.vector.iter().zip(&gone.vector).map(|(p, q)| p * x + q * y).collect();
+        // Two vectors this alike never cancel out.
+        kept.vector = unit(sum).unwrap_or_default();
+        kept.seconds += gone.seconds;
+        for name in renamed.values_mut().filter(|name| **name == gone.speaker) {
+            name.clone_from(&kept.speaker);
+        }
+        renamed.insert(gone.speaker, kept.speaker.clone());
+    }
+    voices.retain(|v| v.seconds >= SOMEBODY_SECONDS);
+    let raw: Vec<RawSpeakerTurn> = turns
+        .iter()
+        .filter_map(|t| {
+            let name = renamed.get(&t.speaker).unwrap_or(&t.speaker);
+            let speaker = voices.iter().position(|v| v.speaker == *name)?;
+            Some(RawSpeakerTurn { speaker, start: t.t0, end: t.t1 })
+        })
+        .collect();
+    crate::post::turns(&raw)
+}
+
+/// The two voices (the first before the second) furthest above what makes them one person.
+fn closest(voices: &[Voiceprint]) -> Option<(usize, usize)> {
+    let mut best: Option<(f64, usize, usize)> = None;
+    for (a, x) in voices.iter().enumerate() {
+        for (b, y) in voices.iter().enumerate().skip(a + 1) {
+            let alike: f64 = x.vector.iter().zip(&y.vector).map(|(&p, &q)| f64::from(p) * f64::from(q)).sum();
+            let above = alike - if x.seconds.min(y.seconds) < SHORT_SECONDS { ONE_PERSON_SHORT } else { ONE_PERSON };
+            if above >= 0.0 && best.is_none_or(|(most, ..)| above > most) {
+                best = Some((above, a, b));
+            }
+        }
+    }
+    best.map(|(_, a, b)| (a, b))
+}
+
+/// One voiceprint per speaker of `turns`, for the first `limit` of them, `embed` being the model,
 /// run on the speaker's [`own_speech`] in `samples` (16 kHz mono).
-pub fn voiceprints(turns: &[Turn], samples: &[f32], embed: &mut dyn FnMut(&[f32]) -> Option<Vec<f32>>) -> Vec<Voiceprint> {
+pub fn voiceprints(turns: &[Turn], samples: &[f32], limit: usize, embed: &mut dyn FnMut(&[f32]) -> Option<Vec<f32>>) -> Vec<Voiceprint> {
     let mut speakers: Vec<&str> = vec![];
     for t in turns {
         if !speakers.contains(&t.speaker.as_str()) {
@@ -79,7 +144,7 @@ pub fn voiceprints(turns: &[Turn], samples: &[f32], embed: &mut dyn FnMut(&[f32]
     }
     speakers
         .into_iter()
-        .take(MAX_VOICEPRINTS)
+        .take(limit)
         .filter_map(|speaker| {
             let speech: Vec<f32> = own_speech(turns, speaker, samples.len()).into_iter().flat_map(|r| &samples[r]).copied().collect();
             if speech.is_empty() {
@@ -165,21 +230,76 @@ mod tests {
             })
             .collect();
         let mut heard = vec![];
-        let out = voiceprints(&turns, &samples, &mut |s| {
+        let out = voiceprints(&turns, &samples, MAX_VOICEPRINTS, &mut |s| {
             heard.push((s.len(), s[0]));
             Some(vec![3.0 * s[0], 4.0 * s[0]])
         });
         assert_eq!(heard, [(2 * RATE, 1.0), (3 * RATE, 2.0), (RATE, 0.0)]);
         let got: Vec<_> = out.iter().map(|v| (v.speaker.as_str(), v.model.as_str(), v.seconds, v.vector.clone())).collect();
         assert_eq!(got, [("S1", MODEL, 2.0, vec![0.6, 0.8]), ("S2", MODEL, 3.0, vec![0.6, 0.8])]);
-        assert!(voiceprints(&turns, &samples, &mut |_| None).is_empty());
+        assert!(voiceprints(&turns, &samples, MAX_VOICEPRINTS, &mut |_| None).is_empty());
+    }
+
+    fn voice(speaker: &str, seconds: f64, vector: &[f32]) -> Voiceprint {
+        Voiceprint { speaker: speaker.into(), model: MODEL.into(), seconds, vector: vector.to_vec() }
+    }
+
+    fn speakers(turns: &[Turn]) -> Vec<&str> {
+        turns.iter().map(|t| t.speaker.as_str()).collect()
+    }
+
+    /// The clustering found one person twice: their turns take one name, those that now follow each
+    /// other are one, and the speakers are numbered again.
+    #[test]
+    fn the_voices_of_one_person_are_joined() {
+        let turns = [turn(0.0, 10.0, "S1"), turn(10.0, 30.0, "S2"), turn(30.2, 50.0, "S3"), turn(51.0, 70.0, "S4"), turn(70.0, 80.0, "S1")];
+        let voices = vec![
+            voice("S1", 20.0, &[1.0, 0.0, 0.0]),
+            voice("S2", 20.0, &[0.0, 1.0, 0.0]),
+            voice("S3", 19.8, &[0.0, 0.75, 0.6614]),
+            voice("S4", 19.0, &[0.0, 0.0, 1.0]),
+        ];
+        // S3 is like S2 (0.75) and nearly enough like S4 (0.66): the closest first. The average of S2
+        // and S3 is then no longer like S4, and one person does not lead to the next.
+        let joined = joined(&turns, voices);
+        assert_eq!(joined, [turn(0.0, 10.0, "S1"), turn(10.0, 50.0, "S2"), turn(51.0, 70.0, "S3"), turn(70.0, 80.0, "S1")]);
+    }
+
+    /// A few words say less of a voice: less likeness is enough to join it to one that spoke more.
+    #[test]
+    fn a_short_voice_joins_more_easily() {
+        let turns = [turn(0.0, 20.0, "S1"), turn(20.0, 40.0, "S2"), turn(40.0, 42.0, "S3")];
+        let voices = |seconds| vec![voice("S1", 20.0, &[1.0, 0.0]), voice("S2", 20.0, &[0.0, 1.0]), voice("S3", seconds, &[0.4, -0.917])];
+        assert_eq!(speakers(&joined(&turns, voices(2.0))), ["S1", "S2", "S1"]);
+        assert_eq!(speakers(&joined(&turns, voices(20.0))), ["S1", "S2", "S3"]);
+    }
+
+    /// A voice that joined another follows it when it joins a third.
+    #[test]
+    fn joins_follow_one_another() {
+        let turns = [turn(0.0, 9.0, "S1"), turn(10.0, 19.0, "S2"), turn(20.0, 60.0, "S3"), turn(61.0, 71.0, "S4")];
+        let voices = vec![
+            voice("S1", 9.0, &[0.6, 0.8]),
+            voice("S2", 9.0, &[0.62, 0.785]),
+            voice("S3", 40.0, &[0.95, 0.312]),
+            voice("S4", 10.0, &[-0.6, 0.8]),
+        ];
+        assert_eq!(speakers(&joined(&turns, voices)), ["S1", "S1", "S1", "S2"]);
+    }
+
+    /// A piece of a word over somebody else is not one more person; somebody who only says « oui » is.
+    #[test]
+    fn a_voice_hardly_heard_is_nobody() {
+        let turns = [turn(0.0, 20.0, "S1"), turn(5.0, 5.4, "S2"), turn(8.0, 8.3, "S3"), turn(21.0, 21.6, "S4")];
+        let voices = vec![voice("S1", 19.3, &[1.0, 0.0]), voice("S3", 0.3, &[0.0, 1.0]), voice("S4", 0.6, &[0.0, -1.0])];
+        assert_eq!(joined(&turns, voices), [turn(0.0, 20.0, "S1"), turn(21.0, 21.6, "S2")]);
     }
 
     #[test]
     fn at_most_a_hundred_speakers() {
         let turns: Vec<Turn> = (0..120).map(|i| turn(f64::from(i), f64::from(i) + 1.0, &format!("S{}", i + 1))).collect();
         let mut runs = 0;
-        let out = voiceprints(&turns, &vec![0.5; 120 * RATE], &mut |_| {
+        let out = voiceprints(&turns, &vec![0.5; 120 * RATE], MAX_VOICEPRINTS, &mut |_| {
             runs += 1;
             Some(vec![1.0])
         });

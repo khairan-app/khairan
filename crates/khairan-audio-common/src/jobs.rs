@@ -177,9 +177,8 @@ pub fn diarize(pending: Option<Arc<StopSignal>>, meeting_id: String, dir: PathBu
         return;
     }
     let started = Instant::now();
-    match models::diarize(&samples) {
-        Ok(raw) => {
-            let turns = crate::post::turns(&raw, 0.3);
+    match models::diarize(&samples, &|| false) {
+        Ok(turns) => {
             let speakers: std::collections::HashSet<&str> = turns.iter().map(|t| t.speaker.as_str()).collect();
             log::info(&format!(
                 "diarisation : {} tours, {} locuteurs, {:.1} s",

@@ -804,7 +804,9 @@ per speaker. **The core does not ask for any yet.**
 - macOS: `model` is `wespeaker-resnet34-community-1`, the vectors the diarization computes anyway
   (`speakerDatabase`), no extra pass. Linux and Windows: `3dspeaker-eres2net-base-sv-zh-cn-16k`,
   the embedding model run once per speaker after the diarizer is freed, on that speaker's own speech
-  (where no other turn overlaps), their longest stretches first, 60 s at most.
+  (where no other turn overlaps), their longest stretches first, 60 s at most. There, the same
+  vectors first join the voices that are one person, asked for or not: `turns` already counts them
+  as one speaker.
 - A voiceprint is personal data: a sidecar never logs it, not even in part or in an error (the log
   says how many there are), and never writes it to disk.
 

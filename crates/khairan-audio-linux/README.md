@@ -19,9 +19,13 @@ logs **only on stderr**. No audio ever leaves the computer; only the models are 
 | Calendar | EventKit | Evolution Data Server (local cache), `.ics` files or `https://` addresses from `calendars.txt` (`calendar.rs`, `ical.rs`) |
 | Permissions | TCC | none: `microphone` / `system_audio` = `granted` as soon as the sound server responds, `accessibility` = `granted` if X11 is reachable, `calendar` = `granted` if a source exists |
 
-Voiceprints (`"voiceprints": true`, `docs/contracts.md` §2): sherpa-onnx's diarization does not give
-its vectors, so the embedding model runs once more, per speaker, on their own speech, once the
-diarizer is freed (`khairan-audio-common`, `voiceprint.rs`). Never logged nor written to disk.
+sherpa-onnx's diarization does not give the vectors of the voices it finds, so the embedding model
+runs once more, per voice, on its own speech, once the diarizer is freed (`khairan-audio-common`,
+`voiceprint.rs`), for two uses:
+
+- join the voices that are one person ([Speakers told apart](#speakers-told-apart)), always;
+- the voiceprints, when asked (`"voiceprints": true`, `docs/contracts.md` §2). Never logged nor
+  written to disk.
 
 The system-independent parts are faithful ports of the Swift code, with their tests: protocol,
 segmenter, false-sentence filter, vocabulary correction, spelled-out letters, re-transcription, diarization
@@ -160,6 +164,31 @@ downloaded again on first use.
 `sherpa-onnx.sha256` (one line per version and architecture): after a `sherpa-onnx` upgrade, add
 the new archives' `sha256sum` there.
 
+### Speakers told apart
+
+sherpa-onnx's clustering joins two groups of sentences only when all of them are alike. Alone, it
+splits each person in several voices, more of them as the meeting gets longer, and no threshold of
+it suits short and long meetings alike. So the voices it finds are compared in a second pass, and
+the closest are joined until none are close enough (`voiceprint::joined`); one heard alone for less
+than half a second, and like no other, is left out. It adds about a tenth to the time of the
+diarization.
+
+Measured on 2026-12-26 with made-up meetings of 2 to 8 people, put together from public recordings of
+read speech (LibriSpeech); "call" is the same sound through a call's codec (Opus, 16 kbit/s):
+
+| Meetings | People | Voices, clustering alone | Voices, joined | Speech given to the wrong person |
+|---|---|---|---|---|
+| 10 of about a minute | 30 | 41 | 29 | 9.5 % → 2.4 % |
+| 10 of about a minute, call | 33 | 62 | 33 | 16.9 % → 2.6 % |
+| 9 of 3 to 7 minutes | 30 | 102 | 33 | 25.5 % → 2.8 % |
+| 9 of 3 to 7 minutes, call | 30 | 158 | 30 | 41.8 % → 0.5 % |
+| 6 of 8 to 19 minutes, a third of the replies under 2 s | 28 | 291 | 34 | 52.5 % → 6.3 % |
+| the same, call | 28 | 384 | 32 | 59.4 % → 9.4 % |
+
+What is left in excess is mostly one reader recorded in two different rooms. The values were chosen on
+89 such meetings: lower, two people of a call become one, which nothing separates again; higher, one
+person is still found twice.
+
 ## Recording import (`transcribe_file`)
 
 The core starts a second `khairan-audio` process per import and sends it `transcribe_file`. The file
@@ -205,7 +234,7 @@ khairan-audio --prefetch-models
 
 - simulated call (fake `slack` process that records the microphone and plays the participants'
   voices): call detected, only the app's stream captured, sentences transcribed on both channels,
-  `stop`, diarization (two voices told apart), Canary re-transcription, `wake_test`, `shutdown`;
+  `stop`, diarization (two voices told apart; see [Speakers told apart](#speakers-told-apart) for more), Canary re-transcription, `wake_test`, `shutdown`;
 - speaker echo fed back into the microphone at −9 dB: without AEC the participants' voices are
   transcribed on the `me` channel; with AEC they disappear, and the user's speech is still
   transcribed even while the participants are talking;

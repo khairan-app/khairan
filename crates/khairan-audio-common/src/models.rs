@@ -628,7 +628,28 @@ impl SileroVad {
 
 // MARK: - Diarisation
 
-pub fn diarize(samples: &[f32]) -> Result<Vec<crate::post::RawSpeakerTurn>> {
+/// Speaker turns of the recording `samples` (16 kHz mono). `cancelled` is asked before each voice of
+/// the second pass.
+pub fn diarize(samples: &[f32], cancelled: &dyn Fn() -> bool) -> Result<Vec<khairan_protocol::Turn>> {
+    let turns = crate::post::turns(&told_apart(samples)?);
+    let mut found = turns.iter().map(|t| &t.speaker);
+    let first = found.next();
+    if found.all(|s| Some(s) == first) {
+        return Ok(turns);
+    }
+    // The clustering splits people: join the voices that are one person.
+    match voices(samples, &turns, usize::MAX, cancelled) {
+        Ok(voices) => Ok(crate::voiceprint::joined(&turns, voices)),
+        Err(e) => {
+            crate::log::warn(&format!("diarization: the voices found are not compared: {e:#}"));
+            Ok(turns)
+        }
+    }
+}
+
+/// What sherpa-onnx's diarization finds, a person often being several speakers. Its models are
+/// dropped on return.
+fn told_apart(samples: &[f32]) -> Result<Vec<crate::post::RawSpeakerTurn>> {
     ensure(Asset::Segmentation)?;
     ensure(Asset::Embedding)?;
     let dir = models_dir();
@@ -644,22 +665,32 @@ pub fn diarize(samples: &[f32]) -> Result<Vec<crate::post::RawSpeakerTurn>> {
     Ok(result
         .sort_by_start_time()
         .into_iter()
-        .map(|s| crate::post::RawSpeakerTurn { speaker: s.speaker, start: s.start as f64, end: s.end as f64 })
+        .map(|s| crate::post::RawSpeakerTurn { speaker: s.speaker.unsigned_abs() as usize, start: s.start as f64, end: s.end as f64 })
         .collect())
 }
 
 /// The voiceprint of each speaker of `turns` (`crate::voiceprint`), in the recording `samples`
-/// that [`diarize`] read. Called once it returned: the diarizer is dropped before the embedding
-/// model is loaded, so the two are never in memory together. `cancelled` is asked before each speaker.
+/// that [`diarize`] read. `cancelled` is asked before each speaker.
 pub fn voiceprints(
     samples: &[f32],
     turns: &[khairan_protocol::Turn],
     cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<khairan_protocol::Voiceprint>> {
+    voices(samples, turns, crate::voiceprint::MAX_VOICEPRINTS, cancelled)
+}
+
+/// The voiceprint of the first `limit` speakers of `turns`. The diarizer is dropped before: it and
+/// the embedding model are never in memory together.
+fn voices(
+    samples: &[f32],
+    turns: &[khairan_protocol::Turn],
+    limit: usize,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<khairan_protocol::Voiceprint>> {
     ensure(Asset::Embedding)?;
     let config = SpeakerEmbeddingExtractorConfig { model: s(models_dir().join(EMBEDDING)), num_threads: threads(), ..Default::default() };
     let extractor = SpeakerEmbeddingExtractor::create(&config).ok_or_else(|| anyhow!("voice model not loaded"))?;
-    Ok(crate::voiceprint::voiceprints(turns, samples, &mut |speech| {
+    Ok(crate::voiceprint::voiceprints(turns, samples, limit, &mut |speech| {
         if cancelled() {
             return None;
         }

@@ -217,11 +217,10 @@ fn run_steps(
     }
     cancel.check()?;
     send_progress("diarize", 0.0, duration);
-    let (turns, voiceprints) = match crate::wav::load_mono_16k(decoded).and_then(|s| Ok((models::diarize(&s)?, s))) {
-        Ok((raw, samples)) => {
-            let turns = crate::post::turns(&raw, 0.3);
-            let voiceprints =
-                crate::voiceprint::when_asked(request.voiceprints, || models::voiceprints(&samples, &turns, &|| cancel.check().is_err()));
+    let cancelled = || cancel.check().is_err();
+    let (turns, voiceprints) = match crate::wav::load_mono_16k(decoded).and_then(|s| Ok((models::diarize(&s, &cancelled)?, s))) {
+        Ok((turns, samples)) => {
+            let voiceprints = crate::voiceprint::when_asked(request.voiceprints, || models::voiceprints(&samples, &turns, &cancelled));
             (turns, voiceprints)
         }
         Err(e) => {
