@@ -102,8 +102,11 @@ fn the_phone_tells_which_computer_answers() {
         phone.core.inner.db.with(|c| c.execute(says, params![level, computer.id()])).unwrap();
         phone.device(&computer.id()).unwrap().answers
     };
-    // Written out: a version that is out never answers more than it did. One linked a moment ago has not said its own yet.
-    assert_eq!([None, Some(4), Some(5), Some(6)].map(answers), [true, false, true, true]);
+    // Written out: a version that is out never answers more than it did. One that says none is from before they said it.
+    assert_eq!([None, Some(4), Some(5), Some(6)].map(answers), [false, false, true, true]);
+    // Linked a moment ago, it has not said its own yet.
+    phone.core.inner.db.with(|c| c.execute("DELETE FROM sync_peers", [])).unwrap();
+    assert!(answers(None));
 }
 
 #[test]
