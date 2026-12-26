@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::model::Speaker;
+use khairan_protocol::Voiceprint;
 use tokio_util::sync::CancellationToken;
 
 /// The number of an `Eux-N` label.
@@ -86,6 +87,20 @@ fn resumed_after(dir: &std::path::Path) -> Option<u32> {
     std::fs::read_to_string(dir.join(BEFORE_RESUME)).ok()?.trim().parse().ok()
 }
 
+/// The voice heard the longest between `a` and `b` seconds, if any.
+pub(crate) fn voice_at(a: f64, b: f64, turns: &[Turn]) -> Option<&str> {
+    turns
+        .iter()
+        .map(|t| (t, (b.min(t.t1) - a.max(t.t0)).max(0.0)))
+        .filter(|(_, o)| *o > 0.0)
+        .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(std::cmp::Ordering::Equal))
+        .map(|(t, _)| t.speaker.as_str())
+}
+
+fn turn_of<'a>(s: &Segment, turns: &'a [Turn]) -> Option<&'a str> {
+    voice_at(s.t0.unwrap_or(0.0), s.t1.unwrap_or(0.0), turns)
+}
+
 /// Assigns each segment of `channel` to a diarization turn: `them` for a call, `me` for an
 /// in-person meeting (asides excluded).
 pub(super) fn assign_speakers_on(segments: &[Segment], turns: &[Turn], channel: &str) -> Vec<(i64, String)> {
@@ -93,14 +108,9 @@ pub(super) fn assign_speakers_on(segments: &[Segment], turns: &[Turn], channel: 
     let mut out = vec![];
     for s in segments.iter().filter(|s| s.channel == channel && !s.private) {
         let (a, b) = (s.t0.unwrap_or(0.0), s.t1.unwrap_or(0.0));
-        let best = turns
-            .iter()
-            .map(|t| (t, (b.min(t.t1) - a.max(t.t0)).max(0.0)))
-            .filter(|(_, o)| *o > 0.0)
-            .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(std::cmp::Ordering::Equal));
-        if let Some((t, _)) = best {
+        if let Some(voice) = voice_at(a, b, turns) {
             let n = labels.len() + 1;
-            let label = labels.entry(t.speaker.clone()).or_insert_with(|| format!("Eux-{n}")).clone();
+            let label = labels.entry(voice.to_string()).or_insert_with(|| format!("Eux-{n}")).clone();
             out.push((s.id, label));
         }
     }
@@ -193,15 +203,16 @@ pub(crate) async fn diarize(inner: &Inner, meeting_id: &str, superseded: &Cancel
     let Ok(turns) = tokio::time::timeout(Duration::from_secs(900), rx).await else {
         bail!("diarisation : délai dépassé");
     };
-    let turns = turns.context("diarisation interrompue")??;
+    let (turns, voiceprints) = turns.context("diarisation interrompue")??;
     if superseded.is_cancelled() {
         return Ok(());
     }
-    label_speakers(inner, &meeting, &turns)
+    label_speakers(inner, &meeting, &turns, voiceprints)
 }
 
 /// Writes the speakers the diarization told apart on the meeting's sentences.
-pub(super) fn label_speakers(inner: &Inner, meeting: &Meeting, turns: &[Turn]) -> Result<()> {
+/// Their voiceprints then wait for a name under those labels (D-027).
+pub(super) fn label_speakers(inner: &Inner, meeting: &Meeting, turns: &[Turn], voiceprints: Vec<Voiceprint>) -> Result<()> {
     let meeting_id = meeting.id.as_str();
     let channel = if meeting.in_person() { "me" } else { "them" };
     let segs = inner.db.segments(meeting_id, true, true)?;
@@ -209,19 +220,29 @@ pub(super) fn label_speakers(inner: &Inner, meeting: &Meeting, turns: &[Turn]) -
     // Resumed after its recording was deleted: what comes before has no sound and keeps its labels.
     let from = recording::recorded_from(&dir);
     let (heard, silent): (Vec<Segment>, Vec<Segment>) = segs.iter().cloned().partition(|s| s.t0.unwrap_or(0.0) >= from);
+    // The voice the diarization gave each sentence.
+    let said: Vec<(i64, &str)> =
+        heard.iter().filter(|s| s.channel == channel && !s.private).filter_map(|s| Some((s.id, turn_of(s, turns)?))).collect();
     let turns = assign_speakers_on(&heard, turns, channel);
     let assigned = reconcile_with_live(&segs, &inner.db.speakers(meeting_id)?, &turns, channel, resumed_after(&dir));
     let distinct: HashSet<&String> = assigned.iter().map(|(_, l)| l).collect();
     // The voices known from before count too: a single new one still gets its number.
     let earlier = silent.iter().filter(|s| s.channel == channel && number(&s.speaker).is_some()).map(|s| &s.speaker);
-    if distinct.is_empty() || distinct.iter().copied().chain(earlier).collect::<HashSet<_>>().len() < 2 {
-        return Ok(()); // un seul interlocuteur : on garde « Eux »
+    // One voice only: the sentences keep their labels (« Eux »).
+    let told_apart = !distinct.is_empty() && distinct.iter().copied().chain(earlier).collect::<HashSet<_>>().len() >= 2;
+    if told_apart {
+        for (id, label) in &assigned {
+            inner.db.set_segment_speaker(*id, label)?;
+        }
+        for l in distinct {
+            inner.db.upsert_speaker(meeting_id, l, None)?;
+        }
     }
-    for (id, label) in &assigned {
-        inner.db.set_segment_speaker(*id, label)?;
-    }
-    for l in distinct {
-        inner.db.upsert_speaker(meeting_id, l, None)?;
-    }
+    let label_of: HashMap<i64, &str> = match told_apart {
+        true => assigned.iter().map(|(id, l)| (*id, l.as_str())).collect(),
+        false => segs.iter().map(|s| (s.id, s.speaker.as_str())).collect(),
+    };
+    let said: Vec<(&str, &str)> = said.iter().filter_map(|(id, voice)| Some((*voice, *label_of.get(id)?))).collect();
+    inner.keep_voiceprints(meeting_id, crate::voices::by_label(&said, voiceprints));
     Ok(())
 }

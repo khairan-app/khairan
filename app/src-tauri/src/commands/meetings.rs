@@ -240,9 +240,38 @@ pub(crate) fn rename_speaker(
     meeting_id: String,
     label: String,
     display_name: String,
+    remember_voice: Option<bool>,
 ) -> R<()> {
     main_window_only(&window)?;
-    st.core.db().rename_speaker(&meeting_id, &label, &display_name).map_err(er)
+    st.core.rename_speaker(&meeting_id, &label, &display_name, remember_voice.unwrap_or(false)).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn meeting_voices(st: State<'_, AppState>, meeting_id: String) -> R<Vec<MeetingVoice>> {
+    st.core.meeting_voices(&meeting_id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn refuse_voice(window: tauri::WebviewWindow, st: State<'_, AppState>, meeting_id: String, label: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.refuse_voice(&meeting_id, &label).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn list_remembered_voices(st: State<'_, AppState>) -> R<Vec<RememberedVoice>> {
+    st.core.list_remembered_voices().map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn forget_voice(window: tauri::WebviewWindow, st: State<'_, AppState>, id: String) -> R<()> {
+    main_window_only(&window)?;
+    st.core.forget_voice(&id).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn forget_all_voices(window: tauri::WebviewWindow, st: State<'_, AppState>) -> R<()> {
+    main_window_only(&window)?;
+    st.core.forget_all_voices().map_err(er)
 }
 
 /// The island's quick-add line (macOS) adds to the live meeting only. `before`: a line of a planned

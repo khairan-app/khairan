@@ -2153,6 +2153,27 @@ fn mcp_call_prints_one_json_line() {
     assert_eq!(v["meetings"][0]["id"], meeting_id(&h));
 }
 
+/// Remembered voices are files beside the database (D-027): no answer of the MCP server holds them.
+#[test]
+fn mcp_answers_hold_no_remembered_voice() {
+    let h = home();
+    let voices = h.join("voices");
+    std::fs::create_dir_all(&voices).unwrap();
+    let person = r#"{"version":1,"people":[{"id":"voix-1","name":"Ondine Vasseur","samples":[{"meeting":"m1","label":"Eux-1","date":"2026-10-01T09:00:00Z","model":"exemple-voix-1","vector":"AACAPwAAAAA="}]}]}"#;
+    std::fs::write(voices.join("people.json"), person).unwrap();
+    let id = serde_json::json!({ "id": meeting_id(&h) }).to_string();
+    for (tool, args) in
+        [("list_meetings", "{}"), ("get_meeting", id.as_str()), ("get_transcript", id.as_str()), ("get_report", id.as_str())]
+    {
+        let out = steno(&h).args(["mcp", "call", tool, "--args", args]).output().unwrap();
+        assert!(out.status.success(), "{tool}: {}", String::from_utf8_lossy(&out.stderr));
+        let text = String::from_utf8_lossy(&out.stdout);
+        for secret in ["Ondine Vasseur", "AACAPwAAAAA=", "voices"] {
+            assert!(!text.contains(secret), "{tool} holds {secret}");
+        }
+    }
+}
+
 #[test]
 fn mcp_call_errors_go_to_stderr_only() {
     let h = home();

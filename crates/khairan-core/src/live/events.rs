@@ -76,16 +76,18 @@ impl Session {
             }
             SidecarEvent::Dictation { id, state } => self.on_dictation_phase(&id, &state),
             SidecarEvent::DictationDone { id, text } => self.on_dictation_done(id, text),
-            SidecarEvent::Diarization { meeting_id, turns, .. } => {
+            SidecarEvent::Diarization { meeting_id, turns, mut voiceprints } => {
                 let key = if self.diarize_waiters.contains_key(&meeting_id) {
                     Some(meeting_id)
                 } else {
+                    // Whose voices these are is not sure: none of them is kept.
+                    voiceprints.clear();
                     self.diarize_waiters.keys().next().cloned()
                 };
                 if let Some(k) = key
                     && let Some(w) = self.diarize_waiters.remove(&k)
                 {
-                    let _ = w.send(Ok(turns));
+                    let _ = w.send(Ok((turns, voiceprints)));
                 }
             }
             SidecarEvent::Retranscription { meeting_id, items } => {

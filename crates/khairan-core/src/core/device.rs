@@ -47,6 +47,11 @@ impl DeviceKind {
         matches!(self, DeviceKind::Computer)
     }
 
+    /// Voices are remembered to propose a name (D-027).
+    pub(crate) const fn remembers_voices(self) -> bool {
+        matches!(self, DeviceKind::Computer)
+    }
+
     /// The type this device gives itself to the user's other devices.
     pub(crate) const fn sync_kind(self) -> &'static str {
         match self {
@@ -65,6 +70,10 @@ impl DeviceKind {
 
     pub(crate) fn require_agents(self) -> Result<()> {
         if self.has_agents() { Ok(()) } else { bail!(NOT_ON_A_PHONE) }
+    }
+
+    pub(crate) fn require_voices(self) -> Result<()> {
+        if self.remembers_voices() { Ok(()) } else { bail!(NOT_ON_A_PHONE) }
     }
 
     pub(crate) fn require_updates(self) -> Result<()> {

@@ -35,6 +35,7 @@ pub(crate) mod translation;
 pub(crate) mod url;
 pub(crate) mod version;
 pub(crate) mod voiceprint;
+pub(crate) mod voices_file;
 pub(crate) mod wrist;
 pub(crate) mod zip;
 

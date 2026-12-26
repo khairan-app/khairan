@@ -132,6 +132,11 @@ pub const COMMANDS: &[&str] = &[
     "permanently_delete_meeting",
     "empty_meeting_trash",
     "rename_speaker",
+    "meeting_voices",
+    "refuse_voice",
+    "list_remembered_voices",
+    "forget_voice",
+    "forget_all_voices",
     "add_note",
     "update_note",
     "delete_note",
@@ -796,7 +801,15 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             let c = core.clone();
             ok(blocking(move || c.empty_meeting_trash()).await?.map_err(e)?)
         }
-        "rename_speaker" => ok(db.rename_speaker(&a.s("meetingId")?, &a.s("label")?, &a.s("displayName")?).map_err(e)?),
+        "rename_speaker" => {
+            let remember = a.opt("rememberVoice")?.unwrap_or(false);
+            ok(core.rename_speaker(&a.s("meetingId")?, &a.s("label")?, &a.s("displayName")?, remember).map_err(e)?)
+        }
+        "meeting_voices" => ok(core.meeting_voices(&a.s("meetingId")?).map_err(e)?),
+        "refuse_voice" => ok(core.refuse_voice(&a.s("meetingId")?, &a.s("label")?).map_err(e)?),
+        "list_remembered_voices" => ok(core.list_remembered_voices().map_err(e)?),
+        "forget_voice" => ok(core.forget_voice(&a.s("id")?).map_err(e)?),
+        "forget_all_voices" => ok(core.forget_all_voices().map_err(e)?),
         "add_note" => {
             let (meeting_id, text) = (a.s("meetingId")?, a.s("text")?);
             ok(match a.opt::<i64>("before")? {

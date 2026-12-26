@@ -1445,6 +1445,11 @@ fn nested_samples() -> Value {
         "Intent": variants!(Intent: Search, Check, Note, Recap, Cancel, Stop, History),
         "Tier": variants!(Tier: Quick, Search, Summary),
         "Speaker": pair(detail.speakers[0].clone(), bare_speaker),
+        "MeetingVoice": pair(
+            MeetingVoice { label: "Eux-2".into(), can_remember: true, remembered: false, proposed_name: Some("Sacha".into()) },
+            MeetingVoice { label: "Eux-2".into(), can_remember: false, remembered: true, proposed_name: None },
+        ),
+        "RememberedVoice": [RememberedVoice { id: "v1".into(), name: "Sacha".into(), last_meeting: AT.into(), meetings: 2 }],
         "Note": pair(note(true), note(false)),
         "NotePoint": pair(note_point(true), note_point(false)),
         "CarriedTo": pair(carried_to(true), carried_to(false)),

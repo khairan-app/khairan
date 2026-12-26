@@ -300,7 +300,7 @@ fn turn(speaker: &str, t0: f64, t1: f64) -> Turn {
 }
 
 fn diarized(core: &Core, id: &str, turns: &[Turn]) {
-    post_meeting::label_speakers(&core.inner, &get(core, id), turns).unwrap();
+    post_meeting::label_speakers(&core.inner, &get(core, id), turns, Vec::new()).unwrap();
 }
 
 fn name(core: &Core, id: &str, label: &str, name: &str) {

@@ -88,6 +88,8 @@ impl Core {
         let (restored, flagged) = self.inner.db.restore_meetings(&ids)?;
         self.inner.notes_flagged(flagged);
         if !restored.is_empty() {
+            // One restored into a project made confidential meanwhile loses its voices.
+            self.inner.sweep_voices();
             for id in &restored {
                 self.export_again(id)?;
             }

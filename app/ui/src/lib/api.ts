@@ -21,6 +21,7 @@ import type {
   RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MeetingNoteCursor, MeetingNotesPage, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage, TranscriptTranslationPlan, TranslatedSentence
 } from './types';
 import type { DeviceSyncCode, DeviceSyncHeldItem, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting } from './types';
+import type { MeetingVoice, RememberedVoice } from './types';
 import { normalizeLiveState, normalizeSettings } from './listening';
 import { ApiError, apiError } from './errors';
 import { t } from './i18n.svelte';
@@ -681,8 +682,15 @@ export const api = {
   previewDeleteMeetings: (ids: string[]) => call<BulkOutcome<string>>('preview_delete_meetings', { ids }),
   /** Deletes these meetings; those that cannot be are left out, with the reason. */
   deleteMeetings: (ids: string[]) => call<BulkOutcome<string>>('delete_meetings', { ids }),
-  renameSpeaker: (meetingId: string, label: string, displayName: string) =>
-    call<null>('rename_speaker', { meetingId, label, displayName }),
+  /** `rememberVoice`: the box « Se souvenir de sa voix sur cet ordinateur ». */
+  renameSpeaker: (meetingId: string, label: string, displayName: string, rememberVoice = false) =>
+    call<null>('rename_speaker', { meetingId, label, displayName, rememberVoice }),
+  /** What is known of the voices of a meeting's speakers (D-027). */
+  meetingVoices: (meetingId: string) => call<MeetingVoice[]>('meeting_voices', { meetingId }),
+  refuseVoice: (meetingId: string, label: string) => call<null>('refuse_voice', { meetingId, label }),
+  listRememberedVoices: () => call<RememberedVoice[]>('list_remembered_voices'),
+  forgetVoice: (id: string) => call<null>('forget_voice', { id }),
+  forgetAllVoices: () => call<null>('forget_all_voices'),
   /** `before`: a line of a planned meeting's notepad, the new one goes right above it. */
   addNote: (meetingId: string, text: string, before?: number) =>
     call<Note>('add_note', before === undefined ? { meetingId, text } : { meetingId, text, before }),

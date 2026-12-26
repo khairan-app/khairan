@@ -55,6 +55,7 @@ pub mod transcript_import;
 pub(crate) mod translate;
 mod translate_transcript;
 pub mod updates;
+pub(crate) mod voices;
 pub mod wake;
 #[cfg(windows)]
 pub(crate) mod win32;

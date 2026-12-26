@@ -298,6 +298,7 @@ pub(crate) fn refresh_backups_if_outdated(inner: &Inner) -> Result<()> {
 pub(crate) fn run_once(inner: &Inner) -> Vec<(String, anyhow::Error)> {
     let mut failures = vec![];
     let mut purged = 0;
+    inner.sweep_voices();
     match purge_expired_transcripts(inner) {
         Ok(n) => purged += n,
         Err(e) => failures.push(("transcript retention".to_string(), e)),

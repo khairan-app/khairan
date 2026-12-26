@@ -194,6 +194,8 @@ pub(crate) struct Inner {
     /// Every person and the state of the names they were read at (`people_index`).
     menu_people: Mutex<Option<MenuPeople>>,
     pub live_state: Mutex<LiveState>,
+    /// The files of the remembered voices (`voices`, D-027).
+    pub(crate) voices: crate::voices::Voices,
     /// Current state of an in-progress or last-finished voice dictation (`steno://dictation`).
     pub dictation_state: Mutex<crate::events::DictationStatus>,
     /// Notes created by dictation during a live meeting, keyed by `meeting_id`: if that meeting is
@@ -638,6 +640,7 @@ impl Core {
                 meeting_locks: Mutex::new(HashMap::new()),
                 menu_people: Mutex::new(None),
                 live_state: Mutex::new(LiveState::default()),
+                voices: Default::default(),
                 dictation_state: Mutex::new(crate::events::DictationStatus::default()),
                 live_dictated_memos: Mutex::new(HashMap::new()),
                 live: Mutex::new(None),
@@ -702,6 +705,8 @@ impl Core {
         *self.inner.live.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         // Decoded audio left by an import whose process was killed.
         crate::recording_import::sweep_leftovers();
+        // Remembered voices that should no longer be there.
+        self.inner.sweep_voices();
         crate::maintenance::spawn(self.inner.clone());
         if self.inner.device.follows_folders() {
             crate::memo_sync::spawn(self.inner.clone());
@@ -749,12 +754,18 @@ impl Core {
     pub fn save_settings(&self, s: Settings) -> Result<Settings> {
         self.check_shortcuts(&s)?;
         let s = s.validated()?;
+        if s.privacy.remember_voices {
+            self.inner.device.require_voices()?;
+        }
         let before = self.settings().privacy;
         s.save(&self.inner.db)?;
         let rev = uuid::Uuid::new_v4().to_string();
         self.inner.db.set_runtime(SETTINGS_REV, &rev)?;
         *self.inner.settings_rev.lock().unwrap_or_else(|e| e.into_inner()) = Some(rev);
         self.inner.apply_settings(s.clone());
+        if before.remember_voices && !s.privacy.remember_voices {
+            self.inner.drop_waiting_voices();
+        }
         // Export format changed: the files already written are rewritten in the new one (and the
         // old ones removed).
         if (before.auto_export_vault, before.auto_export_wikilinks) != (s.privacy.auto_export_vault, s.privacy.auto_export_wikilinks)
@@ -838,13 +849,14 @@ impl Core {
         // Dismissed project suggestions are meeting titles.
         let suggestions = self.inner.db.delete_runtime(projects::DISMISSED_KEY);
         let files = erase_backups_and_logs();
+        let voices = self.inner.erase_voices();
         let _ = crate::paths::ensure_dirs();
         // Deleted rows stay in the free pages of the database file until they are rewritten.
         let vacuum = self.inner.db.vacuum();
         self.inner.emit(CoreEvent::MeetingsChanged);
         // The notes outside meetings went too: their lists read again.
         self.inner.emit(CoreEvent::Memos(crate::events::MemosChanged::many()));
-        suggestions.and(attachments).and(files).and(vacuum)
+        suggestions.and(attachments).and(files).and(voices).and(vacuum)
     }
 
     /// Exécute toutes les tâches en attente (CLI quand l'app ne tourne pas).
