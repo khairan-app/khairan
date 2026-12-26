@@ -384,7 +384,10 @@ jobs:
           fetch-depth: 0
       - id: diff
         env:
-          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          # A pull request is checked out merged into main: the first parent is the main it was merged
+          # into. `pull_request.base.sha` stays the main of the last push to the branch: the changes
+          # merged since would count as its own, and a page of docs would take a Mac.
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
         run: |
           if [ "${{ github.event_name }}" = workflow_dispatch ]; then
             echo "macos=${{ inputs.macos }}" >> "$GITHUB_OUTPUT"
