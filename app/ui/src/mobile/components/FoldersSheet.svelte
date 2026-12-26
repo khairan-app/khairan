@@ -154,4 +154,8 @@
   .dots { padding-right: 14px !important; color: var(--accent-text) !important; }
   .tight { margin-top: 0; }
   .bin { margin-top: 20px; }
+  .bin .to { grid-template-columns: 22px minmax(min-content, 1fr) auto; }
+  .bin .to span { overflow-wrap: normal; }
+  :global(.xl) .bin .to { grid-template-columns: 22px minmax(0, 1fr); }
+  :global(.xl) .bin em { grid-column: 2; }
 </style>

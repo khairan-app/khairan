@@ -13,11 +13,15 @@ export type Mock = {
 export type Recorder = { live?: Record<string, unknown>; here?: Record<string, unknown> & { id: string; status: string } };
 export type Os = 'ios' | 'android';
 
-export type Phone = { os?: Os; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
+export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
+
+// The own font of Linux, so of CI, is a fifth wider than the ones of a phone: this one is as wide. `PHONE_FONT` gives another:
+// `Arial` shows on a Mac what CI sees, `Verdana` what a phone set to a wide font does.
+const FONT = process.env.PHONE_FONT ?? (process.platform === 'linux' ? "'Liberation Sans', Arial, sans-serif" : null);
 
 export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   const os = o.os ?? 'ios';
-  if (os === 'android') await page.setViewportSize({ width: 412, height: 915 });
+  if (o.size || os === 'android') await page.setViewportSize(o.size ?? { width: 412, height: 915 });
   await page.emulateMedia({ colorScheme: o.dark ? 'dark' : 'light', reducedMotion: 'reduce' });
   // The fake backend's day: a meeting held at 9:30, another planned at 16:30.
   await page.clock.install({ time: new Date(o.at ?? '2026-11-26T14:05:00+01:00') });
@@ -28,6 +32,8 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
       document.documentElement.style.setProperty('--sim-b', android ? '24px' : '34px');
     });
   }, os === 'android');
+  if (FONT)
+    await page.addInitScript((font) => document.addEventListener('DOMContentLoaded', () => ['--font', '--font-display'].forEach((name) => document.documentElement.style.setProperty(name, font))), FONT);
   if (!o.first) await page.addInitScript(() => localStorage.setItem('khairan.phone.welcomed', '1'));
   const asked = new URLSearchParams({ os, ...(o.scale && { scale: String(o.scale) }), ...(o.sync && { deviceSync: o.sync }), ...(o.camera && { camera: o.camera }), ...o.plays });
   await page.goto(`/mobile.html?${asked}`);

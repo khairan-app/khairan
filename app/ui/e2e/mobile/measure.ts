@@ -6,6 +6,7 @@ import { sharpEnough, type Ink } from './contrast';
 /** Controls whose own touched area is under `size` points: what is drawn, what is added around it, less what a neighbour takes. */
 export const smallTargets = (page: Page, size: number) =>
   page.evaluate((size) => {
+    const BARS = 'nav, .pg-top, #strip, .sh, .ends, section.on-air';
     const found: string[] = [];
     for (const el of document.querySelectorAll<HTMLElement>('button, input, textarea, [role="switch"]')) {
       if (el.matches('.sr-only, [hidden], [tabindex="-1"]') || el.closest('[inert]')) continue;
@@ -15,13 +16,16 @@ export const smallTargets = (page: Page, size: number) =>
       // A field is touched through its label.
       const own = (e: Element | null) => !!e && (el.contains(e) || (el.matches('input, textarea') && !!e.closest('label, .boxed')?.contains(el)));
       if (cx < 0 || cx > innerWidth || !own(document.elementFromPoint(cx, cy))) continue;
+      // Half out of what scrolls: a finger brings the rest.
+      const scroller = el.closest('.strip, .pg, .in-sheet, [data-scroll], .open')?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight);
       /** How far the control goes on that side, or all that is needed when it is the screen or a bar over the list that cuts it. */
       const reach = (dx: number, dy: number) => {
         for (let n = 1; n < size; n++) {
           const [x, y] = [cx + dx * n, cy + dy * n];
-          if (x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return size;
+          if (x < Math.max(0, scroller.left) || x >= Math.min(innerWidth, scroller.right) || y < Math.max(0, scroller.top) || y >= Math.min(innerHeight, scroller.bottom)) return size;
           const e = document.elementFromPoint(x, y);
-          if (!own(e)) return e?.closest('nav, .pg-top, #strip, .sh') && !el.closest('nav, .pg-top, #strip, .sh') ? size : n - 1;
+          if (!e) return size;
+          if (!own(e)) return (e.closest(BARS) && !el.closest(BARS)) || e.closest('.hide') ? size : n - 1;
         }
         return size;
       };
@@ -32,13 +36,13 @@ export const smallTargets = (page: Page, size: number) =>
     return found;
   }, size);
 
-/** Words that leave the screen on the side, that their box cuts, or that are written over others. */
+/** Words that leave the screen on the side, that their box cuts, that are in two pieces, or that are over others or a button. */
 export const cutText = (page: Page) =>
   page.evaluate(() => {
     const found: string[] = [];
     /** Each line of words that shows, and what it goes over the page with: a bar or a sheet covers what is under it. */
     const lines: { e: Element; r: DOMRect; layer: Element | null }[] = [];
-    const seen = (e: Element) => !e.closest('[inert], .sr-only, .under, [hidden]') && getComputedStyle(e).visibility !== 'hidden';
+    const seen = (e: Element) => !e.closest('[inert], .sr-only, .under, [hidden]') && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).clipPath === 'none' && e.checkVisibility({ contentVisibilityAuto: true });
     /** Whether the middle of the line `r` is on the screen: a passage of two lines hides the next ones. */
     const shows = (e: Element, r: DOMRect) => {
       const y = r.y + r.height / 2;
@@ -48,6 +52,11 @@ export const cutText = (page: Page) =>
         if (y < b.top || y > b.bottom) return false;
       }
       return y > 0 && y < innerHeight;
+    };
+    /** What the words go over the page with: a bar, a sheet, or a button that stays in sight while the page goes under it. */
+    const layerOf = (e: Element) => {
+      for (let box: Element | null = e; box; box = box.parentElement) if (box.matches('nav, .pg-top, #strip, .sh, .toast, [role="dialog"], .pg') || getComputedStyle(box).position === 'sticky') return box;
+      return null;
     };
     const say = (e: Element, why: string) => found.push(`${why}: « ${(e.textContent ?? '').trim().slice(0, 40)} » ${e.tagName.toLowerCase()}.${e.className}`);
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
@@ -59,8 +68,13 @@ export const cutText = (page: Page) =>
       const range = document.createRange();
       range.selectNodeContents(n);
       const r = range.getBoundingClientRect();
-      const layer = e.closest('nav, .pg-top, #strip, .sh, .toast, [role="dialog"], .pg');
-      for (const r of range.getClientRects()) if (r.width > 2 && shows(e, r)) lines.push({ e, r, layer });
+      for (const r of range.getClientRects()) if (r.width > 2 && shows(e, r)) lines.push({ e, r, layer: layerOf(e) });
+      // A word in two pieces is not read at once. A path or a name of a program is longer than any line.
+      for (const word of e.closest('code') ? [] : n.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
+        range.setStart(n, word.index);
+        range.setEnd(n, word.index + word[0].length);
+        if (new Set([...range.getClientRects()].filter((q) => q.width > 2).map((q) => Math.round(q.y))).size > 1) say(e, `« ${word[0]} » is in two pieces`);
+      }
       if (r.width && (r.left < -1 || r.right > innerWidth + 1)) say(e, 'off the screen');
       for (let box: Element | null = e; box && !box.matches('.pg, .in-sheet, [data-scroll]'); box = box.parentElement) {
         const s = getComputedStyle(box);
@@ -78,7 +92,18 @@ export const cutText = (page: Page) =>
         const wide = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
         const high = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
         // The box of a line is higher than its letters: two lines close to each other share a few points.
-        if (wide > 1 && high > Math.min(a.r.height, b.r.height) / 2) say(b.e, `over « ${(a.e.textContent ?? '').trim().slice(0, 30)} »`);
+        if (wide > 1 && high > Math.min(a.r.height, b.r.height) / 3) say(b.e, `over « ${(a.e.textContent ?? '').trim().slice(0, 30)} »`);
+      }
+    }
+    // Words that go under the control next to them.
+    for (const c of document.querySelectorAll('button')) {
+      if (!seen(c)) continue;
+      const [b, layer] = [c.getBoundingClientRect(), layerOf(c)];
+      for (const { e, r, layer: own } of lines) {
+        if (own !== layer || c.contains(e) || e.contains(c)) continue;
+        const wide = Math.min(r.right, b.right) - Math.max(r.left, b.left);
+        const high = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
+        if (wide > 1 && high > r.height / 3) say(e, `under the button « ${(c.getAttribute('aria-label') ?? c.textContent ?? '').trim().slice(0, 30)} »`);
       }
     }
     return [...new Set(found)];
@@ -93,7 +118,7 @@ export async function paleText(page: Page): Promise<string[]> {
     const add = (e: Element, rects: Iterable<DOMRect>, text: string) => {
       const s = getComputedStyle(e);
       // Nothing to read: a control that cannot be used, and what is under a sheet.
-      if (e.closest('[inert], :disabled, .sr-only, .under, .av') || s.visibility === 'hidden') return;
+      if (e.closest('[inert], :disabled, .sr-only, .under, .av') || s.visibility === 'hidden' || s.clipPath !== 'none') return;
       let opacity = 1;
       for (let x: Element | null = e; x; x = x.parentElement) opacity *= +getComputedStyle(x).opacity;
       const px = parseFloat(s.fontSize);
@@ -102,8 +127,13 @@ export async function paleText(page: Page): Promise<string[]> {
         if (q.width < 2 || q.height < 2) continue;
         const top = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
         if (!top || !(top === e || e.contains(top) || top.contains(e)) || top.matches('.pg, .sheet, .in-sheet')) continue;
-        // Half under the tabs: it scrolls.
-        if (document.elementFromPoint(q.x + q.width / 2, q.bottom - 1)?.closest('nav') && !e.closest('nav')) continue;
+        // Half out of what scrolls, or under a bar and its shadow: a finger brings the rest.
+        const home = e.closest('.pg, .in-sheet, [data-scroll], .open') ?? document.body;
+        const covered = (y: number, by: Element | null = document.elementFromPoint(q.x + q.width / 2, y)) => !!by && (!home.contains(by) || (!!by.closest('nav, section.on-air') && !e.closest('nav, section.on-air')));
+        // The same for a line of choices that slides sideways.
+        const row = e.closest('.cps, .strip')?.getBoundingClientRect();
+        if (row && (q.right > Math.min(innerWidth, row.right) + 1 || q.left < Math.max(0, row.left) - 1)) continue;
+        if (!e.closest('nav, section.on-air') && (covered(q.y + 1) || covered(q.bottom - 1) || document.elementFromPoint(q.x + q.width / 2, q.bottom + 14)?.closest('section.on-air') || document.elementFromPoint(q.x + q.width / 2, q.y - 14)?.closest('section.on-air'))) continue;
         items.push({ x: q.x, y: q.y, w: q.width, h: q.height, color: s.color, opacity, large, what: `« ${text || 'icon'} » ${e.parentElement?.className} > ${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''}` });
       }
     };

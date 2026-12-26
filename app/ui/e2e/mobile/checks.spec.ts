@@ -8,10 +8,11 @@ import { SCREENS } from './screens';
 
 const WAYS: Record<string, Phone> = {
   'iPhone, light': {},
-  'iPhone, dark, in English': { dark: true, lang: 'en' },
+  // The largest text before the lines are stacked.
+  'iPhone, dark, in English, text at 129 %': { dark: true, lang: 'en', scale: 1.29 },
   'Android, light, text at 150 %': { os: 'android', scale: 1.5 },
   'iPhone, light, text at 200 %': { scale: 2 },
-  'Android, dark': { os: 'android', dark: true },
+  'a narrow Android, dark': { os: 'android', dark: true, size: { width: 360, height: 780 } },
 };
 
 for (const [way, phone] of Object.entries(WAYS)) {
