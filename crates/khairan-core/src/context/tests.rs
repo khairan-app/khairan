@@ -101,6 +101,12 @@ fn bounded_archives() {
 
 /// xlsx workbook with one sheet « Taux » whose `<sheetData>` content is `sheet_data`.
 fn xlsx(sheet_data: &str) -> Vec<u8> {
+    xlsx_with(sheet_data, "", &[])
+}
+
+/// [`xlsx`], with `number_formats` (style 1, 2…: the format of a cell with `s="1"`, `s="2"`…) and
+/// `workbook_pr` in the workbook.
+fn xlsx_with(sheet_data: &str, workbook_pr: &str, number_formats: &[&str]) -> Vec<u8> {
     let rels = r#"xmlns="http://schemas.openxmlformats.org/package/2006/relationships""#;
     let sheet = format!(
         r#"<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>{sheet_data}</sheetData></worksheet>"#
@@ -109,7 +115,18 @@ fn xlsx(sheet_data: &str) -> Vec<u8> {
         r#"<Relationships {rels}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>"#
     );
     let wb_rels = format!(
-        r#"<Relationships {rels}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>"#
+        r#"<Relationships {rels}><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#
+    );
+    let (mut formats, mut styles) = (String::new(), r#"<xf numFmtId="0"/>"#.to_string());
+    for (i, code) in number_formats.iter().enumerate() {
+        formats += &format!(r#"<numFmt numFmtId="{}" formatCode="{code}"/>"#, 164 + i);
+        styles += &format!(r#"<xf numFmtId="{}" applyNumberFormat="1"/>"#, 164 + i);
+    }
+    let styles = format!(
+        r#"<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts>{formats}</numFmts><cellXfs>{styles}</cellXfs></styleSheet>"#
+    );
+    let workbook = format!(
+        r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">{workbook_pr}<sheets><sheet name="Taux" sheetId="1" r:id="rId1"/></sheets></workbook>"#
     );
     zip_of(&[
         (
@@ -117,10 +134,8 @@ fn xlsx(sheet_data: &str) -> Vec<u8> {
             r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>"#,
         ),
         ("_rels/.rels", root_rels.as_str()),
-        (
-            "xl/workbook.xml",
-            r#"<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Taux" sheetId="1" r:id="rId1"/></sheets></workbook>"#,
-        ),
+        ("xl/workbook.xml", workbook.as_str()),
+        ("xl/styles.xml", styles.as_str()),
         ("xl/_rels/workbook.xml.rels", wb_rels.as_str()),
         ("xl/worksheets/sheet1.xml", sheet.as_str()),
     ])
@@ -143,6 +158,38 @@ fn spreadsheet_cut_at_the_cap() {
     // Cap counted in characters, not bytes (accented text).
     let (_, t, cut) = extract("accents.xlsx", &xlsx(&rows(20_000, "Éléphant à côté"))).unwrap();
     assert!(cut && t.chars().count() > MAX_FILE_CHARS - 200, "{} characters", t.chars().count());
+}
+
+/// The text of a row of cells `(style, value)`, in a workbook with these number formats.
+fn row_text(cells: &[(usize, &str)], workbook_pr: &str, number_formats: &[&str]) -> String {
+    let cells: String =
+        cells.iter().zip('A'..).map(|((style, value), col)| format!(r#"<c r="{col}1" s="{style}"><v>{value}</v></c>"#)).collect();
+    let (_, t, _) = extract("dates.xlsx", &xlsx_with(&format!(r#"<row r="1">{cells}</row>"#), workbook_pr, number_formats)).unwrap();
+    t.lines().nth(1).unwrap_or_default().to_string()
+}
+
+#[test]
+fn excel_dates_are_read_as_dates() {
+    let formats = ["dd/mm/yyyy", "dd/mm/yyyy hh:mm", "hh:mm", "[h]:mm", "0.0%"];
+    // Excel keeps a date as a number of days: only the format of the cell says that it is one.
+    let row = [(1, "46395"), (2, "46382.395833333336"), (2, "46395"), (3, "0.39583333333333331"), (4, "1.5208333333333333")];
+    assert_eq!(row_text(&row, "", &formats), "2027-01-08 | 2026-12-26T09:30:00 | 2027-01-08 | 09:30:00 | 36:30:00");
+    // A second that the number only comes close to.
+    assert_eq!(row_text(&[(2, "46382.999988425923"), (2, "46382.99999999999")], "", &formats), "2026-12-26T23:59:59 | 2026-12-27");
+    // The rest does not change.
+    assert_eq!(row_text(&[(0, "46395"), (5, "0.255"), (0, "0.39583333333333331")], "", &formats), "46395 | 0.255 | 0.3958333333333333");
+}
+
+#[test]
+fn excel_dates_counted_from_1904() {
+    let pr = r#"<workbookPr date1904="1"/>"#;
+    assert_eq!(row_text(&[(1, "44933"), (0, "44933")], pr, &["dd/mm/yyyy"]), "2027-01-08 | 44933");
+}
+
+#[test]
+fn a_number_that_is_no_date_stays_a_number() {
+    // Excel shows ##### for these.
+    assert_eq!(row_text(&[(1, "-3"), (1, "2958466"), (2, "-0.5")], "", &["dd/mm/yyyy", "[h]:mm"]), "-3 | 2958466 | -0.5");
 }
 
 /// xlsb (binary) workbook with one sheet « Taux », cells `(row, column, integer)`.
