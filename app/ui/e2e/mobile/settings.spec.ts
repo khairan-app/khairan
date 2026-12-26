@@ -150,6 +150,22 @@ test('an iPhone shares the file at once, an export can be cancelled', async ({ p
   await expect(page.locator('html')).not.toHaveAttribute('data-shared');
 });
 
+test('a second tap while the system asks where to save asks only once', async ({ page }) => {
+  await openPhone(page, { os: 'android', plays: { export: 'save-slow' } });
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  await shown(page).getByRole('button', { name: /^Exporter mes notes/ }).tap();
+  await shown(page).getByRole('button', { name: 'Exporter', exact: true }).tap();
+  const save = shown(page).getByRole('button', { name: 'Enregistrer dans Fichiers' });
+  await expect(save).toBeVisible();
+  // Two taps before the page had a chance to change.
+  await save.evaluate((button: HTMLButtonElement) => (button.click(), button.click()));
+  await expect(save).toBeDisabled();
+  await expect(shown(page).getByRole('button', { name: 'Envoyer…' })).toBeDisabled();
+  await expect(page.locator('html')).toHaveAttribute('data-saves', '1');
+  await page.evaluate(() => (document.documentElement.dataset.saved = '1'));
+  await expect(page.getByText('Fichier enregistré.')).toBeVisible();
+});
+
 test('the settings say when the notes are only on this phone', async ({ page }) => {
   await openPhone(page);
   await setSync(page, { devices: [] });

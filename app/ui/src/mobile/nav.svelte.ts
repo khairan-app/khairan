@@ -21,6 +21,8 @@ export type Page =
   | { kind: 'sync' }
   | { kind: 'device'; id: string }
   | { kind: 'held' }
+  /** « Importer des notes »: `project` or `folder`, where the list it was asked from was. */
+  | { kind: 'import'; project?: number | null; folder?: number | null }
   /** An action beside its list. On one page it is a sheet (`ActionSheet.svelte`). */
   | { kind: 'action'; id: number; action: Action };
 export type SettingsPart = 'appearance' | 'colours' | 'language' | 'calendar' | 'mic' | 'transcription' | 'watch' | 'privacy' | 'export' | 'about';
@@ -117,7 +119,7 @@ export function touched(key: number): void {
 
 const samePage = (a: Page, b: Page) => a.kind === b.kind && ('id' in a && 'id' in b ? a.id !== null && a.id === b.id : ALONE.has(a.kind));
 /** Pages there is one of: a second tap never opens another. */
-const ALONE = new Set<Page['kind']>(['link', 'linked', 'sync', 'held']);
+const ALONE = new Set<Page['kind']>(['link', 'linked', 'sync', 'held', 'import']);
 /** Pages that take the whole screen, without the tabs. */
 const WHOLE = new Set<Page['kind']>(['link', 'linked']);
 export const isWhole = (page: Page | undefined): boolean => !!page && WHOLE.has(page.kind);

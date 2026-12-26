@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::Db;
-use crate::core::{Core, MemoInput};
+use crate::core::{Core, CoreOptions, DeviceKind, MemoInput};
 use crate::db::NewSegment;
 use crate::memo_import::MemoImportRequest;
 use crate::model::{Meeting, MemoFilter};
@@ -177,6 +177,55 @@ fn the_computer_reads_back_the_same_notes_folders_tags_and_images() {
     assert_eq!((out.files.len(), out.notes, out.meetings), (1, 6, 0));
     let computer = import(&out);
     assert_eq!(seen(&computer), seen(&phone));
+}
+
+#[test]
+fn an_empty_phone_reads_back_an_export_whole_and_only_once() {
+    let phone = core();
+    let project = phone.create_project("Atelier Cygne").unwrap().project.id;
+    let travel = phone.create_memo_folder("Voyages", None, None).unwrap().id;
+    let quotes = phone.create_memo_folder("Devis", None, Some(project)).unwrap().id;
+    let list = note(&phone, "Liste", "Passeport");
+    phone.move_memo(list, Some(travel), None).unwrap();
+    phone.set_memo_tags(list, &["voyage".into()]).unwrap();
+    let plan = note(&phone, "Plan", "");
+    let image = phone.add_memo_file(plan, "plan.png", &b64(PNG)).unwrap();
+    let prices = phone.add_memo_file(plan, "tarifs.txt", &b64(b"Dix euros")).unwrap();
+    set_body(&phone, plan, &format!("![le plan](steno:file/{})\n\n[tarifs](steno:file/{})", image.id, prices.id));
+    phone.move_memo(plan, Some(quotes), None).unwrap();
+    let secret = note(&phone, "Code du local", "1234");
+    confidential(&phone, secret);
+    note(&phone, "", "Acheter du pain");
+    meeting(&phone, "m1", "Point Nova", "done", false);
+    said(&phone, "m1", "bonjour à tous", false);
+
+    // Two archives, chosen together.
+    let limits = Limits { notes: 3, entries: 100, bytes: 1 << 20 };
+    let out = phone.write_takeout_within(limits, true, |_, _| {}, &AtomicBool::new(false)).unwrap().unwrap();
+    assert_eq!(out.files.len(), 2);
+
+    let empty = Core::new(Db::open_in_memory().unwrap(), CoreOptions { device: DeviceKind::Phone, ..Default::default() }).unwrap();
+    assert_eq!(empty.inspect_memo_files(&out.files).unwrap().new_count, 5);
+    let never = AtomicBool::new(false);
+    let done = empty.import_memo_files(&out.files, &MemoImportRequest::default(), &mut |_| {}, &never).unwrap();
+    assert_eq!((done.created.len(), done.existing, done.failed.len()), (5, 0, 0));
+    let (meetings, notes): (Vec<Seen>, Vec<Seen>) = seen(&empty).into_iter().partition(|n| n.folder == ["Réunions"]);
+    assert_eq!(notes, seen(&phone));
+    assert_eq!(meetings.len(), 1);
+    assert!(meetings[0].body.contains("bonjour à tous"), "{}", meetings[0].body);
+    let kept: Vec<String> = empty
+        .db()
+        .list_memo_summaries(&MemoFilter::default())
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.confidential)
+        .map(|s| empty.memo(s.id).unwrap().title)
+        .collect();
+    assert_eq!(kept, ["Code du local"]);
+
+    assert_eq!(empty.inspect_memo_files(&out.files).unwrap().new_count, 0);
+    let again = empty.import_memo_files(&out.files, &MemoImportRequest::default(), &mut |_| {}, &never).unwrap();
+    assert_eq!((again.created.len(), again.existing), (0, 5));
 }
 
 #[test]

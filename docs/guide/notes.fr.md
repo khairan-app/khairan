@@ -204,6 +204,27 @@ par la liste est proposé d'office ; ou « Importer des notes ici… » dans le 
 dossiers). Un import de dossier lit au plus 512 Mo, comme une archive `.zip`. Tout reste local, sans
 appel d'IA.
 
+#### Sur un téléphone
+
+Dans l'app du téléphone, **Réglages → Importer des notes** (ou « Importer des notes… » sur une liste
+vide) fait entrer des fichiers texte et Markdown, un ou plusieurs, et des archives `.zip` qui en
+contiennent. L'app dit combien de notes sont nouvelles, combien sont déjà là et quels fichiers elle
+ne peut pas lire, puis demande où les ranger et si elles sont confidentielles. Rien ne quitte le
+téléphone.
+
+- **Notes d'Apple** (iOS 26 ou plus) : ouvrez une note, touchez le bouton Partager, puis « Exporter
+  au format Markdown »
+  ([mode d'emploi d'Apple](https://support.apple.com/fr-fr/guide/iphone/iphdf551cfa2/ios)). Si vous
+  obtenez un dossier, compressez-le dans Fichiers et choisissez le `.zip`.
+- **Samsung Notes** : ouvrez une note et, dans son menu (les trois points), enregistrez-la comme
+  fichier texte
+  ([mode d'emploi de Samsung, en anglais](https://www.samsung.com/us/support/answer/ANS10001384/)).
+  Les images et l'écriture à la main ne viennent pas avec.
+
+Les dates des fichiers sont conservées. Si Khairan se ferme pendant un import, les notes déjà
+entrées restent : choisissez les mêmes fichiers pour avoir le reste, sans doublon. Les fichiers Word
+ne sont pas encore lus.
+
 ### Exporter depuis un téléphone
 
 L'application du téléphone (en cours de développement) peut mettre vos notes dans un fichier :
@@ -219,12 +240,13 @@ sont laissées de côté, et l'écran dit combien, sauf si vous cochez « Inclur
 confidentiel » ; qui reçoit le fichier peut alors les lire. Enregistrez-le dans Fichiers ou
 envoyez-le : la copie faite par Khairan est ensuite effacée.
 
-Sur un ordinateur, « Importer des notes… » le relit : notes, dossiers, étiquettes, dates, images et
+« Importer des notes », sur un ordinateur ou [sur un téléphone](#sur-un-téléphone), le relit : notes, dossiers, étiquettes, dates, images et
 fichiers, et ce qui était confidentiel le reste (mettez d'abord Khairan à jour sur l'ordinateur :
 une version plus ancienne les importe comme des notes ordinaires, cochez alors la case
 confidentielle de l'import). Les réunions reviennent sous forme de notes, dans un dossier
-« Réunions ». Un très grand historique donne plusieurs fichiers : importez-les un par un. Le fichier
-ne se recharge pas sur un téléphone.
+« Réunions », sans leur enregistrement ni leurs actions. Un très grand historique donne plusieurs
+fichiers : importez-les un par un sur un ordinateur, choisissez-les tous à la fois sur un téléphone
+(1 Go au plus).
 
 ### Synchroniser avec un dossier
 
