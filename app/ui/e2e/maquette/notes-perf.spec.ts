@@ -122,6 +122,8 @@ async function typeInBigNote(page: Page, big: Shape, middle: boolean, shape: str
   await page.goto('/#/notes');
   const main = page.locator('main');
   await expect(main.getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  // The title shows before the fake backend has been loaded.
+  await page.waitForFunction(() => '__stenoMock' in window);
   const bigId = await page.evaluate(
     ([single, body]) => {
       const mock = (window as unknown as { __stenoMock: Mock }).__stenoMock;

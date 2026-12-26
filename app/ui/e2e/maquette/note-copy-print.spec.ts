@@ -281,6 +281,8 @@ type Listened = Mock & {
 async function citingNote(page: Page, secret = false) {
   await page.goto('/#/notes');
   await expect(page.locator('main').getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  // The title shows before the fake backend has been loaded.
+  await page.waitForFunction(() => '__stenoMock' in window);
   const { id, sentences } = await page.evaluate((secret) => {
     const mock = (window as unknown as { __stenoMock: Listened }).__stenoMock;
     const meetingId = 'daily-cygne';
