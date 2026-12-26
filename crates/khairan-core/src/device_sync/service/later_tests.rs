@@ -126,6 +126,11 @@ fn images_come_to_a_phone_by_themselves() {
     until("all of them came", || files(&phone) == all);
     let cygne = note(&phone, "Cygne");
     assert_eq!((phone.core.list_memo_files(cygne).unwrap().len(), phone.core.list_awaited_files(cygne).unwrap().len()), (8, 0));
+    // Then as soon as a note that is new is there: nothing else would have the phone go back to the computer.
+    shows(&computer, "Hublot", 1, 0);
+    phone.core.device_sync_now().unwrap();
+    phone.hears_of("Hublot");
+    until("its image came", || files(&phone) == all);
     // The interface saw how many were to come, and hears that none is.
     let mut seen = Vec::new();
     until("it was told", || {
@@ -136,7 +141,8 @@ fn images_come_to_a_phone_by_themselves() {
         }
         seen.last() == Some(&all)
     });
-    assert!(seen.iter().any(|f| f.left == 8 && f.bytes > 0), "{seen:?}");
+    assert!([8, 1].iter().all(|n| seen.iter().any(|f| f.left == *n)), "{seen:?}");
+    assert!(seen.iter().all(|f| (f.left == 0) == (f.bytes == 0)), "{seen:?}");
     // A computer has nothing to say of it: it takes them as they come.
     assert_eq!(computer.state().files, None);
     computer.core.device_sync_fetch_files(1, None).unwrap();
@@ -169,7 +175,9 @@ fn many_images_hold_back_nothing_that_is_written_meanwhile() {
     until("they come again", || files(&phone).left < had);
     // … nor when the app quits.
     phone.writes("Potager");
+    let start = Instant::now();
     let dir = phone.quits();
+    assert!(start.elapsed() < LONG / 3, "{:?}", start.elapsed());
     assert!(computer.titles().contains(&"Potager".to_string()));
     assert!(Db::open(&dir.path().join("khairan.db")).unwrap().sync_wanted_count().unwrap() > 0, "all of them came first");
 }

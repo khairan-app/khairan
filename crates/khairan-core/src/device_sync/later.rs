@@ -274,7 +274,7 @@ impl Later {
     /// What is still to come here, as `db` says; `any_network`: as the user set it.
     pub(super) fn files(&self, db: &Db, any_network: bool) -> Result<DeviceSyncFiles> {
         let mut left = db.sync_wanted_count()?;
-        let known = self.state().sum.filter(|sum| sum.left == left || sum.at.elapsed() < SUM);
+        let known = self.state().sum.filter(|sum| sum.left == left || (sum.bytes > 0 && sum.at.elapsed() < SUM));
         let bytes = match known {
             _ if left == 0 => 0,
             Some(sum) => sum.bytes,
