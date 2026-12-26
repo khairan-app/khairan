@@ -2,6 +2,7 @@
 // sentence, decision and action is in both languages, side by side; a decision or an action names
 // the sentences it comes from by their rank (from 1).
 import type { MeetingDetail, Segment } from '../types';
+import { unbreakable } from '../unbreakable';
 import { EXAMPLE_ID } from './id';
 
 type Lang = 'fr' | 'en';
@@ -106,7 +107,7 @@ const NOTES: { at: number; text: Text }[] = [
 const SECONDS_PER_SENTENCE = 13;
 
 export function exampleMeeting(lang: Lang, now: Date): { detail: MeetingDetail; segments: Segment[] } {
-  const of = (text: Text) => text[lang === 'en' ? 1 : 0];
+  const of = (text: Text) => (lang === 'en' ? text[1] : unbreakable(text[0]));
   // Yesterday evening: never in the future, never old.
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 18, 30);
   const at = (seconds: number) => new Date(start.getTime() + seconds * 1000).toISOString();

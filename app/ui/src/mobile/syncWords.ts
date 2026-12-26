@@ -29,6 +29,9 @@ export const lessSilent = (s: DeviceSyncStatus, silent: Silent): DeviceSyncStatu
 
 export const isLinked = (s: DeviceSyncStatus | null): boolean => !!s && !s.paused && s.devices.length > 0;
 
+/** Used on its own: no other device was ever linked, or none is any more. */
+export const isAlone = (s: DeviceSyncStatus | null): boolean => !!s && !s.paused && !s.devices.length;
+
 /** Linked, by a way that is on: what is written here goes to another device. */
 export const isOn = (s: DeviceSyncStatus | null): boolean => isLinked(s) && (s!.direct.on || !!s!.space);
 

@@ -1,6 +1,8 @@
 import { mount } from 'svelte';
 import { isTauri } from '../lib/api';
+import { showFrench } from '../lib/i18n.svelte';
 import { applyRememberedTheme } from '../lib/themes';
+import { unbreakable } from '../lib/unbreakable';
 import '../app.css';
 import './mobile.css';
 import { startClock } from './clock.svelte';
@@ -9,6 +11,7 @@ import Mobile from './Mobile.svelte';
 
 // The colour theme last saved on this phone, before the settings arrive.
 applyRememberedTheme();
+showFrench(unbreakable);
 startSystem();
 startClock();
 

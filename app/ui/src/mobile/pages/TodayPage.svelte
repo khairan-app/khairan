@@ -27,14 +27,13 @@
   import { layout } from '../room.svelte';
   import { sheets } from '../sheets.svelte';
   import { sync } from '../sync.svelte';
-  import { syncLine, waitingWords } from '../syncWords';
+  import { isAlone, syncLine, waitingWords } from '../syncWords';
   import { onWrist, watch } from '../watch.svelte';
 
   /** Actions shown before « Tout voir ». */
   const ACTIONS = 5;
   const DAY_MEMOS = 200;
 
-  const said = $derived(syncLine(sync.status, sync.looking));
   const now = $derived(thisMoment());
   let meetings = $state.raw<MeetingSummary[]>([]);
   let planned = $state.raw<Meeting[]>([]);
@@ -43,6 +42,8 @@
   let actions = $state.raw<Action[]>([]);
   /** `null`: not read yet. */
   let anything = $state<boolean | null>(null);
+  /** That no computer is linked is news on the first day only: a phone may well be used alone. */
+  const said = $derived(isAlone(sync.status) && anything !== false ? null : syncLine(sync.status, sync.looking));
   let loaded = $state(false);
 
   const day = $derived(buildDay({ now, meetings, planned, events, memos }));
@@ -149,7 +150,7 @@
   </div>
 </div>
 <h1 class="t1">{t('Aujourd’hui')}</h1>
-{#if said}<button type="button" class="sync-line tap" onclick={() => push({ kind: 'sync' })}><i class="led" class:on={said.on}></i><span>{said.text}</span></button>{:else}<p class="sync-line">&nbsp;</p>{/if}
+{#if said}<button type="button" class="sync-line tap" onclick={() => push({ kind: 'sync' })}><i class="led" class:on={said.on}></i><span>{said.text}</span></button>{:else if !sync.status}<p class="sync-line">&nbsp;</p>{/if}
 {#if sync.status?.held}<HeldCard status={sync.status} />{/if}
 {#if sync.away}
   {@const w = waitingWords(sync.waiting)}

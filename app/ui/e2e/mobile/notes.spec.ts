@@ -176,6 +176,36 @@ test('tags are set in their sheet, and filter the list', async ({ page }) => {
   await expect(shown(page).locator('.ln').nth(1)).toBeVisible();
 });
 
+test('with many projects, they are chosen in a list, and so are the tags: a note has to be of both', async ({ page }) => {
+  await openNotes(page);
+  const chips = shown(page).getByRole('group', { name: 'Filtrer les notes' });
+  await expect(chips.getByRole('button', { name: 'CYGNE' })).toBeVisible();
+  for (let i = 1; i <= 18; i++) await call(page, 'create_project', { name: `Chantier ${i}` });
+  await expect(chips.getByRole('button')).toHaveText(['Toutes', 'Projets', 'Étiquettes']);
+  // Nothing to slide for.
+  expect(await chips.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  const { memos } = await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 200 } });
+  const note = memos.find((m) => m.title === NOTE)!;
+  await call(page, 'update_memo', { id: note.id, projectId: 1 });
+  await call(page, 'set_memo_tags', { id: note.id, tags: ['visite'] });
+  await page.clock.runFor(1000);
+  await chips.getByRole('button', { name: 'Projets' }).tap();
+  await sheet(page).getByRole('radio', { name: 'CYGNE' }).tap();
+  await expect(chips.getByRole('button')).toHaveText(['Toutes', 'CYGNE', 'Étiquettes']);
+  await expect(lineOf(page, NOTE)).toBeVisible();
+  await chips.getByRole('button', { name: 'Étiquettes' }).tap();
+  await sheet(page).getByRole('radio', { name: 'visite' }).tap();
+  await expect(chips.getByRole('button')).toHaveText(['Toutes', 'CYGNE', 'visite']);
+  await expect(shown(page).locator('.ln')).toHaveCount(1);
+  await expect(lineOf(page, NOTE)).toBeVisible();
+  await chips.getByRole('button', { name: 'CYGNE' }).tap();
+  await sheet(page).getByRole('radio', { name: 'Brindille' }).tap();
+  await expect(shown(page)).toContainText('Aucune note ne correspond.');
+  await chips.getByRole('button', { name: 'Toutes' }).tap();
+  await expect(chips.getByRole('button')).toHaveText(['Toutes', 'Projets', 'Étiquettes']);
+  await expect(shown(page).locator('.ln').nth(1)).toBeVisible();
+});
+
 test('the trash gives a note back, or erases it after a question', async ({ page }) => {
   await openNotes(page);
   await slide(page, lineOf(page, NOTE), 'left');

@@ -5,10 +5,10 @@
   import { t } from '../../lib/i18n.svelte';
   import { folderPath } from '../../lib/memoFolders';
   import { memoFolders, notesPlace, useFolders } from '../../lib/memoFolders.svelte';
-  import { pickable, projects } from '../../lib/projects.svelte';
   import { memoTags } from '../../lib/tags';
   import type { MemoFilter } from '../../lib/types';
   import Empty from '../components/Empty.svelte';
+  import FilterChips from '../components/FilterChips.svelte';
   import Ico from '../components/Ico.svelte';
   import Late from '../components/Late.svelte';
   import NoteLine from '../components/NoteLine.svelte';
@@ -62,16 +62,9 @@
     notesPlace.folder = null;
     place.tag = '';
   }
-  /** A second tap on a chip takes its filter away. */
-  function only(project: string) {
-    const on = notesPlace.project === project && notesPlace.folder === null;
-    all();
-    if (!on) notesPlace.project = project;
-  }
-  function onlyTag(tag: string) {
-    const on = place.tag === tag;
-    all();
-    if (!on) place.tag = tag;
+  function inProject(project: string) {
+    notesPlace.project = project || 'all';
+    notesPlace.folder = null;
   }
   const write = () =>
     writeNote(notesPlace.folder !== null ? { folder: notesPlace.folder } : /^\d+$/.test(notesPlace.project) ? { project: Number(notesPlace.project) } : {});
@@ -87,18 +80,9 @@
 <button type="button" class="srch tap" onclick={() => push({ kind: 'search', of: 'memo' })}><Ico name="search" size={19} stroke={1.9} />{t('Rechercher dans les notes')}</button>
 
 {#if !everything || list.notes.length || list.pinned.length}
-  <div class="cps" role="group" aria-label={t('Filtrer les notes')}>
-    <button type="button" class="cp f tap" class:on={everything} aria-pressed={everything} onclick={all}>{t('Toutes')}</button>
+  <FilterChips label={t('Filtrer les notes')} {everything} project={folder || notesPlace.project === 'all' ? '' : notesPlace.project} tag={place.tag} tags={place.tags} loose onall={all} onproject={inProject} ontag={(tag) => (place.tag = tag)}>
     {#if folder}<button type="button" class="cp f tap on" aria-pressed="true" onclick={all}><Ico name="folder" size={15} stroke={1.8} /><span>{folder}</span></button>{/if}
-    {#if notesPlace.project === 'none'}<button type="button" class="cp f tap on" aria-pressed="true" onclick={all}>{t('Sans projet')}</button>{/if}
-    {#each pickable(projects.list, Number(notesPlace.project)) as p (p.id)}
-      {@const on = notesPlace.project === String(p.id) && !folder}
-      <button type="button" class="cp f tap" class:on aria-pressed={on} onclick={() => only(String(p.id))}><Ico name="project" size={15} stroke={1.8} /><span>{p.name}</span></button>
-    {/each}
-    {#each place.tags as x (x.tag)}
-      <button type="button" class="cp f tap" class:on={place.tag === x.tag} aria-pressed={place.tag === x.tag} onclick={() => onlyTag(x.tag)}><Ico name="tag" size={15} stroke={1.8} /><span>{x.tag}</span></button>
-    {/each}
-  </div>
+  </FilterChips>
 {/if}
 
 {#if watch.now?.notes}

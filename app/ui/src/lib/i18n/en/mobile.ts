@@ -262,7 +262,7 @@ const mobile: Record<string, string> = {
     'Check that the computer is turned on, that Khairan is open on it, and that this phone is on the same Wi-Fi or on Tailscale.',
   'L’accès au réseau local s’autorise dans les réglages de l’iPhone.': 'Access to the local network is allowed in the iPhone’s settings.',
   'Tout va directement d’un appareil à l’autre, chiffré. Khairan n’a ni serveur, ni compte.': 'Everything goes directly from one device to the other, encrypted. Khairan has no server and no accounts.',
-  'Vos autres appareils voient ce téléphone sous le nom « {name} ».': 'Your other devices see this phone as “{name}”.',
+  'Vos autres appareils voient ce téléphone sous le nom « {name} ».': 'Your other devices see this phone as “{name}”.',
   'Vu pour la dernière fois': 'Last seen',
   'Jamais': 'Never',
   'Retirer « {name} » ?': 'Remove “{name}”?',

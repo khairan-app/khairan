@@ -62,6 +62,24 @@ test('a project shows its meetings only, and what is coming leaves', async ({ pa
   await expect(shown(page).locator('.ln').first()).toBeVisible();
 });
 
+test('with many projects, « Réunions » has one chip for them all', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  for (let i = 1; i <= 18; i++) await call(page, 'create_project', { name: `Chantier ${i}` });
+  const chips = shown(page).getByRole('group', { name: 'Filtrer les réunions' });
+  await expect(chips.getByRole('button').nth(1)).toHaveText('Projets');
+  await chips.getByRole('button', { name: 'Projets' }).tap();
+  await expect(sheet(page).getByRole('radio', { checked: true })).toHaveText('Tous les projets');
+  await sheet(page).getByRole('radio', { name: 'Brindille' }).tap();
+  await expect(chips.getByRole('button').nth(1)).toHaveText('Brindille');
+  await expect(shown(page).locator('.ln').filter({ hasNotText: 'Brindille' })).toHaveCount(0);
+  await expect(shown(page).locator('.ln').first()).toBeVisible();
+  // Only what holds meetings is offered among the tags.
+  await chips.getByRole('button', { name: 'Brindille' }).tap();
+  await sheet(page).getByRole('radio', { name: 'Tous les projets' }).tap();
+  await expect(shown(page).getByRole('heading', { name: 'À venir' })).toBeVisible();
+});
+
 test('an action is ticked where it is, and « Annuler » opens it again', async ({ page }) => {
   await openPhone(page);
   await tab(page, 'actions').tap();
