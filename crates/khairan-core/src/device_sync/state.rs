@@ -745,6 +745,12 @@ impl ObjectState {
         *self = ObjectState { d: Some(d), ..Default::default() };
     }
 
+    /// Deleted elsewhere, the object went from here too: only that is remembered of it. Should it come back, no sentence
+    /// that was exchanged before has been cut from it here.
+    pub(crate) fn leave(&mut self) {
+        *self = ObjectState { d: self.d.take(), ..Default::default() };
+    }
+
     /// Deleted elsewhere, the object may have stayed for a value whoever deleted it had not seen, that a change of theirs
     /// ended since (a passage, by the lock of its meeting). It goes now: whoever still has that value is to know that it is
     /// over. Whether that says something new.

@@ -4183,6 +4183,8 @@ What the merge does with some of the values:
   - What went with the object does not take the place of what brings it back, even when it is the later of the two,
     and a text that went is not kept in a copy: the user of its device deleted it. But a meeting comes back with all
     that was said: the sentences of a transcript that went are added to those of the one that brings it back.
+  - Once the object went, whichever device deleted it, nothing but `d` is remembered of it here: when a meeting comes
+    back, none of its sentences was [taken out](#meetings) here.
   - A sound attached to a note never left: a note deleted elsewhere leaves a copy of itself, with its
     attachments, in the trash of the device that has it. So does a meeting with a line that never left: it goes to
     the trash of that device under another name, and the others hear of it if the user restores it. A text that links to

@@ -337,6 +337,31 @@ fn what_was_said_where_nobody_had_read_it_brings_a_deleted_meeting_back() {
     }
 }
 
+/// A meeting goes from a computer that hears it was deleted for good, then comes back to it: whoever deleted it had not
+/// seen what was changed on the third one. What was said is there again, with what quotes it, and stays on the others.
+#[test]
+fn a_meeting_that_comes_back_where_it_had_gone_has_what_was_said() {
+    let devices = shared_by_three();
+    let [(a, id), (b, there), (c, third)] = &devices;
+    summarize(a, id, "# Point", &["Livrer"], &["Camille: Relire"]);
+    ignore(a.create_extract(id, &[sentence(a, id, 2)], None).unwrap());
+    let said = all_alike(&devices);
+    let quotes = quoted(a, id);
+    assert_eq!((said.len(), quotes.len()), (3, 3));
+    c.rename_meeting(third, "Point de décembre").unwrap();
+    ignore(a.trash_meeting(id).unwrap());
+    ignore(a.delete_trashed_meetings(FromTrash::One(id)).unwrap());
+    b.read(a);
+    assert_eq!(count(b, "meetings"), 0);
+    a.read(c);
+    b.read(a);
+    assert_eq!((transcript(b, there), quoted(b, there)), (said.clone(), quotes.clone()));
+    assert_eq!(all_alike(&devices), said);
+    for (d, id) in &devices {
+        assert_eq!(quoted(d, id), quotes);
+    }
+}
+
 /// The three go on with the meeting at the same time, and each corrects what it heard: it has the same number everywhere.
 #[test]
 fn what_three_computers_corrected_in_what_each_heard_stays() {

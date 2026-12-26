@@ -787,7 +787,7 @@ impl Work<'_> {
             if known.here {
                 known.dying = true;
             } else {
-                known.state.f.clear();
+                known.state.leave();
                 waits::forget(self.t, known.kind, &known.uid)?;
             }
             return known.save(self.t, self.counters, news);
