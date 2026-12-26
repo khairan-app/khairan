@@ -145,18 +145,21 @@ pub fn run<S: ClipSource>(
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawSpeakerTurn {
-    pub speaker: i32,
+    pub speaker: usize,
     pub start: f64,
     pub end: f64,
 }
 
-/// Renomme les locuteurs S1, S2… par ordre de première prise de parole et fusionne les tours
-/// consécutifs d'un même locuteur séparés de moins de `merge_gap` secondes.
-pub fn turns(raw: &[RawSpeakerTurn], merge_gap: f64) -> Vec<Turn> {
+/// Two turns in a row of the same speaker, this many seconds apart or less, are one.
+const MERGE_GAP: f64 = 0.3;
+
+/// Names the speakers S1, S2… in the order they first speak, and merges the turns in a row of the
+/// same speaker that are at most `MERGE_GAP` seconds apart.
+pub fn turns(raw: &[RawSpeakerTurn]) -> Vec<Turn> {
     // Non-finite bounds (NaN, infinity) are dropped before any comparison or rounding.
     let mut sorted: Vec<&RawSpeakerTurn> = raw.iter().filter(|t| t.start.is_finite() && t.end.is_finite() && t.end > t.start).collect();
     sorted.sort_by(|a, b| a.start.total_cmp(&b.start));
-    let mut labels: Vec<(i32, String)> = vec![];
+    let mut labels: Vec<(usize, String)> = vec![];
     let mut result: Vec<Turn> = vec![];
     for t in sorted {
         let label = match labels.iter().find(|(id, _)| *id == t.speaker) {
@@ -168,7 +171,7 @@ pub fn turns(raw: &[RawSpeakerTurn], merge_gap: f64) -> Vec<Turn> {
             }
         };
         match result.last_mut() {
-            Some(last) if last.speaker == label && t.start - last.t1 <= merge_gap => last.t1 = last.t1.max(t.end),
+            Some(last) if last.speaker == label && t.start - last.t1 <= MERGE_GAP => last.t1 = last.t1.max(t.end),
             _ => result.push(Turn { t0: t.start, t1: t.end, speaker: label }),
         }
     }
@@ -223,7 +226,7 @@ mod tests {
             RawSpeakerTurn { speaker: 1, start: 7.0, end: 7.0 },
             RawSpeakerTurn { speaker: 1, start: 6.5, end: 8.123 },
         ];
-        let t = turns(&raw, 0.3);
+        let t = turns(&raw);
         assert_eq!(t.len(), 3);
         assert_eq!((t[0].speaker.as_str(), t[0].t0, t[0].t1), ("S1", 0.0, 4.0));
         assert_eq!(t[1].speaker, "S2");
@@ -240,7 +243,7 @@ mod tests {
             RawSpeakerTurn { speaker: 3, start: 4.0, end: f64::INFINITY },
             RawSpeakerTurn { speaker: 2, start: 2.5, end: 3.5 },
         ];
-        let t = turns(&raw, 0.3);
+        let t = turns(&raw);
         assert_eq!(t, vec![Turn { t0: 1.0, t1: 2.0, speaker: "S1".into() }, Turn { t0: 2.5, t1: 3.5, speaker: "S2".into() },]);
         assert!(serde_json::to_string(&t).is_ok());
     }
