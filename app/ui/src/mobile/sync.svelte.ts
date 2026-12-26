@@ -5,7 +5,7 @@ import type { DeviceSyncStatus, DeviceSyncWaiting } from '../lib/types';
 import { toast, toastError } from '../lib/ui.svelte';
 import { onActions } from './actionChanges';
 import { FirstExchange } from './firstExchange';
-import { answererOf, awayWords, computerOf, inTouch, isFirst, isLinked, isNear, isOn as goes, lessSilent, mainDevice, silentNow, type Silent } from './syncWords';
+import { answererOf, awayWords, canAnswer, computerOf, inTouch, isFirst, isLinked, isOn as goes, lessSilent, mainDevice, silentNow, type Silent } from './syncWords';
 
 /** A computer of the same network answers well before. */
 const LOOKING_MS = 6000;
@@ -57,7 +57,7 @@ export const sync = {
   },
   /** A question would wait here for that computer: it does not answer, and is not being looked for. */
   get answererAway() {
-    return !!answerer && !isNear(answerer) && !looking;
+    return !!answerer && !canAnswer(answerer) && !looking;
   },
   /** Linked, the sync is on, and no device answers. */
   get away() {

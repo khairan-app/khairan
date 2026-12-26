@@ -172,7 +172,9 @@ impl Service {
     /// `trip` is over.
     fn is_back(&self, trip: &Trip, went: Result<Went>) {
         let Some(mut now) = self.current(&trip.engine) else { return };
-        let (peer, questions) = (trip.peer.id, &mut now.questions);
+        let peer = trip.peer.id;
+        now.went(peer, &went, true);
+        let questions = &mut now.questions;
         questions.on_their_way.remove(&trip.put.id);
         let failures = questions.failures(peer);
         let wait = |failures: usize| self.rhythm.retry.get(failures).copied().unwrap_or(Duration::ZERO);
@@ -260,8 +262,12 @@ impl Trip {
         let service = &self.inner.device_sync;
         let Some(mut now) = service.current(&self.engine) else { return };
         now.questions.reached(self.peer.id);
-        if now.turns.failures(self.peer.id) > 0 {
+        let was_gone = now.turns.answered(self.peer.id);
+        let failed = now.turns.failures(self.peer.id) > 0;
+        if failed {
             now.turns.again(self.peer.id, Instant::now());
+        }
+        if failed || was_gone {
             service.wake.notify_one();
         }
     }

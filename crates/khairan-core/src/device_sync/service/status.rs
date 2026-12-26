@@ -129,6 +129,7 @@ impl Service {
                 Some(Ordering::Equal) | None => DeviceSyncVersion::Same,
             },
             answers: d.answers(),
+            silent: state != DeviceSyncDeviceState::Syncing && now.turns.is_silent(d.id),
         }
     }
 }

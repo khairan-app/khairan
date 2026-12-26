@@ -208,6 +208,7 @@ fn device_sync_device(state: DeviceSyncDeviceState) -> DeviceSyncDevice {
             DeviceSyncDeviceState::Unreachable | DeviceSyncDeviceState::Never => DeviceSyncVersion::Same,
         },
         answers: !phone,
+        silent: state == DeviceSyncDeviceState::Unreachable,
     }
 }
 

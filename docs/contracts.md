@@ -1710,9 +1710,12 @@ type DeviceSyncAddress = { kind: "wifi" | "tailscale"; value: string };
 // language. `version`: the one of that device next to this one's: `older` or `newer` when one of the two leaves aside what the
 // other added (§10, Between versions); `same` too for a device that has not said it yet. `answers`: it is a computer whose
 // version answers what is asked of its AI from another device (§10, Questions asked of a computer), as far as is known.
+// `silent`: it gave no answer when this device last went to it (§10, When), whatever `state` says of when the two were last in
+// step.
 type DeviceSyncDevice = { id: string; name: string; type: "computer" | "phone";
   state: "up_to_date" | "syncing" | "unreachable" | "never"; via: "wifi" | "tailscale" | "space" | null;
-  last_at: string | null; error: string | null; version: "same" | "older" | "newer"; answers: boolean };
+  last_at: string | null; error: string | null; version: "same" | "older" | "newer"; answers: boolean;
+  silent: boolean };
 // `folder`: a folder that is not one of a known service.
 type DeviceSyncService = "icloud" | "google_drive" | "onedrive" | "dropbox" | "nextcloud" | "folder";
 // What became of the code made last on this computer: it can be used until its time is over (`shown`), it linked `device`
@@ -4855,7 +4858,9 @@ was written here goes to the other devices 2 s after the last change, 10 s after
 exchange brought here goes on to the others at once. Whatever happens, each device is gone to every minute
 (every 15 s by a phone with its app open: the others often cannot go to it), 4 at a time. One that does not answer is tried again after 5, 15, 30, 60, 120, then every 300 s, and at once
 when this computer changes network or wakes up. A device is shown out of reach once its last exchange is
-2 minutes 30 old, unless the two are in step by the space. When Khairan quits, what was written last is told
+2 minutes 30 old, unless the two are in step by the space. It is `silent` sooner: as soon as it gave no answer twice in a
+row to this device that went to it, or once for a question, and until it does. That it comes by itself changes nothing to
+that: it may let nobody in. When Khairan quits, what was written last is told
 first, for half a second at most. A question to the AI of a computer has [its own rhythm](#questions-asked-of-a-computer).
 
 The online space is read every 15 s (3 s while a code is on show). What is new here is written there 10 s
@@ -5092,7 +5097,8 @@ one device to the other: there is no server of Khairan's, and no account.
   move to another phone takes.
 - **Addresses given to the others**: the Wi-Fi's, Tailscale's, and those of a connection the phone shares;
   never the mobile network's.
-- **Out of reach** is said once a device asked did not answer, without waiting for the core to change its `state`.
+- **Out of reach** is said once a device asked did not answer, without waiting for the core to change its `state`: after
+  « Synchroniser maintenant », and, where questions are put, of a computer that is `silent`.
 - The online space (`device_sync_spaces`, `device_sync_set_space`) is not offered on a phone.
 
 ### Outside the app

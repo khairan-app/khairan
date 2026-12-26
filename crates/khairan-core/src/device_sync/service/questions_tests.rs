@@ -13,7 +13,7 @@ use crate::db::{Db, NewNote, NewSegment};
 use crate::device_sync::questions::State;
 use crate::events::CoreEvent;
 use crate::inbound::device_sync::questions::MAX_SAID_CHARS;
-use crate::model::{MeetingFilter, Request, RequestScope};
+use crate::model::{DeviceSyncDeviceState, MeetingFilter, Request, RequestScope};
 use rusqlite::params;
 use std::thread;
 use std::time::Duration;
@@ -170,6 +170,24 @@ fn a_question_waits_for_a_computer_that_is_away() {
     run.answer("Lundi, puis mardi.");
     becomes(&phone, &id, "done");
     is_settled(&phone, &computer, &id);
+}
+
+/// The two were in step a moment ago, and stay shown so for a while: that says nothing of whether it answers now.
+#[test]
+fn a_computer_that_a_question_does_not_reach_is_told_at_once() {
+    let (computer, phone, _) = linked_to(Computer::phone_with(PATIENT));
+    let of = computer.id();
+    let is = || phone.device(&of).map(|d| (d.state, d.silent)).unwrap();
+    until("it answers", || is() == (DeviceSyncDeviceState::UpToDate, false));
+    let dir = computer.quits();
+    let (_, id) = put(&phone);
+    until("it gives no answer", || is().1);
+    assert_eq!((is().0, request(&phone, &id).status.as_str()), (DeviceSyncDeviceState::UpToDate, "queued"));
+    let (_computer, mut agent) = Computer::back_with_an_agent(&dir);
+    let run = run(&mut agent);
+    until("it answers again", || !is().1);
+    run.answer("Lundi.");
+    becomes(&phone, &id, "done");
 }
 
 /// The computer that is back goes to the phone first.

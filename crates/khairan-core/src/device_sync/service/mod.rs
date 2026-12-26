@@ -184,6 +184,11 @@ struct Now {
     back: Option<Instant>,
 }
 
+/// Whether `done` says that nobody answered, at any address.
+fn is_unreachable<T>(done: &Result<T>) -> bool {
+    done.as_ref().is_err_and(|e| DirectError::find(e) == Some(DirectError::Unreachable))
+}
+
 impl Now {
     /// Every device is tried again, and the online space, whatever failed before.
     fn at_once(&mut self) {
@@ -192,6 +197,15 @@ impl Now {
         self.questions.at_once();
         if let Some(online) = &mut self.online {
             online.at_once(t);
+        }
+    }
+
+    /// This device went to `peer`, as `done` tells. `is_awaited`: by the user.
+    fn went<T>(&mut self, peer: DeviceId, done: &Result<T>, is_awaited: bool) {
+        if is_unreachable(done) {
+            self.turns.gave_no_answer(peer, is_awaited);
+        } else {
+            self.turns.answered(peer);
         }
     }
 
@@ -621,6 +635,7 @@ impl Service {
             if went {
                 now.reading.remove(&peer);
                 now.turns.ended(peer, done.is_ok(), t);
+                now.went(peer, &done, false);
             } else {
                 let since = now.visits.remove(&peer);
                 if done.is_ok() {

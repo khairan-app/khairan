@@ -59,7 +59,7 @@ const put = async (page: Page, question: string) => {
 };
 /** The computer has a version of Khairan from before the questions. */
 export const olderComputer = (page: Page) =>
-  setSync(page, { devices: [{ id: 'portable', name: 'MacBook de Camille', type: 'computer', answers: false, state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T13:05:00Z', error: null, version: 'older' }] });
+  setSync(page, { devices: [{ id: 'portable', name: 'MacBook de Camille', type: 'computer', answers: false, silent: false, state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T13:05:00Z', error: null, version: 'older' }] });
 /** A meeting that was just stopped, whose text stands so. */
 const stopped = async (page: Page, here: Record<string, unknown>, live: Record<string, unknown> = {}) => {
   const id = await startsRecording(page);
@@ -514,7 +514,7 @@ export const SCREENS: Screen[] = [
     phone: { sync: 'linked' },
     go: async (p) => {
       await sync(p);
-      const computer = { type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00+01:00', error: null, answers: true };
+      const computer = { type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00+01:00', error: null, answers: true, silent: false };
       await setSync(p, { devices: [{ ...computer, id: 'portable', name: 'MacBook de Camille', version: 'newer' }, { ...computer, id: 'bureau', name: 'Ordinateur du bureau', version: 'older', answers: false }] });
     },
   },

@@ -11,8 +11,8 @@ const put = async (page: Page, text: string) => {
   await field(page).fill(text);
   await field(page).press('Enter');
 };
-const computer = (state: 'up_to_date' | 'unreachable') => ({
-  devices: [{ id: 'portable', name: 'MacBook de Camille', type: 'computer', answers: true, state, via: 'wifi', last_at: '2026-11-26T12:00:00Z', error: null, version: 'same' }],
+const computer = (state: 'up_to_date' | 'unreachable', silent = state === 'unreachable') => ({
+  devices: [{ id: 'portable', name: 'MacBook de Camille', type: 'computer', answers: true, silent, state, via: 'wifi', last_at: '2026-11-26T12:00:00Z', error: null, version: 'same' }],
 });
 const daily = async (page: Page) => {
   await tab(page, 'meetings').tap();
@@ -117,8 +117,9 @@ test('out of reach, a question waits and says so, then leaves by itself', async 
   await expect(cover(page)).toContainText('MacBook de Camille répond');
   await page.clock.runFor(1000);
   await expect(question(page, 'Qui reprend les doublons')).toContainText('Khairan cherche dans vos réunions…');
-  // Gone again with the question.
-  await setSync(page, computer('unreachable'));
+  // Switched off with the question: the two were in step a moment ago, and nothing answers.
+  await setSync(page, computer('up_to_date', true));
+  await expect(cover(page)).toContainText('MacBook de Camille est hors de portée');
   await expect(question(page, 'Qui reprend les doublons')).toContainText('Votre ordinateur a votre question. La réponse arrivera dès qu’il sera à portée.');
   await setSync(page, computer('up_to_date'));
   await page.clock.runFor(4000);

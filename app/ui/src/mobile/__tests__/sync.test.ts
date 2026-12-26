@@ -6,7 +6,7 @@ import { FirstExchange } from '../firstExchange';
 import { answererLine, answererOf, arrivedWords, awaitedWords, deviceLine, filesWords, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, versionLine, waitingWords, whereItGoes } from '../syncWords';
 
 const NOW = new Date('2026-11-26T14:05:00');
-const laptop = (o: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({ id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00', error: null, version: 'same', answers: true, ...o });
+const laptop = (o: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({ id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00', error: null, version: 'same', answers: true, silent: false, ...o });
 const office = laptop({ id: 'bureau', name: 'Ordinateur du bureau', state: 'unreachable', via: 'tailscale', last_at: '2026-11-25T18:30:00' });
 type Files = NonNullable<DeviceSyncStatus['files']>;
 const files = (o: Partial<Files> = {}): Files => ({ left: 0, bytes: 0, waits: null, any_network: false, ...o });
@@ -52,6 +52,11 @@ describe('the computer that answers questions', () => {
     expect(answererOf(status({ devices: [laptop({ answers: false })] }))).toBeNull();
     expect(answererOf(status({ devices: [laptop({ id: 'tablette', type: 'phone', answers: false })] }))).toBeNull();
   });
+  it('is not one that is gone while another is there', () => {
+    const gone = laptop({ silent: true });
+    expect(answererOf(status({ devices: [gone, laptop({ id: 'bureau', last_at: '2026-11-26T13:00:00' })] }))?.id).toBe('bureau');
+    expect(answererOf(status({ devices: [gone, office] }))?.id).toBe('portable');
+  });
   it('is none when nothing goes to it', () => {
     for (const cut of [null, status({ devices: [] }), status({ paused: 'removed' }), status({ direct: { on: false, port: 47810, addresses: [], error: null } })]) expect(answererOf(cut)).toBeNull();
   });
@@ -61,6 +66,8 @@ describe('the computer that answers questions', () => {
     expect(answererLine(laptop({ state: 'syncing' }), true)).toEqual(near);
     expect(answererLine(laptop({ state: 'unreachable' }), true)).toEqual({ text: 'Recherche de MacBook de Camille…', on: false });
     expect(answererLine(laptop({ state: 'unreachable' }), false)).toEqual({ text: 'MacBook de Camille est hors de portée', on: false });
+    // Switched off a moment ago: the two are still in step.
+    expect(answererLine(laptop({ silent: true }), false)).toEqual({ text: 'MacBook de Camille est hors de portée', on: false });
     setLang('en');
     expect(answererLine(laptop(), false).text).toBe('Answered by MacBook de Camille');
   });

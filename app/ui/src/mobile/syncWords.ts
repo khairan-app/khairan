@@ -39,13 +39,18 @@ export const isOn = (s: DeviceSyncStatus | null): boolean => isLinked(s) && (s!.
 export const computerOf = (s: DeviceSyncStatus | null): DeviceSyncDevice | null =>
   isOn(s) ? mainDevice(s!.devices.filter((d) => d.type !== 'phone')) : null;
 
-/** The computer that answers the questions put here: not one whose version of Khairan does not know them. */
-export const answererOf = (s: DeviceSyncStatus | null): DeviceSyncDevice | null => (isOn(s) ? mainDevice(s!.devices.filter((d) => d.answers)) : null);
+/** The computer that answers the questions put here: not one whose version of Khairan does not know them, nor one that is gone while another is there. */
+export function answererOf(s: DeviceSyncStatus | null): DeviceSyncDevice | null {
+  const all = isOn(s) ? s!.devices.filter((d) => d.answers) : [];
+  return mainDevice(all.filter(canAnswer)) ?? mainDevice(all);
+}
 export const isNear = (d: DeviceSyncDevice): boolean => d.state === 'syncing' || d.state === 'up_to_date';
+/** In step a moment ago is not enough: a question goes to it now. */
+export const canAnswer = (d: DeviceSyncDevice): boolean => isNear(d) && !d.silent;
 
 /** Above the questions: whether that computer can answer now. */
 export function answererLine(d: DeviceSyncDevice, looking: boolean): SyncLine {
-  if (isNear(d)) return { text: t('{name} répond', { name: d.name }), on: true };
+  if (canAnswer(d)) return { text: t('{name} répond', { name: d.name }), on: true };
   return { text: looking ? t('Recherche de {name}…', { name: d.name }) : awayWords(d.name), on: false };
 }
 

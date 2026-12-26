@@ -672,7 +672,7 @@ export function createMockBackend(): Backend {
     };
     const leaves = () => {
       if (req.status !== 'queued') return;
-      if (!deviceSync().status().devices.some((d) => d.answers && ['up_to_date', 'syncing'].includes(d.state))) return void answering.set(req.id, setTimeout(leaves, 500));
+      if (!deviceSync().status().devices.some((d) => d.answers && !d.silent && ['up_to_date', 'syncing'].includes(d.state))) return void answering.set(req.id, setTimeout(leaves, 500));
       say({ status: 'running', started_at: iso(new Date()) });
       answering.set(req.id, setTimeout(answers, 2500));
     };

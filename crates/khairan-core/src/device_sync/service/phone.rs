@@ -7,9 +7,8 @@
 
 use super::commands::go_by;
 use super::passes::Pass;
-use super::{Now, Service, Ways};
+use super::{Now, Service, Ways, is_unreachable};
 use crate::core::{Core, DeviceKind, Inner};
-use crate::device_sync::direct::DirectError;
 use crate::device_sync::{direct, identity};
 use crate::i18n::tr;
 use crate::model::DeviceSyncStatus;
@@ -123,8 +122,7 @@ impl Service {
         let end = Instant::now() + if is_first { most } else { Duration::ZERO };
         loop {
             let got = go();
-            let refused = got.as_ref().is_err_and(|e| DirectError::find(e) == Some(DirectError::Unreachable));
-            if !refused || Instant::now() + AGAIN > end {
+            if !is_unreachable(&got) || Instant::now() + AGAIN > end {
                 return got;
             }
             std::thread::sleep(AGAIN);
