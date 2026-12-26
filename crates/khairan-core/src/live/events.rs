@@ -497,6 +497,7 @@ impl Session {
         {
             tracing::error!("fin de réunion : {e:#}");
         }
+        self.save_again(now);
         self.update_call_end(now);
         self.expire_calendar_request(now);
         self.check_dictation_cap(now);

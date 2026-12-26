@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[derive(Default)]
 struct Mouth {
     open: Mutex<Option<(PathBuf, UnboundedSender<Lost>)>>,
+    /// How many times it was opened.
+    opened: AtomicUsize,
     refuses: Mutex<Option<NotOpened>>,
     room: Mutex<Option<u64>>,
 }
@@ -27,6 +29,16 @@ impl Mouth {
         self.open.lock().unwrap().is_some()
     }
 
+    /// Gives sound as time passes, as a microphone does.
+    async fn hears(self: Arc<Self>) {
+        loop {
+            tokio::time::sleep(TICK).await;
+            if self.is_open() {
+                self.say(TICK.as_secs_f64());
+            }
+        }
+    }
+
     fn lose(&self, how: Lost) {
         self.open.lock().unwrap().as_ref().unwrap().1.send(how).unwrap();
     }
@@ -39,6 +51,7 @@ impl Microphone for Mouth {
             return Err(why);
         }
         *self.open.lock().unwrap() = Some((file.into(), lost));
+        self.opened.fetch_add(1, Ordering::SeqCst);
         Ok(())
     }
 
@@ -278,12 +291,69 @@ async fn a_call_closes_the_microphone_until_the_user_goes_on() {
     assert!((-30.0..-10.0).contains(&loud), "{loud}");
 }
 
+/// The system does not always say that it stopped the microphone: a silence is sound too, and nothing at all is a failure.
+#[tokio::test(start_paused = true)]
+async fn a_microphone_that_gives_nothing_is_opened_again_then_said_to_have_stopped() {
+    let mut scene = Scene::new(0);
+    let interrupted = |ev| if let SidecarEvent::Interrupted { reason } = ev { Some(reason) } else { None };
+    let opened = |scene: &Scene| scene.mouth.opened.load(Ordering::SeqCst);
+    let stuck = TICK * STUCK;
+    scene.start(0.0);
+    scene.state("listening").await;
+    tokio::time::sleep(TICK).await;
+    for _ in 0..60 {
+        scene.mouth.say(1.0);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    assert_eq!(opened(&scene), 1);
+    // Opened again, it gives what it hears: nobody has to know.
+    tokio::time::sleep(stuck * 3 / 2).await;
+    assert_eq!(opened(&scene), 2);
+    for _ in 0..70 {
+        scene.mouth.say(1.0);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    // It gives nothing more, and nothing either once opened again.
+    tokio::time::sleep(stuck * 3 / 2).await;
+    assert!(scene.mouth.is_open());
+    let reason = scene.told(interrupted).await;
+    assert_eq!((reason.as_str(), opened(&scene), scene.mouth.is_open()), ("microphone", 3, false));
+    // Closed, or paused by the user, it is expected to give nothing.
+    tokio::time::sleep(stuck * 4).await;
+    scene.asks(SidecarCommand::Resume);
+    tokio::time::sleep(TICK).await;
+    scene.mouth.say(70.0);
+    tokio::time::sleep(TICK).await;
+    scene.asks(SidecarCommand::Pause);
+    tokio::time::sleep(stuck * 4).await;
+    assert_eq!(opened(&scene), 4);
+    while let Ok(ev) = scene.told.try_recv() {
+        assert_eq!(interrupted(ev), None);
+    }
+}
+
+/// One that hears a little each time it is opened would be opened for ever.
+#[tokio::test(start_paused = true)]
+async fn a_microphone_that_stops_as_soon_as_it_is_opened_is_said_to_have_stopped() {
+    let mut scene = Scene::new(0);
+    scene.start(0.0);
+    scene.state("listening").await;
+    tokio::time::sleep(TICK).await;
+    scene.mouth.say(1.0);
+    tokio::time::sleep(TICK * STUCK * 3 / 2).await;
+    assert_eq!(scene.mouth.opened.load(Ordering::SeqCst), 2);
+    scene.mouth.say(1.0);
+    scene.told(|ev| matches!(ev, SidecarEvent::Interrupted { .. }).then_some(())).await;
+    assert!(!scene.mouth.is_open());
+}
+
 #[tokio::test(start_paused = true)]
 async fn the_room_left_is_told_when_little_and_ends_the_recording_when_none() {
     let mut scene = Scene::new(0);
     let left = |ev| if let SidecarEvent::Space { left } = ev { Some(left) } else { None };
     let room = |mouth: &Mouth, seconds: u64| *mouth.room.lock().unwrap() = Some(150_000_000 + seconds * 32_000);
     room(&scene.mouth, 100_000);
+    tokio::spawn(scene.mouth.clone().hears());
     scene.start(0.0);
     scene.state("listening").await;
     tokio::time::sleep(Duration::from_secs(30)).await;

@@ -4,6 +4,7 @@
 use super::*;
 use crate::events::{Interruption, Writing};
 use crate::local_summary::ListeningStarted;
+use std::collections::VecDeque;
 use tokio_util::sync::CancellationToken;
 
 /// A sentence of a stopped meeting, read in its recording.
@@ -18,6 +19,19 @@ pub(super) struct RestSentence {
 
 /// Under half an hour of sound left, the user is told.
 const LITTLE_SPACE_S: f64 = 1_800.0;
+
+/// Before sentences the database did not take are tried again, without one that follows: longer each time.
+const FIRST_AGAIN: Duration = Duration::from_secs(1);
+const LAST_AGAIN: Duration = Duration::from_secs(60);
+
+/// Sentences of the recording the database did not take, in order. After the end, the text goes on from the last one saved:
+/// one saved before them would hide them for ever.
+#[derive(Default)]
+pub(super) struct Unsaved {
+    sentences: VecDeque<NewSegment>,
+    /// When they are tried again, and how long that was waited for.
+    again: Option<(Instant, Duration)>,
+}
 
 impl Session {
     /// Whether this session records with the recorder inside the app.
@@ -62,24 +76,52 @@ impl Session {
     /// Saves a sentence of the meeting being recorded. Whether it is an aside was decided by its place in the
     /// recording: it may come long after it was said. No echo here, and nobody to answer a question.
     pub(super) fn save_recorded(&mut self, m: &Meeting, segment: &IncomingSegment<'_>) -> Result<()> {
-        let seg = self.save_segment(
-            m,
-            NewSegment {
-                meeting_id: m.id.clone(),
-                ts: segment.ts.clone(),
-                t0: segment.t0,
-                t1: segment.t1,
-                channel: "me".into(),
-                speaker: String::new(),
-                text: segment.text.to_string(),
-                private: segment.private,
-                is_echo: false,
-            },
-            None,
-        )?;
-        self.t_max = self.t_max.max(segment.t1.or(segment.t0).unwrap_or(0.0));
-        self.inner.emit(CoreEvent::Segment(seg));
+        self.unsaved.sentences.push_back(NewSegment {
+            meeting_id: m.id.clone(),
+            ts: segment.ts.clone(),
+            t0: segment.t0,
+            t1: segment.t1,
+            channel: "me".into(),
+            speaker: String::new(),
+            text: segment.text.to_string(),
+            private: segment.private,
+            is_echo: false,
+        });
+        self.save_waiting(m)
+    }
+
+    /// Saves the sentences that wait, up to one the database does not take.
+    fn save_waiting(&mut self, m: &Meeting) -> Result<()> {
+        while let Some(next) = self.unsaved.sentences.front().cloned() {
+            let seg = self.save_segment(m, next, None).inspect_err(|_| {
+                let wait = self.unsaved.again.map_or(FIRST_AGAIN, |(_, wait)| (wait * 2).min(LAST_AGAIN));
+                self.unsaved.again = Some((Instant::now() + wait, wait));
+            })?;
+            self.unsaved.sentences.pop_front();
+            self.t_max = self.t_max.max(seg.t1.or(seg.t0).unwrap_or(0.0));
+            self.inner.emit(CoreEvent::Segment(seg));
+        }
+        self.unsaved.again = None;
         Ok(())
+    }
+
+    /// Tries again to save what waits, once it is time to.
+    pub(super) fn save_again(&mut self, now: Instant) {
+        if self.unsaved.again.is_none_or(|(at, _)| now < at) {
+            return;
+        }
+        let Some(m) = self.meeting.clone() else { return };
+        if let Err(e) = self.save_waiting(&m) {
+            tracing::error!("{} sentences still not saved: {e:#}", self.unsaved.sentences.len());
+        }
+    }
+
+    /// The meeting ends. What is still not saved is written again, from its recording.
+    pub(super) fn leave_unsaved(&mut self, m: &Meeting) {
+        if let Err(e) = self.save_waiting(m) {
+            tracing::error!("{} sentences left to be written from the recording: {e:#}", self.unsaved.sentences.len());
+        }
+        self.unsaved = Unsaved::default();
     }
 
     /// Asks for the text a stopped meeting still lacks.

@@ -136,9 +136,25 @@ fn finalize_header(path: &Path) -> std::io::Result<Finalized> {
     Ok(Finalized::Done)
 }
 
-/// How long the recording is; `None` when nothing in it can be read.
+/// Seconds of sound in a recording made by a phone, whose recorder reads what follows the header, whatever it says. `None`:
+/// nothing was heard. A file that cannot be looked at is not known to be empty.
 pub(super) fn seconds(path: &Path) -> Option<f64> {
-    open_samples(path).map(|(_, samples)| f64::from(samples) / 16_000.0).filter(|s| *s > 0.0)
+    match std::fs::symlink_metadata(path) {
+        Ok(there) => {
+            let samples = if there.is_file() { there.len().saturating_sub(44) / 2 } else { 0 };
+            Some(f64::from(u32::try_from(samples).unwrap_or(u32::MAX)) / RATE).filter(|s| *s > 0.0)
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            tracing::warn!("recording {} not looked at: {e}", log_name(path));
+            Some(0.0)
+        }
+    }
+}
+
+/// Whether a phone's recorder finds sound at `path`.
+pub(super) fn has_sound(path: &Path) -> bool {
+    seconds(path).is_some()
 }
 
 /// Whether `path` is one of our recordings whose header declares at least one sample, so a

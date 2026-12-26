@@ -604,6 +604,7 @@ impl Session {
         let Some(m) = self.meeting.take() else { return Ok(()) };
         self.inner.live_dictated_memos.lock().unwrap_or_else(|e| e.into_inner()).remove(&m.id);
         if self.records_itself() {
+            self.leave_unsaved(&m);
             self.complete_recording(&m.id).await;
         }
         let ended = self.inner.db.end_meeting(&m.id, &now_iso());
