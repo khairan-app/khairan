@@ -672,6 +672,28 @@ fn what_quotes_something_withdrawn_is_said_too_much_once_it_is_over() {
     }
 }
 
+/// The transcript may have lost the sentence before: nothing but its correction changes then.
+#[test]
+fn the_correction_of_a_sentence_that_goes_is_said_too_much() {
+    let [typed, again] = ["On livre lundi.", "On livre jeudi."].map(|text| Fix::Text(text.into()).to_value());
+    let [hidden, deleted] = [Fix::Gone, Fix::Cut].map(|fix| fix.to_value());
+    for (was, now, is_too_much) in [
+        (&typed, &hidden, true),
+        (&typed, &deleted, true),
+        // Said otherwise, or as it was heard.
+        (&typed, &again, false),
+        (&typed, &Value::Null, false),
+        // Nothing of it was said, or no more.
+        (&Value::Null, &deleted, false),
+        (&hidden, &deleted, false),
+        (&deleted, &typed, false),
+    ] {
+        let fixed = |s: Stamp, v: &Value| meeting_object([("fixes/a", value(s, v.clone()))]);
+        let took_back = absorbing(&[&fixed(at(5, 2), was)]).absorb(&fixed(at(8, 2), now)).took_back;
+        assert_eq!(took_back, is_too_much, "{was} {now}");
+    }
+}
+
 /// What the tables hold: the note's values, by path.
 fn reading(values: &[(&str, Value)]) -> Reading {
     let digests = values.iter().map(|(p, v)| ((*p).to_string(), Digest::of(v)));

@@ -4541,10 +4541,11 @@ Khairan works in the `Khairan` sub-folder of the folder the user picked, or in t
   less than twice the largest one. Those that say nothing more then go. All is written again once the oldest is
   more than a day old and says something that was deleted, locked or taken back since: it is in no file any more
   about a day later, as soon as Khairan is open.
-  - Taken back: a sentence deleted, hidden or gone with the retention; a line, a context, a summary, a document, an
-    attachment or a passage deleted; what a summary said of a note since withdrawn; what was drawn from something
-    withdrawn on another device, or quoted it (a project's `status`, a `summary`, `…/check`, `…/replaced`), once its
-    end, which [only follows](#stamps-and-merge) from it, is read here.
+  - Taken back: a sentence deleted, hidden or gone with the retention, and its correction, even read here once the
+    sentence was gone; a line, a context, a summary, a document, an attachment or a passage deleted; what a summary said
+    of a note since withdrawn; what was drawn from something withdrawn on another device, or quoted it (a project's
+    `status`, a `summary`, `…/check`, `…/replaced`), once its end, which [only follows](#stamps-and-merge) from it, is
+    read here.
   - What was only said otherwise since (a text rewritten, a sentence corrected, a summary another one replaced) stays
     in these files until they are written again.
 - **Its own files.** Each is noted in the database before it is there. One that is there and not in the

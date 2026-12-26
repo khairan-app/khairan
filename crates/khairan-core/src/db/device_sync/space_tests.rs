@@ -1,7 +1,9 @@
 use super::*;
 use crate::db::device_sync::files_tests::{PNG, attach, stored};
 use crate::db::device_sync::group::Described;
-use crate::db::device_sync::meeting_testing::{END, correct, hide, line, lines, listen_again, meeting, sentence, summarize};
+use crate::db::device_sync::meeting_testing::{
+    END, correct, hide, line, lines, listen_again, meeting, sentence, summarize, transcript,
+};
 use crate::db::device_sync::objects::Mode;
 use crate::db::device_sync::testing::*;
 use crate::db::device_sync::{NewSync, OwnFiles};
@@ -183,6 +185,22 @@ fn what_was_said_then_taken_out_of_an_object_is_said_too_much() {
     assert!(takes_back(&a, &|| ignore(a.delete_project_file(doc).unwrap())));
     // The retention of this computer deletes nothing on the others, which hear nothing of it.
     assert!(takes_back(&a, &|| ignore(a.purge_transcripts_before("2027-01-01T00:00:00+01:00").unwrap())));
+}
+
+/// The sentence itself was gone already here, and not there, where it was corrected before it was deleted too.
+#[test]
+fn a_correction_is_said_too_much_once_its_sentence_is_deleted_everywhere() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["On livre mardi.", "Qui prévient le client ?"]);
+    sync(&a, &b);
+    ignore(b.delete_segment(sentence(&b, &b.meeting_of(&a, &id), 2)).unwrap());
+    capture(&b);
+    correct(&a, &id, 2, "Qui prévient Camille ?");
+    b.read(&a);
+    assert_eq!(transcript(&b, &b.meeting_of(&a, &id)), ["1 On livre mardi."]);
+    assert!(b.space_batch(0, 100, 1 << 20, Duration::MAX).unwrap().objects.iter().any(|(o, _)| format!("{o:?}").contains("prévient Camille")));
+    ignore(a.delete_segment(sentence(&a, &id, 2)).unwrap());
+    assert!(takes_back(&b, &|| b.read(&a)));
 }
 
 /// It was said before what it cites became confidential.
