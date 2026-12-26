@@ -77,9 +77,16 @@ struct Score {
 /// the right language.
 const THRESHOLD: f64 = 70.0;
 
+/// Every word of `all` is in `text`; `a|b` is either of them.
 fn matches(text: &str, all: &[serde_json::Value]) -> bool {
     let t = norm(text);
-    all.iter().filter_map(|w| w.as_str()).all(|w| t.contains(&norm(w)))
+    all.iter().filter_map(|w| w.as_str()).all(|w| w.split('|').any(|w| t.contains(&norm(w))))
+}
+
+/// The Markdown without its quoted lines (`> …`): they hold the sentences of the meeting, in the
+/// language that was spoken, whatever the language of the summary.
+fn own_words(markdown: &str) -> String {
+    markdown.lines().filter(|l| !l.trim_start_matches([' ', '-', '*']).starts_with('>')).collect::<Vec<_>>().join("\n")
 }
 
 fn same(a: Option<&str>, b: Option<&str>) -> bool {
@@ -130,7 +137,8 @@ fn score(reference: &serde_json::Value, p: &Produced) -> Score {
     let forbidden_found: Vec<String> =
         list("forbidden").iter().filter_map(|x| x.as_str()).filter(|f| everything.contains(&norm(f))).map(String::from).collect();
     let lang = reference["language"].as_str().unwrap_or("fr");
-    let words: Vec<&str> = md.split(' ').collect();
+    let own = norm(&own_words(&p.markdown));
+    let words: Vec<&str> = own.split(' ').collect();
     // Function words of the expected language only: a summary in the other one fails.
     let (fr, en): (&[&str], &[&str]) = (&["le", "la", "les", "des", "et", "pour", "sur", "est"], &["the", "and", "of", "to", "for", "is"]);
     let (mine, other) = if lang == "fr" { (fr, en) } else { (en, fr) };
@@ -211,6 +219,15 @@ fn scoring_follows_the_reference() {
     let s = score(&en, &english);
     assert!(s.passed && s.score > 99.0, "{s:?}");
     assert!(!score(&en, &perfect).passed, "a French summary when English was asked fails");
+    // The sentences it quotes are in French, as they were said; what it says of them is not.
+    let quote = "> [33:24] Eux : Je relancerai le support et la page pour les stations, sur le front.\n";
+    let mut quoting = english.clone();
+    quoting.markdown.push_str(&format!("\n{}", quote.repeat(5)));
+    quoting.decisions = vec!["Keep the slot lock in ms-booking until version 2".into()];
+    let s = score(&en, &quoting);
+    assert!(s.passed && s.score > 99.0, "{s:?}");
+    quoting.markdown.push_str("Marie relance le support et la page pour les stations, sur le front.");
+    assert!(!score(&en, &quoting).language_ok, "a comment in French is not a quote");
     let mut bad = perfect.clone();
     bad.actions[0].0 = Some("Lucas".into());
     bad.markdown.push_str("\n- Réserver la salle pour vendredi");

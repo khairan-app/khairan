@@ -191,7 +191,12 @@ impl AgentAdapter for Local {
         }
     }
     async fn list_models(&self) -> Result<Vec<ModelInfo>> {
-        Ok(local_model::catalog().1.iter().map(|m| ModelInfo::new(&m.id, &m.name, Some(&m.license))).collect())
+        Ok(local_model::catalog()
+            .1
+            .iter()
+            .filter(|m| local_model::offered(m))
+            .map(|m| ModelInfo::new(&m.id, &m.name, Some(&m.license)))
+            .collect())
     }
     async fn list_mcp(&self) -> Result<Vec<McpServer>> {
         Ok(vec![])

@@ -25,7 +25,7 @@
       "params_b": 3.4,
       "min_ram_gb": 8,
       "n_ctx": 32768,
-      "quality": { "score": 79.2, "passed": true, "minutes": 0.8, "measured_on": "Apple M4 Max, 2026-12-11" }
+      "quality": { "score": 77.5, "passed": true, "minutes": 17.7, "measured_on": "Linux x86-64, 4 CPU, 2026-12-26" }
     },
     {
       "id": "ministral-3-8b",
@@ -50,7 +50,7 @@
       "params_b": 8.5,
       "min_ram_gb": 12,
       "n_ctx": 32768,
-      "quality": null
+      "quality": { "score": 81.0, "passed": true, "minutes": 56.4, "measured_on": "Linux x86-64, 4 CPU, 2026-12-26" }
     },
     {
       "id": "ministral-3-14b",
@@ -102,7 +102,7 @@
       "params_b": 4.0,
       "min_ram_gb": 8,
       "n_ctx": 32768,
-      "quality": null
+      "quality": { "score": 45.0, "passed": false, "minutes": 27.8, "measured_on": "Linux x86-64, 4 CPU, 2026-12-26" }
     },
     {
       "id": "qwen3-8b",
@@ -129,7 +129,7 @@
       "params_b": 8.2,
       "min_ram_gb": 12,
       "n_ctx": 32768,
-      "quality": null
+      "quality": { "score": 96.7, "passed": true, "minutes": 26.8, "measured_on": "Linux x86-64, 4 CPU, 2026-12-26" }
     },
     {
       "id": "qwen3-14b",

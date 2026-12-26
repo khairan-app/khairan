@@ -1,5 +1,5 @@
 {
-  "description": "Reference summary of fixtures/daily-45min.jsonl (made-up meeting) for the local AI evaluation (docs/local-model.md). Each item is matched by keywords (accents and case ignored): every word of `all` must appear in the same decision or action. `en`: what changes when the summary is written in English (interface language `en`, French meeting).",
+  "description": "Reference summary of fixtures/daily-45min.jsonl (made-up meeting) for the local AI evaluation (docs/local-model.md). Each item is matched by keywords (accents and case ignored): every word of `all` must appear in the same decision or action (`a|b`: either of them). `en`: what changes when the summary is written in English (interface language `en`, French meeting).",
   "language": "fr",
   "sections": [
     "En bref",
@@ -65,7 +65,7 @@
       {
         "id": "verrou",
         "all": [
-          "v2"
+          "v2|version 2"
         ]
       }
     ],
