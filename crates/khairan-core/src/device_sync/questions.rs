@@ -44,7 +44,7 @@ pub(crate) struct About {
     /// Where the question was put, in seconds, when more was said since: it waited for the computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<u32>,
-    /// What was said, as a prompt has it (`prompts::format_transcript`).
+    /// What was said, as a prompt has it, a line for each sentence (`prompts::format_sentences`).
     pub transcript: String,
     /// The start of it was left out.
     pub cut: bool,

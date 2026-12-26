@@ -22,6 +22,12 @@ pub(crate) fn format_transcript(segments: &[Segment], names: &HashMap<String, St
     transcript_with(segments, names, " : ")
 }
 
+/// [`format_transcript`], a line for each sentence. In a room everyone has one name until the voices are told apart: merged,
+/// what they say would be one line, dated by its first word.
+pub(crate) fn format_sentences(segments: &[Segment], names: &HashMap<String, String>) -> String {
+    render_lines(&transcript_lines(segments, names, &segments.iter().map(|s| s.id).collect()), " : ")
+}
+
 /// [`format_transcript`] with `separator` between the speaker and the text (the exports, in the
 /// interface language).
 pub(crate) fn transcript_with(segments: &[Segment], names: &HashMap<String, String>, separator: &str) -> String {

@@ -323,6 +323,25 @@ fn say(db: &Db, m: &str, text: &str, private: bool, is_echo: bool) {
     .unwrap();
 }
 
+/// Said one right after the other, by nobody told apart: in a room, everyone has one name while the meeting goes on.
+fn say_in_a_row(db: &Db, m: &str, said: &[&str]) {
+    for (n, text) in said.iter().enumerate() {
+        let at = f64::from(u32::try_from(n).unwrap()) * 3.0;
+        db.insert_segment(&NewSegment {
+            meeting_id: m.into(),
+            ts: "2026-12-01T09:40:00+01:00".into(),
+            t0: Some(at),
+            t1: Some(at + 2.5),
+            channel: "me".into(),
+            speaker: "Salle".into(),
+            text: (*text).into(),
+            private: false,
+            is_echo: false,
+        })
+        .unwrap();
+    }
+}
+
 /// Said after everything the test asks.
 fn say_since(db: &Db, m: &str, text: &str, private: bool, is_echo: bool) {
     db.insert_segment(&NewSegment {
@@ -412,6 +431,23 @@ fn what_goes_with_a_question_is_what_an_ai_may_read() {
 /// What the group calls the meeting and the project.
 fn names(db: &Db, meeting: &str, project: i64) -> (Option<String>, Option<String>) {
     db.sync_told_names(meeting, Some(project)).unwrap()
+}
+
+/// On one line, a whole hour in a room would be dated by its first word: « the last five minutes » would mean nothing, and
+/// every answer would come from the start.
+#[test]
+fn each_sentence_goes_with_its_own_time() {
+    let (_computer, phone, _) = linked();
+    phone.core.device_sync_sleep(LONG);
+    let db = &phone.core.inner.db;
+    let m = meeting(db, "Atelier Brindille", &[]);
+    say_in_a_row(db, &m, &["On commence.", "L'export d'abord.", "Thomas vérifie les droits."]);
+    let id = db.sync_ask(&m, QUESTION).unwrap().id;
+    let about = asked(db, "fr", &id).unwrap().unwrap().meeting;
+    assert_eq!(
+        about.transcript,
+        "[00:00] Salle : On commence.\n[00:03] Salle : L'export d'abord.\n[00:06] Salle : Thomas vérifie les droits."
+    );
 }
 
 /// The start is left out, and the computer hears that it is.

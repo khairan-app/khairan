@@ -4590,8 +4590,10 @@ and the folder of an online drive would keep the user waiting.
 - `meeting`: `{"uid"?, "project"?, "title", "started_at", "live", "at"?, "transcript", "cut", "notes", "report"}`, what
   the phone has of it **when the question leaves**. `uid` and `project`: their names in the group; a meeting has none
   before it is finished; `live`: it goes on; `at`: the second it was at when the user asked, when more was said since;
-  `transcript`, `notes`, `report`: what was said, the user's notes and the summary, as a prompt has them; `cut`: the
-  start of the transcript did not fit ([bounds](#questions-of-the-users-other-devices)).
+  `transcript`, `notes`, `report`: what was said, the user's notes and the summary, as a prompt has them, but for one
+  thing: each sentence is a line with its own time. In a room everyone has one name while the meeting goes on, and an hour
+  on one line could not say what its last five minutes were, nor where an answer comes from; `cut`: the start of the
+  transcript did not fit ([bounds](#questions-of-the-users-other-devices)).
 
 - **On the user's action only, and never about something confidential** (`Core::device_sync_ask`). Refused for a meeting
   that is confidential, by itself or by its project, for a text that is empty or too long, and when no linked computer

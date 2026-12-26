@@ -24,7 +24,7 @@ use crate::i18n_messages::localize;
 use crate::inbound::device_sync::questions as checked;
 use crate::jobs::emit_request;
 use crate::model::{Intent, Meeting, Request, Segment};
-use crate::prompts::{format_transcript, notes_lines, speaker_names};
+use crate::prompts::{format_sentences, notes_lines, speaker_names};
 use crate::report::extract_summary;
 use crate::text::{truncate, whole};
 use anyhow::{Result, anyhow};
@@ -336,7 +336,7 @@ fn about(db: &Db, lang: &str, m: &Meeting, at: &str) -> Result<About> {
         started_at: instant(&m.started_at).map(utc_rfc3339).unwrap_or_default(),
         live: m.status == "live",
         at: place(&said, at),
-        transcript: format_transcript(&said, &names),
+        transcript: format_sentences(&said, &names),
         cut: false,
         notes: notes_lines(&db.public_notes(&m.id, lang)?, Some(m)),
         report: db.public_report(&m.id)?.map(|r| r.markdown).unwrap_or_default(),
