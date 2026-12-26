@@ -114,6 +114,8 @@ const mobile: Record<string, string> = {
   'Ce qui reste ici': 'What stays here',
   'Vos notes, vos réunions et vos réglages sont dans ce téléphone. Il n’y a ni compte, ni serveur de Khairan, ni mesure d’audience.':
     'Your notes, your meetings and your settings are in this phone. There is no account, no Khairan server and no usage tracking.',
+  'Le son de vos réunions ne quitte jamais ce téléphone, qui en écrit lui-même le texte. Si vous enregistrez avec votre montre, il passe directement ici, puis s’efface de la montre.':
+    'The sound of your meetings never leaves this phone, which writes their text itself. If you record with your watch, it comes directly here, then is erased from the watch.',
   'L’agenda est lu par l’app pour afficher votre journée. Rien n’y est écrit.': 'The app reads the calendar to show your day. It writes nothing in it.',
   'Une note ou une réunion confidentielle ne quitte jamais ce téléphone, sauf si vous la partagez vous-même.':
     'A confidential note or meeting never leaves this phone, unless you share it yourself.',
@@ -174,6 +176,8 @@ const mobile: Record<string, string> = {
   'Enregistrez sur place': 'Record in the room',
   'Le texte est écrit par le téléphone.': 'The phone writes the text.',
   'Relier à un ordinateur': 'Link to a computer',
+  'Vos appareils auront les mêmes notes, projets et réunions terminées. Le son et ce qui est confidentiel ne partent jamais.':
+    'Your devices will have the same notes, projects and finished meetings. Sound and anything confidential never leave.',
   'Utiliser ce téléphone seul': 'Use this phone alone',
   'Gratuit, sans compte et sans serveur de Khairan.': 'Free, with no account and no Khairan server.',
   'Retour': 'Back',
@@ -307,6 +311,13 @@ const mobile: Record<string, string> = {
   'Ce que vous partagez ou copiez, vers l’app que vous choisissez.': 'What you share or copy, to the app you choose.',
   'Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.':
     'If you link a computer: your notes, your projects and your finished meetings. They go directly from one device to the other, over Wi-Fi or over Tailscale, encrypted. Neither anything confidential nor the sound leaves.',
+  'Si vous demandez un compte rendu : l’IA choisie sur l’ordinateur lit le texte de la réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.':
+    'If you ask for a summary: the AI chosen on the computer reads the text of the meeting and the notes you took in it. They are sent to the company behind that AI, unless it is a local one.',
+  'Ce qui est téléchargé': 'What is downloaded',
+  'Pour écrire le texte de vos réunions : un modèle et le fichier qui distingue les voix, depuis GitHub.':
+    'To write the text of your meetings: a model and the file that tells the voices apart, from GitHub.',
+  'Pour écrire le texte de vos réunions : le modèle de votre langue, fourni par Apple, et le fichier qui distingue les voix, depuis GitHub.':
+    'To write the text of your meetings: the model for your language, provided by Apple, and the file that tells the voices apart, from GitHub.',
   'Écrire une note…': 'Write a note…',
   // Recording a meeting.
   'Le texte arrive quelques secondes après la parole.': 'The text comes a few seconds after the words.',
@@ -443,6 +454,10 @@ const mobile: Record<string, string> = {
   'Rappel avant une réunion': 'Reminder before a meeting',
   'Quelques minutes avant, ici et à votre poignet': 'A few minutes before, here and on your wrist',
   'Générer dès que possible': 'Generate as soon as possible',
+  'Faire lire cette réunion par une IA ?': 'Let an AI read this meeting?',
+  'L’IA choisie sur « {name} » lira le texte de cette réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.':
+    'The AI chosen on “{name}” will read the text of this meeting and the notes you took in it. They are sent to the company behind that AI, unless it is a local one. The sound is never sent. Khairan asks you this only once.',
+  'Demander le compte rendu': 'Ask for the summary',
   'Compte rendu demandé': 'Summary requested',
   'La demande part vers « {name} ». Gardez Khairan ouvert un instant.': 'The request is going to “{name}”. Keep Khairan open for a moment.',
   '{name} est hors de portée. La demande partira dès qu’il revient, avec Khairan ouvert ici.': '{name} is out of reach. The request will leave as soon as it is back, with Khairan open here.',

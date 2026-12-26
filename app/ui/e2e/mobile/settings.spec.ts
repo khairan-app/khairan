@@ -70,3 +70,19 @@ test('a watch: what it shows and its microphone, as the user wants', async ({ pa
   await page.clock.runFor(5100);
   await expect(shown(page)).toContainText('Khairan n’y est pas installé');
 });
+
+for (const os of ['ios', 'android'] as const)
+  test(`« Confidentialité » says what stays, what leaves, for whom, and what is downloaded: ${os}`, async ({ page }) => {
+    await openPhone(page, { os });
+    await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+    await shown(page).getByRole('button', { name: /^Confidentialité/ }).tap();
+    for (const words of [
+      'Le son de vos réunions ne quitte jamais ce téléphone, qui en écrit lui-même le texte.',
+      'Si vous enregistrez avec votre montre, il passe directement ici, puis s’efface de la montre.',
+      'Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées.',
+      'Si vous demandez un compte rendu : l’IA choisie sur l’ordinateur lit le texte de la réunion et les notes que vous y avez prises.',
+      os === 'ios' ? 'le modèle de votre langue, fourni par Apple, et le fichier qui distingue les voix, depuis GitHub.' : 'un modèle et le fichier qui distingue les voix, depuis GitHub.',
+      'Rien de vos notes ni de vos réunions n’est envoyé pour ce téléchargement.',
+    ])
+      await expect(shown(page)).toContainText(words);
+  });

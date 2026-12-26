@@ -44,6 +44,8 @@ test('a phone used alone says so on its first day, and never again', async ({ pa
 test('a phone is linked by the code its camera reads, and the first exchange is followed to its end', async ({ page }) => {
   await openPhone(page, { first: true });
   await toLink(page);
+  // What goes and what never does, before any code is read.
+  await expect(shown(page).getByText('Vos appareils auront les mêmes notes, projets et réunions terminées. Le son et ce qui est confidentiel ne partent jamais.')).toBeInViewport({ ratio: 1 });
   // Any other code says so, and the camera goes on.
   await showCode(page, 'https://example.com');
   await expect(shown(page)).toContainText('Ce n’est pas un code de Khairan. Visez celui que l’ordinateur affiche.');

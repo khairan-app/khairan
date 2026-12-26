@@ -101,6 +101,7 @@
   <h2 class="st">{t('Ce qui reste ici')}</h2>
   <div class="cd text">
     <p>{t('Vos notes, vos réunions et vos réglages sont dans ce téléphone. Il n’y a ni compte, ni serveur de Khairan, ni mesure d’audience.')}</p>
+    <p>{t('Le son de vos réunions ne quitte jamais ce téléphone, qui en écrit lui-même le texte. Si vous enregistrez avec votre montre, il passe directement ici, puis s’efface de la montre.')}</p>
     <p>{t('L’agenda est lu par l’app pour afficher votre journée. Rien n’y est écrit.')}</p>
     <p>{t('Une note ou une réunion confidentielle ne quitte jamais ce téléphone, sauf si vous la partagez vous-même.')}</p>
   </div>
@@ -108,6 +109,11 @@
   <div class="cd text">
     <p>{t('Ce que vous partagez ou copiez, vers l’app que vous choisissez.')}</p>
     <p>{t('Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.')}</p>
+    <p>{t('Si vous demandez un compte rendu : l’IA choisie sur l’ordinateur lit le texte de la réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.')}</p>
+  </div>
+  <h2 class="st">{t('Ce qui est téléchargé')}</h2>
+  <div class="cd text">
+    <p>{isAndroid ? t('Pour écrire le texte de vos réunions : un modèle et le fichier qui distingue les voix, depuis GitHub.') : t('Pour écrire le texte de vos réunions : le modèle de votre langue, fourni par Apple, et le fichier qui distingue les voix, depuis GitHub.')} {t('Rien de vos notes ni de vos réunions n’est envoyé pour ce téléchargement.')}</p>
   </div>
 {:else if part === 'mic'}
   <h1 class="t1 inner">{t('Micro')}</h1>

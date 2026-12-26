@@ -227,6 +227,35 @@ test('the report of a meeting of the computer is asked for too, once a computer 
   await expect(shown(page)).toContainText('En bref');
 });
 
+test('before the first report, the user is told that an AI reads the meeting, and asked: only once', async ({ page }) => {
+  await openPhone(page, { sync: 'linked', asksForAi: true });
+  const meetings = ['Atelier Brindille', 'Atelier Potager'];
+  for (const title of meetings) await call(page, 'import_transcript', { path: '/tmp/atelier.vtt', title, startedAt: '2026-11-26T11:00:00+01:00' });
+  await tab(page, 'meetings').tap();
+  await shown(page).getByText('Atelier Brindille').tap();
+  const ask = () => shown(page).getByRole('button', { name: 'Générer dès que possible' });
+  const said = page.getByRole('dialog', { name: 'Faire lire cette réunion par une IA ?' });
+  // Left without an answer, nothing goes, and the question comes back.
+  for (const leave of ['Annuler', 'Escape']) {
+    await ask().tap();
+    await expect(said).toContainText('L’IA choisie sur « MacBook de Camille » lira le texte de cette réunion et les notes que vous y avez prises.');
+    await expect(said).toContainText('Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé.');
+    if (leave === 'Escape') await page.keyboard.press('Escape');
+    else await said.getByRole('button', { name: leave }).tap();
+    await expect(said).toHaveCount(0);
+    await expect(ask()).toBeFocused();
+  }
+  await expect(shown(page)).not.toContainText('Compte rendu demandé');
+  await ask().tap();
+  await said.getByRole('button', { name: 'Demander le compte rendu' }).tap();
+  await expect(shown(page)).toContainText('Compte rendu demandé');
+  await shown(page).getByRole('button', { name: 'Retour : Réunions' }).tap();
+  await shown(page).getByText('Atelier Potager').tap();
+  await ask().tap();
+  await expect(shown(page)).toContainText('Compte rendu demandé');
+  await expect(said).toHaveCount(0);
+});
+
 test('without a computer, a meeting without a report has nobody to ask', async ({ page }) => {
   await openPhone(page);
   await call(page, 'import_transcript', { path: '/tmp/atelier.vtt', title: 'Atelier Brindille', startedAt: '2026-11-26T11:00:00+01:00' });

@@ -42,7 +42,7 @@ export async function resize(page: Page, room: Room): Promise<void> {
   });
 }
 
-export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; room?: Room; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** Why Khairan cannot open, until `opens` is asked for and the page loaded again. */ closed?: string; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
+export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; room?: Room; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The user has not said yet that an AI may read a meeting. */ asksForAi?: boolean; /** Why Khairan cannot open, until `opens` is asked for and the page loaded again. */ closed?: string; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
 
 // The own font of Linux, so of CI, is a fifth wider than the ones of a phone: this one is as wide. `PHONE_FONT` gives another:
 // `Arial` shows on a Mac what CI sees, `Verdana` what a phone set to a wide font does.
@@ -64,6 +64,7 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   if (FONT)
     await page.addInitScript((font) => document.addEventListener('DOMContentLoaded', () => ['--font', '--font-display'].forEach((name) => document.documentElement.style.setProperty(name, font))), FONT);
   if (!o.first) await page.addInitScript(() => localStorage.setItem('khairan.phone.welcomed', '1'));
+  if (!o.asksForAi) await page.addInitScript(() => localStorage.setItem('khairan.phone.ai.agreed', '1'));
   if (o.closed)
     await page.addInitScript(([lang, why]) => {
       if (lang && lang !== 'auto') localStorage.setItem('steno.language', lang);
