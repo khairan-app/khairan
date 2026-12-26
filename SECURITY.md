@@ -450,9 +450,11 @@ or account either. What is said above holds there. Besides:
 
 - **Before a computer is linked**, its page says what the devices will share, and what never leaves: sound and anything
   confidential.
-- **No AI agent runs on the phone.** A summary is asked of a linked computer, whose own AI reads the text of the meeting and
-  the notes taken in it. Before the first one, the phone says so, and that they go to the company behind that AI unless it is
-  a local one: nothing is asked without your agreement.
+- **No AI agent runs on the phone.** A summary, or the answer to a question, is asked of a linked computer, whose own AI reads
+  the text of the meeting and the notes taken in it and, for a question, whatever else it may read there, such as your past
+  meetings. Before the first one, the phone says so, and that this goes to the company behind that AI unless it is a local one:
+  nothing is asked without your agreement. Neither the question nor its answer goes to your other devices, and the notification
+  that an answer has come says which question it is about, never the answer.
 - **The sound of a meeting never leaves the phone**, which writes the text itself: with the engine of iOS on an iPhone, with a
   model inside the app on Android. Recorded by your watch, it goes from the watch to the phone beside it, by no server, and
   is erased from the watch once the phone has it.

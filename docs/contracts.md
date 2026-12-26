@@ -4551,8 +4551,8 @@ meeting:
 - **On the user's action only**, one meeting at a time (`Core::device_sync_ask_report`: `ask_report` of the
   phone app, [§11](#11-phone-app); no computer asks another one). Refused for a meeting that is confidential, by itself or by
   its project, where nothing was said, or when no computer is linked. Nothing but the names above comes with it: no text an AI would read.
-  Before the first one, the phone says that the AI of that computer will read the text of the meeting and the notes taken in it, and
-  where they go, and asks (`summaryAsked.svelte.ts`, kept in the page's storage): closing the question asks for nothing.
+  Before the first summary, or the first [question](#questions-asked-of-a-computer), the phone says which AI will read what, and
+  where that goes, and asks once for all (`aiAgreement.ts`, kept in the page's storage): closing that asks for nothing.
 - **One computer writes it**: the one last in touch with the device that asks. When it says nothing of the ask and was not
   in touch since, and another computer was, the ask goes to that one. It also does when the computer is taken out of
   the group; with no other, it is forgotten.
@@ -4601,7 +4601,7 @@ and the folder of an online drive would keep the user waiting.
   answers questions ([between versions](#between-versions): the user reads which one to update). Nothing goes of an
   aside or an echo, nor that there was one, nor of a private line, nor what a line cites of something confidential. The
   lock is looked at in the transaction that gives the question to a computer, and so is whether a note was withdrawn
-  while the meeting was read.
+  while the meeting was read. The first one waits for the same agreement as a [summary](#summaries-asked-of-a-computer).
 - **On the phone it is a request of its meeting** (`requests`, `origin` `text`, `intent` `search`), of which no other
   device hears: `queued` until a computer has it, `running` while one does, then `done`, `refused`, `error` or
   `cancelled`. `requests.asked_of` names the computer that has it, until that one was told that the question is over. No
@@ -4968,7 +4968,8 @@ phone either: both Android apps exclude every domain, by its name, from the back
 
 `CoreOptions.device` is `DeviceKind::Phone`: no agent, no local model, no sidecar, no update, no folder of notes on
 disk, and no job but the end of the text of a meeting it recorded ([§2](#recorder-inside-the-phone-app-crateskhairan-audio-phone)). `agent_capabilities` answers `agent_features: false`, and `device_sync`
-announces the type `phone`.
+announces the type `phone`. What an AI writes there comes from a linked computer: a
+[summary](#summaries-asked-of-a-computer), or the answer to a [question](#questions-asked-of-a-computer).
 
 ### Commands
 
@@ -5019,6 +5020,7 @@ system for something:
 | `speech_fetch`, `speech_cancel` | none | nothing: the download, by the system, which goes on with the app closed and from where it was cut; each file is checked by its sum before it is used |
 | `speech_any_network` | `on: boolean` | nothing: not only over Wi-Fi |
 | `ask_report` | `meeting: string` | nothing: « Générer dès que possible »: a linked computer writes it with its own AI ([§10](#summaries-asked-of-a-computer)), which says what is refused |
+| `ask_question` | `meeting, question: string` (what the user typed, or a suggestion they touched) | [`Request`](#types-typescript): the AI of a linked computer is asked ([§10](#questions-asked-of-a-computer)), which says what is refused. `steno://request` follows it, `get_meeting` has it among the `requests` of its meeting, and `cancel_request` takes it back |
 | `text_languages` | none | `{ code, ready }[]`: the languages the user may choose for the text of one meeting, and whether the phone has each already. Empty: this phone offers no choice (Android, whose model finds the language by itself) |
 | `fetch_text_language` | `language: string` (on the user's tap only) | nothing, once the system has the language: it needs a connection. Refused where there is no choice |
 | `asked_reports` | none | `{ meeting_id, computer, state: "waiting" \| "writing" \| "failed" }[]`: the reports asked for from this phone that are not there yet, and the name of the computer each is asked of |
@@ -5026,8 +5028,8 @@ system for something:
 | `files_any_network` | `on: boolean` | `DeviceSyncStatus` (§5): whether images and files come by any network, or only by one that costs nothing |
 | `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification a few minutes before a meeting of the phone's calendar, or planned, that is not a call ([reminders](#reminders)); `false` when notifications are refused |
 | `take_opened` | none | `{ open, id } \| null`: the notification, the widget, the shortcut or the tile touched last, once; the event `phone://opened` says that there is one. `start`, which records, only comes from the user's watch: asked for by a touch, it opens the app and nothing more, since any app of an Android phone can send what a touch sends |
-| `watch` | none | `{ watch, meetings, actions, mic, ready, waiting, notes, full, recorded }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist, `ready` whether a report asked for is announced, on the phone and there; `recorded` is the meetings a watch recorded lately; `full` says that this phone had no room for a sound and has none yet; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
-| `set_watch` | `choice: { meetings, actions, mic, ready }` | nothing: the watch is told at once if it is beside the phone |
+| `watch` | none | `{ watch, meetings, actions, mic, ready, answers, waiting, notes, full, recorded }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist, `ready` whether a report asked for is announced, on the phone and there, and `answers` whether the answer to a question is; `recorded` is the meetings a watch recorded lately; `full` says that this phone had no room for a sound and has none yet; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
+| `set_watch` | `choice: { meetings, actions, mic, ready, answers }` | nothing: the watch is told at once if it is beside the phone |
 | `without_watch` | `meeting: string` | nothing: no longer waits for what is left on the watch; the text is written from what came |
 | `as_touched` | none | nothing: iPhone, the event `astouched` comes back to the page as if the user had touched it, for the keyboard and the camera |
 | `import_begin` | none | nothing: « Importer des notes » starts: what an import before had left is deleted |
@@ -5069,7 +5071,8 @@ one device to the other: there is no server of Khairan's, and no account.
   a `khairan://` link opened elsewhere does nothing. A code links the phone to the devices of the one that
   shows it, and leaves those it had.
 - **Asleep**: when the app leaves the screen, it says what was just written in the seconds the system gives,
-  then closes its connections and stops listening. Back on the screen it exchanges at once. A phone that
+  then closes its connections and stops listening, after a while when a question is not answered yet
+  ([below](#a-summary-or-an-answer-that-is-awaited)). Back on the screen it exchanges at once. A phone that
   sleeps is out of reach for the others, never an error. An app left while it opens, or that iOS starts off the
   screen for a watch, is asleep from the start.
 - **First exchange**: cut by a lock, another app or the network, it goes on from the last page received. The
@@ -5101,16 +5104,19 @@ one device to the other: there is no server of Khairan's, and no account.
 - A confidential meeting is « Réunion confidentielle » there, from the second it is made so.
 - Android: every notification that says something is private, with a public version for a locked screen where the user hides
   what is sensitive: `locked` in `Outside`, `Notice` and `Reminder`, chosen in Rust, which holds no name and no place
-  (« Enregistrement en cours » with its clock and its buttons, « Réunion dans 10 min », « Compte rendu prêt »). A notification
-  whose words hold no name says them there too.
+  (« Enregistrement en cours » with its clock and its buttons, « Réunion dans 10 min », « Compte rendu prêt »,
+  « Réponse prête »). A notification whose words hold no name says them there too.
 - Android: swiped out of the recent apps, the app goes on without a screen while it records or writes a text. A page the
   system ends alone ends nothing else: it is made again once the app is seen.
 - Android ends the app while it records (its memory, its battery, an update, the phone going off): « Enregistrement arrêté à
   10:42 » is told as soon as anything of Khairan runs again, seconds later as a rule. The words are kept beforehand
   (`Outside.ended`), and a touch opens the meeting, which offers to resume. The service only comes back to say it: it never
   opens the microphone.
-- Notifications: a recording paused or stopped by something else than the user, a report asked for from this phone, the
-  reminders. None shows what was said, nor an answer.
+- Notifications: a recording paused or stopped by something else than the user, a report asked for from this phone, the answer
+  to a question put from it, the reminders. None shows what was said, nor an answer.
+- « Réponse prête », or « Question restée sans réponse », says which question it was, and opens it. It makes no sound, since a
+  meeting may be recorded: on Android it has a channel of its own, « Réponses à vos questions », with one short vibration. It is
+  not told while Khairan is on the screen, which shows the answer, nor about a meeting that is confidential by then.
 - A call or another app takes the microphone: « Enregistrement en pause » is told without a sound. The end of a call is told once, with a
   sound: « L’appel est terminé », « Reprendre l’enregistrement ? ». Nothing resumes by itself. iOS promises neither to tell the app of that end
   nor to leave it running until then: what is shown during the pause stays true after it (« Un appel a pris le micro »), and a
@@ -5132,11 +5138,15 @@ one device to the other: there is no server of Khairan's, and no account.
   and 5 minutes before, with the minutes left. Battery saver and what some makers add may still hold it back, and « Forcer
   l’arrêt » removes it until the app is opened.
 
-### A summary that is awaited
+### A summary or an answer that is awaited
 
-- While a summary asked from this phone is neither there nor given up on, the system gives the app a moment off the screen: the
-  computer is looked at for 18 seconds at most, the notes and widgets are brought up to date with it, and « Compte rendu prêt »
-  is told. Nothing is looked at when none is awaited.
+- The answer to a question may be a moment away: the app left before it comes stays awake for it, 5 minutes at most while it
+  records, else 12 s on an iPhone and 90 s on Android, where a job (`CalendarJob`, expedited when the system has one to give)
+  keeps the app running. After that the computer goes on without the phone, and what follows brings the answer back.
+- While a summary or an answer asked for from this phone is neither there nor given up on, the system gives the app a moment off
+  the screen: the computer is looked at for 18 seconds at most (90 on Android while an answer is being written), the notes and
+  widgets are brought up to date with it, and « Compte rendu prêt » or « Réponse prête » is told. Nothing is looked at when
+  nothing is awaited.
 - iPhone: the background refresh of the calendar, asked for after 15 minutes instead of an hour. iOS decides when it really
   runs, if at all.
 - Android: a job every 15 minutes at most, only with a network; Android spaces it out for an app that is seldom opened. With the
