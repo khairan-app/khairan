@@ -214,6 +214,69 @@ test('the text is written without the file that tells the voices apart, and says
   await expect(sheet(page)).toContainText('Les voix n’ont pas pu être distinguées dans cette réunion');
 });
 
+test('what is said shows its last sentence, under the name of the meeting, until the user goes up in it', async ({ page }) => {
+  await openPhone(page);
+  await startsRecording(page);
+  await page.clock.runFor(120_000);
+  const open = page.locator(cover);
+  const live = open.locator('.live');
+  const last = live.locator('li').last();
+  const left = () => live.evaluate((e) => Math.round(e.scrollHeight - e.scrollTop - e.clientHeight));
+  const shows = async () => {
+    await expect(last).toBeInViewport({ ratio: 1 });
+    for (const what of [open.getByRole('heading', { level: 1 }), open.getByRole('timer'), open.getByRole('tab', { name: 'Notes' }), page.getByRole('button', { name: 'Arrêter' })]) await expect(what).toBeInViewport({ ratio: 1 });
+  };
+  await open.getByRole('tab', { name: 'En direct' }).tap();
+  await shows();
+  // It follows.
+  const said = (await last.textContent())!;
+  await page.clock.runFor(30_000);
+  await expect(last).not.toHaveText(said);
+  await shows();
+  // Nor does it lose the end once the oldest sentences go. Not while an earlier one is being read: that one stays in place.
+  await page.clock.runFor(300_000);
+  await expect.poll(left).toBeLessThan(2);
+  await live.evaluate((e) => new Promise((seen) => (e.addEventListener('scroll', seen, { once: true }), (e.scrollTop -= 700))));
+  const read = await live.evaluate((e) => {
+    const line = [...e.querySelectorAll('li')].find((x) => x.getBoundingClientRect().top > e.getBoundingClientRect().top)!;
+    line.id = 'read';
+    return line.getBoundingClientRect().top;
+  });
+  await page.clock.runFor(30_000);
+  expect(await left()).toBeGreaterThan(700);
+  expect(await page.locator('#read').evaluate((e) => e.getBoundingClientRect().top)).toBe(read);
+});
+
+test('« Terminé » with nothing typed puts the keyboard away: « Arrêter » is there again', async ({ page }) => {
+  await openPhone(page);
+  await startsRecording(page);
+  const field = page.locator(cover).getByRole('textbox');
+  await field.tap();
+  await field.fill('Relire le plan');
+  await field.press('Enter');
+  // One more may follow.
+  await expect(field).toHaveValue('');
+  await expect(field).toBeFocused();
+  await field.press('Enter');
+  await expect(field).not.toBeFocused();
+  await expect(page.locator(cover).locator('.mine .ln')).toHaveCount(1);
+});
+
+test('the bar that reduces the recording stays above a long list of notes', async ({ page }) => {
+  await openPhone(page);
+  await startsRecording(page);
+  const field = page.locator(cover).getByRole('textbox');
+  for (let i = 1; i <= 16; i++) {
+    await field.fill(`Point ${i}`);
+    await field.press('Enter');
+    await expect(field).toHaveValue('');
+  }
+  await expect(page.locator(cover).locator('.mine .ln')).toHaveCount(16);
+  await page.locator(cover).evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await expect(page.getByRole('button', { name: 'Réduire l’enregistrement' })).toBeInViewport({ ratio: 1 });
+  await expect(field).toBeInViewport({ ratio: 1 });
+});
+
 test('while the model is missing, the page of the recording says the text comes later', async ({ page }) => {
   await openPhone(page, { plays: { speech: 'missing' } });
   await startsRecording(page);

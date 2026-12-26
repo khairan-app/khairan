@@ -31,6 +31,8 @@
     { id: 'ask', name: t('Demander') },
   ]);
   let part = $state<Part>('notes');
+  /** What is said takes the page: the name and the time on one line, and the last sentence at the bottom. */
+  const reading = $derived(!split && part === 'text');
   let notes = $state.raw<Note[]>([]);
   const aside = $derived(!!rec.state?.aside);
   let typed = $state('');
@@ -93,7 +95,9 @@
   function key(e: KeyboardEvent) {
     if (e.key !== 'Enter' || e.isComposing) return;
     e.preventDefault();
-    void add();
+    // Nothing more to note: the keyboard goes, and what it hid is back.
+    if (typed.trim()) void add();
+    else (e.currentTarget as HTMLElement).blur();
   }
   async function stop() {
     // What is typed is part of the meeting.
@@ -117,7 +121,7 @@
   <button type="button" class="bt" class:big={split} class:lit={aside} aria-pressed={aside} onclick={() => void api.setAside(!aside).catch(toastError)}><Ico name="hand" size={18} stroke={1.8} />{t('Aparté')}</button>
 {/snippet}
 
-<div class="cover" class:split use:layer inert={under} transition:rise>
+<div class="cover" class:split class:reading use:layer inert={under} transition:rise>
   <div bind:this={page} class="page" role="dialog" aria-label={t('Enregistrement en cours')} tabindex="-1" data-scroll={split ? undefined : ''} data-recording>
     <div class="above">
       <div class="about">
@@ -133,7 +137,7 @@
         <h1 class="t1 inner">{meetingTitle(m)}</h1>
         {#if !screen.keyboard}
           <p class="clock" class:paused={rec.paused} role="timer" aria-label={t('Durée enregistrée')}>{second(rec.seconds)}</p>
-          <div class="wv"><Wave /></div>
+          {#if !reading}<div class="wv"><Wave /></div>{/if}
           {#if why}
             <div class="inf warn" role="alert"><Ico name={cut?.reason === 'call' ? 'phone' : 'warn'} size={19} stroke={1.7} /><p><b>{why}</b> {t('Ce qui précède est gardé. L’enregistrement ne reprend que si vous le demandez.')}</p></div>
           {:else if left != null}
@@ -148,9 +152,9 @@
           {/if}
         {/if}
       </div>
-      {#if split || part === 'text'}
+      {#if split || reading}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls) -->
-        <section class="live" aria-label={t('En direct')} tabindex={split ? 0 : undefined} data-scroll={split ? '' : undefined} onpointerdowncapture={() => (part = 'text')}>
+        <section class="live" aria-label={t('En direct')} tabindex="0" data-scroll onpointerdowncapture={() => (part = 'text')}>
           {#if split}<h2 class="st">{t('En direct')}</h2>{/if}
           <LiveText meeting={m.id} />
         </section>
@@ -211,14 +215,24 @@
   .none { padding-top: 14px; text-align: center; }
   .ends { display: grid; grid-template-columns: 1fr 1fr; gap: 11px; padding: 12px var(--side) calc(var(--safe-b) + 14px); border-top: 1px solid var(--line-strong); background: var(--bg); }
   :global(.xl) .ends { grid-template-columns: minmax(0, 1fr); }
+  /* The head stays above all the notes. */
+  .above, .cover:not(.split, .reading) .about { display: contents; }
+  :is(.split, .reading) .about { display: grid; grid-template-columns: minmax(0, 1fr) auto; flex: none; align-items: end; }
+  :is(.split, .reading) .about > * { grid-column: 1 / -1; }
+  :is(.split, .reading) .about > h1 { grid-column: 1; align-self: center; }
+  :is(.split, .reading) .about > .clock { grid-column: 2; padding: 0 var(--side); font-size: min(5.4rem, calc(var(--w) * 0.14)); }
+  .reading .page { display: flex; flex-direction: column; padding: 0; }
+  .reading .about > h1 { padding-right: 0; font-size: min(2.4rem, var(--one-word)); }
+  .reading .about > .clock { align-self: center; font-size: min(3.4rem, calc(var(--w) * 0.14)); }
+  :global(.xl) .reading .about > :is(h1, .clock) { grid-column: 1 / -1; padding-right: var(--side); }
+  /* A few lines at least, where the page itself has to scroll. */
+  .reading .live { flex: 1 0 11em; height: 0; border-top: 1px solid var(--line-strong); padding-top: 12px; }
   .split .page { display: grid; grid-template: auto minmax(0, 1fr) / 1.12fr 1fr; padding: 0; overflow: hidden; }
-  .split .above { display: contents; }
-  .split .about { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-column: 1 / -1; align-items: end; padding-bottom: 14px; border-bottom: 1px solid var(--line-strong); }
-  .split .about > * { grid-column: 1 / -1; }
-  .split .about > h1 { grid-column: 1; align-self: center; }
-  .split .about > .clock { grid-column: 2; padding: 0 var(--side); font-size: min(5.4rem, calc(var(--w) * 0.14)); }
+  .split .about { grid-column: 1 / -1; padding-bottom: 14px; border-bottom: 1px solid var(--line-strong); }
   .split .wv { --wave-h: 44px; margin-top: 8px; }
-  .split :is(.live, .mine) { overflow: hidden auto; overscroll-behavior: contain; padding-bottom: 20px; outline: none; }
+  .live, .split .mine { overflow: hidden auto; overscroll-behavior: contain; padding-bottom: 20px; outline: none; }
+  /* The browser would hold the line in sight when the oldest sentences go, and no longer be at the end (`LiveText`). */
+  .live { overflow-anchor: none; }
   .split .mine { border-left: 1px solid var(--line-strong); }
   .split .ends { grid-template-columns: repeat(4, minmax(0, 1fr)); padding-top: 11px; }
   :global(.xl) .split .ends { grid-template-columns: repeat(2, minmax(0, 1fr)); }

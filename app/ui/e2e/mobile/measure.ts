@@ -133,6 +133,10 @@ export async function paleText(page: Page): Promise<string[]> {
         // The same for a line of choices that slides sideways.
         const row = e.closest('.cps, .strip')?.getBoundingClientRect();
         if (row && (q.right > Math.min(innerWidth, row.right) + 1 || q.left < Math.max(0, row.left) - 1)) continue;
+        // Cut by the edge of the part that scrolls: the line that ends this part is not behind the text.
+        const part = e.closest('[data-scroll]');
+        const edge = part ? part.getBoundingClientRect().top + part.clientTop : -Infinity;
+        if (part && (q.y < edge - 1 || q.bottom > edge + part.clientHeight + 1)) continue;
         if (!e.closest('nav, section.on-air') && (covered(q.y + 1) || covered(q.bottom - 1) || document.elementFromPoint(q.x + q.width / 2, q.bottom + 14)?.closest('section.on-air') || document.elementFromPoint(q.x + q.width / 2, q.y - 14)?.closest('section.on-air'))) continue;
         items.push({ x: q.x, y: q.y, w: q.width, h: q.height, color: s.color, opacity, large, what: `« ${text || 'icon'} » ${e.parentElement?.className} > ${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''}` });
       }

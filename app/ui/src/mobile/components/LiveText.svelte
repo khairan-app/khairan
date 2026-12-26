@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The text as it is written, the last sentence at the bottom. It follows while its end is on screen.
-  import { onMount, tick, untrack } from 'svelte';
+  // The text as it is written, the last sentence at the bottom, in the part of the page that scrolls around it.
+  import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import type { Segment } from '../../lib/types';
@@ -15,52 +15,41 @@
   const SHOWN = 120;
   let said = $state.raw<Segment[]>([]);
   let loaded = $state(false);
-  let end: HTMLElement | undefined = $state();
-  /** In a part of its own, beside the notes: it stays at its end, whatever the screen becomes, until the user goes up in it. */
+  /** Not while the user reads an earlier sentence. */
   let atEnd = true;
-  const own = () => end?.closest<HTMLElement>('.live[data-scroll]') ?? null;
-  const toEnd = (part: HTMLElement) => part.scrollTo({ top: part.scrollHeight });
 
   const wanted = (s: Segment) => s.meeting_id === meeting && !s.is_echo;
-  async function add(s: Segment) {
+  function add(s: Segment) {
     if (!wanted(s)) return;
-    const part = own();
-    const page = end?.closest('[data-scroll]');
-    const follows = part ? atEnd : !page || page.scrollHeight - page.scrollTop - page.clientHeight < 60;
-    said = [...said.filter((x) => x.id !== s.id), s].slice(-SHOWN);
-    await tick();
-    if (!follows) return;
-    if (part) toEnd(part);
-    else end?.scrollIntoView({ block: 'end' });
+    const all = [...said.filter((x) => x.id !== s.id), s];
+    // Without its first sentences, what is being read would move.
+    said = atEnd ? all.slice(-SHOWN) : all;
   }
-  /** Its size changes with the phone, and with it where its end is: only what the user does in it counts. */
+  /** The part stays at its end, whatever comes and whatever the screen becomes, until the user goes up in it. */
   function follow(node: HTMLElement) {
+    const part = node.closest<HTMLElement>('[data-scroll]')!;
+    const sizes = () => `${part.clientWidth} ${part.clientHeight} ${part.scrollHeight}`;
     let size = '';
-    const sizes = () => {
-      const part = own();
-      return part ? `${part.clientWidth} ${part.clientHeight} ${part.scrollHeight}` : '';
-    };
     const seen = new ResizeObserver(() => {
       size = sizes();
-      const part = own();
-      if (part && atEnd) toEnd(part);
+      if (atEnd) part.scrollTo({ top: part.scrollHeight });
     });
-    const scrolled = (e: Event) => {
-      const part = own();
-      if (part && e.target === part && size === sizes() && part.scrollHeight - part.clientHeight > 60) atEnd = part.scrollHeight - part.scrollTop - part.clientHeight < 60;
+    // Another size moves it too: only what the user does in it counts.
+    const scrolled = () => {
+      if (size === sizes() && part.scrollHeight - part.clientHeight > 60) atEnd = part.scrollHeight - part.scrollTop - part.clientHeight < 60;
     };
-    document.addEventListener('scroll', scrolled, { capture: true, passive: true });
-    if (node.parentElement) seen.observe(node.parentElement);
+    part.addEventListener('scroll', scrolled, { passive: true });
+    seen.observe(part);
     seen.observe(node);
     return {
       destroy() {
         seen.disconnect();
-        document.removeEventListener('scroll', scrolled, { capture: true });
+        part.removeEventListener('scroll', scrolled);
       },
     };
   }
   onMount(() => {
-    const offs = [onEvent('steno://segment', (s) => void add(s))];
+    const offs = [onEvent('steno://segment', add)];
     void api.getTranscript(meeting, true).then((all) => {
       const read = all.filter(wanted);
       const later = said.filter((s) => !read.some((r) => r.id === s.id));
@@ -81,7 +70,6 @@
   {:else if loaded}
     <p class="pp none">{rec.state?.sidecar === 'running' && !speech.missing ? t('Le texte arrive quelques secondes après la parole.') : t('Le texte sera écrit dès que ce téléphone sera prêt. Le son, lui, est déjà gardé.')}</p>
   {/if}
-  <div bind:this={end}></div>
 </div>
 
 <style>

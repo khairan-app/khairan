@@ -84,6 +84,14 @@ export const SCREENS: Screen[] = [
     },
   },
   {
+    name: 'recording-text-later',
+    go: async (p) => {
+      await startsRecording(p);
+      await p.clock.runFor(120_000);
+      await part(p, 1);
+    },
+  },
+  {
     name: 'recording-ask',
     go: async (p) => {
       await startsRecording(p);
