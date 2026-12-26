@@ -10,7 +10,8 @@ type Follow = {
 };
 /** This near the end, the user is at it. */
 const NEAR = 60;
-const ABOVE = 12;
+/** Little enough for the child above to be out of sight. */
+const ABOVE = 8;
 
 /** The part of the page that scrolls around this node stays at its end, whatever comes and whatever the screen becomes, until the user
  * goes up in it. */

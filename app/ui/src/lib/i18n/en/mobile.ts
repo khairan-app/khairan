@@ -511,6 +511,7 @@ const mobile: Record<string, string> = {
   'Préparer une question…': 'Prepare a question…',
   'Poser une question sur cette réunion…': 'Ask a question about this meeting…',
   'Envoyer la question': 'Send the question',
+  'Questions proposées': 'Suggested questions',
   'Résumer les 5 dernières minutes': 'Sum up the last 5 minutes',
   'Résume les 5 dernières minutes.': 'Sum up the last 5 minutes.',
   'Ce qui reste à trancher': 'What is still to decide',

@@ -26,7 +26,7 @@
 </script>
 
 <form class="ask" onsubmit={(e) => { e.preventDefault(); void send(); }}>
-  <label><Ico name="ask" size={21} stroke={1.8} /><textarea bind:this={field} class="inp" rows="1" maxlength={LONGEST} bind:value={() => text, (now) => setDraft(meeting, now)} use:fit={text} {placeholder} aria-label={placeholder} enterkeyhint="send" onkeydown={key}></textarea></label>
+  <label><Ico name="ask" size={21} stroke={1.8} /><textarea bind:this={field} class="inp" rows="1" maxlength={LONGEST} bind:value={() => text, (now) => setDraft(meeting, now)} use:fit={text || placeholder} {placeholder} aria-label={placeholder} enterkeyhint="send" onkeydown={key}></textarea></label>
   <button type="submit" class="send tap" disabled={!text.trim()} aria-label={t('Envoyer la question')}><Ico name="up" size={20} stroke={2} /></button>
 </form>
 

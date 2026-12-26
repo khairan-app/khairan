@@ -4,6 +4,7 @@
   import { sentence } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
   import type { Request } from '../../lib/types';
+  import { unbreakable } from '../../lib/unbreakable';
   import { beginning, readAnswer, sourceWords } from '../answer';
   import { time } from '../numbers';
   import { ask, cancel, isOpen } from '../questions.svelte';
@@ -17,7 +18,7 @@
 </script>
 
 <article class="q" data-question={q.id} aria-busy={isOpen(q)}>
-  <h3>{q.query}</h3>
+  <h3>{unbreakable(q.query)}</h3>
   {#if isOpen(q)}
     <button type="button" class="x tap" aria-label={t('Annuler la question')} onclick={() => void cancel(q)}><Ico name="x" size={18} stroke={2} /></button>
     {#if !sync.answererAway}<p class="busy"><i></i><span>{t('Khairan cherche dans vos réunions…')}</span></p>
@@ -58,6 +59,6 @@
   .q > .on { justify-self: start; min-height: 30px; font-size: 1.5rem; font-weight: 500; color: var(--accent-text); }
   /* Under each other, a finger still has the whole of each. */
   .from { display: flex; flex-wrap: wrap; gap: calc(var(--touch) - 32px) 8px; margin-top: 11px !important; }
-  .from .cp { min-height: 32px; padding: 3px 12px; font-size: 1.4rem; }
+  .from .cp { min-height: 32px; padding: 3px 12px; border: 1px solid var(--line-strong); font-size: 1.4rem; color: var(--text-2); }
   .bt { justify-self: start; margin-top: 10px !important; }
 </style>

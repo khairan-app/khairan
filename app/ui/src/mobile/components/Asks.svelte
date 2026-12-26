@@ -17,7 +17,7 @@
   <div class="say"><i><Ico name={icon} size={27} stroke={1.6} /></i><b>{title}</b><p>{text}</p></div>
 {/snippet}
 
-<div class="asks" use:followEnd={{ whole: true, added: all.length }}>
+<div class="asks" aria-live="polite" use:followEnd={{ whole: true, added: all.length }}>
   {#if !sync.answerer}
     {#if sync.computer}{@render say('laptop', t('Mettez à jour Khairan sur « {name} »', { name: sync.computer.name }), t('Sa version ne répond pas encore aux questions posées d’un autre appareil.'))}{/if}
   {:else if waiting}
@@ -39,5 +39,10 @@
   .say { display: grid; justify-items: center; padding: 20px 26px 22px; text-align: center; overflow-wrap: anywhere; }
   .say i { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px; background: var(--accent-soft); color: var(--accent-text); }
   .say b { margin-top: 13px; font-size: 1.7rem; line-height: 1.35; font-weight: 600; }
+  @container (height < 42rem) {
+    .say { padding-block: 12px; }
+    .say i { display: none; }
+    .say b { margin-top: 0; }
+  }
   .say p { margin-top: 5px; font-size: 1.55rem; line-height: 1.45; color: var(--text-2); }
 </style>
