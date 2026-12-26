@@ -266,6 +266,13 @@ fn phone_and_computer() -> (Device, Device) {
     (phone, computer)
 }
 
+const Q0: &str = "00000000-0000-4000-8000-000000000000";
+const Q1: &str = "00000000-0000-4000-8000-000000000001";
+
+fn named(n: u32) -> String {
+    format!("00000000-0000-4000-8000-{n:012}")
+}
+
 fn question(id: &str) -> Question {
     Question { id: id.into(), text: "Qui vérifie ?".into(), lang: "fr".into(), meeting: About::default(), before: Vec::new() }
 }
@@ -356,8 +363,8 @@ fn a_device_that_is_not_in_the_group_gets_nothing() {
         Message::Values { wants: Vec::new() },
         Message::File { sha256: content },
         Message::Turn,
-        Message::Question(Box::new(question("q1"))),
-        Message::Wait { id: "q1".into() },
+        Message::Question(Box::new(question(Q1))),
+        Message::Wait { id: Q1.into() },
     ] {
         let mut link = stranger.call(&to);
         frame::send(&mut link, &said).unwrap();
@@ -547,13 +554,13 @@ fn a_question_is_put_and_its_answer_waited_for() {
     let to = computer.at(open.port());
     phone.notes(0, 3);
     let mut other = phone.asks(&to, &Arc::default()).unwrap().unwrap();
-    assert_eq!(other.put(question("q1")).unwrap().state, State::Running);
-    computer.played().give("q1", "Thomas");
-    let answer = other.wait("q1").unwrap();
-    assert_eq!((answer.id.as_str(), answer.state, answer.text.as_str()), ("q1", State::Done, "Thomas"));
+    assert_eq!(other.put(question(Q1)).unwrap().state, State::Running);
+    computer.played().give(Q1, "Thomas");
+    let answer = other.wait(Q1).unwrap();
+    assert_eq!((answer.id.as_str(), answer.state, answer.text.as_str()), (Q1, State::Done, "Thomas"));
     // Put again, it is the same one.
-    assert_eq!(other.put(question("q1")).unwrap().state, State::Done);
-    other.over("q1").unwrap();
+    assert_eq!(other.put(question(Q1)).unwrap().state, State::Done);
+    other.over(Q1).unwrap();
     // Neither read the other, which hears of no visit: the first is the one of the exchange that follows.
     assert_eq!((phone.memory.asked(), computer.memory.asked(), computer.memory.count()), (0, 0, 0));
     assert_eq!(*computer.known.visits.lock().unwrap(), []);
@@ -561,7 +568,8 @@ fn a_question_is_put_and_its_answer_waited_for() {
     assert!(matches!(open.event(), DirectEvent::Exchanged { peer, .. } if peer == phone.id()));
     assert_eq!((computer.memory.count(), &computer.known.visits.lock().unwrap()[..]), (3, &[phone.id()][..]));
     let from = phone.id();
-    let heard = [format!("{from} puts q1: Qui vérifie ?"), format!("{from} puts q1: Qui vérifie ?"), format!("{from} is done with q1")];
+    let heard =
+        [format!("{from} puts {Q1}: Qui vérifie ?"), format!("{from} puts {Q1}: Qui vérifie ?"), format!("{from} is done with {Q1}")];
     assert_eq!(*computer.played().heard.lock().unwrap(), heard);
     assert!(open.events.try_recv().is_err());
 }
@@ -574,8 +582,8 @@ fn questions_are_waited_for_side_by_side() {
     let mut others: Vec<(Asking, String)> = (0..3)
         .map(|n| {
             let mut other = phone.asks(&to, &Arc::default()).unwrap().unwrap();
-            other.put(question(&format!("q{n}"))).unwrap();
-            (other, format!("q{n}"))
+            other.put(question(&named(n))).unwrap();
+            (other, named(n))
         })
         .collect();
     let (mut last, id) = others.pop().unwrap();
@@ -586,8 +594,8 @@ fn questions_are_waited_for_side_by_side() {
         assert!(waiting.iter().all(|w| !w.is_finished()));
         // And an exchange goes on meanwhile.
         phone.exchange(&to, &mut |_| {}).unwrap();
-        computer.played().give("q0", "Karim");
-        computer.played().give("q1", "Sophie");
+        computer.played().give(Q0, "Karim");
+        computer.played().give(Q1, "Sophie");
         assert_eq!(waiting.into_iter().map(|w| w.join().unwrap()).collect::<Vec<_>>(), ["Karim", "Sophie"]);
     });
 }
@@ -598,10 +606,10 @@ fn a_question_waited_for_is_cut_at_once_and_taken_up_again() {
     let open = computer.listen(LIMITS);
     let (to, cut) = (computer.at(open.port()), Arc::new(AtomicBool::new(false)));
     let mut other = phone.asks(&to, &cut).unwrap().unwrap();
-    other.put(question("q1")).unwrap();
+    other.put(question(Q1)).unwrap();
     let started = Instant::now();
     thread::scope(|s| {
-        let waiting = s.spawn(move || other.wait("q1").map(drop).unwrap_err());
+        let waiting = s.spawn(move || other.wait(Q1).map(drop).unwrap_err());
         thread::sleep(Duration::from_millis(20));
         assert!(!waiting.is_finished());
         cut.store(true, Ordering::SeqCst);
@@ -610,9 +618,9 @@ fn a_question_waited_for_is_cut_at_once_and_taken_up_again() {
     assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     // Nobody asks anything more under the same flag.
     assert!(phone.asks(&to, &cut).is_err());
-    computer.played().give("q1", "Thomas");
+    computer.played().give(Q1, "Thomas");
     let mut other = phone.asks(&to, &Arc::default()).unwrap().unwrap();
-    assert_eq!(other.wait("q1").unwrap().text, "Thomas");
+    assert_eq!(other.wait(Q1).unwrap().text, "Thomas");
     drop(other);
     // That it left in the middle is no failure.
     phone.exchange(&to, &mut |_| {}).unwrap();

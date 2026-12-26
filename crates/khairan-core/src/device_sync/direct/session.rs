@@ -8,6 +8,7 @@ use crate::device_sync::questions::{Answers, KNOWN};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Object, Page, Place, Want};
+use crate::inbound::device_sync::questions as checked;
 use anyhow::{Context, Error, Result, anyhow, bail};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
@@ -190,7 +191,9 @@ impl<L: Read + Write> Session<'_, L> {
         let mut said = Frame::Message(first);
         loop {
             let answer = match said {
-                Frame::Message(Message::Question(question)) => Some(answers.asked(self.peer, *question)),
+                Frame::Message(Message::Question(question)) => {
+                    Some(answers.asked(self.peer, checked::question(*question).context("une question n'a pas de nom valide")?))
+                }
                 Frame::Message(Message::Wait { id }) => Some(answers.wait(self.peer, &id)),
                 Frame::Message(Message::Over { id }) => {
                     answers.over(self.peer, &id);
