@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { call, openPhone, recorder, setSync, setWaiting, setWatch, sheet, shown, startsRecording, tab } from './phone';
+import { expect, test, type Locator } from '@playwright/test';
+import { call, openPhone, recorder, ROOMS, setSync, setWaiting, setWatch, sheet, shown, startsRecording, tab } from './phone';
 
 const cover = '[data-recording]';
 type Live = { state: string; meeting: { id: string } | null };
@@ -354,6 +354,24 @@ test('what is said shows its last sentence, under the name of the meeting, until
   expect(await left()).toBeGreaterThan(700);
   expect(await page.locator('#read').evaluate((e) => e.getBoundingClientRect().top)).toBe(read);
 });
+
+for (const scale of [1, 1.29, 2])
+  test(`in the lowest window, text at ${scale * 100} %, the page goes down to what is said, under its two tabs`, async ({ page }) => {
+    await openPhone(page, { os: 'android', room: ROOMS.window, scale });
+    await startsRecording(page);
+    await page.clock.runFor(9000);
+    await page.getByRole('tab', { name: 'En direct' }).tap();
+    const edges = async (l: Locator) => {
+      const b = (await l.boundingBox())!;
+      return { top: b.y, bottom: b.y + b.height };
+    };
+    await expect(async () => {
+      const head = await edges(page.locator('.cover .head'));
+      for (const one of await page.locator('.cover').getByRole('tab').all()) expect((await edges(one)).top).toBeGreaterThanOrEqual(head.bottom);
+      const buttons = await edges(page.locator('.ends'));
+      expect(Math.abs((await edges(page.locator('.cover .live'))).bottom - buttons.top)).toBeLessThan(1);
+    }).toPass({ timeout: 3000 });
+  });
 
 test('« Terminé » with nothing typed puts the keyboard away: « Arrêter » is there again', async ({ page }) => {
   await openPhone(page);
