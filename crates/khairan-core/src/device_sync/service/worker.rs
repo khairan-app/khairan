@@ -111,6 +111,7 @@ impl Service {
     /// Khairan quits.
     pub(super) fn stop(&self, inner: &Arc<Inner>) {
         let _acting = self.act();
+        self.rest(true);
         if inner.owns_heartbeat.load(Ordering::SeqCst) && self.is_open() {
             self.farewell(inner, self.rhythm.last_word, Pass::LastWord);
         }
@@ -138,7 +139,7 @@ mod tests {
 
     #[test]
     fn something_written_is_told_once_the_user_stops_or_after_a_while() {
-        let service = Service::new(std::env::temp_dir(), DeviceKind::Computer);
+        let service = Service::new(std::env::temp_dir(), DeviceKind::Computer, None);
         let (settled, at_most) = (service.rhythm.settled, service.rhythm.at_most);
         let start = Instant::now();
         let mut written = Written::default();

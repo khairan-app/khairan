@@ -66,6 +66,8 @@ pub(super) struct Session<'a, L> {
     pub me: DeviceId,
     pub peer: DeviceId,
     pub engine: &'a dyn Engine,
+    /// Whether the connection stays on a local network.
+    pub is_near: bool,
     /// How long a reading of the other device under way on another connection is waited for.
     pub patience: Duration,
 }
@@ -140,7 +142,7 @@ impl<L: Read + Write> Session<'_, L> {
     /// here, is inside: it does not keep the other device from reading this one.
     fn read(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<Result<()>> {
         let Some(_reading) = Reading::start(self.me, self.peer, self.patience) else { return Ok(Err(DirectError::Busy.into())) };
-        let mut other = Asking { link: self.link, lost: false };
+        let mut other = Asking { link: self.link, is_near: self.is_near, lost: false };
         let reading = pull(self.engine, Source::Direct(self.peer), &mut other, progress);
         if other.lost { reading.map(Ok) } else { Ok(reading) }
     }
@@ -193,6 +195,7 @@ fn pack_page(engine: &dyn Engine, peer: DeviceId, since: Option<&Place>, max: us
 /// The other device, asked over a connection.
 struct Asking<'a, L> {
     link: &'a mut L,
+    is_near: bool,
     /// A question got no answer, or something that does not answer it: nothing more can be said.
     lost: bool,
 }
@@ -218,6 +221,10 @@ impl<L: Read + Write> Remote for Asking<'_, L> {
             Frame::Message(Message::Objects(objects)) => Ok(objects),
             other => Err(no_answer("values", &other)),
         })
+    }
+
+    fn is_near(&self) -> bool {
+        self.is_near
     }
 
     fn file(&mut self, sha256: &str) -> Result<Option<Vec<u8>>> {
@@ -281,7 +288,7 @@ mod tests {
     use std::net::TcpStream;
 
     fn session<'a>(link: &'a mut TcpStream, engine: &'a Memory, peer: &Memory) -> Session<'a, TcpStream> {
-        Session { link, me: engine.id(), peer: peer.id(), engine, patience: LONG }
+        Session { link, me: engine.id(), peer: peer.id(), engine, is_near: true, patience: LONG }
     }
 
     /// One exchange between `a`, which opened the connection, and `b`.

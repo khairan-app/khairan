@@ -12,6 +12,8 @@ pub mod commands;
 mod demo;
 pub mod files;
 #[cfg(any(mobile, test))]
+mod ground;
+#[cfg(any(mobile, test))]
 mod intake;
 #[cfg(any(mobile, test))]
 mod life;

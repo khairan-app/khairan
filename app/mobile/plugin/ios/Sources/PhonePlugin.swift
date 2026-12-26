@@ -395,11 +395,17 @@ class PhonePlugin: Plugin {
     microphone.close { invoke.resolve() }
   }
 
-  /// What the app may still write, what iOS can throw away for it included, and the memory of the phone.
-  @objc public func room(_ invoke: Invoke) throws {
+  /// What the app may still write, what iOS can throw away for it included, when it says; and the memory of the phone.
+  @objc public func room(_ invoke: Invoke) {
     let home = URL(fileURLWithPath: NSHomeDirectory())
-    let free = try home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage ?? 0
-    invoke.resolve(["free": max(0, free), "memory": Int64(ProcessInfo.processInfo.physicalMemory)])
+    let free = try? home.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage
+    var answer: JsonObject = ["memory": Int64(ProcessInfo.processInfo.physicalMemory)]
+    if let free { answer["free"] = max(0, free) }
+    invoke.resolve(answer)
+  }
+
+  @objc public func network(_ invoke: Invoke) {
+    Task { invoke.resolve(["costs": await NetworkCost.isCounted()]) }
   }
 
   @objc public func fetchFile(_ invoke: Invoke) throws {

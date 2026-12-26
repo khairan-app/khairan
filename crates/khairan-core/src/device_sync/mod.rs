@@ -10,7 +10,7 @@
 //! - [`stamp`], [`value`], [`state`]: what a device knows of each object, and how what two devices know
 //!   is merged; [`transcript`]: how the sentences of a meeting are. No database, no network.
 //! - [`wire`]: what they send each other.
-//! - [`exchange`]: how one reads the other, whatever links them.
+//! - [`exchange`]: how one reads the other, whatever links them; [`later`]: when the contents of attachments come to a phone.
 //! - [`engine`]: what this device's own database answers to it (`db::device_sync`).
 //! - [`identity`]: the key that names this device, and the group it is in.
 //! - [`direct`]: the direct way, over a connection between two devices.
@@ -23,6 +23,7 @@ pub(crate) mod engine;
 pub(crate) mod exchange;
 pub(crate) mod host;
 pub(crate) mod identity;
+pub(crate) mod later;
 #[cfg(test)]
 pub(crate) mod memory;
 pub(crate) mod service;

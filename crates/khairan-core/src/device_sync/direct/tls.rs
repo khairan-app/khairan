@@ -3,6 +3,7 @@
 //!
 //! Whoever connects accepts one key only. The listener lets any key in, and says what it may do.
 
+use super::addresses;
 use super::code::{HASH_BYTES, hash_of};
 use crate::device_sync::identity::Identity;
 use anyhow::{Context, Result, anyhow, bail};
@@ -271,6 +272,12 @@ impl Socket {
     /// Moves the end: to `until`, or none but [`Socket::idle`].
     pub(super) fn end_at(&mut self, until: Option<Instant>) {
         self.until = until;
+    }
+
+    /// Whether what goes on it stays on a local network.
+    pub(super) fn is_near(&self) -> bool {
+        let ends = self.stream.local_addr().and_then(|here| Ok((here, self.stream.peer_addr()?)));
+        ends.is_ok_and(|(here, there)| addresses::is_near(here.ip(), there.ip()))
     }
 
     #[cfg(test)]

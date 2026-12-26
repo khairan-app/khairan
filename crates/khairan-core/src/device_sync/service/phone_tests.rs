@@ -114,7 +114,7 @@ fn a_look_of_a_closed_app_exchanges_and_leaves_nothing_behind() {
     let (computer, phone) = linked();
     let dir = phone.quits();
     computer.writes("Cygne");
-    let core = Computer::core_of(&dir, RHYTHM, HERE, DeviceKind::Phone);
+    let core = Computer::core_of(&dir, RHYTHM, HERE, DeviceKind::Phone, None);
     // As a core that just opened: the harness gives it the heartbeat, which the look has to take.
     core.inner.owns_heartbeat.store(false, std::sync::atomic::Ordering::SeqCst);
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();

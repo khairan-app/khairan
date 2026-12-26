@@ -1,12 +1,19 @@
 // Numbers and hours as the phone writes them: the thousands apart, and « 3:15 PM » where the day is cut in two.
 import { duration as sharedDuration, shortDuration, time as sharedTime } from '../lib/format';
-import { locale, tn as sharedTn } from '../lib/i18n.svelte';
+import { locale, t, tn as sharedTn } from '../lib/i18n.svelte';
 
 /** « 1 300 », « 1,300 ». */
 export const count = (n: number): string => n.toLocaleString(locale());
 
 /** The computer's `tn`, whose `{n}` has its thousands apart. */
 export const tn = (n: number, one: string, many: string, vars?: Record<string, string | number>): string => sharedTn(n, one, many, { n: count(n), ...vars });
+
+/** « 340 Ko », « 34 Mo », « 2,4 Go »: in thousands, as a phone counts its own room. */
+export function weight(bytes: number): string {
+  if (bytes < 1e6) return t('{n} Ko', { n: count(Math.ceil(bytes / 1e3)) });
+  if (bytes < 1e9) return t('{n} Mo', { n: count(Math.round(bytes / 1e6)) });
+  return t('{n} Go', { n: (bytes / 1e9).toLocaleString(locale(), { maximumFractionDigits: 1 }) });
+}
 
 const clocks = new Map<string, Intl.DateTimeFormat | null>();
 /** The clock of the places that count to twelve, without a zero before the hour; `null` elsewhere. */

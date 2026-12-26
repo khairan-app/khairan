@@ -314,6 +314,12 @@ export type DeviceSyncStatus = {
   code: DeviceSyncCodeState | null;
   /** Stopped until this computer is linked again: its data was `copied` from another one, or another device `removed` it. */
   paused: 'copied' | 'removed' | null;
+  /**
+   * On a phone: the images and files of its notes that are still on another device. `left`: how many, of `bytes` in all.
+   * `waits`: what keeps them from coming by themselves, a `network` that costs nothing or `room` on the phone.
+   * `any_network`: the user lets them come by any (`files_any_network`, `src/mobile/native.ts`). `null` on a computer.
+   */
+  files: { left: number; bytes: number; waits: 'network' | 'room' | null; any_network: boolean } | null;
 };
 
 /** One of the things `held` counts. `title`: empty for a note without a word, or a confidential one without a title; `at`: when a note was last written or a meeting started. */
