@@ -20,10 +20,11 @@
   import PlanLine from '../components/PlanLine.svelte';
   import { line } from '../gestures';
   import { meetingTitle } from '../meetingActions';
-  import { nav, push, switchTab } from '../nav.svelte';
+  import { isBeside, nav, push, restart, switchTab } from '../nav.svelte';
   import { openNotePage, writeNote } from '../noteActions';
   import { duration, time, tn } from '../numbers';
   import { calendarRead } from '../phoneCalendar.svelte';
+  import { layout } from '../room.svelte';
   import { sheets } from '../sheets.svelte';
   import { sync } from '../sync.svelte';
   import { syncLine, waitingWords } from '../syncWords';
@@ -135,7 +136,7 @@
   });
 
   async function allActions() {
-    nav.piles.actions = [];
+    if (!nav.two) restart('actions');
     await switchTab('actions');
   }
 </script>
@@ -144,7 +145,7 @@
   <span class="date">{date}</span>
   <div class="rbs">
     <button type="button" class="rb tap" aria-label={t('Rechercher')} onclick={() => push({ kind: 'search' })}><Ico name="search" size={21} stroke={1.8} /></button>
-    <button type="button" class="rb tap" aria-label={t('Réglages')} onclick={() => push({ kind: 'settings' })}><Ico name="settings" size={21} stroke={1.8} /></button>
+    {#if !layout.settings}<button type="button" class="rb tap" data-go="settings" aria-label={t('Réglages')} onclick={() => push({ kind: 'settings' })}><Ico name="settings" size={21} stroke={1.8} /></button>{/if}
   </div>
 </div>
 <h1 class="t1">{t('Aujourd’hui')}</h1>
@@ -160,7 +161,9 @@
   {#if anything === false}
     <FirstSteps day={day.items.length > 0 || day.allDay.length > 0} />
   {/if}
+  <div class="parts">
   {#if day.items.length || day.allDay.length || anything !== false}
+    <section>
     <h2 class="st">{t('La journée')}</h2>
     <div class="day">
       {#each day.allDay as e (e.id)}
@@ -172,7 +175,7 @@
           {@const m = item.meeting}
           {@const waits = watch.waits(m.id)}
           <div class="ev">
-            <button type="button" class="main" use:line={{ onHold: () => (sheets.meeting = m) }} onclick={() => push({ kind: 'meeting', id: m.id })}>
+            <button type="button" class="main" use:line={{ onHold: () => (sheets.meeting = m) }} aria-current={isBeside('meeting', m.id)} onclick={() => push({ kind: 'meeting', id: m.id })}>
               <time datetime={item.at}>{time(item.at)}</time>
               <span>
                 <b>{meetingTitle(m)}</b>
@@ -189,7 +192,7 @@
           {@const n = item.memo}
           {@const excerpt = memoExcerpt(n)}
           <div class="ev mine">
-            <button type="button" class="main" use:line={{ onHold: () => (sheets.note = n) }} onclick={() => openNotePage(n.id)}>
+            <button type="button" class="main" use:line={{ onHold: () => (sheets.note = n) }} aria-current={isBeside('note', n.id)} onclick={() => openNotePage(n.id)}>
               <time datetime={item.at}>{time(item.at)}</time>
               <span><b>{memoListLabel(n, i18n.lang)}</b>{#if n.confidential}<small><Ico name="lock" size={15} />{t('Confidentielle')}</small>{:else if excerpt}<small><span>{excerpt}</span></small>{/if}</span>
             </button>
@@ -203,11 +206,15 @@
       {/each}
       {#if day.nowIndex === day.items.length}{@render nowLine()}{/if}
     </div>
+    </section>
   {/if}
   {#if actions.length}
+    <section class="open">
     <h2 class="st">{t('Actions ouvertes')}<button type="button" class="tap" onclick={() => void allActions()}>{t('Tout voir')}</button></h2>
     <div class="cd">{#each actions as a (a.id)}<ActionLine action={a} />{/each}</div>
+    </section>
   {/if}
+  </div>
 {/if}
 
 {#snippet nowLine()}
@@ -219,6 +226,13 @@
 {/snippet}
 
 <style>
+  /* With room for two pages: the day, and next to it what is left to do, both seen at once. */
+  :global(.two:not(.table) [data-place='alone']) > .parts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
+  /* On a table: the day above the fold; the note to write and the actions below. */
+  :global(.table [data-place='alone']) > .srch.big, :global(.table [data-place='alone']) .open { position: fixed; left: var(--rail-l); right: var(--rail-r); }
+  :global(.table [data-place='alone']) > .srch.big { top: var(--fold-bottom); width: auto; margin-right: var(--side); }
+  :global(.table [data-place='alone']) .open { top: calc(var(--fold-bottom) + max(54px, 3.4rem) + 18px); bottom: 0; overflow: hidden auto; padding-bottom: calc(var(--safe-b) + var(--above-tabs) + 16px); }
+  :global(.table [data-place='alone']) .open > .st { margin-top: 13px !important; }
   .inf b { font-weight: 600; }
   .unsent { padding-right: 15px; color: var(--text-3); }
 </style>

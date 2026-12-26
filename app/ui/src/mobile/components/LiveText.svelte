@@ -1,11 +1,12 @@
 <script lang="ts">
-  // The text as it is written, the last sentence at the bottom. It follows while its end is on screen.
-  import { onMount, tick, untrack } from 'svelte';
+  // The text as it is written, the last sentence at the bottom, in the part of the page that scrolls around it.
+  import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import type { Segment } from '../../lib/types';
   import { second } from '../numbers';
   import { rec } from '../recording.svelte';
+  import { speech } from '../speech.svelte';
 
   let { meeting: of }: { meeting: string } = $props();
   // Of one meeting: a sentence may still come while the page closes, when there is no meeting any more.
@@ -14,19 +15,41 @@
   const SHOWN = 120;
   let said = $state.raw<Segment[]>([]);
   let loaded = $state(false);
-  let end: HTMLElement | undefined = $state();
+  /** Not while the user reads an earlier sentence. */
+  let atEnd = true;
 
   const wanted = (s: Segment) => s.meeting_id === meeting && !s.is_echo;
-  async function add(s: Segment) {
+  function add(s: Segment) {
     if (!wanted(s)) return;
-    const page = end?.closest('[data-scroll]');
-    const follows = !page || page.scrollHeight - page.scrollTop - page.clientHeight < 60;
-    said = [...said.filter((x) => x.id !== s.id), s].slice(-SHOWN);
-    await tick();
-    if (follows) end?.scrollIntoView({ block: 'end' });
+    const all = [...said.filter((x) => x.id !== s.id), s];
+    // Without its first sentences, what is being read would move.
+    said = atEnd ? all.slice(-SHOWN) : all;
+  }
+  /** The part stays at its end, whatever comes and whatever the screen becomes, until the user goes up in it. */
+  function follow(node: HTMLElement) {
+    const part = node.closest<HTMLElement>('[data-scroll]')!;
+    const sizes = () => `${part.clientWidth} ${part.clientHeight} ${part.scrollHeight}`;
+    let size = '';
+    const seen = new ResizeObserver(() => {
+      size = sizes();
+      if (atEnd) part.scrollTo({ top: part.scrollHeight });
+    });
+    // Another size moves it too: only what the user does in it counts.
+    const scrolled = () => {
+      if (size === sizes() && part.scrollHeight - part.clientHeight > 60) atEnd = part.scrollHeight - part.scrollTop - part.clientHeight < 60;
+    };
+    part.addEventListener('scroll', scrolled, { passive: true });
+    seen.observe(part);
+    seen.observe(node);
+    return {
+      destroy() {
+        seen.disconnect();
+        part.removeEventListener('scroll', scrolled);
+      },
+    };
   }
   onMount(() => {
-    const offs = [onEvent('steno://segment', (s) => void add(s))];
+    const offs = [onEvent('steno://segment', add)];
     void api.getTranscript(meeting, true).then((all) => {
       const read = all.filter(wanted);
       const later = said.filter((s) => !read.some((r) => r.id === s.id));
@@ -37,16 +60,17 @@
   });
 </script>
 
-{#if said.length}
-  <ol class="plain said" aria-live="off">
-    {#each said as s (s.id)}
-      <li class:aside={s.private}><time>{second(s.t0 ?? 0)}</time><p>{s.text}{#if s.private}<em>{t('Aparté')}</em>{/if}</p></li>
-    {/each}
-  </ol>
-{:else if loaded}
-  <p class="pp none">{rec.state?.sidecar === 'running' ? t('Le texte arrive quelques secondes après la parole.') : t('Le texte sera écrit dès que ce téléphone sera prêt. Le son, lui, est déjà gardé.')}</p>
-{/if}
-<div bind:this={end}></div>
+<div class="text" use:follow>
+  {#if said.length}
+    <ol class="plain said" aria-live="off">
+      {#each said as s (s.id)}
+        <li class:aside={s.private}><time>{second(s.t0 ?? 0)}</time><p>{s.text}{#if s.private}<em>{t('Aparté')}</em>{/if}</p></li>
+      {/each}
+    </ol>
+  {:else if loaded}
+    <p class="pp none">{rec.state?.sidecar === 'running' && !speech.missing ? t('Le texte arrive quelques secondes après la parole.') : t('Le texte sera écrit dès que ce téléphone sera prêt. Le son, lui, est déjà gardé.')}</p>
+  {/if}
+</div>
 
 <style>
   .said { display: grid; gap: 11px; padding: 2px var(--side) 0; }

@@ -2,7 +2,7 @@
 // nothing of it (`hideInSwitcher`).
 import { memoFolders, notesPlace } from '../lib/memoFolders.svelte';
 import { projects } from '../lib/projects.svelte';
-import { nav, topEntry } from './nav.svelte';
+import { nav, ROOT, viewOf } from './nav.svelte';
 
 const pages = $state<Record<number, boolean>>({});
 
@@ -18,10 +18,11 @@ export function secretPage(key: number, is: () => boolean): void {
 
 export const isSecretProject = (id: number | null | undefined): boolean => id != null && !!projects.list.find((p) => p.id === id)?.confidential;
 
-/** The page on top, or the list of a tab when it shows one confidential project. */
+/** What is on screen, and what a phone that opens would show beside it. A tab's own list counts when it shows one confidential project. */
 export function secretShown(): boolean {
-  const top = topEntry();
-  if (top) return !!pages[top.key];
+  const seen = [viewOf(nav.tab), viewOf(nav.tab, true)].flatMap((v) => [v.list, v.page]);
+  if (nav.piles[nav.tab].some((e, i) => seen.includes(i) && pages[e.key])) return true;
+  if (!seen.includes(ROOT)) return false;
   if (nav.tab === 'meetings') return isSecretProject(nav.meetingsProject);
   if (nav.tab !== 'notes') return false;
   if (notesPlace.folder !== null) return isSecretProject(memoFolders.tree.folders.find((f) => f.id === notesPlace.folder)?.project_id);

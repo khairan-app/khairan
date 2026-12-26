@@ -13,7 +13,7 @@
   import Empty from '../components/Empty.svelte';
   import Ico from '../components/Ico.svelte';
   import { nearDay } from '../days';
-  import { back, type Entry, type Page } from '../nav.svelte';
+  import { back, isBeside, type Entry, type Page } from '../nav.svelte';
   import { tn } from '../numbers';
   import { actionsWith, resultsOf, type Result } from '../results';
 
@@ -79,11 +79,11 @@
   const here = $derived(only === 'all' ? total : count[only]);
 </script>
 
-{#snippet results(list: Result[])}
+{#snippet results(kind: 'meeting' | 'note', list: Result[])}
   <ul class="plain lst">
     {#each list as r (r.key)}
       <li class="ln">
-        <button type="button" data-slide onclick={() => open(r)}>
+        <button type="button" data-slide aria-current={isBeside(kind, kind === 'note' ? Number(r.key) : r.key)} onclick={() => open(r)}>
           <span class="it"><b>{@html highlight(r.title, asked)}</b><time datetime={r.at}>{nearDay(r.at)}</time><p class="wide">{@html highlight(r.text, asked)}</p></span>
         </button>
       </li>
@@ -105,8 +105,8 @@
   {#if !here}
     <Empty icon="search" title={t('Aucun résultat pour « {q} ».', { q: asked })}>{#if total}<button type="button" class="bt" style="margin-top: 20px" onclick={() => (only = 'all')}>{t('Chercher partout')}</button>{/if}</Empty>
   {/if}
-  {#if found.meetings.length && (only === 'all' || only === 'meetings')}<h2 class="st up">{t('Réunions')}</h2>{@render results(found.meetings)}{/if}
-  {#if found.notes.length && (only === 'all' || only === 'notes')}<h2 class="st up">{t('Notes')}</h2>{@render results(found.notes)}{/if}
+  {#if found.meetings.length && (only === 'all' || only === 'meetings')}<h2 class="st up">{t('Réunions')}</h2>{@render results('meeting', found.meetings)}{/if}
+  {#if found.notes.length && (only === 'all' || only === 'notes')}<h2 class="st up">{t('Notes')}</h2>{@render results('note', found.notes)}{/if}
   {#if actions.length && (only === 'all' || only === 'actions')}
     <h2 class="st up">{t('Actions')}</h2>
     <div class="cd">{#each actions.slice(0, SEARCH_LIMIT) as a (a.id)}<ActionLine action={a} find={asked} />{/each}</div>

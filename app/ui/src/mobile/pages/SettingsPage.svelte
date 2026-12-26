@@ -13,7 +13,7 @@
   import TranscriptionPart from '../components/TranscriptionPart.svelte';
   import WatchPart from '../components/WatchPart.svelte';
   import { microphone, openAppSettings, remindersOn, setReminders, type Allowed } from '../native';
-  import { push, type Entry, type SettingsPart } from '../nav.svelte';
+  import { isBeside, push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
   import { speech } from '../speech.svelte';
   import { sync } from '../sync.svelte';
@@ -126,27 +126,27 @@
   </div>
 {:else}
   <h1 class="t1 inner">{t('Réglages')}</h1>
-  <div class="cd first"><Row icon="refresh" label={t('Synchronisation')} sub={settingsLine(sync.status, sync.looking)} more onclick={() => push({ kind: 'sync' })} /></div>
+  <div class="cd first"><Row icon="refresh" label={t('Synchronisation')} sub={settingsLine(sync.status, sync.looking)} more current={isBeside('sync')} onclick={() => push({ kind: 'sync' })} /></div>
   <h2 class="st">{t('Affichage')}</h2>
   <div class="cd">
     <Row icon="moon" label={t('Apparence')} value={THEMES[theme]} more onclick={() => void pickTheme()} />
-    <Row icon="palette" label={t('Couleurs')} value={themeName && t(themeName)} more onclick={() => open('colours')} />
+    <Row icon="palette" label={t('Couleurs')} value={themeName && t(themeName)} more current={isBeside('settings', 'colours')} onclick={() => open('colours')} />
     <Row icon="globe" label={t('Langue')} value={language === 'auto' ? (i18n.lang === 'fr' ? 'Français' : 'English') : LANGUAGES[language]} more onclick={() => void pickLanguage()} />
   </div>
   <h2 class="st">{t('Réunions')}</h2>
   <div class="cd">
     <Row icon="calendar" label={t('Agenda de ce téléphone')} value={CALENDAR[calendarRead.state]} more onclick={() => void (calendarRead.state === 'granted' ? openAppSettings().catch(toastError) : showCalendar())} />
-    <Row icon="mic" label={t('Micro')} value={isAndroid ? t('Ce téléphone') : 'iPhone'} more onclick={() => open('mic')} />
-    <Row icon="wave" label={t('Transcription')} sub={speech.now?.state === 'unsupported' ? t('Impossible sur ce téléphone') : speech.coming ? t('Le modèle se télécharge') : speech.missing ? t('Modèle à télécharger') : speech.now?.writes ? t('Sans distinguer les voix') : t('Faite sur ce téléphone')} more onclick={() => open('transcription')} />
+    <Row icon="mic" label={t('Micro')} value={isAndroid ? t('Ce téléphone') : 'iPhone'} more current={isBeside('settings', 'mic')} onclick={() => open('mic')} />
+    <Row icon="wave" label={t('Transcription')} sub={speech.now?.state === 'unsupported' ? t('Impossible sur ce téléphone') : speech.coming ? t('Le modèle se télécharge') : speech.missing ? t('Modèle à télécharger') : speech.now?.writes ? t('Sans distinguer les voix') : t('Faite sur ce téléphone')} more current={isBeside('settings', 'transcription')} onclick={() => open('transcription')} />
     <Row icon="speaker" label={t('Conserver l’audio')} sub={t('Sur ce téléphone seulement')} checked={!!settings?.privacy.keep_meeting_audio} disabled={!settings} onclick={() => void save((s) => (s.privacy.keep_meeting_audio = !s.privacy.keep_meeting_audio))} />
     <Row icon="clock" label={t('Rappel avant une réunion')} sub={t('Quelques minutes avant, ici et à votre poignet')} checked={reminded} onclick={() => void remind()} />
-    {#if watch.now?.watch}<Row icon="watch" label={t('Montre')} sub={watch.now.watch.app ? t('Ce qu’elle montre, son micro') : t('Khairan n’y est pas installé')} more onclick={() => open('watch')} />{/if}
+    {#if watch.now?.watch}<Row icon="watch" label={t('Montre')} sub={watch.now.watch.app ? t('Ce qu’elle montre, son micro') : t('Khairan n’y est pas installé')} more current={isBeside('settings', 'watch')} onclick={() => open('watch')} />{/if}
     <Row icon="info" label={t('Rappel de prévenir')} sub={t('Avant chaque enregistrement')} checked={!!settings?.privacy.consent_reminder} disabled={!settings} onclick={() => void save((s) => (s.privacy.consent_reminder = !s.privacy.consent_reminder))} />
   </div>
   <h2 class="st">Khairan</h2>
   <div class="cd">
-    <Row icon="shield" label={t('Confidentialité')} sub={t('Ce qui reste ici, ce qui part')} more onclick={() => open('privacy')} />
-    <Row icon="info" label={t('À propos et licences')} more onclick={() => open('about')} />
+    <Row icon="shield" label={t('Confidentialité')} sub={t('Ce qui reste ici, ce qui part')} more current={isBeside('settings', 'privacy')} onclick={() => open('privacy')} />
+    <Row icon="info" label={t('À propos et licences')} more current={isBeside('settings', 'about')} onclick={() => open('about')} />
   </div>
 {/if}
 

@@ -30,6 +30,8 @@ pub(crate) fn run() {
             commands::set_appearance,
             commands::light_clock,
             commands::text_scale,
+            commands::screen_shape,
+            commands::show_keyboard,
             commands::hide_in_switcher,
             commands::share_text,
             commands::share_pdf,

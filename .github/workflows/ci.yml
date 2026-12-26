@@ -149,11 +149,16 @@ jobs:
           retention-days: 7
 
   # The phone app's screens (Playwright project `mobile`) on the same fake backend, at the size of a
-  # phone. The iPhone and Android apps themselves are not built here: only on a developer's machine.
+  # phone, folding ones included, in parts as above. The iPhone and Android apps themselves are not
+  # built here: only on a developer's machine.
   mobile:
-    name: Tests (phone app's screens in the browser, Kotlin)
+    name: Tests (phone app's screens in the browser, part ${{ matrix.shard }} of 2)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -168,15 +173,17 @@ jobs:
         run: npm ci && npm run build:mobile
       - name: e2e tests (mock backend)
         working-directory: app/ui
-        run: npx playwright install chromium && npx playwright test --project=mobile
-      # What the widgets draw and what a watch records and sends: the runner's own JDK, without the Android SDK or the app.
+        run: npx playwright install chromium && npx playwright test --project=mobile --shard=${{ matrix.shard }}/2
+      # What the widgets draw, what a watch records and sends, which way up a phone is held: the runner's own JDK,
+      # without the Android SDK or the app. Once is enough: in the first part.
       - name: Android tests that need nothing of Android
+        if: matrix.shard == 1
         working-directory: app/mobile
         run: ./gen/android/gradlew --console=plain -p kotlin-tests test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: rapport-playwright-mobile
+          name: rapport-playwright-mobile-${{ matrix.shard }}
           path: app/ui/test-results
           retention-days: 7
 

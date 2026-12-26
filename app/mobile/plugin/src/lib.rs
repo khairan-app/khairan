@@ -22,6 +22,33 @@ pub enum Appearance {
     Dark,
 }
 
+/// A part of the screen, in points of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+/// Where the screen bends, and whether it is half open: on a table, or held like a book.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Fold {
+    #[serde(flatten)]
+    pub area: Area,
+    pub half: bool,
+}
+
+/// What a screen has that is not flat glass. `taken`: what iOS keeps for its clock and its camera. `keyboard`: up; the page
+/// does not know it once it has changed size.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Shape {
+    pub fold: Option<Fold>,
+    pub taken: Vec<Area>,
+    pub keyboard: bool,
+}
+
 #[derive(Debug, Deserialize)]
 struct TextScale {
     scale: f64,
@@ -321,6 +348,16 @@ impl<R: Runtime> Phone<R> {
     /// The size of the system's text: 1 as the phone was sold, up to about 3.
     pub async fn text_scale(&self) -> Result<f64, Unavailable> {
         self.ask::<TextScale>("textScale", serde_json::json!({})).await.map(|t| t.scale)
+    }
+
+    /// The fold of the screen, and what the system keeps of it.
+    pub async fn screen_shape(&self) -> Result<Shape, Unavailable> {
+        self.ask("screenShape", serde_json::json!({})).await
+    }
+
+    /// Brings the keyboard for the field of the page that has the focus. iOS keeps it by itself.
+    pub async fn show_keyboard(&self) -> Result<(), Unavailable> {
+        self.tell("showKeyboard", serde_json::json!({})).await
     }
 
     /// Makes a PDF of `html`, a whole page that loads nothing from outside, and gives it to the

@@ -19,6 +19,7 @@
 		23A5C29DA5A71D6ABE6C5299 /* Glance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65A13500EF70A4F07544095D /* Glance.swift */; };
 		28B2AADB218B2D1A891F6244 /* RecordingIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47D2D1B20BABE610724A9FCF /* RecordingIntents.swift */; };
 		2F8F153CBDBF4EB2BBD83D52 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 8B3508B0D257A3EB2E86B090 /* Localizable.strings */; };
+		376973734752477F141CF7C3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B43AAC61E6C2225A17349A15 /* PrivacyInfo.xcprivacy */; };
 		385295B8C2479909E3FAC730 /* TickIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E9B37A696728406B786C9F /* TickIntent.swift */; };
 		4A181686B9FDB9F9DE7A3BE1 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A75FA424B0C0B8A6DA421B6 /* Security.framework */; };
 		56D31A5C3ED1072F490E74A9 /* RecordingIsland.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83B5BA3DD9E0B73FBBE31DB4 /* RecordingIsland.swift */; };
@@ -35,6 +36,7 @@
 		CC907D32932D06005CC19934 /* RecordingAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2874A06BA04A7850979F096 /* RecordingAttributes.swift */; };
 		D8BFECF8271726D26A1981CA /* Tiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02EDC42174F6DF09288C9FEE /* Tiles.swift */; };
 		E78359EDDFCC8EA124277E93 /* KhairanIsland.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 095025A427EDBAEF1C4A8811 /* KhairanIsland.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		E8468FD57FA74FC36E8A52EB /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = BCBC6B7F5C65A66253CF1756 /* PrivacyInfo.xcprivacy */; };
 		F557DBF4AC4C0341EF675823 /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 810F8B642FB89E350FA52466 /* MetalKit.framework */; };
 /* End PBXBuildFile section */
 
@@ -97,8 +99,10 @@
 		9EB255EE07DDC18DEFA3D0B4 /* wrist.rs */ = {isa = PBXFileReference; path = wrist.rs; sourceTree = "<group>"; };
 		A38F53C664767CBFDC5A7AB8 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		AD73EA12E8993B379F0BFA83 /* Metal.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Metal.framework; path = System/Library/Frameworks/Metal.framework; sourceTree = SDKROOT; };
+		B43AAC61E6C2225A17349A15 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BBA3E42B7AAE41FA2A2F93A4 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		BC0D8A88FEB029DDC386FFA1 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
+		BCBC6B7F5C65A66253CF1756 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BEAEC48307598221D5E7AB3C /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		C006D5F256E4E930E5769EF0 /* Shots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shots.swift; sourceTree = "<group>"; };
 		C1640BE7E33BBD917874C1D3 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
@@ -146,6 +150,7 @@
 			children = (
 				A38F53C664767CBFDC5A7AB8 /* Info.plist */,
 				8FE680214F3ACE4610E69E9D /* khairan-mobile_iOS.entitlements */,
+				BCBC6B7F5C65A66253CF1756 /* PrivacyInfo.xcprivacy */,
 			);
 			path = "khairan-mobile_iOS";
 			sourceTree = "<group>";
@@ -239,6 +244,7 @@
 				54826125B36B4FA953BDA7C5 /* Assets.xcassets */,
 				65A13500EF70A4F07544095D /* Glance.swift */,
 				D8DFC91700A4A14BC1BA48FC /* Island.swift */,
+				B43AAC61E6C2225A17349A15 /* PrivacyInfo.xcprivacy */,
 				83B5BA3DD9E0B73FBBE31DB4 /* RecordingIsland.swift */,
 				C006D5F256E4E930E5769EF0 /* Shots.swift */,
 				D2E9B37A696728406B786C9F /* TickIntent.swift */,
@@ -282,18 +288,18 @@
 			path = Sources;
 			sourceTree = "<group>";
 		};
-		"TEMP_32B7B1FB-ACB3-43BA-934C-9F3113B36C4D" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
-		"TEMP_B2B4AED2-3455-4E2F-86CF-E78A4AB6E453" /* arm64 */ = {
+		"TEMP_44E5C7B6-0A1E-4149-8DD1-F893D7E46A88" /* arm64 */ = {
 			isa = PBXGroup;
 			children = (
 			);
 			path = arm64;
+			sourceTree = "<group>";
+		};
+		"TEMP_F111A8F7-BB26-477B-A08B-2A5BD46A5DD4" /* x86_64 */ = {
+			isa = PBXGroup;
+			children = (
+			);
+			path = x86_64;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -380,6 +386,7 @@
 			files = (
 				1810A225361FB0152C327F88 /* Assets.xcassets in Resources */,
 				2F8F153CBDBF4EB2BBD83D52 /* Localizable.strings in Resources */,
+				376973734752477F141CF7C3 /* PrivacyInfo.xcprivacy in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -390,6 +397,7 @@
 				C93FEE808C779A27C0C8271E /* Assets.xcassets in Resources */,
 				9404AC080361771CE50C7C0E /* InfoPlist.strings in Resources */,
 				0D766CF27128B6D6CF8B1FAB /* LaunchScreen.storyboard in Resources */,
+				E8468FD57FA74FC36E8A52EB /* PrivacyInfo.xcprivacy in Resources */,
 				0CE6EDFAD23541FEE6811A8A /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -414,7 +422,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "set -e\nto=\"${TARGET_BUILD_DIR:?}/${FRAMEWORKS_FOLDER_PATH:?}\"\nmkdir -p \"$to\"\nrm -rf \"$to/SherpaOnnxC.framework\"\nditto \"${PROJECT_DIR:?}/Externals/speech/${PLATFORM_NAME:?}/SherpaOnnxC.framework\" \"$to/SherpaOnnxC.framework\"\nif [ \"${CODE_SIGNING_ALLOWED:-NO}\" = YES ] && [ -n \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ]; then\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --timestamp=none \"$to/SherpaOnnxC.framework\"\nfi\n";
+			shellScript = "set -e\nto=\"${TARGET_BUILD_DIR:?}/${FRAMEWORKS_FOLDER_PATH:?}\"\nmkdir -p \"$to\"\nrm -rf \"$to/SherpaOnnxC.framework\"\nditto \"${PROJECT_DIR:?}/Externals/speech/${PLATFORM_NAME:?}/SherpaOnnxC.framework\" \"$to/SherpaOnnxC.framework\"\n# What it reads and why: its authors say nothing of it.\ncp \"${PROJECT_DIR:?}/Speech/PrivacyInfo.xcprivacy\" \"$to/SherpaOnnxC.framework/\"\nif [ \"${CODE_SIGNING_ALLOWED:-NO}\" = YES ] && [ -n \"${EXPANDED_CODE_SIGN_IDENTITY:-}\" ]; then\n  codesign --force --sign \"$EXPANDED_CODE_SIGN_IDENTITY\" --timestamp=none \"$to/SherpaOnnxC.framework\"\nfi\n";
 		};
 		AAD050B5C015CD93B2F2FA92 /* Build Rust Code */ = {
 			isa = PBXShellScriptBuildPhase;

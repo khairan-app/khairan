@@ -14,7 +14,8 @@ const writing = async (page: Page) => {
   await shown(page).locator('.cm-content').tap();
   await page.locator('#strip button').first().waitFor();
 };
-const settings = async (page: Page) => shown(page).locator('.rbs button').last().tap();
+/** At the top of the day, or among the tabs. */
+const settings = async (page: Page) => page.locator('[data-go="settings"]').tap();
 const meeting = async (page: Page) => {
   await tab(page, 'meetings').tap();
   await shown(page).locator('.ln [data-meeting="daily-cygne"]').tap();
@@ -32,6 +33,11 @@ const away = async (page: Page) => {
 };
 
 const record = (page: Page) => page.locator('nav .rec').tap();
+/** What is noted, said or asked: a wide screen shows it all at once. */
+const part = async (page: Page, i: number) => {
+  const parts = page.locator('[data-recording] [role=tab]');
+  if (await parts.count()) await parts.nth(i).tap();
+};
 /** A meeting that was just stopped, whose text stands so. */
 const stopped = async (page: Page, here: Record<string, unknown>, live: Record<string, unknown> = {}) => {
   const id = await startsRecording(page);
@@ -74,21 +80,29 @@ export const SCREENS: Screen[] = [
     go: async (p) => {
       await startsRecording(p);
       await p.clock.runFor(9000);
-      await p.locator('[data-recording] [role=tab]').nth(1).tap();
+      await part(p, 1);
+    },
+  },
+  {
+    name: 'recording-text-later',
+    go: async (p) => {
+      await startsRecording(p);
+      await p.clock.runFor(120_000);
+      await part(p, 1);
     },
   },
   {
     name: 'recording-ask',
     go: async (p) => {
       await startsRecording(p);
-      await p.locator('[data-recording] [role=tab]').nth(2).tap();
+      await part(p, 2);
     },
   },
   {
     name: 'recording-about',
     go: async (p) => {
       await startsRecording(p);
-      await p.locator('[data-recording] .about').tap();
+      await p.locator('[data-recording] .of').tap();
     },
   },
   {

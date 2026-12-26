@@ -24,14 +24,18 @@
 {/if}
 
 <style>
+  /* « Enregistrement » keeps to one line, whatever the size of the text: the buttons are next to it. */
   .on-air { --tone: var(--live-text); position: absolute; left: 12px; right: 12px; bottom: calc(var(--tabs-h) + var(--safe-b) + 11px); z-index: 28; display: flex; align-items: center; gap: 10px; min-height: 58px; padding-right: 11px; border-radius: 18px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--live) 30%, var(--line)); box-shadow: 0 6px 22px rgba(20, 30, 26, 0.13); }
+  /* Under its list, or under the page alone. */
+  :global(.side) .on-air { --w: min(560px, var(--room)); left: calc(var(--rail-l) + 12px); right: calc(var(--rail-r) + 12px); max-width: 560px; margin: 0 auto; }
+  :global(.two:not(.table)) .on-air { --w: var(--list-w); right: auto; width: calc(var(--list-w) - 24px); }
   .on-air.paused { --tone: var(--warn-text); border-color: color-mix(in srgb, var(--warn-text) 30%, var(--line)); }
   .to { flex: 1; display: flex !important; align-items: center; gap: 11px; min-width: 0; min-height: 56px; padding: 7px 0 7px 18px !important; }
   .to i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--live-solid); box-shadow: 0 0 0 4px var(--live-soft); }
   .paused .to i { background: var(--warn-text); box-shadow: 0 0 0 4px var(--warn-soft); }
   .to span { min-width: 0; }
-  b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow-wrap: anywhere; font-size: 1.6rem; line-height: 1.3; font-weight: 600; }
+  b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow-wrap: anywhere; font-size: min(1.6rem, calc((var(--w) - 183px) * 0.19)); line-height: 1.3; font-weight: 600; }
   :global(.xl) b { -webkit-line-clamp: 2; line-clamp: 2; }
-  small { display: block; font-size: 1.4rem; line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--tone); }
+  small { display: block; font-size: min(1.4rem, calc((var(--w) - 183px) * 0.152)); line-height: 1.35; font-variant-numeric: tabular-nums; color: var(--tone); }
   .rd { display: grid !important; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--surface-3) !important; color: var(--accent-text) !important; }
 </style>

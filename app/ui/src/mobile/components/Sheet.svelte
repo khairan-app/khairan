@@ -105,15 +105,21 @@
 </div>
 
 <style>
-  .layer { position: absolute; inset: 0; }
+  .layer { position: absolute; inset: 0; --w: min(100vw, 640px); }
   .shade { position: absolute; inset: 0; background: var(--sheet-shade); }
   .sheet { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; max-height: calc(100% - var(--safe-t) - 9px); background: var(--bg); border-radius: 36px 36px 0 0; box-shadow: 0 -8px 40px rgba(0, 0, 0, 0.16); }
   .sheet.tall { height: calc(100% - var(--safe-t) - 9px); }
+  /* As wide as a column at most; clear of the side where the phone has its clock. */
+  :global(.side) .sheet { right: var(--rail-r); max-width: 640px; margin: 0 auto; }
+  /* On a table, below the fold, and above it when the keyboard has the other half. */
+  :global(.table) .sheet { max-height: calc(100% - var(--fold-bottom) - 9px); }
+  :global(.table) .sheet.tall { height: calc(100% - var(--fold-bottom) - 9px); }
+  :global(.table.kb) .sheet { bottom: max(0px, 100% - var(--fold-top)); max-height: calc(min(100%, var(--fold-top)) - var(--safe-t) - 9px); }
   :global(.android) .sheet { border-radius: 28px 28px 0 0; }
   .grab { display: block; width: 38px; height: 5px; margin: 7px auto 0; border-radius: 9px; background: var(--text-3); opacity: 0.45; }
   .top { flex: none; touch-action: none; }
   .sh { display: grid; grid-template-columns: minmax(40px, 1fr) auto minmax(40px, 1fr); align-items: center; gap: 8px; min-height: 40px; padding: 9px 16px 4px; }
-  .sh h2 { font-size: 1.75rem; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; text-align: center; outline: none; overflow-wrap: anywhere; }
+  .sh h2 { font-size: min(1.75rem, calc(var(--w) * 0.088)); line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; text-align: center; outline: none; overflow-wrap: anywhere; }
   .sh .r { display: flex; justify-content: flex-end; gap: 8px; }
   .sh :global(.rb.in) { width: 36px; height: 36px; }
   :global(.android) .sh :global(.rb.in) { width: 40px; height: 40px; }

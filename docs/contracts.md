@@ -4851,6 +4851,8 @@ names. The others ask the system for something:
 | `system_language` | `code: string` (`navigator.language`) | nothing: the language of « Comme le système » |
 | `set_appearance` | `mode: "system" \| "light" \| "dark"` | nothing: the bars, the keyboard and the system's sheets |
 | `text_scale` | none | `number`: the size of the system's text, 1 as the phone was sold |
+| `screen_shape` | none | `{ fold, taken, keyboard }` in points of the page: `fold` is `null` or `{ x, y, width, height, half }`, where the screen bends and whether it is half open; `taken` the parts iOS keeps for its clock and its camera; `keyboard` is up |
+| `show_keyboard` | none | nothing: the keyboard again, once the phone is folded in the middle of a word (Android) |
 | `share_text` | `title, text: string` | nothing: the share sheet |
 | `share_pdf` | `title, html: string` (a page made by the interface, images inside) | nothing: the share sheet with a PDF on iPhone, the print screen, which saves as PDF, on Android |
 | `open_attached_file` | `id: number` | nothing: the system's viewer, on a copy the core removes |
@@ -4951,7 +4953,8 @@ database. The app writes what it shows in `glance.json` (version 1), in the fold
 The attached files come from `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Android), and the kept
 sound of a meeting from `stenoaudio://localhost/<meeting id>` (same form on Android, with ranges), with
 the rules of the desktop app. The native side tells the page that the text size changed while it is open
-with a `textsizechange` event on `window`.
+with a `textsizechange` event on `window`, and that the shape of the screen did with `shapechange`. Neither web view knows the
+fold by itself (WKWebView of iOS 27.2, Android WebView 145).
 
 ## 12. Watches
 

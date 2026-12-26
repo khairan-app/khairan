@@ -118,7 +118,7 @@
         </button>
       {:else}
         <label class="rw which on">
-          <i><Ico name="pencil" size={19} stroke={1.8} /></i><input class="inp" bind:value={name} placeholder={t('Son nom, ou plus tard')} aria-label={t('Nom de la réunion')} enterkeyhint="done" autocomplete="off" lang={i18n.lang} />
+          <i><Ico name="pencil" size={19} stroke={1.8} /></i><input class="inp" bind:value={name} placeholder={t('Son nom, ou plus tard')} aria-label={t('Nom de la réunion')} enterkeyhint="done" onkeydown={(e) => e.key === 'Enter' && !e.isComposing && e.currentTarget.blur()} autocomplete="off" lang={i18n.lang} />
         </label>
       {/if}
     </div>

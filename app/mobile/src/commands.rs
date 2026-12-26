@@ -179,6 +179,18 @@ pub async fn text_scale<R: Runtime>(app: AppHandle<R>) -> Result<f64, CallError>
     app.phone().text_scale().await.map_err(|e| e.to_string().into())
 }
 
+/// The fold of the screen, and what the system keeps of it.
+#[tauri::command]
+pub async fn screen_shape<R: Runtime>(app: AppHandle<R>) -> Result<khairan_phone::Shape, CallError> {
+    app.phone().screen_shape().await.map_err(|e| e.to_string().into())
+}
+
+/// The keyboard again, once the phone is folded or unfolded in the middle of a word (Android).
+#[tauri::command]
+pub async fn show_keyboard<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
+    app.phone().show_keyboard().await.map_err(|e| e.to_string().into())
+}
+
 /// Shares `html`, a page the interface wrote for paper, as a PDF.
 #[tauri::command]
 pub async fn share_pdf<R: Runtime>(app: AppHandle<R>, title: String, html: String) -> Result<(), CallError> {

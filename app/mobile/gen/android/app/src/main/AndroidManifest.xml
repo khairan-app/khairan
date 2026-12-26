@@ -24,11 +24,10 @@
         android:label="@string/app_name"
         android:theme="@style/Theme.khairan_mobile"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
-        <!-- Upright, as on iPhone. Android ignores it on a large screen (a tablet, an unfolded phone). -->
+        <!-- Which way up it is held: `ScreenShape.kt`, for the screen it is on. -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|fontScale|density|layoutDirection|fontWeightAdjustment|grammaticalGender|colorMode|navigation|touchscreen"
             android:launchMode="singleTask"
-            android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize"
             android:label="@string/main_activity_title"
             android:name=".MainActivity"

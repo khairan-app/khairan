@@ -487,5 +487,10 @@ const mobile: Record<string, string> = {
   'Ce qu’elle montre, son micro': 'What it shows, its microphone',
   'Le téléphone et la montre ne se parlent que lorsqu’ils sont côte à côte. Rien ne passe par un serveur.': 'The phone and the watch only speak when they are side by side. Nothing goes through a server.',
   'Quand Khairan est fermé sur la montre, l’iPhone lui laisse ce que montre son cadran : l’enregistrement en cours et votre prochaine réunion. Jamais rien de confidentiel, et sans passer par un serveur. Rien n’y reste si vous désactivez « Réunions et comptes rendus ».': 'When Khairan is closed on the watch, the iPhone leaves it what its face shows: the recording under way and your next meeting. Never anything confidential, and without a server. Nothing stays there if you turn “Meetings and summaries” off.',
+  'Choisissez un résultat, il s’ouvre ici.': 'Choose a result, it opens here.',
+  'Choisissez un réglage, il s’ouvre ici.': 'Choose a setting, it opens here.',
+  'Choisissez une note, elle s’ouvre ici.': 'Choose a note, it opens here.',
+  'Choisissez une réunion, elle s’ouvre ici.': 'Choose a meeting, it opens here.',
+  'Choisissez une action, elle s’ouvre ici avec sa réunion.': 'Choose an action, it opens here with its meeting.',
 };
 export default mobile;

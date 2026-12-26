@@ -26,8 +26,8 @@ sourceSets {
     main {
         kotlin.srcDir("../watch/wear/src/main/java/logic")
         kotlin.srcDir("../plugin/android/src/main/java")
-        // Of the plugin, only what the widgets show and the end of a call.
-        kotlin.include { it.isDirectory || it.name in listOf("Glance.kt", "Interruption.kt") || it.file.parentFile.name == "logic" }
+        // Of the plugin, only what the widgets show, the end of a call and which way up the app is held.
+        kotlin.include { it.isDirectory || it.name in listOf("Glance.kt", "Interruption.kt", "Turns.kt") || it.file.parentFile.name == "logic" }
     }
     test {
         kotlin.srcDir("../watch/wear/src/test/java")

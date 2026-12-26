@@ -9,7 +9,7 @@ import { noteHtml, noteText } from '../lib/noteExport';
 import type { MemoFile } from '../lib/types';
 import { confirmDialog, selectDialog, toast, toastError } from '../lib/ui.svelte';
 import { shareText, sharePdf } from './native';
-import { pop, push, topEntry } from './nav.svelte';
+import { nav, pop, push } from './nav.svelte';
 import { time } from './numbers';
 import { openNote, type NoteOfMenu } from './sheets.svelte';
 
@@ -18,12 +18,12 @@ export const settled = async (id: number): Promise<boolean> => (await openNote(i
 
 /** Moves the note to the trash, without a question: « Annuler » brings it back, to its page if it was open. */
 export async function trashNote(id: number): Promise<void> {
-  const top = topEntry();
-  const page = top?.page.kind === 'note' && top.page.id === id ? top.page : null;
+  const open = nav.piles[nav.tab].find((e) => e.page.kind === 'note' && e.page.id === id);
+  const page = open?.page;
   if (page && !(await settled(id))) return;
   try {
     // Left first: the page would say that its note was deleted elsewhere.
-    if (page) await pop({ force: true });
+    if (open) await pop({ force: true, key: open.key });
     const outcome = await api.deleteMemo(id);
     announceMemoDeletion(outcome, () => {
       api.restoreMemo(id).then(() => page && push(page), toastError);
