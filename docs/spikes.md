@@ -477,6 +477,9 @@ other chapters and passed through a call codec (Opus, 16 kbit/s). 30 people, abo
 - With 15 s of speech per person, two voices mixed up by the diarization give a voiceprint that matches
   the wrong person (one pair at 0.82 on macOS): a minimum of speech is needed, not only a threshold.
 - The numbers of the two models cannot be compared with each other.
+- Measured again on 26 December 2026 with the diarization of Linux and Windows as it is since #1479, on the
+  turns it finds itself: 26 of 30 people at 0.60, 25 at 0.65, no wrong pair at either; the closest two
+  different people are at 0.57 (0.56 on macOS).
 
 ### FluidAudio versions
 
