@@ -115,6 +115,7 @@ export async function paleText(page: Page): Promise<string[]> {
   await page.waitForFunction(() => !document.querySelector('button:active'));
   const inks = await page.evaluate(() => {
     const items: Ink[] = [];
+    const tabs = document.querySelector('nav.tabs')?.getBoundingClientRect().top ?? Infinity;
     const add = (e: Element, rects: Iterable<DOMRect>, text: string) => {
       const s = getComputedStyle(e);
       // Nothing to read: a control that cannot be used, and what is under a sheet.
@@ -127,6 +128,8 @@ export async function paleText(page: Page): Promise<string[]> {
         if (q.width < 2 || q.height < 2) continue;
         const top = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
         if (!top || !(top === e || e.contains(top) || top.contains(e)) || top.matches('.pg, .sheet, .in-sheet')) continue;
+        // Beside the tabs that float, or between them and the edge of the screen: on its way out.
+        if (e.closest('.pg') && q.bottom > tabs) continue;
         // Half out of what scrolls, or under a bar and its shadow: a finger brings the rest.
         const home = e.closest('.pg, .in-sheet, [data-scroll], .open') ?? document.body;
         const covered = (y: number, by: Element | null = document.elementFromPoint(q.x + q.width / 2, y)) => !!by && (!home.contains(by) || (!!by.closest('nav, section.on-air') && !e.closest('nav, section.on-air')));
