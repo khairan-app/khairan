@@ -1,0 +1,174 @@
+// What a recording shows outside the app: the Dynamic Island, the lock screen, the Smart Stack of a watch. What it says is
+// decided in Rust (`outside.rs`), which leaves out what is confidential. Also what keeps the app running after
+// « Arrêter », when no sound does any more.
+
+import ActivityKit
+import BackgroundTasks
+import UIKit
+
+struct OutsideArgs: Decodable {
+  let stage: String
+  let title: String
+  let line: String
+  let recorded: Double
+  let share: Double?
+  let left: Double
+  let bars: [Int]
+  let mark: String
+  let pause: String
+  let resume: String
+  let stop: String
+  let gone: String
+}
+
+@MainActor
+final class Outside {
+  /// Told which button was touched, also the one that started the app.
+  var asked: ((String) -> Void)? {
+    didSet { hears() }
+  }
+  private var activity: Activity<RecordingAttributes>?
+  private var last: OutsideArgs?
+  private var after = AfterStop()
+  private var watching: [any NSObjectProtocol] = []
+  private let notices: Notices
+  /// Seconds an app that starts has to resume.
+  private static let waits = 15.0
+
+  init(_ notices: Notices) {
+    self.notices = notices
+    let center = NotificationCenter.default
+    watching = [
+      center.addObserver(forName: LeftToAsk.left, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.hears() }
+      },
+      // The system ends an activity after some hours, and lets the app start another one only on the screen.
+      center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated {
+          guard let self else { return }
+          if let last = self.last { self.show(last) } else { self.nothing() }
+        }
+      },
+    ]
+    // Left by an app that was stopped: it says nothing true any more. But « Reprendre », touched on it, may be what starts this one,
+    // and iOS stops a recording that has no activity beside it.
+    var old = Activity<RecordingAttributes>.activities
+    if UIApplication.shared.applicationState == .background, !old.isEmpty {
+      activity = old.removeFirst()
+      DispatchQueue.main.asyncAfter(deadline: .now() + Self.waits) { [weak self] in
+        MainActor.assumeIsolated { if let self, self.last == nil { self.hide() } }
+      }
+    }
+    Task { [old] in for one in old { await one.end(nil, dismissalPolicy: .immediate) } }
+  }
+
+  private func hears() {
+    guard let asked, let what = LeftToAsk.take() else { return }
+    // On what an app that was stopped has left, only « Reprendre » finds something to do.
+    if last == nil, what != "resume" { nothing() }
+    asked(what)
+  }
+
+  /// Nothing is recorded, and the user knows it.
+  private func nothing() {
+    hide()
+    notices.nothingIsPaused()
+  }
+
+  func show(_ what: OutsideArgs) {
+    last = what
+    after.follow(what)
+    // Bars that are not refreshed would say that it still listens.
+    let content = ActivityContent(state: what.state, staleDate: what.stage == "paused" ? nil : Date(timeIntervalSinceNow: 90))
+    if let activity, activity.activityState == .active || activity.activityState == .stale {
+      Task { await activity.update(content) }
+      return
+    }
+    // Put away by the user: not shown again before the next recording.
+    if activity?.activityState == .dismissed { return }
+    guard ActivityAuthorizationInfo().areActivitiesEnabled, UIApplication.shared.applicationState != .background else { return }
+    activity = try? Activity.request(attributes: RecordingAttributes(), content: content)
+  }
+
+  func hide() {
+    last = nil
+    after.over()
+    // If « Reprendre » waits, it resumed nothing.
+    LeftToAsk.answer(false)
+    guard let activity else { return }
+    self.activity = nil
+    Task { await activity.end(nil, dismissalPolicy: .immediate) }
+  }
+}
+
+extension OutsideArgs {
+  fileprivate var state: RecordingAttributes.ContentState {
+    .init(
+      stage: stage, title: title, line: line, recorded: recorded, since: Date(timeIntervalSinceNow: -recorded), share: share, bars: bars,
+      mark: mark, pause: pause, resume: resume, stop: stop, gone: gone)
+  }
+}
+
+/// The end of the text, once the microphone is closed and the phone in a pocket: iOS leaves half a minute, or longer to a
+/// task it shows itself, that only a touch in the app may start.
+@MainActor
+private final class AfterStop {
+  private static let name = "app.khairan.mobile.text"
+  /// Seconds of sound that half a minute is enough for.
+  private static let short = 120.0
+  private var words = UIBackgroundTaskIdentifier.invalid
+  private var known = false
+  private var asked = false
+  private var long: BGContinuedProcessingTask?
+
+  func follow(_ what: OutsideArgs) {
+    guard what.stage == "closing" || what.stage == "writing" else { return over() }
+    if words == .invalid {
+      words = UIApplication.shared.beginBackgroundTask(withName: "khairan.text") { [weak self] in
+        MainActor.assumeIsolated { self?.endWords() }
+      }
+    }
+    if what.left > Self.short, !asked, UIApplication.shared.applicationState == .active { ask(what) }
+    long?.progress.completedUnitCount = Int64((what.share ?? 0) * 100)
+    long?.updateTitle(what.title, subtitle: what.line)
+  }
+
+  private func ask(_ what: OutsideArgs) {
+    asked = true
+    if !known {
+      known = BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.name, using: .main) { [weak self] task in
+        MainActor.assumeIsolated { self?.takes(task) }
+      }
+    }
+    let request = BGContinuedProcessingTaskRequest(identifier: Self.name, title: what.title, subtitle: what.line)
+    // Not there in a simulator, and refused when iOS is busy: the text then goes on when the app is back.
+    try? BGTaskScheduler.shared.submit(request)
+  }
+
+  private func takes(_ task: BGTask) {
+    guard asked, let task = task as? BGContinuedProcessingTask else { return task.setTaskCompleted(success: true) }
+    task.progress.totalUnitCount = 100
+    // The time is up, or the user said no. What is written is kept.
+    task.expirationHandler = { [weak self] in
+      Task { @MainActor in
+        self?.long = nil
+        task.setTaskCompleted(success: false)
+      }
+    }
+    long = task
+  }
+
+  func over() {
+    asked = false
+    long?.progress.completedUnitCount = 100
+    long?.setTaskCompleted(success: true)
+    long = nil
+    endWords()
+  }
+
+  private func endWords() {
+    guard words != .invalid else { return }
+    UIApplication.shared.endBackgroundTask(words)
+    words = .invalid
+  }
+}

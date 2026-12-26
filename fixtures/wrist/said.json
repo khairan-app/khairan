@@ -1,0 +1,51 @@
+{
+  "watch": {
+    "hello": { "v": 1, "app": "2.0.0", "ask": "hello" },
+    "mark": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000001", "do": "mark", "at": "2026-12-25T14:05:00+01:00" },
+    "pause": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000002", "do": "pause" },
+    "resume": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000003", "do": "resume" },
+    "stop": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000004", "do": "stop" },
+    "aside": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000005", "do": "aside", "on": true },
+    "tick": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000006", "do": "tick", "action": 4, "done": true, "at": "2026-12-25T14:05:00+01:00" },
+    "start": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000007", "do": "start", "key": "meeting:2026-12-25-1405-cygne" },
+    "start another": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000008", "do": "start", "key": null },
+    "forget": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000009", "do": "forget" },
+    "head": { "v": 1, "app": "2.0.0", "ask": "head", "head": {
+      "v": 1, "id": "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5", "kind": "meeting", "rev": 7, "key": "meeting:2026-12-25-1405-cygne",
+      "stretches": [
+        { "day": "2026-12-25T14:05:00+01:00", "piece": 0, "skip": 2112, "samples": 28000 },
+        { "day": "2026-12-25T14:20:00+01:00", "piece": 3, "skip": 2112, "samples": null }
+      ],
+      "marks": [0.5], "asides": [[0.25, 0.75], [1.5, null]], "seconds": 1.75, "pieces": 3, "lost": [1], "over": false, "why": null
+    } },
+    "note": { "v": 1, "app": "2.0.0", "ask": "head", "head": {
+      "v": 1, "id": "5b1e0d9c-8a7f-4e6d-9c5b-4a3f2e1d0c9b", "kind": "note", "rev": 4, "key": null,
+      "stretches": [{ "day": "2026-12-25T18:02:00+01:00", "piece": 0, "skip": 2112, "samples": 64000 }],
+      "marks": [], "asides": [], "seconds": 4.0, "pieces": 1, "lost": [], "over": true, "why": "user"
+    } }
+  },
+  "piece": { "v": 1, "id": "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5", "n": 2, "bytes": 225000, "sum": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad" },
+  "kept": { "title": "Point Cygne", "place": "Salle Pléiade", "secret": false, "paused": "call" },
+  "phone": {
+    "state": { "v": 1, "app": "2.0.0", "state": {
+      "rev": 1798203900000, "lang": "fr", "mic": true, "warn": true,
+      "live": { "title": "Point Hublot", "secret": false, "paused": true, "aside": true, "interrupted": "call", "recorded": 60, "since": 1798203840 },
+      "meetings": [{ "key": "event:cygne", "start": 1798207200, "end": 1798210800, "title": "Point Cygne", "place": "Salle Pléiade", "call": "Teams" }],
+      "until": 1798808700, "calendar": "granted",
+      "actions": [{ "id": 4, "text": "Prévenir le support", "due": "2026-12-26" }], "open": 3,
+      "report": {
+        "title": "Atelier Brindille", "minutes": 42, "project": "Brindille", "brief": "Deux écrans de moins.",
+        "actions": [{ "id": 5, "text": "Relire la page", "due": "vendredi" }]
+      },
+      "secret": ["0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5"]
+    } },
+    "nothing": { "v": 1, "app": "2.0.0", "state": {
+      "rev": 1798203900001, "lang": "en", "mic": false, "warn": false, "live": null, "meetings": null, "until": 1798808700, "calendar": "denied",
+      "actions": null, "open": 0, "report": null, "secret": []
+    } },
+    "done": { "v": 1, "app": "2.0.0", "done": true, "state": null },
+    "told": { "v": 1, "app": "2.0.0", "told": { "v": 1, "id": "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5", "have": [0, 2], "all": false, "secret": false, "full": false } },
+    "unknown": { "v": 1, "app": "2.0.0", "unknown": true }
+  },
+  "face": { "rev": 1798203900000, "live": { "paused": false, "recorded": 60, "since": 1798203840 }, "next": { "start": 1798207200, "end": 1798210800, "title": "Point Cygne" } }
+}

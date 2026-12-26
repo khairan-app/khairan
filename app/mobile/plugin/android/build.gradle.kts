@@ -1,0 +1,39 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
+plugins {
+    id("com.android.library")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "app.khairan.phone"
+    compileSdk = 37
+
+    defaultConfig {
+        minSdk = 29
+        consumerProguardFiles("consumer-rules.pro")
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_1_8
+        targetCompatibility = JavaVersion.VERSION_1_8
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = JvmTarget.JVM_1_8
+        allWarningsAsErrors = true
+    }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.9.0")
+    implementation("androidx.appcompat:appcompat:1.6.0")
+    implementation(project(":tauri-android"))
+    // The only way there is between a phone and a Wear OS watch (`Wrist.kt`).
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    testImplementation("junit:junit:4.13.2")
+    // Android's own `org.json`, for the tests that run on the computer.
+    testImplementation("org.json:json:20250517")
+}

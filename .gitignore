@@ -2,6 +2,7 @@
 node_modules/
 /app/ui/dist/
 /app/ui/dist-mobile/
+/app/mobile/gen/schemas/
 /app/src-tauri/gen/
 /app/src-tauri/binaries/
 .DS_Store

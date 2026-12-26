@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The example of the list of widgets: `khairan_count.xml` with nobody's data. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/khairan_card"
+    android:orientation="vertical"
+    android:paddingBottom="12dp"
+    android:paddingEnd="12dp"
+    android:paddingStart="16dp"
+    android:paddingTop="14dp">
+
+    <TextView
+        style="@style/KhairanWidget.Name"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/khairan_todo" />
+
+    <TextView
+        style="@style/KhairanWidget"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="3"
+        android:textColor="@color/khairan_text"
+        android:textSize="46sp" />
+
+    <TextView
+        style="@style/KhairanWidget"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:maxLines="2"
+        android:text="@string/khairan_example_late" />
+</LinearLayout>

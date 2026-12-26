@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent">
+
+    <!-- One line high, whatever the height of a cell of this phone. -->
+    <LinearLayout
+        android:id="@android:id/background"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/khairan_pill"
+        android:gravity="center_vertical"
+        android:minHeight="64dp"
+        android:orientation="horizontal"
+        android:paddingEnd="8dp">
+
+        <TextView
+            android:id="@+id/title"
+            style="@style/KhairanWidget"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:maxLines="2"
+            android:minHeight="64dp"
+            android:paddingStart="22dp"
+            android:paddingEnd="4dp"
+            android:textSize="16sp" />
+
+        <ImageView
+            android:id="@+id/photo"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:scaleType="center"
+            android:src="@drawable/khairan_camera"
+            android:tint="@color/khairan_accent" />
+
+        <ImageView
+            android:id="@+id/act"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="4dp"
+            android:background="@drawable/khairan_act"
+            android:scaleType="center"
+            android:src="@drawable/khairan_microphone" />
+    </LinearLayout>
+</FrameLayout>

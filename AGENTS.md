@@ -35,10 +35,12 @@ see *Language* below.
 | `crates/khairan-protocol` | Rust | wire types of the sidecar protocol (`docs/contracts.md` §2), shared by the core and the Rust sidecars |
 | `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
-| `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend; the pages of the phone app (in development) in `src/mobile` |
+| `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend |
+| `app/mobile` | Rust + Swift + Kotlin | phone app for iOS and Android (in development, not published): the same core inside, the pages of `app/ui/src/mobile`; `plugin/` (`khairan-phone`) holds what is asked of the system in Swift and Kotlin, `gen/` the native projects, `watch/` the two apps of the watches (SwiftUI, Compose), without the core |
 | `audio/KhairanAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
 | `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
 | `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
+| `crates/khairan-audio-phone` | Rust | the recorder inside the phone app, same protocol through channels: the sound goes to the disk first, the text and the speakers are written from it (`docs/contracts.md` §2) |
 | `crates/khairan-audio-common` | Rust | system-independent sidecar code used by the Linux and Windows sidecars: protocol handling, capture session and jobs, sherpa-onnx models, segmenter, filters, WebRTC AEC, WAV, file import, call and title heuristics |
 | `crates/khairan-llm` | Rust | local AI helper `khairan-llm` (llama.cpp): writes summaries offline, nothing else |
 | `packaging/linux` | | desktop entries for `make install` and the `.deb` |
@@ -53,6 +55,11 @@ cargo test -p khairan-core <filter> # one core test
 cd app/ui && npm run check && npm run test:unit   # types (warnings are errors) + Vitest (speed tests last)
 cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via khairan serve)
 cd app/ui && npm run test:e2e:mobile   # Playwright: the phone app's screens, on the fake backend
+cargo test -p khairan-mobile -p khairan-phone --features khairan-mobile/demo   # the phone app's Rust side
+cd app/mobile && swift test       # Mac: the widgets' rules, downloads and languages of the iPhone app, without a phone
+cd app/mobile && gen/android/gradlew -p kotlin-tests test   # what the Android widgets draw and a Wear OS watch records and sends (JDK only)
+cd app/mobile && ../ui/node_modules/.bin/tauri ios build --debug --target aarch64-sim --ci      # iPhone simulator (Mac, Xcode)
+cd app/mobile && ../ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 --ci # Android (SDK, NDK, JDK)
 cd audio/KhairanAudio && swift test # macOS sidecar (macOS only)
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings   # lints (as CI)
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps                         # rustdoc (as CI)
@@ -66,7 +73,9 @@ Run at least the tests for the area you touched before handing back. CI (Ubuntu)
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
 test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
 (mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt, and so
-does the `mobile` project (the phone app's screens). A
+does the `mobile` project (the phone app's screens). CI builds neither the phone
+apps nor the Wear OS one; on Linux it runs the Kotlin tests that need nothing of Android (`kotlin-tests`), the plugin's others are run
+by hand (`cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest`). A
 Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in
 the `speed` pass of `npm run test:unit`, after the other files and one file at a time
 (`vitest.config.ts`). On macOS, CI runs `swift build` and
@@ -128,7 +137,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   (`crates/khairan-core/src/i18n.rs`). Every user-facing string needs both languages; ask for
   a French review if you are not confident in yours.
 - **API**: a command lives in four places that must stay in sync (contract, `api.rs`, Tauri's
-  `commands/` and `lib.rs`, `app/ui/src/lib/api.ts` + `mock.ts`). See the `api-command` skill.
+  `commands/` and `lib.rs`, `app/ui/src/lib/api.ts` + `mock.ts`). See the `api-command` skill. The
+  phone app refuses a command that is not in `ALLOWED` (`app/mobile/src/commands.rs`): list there
+  what one of its screens calls (`src/mobile/__tests__/allowed.test.ts` fails otherwise).
 - **SQLite**: new numbered migration in `crates/khairan-core/src/db/migrations/`; never edit a
   migration that has been merged. **Settings**: saved values survive default changes; keep
   reading the old format. See the `migration` skill.
@@ -220,6 +231,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   `cargo run`, `tauri dev`), cargo sets it to the repository's `.dev-home` (`.cargo/config.toml`).
   A program started by its path (`target/debug/khairan`, a test binary) gets nothing: always set
   `KHAIRAN_HOME`, even to run `doctor`, or it converts the database of the installed app.
+- Another crate whose tests make a `Core` in their own process is not covered either: the core then uses the real data
+  folder of whoever runs them (`sync/identity.json`, `files/`), even over a database in memory. Choose a temporary one
+  first with `paths::use_app_folders`, as `app/mobile/src/testing.rs` does.
 - Playwright `getByText('…')` matches substrings, case-insensitively: right after a click it can
   match the button just clicked and pass before the screen changes. Use `{ exact: true }`, or a
   role locator for what the action should produce (its `name` is a substring match too unless
@@ -271,6 +285,62 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Memory freed on macOS 26 mostly stays in the process's footprint: malloc keeps the pages and
   `malloc_zone_pressure_relief` gives nothing back. A job that loads a large model once in a while
   runs in a short-lived process instead (the sidecar's `khairan-audio --job`, `JobProcess.swift`).
+
+- Phone app: `app/mobile/gen` is kept by hand since it was generated (manifest, `Info.plist`, icons,
+  entitlements): do not run `tauri ios init` or `tauri android init` over it. Never commit a signing
+  team or a path of your machine there. `--features demo` fills an empty app with made-up notes and
+  meetings and does not compile outside a debug build.
+- Phone app, iPhone: with Xcode 27, a release build needs `rustup component add llvm-tools`; without it
+  the link fails on `_init_plugin_phone` (a debug build only warns).
+- Phone app, iPhone: a system sheet (share, PDF) is shown from a window of its own
+  (`plugin/ios/Sources/ShareSheet.swift`). Shown from Tao's view controller, iOS 27 gives it the width of
+  a phone held sideways.
+- Phone app, Android: the page is kept when the system changes its language, text size or colours
+  (`configChanges`), so the page itself listens (`languagechange`, `textsizechange`). An emulator without
+  the computer's graphics (`-gpu host`) draws long lists wrongly; the app is not at fault. `MainActivity`
+  gives the status bar the theme's colours again at each of these changes: what a page asked for
+  (`light_clock`) is put back by the plugin after it.
+- Phone app, the speech library: `sherpa-onnx-sys` downloads it into the target folder and `app/mobile/build.rs` copies it
+  to `gen/apple/Externals/speech` and `gen/android/app/src/main/jniLibs` (both ignored by git). `gen/apple/project.yml` is the
+  source of the Xcode project: run `xcodegen` in `gen/apple` after changing it, and commit both.
+- Phone app, Android: swiped out of the recent apps, an activity is destroyed and Tauri ends the process with it.
+  While `RecordingService` runs, `MainActivity` says that it comes back (`isChangingConfigurations`) and the next one takes
+  its id (`__wryActivityId`, a name inside wry): try it again (record, swipe away, « Arrêter » from the notification,
+  open the app) after each update of Tauri or wry.
+- Phone app, iPhone: a system delegate that answers through a function (`withCompletionHandler`) is not written in its
+  `async` form when UIKit is behind it: it then answers from another thread and iOS ends the app
+  (`plugin/ios/Sources/Notices.swift`).
+- Phone app, trying a recording: a simulator's and an emulator's microphone are the computer's. Build with
+  `--features made-up` and put `sound.wav` (16 kHz, mono, 16 bits), `script.json` and, if wanted, `speed` in `made-up/` of
+  the app's data folder. `SpeechAnalyzer` does not run in the simulator.
+- Phone app, trying the sync: the computer is played by `khairan serve` with its own
+  `KHAIRAN_HOME`, never the user's data. The iPhone simulator shares the Mac's network and has no camera
+  (the code is pasted). The Android emulator goes out but nobody can call it: what the computer writes
+  arrives at the phone's next turn, about a minute later, and not at once.
+- Phone app, trying the widgets: a computer's clipboard is not yours. Start simulators and emulators without their window, which
+  share it (`simctl boot`, `emulator -no-window`), and use `simctl pbcopy <device>`, never `pbcopy`. `am force-stop` also takes the
+  touch from every widget of the app: to play an app that is closed, go home and `am kill`.
+- Phone app, iPhone widgets: `Toggle(isOn:intent:)` dims the whole line and does not draw it again; use `Button(intent:)`. A widget is
+  drawn again as soon as the intent of its button has answered: the intent waits for the file to say what it did
+  (`gen/apple/Intents/RecordingIntents.swift`).
+- Phone app, iPhone: WebKit opens the keyboard and the camera for the user's own touch only, and one on a widget is none.
+  `PhonePlugin.asTouched` gives the page the focus, hides it and shows it again, then runs a script of the app: try it again after
+  each version of iOS (« Nouvelle note » from the home screen, app closed and open).
+- Phone app, Android: with `uiMode` in `configChanges`, a light or dark chosen in the app reaches the page only once the window is told
+  (`decorView.dispatchConfigurationChanged`, `Appearance.kt`). An alarm that does not wake the phone may come minutes late: a widget
+  counts from the hours in its file, never from how many times it was drawn.
+- Phone app, iPhone: `SpeechAnalyzer` answers a request to conclude only once it was given a little more sound, and cuts the word
+  that starts in what it was already given (`crates/khairan-audio-phone/src/system.rs`). It runs on a Mac too (macOS 26): measure there.
+- Watches: nothing goes through Google's `DataClient`, which keeps a copy online (`MessageClient` and `ChannelClient` only, to a phone
+  that `isNearby`), and Apple's `updateApplicationContext` carries only what `docs/contracts.md` §12 lists: a test of each side refuses more.
+  A watch face, a tile or a reminder opens a page and never the microphone.
+- Watches, the Apple app is a project of its own (`app/mobile/watch/apple`): Tauri gives `-sdk` to `xcodebuild`, which would build a watch
+  target of the iPhone's project for the iPhone. `embed.sh` builds it and puts it in the iPhone's app; in a simulator only with
+  `KHAIRAN_WATCH=1` given to `xcodebuild` itself (Tauri does not pass the environment on). Its icons have no alpha, or the App Store refuses them.
+- Watches, trying them: with `made-up`, a local socket plays the link and `sound.wav` the microphone. Without a watch simulator,
+  `swift build --product WristStage` in `app/mobile` draws the Apple Watch's screens on a Mac.
+- Watches, Swift: a closure made on the main actor and called from a recording or sending thread ends the app: write it `@Sendable`.
+  Kotlin: `OffsetDateTime.toString()` leaves out seconds that are zero, which the core refuses: use a formatter.
 
 ## Skills
 

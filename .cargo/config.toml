@@ -14,3 +14,11 @@ KHAIRAN_HOME = { value = ".dev-home", relative = true }
 # behind one lock for the whole process. The tests, each thread with its own database, spent most of their time there:
 # on a Mac, those of the core take 54 s instead of 292.
 LIBSQLITE3_FLAGS = "-DSQLITE_DEFAULT_MEMSTATUS=0"
+# Android app: a page the system ends alone does not end the app, and the meeting it records (`MainActivity.kt`). Written by
+# wry in the class that follows the page.
+WRY_RUSTWEBVIEWCLIENT_CLASS_EXTENSION = """
+    override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+        (view.context as MainActivity).pageGone()
+        return true
+    }
+"""
