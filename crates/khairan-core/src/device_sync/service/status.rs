@@ -52,6 +52,7 @@ impl Service {
             return Ok(state);
         };
         let (ways, rows, held) = (Ways::load(db)?, db.sync_devices()?, db.sync_held()?);
+        state.files = self.later.as_ref().map(|later| later.files(db, ways.any_network)).transpose()?;
         let service = ways.space.as_deref().map(space::service_of);
         let now = self.now();
         let told = now.told.as_ref();

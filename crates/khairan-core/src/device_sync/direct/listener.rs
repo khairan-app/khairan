@@ -306,9 +306,10 @@ impl Shared {
                 return Vec::new();
             }
         };
-        let mut session = Session { link, me: self.identity.id(), peer, engine: &*self.engine, patience: self.limits.patience };
+        let via = Via::of(from.ip());
+        let mut session = Session { link, me: self.identity.id(), peer, engine: &*self.engine, via, patience: self.limits.patience };
         match session.run_server(format, read) {
-            Ok(()) => vec![DirectEvent::Exchanged { peer, via: Via::of(from.ip()) }],
+            Ok(()) => vec![DirectEvent::Exchanged { peer, via }],
             Err(error) => vec![DirectEvent::Failed { peer, error }],
         }
     }

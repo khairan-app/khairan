@@ -41,6 +41,7 @@ use super::engine::Stored;
 use super::exchange::{Engine, LeftOut, Progress};
 use super::host::{CoreHost, as_json, peer_of};
 use super::identity::Identity;
+use super::later::{Ground, Later};
 use super::stamp::DeviceId;
 use crate::core::{DeviceKind, Inner};
 use crate::db::Db;
@@ -81,6 +82,14 @@ struct Ways {
     /// The folder of the online space, as the user gave it.
     #[serde(skip_serializing_if = "Option::is_none")]
     space: Option<PathBuf>,
+    /// Images and files come to this phone by any network, not only by one that costs nothing.
+    #[serde(skip_serializing_if = "is_off")]
+    any_network: bool,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "as serde calls it")]
+fn is_off(on: &bool) -> bool {
+    !on
 }
 
 impl Ways {
@@ -235,7 +244,9 @@ pub(crate) struct Service {
     name: Mutex<Option<String>>,
     /// How long the first connection of all is tried again: [`Core::device_sync_waits_for_an_answer`].
     question: Mutex<Duration>,
-    wake: Notify,
+    /// When images and files come, on a phone.
+    later: Option<Arc<Later>>,
+    wake: Arc<Notify>,
 }
 
 impl std::fmt::Debug for Service {
@@ -245,12 +256,16 @@ impl std::fmt::Debug for Service {
 }
 
 impl Service {
-    /// The sync of the data folder `dir`, on a device of this kind.
-    pub(crate) fn new(dir: PathBuf, device: DeviceKind) -> Service {
-        Self::with(dir, Rhythm::of(device), Network { listen: Listener::start, addresses: direct::local_addresses })
+    /// The sync of the data folder `dir`, on a device of this kind; `ground`: see [`crate::core::CoreOptions::ground`].
+    pub(crate) fn new(dir: PathBuf, device: DeviceKind, ground: Option<Ground>) -> Service {
+        Self::with(dir, Rhythm::of(device), Network { listen: Listener::start, addresses: direct::local_addresses }, ground)
     }
 
-    fn with(dir: PathBuf, rhythm: Rhythm, network: Network) -> Service {
+    fn with(dir: PathBuf, rhythm: Rhythm, network: Network, ground: Option<Ground>) -> Service {
+        let wake = Arc::new(Notify::new());
+        // The interface hears of those that came at the next round.
+        let came = wake.clone();
+        let later = ground.map(|ground| Arc::new(Later::new(ground, rhythm.contents, move || came.notify_one())));
         Service {
             dir,
             rhythm,
@@ -268,7 +283,8 @@ impl Service {
             gone: AtomicUsize::new(0),
             name: Mutex::default(),
             question: Mutex::default(),
-            wake: Notify::new(),
+            later,
+            wake,
         }
     }
 
@@ -367,7 +383,10 @@ impl Service {
         let seen = inner.db.space_state()?;
         let (identity, direct) = (Arc::new(identity), ways.direct);
         let host = Arc::new(CoreHost::new(inner.db.clone(), Arc::downgrade(inner), group));
-        let (engine, code) = (Arc::new(Stored::new(host.clone())), Arc::new(OnShow::default()));
+        if let Some(later) = &self.later {
+            later.come_by_any_network(ways.any_network);
+        }
+        let (engine, code) = (Arc::new(Stored::new(host.clone()).with_later(self.later.clone())), Arc::new(OnShow::default()));
         let events: Events = {
             let (inner, engine) = (Arc::downgrade(inner), Arc::downgrade(&engine));
             Arc::new(move |event| {
@@ -563,6 +582,7 @@ impl Service {
             return;
         }
         engine.host.tell_the_rest();
+        let goes_on = self.later.as_ref().is_some_and(|later| later.goes_on_with(peer)) && done.is_ok();
         {
             let (mut now, t) = (self.now(), Instant::now());
             if went {
@@ -573,6 +593,9 @@ impl Service {
                 if done.is_ok() {
                     now.turns.came(peer, since, t);
                 }
+            }
+            if goes_on {
+                now.turns.soon(peer, t);
             }
         }
         let kept = match &done {

@@ -1,6 +1,7 @@
 //! An engine without a database, to test the ways of exchanging: it holds any object as it is.
 
 use super::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Remote, Source};
+use super::later::Later;
 use super::stamp::{DeviceId, Stamp, next_clock};
 use super::state::{Kind, ObjectState};
 use super::value::Digest;
@@ -59,6 +60,7 @@ struct Inner {
 pub(crate) struct Memory {
     id: DeviceId,
     inner: Mutex<Inner>,
+    later: Option<Later>,
 }
 
 pub(crate) fn sha256(content: &[u8]) -> String {
@@ -68,12 +70,17 @@ pub(crate) fn sha256(content: &[u8]) -> String {
 impl Memory {
     pub(crate) fn new(n: u32) -> Memory {
         let id = DeviceId::parse(&format!("{n:08x}")).unwrap();
-        Memory { id, inner: Mutex::new(Inner { epoch: format!("epoch of {n}"), ..Default::default() }) }
+        Memory { id, inner: Mutex::new(Inner { epoch: format!("epoch of {n}"), ..Default::default() }), later: None }
+    }
+
+    /// One where the contents of attachments come when `later` says.
+    pub(crate) fn phone(n: u32, later: Later) -> Memory {
+        Memory { later: Some(later), ..Memory::new(n) }
     }
 
     /// The same device, as it is now.
     pub(crate) fn copy(&self) -> Memory {
-        Memory { id: self.id, inner: Mutex::new(self.lock().clone()) }
+        Memory { id: self.id, inner: Mutex::new(self.lock().clone()), later: None }
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -137,6 +144,11 @@ impl Memory {
         let sha = sha256(content);
         self.lock().files.insert(sha.clone(), content.to_vec());
         sha
+    }
+
+    /// It has `content` where that of `sha` should be.
+    pub(crate) fn forge(&self, sha: &str, content: &[u8]) {
+        self.lock().files.insert(sha.into(), content.to_vec());
     }
 
     pub(crate) fn forget_file(&self, sha: &str) {
@@ -262,6 +274,15 @@ impl Engine for Memory {
         out.dedup();
         out.truncate(limit);
         Ok(out)
+    }
+
+    fn later(&self) -> Option<&Later> {
+        self.later.as_ref()
+    }
+
+    fn is_told(&self, peer: DeviceId) -> Result<bool> {
+        let i = self.lock();
+        Ok(i.told.get(&peer).is_some_and(|told| *told >= i.seq))
     }
 
     fn file(&self, sha256: &str) -> Result<Option<Vec<u8>>> {

@@ -81,6 +81,7 @@ mod tags_tests;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use crate::device_sync::later::Ground;
 pub use crate::device_sync::service::SpaceOfOthers;
 pub(crate) use agent_run::{AgentCall, reads_notes};
 pub use bulk::{BulkOutcome, MAX_BULK_IDS, SkipReason, Skipped};
@@ -132,6 +133,9 @@ pub struct CoreOptions {
     pub encoder: Option<crate::meeting_audio::AudioEncoder>,
     /// What the core runs on: a phone does less ([`DeviceKind`]).
     pub device: DeviceKind,
+    /// What a phone says of its network and its room. Without it, the images and files of the user's other devices come as
+    /// they do on a computer: all at once.
+    pub ground: Option<Ground>,
 }
 
 /// `runtime` key changed on every settings save (see `Inner::reload_settings_if_changed`).
@@ -593,7 +597,7 @@ impl std::fmt::Debug for Core {
 
 impl Core {
     pub fn new(db: Db, opts: CoreOptions) -> Result<Core> {
-        let device_sync = crate::device_sync::service::Service::new(crate::paths::home(), opts.device);
+        let device_sync = crate::device_sync::service::Service::new(crate::paths::home(), opts.device, opts.ground.clone());
         Self::with_sync(db, opts, device_sync)
     }
 

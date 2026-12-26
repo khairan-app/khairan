@@ -3,7 +3,7 @@
 use super::passes::Pace;
 use super::turns::Rhythm;
 use super::{Network, Service, Standing, Ways};
-use crate::core::{Core, CoreOptions, DeviceKind, MemoInput};
+use crate::core::{Core, CoreOptions, DeviceKind, Ground, MemoInput};
 use crate::db::Db;
 use crate::db::device_sync::FORMAT_LEVEL;
 use crate::db::device_sync::meeting_testing::{meeting, sentence};
@@ -36,6 +36,7 @@ pub(super) const RHYTHM: Rhythm = Rhythm {
     look: Duration::from_millis(50),
     capture: Duration::from_secs(2),
     regular: Duration::from_hours(1),
+    contents: Duration::from_millis(50),
     retry: [Duration::from_millis(50); 6],
     shown: Duration::from_secs(1),
     progress: Duration::ZERO,
@@ -107,6 +108,13 @@ impl Computer {
         phone
     }
 
+    /// One that says where it is, on the data folder `dir`.
+    pub(super) fn phone_on(dir: &Arc<TempDir>, rhythm: Rhythm, ground: Ground) -> Computer {
+        let phone = Self::at_work(Self::core_of(dir, rhythm, HERE, DeviceKind::Phone, Some(ground)), dir);
+        phone.core.device_sync_wake();
+        phone
+    }
+
     /// One whose app has not said yet that it is there.
     pub(super) fn phone_not_awake() -> Computer {
         Self::phone_asleep(RHYTHM)
@@ -114,17 +122,17 @@ impl Computer {
 
     fn phone_asleep(rhythm: Rhythm) -> Computer {
         let dir = Arc::new(tempfile::tempdir().unwrap());
-        Self::at_work(Self::core_of(&dir, rhythm, HERE, DeviceKind::Phone), &dir)
+        Self::at_work(Self::core_of(&dir, rhythm, HERE, DeviceKind::Phone, None), &dir)
     }
 
     fn core(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network) -> Core {
-        Self::core_of(dir, rhythm, network, DeviceKind::Computer)
+        Self::core_of(dir, rhythm, network, DeviceKind::Computer, None)
     }
 
-    pub(super) fn core_of(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network, device: DeviceKind) -> Core {
+    pub(super) fn core_of(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network, device: DeviceKind, ground: Option<Ground>) -> Core {
         let db = Db::open(&dir.path().join("khairan.db")).unwrap();
         let options = CoreOptions { device, ..CoreOptions::default() };
-        let core = Core::with_sync(db, options, Service::with(dir.path().into(), rhythm, network)).unwrap();
+        let core = Core::with_sync(db, options, Service::with(dir.path().into(), rhythm, network, ground)).unwrap();
         core.inner.owns_heartbeat.store(true, Ordering::SeqCst);
         core
     }
