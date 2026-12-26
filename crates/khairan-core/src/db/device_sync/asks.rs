@@ -5,6 +5,7 @@
 //! what a device says of itself (`devices.rs`), by whatever links the two. So an ask waits for the computer, and there for
 //! the meeting. It goes to one computer, that acts on it once: an answer is said for as long as the ask is.
 
+use super::group::LEVEL_OF;
 use super::objects::Mode;
 use super::{OFF, ids};
 use crate::db::Db;
@@ -125,12 +126,12 @@ pub(super) struct Computer {
 /// The computers linked to the device `me`, the one last in touch first. `level`: that of the first version that does what is
 /// asked. `since`: those in touch since then.
 pub(super) fn computers(t: &Connection, me: &str, level: i64, since: Option<&str>) -> rusqlite::Result<Vec<Computer>> {
-    t.prepare_cached(
-        "SELECT d.id, d.name, coalesce(d.level >= ?3, 1) FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id \
+    t.prepare_cached(&format!(
+        "SELECT d.id, d.name, coalesce({LEVEL_OF} >= ?3, 1) FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id \
          WHERE d.id <> ?1 AND d.type = 'computer' AND d.removed_at IS NULL AND (?2 IS NULL OR unixepoch(p.last_at) > unixepoch(?2)) \
          AND EXISTS (SELECT 1 FROM sync_devices WHERE id = ?1 AND removed_at IS NULL) \
-         ORDER BY unixepoch(p.last_at) DESC NULLS LAST, d.id",
-    )?
+         ORDER BY unixepoch(p.last_at) DESC NULLS LAST, d.id"
+    ))?
     .query_map(params![me, since, level], |r| Ok(Computer { id: r.get(0)?, name: r.get(1)?, does: r.get(2)? }))?
     .collect()
 }
@@ -242,9 +243,11 @@ impl Db {
 
 /// Whether the computer `ask` is made to is in the group, with a version that acts on it, and whether it was in touch since.
 fn is_there(t: &Connection, ask: &Ask) -> rusqlite::Result<(bool, bool)> {
-    let there = "SELECT 1, coalesce(unixepoch(p.last_at) > unixepoch(?2), 0) FROM sync_devices d \
-                 LEFT JOIN sync_peers p ON p.device = d.id WHERE d.id = ?1 AND d.removed_at IS NULL AND coalesce(d.level >= ?3, 1)";
-    let row = t.prepare_cached(there)?.query_row(params![ask.to, ask.at, LEVEL], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
+    let there = format!(
+        "SELECT 1, coalesce(unixepoch(p.last_at) > unixepoch(?2), 0) FROM sync_devices d \
+         LEFT JOIN sync_peers p ON p.device = d.id WHERE d.id = ?1 AND d.removed_at IS NULL AND coalesce({LEVEL_OF} >= ?3, 1)"
+    );
+    let row = t.prepare_cached(&there)?.query_row(params![ask.to, ask.at, LEVEL], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
     Ok(row.unwrap_or_default())
 }
 

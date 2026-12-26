@@ -280,6 +280,7 @@ fn a_question_ends_once_no_computer_can_answer_it() {
     computer.quits();
     speaks(&phone, "en");
     is_of(None);
+    phone.core.inner.db.with(|c| c.execute("DELETE FROM sync_peers", [])).unwrap();
     let (_, id) = put(&phone);
     thread::sleep(A_WHILE);
     assert_eq!(request(&phone, &id).status, "queued");

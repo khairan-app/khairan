@@ -396,8 +396,12 @@ fn a_device_with_another_version_is_shown_as_such() {
         b.writes("Hublot");
         until("it said its version", || version() == shown);
     }
-    // One that has just been linked says it at its first exchange: nothing to update as far as is known.
+    b.quits();
+    // One from before they said it.
     level(&a, None);
+    assert_eq!(version(), DeviceSyncVersion::Older);
+    // One that has just been linked says it at its first exchange: nothing to update as far as is known.
+    a.core.inner.db.with(|c| c.execute("DELETE FROM sync_peers", [])).unwrap();
     assert_eq!(version(), DeviceSyncVersion::Same);
 }
 

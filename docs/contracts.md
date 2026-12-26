@@ -4889,7 +4889,8 @@ exchanges with every other one**, both ways. What one of the two does not know w
 - **What a device does for another one** names the level of the first version that does it (`asks::LEVEL` for the
   [summaries](#summaries-asked-of-a-computer), `questions::LEVEL` for the [questions](#questions-asked-of-a-computer) asked of a
   computer). It is asked only of a device of that level at least, or
-  of one that has not said its own yet. With none, the user reads which device to update.
+  of one that has not said its own yet: it was linked a moment ago. One that says none although it was exchanged with has a
+  version from before they said it, of level 2 (no release has). With none, the user reads which device to update.
 - **A deletion says nothing of the paths its author did not know**: a version that adds one must write in `d` the level of
   whoever deletes (none: the one of 2.0.0), or what an older version deletes would come back. So must it in `o`.
 - **Messages.** One that a version does not know ends the exchange: a version that adds one says so in its `hello` (`knows`), and

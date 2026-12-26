@@ -82,13 +82,14 @@ fn a_question_nobody_can_answer_is_refused_at_once() {
     assert_eq!(why(phone.sync_ask(&m, &"é".repeat(2001))), "question trop longue (2000 caractères au plus)");
     assert_eq!(why(phone.sync_ask("ailleurs", "Et la suite ?")), "réunion introuvable");
     // A version that does not answer them yet; one that said nothing of itself was just linked.
+    let too_old = "mettez à jour Khairan sur « Ordinateur 1 » : sa version ne répond pas encore aux questions posées d'un autre appareil";
     has_level(&phone, &computer, Some(LEVEL - 1));
-    assert_eq!(
-        why(phone.sync_ask(&m, "Et la suite ?")),
-        "mettez à jour Khairan sur « Ordinateur 1 » : sa version ne répond pas encore aux questions posées d'un autre appareil"
-    );
+    assert_eq!(why(phone.sync_ask(&m, "Et la suite ?")), too_old);
     has_level(&phone, &computer, None);
     phone.sync_ask(&m, "Et la suite ?").unwrap();
+    // Exchanged with since, it still says nothing: it is from before they did.
+    in_touch(&phone, &computer, "2026-12-01T09:00:00+01:00");
+    assert_eq!(why(phone.sync_ask(&m, "Et la suite ?")), too_old);
     // Another phone has no AI.
     is_a_phone_of(&phone, &computer);
     assert_eq!(why(phone.sync_ask(&m, "Et la suite ?")), "aucun ordinateur n'est relié à cet appareil");
