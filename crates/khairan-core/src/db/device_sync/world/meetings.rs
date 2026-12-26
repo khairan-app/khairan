@@ -715,6 +715,11 @@ impl Act<'_> {
             let markdown = format!("{word}\n\n## {SECTION}\n\n{quoted}\n");
             ignore(d.save_correlation(id, &scope, &markdown, ("claude", None), &[]).unwrap());
         }
+        // No user writes one within a second of importing the meeting: it would seem to come from the file.
+        let later = "UPDATE reports SET generated_at = ?2 WHERE meeting_id = ?1 AND EXISTS (SELECT 1 FROM meeting_shares s \
+                     WHERE s.meeting_id = ?1 AND unixepoch(s.imported_at) >= unixepoch(reports.generated_at))";
+        let in_a_second = jiff::ZonedDateTime::now().saturating_add(jiff::SignedDuration::from_secs(1));
+        run(d, later, &[&id, &khairan_protocol::iso8601(&in_a_second)]);
         self.does(what, id);
         self.wrote.push(word);
     }

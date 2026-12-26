@@ -341,7 +341,8 @@ fn files_of_its_numbering_say_so_too_when_it_knows_of_none() {
     assert_ne!(numbering(), first);
 }
 
-/// Nothing was written under its numbering yet. What came before that one started is what it was until it was put back.
+/// Nothing was written under its numbering yet. What came before that one started, or as it did, is what it was until it was put
+/// back.
 #[test]
 fn files_written_since_its_numbering_started_say_so_too() {
     let a = Device::first(1);
@@ -350,9 +351,27 @@ fn files_written_since_its_numbering_started_say_so_too() {
     // The first one, and the one that followed.
     for hours in [1, 2] {
         let present = numbering();
-        assert_eq!((met(now() - hours * 3_600), numbering()), (OwnFiles::Known, present.clone()));
+        let start: u64 = present.split_once('-').unwrap().1.parse().unwrap();
+        for written in [start - hours * 3_600, start] {
+            assert_eq!((met(written), numbering()), (OwnFiles::Known, present.clone()));
+        }
         assert_eq!(met(now() + hours * 3_600), OwnFiles::Later);
         assert_ne!(numbering(), present);
+    }
+}
+
+/// Its numbering was named before names said when it starts, or the clock went back since: the first file it wrote under it says so.
+#[test]
+fn files_written_since_the_first_of_its_numbering_say_so_too() {
+    let name = "0a1b2c3d4e5f60718293a4b5c6d7e8f9";
+    for name in [name.to_string(), format!("{name}-{}", now() + 3_600)] {
+        let a = Device::first(1);
+        run(&a, "UPDATE sync_state SET epoch=?1", &[&name]);
+        let met = |written| a.space_met_own_files(&[(written, 77)], 2_000, None).unwrap();
+        assert_eq!(met(900), OwnFiles::Known, "nothing tells");
+        assert_eq!(a.space_next_file(epoch_in_names(&name).unwrap(), 1_000).unwrap(), 1_000);
+        assert_eq!(met(999), OwnFiles::Known);
+        assert_eq!((met(1_001), mode(&a)), (OwnFiles::Later, Mode::Restored));
     }
 }
 

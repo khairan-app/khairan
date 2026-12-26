@@ -6,7 +6,7 @@ use super::testing::*;
 use super::world::{Meetings, World, name_of, words_in, words_of_histories};
 use super::{ids, snapshot};
 use crate::db::Db;
-use crate::device_sync::state::Kind;
+use crate::device_sync::state::{FIXES, Kind};
 use crate::device_sync::transcript::Quoted;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -232,7 +232,8 @@ fn differences(w: &World, story: Story) -> Vec<String> {
     };
     // Nothing else is known and not written: the name of a folder is, when another has it there.
     let in_reserve = |path: &String| path.starts_with("folder ") && path.ends_with(" name");
-    let waits = |path: &String| is_shared(path) && !out_of_sight.contains(path) && !in_reserve(path);
+    let is_of_nothing = |path: &str| story == Story::PutBack && corrects_nothing(devices, path);
+    let waits = |path: &String| is_shared(path) && !out_of_sight.contains(path) && !in_reserve(path) && !is_of_nothing(path);
     let mut out = Vec::new();
     for (at, d) in devices.iter().enumerate() {
         out.extend(d.waiting().into_iter().filter(waits).map(|path| format!("{path}: waits on {at}, {}", known_of(d, &path))));
@@ -247,6 +248,16 @@ fn differences(w: &World, story: Story) -> Vec<String> {
         }
     }
     out
+}
+
+/// Whether `path` is the correction of a sentence that no computer knows of: it was only on one that was put back to an older copy.
+fn corrects_nothing(devices: &[Device], path: &str) -> bool {
+    let Some((uid, sentence)) = path.strip_prefix("meeting ").and_then(|path| path.split_once(&format!(" {FIXES}"))) else { return false };
+    let knows = |d: &Device| {
+        let known = d.with(|c| Ok(objects::by_uid(c, Kind::Meeting, uid).unwrap())).unwrap();
+        known.is_some_and(|known| known.state.m.iter().any(|(of, _)| of.to_string() == sentence))
+    };
+    !devices.iter().any(knows)
 }
 
 /// What `d` knows of the value at `path`, that of an object it is part of.
