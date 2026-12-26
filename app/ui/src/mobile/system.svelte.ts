@@ -38,6 +38,18 @@ function takesText(el: Element | null): boolean {
   if (el instanceof HTMLInputElement) return !NO_TEXT.includes(el.type);
   return el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
 }
+/** What was being written when the keyboard went, for as long as it may be the fold that took it. */
+let cut: { back: () => void; at: number; waits: boolean } | null = null;
+const mayBeFolding = (c: { at: number; waits: boolean }) => c.waits || performance.now() - c.at < FOLDING_MS;
+
+/** For the `blur` of a field whose words are sent once it is left: runs `done`, unless it is only the app that is left, or the
+ * keyboard taken away as the phone is folded, after which the writing goes on. */
+export function onceLeft(field: HTMLElement, done: () => void): void {
+  if (document.activeElement === field) return;
+  if (cut && mayBeFolding(cut)) setTimeout(() => onceLeft(field, done), CLOSING_MS);
+  else done();
+}
+
 function followKeyboard() {
   const view = window.visualViewport;
   if (!view) return;
@@ -47,8 +59,6 @@ function followKeyboard() {
   let width = 0;
   /** The height left by a keyboard that is thought to be up, after a change of width. */
   let believed: number | null = null;
-  /** What was being written when the keyboard went, for as long as it may be the fold that took it. */
-  let cut: { back: () => void; at: number; waits: boolean } | null = null;
   /** Until then the keyboard comes and goes with the sizes the page is given, and nothing is to be read in them. */
   let settling = 0;
   const settled = async () => {
@@ -72,7 +82,7 @@ function followKeyboard() {
   const goOn = () => {
     const was = cut;
     cut = null;
-    if (!was || !(was.waits || performance.now() - was.at < FOLDING_MS)) return;
+    if (!was || !mayBeFolding(was)) return;
     was.back();
     void showKeyboard();
   };

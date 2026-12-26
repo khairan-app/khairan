@@ -14,7 +14,7 @@
   import { second } from '../numbers';
   import { layout } from '../room.svelte';
   import { goOnRecording, markMoment, pauseRecording, rec, stopRecording } from '../recording.svelte';
-  import { isAndroid, screen } from '../system.svelte';
+  import { isAndroid, onceLeft, screen } from '../system.svelte';
   import Ico from './Ico.svelte';
   import LiveText from './LiveText.svelte';
   import MeetingNotes from './MeetingNotes.svelte';
@@ -160,7 +160,7 @@
     <section class="mine" aria-label={t('Notes')} hidden={!split && part !== 'notes'} data-scroll={split ? '' : undefined} onpointerdowncapture={() => (part = 'notes')} onfocusincapture={() => (part = 'notes')}>
       {#if split}<h2 class="st">{t('Notes')}</h2>{/if}
       {#if notes.length}<div class="cd"><MeetingNotes meeting={m.id} {notes} /></div>{/if}
-      <label class="boxed new"><textarea class="inp" rows="1" bind:value={typed} use:fit={typed} placeholder={t('Noter quelque chose…')} aria-label={t('Noter quelque chose…')} enterkeyhint="done" onkeydown={key} onblur={() => void add()}></textarea></label>
+      <label class="boxed new"><textarea class="inp" rows="1" bind:value={typed} use:fit={typed} placeholder={t('Noter quelque chose…')} aria-label={t('Noter quelque chose…')} enterkeyhint="done" onkeydown={key} onblur={(e) => onceLeft(e.currentTarget, () => void add())}></textarea></label>
       {#if !split}<div class="two">{@render quick()}</div>{/if}
     </section>
     {#if !split && part === 'ask'}

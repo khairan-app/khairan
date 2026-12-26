@@ -365,6 +365,36 @@ test('a recording never notices: one start, no pause, and what is being noted st
   await expect(cover.locator('.mine')).toContainText('Garder l’export');
 });
 
+test('a note typed during a recording is not cut in two by the phone that takes its keyboard away to fold', async ({ page }) => {
+  await openPhone(page, { os: 'android', room: PHONE });
+  await startsRecording(page);
+  await page.clock.runFor(4000);
+  const cover = page.locator('[data-recording]');
+  const field = cover.getByRole('textbox');
+  const notes = cover.locator('.mine .ln');
+  await field.tap();
+  await resize(page, { ...PHONE, keyboard: 280 });
+  await page.keyboard.type('Relire le plan');
+  // The keyboard goes first, then the page has its new size.
+  await resize(page, PHONE);
+  await expect(field).not.toBeFocused();
+  await page.clock.runFor(500);
+  await resize(page, OPEN);
+  await page.clock.runFor(3000);
+  await expect(field).toBeFocused();
+  await page.keyboard.type(' avant jeudi');
+  await expect(field).toHaveValue('Relire le plan avant jeudi');
+  await expect(notes).toHaveCount(0);
+  // Closed by the user, it is one of the notes.
+  await resize(page, { ...OPEN, keyboard: 300 });
+  await page.clock.runFor(800);
+  await resize(page, OPEN);
+  await page.clock.runFor(3000);
+  await expect(notes).toHaveCount(1);
+  await expect(notes).toContainText('Relire le plan avant jeudi');
+  await expect(field).toHaveValue('');
+});
+
 test('beside the notes, what is said stays at its last sentence whatever the screen becomes, until the user goes up in it', async ({ page }) => {
   await openPhone(page, { os: 'android', room: PHONE });
   await startsRecording(page);
