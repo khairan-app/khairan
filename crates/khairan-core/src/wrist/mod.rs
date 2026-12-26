@@ -223,7 +223,8 @@ impl Inbox {
             // Copied, not moved: it may come from another disk, and it is whole under its name.
             let new = to.with_extension("new");
             std::fs::copy(file, &new)?;
-            std::fs::File::open(&new)?.sync_all()?;
+            // Windows only does it for a file that is open for writing.
+            std::fs::OpenOptions::new().write(true).open(&new)?.sync_all()?;
             std::fs::rename(new, &to)
         });
         match written {
