@@ -391,7 +391,8 @@ impl<R: Runtime> Phone<R> {
     }
 
     /// Tells `then`, whatever the page does, that the app leaves the screen (`false`) or is back (`true`). The system
-    /// leaves it a few seconds to say its last words, until [`Phone::slept`] is given the number that came with it.
+    /// leaves it a few seconds to say its last words, until [`Phone::slept`] is given the number that came with it. An app that
+    /// is not on the screen now is told so before this ends.
     pub async fn watch_life(&self, then: impl Fn(bool, i64) + Send + Sync + 'static) -> Result<(), Unavailable> {
         #[derive(Deserialize)]
         struct Life {

@@ -165,6 +165,8 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     @Command
     fun watchLife(invoke: Invoke) {
         life = invoke.parseArgs(ChannelArgs::class.java).channel
+        // Left while it was still opening.
+        if (!shown) life?.send(JSObject().put("awake", false))
         invoke.resolve()
     }
 

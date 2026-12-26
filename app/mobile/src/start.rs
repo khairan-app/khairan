@@ -146,11 +146,12 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     }
     // What was ticked on a widget meanwhile is written before anything else, and before any exchange with a computer.
     crate::widgets::phone::follow(app, &core);
+    // What a watch asks for depends on whether the app is on the screen.
+    crate::life::follow(app, &core);
     crate::wrist::phone::follow(app, &core, &data);
     let background = core.clone();
     tauri::async_runtime::spawn(async move { background.start_background() });
     forward_events(app.clone(), &core);
-    crate::life::follow(app, &core);
     crate::outside::phone::follow(app, &core);
     crate::reminders::phone::follow(app, &core);
     crate::asked::phone::follow(app, &core);

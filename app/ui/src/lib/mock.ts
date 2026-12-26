@@ -5829,8 +5829,11 @@ export function createMockBackend(): Backend {
       clearTimeout(writingHere);
       if (o.here) {
         const { id, status, ...here } = o.here;
+        const store = meetings.find((x) => x.meeting.id === id)!;
         recordedHere.set(id, here);
-        meetings.find((x) => x.meeting.id === id)!.meeting.status = status;
+        store.meeting.status = status;
+        // As the core: everyone has the same name until the voices are told apart.
+        if (here.no_voices) for (const s of store.segments) s.speaker = 'Salle';
       }
       Object.assign(live, o.live);
       emitLive();

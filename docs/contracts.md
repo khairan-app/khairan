@@ -993,14 +993,19 @@ sound, no title of a window.
 - **Times** are seconds of the recording, pauses left out. `start.text_from`: the second its text stands at, for a
   meeting taken up again.
 - `{"type":"recorded","t":12.5}`: seconds of sound the recording holds.
-- `{"type":"interrupted","reason":"call"}` (`call`, `app`, `microphone`): something else took the microphone, Android
-  silencing it included. What was recorded is kept, the capture is paused, and only `resume` opens it again.
+- `{"type":"interrupted","reason":"call"}` (`call`, `app`, `microphone`): something else took the microphone, or it stopped by
+  itself. What was recorded is kept, the capture is paused, and only `resume` opens it again.
+  - Android gives zeros to an app it keeps the microphone from: that is `call`, `app` when another app hears, or `microphone`
+    when the user blocked it for the whole phone. Nothing is said of it in the first five seconds of a stretch, while Android may
+    be asking the user to unblock it.
+  - A microphone that gives nothing for ten seconds is opened again; one that stops again before a minute of sound is
+    `microphone`.
 - `{"type":"space","left":840}`: seconds of sound there is room for, 150 MB being left to the phone. Said under half an
   hour, and when there is enough again. At 0 the microphone is closed and the meeting ends.
 - `{"cmd":"transcribe_rest","meeting_id":"…","audio_dir":"…","from":0.0,"silence_ms":800,"language":"fr","vocabulary":[]}`:
   writes the text a stopped meeting still lacks. Answers `rest_segment` (as `segment`, in seconds of the recording),
-  `rest_progress` (`done`, `total`), then `rest_done`, or the error `rest_failed`. A `start` ends it, as
-  it ends a `diarize`, without a word: the core asks again once that meeting is over.
+  `rest_progress` (`done`, `total`), then `rest_done`, or the error `rest_failed`, whose message the user reads. A `start` ends it,
+  as it ends a `diarize`, without a word: the core asks again once that meeting is over.
 - `{"cmd":"drop_rest","meeting_id":"…"}`: this meeting was deleted; its `transcribe_rest`, or its `diarize`, stops there.
   Nothing answers.
 - **After « Arrêter »** the core queues a `diarize` job, the only kind a phone runs: the rest of the text, then who speaks,
@@ -1009,8 +1014,13 @@ sound, no title of a window.
   from the last sentence written. The sound is then removed, unless the meeting keeps its audio ([§5](#kept-meeting-audio)); it stays while
   the meeting may be taken up again. An app that was stopped in the middle of a recording ends the meeting at its
   next start, at the last second kept, and writes its text.
+- **A sentence the database refuses** (no room left, for one) waits with those that follow it, and is saved again a second
+  later, then at longer intervals, up to a minute: one saved before it would hide it for ever, since the rest of the text is
+  written from the last sentence saved. What is still refused at the end is written from the sound.
 - **Who writes the text**: Apple's `SpeechAnalyzer` on an iPhone, Parakeet v3 (sherpa-onnx, the file and the sum of the
-  computers) on Android. **Who speaks**: the voice of each sentence (3D-Speaker), gathered at the end.
+  computers) on Android. **Who speaks**: the voice of each sentence (3D-Speaker), gathered at the end. An iPhone that lacks the
+  language of a meeting has iOS fetch it first, and gives it up (`rest_failed`) once nothing more of it has come for three
+  minutes: the texts of the other meetings wait behind.
 - **Quiet voices** (Android): phones are asked for a quiet sound, about -52 dBFS for someone who speaks a metre away. The
   voice detection hears it up to 20 dB louder (what is written comes from the sound as it is), and a sentence is never
   left out for being quiet when the model is sure of it (0.8). The rest of the false-sentence filter is the one of the
@@ -4896,7 +4906,8 @@ one device to the other: there is no server of Khairan's, and no account.
   shows it, and leaves those it had.
 - **Asleep**: when the app leaves the screen, it says what was just written in the seconds the system gives,
   then closes its connections and stops listening. Back on the screen it exchanges at once. A phone that
-  sleeps is out of reach for the others, never an error.
+  sleeps is out of reach for the others, never an error. An app left while it opens, or that iOS starts off the
+  screen for a watch, is asleep from the start.
 - **First exchange**: cut by a lock, another app or the network, it goes on from the last page received. The
   core then counts what is left; the page keeps the count it had.
 - **Identity**: the app gives the core the phone's name and an id of this installation that no backup and no

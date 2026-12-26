@@ -37,7 +37,7 @@ pub use phones::{Android, Iphone, WithoutVoices};
 pub use recorder::{Channels, Lost, Microphone, NotOpened, sound_left, start};
 pub use sound::{RATE, Reader, seconds};
 #[cfg(feature = "models")]
-pub use system::{SystemEngine, Words};
+pub use system::{Come, SystemEngine, Words};
 #[cfg(feature = "models")]
 pub use words::Heard;
 

@@ -926,6 +926,12 @@ static TABLE: &[(&str, &str)] = &[
     ("sidecar absent", "sidecar missing"),
     ("la capture audio n'est pas disponible (sidecar absent)", "audio capture is not available (sidecar missing)"),
     ("le sidecar audio s'est arrêté", "the audio sidecar stopped"),
+    (
+        "ce téléphone n'a pas pu télécharger la langue de cette réunion : connectez-le à Internet, puis réessayez",
+        "this phone could not download the language of this meeting: connect it to the Internet, then try again",
+    ),
+    ("ce qui écrit le texte ne répond plus", "what writes the text no longer answers"),
+    ("ce qui écrit le texte ne s'ouvre pas", "what writes the text does not open"),
     ("session en direct indisponible", "live session unavailable"),
     ("retranscription : délai dépassé", "retranscription: timed out"),
     ("retranscription interrompue", "retranscription interrupted"),
@@ -1428,6 +1434,7 @@ const ON_A_PHONE: &[(&str, &str, &str)] = &[
         "Ce téléphone a été retiré depuis un autre appareil.",
         "This phone was removed from another device.",
     ),
+    ("le sidecar audio s'est arrêté", "ce qui écrit le texte s'est arrêté", "what writes the text stopped"),
     (
         "l'audio de cette réunion n'est pas conservé sur cet ordinateur",
         "le son de cette réunion n'est pas sur ce téléphone",
@@ -1858,6 +1865,25 @@ pub(crate) mod tests {
             let src = std::fs::read_to_string(root.join(file)).unwrap();
             assert!(src.contains(&fr.replace("{}", placeholder)), "{file} does not send: {fr}");
             assert!(!src.contains("Lancez `make install`"), "{file} still tells users to run `make install`");
+        }
+    }
+
+    /// What a phone shows under « Le texte n'a pas pu être écrit », said outside the core.
+    #[test]
+    fn why_a_phone_does_not_write_a_text_is_translated() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        for (file, fr, en) in [
+            (
+                "crates/khairan-audio-phone/src/system.rs",
+                "ce téléphone n'a pas pu télécharger la langue de cette réunion : connectez-le à Internet, puis réessayez",
+                "this phone could not download the language of this meeting: connect it to the Internet, then try again",
+            ),
+            ("crates/khairan-audio-phone/src/system.rs", "ce qui écrit le texte ne répond plus", "what writes the text no longer answers"),
+            ("app/mobile/src/speech.rs", "ce qui écrit le texte ne s'ouvre pas", "what writes the text does not open"),
+        ] {
+            assert!(std::fs::read_to_string(root.join(file)).unwrap().contains(&format!("\"{fr}\"")), "{file} does not say: {fr}");
+            assert_eq!(localize("en", fr), en);
+            assert_eq!(localize("en", &format!("{fr}: not now")), format!("{en}: not now"), "with what the system says of it");
         }
     }
 

@@ -1,6 +1,7 @@
 <script lang="ts">
   // Where a meeting without a summary is: recorded, its text written here, sent to the computer, summarised.
   import { api } from '../../lib/api';
+  import { sentence } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
   import type { Meeting, RecordedHere } from '../../lib/types';
   import { confirmDialog, toastError } from '../../lib/ui.svelte';
@@ -89,7 +90,7 @@
     <li class="bad">
       <i><Ico name="warn" size={16} stroke={2.2} /></i>
       <div>
-        <b>{t('Le texte n’a pas pu être écrit')}</b><p>{t('Le son est gardé sur ce téléphone.')}{#if here.error}{' '}{here.error}{/if}</p>
+        <b>{t('Le texte n’a pas pu être écrit')}</b><p>{t('Le son est gardé sur ce téléphone.')}{#if here.error}{' '}{sentence(here.error)}{/if}</p>
         <span class="does"><button type="button" class="bt sm tap" onclick={() => void retry()}>{t('Réessayer')}</button></span>
       </div>
     </li>

@@ -354,6 +354,26 @@ async fn a_failure_to_write_the_text_keeps_the_sound_and_tries_again() {
 }
 
 #[tokio::test]
+async fn why_a_text_is_not_written_is_said_in_the_words_of_a_phone() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.start().await;
+    hear(&m.id, 2);
+    phone.stop().await;
+    let (core, id) = (phone.core.clone(), m.id.clone());
+    let writing = tokio::spawn(async move { transcribe_rest(&core.inner, &id, &tokio_util::sync::CancellationToken::new()).await });
+    assert!(matches!(phone.asked().await, SidecarCommand::TranscribeRest { .. }));
+    let why = "ce qui écrit le texte ne répond plus";
+    phone.says(SidecarEvent::Error { code: "rest_failed".into(), message: why.into(), recoverable: true });
+    assert_eq!(writing.await.unwrap().unwrap_err().to_string(), why, "without the code of the protocol");
+    let shown = |error: &str| {
+        phone.core.db().with(|c| c.execute("UPDATE jobs SET status='error', error=?1", [error])).unwrap();
+        phone.here(&m.id).error.unwrap()
+    };
+    assert_eq!(shown(why), why);
+    assert_eq!(shown("le sidecar audio s'est arrêté"), "ce qui écrit le texte s'est arrêté");
+}
+
+#[tokio::test]
 async fn a_text_not_begun_waits_for_the_end_of_the_next_meeting() {
     let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
     let (first, _) = phone.start().await;

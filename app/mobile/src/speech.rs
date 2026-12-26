@@ -307,7 +307,7 @@ fn failed(what: &str, e: &anyhow::Error, why: Why) -> Failure {
 pub(crate) mod phone {
     use super::*;
     use crate::started::Started;
-    use khairan_audio_phone::{Heard, SystemEngine, Words, Work, install, models_dir};
+    use khairan_audio_phone::{Come, Heard, SystemEngine, Words, Work, install, models_dir};
     use khairan_phone::PhoneExt;
     use tauri::{AppHandle, Emitter, Manager};
     use tokio::sync::mpsc::UnboundedSender;
@@ -414,7 +414,7 @@ pub(crate) mod phone {
 
         async fn fetch_system(&self) -> Result<()> {
             let language = SystemEngine::language(self).await;
-            SystemEngine::fetch(self, &language).await
+            SystemEngine::fetch(self, &language, Box::new(|_| {})).await
         }
 
         async fn fetch(&self, asset: Asset, any_network: bool, progress: Progress) -> Result<PathBuf> {
@@ -449,8 +449,8 @@ pub(crate) mod phone {
             matches!(self.app.phone().text_state(language, &SystemEngine::language(self).await).await, Ok(TextState::Ready))
         }
 
-        async fn fetch(&self, language: &str) -> Result<()> {
-            Ok(self.app.phone().fetch_text(language, &SystemEngine::language(self).await, |_| {}).await?)
+        async fn fetch(&self, language: &str, come: Come) -> Result<()> {
+            Ok(self.app.phone().fetch_text(language, &SystemEngine::language(self).await, come).await?)
         }
 
         async fn language(&self) -> String {
@@ -466,7 +466,7 @@ pub(crate) mod phone {
                 let _ = heard.send((words, said.until));
             };
             let opened = self.app.phone().open_text(which, &work.file, work.from, &work.language, &work.vocabulary, told).await;
-            opened.context("the engine of iOS does not open")
+            opened.context("ce qui écrit le texte ne s'ouvre pas")
         }
 
         async fn go_on(&self, which: i64, to: f64, silence: Option<f64>) -> Result<()> {

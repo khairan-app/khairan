@@ -3,16 +3,20 @@
 use crate::engine::{Said, Work};
 use crate::utterances::{Utterances, by_loudness};
 use crate::words::{Heard, Sentences};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, bail};
 use async_trait::async_trait;
 use khairan_audio_common::filters::{VocabularyCorrector, normalize_letters};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::time::Instant;
 
 /// Words, and the second before which nothing more will be heard.
 pub type Words = (Vec<Heard>, f64);
+
+/// Told how much of a language has come.
+pub type Come = Box<dyn Fn(f64) + Send + Sync>;
 
 /// The system's engine, in its own code. It reads the recording itself.
 #[async_trait]
@@ -20,8 +24,8 @@ pub trait SystemEngine: Send + Sync + 'static {
     /// Whether it can write `language` now.
     async fn has(&self, language: &str) -> bool;
 
-    /// Asks the system for what `language` needs, and waits for it.
-    async fn fetch(&self, language: &str) -> Result<()>;
+    /// Asks the system for what `language` needs, and waits for it. `come`: how much of it is there, from 0 to 1, now and then.
+    async fn fetch(&self, language: &str, come: Come) -> Result<()>;
 
     /// The language of the user's meetings.
     async fn language(&self) -> String;
@@ -43,6 +47,10 @@ pub trait SystemEngine: Send + Sync + 'static {
 static NEXT: AtomicI64 = AtomicI64::new(1);
 
 const LOOK: Duration = Duration::from_millis(200);
+/// Longest wait for a little more of a language.
+const NOTHING_COMES: Duration = Duration::from_secs(180);
+/// Said to the user: the core has it in English.
+const NO_LANGUAGE: &str = "ce téléphone n'a pas pu télécharger la langue de cette réunion : connectez-le à Internet, puis réessayez";
 /// Longest answer: an engine that is silent for longer is started again.
 const PATIENCE: Duration = Duration::from_secs(120);
 /// After the end of a voice, where the engine is asked for what it heard.
@@ -96,13 +104,37 @@ impl Page {
 }
 
 async fn soon<T>(answer: impl Future<Output = Result<T>>) -> Result<T> {
-    tokio::time::timeout(PATIENCE, answer).await.context("the engine no longer answers")?
+    tokio::time::timeout(PATIENCE, answer).await.context("ce qui écrit le texte ne répond plus")?
+}
+
+/// The texts of the other meetings wait meanwhile: a language of which nothing comes any more is given up. The system may go on
+/// fetching it, and has it at the next try.
+async fn fetch(engine: &Arc<dyn SystemEngine>, language: &str) -> Result<()> {
+    let moved = Arc::new(Mutex::new((0.0, Instant::now())));
+    let last = moved.clone();
+    let come = move |share| {
+        let mut last = last.lock().unwrap_or_else(PoisonError::into_inner);
+        if share > last.0 {
+            *last = (share, Instant::now());
+        }
+    };
+    let mut fetching = engine.fetch(language, Box::new(come));
+    loop {
+        let until = moved.lock().unwrap_or_else(PoisonError::into_inner).1 + NOTHING_COMES;
+        if until <= Instant::now() {
+            bail!(NO_LANGUAGE);
+        }
+        tokio::select! {
+            ended = &mut fetching => return ended,
+            () = tokio::time::sleep_until(until) => {}
+        }
+    }
 }
 
 pub(crate) async fn write(engine: &Arc<dyn SystemEngine>, work: Work, said: UnboundedSender<Said>) -> Result<()> {
     if !engine.has(&work.language).await {
         // A meeting in another language than the user's.
-        engine.fetch(&work.language).await?;
+        fetch(engine, &work.language).await?;
     }
     let mut utterances = Utterances::open(&work.file, work.from, work.silence_ms, by_loudness())?;
     let (tell, heard) = unbounded_channel();
@@ -160,7 +192,6 @@ mod tests {
     use crate::sound::RATE;
     use std::io::Write;
     use std::path::Path;
-    use std::sync::Mutex;
 
     /// Hears a word a second while somebody speaks, and gives them at a silence, or once ten are kept.
     #[derive(Default)]
@@ -169,6 +200,8 @@ mod tests {
         at: Mutex<f64>,
         kept: Mutex<Vec<Heard>>,
         tell: Mutex<Option<UnboundedSender<Words>>>,
+        /// The language comes by quarters, one after each of these waits: all of it with four.
+        comes: Option<Vec<Duration>>,
     }
 
     impl Played {
@@ -181,11 +214,16 @@ mod tests {
     #[async_trait]
     impl SystemEngine for Played {
         async fn has(&self, _: &str) -> bool {
-            true
+            self.comes.is_none()
         }
 
-        async fn fetch(&self, _: &str) -> Result<()> {
-            unreachable!("it is there")
+        async fn fetch(&self, _: &str, come: Come) -> Result<()> {
+            let waits = self.comes.as_deref().expect("it is there");
+            for (i, wait) in (1..).zip(waits) {
+                tokio::time::sleep(*wait).await;
+                come(f64::from(i) / 4.0);
+            }
+            if waits.len() < 4 { std::future::pending().await } else { Ok(()) }
         }
 
         async fn language(&self) -> String {
@@ -252,6 +290,28 @@ mod tests {
         writing.abort();
         assert!(writing.await.unwrap_err().is_cancelled());
         assert_eq!(*played.asked.lock().unwrap(), ["open 0 fr", "close"]);
+    }
+
+    /// How long a recording waits for its language to come, and how that ends.
+    async fn waits_for(quarters: &[u64]) -> (u64, Result<()>) {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("me.wav");
+        std::fs::write(&file, [&[0; 44], sound().as_slice()].concat()).unwrap();
+        let comes = quarters.iter().map(|m| Duration::from_secs(m * 60)).collect();
+        let engine: Arc<dyn SystemEngine> = Arc::new(Played { comes: Some(comes), ..Played::default() });
+        let (asked, (tell, _said)) = (Instant::now(), unbounded_channel());
+        let ended = tokio::time::timeout(Duration::from_secs(3_600), write(&engine, work(&file, 0.0, Some(4.0)), tell)).await;
+        (asked.elapsed().as_secs() / 60, ended.expect("for ever"))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_language_that_no_longer_comes_is_not_waited_for() {
+        for (quarters, minutes) in [(&[][..], 3), (&[2, 2], 7)] {
+            let (waited, ended) = waits_for(quarters).await;
+            assert_eq!((waited, ended.unwrap_err().to_string().as_str()), (minutes, NO_LANGUAGE), "{quarters:?}");
+        }
+        let (waited, ended) = waits_for(&[2, 2, 2, 2]).await;
+        assert_eq!((waited, ended.is_ok()), (8, true), "slowly, but it comes");
     }
 
     #[tokio::test(start_paused = true)]

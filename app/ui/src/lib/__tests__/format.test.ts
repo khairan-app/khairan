@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  calendarDate, cap, cleanSnippet, clockDuration, shortDuration, stripLeadingIcon, dayLabel, debounce, duration, fullDate, highlight, INTENT_LABEL, isoDate,
+  calendarDate, cap, cleanSnippet, clockDuration, sentence, shortDuration, stripLeadingIcon, dayLabel, debounce, duration, fullDate, highlight, INTENT_LABEL, isoDate,
   offset, relDay, shortDate, sinceDay, STATUS_LABEL, time, timeS, upcomingDay,
 } from '../format';
 import { locale, setLang } from '../i18n.svelte';
@@ -315,5 +315,13 @@ describe('shortDuration', () => {
     expect(shortDuration('2026-11-27T12:40:38+01:00', '2026-11-27T12:40:46+01:00')).toBe('8 s');
     expect(shortDuration('2026-11-27T12:40:38+01:00', '2026-11-27T12:42:14+01:00')).toBe('1 min 36 s');
     expect(shortDuration(null, '2026-11-27T12:42:14+01:00')).toBeNull();
+  });
+});
+
+describe('sentence', () => {
+  it('makes a sentence of what the core says of an error', () => {
+    expect(sentence('ce qui écrit le texte ne répond plus')).toBe('Ce qui écrit le texte ne répond plus.');
+    expect(sentence('cette note cite « Point budget »')).toBe('Cette note cite « Point budget ».');
+    expect(sentence('Le modèle ne répond pas.')).toBe('Le modèle ne répond pas.');
   });
 });
