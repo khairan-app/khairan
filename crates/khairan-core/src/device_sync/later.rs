@@ -608,4 +608,47 @@ mod tests {
         exchange(&phone, &a);
         assert_eq!((exchange(&phone, &a).len(), left(&phone)), (PAGE_OBJECTS * 2 + 7, 0));
     }
+
+    /// By hand, in release, as `db::device_sync::perf_tests`: a phone on mobile data that has read five thousand notes with an
+    /// image each, what it does while it waits for them, then their coming.
+    #[test]
+    #[ignore = "by hand, in release"]
+    fn thousands_of_images_keep_nobody_waiting() {
+        use crate::db::device_sync::files_tests::{PNG, attach};
+        use crate::db::device_sync::perf_tests::{NOTES, timed, write_thousands};
+        use crate::db::device_sync::testing::{Apart, Device};
+
+        let a = Apart::new(|| {
+            let a = Device::first(1);
+            write_thousands(&a);
+            for i in 1..=i64::try_from(NOTES).unwrap() {
+                attach(&a, i, "plan.png", &[PNG, &i.to_be_bytes()].concat());
+            }
+            a
+        });
+        let there = Arc::new(There::default());
+        there.costs(true);
+        let here = there.clone();
+        let ground = Ground::new(move || here.costly.load(Ordering::SeqCst), || Some(64 * SPARE));
+        let later = Arc::new(Later::new(ground, Duration::from_secs(3), || {}));
+        let Device { id, engine } = Device::joining(2);
+        let b = Device { id, engine: engine.with_later(Some(later.clone())) };
+        let left = || usize::try_from(later.files(&b, false).unwrap().left).unwrap();
+
+        timed("the first exchange, without the images", &b, || a.read_by(&b));
+        let peer = a.run(|a| a.id);
+        timed("the computer reads it", &b, || {
+            let mut place = None;
+            while let Page { epoch, next, left: 1.., .. } = b.engine.changes(peer, place.as_ref(), PAGE_OBJECTS).unwrap() {
+                place = Some(Place { epoch, next });
+            }
+        });
+        timed("nothing new, on mobile data", &b, || a.read_by(&b));
+        assert_eq!(timed("how many are left, for the first time", &b, left).0, NOTES);
+        timed("then each time the page is told", &b, left);
+        there.costs(false);
+        let (_, waited) = timed("they all come", &b, || a.read_by(&b));
+        assert_eq!(left(), 0);
+        assert!(waited < Duration::from_millis(300), "the interface waited {waited:.1?}");
+    }
 }
