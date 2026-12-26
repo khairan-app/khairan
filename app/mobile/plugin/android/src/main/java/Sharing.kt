@@ -34,6 +34,17 @@ object Sharing {
         return Intent.createChooser(send, title)
     }
 
+    /** Another app reads these files, once the user chose it. */
+    fun files(context: Context, files: List<File>): Intent {
+        val one = files.singleOrNull()
+        if (one != null) return file(context, one)
+        val uris = ArrayList(files.map { uri(context, it) })
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType(type(files.first())).putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+        send.clipData = ClipData.newRawUri(files.first().name, uris.first()).also { clip -> uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) } }
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return Intent.createChooser(send, files.first().name)
+    }
+
     /** Another app reads this one file, for as long as it shows it. */
     fun view(activity: Activity, path: String): Intent {
         val file = File(path)

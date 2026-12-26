@@ -7,6 +7,7 @@
   import { applyTheme, COLOR_THEMES, DEFAULT_THEME } from '../../lib/themes';
   import type { Settings } from '../../lib/types';
   import { selectDialog, toast, toastError } from '../../lib/ui.svelte';
+  import ExportPart from '../components/ExportPart.svelte';
   import Ico from '../components/Ico.svelte';
   import NavBar from '../components/NavBar.svelte';
   import Row from '../components/Row.svelte';
@@ -123,6 +124,8 @@
   <TranscriptionPart {settings} {save} />
 {:else if part === 'watch'}
   <WatchPart {reminded} {remind} />
+{:else if part === 'export'}
+  <ExportPart />
 {:else if part === 'about'}
   <h1 class="t1 inner">{t('À propos')}</h1>
   <div class="cd first text">
@@ -134,7 +137,10 @@
   <div class="cd"><Row icon="share" label={t('Envoyer le journal technique')} sub={t('Il ne contient ni vos notes ni vos réunions')} onclick={() => void shareLog().catch(toastError)} /></div>
 {:else}
   <h1 class="t1 inner">{t('Réglages')}</h1>
-  <div class="cd first"><Row icon="refresh" label={t('Synchronisation')} sub={settingsLine(sync.status, sync.looking)} more current={isBeside('sync')} onclick={() => push({ kind: 'sync' })} /></div>
+  <div class="cd first">
+    <Row icon="refresh" label={t('Synchronisation')} sub={settingsLine(sync.status, sync.looking)} more current={isBeside('sync')} onclick={() => push({ kind: 'sync' })} />
+    <Row icon="share" label={t('Exporter mes notes')} sub={sync.status && !sync.status.devices.length ? t('Vos notes ne sont que sur ce téléphone') : t('Dans un fichier .zip')} more current={isBeside('settings', 'export')} onclick={() => open('export')} />
+  </div>
   <h2 class="st">{t('Affichage')}</h2>
   <div class="cd">
     <Row icon="moon" label={t('Apparence')} value={THEMES[theme]} more onclick={() => void pickTheme()} />

@@ -71,6 +71,11 @@ class PathArgs {
 }
 
 @InvokeArg
+class PathsArgs {
+    lateinit var paths: List<String>
+}
+
+@InvokeArg
 class UrlArgs {
     lateinit var url: String
 }
@@ -518,6 +523,12 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     @Command
     fun shareFile(invoke: Invoke) {
         start(invoke, Sharing.file(activity, File(invoke.parseArgs(PathArgs::class.java).path)))
+    }
+
+    @Command
+    fun shareFiles(invoke: Invoke) {
+        val args = invoke.parseArgs(PathsArgs::class.java)
+        start(invoke, Sharing.files(activity, args.paths.map(::File)))
     }
 
     /** The system's own window asks where. */

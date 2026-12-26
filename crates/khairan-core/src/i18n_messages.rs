@@ -145,6 +145,7 @@ static TABLE: &[(&str, &str)] = &[
     ("impossible d'enregistrer la pièce jointe", "cannot save the attachment"),
     ("impossible d'effacer les pièces jointes ({})", "cannot delete the attachments ({})"),
     ("impossible d'écrire l'archive de la note", "cannot write the note's archive"),
+    ("impossible d'écrire l'export", "cannot write the export"),
     ("impossible d'écrire {}", "cannot write {}"),
     (
         "ce type de fichier ne s'ouvre pas depuis Khairan : enregistrez-le pour l'ouvrir",

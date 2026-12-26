@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 mod docx;
 #[cfg(test)]
 mod docx_tests;
+pub mod takeout;
 pub(crate) mod vault;
 pub use vault::AutoExportStyle;
 

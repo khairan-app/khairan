@@ -21,6 +21,7 @@ pub(crate) fn run() {
         // Before the page, which asks as soon as it is there.
         .manage(Started::default())
         .manage(crate::outside::phone::Touched::default())
+        .manage(std::sync::Arc::new(crate::takeout::Export::default()))
         .plugin(khairan_phone::init())
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, files::handle)
         .register_asynchronous_uri_scheme_protocol(files::SOUND_SCHEME, files::handle_sound)
@@ -53,6 +54,11 @@ pub(crate) fn run() {
             crate::reminders::phone::reminders_on,
             crate::reminders::phone::set_reminders,
             crate::recording::recording_room,
+            crate::takeout::phone::export_counts,
+            crate::takeout::phone::export_write,
+            crate::takeout::phone::export_cancel,
+            crate::takeout::phone::export_share,
+            crate::takeout::phone::export_save,
             crate::wrist::phone::watch,
             crate::wrist::phone::set_watch,
             crate::wrist::phone::without_watch,
@@ -136,6 +142,8 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     .context("chargement des réglages")?;
     #[cfg(feature = "demo")]
     crate::demo::fill(&core)?;
+    // What an export interrupted by the end of the app left.
+    core.discard_takeouts();
     // Before the sync starts.
     match tauri::async_runtime::block_on(app.phone().this_device()) {
         Ok(this) => core.set_this_device(this.name.as_deref(), this.machine.as_deref()),
