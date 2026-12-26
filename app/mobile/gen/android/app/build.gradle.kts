@@ -1,4 +1,3 @@
-import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -7,12 +6,11 @@ plugins {
     id("rust")
 }
 
-val tauriProperties = Properties().apply {
-    val propFile = file("tauri.properties")
-    if (propFile.exists()) {
-        propFile.inputStream().use { load(it) }
-    }
-}
+// The project's version, from its one place (`buildSrc`, `AppVersion.kt`). `KHAIRAN_TEST_BUILD=N` numbers a test build.
+val own = appVersion(
+    providers.fileContents(rootProject.layout.projectDirectory.file("../../../../Cargo.toml")).asText.get(),
+    providers.environmentVariable("KHAIRAN_TEST_BUILD").orNull,
+)
 
 android {
     compileSdk = 37
@@ -22,8 +20,8 @@ android {
         applicationId = "app.khairan.mobile"
         minSdk = 29
         targetSdk = 37
-        versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        versionCode = own.code
+        versionName = own.name
     }
     buildTypes {
         getByName("debug") {

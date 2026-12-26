@@ -1,6 +1,5 @@
 // Khairan on a Wear OS watch. A small app of its own: no core, no database, no account, no network; it only speaks to the phone it
 // is paired with (`docs/contracts.md` §12). Built with the phone's app: `gen/android/gradlew :wear:assembleRelease`.
-import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -9,8 +8,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// The version of the phone's app, as its own build says it.
-val phone = Properties().apply { rootProject.file("app/tauri.properties").takeIf { it.exists() }?.inputStream()?.use(::load) }
+// The version of the phone's app, which it reads from the same place (`gen/android/buildSrc`, `AppVersion.kt`).
+val own = appVersion(
+    providers.fileContents(rootProject.layout.projectDirectory.file("../../../../Cargo.toml")).asText.get(),
+    providers.environmentVariable("KHAIRAN_TEST_BUILD").orNull,
+)
 
 android {
     namespace = "app.khairan.wrist"
@@ -22,8 +24,8 @@ android {
         minSdk = 30
         targetSdk = 36
         // Two files of one app never have the same number.
-        versionCode = 1_000_000_000 + phone.getProperty("tauri.android.versionCode", "1").toInt()
-        versionName = phone.getProperty("tauri.android.versionName", "1.0")
+        versionCode = 1_000_000_000 + own.code
+        versionName = own.name
     }
     buildTypes {
         getByName("release") {

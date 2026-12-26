@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       macos:
-        description: "Also build the Swift sidecar and the app on macOS (macOS minutes are billed at a higher rate)"
+        description: "Also build the Swift sidecar, the app and the iPhone app on macOS (macOS minutes are billed at a higher rate)"
         type: boolean
         default: false
 
@@ -149,8 +149,7 @@ jobs:
           retention-days: 7
 
   # The phone app's screens (Playwright project `mobile`) on the same fake backend, at the size of a
-  # phone, folding ones included, in parts as above. The iPhone and Android apps themselves are not
-  # built here: only on a developer's machine.
+  # phone, folding ones included, in parts as above.
   mobile:
     name: Tests (phone app's screens in the browser, part ${{ matrix.shard }} of 2)
     runs-on: ubuntu-24.04
@@ -361,9 +360,13 @@ jobs:
   # touches macOS code (Swift sidecar and the protocol golden files it is tested against, Tauri
   # app, or the core, CLI and local AI helper that it bundles), the workspace manifest or
   # lockfile (lints, profiles, dependencies), the Cargo configuration, the UI's dependencies
-  # (the Tauri CLI builds the app) or this workflow. When the changed files cannot be listed, it
+  # (the Tauri CLI builds the app), the phone app and its audio crates (checked for iPhone there)
+  # or this workflow. When the changed files cannot be listed, it
   # runs: a skipped build would go unnoticed. The same goes for the installer job, on
   # scripts/install.sh or this workflow (and on demand), and for the Windows jobs (see there).
+  # The phone app has two outputs. `phone`: something it is compiled from changed (the core, the
+  # protocol, the audio crates it uses, the app itself), so its Rust is checked for Android and
+  # iPhone. `phone_app`: the app itself changed, so it is also built (and the Wear OS app).
   changes:
     name: Changed paths
     runs-on: ubuntu-24.04
@@ -373,6 +376,8 @@ jobs:
       install: ${{ steps.diff.outputs.install }}
       windows: ${{ steps.diff.outputs.windows }}
       windows_installer: ${{ steps.diff.outputs.windows_installer }}
+      phone: ${{ steps.diff.outputs.phone }}
+      phone_app: ${{ steps.diff.outputs.phone_app }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -385,6 +390,8 @@ jobs:
             echo "macos=${{ inputs.macos }}" >> "$GITHUB_OUTPUT"
             echo "windows=true" >> "$GITHUB_OUTPUT"
             echo "windows_installer=true" >> "$GITHUB_OUTPUT"
+            echo "phone=true" >> "$GITHUB_OUTPUT"
+            echo "phone_app=true" >> "$GITHUB_OUTPUT"
             echo "install=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if ! files=$(git diff --name-only "$BASE" HEAD); then
@@ -392,6 +399,8 @@ jobs:
             echo "macos=true" >> "$GITHUB_OUTPUT"
             echo "windows=true" >> "$GITHUB_OUTPUT"
             echo "windows_installer=true" >> "$GITHUB_OUTPUT"
+            echo "phone=true" >> "$GITHUB_OUTPUT"
+            echo "phone_app=true" >> "$GITHUB_OUTPUT"
             echo "install=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           if grep -qE '^(scripts/install\.sh|\.github/workflows/ci\.yml)$' <<< "$files"; then
@@ -399,11 +408,21 @@ jobs:
           else
             echo "install=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -qE '^(audio/KhairanAudio/|fixtures/protocol/|app/src-tauri/|app/mobile/(Package\.swift|widget-cases\.json|gen/apple/Island|plugin/ios/|watch/(apple|words)/)|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          if grep -qE '^(audio/KhairanAudio/|fixtures/protocol/|app/src-tauri/|app/mobile/|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm|audio-common|audio-phone)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
           fi
+          phone=false
+          if grep -qE '^(app/mobile/|crates/khairan-(core|protocol|audio-common|audio-phone)/|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+            phone=true
+          fi
+          echo "phone=$phone" >> "$GITHUB_OUTPUT"
+          phone_app=false
+          if grep -qE '^(app/mobile/|crates/khairan-audio-phone/|app/ui/package(-lock)?\.json$|\.github/workflows/ci\.yml$)' <<< "$files"; then
+            phone_app=true
+          fi
+          echo "phone_app=$phone_app" >> "$GITHUB_OUTPUT"
           # app/src-tauri/ includes the installer's configuration (tauri.windows.conf.json,
           # windows/); the core's tests run install.ps1 and sign-release.sh.
           windows=false
@@ -438,12 +457,17 @@ jobs:
         with:
           toolchain: "1.100.1" # exact version, bumped on purpose: CONTRIBUTING.md
           components: clippy
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim # the phone app, below
       # Same cache key as the Linux test job (see there): a cache made under another workspace
       # manifest or Cargo configuration is never restored. It keeps the compiled dependencies
       # and llama.cpp (built by khairan-llm's build script), the slowest part of the job.
+      # `ios-`: the job builds for iPhone too, which a hit on the older key would never save.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          key: ios-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+      # As in the linux job: the cache keeps the folder of the speech library without its files.
+      - name: Drop the sherpa-onnx folder the cache emptied
+        run: rm -rf target/sherpa-onnx-prebuilt
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # The newest 26.x, not the one cached on the runner: security releases apply at once.
@@ -487,6 +511,116 @@ jobs:
       # debug profile clippy also uses: build scripts already run are not run again.
       - name: clippy (macOS-only code)
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The phone app for iPhone (#1464), in this job rather than one of its own: macOS runners are
+      # scarce. The check compiles the Rust and the plugin's Swift for a device. It asks for an
+      # (empty) folder of the phone's pages, and for the oldest iOS the app runs on, which the
+      # Tauri CLI would give.
+      - name: Phone app (compiles for iPhone)
+        if: needs.changes.outputs.phone == 'true'
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+        run: |
+          mkdir -p app/ui/dist-mobile
+          IPHONEOS_DEPLOYMENT_TARGET=$(node -p 'require("./app/mobile/tauri.conf.json").bundle.iOS.minimumSystemVersion')
+          export IPHONEOS_DEPLOYMENT_TARGET
+          cargo check -p khairan-mobile --target aarch64-apple-ios --locked
+      # The whole app, with its widgets, for the simulator: unsigned. The UI's dependencies are
+      # there since `make app`, and the Apple Watch app is built above. The Tauri CLI does not
+      # pass DEVELOPER_DIR on to xcodebuild, which then takes the runner's default Xcode (16.4):
+      # Xcode 26 is selected for the machine, here, after every step that does without it. `actool`
+      # needs the simulator runtime of that SDK: its absence is said before the long build.
+      - name: Phone app (iPhone simulator build)
+        if: needs.changes.outputs.phone_app == 'true'
+        working-directory: app/mobile
+        env:
+          CARGO_PROFILE_DEV_DEBUG: "false" # a smaller app, sooner: nobody debugs it from here
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          xcrun simctl list runtimes | grep -q "^iOS $sdk " \
+            || { xcrun simctl list runtimes; echo "::error::this runner has no iOS $sdk simulator runtime"; exit 1; }
+          command -v xcodegen >/dev/null || brew install xcodegen
+          ../ui/node_modules/.bin/tauri ios build --debug --target aarch64-sim --ci
+          tar -czf "$RUNNER_TEMP/khairan-iphone-simulator.tar.gz" -C gen/apple/build/arm64-sim Khairan.app
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.changes.outputs.phone_app == 'true'
+        with:
+          name: khairan-iphone-simulator
+          path: ${{ runner.temp }}/khairan-iphone-simulator.tar.gz
+          if-no-files-found: error
+          retention-days: 5
+
+  # The phone app for Android (#1464). When something it is compiled from changes, its Rust and the
+  # plugin's are checked for a phone; when the app itself changes, or by hand, it is built: a debug
+  # APK and the Wear OS app, with the runner's Android SDK, NDK and JDK. No signing key, no secret,
+  # nothing published: the files are kept a few days, to try them.
+  android:
+    name: Phone app (Android, Wear OS)
+    needs: changes
+    if: needs.changes.outputs.phone == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: "false" # a much smaller APK, sooner: nobody debugs it from here
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.100.1" # exact version, bumped on purpose: CONTRIBUTING.md
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+      # As in the linux job: the cache keeps the folder of the speech library without its files.
+      - name: Drop the sherpa-onnx folder the cache emptied
+        run: rm -rf target/sherpa-onnx-prebuilt
+      # The build below compiles the same code, so the check is for when there is no build.
+      - name: Phone app (compiles for Android)
+        if: needs.changes.outputs.phone_app != 'true'
+        run: |
+          mkdir -p app/ui/dist-mobile
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CC_aarch64_linux_android="$bin/aarch64-linux-android29-clang"
+          export CXX_aarch64_linux_android="$bin/aarch64-linux-android29-clang++"
+          export AR_aarch64_linux_android="$bin/llvm-ar"
+          cargo check -p khairan-mobile --target aarch64-linux-android --locked
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: needs.changes.outputs.phone_app == 'true'
+        with:
+          # The newest 26.x, not the one cached on the runner: security releases apply at once.
+          node-version: 26
+          check-latest: true
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+      # Gradle itself and what it downloads; it checks its own archive (gradle-wrapper.properties).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: needs.changes.outputs.phone_app == 'true'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('app/mobile/**/*.gradle*', 'app/mobile/gen/android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: Debug APK and Wear OS app
+        if: needs.changes.outputs.phone_app == 'true'
+        run: |
+          export JAVA_HOME="$JAVA_HOME_21_X64" NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          (cd app/ui && npm ci)
+          cd app/mobile
+          ../ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 --ci
+          gen/android/gradlew --console=plain -p gen/android :wear:assembleDebug
+          mkdir -p "$RUNNER_TEMP/apk"
+          cp gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk "$RUNNER_TEMP/apk/khairan-phone-debug.apk"
+          cp watch/wear/build/outputs/apk/debug/wear-debug.apk "$RUNNER_TEMP/apk/khairan-wear-debug.apk"
+          ls -l "$RUNNER_TEMP/apk"
+      # Each is signed with a key the runner made for itself: it does not update an installed app,
+      # and the watch only speaks to a phone app signed with the same one, from the same run.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: needs.changes.outputs.phone_app == 'true'
+        with:
+          name: khairan-android-debug
+          path: ${{ runner.temp }}/apk/*.apk
+          if-no-files-found: error
+          retention-days: 5
 
   # Windows (issue #946, docs/spikes.md S6): what builds on Windows today, so that a regression
   # there is seen as the port goes on. Runs only when a pull request or a push to main touches
@@ -809,13 +943,13 @@ jobs:
 
   # The one check the main ruleset requires (.github/rulesets/main.json, required_status_checks:
   # keep this name in sync with it): it passes only when every job above
-  # succeeded or was skipped (macos, windows and install, by the path filter). A failed or cancelled
+  # succeeded or was skipped (macos, android, windows and install, by the path filter). A failed or cancelled
   # job, including `changes` (whose failure skips macos and install), fails it. `always()` makes it run, and report, even
   # then: a skipped required check would count as passed. List every new job in `needs`.
   ci-ok:
     name: CI
     if: always()
-    needs: [linux, maquette, mobile, lint, msrv, deb, changes, macos, windows, windows-installer, install]
+    needs: [linux, maquette, mobile, lint, msrv, deb, changes, macos, android, windows, windows-installer, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
