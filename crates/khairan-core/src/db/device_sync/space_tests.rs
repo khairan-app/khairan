@@ -1,13 +1,12 @@
 use super::*;
 use crate::db::device_sync::files_tests::{PNG, attach, stored};
 use crate::db::device_sync::group::Described;
-use crate::db::device_sync::meeting_testing::{
-    END, correct, hide, line, lines, listen_again, meeting, sentence, summarize, transcript,
-};
+use crate::db::device_sync::meeting_testing::{END, correct, hide, line, lines, listen_again, meeting, sentence, summarize, transcript};
 use crate::db::device_sync::objects::Mode;
 use crate::db::device_sync::testing::*;
 use crate::db::device_sync::{NewSync, OwnFiles};
 use crate::device_sync::exchange::{Engine, Source};
+use crate::device_sync::space::now;
 use crate::device_sync::state::{BODY, SECRET, TRANSCRIPT};
 use crate::device_sync::wire::{Place, epoch_in_names};
 
@@ -198,7 +197,9 @@ fn a_correction_is_said_too_much_once_its_sentence_is_deleted_everywhere() {
     correct(&a, &id, 2, "Qui prévient Camille ?");
     b.read(&a);
     assert_eq!(transcript(&b, &b.meeting_of(&a, &id)), ["1 On livre mardi."]);
-    assert!(b.space_batch(0, 100, 1 << 20, Duration::MAX).unwrap().objects.iter().any(|(o, _)| format!("{o:?}").contains("prévient Camille")));
+    let is_told =
+        batches(&b, 0, 100).iter().flat_map(|batch| &batch.objects).any(|(o, _)| format!("{:?}", o.f).contains("prévient Camille"));
+    assert!(is_told);
     ignore(a.delete_segment(sentence(&a, &id, 2)).unwrap());
     assert!(takes_back(&b, &|| b.read(&a)));
 }
@@ -288,39 +289,45 @@ fn files_this_database_did_not_write_say_that_it_is_an_older_copy() {
     note(&a, "Budget", "Un");
     capture(&a);
     let numbering = || a.space_state().unwrap().at.epoch;
-    let met = |there: &[(u64, u32)]| a.space_met_own_files(there, 2_000, None).unwrap();
-    let lost = || a.space_lost_files().unwrap().into_iter().collect::<Vec<_>>();
+    // Of the seconds that follow.
+    let start = now();
+    let of = |there: &[(u64, u32)]| there.iter().map(|(written, epoch)| (start + written, *epoch)).collect::<Vec<_>>();
+    let met = |now: u64, there: &[(u64, u32)]| a.space_met_own_files(&of(there), start + now, None).unwrap();
+    let lost = || a.space_lost_files().unwrap().into_iter().map(|written| written - start).collect::<Vec<_>>();
     let (first, one) = (numbering(), epoch_in_names(&numbering()).unwrap());
     for now in [100, 200] {
-        a.space_next_file(one, now).unwrap();
+        a.space_next_file(one, start + now).unwrap();
     }
     // It wrote them, and removed one.
-    assert_eq!(met(&[(200, one)]), OwnFiles::Known);
+    assert_eq!(met(300, &[(200, one)]), OwnFiles::Known);
     assert_eq!((numbering(), mode(&a), lost()), (first.clone(), Mode::Steady, vec![]));
 
     // One of its numbering that it did not write, whatever it wrote since.
-    assert_eq!(met(&[(200, one), (150, one)]), OwnFiles::Later);
+    assert_eq!(met(300, &[(200, one), (150, one)]), OwnFiles::Later);
     let (second, two) = (numbering(), epoch_in_names(&numbering()).unwrap());
     assert_ne!(second, first);
     assert_eq!((mode(&a), lost()), (Mode::Restored, vec![150]));
     // Once is enough, whenever the others of the former numbering come.
-    assert_eq!(met(&[(200, one), (150, one), (170, one)]), OwnFiles::Known);
-    a.space_next_file(two, 1_000).unwrap();
-    assert_eq!(met(&[(1_000, two), (180, one)]), OwnFiles::Known);
+    assert_eq!(met(400, &[(200, one), (150, one), (170, one)]), OwnFiles::Known);
+    a.space_next_file(two, start + 1_000).unwrap();
+    assert_eq!(met(1_100, &[(1_000, two), (180, one)]), OwnFiles::Known);
     assert_eq!((numbering(), lost()), (second.clone(), vec![150, 170, 180]));
-    a.space_found_files(&[150, 180]).unwrap();
-    assert_eq!((met(&[(150, one), (170, one)]), lost()), (OwnFiles::Known, vec![170]));
+    a.space_found_files(&[150, 180].map(|written| start + written)).unwrap();
+    assert_eq!((met(1_100, &[(150, one), (170, one)]), lost()), (OwnFiles::Known, vec![170]));
 
     // Of a numbering that came after the present one.
-    assert_eq!(met(&[(1_000, two), (1_500, 77)]), OwnFiles::Later);
+    assert_eq!(met(1_600, &[(1_000, two), (1_500, 77)]), OwnFiles::Later);
     assert_ne!(numbering(), second);
 
     // Written since the app started, and not by it: nothing is taken for known.
     let third = numbering();
-    let met_since = |written| a.space_met_own_files(&[(written, two)], 2_000, Some(1_900)).unwrap();
+    let met_since = |written| a.space_met_own_files(&of(&[(written, two)]), start + 2_000, Some(start + 1_900)).unwrap();
     assert_eq!((met_since(1_900), met_since(1_900)), (OwnFiles::Twice, OwnFiles::Twice));
-    assert_eq!((numbering(), lost()), (third, vec![170, 1_500]));
-    assert_eq!((met_since(1_899), lost()), (OwnFiles::Known, vec![170, 1_500, 1_899]));
+    assert_eq!((numbering(), lost()), (third.clone(), vec![170, 1_500]));
+    assert_eq!((met_since(1_599), numbering(), lost()), (OwnFiles::Known, third.clone(), vec![170, 1_500, 1_599]));
+    // One of a former numbering, written since the present one started.
+    assert_eq!((met_since(1_899), lost()), (OwnFiles::Later, vec![170, 1_500, 1_599, 1_899]));
+    assert_ne!(numbering(), third);
 }
 
 /// The copy was made before this device had written anything there.
@@ -332,6 +339,21 @@ fn files_of_its_numbering_say_so_too_when_it_knows_of_none() {
     assert_eq!(a.space_met_own_files(&[(150, epoch_in_names(&first).unwrap())], 2_000, None).unwrap(), OwnFiles::Later);
     assert_eq!(mode(&a), Mode::Restored);
     assert_ne!(numbering(), first);
+}
+
+/// Nothing was written under its numbering yet. What came before that one started is what it was until it was put back.
+#[test]
+fn files_written_since_its_numbering_started_say_so_too() {
+    let a = Device::first(1);
+    let numbering = || a.space_state().unwrap().at.epoch;
+    let met = |written| a.space_met_own_files(&[(written, 77)], now(), None).unwrap();
+    // The first one, and the one that followed.
+    for hours in [1, 2] {
+        let present = numbering();
+        assert_eq!((met(now() - hours * 3_600), numbering()), (OwnFiles::Known, present.clone()));
+        assert_eq!(met(now() + hours * 3_600), OwnFiles::Later);
+        assert_ne!(numbering(), present);
+    }
 }
 
 #[test]

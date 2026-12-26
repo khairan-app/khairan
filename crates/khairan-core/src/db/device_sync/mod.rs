@@ -125,6 +125,7 @@ pub(crate) use past::{Past, Said};
 pub(super) use sentences::about_to_purge;
 
 use super::Db;
+use crate::device_sync::space::now;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use anyhow::Result;
@@ -266,7 +267,7 @@ impl Db {
                 params![
                     new.group,
                     new.device.to_string(),
-                    new_epoch(),
+                    new_epoch(now()),
                     FORMAT_LEVEL,
                     if new.joining { Mode::Joining } else { Mode::Steady }.as_str(),
                     self.path().and_then(copies::identity).unwrap_or_default(),
@@ -326,7 +327,7 @@ fn breathe<R>(f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// A new name for the numbering of the objects.
-fn new_epoch() -> String {
-    uuid::Uuid::new_v4().simple().to_string()
+/// A new name for the numbering of the objects, that starts at `now` (seconds since 1970): it ends with it.
+fn new_epoch(now: u64) -> String {
+    format!("{}-{now}", uuid::Uuid::new_v4().simple())
 }

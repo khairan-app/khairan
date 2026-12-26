@@ -4453,7 +4453,7 @@ that a reading that was cut goes on from the last page. JSON, whatever carries i
 | values: `[{"k", "u", "all"?, "p": [paths]}]`; `all`: the reader holds nothing of the object, and asks for all it has | objects `{"k", "u", "all"?, "d"?, "f": {path: {"s": stamp, "v": value, "b"?, "o"?}}}`, about 4 MiB at most and one object at least; the reader asks for the rest again. An object locked since the page is there, empty |
 | the content of an attachment by its SHA-256 | its bytes, when a note that may leave names it; nothing when the file is gone or damaged there: another device may have it whole |
 
-- `epoch` names a numbering: an unknown one is read from the first object. Every change of an object, made
+- `epoch` names a numbering (only the device that has it reads anything in that name): an unknown one is read from the first object. Every change of an object, made
   here or received, gives it the next number, so a device passes on what it received. A reading stops, with
   an error, when the numbering does not move or changes more than twice.
 - Each side says how far it read the other: further than it was told, that one's database is an older copy.
@@ -4550,10 +4550,11 @@ Khairan works in the `Khairan` sub-folder of the folder the user picked, or in t
     in these files until they are written again.
 - **Its own files.** Each is noted in the database before it is there. One that is there and not in the
   database was written by a later state of it, an [older copy](#an-older-copy-of-the-database): all is said
-  again, and that file is read as another device's, then goes (after 30 days when it never opens). So is all
-  when files that were there are not any more, unless the user picked another folder. When it was written since
-  Khairan is open, a copy of the data is at work on this very computer: nothing is written any more, and the
-  interface says so.
+  again, and that file is read as another device's, then goes (after 30 days when it never opens). One of another
+  numbering, written before the present one started (its name ends with that second), is only read: it was written
+  before the database was put back. All is said again too when files that were there are not any more, unless the
+  user picked another folder. When it was written since Khairan is open, a copy of the data is at work on this very
+  computer: nothing is written any more, and the interface says so.
 - **Contents.** `name` is the HMAC-SHA256 of the 32 bytes of the content's SHA-256, under the key of the names;
   `xx`, its first 2 digits. The device that added an attachment writes its content before the file that names
   it; another one does when that device has no folder there, or 20 hours after. One that only confidential notes
