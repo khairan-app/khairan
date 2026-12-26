@@ -50,6 +50,18 @@ test('a note, a moment and a pause during a meeting, then its end', async ({ pag
   expect((await call<Live>(page, 'live_state')).meeting?.id).toBe(id);
 });
 
+test('what is typed is one of the notes once the page of the recording is reduced, with a button that takes no focus too', async ({ page }) => {
+  await openPhone(page);
+  const id = await startsRecording(page);
+  const cover = page.locator('[data-recording]');
+  await cover.getByRole('textbox').fill('Rappeler Karim');
+  // An iPhone leaves the focus where it is when a button is touched, and says nothing of a field that goes away with its page.
+  await page.evaluate(() => addEventListener('blur', (e) => e.stopImmediatePropagation(), true));
+  await cover.getByRole('button', { name: 'Réduire l’enregistrement' }).evaluate((b) => (b as HTMLElement).click());
+  await expect(cover).toHaveCount(0);
+  await expect.poll(async () => (await call<{ notes: { text: string }[] }>(page, 'get_meeting', { id })).notes.map((n) => n.text)).toEqual(['Rappeler Karim']);
+});
+
 test('an interruption says why, and only the user goes on', async ({ page }) => {
   await openPhone(page);
   await startsRecording(page);

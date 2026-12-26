@@ -69,6 +69,8 @@
     return () => {
       offs.forEach((o) => o());
       back();
+      // An iPhone does not say that a field was left when it goes away with its page.
+      void add();
     };
   });
 
