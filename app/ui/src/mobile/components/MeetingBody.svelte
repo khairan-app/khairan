@@ -29,6 +29,7 @@
     chapters,
     openAt,
     example = false,
+    onnamed = () => {},
   }: {
     detail: MeetingDetail;
     segments: () => Promise<Segment[]>;
@@ -36,6 +37,8 @@
     /** Opens the transcript at this sentence as the page opens. */
     openAt?: number;
     example?: boolean;
+    /** A speaker was given a name: the meeting is read again. */
+    onnamed?: () => void;
   } = $props();
 
   const m = $derived(detail.meeting);
@@ -152,7 +155,7 @@
 {/if}
 
 {#if transcript}
-  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} voiceless={!!here?.no_voices} at={transcript} onclose={() => (transcript = null)} />{/key}
+  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} voiceless={!!here?.no_voices} at={transcript} edit={example ? undefined : { live, actions: detail.actions, onnamed }} onclose={() => (transcript = null)} />{/key}
 {/if}
 
 <style>

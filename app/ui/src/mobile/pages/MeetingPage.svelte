@@ -62,7 +62,7 @@
   {/if}
 </NavBar>
 {#if detail}
-  <MeetingBody {detail} segments={() => api.getTranscript(id, false)} chapters={() => api.listChapters(id)} openAt={page.segment} />
+  <MeetingBody {detail} segments={() => api.getTranscript(id, false)} chapters={() => api.listChapters(id)} openAt={page.segment} onnamed={() => void load()} />
 {:else if binned}
   <Empty icon="trash" title={t('Cette réunion est dans la corbeille.')}><button type="button" class="bt" onclick={() => push({ kind: 'trash', of: 'meetings' })}>{t('Ouvrir la corbeille')}</button></Empty>
 {:else if failed !== null}

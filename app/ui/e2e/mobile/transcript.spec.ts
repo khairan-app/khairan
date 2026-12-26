@@ -1,0 +1,158 @@
+// The transcript of a meeting on the phone: its speakers are named there, and its sentences corrected,
+// put back or removed (#1447).
+import { expect, test, type Page } from '@playwright/test';
+import { call, emit, longPress, openPhone, sheet, shown } from './phone';
+
+type Said = { id: number; speaker: string; text: string; original_text: string | null };
+type Detail = { speakers: { label: string; display_name: string | null }[] };
+
+const said = (page: Page) => call<Said[]>(page, 'get_transcript', { id: 'daily-cygne', includePrivate: false });
+const lines = (page: Page) => page.getByRole('dialog', { name: 'Transcription' }).locator('[data-segment]');
+const named = async (page: Page, label: string) =>
+  (await call<Detail>(page, 'get_meeting', { id: 'daily-cygne' })).speakers.find((s) => s.label === label)?.display_name ?? null;
+
+async function opened(page: Page) {
+  await openPhone(page);
+  await shown(page).getByRole('button', { name: /^09:30\s+Daily CYGNE/ }).tap();
+  await shown(page).locator('[data-transcript]').tap();
+  await lines(page).first().waitFor();
+}
+/** The first sentence of a speaker who has no name yet. */
+async function other(page: Page) {
+  const { speakers } = await call<Detail>(page, 'get_meeting', { id: 'daily-cygne' });
+  return (await said(page)).find((s) => s.speaker !== 'Moi' && !speakers.find((p) => p.label === s.speaker)?.display_name)!;
+}
+
+test('a speaker touched is named for the whole meeting, the names already known offered first', async ({ page }) => {
+  await opened(page);
+  const first = await other(page);
+  const theirs = (await said(page)).filter((s) => s.speaker === first.speaker).map((s) => s.id);
+  await page.locator(`[data-segment="${first.id}"] [data-speaker]`).tap();
+  const asked = sheet(page);
+  await expect(asked.getByRole('heading', { name: 'Nommer l’intervenant' })).toBeVisible();
+  // A participant of the meeting, before anything is typed.
+  await expect(asked.locator('[data-name]').filter({ hasText: 'Marie' })).toBeVisible();
+  await asked.getByRole('textbox').fill('Camille');
+  await asked.getByRole('button', { name: 'Enregistrer' }).tap();
+  await expect.poll(() => named(page, first.speaker)).toBe('Camille');
+  for (const id of theirs) await expect(page.locator(`[data-segment="${id}"] [data-speaker]`)).toHaveText('Camille');
+});
+
+test('a name offered is taken with one touch, and an empty one gives the label back', async ({ page }) => {
+  await opened(page);
+  const first = await other(page);
+  const speaker = page.locator(`[data-segment="${first.id}"] [data-speaker]`);
+  const before = (await speaker.textContent())!;
+  await speaker.tap();
+  await sheet(page).locator('[data-name]').filter({ hasText: 'Marie' }).tap();
+  await expect(speaker).toHaveText('Marie');
+  await speaker.tap();
+  await sheet(page).getByRole('textbox').fill('');
+  await sheet(page).getByRole('button', { name: 'Enregistrer' }).tap();
+  await expect(speaker).toHaveText(before);
+  // Nothing of the remembered voices on a phone.
+  await speaker.tap();
+  await expect(sheet(page)).not.toContainText('voix');
+});
+
+test('names of other meetings come as one types, the most recently met first', async ({ page }) => {
+  await opened(page);
+  const found = await call<{ name: string }[]>(page, 'find_people', { query: 'so' });
+  expect(found.length).toBeGreaterThan(0);
+  await page.locator(`[data-segment="${(await other(page)).id}"] [data-speaker]`).tap();
+  await sheet(page).getByRole('textbox').fill('so');
+  await expect(sheet(page).locator('[data-name]')).toHaveText(found.map((p) => p.name));
+});
+
+test('a sentence held is corrected, then given its first text back', async ({ page }) => {
+  await opened(page);
+  const [first] = await said(page);
+  const line = page.locator(`[data-segment="${first.id}"]`);
+  await longPress(page, line.locator('p'));
+  await expect(sheet(page).locator('.rw b')).toHaveText(['Corriger', 'Copier', 'Supprimer la phrase']);
+  await sheet(page).getByRole('button', { name: 'Corriger' }).tap();
+  await expect(sheet(page).getByRole('textbox')).toHaveValue(first.text);
+  await sheet(page).getByRole('textbox').fill('Une phrase reprise au doigt.');
+  await sheet(page).getByRole('button', { name: 'Enregistrer' }).tap();
+  await expect(line).toContainText('Une phrase reprise au doigt.');
+  await expect(line).toContainText('Corrigée');
+  await longPress(page, line.locator('p'));
+  await sheet(page).getByRole('button', { name: 'Rétablir le texte transcrit' }).tap();
+  await expect(line).toContainText(first.text);
+  await expect(line).not.toContainText('Corrigée');
+});
+
+test('a sentence is removed after a few seconds, and « Annuler » keeps it', async ({ page }) => {
+  await opened(page);
+  const [first, second] = await said(page);
+  const remove = async (id: number) => {
+    await longPress(page, page.locator(`[data-segment="${id}"] p`));
+    await sheet(page).getByRole('button', { name: 'Supprimer la phrase' }).tap();
+    await expect(page.locator(`[data-segment="${id}"]`)).toHaveCount(0);
+  };
+  await remove(first.id);
+  await page.getByRole('button', { name: 'Annuler la suppression' }).tap();
+  await expect(page.locator(`[data-segment="${first.id}"]`)).toBeVisible();
+  await remove(second.id);
+  // Closing the transcript keeps what was asked.
+  await sheet(page).getByRole('button', { name: 'Fermer', exact: true }).tap();
+  await expect.poll(async () => (await said(page)).map((s) => s.id)).not.toContain(second.id);
+  expect((await said(page)).map((s) => s.id)).toContain(first.id);
+});
+
+test('the same actions are reached without holding: by a button on each sentence, with the keyboard too', async ({ page }) => {
+  await opened(page);
+  const [first] = await said(page);
+  const more = page.locator(`[data-segment="${first.id}"]`).getByRole('button', { name: /^Actions de la phrase de/ });
+  await more.focus();
+  await page.keyboard.press('Enter');
+  await expect(sheet(page).getByRole('button', { name: 'Corriger' })).toBeVisible();
+  await sheet(page).getByRole('button', { name: 'Corriger' }).focus();
+  await page.keyboard.press('Enter');
+  await sheet(page).getByRole('textbox').fill('Au clavier.');
+  await sheet(page).getByRole('button', { name: 'Enregistrer' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(more).toBeFocused();
+  await expect(page.locator(`[data-segment="${first.id}"]`)).toContainText('Au clavier.');
+});
+
+test('once a sentence is removed, the next one’s button has the focus', async ({ page }) => {
+  await opened(page);
+  const [first, second] = await said(page);
+  await page.locator(`[data-segment="${first.id}"] [data-more]`).focus();
+  await page.keyboard.press('Enter');
+  await sheet(page).getByRole('button', { name: 'Supprimer la phrase' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator(`[data-segment="${second.id}"] [data-more]`)).toBeFocused();
+});
+
+test('the long press is the sentences’ alone: the search field keeps the system’s own', async ({ page }) => {
+  await opened(page);
+  await sheet(page).getByRole('button', { name: 'Rechercher dans la transcription' }).tap();
+  const prevented = await sheet(page).getByRole('searchbox').evaluate((field) => !field.dispatchEvent(new Event('contextmenu', { bubbles: true, cancelable: true })));
+  expect(prevented).toBe(false);
+});
+
+test('a speaker filtered on who has no sentence left no longer filters', async ({ page }) => {
+  await opened(page);
+  const first = await other(page);
+  const theirs = (await said(page)).filter((s) => s.speaker === first.speaker);
+  for (const s of theirs.slice(1)) await call(page, 'delete_segment', { id: s.id });
+  await emit(page, 'steno://transcript', { meeting_id: 'daily-cygne' });
+  await expect(lines(page).filter({ hasText: theirs.at(-1)!.text })).toHaveCount(0);
+  const speaker = (await page.locator(`[data-segment="${first.id}"] [data-speaker]`).textContent())!;
+  await sheet(page).getByRole('button', { name: speaker }).first().tap();
+  await expect(lines(page)).toHaveCount(1);
+  await page.locator(`[data-segment="${first.id}"] [data-more]`).tap();
+  await sheet(page).getByRole('button', { name: 'Supprimer la phrase' }).tap();
+  await expect.poll(() => lines(page).count()).toBeGreaterThan(1);
+});
+
+test('the example meeting is only read', async ({ page }) => {
+  await openPhone(page, { empty: true });
+  await shown(page).getByRole('button', { name: /exemple/i }).first().tap();
+  await shown(page).locator('[data-transcript]').tap();
+  await lines(page).first().waitFor();
+  await expect(sheet(page).getByRole('button', { name: /^Actions de la phrase de/ })).toHaveCount(0);
+  await expect(sheet(page).locator('[data-speaker]')).toHaveCount(0);
+});
