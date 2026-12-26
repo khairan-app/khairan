@@ -1,7 +1,7 @@
 //! The engine on this device's own database: what the ways of exchanging ask of it, in the
 //! transactions it takes, and what each of them tells the rest of the core.
 
-use super::exchange::{Engine, Source};
+use super::exchange::{Engine, LeftOut, Source};
 use super::stamp::DeviceId;
 use super::wire::{Object, Page, Place, Want, WantedFile};
 use crate::db::Db;
@@ -90,6 +90,11 @@ impl<H: Host> Stored<H> {
     /// some is left.
     pub(super) fn take_in(&self, most: Duration) -> Result<bool> {
         let start = Instant::now();
+        match self.db()?.sync_meet_finished(self.host.lang(), &mut self.tell()) {
+            // Tried again at the end of the next exchange, which says it.
+            Err(e) if e.is::<LeftOut>() => {}
+            met => met?,
+        }
         loop {
             let taken = self.db()?.capture_changes(SLICE)?.unwrap_or_default();
             if taken.news {

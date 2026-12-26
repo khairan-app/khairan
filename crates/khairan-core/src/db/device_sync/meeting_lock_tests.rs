@@ -4,6 +4,7 @@
 use super::apply::Applied;
 use super::capture::Captured;
 use super::deletions::Held;
+use super::joining_tests::copied;
 use super::meeting_apply_tests::full;
 use super::meeting_testing::*;
 use super::objects;
@@ -2037,6 +2038,39 @@ fn two_things_that_wait_for_the_end_of_a_meeting_are_put_together() {
     }
     assert_eq!(a.all(), b.all());
     assert_eq!(b.all(), c.all());
+}
+
+/// The others may have nothing more to say for days: what waited for the end of a meeting is there as soon as it is over, and
+/// whoever asks this computer for what is new hears of the two at once. One it had not told yet too.
+#[test]
+fn what_waits_for_the_end_of_a_meeting_waits_for_nothing_else() {
+    let known = || {
+        let (a, b) = pair();
+        let id = meeting(&a, "Point", &["Bonjour."]);
+        sync(&a, &b);
+        let there = b.meeting_of(&a, &id);
+        listen_again(&b, &there);
+        say(&b, &there, "On reprend.");
+        line(&a, &id, "Une ligne");
+        (a, b, id, there, None)
+    };
+    let not_told_yet = || {
+        let before = |db: &Db| meeting(db, "Point", &["Bonjour."]);
+        let (a, b, id, dir) = copied(before, |db, id| ignore(line(db, id, "Une ligne")), |_, _| {});
+        listen_again(&b, &id);
+        say(&b, &id, "On reprend.");
+        (a, b, id.clone(), id, Some(dir))
+    };
+    for (a, b, id, there, _dir) in [known(), not_told_yet()] {
+        b.read(&a);
+        assert_eq!(lines(&b, &there), Vec::<String>::new());
+        stop(&b, &there);
+        // This computer reads nobody.
+        a.read(&b);
+        assert_eq!(lines(&b, &there), ["Une ligne"]);
+        assert_eq!(transcript(&a, &id), ["1 Bonjour.", "2 On reprend."]);
+        assert_eq!(a.all(), b.all());
+    }
 }
 
 #[test]

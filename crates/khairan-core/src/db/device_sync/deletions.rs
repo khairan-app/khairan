@@ -129,6 +129,22 @@ impl Db {
         if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
     }
 
+    /// What arrived for the meetings that were not finished here meets them now that they are: the others may have nothing
+    /// more to say for days, and no exchange would try it again ([`Db::sync_finish`]).
+    pub(crate) fn sync_meet_finished(&self, lang: &str, done: &mut dyn FnMut(Applied)) -> Result<()> {
+        // Marked by what ended them. The first time the group is read, that is once all of it is.
+        let finished = format!(
+            "SELECT o.uid FROM sync_dirty d JOIN sync_objects o ON o.kind = d.kind AND o.local_id = d.id AND o.here = 1 \
+             WHERE d.kind = 'meeting' AND o.pending = 1 AND o.dying = 0 AND json_type(o.state, '$.q') IS NOT NULL AND NOT {} \
+             AND (SELECT mode FROM sync_state) NOT IN ('{}', '{}')",
+            meetings::is_busy_sql("d.id"),
+            Mode::Joining.as_str(),
+            Mode::Matching.as_str(),
+        );
+        let finished: Vec<String> = self.with(|c| c.prepare_cached(&finished)?.query_map([], |r| r.get(0))?.collect())?;
+        self.sync_each(&finished, lang, done, |w, uid| w.retry(Kind::Meeting, uid))
+    }
+
     /// The deletions that wait for the user's answer.
     pub(crate) fn sync_held(&self) -> Result<Option<Held>> {
         let held = self.with_sync(|t, counters: &mut Counters| Ok(if counters.held { Some(Held::read(t)?) } else { None }))?;
