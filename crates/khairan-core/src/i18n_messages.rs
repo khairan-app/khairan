@@ -337,6 +337,13 @@ static TABLE: &[(&str, &str)] = &[
     ("état de la synchronisation illisible", "unreadable sync state"),
     ("aucun ordinateur n'est relié à cet appareil", "no computer is linked to this device"),
     ("rien n'a été dit dans cette réunion", "nothing was said in this meeting"),
+    ("question trop longue ({} caractères au plus)", "question too long ({} characters at most)"),
+    ("une question n'a pas de nom valide", "a question has no valid name"),
+    (
+        "l'IA de cet ordinateur ne rédige que des comptes rendus : choisissez-en une autre sur l'ordinateur, dans Réglages → Agent IA",
+        "the AI of this computer only writes summaries: choose another one on the computer, in Settings → AI agent",
+    ),
+    ("l'agent n'a rien répondu", "the agent gave no answer"),
     (
         "mettez à jour Khairan sur « {} » : sa version n'écrit pas encore les comptes rendus demandés d'un autre appareil",
         "update Khairan on “{}”: its version does not write the summaries asked for from another device yet",

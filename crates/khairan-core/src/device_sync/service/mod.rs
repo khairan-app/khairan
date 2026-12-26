@@ -1,7 +1,8 @@
 //! What keeps the user's devices in step while Khairan is open: the ways between them are opened and
 //! closed here, each device is gone to when its time comes ([`turns`]), the online space is used when it
 //! is time ([`online`], [`passes`]), a phone sleeps and wakes ([`phone`]), and the settings page is told where
-//! things are ([`status`]) and says what is to change ([`commands`]).
+//! things are ([`status`]) and says what is to change ([`commands`]). A computer answers the questions of the
+//! others ([`answers`]).
 //!
 //! One process does it, the one that owns the heartbeat. Everything blocks, on threads of its own;
 //! [`worker`] says when. Two locks:
@@ -10,6 +11,9 @@
 //!   threads of the exchanges and of the space never take it;
 //! - `now`, what is going on: held for a moment, never while the database or a disk is asked something.
 
+mod answers;
+#[cfg(test)]
+mod answers_tests;
 mod asks;
 #[cfg(test)]
 mod asks_tests;
@@ -38,6 +42,7 @@ pub use commands::SpaceOfOthers;
 pub(crate) use commands::is_by_the_space;
 pub(crate) use worker::spawn;
 
+use super::answers::Answering;
 use super::direct::{self, Address, DirectError, DirectEvent, Events, Listener, OnShow, Peer, Peers, Via};
 use super::engine::Stored;
 use super::exchange::{Engine, LeftOut, Progress};
@@ -60,9 +65,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, TryLockError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, TryLockError};
 use std::time::Duration;
-use tokio::sync::Notify;
+use tokio::runtime::Handle;
+use tokio::sync::{Notify, Semaphore};
 use tokio::time::Instant;
 use turns::{Rhythm, Turns};
 use worker::Clocks;
@@ -248,6 +254,12 @@ pub(crate) struct Service {
     question: Mutex<Duration>,
     /// When images and files come, on a phone.
     later: Option<Arc<Later>>,
+    /// The questions of the other devices, on a computer.
+    answering: Answering,
+    /// Those answered at once.
+    at_once: Semaphore,
+    /// Where they are answered.
+    runtime: OnceLock<Handle>,
     wake: Arc<Notify>,
 }
 
@@ -286,6 +298,9 @@ impl Service {
             name: Mutex::default(),
             question: Mutex::default(),
             later,
+            answering: Answering::default(),
+            at_once: Semaphore::new(answers::AT_ONCE),
+            runtime: OnceLock::new(),
             wake,
         }
     }
@@ -363,6 +378,7 @@ impl Service {
         }
         let Standing::On(identity) = self.standing(&inner.db)? else {
             self.close(None);
+            self.answers_to(&[]);
             return Ok(());
         };
         let ways = Ways::load(&inner.db)?;
@@ -412,6 +428,7 @@ impl Service {
             ways.save(&inner.db)?;
         }
         let rows = inner.db.sync_devices()?;
+        self.answers_to(&rows);
         let mut now = self.now();
         now.open = Some(Open { identity, engine, code, direct, listener });
         now.online = ways.space.map(|dir| Online::new(dir, self.rhythm.space));
@@ -425,6 +442,7 @@ impl Service {
         let now = std::mem::replace(&mut *self.now(), Now { turns: Turns::new(self.rhythm), back, ..Now::default() });
         if let Some(open) = now.open {
             open.engine.shut();
+            self.answering.send_away();
             // Without the lock: its threads may want it to end.
             drop(open);
         }
@@ -433,6 +451,7 @@ impl Service {
     /// Reads again who is in the group, and where.
     fn meet_the_group(&self, db: &Db) -> Result<()> {
         let rows = db.sync_devices()?;
+        self.answers_to(&rows);
         self.now().meet(&rows);
         Ok(())
     }
@@ -718,6 +737,7 @@ impl Service {
         drop(acting);
         let left = if written || moved || asked || kept { self.capture(inner, self.rhythm.capture)? } else { false };
         self.go(inner)?;
+        self.answering.forget_the_old();
         self.go_online(inner);
         let host = self.now().open.as_ref().map(|o| o.engine.host.clone());
         if let Some(host) = host {

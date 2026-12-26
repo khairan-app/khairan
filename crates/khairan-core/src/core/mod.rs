@@ -83,7 +83,7 @@ pub(crate) mod tests;
 
 pub use crate::device_sync::later::Ground;
 pub use crate::device_sync::service::SpaceOfOthers;
-pub(crate) use agent_run::{AgentCall, reads_notes};
+pub(crate) use agent_run::{AgentCall, is_publish_request, reads_notes};
 pub use bulk::{BulkOutcome, MAX_BULK_IDS, SkipReason, Skipped};
 pub(crate) use bulk::{checked_meeting_ids, checked_memo_ids, checked_project_ids};
 pub(crate) use capabilities::LOCAL_ONLY;
@@ -97,7 +97,7 @@ pub use meeting_trash::MEETING_TRASH_DAYS;
 pub(crate) use memos::{MAX_BODY_BYTES as MEMO_MAX_BODY_BYTES, checked_body, invalid_created_from};
 pub use memos::{MEMO_TRASH_DAYS, MemoConflict, MemoInput};
 pub(crate) use projects::{MAX_NAME_CHARS as MAX_PROJECT_NAME_CHARS, join_series_project};
-pub(crate) use requests::{create_request, run_control};
+pub(crate) use requests::{create_request, never_publishes, run_control};
 #[cfg(test)]
 pub(crate) use run_scope::pause;
 pub(crate) use run_scope::{RunOrigin, RunScope, SourcesChanged};

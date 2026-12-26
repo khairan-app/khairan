@@ -110,7 +110,7 @@ impl LaneQueue {
 }
 
 /// Error recorded on a job (and on the request it answers) whose task panicked.
-const PANIC_ERROR: &str = "tâche interrompue par une erreur interne";
+pub(crate) const PANIC_ERROR: &str = "tâche interrompue par une erreur interne";
 /// Error of a request whose job was interrupted too many times.
 pub(crate) const ABANDONED: &str = "abandonnée après 3 essais";
 
@@ -415,15 +415,39 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 /// whose sources were withdrawn, whatever the message says (an agent's own output may mention
 /// "annulée").
 fn failed_status(err: &anyhow::Error) -> &'static str {
-    if AgentError::is_cancelled(err) || SourcesChanged::find(err).is_some() { "cancelled" } else { "error" }
+    if is_stopped(err) { "cancelled" } else { "error" }
+}
+
+/// Whether `err` says that a run was cancelled, or that something it reads was withdrawn.
+pub(crate) fn is_stopped(err: &anyhow::Error) -> bool {
+    AgentError::is_cancelled(err) || SourcesChanged::find(err).is_some()
+}
+
+/// What the user reads of the failure `err` of a request, in the language `lang`.
+pub(crate) fn failure(lang: &str, err: &anyhow::Error) -> String {
+    match crate::quota::exhausted(err) {
+        // Out of quota: an answer once it comes back would be too late, so the request fails at once,
+        // with a clear message instead of the CLI's own text.
+        Some((agent, resets_at)) => {
+            crate::quota::request_notice(lang, agent, resets_at, jiff::Timestamp::now(), &jiff::tz::TimeZone::system())
+        }
+        None => crate::i18n_messages::localize(lang, &format!("{err:#}")),
+    }
 }
 
 /// The project of the meeting, for a request made while listening: its open actions (with the
 /// agent's checks), standing decisions and status. Nothing for a meeting without a project, a
 /// confidential meeting or project, or a project with nothing to say yet.
 pub(crate) fn live_project_block(inner: &Inner, meeting: &crate::model::Meeting) -> Result<Option<String>> {
-    let Some(p) = meeting.project_id.map(|pid| inner.db.get_project(pid)).transpose()?.flatten() else { return Ok(None) };
-    if meeting.confidential || p.confidential {
+    match meeting.project_id.map(|pid| inner.db.get_project(pid)).transpose()?.flatten() {
+        Some(p) if !meeting.confidential => project_block(inner, &p),
+        _ => Ok(None),
+    }
+}
+
+/// What the project `p` knows already. `None`: nothing, or it is confidential.
+pub(crate) fn project_block(inner: &Inner, p: &crate::model::Project) -> Result<Option<String>> {
+    if p.confidential {
         return Ok(None);
     }
     let actions = crate::action_check::open_actions(inner, p.id)?;
@@ -921,14 +945,7 @@ async fn run_request(inner: &Inner, job: &Job) -> Result<()> {
 /// Ends a request that could not be answered.
 fn fail_request(inner: &Inner, rid: &str, e: anyhow::Error) -> Result<()> {
     let status = failed_status(&e);
-    // Out of quota: an answer once it comes back would be too late, so the request fails at once,
-    // with a clear message instead of the CLI's own text.
-    let error = match crate::quota::exhausted(&e) {
-        Some((agent, resets_at)) => {
-            crate::quota::request_notice(inner.lang(), agent, resets_at, jiff::Timestamp::now(), &jiff::tz::TimeZone::system())
-        }
-        None => request_error(inner, &format!("{e:#}")),
-    };
+    let error = failure(inner.lang(), &e);
     // Stopped because a meeting was withdrawn: told as any other cancellation.
     let cancelled = (status == "cancelled").then(|| inner.tr("Demande annulée.", "Request cancelled."));
     let error = (status == "error").then_some(error);

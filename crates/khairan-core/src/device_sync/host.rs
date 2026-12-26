@@ -4,6 +4,7 @@
 use super::direct::{Address, Member, Newcomer, Peer, Peers};
 use super::engine::Host;
 use super::identity::{Group, hex};
+use super::questions::Answers;
 use super::stamp::DeviceId;
 use crate::core::{Core, Inner};
 use crate::db::Db;
@@ -13,7 +14,7 @@ use crate::i18n::tr;
 use crate::inbound::device_sync::key_bytes;
 use anyhow::{Context, Result};
 use std::collections::BTreeSet;
-use std::sync::{Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 /// Most notes told one by one.
@@ -47,6 +48,11 @@ impl CoreHost {
     /// The core `inner`, in `group`.
     pub(crate) fn new(db: Db, inner: Weak<Inner>, group: Group) -> CoreHost {
         CoreHost { db, inner, group, telling: Mutex::default() }
+    }
+
+    /// `None` once Khairan quits.
+    pub(super) fn core(&self) -> Option<Arc<Inner>> {
+        self.inner.upgrade()
     }
 
     fn telling(&self) -> MutexGuard<'_, Telling> {
@@ -144,6 +150,10 @@ impl Peers for CoreHost {
         if let Some(inner) = self.inner.upgrade() {
             inner.device_sync.visited(id);
         }
+    }
+
+    fn answers(&self) -> Option<&dyn Answers> {
+        self.core().filter(|inner| inner.device.has_agents()).map(|_computer| self as &dyn Answers)
     }
 
     fn welcome(&self, newcomer: &Newcomer) -> Result<Group> {

@@ -59,6 +59,7 @@ fn writes(e: &CoreEvent) -> bool {
 /// then ends.
 pub(crate) fn spawn(inner: Arc<Inner>) {
     let mut events = inner.events.subscribe();
+    inner.device_sync.runs_on(tokio::runtime::Handle::current());
     let tasks = inner.tasks.clone();
     tasks.spawn(async move {
         let start = Instant::now() + inner.device_sync.rhythm.startup;

@@ -128,14 +128,19 @@ impl Answering {
         self.changed.notify_all();
     }
 
-    /// Only the devices of `group` ask anything, and no answer waits for ever.
+    /// Only the devices of `group` ask anything.
     pub(crate) fn keep(&self, group: &BTreeSet<DeviceId>) {
-        self.keep_at(group, Instant::now());
+        self.kept().retain(|one| group.contains(&one.from));
+        self.changed.notify_all();
     }
 
-    fn keep_at(&self, group: &BTreeSet<DeviceId>, now: Instant) {
-        self.kept().retain(|one| group.contains(&one.from) && (one.over.is_none() || now.saturating_duration_since(one.since) < KEPT));
-        self.changed.notify_all();
+    /// No answer waits for ever.
+    pub(crate) fn forget_the_old(&self) {
+        self.forget_those_of(Instant::now());
+    }
+
+    fn forget_those_of(&self, now: Instant) {
+        self.kept().retain(|one| one.over.is_none() || now.saturating_duration_since(one.since) < KEPT);
     }
 
     /// Whoever waits hears at once how things are: their connections are about to close.
@@ -195,7 +200,7 @@ mod tests {
 
     #[test]
     fn whoever_waits_hears_as_soon_as_it_is_over() {
-        let (all, (phone, other)) = (Answering::default(), devices());
+        let (all, (phone, _)) = (Answering::default(), devices());
         taken(&all, phone, "a");
         taken(&all, phone, "b");
         let start = Instant::now();
@@ -246,14 +251,14 @@ mod tests {
     #[test]
     fn an_answer_waits_for_a_day_and_for_a_device_of_the_group_alone() {
         let (all, (phone, other)) = (Answering::default(), devices());
-        let group = BTreeSet::from([phone, other]);
         let stop = taken(&all, phone, "long");
         taken(&all, phone, "a");
         all.finish(phone, "a", State::Done, "Lundi.".into());
         let now = Instant::now();
-        all.keep_at(&group, now + KEPT / 2);
+        all.forget_those_of(now + KEPT / 2);
+        all.keep(&BTreeSet::from([phone, other]));
         assert_eq!(at_once(&all, phone, "a"), done("Lundi."));
-        all.keep_at(&group, now + KEPT * 2);
+        all.forget_those_of(now + KEPT * 2);
         assert_eq!((at_once(&all, phone, "a").0, at_once(&all, phone, "long").0), (State::Unknown, State::Running));
         assert!(!stop.is_cancelled());
         all.keep(&BTreeSet::from([other]));
