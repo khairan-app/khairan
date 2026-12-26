@@ -305,12 +305,19 @@ pub(crate) fn use_machine_id(id: &str) {
 /// not backed up: the id is then what tells that the copy is not the phone it was made on.
 fn machine_id() -> Option<String> {
     #[cfg(target_os = "macos")]
-    let id = paths::command("/usr/sbin/ioreg")
-        .args(["-rd1", "-c", "IOPlatformExpertDevice"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .ok()
-        .and_then(|o| platform_uuid(&String::from_utf8_lossy(&o.stdout)));
+    let id = {
+        // It takes a program to know, for what stays the same as long as Khairan runs.
+        static HERE: OnceLock<String> = OnceLock::new();
+        let ask = || {
+            let ioreg = paths::command("/usr/sbin/ioreg")
+                .args(["-rd1", "-c", "IOPlatformExpertDevice"])
+                .stdin(std::process::Stdio::null())
+                .output()
+                .ok()?;
+            platform_uuid(&String::from_utf8_lossy(&ioreg.stdout))
+        };
+        HERE.get().cloned().or_else(|| ask().inspect(|id| drop(HERE.set(id.clone()))))
+    };
     #[cfg(target_os = "linux")]
     let id = std::fs::read_to_string("/etc/machine-id").ok();
     #[cfg(windows)]
