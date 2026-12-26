@@ -31,7 +31,7 @@ import SyncSection from '../../routes/settings/SyncSection.svelte';
 
 const WIFI: DeviceSyncAddress = { kind: 'wifi', value: '192.168.1.24' };
 const TAILSCALE: DeviceSyncAddress = { kind: 'tailscale', value: '100.101.102.103' };
-const OFFICE: DeviceSyncDevice = { id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'never', via: null, last_at: null, error: null, version: 'same' };
+const OFFICE: DeviceSyncDevice = { id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'never', via: null, last_at: null, error: null, version: 'same', answers: true };
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | null = null;

@@ -877,6 +877,7 @@
   ],
   "DeviceSyncDevice": [
     {
+      "answers": false,
       "error": null,
       "id": "0a1b2c3d",
       "last_at": "2026-03-02T09:00:00+01:00",
@@ -887,6 +888,7 @@
       "via": "wifi"
     },
     {
+      "answers": true,
       "error": null,
       "id": "0a1b2c3d",
       "last_at": "2026-03-02T09:00:00+01:00",
@@ -897,6 +899,7 @@
       "via": "tailscale"
     },
     {
+      "answers": true,
       "error": "L'autre appareil a rencontré une erreur.",
       "id": "0a1b2c3d",
       "last_at": "2026-03-02T09:00:00+01:00",
@@ -907,6 +910,7 @@
       "via": "tailscale"
     },
     {
+      "answers": true,
       "error": null,
       "id": "0a1b2c3d",
       "last_at": null,
@@ -954,6 +958,7 @@
       },
       "devices": [
         {
+          "answers": false,
           "error": null,
           "id": "0a1b2c3d",
           "last_at": "2026-03-02T09:00:00+01:00",
@@ -964,6 +969,7 @@
           "via": "wifi"
         },
         {
+          "answers": true,
           "error": null,
           "id": "0a1b2c3d",
           "last_at": "2026-03-02T09:00:00+01:00",
@@ -974,6 +980,7 @@
           "via": "tailscale"
         },
         {
+          "answers": true,
           "error": "L'autre appareil a rencontré une erreur.",
           "id": "0a1b2c3d",
           "last_at": "2026-03-02T09:00:00+01:00",
@@ -984,6 +991,7 @@
           "via": "tailscale"
         },
         {
+          "answers": true,
           "error": null,
           "id": "0a1b2c3d",
           "last_at": null,
@@ -1235,6 +1243,7 @@
       },
       "devices": [
         {
+          "answers": false,
           "error": null,
           "id": "0a1b2c3d",
           "last_at": "2026-03-02T09:00:00+01:00",
@@ -1245,6 +1254,7 @@
           "via": "wifi"
         },
         {
+          "answers": true,
           "error": null,
           "id": "0a1b2c3d",
           "last_at": "2026-03-02T09:00:00+01:00",
@@ -1255,6 +1265,7 @@
           "via": "tailscale"
         },
         {
+          "answers": true,
           "error": "L'autre appareil a rencontré une erreur.",
           "id": "0a1b2c3d",
           "last_at": "2026-03-02T09:00:00+01:00",
@@ -1265,6 +1276,7 @@
           "via": "tailscale"
         },
         {
+          "answers": true,
           "error": null,
           "id": "0a1b2c3d",
           "last_at": null,

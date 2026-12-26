@@ -5,6 +5,7 @@
 //! device hears of it. The computer writes nothing of it.
 
 use super::asks::{Computer, computers, facts};
+use super::group::DeviceRow;
 use super::{OFF, ids};
 use crate::db::Db;
 use crate::db::privacy::notes_rev;
@@ -65,6 +66,13 @@ fn told_name(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<St
     t.prepare_cached("SELECT uid FROM sync_objects WHERE kind=?1 AND local_id=?2 AND here=1")?
         .query_row([kind.as_str(), id], |r| r.get(0))
         .optional()
+}
+
+impl DeviceRow {
+    /// It is a computer whose version answers questions, as far as is known.
+    pub(crate) fn answers(&self) -> bool {
+        self.kind != "phone" && self.level.is_none_or(|level| level >= LEVEL)
+    }
 }
 
 /// This device leaves its group: nobody answers what it asked any more.

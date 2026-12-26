@@ -22,7 +22,7 @@ import { setLang } from '../i18n.svelte';
 
 const NOW = new Date('2026-11-26T15:00:00+01:00');
 const device = (patch: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({
-  id: 'a1', name: 'Ordinateur du bureau', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:58:00+01:00', error: null, version: 'same', ...patch,
+  id: 'a1', name: 'Ordinateur du bureau', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:58:00+01:00', error: null, version: 'same', answers: true, ...patch,
 });
 const status = (patch: Partial<DeviceSyncStatus> = {}): DeviceSyncStatus => ({
   name: 'Ordinateur du bureau', direct: { on: false, port: null, addresses: [], error: null }, space: null, devices: [], progress: null, held: null, code: null, paused: null, files: null, ...patch,
