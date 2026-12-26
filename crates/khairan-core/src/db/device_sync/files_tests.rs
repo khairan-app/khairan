@@ -138,6 +138,114 @@ fn a_file_taken_away_elsewhere_is_waited_for_no_more() {
     assert_eq!(b.sync_awaited_files(n).unwrap(), []);
 }
 
+/// A device whose notes have these attachments, by title, that it has lost: they are waited for, wherever it is read.
+fn losing(notes: &'static [(&'static str, &'static [&'static str])]) -> Apart {
+    Apart::new(move || {
+        let d = Device::first(1);
+        for (title, names) in notes {
+            let n = note(&d, title, "Une ligne");
+            for (i, name) in names.iter().enumerate() {
+                let (file, sha) = attach(&d, n, name, name.as_bytes());
+                run(&d, "UPDATE memo_files SET added_at=?1 WHERE id=?2", &[&format!("2026-12-20T10:00:0{i}Z"), &file]);
+                let _ = std::fs::remove_file(stored(&sha));
+            }
+        }
+        d
+    })
+}
+
+/// What `db` wants, by the names of the test: a content is its own name.
+fn wanted(db: &Device, limit: usize) -> Vec<String> {
+    let named: Vec<(String, String)> =
+        ["a1", "a2", "b1", "b2", "c1", "d1"].map(|name| (sha256(name.as_bytes()), name.to_string())).into_iter().collect();
+    let name = |sha: &str| named.iter().find(|(s, _)| s == sha).unwrap().1.clone();
+    db.engine.wanted_files(limit).unwrap().iter().map(|f| name(&f.sha256)).collect()
+}
+
+fn written_at(db: &Db, title: &str, at: &str) {
+    run(db, "UPDATE memos SET updated_at=?1 WHERE title=?2", &[&at, &title]);
+}
+
+#[test]
+fn what_the_notes_written_last_show_is_wanted_first() {
+    let a = losing(&[("Cygne", &["a1", "a2"]), ("Hublot", &["b1", "a2", "b2"]), ("Brindille", &["c1"]), ("Verger", &["d1"])]);
+    let b = Device::joining(2);
+    a.read_by(&b);
+    for (title, at) in [("Cygne", "2026-12-24"), ("Hublot", "2026-12-26"), ("Brindille", "2026-12-25"), ("Verger", "2026-12-27")] {
+        written_at(&b, title, &format!("{at}T09:00:00Z"));
+    }
+    let verger = column(&b, "SELECT id FROM memos WHERE title='Verger'")[0].parse().unwrap();
+    ignore(b.trash_memo(verger).unwrap());
+    // In the order they were added, the one two notes have once, and those of the trash last.
+    assert_eq!(wanted(&b, 99), ["b1", "a2", "b2", "c1", "a1", "d1"]);
+    assert_eq!(wanted(&b, 2), ["b1", "a2"]);
+    assert_eq!(b.sync_wanted_count().unwrap(), 6);
+    written_at(&b, "Cygne", "2026-12-26T10:00:00Z");
+    assert_eq!(wanted(&b, 3), ["a1", "a2", "b1"]);
+    capture(&b);
+    let at = b.seq();
+    b.engine.store_file(&sha256(b"a2"), b"a2").unwrap();
+    assert_eq!(b.seq(), at, "nothing new for the others");
+    assert_eq!((wanted(&b, 99), b.sync_wanted_count().unwrap()), (["a1", "b1", "b2", "c1", "d1"].map(String::from).to_vec(), 5));
+}
+
+#[test]
+fn nothing_is_wanted_for_a_note_that_does_not_have_it_any_more() {
+    let a = losing(&[("Cygne", &["a1", "a2"]), ("Hublot", &["a1"])]);
+    let b = Device::joining(2);
+    a.read_by(&b);
+    assert_eq!((wanted(&b, 99).len(), count(&b, "sync_waits"), b.sync_wanted_count().unwrap()), (2, 3, 2));
+    a.run(|d| run(d, "DELETE FROM memo_files WHERE name='a1' AND memo_id=(SELECT id FROM memos WHERE title='Cygne')", &[]));
+    a.read_by(&b);
+    // The other note still waits for it.
+    assert_eq!((wanted(&b, 99).len(), count(&b, "sync_waits"), b.sync_wanted_count().unwrap()), (2, 2, 2));
+    a.run(|d| run(d, "DELETE FROM memo_files", &[]));
+    a.read_by(&b);
+    assert_eq!((wanted(&b, 99).len(), count(&b, "sync_waits"), b.sync_wanted_count().unwrap()), (0, 0, 0));
+}
+
+#[test]
+fn a_device_was_told_everything_until_something_is_written() {
+    let (a, b) = pair();
+    let told = |here: &Device, there: &Device| here.engine.is_told(there.id).unwrap();
+    assert_eq!((told(&a, &b), told(&b, &a)), (true, true));
+    assert!(!a.engine.is_told(device(9)).unwrap(), "one it never met");
+    note(&a, "Plans", "Une ligne");
+    capture(&a);
+    assert!(!told(&a, &b));
+    b.read(&a);
+    // What came from there is told as well: until then, that one does not know that it is here.
+    assert_eq!((told(&a, &b), told(&b, &a)), (true, false));
+    a.read(&b);
+    assert_eq!((told(&a, &b), told(&b, &a)), (true, true));
+}
+
+#[test]
+fn the_images_of_a_note_are_asked_for_apart_from_its_other_files() {
+    let a = Apart::new(|| {
+        let d = Device::first(1);
+        let n = note(&d, "Plans", "Une ligne");
+        for (i, (name, mime)) in [("b.png", "image/png"), ("Relevé.pdf", "application/pdf"), ("a.jpg", "image/jpeg")].iter().enumerate() {
+            let (file, sha) = attach(&d, n, name, name.as_bytes());
+            run(&d, "UPDATE memo_files SET mime=?1, added_at=?2 WHERE id=?3", &[mime, &format!("2026-12-20T10:00:0{i}Z"), &file]);
+            std::fs::remove_file(stored(&sha)).unwrap();
+        }
+        d
+    });
+    let b = Device::joining(2);
+    a.read_by(&b);
+    let n = notes(&b)[0];
+    let asked = |uid: Option<&str>| {
+        let files = b.sync_awaited_contents(n, uid).unwrap();
+        files.into_iter().map(|f| (f.sha256, f.size)).collect::<Vec<_>>()
+    };
+    let named = |name: &str| (sha256(name.as_bytes()), name.len() as u64);
+    assert_eq!(asked(None), [named("b.png"), named("a.jpg")]);
+    let report = b.sync_awaited_files(n).unwrap().into_iter().find(|f| f.name == "Relevé.pdf").unwrap();
+    assert_eq!(asked(Some(&report.uid)), [named("Relevé.pdf")]);
+    assert_eq!((asked(Some("inconnu")), b.sync_awaited_contents(999, None).unwrap().len()), (vec![], 0));
+}
+
 #[test]
 fn an_earlier_text_shows_the_file_that_came_since() {
     let a = Apart::new(|| Device::first(1));

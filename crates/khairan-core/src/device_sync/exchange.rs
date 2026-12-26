@@ -5,6 +5,7 @@
 //! values it lacks, then for the attachments it misses. An exchange both ways is one reading each
 //! way. Cut anywhere, it goes on from the last page read.
 
+use super::later::Later;
 use super::stamp::DeviceId;
 use super::wire::{Object, Page, Place, Want, WantedFile};
 use anyhow::{Result, bail};
@@ -77,8 +78,16 @@ pub(crate) trait Engine: Send + Sync {
     /// [`LeftOut`], as [`Engine::apply`].
     fn finish(&self) -> Result<()>;
 
-    /// The attachments whose content is not here yet, `limit` at most.
+    /// The attachments whose content is not here yet, `limit` at most, those to ask for first before the others.
     fn wanted_files(&self, limit: usize) -> Result<Vec<WantedFile>>;
+
+    /// When they come, on a device where they wait for their time: a phone. `None`: as soon as a reading of the objects is over.
+    fn later(&self) -> Option<&Later> {
+        None
+    }
+
+    /// Whether `peer` was told all there is here, as far as it was read.
+    fn is_told(&self, peer: DeviceId) -> Result<bool>;
 
     /// The content of an attachment, when an object that may leave names it.
     fn file(&self, sha256: &str) -> Result<Option<Vec<u8>>>;
@@ -101,6 +110,10 @@ pub(crate) trait Remote {
     /// Whether that may give something: a content that is known not to be there is not asked for.
     fn may_have(&self, _sha256: &str) -> bool {
         true
+    }
+    /// Whether what it says stays on the local network: that costs nothing.
+    fn is_near(&self) -> bool {
+        false
     }
     /// [`Engine::file`] of the other device.
     fn file(&mut self, sha256: &str) -> Result<Option<Vec<u8>>>;
@@ -137,9 +150,20 @@ pub(crate) fn also_left_out(total: &mut usize, done: Result<()>) -> Result<()> {
 /// again.
 pub(crate) fn pull(engine: &dyn Engine, from: Source, remote: &mut dyn Remote, progress: &mut dyn FnMut(Progress)) -> Result<()> {
     let mut done = Progress::default();
-    let mut left_out = 0;
-    also_left_out(&mut left_out, pull_objects(engine, from, remote, &mut done, progress))?;
-    also_left_out(&mut left_out, pull_files(engine, remote, &mut done, progress))?;
+    let (mut objects, mut files) = (0, 0);
+    also_left_out(&mut objects, pull_objects(engine, from, remote, &mut done, progress))?;
+    match engine.later() {
+        None => also_left_out(&mut files, pull_files(engine, remote, &mut done, progress))?,
+        Some(later) => {
+            let (Source::Direct(peer) | Source::Space(peer)) = from;
+            while later.take(engine, peer, remote, &mut files)? {
+                // What was left out is asked for again each time.
+                objects = 0;
+                also_left_out(&mut objects, pull_objects(engine, from, remote, &mut done, progress))?;
+            }
+        }
+    }
+    let left_out = objects + files;
     if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) }
 }
 

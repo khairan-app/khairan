@@ -11,10 +11,10 @@
   import Late from '../components/Late.svelte';
   import NavBar from '../components/NavBar.svelte';
   import Row from '../components/Row.svelte';
-  import { localNetwork, openAppSettings } from '../native';
+  import { filesAnyNetwork, localNetwork, openAppSettings } from '../native';
   import { push, type Entry } from '../nav.svelte';
   import { putSync, readSync, sync, syncNow } from '../sync.svelte';
-  import { deviceLine, isFirst, isLinked, mainDevice, versionLine } from '../syncWords';
+  import { deviceLine, filesWords, isFirst, isLinked, mainDevice, versionLine } from '../syncWords';
   import { isAndroid } from '../system.svelte';
 
   let { entry }: { entry: Entry } = $props();
@@ -126,6 +126,16 @@
     {#if !isAndroid}<button type="button" class="bt wide" onclick={settings}>{t('Ouvrir les réglages')}</button>{/if}
   {/if}
 
+  {#if linked && status.files}
+    {@const { any_network } = status.files}
+    {@const coming = filesWords(status.files)}
+    <div class="cd ways" data-files>
+      <button type="button" class="way" role="switch" aria-checked={!any_network} disabled={busy} onclick={() => void run(() => filesAnyNetwork(!any_network))}>
+        <span><b>{t('Images et fichiers en Wi-Fi seulement')}</b><small>{t('Vos textes passent par tous les réseaux. Les images d’une note viennent quand vous l’ouvrez.')}</small></span><i class="sw"></i>
+      </button>
+      {#if coming}<p class="coming" class:err={coming.full}>{coming.text}{#if coming.full}<small>{t('Khairan garde 1 Go libre sur ce téléphone. Libérez de la place pour tout recevoir.')}</small>{/if}</p>{/if}
+    </div>
+  {/if}
   {#if linked}
     <div class="cd ways">
       {#if sync.isOn}<Row icon="refresh" label={sync.asking ? t('Synchronisation en cours…') : t('Synchroniser maintenant')} disabled={sync.asking} onclick={() => void syncNow()} />{/if}
@@ -148,6 +158,8 @@
   .line > span { min-width: 0; overflow-wrap: anywhere; }
   .more { color: var(--accent-text) !important; }
   .more b { font-weight: 600; }
+  .coming { margin: 0; padding: 11px 14px; font-size: 1.45rem; line-height: 1.42; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .coming small { display: block; margin-top: 2px; font-size: 1.4rem; }
   .err { margin: 0; padding: 11px 14px; font-size: 1.45rem; line-height: 1.42; color: var(--warn-text); background: var(--warn-soft); }
   .bad { background: var(--warn-soft); }
   .bad > :global(.icon) { color: var(--warn-text); }

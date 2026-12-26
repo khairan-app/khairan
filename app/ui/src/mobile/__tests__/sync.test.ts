@@ -3,11 +3,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLang } from '../../lib/i18n.svelte';
 import type { DeviceSyncDevice, DeviceSyncStatus } from '../../lib/types';
 import { FirstExchange } from '../firstExchange';
-import { deviceLine, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, versionLine, waitingWords, whereItGoes } from '../syncWords';
+import { arrivedWords, awaitedWords, deviceLine, filesWords, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, versionLine, waitingWords, whereItGoes } from '../syncWords';
 
 const NOW = new Date('2026-11-26T14:05:00');
 const laptop = (o: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({ id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00', error: null, version: 'same', ...o });
 const office = laptop({ id: 'bureau', name: 'Ordinateur du bureau', state: 'unreachable', via: 'tailscale', last_at: '2026-11-25T18:30:00' });
+type Files = NonNullable<DeviceSyncStatus['files']>;
+const files = (o: Partial<Files> = {}): Files => ({ left: 0, bytes: 0, waits: null, any_network: false, ...o });
 const status = (o: Partial<DeviceSyncStatus> = {}): DeviceSyncStatus => ({
   name: 'iPhone de Camille',
   direct: { on: true, port: 47810, addresses: [], error: null },
@@ -17,6 +19,7 @@ const status = (o: Partial<DeviceSyncStatus> = {}): DeviceSyncStatus => ({
   held: null,
   code: null,
   paused: null,
+  files: files(),
   ...o,
 });
 const said = (s: DeviceSyncStatus, looking = false) => syncLine(s, looking)!;
@@ -111,6 +114,50 @@ describe('a device', () => {
   });
 });
 
+describe('the images and files still to come', () => {
+  const words = (o: Partial<Files>) => filesWords(files({ left: 12, bytes: 34_200_000, ...o }));
+  it('are counted, with what they wait for', () => {
+    expect(filesWords(files())).toBeNull();
+    // Of an exchange before this one.
+    expect(filesWords(files({ waits: 'network' }))).toBeNull();
+    expect(words({})).toEqual({ text: 'Encore 12 à recevoir · 34 Mo', full: false });
+    expect(words({ waits: 'network' })).toEqual({ text: '12 attendent le Wi-Fi · 34 Mo', full: false });
+    expect(words({ waits: 'network', left: 1, bytes: 340_000 })).toEqual({ text: '1 attend le Wi-Fi · 340 Ko', full: false });
+    expect(words({ waits: 'room', left: 1300, bytes: 2_400_000_000 })).toEqual({ text: '1\u202f300 attendent de la place · 2,4 Go', full: true });
+    // Their sizes are not summed yet.
+    expect(words({ bytes: 0 })).toEqual({ text: 'Encore 12 à recevoir', full: false });
+    setLang('en');
+    expect(words({ waits: 'room', left: 1, bytes: 2_400_000_000 })).toEqual({ text: '1 waiting for space · 2.4 GB', full: true });
+  });
+
+  it('are spoken of before « up to date » once the phone has no more room for them', () => {
+    const full = status({ files: files({ left: 12, bytes: 34_200_000, waits: 'room' }) });
+    expect(said(full)).toEqual({ text: 'Plus assez de place pour vos images et fichiers', on: false });
+    expect(settingsLine(full, false)).toBe('Plus assez de place pour vos images et fichiers');
+    // Nothing comes at all: that is said first.
+    expect(said({ ...full, devices: [laptop({ state: 'unreachable' })] }).text).toBe('MacBook de Camille est hors de portée');
+    // Those that wait for the Wi-Fi are no trouble.
+    const mobile = status({ files: files({ left: 12, bytes: 34_200_000, waits: 'network' }) });
+    expect(said(mobile)).toEqual({ text: 'À jour avec MacBook de Camille', on: true });
+    expect(settingsLine(mobile, false)).toBe('MacBook de Camille, à jour');
+    expect(said(status({ files: files({ waits: 'room' }) })).text).toBe('À jour avec MacBook de Camille');
+  });
+
+  it('say what becomes of the one that was touched', () => {
+    const there = 'Ce fichier est encore sur un autre de vos appareils. ';
+    const wait = (waits: Files['waits']) => status({ files: files({ left: 12, bytes: 34_200_000, waits }) });
+    expect(awaitedWords(wait(null), false)).toBe(`${there}Khairan va le chercher.`);
+    // What the user asks for comes by any network.
+    expect(awaitedWords(wait('network'), false)).toBe(`${there}Khairan va le chercher.`);
+    expect(awaitedWords(wait('room'), false)).toBe(`${there}S’il n’arrive pas, libérez de la place sur ce téléphone.`);
+    expect(awaitedWords(wait(null), true)).toBe(`${there}Il arrivera dès que cet appareil sera à portée.`);
+    for (const off of [status({ devices: [], files: null }), status({ paused: 'removed', files: null }), status({ direct: { on: false, port: null, addresses: [], error: null } })])
+      expect(awaitedWords(off, false)).toBe(`${there}Il arrivera quand ce téléphone sera de nouveau synchronisé.`);
+    // The core has not answered yet.
+    expect(awaitedWords(null, false)).toBe(`${there}Khairan va le chercher.`);
+  });
+});
+
 describe('what waits here', () => {
   const words = (...w: [number[], string[], number[]]) => {
     const { before, what, after } = waitingWords({ notes: w[0], meetings: w[1], actions: w[2] });
@@ -148,6 +195,13 @@ describe('the first exchange', () => {
     return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
   };
   it('is written with the thousands apart', () => expect(progressLabel({ done: 340, total: 1200 })).toBe('340 sur 1\u202f200'));
+  it('is over once the texts are there, whatever the images and files do', () => {
+    const there = 'Vos textes sont arrivés. ';
+    expect([null, files(), files({ waits: 'network' })].map(arrivedWords)).toEqual(Array(3).fill('Tout est arrivé sur ce téléphone.'));
+    expect(arrivedWords(files({ left: 3 }))).toBe(`${there}Vos images et fichiers suivent.`);
+    expect(arrivedWords(files({ left: 3, waits: 'network' }))).toBe(`${there}Vos images et fichiers viendront en Wi-Fi.`);
+    expect(arrivedWords(files({ left: 3, waits: 'room' }))).toBe(`${there}Vos images et fichiers attendent de la place.`);
+  });
   it('stays where it was while it is cut, even when the app was closed in the middle', () => {
     const store = kept();
     const a = new FirstExchange(store);

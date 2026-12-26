@@ -120,8 +120,9 @@ pub enum TextState {
 /// What the phone has, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct Room {
-    /// What the app may still write.
-    pub free: u64,
+    /// What the app may still write. `None`: an iPhone does not always say.
+    #[serde(default)]
+    pub free: Option<u64>,
     /// The memory of the phone, all of it.
     pub memory: u64,
 }
@@ -607,6 +608,16 @@ impl<R: Runtime> Phone<R> {
         self.ask("room", serde_json::json!({})).await
     }
 
+    /// Whether what goes by the Internet may be counted to the user: mobile data, a connection another phone shares, a Wi-Fi
+    /// they said so of.
+    pub async fn is_costly(&self) -> Result<bool, Unavailable> {
+        #[derive(Deserialize)]
+        struct Network {
+            costs: bool,
+        }
+        self.ask::<Network>("network", serde_json::json!({})).await.map(|n| n.costs)
+    }
+
     /// Has the system download `url`, which goes on with the app closed and after a cut. `to` names the file, and says
     /// where it goes: Android keeps it in a folder of its own. The answer is where it is. `cellular`: also over the
     /// phone's own network.
@@ -746,6 +757,12 @@ mod tests {
         {
             assert_eq!(serde_json::from_str::<State>(&format!(r#"{{"state":"{word}"}}"#)).unwrap().state, allowed);
         }
+    }
+
+    #[test]
+    fn a_phone_may_not_say_how_much_room_is_left() {
+        let read = |json| serde_json::from_str::<Room>(json).unwrap().free;
+        assert_eq!([read(r#"{"free":12,"memory":8}"#), read(r#"{"memory":8}"#)], [Some(12), None]);
     }
 
     #[test]

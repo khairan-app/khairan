@@ -20,6 +20,28 @@ pub struct DeviceSyncStatus {
     pub code: Option<DeviceSyncCodeState>,
     /// The sync stopped until this computer is linked again.
     pub paused: Option<DeviceSyncPause>,
+    /// The contents of attachments still to come, on a phone. `None` on a computer, which takes them with the rest.
+    pub files: Option<DeviceSyncFiles>,
+}
+
+/// What a phone still waits for: the images and files of notes that are here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct DeviceSyncFiles {
+    pub left: u64,
+    pub bytes: u64,
+    /// What keeps them from coming by themselves.
+    pub waits: Option<DeviceSyncFilesWait>,
+    /// The user lets them come by any network.
+    pub any_network: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceSyncFilesWait {
+    /// One that costs nothing.
+    Network,
+    /// Too little of it is left on the phone.
+    Room,
 }
 
 /// The direct way: the other devices of the user come to this computer.

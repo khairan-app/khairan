@@ -76,7 +76,7 @@ fn made_up(data: &Path) -> std::path::PathBuf {
 #[cfg_attr(not(mobile), expect(dead_code, reason = "only a phone uses it"))]
 #[tauri::command]
 pub(crate) async fn recording_room<R: Runtime>(app: AppHandle<R>) -> Option<f64> {
-    app.phone().room().await.ok().map(|r| khairan_audio_phone::sound_left(r.free))
+    app.phone().room().await.ok()?.free.map(khairan_audio_phone::sound_left)
 }
 
 #[cfg_attr(not(mobile), expect(dead_code, reason = "only a phone uses it"))]
@@ -119,7 +119,7 @@ impl<R: Runtime> Microphone for PhoneMicrophone<R> {
     }
 
     async fn room(&self) -> Option<u64> {
-        self.0.phone().room().await.ok().map(|r| r.free)
+        self.0.phone().room().await.ok()?.free
     }
 }
 
