@@ -4920,9 +4920,11 @@ one device to the other: there is no server of Khairan's, and no account.
   left on the phone: those of the notes written last first, those of the trash last. « Images et fichiers en Wi-Fi seulement », on
   at first, is that first condition; the user may turn it off. What they ask for (the images of a note they open, a file they
   touch) comes before the rest, by any network, as long as 200 MB are left. A device that does not have a content is not asked
-  for it again for 5 minutes, unless the user asks. A network costs when Android says it is metered, or iOS says it is expensive
-  or in Low Data Mode; one the system says nothing of within 2 s does too. All of this is about what the phone receives: what is
-  attached there leaves at once, by any network. The other devices are told nothing of it, and a computer takes everything as it comes.
+  for it again for 5 minutes, unless the user asks. The local network is known by both ends of the connection, which are on it: the
+  address of the computer is not enough, since a VPN leads to it from anywhere. Another network costs when Android says it is
+  metered, or iOS says it is expensive or in Low Data Mode; one the system says nothing of within 2 s does too. All of this is
+  about what the phone receives: what is attached there leaves at once, by any network. The other devices are told nothing of it,
+  and a computer takes everything as it comes.
 - **Identity**: the app gives the core the phone's name and an id of this installation that no backup and no
   move to another phone takes.
 - **Addresses given to the others**: the Wi-Fi's, Tailscale's, and those of a connection the phone shares;
