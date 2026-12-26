@@ -30,7 +30,7 @@ impl Mode {
         }
     }
 
-    fn parse(s: &str) -> Mode {
+    pub(super) fn parse(s: &str) -> Mode {
         [Mode::Joining, Mode::Matching, Mode::Restored].into_iter().find(|m| m.as_str() == s).unwrap_or(Mode::Steady)
     }
 

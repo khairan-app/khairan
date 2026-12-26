@@ -200,3 +200,41 @@ fn a_name_key_is_the_nfc_lowercase_form_whatever_the_shortcut() {
     assert_eq!(name_key("E\u{301}cran.md"), name_key("écran.md"));
     assert_eq!(name_key("Budget.md"), name_key("BUDGET.md"));
 }
+
+/// « Devis (2) » is what the second note called « Devis » in a folder has for a file.
+#[test]
+fn a_file_has_the_name_of_its_note_with_a_number_or_not() {
+    let given = note_file_name("Budget : 2026/2027", "", &mut HashSet::new());
+    for (stem, title, is) in [
+        ("Devis", "Devis", true),
+        ("devis", "Devis", true),
+        ("Devis (2)", "Devis", true),
+        ("Devis (12)", "Devis", true),
+        ("Devis (1)", "Devis", false),
+        ("Devis (lot 2)", "Devis", false),
+        ("Devis 2", "Devis", false),
+        ("Devis (2)", "Devis (2)", true),
+        ("Devis (2) (3)", "Devis (2)", true),
+        ("Devis", "Devis (2)", false),
+        (given.trim_end_matches(".md"), "Budget : 2026/2027", true),
+        ("Budget", "Budget : 2026/2027", false),
+    ] {
+        assert_eq!(is_named_after(stem, title), is, "{stem} for {title}");
+    }
+    assert_eq!([without_number("Devis (2)"), without_number("Devis (1)"), without_number("Devis")], [Some("Devis"), None, None]);
+}
+
+/// Another computer wrote it, and its own numbers mean something else here.
+#[test]
+fn the_links_of_a_file_written_elsewhere_are_the_note_s() {
+    let own = "[Budget](steno:note/12), ![plan](steno:file/3), [Budget](steno:note/14)";
+    let says = |body: &str| relabelled(body, own);
+    assert_eq!(says("![plan](steno:file/9) puis [Budget](steno:note/40)."), "![plan](steno:file/3) puis [Budget](steno:note/12).");
+    // Those of one name in their order, and the last one for what comes after.
+    let all = "[Budget](steno:note/40) [Budget](steno:note/41) [Budget](steno:note/42)";
+    assert_eq!(says(all), "[Budget](steno:note/12) [Budget](steno:note/14) [Budget](steno:note/14)");
+    // Never to a note that has nothing to do with it, even one whose number is the same.
+    assert_eq!(says("[Cadre](steno:note/12) et [un site](https://example.org/a)"), "Cadre et [un site](https://example.org/a)");
+    assert_eq!(relabelled("[Budget](steno:note/12) ![plan](steno:file/3)", "Sans lien."), "Budget plan");
+    assert_eq!(says("Sans lien."), "Sans lien.");
+}

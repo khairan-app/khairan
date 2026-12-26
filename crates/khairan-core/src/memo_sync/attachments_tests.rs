@@ -194,8 +194,15 @@ fn a_file_already_there_is_used_and_never_removed() {
     let (_, file) = v.note("Visite", None, "plan.png", &png(1));
     assert_eq!(v.text("Visite.md"), "Vue : ![Plan](attachments/plan.png)");
     assert_eq!(std::fs::read_dir(v.root.join("attachments")).unwrap().count(), 1);
-    v.core.delete_memo_file(file).unwrap();
+    // Nor when another note shows it too, whichever is the last to go.
+    let (other, second) = v.note("Autre", None, "plan.png", &png(1));
+    v.edit("Autre.md", "Vue : ", "Voir : ");
     v.pass();
+    assert_eq!((v.text("Autre.md"), v.files(other).len()), ("Voir : ![Plan](attachments/plan.png)".to_string(), 1));
+    for file in [file, second] {
+        v.core.delete_memo_file(file).unwrap();
+        v.pass();
+    }
     assert_eq!((v.copies(), v.bytes("attachments/plan.png")), (0, Some(png(1))));
 }
 
@@ -268,6 +275,61 @@ fn a_copy_removed_on_disk_stays_removed_and_the_attachment_stays() {
     v.pass();
     assert_eq!((v.bytes("attachments/plan.png"), v.files(note)), (None, vec![(file, png(1))]));
     assert_eq!(v.errors(), []);
+}
+
+#[test]
+fn a_note_that_gets_its_file_again_has_its_image_again() {
+    let v = vault(&[]);
+    let (note, file) = v.note("Visite", None, "plan.png", &png(1));
+    v.note("Autre", None, "vue.png", &png(2));
+    let removes_both = || ["Visite.md", "attachments/plan.png"].map(|rel| std::fs::remove_file(v.root.join(rel)).unwrap());
+    // Its files deleted by the user, who then brings the note back in Khairan.
+    removes_both();
+    v.pass();
+    v.core.restore_memo(note).unwrap();
+    v.pass();
+    assert_eq!((v.text("Visite.md").as_str(), v.bytes("attachments/plan.png")), ("Vue : ![Plan](attachments/plan.png)", Some(png(1))));
+    v.settled();
+    // Written in here before the files are seen to be gone.
+    removes_both();
+    v.write(note, &format!("{} Relu.", v.body(note)));
+    v.pass();
+    let is_there = ("Vue : ![Plan](attachments/plan.png) Relu.", Some(png(1)));
+    assert_eq!((v.text("Visite.md").as_str(), v.bytes("attachments/plan.png")), is_there);
+    assert_eq!((v.files(note), v.copies()), (vec![(file, png(1))], 2));
+    v.settled();
+    // The one that the sync made from the changed file: the next change takes its place, as before.
+    let changes = |n: u8| {
+        v.put("attachments/plan.png", &png(n));
+        assert_eq!(v.core.poll_memo_sync_now(), 1);
+        v.files(note).into_iter().map(|(_, bytes)| bytes).collect::<Vec<_>>()
+    };
+    assert_eq!(changes(3), [png(1), png(3)]);
+    removes_both();
+    v.write(note, &v.body(note).replace("Relu", "Revu"));
+    v.pass();
+    assert_eq!(changes(4), [png(1), png(4)]);
+}
+
+/// It waits for its copy, as one that never had any.
+#[test]
+fn an_image_that_cannot_come_back_is_told_and_tried_again() {
+    let v = vault(&[]);
+    let (note, file) = v.note("Visite", None, "plan.png", &png(1));
+    // The folder is not empty without them.
+    v.put("Autre.md", b"Une ligne.");
+    v.pass();
+    std::fs::remove_file(v.root.join("Visite.md")).unwrap();
+    std::fs::remove_dir_all(v.root.join("attachments")).unwrap();
+    v.put("attachments", b"un fichier, pas un dossier");
+    v.write(note, &format!("Encore : ![Plan](steno:file/{file})"));
+    v.pass();
+    assert_eq!((v.text("Visite.md"), v.errors().len()), (format!("Encore : ![Plan](steno:file/{file})"), 1));
+    std::fs::remove_file(v.root.join("attachments")).unwrap();
+    v.pass();
+    assert_eq!((v.text("Visite.md").as_str(), v.errors()), ("Encore : ![Plan](attachments/plan.png)", vec![]));
+    assert_eq!(v.bytes("attachments/plan.png"), Some(png(1)));
+    v.settled();
 }
 
 #[test]
@@ -414,6 +476,41 @@ fn a_file_a_public_note_uses_stays_when_another_becomes_confidential() {
     assert_eq!((v.bytes("Visite.md"), v.bytes("attachments/plan.png")), (None, Some(png(1))));
     assert_eq!(v.text(&v.path(public)), "Vue : ![Plan](attachments/plan.png)");
     v.settled();
+}
+
+/// Two notes with the same image share its copy. The one it was written for loses the image in the very pass that gives the other
+/// its own.
+#[test]
+fn a_copy_that_goes_from_a_note_to_another_is_still_khairan_s() {
+    let v = vault(&[]);
+    let (_, plan) = v.note("Budget", None, "plan.png", &png(1));
+    v.core.delete_memo_file(plan).unwrap();
+    let (devis, _) = v.note("Devis", None, "plan.png", &png(1));
+    assert_eq!((v.text("Devis.md").as_str(), v.bytes("attachments/plan.png")), ("Vue : ![Plan](attachments/plan.png)", Some(png(1))));
+    v.core.update_memo(devis, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    v.pass();
+    assert_eq!((v.bytes("attachments/plan.png"), v.copies()), (None, 0));
+}
+
+/// A pass reads a few images at most, and the others wait for the next ones: nor are they taken out of the folder meanwhile.
+#[test]
+fn an_image_that_is_still_to_be_read_stays_in_the_folder() {
+    let v = vault(&[]);
+    let (visite, _) = v.note("Visite", None, "plan.png", &png(9));
+    let mut shows = String::new();
+    for n in 0..super::embeds::MAX_FILES {
+        let name = format!("attachments/a{n}.png");
+        v.put(&name, &png(u8::try_from(n).unwrap()));
+        shows += &format!("![]({name}) ");
+    }
+    v.put("Copie.md", format!("{shows}![](attachments/plan.png)").as_bytes());
+    v.core.delete_memo(visite).unwrap();
+    v.core.permanently_delete_memo(visite).unwrap();
+    for left in [1, 0] {
+        v.pass();
+        assert_eq!(v.bytes("attachments/plan.png"), Some(png(9)), "{left} still to be read");
+        assert_eq!(v.files(v.id("Copie.md")).len(), super::embeds::MAX_FILES + 1 - left);
+    }
 }
 
 #[test]

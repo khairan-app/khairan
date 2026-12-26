@@ -362,6 +362,7 @@ const TABLES_OF: [Tables<'_>; 3] = [
             "memo_versions",
             "memo_wikilink_renames",
             "memo_wikilinks",
+            "sync_note_past",
         ],
     ),
     (

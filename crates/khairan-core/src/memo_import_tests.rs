@@ -650,3 +650,24 @@ fn an_import_below_a_deep_folder_stops_at_the_deepest_level() {
     assert_eq!(core.memo(outcome.created[0]).unwrap().folder_id, Some(n24));
     assert_eq!(core.memo_folder_tree().unwrap().folders.len(), before);
 }
+
+#[test]
+fn what_an_import_put_at_the_top_of_a_text_is_told_from_the_text() {
+    let lines = |text: &str| text.lines().map(String::from).collect::<Vec<_>>();
+    for unknown in [lines("aliases: [x]\nstatus: brouillon"), lines("code: |\n  ```\n  un\n  ````")] {
+        let fenced = fence_unknown_front_matter(&unknown).unwrap();
+        assert_eq!(without_fenced_front_matter(&format!("{fenced}\n\nTexte\n\nSuite\n")), "Texte\n\nSuite\n");
+        assert_eq!(without_fenced_front_matter(&fenced), "");
+    }
+    for own in [
+        "",
+        "Texte\n",
+        "```yaml\njamais fermé",
+        "```json\n{}\n```\nTexte",
+        "```\nun\n```\nTexte",
+        "``yaml\nun\n``\nTexte",
+        "Texte\n```yaml\nun\n```\n",
+    ] {
+        assert_eq!(without_fenced_front_matter(own), own);
+    }
+}

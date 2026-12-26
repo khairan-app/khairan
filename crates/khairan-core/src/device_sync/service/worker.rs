@@ -18,7 +18,7 @@ const NAP: Duration = Duration::from_secs(30);
 /// Tells when the computer slept: the clock on the wall went on without the other one.
 #[derive(Debug)]
 pub(super) struct Clocks {
-    wall: SystemTime,
+    pub(super) wall: SystemTime,
     ticks: Instant,
 }
 
@@ -64,7 +64,6 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
         let start = Instant::now() + inner.device_sync.rhythm.startup;
         let mut next = Some(start);
         let mut written = Written::default();
-        let mut clocks = Clocks::new();
         loop {
             let service = &inner.device_sync;
             let due = [next, written.due(service)].into_iter().flatten().min();
@@ -96,17 +95,10 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
                 written = Written::default();
             }
             let i = inner.clone();
-            let round = move || {
-                let next = i.device_sync.round(&i, settled, &mut clocks);
-                (next, clocks)
-            };
-            (next, clocks) = match tokio::task::spawn_blocking(round).await {
-                Ok(done) => done,
-                Err(e) => {
-                    tracing::error!("device sync interrupted: {e}");
-                    (Some(now + inner.device_sync.rhythm.look), Clocks::new())
-                }
-            };
+            next = tokio::task::spawn_blocking(move || i.device_sync.round(&i, settled)).await.unwrap_or_else(|e| {
+                tracing::error!("device sync interrupted: {e}");
+                Some(now + inner.device_sync.rhythm.look)
+            });
         }
         let i = inner.clone();
         if let Err(e) = tokio::task::spawn_blocking(move || i.device_sync.stop(&i)).await {
@@ -117,12 +109,13 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
 
 impl Service {
     /// Khairan quits.
-    fn stop(&self, inner: &Arc<Inner>) {
+    pub(super) fn stop(&self, inner: &Arc<Inner>) {
         let _acting = self.act();
         if inner.owns_heartbeat.load(Ordering::SeqCst) && self.is_open() {
             self.farewell(inner, self.rhythm.last_word, Pass::LastWord);
         }
-        self.close();
+        // What is written last in the linked folders goes by whether it was waiting.
+        self.close(self.is_catching_up().then(Instant::now));
     }
 }
 

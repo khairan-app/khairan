@@ -486,7 +486,7 @@ Migrations after `001_init.sql` (the schema above):
 | `049_wikilink_renames.sql` | The wikilinks a rename in Khairan left behind (#1279): `memo_wikilink_renames(citer_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, link_id INTEGER REFERENCES memo_sync_links(id) ON DELETE CASCADE, renamed_at TEXT NOT NULL, asked INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (citer_id, target)) WITHOUT ROWID` and the indexes `memo_wikilink_renames_link(link_id, asked)` and `memo_wikilink_renames_memo(memo_id)`: the note `citer_id` names the note `memo_id` by `target`, the name its file had (as `memo_wikilinks.target`). A name in a note stays the note's it meant first, whoever takes that name afterwards. A row lives until the new name is written, the name leaves the citing note, or the user chooses to leave it; `asked`: it waits for that choice. `memo_sync_files.named_at INTEGER`: when Khairan gave the file its present name (Unix seconds), `NULL` for a name that came from the disk or from before |
 | `050_memo_embeds.sql` | The files each note's body embeds by their path (#1277): `memo_embeds(memo_id INTEGER REFERENCES memos(id) ON DELETE CASCADE, target TEXT NOT NULL, file_id INTEGER REFERENCES memo_files(id) ON DELETE SET NULL, made INTEGER NOT NULL DEFAULT 0, path TEXT, size INTEGER, mtime_ns INTEGER, error TEXT, PRIMARY KEY (memo_id, target)) WITHOUT ROWID` and the partial index `memo_embeds_file(file_id)`. Derived from the body and kept with every body write, one row per path as typed (`target`); filled once for the notes already there (`runtime` key `memo_embeds_indexed`). `file_id`: the note's attachment it means; `made`: the sync made that attachment; `path`, `size`, `mtime_ns`: the file of the linked folder last read for it, not read again while they stay the same; `error`: why it was refused |
 | `051_memo_sync_attachments.sql` | The copies a linked folder holds of the files attached in Khairan (#1277): `memo_sync_attachments(link_id INTEGER NOT NULL REFERENCES memo_sync_links(id) ON DELETE CASCADE, memo_id INTEGER NOT NULL, file_id INTEGER NOT NULL, path TEXT NOT NULL, sha256 TEXT NOT NULL, size INTEGER NOT NULL, mtime_ns INTEGER NOT NULL, written INTEGER NOT NULL, made INTEGER NOT NULL DEFAULT 0, error TEXT, PRIMARY KEY (link_id, memo_id, file_id)) WITHOUT ROWID`. `memo_id` and `file_id` have no foreign key: the row outlives them until the copy is removed. `path`: relative to the folder; `sha256`, `size`, `mtime_ns`: the copy as last written or read; `written`: Khairan wrote it (`0`: the folder held it already, it is never removed); `made`: the sync made the attachment, from a change of the copy; `error`: why its new content was refused |
-| `052_memo_versions.sql` | The earlier texts of a note (#1168, D-020): `memo_versions(id INTEGER PRIMARY KEY, memo_id INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE, saved_at TEXT NOT NULL, written_at TEXT NOT NULL, reason TEXT NOT NULL, chars INTEGER NOT NULL, body BLOB NOT NULL)`, indexes `memo_versions_memo(memo_id, id)` and `memo_versions_saved(unixepoch(saved_at))`. A row is the body a save replaced (the text only: neither the title, the tags nor the project), UTF-8 compressed with zlib; `saved_at`: when it was replaced; `written_at`: the note's `updated_at` then; `reason`: what replaced it. Written in the transaction of the save, by `db::memo_versions::keep_replaced` only. **When**: `ai`, `restore` and `conflict` always; `edit` (typing, dictation) when the newest version, or without one the note's creation, is 10 minutes old or more, or when the save drops a block (500 bytes, or at least 100 that are half of the text) and the newest version is a minute old or more; `sync` (the note's file changed in its linked folder) and `device` (the note changed on another device of the user, §10) as `edit`, and always when the newest version is not of the same reason; `device` always too when each device had changed the text without the other, or this one was put back to an older copy. Never for a blank text, for the text of the newest version, nor for a change the user did not make to that note (links following a rename, addresses of attachments). **Trimming**: 50 versions a note and 90 days (`saved_at`), at each new version, and by age in the daily maintenance (which does not replace the backups). A save reads no version but the date and the reason of the newest. They follow the note: hidden while it is in the trash, back with it, deleted with it and by « Tout supprimer »; no list, search, export, copy of a note, linked folder, company server or `khairan mcp` reads them |
+| `052_memo_versions.sql` | The earlier texts of a note (#1168, D-020): `memo_versions(id INTEGER PRIMARY KEY, memo_id INTEGER NOT NULL REFERENCES memos(id) ON DELETE CASCADE, saved_at TEXT NOT NULL, written_at TEXT NOT NULL, reason TEXT NOT NULL, chars INTEGER NOT NULL, body BLOB NOT NULL)`, indexes `memo_versions_memo(memo_id, id)` and `memo_versions_saved(unixepoch(saved_at))`. A row is the body a save replaced (the text only: neither the title, the tags nor the project), UTF-8 compressed with zlib; `saved_at`: when it was replaced; `written_at`: the note's `updated_at` then; `reason`: what replaced it. Written in the transaction of the save, by `db::memo_versions::keep_replaced` only. **When**: `ai`, `restore` and `conflict` always; `edit` (typing, dictation) when the newest version, or without one the note's creation, is 10 minutes old or more, or when the save drops a block (500 bytes, or at least 100 that are half of the text) and the newest version is a minute old or more; `sync` (the note's file changed in its linked folder) and `device` (the note changed on another device of the user, §10) as `edit`, and always when the newest version is not of the same reason; `sync` always too when the text replaced is not the one the file had at the last pass (typed in Khairan before the note was thrown away: its file, written in meanwhile, brings it back), and `device` when each device had changed the text without the other, or this one was put back to an older copy. Never for a blank text, for the text of the newest version, nor for a change the user did not make to that note (links following a rename, addresses of attachments). **Trimming**: 50 versions a note and 90 days (`saved_at`), at each new version, and by age in the daily maintenance (which does not replace the backups). A save reads no version but the date and the reason of the newest. They follow the note: hidden while it is in the trash, back with it, deleted with it and by « Tout supprimer »; no list, search, export, copy of a note, linked folder, company server or `khairan mcp` reads them |
 | `053_corrections.sql` | Decisions and actions corrected by hand (#1290, `update_action`, `update_decision`, `remove_action`). `decisions.summary_text`, `actions.summary_text`: the summary's own wording once the text was changed (`NULL`: not corrected). `actions.summary_owner` with `actions.owner_edited INTEGER NOT NULL DEFAULT 0`: the same for the owner (the summary may have given none). `actions.due_edited_at TEXT`: when the due date was set by hand. Table `removed_actions` (the action's columns, its id as primary key, `meeting_id` with `ON DELETE CASCADE`, `segments` as a JSON array of its sentences' ids, `removed_at`): actions removed by the user, apart from `actions` so that no list, count, search, export, `.khairan` file, prompt or `khairan mcp` can show one. A summary written again (and a newer `.khairan` file of an imported meeting) matches a corrected row by the summary's own wording and owner as well as the corrected ones, keeps every corrected field and writes the others, keeps a corrected row it leaves out, and leaves out an action matching a removed one (the same words whoever it is now given to, or a close wording for an owner that may be the same person; a different number, such as another ticket, is another action). A decision is matched on normalized text; a corrected one also on a close wording. A due date set by hand is moved by another meeting's summary (`continues`) only when that meeting started after it was set. Read outside the summary editor (below), a summary's « Décisions » and « Actions » sections are written from the rows once one was corrected or removed. |
 | `054_meeting_trash.sql` | 30-day trash for meetings (#1258, D-022): `meetings.deleted_at TEXT` (`NULL` outside the trash, RFC 3339 when trashed) with the partial index `meetings_trashed(id) WHERE deleted_at IS NOT NULL`; the views `live_meetings`, `live_decisions` (a decision replaced in a trashed meeting reads as not replaced) and `live_<table>` for every other table holding a `meeting_id` but `jobs`, which leave the trashed meetings out and through which [every read goes](#meetings-trash); triggers `jobs_not_for_trashed` and `requests_not_for_trashed` refuse to queue anything for a trashed meeting. A database opened read-only before this migration reads every meeting (temporary views). |
 | `055_note_templates.sql` | Note templates (#1172): `note_templates(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, confidential INTEGER NOT NULL DEFAULT 0, project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL, tags TEXT NOT NULL DEFAULT '[]', body TEXT NOT NULL)`: a text to start a note from, saved from a note (`name_key`: the name in lower case; `tags`: a JSON array). A table of their own, never notes: no list of notes, search, « Récents », link menu, export, `.khairan` file, project template, linked folder or `khairan mcp` reads them, none is ever given to an AI, an agent or a server, and they **stay on this computer**: not in the settings export, not in the sync between devices. `confidential`: whether the note was confidential when saved, by itself, its project or what it cites; set for good, as a note's, when the template's project is made confidential, or when a merge moves the template into a confidential one (triggers `note_templates_of_a_confidential_project` and `note_templates_into_a_confidential_project`). A project's merge moves its templates to the project merged into. Deleting a template marks the backups outdated; replacing its text does not, as for a note's. A template carries no attached file. The lists read every column but `body`, which is last. Deleting or trashing the note does not touch the templates made from it; deleting a project clears `project_id`; "Delete everything" empties the table. |
@@ -499,6 +499,7 @@ Migrations after `001_init.sql` (the schema above):
 | `062_device_sync_asks.sql` | [Summaries asked of a computer](#summaries-asked-of-a-computer) by that sync, both empty lists until one is asked for. `sync_devices.asks TEXT` (JSON): those the device asks for. `sync_devices.answers TEXT` (JSON): what became, on that device, of those the others ask it for. |
 | `063_device_sync_level.sql` | The versions of the devices of that sync ([between versions](#between-versions)): `sync_devices.level INTEGER`, the level each says its version has; `NULL`: not said yet. |
 | `064_segment_translations.sql` | A meeting's transcript written in another language (#1028, D-026): `segment_translations(segment_id INTEGER NOT NULL REFERENCES segments(id) ON DELETE CASCADE, meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE, language TEXT NOT NULL, text TEXT NOT NULL, agent TEXT NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (segment_id, language))`, its index on `(meeting_id, language)`, its view `live_segment_translations` and the trigger `segment_translations_stale`, which removes a sentence's translations when its `text` changes or when it becomes `private` or `is_echo`, whoever writes `segments`. Never read by search, a prompt, an export on its own, a `.khairan` file or `khairan mcp`, and not synced between devices. Deleted with its sentence, its meeting and by "Delete everything"; hidden while the meeting is in the trash |
+| `065_device_sync_folders.sql` | Which computer of that sync keeps a linked folder ([§10](#notes-kept-in-a-folder-of-markdown-files)). `memo_sync_links.kept_since TEXT`: since when this one does, of those that say they do (`NULL`: since `created_at`); `took_from TEXT NOT NULL DEFAULT '[]'` and `apart_from TEXT NOT NULL DEFAULT '[]'` (JSON): the devices the user had it take the folder from, and those that keep the same notes in another folder; `left_to TEXT` (JSON), of a link that is `paused_elsewhere`: the device it was left to and what that one said it keeps there; `copies_there TEXT` (JSON `[{of, at, is}]`), of a folder just taken: the copies of attachments the devices of `took_from` had written there, until the first pass that follows makes them those of this one (`NULL` at any other time). `secret INTEGER NOT NULL DEFAULT 0` of `memo_sync_gone` and of `memo_sync_attachments`: the note was confidential when another device deleted it for good, and nothing of it goes to the trash of the folder. `sync_note_past(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, digests BLOB NOT NULL)`: what each note was here since the user's devices exchange it, the first 8 bytes of the SHA-256 of each title, text and set of tags, the oldest first, 5,000 at most. |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
@@ -1603,8 +1604,9 @@ type MemoFolderTree = { folders: MemoFolder[]; roots: MemoFolderRoot[] };
 // Where a link between notes and a folder on disk stands (#1245): `syncing` before its first pass; `active`;
 // `paused_confidential`, its project is confidential (nothing written, files left); `paused_deletions`, one pass saw many
 // files disappear (more than 20 and more than 20 % of its files: nothing trashed until `resume_memo_sync`); `missing`,
-// the folder is gone (comes back by itself when it is there again).
-type MemoSyncState = "syncing" | "active" | "paused_confidential" | "paused_deletions" | "missing";
+// the folder is gone (comes back by itself when it is there again); `paused_elsewhere`, another computer of the user keeps
+// that folder, or did: its files are left as they are here until `resume_memo_sync` (§10, Notes kept in a folder).
+type MemoSyncState = "syncing" | "active" | "paused_confidential" | "paused_deletions" | "missing" | "paused_elsewhere";
 // A file of a linked folder the last pass could not read or write: its path relative to the folder, why (in the
 // interface's language).
 type MemoSyncFileError = { path: string; error: string };
@@ -1612,10 +1614,13 @@ type MemoSyncFileError = { path: string; error: string };
 // written for its notes; `conflicts`: conflict copies still out of the trash; `withheld`: confidential notes of its scope,
 // never written; `pending_deletions`: files gone at once waiting for the user; `file_errors`: 20 at most; `git`: the folder
 // is in a git repository (its history may keep what Khairan removes); `pending_wikilinks`: links to renamed notes waiting
-// for the user, `null` when none do.
+// for the user, `null` when none do; `kept_by`, of one that is `paused_elsewhere`: the name of the computer that keeps the
+// folder (`null`: none does any more); `waiting`: the user's devices are being put in step for the first time, and no folder
+// is touched until that ends.
 type MemoSyncLink = { id: number; project_id: number | null; folder_id: number | null; dir: string; state: MemoSyncState;
   last_sync_at: string | null; last_error: string | null; files: number; conflicts: number; withheld: number;
-  pending_deletions: number; file_errors: MemoSyncFileError[]; git: boolean; pending_wikilinks: PendingWikilinks | null };
+  pending_deletions: number; file_errors: MemoSyncFileError[]; git: boolean; pending_wikilinks: PendingWikilinks | null;
+  kept_by: string | null; waiting: boolean };
 // `notes` notes still name `renamed` renamed notes by their old name (`[[Name]]`, #1279): more than 10, so they are changed
 // only when the user says so (`update_renamed_wikilinks`). `title`: the note renamed last.
 type PendingWikilinks = { notes: number; renamed: number; title: string };
@@ -2114,10 +2119,10 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `move_memo_folder` | `id: number, parentId?: number, projectId?: number, position?: number` | `MemoFolder` (#1221): moves the folder under `parentId`, or to the root of `projectId` (absent: « No project »), at `position` among its new siblings (absent: after them; siblings renumbered from 0). Its sub-folders and its notes, trashed ones included, go with it: to another project, the notes take it, with the project rules (a confidential project makes them confidential, in the same transaction: their jobs cancelled, what cites them flagged, `notes_rev` raised when one was public; leaving a confidential project never makes them public), their `revision` goes up, not their `updated_at`. Refused: the folder itself or one of its sub-folders as parent (« un dossier ne peut pas aller dans l'un de ses sous-dossiers »), a name a new sibling has, an unknown or archived new project, more than 24 levels, and a move that would put a folder linked with a folder on disk (or holding one) inside another linked scope (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un »). Emits `steno://memos` (several notes) |
 | `delete_memo_folder` | `id: number` | `number` (#1221): deletes the folder and its sub-folders and moves their notes to the 30-day trash (D-018), returning how many: their jobs are removed, their waiting AI proposals dropped, `notes_rev` raised when one was public (as `delete_memo`, blank notes included). A note restored later goes back to its project's root. Emits `steno://memos` (several notes). A link of the folder or of a sub-folder with a folder on disk is dropped with it; its files stay |
 | `inspect_memo_sync_folder` | `dir: string` | `MemoSyncPreview` (#1245): what the folder holds, reading only names and sizes (no file opened). Refused: a path that is not absolute (« le chemin du dossier doit être absolu »), missing or not a folder, Khairan's data folder or a folder inside or around it (« le dossier de données de Khairan ne peut pas être synchronisé »), a folder already linked (« ce dossier est déjà synchronisé ») or inside or around a linked one (« ce dossier est dans un dossier déjà synchronisé, ou en contient un »), the folder of the online space ([§10](#the-online-space)) or one inside or around it (« ce dossier contient les fichiers chiffrés de votre espace en ligne, ou en fait partie ») |
-| `link_memo_folder` | `dir: string, projectId?: number, folderId?: number` | `MemoSyncLink` (#1245), state `syncing`: links the folder to the root of `projectId` or to the note folder `folderId`, exactly one of them (« choisissez un projet ou un dossier de notes à synchroniser »). Refused: an unknown, confidential (« un projet confidentiel ne peut pas être synchronisé ») or archived project (a folder's: its project's), a scope inside or around a linked one (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un »), and the refusals of `inspect_memo_sync_folder`. « No project » has no root to link; one of its folders may be. The first pass runs in the background (in the process that owns the heartbeat): the notes are written to the folder, its Markdown files become notes ([§9 Linked note folders](#linked-note-folders)). Emits `steno://memo-sync` |
-| `unlink_memo_folder` | `id: number` | `null` (#1245): drops the link and what it knew of its files; the notes and the files stay as they are. « dossier synchronisé introuvable » for an unknown link |
+| `link_memo_folder` | `dir: string, projectId?: number, folderId?: number` | `MemoSyncLink` (#1245), state `syncing`: links the folder to the root of `projectId` or to the note folder `folderId`, exactly one of them (« choisissez un projet ou un dossier de notes à synchroniser »). Refused: an unknown, confidential (« un projet confidentiel ne peut pas être synchronisé ») or archived project (a folder's: its project's), a scope inside or around a linked one (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un »), and the refusals of `inspect_memo_sync_folder`. « No project » has no root to link; one of its folders may be. The first pass runs in the background (in the process that owns the heartbeat): the notes are written to the folder, its Markdown files become notes ([§9 Linked note folders](#linked-note-folders)). When that pass finds that another computer of the user keeps that very folder, nothing is written and the link is `paused_elsewhere` ([§10](#notes-kept-in-a-folder-of-markdown-files)). Emits `steno://memo-sync` |
+| `unlink_memo_folder` | `id: number` | `null` (#1245): drops the link and what it knew of its files, with the word it had left there for the user's other computers (`.khairan/`, [§9 Linked note folders](#linked-note-folders)); the notes and the files stay as they are. « dossier synchronisé introuvable » for an unknown link |
 | `list_memo_sync_links` | — | `MemoSyncLink[]` (#1245), oldest first |
-| `resume_memo_sync` | `id: number, deletions?: MemoSyncDeletions` | `MemoSyncLink` (#1245): resumes a paused link and runs a full pass (in the process that owns the heartbeat; another one leaves it to that process). `paused_deletions` needs `deletions` (« choisissez quoi faire des fichiers disparus »): `trash` moves the notes of the files gone to the 30-day trash, `restore` writes their files again from the notes; `paused_confidential` is refused while the project is confidential (« le projet est confidentiel : rien n'est écrit dans ce dossier »); `missing` looks for the folder again |
+| `resume_memo_sync` | `id: number, deletions?: MemoSyncDeletions, apart?: boolean` (default `false`) | `MemoSyncLink` (#1245): resumes a paused link and runs a full pass (in the process that owns the heartbeat; another one leaves it to that process). `paused_deletions` needs `deletions` (« choisissez quoi faire des fichiers disparus »): `trash` moves the notes of the files gone to the 30-day trash, `restore` writes their files again from the notes; `paused_confidential` is refused while the project is confidential (« le projet est confidentiel : rien n'est écrit dans ce dossier »); `missing` looks for the folder again; `paused_elsewhere` has this computer keep the folder from now on ([§10](#notes-kept-in-a-folder-of-markdown-files)), instead of the one that does, or beside it with `apart`, the two being separate folders. Refused while the user's devices are being put in step for the first time (« vos appareils se synchronisent pour la première fois : réessayez ensuite »), and when the notes of that folder are now in a project or a note folder that another link here has (« ce dossier de notes est dans un projet ou un dossier déjà synchronisé, ou en contient un ») |
 | `update_renamed_wikilinks` | `id: number, update: boolean` | `MemoSyncLink` (#1279): the user's choice about the wikilinks of the link `id` that still name renamed notes by their old name (`pending_wikilinks`): the new name written in the notes that hold one (`update: true`; their files follow at the next passes), or the links left as they are and not asked about again. Notes that could not be written still wait: `pending_wikilinks` is then not `null`. Nothing waiting: nothing changes. « dossier synchronisé introuvable » for an unknown link |
 | `device_sync_status` | — | `DeviceSyncStatus`: the sync between the user's own devices, everything off until they turn something on. Then followed by `steno://device-sync`: of the answers and the events, the newest one received wins |
 | `device_sync_set_direct` | `on: boolean` | `DeviceSyncStatus`: turns the direct way on (this computer listens for the user's other devices) or off; the devices linked stay so. As every command below but `device_sync_cancel_code`, refused while another Khairan process of this computer is the one that syncs (« Khairan est ouvert deux fois sur cet ordinateur… ») |
@@ -2858,7 +2863,8 @@ Trois postes à revoir, voir [Recette](steno:note/42).
   `_`; `note.md` (`folder` for a folder) when nothing is left. A name taken gets ` (2)`, ` (3)`…
   before `.md`; names are compared as macOS and Windows compare them (case and Unicode form aside).
   A note renamed or moved in Khairan has its file renamed or moved; a file renamed or moved on disk
-  renames or moves its note (the file's name is its title, unless the file has a `title:` key).
+  renames or moves its note (the file's name is its title, unless the file has a `title:` key). A
+  file that got the name its note's new title gives was renamed with the note, by another device.
 - **Front matter**, always first, between `---` lines. Khairan owns these keys:
   - `khairan_id`, always the first line: the note's stable id, a random UUID (v4, lowercase) given
     to the note when it first enters a link, or the one its file already held, or its name on the
@@ -3392,7 +3398,7 @@ running git (no commit, pull, push, nor history read):
 - **folder:** an absolute path, canonicalized; refused when missing or not a folder, Khairan's data
   folder or a folder inside or around it, already linked or inside or around a linked one. Walked
   up to 12 levels, 10,000 folders and 20,000 Markdown files (`.md`, `.markdown`); hidden entries
-  (`.git`, `.obsidian`, `.trash`…) and symbolic links are never read, written nor followed, and other
+  (`.git`, `.obsidian`, `.trash`…, `.khairan/` aside: below) and symbolic links are never read, written nor followed, and other
   files only read when a note embeds them or when they are copies of its attachments (below). A walk cut by those limits, or by a sub-folder that cannot be read, is incomplete: what
   it did not see is never taken as deleted;
 - **decoding:** as [Note imports](#note-imports) (UTF-8 with or without BOM, UTF-16 with BOM, else
@@ -3407,7 +3413,8 @@ running git (no commit, pull, push, nor history read):
 - **ids:** a file without `khairan_id`, or with one no note holds, becomes a new note and gets its
   id written into its front matter (the only change Khairan makes to a file it did not write). A
   file whose id another file of the folder holds too, or a note whose file is still in another
-  linked folder (a copy), becomes a new note with a new id;
+  linked folder (a copy), becomes a new note with a new id. One with the id of a confidential note, or of a
+  note that was when it was deleted for good, becomes a confidential note, and is deleted at once;
 - **references:** a `steno:` reference in a file stays only when Khairan wrote that address in
   that file; any other (nested ones included) becomes its label, so a file can never forge a
   reference;
@@ -3426,12 +3433,14 @@ running git (no commit, pull, push, nor history read):
   - *Changed on disk* (size or modification time, then SHA-256; 20 MB at most, else told in
     `file_errors`): the new content becomes an attachment the note cites instead; the one added in
     Khairan stays in the note's list, one the sync had made is deleted. A note saved less than 10 s
-    ago waits. *Removed on disk*: not written again, and the attachment stays.
+    ago waits. *Removed on disk*: not written again, and the attachment stays,
+    unless the note's file went too: it comes back with that file.
   - *Removed*: the copy goes to the vault's `.trash/` (else deleted) when its attachment or its note
     is deleted for good, or when the note leaves the link; it is deleted outright when the note
     becomes confidential, and nothing of a confidential note is ever copied. Only a file Khairan
-    wrote, unchanged since, that no other note uses. A note in the trash keeps its copies. After a
-    folder is unlinked and linked again, the files found there count as not written by Khairan.
+    wrote, unchanged since, that no other note uses, by a citation or by an embed (one not read yet
+    included). A note in the trash keeps its copies. After a folder is unlinked and linked again, the
+    files found there count as not written by Khairan.
   - A note synced before attachments were copied, or whose copy failed (told in `file_errors`), is
     written again at the next full pass;
 - **embedded files** (#1277, `memo_sync/embeds.rs`): the path of an embed (`![[path#…|label]]`,
@@ -3482,12 +3491,14 @@ running git (no commit, pull, push, nor history read):
   last synced, checked right before (else both texts are kept as a conflict), and is flushed to the
   disk first. The ids written back into the files of a folder being linked are flushed by batches
   of 500 (one flush of the drive for the batch, before any of them replaces its file), and their
-  notes inserted 50 to a transaction: linking a folder of 10,000 files takes a few seconds. A note moved to another link's scope takes its file along only if that file was not
-  edited since; otherwise the file stays and becomes a note there. A confidential note is never written; a note made confidential
+  notes inserted 50 to a transaction: linking a folder of 10,000 files takes a few seconds. A note that leaves the scope of a link takes its file along only if that file was not
+  edited since; otherwise the file stays and becomes a note there (when the note is confidential, so is
+  the one its file becomes, and the file is deleted). Once the user's devices exchange their notes, a
+  text that the note had before is no edit. A confidential note is never written; a note made confidential
   has its file deleted outright (not moved to the trash), with a notification that a git history
   or a backup may keep earlier versions; a project made confidential pauses its link, its files
   left as they are. A file removed by Khairan goes to the vault's `.trash/` (next to the nearest
-  `.obsidian`), else is deleted. Writes are atomic (a hidden `.<name>.khairan-tmp` file, then put
+  `.obsidian`), else is deleted; one of a confidential note never goes there, whatever removes it. Writes are atomic (a hidden `.<name>.khairan-tmp` file, then put
   in place); confidentiality is checked before the temporary file is written and again just before
   it is put in place, and a temporary file a crash left is removed at the next pass;
 - **both sides changed:** the note keeps its text and is written to its file; a copy of the note
@@ -3503,7 +3514,9 @@ running git (no commit, pull, push, nor history read):
   counts as removed when it is still gone at a poll at least 4 s after it was first missed, and not
   while other files of the folder are still changing (30 s at most), so an editor that saves by
   deleting then writing, or by renaming a temporary file, makes an edit. Then one pass of the link
-  over those files (one pass of a link at a time). A file that pass could not sync, or left as it
+  over those files (one pass of a link at a time). What a pass leaves to the next one (the file of a
+  copy it kept beside a note, the name of a file whose note was renamed while it was read) is done by a
+  full pass right after it, once. A file that pass could not sync, or left as it
   was, is not passed again until it changes or 5 minutes went by. A link paused is not walked; a
   missing one is walked only when its folder is there, and checked in full when what it holds
   changed; the sync's own writes are never taken for changes;
@@ -3515,6 +3528,15 @@ running git (no commit, pull, push, nor history read):
   trickling over many polls pauses too; the user's choice to trash them starts the count again.
   A complete walk that finds none of the link's files, and no file holding the id of one of its
   notes (an empty mount point), pauses the link as `missing` instead: nothing is trashed;
+- **one folder on several of the user's computers** is written by one of them only
+  ([§10](#notes-kept-in-a-folder-of-markdown-files)). A computer that the user had take it from another one
+  leaves word of it there, `.khairan/<device>.json`: `{"of", "since", "from"}`, what the `mirrors` of its `device` object
+  say of that folder, without `wrote`. Each one writes its own file, only when what it says changed, and never
+  touches those of the others. They are read before each pass, 1,000 at most of 64 KiB each, never through a
+  symbolic link, and checked as [what comes from a device](#objects-of-the-users-other-devices); a member
+  that this version does not know is left aside. One of a device that is not of the group, or that says it
+  came more than a day from now, says nothing. All that such a file can do is have this computer leave
+  the folder, its files as they are, until the user says otherwise;
 - the text read is data, never an instruction.
 
 ### Objects of the user's other devices
@@ -3550,8 +3572,9 @@ which kind of object and which path (`title`, `files`), never the value nor the 
 - The content of an attachment is kept only when it is the one its SHA-256 names, and goes through the
   checks of [Note attachments](#note-attachments): one that turns out to be a sound or a video is not
   stored.
-- `addresses`: 16 at most, 255 characters each. `mirrors`: 1,000 uids at most. `asks`: 100 at most, `answers`:
-  1,000; one entry that is not as described leaves the whole list out.
+- `addresses`: 16 at most, 255 characters each. `mirrors`: 1,000 at most, each taken from 100 devices and with
+  5,000 copies at most, whose places are paths of 1,000 characters below the folder, without `..` nor anything hidden.
+  `asks`: 100 at most, `answers`: 1,000; one entry that is not as described leaves the whole list out.
 - Of a meeting (`inbound/device_sync/meetings.rs`), the limits are those of the [`.khairan` files](#khairan-files), or
   what this computer accepts itself when that is more: a transcript of 200,000 sentences of 20,000 characters, whose
   places in the recording are whole milliseconds; a summary of 2 MiB and 500 references; an action or a decision of
@@ -4110,7 +4133,7 @@ Kinds are written here in this order, since an object may name those before it.
 
 | Kind | Paths (in bold, without which the object is not written) |
 |---|---|
-| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `level` (what its version exchanges and does for the others: [between versions](#between-versions)), `mirrors` (uids of the projects and the folders it keeps in a folder of Markdown files), `asks` and `answers` ([summaries asked of a computer](#summaries-asked-of-a-computer)) |
+| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `level` (what its version exchanges and does for the others: [between versions](#between-versions)), `mirrors` (`[{of, since, from?, wrote?}]`: what it keeps in [folders of Markdown files](#notes-kept-in-a-folder-of-markdown-files)), `asks` and `answers` ([summaries asked of a computer](#summaries-asked-of-a-computer)) |
 | `project` | **`name`**, `context`, `template`, `language`, `archived`, `created`, `keep_days`, `status` (`{markdown, updated}`), `secret`, `docs/<uid>` (`{name, kind, size, text, truncated, added}`) |
 | `folder` | **`name`**, `place` (`{"in": folder}` or `{"project": project}`), `position`, `created` |
 | `note` | `title`, **`body`**, `place` (as a folder's), `created`, `updated`, `source`, `pinned`, `trashed`, `secret`, `tags/<key>`, `files/<uid>` (`{name, mime, size, sha256, added, as}`) |
@@ -4370,6 +4393,51 @@ are in the online space that it does not know, or are not there any more. From t
 
 ### Notes kept in a folder of Markdown files
 
+A cloud drive, or git, may bring the same [linked folder](#linked-note-folders) to two computers of the group. Were both
+to write it, each change would come to each of them twice, by two ways of different speeds, and pass for a conflict.
+So **one computer writes a folder**; the link of the others is `paused_elsewhere`, their files left as they are, while
+their notes go on being exchanged (`db/device_sync/mirrors.rs`).
+
+- **What each one keeps** is said by its `device` object, in `mirrors`: one entry for each of its links, but for
+  those paused for this reason and those that are confidential. `of`: the project or the note folder. `since`: from when it keeps
+  it, of the devices that say they do. `from`: the devices the user had it take the folder from. `wrote`: the copies of
+  attachments Khairan wrote there, `{"of": the note, "at": the path in the folder, "is": the SHA-256}`, so that the
+  device that takes the folder next can tell them from the user's own files. Nothing is said of a confidential note.
+- **The same folder** is one whose files hold a note that the other device keeps in its own: the first pass of a link
+  reads its files, then compares, before it writes anything. Two folders of the same project whose files have nothing in
+  common are two folders, and both go on.
+- **Which one gives way**: the one the folder was taken from by the user; when the user said nothing, the one that has kept it for
+  less long, or the greater id of the two. Not the user of a third computer, nor the order in which the devices hear of
+  each other, changes who that is. Nobody is notified: Settings says which computer keeps the folder.
+- **Kept here from now on** (`resume_memo_sync`): `since` becomes later than the other's, which joins `from` with those it
+  had taken it from itself, but for the devices the user said have another folder. That one leaves the folder once it hears
+  of it: from the group, or from the word left in the folder (`.khairan/<device>.json`), which a cloud drive or git may
+  bring first. With `apart`, the two are separate folders: neither gives way to the other. What the user said last of a
+  device counts.
+- **Nothing resumes by itself.** When the computer that kept a folder no longer does (unlinked there, taken out of the group),
+  `kept_by` is `null` and the others ask their user.
+- **No folder is touched before that is known**: not while the group is read for the first time, nor, after Khairan starts,
+  after the computer wakes up or when the sync is turned on, before each of the other computers was heard from, for 30 s at most.
+  Files that came by the cloud drive meanwhile may be the work of a computer that has the folder now. Quitting during that
+  time writes nothing either. What the user asks for is not delayed.
+
+A folder that this computer has just taken holds what another one wrote, which may be late, and what the user typed there
+since. Its first pass settles each file with its note before it writes any (`memo_sync/plan/taking.rs`):
+
+- a title, a text or tags that the note had once here (`sync_note_past`, `memo_versions`) are late: the file is written again;
+- what the note never had was typed by the user. It goes to the note when the file was written from what the note is now;
+  else it is kept beside it, as for [both sides changed](#linked-note-folders). Tags are then added, never removed;
+- the name of a file is a title as well: the user gave it one that the note never had, which renames the note when that one did
+  not change since. Any other name gives way to the one of the note;
+- where a file is says nothing: nobody watched it. It goes back to its note's place;
+- the file of a note in the trash goes to the vault's `.trash/`. With a text of the user's own, it brings the note back when
+  it was written from what the note is now, else it becomes a note of its own;
+- a file that holds the id of a note kept elsewhere, deleted for good, or that has its file already, was left there by another
+  device: it goes, unless the user typed in it, which makes it a new note. In a folder that was not just taken (linked for the
+  first time, or kept with `apart`), it is a copy that the user made, always a new note;
+- the copies that the other computers said they wrote (`wrote`) are those of this one from then on: they stay as long as their
+  note uses them, and go once it does not.
+
 A note deleted for good by another device leaves its file to the next pass of its link (`memo_sync_gone`):
 the file goes as for a deletion made here, unless it was changed since, which brings the note back. A note
 that comes back takes its file again.
@@ -4561,6 +4629,12 @@ before they have met. The messages, the link code and the digests are pinned by 
 
 ### Known limits
 
+- When the word left in a folder comes after its files (Obsidian Sync carries no hidden folder), and the computer that took the folder
+  cannot be reached for 30 s, the one that kept it until then takes them for the user's: a note may be there twice, be
+  called « Title (2) », or take a former title again. No text is lost. So it is when the user's computers are not linked at all.
+- While no computer keeps a folder, a file moved, renamed or deleted by hand is put back where its note is, tags that were all taken out
+  come back, and an image put in the place of another one does not become the note's.
+- What was typed in a file goes with its note when that note is deleted for good on another device after that.
 - What was written before the link has one writer for all devices, `00000000`, and an instant to the second. A
   note or a project deleted for good on one computer (or a project merged into another) takes with it the
   version another computer wrote before the link and that was never read, even when that one is linked later.

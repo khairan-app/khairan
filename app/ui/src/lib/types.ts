@@ -216,9 +216,10 @@ export type MemoFolderTree = { folders: MemoFolder[]; roots: MemoFolderRoot[] };
 /**
  * Where a link between notes and a folder on disk stands (#1245): `syncing` before its first pass; `paused_confidential`,
  * its project is confidential (nothing written); `paused_deletions`, many files disappeared at once and wait for the
- * user (`resumeMemoSync`); `missing`, the folder is gone (comes back by itself).
+ * user (`resumeMemoSync`); `paused_elsewhere`, the folder is left to another of the user's computers (`kept_by`);
+ * `missing`, the folder is gone (comes back by itself).
  */
-export type MemoSyncState = 'syncing' | 'active' | 'paused_confidential' | 'paused_deletions' | 'missing';
+export type MemoSyncState = 'syncing' | 'active' | 'paused_confidential' | 'paused_deletions' | 'paused_elsewhere' | 'missing';
 
 /** A file of a linked folder the last pass could not read or write (`error` in the interface's language). */
 export type MemoSyncFileError = { path: string; error: string };
@@ -240,6 +241,10 @@ export type MemoSyncLink = {
   withheld: number;
   /** Files gone at once, waiting for the user's choice (`paused_deletions`). */
   pending_deletions: number;
+  /** The computer that keeps the same folder (`paused_elsewhere`); `null`: none does any more, the user has one take over. */
+  kept_by: string | null;
+  /** Nothing is read nor written there until the user's devices are in step for the first time. */
+  waiting: boolean;
   /** At most 20. */
   file_errors: MemoSyncFileError[];
   /** The folder is in a git repository: its history may keep what Khairan removes. */

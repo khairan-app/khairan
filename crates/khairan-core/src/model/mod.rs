@@ -1780,6 +1780,8 @@ pub enum MemoSyncState {
     PausedDeletions,
     /// The folder is gone or is not a folder any more.
     Missing,
+    /// Another of the user's devices keeps the same folder: its files are left to it.
+    PausedElsewhere,
 }
 
 impl MemoSyncState {
@@ -1791,6 +1793,7 @@ impl MemoSyncState {
             MemoSyncState::PausedConfidential => "paused_confidential",
             MemoSyncState::PausedDeletions => "paused_deletions",
             MemoSyncState::Missing => "missing",
+            MemoSyncState::PausedElsewhere => "paused_elsewhere",
         }
     }
 
@@ -1801,13 +1804,17 @@ impl MemoSyncState {
             "paused_confidential" => MemoSyncState::PausedConfidential,
             "paused_deletions" => MemoSyncState::PausedDeletions,
             "missing" => MemoSyncState::Missing,
+            "paused_elsewhere" => MemoSyncState::PausedElsewhere,
             _ => MemoSyncState::Syncing,
         }
     }
 
     /// The link is paused: passes change nothing until it is resumed.
     pub fn paused(self) -> bool {
-        matches!(self, MemoSyncState::PausedConfidential | MemoSyncState::PausedDeletions | MemoSyncState::Missing)
+        matches!(
+            self,
+            MemoSyncState::PausedConfidential | MemoSyncState::PausedDeletions | MemoSyncState::Missing | MemoSyncState::PausedElsewhere
+        )
     }
 }
 
@@ -1844,6 +1851,10 @@ pub struct MemoSyncLink {
     pub withheld: i64,
     /// Files gone at once that wait for the user's choice (`paused_deletions`).
     pub pending_deletions: i64,
+    /// The name of the device that keeps the same folder (`paused_elsewhere`); `None` when none does any more.
+    pub kept_by: Option<String>,
+    /// Nothing is read nor written there until the user's devices are in step for the first time.
+    pub waiting: bool,
     /// Files the last pass could not read or write (at most 20).
     pub file_errors: Vec<MemoSyncFileError>,
     /// The folder is in a git repository (its history may keep what Khairan removes).

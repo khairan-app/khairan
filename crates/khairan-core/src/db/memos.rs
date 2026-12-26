@@ -473,7 +473,7 @@ pub(super) fn update_memo_in(t: &rusqlite::Transaction<'_>, id: i64, change: &Me
         if body_changed {
             // A change the user did not make to this note loses nothing they wrote.
             if !change.keep_date {
-                keep_replaced(t, id, edit, change.replacing, false, &before.created_at)?;
+                keep_replaced(t, id, edit, change.replacing, change.always_kept, &before.created_at)?;
             }
             write_body(t, id, body)?;
             links_changed = reindex_links(t, id, body)?.changed;
@@ -745,6 +745,8 @@ pub(crate) struct MemoChange<'a> {
     /// What replaces the body: decides whether the text replaced is kept as a version (#1168).
     /// Never with `keep_date`.
     pub replacing: MemoVersionReason,
+    /// The text replaced is kept, however lately another one was.
+    pub always_kept: bool,
 }
 
 /// What [`Db::update_memo`] did.
@@ -1283,6 +1285,14 @@ impl Db {
             }
 
             Ok(out)
+        })
+    }
+
+    /// The note `id`, when it is in the trash.
+    pub(crate) fn trashed_memo(&self, id: i64) -> Result<Option<Memo>> {
+        self.with(|c| {
+            let select = select_memos(MemoStore::Current, "m.revision", "NULL", "m.folder_id");
+            c.prepare_cached(&format!("{select} WHERE m.id=?1 AND m.deleted_at IS NOT NULL"))?.query_row([id], memo_row).optional()
         })
     }
 

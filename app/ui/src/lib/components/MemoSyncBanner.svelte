@@ -2,15 +2,16 @@
   // What waits for the user on a link with a folder on disk (#1245), in the Notes list (the place
   // shown is synced) and in Settings: many files gone at once (« Reprendre » writes them again from
   // the notes, « Mettre à la corbeille » trashes their notes), the folder missing, the project made
-  // confidential, conflict copies, and wikilinks still naming renamed notes by their old name when
-  // too many notes hold one to be changed without asking (#1279). Nothing is shown while the link is
-  // fine.
+  // confidential, the folder that no computer keeps any more, conflict copies, and wikilinks still
+  // naming renamed notes by their old name when too many notes hold one to be changed without asking
+  // (#1279). Nothing is shown while the link is fine. `whole` (Settings): the folder that another
+  // computer keeps too, or that waits for the user's devices, though nothing is wrong.
   import { t, tn } from '../i18n.svelte';
-  import { resumeLink, updateRenamedWikilinks } from '../memoSync.svelte';
+  import { keepFolderHere, resumeLink, updateRenamedWikilinks } from '../memoSync.svelte';
   import type { MemoSyncLink } from '../types';
   import Icon from './Icon.svelte';
 
-  let { link }: { link: MemoSyncLink } = $props();
+  let { link, whole = false }: { link: MemoSyncLink; whole?: boolean } = $props();
   let busy = $state(false);
 
   async function act(work: () => Promise<void>) {
@@ -23,11 +24,47 @@
   }
   const resume = (deletions?: 'trash' | 'restore') => act(() => resumeLink(link, deletions));
   const rename = (update: boolean) => act(() => updateRenamedWikilinks(link, update));
+  const keep = (apart: boolean) => act(() => keepFolderHere(link, apart));
 
   const wikilinks = $derived(link.state === 'active' || link.state === 'syncing' ? link.pending_wikilinks : null);
 </script>
 
-{#if link.state === 'paused_deletions'}
+{#if link.waiting}
+  {#if whole}
+    <div class="banner" role="status" data-memo-sync-banner="waiting">
+      <Icon name="clock" size={14} />
+      <p class="grow">{t('En attente : vos appareils se synchronisent pour la première fois.')}</p>
+    </div>
+  {/if}
+{:else if link.state === 'paused_elsewhere' && link.kept_by !== null}
+  {#if whole}
+    <div class="banner" role="status" data-memo-sync-banner="kept_elsewhere">
+      <Icon name="laptop" size={14} />
+      <div class="grow col">
+        <p>
+          <strong>{t('« {name} » tient déjà ce dossier à jour.', { name: link.kept_by })}</strong>
+          {t('Khairan n’y touche pas ici, pour que les deux n’écrivent pas les mêmes fichiers. Vos notes restent synchronisées.')}
+        </p>
+        <p class="small muted">{t('« Le tenir à jour ici » : cet ordinateur prend la suite. « Tenir les deux à jour » : seulement si ce sont deux dossiers séparés, sans cloud ni git entre eux.')}</p>
+        <div class="row acts">
+          <button type="button" class="btn sm" disabled={busy} onclick={() => keep(false)}>{t('Le tenir à jour ici')}</button>
+          <button type="button" class="btn sm" disabled={busy} onclick={() => keep(true)}>{t('Tenir les deux à jour')}</button>
+        </div>
+      </div>
+    </div>
+  {/if}
+{:else if link.state === 'paused_elsewhere'}
+  <div class="banner warn" role="status" data-memo-sync-banner="paused_elsewhere">
+    <Icon name="warn" size={14} />
+    <div class="grow col">
+      <p><strong>{t('Plus aucun ordinateur ne tient ce dossier à jour.')}</strong> {t('Vos notes n’y sont plus écrites.')}</p>
+      <p class="small muted mono">{link.dir}</p>
+      <div class="row acts">
+        <button type="button" class="btn sm" disabled={busy} onclick={() => keep(false)}>{t('Le tenir à jour ici')}</button>
+      </div>
+    </div>
+  </div>
+{:else if link.state === 'paused_deletions'}
   <div class="banner warn" role="status" data-memo-sync-banner="paused_deletions">
     <Icon name="warn" size={14} />
     <div class="grow col">
@@ -85,7 +122,7 @@
 {/if}
 
 <style>
-  .banner { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border-radius: 10px; font-size: 12.5px; line-height: 1.45; color: var(--text); }
+  .banner { display: flex; align-items: flex-start; gap: 8px; padding: 9px 11px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface-2); font-size: 12.5px; line-height: 1.45; color: var(--text); }
   .banner > :global(.icon) { flex: none; margin-top: 2px; }
   .banner.warn { background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); }
   .banner.warn > :global(.icon) { color: var(--warn-text); }

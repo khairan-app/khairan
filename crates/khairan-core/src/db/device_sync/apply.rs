@@ -10,7 +10,7 @@ use super::ids::{self, Part};
 use super::objects::{self, Counters, Known, Mode};
 use super::snapshot::{self, Snapshot};
 use super::waits::{self, Wait};
-use super::{derived, devices, folders, joining, links, meetings, notepad, notes, projects, tracking};
+use super::{derived, devices, folders, joining, links, meetings, notepad, notes, past, projects, tracking};
 use crate::db::Db;
 use crate::db::memo_versions::had_text;
 use crate::db::privacy::{TrashedRun, Withdrawn, make_confidential, notes_rev};
@@ -531,6 +531,9 @@ impl Work<'_> {
     fn take(&mut self, met: &mut Met, id: &str, since: Since, fell_out: bool) -> Result<()> {
         let Some(mut now) = capture::written_here(self.t, id, &met.known)? else { return Ok(()) };
         now.fell_out = fell_out;
+        if met.known.kind == Kind::Note {
+            past::keep(self.t, id, &now)?;
+        }
         let taken = take_in_or_apart(self.counters, &mut met.known, id, &now, since, met.told);
         self.counters.gave |= taken;
         met.news |= taken;
@@ -847,6 +850,9 @@ impl Work<'_> {
     fn settle(&mut self, known: &mut Known, values: &Values, at: Option<Stamp>) -> Result<bool> {
         let read = self.read(known)?.unwrap_or_default();
         known.remember(&read);
+        if let Some(id) = known.here_as().filter(|_| known.kind == Kind::Note) {
+            past::keep(self.t, id, &read)?;
+        }
         let mut now = read.reading();
         // A folder that is not here is held back by the lock of what it waits for.
         now.locked |= !known.here && folders::waits_for_something_locked(self.t, known)?;

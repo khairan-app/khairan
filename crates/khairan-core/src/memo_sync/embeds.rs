@@ -66,6 +66,14 @@ impl<'a> Files<'a> {
     }
 }
 
+/// The files that the notes show, by [`name_key`]: those read for them, and those of `view` still to be ([`MAX_FILES`]).
+pub(super) fn shown(rows: &[EmbedRow], view: &DiskView) -> HashSet<String> {
+    let files = Files::new(view);
+    let read = rows.iter().filter_map(|row| Some(name_key(&row.read.as_ref()?.0)));
+    let meant = rows.iter().filter_map(|row| Some(name_key(&files.meant(&row.note_path, &row.target)?.rel_path)));
+    read.chain(meant).collect()
+}
+
 /// The embeds whose file is to be read, by file. `retry`: those refused too.
 pub(super) fn due<'a>(rows: &'a [EmbedRow], view: &'a DiskView, retry: bool) -> BTreeMap<&'a str, (&'a DiskStat, Vec<&'a EmbedRow>)> {
     let mut out: BTreeMap<&str, (&DiskStat, Vec<&EmbedRow>)> = BTreeMap::new();

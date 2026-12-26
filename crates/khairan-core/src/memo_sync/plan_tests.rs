@@ -24,6 +24,7 @@ fn link() -> LinkRow {
         last_sync_at: Some("2026-03-12T10:00:00+01:00".into()),
         last_error: None,
         file_errors: vec![],
+        taken: false,
     }
 }
 
@@ -80,6 +81,7 @@ fn snapshot(notes: Vec<ScopeNote>, rows: Vec<SyncRow>) -> Snapshot {
         rows,
         folders: vec![],
         elsewhere: Default::default(),
+        strays: Default::default(),
         origins: Default::default(),
         deletions_confirmed: false,
         recently_trashed: 0,
@@ -451,6 +453,9 @@ fn a_note_that_left_the_scope_loses_its_file() {
     s.notes.remove(1);
     let p = plan(&s, &d, &[], &Scope::All);
     assert_eq!(p.actions, vec![Action::Remove { memo: 2, rel_path: "Note 2.md".into(), to_trash: true, keep_row: false }]);
+    // Written in since: what it says is looked at first, and it is not the file of that note any more.
+    let p = plan(&s, &d, &[read("Note 2.md", "autre", Some(2), "Modifié.")], &Scope::All);
+    assert_eq!(p.actions, vec![Action::Leave { memo: 2, rel_path: "Note 2.md".into(), is_ours: true }, Action::Forget { memo: 2 }]);
 }
 
 #[test]
@@ -686,4 +691,234 @@ fn notes_trashed_lately_count_for_the_mass_deletion_guard() {
     let s = Snapshot { recently_trashed: 30, ..s };
     let p = plan(&s, &d, &[], &Scope::All);
     assert_eq!((p.pause, p.pending_deletions, trashes(&p)), (Some(MemoSyncState::PausedDeletions), 11, 0));
+}
+
+/// The files of a folder that another device may have written ([`taking::plan_taking`]).
+mod taken {
+    use super::*;
+    use crate::db::memo_sync::Stray;
+    use crate::device_sync::stamp::{DeviceId, Stamp};
+    use crate::memo_sync::plan::taking::plan_taking;
+
+    fn meet(memo: i64, rel: &str) -> Action {
+        Action::Meet { memo, rel_path: rel.into() }
+    }
+
+    fn leave(memo: i64, rel: &str) -> Action {
+        Action::Leave { memo, rel_path: rel.into(), is_ours: true }
+    }
+
+    /// The same of a file that the user copied there.
+    fn leave_a_copy(memo: i64, rel: &str) -> Action {
+        Action::Leave { memo, rel_path: rel.into(), is_ours: false }
+    }
+
+    /// A folder just taken from another device.
+    fn snapshot(notes: Vec<ScopeNote>, rows: Vec<SyncRow>) -> Snapshot {
+        let mut s = super::snapshot(notes, rows);
+        s.link.taken = true;
+        s
+    }
+
+    fn put_away(rel: &str, to_trash: bool) -> Action {
+        Action::PutAway { rel_path: rel.into(), to_trash }
+    }
+
+    fn import(rel: &str, id: Option<i64>) -> Action {
+        Action::Import { rel_path: rel.into(), uid: id.map(uid) }
+    }
+
+    /// The files `files`, each with the id of the note it says it is of, all changed since they were last seen.
+    fn there(files: &[(&str, Option<i64>)]) -> (DiskView, Vec<ReadFile>) {
+        let reads = files.iter().map(|(rel, id)| read(rel, "other", *id, "Texte\n")).collect();
+        (view(files.iter().map(|(rel, _)| changed(rel)).collect()), reads)
+    }
+
+    fn planned(s: &Snapshot, files: &[(&str, Option<i64>)]) -> Vec<Action> {
+        let (d, reads) = there(files);
+        plan_taking(s, &d, &reads).actions
+    }
+
+    #[test]
+    fn a_file_is_of_the_note_it_names_wherever_it_is_and_nothing_is_written() {
+        let mut s = snapshot(vec![note(1, "Budget", 3), note(2, "Devis", 5)], vec![row(1, "Budget.md", 1, "Budget")]);
+        // Moved, renamed, or never seen here: each is compared with its note.
+        assert_eq!(
+            planned(&s, &[("Lots/Autre nom.md", Some(1)), ("Devis.md", Some(2))]),
+            [meet(1, "Lots/Autre nom.md"), meet(2, "Devis.md")]
+        );
+        // As it was the last time: the ordinary plan has nothing to learn from it.
+        let (d, _) = there(&[]);
+        let as_it_was = DiskView { stats: vec![stat("Budget.md")], ..d };
+        assert_eq!(plan_taking(&s, &as_it_was, &[]).actions, []);
+        // Whose name is gone from it, the row says whose it is; without one, it is nobody's.
+        assert_eq!(planned(&s, &[("Budget.md", None), ("Notes.md", None)]), [meet(1, "Budget.md"), import("Notes.md", None)]);
+        s.rows.clear();
+        assert_eq!(planned(&s, &[("Budget.md", None)]), [import("Budget.md", None)]);
+    }
+
+    #[test]
+    fn of_two_files_of_a_note_the_one_of_its_row_is_its_own_then_the_one_in_its_place() {
+        let twice = [("Autre.md", Some(1)), ("Budget.md", Some(1))];
+        let mut s = snapshot(vec![note(1, "Budget", 1)], vec![row(1, "Budget.md", 1, "Budget")]);
+        assert_eq!(planned(&s, &twice), [leave(1, "Autre.md"), meet(1, "Budget.md")]);
+        s.rows[0].rel_path = Some("Parti.md".into());
+        assert_eq!(planned(&s, &twice), [leave(1, "Budget.md"), meet(1, "Autre.md")]);
+        assert_eq!(
+            planned(&s, &[("Avant/Budget.md", Some(1)), ("Budget.md", Some(1))]),
+            [leave(1, "Avant/Budget.md"), meet(1, "Budget.md")]
+        );
+        // The name is gone from the one of the row, and another file has it.
+        s.rows[0].rel_path = Some("Budget.md".into());
+        assert_eq!(planned(&s, &[("Budget.md", None), ("Copie.md", Some(1))]), [meet(1, "Copie.md"), import("Budget.md", None)]);
+    }
+
+    #[test]
+    fn a_file_of_a_note_that_is_not_of_the_folder_goes() {
+        let mut s = snapshot(vec![], vec![]);
+        s.strays = [(uid(3), Stray::Here(3))].into();
+        assert_eq!(planned(&s, &[("Cadre.md", Some(3))]), [leave(3, "Cadre.md")]);
+        // Another folder that this device keeps had its file, and has it no more: the user took it here.
+        let there = Elsewhere { memo: 3, link: 2, present: false, deleted: false, revision: 4 };
+        s.elsewhere = [(uid(3), there)].into();
+        let moved = [
+            Action::ApplyDisk { memo: 3, rel_path: "Lots/Cadre.md".into(), base_revision: 4 },
+            Action::MoveNote { memo: 3, dir: "Lots".into() },
+        ];
+        assert_eq!(planned(&s, &[("Lots/Cadre.md", Some(3))]), moved);
+        for other in [Elsewhere { present: true, ..there }, Elsewhere { deleted: true, ..there }] {
+            s.elsewhere = [(uid(3), other)].into();
+            assert_eq!(planned(&s, &[("Cadre.md", Some(3))]), [leave(3, "Cadre.md")], "still there, or in the trash");
+        }
+        // Nobody ever heard of it: a note made where the folder was kept, that did not come yet, or by the user.
+        s = snapshot(vec![], vec![]);
+        assert_eq!(planned(&s, &[("Cadre.md", Some(3))]), [import("Cadre.md", Some(3))]);
+    }
+
+    /// A folder that was taken from nobody: linked for the first time, or kept beside the one of another device. What no row
+    /// of this device names there is a file of the user's.
+    #[test]
+    fn the_files_that_no_device_wrote_are_the_user_s() {
+        let twice = [("Autre.md", Some(1)), ("Budget.md", Some(1))];
+        let mut s = super::snapshot(vec![note(1, "Budget", 1)], vec![row(1, "Budget.md", 1, "Budget")]);
+        assert_eq!(planned(&s, &twice), [leave_a_copy(1, "Autre.md"), meet(1, "Budget.md")]);
+        s.notes[0].secret = true;
+        let lose = Action::Lose { memo: 1 };
+        assert_eq!(planned(&s, &twice[1..]), [leave(1, "Budget.md"), lose.clone()]);
+        assert_eq!(planned(&s, &twice[..1]), [leave_a_copy(1, "Autre.md"), lose]);
+        // Of a note that is somewhere else, the one it had here is this device's.
+        s = super::snapshot(vec![], vec![row(3, "Cadre.md", 1, "Cadre")]);
+        s.strays = [(uid(3), Stray::Here(3))].into();
+        let forget = Action::Forget { memo: 3 };
+        assert_eq!(planned(&s, &[("Cadre.md", Some(3))]), [forget.clone(), leave(3, "Cadre.md")]);
+        assert_eq!(planned(&s, &[("Copie.md", Some(3))]), [forget, leave_a_copy(3, "Copie.md")]);
+        s.rows.clear();
+        assert_eq!(planned(&s, &[("Cadre.md", Some(3))]), [leave_a_copy(3, "Cadre.md")]);
+    }
+
+    #[test]
+    fn a_file_of_a_note_deleted_for_good_goes_unless_it_was_written_in_since() {
+        let at = |unix_ms: i64, was_secret: bool| {
+            let at = Stamp { clock: Stamp::before(unix_ms, 0).clock, device: DeviceId::parse("0000000b").unwrap() };
+            Stray::Gone { at, was_secret }
+        };
+        let file = |mtime_ms: i64| {
+            let (mut d, reads) = there(&[("Cadre.md", Some(3))]);
+            d.stats[0].mtime_ns = mtime_ms * 1_000_000;
+            (d, reads)
+        };
+        let ((before, reads), (after, _)) = (file(1_760_000_000_000), file(1_760_000_002_000));
+        let mut s = snapshot(vec![], vec![]);
+        for was_secret in [false, true] {
+            s.strays = [(uid(3), at(1_760_000_001_000, was_secret))].into();
+            assert_eq!(plan_taking(&s, &before, &reads).actions, [put_away("Cadre.md", !was_secret)]);
+            assert_eq!(plan_taking(&s, &after, &reads).actions, [import("Cadre.md", Some(3))]);
+        }
+        // This folder had its file.
+        s.notes = vec![ScopeNote { gone: true, ..note(3, "Cadre", 1) }];
+        s.rows = vec![row(3, "Cadre.md", 1, "Cadre")];
+        let forget = Action::Forget { memo: 3 };
+        assert_eq!(plan_taking(&s, &before, &reads).actions, [put_away("Cadre.md", true), forget.clone()]);
+        assert_eq!(plan_taking(&s, &after, &reads).actions, [forget.clone(), import("Cadre.md", Some(3))]);
+        // Beside it, the copy that a cloud drive makes of a file that two computers wrote: each is seen on its own.
+        let (mut both, two) = there(&[("Cadre (copie).md", Some(3)), ("Cadre.md", Some(3))]);
+        both.stats[0].mtime_ns = after.stats[0].mtime_ns;
+        both.stats[1].mtime_ns = before.stats[0].mtime_ns;
+        assert_eq!(plan_taking(&s, &both, &two).actions, [put_away("Cadre.md", true), forget.clone(), import("Cadre (copie).md", Some(3))]);
+        both.stats[0].mtime_ns = before.stats[0].mtime_ns;
+        assert_eq!(plan_taking(&s, &both, &two).actions, [put_away("Cadre (copie).md", true), put_away("Cadre.md", true), forget.clone()]);
+        // Its own is as it was: the ordinary plan sees to it, and to its row.
+        both.stats[1] = stat("Cadre.md");
+        assert_eq!(plan_taking(&s, &both, &two[..1]).actions, [put_away("Cadre (copie).md", true)]);
+        s.notes[0].secret = true;
+        assert_eq!(plan_taking(&s, &before, &reads).actions, [put_away("Cadre.md", false), forget.clone()]);
+        // In a folder that was taken from nobody, only the one that this device wrote goes: any other brings its note back.
+        s.link.taken = false;
+        assert_eq!(plan_taking(&s, &before, &reads).actions, [put_away("Cadre.md", false), forget.clone()]);
+        s.rows[0].rel_path = Some("Lots/Cadre.md".into());
+        assert_eq!(plan_taking(&s, &before, &reads).actions, [forget, import("Cadre.md", Some(3))]);
+        (s.notes, s.rows) = (vec![], vec![]);
+        assert_eq!(plan_taking(&s, &before, &reads).actions, [import("Cadre.md", Some(3))]);
+    }
+
+    #[test]
+    fn a_confidential_note_has_no_file() {
+        let s = snapshot(vec![ScopeNote { secret: true, ..note(1, "Budget", 1) }], vec![]);
+        assert_eq!(planned(&s, &[("Budget.md", Some(1))]), [leave(1, "Budget.md")]);
+    }
+
+    #[test]
+    fn a_file_that_is_not_there_says_nothing_of_its_note() {
+        let mut s = snapshot(vec![note(1, "Budget", 1), note(2, "Devis", 1)], vec![row(1, "Budget.md", 1, "Budget")]);
+        let lose = Action::Lose { memo: 1 };
+        assert_eq!(planned(&s, &[("Devis.md", Some(2))]), [lose.clone(), meet(2, "Devis.md")]);
+        s.notes[0].gone = true;
+        assert_eq!(planned(&s, &[("Devis.md", Some(2))]), [Action::Forget { memo: 1 }, meet(2, "Devis.md")]);
+        // Not all of the folder was seen, or its file could not be read: it may be there.
+        s.notes[0].gone = false;
+        let (d, reads) = there(&[("Devis.md", Some(2))]);
+        assert_eq!(plan_taking(&s, &DiskView { complete: false, ..d }, &reads).actions, [meet(2, "Devis.md")]);
+        let (d, mut reads) = there(&[("Budget.md", None)]);
+        reads[0].note = Err("fichier illisible".into());
+        let p = plan_taking(&s, &d, &reads);
+        assert_eq!((p.actions, p.errors.len(), p.pause), (vec![], 1, None));
+        // Another file that says it is of that note is not its own for all that.
+        let (d, mut reads) = there(&[("Budget.md", None), ("Copie.md", Some(1))]);
+        reads[0].note = Err("fichier illisible".into());
+        assert_eq!(plan_taking(&s, &d, &reads).actions, []);
+    }
+
+    /// A file that holds no id, which a note was once imported from.
+    #[test]
+    fn a_file_that_a_note_comes_from_is_its_own_unless_it_has_another() {
+        let mut s = snapshot(vec![note(5, "Budget", 1)], vec![]);
+        s.origins.insert("Budget.md".into(), (5, "other".into(), "2026-07-20T10:00:00+02:00".into()));
+        let files = [("Budget.md", None)];
+        assert_eq!(planned(&s, &files), [Action::Adopt { memo: 5, rel_path: "Budget.md".into() }]);
+        s.notes[0].deleted = true;
+        assert_eq!(planned(&s, &files), [import("Budget.md", None)], "it is in the trash");
+        s.notes[0].deleted = false;
+        s.rows = vec![SyncRow { rel_path: None, ..row(5, "Budget.md", 1, "Budget") }];
+        assert_eq!(planned(&s, &files), [import("Budget.md", None)], "the folder had a file for it already");
+    }
+
+    /// A drive that is not mounted leaves an empty folder; a device that had nothing to write there leaves one with nothing of
+    /// ours.
+    #[test]
+    fn only_a_folder_with_nothing_at_all_in_it_is_not_the_right_one() {
+        let mut s = snapshot(vec![note(1, "Budget", 1)], vec![row(1, "Budget.md", 1, "Budget")]);
+        let pause = |s: &Snapshot, d: DiskView| plan_taking(s, &d, &[]).pause;
+        let empty = || view(vec![]);
+        assert_eq!(pause(&s, DiskView { bare: true, ..empty() }), Some(MemoSyncState::Missing));
+        assert_eq!(pause(&s, empty()), None, "something is there");
+        assert_eq!(pause(&s, DiskView { root_missing: true, ..empty() }), Some(MemoSyncState::Missing));
+        // None of the notes that had a file there would have one now.
+        s.notes[0].deleted = true;
+        assert_eq!(pause(&s, DiskView { bare: true, ..empty() }), None);
+        (s.notes[0].deleted, s.notes[0].secret) = (false, true);
+        assert_eq!(pause(&s, DiskView { bare: true, ..empty() }), None);
+        s.notes[0].secret = false;
+        s.rows[0].rel_path = None;
+        assert_eq!(pause(&s, DiskView { bare: true, ..empty() }), None);
+    }
 }

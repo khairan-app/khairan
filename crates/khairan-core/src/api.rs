@@ -641,8 +641,8 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         }
         "resume_memo_sync" => {
             // Runs a pass of the folder: blocking work.
-            let (c, id, deletions) = (core.clone(), a.get("id")?, a.opt("deletions")?);
-            ok(blocking(move || c.resume_memo_sync(id, deletions)).await?.map_err(e)?)
+            let (c, id, deletions, apart) = (core.clone(), a.get("id")?, a.opt("deletions")?, a.opt("apart")?.unwrap_or(false));
+            ok(blocking(move || c.resume_memo_sync(id, deletions, apart)).await?.map_err(e)?)
         }
         "update_renamed_wikilinks" => {
             // Changes every note that holds one: blocking work.

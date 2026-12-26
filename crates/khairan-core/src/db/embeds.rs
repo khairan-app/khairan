@@ -130,6 +130,15 @@ impl Db {
         })
     }
 
+    /// The attachments of note `memo_id` whose content is `sha256`: the id, the size and the name of each.
+    pub(crate) fn memo_files_of_content(&self, memo_id: i64, sha256: &str) -> Result<Vec<(i64, i64, String)>> {
+        self.with(|c| {
+            c.prepare_cached("SELECT id, size, name FROM memo_files WHERE memo_id=?1 AND sha256=?2 ORDER BY id")?
+                .query_map(params![memo_id, sha256], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+                .collect()
+        })
+    }
+
     /// Whether the sync made the attachment `id` for an embed of its note.
     pub(crate) fn made_by_sync(&self, id: i64) -> Result<bool> {
         self.with(|c| {

@@ -14,6 +14,7 @@
 //!   written here;
 //! - [`joining`]: the first time the group is read;
 //! - [`copies`]: a database put back to an older copy;
+//! - [`mirrors`], [`past`]: the folders of Markdown files that several of the devices keep;
 //! - [`space`]: what the online space asks;
 //! - [`group`]: the devices of the group, for what connects them.
 
@@ -32,10 +33,12 @@ mod ids;
 mod joining;
 mod links;
 mod meetings;
+mod mirrors;
 mod notepad;
 mod notes;
 mod objects;
 mod outcomes;
+mod past;
 mod projects;
 mod reading;
 mod sentences;
@@ -50,6 +53,8 @@ mod apply_tests;
 mod asks_tests;
 #[cfg(test)]
 mod capture_tests;
+#[cfg(test)]
+mod claims_tests;
 #[cfg(test)]
 mod copies_tests;
 #[cfg(test)]
@@ -83,6 +88,18 @@ mod meeting_sentences_tests;
 #[cfg(test)]
 pub(crate) mod meeting_testing;
 #[cfg(test)]
+mod mirrors_copies_tests;
+#[cfg(test)]
+mod mirrors_files_tests;
+#[cfg(test)]
+mod mirrors_rules_tests;
+#[cfg(test)]
+mod mirrors_taking_tests;
+#[cfg(test)]
+mod mirrors_tests;
+#[cfg(test)]
+mod past_tests;
+#[cfg(test)]
 pub(crate) mod perf_tests;
 #[cfg(test)]
 mod places_tests;
@@ -103,6 +120,8 @@ pub(crate) use apply::{Applied, SLICE};
 pub(crate) use asks::Settled;
 pub(crate) use copies::OwnFiles;
 pub(super) use copies::mark_copy;
+pub(crate) use mirrors::{Claim, KeptFolders, Written};
+pub(crate) use past::{Past, Said};
 pub(super) use sentences::about_to_purge;
 
 use super::Db;
@@ -118,7 +137,7 @@ use std::time::{Duration, Instant};
 /// the other devices are then read again from the start. Each device says the one of its version: what a version does for
 /// another device that asks it is not asked of one of a lower level, and the user reads which one to update (see
 /// [`asks::LEVEL`]).
-pub(crate) const FORMAT_LEVEL: i64 = 3;
+pub(crate) const FORMAT_LEVEL: i64 = 4;
 
 /// A transaction that kept the database this long is followed by a [`BREATH`].
 const LONG: Duration = Duration::from_millis(10);
@@ -126,8 +145,17 @@ const LONG: Duration = Duration::from_millis(10);
 const BREATH: Duration = Duration::from_millis(2);
 
 /// What is only true of the group this device is in.
-const OF_THE_GROUP: [&str; 8] =
-    ["sync_state", "sync_dirty", "sync_waits", "sync_devices", "sync_peers", "sync_space_own", "sync_space_read", "sync_space_unnamed"];
+const OF_THE_GROUP: [&str; 9] = [
+    "sync_state",
+    "sync_dirty",
+    "sync_waits",
+    "sync_devices",
+    "sync_peers",
+    "sync_space_own",
+    "sync_space_read",
+    "sync_space_unnamed",
+    "sync_note_past",
+];
 
 /// The sync was turned off while something was exchanged.
 pub(crate) const OFF: &str = "la synchronisation est arrêtée";
@@ -210,7 +238,8 @@ pub(super) fn forget(c: &Connection) -> rusqlite::Result<()> {
 
 /// Leaves the group: what is here stays, with its names (linked again, it is the same thing), and so
 /// do the names of what is gone, that texts still hold.
-fn leave(c: &Connection) -> rusqlite::Result<()> {
+fn leave(c: &Connection) -> Result<()> {
+    mirrors::leave(c)?;
     tracking::stop(c)?;
     for table in OF_THE_GROUP {
         c.execute(&format!("DELETE FROM {table}"), [])?;
@@ -218,7 +247,8 @@ fn leave(c: &Connection) -> rusqlite::Result<()> {
     c.execute_batch(
         "DELETE FROM sync_objects WHERE here = 1 OR local_id IS NULL;
          UPDATE sync_objects SET state = '{}', seq = 0, gone = 0, dying = 0, pending = 0;",
-    )
+    )?;
+    Ok(())
 }
 
 impl Db {
@@ -227,7 +257,7 @@ impl Db {
     pub(crate) fn start_device_sync(&self, new: NewSync<'_>) -> Result<()> {
         // By batches, the database free between two of them.
         while breathe(|| self.tx(|t| ids::name_after_what_they_are(t)))? {}
-        self.tx(|t| {
+        self.try_tx(|t| {
             // What was created meanwhile.
             while ids::name_after_what_they_are(t)? {}
             leave(t)?;
@@ -259,7 +289,7 @@ impl Db {
 
     /// Turns the sync off. Nothing the user has changes.
     pub(crate) fn stop_device_sync(&self) -> Result<()> {
-        self.tx(|t| leave(t))
+        self.try_tx(|t| leave(t))
     }
 
     /// The sync, `None` when it is off.

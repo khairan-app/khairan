@@ -167,6 +167,15 @@ impl Db {
     /// check of `steno:file/<id>` references. An id that is unknown or names another note's file is
     /// not in the map (it reads as missing).
     pub(crate) fn owned_memo_files(&self, memo_id: i64, ids: &[i64]) -> Result<HashMap<i64, (MemoFile, String)>> {
+        self.memo_files_among(memo_id, ids, false)
+    }
+
+    /// As [`Self::owned_memo_files`], of a note that may be in the trash.
+    pub(crate) fn owned_memo_files_or_trashed(&self, memo_id: i64, ids: &[i64]) -> Result<HashMap<i64, (MemoFile, String)>> {
+        self.memo_files_among(memo_id, ids, true)
+    }
+
+    fn memo_files_among(&self, memo_id: i64, ids: &[i64], may_be_trashed: bool) -> Result<HashMap<i64, (MemoFile, String)>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -174,7 +183,7 @@ impl Db {
             if !has_files(c)? {
                 return Ok(HashMap::new());
             }
-            let not_deleted = not_deleted_m(c)?;
+            let not_deleted = if may_be_trashed { "" } else { not_deleted_m(c)? };
             let mut st = c.prepare_cached(&format!(
                 "SELECT {FILE_COLS}, f.sha256 FROM memo_files f JOIN memos m ON m.id = f.memo_id WHERE f.id = ?1 AND f.memo_id = ?2{not_deleted}"
             ))?;

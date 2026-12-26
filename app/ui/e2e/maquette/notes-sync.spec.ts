@@ -118,6 +118,54 @@ test('a link paused after many files disappeared offers to resume or to trash th
   await expect(card.getByText('À jour', { exact: true })).toBeVisible();
 });
 
+test('a folder that another computer keeps says which one, and can be kept here instead', async ({ page }) => {
+  const { tree, list } = await openNotes(page);
+  await mock(page).setMemoSync(1, { state: 'paused_elsewhere', kept_by: 'Ordinateur du bureau' });
+  const cygne = tree.getByRole('treeitem', { name: /^CYGNE/ });
+  await expect(cygne).toHaveAccessibleName(/Tenu à jour par « Ordinateur du bureau » : \/home\/demo\/Coffre/);
+  await expect(cygne.locator('[data-sync-badge="ok"]')).toBeVisible();
+  // Nothing is wrong: the list of notes says nothing of it.
+  await cygne.click();
+  await expect(list.getByRole('link').first()).toBeVisible();
+  await expect(list.locator('[data-memo-sync-banner]')).toHaveCount(0);
+
+  await page.goto('/#/settings?section=notes-sync');
+  const card = page.getByRole('region', { name: 'CYGNE' });
+  await expect(card.getByText('Sur un autre ordinateur', { exact: true })).toBeVisible();
+  await expect(card).toContainText('« Ordinateur du bureau » tient déjà ce dossier à jour.');
+  await expect(card).toContainText('Vos notes restent synchronisées.');
+  await card.getByRole('button', { name: 'Le tenir à jour ici', exact: true }).click();
+  await expect(page.getByText('Cet ordinateur tient maintenant ce dossier à jour.', { exact: true })).toBeVisible();
+  await expect(card.getByText('À jour', { exact: true })).toBeVisible();
+
+  await mock(page).setMemoSync(1, { state: 'paused_elsewhere', kept_by: 'Ordinateur du bureau' });
+  await card.getByRole('button', { name: 'Tenir les deux à jour', exact: true }).click();
+  await expect(page.getByText('Chaque ordinateur tient maintenant son dossier à jour.', { exact: true })).toBeVisible();
+  await expect(card.locator('[data-memo-sync-banner]')).toBeHidden();
+});
+
+test('a folder that no computer keeps any more waits for the user, one of a group not read yet does not', async ({ page }) => {
+  const { tree, list } = await openNotes(page);
+  await mock(page).setMemoSync(1, { state: 'paused_elsewhere' });
+  const cygne = tree.getByRole('treeitem', { name: /^CYGNE/ });
+  await expect(cygne.locator('[data-sync-badge="warn"]')).toBeVisible();
+  await cygne.click();
+  const banner = list.locator('[data-memo-sync-banner="paused_elsewhere"]');
+  await expect(banner).toContainText('Plus aucun ordinateur ne tient ce dossier à jour. Vos notes n’y sont plus écrites.');
+  await banner.getByRole('button', { name: 'Le tenir à jour ici', exact: true }).click();
+  await expect(banner).toBeHidden();
+  await expect(cygne.locator('[data-sync-badge="ok"]')).toBeVisible();
+
+  // Until its devices are in step: nothing to do, and the reason in Settings.
+  await mock(page).setMemoSync(1, { waiting: true });
+  await expect(cygne).toHaveAccessibleName(/En attente : vos appareils se synchronisent pour la première fois\./);
+  await expect(list.locator('[data-memo-sync-banner]')).toHaveCount(0);
+  await page.goto('/#/settings?section=notes-sync');
+  const card = page.getByRole('region', { name: 'CYGNE' });
+  await expect(card.locator('[data-memo-sync-banner="waiting"]')).toHaveText('En attente : vos appareils se synchronisent pour la première fois.');
+  await expect(card.getByText('En pause', { exact: true })).toBeVisible();
+});
+
 test('unlinking from the tree keeps the notes (#1245)', async ({ page }) => {
   const { side, tree } = await openNotes(page);
   const cygne = tree.getByRole('treeitem', { name: /^CYGNE/ });
@@ -211,6 +259,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await mock(page).setMemoSync(1, { state: 'paused_deletions', pending_deletions: 24, file_errors: [{ path: 'Plans/Budget.md', error: 'Fichier trop gros.' }] });
     await expect(page.locator('[data-memo-sync-link] [data-memo-sync-banner]')).toBeVisible();
     await page.addStyleTag({ content: '.shell::before { display: none !important; }' });
+    r = await new AxeBuilder({ page }).include('[data-memo-sync-link]').withTags(tags).analyze();
+    expect(r.violations, JSON.stringify(r.violations, null, 2)).toEqual([]);
+    await mock(page).setMemoSync(1, { state: 'paused_elsewhere', kept_by: 'Ordinateur du bureau', pending_deletions: 0, file_errors: [] });
+    await expect(page.locator('[data-memo-sync-banner="kept_elsewhere"]')).toBeVisible();
     r = await new AxeBuilder({ page }).include('[data-memo-sync-link]').withTags(tags).analyze();
     expect(r.violations, JSON.stringify(r.violations, null, 2)).toEqual([]);
   });

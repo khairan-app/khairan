@@ -379,8 +379,10 @@ pub(crate) fn poll_links(core: &Core, clock: Clock<'_>) -> (Duration, usize) {
         files += polled.ready.len() + embeds;
         let ready = polled.ready.clone();
         let scope = Scope::Paths { paths: polled.ready, gone_later: polled.gone_later };
-        if let Err(e) = core.reconcile_link(link.id, &scope) {
-            tracing::warn!(link = link.id, "notes sync: {e:#}");
+        match core.reconcile_link(link.id, &scope) {
+            Ok(r) if r.needs_full => inner.memo_sync.link_dirty(link.id),
+            Ok(_) => {}
+            Err(e) => tracing::warn!(link = link.id, "notes sync: {e:#}"),
         }
         lock().link(link.id).tried(&ready, &view, now);
     }

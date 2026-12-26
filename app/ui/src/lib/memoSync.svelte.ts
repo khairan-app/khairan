@@ -107,6 +107,16 @@ export async function updateRenamedWikilinks(link: MemoSyncLink, update: boolean
   }
 }
 
+/** This computer keeps the folder of `link` from now on, instead of the one that does; `apart`: these are two folders, each keeps its own. */
+export async function keepFolderHere(link: MemoSyncLink, apart = false): Promise<void> {
+  try {
+    putLink(await api.resumeMemoSync(link.id, undefined, apart));
+    toast(apart ? t('Chaque ordinateur tient maintenant son dossier à jour.') : t('Cet ordinateur tient maintenant ce dossier à jour.'));
+  } catch (e) {
+    toastError(e);
+  }
+}
+
 /** Resumes a paused link; after many files disappeared, `deletions` says what becomes of their notes. */
 export async function resumeLink(link: MemoSyncLink, deletions?: MemoSyncDeletions): Promise<void> {
   try {

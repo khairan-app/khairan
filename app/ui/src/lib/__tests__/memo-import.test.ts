@@ -262,7 +262,7 @@ describe('memo import dialog', () => {
 
   describe('« Garder synchronisé avec ce dossier » (#1245)', () => {
     const syncBox = () => target.querySelector<HTMLInputElement>('input[data-memo-import-sync]');
-    const syncLink = { id: 5, project_id: null, folder_id: 31, dir: '/home/demo/Coffre', state: 'syncing', last_sync_at: null, last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, file_errors: [], git: false, pending_wikilinks: null };
+    const syncLink = { id: 5, project_id: null, folder_id: 31, dir: '/home/demo/Coffre', state: 'syncing', last_sync_at: null, last_error: null, files: 0, conflicts: 0, withheld: 0, pending_deletions: 0, kept_by: null, waiting: false, file_errors: [], git: false, pending_wikilinks: null };
     const tree = { folders: [{ id: 9, name: 'Coffre', parent_id: null, project_id: null, position: 0, created_at: '2026-01-05T09:00:00Z', notes: 0, total: 0 }], roots: [] };
 
     it('is offered for a folder only', async () => {

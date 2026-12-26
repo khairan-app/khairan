@@ -2,10 +2,14 @@
 //! the database. By hand, in release:
 //! `cargo test -p khairan-core --release --lib device_sync::perf -- --ignored --nocapture`.
 
+use super::files_tests::attach;
 use super::meeting_testing::{correct, line};
+use super::mirrors_tests::{Computer, Vault, hear};
 use super::testing::*;
 use crate::db::Db;
 use crate::device_sync::exchange::Engine;
+use crate::device_sync::state::Kind;
+use crate::model::MemoSyncState::{Active, PausedElsewhere};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -75,6 +79,47 @@ fn thousands_of_notes_and_huge_ones() {
     timed("a small note changed", &b, || b.read(&a));
     assert_eq!(count(&b, "memos"), count(&a, "memos"));
     assert!(waited < Duration::from_millis(300), "the interface waited {waited:.1?}");
+}
+
+/// A folder of Markdown files that two computers have: the notes are written there by the first one, a thousand of them with an
+/// image, then the second one takes it. Each note names the next one, so each file is written again with the addresses of the
+/// second computer: about 5 ms each on macOS, nearly all of it the flush of a file written over (26 s in all, a file that names
+/// nothing being left as it is).
+#[test]
+#[ignore = "by hand, in release"]
+fn a_folder_of_thousands_of_notes_is_taken_over() {
+    let (a, b) = (Computer::first(1), Computer::joining(2));
+    write_thousands(&a);
+    let there: i64 = column(&a, "SELECT id FROM memo_folders")[0].parse().unwrap();
+    for i in 1..=1_000 {
+        let (image, _) = attach(&a, i, &format!("plan {i}.png"), format!("\u{89}PNG\r\n\u{1a}\n{i}").as_bytes());
+        write(&a, i, &format!("{i} {}\n\n![Le plan](steno:file/{image})", "Trois écrans. ".repeat(150)));
+    }
+    let vault = Vault::new();
+    let la = a.links_to(&vault, (None, Some(there)), 1);
+    timed("every file written", &a, || a.pass(la));
+    timed("nothing new to write", &a, || a.pass(la));
+    timed("what it keeps, told for the first time", &a, || a.settles());
+    let look = Instant::now();
+    timed("the same, every few seconds", &a, || a.settles());
+    let look = look.elapsed();
+    timed("the first exchange", &b, || b.read(&a));
+    hear(&a, &b);
+
+    let here = b.same(&a, Kind::Folder, there);
+    let lb = b.links_to(&vault, (None, Some(here)), 2);
+    timed("the other computer sees whose folder it is", &b, || assert_eq!(b.pass(lb), PausedElsewhere));
+    let before = vault.holds();
+    hear(&a, &b);
+    b.core.resume_memo_sync(lb, None, false).unwrap();
+    let (_, waited) = timed("the folder is taken over", &b, || assert_eq!(b.pass(lb), Active));
+    timed("then nothing new to write", &b, || b.pass(lb));
+    timed("what it keeps, every few seconds", &b, || b.settles());
+    let (before, after) = (before.into_keys().collect::<Vec<_>>(), vault.files());
+    assert_eq!((after.len(), after == before), (NOTES + 1_000, true));
+    assert_eq!(count(&b, "memos"), count(&a, "memos"));
+    assert!(waited < Duration::from_millis(300), "the interface waited {waited:.1?}");
+    assert!(look < Duration::from_millis(50), "a look took {look:.1?}");
 }
 
 pub(crate) const MEETINGS: usize = 400;

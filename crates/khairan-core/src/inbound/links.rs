@@ -975,6 +975,12 @@ pub(crate) fn rewrite_destinations(body: &str, f: impl Fn(&str) -> Option<String
     })
 }
 
+/// `body` with nothing left of what its links and images point at in Khairan or in a folder: two computers, or a note and its
+/// file, say the same with other addresses.
+pub(crate) fn without_addresses(body: &str) -> String {
+    rewrite_destinations(body, |d| (d.starts_with("steno:") || destination_path(d).is_some()).then(|| "-".to_string()))
+}
+
 /// The destinations of the links and images of `body`, as [`rewrite_destinations`] reads them.
 pub(crate) fn destinations(body: &str) -> Vec<String> {
     scan_body(body, |d| Some(d.to_owned())).into_iter().map(|r| r.link).collect()
@@ -1276,6 +1282,18 @@ mod tests {
         assert_eq!(file_references(nested).iter().map(|r| r.link).collect::<Vec<_>>(), [1]);
         assert_eq!(rewrite_file_references("a ![p](steno:file/3) b", |r| format!("<{}>", r.link)), "a <3> b");
         assert_eq!(rewrite_file_references("rien", |_| unreachable!()), "rien");
+    }
+
+    /// A note and its file, or two computers, say the same with other addresses.
+    #[test]
+    fn a_text_is_the_same_whatever_its_links_point_at_here() {
+        let same = without_addresses("[Budget](steno:note/12) et ![plan](steno:file/3)");
+        assert_eq!(same, without_addresses("[Budget](steno:note/40) et ![plan](Fichiers/plan%20%282%29.png)"));
+        assert_ne!(same, without_addresses("[Devis](steno:note/12) et ![plan](steno:file/3)"), "what is read is not");
+        assert_ne!(same, without_addresses("[Budget](steno:note/12), ![plan](steno:file/3)"));
+        for kept in ["Rien de tout cela.", "[un site](https://example.org/a)", "`[Budget](steno:note/12)`"] {
+            assert_eq!(without_addresses(kept), kept);
+        }
     }
 
     #[test]

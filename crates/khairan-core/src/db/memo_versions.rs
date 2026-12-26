@@ -189,6 +189,11 @@ fn is_live(c: &Connection, memo_id: i64) -> rusqlite::Result<bool> {
 }
 
 impl Db {
+    /// Whether `text` is an earlier text of the note `memo_id`, in the trash or not, as far as its versions go back.
+    pub(crate) fn memo_had_text(&self, memo_id: i64, text: &str) -> Result<bool> {
+        self.with(|c| Ok(had_text(c, memo_id, text)))?
+    }
+
     /// The versions of the note `memo_id`, newest first, without their text (never read).
     pub(crate) fn memo_versions(&self, memo_id: i64) -> Result<Vec<MemoVersion>> {
         self.with(|c| {

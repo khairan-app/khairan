@@ -491,29 +491,32 @@ impl Db {
     ///
     /// An unknown or archived project, an unknown `base`, and a `base` that is not `project`'s.
     pub(crate) fn memo_folder_for_path(&self, project: Option<i64>, base: Option<i64>, path: &[String]) -> Result<Option<i64>> {
-        if path.is_empty() {
-            return Ok(base);
-        }
-        self.try_tx(|t| {
-            check_project_open(t, project)?;
-            let room = match base {
-                Some(b) => {
-                    check_folder_in(t, b, project)?;
-                    MAX_FOLDER_DEPTH.saturating_sub(depth(t, b)?)
-                }
-                None => MAX_FOLDER_DEPTH,
-            };
-            let mut parent: Option<i64> = base;
-            for name in path.iter().take(room) {
-                let found = siblings(t, parent, project, None)?.into_iter().find(|(_, n)| same_name(n, name)).map(|(id, _)| id);
-                parent = Some(match found {
-                    Some(id) => id,
-                    None => insert(t, parent, project, name)?,
-                });
-            }
-            Ok(parent)
-        })
+        self.try_tx(|t| folder_for_path(t, project, base, path))
     }
+}
+
+/// [`Db::memo_folder_for_path`] inside the caller's transaction.
+pub(super) fn folder_for_path(t: &Transaction<'_>, project: Option<i64>, base: Option<i64>, path: &[String]) -> Result<Option<i64>> {
+    if path.is_empty() {
+        return Ok(base);
+    }
+    check_project_open(t, project)?;
+    let room = match base {
+        Some(b) => {
+            check_folder_in(t, b, project)?;
+            MAX_FOLDER_DEPTH.saturating_sub(depth(t, b)?)
+        }
+        None => MAX_FOLDER_DEPTH,
+    };
+    let mut parent: Option<i64> = base;
+    for name in path.iter().take(room) {
+        let found = siblings(t, parent, project, None)?.into_iter().find(|(_, n)| same_name(n, name)).map(|(id, _)| id);
+        parent = Some(match found {
+            Some(id) => id,
+            None => insert(t, parent, project, name)?,
+        });
+    }
+    Ok(parent)
 }
 
 /// Moves the folders `sub` and their notes (trashed ones included) to `project`: the notes' revision goes

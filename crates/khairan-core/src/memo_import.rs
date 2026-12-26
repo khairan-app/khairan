@@ -491,6 +491,21 @@ pub(crate) fn fence_unknown_front_matter(lines: &[String]) -> Option<String> {
     Some(format!("{fence}yaml\n{block}\n{fence}"))
 }
 
+/// `body` without what [`fence_unknown_front_matter`] had put at its top.
+pub(crate) fn without_fenced_front_matter(body: &str) -> &str {
+    let after = || {
+        let (first, rest) = body.split_once('\n')?;
+        let fence = first.strip_suffix("yaml").filter(|fence| fence.len() > 2 && fence.bytes().all(|b| b == b'`'))?;
+        let mut at = 0;
+        let end = rest.split_inclusive('\n').find_map(|line| {
+            at += line.len();
+            (line.trim_end_matches('\n') == fence).then_some(at)
+        })?;
+        Some(rest[end..].trim_start_matches('\n'))
+    };
+    after().unwrap_or(body)
+}
+
 /// Normalizes a front matter date string (RFC 3339, `YYYY-MM-DD HH:MM[:SS]`, `YYYY-MM-DDTHH:MM[:SS]`,
 /// or `YYYY-MM-DD`) to RFC 3339 in local time so SQLite `unixepoch()` always parses it.
 pub(crate) fn parse_date_to_rfc3339(raw: &str) -> Option<String> {

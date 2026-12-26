@@ -140,6 +140,8 @@ fn memo_sync_link(full: bool) -> MemoSyncLink {
         conflicts: i64::from(full),
         withheld: i64::from(full),
         pending_deletions: if full { 23 } else { 0 },
+        kept_by: full.then(|| "Ordinateur du bureau".into()),
+        waiting: !full,
         file_errors: if full {
             vec![MemoSyncFileError { path: "Cygne/Budget.md".into(), error: "texte de la note trop long".into() }]
         } else {
@@ -1549,7 +1551,7 @@ fn nested_samples() -> Value {
             },
             MemoFolderTree { folders: vec![], roots: vec![] },
         ),
-        "MemoSyncState": variants!(MemoSyncState: Syncing, Active, PausedConfidential, PausedDeletions, Missing),
+        "MemoSyncState": variants!(MemoSyncState: Syncing, Active, PausedConfidential, PausedDeletions, PausedElsewhere, Missing),
         "MemoSyncFileError": json!([MemoSyncFileError { path: "Hublot/Recette.md".into(), error: "impossible de supprimer Recette.md".into() }]),
         "MemoSyncLink": pair(memo_sync_link(true), memo_sync_link(false)),
         "PendingWikilinks": json!([PendingWikilinks { notes: 12, renamed: 2, title: "Recette du lot 2".into() }]),

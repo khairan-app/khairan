@@ -84,6 +84,7 @@ export type SyncTone = 'ok' | 'warn' | 'error';
 /** A link's state in one line (the badge's title, Settings), and how worrying it is. */
 export function syncStatus(link: MemoSyncLink): { tone: SyncTone; text: string } {
   const dir = link.dir;
+  if (link.waiting) return { tone: 'ok', text: t('En attente : vos appareils se synchronisent pour la première fois.') };
   switch (link.state) {
     case 'missing':
       return { tone: 'error', text: t('Dossier introuvable : {dir}', { dir }) };
@@ -91,6 +92,10 @@ export function syncStatus(link: MemoSyncLink): { tone: SyncTone; text: string }
       return { tone: 'warn', text: t('En pause : projet confidentiel') };
     case 'paused_deletions':
       return { tone: 'warn', text: tn(link.pending_deletions, 'En pause : {n} fichier a disparu', 'En pause : {n} fichiers ont disparu') };
+    case 'paused_elsewhere':
+      return link.kept_by === null
+        ? { tone: 'warn', text: t('En pause : plus aucun ordinateur ne tient ce dossier à jour') }
+        : { tone: 'ok', text: t('Tenu à jour par « {name} » : {dir}', { name: link.kept_by, dir }) };
     case 'syncing':
       return { tone: 'ok', text: t('Première synchronisation avec {dir}…', { dir }) };
   }
@@ -102,6 +107,15 @@ export function syncStatus(link: MemoSyncLink): { tone: SyncTone; text: string }
   if (link.withheld) parts.push(tn(link.withheld, '{n} note confidentielle non écrite', '{n} notes confidentielles non écrites'));
   const tone: SyncTone = link.last_error ? 'error' : link.conflicts || link.file_errors.length || link.pending_wikilinks ? 'warn' : 'ok';
   return { tone, text: parts.join(' · ') };
+}
+
+/** A link's state in a word or two (Settings). */
+export function syncWord(link: MemoSyncLink): string {
+  const { tone } = syncStatus(link);
+  if (tone !== 'ok') return tone === 'warn' ? t('À vérifier') : t('Erreur');
+  if (link.waiting) return t('En pause');
+  if (link.state === 'paused_elsewhere') return t('Sur un autre ordinateur');
+  return link.state === 'syncing' ? t('Première synchronisation…') : t('À jour');
 }
 
 /** What a link keeps in step: its project, or the path of its note folder (« CYGNE › Lectures »). */

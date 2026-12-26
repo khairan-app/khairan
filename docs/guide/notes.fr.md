@@ -232,7 +232,9 @@ introuvable (un disque non monté), la synchronisation se met aussi en pause et 
 son retour. L'arbre signale les lignes synchronisées et leur état, et Réglages →
 Synchronisation liste chaque lien avec « Délier » (notes et fichiers restent). Chaque fichier reçoit
 une ligne `khairan_id` dans son en-tête, ses autres propriétés gardées telles quelles ; les fichiers
-cachés, et ceux d'un autre type que Khairan n'a pas écrits, ne sont jamais modifiés.
+cachés, et ceux d'un autre type que Khairan n'a pas écrits, ne sont jamais modifiés. Si un autre de
+vos ordinateurs reliés tient déjà ce dossier à jour, celui-ci le lui laisse : voir [Un même dossier
+Markdown sur deux ordinateurs](sync.fr.md#un-même-dossier-markdown-sur-deux-ordinateurs).
 
 Une image ou un fichier du dossier qu'une note intègre (`![[plan.png]]`, `![](../../Images/plan.png)`)
 s'affiche dans la note et devient une de ses pièces jointes, 20 Mo au plus, mise à jour quand le

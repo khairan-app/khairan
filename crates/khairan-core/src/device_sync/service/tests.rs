@@ -2,7 +2,7 @@
 
 use super::passes::Pace;
 use super::turns::Rhythm;
-use super::{Network, Service};
+use super::{Network, Service, Standing, Ways};
 use crate::core::{Core, CoreOptions, MemoInput};
 use crate::db::Db;
 use crate::db::device_sync::FORMAT_LEVEL;
@@ -43,6 +43,7 @@ pub(super) const RHYTHM: Rhythm = Rhythm {
     goodbye: LONG,
     last_word: LONG,
     answer: LONG,
+    patience: Duration::from_hours(1),
     space: Pace {
         read: Duration::from_millis(50),
         look: Duration::from_millis(20),
@@ -455,6 +456,101 @@ fn a_computer_is_found_again_when_khairan_opens() {
     let b = Computer::with(&of_b, RHYTHM);
     b.hears_of("Hublot");
     assert_eq!(b.state().direct.port, port, "where the others know it");
+}
+
+/// Whether what the others did while it was away may still be to come, for all it knows.
+fn is_catching_up(c: &Computer) -> bool {
+    c.core.inner.device_sync.is_catching_up()
+}
+
+#[test]
+fn a_computer_that_is_back_waits_until_it_hears_from_the_others() {
+    let (a, b) = Computer::linked();
+    let knows_the_other = |c: &Computer| !c.core.inner.device_sync.now().peers.is_empty();
+    until("both heard from the other", || [&a, &b].into_iter().all(|c| knows_the_other(c) && !is_catching_up(c)));
+    let sleeps = || b.core.inner.device_sync.clocks.lock().unwrap().wall -= Duration::from_mins(20);
+    sleeps();
+    until("it heard from the other again", || !is_catching_up(&b));
+    assert!(!is_catching_up(&a), "that one did not move");
+    // The other is off when it wakes up.
+    let of_a = a.quits();
+    thread::sleep(A_WHILE);
+    sleeps();
+    thread::sleep(A_WHILE);
+    assert!(is_catching_up(&b));
+    let a = Computer::with(&of_a, RHYTHM);
+    until("each heard from the other", || !is_catching_up(&a) && !is_catching_up(&b));
+
+    // It was off, and the other is when it opens: it knows at any time that it is to wait.
+    let (of_a, of_b) = (a.quits(), b.quits());
+    let (b, start) = (Computer::with(&of_b, RHYTHM), Instant::now());
+    while start.elapsed() < A_WHILE {
+        assert!(is_catching_up(&b));
+    }
+    let a = Computer::with(&of_a, RHYTHM);
+    until("each heard from the other", || !is_catching_up(&a) && !is_catching_up(&b));
+}
+
+/// Were it to know nobody for a moment, it would have heard from everyone.
+#[test]
+fn a_computer_knows_whom_to_wait_for_as_soon_as_it_opens() {
+    let (a, b) = Computer::linked();
+    let (_, dir) = (a.quits(), b.quits());
+    let b = Computer { core: Computer::core(&dir, RHYTHM, HERE), at_work: None, dir };
+    let inner = &b.core.inner;
+    let Standing::On(identity) = inner.device_sync.standing(&inner.db).unwrap() else { panic!("its sync is on") };
+    assert!(is_catching_up(&b));
+    inner.device_sync.open(inner, identity, Ways::load(&inner.db).unwrap()).unwrap();
+    assert!(is_catching_up(&b));
+}
+
+/// What it writes last in the folders goes by that.
+#[test]
+fn a_computer_that_quits_knows_still_whether_it_was_waiting() {
+    let (a, b) = Computer::linked();
+    until("it heard from the other", || !b.core.inner.device_sync.now().peers.is_empty() && !is_catching_up(&b));
+    b.core.inner.device_sync.stop(&b.core.inner);
+    assert!(!is_catching_up(&b));
+    let (_, of_b) = (a.quits(), b.quits());
+    let b = Computer::with(&of_b, RHYTHM);
+    until("it is open", || b.state().direct.port.is_some());
+    b.core.inner.device_sync.stop(&b.core.inner);
+    assert!(is_catching_up(&b));
+}
+
+/// Another process was the one that syncs until then.
+#[test]
+fn a_process_that_takes_over_waits_as_one_that_opens() {
+    let (a, b) = Computer::linked();
+    a.quits();
+    let service = &b.core.inner.device_sync;
+    b.core.inner.set_heartbeat_owner(false);
+    service.group_changed();
+    until("it leaves that to the other process", || !service.is_open());
+    // It had heard from the other when it was the one.
+    service.now().back = None;
+    b.core.inner.set_heartbeat_owner(true);
+    assert!(is_catching_up(&b));
+    // It says every few seconds that it is still the one.
+    until("it syncs", || service.is_open());
+    service.now().back = None;
+    b.core.inner.set_heartbeat_owner(true);
+    assert!(!is_catching_up(&b));
+}
+
+#[test]
+fn a_computer_that_is_back_does_not_wait_for_long_nor_for_nobody() {
+    let alone = Computer::new();
+    until("it knows that it is alone", || !is_catching_up(&alone));
+    alone.core.device_sync_set_direct(true).unwrap();
+    until("so does it once the sync is on", || !is_catching_up(&alone));
+
+    let (a, b) = Computer::linked();
+    a.quits();
+    let b = Computer::with(&b.quits(), Rhythm { patience: A_WHILE, ..RHYTHM });
+    let start = Instant::now();
+    until("it goes on without the other", || !is_catching_up(&b));
+    assert!(start.elapsed() < LONG / 2);
 }
 
 #[test]

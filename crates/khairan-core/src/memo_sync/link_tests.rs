@@ -185,16 +185,16 @@ fn resume_after_mass_deletion_trash_and_restore() {
     gone();
     assert_eq!(core.reconcile_link(link, &Scope::All).unwrap().state, MemoSyncState::PausedDeletions);
     assert_eq!(core.list_memo_sync_links().unwrap()[0].pending_deletions, 22);
-    assert_eq!(err(core.resume_memo_sync(link, None)), "choisissez quoi faire des fichiers disparus");
+    assert_eq!(err(core.resume_memo_sync(link, None, false)), "choisissez quoi faire des fichiers disparus");
     // Restore: the files are written again from the notes.
-    let back = core.resume_memo_sync(link, Some(MemoSyncDeletions::Restore)).unwrap();
+    let back = core.resume_memo_sync(link, Some(MemoSyncDeletions::Restore), false).unwrap();
     assert_eq!((back.state, back.pending_deletions, back.files), (MemoSyncState::Active, 0, 25));
     assert_eq!(live(), 25);
     assert!(root.join("Note 01.md").exists());
     // Trash: the notes of the files gone go to the trash.
     gone();
     assert_eq!(core.reconcile_link(link, &Scope::All).unwrap().state, MemoSyncState::PausedDeletions);
-    let done = core.resume_memo_sync(link, Some(MemoSyncDeletions::Trash)).unwrap();
+    let done = core.resume_memo_sync(link, Some(MemoSyncDeletions::Trash), false).unwrap();
     assert_eq!((done.state, done.files), (MemoSyncState::Active, 3));
     assert_eq!(live(), 3);
 }
@@ -210,9 +210,9 @@ fn resuming_a_confidential_project_waits_until_it_is_public() {
     core.reconcile_link(link, &Scope::All).unwrap();
     core.set_project_settings(cygne, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
     assert_eq!(core.reconcile_link(link, &Scope::All).unwrap().state, MemoSyncState::PausedConfidential);
-    assert_eq!(err(core.resume_memo_sync(link, None)), "le projet est confidentiel : rien n'est écrit dans ce dossier");
+    assert_eq!(err(core.resume_memo_sync(link, None, false)), "le projet est confidentiel : rien n'est écrit dans ce dossier");
     core.set_project_settings(cygne, &ProjectSettings { confidential: false, ..Default::default() }).unwrap();
-    assert_eq!(core.resume_memo_sync(link, None).unwrap().state, MemoSyncState::Active);
+    assert_eq!(core.resume_memo_sync(link, None, false).unwrap().state, MemoSyncState::Active);
 }
 
 #[test]

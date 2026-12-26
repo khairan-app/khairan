@@ -670,6 +670,12 @@ impl ObjectState {
         self.f.get(SECRET).is_some_and(|f| !f.h.is_none())
     }
 
+    /// Whether the devices say that it is confidential, or was at some time, for the one that deleted it for good: nothing else
+    /// is told of it then.
+    pub(crate) fn was_secret(&self) -> bool {
+        self.is_secret() || self.d.as_ref().is_some_and(|d| d.seen.has(SECRET))
+    }
+
     /// The object is in the trash, all that the user would miss of it having been seen as it is. `with_its_place`: it
     /// went there with the folder or the project it was in.
     fn see_in_the_trash(&mut self, k: Kind, with_its_place: bool) {

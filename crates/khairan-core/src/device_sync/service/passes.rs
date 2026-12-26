@@ -85,6 +85,8 @@ pub(super) struct Passes {
     failures: usize,
     /// When the last file of this device was written.
     wrote: Option<Instant>,
+    /// When the last pass that went well started: all the others had written then is here.
+    heard: Option<Instant>,
     /// A code is on show.
     is_expecting: bool,
 }
@@ -102,6 +104,7 @@ impl Passes {
             wait: None,
             failures: 0,
             wrote: None,
+            heard: None,
             is_expecting: false,
         }
     }
@@ -147,13 +150,21 @@ impl Passes {
         self.running.map(|(_, since)| since)
     }
 
+    /// Whether what the others wrote was read since `since`.
+    pub(super) fn has_heard(&self, since: Instant) -> bool {
+        self.heard.is_some_and(|at| at >= since)
+    }
+
     /// The one under way is over.
     pub(super) fn ended(&mut self, went: Went, now: Instant) {
-        let Some((pass, _)) = self.running.take() else { return };
+        let Some((pass, since)) = self.running.take() else { return };
         let Pace { read, look, apart, check, retry, .. } = self.pace;
         self.read.get_or_insert(now + if self.is_expecting { look } else { read });
         if let Went::Well { wrote } = went {
             self.failures = 0;
+            if pass <= Pass::Check {
+                self.heard = Some(since);
+            }
             if pass == Pass::Check {
                 self.check.get_or_insert(now + check);
             }
@@ -339,6 +350,29 @@ mod tests {
         passes.ended(Went::Wrong, at(0));
         assert_eq!(next(&mut passes, WELL), (at(15), Pass::Check));
         assert_eq!(next(&mut passes, WELL), (at(30), Pass::Read));
+    }
+
+    #[test]
+    fn what_the_others_wrote_is_read_by_a_pass_that_goes_well_unless_khairan_quits() {
+        let (mut passes, at) = new();
+        for went in [Went::Missing, Went::Wrong] {
+            passes.at_once(at(0));
+            passes.start(at(0));
+            passes.ended(went, at(1));
+            assert!(!passes.has_heard(at(0)));
+        }
+        for (n, pass) in [Pass::Read, Pass::Write, Pass::Check].into_iter().enumerate() {
+            let start = 10 * (n as u64 + 1);
+            passes.run(pass, at(start));
+            assert!(!passes.has_heard(at(start)), "not before it is over");
+            passes.ended(WROTE, at(start + 5));
+            assert!(passes.has_heard(at(start)) && !passes.has_heard(at(start + 1)), "{pass:?}: a file may have come since");
+        }
+        for pass in [Pass::LastWord, Pass::Leave] {
+            passes.run(pass, at(50));
+            passes.ended(WROTE, at(55));
+            assert!(passes.has_heard(at(30)) && !passes.has_heard(at(31)), "{pass:?}");
+        }
     }
 
     #[test]

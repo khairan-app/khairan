@@ -9,6 +9,7 @@ use super::poll::{POLL_COST_FACTOR, POLL_INTERVAL, Polls, poll_links, wall_ns};
 use super::renames::RENAME_SETTLED;
 use crate::core::{Core, Inner};
 use crate::events::CoreEvent;
+use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -23,8 +24,8 @@ pub(crate) const WRITE_DEBOUNCE: Duration = Duration::from_secs(2);
 pub(crate) const WRITE_MAX_DELAY: Duration = Duration::from_secs(10);
 /// Wait after the start before the full check of every link.
 pub(crate) const STARTUP_DELAY: Duration = Duration::from_secs(3);
-/// While another process owns the heartbeat, how often this one looks again.
-const NOT_OWNER_RETRY: Duration = Duration::from_secs(5);
+/// While another process owns the heartbeat, or this computer waits for word of the user's others, how often it looks again.
+const WAIT_RETRY: Duration = Duration::from_secs(2);
 
 /// What the loop has to sync: notes saved and not written yet, links to check in full.
 #[derive(Debug, Default)]
@@ -182,7 +183,9 @@ impl SyncQueue {
 }
 
 /// One round of passes: every link due in full over all of it, the links of the due notes over
-/// those notes. Returns the links a pass of some notes asks a full pass for.
+/// those notes. Returns the links a pass of some notes asks a full pass for. What a full pass
+/// leaves to the next one is done at once, and what that one leaves waits: never one after the
+/// other, whatever keeps changing.
 fn run_passes(core: &Core, notes: &[i64], links: &HashSet<i64>, every: bool) -> Vec<i64> {
     let db = &core.inner.db;
     let full: Vec<i64> = if every {
@@ -199,9 +202,16 @@ fn run_passes(core: &Core, notes: &[i64], links: &HashSet<i64>, every: bool) -> 
         v
     };
     for &link in &full {
-        core.inner.memo_sync.count_full_pass();
-        if let Err(e) = core.reconcile_link(link, &Scope::All) {
-            tracing::warn!(link, "notes sync: {e:#}");
+        for _ in 0..2 {
+            core.inner.memo_sync.count_full_pass();
+            match core.reconcile_link(link, &Scope::All) {
+                Ok(r) if r.needs_full => {}
+                Ok(_) => break,
+                Err(e) => {
+                    tracing::warn!(link, "notes sync: {e:#}");
+                    break;
+                }
+            }
         }
     }
     if notes.is_empty() {
@@ -262,6 +272,27 @@ async fn poll_now(inner: &Arc<Inner>) -> Instant {
     }
 }
 
+/// Whether no folder is touched yet. One of the user's other computers may keep it: that is not known before the end of the
+/// first reading of the group, nor once this one was off or slept before it hears from them again.
+async fn is_too_early(inner: &Arc<Inner>) -> bool {
+    let inner = inner.clone();
+    let look = move || -> Result<bool> {
+        let Some(state) = inner.db.device_sync_state()? else { return Ok(false) };
+        Ok(state.mode.is_first_reading() || inner.device_sync.is_catching_up())
+    };
+    match tokio::task::spawn_blocking(look).await {
+        Ok(Ok(is_early)) => is_early,
+        Ok(Err(e)) => {
+            tracing::warn!("notes sync: not known whether the devices are in step: {e:#}");
+            true
+        }
+        Err(e) => {
+            tracing::error!("notes sync interrupted: {e}");
+            true
+        }
+    }
+}
+
 /// Starts the loop (one tracked task). At the shutdown it writes the notes saved and not written
 /// yet, then ends.
 pub(crate) fn spawn(inner: Arc<Inner>) {
@@ -278,7 +309,8 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
             tokio::select! {
                 biased;
                 () = inner.shutdown.cancelled() => {
-                    if inner.owns_heartbeat.load(Ordering::SeqCst) {
+                    // What is left is written at the next start.
+                    if inner.owns_heartbeat.load(Ordering::SeqCst) && !is_too_early(&inner).await {
                         run_due(&inner, true).await;
                     }
                     return;
@@ -301,9 +333,9 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
                 started = true;
                 inner.memo_sync.all_dirty_now();
             }
-            if !inner.owns_heartbeat.load(Ordering::SeqCst) {
-                // The queue stays: the notes are written once this process owns the heartbeat.
-                idle_until = Instant::now() + NOT_OWNER_RETRY;
+            if !inner.owns_heartbeat.load(Ordering::SeqCst) || is_too_early(&inner).await {
+                // The queue stays: the notes are written once this process owns the heartbeat, and may.
+                idle_until = Instant::now() + WAIT_RETRY;
                 continue;
             }
             run_due(&inner, false).await;
