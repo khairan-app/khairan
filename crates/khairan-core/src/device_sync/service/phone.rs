@@ -142,7 +142,7 @@ impl Service {
     }
 
     /// No image comes any more, or they do again: one that lasts would keep the last words from going.
-    fn rest(&self, rests: bool) {
+    pub(super) fn rest(&self, rests: bool) {
         if let Some(later) = &self.later {
             later.rest(rests);
         }

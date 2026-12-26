@@ -247,6 +247,7 @@ fn device_sync_status(full: bool) -> DeviceSyncStatus {
         devices: device_sync_devices(),
         progress: Some(DeviceSyncProgress { done: 340, total: 1_200 }),
         held: Some(DeviceSyncHeld { notes: 25, meetings: 3, projects: 1, folders: 4 }),
+        files: Some(DeviceSyncFiles { left: 12, bytes: 34_000_000, waits: Some(DeviceSyncFilesWait::Network), any_network: false }),
         code: Some(DeviceSyncCodeState::Shown),
         paused: Some(DeviceSyncPause::Copied),
     }
@@ -1595,6 +1596,10 @@ fn nested_samples() -> Value {
             device_sync_status(true),
             device_sync_status(false),
             DeviceSyncStatus { paused: Some(DeviceSyncPause::Removed), ..device_sync_status(false) },
+            DeviceSyncStatus {
+                files: Some(DeviceSyncFiles { left: 1, bytes: 1_200, waits: Some(DeviceSyncFilesWait::Room), any_network: true }),
+                ..device_sync_status(false)
+            },
             DeviceSyncStatus { space: Some(device_sync_space(DeviceSyncSpaceState::Missing)), ..device_sync_status(false) },
             DeviceSyncStatus { space: Some(device_sync_space(DeviceSyncSpaceState::Error)), ..device_sync_status(false) },
         ],
