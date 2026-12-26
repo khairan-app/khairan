@@ -41,7 +41,7 @@ const mobile: Record<string, string> = {
   'Pas encore de compte rendu. Il est rédigé par l’agent IA de votre ordinateur.': 'No summary yet. The AI agent of your computer writes it.',
   'Cette réunion est prévue. Son compte rendu sera ici ensuite.': 'This meeting is planned. Its summary will be here afterwards.',
   'Partager le compte rendu': 'Share the summary',
-  'Texte, sans la transcription': 'Text, without the transcript',
+  'Texte ou PDF, sans la transcription': 'Text or PDF, without the transcript',
   'Verrouillée aussi sur vos autres appareils : plus jamais lue par une IA, ni synchronisée.': 'Locked on your other devices too: never read by an AI again, nor synced.',
   '30 jours dans la corbeille, sur tous vos appareils': '30 days in the trash, on all your devices',
   'Retour : {page}': 'Back: {page}',

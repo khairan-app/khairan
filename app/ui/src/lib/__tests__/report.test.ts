@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isEmptyBody, splitReport } from '../report';
+import { isEmptyBody, splitReport, withoutTitle } from '../report';
 
 const MD = `# Daily — 26/11/2026
 
@@ -21,6 +21,15 @@ Daily d'équipe : verrou de créneau.
 
 ## Liens avec le code et les outils
 - APP-1234`;
+
+describe('withoutTitle', () => {
+  it('takes away the title the summary starts with, and nothing else', () => {
+    expect(withoutTitle('# Daily CYGNE — 26 novembre 2026\n\n## En bref\n- a')).toBe('## En bref\n- a');
+    expect(withoutTitle('\n# Daily\r\n\r\n## En bref')).toBe('## En bref');
+    expect(withoutTitle('# Daily')).toBe('');
+    for (const kept of ['', '## En bref\n- a', 'Un texte libre.\n# Titre', '#sujet\n- a']) expect(withoutTitle(kept)).toBe(kept);
+  });
+});
 
 describe('splitReport', () => {
   it('isole En bref, Décisions et Actions ; le reste garde son ordre', () => {
