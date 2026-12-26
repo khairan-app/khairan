@@ -11,6 +11,7 @@ final class WatchMicrophone: Ear, @unchecked Sendable {
   private var watching: [any NSObjectProtocol] = []
   private var hear: (@Sendable ([Int16]) -> Void)?
   private var lost: (@Sendable (String) -> Void)?
+  private lazy var restart = Restart(on: queue)
 
   func open(hear: @escaping @Sendable ([Int16]) -> Void, lost: @escaping @Sendable (String) -> Void) -> String {
     queue.sync {
@@ -46,36 +47,45 @@ final class WatchMicrophone: Ear, @unchecked Sendable {
 
   private func listen() throws {
     let engine = AVAudioEngine()
-    let format = engine.inputNode.outputFormat(forBus: 0)
+    let input = try guarded { engine.inputNode }
+    let format = try guarded { input.outputFormat(forBus: 0) }
     guard let hear, format.sampleRate > 0, format.channelCount > 0,
       let to = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: Double(rate), channels: 1, interleaved: true),
       let converter = AVAudioConverter(from: format, to: to)
     else { throw CocoaError(.featureUnsupported) }
-    engine.inputNode.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 5), format: format) { sound, _ in
-      let room = AVAudioFrameCount(Double(sound.frameLength) * to.sampleRate / format.sampleRate) + 64
-      guard let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: room) else { return }
-      nonisolated(unsafe) var next: AVAudioPCMBuffer? = sound
-      converter.convert(to: out, error: nil) { _, state in
-        state.pointee = next == nil ? .noDataNow : .haveData
-        defer { next = nil }
-        return next
+    do {
+      try guarded {
+        input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 5), format: format) { sound, _ in
+          let room = AVAudioFrameCount(Double(sound.frameLength) * to.sampleRate / format.sampleRate) + 64
+          guard let out = AVAudioPCMBuffer(pcmFormat: to, frameCapacity: room) else { return }
+          nonisolated(unsafe) var next: AVAudioPCMBuffer? = sound
+          converter.convert(to: out, error: nil) { _, state in
+            state.pointee = next == nil ? .noDataNow : .haveData
+            defer { next = nil }
+            return next
+          }
+          if out.frameLength > 0, let samples = out.int16ChannelData { hear(Array(UnsafeBufferPointer(start: samples[0], count: Int(out.frameLength)))) }
+        }
+        engine.prepare()
+        try engine.start()
       }
-      if out.frameLength > 0, let samples = out.int16ChannelData { hear(Array(UnsafeBufferPointer(start: samples[0], count: Int(out.frameLength)))) }
+    } catch {
+      try? guarded { input.removeTap(onBus: 0) }
+      throw error
     }
-    engine.prepare()
-    try engine.start()
     self.engine = engine
   }
 
   private func silence() {
-    engine?.inputNode.removeTap(onBus: 0)
-    engine?.stop()
+    try? guarded { engine?.inputNode.removeTap(onBus: 0) }
+    try? guarded { engine?.stop() }
     engine = nil
   }
 
   private func stop() {
     watching.forEach(NotificationCenter.default.removeObserver)
     (watching, hear, lost) = ([], nil, nil)
+    restart.cancel()
     silence()
   }
 
@@ -102,12 +112,16 @@ final class WatchMicrophone: Ear, @unchecked Sendable {
     on(.AVAudioEngineConfigurationChange) { [weak self] _ in self?.changed() }
   }
 
-  /// Something of the sound changed, a headset for instance: it goes on at once.
+  /// Something of the sound changed, a headset for instance: it goes on at once, or a moment later.
   private func changed() {
     queue.async { [self] in
       guard lost != nil else { return }
-      silence()
-      if (try? listen()) == nil { lose { _ in "microphone" } }
+      restart.begin(
+        { [weak self] in
+          guard let self else { return true }
+          silence()
+          return (try? listen()) != nil
+        }, gaveUp: { [weak self] in self?.lose { _ in "microphone" } })
     }
   }
 }

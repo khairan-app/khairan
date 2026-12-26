@@ -13,7 +13,9 @@ let package = Package(
     .package(name: "Tauri", path: "../.tauri/tauri-api")
   ],
   targets: [
-    .target(name: "khairan-phone", dependencies: [.byName(name: "Tauri")], path: "Sources")
+    // Objective-C: a Swift target cannot hold it.
+    .target(name: "KhairanCatcher", path: "Catcher"),
+    .target(name: "khairan-phone", dependencies: ["KhairanCatcher", .byName(name: "Tauri")], path: "Sources")
   ],
   swiftLanguageModes: [.v5]
 )
