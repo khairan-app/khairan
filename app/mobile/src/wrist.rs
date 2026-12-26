@@ -132,6 +132,16 @@ fn differs(old: &Value, new: &Value) -> bool {
     without(old) != without(new) || runs || day(old) != day(new)
 }
 
+/// What a watch is to be told now: what it shows, unless that was handed to it already. Not only what changed just now: it is
+/// also worked out before anything can send it (the app starting after a recording died), and for a watch that asked.
+#[cfg(any(mobile, test))]
+fn to_send(told: &Value, sent: &mut Value) -> Option<Value> {
+    (told != sent).then(|| {
+        sent.clone_from(told);
+        told.clone()
+    })
+}
+
 /// What the phone's own recording was, and when: a mark comes from a watch long after it was made.
 #[derive(Debug, Default)]
 pub(crate) struct Course(Vec<Moment>);
@@ -304,7 +314,7 @@ pub(crate) fn join(sound: &khairan_core::wrist::Sound, to: &Path) -> anyhow::Res
 
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{Act, CHOICE, Choice, Course, Open, STATE, answer, differs, face, file, folder, join, piece, state, write};
+    use super::{Act, CHOICE, Choice, Course, Open, STATE, answer, differs, face, file, folder, join, piece, state, to_send, write};
     use khairan_audio_phone::Work;
     use khairan_core::core::Core;
     use khairan_core::events::CoreEvent;
@@ -656,10 +666,12 @@ pub(crate) mod phone {
             if let Err(e) = wrist.app.phone().watch_wrist(&folder, heard).await {
                 tracing::error!("no watch speaks to this phone: {e}");
             }
+            let mut sent = Value::Null;
             loop {
                 let now = wrist.clone();
-                if tauri::async_runtime::spawn_blocking(move || now.tell()).await.unwrap_or(false) {
-                    let told = of(&wrist.told).clone();
+                let _ = tauri::async_runtime::spawn_blocking(move || now.tell()).await;
+                let news = to_send(&of(&wrist.told), &mut sent);
+                if let Some(told) = news {
                     let face = face(&told, jiff::Timestamp::now().as_second());
                     if let Err(e) = wrist.app.phone().tell_wrist(&told.to_string(), &face.to_string()).await {
                         tracing::warn!("the watch is told later: {e}");
@@ -1052,6 +1064,17 @@ mod tests {
         let mut off = shown(&recording("listening", 60.2, false), now);
         off["meetings"] = Value::Null;
         assert_eq!(face(&off, now), json!({}));
+    }
+
+    /// A recording of the phone that died: what the wrist shows is worked out as the app starts, before anything sends it.
+    #[test]
+    fn what_was_worked_out_before_anything_could_send_it_is_sent_all_the_same() {
+        let told = json!({ "rev": 2, "live": null });
+        let mut sent = Value::Null;
+        assert_eq!(to_send(&told, &mut sent), Some(told.clone()));
+        assert_eq!(to_send(&told, &mut sent), None);
+        let later = json!({ "rev": 3, "live": null });
+        assert_eq!(to_send(&later, &mut sent), Some(later.clone()));
     }
 
     /// A state whose only news is its meetings: `(key, title, seconds from now)`.

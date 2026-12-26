@@ -18,8 +18,8 @@ android {
     defaultConfig {
         // The phone's, with the same signature: the two apps only speak to each other then.
         applicationId = "app.khairan.mobile"
-        // Wear OS 3.
-        minSdk = 30
+        // Wear OS 5, the one the app is made for.
+        minSdk = 34
         targetSdk = 36
         // Two files of one app never have the same number.
         versionCode = 1_000_000_000 + phone.getProperty("tauri.android.versionCode", "1").toInt()

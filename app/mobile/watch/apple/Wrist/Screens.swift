@@ -304,7 +304,7 @@ private struct Sent: View {
       } else {
         Seal(icon: "applewatch", size: 34)
         title(note ? words["note_kept"] : reason ?? (time == words.long(60) ? words["kept_one"] : words.say("kept", ["time": time])))
-        soft(words[model.near ? "phone_full" : note ? "note_kept_more" : "kept_more"])
+        soft(words[model.near ? "phone_full" : "kept_open"])
       }
     } button: {
       Bottom(words: words["ok"], quiet: true) { model.home() }
