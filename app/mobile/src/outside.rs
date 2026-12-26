@@ -16,8 +16,9 @@ use tokio::sync::mpsc::UnboundedReceiver;
 
 /// The bars of the sound, four a second in what the core says: one kept a second.
 const BARS: usize = 44;
-/// How often the bars go out, and the time with them.
-const PACE: Duration = Duration::from_secs(5);
+/// How often the bars go out, and the time with them. Android draws no bar, and the clock of its notification runs by itself: it only
+/// draws that one again when it says something else.
+const PACE: Option<Duration> = if cfg!(target_os = "android") { None } else { Some(Duration::from_secs(5)) };
 /// The clock of the system runs by itself: it is set again when it is that far from the time recorded.
 const DRIFT: f64 = 1.5;
 /// Seconds without a recording before the user is told again. iOS freezes an app that no longer hears anything, and does not promise
@@ -103,8 +104,18 @@ enum Cut {
     Refused,
 }
 
+#[derive(Debug)]
+struct Pace(Option<Duration>);
+
+impl Default for Pace {
+    fn default() -> Self {
+        Pace(PACE)
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Follower {
+    pace: Pace,
     /// What is shown, and since when.
     shown: Option<(Outside, Instant)>,
     /// The meeting being recorded, or the one whose text is being written.
@@ -347,7 +358,7 @@ impl Follower {
             let same = Outside { recorded: shown.recorded, bars: shown.bars.clone(), left: shown.left, ..next.clone() } == *shown;
             let runs = if shown.stage == Stage::Recording { now.duration_since(*since).as_secs_f64() } else { 0.0 };
             let on_time = (next.recorded - shown.recorded - runs).abs() < DRIFT;
-            let fresh = next.stage != Stage::Recording || now.duration_since(*since) < PACE;
+            let fresh = next.stage != Stage::Recording || self.pace.0.is_none_or(|pace| now.duration_since(*since) < pace);
             if same && on_time && fresh {
                 return None;
             }
@@ -747,6 +758,21 @@ mod tests {
         let paused = f.live(&live(&p, "paused", 8.5), &p, "fr", at(11));
         assert_eq!((shown(&paused).stage, shown(&paused).line.as_str()), (Stage::Paused, "En pause"));
         assert_eq!(f.live(&live(&p, "paused", 8.5), &p, "fr", at(4_000)), [], "a pause changes nothing");
+    }
+
+    /// Drawing it is work for the phone, with its screen off too.
+    #[test]
+    fn the_notification_of_android_is_drawn_again_only_to_say_something_else() {
+        let (p, mut f, t) = (played(false), Follower { pace: Pace(None), ..Follower::default() }, Instant::now());
+        f.live(&live(&p, "listening", 0.0), &p, "fr", t);
+        for quarter in 1..=4 * 3_600 {
+            let (s, now) = (f64::from(quarter) / 4.0, t + Duration::from_millis(250) * quarter);
+            assert_eq!(f.live(&live(&p, "listening", s), &p, "fr", now), [], "after {s} s");
+        }
+        let hour = t + Duration::from_secs(3_600);
+        let full = LiveState { space_left_s: Some(600.0), ..live(&p, "listening", 3_600.0) };
+        assert_eq!(shown(&f.live(&full, &p, "fr", hour)).line, "Place pour 10 min");
+        assert_eq!(shown(&f.live(&live(&p, "listening", 3_598.0), &p, "fr", hour)).recorded, 3_598.0, "its clock was wrong");
     }
 
     /// Something took the microphone.

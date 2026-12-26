@@ -18,7 +18,7 @@ pub struct CallState {
     pub title: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct LiveState {
     pub state: String,
     pub meeting: Option<crate::model::Meeting>,
