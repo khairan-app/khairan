@@ -4559,13 +4559,13 @@ meeting:
 
 ### Questions asked of a computer
 
-From the phone app, the user may also put a question to the AI, during a meeting or after it (`docs/decisions.md`, D-023,
-point 10). A linked computer answers it as if it had been asked there, and the answer comes back. Code:
+From the phone app, the user may also put a question to the AI, during a meeting or after it (`docs/decisions.md`,
+D-023, point 10). A linked computer answers it as if it had been asked there, and the answer comes back. Code:
 `device_sync/questions.rs` (what goes from one to the other); on the phone, `device_sync/service/questions.rs` and
 `db/device_sync/questions.rs`; on the computer, `device_sync/service/answers.rs` and `device_sync/answers.rs`.
 
-Each question takes a connection of its own, by [the direct way](#the-direct-way) alone: the exchanges go on meanwhile, and
-the folder of an online drive would keep the user waiting.
+Each question takes a connection of its own, by [the direct way](#the-direct-way) alone: the exchanges go on meanwhile,
+and the folder of an online drive would keep the user waiting.
 
 | The phone says | The computer answers |
 |---|---|
@@ -4573,41 +4573,46 @@ the folder of an online drive would keep the user waiting.
 | `wait` `{"id"}` | `answer`: at once when the question is over, after 5 s at most when it is not |
 | `over` `{"id"}`: its answer is on the phone, or the user wants none any more | nothing; its agent stops, and the question is forgotten |
 
-- `answer`: `{"id", "state", "text"?}`. `running`: it is being answered, or waits for its turn; `done`: `text` is the answer, in
-  Markdown; `refused` (the computer does not put that to its AI) and `failed`: `text` says why, in the language `lang`;
-  `unknown`: it never came, or Khairan was closed there since. Any other state counts as `running`.
-- `meeting`: `{"uid"?, "project"?, "title", "started_at", "live", "at"?, "transcript", "cut", "notes", "report"}`, what the phone has
-  of it **when the question leaves**. `uid` and `project`: their names in the group; a meeting has none before it is
-  finished; `live`: it goes on; `at`: the second it was at when the user asked, when more was said since;
+- `answer`: `{"id", "state", "text"?}`. `running`: it is being answered, or waits for its turn; `done`: `text` is the
+  answer, in Markdown; `refused` (the computer does not put that to its AI) and `failed`: `text` says why, in the
+  language `lang`; `unknown`: it never came, or Khairan was closed there since. Any other state counts as `running`.
+- `meeting`: `{"uid"?, "project"?, "title", "started_at", "live", "at"?, "transcript", "cut", "notes", "report"}`, what
+  the phone has of it **when the question leaves**. `uid` and `project`: their names in the group; a meeting has none
+  before it is finished; `live`: it goes on; `at`: the second it was at when the user asked, when more was said since;
   `transcript`, `notes`, `report`: what was said, the user's notes and the summary, as a prompt has them; `cut`: the
   start of the transcript did not fit ([bounds](#questions-of-the-users-other-devices)).
 
-- **On the user's action only, and never about something confidential** (`Core::device_sync_ask`). Refused for a meeting that is
-  confidential, by itself or by its project, for a text that is empty or too long, and when no linked computer answers questions
-  ([between versions](#between-versions): the user reads which one to update). Nothing goes of an aside or an echo, nor that
-  there was one, nor of a private line, nor what a line cites of something confidential. The lock is looked at in the transaction
-  that gives the question to a computer, and so is whether a note was withdrawn while the meeting was read.
-- **On the phone it is a request of its meeting** (`requests`, `origin` `text`, `intent` `search`), of which no other device hears:
-  `queued` until a computer has it, `running` while one does, then `done`, `refused`, `error` or `cancelled`.
-  `requests.asked_of` names the computer that has it, until that one was told that the question is over. No job runs for it.
-  `steno://request` says each step. `cancel_request` ends it, and so do the lock of its meeting and the trash: the computer hears
-  of it within 5 s or, when it cannot be reached then, once it can, for a day.
-- **It leaves at once** when a computer is within reach, else as soon as one is: the computer last in touch, or the one that has it
-  already. Three are on their way at once; the next ones wait on the phone. A computer that does not answer is gone to again after
-  5 s, then every 15 s, and at once when an exchange with it goes well or when the network changes; after two failures in a row,
-  another linked computer is asked: two may then work on it, and the first answer is the one kept. One that lost the question (Khairan was closed there) is given it again, as it is by then.
-- **The phone may sleep.** The app is frozen a few seconds after it leaves the screen: it waits until then for the question to have
-  arrived, not for its answer. The computer goes on, and the phone asks for the answer once the app is back.
-- **The computer goes by its own rules**, as for a question asked there: its AI for searches, its connectors, read only, the number of
-  tool calls of a live question, and no publication. It looks up the meeting it has by that name and the project, its own first:
-  confidential there, they are refused; turned confidential meanwhile, its agent stops. An AI that only writes summaries is refused
-  too. A question commands nothing there: « note que… » or « arrête l'écoute » is a text for the AI like any other. Two are
-  answered at once, beside the jobs of the computer: `agent.max_parallel` does not count them.
-- **Nothing of it is kept there**, nor shown: no request, no notification, no word of it in the log. An answer waits in memory for the
-  phone, for 24 hours, 20 of them for each device, and is gone once Khairan quits. What the AI's own program keeps is the same as
-  for any question ([adapters](adapters.md)).
-- **An earlier answer goes with the next question** (`before`) only while nothing was withdrawn since it was asked for: it may quote any note or meeting
-  of the computer (`requests.notes_rev`, `context_rev`, written as the question leaves; `Db::replayable_requests`).
+- **On the user's action only, and never about something confidential** (`Core::device_sync_ask`). Refused for a meeting
+  that is confidential, by itself or by its project, for a text that is empty or too long, and when no linked computer
+  answers questions ([between versions](#between-versions): the user reads which one to update). Nothing goes of an
+  aside or an echo, nor that there was one, nor of a private line, nor what a line cites of something confidential. The
+  lock is looked at in the transaction that gives the question to a computer, and so is whether a note was withdrawn
+  while the meeting was read.
+- **On the phone it is a request of its meeting** (`requests`, `origin` `text`, `intent` `search`), of which no other
+  device hears: `queued` until a computer has it, `running` while one does, then `done`, `refused`, `error` or
+  `cancelled`. `requests.asked_of` names the computer that has it, until that one was told that the question is over. No
+  job runs for it. `steno://request` says each step. `cancel_request` ends it, and so do the lock of its meeting and the
+  trash: the computer hears of it within 5 s or, when it cannot be reached then, once it can, for a day.
+- **It leaves at once** when a computer is within reach, else as soon as one is: the computer last in touch, or the one
+  that has it already. Three are on their way at once; the next ones wait on the phone. A computer that does not answer
+  is gone to again after 5 s, then every 15 s, and at once when an exchange with it goes well or when the network
+  changes; after two failures in a row, another linked computer is asked: two may then work on it, and the first answer
+  is the one kept. One that lost the question (Khairan was closed there) is given it again, as it is by then.
+- **The phone may sleep.** The app is frozen a few seconds after it leaves the screen: it waits until then for the
+  question to have arrived, not for its answer. The computer goes on, and the phone asks for the answer once the app is
+  back.
+- **The computer goes by its own rules**, as for a question asked there: its AI for searches, its connectors, read only,
+  the number of tool calls of a live question, and no publication. It looks up the meeting it has by that name and the
+  project, its own first: confidential there, they are refused; turned confidential meanwhile, its agent stops. An AI
+  that only writes summaries is refused too. A question commands nothing there: « note que… » or « arrête l'écoute » is
+  a text for the AI like any other. Two are answered at once, beside the jobs of the computer: `agent.max_parallel` does
+  not count them.
+- **Nothing of it is kept there**, nor shown: no request, no notification, no word of it in the log. An answer waits in
+  memory for the phone, for 24 hours, 20 of them for each device, and is gone once Khairan quits. What the AI's own
+  program keeps is the same as for any question ([adapters](adapters.md)).
+- **An earlier answer goes with the next question** (`before`) only while nothing was withdrawn since it was asked for:
+  it may quote any note or meeting of the computer (`requests.notes_rev`, `context_rev`, written as the question leaves;
+  `Db::replayable_requests`).
 
 ### First link
 
