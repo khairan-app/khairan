@@ -652,15 +652,15 @@ impl ObjectState {
         }
     }
 
-    /// The object is told: it is not confidential, or no longer. What was changed under a lock in a sentence that is nowhere
-    /// now is forgotten, unless the others heard of that sentence (`told`): nobody is to hear that there was one. A copy of
+    /// The object is told: it is not confidential, or no longer. What was changed under a lock in a sentence that is neither
+    /// here nor known of the others (`told`: those that are) is forgotten: nobody is to hear that there was one. A copy of
     /// this database may have a correction from before the sync: it is told that this one is over.
-    pub(crate) fn forget_unheard(&mut self, read: &Reading, told: &Told) {
+    pub(crate) fn forget_unheard(&mut self, told: &Told) {
         self.f.retain(|path, f| {
             let Some(of) = path.strip_prefix(FIXES).and_then(Print::parse).filter(|_| f.p) else { return true };
             let may_be_elsewhere = f.known().clock(DeviceId::BEFORE).is_some();
             f.b = None;
-            told.has(of) || may_be_elsewhere || !read.of(path).is_none()
+            told.has(of) || may_be_elsewhere
         });
     }
 

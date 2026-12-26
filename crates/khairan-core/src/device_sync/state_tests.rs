@@ -1239,7 +1239,7 @@ fn devices_agree_on_what_is_said_of_the_items_that_stay() {
 fn a_correction_that_comes_before_its_sentence_is_kept() {
     let mut mine = absorbing(&[&meeting_object([("fixes/0000000a", value(at(5, 2), json!("Hublot est livré.")))])]);
     let before = mine.clone();
-    mine.forget_unheard(&reading(&[]), &Told::default());
+    mine.forget_unheard(&Told::default());
     assert_eq!(mine, before);
 }
 

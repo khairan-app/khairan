@@ -768,6 +768,9 @@ impl Act<'_> {
             let word = self.word();
             // Refused without a sentence, or in a confidential meeting.
             if d.create_extract(id, &some, Some(&word)).is_ok() {
+                // No user keeps two of them within a second, even on two computers: when it was kept names a passage.
+                let kept = local_text(&format!("2026-11-01T09:{:02}:{:02}Z", *self.made / 60, *self.made % 60));
+                run(d, "UPDATE extracts SET created_at=?2 WHERE title=?1", &[&word, &kept]);
                 let moments: Vec<i64> = some.iter().map(|s| self.cell("segments", "CAST(t0 AS INTEGER)", *s).parse().unwrap()).collect();
                 self.does(format_args!("{word} is a passage, {moments:?}"), id);
                 self.kept.gave("passage", &word, &word);
