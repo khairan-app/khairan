@@ -4,7 +4,7 @@
 use super::addresses::Via;
 use super::code::{OnShow, Shown};
 use super::frame::{self, Frame, Message, Pair, Refused};
-use super::session::{Session, check_format};
+use super::session::{Session, Talk, check_format};
 use super::tls::{self, Accepted};
 use super::{DirectEvent, Events, Limits, Member, Newcomer, Peers};
 use crate::device_sync::exchange::Engine;
@@ -280,7 +280,7 @@ impl Shared {
                 tracing::warn!("device sync: another device has the key of this one");
                 Vec::new()
             }
-            Some(Frame::Message(Message::Hello { format, read })) => self.exchange(&mut link, &key, from, format, read.as_ref()),
+            Some(Frame::Message(Message::Hello { format, read, .. })) => self.exchange(&mut link, &key, from, format, read.as_ref()),
             Some(Frame::Message(Message::Pair(asked))) => self.pair(&mut link, key, asked),
             Some(other) => {
                 tracing::debug!("device sync: a connection started with `{other:?}`");
@@ -309,8 +309,9 @@ impl Shared {
         let via = Via::of(from.ip());
         let is_near = link.sock.is_near();
         let mut session = Session { link, me: self.identity.id(), peer, engine: &*self.engine, is_near, patience: self.limits.patience };
-        match session.run_server(format, read) {
-            Ok(()) => vec![DirectEvent::Exchanged { peer, via }],
+        match session.run_server(format, read, &*self.peers) {
+            Ok(Talk::Exchange) => vec![DirectEvent::Exchanged { peer, via }],
+            Ok(Talk::Questions) => Vec::new(),
             Err(error) => vec![DirectEvent::Failed { peer, error }],
         }
     }

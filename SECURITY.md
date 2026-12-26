@@ -430,9 +430,15 @@ Khairan never looks for devices on the network. The exact rules are in
   take away its access in the settings of the service too.
 - **What arrives is data**: it is checked and bounded before anything is written
   (`crates/khairan-core/src/inbound/device_sync.rs`), and starts no AI call, no notification and no export.
-  One thing will: the phone app, not released yet, asks one of your computers for a meeting's summary when you tap
-  the button (D-025, [the phone app](#the-phone-app)). The computer runs its own AI on what it has of that meeting, once,
-  never on a confidential one, and no text comes with the request. Many deletions at once wait for your answer.
+  Many deletions at once wait for your answer.
+- **A linked device can have the AI of your computer work**, for two things that the phone app, not released yet, asks for when
+  you do ([the phone app](#the-phone-app)). A meeting's **summary** (D-025): the computer runs its AI once on what it has of that
+  meeting, and no text comes with the request. The answer to a **question** (D-023, point 10): the question comes with the text of its
+  meeting, even one that goes on, your notes in it and its summary, never with an aside, a private line or anything confidential.
+  The AI then works as if you had asked on the computer: the one you chose, with your connectors, read only, with the same limit of
+  tool calls, and never on what is confidential on the computer. So whoever holds a linked phone, unlocked, can read what that
+  AI can read. Taking the phone out in Settings → Sync ends that at once, and stops the answers under way. Khairan keeps
+  neither the question nor the answer on the computer: only the AI's own program may, as for your other questions.
 - **A folder or a git repository** (the third way) encrypts nothing: notes are Markdown files there.
   Confidential ones are never written in it, but the history of the repository, or a backup of the folder,
   may keep an earlier version of a note made confidential since.

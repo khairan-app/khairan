@@ -7,6 +7,10 @@ use crate::device_sync::stamp::DeviceId;
 use anyhow::{Context, Result};
 use rusqlite::{Connection, params};
 
+/// The [`super::FORMAT_LEVEL`] of the device `d`, that `p` tells the last exchange of. One that says none although an exchange
+/// with it went to its end has a version from before they said it. NULL: none did yet.
+pub(super) const LEVEL_OF: &str = "coalesce(d.level, iif(p.last_at IS NULL, NULL, 2))";
+
 /// A device of the group, as the tables hold it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct DeviceRow {
@@ -21,7 +25,7 @@ pub(crate) struct DeviceRow {
     pub port: Option<u16>,
     /// It was taken out of the group.
     pub removed: bool,
-    /// The [`super::FORMAT_LEVEL`] of its version. `None`: it has not said it yet.
+    /// The [`super::FORMAT_LEVEL`] of its version. `None`: it was linked a moment ago, and has not said it yet.
     pub level: Option<i64>,
     /// The way of the last exchange with it that went to its end, and when that was.
     pub via: Option<String>,
@@ -48,10 +52,10 @@ impl Db {
     /// The devices that are or were in the group, this one included, the oldest first.
     pub(crate) fn sync_devices(&self) -> Result<Vec<DeviceRow>> {
         let rows: Vec<(String, DeviceRow)> = self.with(|c| {
-            c.prepare_cached(
-                "SELECT d.id, d.key, d.name, d.type, d.addresses, d.port, d.removed_at IS NOT NULL, d.level, p.via, p.last_at, p.error \
-                 FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id ORDER BY unixepoch(d.added_at), d.id",
-            )?
+            c.prepare_cached(&format!(
+                "SELECT d.id, d.key, d.name, d.type, d.addresses, d.port, d.removed_at IS NOT NULL, {LEVEL_OF}, p.via, p.last_at, p.error \
+                 FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id ORDER BY unixepoch(d.added_at), d.id"
+            ))?
             .query_map([], |r| {
                 let row = DeviceRow {
                     id: DeviceId::BEFORE,

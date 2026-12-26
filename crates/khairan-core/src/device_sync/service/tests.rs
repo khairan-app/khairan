@@ -3,6 +3,7 @@
 use super::passes::Pace;
 use super::turns::Rhythm;
 use super::{Network, Service, Standing, Ways};
+use crate::agents::fake::FakeAgent;
 use crate::core::{Core, CoreOptions, DeviceKind, Ground, MemoInput};
 use crate::db::Db;
 use crate::db::device_sync::FORMAT_LEVEL;
@@ -45,6 +46,7 @@ pub(super) const RHYTHM: Rhythm = Rhythm {
     last_word: LONG,
     answer: LONG,
     patience: Duration::from_hours(1),
+    held: Duration::from_millis(50),
     space: Pace {
         read: Duration::from_millis(50),
         look: Duration::from_millis(20),
@@ -87,6 +89,13 @@ impl Computer {
         Self::on(dir, rhythm, HERE)
     }
 
+    /// The one of the data folder `dir`, back with an agent: it has it before anyone reaches it.
+    pub(super) fn back_with_an_agent(dir: &Arc<TempDir>) -> (Computer, FakeAgent) {
+        let core = Self::core(dir, RHYTHM, HERE);
+        let agent = FakeAgent::install(&core);
+        (Self::at_work(core, dir), agent)
+    }
+
     /// One where nothing is done but what is asked, and what the others come for.
     pub(super) fn still() -> Computer {
         Self::still_with(RHYTHM)
@@ -99,6 +108,13 @@ impl Computer {
     pub(super) fn still_on(rhythm: Rhythm, network: Network) -> Computer {
         let dir = Arc::new(tempfile::tempdir().unwrap());
         Computer { core: Self::core(&dir, rhythm, network), at_work: None, dir }
+    }
+
+    /// The one of the data folder `dir`, back: the others find it, and it goes to nobody.
+    pub(super) fn still_back(dir: &Arc<TempDir>) -> Computer {
+        let computer = Computer { core: Self::core(dir, RHYTHM, HERE), at_work: None, dir: dir.clone() };
+        computer.core.device_sync_set_direct(true).unwrap();
+        computer
     }
 
     /// A phone where the app is open.
@@ -380,8 +396,12 @@ fn a_device_with_another_version_is_shown_as_such() {
         b.writes("Hublot");
         until("it said its version", || version() == shown);
     }
-    // One that has just been linked says it at its first exchange: nothing to update as far as is known.
+    b.quits();
+    // One from before they said it.
     level(&a, None);
+    assert_eq!(version(), DeviceSyncVersion::Older);
+    // One that has just been linked says it at its first exchange: nothing to update as far as is known.
+    a.core.inner.db.with(|c| c.execute("DELETE FROM sync_peers", [])).unwrap();
     assert_eq!(version(), DeviceSyncVersion::Same);
 }
 

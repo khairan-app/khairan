@@ -476,6 +476,18 @@ fn settling_a_link_leaves_what_waits_in_another() {
 }
 
 #[test]
+fn settling_at_once_takes_what_the_clock_of_sqlite_has_not_reached() {
+    let v = vault(&[("Budget.md", "a\n"), ("Journal.md", "[[Budget]]\n")]);
+    v.retitle(v.id("Budget.md"), "Plan");
+    // On Windows that clock moves by steps of 16 ms, behind the one the rename was dated by.
+    v.sql("UPDATE memo_wikilink_renames SET renamed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1 hour')");
+    v.core.settle_renames(Duration::from_secs(1));
+    assert_eq!(v.waiting(), 1);
+    v.settle();
+    assert_eq!((v.body(v.id("Journal.md")).as_str(), v.waiting()), ("[[Plan]]\n", 0));
+}
+
+#[test]
 fn a_note_renamed_while_its_file_was_gone_keeps_its_wikilinks() {
     let v = vault(&[("Budget.md", "a\n"), ("Journal.md", "[[Budget]]\n")]);
     let (budget, journal) = (v.id("Budget.md"), v.id("Journal.md"));

@@ -3,6 +3,7 @@
 //! left out, with a warning that says where it was and nothing of what it said; the rest is kept.
 
 mod meetings;
+pub(crate) mod questions;
 pub(crate) mod shape;
 
 pub(crate) use meetings::MAX_LINE_CHARS;

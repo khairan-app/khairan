@@ -282,7 +282,7 @@ fn is_local(adapter: &dyn agents::AgentAdapter) -> bool {
 ///
 /// French and English requests are both checked, whatever the interface language: people
 /// often speak the other language to the wake word.
-pub(super) fn is_publish_request(query: &str) -> bool {
+pub(crate) fn is_publish_request(query: &str) -> bool {
     let n = crate::text::normalize(query);
     let words: Vec<&str> = n.split(' ').collect();
     if n.contains("brouillon") || words.iter().any(|w| *w == "draft" || *w == "drafts") {

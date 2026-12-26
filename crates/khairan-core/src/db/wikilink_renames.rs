@@ -53,13 +53,14 @@ impl Db {
     }
 
     /// The notes renamed at least `settled` ago whose wikilinks wait to be written, by link. A note
-    /// renamed again since waits longer.
+    /// renamed again since waits longer. All of them when `settled` is nothing: the clock of SQLite may be a moment behind the
+    /// one that dated them.
     pub(crate) fn settled_renames(&self, settled: Duration) -> Result<Vec<(i64, Vec<i64>)>> {
         let secs = i64::try_from(settled.as_secs()).unwrap_or(i64::MAX);
         let rows: Vec<(i64, i64)> = self.with(|c| {
             c.prepare_cached(
                 "SELECT link_id, memo_id FROM memo_wikilink_renames WHERE asked=0 GROUP BY link_id, memo_id \
-                 HAVING max(unixepoch(renamed_at)) <= unixepoch('now') - ?1 ORDER BY link_id, memo_id",
+                 HAVING ?1 = 0 OR max(unixepoch(renamed_at)) <= unixepoch('now') - ?1 ORDER BY link_id, memo_id",
             )?
             .query_map([secs], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect()
