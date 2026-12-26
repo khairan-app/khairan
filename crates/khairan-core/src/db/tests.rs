@@ -524,6 +524,23 @@ fn ouverture_fichier_et_permissions() {
     }
 }
 
+/// A phone runs out of room first, and its user can do something about it.
+#[test]
+fn a_full_disk_is_told_from_any_other_failure() {
+    let mut conn = Connection::open_in_memory().unwrap();
+    register_functions(&conn).unwrap();
+    conn.pragma_update(None, "max_page_count", 20).unwrap();
+    let full = anyhow::Error::from(migrations().to_latest(&mut conn).unwrap_err()).context("migration de la base");
+    assert!(no_room(&full), "{full:#}");
+
+    let file = |kind: std::io::ErrorKind| anyhow::Error::from(std::io::Error::from(kind)).context("création des dossiers de données");
+    assert!(no_room(&file(std::io::ErrorKind::StorageFull)));
+    assert!(!no_room(&file(std::io::ErrorKind::PermissionDenied)));
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("khairan.db")).unwrap();
+    assert!(!no_room(&Db::open(&dir.path().join("khairan.db")).unwrap_err()));
+}
+
 /// A database written by a newer version (after a downgrade) is refused with an explicit
 /// message, untouched and without a migration backup.
 #[test]

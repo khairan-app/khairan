@@ -5621,8 +5621,8 @@ export function createMockBackend(): Backend {
     },
   };
 
-  /** Test helper: commands that fail (see `mockApi.fail`). */
-  const failing = new Set<string>();
+  /** Test helper: commands that fail, and what they say (see `mockApi.fail`). */
+  const failing = new Map<string, string>();
   /** Test helper: extra time a command takes to answer (see `mockApi.slow`). */
   const slowed = new Map<string, number>();
   /** Test helper: how many times each command has been invoked (see `mockApi.callCount`). */
@@ -5633,7 +5633,8 @@ export function createMockBackend(): Backend {
     async invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       invoked.set(cmd, (invoked.get(cmd) ?? 0) + 1);
       await sleep(25 + Math.random() * 40 + (slowed.get(cmd) ?? 0));
-      if (failing.has(cmd)) throw `Échec simulé : ${cmd}`;
+      const failure = failing.get(cmd);
+      if (failure !== undefined) throw failure;
       const h = handlers[cmd];
       if (!h) throw `Commande inconnue du faux backend : ${cmd}`;
       const result = await h(args);
@@ -5726,10 +5727,10 @@ export function createMockBackend(): Backend {
       handlers.start_meeting({});
       return true;
     },
-    /** Test helper: makes a command fail (or work again with `false`). */
-    fail(cmd: string, on = true): void {
-      if (on) failing.add(cmd);
-      else failing.delete(cmd);
+    /** Test helper: makes a command fail, with these words if given (or work again with `false`). */
+    fail(cmd: string, how: boolean | string = true): void {
+      if (how === false) failing.delete(cmd);
+      else failing.set(cmd, how === true ? `Échec simulé : ${cmd}` : how);
     },
     /** Test helper: makes a command answer `ms` later (0 to restore). */
     slow(cmd: string, ms: number): void {

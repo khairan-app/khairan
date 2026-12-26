@@ -267,7 +267,7 @@
 <style>
   .frame, .pages, .pane { position: absolute; inset: 0; overflow: hidden; }
   .off { visibility: hidden; }
-  .start { display: grid; align-content: safe center; height: 100%; padding: var(--safe-t) var(--side) var(--safe-b); overflow: hidden auto; text-align: center; }
+  .start { display: grid; grid-template-columns: minmax(0, 1fr); align-content: safe center; height: 100%; padding: var(--safe-t) var(--side) var(--safe-b); overflow: hidden auto; text-align: center; }
   .pg { outline: none; }
   /* A page under another stays until the one above has arrived. */
   .left { visibility: hidden; transition: visibility 0s 360ms; }

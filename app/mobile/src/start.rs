@@ -88,12 +88,13 @@ fn open(app: &AppHandle) -> std::io::Result<()> {
     let app = app.clone();
     std::thread::Builder::new().name("khairan.start".into()).spawn(move || {
         let opened = match catch_unwind(AssertUnwindSafe(|| open_core(&app))) {
-            Ok(opened) => opened.map_err(|e| Failure { why: format!("{e:#}"), for_good: false }),
+            Ok(opened) => opened.map_err(|e| {
+                tracing::error!("startup failed: {e:#}");
+                Failure::of(&e)
+            }),
+            // Already in the log.
             Err(_panic) => Err(Failure { why: INTERRUPTED.into(), for_good: true }),
         };
-        if let Err(e) = &opened {
-            tracing::error!("startup failed: {}", e.why);
-        }
         app.state::<Started>().over(opened);
     })?;
     Ok(())
@@ -107,7 +108,7 @@ async fn start_again(app: AppHandle) -> Result<(), commands::CallError> {
     if started.again()
         && let Err(e) = open(&app)
     {
-        started.over(Err(Failure { why: e.to_string(), for_good: false }));
+        started.over(Err(Failure::of(&e.into())));
     }
     started.core().await?;
     Ok(())

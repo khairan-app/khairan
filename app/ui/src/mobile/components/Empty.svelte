@@ -13,7 +13,7 @@
 </div>
 
 <style>
-  .none { display: grid; justify-items: center; padding: 118px 38px 0; text-align: center; }
+  .none { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; padding: 118px 38px 0; text-align: center; overflow-wrap: anywhere; }
   .tile { display: grid; place-items: center; width: 62px; height: 62px; border-radius: 20px; background: var(--accent-soft); color: var(--accent-text); }
   b { margin-top: 16px; font-size: 1.85rem; line-height: 1.35; font-weight: 600; }
   p { margin: 6px 0 20px; font-size: 1.6rem; line-height: 1.45; color: var(--text-2); }

@@ -50,6 +50,19 @@ it('once Khairan is open, the page starts over: all it had asked for has failed'
   expect(native.loadAgain).toHaveBeenCalledOnce();
 });
 
+it('back on the screen, it tries by itself: room was made, or the phone unlocked', async () => {
+  native.startAgain.mockResolvedValue(undefined);
+  const seen = vi.spyOn(document, 'visibilityState', 'get');
+  seen.mockReturnValue('hidden');
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(native.startAgain).not.toHaveBeenCalled();
+  seen.mockReturnValue('visible');
+  document.dispatchEvent(new Event('visibilitychange'));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(native.loadAgain).toHaveBeenCalledOnce();
+  seen.mockRestore();
+});
+
 it('a log that cannot be given says so', async () => {
   native.shareLog.mockRejectedValue(new Error('le journal est vide'));
   button('Envoyer le journal technique').click();

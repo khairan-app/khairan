@@ -62,6 +62,11 @@ static TABLE: &[(&str, &str)] = &[
     ("chargement des réglages", "loading the settings"),
     ("démarrage interrompu : fermez Khairan, puis rouvrez-le", "start interrupted: close Khairan, then open it again"),
     ("le journal est vide", "the log is empty"),
+    (
+        "il n'y a plus de place dans ce téléphone : libérez-en, puis réessayez",
+        "there is no room left on this phone: free some up, then try again",
+    ),
+    ("vos notes et vos réunions ne s'ouvrent pas ({})", "your notes and meetings do not open ({})"),
     ("lecture de l'état de l'assistant de démarrage", "reading the onboarding state"),
     ("création de l'icône de la barre des menus", "creating the menu bar icon"),
     ("création de l'icône de la zone de notification", "creating the notification area icon"),

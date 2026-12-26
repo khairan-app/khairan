@@ -251,6 +251,16 @@ fn configure(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Whether `e` says that the disk is full.
+pub fn no_room(e: &anyhow::Error) -> bool {
+    use std::io::{Error, ErrorKind};
+    e.chain().any(|cause| {
+        let sqlite = cause.downcast_ref::<rusqlite::Error>().and_then(rusqlite::Error::sqlite_error_code);
+        let file = cause.downcast_ref::<Error>().map(Error::kind);
+        sqlite == Some(rusqlite::ErrorCode::DiskFull) || matches!(file, Some(ErrorKind::StorageFull | ErrorKind::QuotaExceeded))
+    })
+}
+
 /// A database at `path` as the version of the app that knew `version` migrations left it.
 #[cfg(test)]
 pub(crate) fn write_older_database(path: &Path, version: usize) {

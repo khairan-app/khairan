@@ -197,10 +197,11 @@ test('while the core opens, the page says it is loading, then that it prepares t
 });
 
 test('an app that could not open says why, gives its log away, and opens once more when asked', async ({ page }) => {
-  await openPhone(page, { closed: true });
+  await openPhone(page, { closed: `une raison et un mot plus long qu’une ligne : ${'khairan'.repeat(20)}` });
   const start = page.locator('.start');
   await expect(start).toContainText('Khairan n’a pas pu s’ouvrir');
-  await expect(start).toContainText('Échec simulé');
+  await expect(start).toContainText('Une raison et un mot plus long');
+  expect(await start.evaluate((e) => e.scrollWidth - e.clientWidth), 'nothing slides sideways').toBe(0);
   await expect(page.getByRole('navigation')).toHaveCount(0);
   await start.getByRole('button', { name: 'Envoyer le journal technique' }).tap();
   await expect(page.locator('html')).toHaveAttribute('data-log-given');

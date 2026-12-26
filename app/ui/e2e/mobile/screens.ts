@@ -60,7 +60,7 @@ const sound = async (page: Page) => {
 export const SCREENS: Screen[] = [
   { name: 'today', go: async () => {} },
   { name: 'first-day', phone: { empty: true }, go: async () => {} },
-  { name: 'could-not-open', phone: { closed: true }, go: async () => {} },
+  { name: 'could-not-open', phone: { closed: "vos notes et vos réunions ne s'ouvrent pas (Error code 14: unable to open database file)" }, go: async () => {} },
   { name: 'record', go: record },
   { name: 'record-little-space', phone: { plays: { room: '900' } }, go: record },
   { name: 'record-no-space', phone: { plays: { room: '10' } }, go: record },

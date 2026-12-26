@@ -26,7 +26,11 @@
       trying = false;
     }
   }
+  /** Back from the system's settings, where room was made, or on the screen of a phone that was locked. */
+  const back = () => document.visibilityState === 'visible' && void again();
 </script>
+
+<svelte:document onvisibilitychange={back} />
 
 <div class="closed">
   <Empty icon="notes" title={t('Khairan n’a pas pu s’ouvrir')} text={reason.charAt(0).toUpperCase() + reason.slice(1)}>
