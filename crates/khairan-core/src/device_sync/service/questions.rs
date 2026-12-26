@@ -67,7 +67,7 @@ impl Questions {
         self.away.remove(&id);
     }
 
-    fn failures(&self, id: DeviceId) -> usize {
+    pub(super) fn failures(&self, id: DeviceId) -> usize {
         self.away.get(&id).map_or(0, |(failures, _)| *failures)
     }
 
@@ -263,8 +263,7 @@ impl Trip {
     fn question(&self) -> Result<Option<Question>> {
         let (db, id) = (&self.inner.db, self.put.id.as_str());
         let read = db.notes_rev()?;
-        let Some(question) = asked(db, self.inner.lang(), id)? else { return Ok(None) };
-        Ok(db.sync_question_goes(id, self.peer.id, read)?.then_some(question))
+        asked(db, self.inner.lang(), id)?.map_or(Ok(None), |question| leaves(db, question, self.peer.id, read))
     }
 
     /// Keeps what became of the question, as the user reads it.
@@ -295,6 +294,12 @@ fn finish(inner: &Inner, id: &str, status: &str, why: &str) -> Result<()> {
         emit_request(inner, id);
     }
     Ok(())
+}
+
+/// `question`, as it leaves for the computer `to`; the notes were at the revision `read` when it was written. `None`: it may
+/// not, or something it quotes was withdrawn since.
+pub(super) fn leaves(db: &Db, question: Question, to: DeviceId, read: i64) -> Result<Option<Question>> {
+    Ok(db.sync_question_goes(&question.id, to, read)?.then_some(question))
 }
 
 /// The question `id` of this device, in the language `lang`, with what this device has of its meeting. `None`: it is gone, or
@@ -338,11 +343,11 @@ fn place(said: &[Segment], at: &str) -> Option<u32> {
     u32::try_from(whole(last.and_then(|s| s.t1.or(s.t0)).unwrap_or(0.0))).ok()
 }
 
-/// What was asked in the meeting `id` before `r`, and answered, the last one last: without what the answers may quote and
-/// was withdrawn since.
+/// What was asked in the meeting `id` before `r`, and answered, the last one last: without the answers that may quote what was
+/// withdrawn since.
 fn before(db: &Db, id: &str, r: &Request) -> Result<Vec<Before>> {
     let is_before =
         |b: &Request| b.id != r.id && b.created_at <= r.created_at && b.origin != "hotkey" && b.intent == Intent::Search.as_str();
-    let all = db.replayable_requests(id)?.into_iter().filter(|b| b.status == "done" && is_before(b));
+    let all = db.replayable_requests(id)?.into_iter().filter(is_before);
     Ok(all.filter_map(|b| Some(Before { question: b.query, answer: b.answer_md? })).collect())
 }

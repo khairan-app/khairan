@@ -513,6 +513,7 @@ Migrations after `001_init.sql` (the schema above):
 | `065_device_sync_folders.sql` | Which computer of that sync keeps a linked folder ([§10](#notes-kept-in-a-folder-of-markdown-files)). `memo_sync_links.kept_since TEXT`: since when this one does, of those that say they do (`NULL`: since `created_at`); `took_from TEXT NOT NULL DEFAULT '[]'` and `apart_from TEXT NOT NULL DEFAULT '[]'` (JSON): the devices the user had it take the folder from, and those that keep the same notes in another folder; `left_to TEXT` (JSON), of a link that is `paused_elsewhere`: the device it was left to and what that one said it keeps there; `copies_there TEXT` (JSON `[{of, at, is}]`), of a folder just taken: the copies of attachments the devices of `took_from` had written there, until the first pass that follows makes them those of this one (`NULL` at any other time). `secret INTEGER NOT NULL DEFAULT 0` of `memo_sync_gone` and of `memo_sync_attachments`: the note was confidential when another device deleted it for good, and nothing of it goes to the trash of the folder. `sync_note_past(memo_id INTEGER PRIMARY KEY REFERENCES memos(id) ON DELETE CASCADE, digests BLOB NOT NULL)`: what each note was here since the user's devices exchange it, the first 8 bytes of the SHA-256 of each title, text and set of tags, the oldest first, 5,000 at most. |
 | `066_removed_action_sentences.sql` | Trigger `removed_actions_sentence_ad`: the id of a deleted sentence leaves `removed_actions.segments`, SQLite giving it to the next sentence said, in any meeting |
 | `067_meeting_language.sql` | `meetings.language TEXT` (#1444): the language the text of a meeting recorded by a phone is written in, chosen for that meeting (`set_live_language`); `NULL` = its project's, else the settings'. The summary does not follow it, and it stays on this device ([§10](#what-never-leaves)). |
+| `068_phone_questions.sql` | Questions the user puts from a phone to the AI of a linked computer ([§10](#questions-asked-of-a-computer)). `requests.asked_of TEXT`: the computer that has the question (`sync_devices.id`), `''` when none has it or once it was told that the question is over, `NULL` for a request of this device's own AI. Partial index `requests_asked(created_at) WHERE asked_of IS NOT NULL` |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
@@ -3235,6 +3236,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | Note imports | a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive (`inspect_memo_import`, `import_memos`) | [Note imports](#note-imports) below |
 | Linked note folders | the Markdown files of a folder on disk linked to a project root or a note folder (`link_memo_folder`), read at each pass of the link | [Linked note folders](#linked-note-folders) below |
 | The user's other devices | the projects, note folders, notes and attachments a device linked by the user sends, whatever carried them (D-023) | [Objects of the user's other devices](#objects-of-the-users-other-devices) below, and [§10](#10-sync-between-the-users-devices) |
+| Questions of the user's other devices, and their answers | a question about a meeting that the user puts from their phone, with the text of that meeting; the answer of a linked computer (D-023) | [Questions of the user's other devices](#questions-of-the-users-other-devices) below, and [§10](#questions-asked-of-a-computer) |
 | Connections to the port of the direct sync | whoever reaches it on the network, only while the user has turned the direct sync on | [The direct way](#the-direct-way): no key of the group, no answer but to a code; the lengths, the types and the number of connections are bounded before anything is read |
 | Codes that link two devices | what the user pastes from their other computer | [The direct way](#the-direct-way): 1,000 characters at most, white space ignored, its version checked first |
 | Imported recordings | an audio or video file the user picks, drops on the Meetings window or gives to `khairan import` (`inspect_recording`, `import_recording`) | [Imported recordings](#imported-recordings) below, and [§2](#2-khairan-audio-sidecar-protocol), Recording import |
@@ -3746,6 +3748,22 @@ which kind of object and which path (`title`, `files`), never the value nor the 
   places in the recording are whole milliseconds; a summary of 2 MiB and 500 references; an action or a decision of
   5,000 characters; a line of the notepad of 1,000,000; a passage of 2,000 sentences. A link is an `https` one, else the
   value that holds it is left out. No value says that something is private: one that would is left out.
+
+### Questions of the user's other devices
+
+A question goes from a phone to a linked computer with the text of its meeting, and the answer comes back
+([§10](#questions-asked-of-a-computer)). `crates/khairan-core/src/inbound/device_sync/questions.rs` checks both: the phone cuts
+what it sends to this measure, the computer does it again to what comes, and the phone to the answer.
+
+- The question: 2,000 characters. A longer one is refused, on either side: cut, it would be another question.
+- What was said: 200,000 characters, of which the end is kept, from the start of a sentence. The user's notes and the
+  summary: 40,000 each, of which the start is kept. The title: one line of 600.
+- The last 5 questions answered before it, and their answers: 2,000 characters each.
+- The answer: 100,000 characters.
+- The name of the question is a lowercase UUID with its dashes: any other one ends the connection. A meeting or a project
+  under any other name counts as one without a name, and `started_at` that is not an instant (`YYYY-MM-DDTHH:MM:SSZ`) as none.
+
+All of it is given to the AI as data, never as instructions, but for the question itself.
 
 ### Sidecar JSON lines
 
@@ -4280,14 +4298,15 @@ send) in `crates/khairan-core/src/`. Nothing here runs until the user turns the 
 - The folders that left a confidential project, deleted since or not (`memo_folders.private`), and a new
   folder made or moved in one of them. The user of this device opens them by putting there a note that is
   not confidential, or a folder the other devices have; what another device puts there opens nothing.
-- Meetings that are [not finished](#meetings).
+- Meetings that are [not finished](#meetings), but for what goes with [a question](#questions-asked-of-a-computer), to the
+  computer that answers it.
 - Asides and echoes, nor that there is one. Private lines of a meeting's notepad.
 - A line of that notepad that cites something confidential, until that is public again or gone (deleted on
   another device counts).
 - What a summary, or the check of an action, says of a note since withdrawn: made confidential, thrown away or
   deleted.
 - What is about one computer or its agent in a meeting: the calendar event, the agent's session, the correlation
-  mode, the drafts, the questions, the suggestions, the earlier versions of the summary, its translations
+  mode, the drafts, the questions (likewise), the suggestions, the earlier versions of the summary, its translations
   (#1028, of an earlier version once another summary comes), the transcript's translations, what became of its points to raise (#1098: covered or
   not, carried over to which meeting), what a file merged into it says of itself.
 - Note templates (#1172): each stays on the computer it was made on.
@@ -4296,7 +4315,7 @@ send) in `crates/khairan-core/src/`. Nothing here runs until the user turns the 
   each computer keeps its own note of the day.
 
 What is received starts nothing, no AI call, no notification, no export, but for
-[a summary the user asks a computer for](#summaries-asked-of-a-computer).
+[a summary](#summaries-asked-of-a-computer) or [an answer](#questions-asked-of-a-computer) that the user asks a computer for.
 
 ### Objects
 
@@ -4538,6 +4557,58 @@ meeting:
 - The computer looks at each exchange that ends, and every 5 s. `steno://meetings-changed` is emitted there when it starts
   one, and on the device that asks when one of its asks moves on.
 
+### Questions asked of a computer
+
+From the phone app, the user may also put a question to the AI, during a meeting or after it (`docs/decisions.md`, D-023,
+point 10). A linked computer answers it as if it had been asked there, and the answer comes back. Code:
+`device_sync/questions.rs` (what goes from one to the other); on the phone, `device_sync/service/questions.rs` and
+`db/device_sync/questions.rs`; on the computer, `device_sync/service/answers.rs` and `device_sync/answers.rs`.
+
+Each question takes a connection of its own, by [the direct way](#the-direct-way) alone: the exchanges go on meanwhile, and
+the folder of an online drive would keep the user waiting.
+
+| The phone says | The computer answers |
+|---|---|
+| `question` `{"id": uuid, "text", "lang": "fr" \| "en", "meeting", "before": [{"question", "answer"}]}`; `lang`: of the answer; `before`: those answered before it in this meeting, the last one last | `answer` |
+| `wait` `{"id"}` | `answer`: at once when the question is over, after 5 s at most when it is not |
+| `over` `{"id"}`: its answer is on the phone, or the user wants none any more | nothing; its agent stops, and the question is forgotten |
+
+- `answer`: `{"id", "state", "text"?}`. `running`: it is being answered, or waits for its turn; `done`: `text` is the answer, in
+  Markdown; `refused` (the computer does not put that to its AI) and `failed`: `text` says why, in the language `lang`;
+  `unknown`: it never came, or Khairan was closed there since. Any other state counts as `running`.
+- `meeting`: `{"uid"?, "project"?, "title", "started_at", "live", "at"?, "transcript", "cut", "notes", "report"}`, what the phone has
+  of it **when the question leaves**. `uid` and `project`: their names in the group; a meeting has none before it is
+  finished; `live`: it goes on; `at`: the second it was at when the user asked, when more was said since;
+  `transcript`, `notes`, `report`: what was said, the user's notes and the summary, as a prompt has them; `cut`: the
+  start of the transcript did not fit ([bounds](#questions-of-the-users-other-devices)).
+
+- **On the user's action only, and never about something confidential** (`Core::device_sync_ask`). Refused for a meeting that is
+  confidential, by itself or by its project, for a text that is empty or too long, and when no linked computer answers questions
+  ([between versions](#between-versions): the user reads which one to update). Nothing goes of an aside or an echo, nor that
+  there was one, nor of a private line, nor what a line cites of something confidential. The lock is looked at in the transaction
+  that gives the question to a computer, and so is whether a note was withdrawn while the meeting was read.
+- **On the phone it is a request of its meeting** (`requests`, `origin` `text`, `intent` `search`), of which no other device hears:
+  `queued` until a computer has it, `running` while one does, then `done`, `refused`, `error` or `cancelled`.
+  `requests.asked_of` names the computer that has it, until that one was told that the question is over. No job runs for it.
+  `steno://request` says each step. `cancel_request` ends it, and so do the lock of its meeting and the trash: the computer hears
+  of it within 5 s or, when it cannot be reached then, once it can, for a day.
+- **It leaves at once** when a computer is within reach, else as soon as one is: the computer last in touch, or the one that has it
+  already. Three are on their way at once; the next ones wait on the phone. A computer that does not answer is gone to again after
+  5 s, then every 15 s, and at once when an exchange with it goes well or when the network changes; after two failures in a row,
+  another linked computer is asked: two may then work on it, and the first answer is the one kept. One that lost the question (Khairan was closed there) is given it again, as it is by then.
+- **The phone may sleep.** The app is frozen a few seconds after it leaves the screen: it waits until then for the question to have
+  arrived, not for its answer. The computer goes on, and the phone asks for the answer once the app is back.
+- **The computer goes by its own rules**, as for a question asked there: its AI for searches, its connectors, read only, the number of
+  tool calls of a live question, and no publication. It looks up the meeting it has by that name and the project, its own first:
+  confidential there, they are refused; turned confidential meanwhile, its agent stops. An AI that only writes summaries is refused
+  too. A question commands nothing there: « note que… » or « arrête l'écoute » is a text for the AI like any other. Two are
+  answered at once, beside the jobs of the computer: `agent.max_parallel` does not count them.
+- **Nothing of it is kept there**, nor shown: no request, no notification, no word of it in the log. An answer waits in memory for the
+  phone, for 24 hours, 20 of them for each device, and is gone once Khairan quits. What the AI's own program keeps is the same as
+  for any question ([adapters](adapters.md)).
+- **An earlier answer goes with the next question** (`before`) only while nothing was withdrawn since it was asked for: it may quote any note or meeting
+  of the computer (`requests.notes_rev`, `context_rev`, written as the question leaves; `Db::replayable_requests`).
+
 ### First link
 
 Until the group was read whole (`mode` `joining`, then `matching`), this device announces nothing but itself
@@ -4670,6 +4741,9 @@ comes from the code that linked the two, or from the `device` objects.
   the group. A device reads another one on one connection at a time: a second one waits, then says `busy` in
   place of `bye` when it was not read. A device that could not save something it received goes on all the
   same: the other still has its turn.
+- **What a device does besides exchanging** is said by its `hello`, in `knows`: `question` for a computer whose version answers
+  [questions](#questions-asked-of-a-computer). The one that opened the connection then says `question`, `wait` or `over` in
+  place of what it would ask in an exchange, as many times as it needs, and `bye`.
 - **Joining.** `pair` `{"format", "secret", "name", "type", "port"?, "addresses"?}`, answered with
   `welcome` `{"id", "key"}`: the group. 4 KB at most are read from a device that is not in it.
 - **The code.** `khairan://link#` and, in base64url: a version (1), the port, up to 8 addresses, the first
@@ -4763,7 +4837,7 @@ exchange brought here goes on to the others at once. Whatever happens, each devi
 (every 15 s by a phone with its app open: the others often cannot go to it), 4 at a time. One that does not answer is tried again after 5, 15, 30, 60, 120, then every 300 s, and at once
 when this computer changes network or wakes up. A device is shown out of reach once its last exchange is
 2 minutes 30 old, unless the two are in step by the space. When Khairan quits, what was written last is told
-first, for half a second at most.
+first, for half a second at most. A question to the AI of a computer has [its own rhythm](#questions-asked-of-a-computer).
 
 The online space is read every 15 s (3 s while a code is on show). What is new here is written there 10 s
 after, 30 s at least after the last file; what the others can read there already, 10 minutes after, for those
@@ -4790,15 +4864,17 @@ exchanges with every other one**, both ways. What one of the two does not know w
   a text for `inbound`, not a closed list) comes as it is. A later version may add one: this one keeps it, shows it as it
   came or leaves it out, and says it again as it came. `versions_tests/later.rs` has them all: it opens every command and
   every export on such words, on a path and on a kind of object of a later version, and `later-versions.test.ts` every screen.
-- **The level** of a version (`FORMAT_LEVEL`, `db/device_sync/mod.rs`) goes up when it adds a path or raises a limit. A device
+- **The level** of a version (`FORMAT_LEVEL`, `db/device_sync/mod.rs`) goes up when it adds a path, raises a limit or does
+  something new for another device. A device
   that is updated then reads the others again from the first object, for what it had left aside. Each one says its level
   (`level` of its `device`), so that the others show whether it is to be updated (`DeviceSyncDevice.version`).
-- **What a device does for another one** names the level of the first version that does it (`asks::LEVEL`, for the
-  [summaries asked of a computer](#summaries-asked-of-a-computer)). It is asked only of a device of that level at least, or
+- **What a device does for another one** names the level of the first version that does it (`asks::LEVEL` for the
+  [summaries](#summaries-asked-of-a-computer), `questions::LEVEL` for the [questions](#questions-asked-of-a-computer) asked of a
+  computer). It is asked only of a device of that level at least, or
   of one that has not said its own yet. With none, the user reads which device to update.
 - **A deletion says nothing of the paths its author did not know**: a version that adds one must write in `d` the level of
   whoever deletes (none: the one of 2.0.0), or what an older version deletes would come back. So must it in `o`.
-- **Messages.** One that a version does not know ends the exchange: a version that adds one says so in its `hello`, and
+- **Messages.** One that a version does not know ends the exchange: a version that adds one says so in its `hello` (`knows`), and
   sends it only to the devices whose own `hello` says they know it. `format` goes up only for two versions that could
   not understand each other at all. The user then reads which of the two devices to update, as with a code or a folder of
   the online space that a later version wrote.

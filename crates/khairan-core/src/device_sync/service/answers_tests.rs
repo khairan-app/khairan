@@ -18,7 +18,11 @@ use std::thread;
 
 /// A computer whose AI is played by the test, and a phone linked to it.
 pub(super) fn linked() -> (Computer, Computer, FakeAgent) {
-    let (computer, phone) = (Computer::new(), Computer::phone());
+    linked_to(Computer::phone())
+}
+
+pub(super) fn linked_to(phone: Computer) -> (Computer, Computer, FakeAgent) {
+    let computer = Computer::new();
     speaks(&computer, "fr");
     let agent = FakeAgent::install(&computer.core);
     phone.joins(&computer);
@@ -42,7 +46,7 @@ pub(super) fn goes(from: &Computer, to: &Computer) -> Option<Asking> {
     direct::ask(&identity, &peer, &engine, Arc::default()).unwrap()
 }
 
-fn device(c: &Computer) -> DeviceId {
+pub(super) fn device(c: &Computer) -> DeviceId {
     DeviceId::parse(&c.id()).unwrap()
 }
 

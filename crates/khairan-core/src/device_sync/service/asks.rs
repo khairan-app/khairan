@@ -1,5 +1,6 @@
 //! The summary of a meeting asked of a linked computer: it is written there, with the AI of that computer, as if the
-//! user had asked for it there. This is all that starts something with what comes from another device.
+//! user had asked for it there. With the answers to the questions put from a phone (`answers.rs`), this is all that starts
+//! something with what comes from another device.
 
 use super::Service;
 use crate::core::{Core, Inner};

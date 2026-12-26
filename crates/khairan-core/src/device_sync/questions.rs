@@ -1,7 +1,7 @@
 //! A question the user puts to the AI from their phone (D-023, point 10): a linked computer runs it, as if it had been
 //! asked there, and sends the answer back. What goes from one to the other, on a connection of its own ([`direct`]).
 //!
-//! With what is exchanged, this is all that starts something on another device: only the user puts a question.
+//! With the summary of a meeting (`service/asks.rs`), this is all that starts something on another device: only the user asks.
 //!
 //! [`direct`]: super::direct
 
