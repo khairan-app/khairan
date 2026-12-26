@@ -20,14 +20,19 @@ public API, every 6 hours) and offer to install it:
 ## Steps
 
 1. **Version pull request.** On a branch, change the version number everywhere (app, CLI,
-   core, UI, sidecar; the script works on macOS and Linux):
+   core, UI, sidecar, phone and watch apps; the script works on macOS and Linux):
    ```sh
    scripts/bump-version.sh 2.0.0
    git commit -am "Version 2.0.0"
    ```
    The script stops, naming the file, if one of them did not take the new number (edited by
    hand, reformatted), and a core test (`every_copy_of_the_version_agrees`) fails in CI when
-   the copies disagree. Open a pull request; once CI is green, merge it into `main`. Before
+   the copies disagree. The Android and Wear OS apps have no copy: they read `Cargo.toml` and
+   compute Android's version code from it (2.1.3 gives 20100399, the watch adds 1000000000;
+   `app/mobile/gen/android/buildSrc`, `AppVersion.kt`), so a later version always installs over
+   an earlier one. A test build of a version takes `KHAIRAN_TEST_BUILD=0` to `98`: it installs
+   over the release before, and the release over it. This workflow releases none of the phone
+   and watch apps. Open a pull request; once CI is green, merge it into `main`. Before
    tagging, build and try the signed `.dmg` on your Mac ("Testing the .dmg before a release"
    below): a tag cannot be taken back. The 2.0.0 pull request also removes the blocks between
    `<!-- until-2.0.0 … -->` and `<!-- /until-2.0.0 -->` in `README.md`, `README.fr.md`,

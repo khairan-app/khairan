@@ -73,15 +73,22 @@ Run at least the tests for the area you touched before handing back. CI (Ubuntu)
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
 test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
 (mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt, and so
-does the `mobile` project (the phone app's screens, folding phones included). CI builds neither the phone
-apps nor the Wear OS one; on Linux it runs the Kotlin tests that need nothing of Android (`kotlin-tests`), the plugin's others are run
-by hand (`cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest`). A
+does the `mobile` project (the phone app's screens, folding phones included). On Linux it also runs the Kotlin
+tests that need nothing of Android (`kotlin-tests`).
+
+The phone app: a change of what it is compiled from (core, protocol, its audio crates, `app/mobile/`,
+lockfile) is checked to compile for `aarch64-linux-android` and, in the macOS job, `aarch64-apple-ios`.
+A change of the app itself (`app/mobile/`, `khairan-audio-phone`, the UI's dependencies), or a run by
+hand, also builds a debug APK, the Wear OS app and, on macOS, the iPhone app for the simulator (by
+hand: tick `macos`), unsigned and kept five days. CI does not build for a real iPhone, a release, or
+with `demo` or `made-up`, starts none of them, and does not run the plugin's Android tests (by hand:
+`cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest`). A
 Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in
 the `speed` pass of `npm run test:unit`, after the other files and one file at a time
 (`vitest.config.ts`). On macOS, CI runs `swift build` and
 `swift test` for the Swift sidecar, builds the app and runs clippy on the macOS-only code, but
 only when the change touches macOS code (the Swift sidecar, the Tauri app, the core, the
-protocol: see the `changes` job in `.github/workflows/ci.yml`) or when started by hand; it
+protocol, the phone app: see the `changes` job in `.github/workflows/ci.yml`) or when started by hand; it
 never captures real audio. Check that the macOS job ran and passed, and try capture changes on
 a real Mac. A change to the sidecar protocol must land in both sidecars.
 On Windows (same path filter, `windows` output), CI runs `npm run check`, Vitest, the UI build,
@@ -292,6 +299,13 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   entitlements): do not run `tauri ios init` or `tauri android init` over it. Never commit a signing
   team or a path of your machine there. `--features demo` fills an empty app with made-up notes and
   meetings and does not compile outside a debug build.
+- Phone app, version: the Tauri CLI does not read `version.workspace = true`, so `app/mobile/tauri.conf.json`
+  takes it from `app/ui/package.json`; without it, each iPhone build writes 1.0.0 into `Info.plist`.
+  `scripts/bump-version.sh` writes the iPhone's and the Apple Watch's copies; Gradle reads `Cargo.toml`.
+- Phone app, iPhone: the Tauri CLI does not pass `DEVELOPER_DIR` on to `xcodebuild`. To build with another Xcode
+  than the selected one, select it (`xcode-select -s`, as CI does).
+- Phone app, a bare `cargo check --target aarch64-apple-ios` (as CI): set `IPHONEOS_DEPLOYMENT_TARGET`
+  (26.0), or the plugin's Swift is built for iOS 15 and fails; `app/ui/dist-mobile` must exist.
 - Phone app, iPhone: with Xcode 27, a release build needs `rustup component add llvm-tools`; without it
   the link fails on `_init_plugin_phone` (a debug build only warns).
 - Phone app, iPhone: a system sheet (share, PDF) is shown from a window of its own

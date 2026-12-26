@@ -48,6 +48,11 @@ cd audio/KhairanAudio && swift test  # macOS sidecar, macOS only
 
 Run at least the tests for the area you touched. Never disable a test to get green CI.
 
+CI also builds the phone app when you change it: a debug APK, the Wear OS app and an iPhone app
+for the simulator, unsigned, kept five days with the run. A change of what the app is compiled
+from (the core, for instance) is only checked to compile for Android and iPhone. CI never starts
+them: try your change on a simulator or an emulator (the *Commands* of `AGENTS.md`).
+
 In CI, the `maquette` browser tests run in several jobs side by side, apart from the Rust ones.
 Vitest files that time with the clock run after the others, one at a time: time with
 `performance.now()` so that yours is found (`app/ui/vitest.config.ts`).

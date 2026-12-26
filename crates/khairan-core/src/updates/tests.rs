@@ -204,6 +204,59 @@ fn every_copy_of_the_version_agrees() {
     }
 }
 
+/// The values given to `key` in a property list, a XcodeGen file or a `project.pbxproj`, without
+/// their punctuation. A `$(…)` variable is not a copy.
+fn values_of<'a>(file: &'a str, key: &str) -> Vec<&'a str> {
+    let mut lines = file.lines();
+    let mut values = Vec::new();
+    while let Some(line) = lines.next() {
+        let Some((_, after)) = line.split_once(key) else { continue };
+        // A property list puts the value on the next line; `$(KEY)` is a use of it, not a copy.
+        let value = match after.strip_prefix(':').or_else(|| after.strip_prefix(" =")) {
+            Some(value) => value,
+            None if after == "</key>" => lines.next().unwrap_or(""),
+            None => continue,
+        };
+        let value = value.trim().trim_end_matches(';');
+        let value = value.strip_prefix("<string>").and_then(|v| v.strip_suffix("</string>")).unwrap_or(value);
+        let value = value.trim_matches('"');
+        if !value.starts_with("$(") {
+            values.push(value);
+        }
+    }
+    values
+}
+
+#[test]
+fn every_copy_of_the_version_of_the_phone_and_watch_apps_agrees() {
+    // scripts/bump-version.sh rewrites these; the Android and Wear OS apps read Cargo.toml
+    // themselves (app/mobile/gen/android/buildSrc). The App Store wants the app, its extensions
+    // and the watch's app to have the same version.
+    macro_rules! file {
+        ($path:literal) => {
+            ($path, include_str!(concat!("../../../../app/mobile/", $path)))
+        };
+    }
+    // The Tauri CLI writes the iPhone app's Info.plist again at each build, and says 1.0.0 when
+    // the configuration names no version: it does not read `version.workspace = true`.
+    let tauri: serde_json::Value = serde_json::from_str(include_str!("../../../../app/mobile/tauri.conf.json")).unwrap();
+    assert_eq!(tauri["version"], "../ui/package.json", "app/mobile/tauri.conf.json");
+    let ios = ["CFBundleShortVersionString", "CFBundleVersion"];
+    let watch = ["MARKETING_VERSION", "CURRENT_PROJECT_VERSION"];
+    let copies = [
+        (file!("gen/apple/project.yml"), ios, 2),
+        (file!("gen/apple/khairan-mobile_iOS/Info.plist"), ios, 1),
+        (file!("gen/apple/KhairanIsland/Info.plist"), ios, 1),
+        (file!("watch/apple/project.yml"), watch, 1),
+        (file!("watch/apple/KhairanWatch.xcodeproj/project.pbxproj"), watch, 2),
+    ];
+    for ((name, text), keys, times) in copies {
+        for key in keys {
+            assert_eq!(values_of(text, key), vec![CURRENT; times], "app/mobile/{name}, {key}: scripts/bump-version.sh");
+        }
+    }
+}
+
 #[test]
 fn install_script_checks_the_glibc_the_package_depends_on() {
     // install.sh refuses, before downloading, a system older than the package's libc6
