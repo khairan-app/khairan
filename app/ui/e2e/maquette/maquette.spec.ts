@@ -897,7 +897,7 @@ test.describe('réglages', () => {
     await expect(card.getByText(/Les recherches consomment le plus/)).toBeVisible();
 
     const pickAgent = async (row: ReturnType<Page['getByRole']>, name: string) => {
-      await row.getByRole('button', { name: /^Agent : / }).click();
+      await row.getByRole('button', { name: /^Agent\s: / }).click();
       await page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name, exact: true }).click();
       await expect(row.getByRole('button', { name: `Agent : ${name}` })).toBeVisible();
     };
@@ -1011,7 +1011,7 @@ test.describe('réglages', () => {
     await open(page, '/settings?section=agent');
     const card = page.getByRole('group', { name: 'Modèles et réflexion' });
     const pickAgent = async (row: ReturnType<Page['getByRole']>, name: string) => {
-      await row.getByRole('button', { name: /^Agent : / }).click();
+      await row.getByRole('button', { name: /^Agent\s: / }).click();
       await page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name, exact: true }).click();
       await expect(row.getByRole('button', { name: `Agent : ${name}` })).toBeVisible();
     };
@@ -1041,7 +1041,7 @@ test.describe('réglages', () => {
     await expect(search.getByLabel('Réflexion')).toHaveValue('high');
 
     // Agent sans niveaux de réflexion : contrôle désactivé ; agent non installé sélectionnable mais marqué.
-    await search.getByRole('button', { name: /^Agent : / }).click();
+    await search.getByRole('button', { name: /^Agent\s: / }).click();
     await expect(page.getByRole('option', { name: /Gemini CLI/ })).toContainText('non installé');
     await page.getByRole('option', { name: /Gemini CLI/ }).click();
     await sendTo(page, 'Gemini CLI');
@@ -1203,7 +1203,7 @@ test('assistant de premier lancement', async ({ page }) => {
   await expect(page.locator('[data-write-warning]')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Choisir les modèles plus tard dans Réglages' })).toBeVisible();
   await page.getByRole('button', { name: 'Tester l’agent' }).click();
-  await expect(page.getByText(/a répondu « OK »/)).toBeVisible();
+  await expect(page.getByText(/a répondu «\sOK\s»/)).toBeVisible();
   await page.getByRole('button', { name: 'Suivant' }).click();
   await expect(page.getByRole('heading', { name: 'Mot d’appel' })).toBeVisible();
   await expect(page.getByText(/arrête l’écoute/)).toBeVisible();
@@ -2140,7 +2140,7 @@ test.describe('IA locale (comptes rendus seulement)', () => {
     await page.locator('label[data-agent="local"]').click();
     await expect(page.locator('[data-local-only]')).toBeVisible();
     const search = page.getByRole('group', { name: 'Recherches et vérification du code' });
-    await search.getByRole('button', { name: /^Agent : / }).click();
+    await search.getByRole('button', { name: /^Agent\s: / }).click();
     await expect(page.getByRole('listbox', { name: 'Agent' }).getByRole('option', { name: 'IA locale (comptes rendus)', exact: true })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-save-status]')).toHaveText('Enregistré');
@@ -2239,7 +2239,7 @@ test.describe('quota de l’agent épuisé', () => {
     const id = decodeURIComponent(new URL(page.url()).hash.split('/meetings/')[1].split('?')[0]);
     await page.evaluate((id) => (window as unknown as Mock).__stenoMock.quota(id, 30), id);
     await expect(page.getByRole('heading', { name: 'Compte rendu en attente de quota', exact: true })).toBeVisible();
-    await expect(main(page).getByText(/Quota de Claude Code épuisé : nouvel essai automatique (à|le) /)).toBeVisible();
+    await expect(main(page).getByText(/Quota de Claude Code épuisé\s: nouvel essai automatique (à|le) /)).toBeVisible();
     await expect(page.getByRole('button', { name: 'Rédiger maintenant' })).toHaveCount(0);
     await page.getByRole('button', { name: 'Réessayer maintenant' }).click();
     await expect(page.locator('article.report')).toBeVisible({ timeout: 8000 });
@@ -2251,7 +2251,7 @@ test.describe('quota de l’agent épuisé', () => {
     await expect(detail.getByRole('region', { name: 'En bref' })).toContainText('APP-1251 bloqué');
     await page.evaluate(() => (window as unknown as Mock).__stenoMock.quota('daily-cygne', 90, 'Codex'));
     const waiting = detail.getByRole('status').filter({ hasText: 'Quota de Codex épuisé' });
-    await expect(waiting).toContainText(/Nouvelle version en attente\. Quota de Codex épuisé : nouvel essai automatique (à|le) /);
+    await expect(waiting).toContainText(/Nouvelle version en attente\. Quota de Codex épuisé\s: nouvel essai automatique (à|le) /);
     await expect(detail.getByRole('region', { name: 'En bref' })).toContainText('APP-1251 bloqué');
     await waiting.getByRole('button', { name: 'Réessayer maintenant' }).click();
     await expect(waiting).toHaveCount(0);

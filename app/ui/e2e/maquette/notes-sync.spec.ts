@@ -95,7 +95,7 @@ test('a link paused after many files disappeared offers to resume or to trash th
   await mock(page).setMemoSync(1, { state: 'paused_deletions', pending_deletions: 24 });
   const cygne = tree.getByRole('treeitem', { name: /^CYGNE/ });
   await expect(cygne.locator('[data-sync-badge="warn"]')).toBeVisible();
-  await expect(cygne).toHaveAccessibleName(/En pause : 24 fichiers ont disparu/);
+  await expect(cygne).toHaveAccessibleName(/En pause\s: 24 fichiers ont disparu/);
 
   // The list of « CYGNE » says it, with both choices.
   await cygne.click();
@@ -122,7 +122,7 @@ test('a folder that another computer keeps says which one, and can be kept here 
   const { tree, list } = await openNotes(page);
   await mock(page).setMemoSync(1, { state: 'paused_elsewhere', kept_by: 'Ordinateur du bureau' });
   const cygne = tree.getByRole('treeitem', { name: /^CYGNE/ });
-  await expect(cygne).toHaveAccessibleName(/Tenu à jour par « Ordinateur du bureau » : \/home\/demo\/Coffre/);
+  await expect(cygne).toHaveAccessibleName(/Tenu à jour par «\sOrdinateur du bureau\s»\s: \/home\/demo\/Coffre/);
   await expect(cygne.locator('[data-sync-badge="ok"]')).toBeVisible();
   // Nothing is wrong: the list of notes says nothing of it.
   await cygne.click();
@@ -158,7 +158,7 @@ test('a folder that no computer keeps any more waits for the user, one of a grou
 
   // Until its devices are in step: nothing to do, and the reason in Settings.
   await mock(page).setMemoSync(1, { waiting: true });
-  await expect(cygne).toHaveAccessibleName(/En attente : vos appareils se synchronisent pour la première fois\./);
+  await expect(cygne).toHaveAccessibleName(/En attente\s: vos appareils se synchronisent pour la première fois\./);
   await expect(list.locator('[data-memo-sync-banner]')).toHaveCount(0);
   await page.goto('/#/settings?section=notes-sync');
   const card = page.getByRole('region', { name: 'CYGNE' });

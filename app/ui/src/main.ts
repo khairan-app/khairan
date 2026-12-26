@@ -5,11 +5,14 @@ import { applyRememberedTheme } from './lib/themes';
 import './app.css';
 import App from './App.svelte';
 import { fakeBackend, isTauri } from './lib/api';
+import { showFrench } from './lib/i18n.svelte';
+import { unbreakable } from './lib/unbreakable';
 
 // Très tôt : `native-vibrancy` (Tauri sur macOS) rend la fenêtre transparente avant le premier rendu.
 applyPlatformClasses();
 // The macOS main window's page zoom, followed from the start like Tauri's zoom keys (`pageZoom.ts`).
 if (mirrorsZoom(nativeVibrancy, currentWindowLabel())) trackPageZoom();
+showFrench(unbreakable);
 // The colour theme last saved on this computer, before the settings arrive (`setPrefs`).
 applyRememberedTheme();
 

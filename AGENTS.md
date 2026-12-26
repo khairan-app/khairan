@@ -247,6 +247,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   match the button just clicked and pass before the screen changes. Use `{ exact: true }`, or a
   role locator for what the action should produce (its `name` is a substring match too unless
   `exact: true`).
+- The French interface has spaces a line never breaks at, before « : ; ! ? % », inside « guillemets » and before a unit (`unbreakable.ts`).
+  Playwright reads them as plain ones in a string (`getByText('Fait : …')`), but neither in a regular expression nor in
+  `toHaveAttribute`: write `\s` there (`/^Fait\s: /`). An expectation that something is absent would otherwise pass for nothing.
 - The fake backend's meetings have fixed hours (one held today at 9:30, one planned today at 16:30):
   what comes first, or counts as past, depends on the time of day. A browser test that relies on it
   installs a clock (`page.clock.install`, as `today.spec.ts` does), or CI fails at some hours only.

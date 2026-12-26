@@ -29,7 +29,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
 
   await live.getByRole('button', { name: 'Démarrer l’écoute' }).click();
   await expect(live.getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
-  await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toHaveAccessibleDescription(/Pour arrêter : bouton, ⌃⌥S, ou dites « Khairan, arrête l’écoute »/);
+  await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toHaveAccessibleDescription(/Pour arrêter\s: bouton, ⌃⌥S, ou dites «\sKhairan, arrête l’écoute\s»/);
 
   // La transcription défile.
   const tx = live.getByRole('region', { name: 'Transcription en direct' });
@@ -118,7 +118,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   await expect(checks).toHaveCount(2, { timeout: 60_000 });
   const looksDone = checks.filter({ hasText: 'Semble faite' });
   await expect(looksDone).toContainText('src/export.rs:12');
-  await expect(pd.getByLabel(/^Fait : .*APP-1234/)).not.toBeChecked();
+  await expect(pd.getByLabel(/^Fait\s: .*APP-1234/)).not.toBeChecked();
   await looksDone.getByRole('button', { name: /Écarter la vérification/ }).click();
   await expect(checks).toHaveCount(1);
   await expect(checks).toContainText('Rien trouvé');
@@ -150,7 +150,7 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
   expect(download.suggestedFilename()).toMatch(/daily-cygne\.md$/);
   const md = fs.readFileSync((await download.path())!, 'utf8');
   expect(md).toContain('verrou de créneau');
-  await expect(page.getByText(/Enregistré : .*daily-cygne\.md/)).toBeVisible();
+  await expect(page.getByText(/Enregistré\s: .*daily-cygne\.md/)).toBeVisible();
   // The same summary as a Word file: a zip, written by the core.
   await detail.getByRole('button', { name: 'Exporter' }).click();
   const [word] = await Promise.all([page.waitForEvent('download'), detail.getByRole('menuitem', { name: /Enregistrer en Word/ }).click()]);
@@ -173,19 +173,19 @@ test('réunion complète : écoute manuelle, demandes, compte rendu, corrélatio
 
   // Décisions & actions : cocher une action.
   await nav(page).getByRole('link', { name: 'Décisions & actions', exact: true }).click();
-  const box = page.getByLabel(/^Fait : .*APP-1234/);
+  const box = page.getByLabel(/^Fait\s: .*APP-1234/);
   await expect(box).not.toBeChecked();
   await box.check();
   await expect(box).toBeChecked();
   await page.getByLabel('Statut').selectOption('done');
-  await expect(page.getByLabel(/^Fait : .*APP-1234/)).toBeChecked();
+  await expect(page.getByLabel(/^Fait\s: .*APP-1234/)).toBeChecked();
   await page.getByRole('tab', { name: 'Décisions' }).click();
   await expect(page.getByText(/verrou de créneau/).first()).toBeVisible();
 
   // L'état persiste côté serveur (rechargement complet).
   await page.reload();
   await page.getByLabel('Statut').selectOption('done');
-  await expect(page.getByLabel(/^Fait : .*APP-1234/)).toBeChecked();
+  await expect(page.getByLabel(/^Fait\s: .*APP-1234/)).toBeChecked();
 });
 
 test('réglages : apps de visio enregistrées par le cœur', async ({ page }) => {

@@ -50,9 +50,9 @@ test('a refused value keeps « Avancé » open and its field in sight', async ({
 test('a warning about old wake word variants opens « Avancé »', async ({ page }) => {
   await open(page, 'voice');
   await page.locator('#wake').fill('Ada');
-  await expect(content(page).getByText(/Ces variantes de « Khairan » déclenchent toujours/)).toBeVisible();
+  await expect(content(page).getByText(/Ces variantes de «\sKhairan\s» déclenchent toujours/)).toBeVisible();
   await summary(page).click();
-  await expect(content(page).getByText(/Ces variantes de « Khairan » déclenchent toujours/)).toBeVisible();
+  await expect(content(page).getByText(/Ces variantes de «\sKhairan\s» déclenchent toujours/)).toBeVisible();
 });
 
 test('search: found by another word, chosen with Enter, marked and focused', async ({ page }) => {
