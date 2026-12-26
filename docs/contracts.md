@@ -410,6 +410,9 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   gets those three columns rewritten from its titles and bodies at the next start, once, in short
   transactions as above, one body at a time; nothing else is rewritten. Until then, `khairan mcp` (read-only)
   reads the first lines from the bodies, as before the summaries were filled.
+- `runtime` key `memo_files_labelled` (`1`): search reads the files each note cites by their labels (`memo_bodies.search_body`,
+  2.0.0). 1.2.1 kept their address, `steno:file/12`: a search for « 12 » found the note, and showed it. A database without this key
+  gets that text written again at the next start for the notes that cite something, once, in short transactions as above.
 - `runtime` key `old_app_dismissed` (`1`): « Ne plus demander » on the offer to move Sténo 1.x's
   app to the Trash (`dismiss_old_app`): `old_app_status` answers `null` from then on.
 - `runtime` key `device_sync` (JSON): what is turned on of the sync between the user's devices, on this
@@ -3885,7 +3888,9 @@ and `crates/khairan-core/src/memo_files.rs`:
   an `.exe`). Anything else is refused.
 - **`steno:file/<id>` in a note body**: read by the scanner of [Note references](#note-references)
   (same grammar for the label, code skipped, a link inside a label wins), with a positive decimal
-  id. It is not a reference kind: `file` is not among the kinds above, `resolve_links`,
+  id. Search reads its label, never the address, as for the references above; so it does with what
+  is still on another device (`steno:file/~<uid>`, [§10](#10-sync-between-the-users-devices)).
+  It is not a reference kind: `file` is not among the kinds above, `resolve_links`,
   `find_link_targets` and `memo_links` never see it, and the interface's `parseAddress` refuses it.
   Ids are global, so every reader resolves a file reference with its own note only: the export
   (`export_memo`, `save_memo_archive`) and `khairan mcp`'s `get_note` show a file of the note (by its

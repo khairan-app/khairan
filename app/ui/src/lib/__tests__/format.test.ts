@@ -298,6 +298,19 @@ describe('cleanSnippet', () => {
     expect(cleanSnippet('...verrou de créneau, export «Brindille». ## Décisions - garder le **verrou** `SlotLock`...', 'brindille'))
       .toBe('…verrou de créneau, export «Brindille». Décisions · garder le verrou SlotLock…');
   });
+  it('shows what a line cites by its label, the address cut or not', () => {
+    expect(cleanSnippet('Voir [Budget](steno:note/3) avant jeudi', 'voir')).toBe('Voir Budget avant jeudi');
+    expect(cleanSnippet('…à relire : [Daily CYGNE](steno:meeting/2026-03-12-1000…', 'relire')).toBe('…à relire : Daily CYGNE…');
+    expect(cleanSnippet('Voir [Budget](steno…', 'voir')).toBe('Voir Budget…');
+    expect(cleanSnippet('Voir [le site](https://exemple.fr/a) (page 3)', 'voir')).toBe('Voir [le site](https://exemple.fr/a) (page 3)');
+  });
+  it('leaves out the boxes of a to-do list', () => {
+    expect(cleanSnippet('Relire le devis - [ ] Appeler Inès - [x] Payer la salle', 'relire')).toBe('Relire le devis · Appeler Inès · Payer la salle');
+    expect(cleanSnippet('- [ ] Relire le devis', 'devis')).toBe('Relire le devis');
+    // An extract starts at a word, and the mark of a ticked box is one.
+    expect(cleanSnippet('…x] Appeler Inès', 'inès')).toBe('…Appeler Inès');
+    expect(cleanSnippet('la case [x] du tableau - [y]', 'case')).toBe('la case [x] du tableau · [y]');
+  });
   it('garde les tirets des noms composés', () => {
     expect(cleanSnippet('- erreurs ms-booking - hier', 'x')).toBe('erreurs ms-booking · hier');
   });

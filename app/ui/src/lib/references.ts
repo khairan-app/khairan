@@ -931,15 +931,30 @@ export function scanExternalLinks(text: string): ExternalLink[] {
   return out;
 }
 
-/** The text with every reference replaced by its unescaped label (what search reads). */
+/**
+ * The text with every reference replaced by its unescaped label (what search reads): to a file too, and to what is not here
+ * yet. The links first: an image that is one is read in its label.
+ */
 export function referenceText(markdown: string): string {
+  const text = asLabels(markdown, scanReferences(markdown));
+  const files: ParsedMatch<unknown>[] = [];
+  walkNonCodeLines(text, (line, start) => {
+    new Line<unknown>(line, start, (url) => parseFileAddress(url) ?? parseNamed(url)).scan(0, line.length, true, (r) => {
+      files.push(r);
+      return true;
+    });
+  });
+  return asLabels(text, files);
+}
+
+function asLabels(text: string, references: { from: number; to: number; label: string }[]): string {
   let out = '';
   let last = 0;
-  for (const r of scanReferences(markdown)) {
-    out += markdown.slice(last, r.from) + r.label;
+  for (const r of references) {
+    out += text.slice(last, r.from) + r.label;
     last = r.to;
   }
-  return out + markdown.slice(last);
+  return out + text.slice(last);
 }
 
 /** Where a chip leads in the app; `null` for a target that is gone. */

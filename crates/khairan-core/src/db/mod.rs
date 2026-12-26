@@ -325,6 +325,7 @@ impl Db {
         db.reindex_memos_once().context("indexation des références des notes")?;
         db.index_wikilinks_once().context("indexation des liens [[…]] des notes")?;
         db.index_embeds_once().context("indexation des images des notes")?;
+        db.label_files_once().context("indexation des fichiers des notes")?;
         let copies = crate::paths::backups_dir();
         if !device.keeps_copies()
             && let Err(e) = std::fs::remove_dir_all(&copies)

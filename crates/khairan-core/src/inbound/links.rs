@@ -1032,9 +1032,19 @@ fn rewrite<T>(body: &str, refs: Vec<Reference<T>>, mut f: impl FnMut(&Reference<
     out
 }
 
-/// The body with every reference replaced by its unescaped label, for search.
+/// The body with every reference replaced by its unescaped label, for search: to a file too ([`file_references`]), and to what
+/// is still on another device ([`Address::Named`]). An address is no word of a note, which would be found by the number of its
+/// images.
 pub(crate) fn search_text(body: &str) -> String {
-    rewrite_references(body, |r| r.label.clone())
+    // Most bodies cite nothing: no scan for them.
+    if !body.contains("](steno:") {
+        return body.to_string();
+    }
+    // The links first: an image that is one is read in its label.
+    let text = rewrite_references(body, |r| r.label.clone());
+    let here_or_awaited: fn(&str) -> Option<()> = |dest| parse_file_address(dest).map(|_| ()).or_else(|| parse_named(dest).map(|_| ()));
+    let files = scan_body(&text, here_or_awaited);
+    rewrite(&text, files, |r| r.label.clone())
 }
 
 #[cfg(test)]

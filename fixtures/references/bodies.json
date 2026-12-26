@@ -324,5 +324,32 @@
     "body": "* * *\n  ```\n[a](steno:note/1)",
     "refs": [],
     "search_text": "* * *\n  ```\n[a](steno:note/1)"
+  },
+  {
+    "body": "Le plan : ![Croquis 1](steno:file/12), [devis.pdf](steno:file/13).",
+    "refs": [],
+    "search_text": "Le plan : Croquis 1, devis.pdf."
+  },
+  {
+    "body": "![Croquis](steno:file/~0191e0a0-5b1c-7c3e-9a55-0c7d1f0b6a11) de [la visite](steno:note/~0191e0a0-5b1c-7c3e-9a55-0c7d1f0b6a12)",
+    "refs": [],
+    "search_text": "Croquis de la visite"
+  },
+  {
+    "body": "[![Croquis](steno:file/12)](steno:note/3)",
+    "refs": [
+      {
+        "label": "![Croquis](steno:file/12)",
+        "kind": "note",
+        "target": "3",
+        "embed": false
+      }
+    ],
+    "search_text": "Croquis"
+  },
+  {
+    "body": "`![a](steno:file/12)` ![b](steno:file/0) ![c](steno:file/~12)",
+    "refs": [],
+    "search_text": "`![a](steno:file/12)` ![b](steno:file/0) ![c](steno:file/~12)"
   }
 ]
