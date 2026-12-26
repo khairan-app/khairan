@@ -144,6 +144,9 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
         known.state.keep_back(kind, |s| counters.is_untold(s));
     }
     let read = now.reading();
+    if let Some(told) = &now.told {
+        known.state.forget_unheard(&read, told);
+    }
     let took_back = known.state.says_too_much(kind, &read);
     let left = known.state.follow(kind, &read);
     if took_back || left {
