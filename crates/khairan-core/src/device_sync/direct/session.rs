@@ -1,8 +1,10 @@
-//! One exchange on an open connection: each of the two devices reads the other in its turn.
+//! One conversation on an open connection: an exchange, where each of the two devices reads the other in its turn, or
+//! questions, that a phone puts to a computer.
 
-use super::DirectError;
 use super::frame::{self, Frame, MAX_FRAME, Message, Refused};
+use super::{DirectError, Peers};
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Progress, Remote, Source, pull};
+use crate::device_sync::questions::{Answers, KNOWN};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Object, Page, Place, Want};
@@ -60,6 +62,15 @@ pub(super) fn no_answer(question: &str, said: &Frame) -> Error {
     anyhow!("réponse inattendue à `{question}` : `{said:?}`")
 }
 
+/// What another device opened a connection for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Talk {
+    /// The two have read each other.
+    Exchange,
+    /// It put questions to this one.
+    Questions,
+}
+
 /// Two devices of the group on one connection, seen from one of them.
 pub(super) struct Session<'a, L> {
     pub link: &'a mut L,
@@ -79,16 +90,31 @@ impl<L: Read + Write> Session<'_, L> {
         self.end(done)
     }
 
-    /// The whole exchange, on a connection the other device opened: its hello said its `format`, and how
-    /// far it `read` this one.
-    pub(super) fn run_server(&mut self, format: u32, read: Option<&Place>) -> Result<()> {
-        let done = self.answer_then_read(format, read);
-        self.end(done)
+    /// The whole conversation, on a connection the other device opened: its hello said its `format`, and how
+    /// far it `read` this one. What it says next tells what it came for.
+    pub(super) fn run_server(&mut self, format: u32, read: Option<&Place>, peers: &dyn Peers) -> Result<Talk> {
+        let answers = peers.answers();
+        let done = match (self.greeted(format, read, answers.is_some()), answers) {
+            (Ok(Frame::Message(first @ (Message::Question(_) | Message::Wait { .. } | Message::Over { .. }))), Some(answers)) => {
+                // A phone cuts it as soon as its user leaves the app: what is asked goes on, and it comes back for the answer.
+                if let Err(e) = self.answer_questions(first, answers) {
+                    tracing::debug!("device sync: the questions of {} did not go to their end: {e:#}", self.peer);
+                }
+                return Ok(Talk::Questions);
+            }
+            (Ok(first), _) => {
+                peers.visited(self.peer);
+                self.answer_then_read(first)
+            }
+            (Err(e), _) => Err(e),
+        };
+        self.end(done).map(|()| Talk::Exchange)
     }
 
-    /// Both readings, the one of this device first. How that one went is inside, as from [`Session::read`].
-    fn read_then_answer(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<Result<()>> {
-        self.hello()?;
+    /// Says hello to the other device, on a connection this one opened, and hears it. What it knows besides what every
+    /// version does.
+    pub(super) fn greet(&mut self) -> Result<Vec<String>> {
+        self.hello(Vec::new())?;
         let said = frame::read(self.link, MAX_FRAME)?;
         if let Some(Frame::Message(Message::Refused(Refused::Removed { last }))) = &said
             && (last.k, &last.u) == (Kind::Device, &self.me.to_string())
@@ -96,24 +122,36 @@ impl<L: Read + Write> Session<'_, L> {
             // Kept unless this device was linked again since, which the other has not heard of yet.
             self.engine.apply(std::slice::from_ref(last))?;
         }
-        let (format, read) = match heard(said)? {
-            Frame::Message(Message::Hello { format, read }) => (format, read),
+        let (format, read, knows) = match heard(said)? {
+            Frame::Message(Message::Hello { format, read, knows }) => (format, read, knows),
             other => return Err(no_answer("hello", &other)),
         };
         check_format(self.link, format)?;
         self.engine.met(self.peer, read.as_ref())?;
+        Ok(knows)
+    }
+
+    /// Answers the hello of the other device, and hears what it says first.
+    fn greeted(&mut self, format: u32, read: Option<&Place>, answers: bool) -> Result<Frame> {
+        check_format(self.link, format)?;
+        self.engine.met(self.peer, read)?;
+        self.hello(if answers { vec![KNOWN.into()] } else { Vec::new() })?;
+        receive(self.link)
+    }
+
+    /// Both readings, the one of this device first. How that one went is inside, as from [`Session::read`].
+    fn read_then_answer(&mut self, progress: &mut dyn FnMut(Progress)) -> Result<Result<()>> {
+        self.greet()?;
         let reading = self.read(progress)?;
         frame::send(self.link, &Message::Turn)?;
-        self.answer_until(|m| matches!(m, Message::Bye))?;
+        let first = receive(self.link)?;
+        self.answer_until(first, |m| matches!(m, Message::Bye))?;
         Ok(reading)
     }
 
-    /// Both readings, the one of the other device first.
-    fn answer_then_read(&mut self, format: u32, read: Option<&Place>) -> Result<Result<()>> {
-        check_format(self.link, format)?;
-        self.engine.met(self.peer, read)?;
-        self.hello()?;
-        self.answer_until(|m| matches!(m, Message::Turn))?;
+    /// Both readings, the one of the other device first: it said `first`.
+    fn answer_then_read(&mut self, first: Frame) -> Result<Result<()>> {
+        self.answer_until(first, |m| matches!(m, Message::Turn))?;
         let reading = self.read(&mut |_| {})?;
         // What it has was not read: it is to come again.
         let busy = reading.as_ref().is_err_and(|e| DirectError::find(e) == Some(DirectError::Busy));
@@ -121,9 +159,9 @@ impl<L: Read + Write> Session<'_, L> {
         Ok(reading)
     }
 
-    fn hello(&mut self) -> Result<()> {
+    fn hello(&mut self, knows: Vec<String>) -> Result<()> {
         let read = self.engine.read_so_far(Source::Direct(self.peer))?;
-        frame::send(self.link, &Message::Hello { format: FORMAT, read })
+        frame::send(self.link, &Message::Hello { format: FORMAT, read, knows })
     }
 
     /// Tells the other device when this one gives up: it would take it for a network that fails.
@@ -147,10 +185,32 @@ impl<L: Read + Write> Session<'_, L> {
         if other.lost { reading.map(Ok) } else { Ok(reading) }
     }
 
-    /// Answers the other device until it says `last`.
-    fn answer_until(&mut self, last: fn(&Message) -> bool) -> Result<()> {
+    /// Answers the questions of the other device, the `first` one said already, until it leaves.
+    fn answer_questions(&mut self, first: Message, answers: &dyn Answers) -> Result<()> {
+        let mut said = Frame::Message(first);
         loop {
-            match receive(self.link)? {
+            let answer = match said {
+                Frame::Message(Message::Question(question)) => Some(answers.asked(self.peer, *question)),
+                Frame::Message(Message::Wait { id }) => Some(answers.wait(self.peer, &id)),
+                Frame::Message(Message::Over { id }) => {
+                    answers.over(self.peer, &id);
+                    None
+                }
+                Frame::Message(Message::Bye) => return Ok(()),
+                other => bail!("message inattendu : `{other:?}`"),
+            };
+            if let Some(answer) = answer {
+                frame::send(self.link, &Message::Answer(answer))?;
+            }
+            said = receive(self.link)?;
+        }
+    }
+
+    /// Answers the other device, that said `first`, until it says `last`.
+    fn answer_until(&mut self, first: Frame, last: fn(&Message) -> bool) -> Result<()> {
+        let mut said = first;
+        loop {
+            match said {
                 Frame::Message(Message::Changes { since }) => {
                     let page = pack_page(self.engine, self.peer, since.as_ref(), MAX_FRAME)?;
                     frame::send_packed(self.link, &page)?;
@@ -174,6 +234,7 @@ impl<L: Read + Write> Session<'_, L> {
                 Frame::Message(said) if last(&said) => return Ok(()),
                 other => bail!("message inattendu : `{other:?}`"),
             }
+            said = receive(self.link)?;
         }
     }
 }
@@ -280,7 +341,7 @@ impl Drop for Reading {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{LONG, sockets};
+    use super::super::tests::{LONG, Nobody, sockets};
     use super::*;
     use crate::device_sync::memory::Memory;
     use crate::device_sync::state::Kind;
@@ -300,13 +361,17 @@ mod tests {
         let (mut near, mut far) = sockets();
         std::thread::scope(|s| {
             let second = s.spawn(move || {
-                let Frame::Message(Message::Hello { format, read }) = receive(&mut far)? else { panic!("no hello") };
-                Session { patience, ..session(&mut far, b, a) }.run_server(format, read.as_ref())
+                let Frame::Message(Message::Hello { format, read, .. }) = receive(&mut far)? else { panic!("no hello") };
+                Session { patience, ..session(&mut far, b, a) }.run_server(format, read.as_ref(), &Nobody).map(drop)
             });
             let first = Session { patience, ..session(&mut near, a, b) }.run_client(&mut |_| {});
             drop(near);
             (first, second.join().unwrap())
         })
+    }
+
+    fn hello(format: u32) -> Message {
+        Message::Hello { format, read: None, knows: vec![] }
     }
 
     /// Whoever reads.
@@ -392,11 +457,11 @@ mod tests {
             let done = std::thread::scope(|s| {
                 let here = s.spawn(|| {
                     let mut here = session(&mut near, &a, &b);
-                    if opened_here { here.run_client(&mut |_| {}) } else { here.run_server(FORMAT, None) }
+                    if opened_here { here.run_client(&mut |_| {}) } else { here.run_server(FORMAT, None, &Nobody).map(drop) }
                 });
                 assert!(matches!(receive(&mut far), Ok(Frame::Message(Message::Hello { .. }))));
                 if opened_here {
-                    frame::send(&mut far, &Message::Hello { format: FORMAT, read: None }).unwrap();
+                    frame::send(&mut far, &hello(FORMAT)).unwrap();
                     assert!(matches!(answer_damaged(&mut far, &b), Message::Turn));
                 }
                 session(&mut far, &b, &a).read(&mut |_| {}).unwrap().unwrap();
@@ -457,13 +522,14 @@ mod tests {
         for (theirs, newer) in [(FORMAT + 1, true), (FORMAT - 1, false)] {
             // Said by the one that opened the connection, then by the other.
             let (mut near, mut far) = sockets();
-            assert_eq!(version(session(&mut far, &b, &a).run_server(theirs, None).unwrap_err()), Some(DirectError::Version { newer }));
+            let refused = session(&mut far, &b, &a).run_server(theirs, None, &Nobody).unwrap_err();
+            assert_eq!(version(refused), Some(DirectError::Version { newer }));
             drop(far);
             // This one is told the format of the other: its own.
             assert_eq!(version(receive(&mut near).unwrap_err()), Some(DirectError::Version { newer: false }));
 
             let (mut near, mut far) = sockets();
-            frame::send(&mut far, &Message::Hello { format: theirs, read: None }).unwrap();
+            frame::send(&mut far, &hello(theirs)).unwrap();
             assert_eq!(version(session(&mut near, &a, &b).run_client(&mut |_| {}).unwrap_err()), Some(DirectError::Version { newer }));
         }
         let refused = |format| DirectError::from(Refused::Format { format });
@@ -477,14 +543,16 @@ mod tests {
         for (said, why) in [
             (Message::Bye, "message inattendu : `bye`"),
             (Message::NoFile, "message inattendu : `no_file`"),
-            (Message::Hello { format: FORMAT, read: None }, "message inattendu : `hello`"),
+            (hello(FORMAT), "message inattendu : `hello`"),
+            // Of a device that says it answers none.
+            (Message::Wait { id: "q1".into() }, "message inattendu : `wait`"),
             (Message::File { sha256: "../identity.json".into() }, "autrement que par son SHA-256"),
             (Message::File { sha256: "AB".repeat(32) }, "autrement que par son SHA-256"),
             (Message::File { sha256: "ab".repeat(31) }, "autrement que par son SHA-256"),
         ] {
             let (mut near, mut far) = sockets();
             frame::send(&mut near, &said).unwrap();
-            let e = session(&mut far, &b, &Memory::new(0xa4)).run_server(FORMAT, None).unwrap_err();
+            let e = session(&mut far, &b, &Memory::new(0xa4)).run_server(FORMAT, None, &Nobody).unwrap_err();
             assert!(e.to_string().contains(why), "{e:#}");
             // The other side hears about it, after the hello.
             assert!(matches!(receive(&mut near), Ok(Frame::Message(Message::Hello { .. }))));

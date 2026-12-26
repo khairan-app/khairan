@@ -1,7 +1,7 @@
 //! Whole conversations between devices, over real connections on this computer's own loopback.
 
 use super::code::{Code, Offer, OnShow, hash_of, new_secret};
-use super::dialer::{exchange_within, join_within};
+use super::dialer::{Asking, ask_within, exchange_within, join_within};
 use super::frame::{self, Frame, MAX_FRAME, Message, Pair, Refused};
 use super::listener::Listener;
 use super::session::{FORMAT, receive};
@@ -10,15 +10,17 @@ use super::{Address, AddressKind, DirectError, DirectEvent, Limits, Member, Newc
 use crate::device_sync::exchange::{Engine, Progress};
 use crate::device_sync::identity::{Group, Identity, encode};
 use crate::device_sync::memory::Memory;
+use crate::device_sync::questions::{About, Answer, Answers, Question, State};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use crate::i18n_messages::localize;
 use anyhow::{Result, bail};
 use serde_json::json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
-use std::sync::{Arc, Barrier, Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Barrier, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -43,6 +45,58 @@ pub(super) fn sockets() -> (TcpStream, TcpStream) {
     (near, far)
 }
 
+/// Knows nobody, and answers no question.
+pub(super) struct Nobody;
+
+impl Peers for Nobody {
+    fn known(&self, _key: &[u8; 32]) -> Result<Member> {
+        Ok(Member::Unknown)
+    }
+
+    fn welcome(&self, _newcomer: &Newcomer) -> Result<Group> {
+        bail!("nobody joins")
+    }
+}
+
+/// The questions put to a device, answered by hand.
+#[derive(Default)]
+struct Played {
+    /// What each of them became.
+    asked: Mutex<BTreeMap<String, Answer>>,
+    given: Condvar,
+    /// What was put, and what was over, in order.
+    heard: Mutex<Vec<String>>,
+}
+
+impl Played {
+    fn give(&self, id: &str, text: &str) {
+        self.asked.lock().unwrap().insert(id.into(), Answer { id: id.into(), state: State::Done, text: text.into() });
+        self.given.notify_all();
+    }
+
+    fn hears(&self, what: String) {
+        self.heard.lock().unwrap().push(what);
+    }
+}
+
+impl Answers for Played {
+    fn asked(&self, from: DeviceId, question: Question) -> Answer {
+        self.hears(format!("{from} puts {}: {}", question.id, question.text));
+        let running = Answer { id: question.id.clone(), state: State::Running, text: String::new() };
+        self.asked.lock().unwrap().entry(question.id).or_insert(running).clone()
+    }
+
+    fn wait(&self, _from: DeviceId, id: &str) -> Answer {
+        let asked = self.asked.lock().unwrap();
+        let (asked, _) = self.given.wait_timeout_while(asked, LONG, |all| all[id].state == State::Running).unwrap();
+        asked[id].clone()
+    }
+
+    fn over(&self, from: DeviceId, id: &str) {
+        self.hears(format!("{from} is done with {id}"));
+    }
+}
+
 /// The group, as one of its devices knows it.
 struct Known {
     group: Group,
@@ -51,6 +105,8 @@ struct Known {
     welcomed: Mutex<Vec<Newcomer>>,
     /// Newcomers cannot be written down.
     full: bool,
+    visits: Mutex<Vec<DeviceId>>,
+    answers: Option<Played>,
 }
 
 impl Peers for Known {
@@ -70,6 +126,14 @@ impl Peers for Known {
         self.welcomed.lock().unwrap().push(newcomer.clone());
         Ok(self.group.clone())
     }
+
+    fn visited(&self, id: DeviceId) {
+        self.visits.lock().unwrap().push(id);
+    }
+
+    fn answers(&self) -> Option<&dyn Answers> {
+        self.answers.as_ref().map(|played| played as &dyn Answers)
+    }
 }
 
 struct Device {
@@ -88,6 +152,10 @@ struct Open {
 
 impl Device {
     fn new() -> Device {
+        Device::with(None)
+    }
+
+    fn with(answers: Option<Played>) -> Device {
         let identity = identity();
         let memory = Memory::new(u32::from_str_radix(&identity.id().to_string(), 16).unwrap());
         let known = Known {
@@ -96,6 +164,8 @@ impl Device {
             removed: Mutex::default(),
             welcomed: Mutex::default(),
             full: false,
+            visits: Mutex::default(),
+            answers,
         };
         Device { identity: Arc::new(identity), memory: Arc::new(memory), known: Arc::new(known) }
     }
@@ -129,6 +199,16 @@ impl Device {
     fn exchange(&self, peer: &Peer, progress: &mut dyn FnMut(Progress)) -> Result<Via> {
         let engine: Arc<dyn Engine> = self.memory.clone();
         exchange_within(LIMITS, &self.identity, peer, &engine, progress)
+    }
+
+    /// Goes to `peer` to put questions, until `cut`.
+    fn asks(&self, peer: &Peer, cut: &Arc<AtomicBool>) -> Result<Option<Asking>> {
+        let engine: Arc<dyn Engine> = self.memory.clone();
+        ask_within(LIMITS, &self.identity, peer, &engine, cut.clone())
+    }
+
+    fn played(&self) -> &Played {
+        self.known.answers.as_ref().unwrap()
     }
 
     /// A connection to the device `to`, on which nothing is said yet.
@@ -178,12 +258,28 @@ fn linked() -> (Device, Device) {
     (a, b)
 }
 
+/// A phone, and a computer that answers its questions.
+fn phone_and_computer() -> (Device, Device) {
+    let (phone, computer) = (Device::new(), Device::with(Some(Played::default())));
+    phone.knows(&computer);
+    computer.knows(&phone);
+    (phone, computer)
+}
+
+fn question(id: &str) -> Question {
+    Question { id: id.into(), text: "Qui vérifie ?".into(), lang: "fr".into(), meeting: About::default(), before: Vec::new() }
+}
+
 fn loopback() -> Address {
     Address { kind: AddressKind::Wifi, value: "127.0.0.1".into() }
 }
 
 fn phone() -> Newcomer {
     Newcomer { key: [0; 32], name: "iPhone de Camille".into(), kind: "phone".into(), port: None, addresses: Vec::new() }
+}
+
+fn hello() -> Message {
+    Message::Hello { format: FORMAT, read: None, knows: Vec::new() }
 }
 
 fn why<T: std::fmt::Debug>(done: Result<T>) -> Option<DirectError> {
@@ -255,8 +351,14 @@ fn a_device_that_is_not_in_the_group_gets_nothing() {
     let to = a.at(open.port());
     assert_eq!(why(stranger.exchange(&to, &mut |_| {})), Some(DirectError::NotInGroup));
     // Whatever it starts with.
-    for said in [Message::Changes { since: None }, Message::Values { wants: Vec::new() }, Message::File { sha256: content }, Message::Turn]
-    {
+    for said in [
+        Message::Changes { since: None },
+        Message::Values { wants: Vec::new() },
+        Message::File { sha256: content },
+        Message::Turn,
+        Message::Question(Box::new(question("q1"))),
+        Message::Wait { id: "q1".into() },
+    ] {
         let mut link = stranger.call(&to);
         frame::send(&mut link, &said).unwrap();
         assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none(), "{said:?}");
@@ -269,7 +371,7 @@ fn a_device_that_is_not_in_the_group_gets_nothing() {
     assert!(a.known.welcomed.lock().unwrap().is_empty());
     // Once refused, it is not listened to any more.
     let mut link = stranger.call(&to);
-    frame::send(&mut link, &Message::Hello { format: FORMAT, read: None }).unwrap();
+    frame::send(&mut link, &hello()).unwrap();
     assert!(matches!(frame::read(&mut link, MAX_FRAME), Ok(Some(Frame::Message(Message::Refused(Refused::Unknown))))));
     let _ = frame::send(&mut link, &Message::Changes { since: None });
     assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none());
@@ -330,7 +432,7 @@ fn frames_that_make_no_sense_only_end_their_connection() {
     let head = |len: usize, what: u8| [&u32::try_from(len).unwrap().to_be_bytes()[..], &[what]].concat();
     for bad in [head(MAX_FRAME + 1, 3), [head(100, 1), vec![b'{'; 10]].concat(), [head(bomb.len(), 2), bomb].concat()] {
         let mut link = b.call(&to);
-        frame::send(&mut link, &Message::Hello { format: FORMAT, read: None }).unwrap();
+        frame::send(&mut link, &hello()).unwrap();
         assert!(matches!(receive(&mut link), Ok(Frame::Message(Message::Hello { .. }))));
         link.write_all(&bad).unwrap();
         link.flush().unwrap();
@@ -402,7 +504,7 @@ fn a_listener_that_stops_ends_its_connections_and_frees_its_port() {
     let to = a.at(open.port());
     let _silent = TcpStream::connect(("127.0.0.1", to.port)).unwrap();
     let mut link = b.call(&to);
-    frame::send(&mut link, &Message::Hello { format: FORMAT, read: None }).unwrap();
+    frame::send(&mut link, &hello()).unwrap();
     assert!(matches!(receive(&mut link), Ok(Frame::Message(Message::Hello { .. }))));
     let started = Instant::now();
     let Open { listener, events, .. } = open;
@@ -436,6 +538,98 @@ fn two_devices_can_go_to_each_other_at_the_same_time() {
     assert_eq!((a.memory.count(), b.memory.count()), (1_400, 1_400));
     // Neither read the same thing twice.
     assert_eq!((a.memory.asked(), b.memory.asked()), (700, 700));
+}
+
+#[test]
+fn a_question_is_put_and_its_answer_waited_for() {
+    let (phone, computer) = phone_and_computer();
+    let open = computer.listen(LIMITS);
+    let to = computer.at(open.port());
+    phone.notes(0, 3);
+    let mut other = phone.asks(&to, &Arc::default()).unwrap().unwrap();
+    assert_eq!(other.put(question("q1")).unwrap().state, State::Running);
+    computer.played().give("q1", "Thomas");
+    let answer = other.wait("q1").unwrap();
+    assert_eq!((answer.id.as_str(), answer.state, answer.text.as_str()), ("q1", State::Done, "Thomas"));
+    // Put again, it is the same one.
+    assert_eq!(other.put(question("q1")).unwrap().state, State::Done);
+    other.over("q1").unwrap();
+    // Neither read the other, which hears of no visit: the first is the one of the exchange that follows.
+    assert_eq!((phone.memory.asked(), computer.memory.asked(), computer.memory.count()), (0, 0, 0));
+    assert_eq!(*computer.known.visits.lock().unwrap(), []);
+    phone.exchange(&to, &mut |_| {}).unwrap();
+    assert!(matches!(open.event(), DirectEvent::Exchanged { peer, .. } if peer == phone.id()));
+    assert_eq!((computer.memory.count(), &computer.known.visits.lock().unwrap()[..]), (3, &[phone.id()][..]));
+    let from = phone.id();
+    let heard = [format!("{from} puts q1: Qui vérifie ?"), format!("{from} puts q1: Qui vérifie ?"), format!("{from} is done with q1")];
+    assert_eq!(*computer.played().heard.lock().unwrap(), heard);
+    assert!(open.events.try_recv().is_err());
+}
+
+#[test]
+fn questions_are_waited_for_side_by_side() {
+    let (phone, computer) = phone_and_computer();
+    let open = computer.listen(LIMITS);
+    let to = computer.at(open.port());
+    let mut others: Vec<(Asking, String)> = (0..3)
+        .map(|n| {
+            let mut other = phone.asks(&to, &Arc::default()).unwrap().unwrap();
+            other.put(question(&format!("q{n}"))).unwrap();
+            (other, format!("q{n}"))
+        })
+        .collect();
+    let (mut last, id) = others.pop().unwrap();
+    thread::scope(|s| {
+        let waiting: Vec<_> = others.iter_mut().map(|(other, id)| s.spawn(move || other.wait(id).unwrap().text)).collect();
+        computer.played().give(&id, "Inès");
+        assert_eq!(last.wait(&id).unwrap().text, "Inès");
+        assert!(waiting.iter().all(|w| !w.is_finished()));
+        // And an exchange goes on meanwhile.
+        phone.exchange(&to, &mut |_| {}).unwrap();
+        computer.played().give("q0", "Karim");
+        computer.played().give("q1", "Sophie");
+        assert_eq!(waiting.into_iter().map(|w| w.join().unwrap()).collect::<Vec<_>>(), ["Karim", "Sophie"]);
+    });
+}
+
+#[test]
+fn a_question_waited_for_is_cut_at_once_and_taken_up_again() {
+    let (phone, computer) = phone_and_computer();
+    let open = computer.listen(LIMITS);
+    let (to, cut) = (computer.at(open.port()), Arc::new(AtomicBool::new(false)));
+    let mut other = phone.asks(&to, &cut).unwrap().unwrap();
+    other.put(question("q1")).unwrap();
+    let started = Instant::now();
+    thread::scope(|s| {
+        let waiting = s.spawn(move || other.wait("q1").map(drop).unwrap_err());
+        thread::sleep(Duration::from_millis(20));
+        assert!(!waiting.is_finished());
+        cut.store(true, Ordering::SeqCst);
+        waiting.join().unwrap();
+    });
+    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
+    // Nobody asks anything more under the same flag.
+    assert!(phone.asks(&to, &cut).is_err());
+    computer.played().give("q1", "Thomas");
+    let mut other = phone.asks(&to, &Arc::default()).unwrap().unwrap();
+    assert_eq!(other.wait("q1").unwrap().text, "Thomas");
+    drop(other);
+    // That it left in the middle is no failure.
+    phone.exchange(&to, &mut |_| {}).unwrap();
+    assert!(matches!(open.event(), DirectEvent::Exchanged { .. }));
+}
+
+#[test]
+fn a_device_that_answers_no_question_is_asked_none() {
+    let (a, b) = linked();
+    let open = b.listen(LIMITS);
+    assert!(a.asks(&b.at(open.port()), &Arc::default()).unwrap().is_none());
+    // Nor is one that does not know this one.
+    let (stranger, computer) = (Device::new(), Device::with(Some(Played::default())));
+    let open = computer.listen(LIMITS);
+    let refused = stranger.asks(&computer.at(open.port()), &Arc::default()).map(drop);
+    assert_eq!(why(refused), Some(DirectError::NotInGroup));
+    assert!(computer.played().heard.lock().unwrap().is_empty());
 }
 
 #[test]

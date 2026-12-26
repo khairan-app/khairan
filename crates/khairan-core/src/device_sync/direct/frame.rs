@@ -11,6 +11,7 @@
 use super::addresses::{self, Address};
 use super::code::SECRET_BYTES;
 use crate::device_sync::identity::{self, Group};
+use crate::device_sync::questions::{Answer, Question};
 use crate::device_sync::wire::{Object, Page, Place, Want};
 use crate::inbound::bytes::read_bounded;
 use anyhow::{Context, Result, anyhow, bail};
@@ -48,6 +49,9 @@ pub(super) enum Message {
         /// How far it read the other one.
         #[serde(default)]
         read: Option<Place>,
+        /// What it understands besides what every version does.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        knows: Vec<String>,
     },
     /// `Engine::changes`, answered with [`Message::Page`].
     Changes {
@@ -69,6 +73,20 @@ pub(super) enum Message {
     Page(Page),
     Objects(Vec<Object>),
     NoFile,
+    /// A question for the AI of the other device, answered with [`Message::Answer`]. Only said, as the next two, to one that
+    /// knows it ([`questions::KNOWN`]).
+    ///
+    /// [`questions::KNOWN`]: crate::device_sync::questions::KNOWN
+    Question(Box<Question>),
+    /// What became of it, answered likewise.
+    Wait {
+        id: String,
+    },
+    /// Its answer is not waited for any more. Nothing is answered.
+    Over {
+        id: String,
+    },
+    Answer(Answer),
     /// Asks to join the group.
     Pair(Pair),
     /// The newcomer is in this group.
@@ -124,6 +142,10 @@ impl Message {
             Message::Page(_) => "page",
             Message::Objects(_) => "objects",
             Message::NoFile => "no_file",
+            Message::Question(_) => "question",
+            Message::Wait { .. } => "wait",
+            Message::Over { .. } => "over",
+            Message::Answer(_) => "answer",
             Message::Pair(_) => "pair",
             Message::Welcome(_) => "welcome",
             Message::Refused(_) => "refused",
@@ -271,6 +293,7 @@ pub(super) fn is_closed(e: &std::io::Error) -> bool {
 mod tests {
     use super::super::addresses::AddressKind;
     use super::*;
+    use crate::device_sync::questions::{About, Before, KNOWN, State};
     use crate::device_sync::state::Kind;
     use serde_json::json;
 
@@ -411,9 +434,36 @@ mod tests {
             addresses: vec![Address { kind: AddressKind::Tailscale, value: "100.64.0.10".into() }],
         };
         let wanted = |u: &str, all, p: &[&str]| Want { k: Kind::Note, u: u.into(), all, p: p.iter().map(|p| (*p).to_string()).collect() };
+        let question = Question {
+            id: "q1".into(),
+            text: "Qui vérifie les droits ?".into(),
+            lang: "fr".into(),
+            meeting: About {
+                uid: Some("m1".into()),
+                project: Some("p1".into()),
+                title: "Point Hublot".into(),
+                started_at: "2026-12-01T10:00:00Z".into(),
+                live: true,
+                transcript: "[00:12] Inès : Bonjour".into(),
+                cut: true,
+                notes: "- à relire".into(),
+                report: "## Résumé".into(),
+            },
+            before: vec![Before { question: "Et avant ?".into(), answer: "Rien".into() }],
+        };
+        let asked = json!({
+            "id": "q1", "text": "Qui vérifie les droits ?", "lang": "fr",
+            "meeting": {"uid": "m1", "project": "p1", "title": "Point Hublot", "started_at": "2026-12-01T10:00:00Z", "live": true,
+                        "transcript": "[00:12] Inès : Bonjour", "cut": true, "notes": "- à relire", "report": "## Résumé"},
+            "before": [{"question": "Et avant ?", "answer": "Rien"}],
+        });
+        let answer = |state, text: &str| Message::Answer(Answer { id: "q1".into(), state, text: text.into() });
         for (message, sent) in [
-            (Message::Hello { format: 1, read: None }, json!({"hello": {"format": 1, "read": null}})),
-            (Message::Hello { format: 1, read: Some(place()) }, json!({"hello": {"format": 1, "read": {"epoch": "e", "next": 3}}})),
+            (Message::Hello { format: 1, read: None, knows: vec![] }, json!({"hello": {"format": 1, "read": null}})),
+            (
+                Message::Hello { format: 1, read: Some(place()), knows: vec![KNOWN.into()] },
+                json!({"hello": {"format": 1, "read": {"epoch": "e", "next": 3}, "knows": ["question"]}}),
+            ),
             (Message::Changes { since: Some(place()) }, json!({"changes": {"since": {"epoch": "e", "next": 3}}})),
             (
                 Message::Values { wants: vec![wanted("n1", true, &["title"]), wanted("n2", false, &[])] },
@@ -428,6 +478,14 @@ mod tests {
             ),
             (Message::Objects(vec![read(&object), read(&deleted)]), json!({"objects": [object, deleted]})),
             (Message::NoFile, json!("no_file")),
+            (Message::Question(Box::new(question)), json!({"question": asked})),
+            (Message::Wait { id: "q1".into() }, json!({"wait": {"id": "q1"}})),
+            (Message::Over { id: "q1".into() }, json!({"over": {"id": "q1"}})),
+            (answer(State::Running, ""), json!({"answer": {"id": "q1", "state": "running"}})),
+            (answer(State::Done, "Thomas"), json!({"answer": {"id": "q1", "state": "done", "text": "Thomas"}})),
+            (answer(State::Refused, "Non"), json!({"answer": {"id": "q1", "state": "refused", "text": "Non"}})),
+            (answer(State::Failed, "Non"), json!({"answer": {"id": "q1", "state": "failed", "text": "Non"}})),
+            (answer(State::Unknown, ""), json!({"answer": {"id": "q1", "state": "unknown"}})),
             (
                 Message::Pair(pair),
                 json!({"pair": {"format": 1, "secret": "BwcHBwcHBwcHBwcHBwcHBw", "name": "iPhone de Camille", "type": "phone", "port": 49_321,
@@ -464,7 +522,7 @@ mod tests {
         let hello = br#"{"hello":{"format":1,"knows":["ask"]}}"#;
         assert!(matches!(
             read(&mut &frame(JSON, hello)[..], MAX_FRAME),
-            Ok(Some(Frame::Message(Message::Hello { format: 1, read: None })))
+            Ok(Some(Frame::Message(Message::Hello { format: 1, read: None, knows }))) if knows == ["ask"]
         ));
         let refused = |json: &str| serde_json::from_str::<Refused>(json).unwrap();
         assert_eq!(refused(r#"{"why": "format", "format": 2}"#), Refused::Format { format: 2 });
@@ -480,7 +538,16 @@ mod tests {
         assert_eq!(format!("{:?}", Frame::Message(Message::Welcome(group))), "welcome");
         assert_eq!(format!("{:?}", Frame::Content(vec![1, 2])), "content");
         // The name is the one it is sent under.
-        for m in [wants(1), Message::NoFile, Message::Refused(Refused::Code), Message::Hello { format: 1, read: None }] {
+        let id = || String::from("q1");
+        for m in [
+            wants(1),
+            Message::NoFile,
+            Message::Refused(Refused::Code),
+            Message::Hello { format: 1, read: None, knows: vec![] },
+            Message::Wait { id: id() },
+            Message::Over { id: id() },
+            Message::Answer(Answer { id: id(), state: State::Done, text: "Thomas".into() }),
+        ] {
             let sent = serde_json::to_value(&m).unwrap();
             assert!(sent == json!(m.name()) || sent.get(m.name()).is_some(), "{sent}");
         }

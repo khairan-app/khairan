@@ -9,12 +9,14 @@ use super::tls::{self, Dialed, Expected};
 use super::{Address, DirectError, Joined, Limits, MAX_ADDRESSES, Newcomer, Peer, short};
 use crate::device_sync::exchange::{Engine, Progress};
 use crate::device_sync::identity::Identity;
+use crate::device_sync::questions::{Answer, KNOWN, Question};
 use crate::device_sync::stamp::DeviceId;
 use anyhow::{Error, Result};
 use rustls::AlertDescription;
 use std::collections::HashSet;
 use std::io;
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, mpsc};
 use std::time::Instant;
 
@@ -42,6 +44,65 @@ pub(super) fn exchange_within(
     let mut session = Session { link: &mut link, me: identity.id(), peer: peer.id, engine: &**engine, is_near, patience: limits.patience };
     session.run_client(progress)?;
     Ok(via)
+}
+
+/// A connection with a computer that answers questions, until it is dropped.
+pub(crate) struct Asking {
+    link: Dialed,
+}
+
+/// Goes to `peer` to put questions to its AI. `None`: it answers none. Once `cut` is so, what is waited for ends at once.
+///
+/// # Errors
+///
+/// As [`exchange`].
+pub(crate) fn ask(identity: &Identity, peer: &Peer, engine: &Arc<dyn Engine>, cut: Arc<AtomicBool>) -> Result<Option<Asking>> {
+    ask_within(Limits::default(), identity, peer, engine, cut)
+}
+
+pub(super) fn ask_within(
+    limits: Limits,
+    identity: &Identity,
+    peer: &Peer,
+    engine: &Arc<dyn Engine>,
+    cut: Arc<AtomicBool>,
+) -> Result<Option<Asking>> {
+    let (mut link, _, _) = dial(limits, identity, Expected::Key(peer.key), peer.port, &peer.addresses)?;
+    link.sock.cut_by(cut);
+    let is_near = link.sock.is_near();
+    let mut session = Session { link: &mut link, me: identity.id(), peer: peer.id, engine: &**engine, is_near, patience: limits.patience };
+    let knows = session.greet()?;
+    if knows.iter().any(|known| known == KNOWN) {
+        return Ok(Some(Asking { link }));
+    }
+    frame::send(&mut link, &Message::Bye)?;
+    Ok(None)
+}
+
+impl Asking {
+    /// Puts `question`: what becomes of it is asked by [`Asking::wait`].
+    pub(crate) fn put(&mut self, question: Question) -> Result<Answer> {
+        self.said(&Message::Question(Box::new(question)))
+    }
+
+    /// What became of the question `id`: the other device answers once it is over, or after a moment.
+    pub(crate) fn wait(&mut self, id: &str) -> Result<Answer> {
+        self.said(&Message::Wait { id: id.into() })
+    }
+
+    /// The answer to the question `id` is here, or is not wanted any more.
+    pub(crate) fn over(mut self, id: &str) -> Result<()> {
+        frame::send(&mut self.link, &Message::Over { id: id.into() })?;
+        frame::send(&mut self.link, &Message::Bye)
+    }
+
+    fn said(&mut self, what: &Message) -> Result<Answer> {
+        frame::send(&mut self.link, what)?;
+        match receive(&mut self.link)? {
+            Frame::Message(Message::Answer(answer)) => Ok(answer),
+            other => Err(no_answer(what.name(), &other)),
+        }
+    }
 }
 
 /// Joins the group of the computer that shows `code`, as `me` (whose key is the one of `identity`,
