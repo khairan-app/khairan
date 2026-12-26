@@ -1228,7 +1228,7 @@ subscription, and can keep the local AI busy for a long time.
 ## D-027 — The voice of a person may be remembered on this computer, to propose their name later
 
 - **Date**: 2026-12-25
-- **Status**: accepted (#1029)
+- **Status**: accepted (#1029); the 7 days of point 2 on 2026-12-26
 
 ### Context
 
@@ -1251,8 +1251,9 @@ meeting are enough, on macOS and on Linux. With about a minute of speech and a c
 2. **One person at a time.** With the switch on, naming a speaker offers to remember their voice; the
    box is never ticked beforehand. Nobody is remembered because they were named. The sound is often
    gone by then: with the switch on, the voiceprints of a meeting's voices wait for a name for **7 days
-   at most**, in the same file. They are compared with nothing, listed nowhere, and deleted with the
-   meeting, when it becomes confidential, or when the switch is turned off.
+   at most** after the voices were told apart. Beyond the comparison of point 3, made once at the end of
+   the meeting, they are compared with nothing and listed nowhere. They are deleted with the meeting,
+   when it becomes confidential, or when the switch is turned off.
 3. **A name is proposed, never applied.** At the end of a later meeting, once the voices are told apart,
    a voice that matches shows the name with a question mark, and the user accepts or refuses it. Until
    then no summary, export, question or search uses it. During the meeting, nothing is recognised.
@@ -1263,10 +1264,11 @@ meeting are enough, on macOS and on Linux. With about a minute of speech and a c
 6. Never from an aside, nor from the user's own voice.
 7. **The voiceprints never leave the computer**: not in a `.khairan` file, an export, a backup,
    `khairan mcp`, the local API, a prompt, device sync (D-023) or a company server (D-009).
-   They are kept in a file of their own, outside the database, so that no copy of it holds them.
+   They are kept in files of their own, outside the database, so that no copy of it holds them.
 8. Settings → Privacy lists the people remembered (name, date, number of meetings), each with a
    delete button. Turning the switch off proposes to delete them all. "Delete everything" deletes them.
-9. A person's voiceprint comes from the last five meetings where the user confirmed their name.
+9. A person's voiceprint comes from the last five meetings where the user confirmed their name; a name
+   corrected afterwards takes its own back.
    Deleting one of these meetings does not delete it: the user removes a person from the list.
 
 ### Consequences
