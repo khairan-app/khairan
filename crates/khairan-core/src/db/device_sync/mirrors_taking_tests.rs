@@ -372,7 +372,7 @@ fn play_with_files(seed: u64) -> Result<(), String> {
             });
         } else {
             // Whether a file was written after a note was deleted is told by its date.
-            std::thread::sleep(std::time::Duration::from_millis(3));
+            a_moment_later();
             let (what, word) = act_on_files(&mut dice, &vault, n);
             // What was typed in a file that is removed next is not looked for.
             words.retain(|word: &String| is_in(&vault, |text| text.contains(word.as_str())));
@@ -647,7 +647,6 @@ fn nothing_typed_is_lost_when_both_wrote_the_same_files() {
 /// The computer that did it went off before the file was gone.
 #[test]
 fn a_file_written_in_after_its_note_was_deleted_for_good_is_a_note_again() {
-    let soon = || std::thread::sleep(std::time::Duration::from_millis(3));
     for (typed, notes) in [(None, vec![]), (Some("before"), vec![]), (Some("after"), vec!["Cygne/Budget"])] {
         let (a, b, [there, here]) = two();
         let vault = Vault::new();
@@ -657,12 +656,12 @@ fn a_file_written_in_after_its_note_was_deleted_for_good_is_a_note_again() {
         hear(&a, &b);
         assert_eq!(b.pass(lb), PausedElsewhere);
         let types = |when: &str| {
-            soon();
+            a_moment_later();
             if typed == Some(when) {
                 let text = vault.holds()["Budget.md"].0.clone();
                 vault.puts("Budget.md", &format!("{text}Un quatrième."));
             }
-            soon();
+            a_moment_later();
         };
         types("before");
         let note = a.note("Budget");
@@ -903,7 +902,7 @@ fn a_file_written_in_after_its_confidential_note_was_deleted_for_good_is_confide
         b.core.delete_memo(budget).unwrap();
         b.core.permanently_delete_memo(budget).unwrap();
         capture(&b);
-        std::thread::sleep(std::time::Duration::from_millis(3));
+        a_moment_later();
         vault.puts("Budget.md", &format!("{}Un quatrième.\n", vault.holds()["Budget.md"].0));
         let (c, link) = if is_taken {
             b.core.resume_memo_sync(lb, None, false).unwrap();

@@ -161,7 +161,7 @@ impl Vault {
     }
 
     /// All it holds, those of its trash included, but what the computers leave there for each other (`claims_tests`): the text of
-    /// each file, and when it was written.
+    /// each file, by its path as Khairan writes it, and when it was written.
     pub(super) fn holds(&self) -> BTreeMap<String, (String, std::time::SystemTime)> {
         fn look(root: &Path, at: &Path, all: &mut BTreeMap<String, (String, std::time::SystemTime)>) {
             for entry in std::fs::read_dir(at).unwrap().map(|e| e.unwrap().path()) {
@@ -173,7 +173,8 @@ impl Vault {
                 } else {
                     let written = std::fs::metadata(&entry).unwrap().modified().unwrap();
                     let text = String::from_utf8_lossy(&std::fs::read(&entry).unwrap()).into_owned();
-                    all.insert(entry.strip_prefix(root).unwrap().to_string_lossy().into_owned(), (text, written));
+                    let path = entry.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/");
+                    all.insert(path, (text, written));
                 }
             }
         }
@@ -191,6 +192,12 @@ impl Vault {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     }
+}
+
+/// What is written to a file from now on has a later date than what was done until now. Windows may date a file with a clock that
+/// moves every 16 ms.
+pub(super) fn a_moment_later() {
+    std::thread::sleep(std::time::Duration::from_millis(if cfg!(windows) { 20 } else { 3 }));
 }
 
 /// Two computers with the project « Cygne » and its note « Budget »: the project on each.
