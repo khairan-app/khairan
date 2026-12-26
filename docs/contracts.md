@@ -4756,7 +4756,9 @@ before they have met. The messages, the link code and the digests are pinned by 
 `app/mobile` (`khairan-mobile`, identifier `app.khairan.mobile`): the core of the computer in an iPhone and
 an Android app, in development. It opens its own database, in the app's own folder, before its page loads;
 the core is still the only writer. That folder is left out of the phone's cloud backups, and on an iPhone
-it cannot be read before the phone is unlocked once after it starts.
+it cannot be read before the phone is unlocked once after it starts. Android copies nothing of the app to a new
+phone either: both Android apps exclude every domain, by its name, from the backup and from the transfer
+(`data_extraction_rules.xml`, checked by `app/mobile/tests/backup_rules.rs`).
 
 ### What a phone does not do
 
