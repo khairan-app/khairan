@@ -459,6 +459,7 @@ fn what_only_a_copy_says_is_kept_when_what_was_deleted_came_back() {
     run(&copy, "UPDATE projects SET updated_at=?1", &[&column(&first, "SELECT updated_at FROM projects")[0]]);
     copy.update_note(typed, "Une ligne de la copie").unwrap();
     copy.set_meeting_context(&m, "Le contexte de la copie", None).unwrap();
+    run(&copy, "UPDATE meeting_context SET updated_at=?1", &[&column(&first, "SELECT updated_at FROM meeting_context")[0]]);
 
     let (a, b) = (Device::of(first, 1, false), Device::joining(2));
     sync(&a, &b);

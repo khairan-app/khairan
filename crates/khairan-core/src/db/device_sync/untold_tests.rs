@@ -409,6 +409,11 @@ fn nothing_is_remembered_of_what_was_deleted_before_it_was_told() {
     assert_eq!(count(&a, "sync_objects WHERE own IS NOT NULL"), 0);
 }
 
+/// The dates that the notes of `d` have in the file that each device read.
+fn dated(d: &Db) {
+    run(d, "UPDATE memos SET created_at='2026-12-01T10:00:00+01:00', updated_at='2026-12-01T10:00:00+01:00'", &[]);
+}
+
 /// Both devices have a note that neither told of yet (each read it in a folder that both see). One of them locks it, or throws it
 /// away: the other hears of that as soon as it tells of the note, whichever wrote it last.
 #[test]
@@ -419,6 +424,7 @@ fn a_note_that_another_device_has_too_is_locked_or_thrown_away_there() {
             later();
             let id = note(d, "Idées", "Une idée");
             run(d, "UPDATE memos SET uid='7b0e1f52-6c3d-4a8e-9f10-2d3c4b5a6978' WHERE id=?1", &[&id]);
+            dated(d);
             id
         };
         let first = has(if wrote_first { &a } else { &b });
@@ -430,6 +436,7 @@ fn a_note_that_another_device_has_too_is_locked_or_thrown_away_there() {
         } else {
             ignore(a.trash_memo(here).unwrap());
         }
+        dated(&a);
         capture(&a);
         sync(&a, &b);
         let is_gone = |d: &Db, id: i64| if lock_it { is_secret(d, id) } else { count(d, "memos WHERE deleted_at IS NOT NULL") == 1 };
