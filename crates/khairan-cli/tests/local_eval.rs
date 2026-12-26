@@ -19,34 +19,12 @@
 //! The scores are written to `KHAIRAN_EVAL_OUT` (default `target/local-eval-<model>.json`).
 //! `KHAIRAN_EVAL_DB=<eval.db>` scores the summary of an earlier run again, without the model.
 
-use khairan_core::core::{Core, CoreOptions};
 use khairan_core::db::Db;
-use khairan_core::live::SidecarSpec;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use support::{norm, root};
 
-fn root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap()
-}
-
-/// Accents, case and punctuation ignored.
-fn norm(s: &str) -> String {
-    let folded: String = s
-        .to_lowercase()
-        .chars()
-        .map(|c| match c {
-            'à' | 'â' | 'ä' => 'a',
-            'é' | 'è' | 'ê' | 'ë' => 'e',
-            'î' | 'ï' => 'i',
-            'ô' | 'ö' => 'o',
-            'ù' | 'û' | 'ü' => 'u',
-            'ç' => 'c',
-            c if c.is_alphanumeric() => c,
-            _ => ' ',
-        })
-        .collect();
-    folded.split_whitespace().collect::<Vec<_>>().join(" ")
-}
+#[path = "support/local_ai.rs"]
+mod support;
 
 /// What the summary produced: its Markdown, decisions and actions (owner, text, due).
 #[derive(Debug, Default, Clone, serde::Serialize)]
@@ -238,8 +216,6 @@ fn scoring_follows_the_reference() {
     assert!(!s.passed && s.score < 10.0, "{s:?}");
 }
 
-const CHILD: &str = "KHAIRAN_LOCAL_EVAL_CHILD";
-
 #[test]
 #[ignore = "needs the khairan-llm helper and a downloaded model; takes minutes"]
 fn local_summary_meets_the_threshold() {
@@ -250,84 +226,18 @@ fn local_summary_meets_the_threshold() {
         report(&model, &db, &id, None);
         return;
     }
-    if std::env::var_os(CHILD).is_none() {
-        // The core reads its data folder and the helper from the environment: run in a child.
-        let helper = std::env::var_os("KHAIRAN_LLM").expect("KHAIRAN_LLM: path of the khairan-llm helper");
-        let models = PathBuf::from(std::env::var_os("KHAIRAN_EVAL_MODELS").expect("KHAIRAN_EVAL_MODELS: folder of the .gguf files"));
-        let home = std::env::temp_dir().join(format!("steno-local-eval-{model}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&home);
-        std::fs::create_dir_all(home.join("models/llm")).unwrap();
-        for e in std::fs::read_dir(&models).unwrap().flatten() {
-            if e.path().extension().is_some_and(|x| x == "gguf") {
-                let link = home.join("models/llm").join(e.file_name());
-                #[cfg(unix)]
-                std::os::unix::fs::symlink(e.path(), link).unwrap();
-                // Windows: a symbolic link needs a privilege; a hard link, else a copy (another drive).
-                #[cfg(not(unix))]
-                std::fs::hard_link(e.path(), &link).or_else(|_| std::fs::copy(e.path(), &link).map(drop)).unwrap();
-            }
-        }
-        let inherited = std::env::var_os("PATH").unwrap_or_default();
-        let path =
-            std::env::join_paths(std::iter::once(root().join("fixtures/fake-bin")).chain(std::env::split_paths(&inherited))).unwrap();
-        let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["local_summary_meets_the_threshold", "--exact", "--ignored", "--nocapture", "--test-threads=1"])
-            .env(CHILD, "1")
-            .env("KHAIRAN_HOME", &home)
-            .env("KHAIRAN_LLM", helper)
-            .env("PATH", path)
-            .status()
-            .unwrap();
-        assert!(status.success(), "the evaluation failed (see above)");
+    assert!(std::env::var_os("KHAIRAN_LLM").is_some(), "KHAIRAN_LLM: path of the khairan-llm helper");
+    let models = PathBuf::from(std::env::var_os("KHAIRAN_EVAL_MODELS").expect("KHAIRAN_EVAL_MODELS: folder of the .gguf files"));
+    if support::ran_in_child("local_summary_meets_the_threshold", &model, Some(&models)) {
         return;
     }
     let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
-    rt.block_on(evaluate(&model));
-}
-
-async fn evaluate(model: &str) {
-    let home = PathBuf::from(std::env::var_os("KHAIRAN_HOME").unwrap());
-    let sidecar = SidecarSpec {
-        program: env!("CARGO_BIN_EXE_khairan").into(),
-        args: vec!["replay".into(), root().join("fixtures/daily-45min.jsonl").display().to_string(), "--speed".into(), "0".into()],
-    };
-    let c = Core::new(Db::open(&home.join("eval.db")).unwrap(), CoreOptions { sidecar: Some(sidecar), ..Default::default() }).unwrap();
-    let mut s = c.settings();
-    (s.report.auto_summary, s.report.context_delay_s, s.report.ask_context_on_stop) = (true, 0, false);
-    s.profile.language = eval_lang();
-    s.agent.provider = "local".into();
-    s.agent.local_model = model.into();
-    s.audio.vocabulary = vec!["ms-booking".into(), "CYGNE".into(), "Brindille".into(), "Confluence".into()];
-    c.save_settings(s).unwrap();
-    // The model files are linked in by hand: checked once, as after a download.
-    assert!(khairan_core::local_model::verify_installed(model).unwrap(), "{model}: checksum differs from the catalogue");
-    c.start_background();
-    let started = Instant::now();
-    while !c.live_state().call.active {
-        assert!(started.elapsed() < Duration::from_secs(30), "the replayed call never started");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let id = c.start_meeting(None).await.unwrap().id;
-    let segments = 488;
-    while c.db().segments(&id, true, true).unwrap().len() < segments {
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    c.stop_meeting().await.unwrap();
-    let t = Instant::now();
-    loop {
-        let m = c.db().get_meeting(&id).unwrap().unwrap();
-        if m.status == "done" || m.status == "error" {
-            assert_eq!(m.status, "done", "the summary failed");
-            break;
-        }
-        assert!(t.elapsed() < Duration::from_secs(4 * 3600), "no summary after 4 hours");
-        tokio::time::sleep(Duration::from_secs(2)).await;
-    }
-    let minutes = t.elapsed().as_secs_f64() / 60.0;
-    let passed = report(model, c.db(), &id, Some(minutes));
-    c.shutdown();
-    assert!(passed, "below the threshold of docs/local-model.md");
+    rt.block_on(async {
+        let (c, id, minutes) = support::replayed(&root().join("fixtures/daily-45min.jsonl"), Some(&model), &eval_lang()).await;
+        let passed = report(&model, c.db(), &id, Some(minutes));
+        c.shutdown();
+        assert!(passed, "below the threshold of docs/local-model.md");
+    });
 }
 
 /// Scores the summary of meeting `id`, prints and writes the results; `true` when it passes.
