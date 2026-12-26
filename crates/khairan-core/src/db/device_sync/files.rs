@@ -14,18 +14,24 @@ use crate::model::AwaitedFile;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
-/// The attachments `known` waits for, by the name they have on every device.
-fn held(known: &Known) -> impl Iterator<Item = (&str, &Value)> {
-    known.state.f.iter().filter(|(_, f)| f.l.is_some() && !f.x).filter_map(|(path, f)| Some((path.strip_prefix(FILES)?, f.v.as_ref()?)))
+/// The attachments `known` waits for, each with the name it has on every device, in the order they were added.
+fn held(known: &Known) -> Vec<(&str, Attachment<'_>)> {
+    let waits = known.state.f.iter().filter(|(_, f)| f.l.is_some() && !f.x);
+    let mut files: Vec<_> =
+        waits.filter_map(|(path, f)| Some((path.strip_prefix(FILES)?, f.v.as_ref().and_then(Attachment::of)?))).collect();
+    files.sort_by(|(_, a), (_, b)| (&a.added, a.name).cmp(&(&b.added, b.name)));
+    files
 }
 
-/// The attachments of the object named `uid` that wait for the content `sha256`: their name and size.
-fn waiting(t: &Connection, kind: Kind, uid: &str, sha256: &str) -> Result<Vec<(String, i64)>> {
-    let Some(known) = objects::by_uid(t, kind, uid)? else { return Ok(Vec::new()) };
-    let files = held(&known).filter_map(|(_, value)| Attachment::of(value));
-    Ok(files.filter(|f| f.sha256 == sha256).map(|f| (f.name.to_string(), f.size)).collect())
+/// Whether the text of a note shows it as an image.
+fn is_inline(f: &Attachment<'_>) -> bool {
+    crate::memo_files::INLINE_TYPES.contains(&f.mime)
+}
+
+fn wanted(f: &Attachment<'_>) -> WantedFile {
+    WantedFile { sha256: f.sha256.to_string(), size: u64::try_from(f.size).unwrap_or(0) }
 }
 
 /// Whether all that the object named `uid` waits for is the content of attachments, none of which is here:
@@ -41,45 +47,63 @@ impl Db {
     /// The attachments of the note `memo_id` whose content is not here yet, in the order they were added. None
     /// when the sync is off.
     pub(crate) fn sync_awaited_files(&self, memo_id: i64) -> Result<Vec<AwaitedFile>> {
-        let Some(known) = self.with(|c| Ok(objects::by_local(c, Kind::Note, &memo_id.to_string())))?? else { return Ok(Vec::new()) };
-        let mut files: Vec<_> = held(&known).filter_map(|(uid, value)| Some((uid, Attachment::of(value)?))).collect();
-        files.sort_by(|(_, a), (_, b)| (&a.added, a.name).cmp(&(&b.added, b.name)));
+        let Some(known) = self.awaiting(memo_id)? else { return Ok(Vec::new()) };
         let awaited = |(uid, f): (&str, Attachment<'_>)| AwaitedFile {
             uid: uid.to_string(),
             name: f.name.to_string(),
             mime: f.mime.to_string(),
             size: f.size,
-            inline: crate::memo_files::INLINE_TYPES.contains(&f.mime),
+            inline: is_inline(&f),
             embeds: f.shown_as.into_iter().map(String::from).collect(),
         };
-        Ok(files.into_iter().map(awaited).collect())
+        Ok(held(&known).into_iter().map(awaited).collect())
     }
 
-    /// The attachments whose content is not here yet, `limit` at most.
+    /// Those of them named `uid`, or the images its text shows.
+    pub(crate) fn sync_awaited_contents(&self, memo_id: i64, uid: Option<&str>) -> Result<Vec<WantedFile>> {
+        let Some(known) = self.awaiting(memo_id)? else { return Ok(Vec::new()) };
+        let is_asked = |name: &str, f: &Attachment<'_>| uid.map_or_else(|| is_inline(f), |uid| name == uid);
+        Ok(held(&known).iter().filter(|(name, f)| is_asked(name, f)).map(|(_, f)| wanted(f)).collect())
+    }
+
+    fn awaiting(&self, memo_id: i64) -> Result<Option<Known>> {
+        self.with(|c| Ok(objects::by_local(c, Kind::Note, &memo_id.to_string())))?
+    }
+
+    /// The attachments whose content is not here yet, `limit` at most: those of the notes written last first, in the order
+    /// they were added, and those of the trash last.
     pub(crate) fn sync_wanted_files(&self, limit: usize) -> Result<Vec<WantedFile>> {
         self.with_sync(|t, _| {
-            let named: Vec<String> = t
-                .prepare_cached("SELECT DISTINCT for_uid FROM sync_waits WHERE for_kind=?1 ORDER BY for_uid")?
-                .query_map([waits::CONTENT], |r| r.get(0))?
-                .collect::<rusqlite::Result<_>>()?;
-            let mut out = Vec::new();
-            for sha256 in named {
-                if out.len() == limit {
+            let (mut out, mut named) = (Vec::new(), HashSet::new());
+            for (kind, uid) in waits::for_contents(t)? {
+                if out.len() >= limit {
                     break;
                 }
-                let mut size = None;
-                for wait in waits::of(t, waits::CONTENT, &sha256)? {
-                    size = size.or(waiting(t, wait.kind, &wait.uid, &sha256)?.first().map(|(_, size)| *size));
+                let mut left = waits::by(t, waits::CONTENT, kind, &uid)?;
+                if let Some(known) = objects::by_uid(t, kind, &uid)? {
+                    for (_, f) in held(&known) {
+                        if left.remove(f.sha256).is_some() && named.insert(f.sha256.to_string()) {
+                            out.push(wanted(&f));
+                        }
+                    }
                 }
-                match size {
-                    Some(size) => out.push(WantedFile { sha256, size: u64::try_from(size).unwrap_or(0) }),
-                    // Taken away since.
-                    None => waits::nothing_for(t, waits::CONTENT, &sha256)?,
+                // Taken away since.
+                for wait in left.values() {
+                    waits::over(t, wait)?;
                 }
             }
+            out.truncate(limit);
             Ok(out)
         })?
         .context(OFF)
+    }
+
+    /// How many [`Db::sync_wanted_files`] there are, but for those taken away since.
+    pub(crate) fn sync_wanted_count(&self) -> Result<u64> {
+        let count: i64 = self.with(|c| {
+            c.prepare_cached("SELECT count(DISTINCT for_uid) FROM sync_waits WHERE for_kind=?1")?.query_row([waits::CONTENT], |r| r.get(0))
+        })?;
+        Ok(u64::try_from(count)?)
     }
 
     /// The names under which notes that are not confidential hold the content `sha256`: without one, it
@@ -109,7 +133,8 @@ impl Db {
             .with_sync(|t, _| {
                 let mut names = BTreeSet::new();
                 for wait in waits::of(t, waits::CONTENT, sha256)? {
-                    names.extend(waiting(t, wait.kind, &wait.uid, sha256)?.into_iter().map(|(name, _)| name));
+                    let Some(known) = objects::by_uid(t, wait.kind, &wait.uid)? else { continue };
+                    names.extend(held(&known).iter().filter(|(_, f)| f.sha256 == sha256).map(|(_, f)| f.name.to_string()));
                 }
                 Ok(names)
             })?

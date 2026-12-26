@@ -95,6 +95,14 @@ impl Db {
         .context(OFF)
     }
 
+    /// Whether `peer` was told all there is here, but for what was written since this was last read.
+    pub(crate) fn sync_is_told(&self, peer: DeviceId) -> Result<bool> {
+        self.with(|c| {
+            c.prepare_cached("SELECT EXISTS (SELECT 1 FROM sync_state s JOIN sync_peers p ON p.device=?1 WHERE p.told >= s.seq)")?
+                .query_row([peer.to_string()], |r| r.get(0))
+        })
+    }
+
     /// What this device lacks of what `page` (checked by `inbound::device_sync`) announces.
     pub(crate) fn sync_missing(&self, page: &Page) -> Result<Vec<Want>> {
         self.with_sync(|t, counters| {

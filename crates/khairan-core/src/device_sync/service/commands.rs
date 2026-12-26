@@ -97,7 +97,7 @@ impl Core {
 
     /// Runs `f`, which changes what is on, then returns where the sync is. The loop does the rest: it
     /// goes to the other devices with what `f` wrote.
-    fn change_sync<R>(&self, f: impl FnOnce(&Service, &Arc<Inner>) -> Result<R>) -> Result<(R, DeviceSyncStatus)> {
+    pub(super) fn change_sync<R>(&self, f: impl FnOnce(&Service, &Arc<Inner>) -> Result<R>) -> Result<(R, DeviceSyncStatus)> {
         let (inner, service) = (&self.inner, &self.inner.device_sync);
         self.syncs_here()?;
         let done = {
@@ -472,7 +472,7 @@ impl Service {
         // Two computers may have had the same folder before they were linked.
         let is_theirs = |dir: &PathBuf| space::group_in(dir).is_ok_and(|group| group.as_ref() == Some(&id));
         let space = dir.or_else(|| ways.space.filter(is_theirs));
-        go_by(db, &Ways { direct: ways.direct || port.is_some(), port: ways.port, space })?;
+        go_by(db, &Ways { direct: ways.direct || port.is_some(), port: ways.port, space, any_network: ways.any_network })?;
         self.settle(inner)?;
         self.now().at_once();
         Ok(())
@@ -585,7 +585,7 @@ fn plain(e: Error) -> Error {
 }
 
 /// The user goes by `ways` from now on.
-fn go_by(db: &Db, ways: &Ways) -> Result<()> {
+pub(super) fn go_by(db: &Db, ways: &Ways) -> Result<()> {
     if Ways::load(db)?.space != ways.space {
         db.space_moved()?;
     }
