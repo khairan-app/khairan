@@ -111,7 +111,7 @@ for (const os of ['ios', 'android'] as const)
       'Le son de vos réunions ne quitte jamais ce téléphone, qui en écrit lui-même le texte.',
       'Si vous enregistrez avec votre montre, il passe directement ici, puis s’efface de la montre.',
       'Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées.',
-      'Si vous demandez un compte rendu : l’IA choisie sur l’ordinateur lit le texte de la réunion et les notes que vous y avez prises.',
+      'Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit le texte de la réunion, les notes que vous y avez prises et, pour vous répondre, vos réunions passées.',
       os === 'ios' ? 'le modèle de votre langue, fourni par Apple, et le fichier qui distingue les voix, depuis GitHub.' : 'un modèle et le fichier qui distingue les voix, depuis GitHub.',
       'Rien de vos notes ni de vos réunions n’est envoyé pour ce téléchargement.',
     ])

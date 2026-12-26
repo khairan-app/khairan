@@ -17,7 +17,7 @@
   <div class="say"><i><Ico name={icon} size={27} stroke={1.6} /></i><b>{title}</b><p>{text}</p></div>
 {/snippet}
 
-<div class="asks" aria-live="polite" use:followEnd={{ whole: true, added: all.length }}>
+<div class="asks" use:followEnd={{ whole: true, added: all.length }}>
   {#if !sync.answerer}
     {#if sync.computer}{@render say('laptop', t('Mettez à jour Khairan sur « {name} »', { name: sync.computer.name }), t('Sa version ne répond pas encore aux questions posées d’un autre appareil.'))}{/if}
   {:else if waiting}

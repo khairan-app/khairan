@@ -13,6 +13,7 @@
   import NavBar from '../components/NavBar.svelte';
   import { reportText, shareReport } from '../meetingActions';
   import { push, type Entry, type Page } from '../nav.svelte';
+  import { readMeeting } from '../questions.svelte';
   import { isSecretProject, secretPage } from '../secret.svelte';
   import { sheets } from '../sheets.svelte';
 
@@ -28,7 +29,7 @@
   async function load() {
     const my = ++seq;
     try {
-      const d = await api.getMeeting(id);
+      const d = await readMeeting(id);
       if (my === seq) [detail, failed, binned] = [d, null, false];
     } catch (e) {
       const trashed = !!(await findTrashed(id));
@@ -62,7 +63,7 @@
   {/if}
 </NavBar>
 {#if detail}
-  <MeetingBody {detail} segments={() => api.getTranscript(id, false)} chapters={() => api.listChapters(id)} openAt={page.segment} onnamed={() => void load()} />
+  <MeetingBody {detail} segments={() => api.getTranscript(id, false)} chapters={() => api.listChapters(id)} openAt={page.segment} question={page.question} onnamed={() => void load()} />
 {:else if binned}
   <Empty icon="trash" title={t('Cette réunion est dans la corbeille.')}><button type="button" class="bt" onclick={() => push({ kind: 'trash', of: 'meetings' })}>{t('Ouvrir la corbeille')}</button></Empty>
 {:else if failed !== null}

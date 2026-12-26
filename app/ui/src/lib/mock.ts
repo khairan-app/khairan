@@ -5911,7 +5911,7 @@ export function createMockBackend(): Backend {
     },
     /** Test helper: what becomes of the last question put, or of the question `id`, and no more. */
     answerQuestion(patch: Partial<Request>, id?: string): void {
-      const req = allRequests().filter((r) => r.origin === 'text' && (!id || r.id === id)).at(-1)!;
+      const req = allRequests().find((r) => r.id === (id ?? `req-${reqSeq}`))!;
       clearTimeout(answering.get(req.id));
       emit('steno://request', Object.assign(req, patch));
     },

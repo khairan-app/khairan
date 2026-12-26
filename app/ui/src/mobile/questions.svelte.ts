@@ -85,7 +85,7 @@ export async function ask(meeting: string, question: string): Promise<boolean> {
   asking = true;
   try {
     const name = sync.answerer?.name;
-    const message = name && t('L’IA choisie sur « {name} » lira votre question, le texte de cette réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.', { name });
+    const message = name && t('L’IA choisie sur « {name} » lira votre question, le texte de cette réunion, les notes que vous y avez prises et, si besoin, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.', { name });
     if (!(await agree(message, t('Poser la question')))) return false;
     const at = ++turns;
     put(await askQuestion(meeting, text), at);

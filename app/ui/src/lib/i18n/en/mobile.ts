@@ -342,8 +342,8 @@ const mobile: Record<string, string> = {
   'Ce que vous partagez ou copiez, vers l’app que vous choisissez.': 'What you share or copy, to the app you choose.',
   'Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.':
     'If you link a computer: your notes, your projects and your finished meetings. They go directly from one device to the other, over Wi-Fi or over Tailscale, encrypted. Neither anything confidential nor the sound leaves.',
-  'Si vous demandez un compte rendu : l’IA choisie sur l’ordinateur lit le texte de la réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.':
-    'If you ask for a summary: the AI chosen on the computer reads the text of the meeting and the notes you took in it. They are sent to the company behind that AI, unless it is a local one.',
+  'Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit le texte de la réunion, les notes que vous y avez prises et, pour vous répondre, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.':
+    'If you ask for a summary or ask a question: the AI chosen on the computer reads the text of the meeting, the notes you took in it and, to answer you, your past meetings. They are sent to the company behind that AI, unless it is a local one.',
   'Ce qui est téléchargé': 'What is downloaded',
   'Pour écrire le texte de vos réunions : un modèle et le fichier qui distingue les voix, depuis GitHub.':
     'To write the text of your meetings: a model and the file that tells the voices apart, from GitHub.',
@@ -502,14 +502,13 @@ const mobile: Record<string, string> = {
   'Compte rendu en cours': 'Summary under way',
   '{name} l’écrit avec son IA. Vous pouvez quitter Khairan : vous le trouverez ici en revenant.': '{name} is writing it with its AI. You can leave Khairan: you will find it here when you come back.',
   // Questions put to the AI of the computer.
-  'L’IA choisie sur « {name} » lira votre question, le texte de cette réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.':
-    'The AI chosen on “{name}” will read your question, the text of this meeting and the notes you took in it. They are sent to the company behind that AI, unless it is a local one. The sound is never sent. Khairan asks you this only once.',
+  'L’IA choisie sur « {name} » lira votre question, le texte de cette réunion, les notes que vous y avez prises et, si besoin, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.':
+    'The AI chosen on “{name}” will read your question, the text of this meeting, the notes you took in it and, if needed, your past meetings. They are sent to the company behind that AI, unless it is a local one. The sound is never sent. Khairan asks you this only once.',
   'Poser la question': 'Ask the question',
   '{name} répond': 'Answered by {name}',
   'Une question sur ce qui se dit ?': 'A question about what is being said?',
   '{name} y répond avec ce qui a été dit, vos notes et vos réunions passées.': '{name} answers from what was said, your notes and your past meetings.',
   'Préparer une question…': 'Prepare a question…',
-  'Poser une question sur cette réunion…': 'Ask a question about this meeting…',
   'Envoyer la question': 'Send the question',
   'Questions proposées': 'Suggested questions',
   'Résumer les 5 dernières minutes': 'Sum up the last 5 minutes',
@@ -563,6 +562,9 @@ const mobile: Record<string, string> = {
   'Avant une réunion': 'Before a meeting',
   'Compte rendu prêt': 'Summary ready',
   'Celui que vous avez demandé, ici et à votre poignet. App fermée, il peut tarder.': 'The one you asked for, here and on your wrist. With the app closed, it may take a while.',
+  'Celui que vous avez demandé. App fermée, il peut tarder.': 'The one you asked for. With the app closed, it may take a while.',
+  'À une question que vous avez posée, ici et à votre poignet. Sans son.': 'To a question you asked, here and on your wrist. Without a sound.',
+  'À une question que vous avez posée. Sans son.': 'To a question you asked. Without a sound.',
   'Enregistrement interrompu': 'Recording interrupted',
   'Toujours, pour ne rien perdre': 'Always, so that nothing is lost',
   'Sans le téléphone': 'Without the phone',

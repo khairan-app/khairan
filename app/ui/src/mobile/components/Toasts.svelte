@@ -11,11 +11,9 @@
   {#each toasts.list as item (item.id)}
     <div class="toast" role={item.kind === 'err' ? 'alert' : 'status'} transition:fly={{ y: 16, duration: reduced ? 0 : 180 }}>
       <span class="tx"><Ico name={item.kind === 'err' ? 'warn' : item.kind === 'info' && !item.action ? 'info' : 'checkcircle'} size={20} />{item.text}</span>
-      {#if item.action}
-        <button type="button" class="tap do" onclick={() => runToastAction(item.id)}>{item.action.label}</button>
-      {:else if item.kind === 'err'}
-        <button type="button" class="tap" aria-label={t('Fermer le message')} onclick={() => dismissToast(item.id)}><Ico name="x" size={18} stroke={2} /></button>
-      {/if}
+      {#if item.action}<button type="button" class="tap do" onclick={() => runToastAction(item.id)}>{item.action.label}</button>{/if}
+      <!-- One that stays until it is closed. -->
+      {#if item.kind === 'err'}<button type="button" class="tap" aria-label={t('Fermer le message')} onclick={() => dismissToast(item.id)}><Ico name="x" size={18} stroke={2} /></button>{/if}
     </div>
   {/each}
 </div>
@@ -25,6 +23,6 @@
   :global(.side) .toasts { left: calc(var(--rail-l) + 16px); right: calc(var(--rail-r) + 16px); max-width: 560px; margin: 0 auto; }
   :global(.kb) .toasts { bottom: 60px; }
   .toast { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 50px; padding: 8px 17px; border-radius: 15px; background: #1d2b25; color: #eef5f0; font-size: 1.55rem; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.25); pointer-events: auto; }
-  .tx { display: flex; align-items: center; gap: 9px; min-width: 0; overflow-wrap: anywhere; }
+  .tx { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; overflow-wrap: anywhere; }
   .do { flex: none; font-weight: 600 !important; color: #8dd6b8 !important; }
 </style>

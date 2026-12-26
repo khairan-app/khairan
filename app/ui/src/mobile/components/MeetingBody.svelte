@@ -9,18 +9,25 @@
   import { isEmptyBody, notesMarkdown, splitReport } from '../../lib/report';
   import { decisionItems, hasSource, matchDecisions } from '../../lib/sources';
   import type { Action, Chapter, MeetingDetail, RecordedHere, Segment } from '../../lib/types';
+  import { toastError } from '../../lib/ui.svelte';
   import { dayName } from '../days';
   import { meetingTitle, reportText } from '../meetingActions';
   import { count, duration, second, time } from '../numbers';
+  import { questionsOf, sentenceAt } from '../questions.svelte';
   import { rec } from '../recording.svelte';
+  import { isSecretProject } from '../secret.svelte';
+  import { sync } from '../sync.svelte';
+  import { answererLine } from '../syncWords';
   import { isRoom } from '../toRecord';
   import ActionLine from './ActionLine.svelte';
+  import AskField from './AskField.svelte';
   import { watch } from '../watch.svelte';
   import Ico from './Ico.svelte';
   import Listen from './Listen.svelte';
   import MeetingNotes from './MeetingNotes.svelte';
   import MeetingSteps from './MeetingSteps.svelte';
   import NoSummary from './NoSummary.svelte';
+  import Question from './Question.svelte';
   import Transcript from './Transcript.svelte';
   import { meetingLang } from '../textLanguage.svelte';
 
@@ -29,6 +36,7 @@
     segments,
     chapters,
     openAt,
+    question,
     example = false,
     onnamed = () => {},
   }: {
@@ -37,6 +45,8 @@
     chapters: () => Promise<Chapter[]>;
     /** Opens the transcript at this sentence as the page opens. */
     openAt?: number;
+    /** Goes to this question and its answer, once they are there. */
+    question?: string;
     example?: boolean;
     /** A speaker was given a name: the meeting is read again. */
     onnamed?: () => void;
@@ -66,10 +76,27 @@
   /** Recorded around this phone, and not summarised: where it is. */
   const steps = $derived(!example && !planned && !live && isRoom(m) && !reportText(detail));
 
+  const questions = $derived(example ? [] : questionsOf(m.id));
+  /** The AI of a linked computer can be asked about it: never about something confidential, and once its text is written. */
+  const asking = $derived(!example && m.status === 'done' && !m.confidential && !isSecretProject(m.project_id) && !!sync.computer);
+  const answering = $derived(sync.answerer && answererLine(sync.answerer, sync.looking));
+
   // svelte-ignore state_referenced_locally (as the page opens)
   let transcript = $state<number[] | null>(openAt === undefined ? null : [openAt]);
   $effect(() => {
     if (openAt !== undefined) transcript = [openAt];
+  });
+  let asked: HTMLElement | undefined = $state();
+  let found: string | undefined;
+  $effect(() => {
+    if (!question || question === found || !questions.some((q) => q.id === question)) return;
+    const node = asked?.querySelector<HTMLElement>(`[data-question="${question}"]`);
+    const page = node?.closest('.pg');
+    if (!node || !page) return;
+    found = question;
+    // In the middle, or from its first line when it is long. By hand: the page may still be sliding in, and would be moved sideways.
+    const head = (page.querySelector<HTMLElement>('.pg-top')?.offsetHeight ?? 0) + 12;
+    page.scrollTop += node.getBoundingClientRect().top - page.getBoundingClientRect().top - Math.max(head, (page.clientHeight - node.offsetHeight) / 2);
   });
   let lang = $state<string>();
   $effect(() => void meetingLang(m.id, m.project_id).then((code) => (lang = code)));
@@ -142,6 +169,24 @@
     {/each}
   </section>
 {/if}
+{#if questions.length || asking}
+  <section class="cd sec" bind:this={asked}>
+    {@render card(questions.length ? t('Demandes à Khairan') : t('Demander à Khairan'), 'ask', questions.length ? count(questions.length) : null)}
+    {#each questions as q (q.id)}
+      <Question {q} meeting={m.id} again={asking && !!sync.answerer} onsource={(at) => void sentenceAt(m.id, at).then((ids) => (transcript = ids), toastError)} />
+    {/each}
+    {#if asking}
+      <div class="put">
+        {#if answering}
+          <AskField meeting={m.id} placeholder={sync.answererAway ? t('Préparer une question…') : t('Poser une question…')} />
+          <p><span class="led" class:on={answering.on}></span><span>{answering.text}</span></p>
+        {:else}
+          <p><Ico name="laptop" size={17} stroke={1.8} /><span>{t('Mettez à jour Khairan sur « {name} »', { name: sync.computer!.name })}. {t('Sa version ne répond pas encore aux questions posées d’un autre appareil.')}</span></p>
+        {/if}
+      </div>
+    {/if}
+  </section>
+{/if}
 {#if detail.actions.length}
   <section class="cd sec">
     {@render card(t('Actions'), 'checkcircle', `${count(done)}/${count(detail.actions.length)}`)}
@@ -181,6 +226,11 @@
   .dec::before { content: ''; position: absolute; left: 17px; top: calc(12px + 0.7em); width: 8px; height: 8px; border-radius: 1.5px; background: var(--accent); transform: rotate(45deg); }
   .dec :global(.md) { font-size: 1.6rem; line-height: 1.42; }
   .src { display: inline-flex; align-items: center; gap: 5px; --more: calc((var(--touch) - 2rem) / 2); min-height: var(--touch); margin: calc(6px - var(--more)) 0 calc(-1 * var(--more)) !important; font-size: 1.4rem !important; font-weight: 500 !important; color: var(--accent-text) !important; }
+  .put { padding: 13px 13px 12px; }
+  .put p { display: flex; align-items: baseline; gap: 8px; padding: 0 5px; font-size: 1.4rem; line-height: 1.42; color: var(--text-2); }
+  .put p > :last-child { min-width: 0; overflow-wrap: anywhere; }
+  .put p > :global(.icon) { flex: none; align-self: start; margin-top: 2px; }
+  .put > :global(* + *) { margin-top: 9px; }
   .doc { padding: 12px 15px; }
   .doc :global(.md) { font-size: 1.6rem; line-height: 1.5; }
   .doc :global(h3) { font-size: 1.6rem; }

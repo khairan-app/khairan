@@ -43,15 +43,21 @@ export const cutText = (page: Page) =>
     /** Each line of words that shows, and what it goes over the page with: a bar or a sheet covers what is under it. */
     const lines: { e: Element; r: DOMRect; layer: Element | null }[] = [];
     const seen = (e: Element) => !e.closest('[inert], .sr-only, .under, [hidden]') && getComputedStyle(e).visibility !== 'hidden' && getComputedStyle(e).clipPath === 'none' && e.checkVisibility({ contentVisibilityAuto: true });
-    /** Whether the middle of the line `r` is on the screen: a passage of two lines hides the next ones. */
-    const shows = (e: Element, r: DOMRect) => {
-      const y = r.y + r.height / 2;
+    /** What the screen, and each box around `e` that scrolls or cuts, leave of `r` in height. */
+    const inSight = (e: Element, r: DOMRect) => {
+      let [top, bottom] = [Math.max(r.top, 0), Math.min(r.bottom, innerHeight)];
       for (let box: Element | null = e; box; box = box.parentElement) {
         if (getComputedStyle(box).overflowY === 'visible') continue;
         const b = box.getBoundingClientRect();
-        if (y < b.top || y > b.bottom) return false;
+        [top, bottom] = [Math.max(top, b.top), Math.min(bottom, b.bottom)];
       }
-      return y > 0 && y < innerHeight;
+      return { top, bottom };
+    };
+    /** Whether the middle of the line `r` is on the screen: a passage of two lines hides the next ones. */
+    const shows = (e: Element, r: DOMRect) => {
+      const y = r.y + r.height / 2;
+      const { top, bottom } = inSight(e, r);
+      return y > top && y < bottom;
     };
     /** What the words go over the page with: a bar, a sheet, or a button that stays in sight while the page goes under it. */
     const layerOf = (e: Element) => {
@@ -99,10 +105,11 @@ export const cutText = (page: Page) =>
     for (const c of document.querySelectorAll('button')) {
       if (!seen(c)) continue;
       const [b, layer] = [c.getBoundingClientRect(), layerOf(c)];
+      const { top, bottom } = inSight(c, b);
       for (const { e, r, layer: own } of lines) {
         if (own !== layer || c.contains(e) || e.contains(c)) continue;
         const wide = Math.min(r.right, b.right) - Math.max(r.left, b.left);
-        const high = Math.min(r.bottom, b.bottom) - Math.max(r.top, b.top);
+        const high = Math.min(r.bottom, bottom) - Math.max(r.top, top);
         if (wide > 1 && high > r.height / 3) say(e, `under the button « ${(c.getAttribute('aria-label') ?? c.textContent ?? '').trim().slice(0, 30)} »`);
       }
     }

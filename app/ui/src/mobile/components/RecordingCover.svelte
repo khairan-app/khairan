@@ -310,7 +310,7 @@
   :global(.xl) .reading .about > :is(h1, .clock) { grid-column: 1 / -1; padding-right: var(--side); }
   /* A few lines at least, where the page itself has to scroll: what the head, the tabs and the field leave, which are then whole. */
   .reading .page { container: reading / size; }
-  .reading :is(.live, .asks) { flex: 1 0 clamp(5em, 100cqh - var(--safe-t) - var(--touch) - 84px - var(--foot), 11em); height: 0; border-top: 1px solid var(--line-strong); padding-top: 12px; }
+  .reading :is(.live, .asks) { flex: 1 0 clamp(3em, 100cqh - var(--safe-t) - var(--touch) - 84px - var(--foot), 11em); height: 0; border-top: 1px solid var(--line-strong); padding-top: 12px; }
   .right { display: contents; }
   .foot { flex: none; padding: 6px 0 10px; background: var(--bg); }
   .foot .cps { margin: 0 0 5px; }

@@ -17,7 +17,7 @@
   let whole = $state(false);
 </script>
 
-<article class="q" data-question={q.id} aria-busy={isOpen(q)}>
+<article class="q" data-question={q.id} aria-live="polite" aria-busy={isOpen(q)}>
   <h3>{unbreakable(q.query)}</h3>
   {#if isOpen(q)}
     <button type="button" class="x tap" aria-label={t('Annuler la question')} onclick={() => void cancel(q)}><Ico name="x" size={18} stroke={2} /></button>
