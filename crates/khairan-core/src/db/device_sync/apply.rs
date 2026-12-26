@@ -864,7 +864,9 @@ impl Work<'_> {
         self.counters.gave |= news;
         if other {
             let (kind, mut stamp) = (known.kind, None);
-            let ends = |path: &str| now.of(path).is_none() && kind.ends_with_the_lock(path);
+            // Without a lock, what quotes sentences went with one of them.
+            let went_with_it = |path: &str| now.locked || !kind.quotes_the_transcript(path);
+            let ends = |path: &str| now.of(path).is_none() && kind.ends_with_the_lock(path) && went_with_it(path);
             let counters = &mut *self.counters;
             news |= known.state.notice(kind, &now, |path, was| match (at, was) {
                 (Some(at), _) if path == SECRET || ends(path) => derived::following(at, was, counters),

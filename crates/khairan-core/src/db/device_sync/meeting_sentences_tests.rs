@@ -1512,8 +1512,13 @@ fn what_the_last_summary_quotes_stays_when_a_sentence_of_the_one_before_goes_mea
 /// quotes it.
 #[test]
 fn what_a_deleted_sentence_takes_away_is_no_later_when_its_meeting_moved_at_once() {
-    let from = |d: &Db, id: &str, seq: i64| run(d, "UPDATE decision_sources SET segment_id=?1", &[&sentence(d, id, seq)]);
-    let sources = |d: &Db| column(d, "SELECT s.text FROM decision_sources x JOIN segments s ON s.id = x.segment_id");
+    let quote = ["chapters", "decision_sources"];
+    let from = |d: &Db, id: &str, seq: i64| {
+        for table in quote {
+            run(d, &format!("UPDATE {table} SET segment_id=?1"), &[&sentence(d, id, seq)]);
+        }
+    };
+    let quoted = |d: &Db| quote.map(|table| column(d, &format!("SELECT s.text FROM {table} x JOIN segments s ON s.id = x.segment_id")));
     for from_the_other_first in [true, false] {
         let devices = shared_by_three();
         let [(a, id), (b, there), (c, third)] = &devices;
@@ -1537,8 +1542,8 @@ fn what_a_deleted_sentence_takes_away_is_no_later_when_its_meeting_moved_at_once
         }
         assert_eq!(all_alike(&devices), ["1 Bonjour Camille.", "2 Hublot est prêt."]);
         for (d, id) in &devices {
-            let read = (passages(d, id), sources(d), d.get_meeting(id).unwrap().unwrap().project_id.is_some());
-            let right = (vec!["Livraison: Hublot est prêt.".to_string()], vec!["Hublot est prêt.".to_string()], true);
+            let read = (passages(d, id), quoted(d), d.get_meeting(id).unwrap().unwrap().project_id.is_some());
+            let right = (vec!["Livraison: Hublot est prêt.".to_string()], quote.map(|_| vec!["Hublot est prêt.".to_string()]), true);
             assert_eq!(read, right, "{from_the_other_first}");
         }
     }

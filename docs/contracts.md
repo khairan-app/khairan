@@ -4453,9 +4453,10 @@ that a reading that was cut goes on from the last page. JSON, whatever carries i
 | values: `[{"k", "u", "all"?, "p": [paths]}]`; `all`: the reader holds nothing of the object, and asks for all it has | objects `{"k", "u", "all"?, "d"?, "f": {path: {"s": stamp, "v": value, "b"?, "o"?}}}`, about 4 MiB at most and one object at least; the reader asks for the rest again. An object locked since the page is there, empty |
 | the content of an attachment by its SHA-256 | its bytes, when a note that may leave names it; nothing when the file is gone or damaged there: another device may have it whole |
 
-- `epoch` names a numbering (only the device that has it reads anything in that name): an unknown one is read from the first object. Every change of an object, made
-  here or received, gives it the next number, so a device passes on what it received. A reading stops, with
-  an error, when the numbering does not move or changes more than twice.
+- `epoch` names a numbering; only the device that has it reads anything in that name. An unknown one is read from
+  the first object. Every change of an object, made here or received, gives it the next number, so a device
+  passes on what it received. A reading stops, with an error, when the numbering does not move or changes more
+  than twice.
 - Each side says how far it read the other: further than it was told, that one's database is an older copy.
 - What is asked is read in the very transaction that checks its lock. What was written in the object meanwhile
   is taken in first, and a value that is not the one its digest names is corrected before it leaves.
