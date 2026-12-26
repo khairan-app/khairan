@@ -992,7 +992,8 @@ pub(super) const INDEXED_KEY: &str = "memo_summaries_indexed";
 /// plain text ([`super::memo_lines::plain_line`], 1.2.1): before, they kept the Markdown marks.
 pub(super) const PLAIN_LINES_KEY: &str = "memo_lines_plain";
 
-/// The `runtime` key that says every note is searched by the labels of its files (2.0.0): before, by their addresses.
+/// The `runtime` key that says every note is searched by the labels of its files: a build between 1.2.1, whose notes hold
+/// none, and 2.0.0 kept their addresses.
 const FILES_LABELLED_KEY: &str = "memo_files_labelled";
 
 /// The `runtime` key of migration 034's pass (`search_body` and `memo_links` only): still written
@@ -1075,10 +1076,10 @@ impl Db {
         }
     }
 
-    /// Writes again the text by which the notes written before 2.0.0 are searched, for those that cite something
-    /// ([`Db::index_bodies_once`]).
+    /// Writes again the text by which the notes that hold a file are searched ([`FILES_LABELLED_KEY`],
+    /// [`Db::index_bodies_once`]).
     pub(crate) fn label_files_once(&self) -> Result<()> {
-        self.index_bodies_once(FILES_LABELLED_KEY, "](steno:", index_search_text)
+        self.index_bodies_once(FILES_LABELLED_KEY, "](steno:file/", index_search_text)
     }
 
     /// Runs [`spread`] once, in its own transaction; returns the notes it flagged. For the tests of
@@ -1539,7 +1540,7 @@ mod tests {
         {
             let db = Db::open(&path).unwrap();
             db.insert_memo(&new("Le plan ![Croquis](steno:file/12)")).unwrap();
-            // As 1.2.1 left it: the address of the image among the words of the note.
+            // As it was written then: the address of the image among the words of the note.
             db.with(|c| {
                 c.execute("UPDATE memo_bodies SET search_body = body", [])?;
                 c.execute("DELETE FROM runtime WHERE key = 'memo_files_labelled'", [])
