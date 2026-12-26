@@ -27,6 +27,7 @@
 | S6 Windows (issue #946) | 🟡 conditional go: desk study + speech models measured on GitHub Windows runners | Nothing run on a Windows laptop | Teams desktop capture on a real Windows 11 machine, code-signing identity (see S6) |
 | S7 Voices (issue #1029) | ✅ measured on a Mac with public recordings, for macOS and Linux | Read English only, nobody talking over anybody | A real call, French (see S7) |
 | S8 Search by meaning (issue #1176) | 🟡 go with a small model: measured on GitHub runners and a made-up test set | Nothing shipped | The model on a real laptop, a real history, real transcripts (see S8) |
+| S9 Other languages (issue #1027) | ✅ go: one model for Japanese, Arabic and Hindi, measured on GitHub runners (Linux, and Core ML on a virtual Mac) | Read speech only, one sentence at a time; Chinese and Korean not measured | Speed and memory on a real Mac, a real meeting (see S9) |
 
 ## S1 — Capture
 
@@ -651,6 +652,198 @@ Before shipping: measure on a real Mac and laptop, and on a larger history with 
    embeddings, confidential content included, is a new use.
 3. Where the GGUF comes from: IBM publishes none. Pin the community file by checksum, or convert and
    host our own.
+
+## S9 — Other languages (issue #1027)
+
+**Recommendation: do it, with NVIDIA's Nemotron 3.5 ASR Streaming 0.6B, for the end-of-meeting
+re-transcription of the languages the current model does not cover.** One model, both runtimes we already
+ship (sherpa-onnx 2.0.4 on Linux and Windows, FluidAudio 0.18.5 on macOS), no new dependency, and it
+wrote nothing on silence, noise or music. Canary stays for its languages (on Linux it beats Nemotron there). The maintainer turned Nemotron down once
+for the live French transcription (worse than Parakeet on a real call, 35 s to load); this is another use:
+the languages today's models do not write, and only after the meeting.
+
+| System | Runtime | The user downloads | On disk |
+|---|---|---|---|
+| Linux, Windows | sherpa-onnx, int8 | 475 MB | 685 MB |
+| macOS | FluidAudio `StreamingNemotronMultilingualAsrManager` | about 665 MB (from the file sizes) | about 665 MB |
+
+**Licence: OpenMDW-1.1 for all three files** (read on 26 December 2026): use, change and redistribution
+allowed, company use included ("to deal in the Model Materials without restriction"); whoever distributes
+keeps a copy of the licence and the notices; the rights end for whoever sues over the model's patents or
+copyrights. So Khairan would ship that copy and NVIDIA's attribution.
+
+| File | Card fields, as written | The card's sentence about the terms | Revision read |
+|---|---|---|---|
+| NVIDIA's checkpoint, `nvidia/nemotron-3.5-asr-streaming-0.6b` (not downloaded by users) | `license: other`, `license_name: openmdw-1.1`, `license_link: https://openmdw.ai/license/1-1/` | "Governing Terms: Use of the model is governed by the [OpenMDW-1.1](https://openmdw.ai/license/1-1/) license." and "This model is ready for commercial use." | `ea30d66d` |
+| sherpa-onnx archive, `…-1120ms-int8-2026-06-11.tar.bz2` | none: **no licence file in the archive**, and no licence line | its `README.md` only says "This model is from https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b" (then the chunk size and the language strings) | SHA-256 `adbdd5e9…` |
+| FluidInference's Core ML conversion | `license: other`, `license_name: openmdw-1.1`, `license_link: https://openmdw.ai/license/1-1/` | "This CoreML port is a derivative of those weights and is distributed under the same **OpenMDW-1.1** license; commercial use and redistribution are permitted under its terms." | `a70b9d1c` |
+
+Why public pages disagree: both cards changed licence. NVIDIA's named the « NVIDIA Software and Model
+Evaluation License » from 15 May 2026, the `nvidia-open-model-license` on 4 June (its text already saying
+OpenMDW-1.1), and OpenMDW-1.1 since 5 June. FluidInference's named the evaluation licence from 30 May until
+it was corrected on 3 July. Two limits:
+
+- the sherpa-onnx archive is dated 11 June, after NVIDIA's change, but does not record which revision it
+  was exported from, and grants nothing itself: the licence is NVIDIA's;
+- FluidInference's card says "Built on the **2026-05-29** base-checkpoint update", when NVIDIA's card still
+  named the evaluation licence. Both cards now say OpenMDW-1.1, but neither says that the change covers
+  that earlier checkpoint. Before shipping on macOS, have FluidInference or NVIDIA confirm it, or convert
+  again from a later revision.
+
+### Today
+
+The live model (Parakeet TDT v3) writes these languages as made-up Latin words: character error rate
+159 % in Japanese, word error rate 126 % in Arabic, 100 % in Hindi. It still finds where the sentences
+are (nothing written for 3 clips of 100 in Japanese and Hindi, none in Arabic), so the re-transcription
+can work from them. The live filter drops few of them (13, 0 and 6 of 100, most for a quiet recording).
+
+### What the pinned versions can run
+
+Read in the sources of sherpa-onnx 2.0.4 and FluidAudio 0.18.5; languages and licences from the model pages.
+
+| Model | ja ar hi zh ko | Download | Licence | sherpa-onnx | FluidAudio |
+|---|---|---|---|---|---|
+| Nemotron 3.5 ASR Streaming 0.6B | all five | 475 MB | OpenMDW-1.1 | yes | yes |
+| Whisper large-v3-turbo | all five | 564 MB | MIT | yes | no |
+| Whisper small | all five | 0.6 GB | MIT | yes | no |
+| Qwen3-ASR 0.6B | all five | 879 MB | Apache 2.0 | yes | no |
+| Cohere Transcribe 03-2026 | no Hindi | 1.7 GB | Apache 2.0 | yes | yes (1.8 GB encoder) |
+| SenseVoice Small | no Arabic, no Hindi | 0.17 GB | FunASR Model License 1.1 (its own) | yes | yes |
+| Canary 1B v2 (macOS today) | none | | | | yes |
+
+The rest are single-language models.
+
+**Apple's SpeechAnalyzer** (macOS 26 or later; the app supports 14.2) runs on the computer (WWDC25,
+session 277). On macOS 26.6.1 `SpeechTranscriber` lists ja, ko, zh and European languages, **no Arabic,
+no Hindi**; `DictationTranscriber` (system dictation) adds ar-SA and hi-IN. Only the lists were read.
+
+### Method
+
+FLEURS `dev` split (google/fleurs at `70bb2e84`, CC BY 4.0): the first 100 sentences of each language
+up to 28 s, read aloud. Errors after NFKC, lower case, punctuation removed; Arabic also without vowel
+marks and tatweel, with one form of alef; Japanese by character with no spaces (CER), so a word written
+in kanji instead of kana counts as wrong, as does a number written in digits. The harness is a throwaway
+example in `khairan-audio-common`: Silero, the segmenter and both filters are the sidecar's own code.
+Linux: `ubuntu-24.04` runners, x86-64, 4 vCPU on 2 cores, 16 GB.
+
+### Accuracy, sentence by sentence (word error rate / character error rate, %)
+
+| Model | Japanese (CER) | Arabic | Hindi | French | English |
+|---|---|---|---|---|---|
+| **Nemotron** (sherpa-onnx) | **13.8** | **11.0** / 5.2 | **13.2** / 6.2 | 11.1 / 5.8 | 10.2 / 6.2 |
+| Nemotron (Core ML, `macos-15`) | 12.7 | 11.4 / 5.4 | 13.2 / 6.1 | 10.0 / 5.3 | 10.2 / 6.4 |
+| Whisper turbo | 4.1 | 12.9 / 4.9 | 64.4 / 51.0 (see below) | 6.0 / 2.5 | 4.9 / 2.3 |
+| Qwen3-ASR 0.6B | 11.8 | 27.9 / 10.8 | 21.2 / 9.6 | 12.3 / 6.2 | 6.7 / 3.7 |
+| Canary 180M Flash (today) | | | | 9.1 / 5.2 | 8.1 / 5.1 |
+| Parakeet (today, live) | 159.2 | 125.6 / 120.3 | 99.8 / 101.2 | 4.9 / 2.2 | 5.6 / 2.4 |
+
+Linux figures: processors with VNNI (see below). Whisper is clearly the best in Japanese. Its Hindi
+figure comes from a default of sherpa-onnx that stops at 6 tokens per second of audio: with the limit
+raised, 20 Hindi clips go from 65.8 to 29.9 %.
+
+### Cost on Linux
+
+| Model | Load | Speed, 10 min recording (2 threads / 4) | Peak memory |
+|---|---|---|---|
+| Nemotron | 2 s | 9.4× / 6.3× real time | 1.0 GB |
+| Whisper turbo | 3 s | 5.2× / 4.4× | 2.3 GB |
+| Qwen3-ASR | 4 to 6 s | 6.4× / 4.9× | 3.2 GB |
+
+Canary, for comparison: 1 s, 0.65 GB, 12× sentence by sentence. Two threads (one per core, the sidecar's rule) beat four. The jobs ran on different processors, so
+speeds compare roughly. One sentence at a time is slower for Nemotron (3.4×): each gets 1.5 s of
+added silence to flush its last chunk.
+
+### Silence, noise, music
+
+A script made 10 minutes of each (digital zeros and microphone hiss; white noise, a fan, knocks; chords,
+a melody and a drum). Through voice detection, silence and noise give no sentence with any model; music
+gives two short bursts: Nemotron writes nothing, Canary « À », Qwen3 « システム。 », Whisper « ご視聴 ».
+The product only re-transcribes what the live model wrote, so the worst case is a stray sound that got
+that far: 90 excerpts of 20 s of the same files, in Japanese, Arabic and Hindi, given to each model.
+
+| Model | Excerpts with made-up text | Passing the end filter (`post::usable`) | Passing the live filter too |
+|---|---|---|---|
+| Nemotron | 0 of 270 | 0 | 0 |
+| Whisper turbo | 270 of 270 | 265 | 175 |
+| Qwen3-ASR | 269 of 270 | 205 | 152 |
+| Canary (today, French, 90) | 67 of 90 | 44 | 35 |
+
+The live filter stops silence by its level only; its list of filler words is English. Whisper's
+« ご視聴ありがとうございました » and « ترجمة نانسي قنقر » pass both filters.
+
+### A 10-minute recording, cut by the sidecar's voice detection
+
+The same sentences end to end with 0.3 to 2.5 s pauses, cut as `transcribe_file` does it.
+
+| Model | Japanese CER | Arabic WER | Hindi WER |
+|---|---|---|---|
+| Nemotron | 19.8 (12.2 one by one) | 14.0 (10.5) | 15.8 (12.9) |
+| Whisper turbo | 15.4 (3.5) | 16.7 (14.3) | 67.9 (65.4) |
+| Qwen3-ASR | 19.1 (12.1) | 31.0 (28.4) | 21.2 (20.8) |
+
+Joining sentences costs every model some words; the end filter refused 3 of 50 Arabic pieces and 1 of
+52 Hindi pieces of Nemotron, none in Japanese.
+
+### The wrong language
+
+Nemotron told the wrong language (French audio read as Japanese, Japanese as French…) writes **nothing**
+for 16 to 19 clips of 20. Told `auto`, it does as well as told the right one (20 clips each: Japanese
+11.4 / 11.6, Arabic 12.8 / 12.4, Hindi 11.5 / 11.7, French 12.5 / 12.1). So give it `auto`, or treat
+an empty answer as « keep the live text ». Meetings mixing languages were not measured.
+
+### The processor changes the text
+
+The int8 models were run again on the same 10 clips per language on several runners. Three with an Intel
+Xeon or AMD EPYC 9V74 (with VNNI instructions) gave identical text. Three with an AMD EPYC 7763 (without
+VNNI) agreed with each other and not with those:
+
+| Model (error rate, %: CER in Japanese, WER elsewhere) | ja | ar | hi | fr |
+|---|---|---|---|---|
+| Nemotron, with VNNI → without | 9.6 → 10.3 | 7.3 → 7.8 | 6.7 → 6.7 | 13.0 → 13.4 |
+| Whisper turbo | 3.1 → 33.5 | 13.4 → 37.4 | 67.1 → 90.5 | 5.1 → 5.5 |
+| Whisper turbo, raised token limit | 3.1 → 179 | 13.4 → 178 | 33.3 → 253 | 5.1 → 5.5 |
+| Qwen3-ASR | 10.9 → 9.2 | 22.3 → 24.0 | 13.1 → 15.9 | 12.6 → 10.6 |
+| Canary, Parakeet (today, French) | | | | 10.6 → 9.8, 7.1 → 7.1 |
+
+A full Whisper run with the raised limit on such a runner looped (Hindi: 99 of 100 clips refused). The likely
+cause is the known int8 overflow of ONNX Runtime on x86 without VNNI (only one processor model without it
+was met). Many computers have no VNNI, so this **rules out the Whisper turbo int8 export**. Nemotron holds.
+
+### macOS
+
+One `macos-15` job (15.8.3, virtual Apple M1, no Neural Engine), FluidAudio 0.18.5's
+`nemotron-multilingual-benchmark`, 1.12 s chunks, the same clips (accuracy above): 4.5 to 5.3× real time
+and 1.3 to 1.8 GB resident, which say nothing of a real Mac. Model:
+`FluidInference/Nemotron-3.5-ASR-Streaming-Multilingual-0.6b-CoreML` at `a70b9d1c`, `multilingual/1120ms`.
+
+**On a real Mac** (network reaching Hugging Face), oldest chip available and a recent one: build
+`fluidaudiocli` at v0.18.5 (`swift build -c release --product fluidaudiocli`); download that folder and
+add `encoder-v2/1120ms/encoder_v2.mlmodelc` (M2 and M3 need it); run twice (the first load compiles)
+`/usr/bin/time -l fluidaudiocli nemotron-multilingual-transcribe --model-dir <folder> --language auto
+--input <recording.wav>`; note load time, speed, `footprint`, and whether the Neural Engine is used.
+
+### What the product change would touch
+
+- **Language lists, four places**: `FINAL_LANGUAGES` in `khairan-audio-common/src/models.rs` (which
+  model) and in `khairan-core/src/settings/audio.rs` (what is accepted), `SPOKEN_LANGUAGES` and
+  `LINUX_TRANSCRIPTION_LANGUAGES` in `app/ui/src/lib/languages.ts` (tied to `translate.rs` by a test),
+  and `CanaryLanguage(rawValue:)` in `FluidAudioBackend.swift`.
+- **Settings**: choosing a new language asks before downloading (size shown, free space checked) and
+  says the live transcript will not be readable, so live questions and the wake word will not work.
+- **Sidecars**: a pinned asset (new models release, `RELEASING.md`), an online recognizer beside Canary,
+  the same in Swift, `transcribe_file` included; `NOTICE.md`.
+- **Sentences the new model leaves empty** keep the unreadable live text: remove or mark them.
+
+### Not measured, and running it again
+
+Not measured: Chinese and Korean (publisher's claim only), a real meeting, people talking over each
+other, accents, a laptop, ARM64 Linux, Windows, a real Mac, mixed languages, Arabic right to left in the
+interface, the vocabulary correction on Japanese, Whisper small, SenseVoice, Cohere, Apple's framework.
+
+To run it again: on a throwaway branch, a workflow on `ubuntu-24.04` downloads by revision and SHA-256
+the FLEURS files and the sherpa-onnx `asr-models` archives (Whisper turbo `b11acbbc…`, Qwen3 int8
+2026-03-25 `393f8a14…`, Nemotron 1120 ms int8 2026-06-11 `adbdd5e9…`), and runs the clips, the made
+files and the long recordings through a small binary of `khairan-audio-common`.
 
 ## Done in this environment (Linux)
 
