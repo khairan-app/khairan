@@ -25,10 +25,10 @@
   --safe-b: max(env(safe-area-inset-bottom), var(--sim-b, 0px));
   --safe-l: max(env(safe-area-inset-left), var(--sim-l, 0px));
   --safe-r: max(env(safe-area-inset-right), var(--sim-r, 0px));
-  --tabs-h: 50px;
+  /* What the tabs take above the safe area. */
+  --tabs-h: 74px;
   /* Kept above the tabs for « a recording goes on » (`RecordingBar.svelte`); 0 while there is none. */
   --above-tabs: 0px;
-  --bar: color-mix(in srgb, var(--surface) 97%, transparent);
   --sheet-shade: rgba(10, 24, 18, 0.34);
   --glide: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -39,10 +39,9 @@
 :root[data-app='phone'].wide-clock { --hours: 6.5rem; }
 /* « Tomorrow », above the hour of a meeting to come, is wider than « 09:30 ». */
 :root[data-app='phone']:lang(en):not(.wide-clock) .coming { --hours: 5.7rem; }
-:root[data-app='phone'].android {
-  --touch: 48px;
-  --tabs-h: 74px;
-}
+:root[data-app='phone'].android { --touch: 48px; }
+/* An iPhone's float: 62 points high, close to the home indicator and never against the edge. */
+:root[data-app='phone'].ios { --tabs-x: clamp(12px, 10vw - 20px, 20px); --tabs-b: max(8px, calc(var(--safe-b) - 13px)); --tabs-h: calc(62px + var(--tabs-b) - var(--safe-b)); }
 @media (prefers-color-scheme: dark) {
   :root[data-app='phone'] { --sheet-shade: rgba(0, 0, 0, 0.5); }
 }
@@ -100,6 +99,35 @@ html[data-app='phone'] #app {
   width: max(100%, var(--touch));
   height: max(100%, var(--touch));
   transform: translate(-50%, -50%);
+}
+
+/* ---------- What floats over the page on an iPhone: the tabs, « a recording goes on » ---------- */
+/* Names are readable whatever passes under, a photo included: they have the colour of the text, and what is in another colour
+   (the chosen tab, the words in red) a ground that lets less through. */
+:root[data-app='phone'].ios {
+  --glass: color-mix(in srgb, var(--surface) 66%, transparent);
+  --glass-thick: color-mix(in srgb, var(--surface) 87%, transparent);
+  --glass-chosen: linear-gradient(var(--accent-soft-2) 0 0) var(--surface);
+  --glass-under: blur(14px) saturate(1.8);
+  /* The shadow stays below: over the glass are the last lines of a list. */
+  --glass-edge: 0 8px 14px -4px rgba(10, 30, 22, 0.13), 0 0 0 0.5px rgba(10, 30, 22, 0.16), inset 0 1px 0.5px rgba(255, 255, 255, 0.85), inset 0 -1px 0.5px rgba(255, 255, 255, 0.35);
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-app='phone'].ios {
+    --glass: color-mix(in srgb, color-mix(in srgb, var(--text) 16%, var(--surface)) 62%, transparent);
+    --glass-thick: color-mix(in srgb, var(--surface-2) 94%, transparent);
+    --glass-chosen: linear-gradient(var(--accent-soft-2) 0 0) var(--surface-2);
+    /* Darker, for a white photo under light names. */
+    --glass-under: blur(14px) saturate(1.8) brightness(0.66);
+    --glass-edge: 0 8px 14px -4px rgba(0, 0, 0, 0.4), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0.5px rgba(255, 255, 255, 0.28);
+  }
+}
+:root.ios .glass { border: 0; background: var(--glass); backdrop-filter: var(--glass-under); box-shadow: var(--glass-edge); }
+:root.ios .glass.thick { background: var(--glass-thick); }
+/* « Réduire la transparence » (`system.svelte.ts`). */
+:root.ios.solid .glass { background: var(--surface); backdrop-filter: none; }
+@media (prefers-contrast: more) {
+  :root.ios .glass, :root.ios .glass.thick { background: var(--surface); backdrop-filter: none; box-shadow: 0 0 0 1px var(--text-2); }
 }
 
 /* ---------- Pages ---------- */

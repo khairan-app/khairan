@@ -30,6 +30,7 @@ pub(crate) fn run() {
             commands::set_appearance,
             commands::light_clock,
             commands::text_scale,
+            commands::less_transparency,
             commands::screen_shape,
             commands::show_keyboard,
             commands::hide_in_switcher,

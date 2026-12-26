@@ -181,6 +181,12 @@ pub async fn text_scale<R: Runtime>(app: AppHandle<R>) -> Result<f64, CallError>
     app.phone().text_scale().await.map_err(|e| e.to_string().into())
 }
 
+/// « Reduce Transparency » is on (iPhone): what floats over the page is opaque.
+#[tauri::command]
+pub async fn less_transparency<R: Runtime>(app: AppHandle<R>) -> Result<bool, CallError> {
+    app.phone().less_transparency().await.map_err(|e| e.to_string().into())
+}
+
 /// The fold of the screen, and what the system keeps of it.
 #[tauri::command]
 pub async fn screen_shape<R: Runtime>(app: AppHandle<R>) -> Result<khairan_phone::Shape, CallError> {

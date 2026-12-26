@@ -9,7 +9,7 @@
 </script>
 
 {#if m}
-  <section class="on-air" class:paused={rec.paused} aria-label={t('Enregistrement')}>
+  <section class="on-air glass thick" class:paused={rec.paused} aria-label={t('Enregistrement')}>
     <button type="button" class="to" onclick={() => (rec.open = true)}>
       <i></i>
       <span><b>{meetingTitle(m)}</b><small>{rec.closing ? t('Fin de l’enregistrement…') : rec.paused ? t('En pause') : t('Enregistrement')} · {second(rec.seconds)}</small></span>
@@ -26,6 +26,8 @@
 <style>
   /* « Enregistrement » keeps to one line, whatever the size of the text: the buttons are next to it. */
   .on-air { --tone: var(--live-text); position: absolute; left: 12px; right: 12px; bottom: calc(var(--tabs-h) + var(--safe-b) + 11px); z-index: 28; display: flex; align-items: center; gap: 10px; min-height: 58px; padding-right: 11px; border-radius: 18px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--live) 30%, var(--line)); box-shadow: 0 6px 22px rgba(20, 30, 26, 0.13); }
+  :global(.ios) .on-air { left: var(--tabs-x); right: var(--tabs-x); border-radius: 29px; }
+  :global(.ios) .on-air .rd { background: none !important; }
   /* Under its list, or under the page alone. */
   :global(.side) .on-air { --w: min(560px, var(--room)); left: calc(var(--rail-l) + 12px); right: calc(var(--rail-r) + 12px); max-width: 560px; margin: 0 auto; }
   :global(.two:not(.table)) .on-air { --w: var(--list-w); right: auto; width: calc(var(--list-w) - 24px); }

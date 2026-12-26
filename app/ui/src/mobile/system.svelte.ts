@@ -1,7 +1,7 @@
 // The phone the page runs on: iPhone or Android, the size of the system's text, and the part of the
 // screen the keyboard leaves. `html` carries them for `mobile.css`.
 import { keepFocus } from './focus';
-import { screenShape, showKeyboard, textScale } from './native';
+import { lessTransparency, screenShape, showKeyboard, textScale } from './native';
 
 export type Os = 'ios' | 'android';
 
@@ -142,11 +142,14 @@ export function setWriting(on: boolean): void {
 export function startSystem(): void {
   document.documentElement.classList.add(os);
   applyScale(1);
-  const read = () => void textScale().then(applyScale);
+  const read = () => {
+    void textScale().then(applyScale);
+    if (!isAndroid) void lessTransparency().then((less) => document.documentElement.classList.toggle('solid', less));
+  };
   read();
-  // The size is changed in the system's settings: read again when the app comes back.
+  // Both are changed in the system's settings: read again when the app comes back.
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && read());
   // Or from the quick settings, over the app: the native side says so (`PhonePlugin`).
-  window.addEventListener('textsizechange', read);
+  for (const change of ['textsizechange', 'transparencychange']) window.addEventListener(change, read);
   followKeyboard();
 }

@@ -55,6 +55,11 @@ struct TextScale {
 }
 
 #[derive(Debug, Deserialize)]
+struct Transparency {
+    less: bool,
+}
+
+#[derive(Debug, Deserialize)]
 struct Saved {
     saved: bool,
 }
@@ -348,6 +353,11 @@ impl<R: Runtime> Phone<R> {
     /// The size of the system's text: 1 as the phone was sold, up to about 3.
     pub async fn text_scale(&self) -> Result<f64, Unavailable> {
         self.ask::<TextScale>("textScale", serde_json::json!({})).await.map(|t| t.scale)
+    }
+
+    /// « Reduce Transparency » is on (iPhone).
+    pub async fn less_transparency(&self) -> Result<bool, Unavailable> {
+        self.ask::<Transparency>("lessTransparency", serde_json::json!({})).await.map(|t| t.less)
     }
 
     /// The fold of the screen, and what the system keeps of it.

@@ -37,6 +37,10 @@ struct TextScale: Encodable {
   let scale: Double
 }
 
+struct Transparency: Encodable {
+  let less: Bool
+}
+
 struct UrlArgs: Decodable {
   let url: String
 }
@@ -104,6 +108,7 @@ class PhonePlugin: Plugin {
   private var camera: CodeCamera?
   private weak var page: WKWebView?
   private var textSize: (any NSObjectProtocol)?
+  private var transparency: (any NSObjectProtocol)?
   private var shape: ScreenShape?
 
   override func load(webview: WKWebView) {
@@ -119,6 +124,9 @@ class PhonePlugin: Plugin {
     // Also changed from the Control Centre, over the app: the page is told (`system.svelte.ts`).
     textSize = NotificationCenter.default.addObserver(forName: UIContentSizeCategory.didChangeNotification, object: nil, queue: .main) { [weak webview] _ in
       webview?.evaluateJavaScript("window.dispatchEvent(new Event('textsizechange'))", completionHandler: nil)
+    }
+    transparency = NotificationCenter.default.addObserver(forName: UIAccessibility.reduceTransparencyStatusDidChangeNotification, object: nil, queue: .main) { [weak webview] _ in
+      webview?.evaluateJavaScript("window.dispatchEvent(new Event('transparencychange'))", completionHandler: nil)
     }
   }
 
@@ -469,6 +477,13 @@ class PhonePlugin: Plugin {
   @objc public func textScale(_ invoke: Invoke) {
     DispatchQueue.main.async {
       invoke.resolve(TextScale(scale: Double(UIFontMetrics(forTextStyle: .body).scaledValue(for: 16)) / 16))
+    }
+  }
+
+  /// « Reduce Transparency » is on. WebKit has nothing that tells the page.
+  @objc public func lessTransparency(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      invoke.resolve(Transparency(less: UIAccessibility.isReduceTransparencyEnabled))
     }
   }
 
