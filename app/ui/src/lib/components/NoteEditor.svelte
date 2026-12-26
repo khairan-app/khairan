@@ -17,7 +17,7 @@
   import { EditorSelection, Prec, type Extension, type Text } from '@codemirror/state';
   import { EditorView, keymap } from '@codemirror/view';
   import { onEvent, openExternal } from '../api';
-  import { attachments, setAttachments, type AttachmentHost } from '../editor/attachments';
+  import { attachments, setAttachments, setAwaited, type AttachmentHost } from '../editor/attachments';
   import { fileChange, onItsOwnLine, Places } from '../editor/filePlace';
   import { extractEmbeds, refreshEmbeddedExtracts, type ExtractEmbedHost } from '../editor/extractEmbeds';
   import { createNoteEditor, replaceDoc } from '../editor/noteEditor';
@@ -27,7 +27,7 @@
   import { formatKeymap } from '../editor/format';
   import { noteAutocomplete } from '../editor/completion';
   import { refreshReferences, refreshWikilinks, references, updateTitles as updateTitlesIn, type ReferenceHost } from '../editor/references';
-  import type { MemoFile } from '../types';
+  import type { AwaitedFile, MemoFile } from '../types';
 
   let {
     value,
@@ -41,6 +41,7 @@
     attachments: attachmentHost,
     extracts: extractHost,
     files = [],
+    awaited = null,
     onAttachFile,
     onInsertTemplate,
     extensions = [],
@@ -61,6 +62,8 @@
     extracts?: ExtractEmbedHost;
     /** Files attached to this note (kept in sync with the editor state). */
     files?: readonly MemoFile[];
+    /** Those that are still on another device; `null` while they are not known. */
+    awaited?: readonly AwaitedFile[] | null;
     /** When given, the `/` menu offers « Joindre un fichier… ». */
     onAttachFile?: () => void;
     /** When given, the `/` menu offers « Modèle… » (#1172). */
@@ -108,10 +111,6 @@
         ...untrack(() => extensions),
       ],
     });
-    if (att) {
-      const initial = untrack(() => files);
-      if (initial.length > 0) view.dispatch({ effects: setAttachments.of(initial) });
-    }
     // The app's discreet scrollbars, as the textarea had.
     view.scrollDOM.classList.add('scroll');
     onview?.(view);
@@ -146,10 +145,8 @@
   });
 
   $effect(() => {
-    const current = files;
-    if (view && untrack(() => attachmentHost)) {
-      view.dispatch({ effects: setAttachments.of(current) });
-    }
+    const effects = [setAttachments.of(files), setAwaited.of(awaited)];
+    if (view && untrack(() => attachmentHost)) view.dispatch({ effects });
   });
 
   export function focus(): void {

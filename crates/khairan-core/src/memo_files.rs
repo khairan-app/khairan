@@ -28,7 +28,7 @@ use crate::db::memo_files::NewMemoFile;
 use crate::device_sync::exchange::LeftOut;
 use crate::events::MemoChangeKind;
 use crate::inbound::file_name;
-use crate::model::{MemoFile, MemoFilesUsage};
+use crate::model::{AwaitedFile, MemoFile, MemoFilesUsage};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -535,6 +535,16 @@ impl Core {
     pub fn list_memo_files(&self, memo_id: i64) -> Result<Vec<MemoFile>> {
         self.memo_summary_or_fail(memo_id)?;
         self.inner.db.memo_files(memo_id)
+    }
+
+    /// The files attached to note `memo_id` on another of the user's devices, whose content has not come here yet.
+    ///
+    /// # Errors
+    ///
+    /// « note introuvable » for an unknown note.
+    pub fn list_awaited_files(&self, memo_id: i64) -> Result<Vec<AwaitedFile>> {
+        self.memo_summary_or_fail(memo_id)?;
+        self.inner.db.sync_awaited_files(memo_id)
     }
 
     /// Deletes an attachment: its file is removed at once when no other attachment has the same

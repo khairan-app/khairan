@@ -472,6 +472,26 @@
       "outputs": []
     }
   ],
+  "AwaitedFile": [
+    {
+      "embeds": [
+        "Images/plan.png"
+      ],
+      "inline": true,
+      "mime": "image/png",
+      "name": "plan.png",
+      "size": 48213,
+      "uid": "0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f"
+    },
+    {
+      "embeds": [],
+      "inline": false,
+      "mime": "application/pdf",
+      "name": "devis.pdf",
+      "size": 0,
+      "uid": "0191e0a0-7c1e-7cc3-98c4-dc0c0c073990"
+    }
+  ],
   "Backlink": [
     {
       "confidential": false,

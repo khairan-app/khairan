@@ -36,6 +36,7 @@ pub const ALLOWED: &[&str] = &[
     "rename_memo_folder",
     "delete_memo_folder",
     "list_memo_files",
+    "list_awaited_files",
     "add_memo_file",
     "find_link_targets",
     "resolve_links",

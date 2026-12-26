@@ -18,7 +18,7 @@ import type {
   AgentCapabilities, LocalModelStatus, ImportOutcome, OpenedMeetingFile, SharePreview, BulkOutcome,
   ProjectFilePreview, ProjectFileExport, ProjectImportOutcome, MergeOutcome,
   ShareSelection, SelectionShare, SelectionArchive, SavedSelectionArchive, ArchivePreview, ArchiveImportOutcome, Extract,
-  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MeetingNoteCursor, MeetingNotesPage, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage, TranscriptTranslationPlan, TranslatedSentence
+  RecordingImport, RecordingPreview, TranscriptPreview, TranscriptImported, TranscriptBatchPreview, TranscriptBatchOutcome, MemoImportPreview, MemoImportOutcome, Chapter, ExtractSuggestion, TagCount, Person, PersonSummary, Memo, MemoAssistAction, AwaitedFile, MemoFile, MemoFilesUsage, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncDeletions, MemoSyncLink, MemoSyncPreview, MemoPage, MemoSummary, NoteBoxFilter, NoteBoxesPage, DayNote, DayNotePage, DayNoteAround, MeetingNoteCursor, MeetingNotesPage, MemoDeletion, MemosDeletion, MemosMove, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemoCursor, LinkKind, LinkTarget, LinkRef, ResolvedLink, BacklinkPage, TranscriptTranslationPlan, TranslatedSentence
 } from './types';
 import type { DeviceSyncCode, DeviceSyncHeldItem, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting } from './types';
 import type { MeetingVoice, RememberedVoice } from './types';
@@ -632,6 +632,8 @@ export const api = {
   listBacklinks: (q: { kind: LinkKind; target: string; limit?: number; cursor?: MemoCursor }) => call<BacklinkPage>('list_backlinks', q),
   /** The files attached to a note (#1095), in the order they were added. */
   listMemoFiles: (memoId: number) => call<MemoFile[]>('list_memo_files', { memoId }),
+  /** The files attached to a note on another of the user's devices, not here yet. */
+  listAwaitedFiles: (memoId: number) => call<AwaitedFile[]>('list_awaited_files', { memoId }),
   /** Attaches a file (content in base64, 20 MB at most) to a note that already has an id. */
   addMemoFile: (memoId: number, name: string, dataBase64: string) => call<MemoFile>('add_memo_file', { memoId, name, dataBase64 }),
   /** Attaches a browser `File` or clipboard `Blob` to a note (checks size before encoding). */

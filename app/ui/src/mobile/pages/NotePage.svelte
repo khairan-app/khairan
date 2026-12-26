@@ -19,10 +19,11 @@
   import { t } from '../../lib/i18n.svelte';
   import { memoFolders, useFolders } from '../../lib/memoFolders.svelte';
   import { MEMO_MAX_BODY_BYTES, MEMO_NEAR_FULL_BYTES, MemoAutosave, memoFirstLine, type MemoField, type MemoMeta } from '../../lib/memos';
+  import { noteFiles } from '../../lib/noteFiles';
   import { projectName, projects } from '../../lib/projects.svelte';
   import { fileMarkdown, refKey, scanReferences } from '../../lib/references';
   import { navigate } from '../../lib/router.svelte';
-  import type { LinkRef, Memo, MemoFile, MemosChanged, MemoVersionReason } from '../../lib/types';
+  import type { AwaitedFile, LinkRef, Memo, MemoFile, MemosChanged, MemoVersionReason } from '../../lib/types';
   import { confirmDialog, selectDialog, toast, toastError } from '../../lib/ui.svelte';
   import { blockHere, type BlockHere } from '../blockHere';
   import Empty from '../components/Empty.svelte';
@@ -54,6 +55,8 @@
   let conflict = $state(false);
   let bodyBytes = $state<number | null>(null);
   let files = $state.raw<MemoFile[]>([]);
+  /** Those still on another device; `null` while they are not known. */
+  let awaited = $state.raw<AwaitedFile[] | null>(null);
   let view = $state.raw<EditorView | null>(null);
   let here = $state<BlockHere>('paragraph');
   let titleField: HTMLTextAreaElement | undefined = $state();
@@ -122,7 +125,7 @@
       unsaved: (e) => (unsaved = e === null ? null : e instanceof Error ? e.message : String(e)),
       bytes: (n) => (bodyBytes = n),
       conflict: (on) => (conflict = on),
-      hasFiles: () => files.length > 0,
+      hasFiles: () => files.length > 0 || !!awaited?.length,
     },
     { creates: first.id === null },
   );
@@ -154,6 +157,8 @@
     if (first.id === null) return;
     loadError = null;
     let m: Memo | null;
+    // Asked with the text: a note shows with its images in their places.
+    const asked = filesOf(first.id);
     try {
       m = await api.getMemo(first.id);
     } catch (e) {
@@ -170,17 +175,15 @@
     memo = m;
     saver.loaded(m);
     opened(m.id);
-    void loadFiles(m.id);
+    void loadFiles(m.id, asked);
   }
+  /** `null` when they could not be read: kept as they were, and the next change asks again. */
+  const filesOf = (id: number) => noteFiles(id).catch(() => null);
   let filesRun = 0;
-  async function loadFiles(id: number) {
+  async function loadFiles(id: number, asked = filesOf(id)) {
     const run = ++filesRun;
-    try {
-      const list = (await api.listMemoFiles(id)) ?? [];
-      if (run === filesRun && !destroyed && saver.id === id) files = list;
-    } catch {
-      // Kept as they were; the next change asks again.
-    }
+    const read = await asked;
+    if (read && run === filesRun && !destroyed && saver.id === id) ({ files, awaited } = read);
   }
 
   // ---- What changes elsewhere: another device, another page ----
@@ -246,6 +249,7 @@
       forgets = false;
       if (saver.id === null || destroyed) return;
       let m: Memo | null;
+      const asked = filesOf(saver.id);
       try {
         m = await api.getMemo(saver.id);
       } catch (e) {
@@ -254,9 +258,10 @@
       }
       if (!m) return gone();
       memo = m;
+      // With the text that cites it, a file that has just come is not said to be gone for an instant.
+      await loadFiles(m.id, asked);
       apply(saver.merge(m, held(), m.revision));
       void explain();
-      void loadFiles(m.id);
     });
   }
   const stale = (m: MemoMeta) => memo !== null && m.revision < memo.revision;
@@ -454,6 +459,7 @@
     fileUrl: (id) => api.memoFileUrl(id),
     // The system's own viewer also keeps, sends or prints the file.
     open: (f) => void showFile(f).catch(toastError),
+    awaited: () => toast(t('Ce fichier est encore sur un autre de vos appareils. Il arrivera tout seul.')),
     attachFiles: (items, at) => void attach(items, at ?? view?.state.selection.main.head ?? 0),
     onDragState: () => {},
   };
@@ -622,6 +628,7 @@
       {attachments}
       {extracts}
       {files}
+      {awaited}
       extensions={[margins, places.extension, listsStayDrawn.of(true)]}
       onAttachFile={() => fileInput?.click()}
     />
@@ -661,6 +668,7 @@
   .text :global(.cm-file-actions) { gap: 0; }
   .text :global(.cm-file-btn) { width: var(--touch); height: var(--touch); }
   .text :global(.cm-file-btn-icon) { width: 18px; height: 18px; }
+  .text :global(.cm-file-none) { font-size: 1.4rem; }
   /* A chip longer than the line, with a large text. */
   .text :global(.cm-ref) { flex-wrap: wrap; overflow-wrap: anywhere; }
   .chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px var(--side) 0; }

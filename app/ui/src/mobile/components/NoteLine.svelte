@@ -24,8 +24,8 @@
     let current = m;
     let near = false;
     const show = () => {
-      const asked = `${current.id} ${current.updated_at}`;
-      void picturesOf(current).then((p) => asked === `${current.id} ${current.updated_at}` && (pictures = p));
+      const asked = current.revision;
+      void picturesOf(current).then((p) => asked === current.revision && (pictures = p));
     };
     const io = new IntersectionObserver(([e]) => {
       if (near || !e.isIntersecting) return;
@@ -35,7 +35,8 @@
     io.observe(el);
     return {
       update(next: MemoSummary) {
-        const changed = next.updated_at !== current.updated_at || next.confidential !== current.confidential;
+        // A photo that comes from another device changes nothing but the revision.
+        const changed = next.revision !== current.revision || next.confidential !== current.confidential;
         current = next;
         if (changed && near) show();
       },

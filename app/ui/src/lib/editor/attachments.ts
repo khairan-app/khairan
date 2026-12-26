@@ -8,6 +8,8 @@
 // - Owner check: ONLY ids present in `attachmentsField` (this note's `listMemoFiles`) resolve or
 //   load an image URL. Unknown or other-note ids render as struck-through deleted chips and never
 //   request a URL.
+// - A file that is still on another of the user's devices (`listAwaitedFiles`), cited by the name it
+//   has until it comes (`steno:file/~<uid>`) or by its path, is drawn in its place and says so.
 // - Drag-and-drop and clipboard paste of files (including unnamed screenshots) attach via the host;
 //   pasting a bare `http(s)://…` URL outside code turns into `[domain](url)` without fetching.
 import { syntaxTree } from '@codemirror/language';
@@ -32,8 +34,8 @@ import {
 } from '@codemirror/view';
 import { formatBytes } from '../format';
 import { t } from '../i18n.svelte';
-import { pastedUrlMarkdown, scanEmbedLine, scanFileLine, type ScannedFileRef } from '../references';
-import type { MemoFile } from '../types';
+import { awaitedFileAddress, pastedUrlMarkdown, scanEmbedLine, scanFileLine, scanNamedLine, type ScannedFileRef } from '../references';
+import type { AwaitedFile, MemoFile } from '../types';
 import { REFERENCE_SCAN } from './linkMatch';
 import { LONG_BLOCK } from './noteMarkdown';
 import { icon } from './references';
@@ -49,6 +51,8 @@ export type AttachmentHost = {
   /** Saves a copy of an attached file ("Save as…" in Tauri, download in the browser). Left out on a
    * phone, whose own viewer keeps and sends what it opens. */
   save?(file: MemoFile): void;
+  /** A file that is not here yet was asked for. */
+  awaited?(file: AwaitedFile): void;
   /** Attaches dropped or pasted files/blobs, inserting their Markdown at `at` (or the cursor). */
   attachFiles(files: { blob: Blob; name: string }[], at?: number): void;
   /** Called while files are dragged over the editor (`true` on drag over, `false` on leave/drop). */
@@ -57,7 +61,13 @@ export type AttachmentHost = {
 
 /** Replaces this note's list of owned attachments in the editor state. */
 export const setAttachments = StateEffect.define<readonly MemoFile[]>();
+/** Replaces the list of those that are not here yet; `null` while it is not known. */
+export const setAwaited = StateEffect.define<readonly AwaitedFile[] | null>();
 const setFocus = StateEffect.define<boolean>();
+
+/** What cites a file: the id of an attachment, or else a path the text embeds, or the address of a file that is not here yet. */
+type FileKey = number | string;
+type CitedFile = Omit<ScannedFileRef, 'fileId'> & { file: FileKey };
 
 /** This note's own attachments, by id. Nothing outside this map is ever resolved or loaded. */
 export const attachmentsField = StateField.define<ReadonlyMap<number, MemoFile>>({
@@ -82,6 +92,23 @@ const embeddedField = StateField.define<ReadonlyMap<string, MemoFile>>({
     return value;
   },
 });
+
+/** This note's files that are not here yet, by what cites them; `null` while they are not known. */
+const awaitedField = StateField.define<ReadonlyMap<string, AwaitedFile> | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects)
+      if (e.is(setAwaited)) return e.value && new Map(e.value.flatMap((f) => [awaitedFileAddress(f.uid), ...f.embeds].map((key) => [key, f] as const)));
+    return value;
+  },
+});
+
+/** The file `key` cites, if it is one of this note's: here, or still on another device. */
+function fileOf(state: EditorState, key: FileKey): MemoFile | AwaitedFile | undefined {
+  if (typeof key === 'number') return state.field(attachmentsField).get(key);
+  return state.field(embeddedField).get(key) ?? state.field(awaitedField)?.get(key);
+}
+const isHere = (file: MemoFile | AwaitedFile): file is MemoFile => 'id' in file;
 
 const MIME_EXT: Record<string, string> = {
   'image/png': 'png',
@@ -111,28 +138,30 @@ export function clipboardFileName(file: Blob, now = new Date()): string {
 }
 
 /**
- * Scans `steno:file/<id>` references around `ranges`, outside `FencedCode` nodes, matching the
- * exact line/window rules of `referencesIn` in `references.ts`, and the files embedded by their
- * path that are this note's attachments (the others stay text).
+ * Scans the files cited around `ranges` (`steno:file/<id>`, `steno:file/~<uid>`), outside `FencedCode`
+ * nodes, matching the exact line/window rules of `referencesIn` in `references.ts`, and the files
+ * embedded by their path that are this note's (the others stay text). Sorted and disjoint.
  */
-export function fileReferencesIn(state: EditorState, ranges: readonly { from: number; to: number }[]): ScannedFileRef[] {
+export function fileReferencesIn(state: EditorState, ranges: readonly { from: number; to: number }[]): CitedFile[] {
   const doc = state.doc;
   const tree = syntaxTree(state);
-  const embedded = state.field(embeddedField, false);
-  const out: ScannedFileRef[] = [];
+  const byPath = !!state.field(embeddedField, false)?.size || !!state.field(awaitedField, false)?.size;
+  const out: CitedFile[] = [];
   let pending: { line: number; from: number; to: number; whole: boolean } | null = null;
   const flush = () => {
     if (!pending) return;
     const text = state.sliceDoc(pending.from, pending.to);
+    const found: CitedFile[] = [];
     if (text.includes('steno:file/')) {
-      for (const ref of scanFileLine(text, pending.from, pending.whole)) out.push(ref);
+      for (const { fileId, ...ref } of scanFileLine(text, pending.from, pending.whole)) found.push({ ...ref, file: fileId });
+      for (const { url, ...ref } of scanNamedLine(text, pending.from, pending.whole))
+        if (url.startsWith('steno:file/')) found.push({ ...ref, file: url });
     }
-    if (embedded?.size) {
-      for (const e of scanEmbedLine(text, pending.from, pending.whole)) {
-        const file = embedded.get(e.target);
-        if (file) out.push({ from: e.from, to: e.to, labelFrom: e.from, labelTo: e.from, label: e.label, fileId: file.id, embed: true });
-      }
+    if (byPath) {
+      for (const e of scanEmbedLine(text, pending.from, pending.whole))
+        if (fileOf(state, e.target)) found.push({ from: e.from, to: e.to, labelFrom: e.from, labelTo: e.from, label: e.label, file: e.target, embed: true });
     }
+    out.push(...found.sort((a, b) => a.from - b.from));
     pending = null;
   };
   for (const r of ranges) {
@@ -170,59 +199,58 @@ type ImageBlock = {
   from: number;
   to: number;
   label: string;
-  file: MemoFile;
+  file: MemoFile | AwaitedFile;
 };
 
 /** A line holding a lone embedded file, whoever owns it: `![alt](steno:file/<id>)`, or a path. */
-type ImageCandidate = { from: number; to: number; label: string; file: number | string };
+type ImageCandidate = { from: number; to: number; label: string; file: FileKey };
 
 const FILE_NEEDLE = '![';
 
 /** A line holding a lone embedded file reference (fenced code not checked here), or null. */
 function readImageLine(text: string, from: number, to: number): ImageCandidate | null {
-  const refs = scanFileLine(text, from, true);
-  const embeds = refs.length ? [] : scanEmbedLine(text, from, true);
-  if (refs.length + embeds.length !== 1 || refs[0]?.embed === false) return null;
-  const ref = refs[0] ?? embeds[0];
+  const refs = [
+    ...scanFileLine(text, from, true).map((r) => ({ ...r, file: r.fileId as FileKey })),
+    ...scanNamedLine(text, from, true).map((r) => ({ ...r, file: r.url as FileKey })),
+  ];
+  const found = refs.length ? refs : scanEmbedLine(text, from, true).map((e) => ({ ...e, file: e.target as FileKey, embed: true }));
+  if (found.length !== 1 || !found[0].embed) return null;
+  const [ref] = found;
   // Must be alone on the line (surrounding whitespace only).
   if (text.slice(0, ref.from - from).trim() !== '' || text.slice(ref.to - from).trim() !== '') return null;
-  return { from, to, label: ref.label, file: refs.length ? refs[0].fileId : embeds[0].target };
+  return { from, to, label: ref.label, file: ref.file };
 }
 
-/** The candidates outside fenced code whose id belongs to this note and is an inline image. */
+/** The candidates outside fenced code whose file is one of this note's and an inline image. */
 function imageBlocks(state: EditorState, candidates: readonly ImageCandidate[]): ImageBlock[] {
-  const files = state.field(attachmentsField);
-  const embedded = state.field(embeddedField);
-  if (files.size === 0 || candidates.length === 0) return [];
+  if (candidates.length === 0) return [];
   const tree = syntaxTree(state);
   const out: ImageBlock[] = [];
   for (const c of candidates) {
-    const file = typeof c.file === 'number' ? files.get(c.file) : embedded.get(c.file);
+    const file = fileOf(state, c.file);
     if (!file || !file.inline || inFencedCode(tree, c.from)) continue;
     out.push({ from: c.from, to: c.to, label: c.label, file });
   }
   return out;
 }
 
+/** Whether `a` and `b` are the same file, drawn the same way. */
+function sameFile(a: MemoFile | AwaitedFile | undefined, b: MemoFile | AwaitedFile | undefined): boolean {
+  if (!a || !b) return a === b;
+  const same = isHere(a) ? isHere(b) && a.id === b.id : !isHere(b) && a.uid === b.uid;
+  return same && a.name === b.name && a.size === b.size && a.inline === b.inline;
+}
+
 function sameBlocks(a: ImageBlock[], b: ImageBlock[]): boolean {
   return (
     a.length === b.length &&
-    a.every(
-      (x, i) =>
-        x.from === b[i].from &&
-        x.to === b[i].to &&
-        x.label === b[i].label &&
-        x.file.id === b[i].file.id &&
-        x.file.name === b[i].file.name &&
-        x.file.size === b[i].file.size &&
-        x.file.inline === b[i].file.inline,
-    )
+    a.every((x, i) => x.from === b[i].from && x.to === b[i].to && x.label === b[i].label && sameFile(x.file, b[i].file))
   );
 }
 
 class ImageBlockWidget extends WidgetType {
   constructor(
-    readonly file: MemoFile,
+    readonly file: MemoFile | AwaitedFile,
     readonly label: string,
     readonly host: AttachmentHost,
     readonly resolveUrl: (id: number) => Promise<string>,
@@ -231,26 +259,14 @@ class ImageBlockWidget extends WidgetType {
   }
 
   eq(other: ImageBlockWidget): boolean {
-    return (
-      other.file.id === this.file.id &&
-      other.file.name === this.file.name &&
-      other.file.size === this.file.size &&
-      other.label === this.label
-    );
+    return sameFile(other.file, this.file) && other.label === this.label;
   }
 
-  toDOM(view: EditorView): HTMLElement {
-    const { file, label, host } = this;
-    const figure = document.createElement('figure');
-    figure.className = 'cm-file-block';
-    figure.dataset.fileId = String(file.id);
-
-    const wrap = document.createElement('div');
-    wrap.className = 'cm-file-img-wrap';
-
+  /** The image, loaded lazily (only reached for files owned by this note). */
+  private image(file: MemoFile): HTMLElement[] {
     const img = document.createElement('img');
     img.className = 'cm-file-img';
-    img.alt = label || file.name;
+    img.alt = this.label || file.name;
     img.loading = 'lazy';
     img.draggable = false;
 
@@ -259,10 +275,38 @@ class ImageBlockWidget extends WidgetType {
     fallback.hidden = true;
     fallback.textContent = t('Image indisponible');
 
-    img.addEventListener('error', () => {
+    const failed = () => {
       img.hidden = true;
       fallback.hidden = false;
-    });
+    };
+    img.addEventListener('error', failed);
+    void this.resolveUrl(file.id)
+      .then((url) => {
+        if (url) img.src = url;
+      })
+      .catch(failed);
+    return [img, fallback];
+  }
+
+  /** What stands for an image that is still on another device. */
+  private absence(): HTMLElement[] {
+    const none = document.createElement('span');
+    none.className = 'cm-file-none';
+    const says = document.createElement('span');
+    says.textContent = t('Image pas encore arrivée');
+    none.append(icon('image', 'cm-file-none-icon'), says);
+    return [none];
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const { file, label, host } = this;
+    const figure = document.createElement('figure');
+    figure.className = `cm-file-block${isHere(file) ? '' : ' cm-file-awaited'}`;
+    if (isHere(file)) figure.dataset.fileId = String(file.id);
+    else figure.dataset.fileUid = file.uid;
+
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-file-img-wrap';
 
     const editRaw = () => {
       const start = view.posAtDOM(figure);
@@ -275,10 +319,11 @@ class ImageBlockWidget extends WidgetType {
       if (e.button !== 0) return;
       e.preventDefault();
       if (e.metaKey || e.ctrlKey) editRaw();
-      else host.open(file);
+      else if (isHere(file)) host.open(file);
+      else host.awaited?.(file);
     });
 
-    wrap.append(img, fallback);
+    wrap.append(...(isHere(file) ? this.image(file) : this.absence()));
     figure.append(wrap);
 
     const caption = document.createElement('figcaption');
@@ -316,22 +361,13 @@ class ImageBlockWidget extends WidgetType {
       return btn;
     };
 
-    actions.append(makeBtn('external', t('Ouvrir'), () => host.open(file)));
-    if (host.save) actions.append(makeBtn('download', t('Enregistrer sous…'), () => host.save?.(file)));
+    if (isHere(file)) {
+      actions.append(makeBtn('external', t('Ouvrir'), () => host.open(file)));
+      if (host.save) actions.append(makeBtn('download', t('Enregistrer sous…'), () => host.save?.(file)));
+    }
     actions.append(makeBtn('pencil', t('Modifier'), editRaw));
     caption.append(meta, actions);
     figure.append(caption);
-
-    // Load the image URL lazily (only reached for files owned by this note).
-    void this.resolveUrl(file.id)
-      .then((url) => {
-        if (url) img.src = url;
-      })
-      .catch(() => {
-        img.hidden = true;
-        fallback.hidden = false;
-      });
-
     return figure;
   }
 
@@ -341,50 +377,45 @@ class ImageBlockWidget extends WidgetType {
 }
 
 class FileChipWidget extends WidgetType {
+  /** `known`: whether a file missing from the note's is known to be gone. */
   constructor(
-    readonly fileId: number,
+    readonly cited: FileKey,
     readonly label: string,
-    readonly file: MemoFile | undefined,
+    readonly file: MemoFile | AwaitedFile | undefined,
+    readonly known: boolean,
   ) {
     super();
   }
 
   eq(other: FileChipWidget): boolean {
-    return (
-      other.fileId === this.fileId &&
-      other.label === this.label &&
-      other.file?.id === this.file?.id &&
-      other.file?.name === this.file?.name &&
-      other.file?.size === this.file?.size &&
-      other.file?.inline === this.file?.inline
-    );
+    return other.cited === this.cited && other.label === this.label && other.known === this.known && sameFile(other.file, this.file);
   }
 
   toDOM(): HTMLElement {
-    const { fileId, label, file } = this;
+    const { cited, label, file, known } = this;
     const span = document.createElement('span');
-    span.className = `cm-file-chip${file ? '' : ' cm-file-deleted'}`;
+    const status = file && !isHere(file) ? `· ${t('pas encore arrivé')}` : !file && known ? t('Supprimé') : null;
+    span.className = `cm-file-chip${status ? ' cm-file-absent' : ''}${!file && known ? ' cm-file-deleted' : ''}`;
     span.setAttribute('role', 'link');
-    span.dataset.fileId = String(fileId);
+    if (file && !isHere(file)) span.dataset.fileUid = file.uid;
+    else span.dataset.fileId = String(file?.id ?? cited);
     span.appendChild(icon(file?.inline ? 'image' : 'paperclip', 'cm-file-chip-icon'));
 
     const title = document.createElement('span');
     title.className = 'cm-file-chip-title';
-    title.textContent = label || file?.name || String(fileId);
+    title.textContent = label || file?.name || (typeof cited === 'number' ? String(cited) : t('Fichier'));
     span.appendChild(title);
 
     const parts = [title.textContent];
-    const appendMeta = (cls: string, text: string) => {
-      span.appendChild(document.createTextNode(' '));
+    const meta = status ?? (file ? `· ${formatBytes(file.size)}` : null);
+    if (meta) {
       const el = document.createElement('span');
-      el.className = cls;
-      el.textContent = text;
-      span.appendChild(el);
-      parts.push(text);
-    };
-
-    if (file) appendMeta('cm-file-chip-size', `· ${formatBytes(file.size)}`);
-    else appendMeta('cm-file-chip-status', t('Supprimé'));
+      el.className = status ? 'cm-file-chip-status' : 'cm-file-chip-size';
+      el.textContent = meta;
+      // The dot never starts a line of its own.
+      span.append(status ? '\u00a0' : ' ', el);
+      parts.push(meta);
+    }
 
     span.setAttribute('aria-label', t('Pièce jointe : {title}', { title: parts.join(' ') }));
     return span;
@@ -424,6 +455,17 @@ const theme = EditorView.baseTheme({
     color: 'var(--text-2)',
     fontSize: '12.5px',
   },
+  '.cm-file-none': {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    gap: '6px',
+    padding: '26px 12px 18px',
+    color: 'var(--text-2)',
+    fontSize: '12.5px',
+    textAlign: 'center',
+  },
+  '.cm-file-none-icon': { width: '26px', height: '26px' },
   '.cm-file-caption': {
     display: 'flex',
     alignItems: 'center',
@@ -491,7 +533,12 @@ const theme = EditorView.baseTheme({
   },
   '.cm-file-chip svg': { flex: 'none', alignSelf: 'center', color: 'var(--text-2)' },
   '.cm-file-chip-title': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  '.cm-file-chip-size, .cm-file-chip-status': { color: 'var(--text-2)', whiteSpace: 'nowrap' },
+  '.cm-file-chip-size, .cm-file-chip-status': { color: 'var(--text-2)' },
+  '.cm-file-chip-size': { whiteSpace: 'nowrap' },
+  // The name of a file that is not here is all there is to read of it: it takes a second line rather than being cut.
+  '.cm-file-absent': { display: 'inline-block', whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  '.cm-file-absent svg': { marginRight: '4px', verticalAlign: '-2px' },
+  '.cm-file-absent .cm-file-chip-title': { whiteSpace: 'normal' },
   '.cm-file-deleted': { backgroundColor: 'transparent' },
   '.cm-file-deleted .cm-file-chip-title': { textDecoration: 'line-through', color: 'var(--text-2)' },
 });
@@ -568,7 +615,7 @@ export function attachments(host: AttachmentHost): Extension {
       let filesChanged = false;
       for (const e of tr.effects) {
         if (e.is(setFocus)) focused = e.value;
-        if (e.is(setAttachments)) filesChanged = true;
+        if (e.is(setAttachments) || e.is(setAwaited)) filesChanged = true;
       }
       const candidates = updateLineBlocks(value.candidates, tr, FILE_NEEDLE, readImageLine);
       let blocks = value.blocks;
@@ -594,7 +641,7 @@ export function attachments(host: AttachmentHost): Extension {
 
   const chipDecorations = (view: EditorView): DecorationSet => {
     const state = view.state;
-    const files = state.field(attachmentsField);
+    const awaitedKnown = state.field(awaitedField) !== null;
     const blocks = state.field(blocksField).blocks;
     const focused = view.hasFocus;
     const selected = focused ? state.selection.ranges : [];
@@ -608,22 +655,28 @@ export function attachments(host: AttachmentHost): Extension {
         !selected.some((s) => s.from <= line.to && s.to >= line.from);
       if (isActiveBlock) continue;
       if (selected.some((s) => s.from < r.to && s.to > r.from)) continue;
-      out.push(Decoration.replace({ widget: new FileChipWidget(r.fileId, r.label, files.get(r.fileId)) }).range(r.from, r.to));
+      const widget = new FileChipWidget(r.file, r.label, fileOf(state, r.file), typeof r.file === 'number' || awaitedKnown);
+      out.push(Decoration.replace({ widget }).range(r.from, r.to));
     }
     return Decoration.set(out, true);
   };
 
-  const activateChip = (view: EditorView, ref: ScannedFileRef, mod: boolean) => {
-    const file = view.state.field(attachmentsField).get(ref.fileId);
-    if (!mod && file) {
-      host.open(file);
-      return;
-    }
+  /** Opens the file `ref` cites, or says that it is not here yet; false when the note has no such file. */
+  const openCited = (view: EditorView, ref: CitedFile): boolean => {
+    const file = fileOf(view.state, ref.file);
+    if (!file) return false;
+    if (isHere(file)) host.open(file);
+    else host.awaited?.(file);
+    return true;
+  };
+
+  const activateChip = (view: EditorView, ref: CitedFile, mod: boolean) => {
+    if (!mod && openCited(view, ref)) return;
     view.dispatch({ selection: { anchor: ref.from + 1 }, scrollIntoView: true });
     view.focus();
   };
 
-  const chipAt = (state: EditorState, pos: number): ScannedFileRef | null => {
+  const chipAt = (state: EditorState, pos: number): CitedFile | null => {
     const refs = fileReferencesIn(state, [{ from: pos, to: pos }]).filter((r) => r.from <= pos && pos <= r.to);
     return refs.find((r) => r.from === pos) ?? refs[0] ?? null;
   };
@@ -635,7 +688,7 @@ export function attachments(host: AttachmentHost): Extension {
         this.decorations = chipDecorations(view);
       }
       update(u: ViewUpdate) {
-        const filesChanged = u.transactions.some((tr) => tr.effects.some((e) => e.is(setAttachments)));
+        const filesChanged = u.transactions.some((tr) => tr.effects.some((e) => e.is(setAttachments) || e.is(setAwaited)));
         if (
           u.docChanged ||
           u.selectionSet ||
@@ -739,6 +792,7 @@ export function attachments(host: AttachmentHost): Extension {
   return [
     attachmentsField,
     embeddedField,
+    awaitedField,
     blocksField,
     chipsPlugin,
     EditorView.focusChangeEffect.of((_state, focusing) => setFocus.of(focusing)),
@@ -750,11 +804,7 @@ export function attachments(host: AttachmentHost): Extension {
           key: 'Mod-Enter',
           run: (view) => {
             const ref = chipAt(view.state, view.state.selection.main.head);
-            if (!ref) return false;
-            const file = view.state.field(attachmentsField).get(ref.fileId);
-            if (!file) return false;
-            host.open(file);
-            return true;
+            return ref !== null && openCited(view, ref);
           },
         },
       ]),

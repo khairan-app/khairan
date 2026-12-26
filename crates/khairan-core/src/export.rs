@@ -287,7 +287,8 @@ fn escape_markdown(text: &str) -> String {
 /// and a public note citing a confidential note's file must show nothing of it); any other reads
 /// as missing. A file of the note: its label (its name when the label is empty), or with `links`
 /// (an archive), a link (an embed stays one) to the path `links` gives it. A missing file: its
-/// label, followed by « (supprimé) » / "(deleted)" in an export. Never the file's content.
+/// label, followed by « (supprimé) » / "(deleted)" in an export. One that is still on another of the
+/// user's devices: the same, with « (pas encore arrivé) » / "(not here yet)". Never the file's content.
 pub fn render_memo_files(
     db: &Db,
     memo_id: i64,
@@ -297,15 +298,19 @@ pub fn render_memo_files(
     links: Option<&HashMap<i64, String>>,
 ) -> Result<String> {
     use crate::inbound::links;
-    let refs = links::file_references(body);
+    let body = links::rewrite_awaited(body, links::Awaited::Files, |label| match to {
+        LinkRendering::Mcp => label.to_string(),
+        to => written(&format!("{label} ({})", crate::i18n::tr(lang, "pas encore arrivé", "not here yet")), to),
+    });
+    let refs = links::file_references(&body);
     if refs.is_empty() {
-        return Ok(body.to_string());
+        return Ok(body);
     }
     let mut ids: Vec<i64> = refs.iter().map(|r| r.link).collect();
     ids.sort_unstable();
     ids.dedup();
     let owned = db.owned_memo_files(memo_id, &ids)?;
-    Ok(links::rewrite_file_references(body, |r| {
+    Ok(links::rewrite_file_references(&body, |r| {
         let label = r.label.as_str();
         match (owned.get(&r.link), to) {
             (Some((file, _)), _) => {
@@ -369,9 +374,10 @@ fn extract_quote_block(e: &crate::model::Extract, lang: &str, to: LinkRendering)
 pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note_public: bool) -> Result<String> {
     use crate::inbound::links;
     use crate::model::{Extract, LinkKind, LinkRef, LinkStatus, ResolvedLink};
-    let refs = links::references(body);
+    let body = links::rewrite_awaited(body, links::Awaited::Links, |label| written(label, to));
+    let refs = links::references(&body);
     if refs.is_empty() {
-        return Ok(body.to_string());
+        return Ok(body);
     }
     let mut seen: HashSet<&LinkRef> = HashSet::new();
     let distinct: Vec<LinkRef> =
@@ -381,7 +387,7 @@ pub fn render_memo_body(db: &Db, body: &str, lang: &str, to: LinkRendering, note
     let resolved: HashMap<&LinkRef, &ResolvedLink> = distinct.iter().zip(looked_up.iter()).collect();
     // The box of an item that starts with an action says its status now (#1097): one character for
     // another, so the references stay where they are.
-    let mut boxed = body.to_string();
+    let mut boxed = body.clone();
     for r in refs.iter().filter(|r| !r.embed && r.link.kind == LinkKind::Action) {
         let Some(found) = resolved.get(&r.link).filter(|f| !(f.confidential && note_public)) else { continue };
         let Some(done) = found.done else { continue };
@@ -1151,6 +1157,34 @@ mod tests {
             core.create_memo(crate::core::MemoInput { title: Some("Suivi".into()), body: Some("x".into()), ..Default::default() }).unwrap();
         let out = core.render_memo_copy(note.id, "![Plan](steno:file/999)").unwrap();
         assert_eq!(out, r"Plan \(supprimé\)");
+    }
+
+    #[test]
+    fn what_is_still_on_another_device_leaves_as_its_label() {
+        const U: &str = "0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f";
+        let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let body = format!(
+            "![Plan *a*](steno:file/~{U}) puis [devis.pdf](steno:file/~{U}), voir [Atelier](steno:note/~{U}).\n\n\
+             [![Croquis](steno:file/~{U})](steno:meeting/~{U}) et `[x](steno:note/~{U})`"
+        );
+        let note = core
+            .create_memo(crate::core::MemoInput { title: Some("Suivi".into()), body: Some(body.clone()), ..Default::default() })
+            .unwrap();
+        let code = format!("`[x](steno:note/~{U})`");
+        assert_eq!(
+            memo_markdown(core.db(), note.id, "fr").unwrap(),
+            format!(
+                "# Suivi\n\nPlan *a* (pas encore arrivé) puis devis.pdf (pas encore arrivé), voir Atelier.\n\n\
+                 Croquis (pas encore arrivé) et {code}\n"
+            )
+        );
+        assert!(memo_markdown(core.db(), note.id, "en").unwrap().contains("devis.pdf (not here yet), voir Atelier."));
+        let copied = core.render_memo_copy(note.id, &body).unwrap();
+        assert!(copied.starts_with(r"Plan \*a\* \(pas encore arrivé\) puis devis\.pdf \(pas encore arrivé\), voir Atelier."), "{copied}");
+        // What an agent reads: labels alone, as for a file that is gone.
+        let read = render_memo_files(core.db(), note.id, &body, "fr", LinkRendering::Mcp, None).unwrap();
+        let read = render_memo_body(core.db(), &read, "fr", LinkRendering::Mcp, true).unwrap();
+        assert_eq!(read, format!("Plan *a* puis devis.pdf, voir Atelier.\n\nCroquis et {code}"));
     }
 
     #[test]

@@ -653,6 +653,7 @@ pub fn run() {
             commands::import_memos,
             commands::find_link_targets,
             commands::list_memo_files,
+            commands::list_awaited_files,
             commands::add_memo_file,
             commands::add_memo_file_path,
             commands::delete_memo_file,

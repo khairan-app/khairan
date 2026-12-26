@@ -220,7 +220,8 @@ impl Db {
             Ok(Some(version))
         })?;
         let (version, packed) = found.ok_or_else(|| anyhow!("note introuvable"))?.ok_or_else(|| anyhow!("version introuvable"))?;
-        Ok(MemoVersionText { version, body: unpack(&packed).context("version illisible")? })
+        let body = self.text_since(memo_id, &unpack(&packed).context("version illisible")?)?;
+        Ok(MemoVersionText { version, body })
     }
 
     /// Deletes every version of the note `memo_id`; its text stays. Returns how many.

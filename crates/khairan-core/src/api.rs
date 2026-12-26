@@ -103,6 +103,7 @@ pub const COMMANDS: &[&str] = &[
     "assist_memo",
     "dismiss_memo_assist",
     "list_memo_files",
+    "list_awaited_files",
     "add_memo_file",
     "add_memo_file_path",
     "delete_memo_file",
@@ -725,6 +726,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             .map_err(e)?),
         "dismiss_memo_assist" => ok(core.dismiss_memo_assist(a.get("id")?).map_err(e)?),
         "list_memo_files" => ok(core.list_memo_files(a.get("memoId")?).map_err(e)?),
+        "list_awaited_files" => ok(core.list_awaited_files(a.get("memoId")?).map_err(e)?),
         "add_memo_file" => {
             // Decoding, hashing, extracting the text and writing the file take a while: off the runtime.
             let (c, memo_id, name, data) = (core.clone(), a.get("memoId")?, a.s("name")?, a.s("dataBase64")?);

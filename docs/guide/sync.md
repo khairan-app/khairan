@@ -38,6 +38,9 @@ These also stay on the computer they are on: your settings, your note templates,
 the earlier versions of a summary and its translations. The note of the day of another computer arrives
 as an ordinary note: each computer keeps its own.
 
+The text of a note may arrive before its images and files. Their place in it then says "not here yet",
+and they show there as soon as they have come.
+
 What arrives starts nothing: no AI call, no notification, no export.
 
 ## Linking two computers

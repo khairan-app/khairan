@@ -6,7 +6,7 @@
 // - Word and character counter (counting visible reference labels rather than `steno:` addresses).
 import { RangeSetBuilder, StateEffect, StateField, type Extension, type Text } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, type DecorationSet, type ViewUpdate } from '@codemirror/view';
-import { escapeLabel, scanFileLine, scanFileReferences, scanLine, scanReferences } from '../references';
+import { escapeLabel, scanFileLine, scanFileReferences, scanLine, scanNamed, scanNamedLine, scanReferences } from '../references';
 
 /** A `steno:` reference or attached-file link, as find and replace protects it. */
 export type ReferenceSpan = {
@@ -23,8 +23,8 @@ export type ReferenceSpan = {
    */
   guardFrom: number;
   embed: boolean;
-  /** `steno:file/<id>` link (scanned with the file grammar) rather than a `steno:` reference. */
-  file: boolean;
+  /** Its grammar: a `steno:` reference, a `steno:file/<id>` link, or what is not here yet (`steno:note/~<uid>`). */
+  scan: typeof scanLine | typeof scanFileLine | typeof scanNamedLine;
 };
 
 export type MatchRange = {
@@ -71,15 +71,13 @@ function guardStart(doc: string, from: number): number {
  */
 function referenceSpans(doc: string): ReferenceSpan[] {
   if (!doc.includes('(steno:')) return [];
-  const spans: ReferenceSpan[] = [];
-  for (const r of scanReferences(doc)) {
-    spans.push({ from: r.from, labelFrom: r.labelFrom, labelTo: r.labelTo, to: r.to, guardFrom: guardStart(doc, r.from), embed: r.embed, file: false });
-  }
-  for (const f of scanFileReferences(doc)) {
-    spans.push({ from: f.from, labelFrom: f.labelFrom, labelTo: f.labelTo, to: f.to, guardFrom: guardStart(doc, f.from), embed: f.embed, file: true });
-  }
-  spans.sort((a, b) => a.from - b.from);
-  return spans;
+  const spans = (found: { from: number; to: number; labelFrom: number; labelTo: number; embed: boolean }[], scan: ReferenceSpan['scan']) =>
+    found.map((r) => ({ from: r.from, labelFrom: r.labelFrom, labelTo: r.labelTo, to: r.to, guardFrom: guardStart(doc, r.from), embed: r.embed, scan }));
+  return [
+    ...spans(scanReferences(doc), scanLine),
+    ...spans(scanFileReferences(doc), scanFileLine),
+    ...spans(scanNamed(doc), scanNamedLine),
+  ].sort((a, b) => a.from - b.from);
 }
 
 /** Characters whose lower case is longer than themselves (U+0130 `İ` → `i̇`), mapped to one unit. */
@@ -201,10 +199,9 @@ function referenceSurvives(doc: Text, ref: ReferenceSpan, group: readonly MatchR
   if (refFrom < 0) refFrom = win.length + (ref.from - at);
   win += doc.sliceString(at, ref.to);
   const address = doc.sliceString(ref.labelTo, ref.to);
-  const found = ref.file ? scanFileLine(win, 0, false) : scanLine(win, 0, false);
-  return found.some(
-    (r) => r.to === win.length && r.from === refFrom && r.embed === ref.embed && win.slice(r.labelTo) === address,
-  );
+  return ref
+    .scan(win, 0, false)
+    .some((r) => r.to === win.length && r.from === refFrom && r.embed === ref.embed && win.slice(r.labelTo) === address);
 }
 
 /**

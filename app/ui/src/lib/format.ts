@@ -312,11 +312,12 @@ export function stripLeadingIcon(msg: string): string {
   return msg.replace(/^[\s⚠❌✅✓✕✖️]+/u, '');
 }
 
-/** Human-readable byte size (`12 o`, `42 Ko`, `1,4 Mo`, `2,1 Go`). */
+/** Human-readable byte size (`12 o`, `42 Ko`, `1,4 Mo`, `2,1 Go`; `1.4 MB` in English). */
 export function formatBytes(bytes: number): string {
   const b = Math.max(0, Math.round(bytes));
+  const tenths = (n: number) => n.toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   if (b < 1024) return t('{n} o', { n: b });
   if (b < 1024 * 1024) return t('{n} Ko', { n: Math.round(b / 1024) });
-  if (b < 1024 * 1024 * 1024) return t('{n} Mo', { n: (b / (1024 * 1024)).toFixed(1).replace('.', ',') });
-  return t('{n} Go', { n: (b / (1024 * 1024 * 1024)).toFixed(1).replace('.', ',') });
+  if (b < 1024 * 1024 * 1024) return t('{n} Mo', { n: tenths(b / (1024 * 1024)) });
+  return t('{n} Go', { n: tenths(b / (1024 * 1024 * 1024)) });
 }

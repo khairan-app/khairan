@@ -157,6 +157,8 @@ type Mock = {
   editMemo(id: number, patch: { title?: string; body?: string }): void;
   slow(cmd: string, ms: number): void;
   fail(cmd: string, on: boolean): void;
+  awaitFile(memoId: number, file: { uid: string; name: string; mime: string; size: number }): void;
+  fileComes(uid: string, data: string): void;
 };
 type WithMock = { __stenoMock: Mock };
 const mockBody = (page: Page, id: number) => page.evaluate((i) => (window as unknown as WithMock).__stenoMock.memoBody(i), id);
@@ -282,4 +284,32 @@ test('an image with a very long name does not widen the note', async ({ page }) 
   const card = (await images(page).first().boundingBox())!;
   const button = (await images(page).first().getByRole('button', { name: /^Modifier/ }).boundingBox())!;
   expect(button.x + button.width).toBeLessThanOrEqual(card.x + card.width);
+});
+
+test('files still on another device are drawn in their place, and come while the note is written', async ({ page }) => {
+  const plan = { uid: '0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f', name: 'plan-du-stand.png', mime: 'image/png', size: 1_258_291 };
+  const quote = { uid: '0191e0a0-7c1e-7cc3-98c4-dc0c0c073990', name: 'devis.pdf', mime: 'application/pdf', size: 402_100 };
+  const id = await openNote(page, `Le stand\n\n![Plan](steno:file/~${plan.uid})\n\nVoir le [devis.pdf](steno:file/~${quote.uid}) avant jeudi.`);
+  await page.evaluate(([i, all]) => all.forEach((f) => (window as unknown as WithMock).__stenoMock.awaitFile(i, f)), [id, [plan, quote]] as const);
+
+  const body = page.locator('main .cm-content');
+  await expect(body.locator('.cm-file-awaited')).toHaveText(/^Image pas encore arrivée\s*Plan\s·\s1,2\sMo$/);
+  await expect(body.locator('.cm-file-chip')).toHaveText(/^devis\.pdf\s·\spas encore arrivé$/);
+  await expect(body).not.toContainText('steno:');
+  const lines = page.locator('[data-memo-attachments] [data-awaited-file]');
+  await expect(lines).toHaveCount(2);
+  await expect(lines.last()).toContainText(/devis\.pdf.*393\sKo · pas encore arrivé/);
+  await body.locator('.cm-file-none').click();
+  await expect(page.getByText('Ce fichier est encore sur un autre de vos appareils. Il arrivera tout seul.')).toBeVisible();
+
+  await body.locator('.cm-line').first().click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' fait six');
+  await page.evaluate(([u, data]) => (window as unknown as WithMock).__stenoMock.fileComes(u, data), [plan.uid, PNG_1X1.toString('base64')] as const);
+  await expect(body.locator('.cm-file-img')).toBeVisible();
+  await page.keyboard.type(' mètres.');
+  await expect.poll(() => mockBody(page, id)).toMatch(new RegExp(`^Le stand fait six mètres\\.\\n\\n!\\[Plan\\]\\(steno:file/\\d+\\)\\n\\nVoir le \\[devis\\.pdf\\]\\(steno:file/~${quote.uid}\\)`));
+  await expect(page.getByText('Modifiée ailleurs')).toHaveCount(0);
+  await expect(lines).toHaveCount(1);
+  await expect(page.locator('[data-memo-attachments] [data-memo-file]')).toHaveCount(1);
 });

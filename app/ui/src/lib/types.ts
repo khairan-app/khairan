@@ -391,6 +391,12 @@ export type MemoFile = {
   embeds: string[];
 };
 
+/**
+ * A file attached to a note on another of the user's devices, whose content has not come here yet. `uid`: its name on
+ * every device, by which the note's text cites it (`steno:file/~<uid>`) until it comes. `inline`, `embeds`: as in `MemoFile`.
+ */
+export type AwaitedFile = { uid: string; name: string; mime: string; size: number; inline: boolean; embeds: string[] };
+
 /** A note template as the menus list it (#1172): no text. `id` is negative for a built-in one. */
 export type NoteTemplate = { id: number; name: string; confidential: boolean; builtin: boolean };
 
