@@ -16,6 +16,7 @@ import {
 } from '../editor/attachments';
 import { formatBytes } from '../format';
 import { groupHits, hitPath } from '../group';
+import { setLang } from '../i18n.svelte';
 import { dispatchMemoDrag, dispatchMemoDrop, memoDropActive, registerMemoDrop } from '../memoDrop.svelte';
 import { MemoAutosave, type MemoAutosaveIo } from '../memos';
 import {
@@ -121,6 +122,10 @@ describe('file addresses and helpers', () => {
     expect(formatBytes(2048)).toBe('2 Ko');
     expect(formatBytes(1_572_864)).toBe('1,5 Mo');
     expect(formatBytes(2 * 1024 * 1024 * 1024)).toBe('2,0 Go');
+    setLang('en');
+    const english = [formatBytes(2048), formatBytes(1_572_864), formatBytes(2 * 1024 * 1024 * 1024)];
+    setLang('fr');
+    expect(english).toEqual(['2 KB', '1.5 MB', '2.0 GB']);
   });
 
   it('names unnamed or generic clipboard screenshots and preserves explicit filenames', () => {
