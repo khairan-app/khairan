@@ -165,12 +165,17 @@ fn parse_any_address(dest: &str) -> Option<Address> {
     if let Some(id) = parse_file_address(dest) {
         return Some(Address::File(id));
     }
+    parse_named(dest).map(|(kind, uid)| Address::Named { kind, uid: uid.to_string() })
+}
+
+/// What an address by name ([`Address::Named`]) says.
+fn parse_named(dest: &str) -> Option<(NamedKind, &str)> {
     let (kind, uid) = dest.strip_prefix("steno:")?.split_once("/~")?;
     let kind = match kind {
         "file" => NamedKind::File,
         _ => NamedKind::Link(kind_of(kind).filter(|&k| k != LinkKind::Person)?),
     };
-    valid_uid(uid).then(|| Address::Named { kind, uid: uid.to_string() })
+    valid_uid(uid).then_some((kind, uid))
 }
 
 /// The address of a reference: the inverse of [`parse_address`].
@@ -902,6 +907,27 @@ pub(crate) fn rewrite_file_references(body: &str, f: impl FnMut(&Reference<i64>)
         return body.to_string();
     }
     rewrite(body, refs, f)
+}
+
+/// `body` with each reference to what is still on another of the user's devices ([`Address::Named`]) replaced by what `f`
+/// makes of its label: its references to files, or all the others.
+pub(crate) fn rewrite_awaited(body: &str, what: Awaited, mut f: impl FnMut(&str) -> String) -> String {
+    // Most bodies wait for nothing: no scan for them.
+    if !body.contains("/~") {
+        return body.to_string();
+    }
+    let parse: fn(&str) -> Option<()> = match what {
+        Awaited::Files => |dest| (parse_named(dest)?.0 == NamedKind::File).then_some(()),
+        Awaited::Links => |dest| (parse_named(dest)?.0 != NamedKind::File).then_some(()),
+    };
+    rewrite(body, scan_body(body, parse), |r| f(&r.label))
+}
+
+/// Which references [`rewrite_awaited`] changes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum Awaited {
+    Files,
+    Links,
 }
 
 /// `body` with every address in it changed: `f` gives the one to write in place of what an address

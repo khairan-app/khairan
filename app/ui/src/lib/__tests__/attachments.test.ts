@@ -270,7 +270,7 @@ describe('CodeMirror attachments extension', () => {
     const doc = [`![Le plan](steno:file/~${plan.uid})`, `Voir [devis.pdf](steno:file/~${quote.uid}), ![](steno:file/~${plan.uid}) et [liste.txt](steno:file/2)`].join('\n');
     const list = sampleFile({ id: 2, name: 'liste.txt', mime: 'text/plain', inline: false, size: 2048 });
     const press = (el: Element | null, init: MouseEventInit = {}) => el!.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true, ...init }));
-    const says = (view: EditorView, sel: string) => [...view.dom.querySelectorAll(sel)].map((e) => e.textContent);
+    const says = (view: EditorView, sel: string) => [...view.dom.querySelectorAll(sel)].map((e) => e.textContent!.replaceAll('\u00a0', ' '));
 
     it('are drawn in their place, and ask for nothing', () => {
       const awaited = vi.fn();

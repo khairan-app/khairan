@@ -6,6 +6,7 @@
 //! thing arrives ([`relink`]).
 
 use super::ids::{self, Part};
+use crate::db::Db;
 use crate::db::links::{Seeds, reindex_links, spread};
 use crate::db::memos::{write_body, write_summary};
 use crate::db::privacy::{Withdrawn, memos_withdrawn};
@@ -119,6 +120,13 @@ pub(super) fn to_local(t: &Connection, memo_id: i64, body: &str) -> rusqlite::Re
         Ok::<_, rusqlite::Error>(here)
     })?;
     Ok(Localized { text, waits })
+}
+
+impl Db {
+    /// `body`, a text the note `memo_id` had earlier, with the address of what has come from another device since.
+    pub(in crate::db) fn text_since(&self, memo_id: i64, body: &str) -> Result<String> {
+        Ok(self.with(|c| to_local(c, memo_id, body))?.text)
+    }
 }
 
 /// Reads the text of the note `memo_id` again: a name whose thing has arrived becomes its address.

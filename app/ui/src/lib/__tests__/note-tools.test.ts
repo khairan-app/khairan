@@ -43,6 +43,14 @@ describe('noteTools (#1174)', () => {
     expect(findNoteMatches(doc, 'steno', { matchCase: false })).toEqual([]);
   });
 
+  it('leaves the address of what is still on another device as it is', () => {
+    const uid = '0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f';
+    const doc = `Note 0191 : ![Plan](steno:file/~${uid}), [Atelier](steno:note/~${uid}) et [Point](steno:meeting/~${uid}).`;
+    expect(replaceIn(doc, '0191', '2026')).toEqual({ next: doc.replace('Note 0191', 'Note 2026'), skipped: 0, found: 1 });
+    expect(replaceIn(doc, 'note', 'Fiche')).toEqual({ next: doc.replace('Note 0191', 'Fiche 0191'), skipped: 0, found: 1 });
+    expect(replaceIn(doc, 'plan', 'Croquis').next).toBe(doc.replace('![Plan]', '![Croquis]'));
+  });
+
   it('replaces all matches in one undoable step without rewriting reference addresses', () => {
     const host = document.createElement('div');
     const doc = 'Point Phare : voir [Phare](steno:meeting/phare-7) et phare.';

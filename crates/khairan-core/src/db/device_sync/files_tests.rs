@@ -105,7 +105,7 @@ fn a_note_says_which_files_it_still_waits_for() {
         uid: plan.uid.clone(),
         name: "plan.png".into(),
         mime: "image/png".into(),
-        size: PNG.len() as i64,
+        size: i64::try_from(PNG.len()).unwrap(),
         inline: true,
         embeds: vec!["plan.png".into()],
     };
@@ -136,6 +136,29 @@ fn a_file_taken_away_elsewhere_is_waited_for_no_more() {
     a.run(|d| run(d, "DELETE FROM memo_files", &[]));
     a.read_by(&b);
     assert_eq!(b.sync_awaited_files(n).unwrap(), []);
+}
+
+#[test]
+fn an_earlier_text_shows_the_file_that_came_since() {
+    let a = Apart::new(|| Device::first(1));
+    a.run(|d| {
+        let n = note(d, "Plans", "Une ligne");
+        let (plan, sha) = attach(d, n, "plan.png", PNG);
+        write(d, n, &format!("![Le plan](steno:file/{plan})\n\n{}", "Une ligne de plus. ".repeat(20)));
+        std::fs::remove_file(stored(&sha)).unwrap();
+    });
+    let b = Device::joining(2);
+    a.read_by(&b);
+    let n = notes(&b)[0];
+    // A long passage goes: the text before is kept.
+    write(&b, n, "Une ligne");
+    let kept = b.memo_versions(n).unwrap()[0].id;
+    assert!(b.memo_version(n, kept).unwrap().body.starts_with("![Le plan](steno:file/~"));
+
+    b.engine.store_file(&sha256(PNG), PNG).unwrap();
+    let plan = b.memo_files(n).unwrap()[0].id;
+    let text = b.memo_version(n, kept).unwrap().body;
+    assert!(text.starts_with(&format!("![Le plan](steno:file/{plan})\n\nUne ligne de plus.")), "{text}");
 }
 
 #[test]

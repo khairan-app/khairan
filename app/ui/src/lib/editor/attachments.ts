@@ -394,7 +394,8 @@ class FileChipWidget extends WidgetType {
   toDOM(): HTMLElement {
     const { cited, label, file, known } = this;
     const span = document.createElement('span');
-    span.className = `cm-file-chip${file || !known ? '' : ' cm-file-deleted'}`;
+    const status = file && !isHere(file) ? `· ${t('pas encore arrivé')}` : !file && known ? t('Supprimé') : null;
+    span.className = `cm-file-chip${status ? ' cm-file-absent' : ''}${!file && known ? ' cm-file-deleted' : ''}`;
     span.setAttribute('role', 'link');
     if (file && !isHere(file)) span.dataset.fileUid = file.uid;
     else span.dataset.fileId = String(file?.id ?? cited);
@@ -406,18 +407,15 @@ class FileChipWidget extends WidgetType {
     span.appendChild(title);
 
     const parts = [title.textContent];
-    const appendMeta = (cls: string, text: string) => {
-      span.appendChild(document.createTextNode(' '));
+    const meta = status ?? (file ? `· ${formatBytes(file.size)}` : null);
+    if (meta) {
       const el = document.createElement('span');
-      el.className = cls;
-      el.textContent = text;
-      span.appendChild(el);
-      parts.push(text);
-    };
-
-    if (file && isHere(file)) appendMeta('cm-file-chip-size', `· ${formatBytes(file.size)}`);
-    else if (file) appendMeta('cm-file-chip-status', `· ${t('pas encore arrivé')}`);
-    else if (known) appendMeta('cm-file-chip-status', t('Supprimé'));
+      el.className = status ? 'cm-file-chip-status' : 'cm-file-chip-size';
+      el.textContent = meta;
+      // The dot never starts a line of its own.
+      span.append(status ? '\u00a0' : ' ', el);
+      parts.push(meta);
+    }
 
     span.setAttribute('aria-label', t('Pièce jointe : {title}', { title: parts.join(' ') }));
     return span;
@@ -535,7 +533,12 @@ const theme = EditorView.baseTheme({
   },
   '.cm-file-chip svg': { flex: 'none', alignSelf: 'center', color: 'var(--text-2)' },
   '.cm-file-chip-title': { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-  '.cm-file-chip-size, .cm-file-chip-status': { color: 'var(--text-2)', whiteSpace: 'nowrap' },
+  '.cm-file-chip-size, .cm-file-chip-status': { color: 'var(--text-2)' },
+  '.cm-file-chip-size': { whiteSpace: 'nowrap' },
+  // The name of a file that is not here is all there is to read of it: it takes a second line rather than being cut.
+  '.cm-file-absent': { display: 'inline-block', whiteSpace: 'normal', overflowWrap: 'anywhere' },
+  '.cm-file-absent svg': { marginRight: '4px', verticalAlign: '-2px' },
+  '.cm-file-absent .cm-file-chip-title': { whiteSpace: 'normal' },
   '.cm-file-deleted': { backgroundColor: 'transparent' },
   '.cm-file-deleted .cm-file-chip-title': { textDecoration: 'line-through', color: 'var(--text-2)' },
 });

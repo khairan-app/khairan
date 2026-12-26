@@ -38,6 +38,9 @@ Restent aussi sur l'ordinateur où ils sont : vos réglages, vos modèles de not
 rendu, les versions précédentes d'un compte rendu et ses traductions. La note du jour d'un autre
 ordinateur arrive comme une note ordinaire : chaque ordinateur garde la sienne.
 
+Le texte d'une note peut arriver avant ses images et ses fichiers. Leur place y est alors marquée « pas
+encore arrivé », et ils s'y affichent dès qu'ils sont là.
+
 Ce qui arrive ne déclenche rien : ni appel à une IA, ni notification, ni export.
 
 ## Relier deux ordinateurs

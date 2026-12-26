@@ -5,7 +5,7 @@
 use super::Core;
 use crate::db::note_templates::TemplateName;
 use crate::i18n::tr;
-use crate::inbound::links::rewrite_file_references;
+use crate::inbound::links::{Awaited, rewrite_awaited, rewrite_file_references};
 use crate::inbound::text::checked_line;
 use anyhow::{Result, anyhow, bail};
 
@@ -121,7 +121,8 @@ impl Core {
     /// `replace`, an unknown or trashed note, and a note whose text is empty.
     pub fn save_note_template(&self, memo_id: i64, name: &str, replace: bool) -> Result<NoteTemplate> {
         let name = checked_name(name)?;
-        let without_files = |body: &str| rewrite_file_references(body, |r| r.label.clone());
+        let without_files =
+            |body: &str| rewrite_file_references(&rewrite_awaited(body, Awaited::Files, |label| label.to_string()), |r| r.label.clone());
         Ok(listed(self.inner.db.save_note_template(memo_id, &name, replace, without_files)?))
     }
 

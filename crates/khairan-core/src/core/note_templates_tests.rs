@@ -173,10 +173,17 @@ fn a_deleted_template_is_in_no_backup_and_replacing_one_is_as_editing_a_note() {
 fn attached_files_become_their_label_and_other_references_stay() {
     let core = core();
     let other = note(&core, "Autre", "texte", None, false);
-    let body = format!("![plan](steno:file/7) et [devis](steno:file/8), voir [Autre](steno:note/{other}) `[x](steno:file/9)`");
+    // The last one is still on another device.
+    let body = format!(
+        "![plan](steno:file/7), [devis](steno:file/8) et ![stand](steno:file/~0191e0a0-7c1e-7cc3-98c4-dc0c0c07398f), \
+         voir [Autre](steno:note/{other}) `[x](steno:file/9)`"
+    );
     let id = note(&core, "Un", &body, None, false);
     let saved = core.save_note_template(id, "a", false).unwrap();
-    assert_eq!(core.note_template(saved.id).unwrap().body, format!("plan et devis, voir [Autre](steno:note/{other}) `[x](steno:file/9)`"));
+    assert_eq!(
+        core.note_template(saved.id).unwrap().body,
+        format!("plan, devis et stand, voir [Autre](steno:note/{other}) `[x](steno:file/9)`")
+    );
 }
 
 #[test]

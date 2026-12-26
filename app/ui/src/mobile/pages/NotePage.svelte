@@ -669,7 +669,6 @@
   .text :global(.cm-file-btn) { width: var(--touch); height: var(--touch); }
   .text :global(.cm-file-btn-icon) { width: 18px; height: 18px; }
   .text :global(.cm-file-none) { font-size: 1.4rem; }
-  .text :global(.cm-file-chip:has(.cm-file-chip-status)) { flex-wrap: wrap; }
   /* A chip longer than the line, with a large text. */
   .text :global(.cm-ref) { flex-wrap: wrap; overflow-wrap: anywhere; }
   .chips { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px var(--side) 0; }
