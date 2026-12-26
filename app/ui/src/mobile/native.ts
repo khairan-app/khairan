@@ -333,4 +333,11 @@ export async function shareExport(): Promise<void> {
   else document.documentElement.dataset.shared = 'export';
 }
 /** Android: saves it where the user says. `false`: they changed their mind. */
-export const saveExport = () => (isTauri ? call<boolean>('export_save') : Promise.resolve(true));
+export const saveExport = () => (isTauri ? call<boolean>('export_save') : playSave());
+/** In a browser: counted, and `?export=save-slow` waits for the test to answer. */
+async function playSave(): Promise<boolean> {
+  const page = document.documentElement.dataset;
+  page.saves = String(Number(page.saves ?? 0) + 1);
+  while (exportPlay() === 'save-slow' && !page.saved) await new Promise((r) => setTimeout(r, 50));
+  return true;
+}

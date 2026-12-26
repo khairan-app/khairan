@@ -183,6 +183,23 @@ below it (preselected to the folder or project the list shows, or use "Import no
 folder tree's menu). A folder import reads at most 512 MB, as a `.zip`. Everything runs locally with
 no AI calls.
 
+#### On a phone
+
+In the phone app, **Settings → Import notes** (or "Import notes…" on an empty list) brings in text
+and Markdown files, one or several, and `.zip` archives of them. The app shows how many notes are
+new, how many are already there and which files it cannot read, then asks where they go and whether
+they are confidential. Nothing leaves the phone.
+
+- **Apple Notes** (iOS 26 or later): open a note, tap the Share button, then "Export as Markdown"
+  ([Apple's instructions](https://support.apple.com/guide/iphone/export-or-print-notes-iphdf551cfa2/ios)).
+  If you get a folder, compress it in Files and choose the `.zip`.
+- **Samsung Notes**: open a note, tap More options, then "Save as file", and choose a text file
+  ([Samsung's instructions](https://www.samsung.com/us/support/answer/ANS10001384/)). The pictures
+  and the handwriting do not come with it.
+
+The dates of the files are kept. If Khairan is closed during an import, the notes already in stay:
+choose the same files again to get the rest, without duplicates. Word files are not read yet.
+
 ### Exporting from a phone
 
 The phone app (in development) can put your notes in a file: **Settings → Export my notes**. Without
@@ -196,11 +213,11 @@ Trash are never in it. Confidential notes and meetings are left out, and the scr
 unless you tick "Include what is confidential"; whoever gets the file can then read them. Save it in
 Files or send it: the copy Khairan made is deleted afterwards.
 
-On a computer, "Import notes…" reads it back: notes, folders, tags, dates, images and files, and what
+"Import notes", on a computer or [on a phone](#on-a-phone), reads it back: notes, folders, tags, dates, images and files, and what
 was confidential stays so (update Khairan on the computer first: an older version imports it as
 ordinary notes, so tick the confidential box of the import there). Meetings come back as notes, in a
-folder "Meetings". A very large history makes several files: import them one by one. The file cannot
-be loaded back onto a phone.
+folder "Meetings", without their recording or their actions. A very large history makes several
+files: import them one by one on a computer, choose them all at once on a phone (1 GB at most).
 
 ### Syncing with a folder
 

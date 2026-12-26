@@ -434,7 +434,8 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   today's backup again, deletes every other backup of both kinds, then clears the key if it
   still holds the value it read.
 - Maintenance pass (20 s after start, then every 6 h): transcript retention (settings, then
-  each project), backup refresh, backup pruning, today's backup, audio cleanup. Each step runs
+  each project), backup refresh, backup pruning, today's backup, audio cleanup (recordings only: the folders of the
+  files opened and of the files being imported, beside them, are left alone). Each step runs
   even when another one failed; each failure is logged with its cause. `runtime` key
   `backup_failure` (JSON `{since, error, notified}`): set when writing a backup fails (`since`:
   first failure in a row, `notified`: day of the last notification, at most one a day);
@@ -3505,7 +3506,17 @@ is read):
 ### Note imports
 
 Read in `crates/khairan-core/src/memo_import.rs` (#1096), never calling an AI and never modifying
-the source files:
+the source files. A `.zip` is read from the disk, entry by entry. A note without links to other notes
+gets its attachments as soon as it is inserted, so that an import cut short leaves whole notes; a
+note found already imported whose text is still exactly the file's, with links or attachments to
+rewrite, is finished then.
+
+- **several files (#1531, the phone app):** each `.zip` is a source of its own, one after the other;
+  the other files are note files known by their name alone, so that two of the same name both count
+  and the same files chosen again create nothing. A file that is neither, and that no note shows, is
+  listed with « seuls les fichiers .txt, .md et .zip sont lus »; an archive that cannot be read is
+  listed too, and refuses nothing else. A file in which nothing is written brings no note: it is
+  listed with « la note est vide » (an import from a path keeps it as an empty note).
 
 - **source:** an absolute canonicalized path to a `.md`/`.markdown`/`.txt` file, a folder (walked
   recursively up to 12 levels, 5,000 folders and 5,000 note files; hidden entries starting with `.`
@@ -4928,11 +4939,21 @@ system for something:
 | `set_watch` | `choice: { meetings, actions, mic, ready }` | nothing: the watch is told at once if it is beside the phone |
 | `without_watch` | `meeting: string` | nothing: no longer waits for what is left on the watch; the text is written from what came |
 | `as_touched` | none | nothing: iPhone, the event `astouched` comes back to the page as if the user had touched it, for the keyboard and the camera |
+| `import_begin` | none | nothing: « Importer des notes » starts: what an import before had left is deleted |
+| `import_add` | `name: string, modified: number` (milliseconds, 0 unknown) | `number`: an empty file of that name (its last part only), in a folder of its own inside the app's temporary folder |
+| `import_slice` | `file: number, data: string` (base64, 1 MiB of the file at most as the page sends it) | nothing: written at the end of that file; 1 GiB in all |
+| `import_preview` | none | `MemoImportPreview` of the files given ([several files](#note-imports)), `path` and `name` empty, `source` `"files"` |
+| `import_run` | `projectId, folderId: number \| null, confidential: boolean` | `MemoImportOutcome \| null` (null: one is already going on); the files are deleted once imported. The event `phone://import` (a number: notes dealt with) follows it |
+| `import_cancel` | none | nothing: the import stops before its next note, keeping what is in |
+| `import_discard` | none | nothing: deletes the files given |
+
+The page never names a path: `inspect_memo_import` and `import_memos` are refused on a phone. The temporary
+folder is in the app's work folder, out of the backups, and is also deleted at the next start.
 
 ### Phone export
 
 « Exporter mes notes » (`export/takeout.rs`, #1457) writes `.zip` archives that « Importer des
-notes… » reads on a computer ([Note imports](#note-imports)); nothing reads them back on a phone.
+notes… » reads back, on a computer as on a phone ([Note imports](#note-imports)).
 
 - A note is one `.md` file in the folders of the app, a project being a folder of its own, with the
   front matter `title` (`""` without one), `created`, `updated`, `tags` and, when it is confidential,

@@ -425,9 +425,11 @@ fn clean_audio(inner: &Inner) -> Result<()> {
     };
     let max_age = Duration::from_secs(inner.settings().privacy.audio_retention_days as u64 * 86400);
     let live = inner.db.live_meeting()?.map(|m| m.id);
+    // Not recordings: each is emptied by its owner.
+    let others = [crate::paths::opened_files_dir(), crate::paths::import_dir()];
     for e in rd.flatten() {
         let name = e.file_name().to_string_lossy().to_string();
-        if Some(&name) == live.as_ref() {
+        if Some(&name) == live.as_ref() || others.contains(&e.path()) {
             continue;
         }
         match processing_pending(inner, &name) {
@@ -580,6 +582,25 @@ mod tests {
             assert_eq!(names().contains(&daily_backup_name(day(0))), kept);
             assert_eq!(names().is_empty(), !kept);
             assert!(core.db().get_runtime(BACKUPS_OUTDATED).unwrap().is_none());
+        }
+    }
+
+    /// The cache also holds what the app hands to other apps or was handed (an export, an opened
+    /// attachment, the files given to import): no recording, whatever the audio retention.
+    #[test]
+    fn the_audio_cleanup_takes_the_recordings_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = core_with_file(&dir);
+        assert_eq!(core.settings().privacy.audio_retention_days, 0);
+        let kept = [crate::paths::opened_files_dir().join("takeout-1"), crate::paths::import_dir().join("0")];
+        for folder in kept.iter().chain([&crate::paths::cache_dir().join("m-gone")]) {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("file"), b"made up").unwrap();
+        }
+        clean_audio(&core.inner).unwrap();
+        assert!(!crate::paths::cache_dir().join("m-gone").exists(), "a recording left behind");
+        for folder in &kept {
+            assert!(folder.join("file").exists(), "{folder:?}");
         }
     }
 

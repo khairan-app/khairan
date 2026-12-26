@@ -21,7 +21,9 @@
 //! - **No AI calls:** nothing leaves the computer.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::io::BufReader;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -30,6 +32,7 @@ use sha2::{Digest, Sha256};
 use crate::core::{Core, MAX_BODY_BYTES};
 use crate::db::memos::ImportedMemo;
 use crate::events::{CoreEvent, MemosChanged};
+use crate::inbound::Refusal;
 use crate::inbound::links::{escape_label, file_references, references, rewrite_file_references, rewrite_references};
 use crate::inbound::tags::checked_memo as checked_memo_tags;
 use crate::inbound::text::{Max, checked_block, checked_line};
@@ -83,6 +86,47 @@ pub struct MemoImportPreview {
     pub unresolved_links: usize,
     /// Referenced attachments found in the import across new items.
     pub attachments: usize,
+}
+
+impl MemoImportPreview {
+    fn empty(loaded: &LoadedSource) -> Self {
+        let path = loaded.source.path();
+        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
+        Self::named(path.display().to_string(), name, loaded.source.kind())
+    }
+
+    fn named(path: String, name: String, source: &str) -> Self {
+        Self {
+            path,
+            name,
+            source: source.to_owned(),
+            items: Vec::new(),
+            truncated: false,
+            new_count: 0,
+            existing_count: 0,
+            error_count: 0,
+            links_converted: 0,
+            unresolved_links: 0,
+            attachments: 0,
+        }
+    }
+
+    /// Lists a file that cannot be imported, and why.
+    fn refuse(&mut self, key: &str, title: &str, lang: &str, error: &str) {
+        self.error_count += 1;
+        self.items.push(MemoImportItem {
+            key: key.to_owned(),
+            title: title.to_owned(),
+            created_at: None,
+            updated_at: None,
+            tags: Vec::new(),
+            links: 0,
+            unresolved_links: 0,
+            attachments: 0,
+            existing: None,
+            error: Some(crate::i18n_messages::localize(lang, error)),
+        });
+    }
 }
 
 /// One note file inside a preview.
@@ -151,6 +195,8 @@ enum Source {
     File(PathBuf),
     Folder(PathBuf),
     Zip(PathBuf),
+    /// Files chosen one by one (`several`), by their name.
+    Loose(HashMap<String, PathBuf>),
 }
 
 impl Source {
@@ -159,12 +205,14 @@ impl Source {
             Self::File(_) => "file",
             Self::Folder(_) => "folder",
             Self::Zip(_) => "zip",
+            Self::Loose(_) => "files",
         }
     }
 
     fn path(&self) -> &Path {
         match self {
             Self::File(p) | Self::Folder(p) | Self::Zip(p) => p,
+            Self::Loose(_) => Path::new(""),
         }
     }
 }
@@ -736,6 +784,12 @@ struct ImportIndex {
 }
 
 impl ImportIndex {
+    /// Over the notes of `loaded` that can be read, and its other files.
+    fn of(loaded: &LoadedSource) -> Self {
+        let keys: Vec<String> = loaded.notes.iter().filter(|n| n.parsed.is_ok()).map(|n| n.key.clone()).collect();
+        Self::build(&keys, &loaded.attachment_keys)
+    }
+
     fn build(note_keys: &[String], file_keys: &[String]) -> Self {
         let mut notes_by_path = HashMap::with_capacity(note_keys.len());
         let mut notes_by_stem_path = HashMap::with_capacity(note_keys.len());
@@ -1134,6 +1188,8 @@ struct ParsedNote {
     /// The file says so itself, whatever the import asks.
     confidential: bool,
     content_sha256: String,
+    /// Nothing was written in the file.
+    blank: bool,
 }
 
 struct DiscoveredNote {
@@ -1149,8 +1205,6 @@ struct LoadedSource {
     attachment_keys: Vec<String>,
     /// Zip entry index by normalized relative key (only for `Source::Zip`).
     zip_entries: HashMap<String, usize>,
-    /// Zip archive raw bytes kept for attachment extraction during import (empty for `inspect`).
-    zip_bytes: Option<Vec<u8>>,
     /// Bytes a folder import may still read for its attachments, out of
     /// [`MAX_FOLDER_TOTAL_BYTES`] (what its notes took is gone).
     folder_budget: u64,
@@ -1243,6 +1297,7 @@ fn parse_note_bytes(key: &str, bytes: &[u8], file_created: Option<String>, file_
         tags,
         confidential,
         content_sha256,
+        blank: decoded.trim().is_empty(),
     })
 }
 
@@ -1281,14 +1336,25 @@ fn read_note_file(path: &Path, key: &str, budget: &mut u64) -> DiscoveredNote {
     DiscoveredNote { key: key.to_owned(), fallback_title, parsed }
 }
 
-fn load_source(raw_path: &str, keep_zip_bytes: bool) -> Result<LoadedSource> {
-    load_source_within(raw_path, keep_zip_bytes, MAX_FOLDER_TOTAL_BYTES)
+fn load_source(raw_path: &str) -> Result<LoadedSource> {
+    load_source_within(raw_path, MAX_FOLDER_TOTAL_BYTES)
+}
+
+/// The archive at `path`, read from the disk as it is needed.
+fn open_archive(path: &Path) -> Result<Archive<BufReader<std::fs::File>>> {
+    let file = std::fs::File::open(path)?;
+    if file.metadata()?.len() > MAX_ZIP_FILE_BYTES {
+        return Err(Refusal::TooLarge { max: MAX_ZIP_FILE_BYTES }.into());
+    }
+    crate::inbound::zip::open_from(BufReader::new(file), ZIP_LIMITS, NotZip::Refuse)?.ok_or_else(|| anyhow::anyhow!("archive zip attendue"))
 }
 
 /// [`load_source`], a folder's files read within `folder_total` bytes in all.
-fn load_source_within(raw_path: &str, keep_zip_bytes: bool, mut folder_total: u64) -> Result<LoadedSource> {
+fn load_source_within(raw_path: &str, mut folder_total: u64) -> Result<LoadedSource> {
     let src = source(raw_path)?;
     match &src {
+        // Not a path: `several` loads them.
+        Source::Loose(_) => bail!("fichier non pris en charge"),
         Source::File(path) => {
             let key = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let note = read_note_file(path, &key, &mut folder_total);
@@ -1297,7 +1363,6 @@ fn load_source_within(raw_path: &str, keep_zip_bytes: bool, mut folder_total: u6
                 notes: vec![note],
                 attachment_keys: Vec::new(),
                 zip_entries: HashMap::new(),
-                zip_bytes: None,
                 folder_budget: 0,
                 truncated: false,
             })
@@ -1347,20 +1412,10 @@ fn load_source_within(raw_path: &str, keep_zip_bytes: bool, mut folder_total: u6
             }
             attachment_keys.sort();
             let notes = note_paths.into_iter().map(|(key, path)| read_note_file(&path, &key, &mut folder_total)).collect();
-            Ok(LoadedSource {
-                source: src,
-                notes,
-                attachment_keys,
-                zip_entries: HashMap::new(),
-                zip_bytes: None,
-                folder_budget: folder_total,
-                truncated,
-            })
+            Ok(LoadedSource { source: src, notes, attachment_keys, zip_entries: HashMap::new(), folder_budget: folder_total, truncated })
         }
         Source::Zip(path) => {
-            let bytes = crate::inbound::bytes::read_bounded_file(path, MAX_ZIP_FILE_BYTES)?;
-            let mut archive =
-                crate::inbound::zip::open(&bytes, ZIP_LIMITS, NotZip::Refuse)?.ok_or_else(|| anyhow::anyhow!("archive zip attendue"))?;
+            let mut archive = open_archive(path)?;
             let mut note_indices: BTreeMap<String, usize> = BTreeMap::new();
             let mut attachment_keys: Vec<String> = Vec::new();
             let mut zip_entries: HashMap<String, usize> = HashMap::new();
@@ -1392,22 +1447,19 @@ fn load_source_within(raw_path: &str, keep_zip_bytes: bool, mut folder_total: u6
                 })();
                 notes.push(DiscoveredNote { key, fallback_title, parsed });
             }
-            Ok(LoadedSource {
-                source: src,
-                notes,
-                attachment_keys,
-                zip_entries,
-                zip_bytes: keep_zip_bytes.then_some(bytes),
-                folder_budget: 0,
-                truncated,
-            })
+            Ok(LoadedSource { source: src, notes, attachment_keys, zip_entries, folder_budget: 0, truncated })
         }
     }
 }
 
 /// Reads an attachment's bytes strictly confined to the import root. A folder's are counted out of
 /// `budget` (what is left of [`MAX_FOLDER_TOTAL_BYTES`]); an archive bounds its own.
-fn read_attachment_bytes(loaded: &LoadedSource, zip: &mut Option<Archive<'_>>, budget: &mut u64, file_key: &str) -> Result<Vec<u8>> {
+fn read_attachment_bytes(
+    loaded: &LoadedSource,
+    zip: &mut Option<Archive<BufReader<std::fs::File>>>,
+    budget: &mut u64,
+    file_key: &str,
+) -> Result<Vec<u8>> {
     match &loaded.source {
         Source::File(_) => bail!("pièce jointe hors de l'import"),
         Source::Folder(root) => {
@@ -1423,6 +1475,13 @@ fn read_attachment_bytes(loaded: &LoadedSource, zip: &mut Option<Archive<'_>>, b
             }
             fits(*budget, meta.len().min(MAX_ATTACHMENT_BYTES as u64))?;
             let bytes = crate::inbound::bytes::read_bounded_file(&canon, MAX_ATTACHMENT_BYTES as u64)?;
+            spend(budget, &bytes)?;
+            Ok(bytes)
+        }
+        Source::Loose(files) => {
+            let path = files.get(file_key).context("pièce jointe introuvable")?;
+            fits(*budget, std::fs::metadata(path)?.len().min(MAX_ATTACHMENT_BYTES as u64))?;
+            let bytes = crate::inbound::bytes::read_bounded_file(path, MAX_ATTACHMENT_BYTES as u64)?;
             spend(budget, &bytes)?;
             Ok(bytes)
         }
@@ -1443,32 +1502,43 @@ impl Core {
     /// Refused for an invalid, missing, or unsupported path, or an invalid/oversized `.zip`.
     pub fn inspect_memo_import(&self, path: &str) -> Result<MemoImportPreview> {
         let lang = self.settings().lang();
-        let loaded = load_source(path, false)?;
-        let valid_note_keys: Vec<String> = loaded.notes.iter().filter(|n| n.parsed.is_ok()).map(|n| n.key.clone()).collect();
-        let index = ImportIndex::build(&valid_note_keys, &loaded.attachment_keys);
+        let loaded = load_source(path)?;
+        let mut preview = MemoImportPreview::empty(&loaded);
+        self.preview_source(lang, &loaded, &mut HashSet::new(), &mut preview)?;
+        Ok(preview)
+    }
 
-        let mut items = Vec::with_capacity(loaded.notes.len());
-        let mut new_count = 0usize;
-        let mut existing_count = 0usize;
-        let mut error_count = 0usize;
-        let mut links_converted = 0usize;
-        let mut unresolved_links = 0usize;
-        let mut attachments = 0usize;
-
+    /// Adds what `loaded` holds to `preview`; `seen`: the new notes announced so far, so that the same one found
+    /// twice is announced once. Returns the other files some note shows.
+    fn preview_source(
+        &self,
+        lang: &str,
+        loaded: &LoadedSource,
+        seen: &mut HashSet<(String, String)>,
+        preview: &mut MemoImportPreview,
+    ) -> Result<HashSet<String>> {
+        let index = ImportIndex::of(loaded);
+        let mut shown = HashSet::new();
+        preview.truncated |= loaded.truncated;
         for entry in &loaded.notes {
             match &entry.parsed {
                 Ok(note) => {
                     let existing = self.inner.db.memo_by_origin(&note.key, &note.content_sha256)?;
-                    let (_, stats) = scan_and_rewrite_links(&note.key, &note.body, &index, |_| None);
-                    if existing.is_some() {
-                        existing_count += 1;
+                    let (_, stats) = scan_and_rewrite_links(&note.key, &note.body, &index, |resolved| {
+                        if let ResolvedRef::File { file_key, .. } = resolved {
+                            shown.insert(file_key.clone());
+                        }
+                        None
+                    });
+                    if existing.is_some() || !seen.insert((note.key.clone(), note.content_sha256.clone())) {
+                        preview.existing_count += 1;
                     } else {
-                        new_count += 1;
-                        links_converted += stats.links;
-                        unresolved_links += stats.unresolved;
-                        attachments += stats.attachments;
+                        preview.new_count += 1;
+                        preview.links_converted += stats.links;
+                        preview.unresolved_links += stats.unresolved;
+                        preview.attachments += stats.attachments;
                     }
-                    items.push(MemoImportItem {
+                    preview.items.push(MemoImportItem {
                         key: note.key.clone(),
                         title: crate::export::memo_text_title(&note.title, &note.body).unwrap_or_else(|| title_from_key(&note.key)),
                         created_at: Some(note.created_at.clone()),
@@ -1481,44 +1551,10 @@ impl Core {
                         error: None,
                     });
                 }
-                Err(err) => {
-                    error_count += 1;
-                    items.push(MemoImportItem {
-                        key: entry.key.clone(),
-                        title: entry.fallback_title.clone(),
-                        created_at: None,
-                        updated_at: None,
-                        tags: Vec::new(),
-                        links: 0,
-                        unresolved_links: 0,
-                        attachments: 0,
-                        existing: None,
-                        error: Some(crate::i18n_messages::localize(lang, &err.to_string())),
-                    });
-                }
+                Err(err) => preview.refuse(&entry.key, &entry.fallback_title, lang, &err.to_string()),
             }
         }
-
-        let name = loaded
-            .source
-            .path()
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| loaded.source.path().display().to_string());
-
-        Ok(MemoImportPreview {
-            path: loaded.source.path().display().to_string(),
-            name,
-            source: loaded.source.kind().to_owned(),
-            items,
-            truncated: loaded.truncated,
-            new_count,
-            existing_count,
-            error_count,
-            links_converted,
-            unresolved_links,
-            attachments,
-        })
+        Ok(shown)
     }
 
     /// Imports the chosen notes from a file, folder, or `.zip` archive in two passes:
@@ -1540,6 +1576,16 @@ impl Core {
     /// unknown folder, and a `project_id` that is not the folder's (« ce dossier n'est pas dans ce
     /// projet »).
     pub fn import_memos(&self, request: &MemoImportRequest) -> Result<MemoImportOutcome> {
+        let (project_id, base_folder) = self.import_destination(request)?;
+        let loaded = load_source(&request.path)?;
+        let mut untold = |_| {};
+        let mut run = ImportRun::new(project_id, base_folder, request, &mut untold, &NEVER_GIVEN_UP);
+        self.import_source(&loaded, &mut run)?;
+        Ok(self.end_import(run))
+    }
+
+    /// The project and folder the notes of `request` go into, checked before anything is written.
+    fn import_destination(&self, request: &MemoImportRequest) -> Result<(Option<i64>, Option<i64>)> {
         // The destination: a folder gives the notes its project.
         let (project_id, base_folder) = match request.folder_id {
             Some(f) => {
@@ -1560,30 +1606,48 @@ impl Core {
                 bail!("ce projet est archivé");
             }
         }
+        Ok((project_id, base_folder))
+    }
 
+    /// Imports the notes of one loaded source. A note without links to other notes is finished (its
+    /// attachments stored, its body rewritten) before the next one is read, so that an app ended or an
+    /// import given up half way leaves whole notes; the others are finished once their targets have an id.
+    fn import_source(&self, loaded: &LoadedSource, run: &mut ImportRun<'_>) -> Result<()> {
         let lang = self.settings().lang();
-        let loaded = load_source(&request.path, true)?;
-        let selected: Option<HashSet<&str>> =
-            if request.keys.is_empty() { None } else { Some(request.keys.iter().map(String::as_str).collect()) };
-
-        let mut outcome = MemoImportOutcome::default();
+        let all = ImportIndex::of(loaded);
         // Map of relative note key -> memo_id (both newly created AND already-imported notes,
         // so incremental re-imports still resolve links to previously imported notes!).
         let mut note_ids: HashMap<String, i64> = HashMap::new();
-        let mut created_notes: Vec<(i64, &ParsedNote)> = Vec::new();
+        let mut linking: Vec<(i64, &ParsedNote)> = Vec::new();
         // Folder of each sub-folder path of the import (#1221), created once, under the chosen
         // folder (#1243), or at the root of the chosen project or « No project ».
         let mut folders: HashMap<String, Option<i64>> = HashMap::new();
+        let mut files = SourceFiles { zip: None, budget: loaded.folder_budget };
+        if let Source::Zip(path) = &loaded.source {
+            // Opened again: what the notes took of the bound does not count against the attachments.
+            files.zip = Some(open_archive(path)?);
+        }
 
         // Pass 1: create each selected note in its own transaction.
         for entry in &loaded.notes {
-            let chosen = selected.as_ref().is_none_or(|s| s.contains(entry.key.as_str()));
+            if run.cancel.load(Ordering::SeqCst) {
+                break;
+            }
+            let chosen = run.selected.as_ref().is_none_or(|s| s.contains(entry.key.as_str()));
             match &entry.parsed {
                 Ok(note) => {
+                    let (_, stats) = scan_and_rewrite_links(&note.key, &note.body, &all, |_| None);
                     if let Some(existing_id) = self.inner.db.memo_by_origin(&note.key, &note.content_sha256)? {
                         note_ids.insert(note.key.clone(), existing_id);
                         if chosen {
-                            outcome.existing += 1;
+                            run.outcome.existing += 1;
+                            // The app was ended between this note and its links: still as the file says.
+                            let unfinished = stats.links + stats.unresolved + stats.attachments > 0
+                                && self.inner.db.memo(existing_id)?.is_some_and(|m| m.body == note.body);
+                            if unfinished {
+                                linking.push((existing_id, note));
+                            }
+                            run.step();
                         }
                         continue;
                     }
@@ -1595,17 +1659,13 @@ impl Core {
                         Some(f) => *f,
                         None => {
                             let path: Vec<String> = dir.split('/').filter_map(crate::core::imported_folder_name).collect();
-                            match self.inner.db.memo_folder_for_path(project_id, base_folder, &path) {
+                            match self.inner.db.memo_folder_for_path(run.project_id, run.base_folder, &path) {
                                 Ok(f) => {
                                     folders.insert(dir.to_owned(), f);
                                     f
                                 }
                                 Err(err) => {
-                                    outcome.failed.push(MemoImportFailure {
-                                        key: note.key.clone(),
-                                        title: note.title.clone(),
-                                        error: crate::i18n_messages::localize(lang, &err.to_string()),
-                                    });
+                                    run.fail(&note.key, &note.title, lang, &err.to_string());
                                     continue;
                                 }
                             }
@@ -1614,8 +1674,8 @@ impl Core {
                     let row = ImportedMemo {
                         title: &note.title,
                         body: &note.body,
-                        project_id,
-                        confidential: request.confidential || note.confidential,
+                        project_id: run.project_id,
+                        confidential: run.confidential || note.confidential,
                         created_at: &note.created_at,
                         updated_at: &note.updated_at,
                         tags: &note.tags,
@@ -1627,108 +1687,178 @@ impl Core {
                         Ok((id, withdrawn)) => {
                             self.inner.stop_runs(&withdrawn);
                             note_ids.insert(note.key.clone(), id);
-                            outcome.created.push(id);
-                            created_notes.push((id, note));
+                            run.outcome.created.push(id);
+                            if stats.links == 0 {
+                                self.finish_imported_note(loaded, &mut files, &all, &note_ids, id, note, &mut run.outcome);
+                            } else {
+                                linking.push((id, note));
+                            }
+                            run.step();
                         }
-                        Err(err) => {
-                            outcome.failed.push(MemoImportFailure {
-                                key: note.key.clone(),
-                                title: note.title.clone(),
-                                error: crate::i18n_messages::localize(lang, &err.to_string()),
-                            });
-                        }
+                        Err(err) => run.fail(&note.key, &note.title, lang, &err.to_string()),
                     }
                 }
                 Err(err) => {
                     if chosen {
-                        outcome.failed.push(MemoImportFailure {
-                            key: entry.key.clone(),
-                            title: entry.fallback_title.clone(),
-                            error: crate::i18n_messages::localize(lang, &err.to_string()),
-                        });
+                        run.fail(&entry.key, &entry.fallback_title, lang, &err.to_string());
                     }
                 }
             }
         }
 
-        if created_notes.is_empty() {
-            return Ok(outcome);
+        // Pass 2: the links between the notes, now that each has its id.
+        if linking.is_empty() {
+            return Ok(());
         }
-
-        // Pass 2: store referenced attachments and rewrite intra-import links & attachments.
         let known_note_keys: Vec<String> = note_ids.keys().cloned().collect();
         let index = ImportIndex::build(&known_note_keys, &loaded.attachment_keys);
-        let mut folder_budget = loaded.folder_budget;
-        let mut zip_archive: Option<Archive<'_>> = match &loaded.zip_bytes {
-            Some(bytes) => crate::inbound::zip::open(bytes, ZIP_LIMITS, NotZip::Refuse)?,
-            None => None,
-        };
+        for (memo_id, note) in linking {
+            self.finish_imported_note(loaded, &mut files, &index, &note_ids, memo_id, note, &mut run.outcome);
+        }
+        Ok(())
+    }
 
-        for (memo_id, note) in created_notes {
-            // Avoid attaching the same file twice to the same note if referenced multiple times.
-            let mut stored_files: HashMap<String, crate::model::MemoFile> = HashMap::new();
-            let mut converted_here = 0usize;
-            let (rewritten, _stats) = scan_and_rewrite_links(&note.key, &note.body, &index, |resolved| match resolved {
-                ResolvedRef::Note { target_key, label } => {
-                    let target_id = *note_ids.get(target_key)?;
-                    converted_here += 1;
-                    Some(format!("[{}](steno:note/{target_id})", escape_label(label)))
-                }
-                ResolvedRef::File { file_key, label, embed } => {
-                    let file = if let Some(existing) = stored_files.get(file_key) {
-                        existing.clone()
-                    } else {
-                        let bytes = match read_attachment_bytes(&loaded, &mut zip_archive, &mut folder_budget, file_key) {
-                            Ok(b) => b,
-                            Err(e) => {
-                                tracing::warn!(file = %file_key, "imported attachment skipped: {e:#}");
-                                return None;
-                            }
-                        };
-                        let name = file_name_of(file_key);
-                        match self.store_memo_file_quiet(memo_id, name, &bytes) {
-                            Ok(f) => {
-                                outcome.attachments += 1;
-                                stored_files.insert(file_key.clone(), f.clone());
-                                f
-                            }
-                            Err(e) => {
-                                tracing::warn!(file = %file_key, "imported attachment not stored: {e:#}");
-                                return None;
-                            }
+    /// Stores the attachments `note` shows (as [`crate::memo_files`] does) and rewrites its links and
+    /// attachments to `steno:note/<id>` and `steno:file/<id>` without touching `updated_at`.
+    #[expect(clippy::too_many_arguments, reason = "the state of one import")]
+    fn finish_imported_note(
+        &self,
+        loaded: &LoadedSource,
+        files: &mut SourceFiles,
+        index: &ImportIndex,
+        note_ids: &HashMap<String, i64>,
+        memo_id: i64,
+        note: &ParsedNote,
+        outcome: &mut MemoImportOutcome,
+    ) {
+        // Avoid attaching the same file twice to the same note if referenced multiple times, or if an
+        // ended import had stored it already.
+        let mut stored_files: HashMap<String, crate::model::MemoFile> = HashMap::new();
+        let already = match self.inner.db.memo_files(memo_id) {
+            Ok(already) => already,
+            // Left as the file wrote it: importing again finishes it, without attaching a file twice.
+            Err(e) => {
+                tracing::warn!("an imported note's links are left as they were: {e:#}");
+                return;
+            }
+        };
+        let mut converted_here = 0usize;
+        let (rewritten, _stats) = scan_and_rewrite_links(&note.key, &note.body, index, |resolved| match resolved {
+            ResolvedRef::Note { target_key, label } => {
+                let target_id = *note_ids.get(target_key)?;
+                converted_here += 1;
+                Some(format!("[{}](steno:note/{target_id})", escape_label(label)))
+            }
+            ResolvedRef::File { file_key, label, embed } => {
+                let file = if let Some(existing) = stored_files.get(file_key) {
+                    existing.clone()
+                } else {
+                    let bytes = match read_attachment_bytes(loaded, &mut files.zip, &mut files.budget, file_key) {
+                        Ok(b) => b,
+                        Err(e) => {
+                            tracing::warn!(file = %file_key, "imported attachment skipped: {e:#}");
+                            return None;
                         }
                     };
-                    let prefix = if *embed && file.inline { "!" } else { "" };
-                    Some(format!("{prefix}[{}](steno:file/{})", escape_label(label), file.id))
-                }
-                ResolvedRef::UnresolvedWiki { label } => Some(label.clone()),
-                ResolvedRef::UnresolvedMd => None,
-            });
-
-            if rewritten != note.body {
-                match checked_block("texte de la note", &rewritten, Max::Bytes(MAX_BODY_BYTES)) {
-                    Ok(valid_body) => match self.inner.db.rewrite_imported_memo_body(memo_id, &note.title, &valid_body, &note.created_at) {
-                        Ok(withdrawn) => {
-                            self.inner.stop_runs(&withdrawn);
-                            outcome.links_converted += converted_here;
+                    let name = file_name_of(file_key);
+                    let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
+                    let kept = already.iter().find(|f| f.name == name && f.size == size).cloned();
+                    match kept.map_or_else(|| self.store_memo_file_quiet(memo_id, name, &bytes), Ok) {
+                        Ok(f) => {
+                            outcome.attachments += 1;
+                            stored_files.insert(file_key.clone(), f.clone());
+                            f
                         }
                         Err(e) => {
-                            tracing::warn!(memo_id, "imported note body rewrite failed: {e:#}");
+                            tracing::warn!(file = %file_key, "imported attachment not stored: {e:#}");
+                            return None;
                         }
-                    },
-                    Err(e) => {
-                        tracing::warn!(memo_id, "rewritten imported note exceeded body limit: {e:#}");
                     }
-                }
+                };
+                let prefix = if *embed && file.inline { "!" } else { "" };
+                Some(format!("{prefix}[{}](steno:file/{})", escape_label(label), file.id))
             }
-        }
+            ResolvedRef::UnresolvedWiki { label } => Some(label.clone()),
+            ResolvedRef::UnresolvedMd => None,
+        });
 
-        // One list refresh for the whole batch.
-        self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
-        Ok(outcome)
+        if rewritten == note.body {
+            return;
+        }
+        match checked_block("texte de la note", &rewritten, Max::Bytes(MAX_BODY_BYTES)) {
+            Ok(valid_body) => match self.inner.db.rewrite_imported_memo_body(memo_id, &note.title, &valid_body, &note.created_at) {
+                Ok(withdrawn) => {
+                    self.inner.stop_runs(&withdrawn);
+                    outcome.links_converted += converted_here;
+                }
+                Err(e) => tracing::warn!(memo_id, "imported note body rewrite failed: {e:#}"),
+            },
+            Err(e) => tracing::warn!(memo_id, "rewritten imported note exceeded body limit: {e:#}"),
+        }
+    }
+
+    /// One list refresh for the whole batch.
+    fn end_import(&self, run: ImportRun<'_>) -> MemoImportOutcome {
+        if !run.outcome.created.is_empty() {
+            self.inner.emit(CoreEvent::Memos(MemosChanged::many()));
+        }
+        run.outcome
     }
 }
+
+/// An import of the computer is not given up.
+static NEVER_GIVEN_UP: AtomicBool = AtomicBool::new(false);
+
+/// Where the attachments of one source are read from.
+struct SourceFiles {
+    zip: Option<Archive<BufReader<std::fs::File>>>,
+    budget: u64,
+}
+
+/// One import as it goes, over its sources.
+struct ImportRun<'a> {
+    project_id: Option<i64>,
+    base_folder: Option<i64>,
+    confidential: bool,
+    selected: Option<HashSet<&'a str>>,
+    /// Told the number of notes dealt with, after each.
+    progress: &'a mut dyn FnMut(usize),
+    done: usize,
+    cancel: &'a AtomicBool,
+    outcome: MemoImportOutcome,
+}
+
+impl<'a> ImportRun<'a> {
+    fn new(
+        project_id: Option<i64>,
+        base_folder: Option<i64>,
+        request: &'a MemoImportRequest,
+        progress: &'a mut dyn FnMut(usize),
+        cancel: &'a AtomicBool,
+    ) -> Self {
+        let selected = (!request.keys.is_empty()).then(|| request.keys.iter().map(String::as_str).collect());
+        let confidential = request.confidential;
+        Self { project_id, base_folder, confidential, selected, progress, done: 0, cancel, outcome: MemoImportOutcome::default() }
+    }
+
+    fn step(&mut self) {
+        self.done += 1;
+        (self.progress)(self.done);
+    }
+
+    fn fail(&mut self, key: &str, title: &str, lang: &str, error: &str) {
+        let error = crate::i18n_messages::localize(lang, error);
+        self.outcome.failed.push(MemoImportFailure { key: key.to_owned(), title: title.to_owned(), error });
+    }
+}
+
+#[path = "memo_import_several.rs"]
+mod several;
 
 #[cfg(test)]
 #[path = "memo_import_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "memo_import_several_tests.rs"]
+mod several_tests;
