@@ -272,9 +272,10 @@ fn nobody_answers_a_code_that_is_not_on_show_any_more() {
 
 #[test]
 fn a_code_lets_one_computer_in_whichever_way_it_comes_by() {
+    let (drive, a, b, d) = (Drive::new(), Computer::new(), Computer::new(), Computer::new());
+    // Nobody answers this one.
     let brief = Rhythm { answer: Duration::from_millis(300), ..RHYTHM };
-    let newcomer = || Computer::with(&Arc::new(tempfile::tempdir().unwrap()), brief);
-    let (drive, a, b, c, d) = (Drive::new(), Computer::new(), newcomer(), newcomer(), newcomer());
+    let c = Computer::with(&Arc::new(tempfile::tempdir().unwrap()), brief);
     a.shares(&drive);
     // Used by a connection, it is not any more in the space.
     let code = a.code();
