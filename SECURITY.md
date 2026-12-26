@@ -44,6 +44,14 @@ tag or the latest `main`.
   only; `GET /api/audio/<id>` with the token for `khairan serve`). Deleted with the meeting when
   it is permanently deleted (a meeting in the trash, up to 30 days, keeps its file), by
   the transcript retention, with "Delete the audio" and by "Delete everything".
+- **Remembered voices** (D-027, off by default): when you ask for it, Khairan keeps a voiceprint (a
+  list of numbers that tells one voice from another, not sound; biometric data under the GDPR) of
+  the people you chose, in `voices/` in the data folder (folders mode 700, files mode 600, not
+  encrypted beyond your disk's own encryption). A voice not yet named waits 7 days at most. Never
+  asked for a confidential meeting, never in the database, a backup, an export, a `.khairan` file, the
+  MCP server, a prompt, the sync or a log. A file that cannot be read is set aside. An agent that can
+  read your disk can read these files, as it can the database (see "What this does not cover"
+  below). "Delete everything" removes the folder.
 - **Data**: local SQLite database (`~/Library/Application Support/Khairan/khairan.db` on macOS,
   `~/.local/share/Khairan/khairan.db` on Linux, mode 600). No Khairan server, no telemetry. Your notes
   and meetings reach your other devices only if you turn that on
@@ -120,7 +128,7 @@ tag or the latest `main`.
   project, the meetings' and notes' trash, the saved repositories and detected connectors,
   the pending jobs, the dismissed project suggestions, the automatic exports
   (`<folder>/<meeting id>.md` in the automatic export folder), the backups (`backups/`: daily and
-  pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), and
+  pre-migration copies), the agents' working folders (`runs/`), the temporary audio and the kept meeting audio (`audio/`), the remembered voices (`voices/`), and
   empties the log files (`logs/`). This computer first leaves the devices it syncs with, which keep their data. The database is then rewritten (`VACUUM`) and its
   write-ahead log emptied, so the deleted text is left neither in `khairan.db` nor in
   `khairan.db-wal`. It keeps the settings (including your profile, the consent message, the

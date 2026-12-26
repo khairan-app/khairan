@@ -1161,5 +1161,12 @@ const en: Record<string, string> = {
   '{n} point sur {total} abordé': '{n} of {total} points covered',
   '{n} points sur {total} abordés': '{n} of {total} points covered',
   'Une case à cocher (- [ ]) marque un point à aborder.': 'A check box (- [ ]) marks a point to raise.',
+  // Remembered voices (#1029).
+  'Se souvenir de sa voix sur cet ordinateur': 'Remember their voice on this computer',
+  'Sa voix est déjà mémorisée.': 'Their voice is already remembered.',
+  'Voix reconnue pour {label}': 'Voice recognised for {label}',
+  '{name} ?': '{name}?',
+  'Oui, nommer {label} « {name} »': 'Yes, name {label} “{name}”',
+  'Non, {label} n’est pas {name}': 'No, {label} is not {name}',
 };
 export default en;

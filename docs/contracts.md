@@ -2451,6 +2451,8 @@ command contains a voiceprint, and none is logged.
   restoration, a pass removes what should not be there (unknown or confidential meeting, too old,
   a name corrected on another device) and, with the switch off, everything that waits.
 - A proposal that arrives emits `steno://transcript` and `steno://meetings`.
+- **On a phone** (§11) nothing of this exists: the switch is refused, no command of this section
+  answers, and a diarization is asked for no voiceprint.
 
 ### Kept meeting audio
 

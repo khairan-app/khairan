@@ -5,7 +5,7 @@
 
 import type { Settings } from './types';
 
-type Retention = Pick<Settings['privacy'], 'audio_retention_days' | 'transcript_retention_days'>;
+type Retention = Pick<Settings['privacy'], 'audio_retention_days' | 'transcript_retention_days' | 'remember_voices'>;
 
 function fr(p: Retention): string {
   const audio =
@@ -25,6 +25,9 @@ function fr(p: Retention): string {
     '- Seul le texte est envoyé, et uniquement à l’assistant IA que j’ai choisi, pour rédiger le compte rendu.',
     `- ${audio}. Je ne garde l’audio d’une réunion que si je choisis de pouvoir la réécouter ; il reste alors sur mon ordinateur.`,
     `- ${transcript}`,
+    ...(p.remember_voices
+      ? ['- Avec votre accord, votre voix peut être mémorisée sur mon ordinateur pour vous reconnaître d’une réunion à l’autre. Je l’efface si vous me le demandez.']
+      : []),
     '- Vous pouvez me demander de ne pas vous transcrire, ou de supprimer la transcription, le compte rendu et l’audio de cette réunion : il suffit de me le dire ou de m’écrire.',
   ].join('\n');
 }
@@ -47,6 +50,9 @@ function en(p: Retention): string {
     '- Only text is sent, and only to the AI assistant I chose, to write the minutes.',
     `- ${audio}. I keep a meeting’s audio only if I choose to be able to play it back; it then stays on my computer.`,
     `- ${transcript}`,
+    ...(p.remember_voices
+      ? ['- With your agreement, your voice may be remembered on my computer, to recognise you from one meeting to the next. I delete it if you ask me to.']
+      : []),
     '- You can ask me not to transcribe you, or to delete this meeting’s transcript, minutes and audio: just tell me or write to me.',
   ].join('\n');
 }

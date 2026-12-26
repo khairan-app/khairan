@@ -96,5 +96,6 @@ const settingsSearch: Record<string, string> = {
   'diagnostic problème doctor': 'diagnostic problem doctor',
   'bug erreur contact': 'bug error contact',
   'touches aide-mémoire': 'keys cheat sheet shortcuts',
+  'reconnaître intervenants empreinte vocale': 'recognise speakers voiceprint',
 };
 export default settingsSearch;

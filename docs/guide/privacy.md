@@ -12,6 +12,15 @@
   deletes it), deleted with the meeting (when it is permanently deleted; up to 30 days in the
   trash before that), by the transcript retention or with "Delete the audio".
   It is in no export, `.khairan` file, MCP tool or prompt ([`docs/decisions.md`](../decisions.md), D-004).
+- **Remembered voices** (Settings → Privacy, off by default): Khairan can remember how a person
+  sounds, to propose their name in a later meeting. Only the voices you choose, with the box
+  « Remember their voice on this computer » when you name someone. The people concerned must agree:
+  in Europe a voice used to recognise someone is biometric data. A voice is kept as a short series of
+  numbers, not as sound, in the `voices/` folder of this computer. It is in no backup, export,
+  `.khairan` file, `khairan mcp` answer or prompt, it never goes to your other devices or to a
+  company server, and it never goes to an AI. What waits for you to name a voice is erased after
+  7 days. Remove a person in the list under the switch. A meeting made confidential takes back what was
+  learnt from it. Never for a confidential meeting. More in [Meetings](meetings.md).
 - **Notes outside meetings** (the "Notes" section) are stored on your computer like meetings.
   A confidential note never leaves it: no AI call, and `khairan mcp` answers "note not found"
   as for an unknown one. Only the non-confidential ones are readable by your agent, through
@@ -30,7 +39,7 @@
   Settings → Sync: directly from one device to the other, or through your own online storage, encrypted
   either way. Audio, asides and anything confidential never leave: [Sync your devices](sync.md).
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
-  connectors, the trash, backups and logs, and rewrites the database so no deleted text is left in it.
+  connectors, remembered voices, the trash, backups and logs, and rewrites the database so no deleted text is left in it.
   Settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
   CLIs (exact scope in [`SECURITY.md`](../../SECURITY.md)).
 - **Backups** (full copies of the database, mode 600) sit in the `backups/` folder next to it:
@@ -105,7 +114,8 @@ Depending on your country and workplace, the people you transcribe may have to b
 - the **detailed notice** below, for a meeting invitation: Settings → Privacy → "Copy the notice
   in French" / "Copy the notice in English" copies it with your own retention settings (the
   texts below use the defaults: temporary audio deleted after processing, transcripts kept until
-  you delete them).
+  you delete them). With « Remember people's voices » on, the copied notice has one more sentence:
+the voice may be remembered on your computer, with their agreement, and is deleted on request.
 
 Adapt them to your situation (for example a contact address, or what happens with a confidential
 meeting). They inform participants; they are not legal advice and do not replace your

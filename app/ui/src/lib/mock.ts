@@ -2,6 +2,7 @@
 // Il imite les commandes et les événements de docs/contracts.md §5.
 
 import { mockNoteTemplates } from './mock-note-templates';
+import { createMockVoices } from './mock-voices';
 import { daysAgo, mockDayNotes } from './mock-day-note';
 import { mockNoteBoxes } from './mock-note-boxes';
 import { createMockTranscriptTranslations, createMockTranslations } from './mock-translations';
@@ -40,7 +41,6 @@ import { linkKey, linkScore } from './editor/linkMatch';
 import { LINK_KINDS, referenceText, scanFileReferences, scanReferences, withActionStatuses } from './references';
 import { meetingNotesPage } from './mock-meeting-notes';
 import { byStart } from './noteOrder';
-import { createMockVoices } from './mock-voices';
 import { mockDeviceSync } from './mock-device-sync';
 import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
 

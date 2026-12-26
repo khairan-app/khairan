@@ -1,7 +1,9 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync } from '../../lib/api';
-  import type { Chapter, MeetingDetail, Segment } from '../../lib/types';
+  import { prefs } from '../../lib/prefs.svelte';
+  import type { Chapter, MeetingDetail, MeetingVoice, RememberedVoice, Segment } from '../../lib/types';
+  import { personKey } from '../../lib/voiceNames';
   import { offset, shortDate, time, timeS } from '../../lib/format';
   import { insertChrono } from '../../lib/group';
   import { setQuery } from '../../lib/router.svelte';
@@ -60,6 +62,44 @@
   let loaded = $state(false);
   let editing = $state<{ label: string; key: string } | null>(null);
   let editValue = $state('');
+
+  // Remembered voices (#1029): only with the switch on. The box is never ticked beforehand.
+  let remember = $state(false);
+  let voiceOn = $state(false);
+  let voices = $state.raw<MeetingVoice[]>([]);
+  let remembered = $state.raw<RememberedVoice[]>([]);
+  let voiceSeq = 0;
+  async function loadVoices() {
+    const mine = ++voiceSeq;
+    const on = prefs.rememberVoices && !readOnly;
+    try {
+      const [rows, people] = on ? await Promise.all([api.meetingVoices(meetingId), api.listRememberedVoices()]) : [[], []];
+      if (mine !== voiceSeq) return;
+      voiceOn = on;
+      voices = rows ?? [];
+      remembered = people ?? [];
+    } catch (e) {
+      // An extra of the transcript: without it, naming works as before.
+      console.warn('voices not read', e);
+    }
+  }
+  $effect(() => {
+    void meetingId;
+    void detail.meeting.confidential;
+    void prefs.rememberVoices;
+    untrack(() => void loadVoices());
+  });
+
+  /** What the name being typed for `label` allows: the box, the line, or neither. */
+  function voiceChoice(label: string): 'box' | 'remembered' | null {
+    if (!voiceOn || label === 'Moi') return null;
+    const key = personKey(editValue);
+    // A summary's proposal (« Léa ? ») confirms nothing.
+    if (editValue.trim().endsWith('?') || (key && [personKey(prefs.ownName), 'moi', 'me'].includes(key))) return null;
+    if (key && remembered.some((p) => personKey(p.name) === key)) return 'remembered';
+    return voices.some((v) => v.label === label && v.can_remember) ? 'box' : null;
+  }
+  const proposalFor = (label: string) => voices.find((v) => v.label === label)?.proposed_name ?? null;
 
   // Each request is numbered: a reply that comes back after a newer request (the switch was turned
   // while the first list was still on its way) is dropped, or the older list would replace the new one.
@@ -181,8 +221,11 @@
 
   onMount(() => {
     const uns = [
-      // A summary written again (its chapters).
-      onEvent('steno://meetings', () => void loadOutline()),
+      // A summary written again (its chapters), or voices told apart.
+      onEvent('steno://meetings', () => {
+        void loadOutline();
+        void loadVoices();
+      }),
       onEvent('steno://segment', (s) => {
         if (s.meeting_id !== m.id || (s.private && !showPrivate)) return;
         const i = segments.findIndex((x) => x.id === s.id);
@@ -201,6 +244,7 @@
       onEvent('steno://transcript', ({ meeting_id }) => {
         if (meeting_id !== m.id) return;
         void load();
+        void loadVoices();
         changed();
       }),
       // Sentences sent while the event stream was down were missed.
@@ -424,6 +468,7 @@
 
   async function startEdit(label: string, key: string) {
     editing = { label, key };
+    remember = false;
     editValue = detail.speakers.find((s) => s.label === label)?.display_name ?? '';
     await tick();
     document.getElementById('sp-edit')?.focus();
@@ -433,15 +478,40 @@
     if (!editing) return;
     const { label } = editing;
     const name = editValue.trim();
+    const box = remember && !!name && voiceChoice(label) === 'box';
     editing = null;
+    await rename(label, name, box);
+  }
+
+  async function rename(label: string, name: string, rememberVoice = false) {
     try {
-      await api.renameSpeaker(m.id, label, name);
+      await api.renameSpeaker(m.id, label, name, rememberVoice);
       const sp = detail.speakers.find((s) => s.label === label);
       if (sp) sp.display_name = name || null;
       else detail.speakers.push({ label, display_name: name || null });
+      await loadVoices();
     } catch (e) {
       toastError(e);
     }
+  }
+
+  /** « Yes » or « no » to a proposed name; the focus goes back to the speaker, the buttons gone. */
+  async function answerVoice(label: string, name: string, yes: boolean) {
+    if (yes) await rename(label, name);
+    else {
+      try {
+        await api.refuseVoice(m.id, label);
+        await loadVoices();
+      } catch (e) {
+        toastError(e);
+      }
+    }
+    await refocus(`bar-${label}`);
+  }
+
+  /** The name is saved once the focus leaves the field and its box, not when it goes from one to the other. */
+  function editLeft(e: FocusEvent) {
+    if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node | null)) void saveEdit();
   }
 
   /** Enter or Escape removes the field: put focus back on the speaker button, not on `<body>`. */
@@ -473,16 +543,28 @@
       {speakerName(label, detail.speakers)}
     </span>
   {:else if editing?.key === key}
-    <input
-      id="sp-edit"
-      class="sp-input"
-      bind:value={editValue}
-      onkeydown={editKey}
-      onblur={saveEdit}
-      placeholder={label}
-      aria-label={t('Nom affiché pour {label}', { label })}
-      style="--c: {speakerColor(label)}"
-    />
+    {@const choice = voiceChoice(label)}
+    <span class="sp-edit" onfocusout={editLeft}>
+      <input
+        id="sp-edit"
+        class="sp-input"
+        bind:value={editValue}
+        onkeydown={editKey}
+        placeholder={label}
+        aria-label={t('Nom affiché pour {label}', { label })}
+        style="--c: {speakerColor(label)}"
+      />
+      {#if choice === 'box'}
+        <!-- A click must not take the focus away from the field: it would save and close it. -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <label class="sp-remember check small" onmousedown={(e) => e.preventDefault()}>
+          <input type="checkbox" tabindex="0" bind:checked={remember} onkeydown={editKey} />
+          {t('Se souvenir de sa voix sur cet ordinateur')}
+        </label>
+      {:else if choice === 'remembered'}
+        <span class="sp-remember small faint" role="status">{t('Sa voix est déjà mémorisée.')}</span>
+      {/if}
+    </span>
   {:else}
     <button
       class="sp"
@@ -503,7 +585,19 @@
   <div class="toolbar row wrap">
     <span class="label">{t('Intervenants')}</span>
     {#each labels as l (l)}
+      {@const proposed = readOnly || editing?.key === `bar-${l}` ? null : proposalFor(l)}
+      <!-- A proposed name stays beside its speaker when the line wraps. -->
+      <span class="spk" class:asked={!!proposed}>
       {@render speakerTag(l, `bar-${l}`)}
+      {#if proposed}
+        {@const shown = speakerName(l, detail.speakers)}
+        <span class="voice-ask small" role="group" aria-label={t('Voix reconnue pour {label}', { label: shown })}>
+          <span>{t('{name} ?', { name: proposed })}</span>
+          <button class="btn sm ghost icon" type="button" aria-label={t('Oui, nommer {label} « {name} »', { label: shown, name: proposed })} title={t('Oui, nommer {label} « {name} »', { label: shown, name: proposed })} onclick={() => answerVoice(l, proposed, true)}><Icon name="check" size={13} /></button>
+          <button class="btn sm ghost icon" type="button" aria-label={t('Non, {label} n’est pas {name}', { label: shown, name: proposed })} title={t('Non, {label} n’est pas {name}', { label: shown, name: proposed })} onclick={() => answerVoice(l, proposed, false)}><Icon name="x" size={13} /></button>
+        </span>
+      {/if}
+      </span>
     {/each}
     <span class="grow"></span>
     {#if !readOnly}
@@ -806,4 +900,28 @@
     .pickbar .input { flex-basis: 100%; }
     .pickbar .primary { margin-left: auto; }
   }
+  .sp-edit { position: relative; display: inline-flex; }
+  .sp-remember {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    z-index: 5;
+    width: max-content;
+    max-width: 240px;
+    min-height: 32px;
+    padding: 6px 10px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    box-shadow: var(--shadow);
+    white-space: normal;
+    text-align: left;
+    font-weight: 400;
+  }
+  label.sp-remember { display: flex; gap: 6px; align-items: center; }
+  .sp-remember input { width: 24px; height: 24px; flex: none; }
+  .spk { display: contents; }
+  .spk.asked { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .voice-ask { display: inline-flex; align-items: center; gap: 2px; padding-left: 6px; border: 1px dashed var(--line); border-radius: 8px; }
+  .voice-ask button { min-width: 24px; min-height: 24px; padding: 0; }
 </style>

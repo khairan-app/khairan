@@ -44,6 +44,14 @@ the transcript in a side panel.
 - **Speakers**: identified at the end of the meeting ("Speaker 1, 2…"), and renamable. If you resume
   a meeting, your names stay with their voices; a voice Khairan cannot tie to an earlier one gets a
   new number, for you to name.
+- **Remembered voices** (off by default): turn on « Remember people's
+  voices » in Settings → Privacy. When you name a speaker after a meeting, tick « Remember their voice
+  on this computer » (never ticked for you). In a later meeting, a voice that sounds like it shows the
+  name with a question mark beside its speaker: press yes to name them, or no and it is not proposed
+  again for that meeting. Nothing is named without your answer. It takes at least 30 seconds of speech,
+  works best on a call or in a quiet room, and can be wrong or find nothing. In a meeting in the room,
+  one aside is enough for no voice to be kept from it. The people concerned must agree. See
+  [Privacy](privacy.md).
 
 ## Before and during a meeting
 

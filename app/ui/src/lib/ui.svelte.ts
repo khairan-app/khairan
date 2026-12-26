@@ -92,6 +92,8 @@ export type DialogReq = {
   choices?: { value: string; options: { value: string; label: string; disabled?: boolean }[]; label: string };
   /** Texte à retaper pour confirmer (double confirmation). */
   typeToConfirm?: string;
+  /** Label of the cancel button, when « Annuler » would not say what it keeps. */
+  cancel?: string;
   /** Label of a third choice, apart from the other two (answers `false`). */
   alternative?: string;
   /** `true`: confirmed (or the text typed); `false`: the alternative; `null`: cancelled. */
@@ -100,7 +102,7 @@ export type DialogReq = {
 
 export const dialogs = $state<{ current: DialogReq | null }>({ current: null });
 
-export function confirmDialog(o: { title: string; message?: string; confirm?: string; danger?: boolean; typeToConfirm?: string }): Promise<boolean> {
+export function confirmDialog(o: { title: string; message?: string; confirm?: string; cancel?: string; danger?: boolean; typeToConfirm?: string }): Promise<boolean> {
   return new Promise((resolve) => {
     dialogs.current = { confirm: t('Confirmer'), ...o, resolve: (v) => resolve(v === true) };
   });
