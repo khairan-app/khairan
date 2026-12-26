@@ -170,7 +170,7 @@ impl Db {
     fn fill_first_lines(&self, rows: &mut [MeetingNoteSummary]) -> Result<()> {
         self.with(|c| {
             let mut st = c.prepare_cached(&format!(
-                "SELECT substr(text, 1, {LINE_READ}) FROM live_notes WHERE meeting_id = ?1 AND {WRITTEN} ORDER BY ts, id"
+                "SELECT substr(text, 1, {LINE_READ}) FROM live_notes WHERE meeting_id = ?1 AND {WRITTEN} ORDER BY unixepoch(ts), id"
             ))?;
             for m in rows.iter_mut().filter(|m| !m.confidential) {
                 let mut lines = st.query([&m.meeting_id])?;

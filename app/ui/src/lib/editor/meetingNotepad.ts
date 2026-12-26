@@ -31,6 +31,7 @@ import {
 import { ICON_PATHS } from '../components/Icon.svelte';
 import { time, timeS } from '../format';
 import { t } from '../i18n.svelte';
+import { byStart } from '../noteOrder';
 import type { Note } from '../types';
 import { minimalChange } from './noteEditor';
 
@@ -1309,7 +1310,7 @@ export class NotepadSync {
         this.savedText.set(n.id, n.text);
         const parts = n.text.split('\n');
         const metasToInsert = parts.map((_, i) => metaFromNote(n, i > 0));
-        // Find insertion point by (ts, id), staying before trailing blank local line.
+        // Find insertion point by time, staying before trailing blank local line.
         let insertAt = newMetas.length;
         const last = newMetas[newMetas.length - 1];
         if (last && last.id === null && !this.inFlightKeys.has(last.key) && newLines[newLines.length - 1] === '') {
@@ -1317,7 +1318,7 @@ export class NotepadSync {
         }
         for (let i = 0; i < insertAt; i++) {
           const cur = newMetas[i];
-          if (cur.id !== null && cur.ts && (cur.ts > n.ts || (cur.ts === n.ts && cur.id > n.id))) {
+          if (cur.id !== null && cur.ts && byStart({ ts: cur.ts, id: cur.id }, n) > 0) {
             insertAt = i;
             break;
           }

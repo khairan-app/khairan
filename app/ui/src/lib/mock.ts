@@ -39,6 +39,7 @@ import { plainLine } from './plainLine';
 import { linkKey, linkScore } from './editor/linkMatch';
 import { LINK_KINDS, referenceText, scanFileReferences, scanReferences, withActionStatuses } from './references';
 import { meetingNotesPage } from './mock-meeting-notes';
+import { byStart } from './noteOrder';
 import { mockDeviceSync } from './mock-device-sync';
 import { indexNote, rfc3339Seconds, searchNotes, searchPhrases, type IndexedNote } from './mock-memo-search';
 
@@ -3966,7 +3967,8 @@ export function createMockBackend(): Backend {
       const n: Note = {
         id: nextIds.note(),
         meeting_id: s.meeting.id,
-        ts: String(a.ts),
+        // One in UTC is kept in the time of here.
+        ts: /z$/i.test(String(a.ts)) ? iso(new Date(String(a.ts))) : String(a.ts),
         text: String(a.text),
         source: a.source === 'voice' || a.source === 'shared' ? a.source : 'user',
         at_s: typeof a.atS === 'number' ? a.atS : null,
@@ -3975,7 +3977,7 @@ export function createMockBackend(): Backend {
         private: !!a.private || (listening && live.aside),
       };
       s.notes.push(n);
-      s.notes.sort((x, y) => x.ts.localeCompare(y.ts) || x.id - y.id);
+      s.notes.sort(byStart);
       emit('steno://notes', { meeting_id: s.meeting.id });
       return clone(n);
     },

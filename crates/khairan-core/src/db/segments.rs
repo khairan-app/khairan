@@ -283,7 +283,7 @@ impl Db {
                 return Ok(None);
             }
             let lines: Vec<(i64, String)> = {
-                let mut st = t.prepare("SELECT id, COALESCE(ts, '') FROM live_notes WHERE meeting_id=?1 ORDER BY ts, id")?;
+                let mut st = t.prepare("SELECT id, COALESCE(ts, '') FROM live_notes WHERE meeting_id=?1 ORDER BY unixepoch(ts), id")?;
                 st.query_map([meeting_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>()?
             };
             let Some(at) = lines.iter().position(|l| l.0 == next) else { return Ok(None) };
@@ -338,11 +338,12 @@ impl Db {
     }
 
     /// Every note of a meeting, those of asides included (the user's own view), in the order they
-    /// were started.
+    /// were started: by the instants of their times, each of which keeps the offset of when it was written.
     pub fn notes(&self, meeting_id: &str) -> Result<Vec<Note>> {
         self.with(|c| {
             let mut st = c.prepare(
-                "SELECT id, meeting_id, ts, text, source, at_s, kind, private FROM live_notes WHERE meeting_id=?1 ORDER BY ts, id",
+                "SELECT id, meeting_id, ts, text, source, at_s, kind, private FROM live_notes WHERE meeting_id=?1 \
+                 ORDER BY unixepoch(ts), id",
             )?;
             let rows = st.query_map([meeting_id], |r| {
                 Ok(Note {

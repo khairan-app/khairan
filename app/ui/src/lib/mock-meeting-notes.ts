@@ -1,6 +1,7 @@
 // The fake backend's `list_meeting_notes` (#1297), as the core's (`db/meeting_notes.rs`): one row
 // per meeting whose notepad holds text outside asides, no text for a confidential meeting.
 import { linkKey } from './editor/linkMatch';
+import { byStart } from './noteOrder';
 import { plainLine } from './plainLine';
 import type { MeetingStore } from './mock-data';
 import { indexNote, searchNotes, searchPhrases, type SearchPhrase } from './mock-memo-search';
@@ -27,7 +28,7 @@ export function meetingNotesPage(
     if ((f.projectId != null && project !== f.projectId) || (f.noProject && project !== null)) continue;
     const lines = s.notes
       .filter((n) => !n.private && n.text.trim())
-      .sort((x, y) => compare(x.ts, y.ts) || x.id - y.id);
+      .sort(byStart);
     if (!lines.length) continue;
     const confidential = m.confidential || projects.some((p) => p.id === project && !!p.confidential);
     const first = confidential ? '' : (lines.flatMap((n) => n.text.split('\n')).map(plainLine).find(Boolean) ?? '');

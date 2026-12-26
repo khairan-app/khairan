@@ -100,6 +100,21 @@ function setup(
   };
 }
 
+describe('notes written elsewhere', () => {
+  it('go where their time puts them, whatever clock it is told in', () => {
+    const here = [note(1, 'Budget', { ts: '2026-11-24T10:05:00+01:00' }), note(2, 'Calendrier', { ts: '2026-11-24T10:20:00+01:00' })];
+    const ctx = setup(here);
+    try {
+      // On a phone at 10:10, and in a time zone an hour ahead at 10:30.
+      const there = [note(3, 'Devis', { ts: '2026-11-24T09:10:00.500Z' }), note(4, 'Relances', { ts: '2026-11-24T11:30:00+02:00' })];
+      ctx.sync?.syncRemote([...here, ...there]);
+      expect(ctx.view.state.doc.toString().split('\n')).toEqual(['Budget', 'Devis', 'Calendrier', 'Relances', '']);
+    } finally {
+      ctx.cleanup();
+    }
+  });
+});
+
 describe('notes written before the meeting (#1173)', () => {
   const START = '2026-11-24T10:00:00+01:00';
   const prepared = (id: number, text: string, ts = '2026-11-23T18:30:00+01:00') => note(id, text, { ts, at_s: null });
