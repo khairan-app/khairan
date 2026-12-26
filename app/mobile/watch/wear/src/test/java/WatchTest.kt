@@ -432,6 +432,39 @@ class WatchTest {
     }
 
     @Test
+    fun aMeetingDaysAwayIsOnTheFaceADayBeforeIt() {
+        val noon = 1_800_000_000L
+        val soon = Coming("event:a", noon + 7_200, noon + 9_000, "Atelier", null, null)
+        val later = Coming("event:b", noon + 3 * 86_400, noon + 3 * 86_400 + 1_800, "Point", null, null)
+        // Friday evening, a meeting on Monday: nothing until the day before it, then the meeting as any other.
+        val alone = Faces.moments(State(rev = 1, meetings = listOf(later)), noon)
+        val dayBefore = later.start - 86_399
+        assertEquals(listOf(Moment(noon, dayBefore, null), Moment(dayBefore, later.start - 3_600, later)), alone.take(2))
+        assertEquals(listOf(Moment(later.start, later.end, later), Moment(later.end, Long.MAX_VALUE, null)), alone.takeLast(2))
+        assertTrue(alone.zipWithNext().all { (one, next) -> one.to == next.from })
+        // After a meeting of today too.
+        val both = Faces.moments(State(rev = 1, meetings = listOf(soon, later)), noon)
+        val gap = both.indexOfFirst { it.meeting == null }
+        assertEquals(Moment(soon.end, dayBefore, null), both[gap])
+        assertEquals(later, both[gap + 1].meeting)
+    }
+
+    @Test
+    fun theFaceAsksToBeDrawnAgainAtItsLastMoment() {
+        val noon = 1_800_000_000L
+        val atelier = Coming("event:a", noon + 7_200, noon + 9_000, "Atelier", null, null)
+        val moments = Faces.moments(State(rev = 1, meetings = listOf(atelier)), noon)
+        assertEquals(9_000L, Faces.again(moments, noon))
+        // Nothing is known: only the app or the phone can bring something new.
+        assertNull(Faces.again(Faces.moments(State(rev = 1), noon), noon))
+        // More meetings than a face takes at once: the last moment kept is after the hourly asking of the complication.
+        val many = (1..20).map { Coming("event:$it", noon + it * 1_800L, noon + it * 1_800L + 900, "Point $it", null, null) }
+        val cut = Faces.moments(State(rev = 1, meetings = many), noon)
+        assertEquals(100, cut.size)
+        assertTrue(cut.last().from - noon > 3_600)
+    }
+
+    @Test
     fun theWordsAreThereInBothLanguagesAndSayTheTime() {
         val json = File("../../watch/words/words.json").readText()
         val all = JSONObject(json)

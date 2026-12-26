@@ -4881,8 +4881,10 @@ Two small apps of their own, in development: SwiftUI on an Apple Watch (`app/mob
 says what was touched, and records with its own microphone. It only ever talks to the phone it is paired with, and only while
 that phone is beside it: nothing goes through a server. One thing is left with the system to be handed over later, on Apple's side only,
 where it goes from one device to the other (`updateApplicationContext`), so that a watch face is right before the app is opened: `rev`, `live`
-(`paused`, `recorded`, `since`) and `next` (`start`, `end`, `title`). Nothing of a confidential meeting is in it, not even that there is one.
-It is emptied when the recording ends and nothing else comes in the day, and when the user takes the meetings off their wrist.
+(`paused`, `recorded`, `since`) and `next` (`start`, `end`, `title`): one meeting, the next one of the seven days the watch is given, however
+far, so that the face is right on Monday of what was left on Friday. Nothing of a confidential meeting is in it, not even that there is one.
+It is replaced when that meeting moves, is deleted or becomes confidential, and emptied when the recording ends and nothing else comes in
+those seven days, and when the user takes the meetings off their wrist.
 
 ### What is said
 
@@ -4951,6 +4953,9 @@ from 2.0.0 on says, both ways.
 - They show the next meeting, how many actions are left, « En cours » or « En pause » while the watch itself records, and two shortcuts
   (record, note). A touch opens a page: none of them opens the microphone, not even the shortcut to record. Actions are ticked in the
   app, not there. Nothing of a confidential meeting is shown, not even that there is one.
+- The next meeting is announced from 24 hours before it: until then the face says that nothing is planned. A face is given what
+  comes one after the other, with the watch app closed, and asks for more after the last one: `.atEnd` on the Apple Watch, a tile's
+  freshness on Wear OS, and every hour for a Wear OS complication.
 - Apple: the app writes one file, `face.json`, in the App Group (`group.app.khairan.mobile`), and its widgets read nothing else: `lang`, `mic`,
   `meetings` (null: not wanted on the wrist), `actions`, `open`, `recording` (`title`, `paused`, `recorded`, `since`). A file that is absent
   or cannot be read is an empty one. Wear OS: the tiles are in the app and read its state.

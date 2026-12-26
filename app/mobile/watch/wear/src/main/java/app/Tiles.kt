@@ -48,8 +48,15 @@ private val CLOSE = Padding.Builder().setTop(dp(3f)).setBottom(dp(3f)).setStart(
 abstract class KhairanTile : Material3TileService(allowDynamicTheme = false, defaultColorScheme = ColorScheme(onSurface = Look.text.toArgb().argb, onBackground = WHITE)) {
     protected abstract fun MaterialScope.shown(app: Khairan, now: Long): Timeline
 
-    override suspend fun MaterialScope.tileResponse(requestParams: RequestBuilders.TileRequest): Tile =
-        Tile.Builder().setResourcesVersion("1").setTileTimeline(shown(Khairan.of(context), System.currentTimeMillis() / 1000)).build()
+    /** Seconds until the tile is to be asked for again; `null`: only when the app says so. */
+    protected open fun again(app: Khairan, now: Long): Long? = null
+
+    override suspend fun MaterialScope.tileResponse(requestParams: RequestBuilders.TileRequest): Tile {
+        val (app, now) = Khairan.of(context) to System.currentTimeMillis() / 1000
+        val tile = Tile.Builder().setResourcesVersion("1").setTileTimeline(shown(app, now))
+        again(app, now)?.let { tile.setFreshnessIntervalMillis(it * 1000) }
+        return tile.build()
+    }
 
     /** A page of the app: « Enregistrer » too, where the user starts. */
     protected fun opens(page: String?): Clickable {
@@ -69,6 +76,10 @@ abstract class KhairanTile : Material3TileService(allowDynamicTheme = false, def
 }
 
 class NextTile : KhairanTile() {
+    override fun again(app: Khairan, now: Long) = app.seen.value.let { seen ->
+        if (Faces.run(seen.run) != null || seen.state.rev == 0L) null else Faces.again(Faces.moments(seen.state, now), now)
+    }
+
     override fun MaterialScope.shown(app: Khairan, now: Long): Timeline {
         val seen = app.seen.value
         val words = seen.words

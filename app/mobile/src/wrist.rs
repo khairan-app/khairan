@@ -95,16 +95,17 @@ pub(crate) fn state(seen: &ForWrist, choice: Choice, s: &LiveState, lang: &str, 
 }
 
 /// The little an Apple Watch's face shows while its app is off the screen. It is the only thing left with the system to be handed over
-/// later, so nothing else is ever in it: whether the phone records and since when, and the next meeting. Of what is confidential, not even
-/// that it is there. Empty as soon as there is nothing to show, or when the user takes the meetings off their wrist.
+/// later, so nothing else is ever in it: whether the phone records and since when, and one meeting, the next of the days the phone gives a
+/// watch, however far: nobody may ask before it comes. Of what is confidential, not even that it is there. Empty as soon as there is
+/// nothing to show, or when the user takes the meetings off their wrist.
 pub(crate) fn face(state: &Value, now: i64) -> Value {
-    const A_DAY: i64 = 24 * 3600;
+    let until = now + khairan_core::outside::DAYS * 24 * 3600;
     let Some(meetings) = state["meetings"].as_array() else { return json!({}) };
     let live = &state["live"];
     let live = (live["secret"] == false).then(|| json!({ "paused": live["paused"], "recorded": live["recorded"], "since": live["since"] }));
     let coming = |m: &&Value| {
         let secret = m["key"].as_str().is_none_or(|k| k.starts_with("secret:"));
-        !secret && m["end"].as_i64() > Some(now) && m["start"].as_i64() < Some(now + A_DAY)
+        !secret && m["end"].as_i64() > Some(now) && m["start"].as_i64() < Some(until)
     };
     let next = meetings.iter().find(coming).map(|m| json!({ "start": m["start"], "end": m["end"], "title": m["title"] }));
     if live.is_none() && next.is_none() {
@@ -1034,8 +1035,8 @@ mod tests {
         let next = face(&state, now)["next"].clone();
         state["live"]["secret"] = json!(true);
         assert_eq!(face(&state, now), json!({ "rev": 7, "live": null, "next": next }));
-        state["meetings"] = json!([meeting("secret:b", "Réunion confidentielle", 600), meeting("d", "Demain", 25 * 3600)]);
-        assert_eq!(face(&state, now), json!({}));
+        state["meetings"] = json!([meeting("secret:b", "Réunion confidentielle", 600)]);
+        assert_eq!(face(&state, now), json!({}), "nothing that may be shown");
         // It ended, and nothing else comes.
         let over = shown(&LiveState::default(), now);
         assert_eq!(face(&over, now), json!({}));
@@ -1043,6 +1044,53 @@ mod tests {
         let mut off = shown(&recording("listening", 60.2, false), now);
         off["meetings"] = Value::Null;
         assert_eq!(face(&off, now), json!({}));
+    }
+
+    /// A state whose only news is its meetings: `(key, title, seconds from now)`.
+    fn planned(meetings: &[(&str, &str, i64)], now: i64) -> Value {
+        let meetings: Vec<Value> = meetings
+            .iter()
+            .map(|(key, title, start)| json!({ "key": key, "start": now + start, "end": now + start + 1800, "title": title }))
+            .collect();
+        json!({ "rev": 7, "live": null, "meetings": meetings })
+    }
+
+    const DAY: i64 = 24 * 3600;
+
+    /// A face asks for nothing while the watch app is closed: on Friday, it is left Monday's meeting.
+    #[test]
+    fn the_face_of_a_watch_is_left_one_meeting_the_next_of_the_seven_days() {
+        let now = 1_798_203_900;
+        let state = planned(&[("a", "Point Cygne", 3 * DAY), ("b", "Atelier Brindille", 4 * DAY)], now);
+        let next = json!({ "start": now + 3 * DAY, "end": now + 3 * DAY + 1800, "title": "Point Cygne" });
+        assert_eq!(face(&state, now), json!({ "rev": 7, "live": null, "next": next }));
+    }
+
+    /// The next one becomes confidential, is deleted or moves: what is left says the new next one, and nothing of the old.
+    #[test]
+    fn what_is_left_with_the_system_follows_the_next_meeting() {
+        let now = 1_798_203_900;
+        let after = ("b", "Atelier Brindille", 4 * DAY);
+        let next = |first: &[(&str, &str, i64)]| face(&planned(&[first, &[after]].concat(), now), now);
+        for (first, title, start) in [
+            (&[("secret:a", "Réunion confidentielle", 3 * DAY)][..], "Atelier Brindille", 4 * DAY),
+            (&[][..], "Atelier Brindille", 4 * DAY),
+            (&[("a", "Point Cygne", 3 * DAY + 3600)][..], "Point Cygne", 3 * DAY + 3600),
+        ] {
+            let left = next(first);
+            assert_eq!(left["next"], json!({ "start": now + start, "end": now + start + 1800, "title": title }), "{left}");
+            assert!(!left.to_string().contains("confidentielle"), "{left}");
+        }
+    }
+
+    #[test]
+    fn nothing_is_left_with_the_system_for_a_watch_without_meetings_within_seven_days() {
+        let now = 1_798_203_900;
+        assert_eq!(face(&planned(&[("a", "Point Cygne", 7 * DAY)], now), now), json!({}));
+        assert_eq!(face(&planned(&[], now), now), json!({}));
+        let mut off = planned(&[("a", "Point Cygne", 3 * DAY)], now);
+        off["meetings"] = Value::Null;
+        assert_eq!(face(&off, now), json!({}), "the user took the meetings off their wrist");
     }
 
     #[test]

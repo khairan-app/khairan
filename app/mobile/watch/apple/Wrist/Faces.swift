@@ -33,15 +33,19 @@ struct OnFace: Codable, Equatable, Sendable {
 
   private static let most = 100
 
-  /// The next 24 hours, a minute at a time only in the hour before a meeting.
+  /// All that is to come, a minute at a time only in the hour before a meeting. A meeting is announced from a day before it.
   func moments(_ now: Int) -> [Moment] {
     var state = State()
     state.meetings = meetings?.filter { !$0.secret }
     var (moments, at) = ([Moment](), now)
     while moments.count < OnFace.most {
       guard let meeting = state.announced(at) else {
-        moments.append(Moment(from: at, to: nil, meeting: nil))
-        break
+        // The first second the next one is announced at (`State.announced`).
+        let from = state.meetings?.filter { $0.end > at }.map { $0.start - 24 * 3_600 + 1 }.min()
+        moments.append(Moment(from: at, to: from, meeting: nil))
+        guard let from else { break }
+        at = from
+        continue
       }
       let left = meeting.start - at
       let to = left <= 0 ? meeting.end : left > 3_600 ? meeting.start - 3_600 : meeting.start - (left - 1) / 60 * 60
