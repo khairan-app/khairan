@@ -43,6 +43,7 @@ const off = (): DeviceSyncStatus => ({
   held: null,
   code: null,
   paused: null,
+  files: null,
 });
 const DIRECT = { on: true, port: 47810, addresses: ADDRESSES, error: null };
 const phone = (): DeviceSyncDevice => ({ id: 'telephone', name: PHONE, type: 'phone', state: 'up_to_date', via: 'wifi', last_at: ago(HOUR / 60), error: null, version: 'same' });
@@ -54,7 +55,9 @@ const spaceIn = (dir: string, last_at: string | null = null): NonNullable<Device
   service: SPACES.find((c) => c.dir === dir)?.service ?? 'folder', dir, state: 'active', last_at, error: null,
 });
 
-const linked = (): DeviceSyncStatus => ({ ...off(), direct: DIRECT, devices: [isPhone ? laptop() : phone(), office()] });
+/** What a phone still waits for: nothing. */
+const FILES = isPhone ? { left: 0, bytes: 0, waits: null, any_network: false } : null;
+const linked = (): DeviceSyncStatus => ({ ...off(), direct: DIRECT, devices: [isPhone ? laptop() : phone(), office()], files: FILES });
 const SCENES: Record<string, () => DeviceSyncStatus> = {
   /** On, with nothing linked yet. */
   on: () => ({ ...off(), direct: DIRECT }),
@@ -74,6 +77,9 @@ const SCENES: Record<string, () => DeviceSyncStatus> = {
   emptied: () => ({ ...linked(), devices: [laptop()], held: { notes: 42, meetings: 0, projects: 0, folders: 0 } }),
   copied: () => ({ ...off(), paused: 'copied' }),
   removed: () => ({ ...off(), paused: 'removed' }),
+  /** On mobile data, then with less than 1 GB left. */
+  mobile: () => ({ ...linked(), files: { left: 12, bytes: 34_200_000, waits: 'network', any_network: false } }),
+  full: () => ({ ...linked(), files: { left: 48, bytes: 163_000_000, waits: 'room', any_network: false } }),
 };
 
 /** Three corner squares and a made-up filling: looks like a QR code, reads as nothing. */
@@ -159,7 +165,7 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
       clearTimeout(playing);
       const first: DeviceSyncDevice = { ...(isPhone ? laptop() : office()), state: 'syncing', via: direct ? 'wifi' : 'space', last_at: null };
       const ways = { direct: direct ? DIRECT : status.direct, space: dir === null ? null : spaceIn(dir) };
-      const answer = change({ ...ways, paused: null, held: null, code: null, progress: { done: 0, total: FIRST }, devices: [first] });
+      const answer = change({ ...ways, paused: null, held: null, code: null, progress: { done: 0, total: FIRST }, devices: [first], files: status.files ?? FILES });
       playFirst(172);
       return answer;
     },
@@ -184,6 +190,11 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
           space: status.space && { ...status.space, last_at: ago(0) },
         });
       }, 600);
+    },
+    setAnyNetwork(on: boolean) {
+      const { files } = status;
+      if (!files) throw 'Aucun appareil relié.';
+      return change({ files: { ...files, any_network: on, waits: on && files.waits === 'network' ? null : files.waits } });
     },
     /** Nobody answers from now on. */
     silence: () => (silent = true),

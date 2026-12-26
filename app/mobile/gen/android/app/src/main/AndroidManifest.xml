@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- To know mobile data from Wi-Fi: the images and files of the user's other devices come by Wi-Fi only, unless they say
+         otherwise. Android does not ask them. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Android 17 and later: to reach the user's computers. Asked when they link one. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- To read the code a computer shows. Asked when they link one, or when they take the photo of a note: an app that

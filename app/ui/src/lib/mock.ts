@@ -5840,6 +5840,12 @@ export function createMockBackend(): Backend {
     setDeviceSyncWaiting(waiting: DeviceSyncWaiting): void {
       deviceSync().setWaiting(waiting);
     },
+    /** Phone: what the user wants before the rest, the images of a note or a file (`filesAsked`). It comes when a test says so (`fileComes`). */
+    filesAsked: [] as { memo: number; uid: string | null }[],
+    fetchFiles(memo: number, uid: string | null): void {
+      mockApi.filesAsked.push({ memo, uid });
+    },
+    filesAnyNetwork: (on: boolean): DeviceSyncStatus => deviceSync().setAnyNetwork(on),
     /** Phone: a summary asked for from there. The computer hears of it, then writes it. */
     askReport(id: string): void {
       mockApi.answerReport(id, 'waiting');

@@ -26,6 +26,8 @@ pub(super) struct Rhythm {
     pub capture: Duration,
     /// Between two exchanges with a device that answers, when there is nothing new.
     pub regular: Duration,
+    /// While images and files come to a phone, between two looks at what was written on the other device.
+    pub contents: Duration,
     /// After the first failure in a row, the second… The last one is for all those that follow.
     pub retry: [Duration; 6],
     /// An exchange that lasts longer is shown as such.
@@ -66,6 +68,7 @@ impl Default for Rhythm {
             look: Duration::from_secs(5),
             capture: Duration::from_secs(2),
             regular: Duration::from_mins(1),
+            contents: Duration::from_secs(3),
             retry: [5, 15, 30, 60, 120, 300].map(Duration::from_secs),
             shown: Duration::from_secs(1),
             progress: Duration::from_millis(250),
@@ -206,6 +209,13 @@ impl Turns {
     pub(super) fn again(&mut self, id: DeviceId, now: Instant) {
         if let Some(turn) = self.all.get_mut(&id) {
             turn.retry(now);
+        }
+    }
+
+    /// `id`, with which an exchange went well, has more to give: it is gone to at once.
+    pub(super) fn soon(&mut self, id: DeviceId, now: Instant) {
+        if let Some(turn) = self.all.get_mut(&id).filter(|turn| turn.running.is_none()) {
+            turn.next = now;
         }
     }
 
@@ -414,6 +424,23 @@ mod tests {
             assert_eq!(turns.next(), Some(after(t, 82)));
             turns.came(device(1), Some(after(t, 82)), after(t, 83));
         }
+    }
+
+    #[test]
+    fn a_device_that_has_more_to_give_is_gone_to_at_once() {
+        let t = Instant::now();
+        let mut turns = reached(&[1, 2], t);
+        turns.soon(device(2), after(t, 1));
+        turns.soon(device(9), after(t, 1));
+        assert_eq!(turns.start(after(t, 1)), [device(2)]);
+        // It is there already.
+        turns.soon(device(2), after(t, 2));
+        turns.ended(device(2), true, after(t, 3));
+        assert_eq!(turns.next(), Some(after(t, 60)));
+        // It came, and has nothing to be told.
+        turns.came(device(1), Some(after(t, 4)), after(t, 5));
+        turns.soon(device(1), after(t, 5));
+        assert_eq!(turns.start(after(t, 5)), [device(1)]);
     }
 
     /// What it said in an exchange that started before may be older.

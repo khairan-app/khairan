@@ -66,6 +66,8 @@ test('save, rename, find and delete an extract, by keyboard only', async ({ page
   await hit.focus();
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/tab=transcript&segment=/);
+  // The sentence takes the focus once the transcript is there: not before, or it would take it from what follows.
+  await expect(page.locator('main').locator('li.seg', { hasText: 'Sur APP-1251, je propose' })).toBeFocused();
 
   // Delete it: the transcript keeps its sentences.
   const item2 = page.locator('main').getByRole('list', { name: 'Extraits' }).locator('li.extract');

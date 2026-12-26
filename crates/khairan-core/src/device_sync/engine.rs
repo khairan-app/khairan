@@ -2,6 +2,7 @@
 //! transactions it takes, and what each of them tells the rest of the core.
 
 use super::exchange::{Engine, LeftOut, Source};
+use super::later::Later;
 use super::stamp::DeviceId;
 use super::wire::{Object, Page, Place, Want, WantedFile};
 use crate::db::Db;
@@ -47,6 +48,7 @@ impl<H: Host> Host for Arc<H> {
 #[derive(Debug)]
 pub(crate) struct Stored<H> {
     pub host: H,
+    later: Option<Arc<Later>>,
     /// Taken by each call for as long as it lasts.
     shut: RwLock<bool>,
     /// Something was given here ([`Stored::had_news`]).
@@ -69,7 +71,12 @@ impl Deref for Open<'_> {
 
 impl<H: Host> Stored<H> {
     pub(crate) fn new(host: H) -> Stored<H> {
-        Stored { host, shut: RwLock::new(false), news: AtomicBool::new(false) }
+        Stored { host, later: None, shut: RwLock::new(false), news: AtomicBool::new(false) }
+    }
+
+    /// The same, where the contents of attachments come when `later` says.
+    pub(super) fn with_later(self, later: Option<Arc<Later>>) -> Stored<H> {
+        Stored { later, ..self }
     }
 
     /// Nothing is read nor written any more, once the calls under way are over: this device leaves the
@@ -172,6 +179,14 @@ impl<H: Host> Engine for Stored<H> {
 
     fn wanted_files(&self, limit: usize) -> Result<Vec<WantedFile>> {
         self.db()?.sync_wanted_files(limit)
+    }
+
+    fn later(&self) -> Option<&Later> {
+        self.later.as_deref()
+    }
+
+    fn is_told(&self, peer: DeviceId) -> Result<bool> {
+        self.db()?.sync_is_told(peer)
     }
 
     fn file(&self, sha256: &str) -> Result<Option<Vec<u8>>> {

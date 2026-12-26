@@ -8,6 +8,7 @@ import android.app.ActivityManager
 import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -151,6 +152,13 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     fun room(invoke: Invoke) {
         val memory = ActivityManager.MemoryInfo().also { activity.getSystemService(ActivityManager::class.java).getMemoryInfo(it) }
         invoke.resolve(JSObject().put("free", activity.filesDir.usableSpace).put("memory", memory.totalMem))
+    }
+
+    /** Whether what goes by the Internet may be counted to the user: Android knows it of the network it uses, and says so of none. */
+    @Command
+    fun network(invoke: Invoke) {
+        val system = activity.getSystemService(ConnectivityManager::class.java)
+        invoke.resolve(JSObject().put("costs", system.isActiveNetworkMetered))
     }
 
     @Command

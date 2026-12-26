@@ -454,7 +454,7 @@ pub(crate) mod phone {
         }
 
         async fn room(&self) -> Option<u64> {
-            self.app.phone().room().await.ok().map(|r| r.free)
+            self.app.phone().room().await.ok()?.free
         }
 
         fn present(&self, asset: Asset) -> bool {

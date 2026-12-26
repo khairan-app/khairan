@@ -1722,14 +1722,18 @@ type DeviceSyncCodeState = { state: "shown" | "over" } | { state: "used"; device
 // written to the end, to the minute. `progress`: the first exchange after a link, under way. `held`: deletions made on
 // another device that wait for the user, not done here (`device_sync_answer_deletions`). `code`: `null` without one, or
 // once it is cancelled. `paused`: the sync stopped until this computer is linked again, its data having been copied from
-// another computer (`copied`) or another device having taken it out of the group (`removed`).
+// another computer (`copied`) or another device having taken it out of the group (`removed`). `files`: on a phone, the images
+// and files of its notes that are still on another device (§11, Sync on a phone): how many, their bytes in all, what keeps them
+// from coming by themselves (`network`, one that costs nothing; `room` on the phone) and whether the user lets them come by any
+// network; `null` on a computer, and while nothing is synced.
 type DeviceSyncStatus = { name: string;
   direct: { on: boolean; port: number | null; addresses: DeviceSyncAddress[]; error: string | null };
   space: { service: DeviceSyncService; dir: string; state: "active" | "missing" | "error"; last_at: string | null;
     error: string | null } | null;
   devices: DeviceSyncDevice[]; progress: { done: number; total: number } | null;
   held: { notes: number; meetings: number; projects: number; folders: number } | null; code: DeviceSyncCodeState | null;
-  paused: "copied" | "removed" | null };
+  paused: "copied" | "removed" | null;
+  files: { left: number; bytes: number; waits: "network" | "room" | null; any_network: boolean } | null };
 // One of the things `held` counts. `id`: that of its own list, as a text; `title`: a note without a title gives its first
 // line, unless it is confidential, empty when it has none; `at`: when a note was last written or a meeting started, `null`
 // for a project and a folder.
@@ -4922,6 +4926,8 @@ system for something:
 | `text_languages` | none | `{ code, ready }[]`: the languages the user may choose for the text of one meeting, and whether the phone has each already. Empty: this phone offers no choice (Android, whose model finds the language by itself) |
 | `fetch_text_language` | `language: string` (on the user's tap only) | nothing, once the system has the language: it needs a connection. Refused where there is no choice |
 | `asked_reports` | none | `{ meeting_id, computer, state: "waiting" \| "writing" \| "failed" }[]`: the reports asked for from this phone that are not there yet, and the name of the computer each is asked of |
+| `fetch_files` | `memo: number, uid?: string` | nothing: the images this note still waits for, or its file `uid` of `list_awaited_files` (§5), come before the others and by any network ([Sync on a phone](#sync-on-a-phone)) |
+| `files_any_network` | `on: boolean` | `DeviceSyncStatus` (§5): whether images and files come by any network, or only by one that costs nothing |
 | `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification a few minutes before a meeting of the phone's calendar, or planned, that is not a call ([reminders](#reminders)); `false` when notifications are refused |
 | `take_opened` | none | `{ open, id } \| null`: the notification or the widget touched last, once; the event `phone://opened` says that there is one. `start`, which records, only comes from the user's watch: asked for by a touch, it opens the app and nothing more, since any app of an Android phone can send what a touch sends |
 | `watch` | none | `{ watch, meetings, actions, mic, ready, waiting, notes, full, recorded }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist, `ready` whether a report asked for is announced, on the phone and there; `recorded` is the meetings a watch recorded lately; `full` says that this phone had no room for a sound and has none yet; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
@@ -4962,6 +4968,17 @@ one device to the other: there is no server of Khairan's, and no account.
   screen for a watch, is asleep from the start.
 - **First exchange**: cut by a lock, another app or the network, it goes on from the last page received. The
   core then counts what is left; the page keeps the count it had.
+- **Images and files** come after the texts, for as long as the app is on the screen (`device_sync/later.rs`). The content of an
+  attachment ([§10](#messages)) is only asked of a device that was told all there is here, and what that one wrote meanwhile is
+  read every 3 s. Contents come by themselves over the local network, or by a network that costs nothing, and as long as 1 GB is
+  left on the phone: those of the notes written last first, those of the trash last. « Images et fichiers en Wi-Fi seulement », on
+  at first, is that first condition; the user may turn it off. What they ask for (the images of a note they open, a file they
+  touch) comes before the rest, by any network, as long as 200 MB are left. A device that does not have a content is not asked
+  for it again for 5 minutes, unless the user asks. The local network is known by both ends of the connection, which are on it: the
+  address of the computer is not enough, since a VPN leads to it from anywhere. Another network costs when Android says it is
+  metered, or iOS says it is expensive or in Low Data Mode; one the system says nothing of within 2 s does too. All of this is
+  about what the phone receives: what is attached there leaves at once, by any network. The other devices are told nothing of it,
+  and a computer takes everything as it comes.
 - **Identity**: the app gives the core the phone's name and an id of this installation that no backup and no
   move to another phone takes.
 - **Addresses given to the others**: the Wi-Fi's, Tailscale's, and those of a connection the phone shares;

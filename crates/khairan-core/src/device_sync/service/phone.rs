@@ -1,13 +1,18 @@
 //! What a phone adds. Its system freezes the app a few seconds after the user leaves it, and takes its
-//! connections back: the app says so before, and says when it is back. The rest of the time a phone syncs
-//! as a computer does.
+//! connections back: the app says so before, and says when it is back. The images and files of the notes come to it after
+//! the texts, when they cost nothing or when the user asks for them ([`later`]). The rest of the time a phone syncs as a
+//! computer does.
+//!
+//! [`later`]: crate::device_sync::later
 
+use super::commands::go_by;
 use super::passes::Pass;
-use super::{Now, Service};
+use super::{Now, Service, Ways};
 use crate::core::{Core, DeviceKind, Inner};
 use crate::device_sync::direct::DirectError;
 use crate::device_sync::{direct, identity};
 use crate::i18n::tr;
+use crate::model::DeviceSyncStatus;
 use anyhow::Result;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, MutexGuard};
@@ -51,6 +56,43 @@ impl Core {
     /// before.
     pub fn device_sync_wake(&self) {
         self.inner.device_sync.wake_up();
+    }
+
+    /// The user opened the note `memo_id`: the images it still waits for come before all the rest, by any network. With `uid`,
+    /// they touched the file it waits for under that name. A computer takes everything as it comes.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn device_sync_fetch_files(&self, memo_id: i64, uid: Option<&str>) -> Result<()> {
+        let service = &self.inner.device_sync;
+        let Some(later) = &service.later else { return Ok(()) };
+        let files = self.inner.db.sync_awaited_contents(memo_id, uid)?;
+        let is_there = files.is_empty();
+        later.wants(files, uid.is_some());
+        if !is_there {
+            service.now().turns.everyone(Instant::now());
+            service.wake.notify_one();
+        }
+        Ok(())
+    }
+
+    /// Whether the images and files of the notes come to this phone by any network, or only by one that costs nothing.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the setting cannot be written.
+    pub fn device_sync_set_any_network(&self, on: bool) -> Result<DeviceSyncStatus> {
+        let set = |service: &Service, inner: &Arc<Inner>| {
+            let ways = Ways::load(&inner.db)?;
+            go_by(&inner.db, &Ways { any_network: on, ..ways })?;
+            if let Some(later) = &service.later {
+                later.come_by_any_network(on);
+            }
+            service.now().at_once();
+            Ok(())
+        };
+        Ok(self.change_sync(set)?.1)
     }
 }
 
@@ -99,8 +141,16 @@ impl Service {
         self.asleep.store(true, Ordering::SeqCst);
     }
 
+    /// No image comes any more, or they do again: one that lasts would keep the last words from going.
+    pub(super) fn rest(&self, rests: bool) {
+        if let Some(later) = &self.later {
+            later.rest(rests);
+        }
+    }
+
     fn sleep(&self, inner: &Arc<Inner>, most: Duration) {
         self.asleep.store(true, Ordering::SeqCst);
+        self.rest(true);
         {
             let _acting = self.act();
             if inner.owns_heartbeat.load(Ordering::SeqCst) && self.is_open() {
@@ -117,6 +167,7 @@ impl Service {
     }
 
     fn wake_up(&self) {
+        self.rest(false);
         if self.asleep.swap(false, Ordering::SeqCst) {
             self.look_again.store(true, Ordering::SeqCst);
             self.now().at_once();
