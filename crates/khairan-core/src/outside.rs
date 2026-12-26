@@ -157,6 +157,12 @@ pub struct Plans {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Planned {
+    /// Empty in what an earlier version wrote, as `call` is false there: both are written again when the app runs.
+    #[serde(default)]
+    id: String,
+    /// A computer listens to it.
+    #[serde(default)]
+    call: bool,
     /// The event of the calendar it was planned from.
     event: Option<String>,
     confidential: bool,
@@ -167,8 +173,7 @@ impl Plans {
     /// The meetings of the seven days from `now` on, those of the calendar included, each once and in order of time.
     #[must_use]
     pub fn with(&self, events: &[CalendarEvent], now: Timestamp) -> Vec<Coming> {
-        let privacy = PrivacySettings { excluded_titles: self.excluded_titles.clone(), ..PrivacySettings::default() };
-        let place = |e: &CalendarEvent| e.location.as_deref().map(|p| single_line(p, CHARS)).filter(|p| !p.is_empty());
+        let privacy = self.privacy();
         let call = |e: &CalendarEvent| call_of(e.url.as_deref()).map(String::from);
         let mut all = vec![];
         for p in &self.planned {
@@ -182,8 +187,7 @@ impl Plans {
             }
             all.push(c);
         }
-        let known = |id: &String| self.held.contains(id) || self.planned.iter().any(|p| p.event.as_ref() == Some(id));
-        for e in events.iter().filter(|e| !e.all_day && !known(&e.id)) {
+        for e in events.iter().filter(|e| !e.all_day && !self.has(&e.id)) {
             let (Some(start), Some(end)) = (seconds(&e.start), seconds(&e.end)) else { continue };
             let hidden = privacy.title_excluded(&e.title);
             all.push(Coming {
@@ -201,6 +205,71 @@ impl Plans {
         all.truncate(MEETINGS);
         all
     }
+}
+
+/// A meeting to announce a little before it starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Announced {
+    /// The meeting's, or the event's of the calendar.
+    pub id: String,
+    /// Seconds since 1970.
+    pub start: i64,
+    pub title: String,
+    pub place: Option<String>,
+}
+
+impl Plans {
+    /// The language these were written in.
+    #[must_use]
+    pub fn lang(&self) -> &str {
+        &self.lang
+    }
+
+    /// The meetings that start in the `days` after `now` and that a phone in the room can listen to: a call is left out, a
+    /// computer listens to it. `events`: what the calendar has for those days, `None` when it may not be read. One planned
+    /// from an event starts when the event does, and is left out once the calendar no longer has it.
+    #[must_use]
+    pub fn around(&self, events: Option<&[CalendarEvent]>, now: Timestamp, days: i64) -> Vec<Announced> {
+        let privacy = self.privacy();
+        let read = events.unwrap_or_default();
+        let planned = self.planned.iter().filter(|p| !p.call).filter_map(|p| {
+            let event = read.iter().find(|e| p.event.as_ref() == Some(&e.id));
+            if p.event.is_some() && event.is_none() && events.is_some() {
+                return None;
+            }
+            Some(Announced {
+                id: p.id.clone(),
+                start: event.and_then(|e| seconds(&e.start)).unwrap_or(p.coming.start),
+                title: p.coming.title.clone(),
+                place: event.filter(|_| !p.confidential).and_then(place),
+            })
+        });
+        let others = read.iter().filter(|e| !e.all_day && e.url.is_none() && !self.has(&e.id)).filter_map(|e| {
+            Some(Announced {
+                id: e.id.clone(),
+                start: seconds(&e.start)?,
+                title: event_title(e, &privacy, &self.lang),
+                place: place(e).filter(|_| !privacy.title_excluded(&e.title)),
+            })
+        });
+        let (from, to) = (now.as_second(), now.as_second() + days * 24 * 3600);
+        let mut all: Vec<Announced> = planned.chain(others).filter(|m| m.start > from && m.start < to && !m.id.is_empty()).collect();
+        all.sort_by(|a, b| (a.start, &a.id).cmp(&(b.start, &b.id)));
+        all
+    }
+
+    fn privacy(&self) -> PrivacySettings {
+        PrivacySettings { excluded_titles: self.excluded_titles.clone(), ..PrivacySettings::default() }
+    }
+
+    /// Whether this event of the calendar has a meeting in Khairan already.
+    fn has(&self, event: &str) -> bool {
+        self.held.iter().any(|h| h == event) || self.planned.iter().any(|p| p.event.as_deref() == Some(event))
+    }
+}
+
+fn place(e: &CalendarEvent) -> Option<String> {
+    e.location.as_deref().map(|p| single_line(p, CHARS)).filter(|p| !p.is_empty())
 }
 
 impl Core {
@@ -255,7 +324,8 @@ impl Core {
                 place: (around && !m.confidential).then(|| tr(settings.lang(), "en salle", "in a room")),
                 call: app_of(m.call_app.as_deref()).filter(|_| !m.confidential),
             };
-            planned.push(Planned { event: events.remove(&m.id), confidential: m.confidential, coming });
+            let call = m.call_app.as_deref().is_some_and(|app| app != "room");
+            planned.push(Planned { id: m.id.clone(), call, event: events.remove(&m.id), confidential: m.confidential, coming });
         }
         Ok(Plans {
             lang: settings.lang().into(),
@@ -359,6 +429,60 @@ mod tests {
         core.set_phone_calendar("denied", vec![]).unwrap();
         let without = core.glance(at(NOW)).unwrap();
         assert_eq!((without.calendar.as_str(), without.meetings.len()), ("denied", 2));
+    }
+
+    /// What is announced a few minutes before it starts: the meetings a phone in the room can listen to.
+    #[test]
+    fn the_meetings_around_the_phone_of_fourteen_days_are_announced() {
+        let core = phone();
+        let mut settings = core.settings();
+        settings.privacy.excluded_titles = vec!["salaires".into()];
+        core.save_settings(settings).unwrap();
+        let events = vec![
+            event("a", "Atelier Brindille", ("26T14:30", "26T15:30"), Some("Salle Pléiade"), None),
+            event("visio", "Visio", ("26T14:40", "26T15:00"), None, Some("https://example.com/visio")),
+            event("pay", "Révision des salaires", ("26T14:45", "26T15:00"), Some("Bureau de Noé"), None),
+            event("moved", "Point Hublot", ("30T10:00", "30T11:00"), Some("Salle Orme"), None),
+            event("over", "Déjà commencée", ("26T14:00", "26T15:00"), None, None),
+            CalendarEvent { all_day: true, ..event("day", "Salon", ("27T00:00", "28T00:00"), None, None) },
+            CalendarEvent {
+                start: "2026-12-11T09:00:00+01:00".into(),
+                end: "2026-12-11T10:00:00+01:00".into(),
+                ..event("far", "Dans quinze jours", ("26T00:00", "26T01:00"), None, None)
+            },
+        ];
+        // Planned from the calendar, which moved them or dropped them since; and one of Khairan's own.
+        let monday = core.plan_meeting("Point Hublot", "2026-11-27T16:00:00+01:00", Some("moved")).unwrap();
+        core.plan_meeting("Annulée", "2026-11-27T17:00:00+01:00", Some("gone")).unwrap();
+        let own = core.plan_meeting("Revue du stock", "2026-12-07T09:00:00+01:00", None).unwrap();
+        let call = Meeting {
+            id: "call".into(),
+            title: Some("Daily Cygne".into()),
+            started_at: "2026-11-27T09:00:00+01:00".into(),
+            call_app: Some("teams".into()),
+            ..own.clone()
+        };
+        core.db().insert_meeting(&call).unwrap();
+        let plans = core.plans(at(NOW)).unwrap();
+        let said = |events: Option<&[CalendarEvent]>| {
+            let all = plans.around(events, at(NOW), 14);
+            all.into_iter().map(|m| (m.id, m.start, m.title, m.place)).collect::<Vec<_>>()
+        };
+        let one = |id: &str, start: &str, title: &str, place: Option<&str>| {
+            (id.to_string(), at(start).as_second(), title.to_string(), place.map(String::from))
+        };
+        assert_eq!(
+            said(Some(&events)),
+            [
+                one("a", "2026-11-26T14:30:00+01:00", "Atelier Brindille", Some("Salle Pléiade")),
+                one("pay", "2026-11-26T14:45:00+01:00", "Réunion confidentielle", None),
+                one(&monday.id, "2026-11-30T10:00:00+01:00", "Point Hublot", Some("Salle Orme")),
+                one(&own.id, "2026-12-07T09:00:00+01:00", "Revue du stock", None),
+            ]
+        );
+        // A calendar that may not be read says nothing of what was planned from it.
+        let kept: Vec<_> = said(None).into_iter().map(|m| m.2).collect();
+        assert_eq!(kept, ["Point Hublot", "Annulée", "Revue du stock"]);
     }
 
     #[test]

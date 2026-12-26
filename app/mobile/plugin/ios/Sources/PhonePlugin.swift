@@ -342,6 +342,14 @@ class PhonePlugin: Plugin {
     invoke.resolve(wrist.now())
   }
 
+  @objc public func awaits(_ invoke: Invoke) throws {
+    let on = try invoke.parseArgs(SwitchArgs.self).on
+    DispatchQueue.main.async {
+      self.widgets.awaits(on)
+      invoke.resolve()
+    }
+  }
+
   @objc public func looked(_ invoke: Invoke) {
     DispatchQueue.main.async {
       self.widgets.looked()

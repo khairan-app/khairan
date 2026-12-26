@@ -27,10 +27,10 @@ sourceSets {
         kotlin.srcDir("../watch/wear/src/main/java/logic")
         kotlin.srcDir("../plugin/android/src/main/java")
         kotlin.srcDir("../gen/android/buildSrc/src/main/java")
-        // Of the plugin, only what the widgets show, the end of a call and which way up the app is held; of the app's build,
-        // the version it gives.
+        // Of the plugin, only what the widgets show, the end of a call, which way up the app is held and the alarms of the
+        // reminders; of the app's build, the version it gives.
         kotlin.include {
-            it.isDirectory || it.name in listOf("Glance.kt", "Interruption.kt", "Turns.kt", "AppVersion.kt") || it.file.parentFile.name == "logic"
+            it.isDirectory || it.name in listOf("Glance.kt", "Interruption.kt", "Turns.kt", "Reminding.kt", "AppVersion.kt") || it.file.parentFile.name == "logic"
         }
     }
     test {

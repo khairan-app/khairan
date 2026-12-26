@@ -542,9 +542,10 @@ impl<R: Runtime> Phone<R> {
     }
 
     /// The reminders to come: these, and no other. `record`: the word of the button that opens « Avant », shown by an iPhone and by
-    /// its watch.
-    pub async fn remind(&self, all: &[Reminder], record: &str) -> Result<(), Unavailable> {
-        self.tell("remind", serde_json::json!({ "all": all, "record": record })).await
+    /// its watch. `on`: the user wants them, though there may be none for now: Android then follows the calendar with the
+    /// app closed.
+    pub async fn remind(&self, all: &[Reminder], record: &str, on: bool) -> Result<(), Unavailable> {
+        self.tell("remind", serde_json::json!({ "all": all, "record": record, "on": on })).await
     }
 
     /// Tells `then` what a notification or a widget that was touched opens, also the one that opened the app.
@@ -582,6 +583,12 @@ impl<R: Runtime> Phone<R> {
     }
 
     /// The calendar was read, and the widgets drawn if they had to be.
+    /// Whether a summary is awaited: the system then gives the app a moment off the screen now and then, every quarter of
+    /// an hour at most, told as [`Outdated::Calendar`]. An Android app that is closed looks by itself.
+    pub async fn awaits(&self, on: bool) -> Result<(), Unavailable> {
+        self.tell("awaits", serde_json::json!({ "on": on })).await
+    }
+
     pub async fn looked(&self) -> Result<(), Unavailable> {
         self.tell("looked", serde_json::json!({})).await
     }

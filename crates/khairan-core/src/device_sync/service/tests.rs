@@ -121,7 +121,7 @@ impl Computer {
         Self::core_of(dir, rhythm, network, DeviceKind::Computer)
     }
 
-    fn core_of(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network, device: DeviceKind) -> Core {
+    pub(super) fn core_of(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network, device: DeviceKind) -> Core {
         let db = Db::open(&dir.path().join("khairan.db")).unwrap();
         let options = CoreOptions { device, ..CoreOptions::default() };
         let core = Core::with_sync(db, options, Service::with(dir.path().into(), rhythm, network)).unwrap();

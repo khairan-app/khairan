@@ -247,12 +247,18 @@ fn write_whole(folder: &Path, name: &str, what: &impl Serialize) -> std::io::Res
     std::fs::rename(new, folder.join(name))
 }
 
+/// As [`write_plans`] left them.
+#[cfg(any(target_os = "android", test))]
+pub(crate) fn read_plans(folder: &Path) -> anyhow::Result<Plans> {
+    Ok(serde_json::from_slice(&std::fs::read(folder.join(PLANS))?)?)
+}
+
 /// Android says that the calendar changed while the app is closed: its meetings are written again, chosen by the same rules as
 /// when it is open, without opening the data. `events`: as the calendar of the phone gives them.
 #[cfg(any(target_os = "android", test))]
 pub(crate) fn calendar_changed(folder: &Path, events: &str, now: jiff::Timestamp) -> anyhow::Result<()> {
     let events: Vec<khairan_core::planning::CalendarEvent> = serde_json::from_str(events)?;
-    let plans: Plans = serde_json::from_slice(&std::fs::read(folder.join(PLANS))?)?;
+    let plans = read_plans(folder)?;
     let mut shown: serde_json::Value = serde_json::from_slice(&std::fs::read(folder.join(FILE))?)?;
     anyhow::ensure!(shown["version"] == VERSION, "written by another version");
     shown["meetings"] = serde_json::to_value(plans.with(&events, now))?;
@@ -394,6 +400,26 @@ pub(crate) mod phone {
         Some(Live { title: meeting_title(meeting, lang), paused: s.state == "paused", recorded, since: now - recorded, until: now + ALIVE })
     }
 
+    /// What a look of a closed app does for its widgets (Android): what was ticked there is taken in before any exchange,
+    /// and what they show is written after it. The plugin draws them.
+    #[cfg(target_os = "android")]
+    pub(crate) struct Closed(Kept);
+
+    #[cfg(target_os = "android")]
+    impl Closed {
+        pub(crate) fn new(folder: PathBuf, core: &Core) -> Closed {
+            let kept = Kept { folder, widgets: Mutex::default(), plans: Mutex::default(), again: Notify::new() };
+            kept.take_in(core);
+            Closed(kept)
+        }
+
+        pub(crate) fn write(&self, core: &Core) {
+            if let Err(e) = self.0.shown(core) {
+                tracing::warn!("the widgets keep what they show: {e:#}");
+            }
+        }
+    }
+
     /// Before the sync starts: takes in what was ticked while the app was closed, then follows what the widgets show.
     pub(crate) fn follow(app: &AppHandle, core: &Core) {
         let folder = match tauri::async_runtime::block_on(app.phone().widgets_folder()) {
@@ -472,11 +498,22 @@ pub(crate) mod phone {
         if let Err(e) = read_calendar(app, core, false).await {
             tracing::warn!("the calendar is not read again: {e:#}");
         }
+        shows_again(app, core, kept).await;
+        // The same moment serves a summary that is awaited, after what must not be missed if the system cuts it short.
+        if crate::asked::phone::look(app, core).await {
+            shows_again(app, core, kept).await;
+        }
+        let _ = app.phone().looked().await;
+    }
+
+    /// The widgets and the reminders, before the system is told that the time it gave is no longer needed: an iPhone may
+    /// then suspend the app at once.
+    async fn shows_again(app: &AppHandle, core: &Core, kept: &Arc<Kept>) {
         let (now, of) = (kept.clone(), core.clone());
         if let Ok(Ok(Next::Write(parts))) = tauri::async_runtime::spawn_blocking(move || now.shown(&of)).await {
             let _ = app.phone().draw_widgets(&parts).await;
         }
-        let _ = app.phone().looked().await;
+        crate::reminders::phone::set(app, core).await;
     }
 
     fn listen(core: &Core, kept: &Arc<Kept>) {

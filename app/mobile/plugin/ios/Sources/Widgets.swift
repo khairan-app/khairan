@@ -1,5 +1,5 @@
 // What the app does for its widgets: the folder they read, drawing them again, hearing what was ticked, and looking at the
-// calendar now and then while the app is closed. What they show is decided in Rust (`widgets.rs`).
+// calendar now and then while the app is closed, and at the computer while a summary is awaited. What they show is decided in Rust (`widgets.rs`).
 
 import BackgroundTasks
 import UIKit
@@ -20,7 +20,11 @@ final class Widgets {
   private static let calendar = "app.khairan.mobile.calendar"
   /// iOS chooses the moment, by the habits of the user: this is only the soonest.
   private static let rest = 3600.0
+  /// While a summary is awaited: the computer is looked at during the same time of iOS.
+  private static let soon = 900.0
 
+  /// Said by the app each time it starts.
+  private var awaited = false
   private var news: ((String) -> Void)?
   /// The time iOS gives to look at the calendar, until `looked`.
   private var looking: BGTask?
@@ -32,8 +36,8 @@ final class Widgets {
       guard let self else { return task.setTaskCompleted(success: false) }
       self.look(task)
     }
-    sleeping = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
-      Self.askAgain()
+    sleeping = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+      self?.askAgain()
     }
   }
 
@@ -62,6 +66,12 @@ final class Widgets {
     if looking != nil { news("calendar") }
   }
 
+  /// Whether a summary is awaited.
+  func awaits(_ on: Bool) {
+    awaited = on
+    askAgain()
+  }
+
   private func look(_ task: BGTask) {
     looking = task
     task.expirationHandler = { [weak self] in
@@ -73,13 +83,13 @@ final class Widgets {
   func looked(_ well: Bool = true) {
     guard let task = looking else { return }
     looking = nil
-    Self.askAgain()
+    askAgain()
     task.setTaskCompleted(success: well)
   }
 
-  private static func askAgain() {
-    let request = BGAppRefreshTaskRequest(identifier: calendar)
-    request.earliestBeginDate = Date(timeIntervalSinceNow: rest)
+  private func askAgain() {
+    let request = BGAppRefreshTaskRequest(identifier: Self.calendar)
+    request.earliestBeginDate = Date(timeIntervalSinceNow: awaited ? Self.soon : Self.rest)
     // Not there in a simulator, and refused when the user turned the background refresh off.
     try? BGTaskScheduler.shared.submit(request)
   }

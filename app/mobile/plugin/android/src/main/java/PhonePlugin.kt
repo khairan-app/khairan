@@ -355,9 +355,9 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
 
     @Command
     fun remind(invoke: Invoke) {
-        val all = invoke.parseArgs(RemindersArgs::class.java).all
+        val args = invoke.parseArgs(RemindersArgs::class.java)
         aside(invoke) {
-            Notices.remind(activity.applicationContext, all)
+            Reminders.keep(activity.applicationContext, args.all, args.on)
             invoke.resolve()
         }
     }
@@ -425,7 +425,16 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
 
     /** Android waits for no answer. */
     @Command
-    fun looked(invoke: Invoke) = invoke.resolve()
+    fun looked(invoke: Invoke) {
+        CalendarJob.looked()
+        invoke.resolve()
+    }
+
+    @Command
+    fun awaits(invoke: Invoke) {
+        CalendarJob.awaits(activity.applicationContext, invoke.parseArgs(SwitchArgs::class.java).on)
+        invoke.resolve()
+    }
 
     /** The fold of the screen and the keyboard, in points of the page. */
     @Command
