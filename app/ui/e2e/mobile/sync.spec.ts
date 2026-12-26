@@ -23,10 +23,22 @@ test('the first opening is shown once', async ({ page }) => {
   await shown(page).getByRole('button', { name: 'Utiliser ce téléphone seul' }).tap();
   await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-light-clock');
-  await expect(line(page)).toHaveText('Ce téléphone n’est relié à aucun ordinateur');
+  await expect(shown(page).locator('.day')).toBeVisible();
+  await expect(line(page)).toHaveCount(0);
   await page.reload();
   await expect(page.getByRole('navigation')).toBeVisible();
   await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+});
+
+test('a phone used alone says so on its first day, and never again', async ({ page }) => {
+  await openPhone(page, { first: true, empty: true });
+  await shown(page).getByRole('button', { name: 'Utiliser ce téléphone seul' }).tap();
+  await expect(line(page)).toHaveText('Ce téléphone n’est relié à aucun ordinateur');
+  await call(page, 'create_memo', { title: 'Acheter des graines', body: '' });
+  await expect(shown(page).locator('.day')).toContainText('Acheter des graines');
+  await expect(line(page)).toHaveCount(0);
+  await toSync(page);
+  await expect(shown(page).getByRole('button', { name: 'Relier à un ordinateur' })).toBeVisible();
 });
 
 test('a phone is linked by the code its camera reads, and the first exchange is followed to its end', async ({ page }) => {
@@ -78,7 +90,7 @@ test('a first exchange that is cut stays where it was, and says who is awaited',
   await openPhone(page, { sync: 'linked' });
   const first = { id: 'portable', name: 'MacBook de Camille', type: 'computer', via: 'wifi', last_at: null, error: null, version: 'same' };
   await setSync(page, { devices: [{ ...first, state: 'syncing' }], progress: { done: 340, total: 1200 } });
-  await expect(line(page)).toHaveText(/^Première synchronisation : 340 sur 1\s200$/);
+  await expect(line(page)).toHaveText('Première synchronisation : 340 sur 1 200');
   await setSync(page, { devices: [{ ...first, state: 'never' }], progress: null });
   await toSync(page);
   await expect(shown(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '28');

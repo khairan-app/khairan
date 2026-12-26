@@ -33,7 +33,7 @@ const away = async (page: Page) => {
 };
 
 const record = (page: Page) => page.locator('nav .rec').tap();
-/** What is noted, said or asked: a wide screen shows it all at once. */
+/** What is noted, or said: a wide screen shows both at once. */
 const part = async (page: Page, i: number) => {
   const parts = page.locator('[data-recording] [role=tab]');
   if (await parts.count()) await parts.nth(i).tap();
@@ -60,6 +60,7 @@ const sound = async (page: Page) => {
 export const SCREENS: Screen[] = [
   { name: 'today', go: async () => {} },
   { name: 'first-day', phone: { empty: true }, go: async () => {} },
+  { name: 'could-not-open', phone: { closed: "vos notes et vos réunions ne s'ouvrent pas (Error code 14: unable to open database file)" }, go: async () => {} },
   { name: 'record', go: record },
   { name: 'record-little-space', phone: { plays: { room: '900' } }, go: record },
   { name: 'record-no-space', phone: { plays: { room: '10' } }, go: record },
@@ -92,10 +93,12 @@ export const SCREENS: Screen[] = [
     },
   },
   {
-    name: 'recording-ask',
+    name: 'recording-text-paused',
     go: async (p) => {
       await startsRecording(p);
-      await part(p, 2);
+      await p.clock.runFor(9000);
+      await p.locator('.ends .bt').first().tap();
+      await part(p, 1);
     },
   },
   {

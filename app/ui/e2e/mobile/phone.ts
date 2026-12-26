@@ -42,7 +42,7 @@ export async function resize(page: Page, room: Room): Promise<void> {
   });
 }
 
-export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; room?: Room; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
+export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; room?: Room; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** Why Khairan cannot open, until `opens` is asked for and the page loaded again. */ closed?: string; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
 
 // The own font of Linux, so of CI, is a fifth wider than the ones of a phone: this one is as wide. `PHONE_FONT` gives another:
 // `Arial` shows on a Mac what CI sees, `Verdana` what a phone set to a wide font does.
@@ -64,12 +64,25 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   if (FONT)
     await page.addInitScript((font) => document.addEventListener('DOMContentLoaded', () => ['--font', '--font-display'].forEach((name) => document.documentElement.style.setProperty(name, font))), FONT);
   if (!o.first) await page.addInitScript(() => localStorage.setItem('khairan.phone.welcomed', '1'));
+  if (o.closed)
+    await page.addInitScript(([lang, why]) => {
+      if (lang && lang !== 'auto') localStorage.setItem('steno.language', lang);
+      if (localStorage.getItem('khairan.test.opens')) return;
+      Object.defineProperty(window, '__stenoMock', {
+        configurable: true,
+        set(mock: { fail: (cmd: string, why: string) => void }) {
+          mock.fail('get_settings', why);
+          Object.defineProperty(window, '__stenoMock', { value: mock });
+        },
+      });
+    }, [o.lang, o.closed] as const);
   const asked = new URLSearchParams({ os, ...(o.scale && { scale: String(o.scale) }), ...(o.sync && { deviceSync: o.sync }), ...(o.camera && { camera: o.camera }), ...o.plays });
   await page.goto(`/mobile.html?${asked}`);
-  await expect(o.first ? shown(page).getByRole('heading') : page.getByRole('navigation')).toBeVisible();
+  await expect(o.closed ? page.locator('.start .bt').first() : o.first ? shown(page).getByRole('heading') : page.getByRole('navigation')).toBeVisible();
   // The frame is drawn before the fake backend has been loaded.
   await page.waitForFunction(() => '__stenoMock' in window);
   if (o.room) await resize(page, o.room);
+  if (o.closed) return;
   if (o.lang) {
     await call(page, 'save_settings', { settings: await withLanguage(page, o.lang) });
     // Its words move what is touched next.
@@ -89,6 +102,9 @@ export async function startsRecording(page: Page): Promise<string> {
   await page.locator('[data-recording]').waitFor();
   return (await call<{ meeting: { id: string } }>(page, 'live_state')).meeting.id;
 }
+
+/** What kept Khairan closed is over (`closed`). */
+export const opens = (page: Page) => page.evaluate(() => localStorage.setItem('khairan.test.opens', '1'));
 
 /** An event of the core. */
 export const emit = (page: Page, name: string, payload: unknown) =>

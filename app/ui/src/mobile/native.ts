@@ -72,6 +72,12 @@ export async function sharePdf(title: string, html: string): Promise<void> {
   else window.open(URL.createObjectURL(new Blob([html], { type: 'text/html' })), '_blank', 'noopener');
 }
 
+/** Khairan could not open: once more. Ends when it is open, or fails with why it still is not. */
+export const startAgain = () => (isTauri ? call<void>('start_again') : Promise.resolve());
+export const loadAgain = () => location.reload();
+/** The share sheet on the app's log. In a browser: only noted, for the tests. */
+export const shareLog = () => (isTauri ? call<void>('share_log') : Promise.resolve(void document.documentElement.toggleAttribute('data-log-given', true)));
+
 /** Shows an attached file with the system's viewer. `false`: nothing opens it on this phone (a program, an archive, a web page…). */
 export const openAttachedFile = (id: number) => (isTauri ? call<boolean>('open_attached_file', { id }) : Promise.resolve(true));
 /** The share sheet on an attached file, whatever it is. */

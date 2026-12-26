@@ -133,7 +133,7 @@
     </div>
   {/if}
   <p class="pp said">{t('Tout va directement d’un appareil à l’autre, chiffré. Khairan n’a ni serveur, ni compte.')}</p>
-  {#if linked}<p class="pp said">{t('Vos autres appareils voient ce téléphone sous le nom « {name} ».', { name: status.name })}</p>{/if}
+  {#if linked}<p class="pp said">{t('Vos autres appareils voient ce téléphone sous le nom « {name} ».', { name: status.name })}</p>{/if}
 {/if}
 
 <style>

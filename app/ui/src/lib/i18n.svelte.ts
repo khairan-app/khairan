@@ -62,9 +62,15 @@ export function tIn(lang: Lang, fr: string, vars?: Record<string, string | numbe
   return fill(s, vars);
 }
 
+let french = (s: string): string => s;
+/** What a text of the interface in French goes through before it is shown (`unbreakable`, on a phone). Set before the first page. */
+export function showFrench(as: (s: string) => string): void {
+  french = as;
+}
+
 /** Texte traduit (français = clé et repli). */
 export function t(fr: string, vars?: Record<string, string | number>): string {
-  return tIn(i18n.lang, fr, vars);
+  return i18n.lang === 'fr' ? fill(french(fr), vars) : tIn(i18n.lang, fr, vars);
 }
 
 /** A translated sentence cut on its `{markers}`: text pieces and the markers' names, in order. */

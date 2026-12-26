@@ -266,6 +266,62 @@ test('the text is written without the file that tells the voices apart, and says
   await expect(sheet(page)).toContainText('Les voix n’ont pas pu être distinguées dans cette réunion');
 });
 
+test('a tall sheet is above the head of the recording: its title and its handle show', async ({ page }) => {
+  await openPhone(page);
+  for (let i = 1; i <= 18; i++) await call(page, 'create_project', { name: `Chantier ${i}` });
+  await startsRecording(page);
+  await page.getByRole('button', { name: 'À propos de cette réunion' }).tap();
+  await sheet(page).getByRole('button', { name: /^Projet/ }).tap();
+  await expect(sheet(page).getByRole('radio', { name: 'Chantier 18' })).toBeAttached();
+  // A touch passes over what is `inert`, the eye does not.
+  const over = await sheet(page).evaluate((top) => {
+    document.querySelectorAll('[inert]').forEach((e) => e.removeAttribute('inert'));
+    return ['h2', '.grab'].map((what) => {
+      const box = top.querySelector(what)!.getBoundingClientRect();
+      return top.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    });
+  });
+  expect(over).toEqual([true, true]);
+});
+
+test('while what is said is read, a moment is marked and an aside starts from the bar', async ({ page }) => {
+  await openPhone(page);
+  const id = await startsRecording(page);
+  await page.clock.runFor(9000);
+  const open = page.locator(cover);
+  await expect(open.getByRole('tab')).toHaveText(['Notes', 'En direct']);
+  await open.getByRole('tab', { name: 'En direct' }).tap();
+  const bar = page.locator('.ends').getByRole('button');
+  await expect(bar).toHaveText(['Marquer', 'Aparté', 'Pause', 'Arrêter']);
+  await bar.getByText('Marquer').tap();
+  await expect.poll(async () => (await call<{ notes: { kind: string }[] }>(page, 'get_meeting', { id })).notes.map((n) => n.kind)).toEqual(['mark']);
+  await page.getByRole('button', { name: 'Aparté' }).tap();
+  await expect(page.getByRole('button', { name: 'Aparté' })).toHaveAttribute('aria-pressed', 'true');
+  expect((await call<{ aside: boolean }>(page, 'live_state')).aside).toBe(true);
+  // With the notes they are under the field, once.
+  await open.getByRole('tab', { name: 'Notes' }).tap();
+  await expect(bar).toHaveText(['Pause', 'Arrêter']);
+  await expect(open.getByRole('button', { name: 'Marquer' })).toBeVisible();
+});
+
+test('the end of a meeting that is missing is told above its report too', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  const id = await startsRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole('button', { name: 'Arrêter' }).tap();
+  await expect(shown(page)).toContainText('Compte rendu');
+  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: 1458, no_space: false, no_voices: false }, live: { writing: null } });
+  await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
+  const cut = shown(page).getByText('L’app s’est arrêtée à 24:18 de l’enregistrement. Tout ce qui précède est gardé.');
+  await expect(cut).toHaveCount(1);
+  await shown(page).getByRole('button', { name: 'Générer dès que possible' }).tap();
+  await expect(shown(page)).toContainText('Compte rendu demandé');
+  await page.clock.runFor(8000);
+  await expect(shown(page)).toContainText('En bref');
+  await expect(cut).toHaveCount(1);
+  await expect(cut).toBeInViewport({ ratio: 1 });
+});
+
 test('what is said shows its last sentence, under the name of the meeting, until the user goes up in it', async ({ page }) => {
   await openPhone(page);
   await startsRecording(page);

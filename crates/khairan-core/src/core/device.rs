@@ -61,7 +61,7 @@ impl DeviceKind {
     }
 
     /// A message of the core, in the language `lang` and in the words of this device.
-    pub(crate) fn says(self, lang: &str, message: &str) -> String {
+    pub fn says(self, lang: &str, message: &str) -> String {
         match self {
             DeviceKind::Computer => localize(lang, message),
             DeviceKind::Phone => localize_on_a_phone(lang, message),

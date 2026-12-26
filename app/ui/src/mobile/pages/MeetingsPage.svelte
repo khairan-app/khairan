@@ -3,11 +3,11 @@
   import { onMount, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
-  import { pickable, projects } from '../../lib/projects.svelte';
   import { meetingTags } from '../../lib/tags';
   import type { MeetingFilter, TagCount, Upcoming } from '../../lib/types';
   import { onActions } from '../actionChanges';
   import Empty from '../components/Empty.svelte';
+  import FilterChips from '../components/FilterChips.svelte';
   import Ico from '../components/Ico.svelte';
   import Late from '../components/Late.svelte';
   import MeetingLine from '../components/MeetingLine.svelte';
@@ -72,28 +72,13 @@
     nav.meetingsProject = null;
     tag = '';
   }
-  function only(project: number | null, label = '') {
-    const on = project !== null ? nav.meetingsProject === project : tag === label;
-    all();
-    if (on) return;
-    nav.meetingsProject = project;
-    tag = label;
-  }
 </script>
 
 <div class="pg-top"><h1 class="t1">{t('Réunions')}</h1></div>
 <button type="button" class="srch tap" onclick={() => push({ kind: 'search', of: 'meeting' })}><Ico name="search" size={19} stroke={1.9} />{t('Rechercher dans les réunions')}</button>
 
 {#if !everything || list.meetings.length || soon.length}
-  <div class="cps" role="group" aria-label={t('Filtrer les réunions')}>
-    <button type="button" class="cp f tap" class:on={everything} aria-pressed={everything} onclick={all}>{t('Toutes')}</button>
-    {#each pickable(projects.list, nav.meetingsProject) as p (p.id)}
-      <button type="button" class="cp f tap" class:on={nav.meetingsProject === p.id} aria-pressed={nav.meetingsProject === p.id} onclick={() => only(p.id)}><Ico name="project" size={15} stroke={1.8} /><span>{p.name}</span></button>
-    {/each}
-    {#each tags as x (x.tag)}
-      <button type="button" class="cp f tap" class:on={tag === x.tag} aria-pressed={tag === x.tag} onclick={() => only(null, x.tag)}><Ico name="tag" size={15} stroke={1.8} /><span>{x.tag}</span></button>
-    {/each}
-  </div>
+  <FilterChips label={t('Filtrer les réunions')} {everything} project={nav.meetingsProject === null ? '' : String(nav.meetingsProject)} {tag} {tags} onall={all} onproject={(p) => (nav.meetingsProject = p ? Number(p) : null)} ontag={(x) => (tag = x)} />
 {/if}
 
 {#if everything && soon.length}

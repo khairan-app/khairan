@@ -12,7 +12,7 @@
   import Row from '../components/Row.svelte';
   import TranscriptionPart from '../components/TranscriptionPart.svelte';
   import WatchPart from '../components/WatchPart.svelte';
-  import { microphone, openAppSettings, remindersOn, setReminders, type Allowed } from '../native';
+  import { microphone, openAppSettings, remindersOn, setReminders, shareLog, type Allowed } from '../native';
   import { isBeside, push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
   import { speech } from '../speech.svelte';
@@ -124,6 +124,8 @@
     <p>{t('Un logiciel libre, distribué sous licence MIT. Son code est public.')}</p>
     <p>{t('Il contient les bibliothèques de Tauri, Svelte, CodeMirror, SQLite et d’autres projets libres, chacune sous sa licence.')}</p>
   </div>
+  <h2 class="st">{t('En cas de problème')}</h2>
+  <div class="cd"><Row icon="share" label={t('Envoyer le journal technique')} sub={t('Il ne contient ni vos notes ni vos réunions')} onclick={() => void shareLog().catch(toastError)} /></div>
 {:else}
   <h1 class="t1 inner">{t('Réglages')}</h1>
   <div class="cd first"><Row icon="refresh" label={t('Synchronisation')} sub={settingsLine(sync.status, sync.looking)} more current={isBeside('sync')} onclick={() => push({ kind: 'sync' })} /></div>

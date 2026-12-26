@@ -38,7 +38,7 @@
     notesPlace.project = 'all';
     notesPlace.folder = null;
   };
-  const isOn = (r: TreeRow) => !place.tag && (r.folder ? notesPlace.folder === r.folder.id : notesPlace.folder === null && notesPlace.project === (r.projectId === null ? 'none' : String(r.projectId)));
+  const isOn = (r: TreeRow) => (r.folder ? notesPlace.folder === r.folder.id : notesPlace.folder === null && notesPlace.project === (r.projectId === null ? 'none' : String(r.projectId)));
 
   async function create() {
     const what = await selectDialog({

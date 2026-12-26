@@ -11,8 +11,8 @@
   import { onActions, ticked } from '../actionChanges';
   import ActionLine from '../components/ActionLine.svelte';
   import Empty from '../components/Empty.svelte';
-  import Ico from '../components/Ico.svelte';
   import Late from '../components/Late.svelte';
+  import PickChip from '../components/PickChip.svelte';
   import { dayName, grouped } from '../days';
   import { groupByDue } from '../due';
   import { push } from '../nav.svelte';
@@ -99,10 +99,6 @@
   }
 </script>
 
-{#snippet chip(label: string, on: boolean, run: () => void)}
-  <button type="button" class="cp f tap" class:chosen={on} aria-haspopup="dialog" onclick={run}><span>{label}</span><Ico name="chevdown" size={14} stroke={2} /></button>
-{/snippet}
-
 <div class="pg-top"><h1 class="t1">{t('Actions')}</h1></div>
 <div class="seg2" role="tablist" aria-label={t('Actions ou décisions')}>
   <button type="button" class="tap" role="tab" aria-selected={view === 'actions'} onclick={() => ((view = 'actions'), (room = STEP))}>{t('Actions')}</button>
@@ -110,10 +106,10 @@
 </div>
 <div class="cps" role="group" aria-label={t('Filtrer')}>
   {#if view === 'actions'}
-    {@render chip(STATUS[status], status !== 'open', byStatus)}
-    {@render chip(owner ? speakerName(owner, []) : t('Tout le monde'), !!owner, byOwner)}
+    <PickChip label={STATUS[status]} chosen={status !== 'open'} onclick={() => void byStatus()} />
+    <PickChip label={owner ? speakerName(owner, []) : t('Tout le monde')} chosen={!!owner} onclick={() => void byOwner()} />
   {/if}
-  {@render chip(projectName(projects.list, project) ?? t('Projets'), project !== null, byProject)}
+  <PickChip label={projectName(projects.list, project) ?? t('Projets')} chosen={project !== null} onclick={() => void byProject()} />
 </div>
 
 {#if view === 'actions'}
@@ -146,7 +142,6 @@
 {#if (view === 'actions' ? (actions ?? []) : (decisions ?? [])).length > room}{#key room}<div use:nearEnd={() => (room += STEP)} style="height: 1px"></div>{/key}{/if}
 
 <style>
-  .chosen { border-color: var(--accent-line) !important; background: var(--accent-soft) !important; color: var(--accent-text) !important; }
   .dec { position: relative; display: block; width: 100%; min-height: var(--touch); padding: 12px 15px 13px 38px !important; }
   .dec::before { content: ''; position: absolute; left: 17px; top: calc(12px + 0.7em); width: 8px; height: 8px; border-radius: 1.5px; background: var(--accent); transform: rotate(45deg); }
   .dec b { display: block; font-size: 1.6rem; line-height: 1.4; font-weight: 500; overflow-wrap: anywhere; }

@@ -176,6 +176,36 @@ test('tags are set in their sheet, and filter the list', async ({ page }) => {
   await expect(shown(page).locator('.ln').nth(1)).toBeVisible();
 });
 
+test('with many projects, they are chosen in a list, and so are the tags: a note has to be of both', async ({ page }) => {
+  await openNotes(page);
+  const chips = shown(page).getByRole('group', { name: 'Filtrer les notes' });
+  await expect(chips.getByRole('button', { name: 'CYGNE' })).toBeVisible();
+  for (let i = 1; i <= 18; i++) await call(page, 'create_project', { name: `Chantier ${i}` });
+  await expect(chips.getByRole('button')).toHaveText(['Toutes', 'Projets', 'Étiquettes']);
+  // Nothing to slide for.
+  expect(await chips.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  const { memos } = await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 200 } });
+  const note = memos.find((m) => m.title === NOTE)!;
+  await call(page, 'update_memo', { id: note.id, projectId: 1 });
+  await call(page, 'set_memo_tags', { id: note.id, tags: ['visite'] });
+  await page.clock.runFor(1000);
+  await chips.getByRole('button', { name: 'Projets' }).tap();
+  await sheet(page).getByRole('radio', { name: 'CYGNE' }).tap();
+  await expect(chips.getByRole('button')).toHaveText(['Toutes', 'CYGNE', 'Étiquettes']);
+  await expect(lineOf(page, NOTE)).toBeVisible();
+  await chips.getByRole('button', { name: 'Étiquettes' }).tap();
+  await sheet(page).getByRole('radio', { name: 'visite' }).tap();
+  await expect(chips.getByRole('button')).toHaveText(['Toutes', 'CYGNE', 'visite']);
+  await expect(shown(page).locator('.ln')).toHaveCount(1);
+  await expect(lineOf(page, NOTE)).toBeVisible();
+  await chips.getByRole('button', { name: 'CYGNE' }).tap();
+  await sheet(page).getByRole('radio', { name: 'Brindille' }).tap();
+  await expect(shown(page)).toContainText('Aucune note ne correspond.');
+  await chips.getByRole('button', { name: 'Toutes' }).tap();
+  await expect(chips.getByRole('button')).toHaveText(['Toutes', 'Projets', 'Étiquettes']);
+  await expect(shown(page).locator('.ln').nth(1)).toBeVisible();
+});
+
 test('the trash gives a note back, or erases it after a question', async ({ page }) => {
   await openNotes(page);
   await slide(page, lineOf(page, NOTE), 'left');
@@ -238,21 +268,30 @@ const pick = async (page: Page, files: { name: string; mimeType: string; buffer:
   await (await asked).setFiles(files);
 };
 
+/** The text of a note once it has `what`: the browser takes a time of its own to read a picture, whatever the clock says. */
+const textWith = async (page: Page, read: () => Promise<Memo | null>, what: RegExp) => {
+  let body = '';
+  await expect(async () => {
+    await page.clock.runFor(1000);
+    body = (await read())?.body ?? '';
+    expect(body).toMatch(what);
+  }).toPass({ timeout: 15_000 });
+  return body;
+};
+
 test('photos go on being added once the note is left', async ({ page }) => {
   await openNotes(page);
   await lineOf(page, NOTE).tap();
-  await shown(page).locator('.cm-content').tap();
+  await shown(page).locator('.cm-line').last().tap();
   const before = (await memoOf(page, NOTE))!.body;
   await slowFiles(page, 2000);
   await pick(page, [PHOTO, { ...PHOTO, name: 'plan.png' }]);
   await expect(shown(page).getByText('Ajout des photos…')).toBeVisible();
   await shown(page).getByRole('button', { name: /^Retour/ }).tap();
   await expect(shown(page)).not.toHaveAttribute('data-kind');
-  await page.clock.runFor(8000);
-  const after = (await memoOf(page, NOTE))!.body;
-  expect(after).toMatch(/!\[[^\]]*\]\([^)]*\)\n!\[/);
+  const after = await textWith(page, () => memoOf(page, NOTE), /!\[[^\]]*\]\([^)]*\)\n!\[/);
   // Below the last line, where the tap put the caret.
-  expect(after.startsWith(before.trimEnd())).toBe(true);
+  expect(after.slice(0, before.trimEnd().length)).toBe(before.trimEnd());
 });
 
 test('a new note left while its only photo is being added keeps it', async ({ page }) => {
@@ -262,8 +301,7 @@ test('a new note left while its only photo is being added keeps it', async ({ pa
   await slowFiles(page, 2000);
   await pick(page, [PHOTO]);
   await shown(page).getByRole('button', { name: /^Retour/ }).tap();
-  await page.clock.runFor(6000);
-  expect((await memoOf(page, 'salle'))?.body).toMatch(/^!\[/);
+  await textWith(page, () => memoOf(page, 'salle'), /^!\[/);
 });
 
 test('photos added while the note changed elsewhere are not lost with the version left', async ({ page }) => {
@@ -278,8 +316,7 @@ test('photos added while the note changed elsewhere are not lost with the versio
   await page.clock.runFor(1500);
   await shown(page).getByRole('button', { name: /^Retour/ }).tap();
   await sheet(page).getByRole('button', { name: 'Quitter sans enregistrer' }).tap();
-  await page.clock.runFor(6000);
-  expect((await call<Memo>(page, 'get_memo', { id })).body).toMatch(/^Écrit sur l’ordinateur\n!\[/);
+  await textWith(page, () => call<Memo>(page, 'get_memo', { id }), /^Écrit sur l’ordinateur\n!\[/);
 });
 
 test('what is typed while a photo is stored stays as it was typed', async ({ page }) => {
