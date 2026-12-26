@@ -4,6 +4,7 @@ package app.khairan.phone
 
 import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Paint
 import android.graphics.Typeface
@@ -466,7 +467,11 @@ internal class Tile(private val context: Context, private val what: What, privat
 
     companion object {
         /** Read by `PhonePlugin.opens`. Android tells two apart by their `identifier`. */
-        fun open(context: Context, open: String, about: String?): PendingIntent =
-            openApp(context, { setIdentifier("khairan $open $about").putExtra(OPEN, open).putExtra(ABOUT, about) })
+        fun open(context: Context, open: String, about: String?): PendingIntent = openApp(context, { asks(open, about) })
+
+        /** The same, for what starts the app itself: the tile, before Android 14. */
+        fun opening(context: Context, open: String, about: String?): Intent = launch(context).apply { asks(open, about) }
+
+        private fun Intent.asks(open: String, about: String?) = setIdentifier("khairan $open $about").putExtra(OPEN, open).putExtra(ABOUT, about)
     }
 }

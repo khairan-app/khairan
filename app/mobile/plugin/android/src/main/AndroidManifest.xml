@@ -73,6 +73,12 @@
                 <action android:name="android.intent.action.LOCALE_CHANGED" />
             </intent-filter>
         </receiver>
+        <!-- The tile of the Quick Settings: it opens « Avant » and records nothing. Bound by the system only. -->
+        <service android:name=".RecordTile" android:exported="true" android:icon="@drawable/khairan_microphone" android:label="@string/khairan_record" android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
         <!-- Called by Google's services only, for a watch paired with this phone that has the same app, signed by the same key. -->
         <service android:name=".WristService" android:exported="true">
             <intent-filter>

@@ -60,6 +60,12 @@ the transcript in a side panel.
   files and URLs), invited participants to name the speakers, and AI-guided preparation (a few
   questions, then a written context). Starting to listen at the planned time picks up the prepared
   meeting.
+- **Reaching the recording without looking for the phone app** (in development). On an iPhone, say "Record
+  a meeting with Khairan" to Siri, or find "Record a meeting" and "New note" under Khairan in the
+  Shortcuts app; the "Record a meeting" control can also go in Control Center, on the lock screen or
+  on the Action button. On Android, add the "Record a meeting" tile to the Quick Settings: swipe down
+  twice, tap the pencil, drag the tile up. Each only opens a page: nothing is recorded until you tap
+  "Start recording".
 - **Notes before a meeting**: write what you want to say, ask or check on the page of a planned
   meeting ("Prepare" on Today or in Meetings opens straight on them). When listening starts, they
   are the first lines of its notepad, marked "before", and the summary says what came of each one. A

@@ -65,6 +65,14 @@ seul document, avec la transcription dans un panneau latéral.
   365, ou fichiers et adresses `.ics`), participants invités pour nommer les intervenants, et
   préparation guidée par l'IA (quelques questions, puis un contexte rédigé). Démarrer l'écoute à
   l'heure prévue reprend la réunion préparée.
+- **Atteindre l’enregistrement sans chercher l’application du téléphone** (en développement). Sur un
+  iPhone, dites à Siri « Enregistrer une réunion avec Khairan », ou retrouvez « Enregistrer une
+  réunion » et « Nouvelle note » sous Khairan dans l’app Raccourcis ; la commande « Enregistrer une
+  réunion » peut aussi aller dans le Centre de contrôle, sur l’écran verrouillé ou sur le bouton
+  Action. Sur Android, ajoutez la tuile « Enregistrer une réunion » aux réglages rapides : glissez
+  deux fois vers le bas, touchez le crayon, faites glisser la tuile vers le haut. Chacun ne fait
+  qu’ouvrir une page : rien n’est enregistré tant que vous n’avez pas touché « Démarrer
+  l’enregistrement ».
 - **Notes avant une réunion** : écrivez ce que vous voulez dire, demander ou vérifier sur la page
   d'une réunion prévue (« Préparer », dans Aujourd'hui ou Réunions, s'ouvre directement dessus).
   Quand l'écoute démarre, elles sont les premières lignes du bloc-notes, marquées « avant », et le

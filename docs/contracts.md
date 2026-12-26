@@ -4934,7 +4934,7 @@ system for something:
 | `fetch_text_language` | `language: string` (on the user's tap only) | nothing, once the system has the language: it needs a connection. Refused where there is no choice |
 | `asked_reports` | none | `{ meeting_id, computer, state: "waiting" \| "writing" \| "failed" }[]`: the reports asked for from this phone that are not there yet, and the name of the computer each is asked of |
 | `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification a few minutes before a meeting of the phone's calendar, or planned, that is not a call ([reminders](#reminders)); `false` when notifications are refused |
-| `take_opened` | none | `{ open, id } \| null`: the notification or the widget touched last, once; the event `phone://opened` says that there is one. `start`, which records, only comes from the user's watch: asked for by a touch, it opens the app and nothing more, since any app of an Android phone can send what a touch sends |
+| `take_opened` | none | `{ open, id } \| null`: the notification, the widget, the shortcut or the tile touched last, once; the event `phone://opened` says that there is one. `start`, which records, only comes from the user's watch: asked for by a touch, it opens the app and nothing more, since any app of an Android phone can send what a touch sends |
 | `watch` | none | `{ watch, meetings, actions, mic, ready, waiting, notes, full, recorded }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist, `ready` whether a report asked for is announced, on the phone and there; `recorded` is the meetings a watch recorded lately; `full` says that this phone had no room for a sound and has none yet; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
 | `set_watch` | `choice: { meetings, actions, mic, ready }` | nothing: the watch is told at once if it is beside the phone |
 | `without_watch` | `meeting: string` | nothing: no longer waits for what is left on the watch; the text is written from what came |
@@ -5058,6 +5058,16 @@ Off by default. A door, not an encryption. An iPhone has none of Khairan's: iOS 
 - Nothing waits for the question otherwise: the recording and its buttons on the notification, the widget and the watch, the text
   being written and the sync go on.
 - On a phone whose code was since removed, there is nothing to ask: the app opens.
+
+### Shortcuts and the tile
+
+Two doors from outside the app, which open a page and start nothing: no recording, no microphone.
+
+- iPhone: the app's two shortcuts for Siri and the Shortcuts app (`gen/apple/Sources/Shortcuts.swift`, in the app's target
+  only): « Enregistrer une réunion » (`before`) and « Nouvelle note » (`new`). The two controls of Control Center open the same
+  pages; iOS lets the user put them on the lock screen and on the Action button.
+- Android: a tile of the Quick Settings (`RecordTile.kt`), « Enregistrer une réunion » (`before`), always inactive. Its service
+  is bound by the system only and reads nothing. On a locked phone, the system asks to unlock before it starts the app.
 
 ### Widgets
 
