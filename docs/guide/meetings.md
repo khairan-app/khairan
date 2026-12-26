@@ -146,6 +146,10 @@ pass the text or the file on yourself.
   meeting. The file is neither copied nor changed, and no summary is written until you ask. On
   Linux, Opus and a few other codecs need `ffmpeg` (`sudo apt install ffmpeg`; the package does not
   install it). On macOS, FLAC in Ogg and WebM/Matroska are not supported.
+- **A meeting away from your computer**: record it with your phone's voice recorder or a dictation machine, once
+  the participants know. Then send the file to your computer (AirDrop, a cable, Quick Share…) and import it as
+  above. Khairan proposes the date and time of the recording, not those of the copy, when the file or its name
+  gives them: check them before importing. Then delete the recording from the phone if you no longer need it.
 - **Import a transcript** made by another tool: WebVTT (`.vtt`), SubRip (`.srt`), text (`.txt`, one
   `Name: sentence` per line, times optional) or Markdown (`.md`, kept as the meeting's notes; a «
   Transcript » section in it is read as the transcript). "Import" → "A transcript (VTT, SRT, text,

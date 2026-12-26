@@ -1,6 +1,7 @@
 //! Recordings the user imports (`docs/contracts.md` §9, "Imported recordings"): an audio or video
 //! file picked in the app, dropped on the Meetings window or passed to `steno import`. Only its
-//! path, name, size and dates are read here; its content goes to the audio sidecar, which decodes it.
+//! path, name, size and dates are read here, with the few bytes where it says when it was made
+//! ([`super::recording_date`]); its content goes to the audio sidecar, which decodes it.
 
 use std::path::{Path, PathBuf};
 
@@ -24,8 +25,9 @@ pub(crate) struct RecordingFile {
     pub size: u64,
     /// Lowercase extension.
     pub extension: String,
-    /// When the file was created (else last modified), if the system tells.
-    pub created: Option<jiff::Timestamp>,
+    /// When the recording started, as the file or its name says; else when the file was created (else
+    /// last modified), if the system tells.
+    pub started: Option<jiff::Timestamp>,
 }
 
 /// Checks the path of a recording to import: absolute, an existing regular file, not empty, at most
@@ -55,8 +57,11 @@ pub(crate) fn checked(path: &str) -> Result<RecordingFile> {
         bail!("enregistrement trop volumineux (plus de 20 Go)");
     }
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let created = meta.created().or_else(|_| meta.modified()).ok().and_then(|t| jiff::Timestamp::try_from(t).ok());
-    Ok(RecordingFile { path, name, size: meta.len(), extension, created })
+    let said = std::fs::File::open(&path)
+        .ok()
+        .and_then(|mut f| super::recording_date::started_at(&mut f, &name, &jiff::tz::TimeZone::system(), jiff::Timestamp::now()));
+    let started = said.or_else(|| meta.created().or_else(|_| meta.modified()).ok().and_then(|t| jiff::Timestamp::try_from(t).ok()));
+    Ok(RecordingFile { path, name, size: meta.len(), extension, started })
 }
 
 /// Title a recording gets from its file name: the name without its extension, `_` and runs of
@@ -193,7 +198,11 @@ mod tests {
         assert_eq!(r.extension, "m4a");
         assert_eq!(r.name, "Atelier_Hublot.M4A");
         assert_eq!(r.size, 23);
-        assert!(r.created.is_some());
+        assert!(r.started.is_some());
+        let copy = dir.path().join("2026-01-14 10.02.00.mp3");
+        std::fs::write(&copy, b"ID3").unwrap();
+        let said = checked(copy.to_str().unwrap()).unwrap().started.unwrap().to_zoned_datetime(jiff::tz::TimeZone::system());
+        assert_eq!(said.datetime(), jiff::civil::date(2026, 1, 14).at(10, 2, 0, 0), "not the date of the copy");
 
         let refused = |p: &str| format!("{:#}", checked(p).unwrap_err());
         assert!(refused("relatif.mp3").contains("invalide"));
