@@ -218,7 +218,7 @@ pub async fn leave_app<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
 }
 
 /// Runs `what` off the async threads: a file may be long to copy.
-async fn with_core<R: Runtime, T: Send + 'static>(
+pub(crate) async fn with_core<R: Runtime, T: Send + 'static>(
     app: &AppHandle<R>,
     what: impl FnOnce(&Core) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, CallError> {
