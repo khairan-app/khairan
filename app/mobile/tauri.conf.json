@@ -1,0 +1,22 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Khairan",
+  "identifier": "app.khairan.mobile",
+  "build": {
+    "beforeBuildCommand": { "script": "npm run build:mobile", "cwd": "../ui" },
+    "frontendDist": "../ui/dist-mobile"
+  },
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [{ "label": "main", "title": "Khairan", "url": "mobile.html" }],
+    "security": {
+      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: stenofile: http://stenofile.localhost; media-src 'self' stenoaudio: http://stenoaudio.localhost; connect-src 'self' ipc: http://ipc.localhost stenofile: http://stenofile.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "icon": ["../src-tauri/icons/icon.png"],
+    "iOS": { "minimumSystemVersion": "26.0" },
+    "android": { "minSdkVersion": 29 }
+  }
+}

@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-llm", "app/src-tauri"]
-default-members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-llm", "app/src-tauri"]
+members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-audio-phone", "crates/khairan-llm", "app/src-tauri", "app/mobile", "app/mobile/plugin"]
+default-members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-audio-phone", "crates/khairan-llm", "app/src-tauri"]
 
 [workspace.package]
 version = "1.2.0"
@@ -32,6 +32,7 @@ clap = { version = "4", features = ["derive"] }
 khairan-core = { path = "crates/khairan-core" }
 khairan-protocol = { path = "crates/khairan-protocol" }
 khairan-audio-common = { path = "crates/khairan-audio-common" }
+khairan-audio-phone = { path = "crates/khairan-audio-phone" }
 
 [workspace.lints.rust]
 unsafe_code = "deny"

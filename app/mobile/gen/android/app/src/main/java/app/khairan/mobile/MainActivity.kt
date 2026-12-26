@@ -1,0 +1,96 @@
+package app.khairan.mobile
+
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.Lifecycle
+import app.khairan.phone.Page
+import app.khairan.phone.RecordingService
+
+/**
+ * Swiped out of the recent apps, this screen is destroyed, and Tauri would end the app with it. While a meeting is recorded or
+ * its text is written, it goes on without a screen: Tauri is told that this one comes back, as after a change of the system,
+ * and the next one takes its place (same id).
+ */
+class MainActivity : TauriActivity() {
+  private var page: WebView? = null
+  private var pageless = false
+  private var comesBack = false
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    enableEdgeToEdge()
+    awaited?.let { intent.putExtra("__wryActivityId", it) }
+    awaited = null
+    super.onCreate(savedInstanceState)
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    page = webView
+    Page.made(this, webView)
+  }
+
+  /**
+   * Android ended the page alone, for its memory or because it failed, and ends the whole app unless told otherwise
+   * (`.cargo/config.toml`). What is recorded goes on without a page: the next one is made once this screen is seen, and not over
+   * and over if it fails each time.
+   */
+  fun pageGone() {
+    dropPage()
+    val now = SystemClock.elapsedRealtime()
+    pageless = !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || now - remade < AGAIN_MS
+    if (pageless) return
+    remade = now
+    recreate()
+  }
+
+  private fun dropPage() {
+    page?.run {
+      (parent as? ViewGroup)?.removeView(this)
+      destroy()
+    }
+    page = null
+  }
+
+  override fun onStart() {
+    super.onStart()
+    if (pageless) recreate()
+  }
+
+  override fun isChangingConfigurations() = comesBack || super.isChangingConfigurations()
+
+  override fun onDestroy() {
+    if (!super.isChangingConfigurations() && RecordingService.running != null) {
+      comesBack = true
+      awaited = id
+    }
+    super.onDestroy()
+    if (comesBack) dropPage()
+  }
+
+  /** Kept until the plugin is there to read it: a notification touched may bring back a screen whose process was gone. */
+  override fun onNewIntent(intent: Intent) {
+    setIntent(intent)
+    super.onNewIntent(intent)
+  }
+
+  /** The page stays through a change of the system (`configChanges`): the icons of the status bar follow the light or dark by hand. */
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    enableEdgeToEdge()
+  }
+
+  private companion object {
+    /** The id of the screen that comes back. */
+    var awaited: Int? = null
+
+    /** When a page was last made again, since the phone started. */
+    var remade = -AGAIN_MS
+
+    /** A page that lasts less than this is not made again at once. */
+    const val AGAIN_MS = 10_000L
+  }
+}

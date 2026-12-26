@@ -117,6 +117,8 @@ public API, every 6 hours) and offer to install it:
    fails CI. The folder also gets `device-sync.json`, what this version's devices say to the
    user's other ones: `cargo test -p khairan-core --lib versions_tests` has the current core read it,
    so a change that a phone or a computer left at this version would not understand fails CI too.
+   Same for `wrist.json`, what this version's phone app and watch apps say to each other, once it has them: the
+   tests of the three apps read it.
    A folder is never regenerated: it stands for what that version's users have on disk.
 
 ## Testing the .dmg before a release

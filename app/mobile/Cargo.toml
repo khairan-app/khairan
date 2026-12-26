@@ -1,0 +1,69 @@
+[package]
+name = "khairan-mobile"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Khairan on iPhone and Android: the interface of app/ui (mobile.html) over the same core"
+
+[lib]
+name = "khairan_mobile_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+# Made-up notes, meetings and projects written at the first start, for tests and screenshots. Refused
+# outside debug builds (src/demo.rs): no build for users can hold it.
+demo = ["dep:zip"]
+# The same with 5,000 notes, a note of a megabyte and three hours of talk, to measure the app.
+demo-large = ["demo"]
+
+# A made-up sound and its text instead of the microphone and of what writes the text, for simulators and emulators.
+# Refused outside debug builds (`khairan-audio-phone`).
+made-up = ["khairan-audio-phone/made-up"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+khairan-core.workspace = true
+khairan-phone = { path = "plugin" }
+anyhow.workspace = true
+base64 = "0.23"
+# Reads the QR code a computer shows in what the camera of an Android phone sees: Android has no reader without
+# Google's services. (MIT OR Apache-2.0) AND ISC, no picture format.
+rqrr = { version = "0.11", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
+tracing.workspace = true
+# Made-up meetings only (`demo`); already in the tree, for the core.
+zip = { version = "9", default-features = false, optional = true }
+
+[target.'cfg(any(target_os = "ios", target_os = "android"))'.dependencies]
+async-trait = { workspace = true }
+khairan-audio-phone = { workspace = true, features = ["models"] }
+jiff = { workspace = true }
+khairan-protocol = { workspace = true }
+# Named here only so that its library is downloaded before build.rs looks for it. MIT OR Apache-2.0, as sherpa-onnx.
+sherpa-onnx-sys = "2.0.4"
+tracing-subscriber.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+# Android calls the app's own library when the calendar changes and the app is closed. MIT OR Apache-2.0, in the tree already for
+# Tauri.
+jni = "0.21"
+
+[dev-dependencies]
+async-trait = { workspace = true }
+jiff = { workspace = true }
+khairan-audio-common = { workspace = true }
+khairan-audio-phone = { workspace = true, features = ["models"] }
+khairan-protocol = { workspace = true }
+sha2 = "0.10"
+tempfile = "3"
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util", "time"] }
+
+[lints]
+workspace = true

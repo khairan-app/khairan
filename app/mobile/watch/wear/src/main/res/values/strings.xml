@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Khairan</string>
+    <string name="recording">Recording</string>
+    <!-- The tiles and the watch faces, in the lists of the system. -->
+    <string name="next">Next meeting</string>
+    <string name="next_about">Its time, its place, and a button to record it</string>
+    <string name="to_do">To do</string>
+    <string name="to_do_about">Your next open actions</string>
+    <string name="record">Record a meeting</string>
+    <string name="note">Dictate a note</string>
+    <string name="sample">Design workshop</string>
+</resources>

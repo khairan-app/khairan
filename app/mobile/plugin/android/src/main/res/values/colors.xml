@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The colours of the widgets: those of the app, light and dark, then the one the phone is in (`values-night`). -->
+    <color name="khairan_light_text">#15211C</color>
+    <color name="khairan_light_soft">#495952</color>
+    <color name="khairan_light_accent">#104E3A</color>
+    <color name="khairan_light_late">#B3261E</color>
+    <color name="khairan_light_card">#EDF3EE</color>
+    <color name="khairan_light_row">#FFFFFF</color>
+    <color name="khairan_light_line">#5C6E66</color>
+    <color name="khairan_light_rule">#1F15211C</color>
+    <color name="khairan_dark_text">#EAF0EC</color>
+    <color name="khairan_dark_soft">#ADBDB5</color>
+    <color name="khairan_dark_accent">#7FD4B0</color>
+    <color name="khairan_dark_late">#FF8A8E</color>
+    <color name="khairan_dark_card">#1A231F</color>
+    <color name="khairan_dark_row">#26322D</color>
+    <color name="khairan_dark_line">#8A9B93</color>
+    <color name="khairan_dark_rule">#1FEAF0EC</color>
+    <color name="khairan_text">@color/khairan_light_text</color>
+    <color name="khairan_soft">@color/khairan_light_soft</color>
+    <color name="khairan_accent">@color/khairan_light_accent</color>
+    <color name="khairan_late">@color/khairan_light_late</color>
+    <color name="khairan_card">@color/khairan_light_card</color>
+    <color name="khairan_row">@color/khairan_light_row</color>
+    <color name="khairan_line">@color/khairan_light_line</color>
+    <color name="khairan_rule">@color/khairan_light_rule</color>
+</resources>

@@ -1,0 +1,36 @@
+[package]
+name = "khairan-audio-phone"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Khairan — the recorder inside the phone app: the sound goes to the disk first, the text is written from it"
+
+[features]
+# A microphone and an engine that read made-up files, for simulators and emulators. Refused outside debug builds.
+made-up = []
+# Khairan's own models (sherpa-onnx, the ones of the computers): who speaks, and the text on Android.
+models = ["dep:khairan-audio-common", "khairan-audio-common/speech"]
+
+[dependencies]
+khairan-audio-common = { workspace = true, optional = true }
+khairan-protocol = { workspace = true }
+anyhow = { workspace = true }
+async-trait = { workspace = true }
+jiff = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true, features = ["rt", "sync", "time", "macros"] }
+tracing = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
+tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+
+[[example]]
+name = "measure"
+required-features = ["models"]
+
+[lints]
+workspace = true

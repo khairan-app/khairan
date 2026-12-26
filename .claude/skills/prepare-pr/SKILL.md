@@ -13,7 +13,8 @@ description: Checks to run before opening or updating a pull request on Sténo �
    - `crates/` or `app/src-tauri/` → `make sidecar-placeholder && (cd app/ui && npm run build) && cargo test --workspace`;
      if search or the database changed: `cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1`;
    - `app/ui/` → `cd app/ui && npm run check && npm run test:unit`, then `npm run test:e2e` if a screen or the API changed;
-   - `app/ui/src/mobile/`, or shared code of `app/ui/src/lib/` that the phone app uses → also `cd app/ui && npm run test:e2e:mobile`;
+   - `app/ui/src/mobile/`, `app/mobile/`, or shared code of `app/ui/src/lib/` that the phone app uses → also `cd app/ui && npm run test:e2e:mobile`,
+     and for `app/mobile/` `cargo test -p khairan-mobile -p khairan-phone --features khairan-mobile/demo` and the app on a simulator (CI does not build it);
    - `audio/KhairanAudio/` → `cd audio/KhairanAudio && swift test` on a Mac if you have one (CI's macOS job runs
      `swift build` and `swift test` too; it never captures real audio, so say how capture changes were tried);
    - `crates/khairan-audio-linux/` or `crates/khairan-audio-common/` → covered by `cargo test --workspace`; for capture changes, also try it on a real Linux desktop (`make install`);

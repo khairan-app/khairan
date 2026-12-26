@@ -1,0 +1,76 @@
+# The Apple Watch's app, built apart: Tauri builds the iPhone's project for one platform, which would be asked of this one too.
+# `embed.sh` builds it and puts it in the iPhone's app. After a change here: `xcodegen` in this folder.
+name: KhairanWatch
+options:
+  bundleIdPrefix: app.khairan.mobile.watch
+  deploymentTarget: { watchOS: "26.0" }
+configs: { debug: debug, release: release }
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: "YES"
+    # Those of the iPhone's app, given by `embed.sh`: the App Store wants the same.
+    MARKETING_VERSION: 1.0.0
+    CURRENT_PROJECT_VERSION: 1.0.0
+targets:
+  KhairanWatch:
+    type: application
+    platform: watchOS
+    sources:
+      - path: Wrist
+      - path: App
+      - path: Project
+        excludes: ["*.plist", "*.entitlements"]
+      - path: ../words/words.json
+        buildPhase: resources
+    info:
+      path: Project/Watch.plist
+      properties:
+        CFBundleDisplayName: Khairan
+        CFBundleLocalizations: [fr, en]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        WKApplication: true
+        WKCompanionAppBundleIdentifier: app.khairan.mobile
+        # A recording goes on with the wrist down.
+        UIBackgroundModes: [audio]
+        NSMicrophoneUsageDescription: Khairan records a meeting when you ask it to. The sound goes to your iPhone, and is then erased from the watch.
+    entitlements:
+      path: Project/Watch.entitlements
+      properties:
+        # The file that the widgets read (`FaceFile.swift`).
+        com.apple.security.application-groups: [group.app.khairan.mobile]
+    settings:
+      base:
+        PRODUCT_NAME: KhairanWatch
+        PRODUCT_BUNDLE_IDENTIFIER: app.khairan.mobile.watch
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    dependencies:
+      - target: KhairanWatchFaces
+  # What a watch face and the stack show. It reads one small file, and has neither the microphone nor the link.
+  KhairanWatchFaces:
+    type: app-extension
+    platform: watchOS
+    sources:
+      - path: Widgets
+      - path: Wrist
+        excludes: [Screens.swift, During.swift, Model.swift, MadeUp.swift]
+      - path: ../words/words.json
+        buildPhase: resources
+    info:
+      path: Project/Faces.plist
+      properties:
+        CFBundleDisplayName: Khairan
+        CFBundleLocalizations: [fr, en]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Project/Faces.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.khairan.mobile]
+    settings:
+      base:
+        PRODUCT_NAME: KhairanWatchFaces
+        PRODUCT_BUNDLE_IDENTIFIER: app.khairan.mobile.watch.faces

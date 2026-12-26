@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <solid android:color="#135842" />
+            <corners android:radius="6.5dp" />
+            <size android:width="22dp" android:height="22dp" />
+        </shape>
+    </item>
+    <item android:width="16dp" android:height="16dp" android:drawable="@drawable/khairan_check" android:gravity="center" />
+</layer-list>
