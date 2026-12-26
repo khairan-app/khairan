@@ -30,8 +30,8 @@ use crate::text::{truncate, whole};
 use anyhow::{Result, anyhow};
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, MutexGuard};
 use std::time::Duration;
 use tokio::time::Instant;
 
@@ -99,9 +99,13 @@ impl Core {
     ///
     /// Fails when no linked computer answers questions, and for anything confidential.
     pub fn device_sync_ask(&self, meeting_id: &str, text: &str) -> Result<Request> {
-        let asked = self.inner.db.sync_ask(meeting_id, text)?;
-        self.inner.emit(CoreEvent::Request(asked.clone()));
         let service = &self.inner.device_sync;
+        let asked = {
+            let _leaves_after = service.put();
+            let asked = self.inner.db.sync_ask(meeting_id, text)?;
+            self.inner.emit(CoreEvent::Request(asked.clone()));
+            asked
+        };
         service.now().questions.at_once();
         service.wake.notify_one();
         Ok(asked)
@@ -109,9 +113,17 @@ impl Core {
 }
 
 impl Service {
+    fn put(&self) -> MutexGuard<'_, ()> {
+        self.putting.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Goes to the computers for the questions of this device.
     pub(super) fn go_ask(&self, inner: &Arc<Inner>) -> Result<()> {
-        let Some(Waiting { put, computers, nobody }) = inner.db.sync_questions()? else { return Ok(()) };
+        let waiting = {
+            let _no_other_is_put = self.put();
+            inner.db.sync_questions()?
+        };
+        let Some(Waiting { put, computers, nobody }) = waiting else { return Ok(()) };
         if let Some(why) = nobody {
             for lost in put.iter().filter(|put| put.is_open) {
                 finish(inner, &lost.id, "error", &localize(inner.lang(), &why))?;

@@ -3,6 +3,7 @@
 use super::passes::Pace;
 use super::turns::Rhythm;
 use super::{Network, Service, Standing, Ways};
+use crate::agents::fake::FakeAgent;
 use crate::core::{Core, CoreOptions, DeviceKind, Ground, MemoInput};
 use crate::db::Db;
 use crate::db::device_sync::FORMAT_LEVEL;
@@ -86,6 +87,13 @@ impl Computer {
     /// Khairan opened on the data folder `dir`.
     pub(super) fn with(dir: &Arc<TempDir>, rhythm: Rhythm) -> Computer {
         Self::on(dir, rhythm, HERE)
+    }
+
+    /// The one of the data folder `dir`, back with an agent: it has it before anyone reaches it.
+    pub(super) fn back_with_an_agent(dir: &Arc<TempDir>) -> (Computer, FakeAgent) {
+        let core = Self::core(dir, RHYTHM, HERE);
+        let agent = FakeAgent::install(&core);
+        (Self::at_work(core, dir), agent)
     }
 
     /// One where nothing is done but what is asked, and what the others come for.
