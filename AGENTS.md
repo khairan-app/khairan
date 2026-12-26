@@ -215,6 +215,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   queue: no allocation, lock or log there (`RealtimeSampleBridge`). AVAudioEngine raises
   Objective-C exceptions that Swift's `do/catch` misses: wrap engine calls in
   `ObjCException.catching`.
+  On the iPhone and the Apple Watch: `guarded` (`app/mobile/plugin/ios/Sources/Guarded.swift`).
 - Linux: no TCC; permissions are reported `granted` as soon as the sound server answers
   (see `crates/khairan-audio-linux/README.md`).
 - The `captures` Playwright project rewrites `docs/screenshots/` (`screenshots` skill).

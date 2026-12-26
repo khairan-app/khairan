@@ -19,6 +19,10 @@ targets:
     sources:
       - path: Wrist
       - path: App
+      # Shared with the iPhone's app: the guard of the sound engine, and the tries after a headset.
+      - path: ../../plugin/ios/Catcher
+      - path: ../../plugin/ios/Sources/Guarded.swift
+      - path: ../../plugin/ios/Sources/Restart.swift
       - path: Project
         excludes: ["*.plist", "*.entitlements"]
       - path: ../words/words.json
@@ -44,6 +48,7 @@ targets:
       base:
         PRODUCT_NAME: KhairanWatch
         PRODUCT_BUNDLE_IDENTIFIER: app.khairan.mobile.watch
+        SWIFT_OBJC_BRIDGING_HEADER: ../../plugin/ios/Catcher/include/KhairanCatcher.h
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: KhairanWatchFaces

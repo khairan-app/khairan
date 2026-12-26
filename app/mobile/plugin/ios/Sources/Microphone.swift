@@ -39,6 +39,7 @@ enum MicrophoneAnswer {
     private var lost: ((MicrophoneLost) -> Void)?
     /// iOS closed the session itself, for a call or another app. It says when that is over to an app that leaves it so.
     private var taken = false
+    private lazy var restart = Restart(on: queue)
 
     func open(_ path: String, lost: @escaping (MicrophoneLost) -> Void, done: @escaping (MicrophoneAnswer) -> Void) {
       queue.async {
@@ -55,9 +56,10 @@ enum MicrophoneAnswer {
         do {
           // What the phone plays stays in the user's headset, whose microphone is never used.
           try session.setCategory(.playAndRecord, mode: .default, options: [.mixWithOthers, .allowBluetoothA2DP])
-          Self.useOwn()
           try? session.setPrefersNoInterruptionsFromSystemAlerts(true)
           try session.setActive(true)
+          // Apple asks for an active session to choose an input.
+          Self.useOwn()
         } catch {
           self.stop()
           let by = PhoneCall.isOn ? MicrophoneLost.call : .app
@@ -93,26 +95,34 @@ enum MicrophoneAnswer {
 
     private func listen() throws {
       let engine = AVAudioEngine()
-      let input = engine.inputNode
-      let format = input.outputFormat(forBus: 0)
+      let input = try guarded { engine.inputNode }
+      let format = try guarded { input.outputFormat(forBus: 0) }
       guard format.sampleRate > 0, format.channelCount > 0, let writer else { throw CocoaError(.featureUnsupported) }
       try writer.hears(format)
-      input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 10), format: format) { buffer, _ in
-        writer.add(buffer)
+      do {
+        try guarded {
+          input.installTap(onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate / 10), format: format) { buffer, _ in
+            writer.add(buffer)
+          }
+          engine.prepare()
+          try engine.start()
+        }
+      } catch {
+        try? guarded { input.removeTap(onBus: 0) }
+        throw error
       }
-      engine.prepare()
-      try engine.start()
       self.engine = engine
     }
 
     private func silence() {
-      engine?.inputNode.removeTap(onBus: 0)
-      engine?.stop()
+      try? guarded { engine?.inputNode.removeTap(onBus: 0) }
+      try? guarded { engine?.stop() }
       engine = nil
     }
 
     private func stop() {
       lost = nil
+      restart.cancel()
       watching.forEach(NotificationCenter.default.removeObserver)
       watching = []
       silence()
@@ -145,13 +155,17 @@ enum MicrophoneAnswer {
     }
 
     /// The system stopped the engine because something of the sound changed, a headset for instance. The phone's own microphone
-    /// goes on at once.
+    /// goes on at once, or a moment later.
     private func changed() {
       queue.async {
         guard self.lost != nil else { return }
-        self.silence()
-        Self.useOwn()
-        if (try? self.listen()) == nil { self.lose(.microphone) }
+        self.restart.begin(
+          { [weak self] in
+            guard let self else { return true }
+            self.silence()
+            Self.useOwn()
+            return (try? self.listen()) != nil
+          }, gaveUp: { [weak self] in self?.lose(.microphone) })
       }
     }
   }
