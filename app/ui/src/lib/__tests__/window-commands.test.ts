@@ -58,7 +58,8 @@ function apiCommands(): Map<string, string> {
  * `open_main` (`openMain`, called by the Tauri backend). */
 function commandsOf(page: string): string[] {
   const others = ['routes/Shell.svelte', 'routes/Onboarding.svelte', 'routes/Tray.svelte', 'routes/Island.svelte'].filter((f) => f !== page);
-  const files = reachable(['main.ts', 'App.svelte', page], [...others, 'lib/mock.ts', 'lib/mock-data.ts']);
+  // `phoneBackend.ts`: loaded by the phone app's page only, as `mock.ts` is in a browser only.
+  const files = reachable(['main.ts', 'App.svelte', page], [...others, 'lib/mock.ts', 'lib/mock-data.ts', 'lib/phoneBackend.ts']);
   const methods = apiCommands();
   const out = new Set<string>();
   for (const f of files) {

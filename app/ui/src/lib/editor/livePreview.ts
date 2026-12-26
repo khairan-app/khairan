@@ -3,7 +3,7 @@
 // everything here is decorations, built for the visible ranges only so a 1 MiB note stays
 // responsive.
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language';
-import type { EditorState, Extension, Range } from '@codemirror/state';
+import { Facet, type EditorState, type Extension, type Range } from '@codemirror/state';
 import {
   Decoration,
   EditorView,
@@ -27,6 +27,12 @@ import { chipsIn, chipTheme, referenceChip, referencesChanged } from './referenc
  * nothing. `mailto:` waits for `openExternal` to accept it.
  */
 export const SAFE_LINK = /^https?:\/\//i;
+
+/**
+ * The phone's choice: a box or a bullet stays drawn on the line being written too (no source to
+ * read there: the bar above the keyboard changes the line), and what is ticked is struck through.
+ */
+export const listsStayDrawn = Facet.define<boolean, boolean>({ combine: (v) => v.includes(true) });
 
 class BulletWidget extends WidgetType {
   eq(): boolean {
@@ -110,6 +116,7 @@ function toggleTask(view: EditorView, pos: number): void {
 const bullet = Decoration.replace({ widget: new BulletWidget() });
 const divider = Decoration.replace({ widget: new DividerWidget() });
 const hidden = Decoration.replace({});
+const taskDone = Decoration.mark({ class: 'cm-task-done' });
 const dim = Decoration.mark({ class: 'cm-md-dim' });
 const lineClass = new Map<string, Decoration>();
 const line = (cls: string) => {
@@ -163,6 +170,7 @@ export function previewDecorations(
         to: doc.lineAt(r.to).to,
       }));
   const raw = (from: number, to: number) => active.some((a) => a.from <= to && a.to >= from);
+  const drawn = state.facet(listsStayDrawn);
   // References, sorted and disjoint: the scanner decides where they are, not the syntax tree,
   // which reads `[a [b] c](…)` differently from the core.
   // The wikilinks that mean a note are among them.
@@ -264,7 +272,7 @@ export function previewDecorations(
             }
             return;
           case 'ListMark':
-            if (n.node.parent?.parent?.name !== 'BulletList' || raw(n.from, n.to)) return;
+            if (n.node.parent?.parent?.name !== 'BulletList' || (!drawn && raw(n.from, n.to))) return;
             // A task item shows its checkbox only: its `- ` goes, its indentation stays.
             if (n.node.nextSibling?.firstChild?.name === 'TaskMarker') replace(n.from, withSpace(n.to));
             else replace(n.from, n.to, bullet);
@@ -272,7 +280,7 @@ export function previewDecorations(
           case 'TaskMarker': {
             // An action's box stays on the caret's line too: the raw box could contradict it.
             const action = boxAction(state, refs, n.to);
-            if (action || !raw(n.from, n.to)) {
+            if (action || drawn || !raw(n.from, n.to)) {
               const checked = doc.sliceString(n.from + 1, n.from + 2) !== ' ';
               // Named after its task as read, without marks or addresses; a long line is read in part.
               const end = Math.min(doc.lineAt(n.from).to, n.to + 2 * READ_CHARS);
@@ -282,6 +290,7 @@ export function previewDecorations(
                 ? new CheckboxWidget(shown.checked, label || t('Tâche'), true, shown.reason)
                 : new CheckboxWidget(checked, label || t('Tâche'));
               replace(n.from, n.to, Decoration.replace({ widget, actionBox: !!action }));
+              if (drawn && (shown ? shown.checked : checked)) mark(withSpace(n.to), doc.lineAt(n.from).to, taskDone);
             }
             return;
           }

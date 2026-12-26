@@ -1,0 +1,124 @@
+// What the eye misses on a screen: a text too pale, a control too small for a finger, words cut by
+// a large text. Measured on what is shown, not on the style sheet.
+import type { Page } from '@playwright/test';
+import { sharpEnough, type Ink } from './contrast';
+
+/** Controls whose own touched area is under `size` points: what is drawn, what is added around it, less what a neighbour takes. */
+export const smallTargets = (page: Page, size: number) =>
+  page.evaluate((size) => {
+    const found: string[] = [];
+    for (const el of document.querySelectorAll<HTMLElement>('button, input, textarea, [role="switch"]')) {
+      if (el.matches('.sr-only, [hidden], [tabindex="-1"]') || el.closest('[inert]')) continue;
+      const r = el.getBoundingClientRect();
+      const cx = r.x + r.width / 2;
+      const cy = r.y + r.height / 2;
+      // A field is touched through its label.
+      const own = (e: Element | null) => !!e && (el.contains(e) || (el.matches('input, textarea') && !!e.closest('label, .boxed')?.contains(el)));
+      if (cx < 0 || cx > innerWidth || !own(document.elementFromPoint(cx, cy))) continue;
+      /** How far the control goes on that side, or all that is needed when it is the screen or a bar over the list that cuts it. */
+      const reach = (dx: number, dy: number) => {
+        for (let n = 1; n < size; n++) {
+          const [x, y] = [cx + dx * n, cy + dy * n];
+          if (x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return size;
+          const e = document.elementFromPoint(x, y);
+          if (!own(e)) return e?.closest('nav, .pg-top, #strip, .sh') && !el.closest('nav, .pg-top, #strip, .sh') ? size : n - 1;
+        }
+        return size;
+      };
+      const wide = reach(-1, 0) + reach(1, 0) + 1;
+      const high = reach(0, -1) + reach(0, 1) + 1;
+      if (wide < size - 1 || high < size - 1) found.push(`${wide}×${high} « ${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 40)} » ${el.className}`);
+    }
+    return found;
+  }, size);
+
+/** Words that leave the screen on the side, that their box cuts, or that are written over others. */
+export const cutText = (page: Page) =>
+  page.evaluate(() => {
+    const found: string[] = [];
+    /** Each line of words that shows, and what it goes over the page with: a bar or a sheet covers what is under it. */
+    const lines: { e: Element; r: DOMRect; layer: Element | null }[] = [];
+    const seen = (e: Element) => !e.closest('[inert], .sr-only, .under, [hidden]') && getComputedStyle(e).visibility !== 'hidden';
+    /** Whether the middle of the line `r` is on the screen: a passage of two lines hides the next ones. */
+    const shows = (e: Element, r: DOMRect) => {
+      const y = r.y + r.height / 2;
+      for (let box: Element | null = e; box; box = box.parentElement) {
+        if (getComputedStyle(box).overflowY === 'visible') continue;
+        const b = box.getBoundingClientRect();
+        if (y < b.top || y > b.bottom) return false;
+      }
+      return y > 0 && y < innerHeight;
+    };
+    const say = (e: Element, why: string) => found.push(`${why}: « ${(e.textContent ?? '').trim().slice(0, 40)} » ${e.tagName.toLowerCase()}.${e.className}`);
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const e = n.parentElement!;
+      if (!n.textContent?.trim() || e.closest('script, style') || !seen(e)) continue;
+      // What slides sideways on purpose, and a table wider than the page.
+      if (e.closest('.cps:not(.wrapped), .strip, .cm-table')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      const r = range.getBoundingClientRect();
+      const layer = e.closest('nav, .pg-top, #strip, .sh, .toast, [role="dialog"], .pg');
+      for (const r of range.getClientRects()) if (r.width > 2 && shows(e, r)) lines.push({ e, r, layer });
+      if (r.width && (r.left < -1 || r.right > innerWidth + 1)) say(e, 'off the screen');
+      for (let box: Element | null = e; box && !box.matches('.pg, .in-sheet, [data-scroll]'); box = box.parentElement) {
+        const s = getComputedStyle(box);
+        if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+        const b = box.getBoundingClientRect();
+        if (r.right > b.right + 1.5 || r.left < b.left - 1.5) say(e, `cut on the side by ${box.className}`);
+        // Two lines and an ellipsis are a choice, for a passage; half a line is not.
+        else if (s.webkitLineClamp === 'none' && (r.bottom > b.bottom + 3 || r.top < b.top - 3)) say(e, `cut in height by ${box.className}`);
+        break;
+      }
+    }
+    for (const [i, a] of lines.entries()) {
+      for (const b of lines.slice(i + 1)) {
+        if (a.layer !== b.layer || a.e === b.e) continue;
+        const wide = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+        const high = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+        // The box of a line is higher than its letters: two lines close to each other share a few points.
+        if (wide > 1 && high > Math.min(a.r.height, b.r.height) / 2) say(b.e, `over « ${(a.e.textContent ?? '').trim().slice(0, 30)} »`);
+      }
+    }
+    return [...new Set(found)];
+  });
+
+/** Texts and icons under 4.5:1 (3:1 for the large ones and the icons), against the pixels behind them. */
+export async function paleText(page: Page): Promise<string[]> {
+  // The control just touched is paler while the finger is on it.
+  await page.waitForFunction(() => !document.querySelector('button:active'));
+  const inks = await page.evaluate(() => {
+    const items: Ink[] = [];
+    const add = (e: Element, rects: Iterable<DOMRect>, text: string) => {
+      const s = getComputedStyle(e);
+      // Nothing to read: a control that cannot be used, and what is under a sheet.
+      if (e.closest('[inert], :disabled, .sr-only, .under, .av') || s.visibility === 'hidden') return;
+      let opacity = 1;
+      for (let x: Element | null = e; x; x = x.parentElement) opacity *= +getComputedStyle(x).opacity;
+      const px = parseFloat(s.fontSize);
+      const large = !text || px >= 24 || (px >= 18.66 && +s.fontWeight >= 700);
+      for (const q of rects) {
+        if (q.width < 2 || q.height < 2) continue;
+        const top = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
+        if (!top || !(top === e || e.contains(top) || top.contains(e)) || top.matches('.pg, .sheet, .in-sheet')) continue;
+        // Half under the tabs: it scrolls.
+        if (document.elementFromPoint(q.x + q.width / 2, q.bottom - 1)?.closest('nav') && !e.closest('nav')) continue;
+        items.push({ x: q.x, y: q.y, w: q.width, h: q.height, color: s.color, opacity, large, what: `« ${text || 'icon'} » ${e.parentElement?.className} > ${e.tagName.toLowerCase()}.${e.getAttribute('class') ?? ''}` });
+      }
+    };
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      if (!n.textContent?.trim() || n.parentElement!.closest('script, style')) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      add(n.parentElement!, range.getClientRects(), n.textContent.trim().slice(0, 40));
+    }
+    for (const svg of document.querySelectorAll('svg')) add(svg, [svg.getBoundingClientRect()], '');
+    return items;
+  });
+  const bare = await page.addStyleTag({ content: '* { color: transparent !important; -webkit-text-fill-color: transparent !important; text-decoration-color: transparent !important; caret-color: transparent !important; transition: none !important; }' });
+  const png = await page.screenshot({ scale: 'css' });
+  await bare.evaluate((e) => (e as Element).remove());
+  return page.evaluate(sharpEnough, [png.toString('base64'), inks] as const);
+}

@@ -387,6 +387,7 @@ the commands rather than relying on numbers here.
 | `cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1` | search performance |
 | `cd app/ui && npm run test:unit` | Vitest: formatting, markdown sanitizing, router, pure logic |
 | `cd app/ui && npm run test:e2e` | Playwright: `maquette` project (UI + fake backend) and `reel` project (UI → `khairan serve` → core → fake `claude` → SQLite) |
+| `cd app/ui && npm run test:e2e:mobile` | Playwright, `mobile` project: the phone app's screens at the size of an iPhone and of an Android phone, on the fake backend; touch areas, contrast, names, text at 150 % and 200 % |
 | `make test` | all of the above |
 | `swift test` (in `audio/KhairanAudio`) | protocol, vocabulary correction, spelled-out letters, segmenter, hallucination filter, calendar, utilities (macOS only; CI's `macos` job, when macOS code changes) |
 

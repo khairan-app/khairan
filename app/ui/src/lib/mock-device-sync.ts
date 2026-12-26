@@ -1,8 +1,12 @@
 // The fake backend's sync between the user's own devices (`mock.ts` answers its commands from here):
 // everything off at first, then a group that can be made by a code, used and left. Every name, address
 // and folder is made up. A page opens on a given state with `?deviceSync=<scene>`, a test sets any other
-// with `mockApi.setDeviceSync`. Kept out of `mock.ts`, which is long enough.
-import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice, DeviceSyncSpaceChoice, DeviceSyncStatus } from './types';
+// with `mockApi.setDeviceSync`. Kept out of `mock.ts`, which is long enough. In the phone app, this device
+// is « iPhone de Camille », whose computer is « MacBook de Camille ».
+import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting } from './types';
+
+/** The phone app's page. Read here and not in `api.ts`, which many tests replace by one of their own. */
+const isPhone = typeof document !== 'undefined' && document.documentElement.dataset.app === 'phone';
 
 const HOUR = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
@@ -28,8 +32,10 @@ const TAKEN = SPACES[2].dir;
 /** Notes and meetings of the first exchange. */
 const FIRST = 1200;
 
+const LAPTOP = 'MacBook de Camille';
+const PHONE = 'iPhone de Camille';
 const off = (): DeviceSyncStatus => ({
-  name: 'MacBook de Camille',
+  name: isPhone ? PHONE : LAPTOP,
   direct: { on: false, port: null, addresses: [], error: null },
   space: null,
   devices: [],
@@ -39,15 +45,16 @@ const off = (): DeviceSyncStatus => ({
   paused: null,
 });
 const DIRECT = { on: true, port: 47810, addresses: ADDRESSES, error: null };
-const phone = (): DeviceSyncDevice => ({ id: 'telephone', name: 'iPhone de Camille', type: 'phone', state: 'up_to_date', via: 'wifi', last_at: ago(HOUR / 60), error: null, version: 'same' });
+const phone = (): DeviceSyncDevice => ({ id: 'telephone', name: PHONE, type: 'phone', state: 'up_to_date', via: 'wifi', last_at: ago(HOUR / 60), error: null, version: 'same' });
 const office = (): DeviceSyncDevice => ({ id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'unreachable', via: 'tailscale', last_at: yesterday(), error: null, version: 'same' });
+const laptop = (): DeviceSyncDevice => ({ ...phone(), id: 'portable', name: LAPTOP, type: 'computer' });
 
 /** The online space in the folder `dir`. */
 const spaceIn = (dir: string, last_at: string | null = null): NonNullable<DeviceSyncStatus['space']> => ({
   service: SPACES.find((c) => c.dir === dir)?.service ?? 'folder', dir, state: 'active', last_at, error: null,
 });
 
-const linked = (): DeviceSyncStatus => ({ ...off(), direct: DIRECT, devices: [phone(), office()] });
+const linked = (): DeviceSyncStatus => ({ ...off(), direct: DIRECT, devices: [isPhone ? laptop() : phone(), office()] });
 const SCENES: Record<string, () => DeviceSyncStatus> = {
   /** On, with nothing linked yet. */
   on: () => ({ ...off(), direct: DIRECT }),
@@ -62,6 +69,9 @@ const SCENES: Record<string, () => DeviceSyncStatus> = {
   }),
   /** What `device_sync_held_items` finds in the made-up data. */
   held: () => ({ ...linked(), held: { notes: 4, meetings: 3, projects: 1, folders: 0 } }),
+  /** The phone's own. */
+  away: () => ({ ...linked(), devices: [{ ...laptop(), state: 'unreachable', last_at: ago(3 * HOUR) }, office()] }),
+  emptied: () => ({ ...linked(), devices: [laptop()], held: { notes: 42, meetings: 0, projects: 0, folders: 0 } }),
   copied: () => ({ ...off(), paused: 'copied' }),
   removed: () => ({ ...off(), paused: 'removed' }),
 };
@@ -86,6 +96,9 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
   const scene = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('deviceSync') : null;
   let status = (SCENES[scene ?? ''] ?? off)();
   let codes = 0;
+  /** What the other devices were not told of: a test sets it. */
+  let waiting: DeviceSyncWaiting = { notes: [], meetings: [], actions: [] };
+  let silent = false;
   /** The exchange being played. */
   let playing: ReturnType<typeof setTimeout> | undefined;
 
@@ -139,12 +152,12 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
      * `dir`. Any other one of that shape links « Ordinateur du bureau » directly.
      */
     join(code: string, dir: string | null) {
-      if (!/^khairan:\/\/link#\S+$/.test(code)) throw 'Ce n’est pas un code de Khairan. Copiez-le à nouveau sur l’autre ordinateur.';
-      if (code.startsWith('khairan://link#expire')) throw 'Ce code n’est plus valable. Faites-en un nouveau sur l’autre ordinateur.';
+      if (!/^khairan:\/\/link#\S+$/.test(code)) throw isPhone ? 'Ce n’est pas un code de Khairan. Copiez-le à nouveau sur l’ordinateur.' : 'Ce n’est pas un code de Khairan. Copiez-le à nouveau sur l’autre ordinateur.';
+      if (code.startsWith('khairan://link#expire')) throw isPhone ? 'Ce code n’est plus valable. Faites-en un nouveau sur l’ordinateur.' : 'Ce code n’est plus valable. Faites-en un nouveau sur l’autre ordinateur.';
       const direct = !code.startsWith('khairan://link#espace');
       if (!direct && dir === null) throw 'Ce code passe par l’espace en ligne de l’autre ordinateur. Choisissez d’abord le même dossier ici.';
       clearTimeout(playing);
-      const first: DeviceSyncDevice = { ...office(), state: 'syncing', via: direct ? 'wifi' : 'space', last_at: null };
+      const first: DeviceSyncDevice = { ...(isPhone ? laptop() : office()), state: 'syncing', via: direct ? 'wifi' : 'space', last_at: null };
       const ways = { direct: direct ? DIRECT : status.direct, space: dir === null ? null : spaceIn(dir) };
       const answer = change({ ...ways, paused: null, held: null, code: null, progress: { done: 0, total: FIRST }, devices: [first] });
       playFirst(172);
@@ -162,7 +175,8 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
       return change({ space, code: null, devices: devices((d) => (d.state === 'unreachable' || d.via === 'space' ? reached(d, false, !!space) : {})) });
     },
     now() {
-      if (!status.devices.length) throw 'Aucun appareil relié.';
+      if (!status.space && !(status.direct.on && status.devices.length)) throw 'Aucun appareil relié.';
+      if (silent) return;
       change({ devices: devices((d) => (d.state === 'up_to_date' ? { state: 'syncing' } : {})) });
       playing = setTimeout(() => {
         change({
@@ -170,6 +184,13 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
           space: status.space && { ...status.space, last_at: ago(0) },
         });
       }, 600);
+    },
+    /** Nobody answers from now on. */
+    silence: () => (silent = true),
+    waiting: () => structuredClone(waiting),
+    setWaiting(w: DeviceSyncWaiting) {
+      waiting = w;
+      change({});
     },
     answerDeletions(remove: unknown) {
       if (typeof remove !== 'boolean') throw 'delete : vrai ou faux attendu.';

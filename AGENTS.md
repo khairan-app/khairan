@@ -35,7 +35,7 @@ see *Language* below.
 | `crates/khairan-protocol` | Rust | wire types of the sidecar protocol (`docs/contracts.md` §2), shared by the core and the Rust sidecars |
 | `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
-| `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend |
+| `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend; the pages of the phone app (in development) in `src/mobile` |
 | `audio/KhairanAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
 | `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
 | `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
@@ -52,6 +52,7 @@ cargo test --workspace            # Rust (needs `make sidecar-placeholder` and `
 cargo test -p khairan-core <filter> # one core test
 cd app/ui && npm run check && npm run test:unit   # types (warnings are errors) + Vitest (speed tests last)
 cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via khairan serve)
+cd app/ui && npm run test:e2e:mobile   # Playwright: the phone app's screens, on the fake backend
 cd audio/KhairanAudio && swift test # macOS sidecar (macOS only)
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings   # lints (as CI)
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps                         # rustdoc (as CI)
@@ -64,7 +65,8 @@ make simulate                     # replays the sample meeting through the whole
 Run at least the tests for the area you touched before handing back. CI (Ubuntu) runs
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
 test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
-(mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt. A
+(mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt, and so
+does the `mobile` project (the phone app's screens). A
 Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in
 the `speed` pass of `npm run test:unit`, after the other files and one file at a time
 (`vitest.config.ts`). On macOS, CI runs `swift build` and

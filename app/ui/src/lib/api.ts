@@ -288,8 +288,13 @@ async function tauriBackend(): Promise<Backend> {
   };
 }
 
+/** The phone app's page (`mobile.html`). */
+export const isPhone: boolean = typeof document !== 'undefined' && document.documentElement.dataset.app === 'phone';
+
 const backendPromise: Promise<Backend> = isTauri
-  ? tauriBackend()
+  ? isPhone
+    ? import('./phoneBackend').then(async (m) => m.phoneBackend(await m.tauriBridge()))
+    : tauriBackend()
   : isHttp
     ? Promise.resolve(httpBackend())
     : import('./mock').then((m) => m.createMockBackend());

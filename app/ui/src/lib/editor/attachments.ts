@@ -46,8 +46,9 @@ export type AttachmentHost = {
   fileUrl(id: number): Promise<string>;
   /** Opens an attached file (system app in Tauri, or opens/downloads in the browser). */
   open(file: MemoFile): void;
-  /** Saves a copy of an attached file ("Save as…" in Tauri, download in the browser). */
-  save(file: MemoFile): void;
+  /** Saves a copy of an attached file ("Save as…" in Tauri, download in the browser). Left out on a
+   * phone, whose own viewer keeps and sends what it opens. */
+  save?(file: MemoFile): void;
   /** Attaches dropped or pasted files/blobs, inserting their Markdown at `at` (or the cursor). */
   attachFiles(files: { blob: Blob; name: string }[], at?: number): void;
   /** Called while files are dragged over the editor (`true` on drag over, `false` on leave/drop). */
@@ -315,11 +316,9 @@ class ImageBlockWidget extends WidgetType {
       return btn;
     };
 
-    actions.append(
-      makeBtn('external', t('Ouvrir'), () => host.open(file)),
-      makeBtn('download', t('Enregistrer sous…'), () => host.save(file)),
-      makeBtn('pencil', t('Modifier'), editRaw),
-    );
+    actions.append(makeBtn('external', t('Ouvrir'), () => host.open(file)));
+    if (host.save) actions.append(makeBtn('download', t('Enregistrer sous…'), () => host.save?.(file)));
+    actions.append(makeBtn('pencil', t('Modifier'), editRaw));
     caption.append(meta, actions);
     figure.append(caption);
 
