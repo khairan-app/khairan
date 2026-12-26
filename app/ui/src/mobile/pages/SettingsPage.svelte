@@ -157,6 +157,7 @@
   <div class="cd first">
     <Row icon="refresh" label={t('Synchronisation')} sub={settingsLine(sync.status, sync.looking)} more current={isBeside('sync')} onclick={() => push({ kind: 'sync' })} />
     <Row icon="share" label={t('Exporter mes notes')} sub={sync.status && !sync.status.devices.length ? t('Vos notes ne sont que sur ce téléphone') : t('Dans un fichier .zip')} more current={isBeside('settings', 'export')} onclick={() => open('export')} />
+    <Row icon="download" label={t('Importer des notes')} sub={t('D’une autre app, depuis des fichiers')} more current={isBeside('import')} onclick={() => push({ kind: 'import' })} />
   </div>
   <h2 class="st">{t('Affichage')}</h2>
   <div class="cd">

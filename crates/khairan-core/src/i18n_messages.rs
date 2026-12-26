@@ -332,6 +332,11 @@ static TABLE: &[(&str, &str)] = &[
         "unsupported file (Markdown, text, .zip archive or folder expected)",
     ),
     ("le fichier dépasse 1 Mo", "file exceeds 1 MB"),
+    ("contenu de fichier invalide", "invalid file content"),
+    ("fichier inconnu", "unknown file"),
+    ("un import est déjà en cours", "an import is already going on"),
+    ("trop de fichiers à la fois : importez-les en plusieurs fois", "too many files at once: import them in several goes"),
+    ("seuls les fichiers .txt, .md et .zip sont lus", "only .txt, .md and .zip files are read"),
     // The sync between the user's devices (`device_sync`).
     ("la synchronisation est arrêtée", "the sync is off"),
     ("état de la synchronisation illisible", "unreadable sync state"),

@@ -29,6 +29,15 @@
   const leftMeetings = $derived(confidential ? 0 : (counts?.confidential_meetings ?? 0));
   const { done, total } = $derived(exporting.progress);
   const ask = (what: () => Promise<unknown>) => void what().catch(toastError);
+  /** Saving or sending: one system window at a time, or the first save deletes what the second is to copy. */
+  let handing = false;
+  let busy = $state(false);
+  function hand(what: () => Promise<unknown>) {
+    // `handing`, as a second tap can come before the page shows the button as disabled.
+    if (handing) return;
+    handing = busy = true;
+    ask(() => what().finally(() => (handing = busy = false)));
+  }
   async function save() {
     if (!(await saveExport())) return;
     exporting.forget();
@@ -38,7 +47,7 @@
 
 <h1 class="t1 inner">{t('Exporter mes notes')}</h1>
 {#if alone}<p class="pp alone">{t('Vos notes ne sont que sur ce téléphone.')}</p>{/if}
-<p class="pp">{t('Khairan met vos notes, avec leurs images et leurs fichiers, et vos réunions terminées dans un fichier .zip. Gardez-le où vous voulez. Sur un ordinateur, « Importer des notes… » le relit. Il ne se recharge pas sur un téléphone.')}</p>
+<p class="pp">{t('Khairan met vos notes, avec leurs images et leurs fichiers, et vos réunions terminées dans un fichier .zip. Gardez-le où vous voulez. « Importer des notes » le relit, sur un ordinateur comme sur un téléphone.')}</p>
 {#if held && counts}
   <div class="cd text">
     {#if held.notes || held.meetings}
@@ -64,8 +73,8 @@
 {:else if exporting.ready}
   {@const files = exporting.ready.files}
   <p class="pp said" role="status">{files === 1 ? t('Le fichier est prêt.') : t('{n} fichiers sont prêts : il y avait trop à mettre dans un seul. Sur l’ordinateur, importez-les un par un.', { n: files })}</p>
-  <button type="button" class="bt pri big wide" onclick={() => ask(save)}><Ico name="download" size={18} stroke={1.8} />{t('Enregistrer dans Fichiers')}</button>
-  <button type="button" class="bt big wide" onclick={() => ask(shareExport)}><Ico name="share" size={18} stroke={1.8} />{t('Envoyer…')}</button>
+  <button type="button" class="bt pri big wide" disabled={busy} onclick={() => hand(save)}><Ico name="download" size={18} stroke={1.8} />{t('Enregistrer dans Fichiers')}</button>
+  <button type="button" class="bt big wide" disabled={busy} onclick={() => hand(shareExport)}><Ico name="share" size={18} stroke={1.8} />{t('Envoyer…')}</button>
 {:else}
   <button type="button" class="bt pri big wide" disabled={!held || !(held.notes || held.meetings)} onclick={() => void startExport(confidential)}><Ico name="share" size={18} stroke={1.8} />{t('Exporter')}</button>
 {/if}

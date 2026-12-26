@@ -11,6 +11,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
 import android.view.HapticFeedbackConstants
@@ -582,7 +583,19 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     @ActivityCallback
     fun afterPlaceChosen(invoke: Invoke, result: ActivityResult) = aside(invoke) {
         val place = result.data?.data?.takeIf { result.resultCode == Activity.RESULT_OK }
-        if (place != null) Sharing.copy(activity, File(invoke.parseArgs(PathArgs::class.java).path), place)
+        if (place != null) {
+            try {
+                Sharing.copy(activity, File(invoke.parseArgs(PathArgs::class.java).path), place)
+            } catch (e: Exception) {
+                // The system made the document before the copy: left empty, it would pass for the file.
+                try {
+                    DocumentsContract.deleteDocument(activity.contentResolver, place)
+                } catch (left: Exception) {
+                    Log.w("khairan", "a file that could not be written is left where it was saved", left)
+                }
+                throw e
+            }
+        }
         invoke.resolve(JSObject().put("saved", place != null))
     }
 

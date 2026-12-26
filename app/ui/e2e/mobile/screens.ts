@@ -70,7 +70,26 @@ const sound = async (page: Page) => {
   await shown(page).locator('.cd').nth(2).locator('.rw').nth(2).tap();
 };
 
+const importPage = async (page: Page) => {
+  await settings(page);
+  await shown(page).getByRole('button', { name: /^(Importer des notes|Import notes)/ }).tap();
+};
+const given = (name: string, body: string) => ({ name, mimeType: 'text/plain', buffer: Buffer.from(body) });
+const importPreview = async (page: Page) => {
+  await importPage(page);
+  await shown(page).locator('[data-pick="notes"]').setInputFiles([given('Compte rendu de la visite du chantier.txt', 'Six mètres.'), given('export.zip', 'made up'), given('devis-atelier-brindille.docx', 'x')]);
+  await shown(page).locator('[data-unreadable]').waitFor();
+};
+const importDone = async (page: Page) => {
+  await importPreview(page);
+  await shown(page).getByRole('button', { name: /^(Importer \d|Import \d)/ }).tap();
+  await shown(page).getByRole('button', { name: /^(Voir les notes|Show the notes)$/ }).waitFor();
+};
+
 export const SCREENS: Screen[] = [
+  { name: 'import', go: importPage },
+  { name: 'import-preview', go: importPreview },
+  { name: 'import-done', go: importDone },
   { name: 'today', go: async () => {} },
   { name: 'first-day', phone: { empty: true }, go: async () => {} },
   { name: 'could-not-open', phone: { closed: "vos notes et vos réunions ne s'ouvrent pas (Error code 14: unable to open database file)" }, go: async () => {} },

@@ -179,6 +179,11 @@ pub(crate) fn cache_dir() -> PathBuf {
     user_dir("cache", dirs::cache_dir())
 }
 
+/// The files a phone was given to import, for as long as the import takes.
+pub fn import_dir() -> PathBuf {
+    cache_dir().join("import")
+}
+
 /// Dossiers d'exécution des agents (un par réunion, stable pour la reprise de session).
 pub(crate) fn runs_dir() -> PathBuf {
     home().join("runs")

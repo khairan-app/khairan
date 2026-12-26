@@ -62,6 +62,8 @@
     notesPlace.folder = null;
     place.tag = '';
   }
+  /** Imported where the list is. */
+  const bring = () => push({ kind: 'import', folder: notesPlace.folder, project: /^\d+$/.test(notesPlace.project) ? Number(notesPlace.project) : null });
   function inProject(project: string) {
     notesPlace.project = project || 'all';
     notesPlace.folder = null;
@@ -94,9 +96,13 @@
   {#if everything}
     <Empty icon="notes" title={t('Aucune note pour l’instant.')} text={t('Celles que vous écrivez ici, ou sur un ordinateur relié, arrivent dans cette liste.')}>
       <button type="button" class="bt pri" onclick={write}><Ico name="notes" size={19} stroke={1.8} />{t('Écrire une note')}</button>
+      <button type="button" class="bt second" onclick={bring}>{t('Importer des notes…')}</button>
     </Empty>
   {:else}
-    <Empty icon="notes" title={t('Aucune note ne correspond.')}><button type="button" class="bt" onclick={all}>{t('Toutes les notes')}</button></Empty>
+    <Empty icon="notes" title={t('Aucune note ne correspond.')}>
+      <button type="button" class="bt" onclick={all}>{t('Toutes les notes')}</button>
+      {#if !place.tag}<button type="button" class="bt second" onclick={bring}>{t('Importer des notes…')}</button>{/if}
+    </Empty>
   {/if}
 {:else}
   {#if list.pinned.length}
@@ -112,5 +118,6 @@
 
 <style>
   .bt { margin-top: 20px; }
+  .bt.second { margin-top: 11px; }
   :global(.none p) + .bt { margin-top: 0; }
 </style>
