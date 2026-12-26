@@ -39,7 +39,7 @@
 <Sheet title={meetingTitle(meeting)} onclose={close}>
   {#if held}
     <div class="cd">
-      <Row icon="share" label={t('Partager le compte rendu')} sub={detail && !hasReport ? t('Pas encore de compte rendu') : t('Texte, sans la transcription')} disabled={!hasReport} onclick={then(() => shareReport(detail!))} />
+      <Row icon="share" label={t('Partager le compte rendu')} sub={detail && !hasReport ? t('Pas encore de compte rendu') : t('Texte ou PDF, sans la transcription')} disabled={!hasReport} onclick={then(() => shareReport(detail!))} />
       <Row icon="copy" label={t('Copier')} disabled={!hasReport} onclick={then(() => copyReport(detail!))} />
     </div>
   {/if}

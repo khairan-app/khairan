@@ -89,17 +89,21 @@ img{max-width:100%;border-radius:6pt}table{border-collapse:collapse}td,th{border
 </style></head><body>${html}</body></html>`;
 }
 
-export async function shareNote(m: NoteOfMenu): Promise<void> {
-  const title = memoListLabel(m, i18n.lang);
-  const how = await selectDialog({
+/** Which way it is shared, `pdf` being what its choice says. `null`: they changed their mind. */
+export const textOrPdf = (pdf: string): Promise<string | null> =>
+  selectDialog({
     title: t('Partager'),
     label: t('Partager'),
     options: [
       { value: 'text', label: t('Texte') },
-      { value: 'pdf', label: t('PDF avec les images') },
+      { value: 'pdf', label: pdf },
     ],
     value: '',
   });
+
+export async function shareNote(m: NoteOfMenu): Promise<void> {
+  const title = memoListLabel(m, i18n.lang);
+  const how = await textOrPdf(t('PDF avec les images'));
   if (!how) return;
   try {
     const note = await whole(m.id);

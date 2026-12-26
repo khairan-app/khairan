@@ -77,6 +77,8 @@ decide about the export?").
 - **Exports**: formatted copy for Teams/Slack/email, Markdown, PDF, a Word file (`.docx`: the
   summary, actions as a table, your notes, no transcript) that a colleague can edit, `.txt`
   transcript, `.srt` / `.vtt` subtitles, and a `.khairan` file for another Khairan user (below).
+- **From the phone** (app in development): the share button of a meeting gives its summary to another
+  app, as text or as a PDF, without the transcript.
 
 ## Share a meeting
 

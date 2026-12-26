@@ -41,6 +41,9 @@ export function isEmptyBody(body: string): boolean {
   return !body.replace(/[\s\-*—–•|]/g, '');
 }
 
+/** The summary without the title it starts with, for what already says the meeting's own. */
+export const withoutTitle = (md: string): string => md.replace(/^\s*#[ \t]+\S.*(?:\r?\n)*/, '');
+
 export function splitReport(md: string): ReportParts {
   const parts: ReportParts = { brief: null, changes: null, decisions: null, actions: null, rest: '' };
   const lines = (md ?? '').replace(/\r\n?/g, '\n').split('\n');

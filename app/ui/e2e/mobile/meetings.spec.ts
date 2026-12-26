@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { call, emit, longPress, openPhone, sheet, shown, slide, tab } from './phone';
 
 test('a meeting is read, and its transcript opened at the passage of a decision', async ({ page }) => {
@@ -50,6 +50,55 @@ test('the menu of a meeting is the same from its line and from its page', async 
   await shown(page).locator('.ln [data-meeting="daily-cygne"]').tap();
   await shown(page).getByRole('button', { name: 'Actions de la réunion' }).tap();
   expect(await sheet(page).locator('.rw b').allTextContents()).toEqual(held);
+});
+
+/** In a browser, the paper of a PDF opens in a window of its own: kept here instead. */
+async function keepPaper(page: Page): Promise<() => Promise<string>> {
+  await page.evaluate(() => {
+    window.open = (url) => ((window as { paper?: string }).paper = String(url), null);
+  });
+  return () => page.evaluate(async () => ((window as { paper?: string }).paper ? (await fetch((window as { paper?: string }).paper!)).text() : ''));
+}
+
+test('a summary is shared as text or as a PDF', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  await shown(page).locator('.ln [data-meeting="daily-cygne"]').tap();
+  const paper = await keepPaper(page);
+  const share = shown(page).getByRole('button', { name: 'Partager le compte rendu' });
+
+  await share.tap();
+  await sheet(page).getByRole('radio', { name: 'Texte' }).tap();
+  await expect(page.getByText('Compte rendu copié.')).toBeVisible();
+  // The title of the meeting and the whole date, once: the summary's own title is left out.
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^Daily CYGNE · 26 novembre 2026 à 09:30\n\nEn bref\n/);
+  expect(await paper()).toBe('');
+
+  await share.tap();
+  await sheet(page).getByRole('radio', { name: 'PDF' }).tap();
+  await expect.poll(paper).toContain('<h1>Daily CYGNE</h1><p><em>26 novembre 2026 à 09:30</em></p><h2>En bref</h2>');
+  // A page that asks for nothing outside.
+  expect(await paper()).toContain("default-src 'none'");
+});
+
+test('the summary of a confidential meeting is shared after a warning only', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  await shown(page).locator('.ln [data-meeting="daily-cygne"]').tap();
+  const paper = await keepPaper(page);
+  await shown(page).getByRole('button', { name: 'Actions de la réunion' }).tap();
+  await sheet(page).getByRole('switch', { name: /Confidentielle/ }).tap();
+  await sheet(page).getByRole('button', { name: 'Marquer confidentielle' }).tap();
+  await expect(shown(page).getByText('Confidentielle', { exact: true })).toBeVisible();
+
+  await shown(page).getByRole('button', { name: 'Partager le compte rendu' }).tap();
+  await sheet(page).getByRole('radio', { name: 'PDF' }).tap();
+  await expect(sheet(page)).toContainText('Partagé, son compte rendu quitte ce téléphone.');
+  expect(await paper()).toBe('');
+  await sheet(page).getByRole('button', { name: 'Annuler' }).tap();
+  await expect(sheet(page)).toHaveCount(0);
+  expect(await paper()).toBe('');
 });
 
 test('a project shows its meetings only, and what is coming leaves', async ({ page }) => {
