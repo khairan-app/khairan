@@ -149,6 +149,15 @@ export const SCREENS: Screen[] = [
   },
   { name: 'stopped-failed', go: async (p) => void (await stopped(p, { text: 'failed', error: 'Le modèle ne répond pas.' })) },
   { name: 'stopped-cut', phone: { sync: 'linked' }, go: async (p) => void (await stopped(p, { text: 'written', cut_at_s: 1458, no_space: true })) },
+  {
+    name: 'ai-first-time',
+    phone: { sync: 'linked', asksForAi: true },
+    go: async (p) => {
+      await stopped(p, { text: 'written' });
+      await shown(p).locator('.steps li').last().getByRole('button').tap();
+      await sheet(p).waitFor();
+    },
+  },
   { name: 'stopped-listen', go: async (p) => {
       await stopped(p, {});
       await shown(p).getByRole('button', { name: /Écouter|Listen/ }).tap();

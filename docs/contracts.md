@@ -4487,6 +4487,8 @@ meeting:
 - **On the user's action only**, one meeting at a time (`Core::device_sync_ask_report`: `ask_report` of the
   phone app, [§11](#11-phone-app); no computer asks another one). Refused for a meeting that is confidential, by itself or by
   its project, where nothing was said, or when no computer is linked. Nothing but the names above comes with it: no text an AI would read.
+  Before the first one, the phone says that the AI of that computer will read the text of the meeting and the notes taken in it, and
+  where they go, and asks (`summaryAsked.svelte.ts`, kept in the page's storage): closing the question asks for nothing.
 - **One computer writes it**: the one last in touch with the device that asks. When it says nothing of the ask and was not
   in touch since, and another computer was, the ask goes to that one. It also does when the computer is taken out of
   the group; with no other, it is forgotten.

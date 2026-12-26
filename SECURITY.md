@@ -390,7 +390,7 @@ its own vendor, under its own configuration, and is not listed here):
 | Host | When |
 |---|---|
 | `api.github.com` | Update check (at startup, then every 6 hours, unless turned off); `install.sh` run without a version, to find the latest release |
-| `github.com` | Installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux audio models (the `models-1` release); `git fetch` of an update built from source |
+| `github.com` | Installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux audio models, and those of the phone app (the `models-1` release); `git fetch` of an update built from source |
 | `release-assets.githubusercontent.com` | Where `github.com` redirects release downloads (observed in December 2026; GitHub may change it) |
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
 | The `https` addresses in `calendars.txt` | Linux, only for the calendars you listed |
@@ -431,11 +431,29 @@ Khairan never looks for devices on the network. The exact rules are in
 - **What arrives is data**: it is checked and bounded before anything is written
   (`crates/khairan-core/src/inbound/device_sync.rs`), and starts no AI call, no notification and no export.
   One thing will: the phone app, not released yet, asks one of your computers for a meeting's summary when you tap
-  the button (D-025). The computer runs its own AI on what it has of that meeting, once, never on a confidential one, and
-  no text comes with the request. Many deletions at once wait for your answer.
+  the button (D-025, [the phone app](#the-phone-app)). The computer runs its own AI on what it has of that meeting, once,
+  never on a confidential one, and no text comes with the request. Many deletions at once wait for your answer.
 - **A folder or a git repository** (the third way) encrypts nothing: notes are Markdown files there.
   Confidential ones are never written in it, but the history of the repository, or a backup of the folder,
   may keep an earlier version of a note made confidential since.
+
+### The phone app
+
+Not released yet. It is the same core, with its own database in the phone (`docs/contracts.md`, §11), and no Khairan server
+or account either. What is said above holds there. Besides:
+
+- **Before a computer is linked**, its page says what the devices will share, and what never leaves: sound and anything
+  confidential.
+- **No AI agent runs on the phone.** A summary is asked of a linked computer, whose own AI reads the text of the meeting and
+  the notes taken in it. Before the first one, the phone says so, and that they go to the company behind that AI unless it is
+  a local one: nothing is asked without your agreement.
+- **The sound of a meeting never leaves the phone**, which writes the text itself: with the engine of iOS on an iPhone, with a
+  model inside the app on Android. Recorded by your watch, it goes from the watch to the phone beside it, by no server, and
+  is erased from the watch once the phone has it.
+- **What it downloads**: that model on Android and the file that tells the voices apart, from the `models-1` release, checked
+  as on Linux; on an iPhone, iOS gets the model of your language from Apple. The phone app does not look for updates.
+- **Backups**: its data is left out of the backups of iCloud and Google, and Android copies none of it to a new phone. A linked
+  computer is the other copy.
 
 ### The agent only reads
 
