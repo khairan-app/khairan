@@ -4872,7 +4872,9 @@ announces the type `phone`.
 The page has one door to the core, `core_call({ cmd, args })`: a command of §5 with the same arguments and
 answer, if it is in `ALLOWED` (`app/mobile/src/commands.rs`); any other is refused before the core sees it.
 A failure is `{ message, code }`, `code` being null or one of §5. Events are those of §5, under the same
-names. The others ask the system for something:
+names. While the app is off the screen, `steno://live` is not said for the levels, the seconds recorded, the room left nor
+how far a text is, which change several times a second: the page asks for `live_state` when it is shown again. The others ask the
+system for something:
 
 | Command | Arguments | Answer |
 |---|---|---|
@@ -4962,9 +4964,10 @@ one device to the other: there is no server of Khairan's, and no account.
 
 ### Outside the app
 
-- The Dynamic Island and the lock screen (iPhone), the notification of the recording (Android) show the time, the
-  real level and « Marquer », « Pause » or « Reprendre », « Arrêter », which go through the same commands as the page. Nothing
-  else starts, resumes or stops a recording.
+- The Dynamic Island and the lock screen (iPhone), the notification of the recording (Android) show the time and « Marquer »,
+  « Pause » or « Reprendre », « Arrêter », which go through the same commands as the page. Nothing else starts, resumes or stops a
+  recording. The iPhone shows the real level too, given again every 5 s. Android does not: its notification is drawn again only
+  for other words, or when its clock, which the system runs, is more than 1.5 s away from the time recorded.
 - A confidential meeting is « Réunion confidentielle » there, from the second it is made so.
 - Android: every notification that says something is private, with a public version for a locked screen where the user hides
   what is sensitive: `locked` in `Outside`, `Notice` and `Reminder`, chosen in Rust, which holds no name and no place

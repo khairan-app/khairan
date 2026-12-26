@@ -1,6 +1,7 @@
 //! The app leaves the screen, and comes back: the system says so to the native side, whatever the page does. The core
 //! says its last words and closes its connections before the system freezes the app, and listens again on the way back.
 
+use khairan_core::events::{CoreEvent, Levels, LiveState, Writing};
 use std::sync::{Mutex, PoisonError};
 #[cfg(mobile)]
 use {
@@ -117,9 +118,28 @@ pub(crate) async fn out_of_the_pocket(app: &AppHandle, core: &Core, meanwhile: i
     .await;
 }
 
+/// What the page was last told of the recording. Nobody sees it off the screen: how loud the sound is and how long it runs, said four
+/// times a second, would only keep the phone at work, as how much room is left and how far the text is. The page reads them again when
+/// it is shown.
+#[derive(Debug, Default)]
+pub(crate) struct Page(Option<LiveState>);
+
+impl Page {
+    /// Whether it is told `event`.
+    pub(crate) fn hears(&mut self, event: &CoreEvent, seen: bool) -> bool {
+        let CoreEvent::Live(now) = event else { return true };
+        let writing = now.writing.clone().map(|w| Writing { done_s: 0.0, ..w });
+        let now = LiveState { levels: Levels { me: 0.0, them: 0.0 }, recorded_s: None, space_left_s: None, writing, ..now.clone() };
+        let same = self.0.as_ref() == Some(&now);
+        self.0 = Some(now);
+        seen || !same
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use khairan_core::events::Interruption;
     use std::cell::RefCell;
 
     #[test]
@@ -147,5 +167,30 @@ mod tests {
         };
         life.falls_asleep(turn, back, || act("wake"));
         assert_eq!(did.take(), ["sleep", "wake"]);
+    }
+
+    #[test]
+    fn a_page_nobody_sees_is_told_what_changes_and_not_how_loud_it_is() {
+        let mut page = Page::default();
+        let mut live = LiveState { state: "listening".into(), ..LiveState::default() };
+        let mut said = |live: &LiveState, seen| page.hears(&CoreEvent::Live(live.clone()), seen);
+        assert!(said(&live, true));
+        for t in 1..=8 {
+            (live.levels.me, live.recorded_s, live.space_left_s) = (f64::from(-t), Some(f64::from(t) / 4.0), Some(f64::from(1_000 - t)));
+            assert_eq!(said(&live, t <= 4), t <= 4, "on the screen for a second: {t}");
+        }
+        live.state = "paused".into();
+        live.interrupted = Some(Interruption { reason: "call".into(), at_s: 2.0 });
+        assert!(said(&live, false));
+        assert!(!said(&live, false), "nothing new");
+        assert!(said(&live, true), "back on the screen");
+        let written = |done_s| Some(Writing { meeting_id: "m".into(), speakers: false, done_s, total_s: 60.0 });
+        live.writing = written(0.0);
+        assert!(said(&live, false), "its text is being written");
+        live.writing = written(12.0);
+        assert!(!said(&live, false), "how far it is");
+        live.writing = None;
+        assert!(said(&live, false), "it is there");
+        assert!(page.hears(&CoreEvent::MeetingsChanged, false));
     }
 }

@@ -203,9 +203,13 @@ fn open_logs() {
 fn forward_events(app: AppHandle, core: &Core) {
     let mut events = core.subscribe();
     tauri::async_runtime::spawn(async move {
+        let mut page = crate::life::Page::default();
         loop {
             match events.recv().await {
                 Ok(event) => {
+                    if !page.hears(&event, crate::life::awake(&app)) {
+                        continue;
+                    }
                     if let Some((name, payload)) = event.to_wire() {
                         let _ = app.emit(name, payload);
                     }

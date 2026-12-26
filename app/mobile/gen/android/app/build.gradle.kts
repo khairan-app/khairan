@@ -29,12 +29,6 @@ android {
             isDebuggable = true
             isJniDebuggable = true
             isMinifyEnabled = false
-            packaging {
-                jniLibs.keepDebugSymbols.add("*/arm64-v8a/*.so")
-                jniLibs.keepDebugSymbols.add("*/armeabi-v7a/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86/*.so")
-                jniLibs.keepDebugSymbols.add("*/x86_64/*.so")
-            }
         }
         getByName("release") {
             optimization {
@@ -47,6 +41,11 @@ android {
                 }.files.toTypedArray()
             )
         }
+    }
+    packaging {
+        // In every build, the one of the store too: the log names the functions of a crash with them (`write_panics`). They weigh
+        // 17 MB on the phone, and 2 MB of the download.
+        jniLibs.keepDebugSymbols.add("**/*.so")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
