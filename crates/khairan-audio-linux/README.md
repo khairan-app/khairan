@@ -32,7 +32,9 @@ segmenter, false-sentence filter, vocabulary correction, spelled-out letters, re
 formatting, title heuristics, device sorting, sound cue.
 
 The false-sentence filter (`filters.rs`) gets a confidence on Linux as on macOS, so its two
-confidence rules (a 1 to 3 word sentence under 0.35, an English interjection under 0.8) apply.
+confidence rules (a 1 to 3 word sentence under 0.35, an English interjection under 0.8) apply. An
+interjection of less than 1.5 seconds is dropped whatever the score, unless it is an answer
+("Yes.", "No.", "OK.", "Yeah.", "Right.").
 The score is the mean probability of the sentence's tokens, clamped to [0.1, 1.0] like
 FluidAudio's `ASRResult.confidence` (`token_confidence` in `models.rs`). sherpa-onnx's Parakeet
 greedy decoder gives the log-probability of each token (`ys_log_probs`), which the Rust binding
