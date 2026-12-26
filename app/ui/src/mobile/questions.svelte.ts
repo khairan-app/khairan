@@ -59,7 +59,8 @@ export async function readMeeting(id: string): Promise<MeetingDetail> {
   const detail = await api.getMeeting(id);
   const read = new Set(detail.requests.map((q) => q.id));
   const all = asked.get(id) ?? [];
-  if (all.some((q) => !read.has(q.id) && (toldAt.get(q.id) ?? 0) < at)) asked.set(id, all.filter((q) => read.has(q.id) || (toldAt.get(q.id) ?? 0) > at));
+  const left = all.filter((q) => read.has(q.id) || (toldAt.get(q.id) ?? 0) > at);
+  if (left.length < all.length) asked.set(id, left);
   for (const q of detail.requests) put(q, at);
   return detail;
 }

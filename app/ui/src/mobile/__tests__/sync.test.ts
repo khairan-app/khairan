@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { setLang } from '../../lib/i18n.svelte';
 import type { DeviceSyncDevice, DeviceSyncStatus } from '../../lib/types';
 import { FirstExchange } from '../firstExchange';
-import { arrivedWords, awaitedWords, deviceLine, filesWords, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, versionLine, waitingWords, whereItGoes } from '../syncWords';
+import { answererLine, answererOf, arrivedWords, awaitedWords, deviceLine, filesWords, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, versionLine, waitingWords, whereItGoes } from '../syncWords';
 
 const NOW = new Date('2026-11-26T14:05:00');
 const laptop = (o: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({ id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00', error: null, version: 'same', answers: true, ...o });
@@ -42,6 +42,27 @@ describe('a device with another version of Khairan', () => {
     expect(versionLine(laptop({ version: 'newer', error: 'Le code a changé.' }))).toBeNull();
     setLang('en');
     expect(versionLine(laptop({ version: 'newer' }))).toMatch(/Update Khairan on this phone/);
+  });
+});
+
+describe('the computer that answers questions', () => {
+  it('is one whose Khairan knows them, even when another is nearer', () => {
+    expect(answererOf(status())?.id).toBe('portable');
+    expect(answererOf(status({ devices: [laptop({ answers: false }), office] }))?.id).toBe('bureau');
+    expect(answererOf(status({ devices: [laptop({ answers: false })] }))).toBeNull();
+    expect(answererOf(status({ devices: [laptop({ id: 'tablette', type: 'phone', answers: false })] }))).toBeNull();
+  });
+  it('is none when nothing goes to it', () => {
+    for (const cut of [null, status({ devices: [] }), status({ paused: 'removed' }), status({ direct: { on: false, port: 47810, addresses: [], error: null } })]) expect(answererOf(cut)).toBeNull();
+  });
+  it('is said to answer while it is near, even in the middle of an exchange', () => {
+    const near = { text: 'MacBook de Camille répond', on: true };
+    expect(answererLine(laptop(), false)).toEqual(near);
+    expect(answererLine(laptop({ state: 'syncing' }), true)).toEqual(near);
+    expect(answererLine(laptop({ state: 'unreachable' }), true)).toEqual({ text: 'Recherche de MacBook de Camille…', on: false });
+    expect(answererLine(laptop({ state: 'unreachable' }), false)).toEqual({ text: 'MacBook de Camille est hors de portée', on: false });
+    setLang('en');
+    expect(answererLine(laptop(), false).text).toBe('Answered by MacBook de Camille');
   });
 });
 

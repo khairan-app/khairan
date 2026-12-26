@@ -178,6 +178,39 @@ test('a question being typed stays, whatever is opened, and when the phone is fo
   await expect(field(page)).toHaveValue('Est-ce que la reprise');
 });
 
+test('a long answer is read from its first line, and what comes next does not move what is being read', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  await startsRecording(page);
+  await part(page, 'ask').tap();
+  const asks = cover(page).getByRole('region', { name: 'Demander' });
+  /** How far below the top of the part this question starts. */
+  const under = async (text: string) => (await question(page, text).boundingBox())!.y - (await asks.boundingBox())!.y;
+  const points = Array.from({ length: 24 }, (_, i) => `- Point ${i + 1} : le groupe attend l’analyse des doublons.`).join('\n');
+  await put(page, 'Quels points ?');
+  await question(page, 'Quels points').waitFor();
+  await answers(page, { status: 'done', answer_md: `Il en reste vingt-quatre.\n\n${points}` });
+  await put(page, 'Et depuis hier ?');
+  await question(page, 'Et depuis hier').waitFor();
+  await answers(page, { status: 'done', answer_md: `Les mêmes.\n\n${points}` });
+  await question(page, 'Et depuis hier').getByRole('button', { name: 'Lire la suite' }).tap();
+  await expect(question(page, 'Et depuis hier')).toContainText('Point 24');
+  await expect.poll(() => under('Et depuis hier')).toBeLessThan(20);
+  expect(await under('Et depuis hier')).toBeGreaterThanOrEqual(0);
+  await put(page, 'Qui s’en charge ?');
+  await expect(question(page, 'Qui s’en charge')).toBeInViewport({ ratio: 1 });
+  // Read again, while the answer comes.
+  await asks.evaluate((e) => e.scrollTo({ top: 0 }));
+  await expect(question(page, 'Quels points')).toBeInViewport();
+  await answers(page, { status: 'done', answer_md: 'Camille, dès lundi.\n\nThomas relit le mardi, puis Inès prévient le support et le partenaire logistique.' });
+  await expect(question(page, 'Qui s’en charge')).toContainText('Camille, dès lundi.');
+  // The page is drawn again: what follows its size has moved.
+  await asks.evaluate((e) => new Promise<void>((done) => new ResizeObserver((_, o) => (o.disconnect(), done())).observe(e)));
+  expect(await asks.evaluate((e) => e.scrollTop)).toBe(0);
+  // Another question: the user looks at it.
+  await put(page, 'Et l’équipe Atelier ?');
+  await expect(question(page, 'Et l’équipe Atelier')).toBeInViewport({ ratio: 1 });
+});
+
 test('after a while, what may be worth asking is one touch away', async ({ page }) => {
   await openPhone(page, { sync: 'linked' });
   await startsRecording(page);
