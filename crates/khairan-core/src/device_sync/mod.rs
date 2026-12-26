@@ -15,10 +15,11 @@
 //! - [`identity`]: the key that names this device, and the group it is in.
 //! - [`direct`]: the direct way, over a connection between two devices.
 //! - [`space`]: the other one, through encrypted files in a folder of their online space.
-//! - [`questions`]: what a phone asks the AI of a computer, by the direct way.
+//! - [`questions`]: what a phone asks the AI of a computer, by the direct way, and [`answers`]: those a computer was asked.
 //! - [`host`]: what both need of the core.
 //! - [`service`]: when each device is gone to, what the settings page shows, and what it asks.
 
+pub(crate) mod answers;
 pub(crate) mod direct;
 pub(crate) mod engine;
 pub(crate) mod exchange;
