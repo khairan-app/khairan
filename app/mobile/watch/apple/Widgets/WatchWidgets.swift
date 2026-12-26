@@ -37,7 +37,11 @@ private struct Shots: TimelineProvider {
 
   func getSnapshot(in context: Context, completion: @escaping (Shot) -> Void) { completion(context.isPreview ? made() : all()[0]) }
 
-  func getTimeline(in context: Context, completion: @escaping (Timeline<Shot>) -> Void) { completion(Timeline(entries: all(), policy: .never)) }
+  func getTimeline(in context: Context, completion: @escaping (Timeline<Shot>) -> Void) {
+    let shots = all()
+    // Asked again after the last one. With a single one, nothing more is known: only the app can bring something new.
+    completion(Timeline(entries: shots, policy: shots.count > 1 ? .atEnd : .never))
+  }
 
   private func all() -> [Shot] {
     let shown = FaceFile.read()

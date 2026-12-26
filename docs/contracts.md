@@ -4963,8 +4963,10 @@ Two small apps of their own, in development: SwiftUI on an Apple Watch (`app/mob
 says what was touched, and records with its own microphone. It only ever talks to the phone it is paired with, and only while
 that phone is beside it: nothing goes through a server. One thing is left with the system to be handed over later, on Apple's side only,
 where it goes from one device to the other (`updateApplicationContext`), so that a watch face is right before the app is opened: `rev`, `live`
-(`paused`, `recorded`, `since`) and `next` (`start`, `end`, `title`). Nothing of a confidential meeting is in it, not even that there is one.
-It is emptied when the recording ends and nothing else comes in the day, and when the user takes the meetings off their wrist.
+(`paused`, `recorded`, `since`) and `next` (`start`, `end`, `title`): one meeting, the next one of the seven days the watch is given, however
+far, so that the face is right on Monday of what was left on Friday. Nothing of a confidential meeting is in it, not even that there is one.
+It is replaced when that meeting moves, is deleted or becomes confidential, and emptied when the recording ends and nothing else comes in
+those seven days, and when the user takes the meetings off their wrist.
 
 ### What is said
 
@@ -4995,7 +4997,9 @@ the app closed, on Android, only a `tick` is taken in.
 meeting, as the phone named it, or null), `stretches` (from an opening of the microphone to a pause: `day`, RFC 3339; `piece`, its first
 one; `skip`, samples to leave out at the beginning; `samples`, null while it goes on), `marks` (seconds of the recording), `asides`
 (`[from, to]`, `to` null while it goes on), `seconds`, `pieces` (how many are finished), `lost` (those the watch can no longer give),
-`over`, `why` (`user`, `battery`, `space`, `killed`; another one, of a later watch, refuses nothing).
+`over`, `why` (`user`, `battery`, `space`, `killed`; another one, of a later watch, refuses nothing). `stretches` may be empty only for a
+recording that is `over` with no `pieces`: nothing was heard (a note stopped at once). Its answer is `all`, so the watch forgets it, and the
+phone keeps nothing of it; watches of every version say it this way.
 
 `told`: `id`, `have` (the pieces on the phone's disk), `all` (nothing is missing: the watch forgets the recording), `secret` (the
 meeting is confidential: the watch keeps its time and nothing else), `full` (no room left on the phone).
@@ -5027,12 +5031,17 @@ from 2.0.0 on says, both ways.
 - On the phone they wait in `wrist/<id>/`, taken in even when the app is closed on Android. The core makes the meeting from the first
   word (`Core::take_in_wrist`), with the title of the one it was started from; one that is already recorded makes a second one. Its text
   is written once everything is here, or when the user no longer wants to wait. The recording is then one of the phone like any other.
+- The phone takes 200 recordings under way at once. Of one that is over only the name stays, so that said again it is not a new one: for
+  60 days, and 1,000 names at most (the oldest are forgotten first, when the app is open). They do not count among the 200.
 
 ### Faces, tiles and the stack
 
 - They show the next meeting, how many actions are left, « En cours » or « En pause » while the watch itself records, and two shortcuts
   (record, note). A touch opens a page: none of them opens the microphone, not even the shortcut to record. Actions are ticked in the
   app, not there. Nothing of a confidential meeting is shown, not even that there is one.
+- The next meeting is announced from 24 hours before it: until then the face says that nothing is planned. A face is given what
+  comes one after the other, with the watch app closed, and asks for more after the last one: `.atEnd` on the Apple Watch, a tile's
+  freshness on Wear OS, and every hour for a Wear OS complication.
 - Apple: the app writes one file, `face.json`, in the App Group (`group.app.khairan.mobile`), and its widgets read nothing else: `lang`, `mic`,
   `meetings` (null: not wanted on the wrist), `actions`, `open`, `recording` (`title`, `paused`, `recorded`, `since`). A file that is absent
   or cannot be read is an empty one. Wear OS: the tiles are in the app and read its state.

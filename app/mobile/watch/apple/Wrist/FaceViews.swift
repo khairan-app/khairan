@@ -69,7 +69,7 @@ struct NextLine: View {
     if let recording = shown.recording {
       Text(words[recording.paused ? "paused" : "recording"])
     } else if let meeting = moment.meeting {
-      Text(words.at(meeting, moment.from, .current, short: true) + " " + meeting.title)
+      Text(words.at(meeting, moment.from, .current, short: true) + " " + meeting.title).privacySensitive()
     } else {
       Text(words["nothing_planned"])
     }

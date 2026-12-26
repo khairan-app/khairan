@@ -6,7 +6,7 @@ package app.khairan.wrist
 data class Moment(val from: Long, val to: Long, val meeting: Coming?)
 
 object Faces {
-    /** The next 24 hours, a minute at a time only in the hour before a meeting. */
+    /** All that is to come, a minute at a time only in the hour before a meeting. A meeting is announced from a day before it. */
     fun moments(state: State, now: Long): List<Moment> {
         val all = state.copy(meetings = state.meetings?.filterNot { it.secret })
         val moments = mutableListOf<Moment>()
@@ -14,8 +14,11 @@ object Faces {
         while (moments.size < MOST) {
             val meeting = all.announced(at)
             if (meeting == null) {
-                moments += Moment(at, Long.MAX_VALUE, null)
-                break
+                // The first second the next one is announced at (`State.announced`).
+                val from = all.meetings?.filter { it.end > at }?.minOfOrNull { it.start - 24 * 3_600 + 1 }
+                moments += Moment(at, from ?: Long.MAX_VALUE, null)
+                at = from ?: break
+                continue
             }
             val left = meeting.start - at
             val to = when {
@@ -28,6 +31,10 @@ object Faces {
         }
         return moments
     }
+
+    /** Seconds until [moments], made at [now], are to be asked for again: when the last of them starts. `null`: nothing more is
+     * known, and only the app can bring something new. */
+    fun again(moments: List<Moment>, now: Long): Long? = moments.takeIf { it.size > 1 }?.let { it.last().from - now }
 
     /** The recording a face may tell of. */
     fun run(run: Run?): Run? = run?.takeUnless { it.secret }

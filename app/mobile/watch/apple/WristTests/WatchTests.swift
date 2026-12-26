@@ -387,6 +387,34 @@ private func made(_ of: Any) -> String {
   }
 }
 
+@Test func aNoteStoppedAtOnceIsSaidWithoutAnySoundAndForgottenOnceThePhoneTookIt() async throws {
+  let said = try examples()[0]
+  let scene = Scene()
+  let wrist = scene.wrist()
+  scene.desk.near = false
+  #expect(wrist.startNote() == .yes)
+  wrist.stopNote()
+  let head = try #require(wrist.store.recordings.first?.head)
+  let expected = try #require((said["watch"] as? [String: [String: Any]])?["nothing heard"]?["head"])
+  #expect(made(try JSONSerialization.jsonObject(with: JSONEncoder().encode(head))) == made(expected))
+  var told: Told = try decoded((said["phone"] as? [String: [String: Any]])?["taken"]?["told"])
+  told.id = head.id
+  try wrist.store.told(told)
+  #expect(wrist.store.recordings.isEmpty)
+}
+
+/// The watch app was never opened since: the face has the phone's hand-over alone.
+@Test func aMeetingOfMondayHandedOverAloneIsOnTheFaceOnMondayMorning() throws {
+  let friday = Int(at)
+  let monday = friday + 63 * 3600
+  let wrist = Scene().wrist()
+  wrist.handed(Data(#"{"rev":7,"live":null,"next":{"start":\#(monday),"end":\#(monday + 1_800),"title":"Point Cygne"}}"#.utf8))
+  let moments = wrist.onFace.moments(friday)
+  #expect(moments[0] == Moment(from: friday, to: monday - 86_399, meeting: nil), "announced a day before")
+  let shown = try #require(moments.last { $0.from <= monday - 1_800 })
+  #expect(shown.meeting?.title == "Point Cygne")
+}
+
 @Test func aStateThatComesLateSaysNothingAndASecretTitleGoesAtOnce() throws {
   let scene = Scene()
   let wrist = scene.wrist()
@@ -426,6 +454,23 @@ private func made(_ of: Any) -> String {
   wrist.told(State(rev: 8, live: secret))
   wrist.handed(nil)
   #expect(wrist.run?.secret == true && wrist.onFace.recording == nil)
+}
+
+@Test func aMeetingDaysAwayIsOnTheFaceADayBeforeIt() {
+  let noon = 1_800_000_000
+  let soon = Coming(key: "event:a", start: noon + 7_200, end: noon + 9_000, title: "Atelier")
+  let later = Coming(key: "event:b", start: noon + 3 * 86_400, end: noon + 3 * 86_400 + 1_800, title: "Point")
+  // Friday evening, a meeting on Monday: nothing until the day before it, then the meeting as any other.
+  let alone = OnFace(meetings: [later]).moments(noon)
+  let dayBefore = later.start - 86_399
+  #expect(Array(alone.prefix(2)) == [Moment(from: noon, to: dayBefore, meeting: nil), Moment(from: dayBefore, to: later.start - 3_600, meeting: later)])
+  #expect(Array(alone.suffix(2)) == [Moment(from: later.start, to: later.end, meeting: later), Moment(from: later.end, to: nil, meeting: nil)])
+  #expect(zip(alone, alone.dropFirst()).allSatisfy { $0.to == $1.from })
+  // After a meeting of today too.
+  let both = OnFace(meetings: [soon, later]).moments(noon)
+  let gap = both.firstIndex { $0.meeting == nil }!
+  #expect(both[gap] == Moment(from: soon.end, to: dayBefore, meeting: nil))
+  #expect(both[gap + 1].meeting == later)
 }
 
 @Test func aWatchFaceTellsTheNextMeetingByTheMinuteAndNothingOfAConfidentialOne() throws {
