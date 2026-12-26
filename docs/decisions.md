@@ -1286,3 +1286,95 @@ meeting are enough, on macOS and on Linux. With about a minute of speech and a c
 ### Related
 
 #1029, part of #1024; #1441 (a resumed meeting keeps its names). Decided by the maintainer.
+
+---
+
+## D-028 — In the work space, the company's AI blocks the other AIs; the personal space is untouched
+
+- **Date**: 2026-12-12 (points 1 to 4 and 9), 2026-12-26 (points 5 to 8)
+- **Status**: accepted (#1039)
+- **Replaces**: once implemented, and for the work space only: "only to the agent the user picked" in rule 3 of
+  `AGENTS.md`, and the rule of `docs/contracts.md` that importing team settings never changes `agent.provider`
+  nor the agent of a tier. Point 9 widens "at first, only the author changes what they shared" (D-009).
+
+### Context
+
+D-009 lets a company host its own server and offer its own AI. The same person also uses Khairan for
+themselves, on the same computer. Work meetings must follow the company's rules, and personal ones must never
+reach the company. Reviewing the server's design on 2026-12-12, the maintainer asked for the company's AI to be
+called straight from the computer, for the other AIs to be blocked when the company provides one, and for a
+button that switches between personal and work use. How far the block goes was left open until now.
+
+### Decision
+
+1. The app has two spaces, **Personal** and **Work**. A switch changes the whole configuration, and with it the
+   meetings and projects shown.
+2. Without a work space, nothing changes: no switch, no account, no server.
+3. The company's AI is called **directly from the computer**, never through the company's Khairan server.
+4. When the company provides an AI and asks for it, the other AIs that the app offers are blocked.
+5. The block applies to the **work space only**. The personal space keeps the user's own choices and never
+   receives the company's settings.
+6. The **local AI stays allowed** in the work space: nothing leaves the computer, and it is the only AI that may
+   summarize a confidential meeting (D-001).
+7. With the block on, **`khairan mcp` serves the personal space only**: an agent that is not the company's AI
+   cannot read the work meetings through it.
+8. A meeting or a project changes space **only at the user's request**, never on its own.
+9. When a person leaves the company, the meetings they shared stay in their projects, and the owners of each
+   project take over their management: update, withdraw, move. The company may have the name replaced with
+   "former member". As a last resort an administrator may force a withdrawal, which is logged and does not show
+   them the content.
+
+Not decided here: whether a meeting may go from Work to Personal, which takes it out of the company's rules, or
+only the other way round. #1041 asks before building it.
+
+### Consequences
+
+- #1041 (the two spaces), #1046 (the company's AI) and #1047 (the block) follow this entry. Point 9 is
+  implemented by the server.
+- Rule 3 of `AGENTS.md`, `SECURITY.md`, `docs/contracts.md`, the READMEs and the pages of `docs/guide/` keep their
+  text, which describes what the code does, until these pull requests change it.
+- Tests: with the block, no run of the work space reaches another agent, nor uses an API key of the environment; the
+  personal space is unaffected; `khairan mcp` lists no work meeting; a confidential meeting never reaches the
+  company's AI (D-009, point 11).
+
+### Related
+
+#1038, #1039, #1041, #1046, #1047; D-001, D-009. Server repository: khairan-app/Steno-Server#25, #87. Decided by the
+maintainer.
+
+---
+
+## D-029 — Losing access to a shared meeting also removes what it added to one's own recording
+
+- **Date**: 2026-12-26
+- **Status**: accepted (#1045)
+
+### Context
+
+When a person is removed from a project, the app deletes the copies it fetched at the next sync (D-009, point 14).
+But a colleague's file can also have been merged into the person's own recording of the same meeting. Its
+sentences, decisions and actions are then inside a meeting that this person owns, and D-009 does not say what
+becomes of them.
+
+### Decision
+
+1. At the next sync, what was merged from a copy that the person may no longer read is **deleted too**: the
+   sentences, decisions and actions that carry its mark (`merged_from`).
+2. The person's own recording stays whole: its sentences, summary, notes, decisions and actions.
+3. This concerns what came from the company's server only. A `.khairan` file that someone passed on by other
+   means is not taken back.
+
+Not decided here: a summary that the person had written after the merge may repeat what the colleague said. #1044
+says what becomes of it.
+
+### Consequences
+
+- Implemented with the sync of the shared projects (#1044), which must know which merges came from the server.
+- The user is told of it in the page of `docs/guide/` that will describe the sharing, together with the limit of
+  D-009: an export made before is not undone.
+- Tests: after losing access, nothing that carries the mark is left in the meeting, its search or its exports, and the
+  person's own content is unchanged.
+
+### Related
+
+#1038, #1044, #1045; D-009. Server repository: khairan-app/Steno-Server#27. Decided by the maintainer.
