@@ -717,6 +717,34 @@ impl Core {
         }
     }
 
+    /// For a phone whose app is closed and that looks at the user's other devices for a moment: only the sync runs. No
+    /// job, no listening, no maintenance. Within a tokio runtime; ended by [`Core::stop_sync_only`].
+    pub fn start_sync_only(&self) {
+        if self.inner.shutdown.is_cancelled() {
+            return;
+        }
+        // The sync is the work of whoever owns the heartbeat.
+        let owner = match self.inner.db.beat_heartbeat(std::process::id()) {
+            Ok(owner) => owner,
+            Err(e) => {
+                tracing::error!("heartbeat not written, nothing is exchanged: {e:#}");
+                false
+            }
+        };
+        self.inner.owns_heartbeat.store(owner, Ordering::SeqCst);
+        crate::device_sync::service::spawn(self.inner.clone());
+    }
+
+    /// Closes what [`Core::start_sync_only`] opened and gives the heartbeat back, so that the app that starts next finds
+    /// nobody at work. `false` when some work was still running at the deadline.
+    pub async fn stop_sync_only(&self, timeout: Duration) -> bool {
+        let over = self.shutdown_and_wait(timeout).await;
+        if let Err(e) = self.inner.db.release_heartbeat(std::process::id()) {
+            tracing::warn!("heartbeat not released: {e:#}");
+        }
+        over
+    }
+
     /// Signals every background task to stop and closes the task tracker, so that a wait ends
     /// once the tracked work is over; returns at once (callable from a thread without an async
     /// runtime, such as Tauri's exit handler).

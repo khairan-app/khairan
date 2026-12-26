@@ -4945,6 +4945,17 @@ one device to the other: there is no server of Khairan's, and no account.
   and 5 minutes before, with the minutes left. Battery saver and what some makers add may still hold it back, and « Forcer
   l’arrêt » removes it until the app is opened.
 
+### A summary that is awaited
+
+- While a summary asked from this phone is neither there nor given up on, the system gives the app a moment off the screen: the
+  computer is looked at for 18 seconds at most, the notes and widgets are brought up to date with it, and « Compte rendu prêt »
+  is told. Nothing is looked at when none is awaited.
+- iPhone: the background refresh of the calendar, asked for after 15 minutes instead of an hour. iOS decides when it really
+  runs, if at all.
+- Android: a job every 15 minutes at most, only with a network; Android spaces it out for an app that is seldom opened. With the
+  app closed, the core is opened for the sync only, with no job and no listening.
+- Out of reach, the computer is looked at again next time: nothing is lost.
+
 ### Widgets
 
 A widget starts nothing by itself: it opens the app where it says, ticks an action, or stops a recording. It never opens the

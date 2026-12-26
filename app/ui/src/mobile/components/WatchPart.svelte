@@ -36,7 +36,7 @@
   <h2 class="st">{t('Prévenir')}</h2>
   <div class="cd">
     <Row icon="clock" label={t('Avant une réunion')} sub={t('Quelques minutes avant, ici et à votre poignet')} checked={reminded} onclick={() => void remind()} />
-    <Row icon="file" label={t('Compte rendu prêt')} sub={t('Celui que vous avez demandé, ici et à votre poignet')} checked={now.ready} onclick={() => void chooseWatch({ ready: !now.ready })} />
+    <Row icon="file" label={t('Compte rendu prêt')} sub={t('Celui que vous avez demandé, ici et à votre poignet. App fermée, il peut tarder.')} checked={now.ready} onclick={() => void chooseWatch({ ready: !now.ready })} />
     <div class="rw always"><i><Ico name="pause" size={19} stroke={1.8} /></i><span><b>{t('Enregistrement interrompu')}</b><small>{t('Toujours, pour ne rien perdre')}</small></span><Ico name="check" size={20} stroke={2.2} /></div>
   </div>
   <h2 class="st">{phone}</h2>

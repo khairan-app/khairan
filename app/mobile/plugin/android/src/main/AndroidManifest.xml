@@ -13,6 +13,9 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 
+    <!-- The computer is looked at while a summary is awaited, and only with a network. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- A phone that started again has forgotten when the widgets are to be drawn. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

@@ -1,6 +1,6 @@
 //! What a phone changes for the sync: it says what it is, it sleeps, it wakes.
 
-use super::tests::{A_WHILE, Computer, LONG, RHYTHM, until};
+use super::tests::{A_WHILE, Computer, HERE, LONG, RHYTHM, until};
 use super::turns::Rhythm;
 use crate::core::{DeviceKind, MemoInput};
 use crate::db::NewSegment;
@@ -106,6 +106,32 @@ fn going_to_sleep_does_not_wait_for_a_computer_that_is_not_there() {
     phone.core.device_sync_sleep(LONG);
     assert!(start.elapsed() < LONG / 2, "{:?}", start.elapsed());
     assert!(!phone.core.inner.device_sync.is_open());
+}
+
+/// The app is closed, and the system gives it a few seconds: only the sync runs.
+#[test]
+fn a_look_of_a_closed_app_exchanges_and_leaves_nothing_behind() {
+    let (computer, phone) = linked();
+    let dir = phone.quits();
+    computer.writes("Cygne");
+    let core = Computer::core_of(&dir, RHYTHM, HERE, DeviceKind::Phone);
+    // As a core that just opened: the harness gives it the heartbeat, which the look has to take.
+    core.inner.owns_heartbeat.store(false, std::sync::atomic::Ordering::SeqCst);
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        core.start_sync_only();
+        core.device_sync_wake();
+        let end = Instant::now() + LONG;
+        while core.list_memos(&MemoFilter::default()).unwrap().is_empty() {
+            assert!(Instant::now() < end, "it heard of it");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        core.device_sync_sleep(LONG);
+        assert!(core.stop_sync_only(LONG).await);
+    });
+    // The app that starts next finds nobody at work.
+    assert_eq!(core.inner.db.other_heartbeat_owner().unwrap(), None);
+    assert!(core.inner.live.lock().unwrap().is_none(), "no listening was started");
 }
 
 #[test]

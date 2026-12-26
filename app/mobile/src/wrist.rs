@@ -198,6 +198,12 @@ fn file<T: serde::de::DeserializeOwned>(folder: &Path, name: &str) -> Option<T> 
     serde_json::from_slice(&std::fs::read(folder.join(name)).ok()?).ok()
 }
 
+/// Whether the user wants to be told that a report is ready, read with the app closed.
+#[cfg(target_os = "android")]
+pub(crate) fn tells_ready(data: &Path) -> bool {
+    file::<Choice>(&folder(data), CHOICE).unwrap_or_default().ready
+}
+
 /// Written whole, or not at all.
 fn write(folder: &Path, name: &str, what: &impl Serialize) -> std::io::Result<()> {
     let new = folder.join(format!("{name}.new"));

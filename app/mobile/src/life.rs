@@ -100,10 +100,18 @@ pub(crate) fn awake(app: &AppHandle) -> bool {
 /// Nothing when it is there: it tells them as it goes.
 #[cfg(mobile)]
 pub(crate) async fn tells_from_the_pocket(app: &AppHandle, core: &Core) {
+    if !awake(app) {
+        out_of_the_pocket(app, core, tokio::time::sleep(OPENS)).await;
+    }
+}
+
+/// The sync is open for as long as `meanwhile` takes, also off the screen.
+#[cfg(mobile)]
+pub(crate) async fn out_of_the_pocket(app: &AppHandle, core: &Core, meanwhile: impl Future<Output = ()>) {
     let life = app.state::<Arc<Life>>().inner().clone();
-    let Some(turn) = life.asleep() else { return };
+    let Some(turn) = life.asleep() else { return meanwhile.await };
     core.device_sync_wake();
-    tokio::time::sleep(OPENS).await;
+    meanwhile.await;
     let core = core.clone();
     let _ = tauri::async_runtime::spawn_blocking(move || {
         life.falls_asleep(turn, || core.device_sync_sleep(LAST_WORDS), || core.device_sync_wake());

@@ -481,7 +481,7 @@ const mobile: Record<string, string> = {
   'Prévenir': 'Notify',
   'Avant une réunion': 'Before a meeting',
   'Compte rendu prêt': 'Summary ready',
-  'Celui que vous avez demandé, ici et à votre poignet': 'The one you asked for, here and on your wrist',
+  'Celui que vous avez demandé, ici et à votre poignet. App fermée, il peut tarder.': 'The one you asked for, here and on your wrist. With the app closed, it may take a while.',
   'Enregistrement interrompu': 'Recording interrupted',
   'Toujours, pour ne rien perdre': 'Always, so that nothing is lost',
   'Sans le téléphone': 'Without the phone',

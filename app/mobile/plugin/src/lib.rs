@@ -583,6 +583,12 @@ impl<R: Runtime> Phone<R> {
     }
 
     /// The calendar was read, and the widgets drawn if they had to be.
+    /// Whether a summary is awaited: the system then gives the app a moment off the screen now and then, every quarter of
+    /// an hour at most, told as [`Outdated::Calendar`]. An Android app that is closed looks by itself.
+    pub async fn awaits(&self, on: bool) -> Result<(), Unavailable> {
+        self.tell("awaits", serde_json::json!({ "on": on })).await
+    }
+
     pub async fn looked(&self) -> Result<(), Unavailable> {
         self.tell("looked", serde_json::json!({})).await
     }

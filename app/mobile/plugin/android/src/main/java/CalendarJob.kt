@@ -1,5 +1,6 @@
 // The calendar changed while the app is closed: Android says so, and the meetings of the widgets and of the reminders are
 // chosen again in Rust by the same rules as when the app runs (`widgets.rs`, `reminders.rs`). The app itself does not start.
+// Also: while a summary is awaited, a look at the computer every quarter of an hour at most (`asked.rs`).
 package app.khairan.phone
 
 import android.Manifest
@@ -12,13 +13,16 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.CalendarContract
+import android.provider.Settings
 import android.util.Log
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.json.JSONObject
 
 class CalendarJob : JobService() {
     override fun onStartJob(params: JobParameters): Boolean {
         val news = Widgets.news
+        if (params.jobId == LOOK) return look(params, news)
         if (news != null) {
             news("calendar")
             over(params)
@@ -40,6 +44,44 @@ class CalendarJob : JobService() {
         return true
     }
 
+    /** An app that runs looks by itself: the job only holds it awake until it says `looked`. */
+    private fun look(params: JobParameters, news: ((String) -> Unit)?): Boolean {
+        if (news != null) {
+            looking = this to params
+            news("calendar")
+            return true
+        }
+        thread {
+            try {
+                System.loadLibrary("khairan_mobile_lib")
+                val name = Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.takeIf { it.isNotBlank() } ?: Build.MODEL
+                val machine = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)
+                val language = resources.configuration.locales[0].toLanguageTag()
+                look(dataDir.path, name, machine, language)?.let { found(JSONObject(it)) }
+            } catch (e: Exception) {
+                Log.w("khairan", "the computer was not looked at", e)
+            } catch (e: UnsatisfiedLinkError) {
+                Log.w("khairan", "the computer was not looked at", e)
+            }
+            jobFinished(params, false)
+        }
+        return true
+    }
+
+    private fun found(found: JSONObject) {
+        val notices = found.getJSONArray("notices")
+        for (at in 0 until notices.length()) {
+            val one = notices.getJSONObject(at)
+            val meeting = one.getString("meeting")
+            Notices.tell(this, one.getString("title"), one.getString("locked"), one.getString("body"), meeting)
+        }
+        if (!found.getBoolean("awaits")) awaits(this, false)
+        Widgets.draw(this, listOf("look"))
+    }
+
+    /** What a look of the closed app found, or `null` when it did not look. */
+    private external fun look(data: String, name: String, machine: String, language: String): String?
+
     /** What changed meanwhile is not lost: the next wait takes the place of this one, which stops for it. */
     private fun over(params: JobParameters) {
         if (params.jobId != CHANGE || !wait(this, true)) jobFinished(params, false)
@@ -55,6 +97,25 @@ class CalendarJob : JobService() {
         private const val DAYS = 14
         private const val CHANGE = 1
         private const val NOW = 2
+        private const val LOOK = 3
+
+        /** The job that waits for the running app to say that it has looked. */
+        private var looking: Pair<CalendarJob, JobParameters>? = null
+
+        fun looked() {
+            looking?.let { (job, params) -> job.jobFinished(params, false) }
+            looking = null
+        }
+
+        /** While a summary is awaited, and only then. With a network: without one, there is nobody to look at. */
+        fun awaits(context: Context, on: Boolean) {
+            if (!on) return scheduler(context).cancel(LOOK)
+            if (scheduler(context).getPendingJob(LOOK) != null) return
+            // Android gives no shorter period, and less often to an app that is seldom opened.
+            val every = job(context, LOOK).setPeriodic(TimeUnit.MINUTES.toMillis(15))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPersisted(true)
+            scheduler(context).schedule(every.build())
+        }
 
         private fun allowed(context: Context) = context.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 

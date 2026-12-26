@@ -117,13 +117,10 @@ async fn start_again(app: AppHandle) -> Result<(), commands::CallError> {
 /// Opens the core in the app's own folders. A failure is shown by the page, which has nothing to
 /// show without it: nothing may have been started before the last step that can fail, since it is all done again.
 fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
+    #[cfg(mobile)]
+    crate::asked::phone::app_starts();
     let data = app.path().app_data_dir().context("data folder")?;
-    // What the core calls its cache holds the sound of the meetings that have no text yet: in the data, since a system
-    // that lacks space empties the caches of the apps. On Android, in the part of it that can hand a file to another app
-    // (`file_paths.xml`).
-    paths::use_app_folders(data.clone(), data.join(if cfg!(target_os = "android") { "files/work" } else { "work" }));
-    paths::ensure_dirs().context("création des dossiers de données")?;
-    init_logs();
+    use_folders(&data)?;
     let (handle, folder) = (app.clone(), data.clone());
     tauri::async_runtime::spawn(async move {
         if let Err(e) = handle.phone().protect_folder(&folder.to_string_lossy()).await {
@@ -159,6 +156,17 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     crate::asked::phone::follow(app, &core);
     speech::start(app, &data);
     Ok(core)
+}
+
+/// Where the core keeps its data and its log, also for a look with the app closed.
+pub(crate) fn use_folders(data: &std::path::Path) -> anyhow::Result<()> {
+    // What the core calls its cache holds the sound of the meetings that have no text yet: in the data, since a system
+    // that lacks space empties the caches of the apps. On Android, in the part of it that can hand a file to another app
+    // (`file_paths.xml`).
+    paths::use_app_folders(data.to_path_buf(), data.join(if cfg!(target_os = "android") { "files/work" } else { "work" }));
+    paths::ensure_dirs().context("création des dossiers de données")?;
+    init_logs();
+    Ok(())
 }
 
 /// The log of the app, bounded, next to its data. It never holds what the notes and meetings say. Opened once: a start done
