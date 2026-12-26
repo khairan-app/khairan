@@ -444,7 +444,7 @@ fn a_folder_import_reads_within_a_total_budget() {
     write_file(root, "plan.png", TINY_PNG);
     let path = root.to_str().unwrap();
 
-    let loaded = load_source_within(path, false, 100).unwrap();
+    let loaded = load_source_within(path, 100).unwrap();
     let errors: Vec<Option<String>> = loaded.notes.iter().map(|n| n.parsed.as_ref().err().map(|e| e.to_string())).collect();
     assert_eq!(errors, [None, None, Some(FOLDER_TOO_LARGE.to_string())]);
     assert_eq!(loaded.folder_budget, 20);
@@ -459,7 +459,7 @@ fn a_folder_import_reads_within_a_total_budget() {
 
     // The real budget is the archives' one.
     assert_eq!(MAX_FOLDER_TOTAL_BYTES, ZIP_LIMITS.max_total_unzipped);
-    assert_eq!(load_source(path, false).unwrap().notes.iter().filter(|n| n.parsed.is_ok()).count(), 3);
+    assert_eq!(load_source(path).unwrap().notes.iter().filter(|n| n.parsed.is_ok()).count(), 3);
 }
 
 /// Each note goes into the folder matching its path in the import (#1221), created under the

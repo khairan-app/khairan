@@ -36,7 +36,7 @@ impl Failure {
 }
 
 /// Why, when there is no room left to open the database, or to bring it up to date.
-const NO_ROOM: &str = "il n'y a plus de place dans ce téléphone : libérez-en, puis réessayez";
+pub(crate) const NO_ROOM: &str = "il n'y a plus de place dans ce téléphone : libérez-en, puis réessayez";
 
 /// Why, when the start was cut short by an error nobody expected.
 pub const INTERRUPTED: &str = "démarrage interrompu : fermez Khairan, puis rouvrez-le";

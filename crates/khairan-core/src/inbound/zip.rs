@@ -3,7 +3,7 @@
 
 use super::{Refusal, bytes};
 use anyhow::Result;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek};
 
 /// Bounds of an archive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,8 +27,8 @@ pub(crate) enum NotZip {
 
 /// An archive opened by [`open`], with what may still be decompressed from it.
 #[derive(Debug)]
-pub(crate) struct Archive<'a> {
-    zip: ::zip::ZipArchive<Cursor<&'a [u8]>>,
+pub(crate) struct Archive<R> {
+    zip: ::zip::ZipArchive<R>,
     limits: Limits,
     /// Bytes that may still be decompressed, out of `limits.max_total_unzipped`.
     left: u64,
@@ -41,8 +41,20 @@ pub(crate) struct Archive<'a> {
 ///
 /// Refuses ([`Refusal::TooManyEntries`]) an archive with more entries, and ([`Refusal::NotZip`])
 /// bytes that are not an archive when `not_zip` is [`NotZip::Refuse`].
-pub(crate) fn open(bytes: &[u8], limits: Limits, not_zip: NotZip) -> Result<Option<Archive<'_>>> {
-    let Ok(zip) = ::zip::ZipArchive::new(Cursor::new(bytes)) else {
+pub(crate) fn open(bytes: &[u8], limits: Limits, not_zip: NotZip) -> Result<Option<InMemory<'_>>> {
+    open_from(Cursor::new(bytes), limits, not_zip)
+}
+
+/// An archive held in memory.
+pub(crate) type InMemory<'a> = Archive<Cursor<&'a [u8]>>;
+
+/// [`open`] for an archive read where it is, so that a large one is never held in memory.
+///
+/// # Errors
+///
+/// As [`open`].
+pub(crate) fn open_from<R: Read + Seek>(reader: R, limits: Limits, not_zip: NotZip) -> Result<Option<Archive<R>>> {
+    let Ok(zip) = ::zip::ZipArchive::new(reader) else {
         return match not_zip {
             NotZip::Refuse => Err(Refusal::NotZip.into()),
             NotZip::Pass => Ok(None),
@@ -68,7 +80,7 @@ impl<R: Read> Read for Counted<R> {
     }
 }
 
-impl Archive<'_> {
+impl<R: Read + Seek> Archive<R> {
     /// Content of the entry `name`, decompressed up to `limit` bytes (and `limits.max_entry`)
     /// within what is left of `limits.max_total_unzipped`; `None` when the archive has no such
     /// entry. The size the entry declares is checked first; it may lie, so the reading is bounded

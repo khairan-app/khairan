@@ -9,6 +9,7 @@
   import ActionPage from '../pages/ActionPage.svelte';
   import TrashPage from '../pages/TrashPage.svelte';
   import DevicePage from '../pages/DevicePage.svelte';
+  import ImportPage from '../pages/ImportPage.svelte';
   import HeldPage from '../pages/HeldPage.svelte';
   import LinkedPage from '../pages/LinkedPage.svelte';
   import LinkPage from '../pages/LinkPage.svelte';
@@ -26,6 +27,7 @@
 {:else if entry.page.kind === 'linked'}<LinkedPage />
 {:else if entry.page.kind === 'sync'}<SyncPage {entry} />
 {:else if entry.page.kind === 'device'}<DevicePage {entry} id={entry.page.id} />
+{:else if entry.page.kind === 'import'}<ImportPage {entry} project={entry.page.project} folder={entry.page.folder} />
 {:else if entry.page.kind === 'held'}<HeldPage {entry} />
 {:else if entry.page.kind === 'action'}<ActionPage {entry} page={entry.page} />
 {:else}<SettingsPage {entry} part={entry.page.part} />{/if}

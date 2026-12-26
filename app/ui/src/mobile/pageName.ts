@@ -26,6 +26,8 @@ export function pageName(page: Page | null, tab: Tab): string {
     case 'sync':
     case 'device':
       return t('Synchronisation');
+    case 'import':
+      return t('Importer');
     case 'held':
       return t('Suppressions');
     case 'settings':

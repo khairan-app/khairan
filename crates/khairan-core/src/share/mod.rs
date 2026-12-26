@@ -708,7 +708,7 @@ pub(crate) fn read_counted(bytes: &[u8], now: jiff::Timestamp) -> (Result<Shared
 }
 
 /// The content of a `.steno` file opened by [`read_counted`], checked.
-fn read_entries(zip: &mut inbound::zip::Archive<'_>, now: jiff::Timestamp) -> Result<SharedFile> {
+fn read_entries(zip: &mut inbound::zip::InMemory<'_>, now: jiff::Timestamp) -> Result<SharedFile> {
     let Some(raw) = entry(zip, "manifest.json", MAX_MANIFEST_BYTES)? else {
         bail!("ce fichier n'est pas un fichier Khairan");
     };
@@ -751,7 +751,7 @@ fn read_entries(zip: &mut inbound::zip::Archive<'_>, now: jiff::Timestamp) -> Re
 
 /// Content of the entry `name`, decompressed up to `limit` bytes within what is left of the bytes
 /// the whole read may decompress; `None` when the archive has no such entry.
-fn entry(zip: &mut inbound::zip::Archive<'_>, name: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+fn entry(zip: &mut inbound::zip::InMemory<'_>, name: &str, limit: u64) -> Result<Option<Vec<u8>>> {
     zip.entry(name, limit).map_err(|e| if inbound::refusal(&e).is_some() { archive_refused(e) } else { unreadable(name, e) })
 }
 

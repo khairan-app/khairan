@@ -22,6 +22,7 @@ pub(crate) fn run() {
         .manage(Started::default())
         .manage(crate::outside::phone::Touched::default())
         .manage(std::sync::Arc::new(crate::takeout::Export::default()))
+        .manage(std::sync::Arc::new(crate::intake::Intake::default()))
         .plugin(khairan_phone::init())
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, files::handle)
         .register_asynchronous_uri_scheme_protocol(files::SOUND_SCHEME, files::handle_sound)
@@ -62,6 +63,13 @@ pub(crate) fn run() {
             crate::takeout::phone::export_cancel,
             crate::takeout::phone::export_share,
             crate::takeout::phone::export_save,
+            crate::intake::phone::import_begin,
+            crate::intake::phone::import_add,
+            crate::intake::phone::import_slice,
+            crate::intake::phone::import_preview,
+            crate::intake::phone::import_run,
+            crate::intake::phone::import_cancel,
+            crate::intake::phone::import_discard,
             crate::wrist::phone::watch,
             crate::wrist::phone::set_watch,
             crate::wrist::phone::without_watch,
@@ -149,6 +157,8 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     crate::demo::fill(&core)?;
     // What an export interrupted by the end of the app left.
     core.discard_takeouts();
+    // What an import interrupted by the end of the app left.
+    app.state::<std::sync::Arc<crate::intake::Intake>>().discard();
     // Before the sync starts.
     match tauri::async_runtime::block_on(app.phone().this_device()) {
         Ok(this) => core.set_this_device(this.name.as_deref(), this.machine.as_deref()),
