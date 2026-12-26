@@ -1,6 +1,7 @@
 // #1097: the box of an item that starts with a reference to an action is that action's status.
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { redo, redoDepth, undo, undoDepth } from '@codemirror/commands';
+import { forceParsing } from '@codemirror/language';
 import { Transaction } from '@codemirror/state';
 import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { createNoteEditor } from '../editor/noteEditor';
@@ -70,6 +71,9 @@ function make(doc: string, c: ReturnType<typeof core>, cursor = 0): EditorView {
     openLink: () => {},
     extensions: [references(c.host)],
   });
+  // The editor reads its text for 20 ms at most when it opens, and goes on later: on a busy machine the last
+  // lines would have no box yet.
+  forceParsing(view, doc.length, 5_000);
   view.dispatch({ selection: { anchor: cursor } });
   return view;
 }
