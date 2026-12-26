@@ -26,6 +26,7 @@
 | S5 Footprint | ✅ passed on a Mac (after windows on demand) | Tauri app compiled and launched on Linux (Xvfb) with the real core | Measure again after a day of meetings; profile the WebKit growth and the core's peak; the sidecar's post-meeting jobs now run in a child process (see S5) |
 | S6 Windows (issue #946) | 🟡 conditional go: desk study + speech models measured on GitHub Windows runners | Nothing run on a Windows laptop | Teams desktop capture on a real Windows 11 machine, code-signing identity (see S6) |
 | S7 Voices (issue #1029) | ✅ measured on a Mac with public recordings, for macOS and Linux | Read English only, nobody talking over anybody | A real call, French (see S7) |
+| S8 Search by meaning (issue #1176) | 🟡 go with a small model: measured on GitHub runners and a made-up test set | Nothing shipped | The model on a real laptop, a real history, real transcripts (see S8) |
 
 ## S1 — Capture
 
@@ -496,6 +497,160 @@ Number of people found, and share of the speech given to the wrong person, with
 
 An update of FluidAudio can change how voices are told apart without failing a test: measure it again
 before merging one.
+
+## S8 — Search by meaning (issue #1176)
+
+Measured on 26 December 2026. Nothing shipped. The embedding models ran with the llama.cpp of
+`crates/khairan-llm` (`llama-cpp-2` 0.1.161, a throwaway `embed` command), on GitHub runners; the
+scan of the vectors ran on an Apple M4 Max and on a Linux runner. On 45 queries that share no words
+with the text they look for, today's search (FTS5, every word required) finds **nothing**; the
+five models find 72 % to 92 % of the right texts in their first five results.
+
+### Candidates
+
+| Model (Q8_0 GGUF) | Licence | File | Vector | Texts/s¹ | Peak memory¹ | One text² |
+|---|---|---|---|---|---|---|
+| multilingual-e5-small | MIT | 132 MB | 384 | 20 / 5 | 406–610 MB | 0.67 s |
+| granite-embedding-97m-multilingual-r2 | Apache-2.0 | 115 MB | 384 | 19 / 6 | 283–425 MB | 0.55 s |
+| granite-embedding-311m-multilingual-r2 | Apache-2.0 | 347 MB | 768 | 5 / 1.6 | 571–778 MB | 0.75 s |
+| Qwen3-Embedding-0.6B | Apache-2.0 | 639 MB | 1024 | 1 / 0.3 | 1.1–1.4 GB | 0.71 s |
+| bge-m3 | MIT | 635 MB | 1024 | 2 / 0.6 | 0.9–1.1 GB | 0.72 s |
+
+¹ Texts of about 60 / 200 words, 4 threads on one `ubuntu-24.04` runner (Xeon 8370C, 2 physical
+cores), process peak RSS. ² A whole process: start, load, one short text.
+
+- Licences as the model pages state them (Hugging Face API, `cardData.license`). Files and
+  revisions: e5 `janusz-bit/multilingual-e5-small-gguf`@57c0a8f1 (SHA-256 3a98dd88…), granite
+  `mykor/granite-embedding-{97m,311m}-multilingual-r2-GGUF`@45ce642d, @4413a1d4 (25155b89…,
+  960116d2…), `Qwen/Qwen3-Embedding-0.6B-GGUF`@370f27d7 (06507c7b…), `ggml-org/bge-m3-Q8_0-GGUF`@9eba04c5
+  (aa473d51…). Only Qwen and ggml.org are publishers or llama.cpp's own: **IBM and intfloat publish no
+  GGUF**, the other three are community conversions.
+- Every model gives the same vectors as its publisher's own code (`sentence-transformers`, 119
+  texts, cosine ≥ 0.997), with mean pooling (e5, `query:` / `passage:` prefixes), CLS (granite,
+  bge-m3) and last token (Qwen, with its query instruction).
+- llama.cpp is enough: no new runtime, no new dependency.
+
+### Quality
+
+Test set in `fixtures/search-by-meaning.json`: made-up notes and meeting extracts (56, French and
+some English, about 15 subjects), 45 queries, 8 exact-word queries (ticket numbers, names), 10
+queries with no answer. Recall at 5, int8 vectors (within 0.01 of float32), texts cut in paragraphs
+or 3-sentence windows:
+
+| | Recall@5 | Cut whole instead | With a threshold³ | Wrong results per query³ | No-answer queries showing something³ | Exact words |
+|---|---|---|---|---|---|---|
+| FTS5, as the search screen | 0.00 | | | 0 | 0 of 10 | 1.00 |
+| FTS5, any word (not in the app) | 0.17 | | | 1.6 | 6 of 10 | 1.00 |
+| e5-small | 0.72 | 0.68 | 0.66 | 3.4 | 7 of 10 | 1.00 |
+| granite-97m | 0.85 | 0.81 | 0.77 | 2.5 | 3 of 10 | 0.94 |
+| granite-311m | 0.90 | 0.86 | 0.81 | 2.5 | 3 of 10 | 1.00 |
+| Qwen3 0.6B | 0.82 | 0.88 | 0.74 | 2.7 | 1 of 10 | 1.00 |
+| bge-m3 | 0.92 | 0.88 | 0.84 | 1.8 | 0 of 10 | 1.00 |
+
+³ The threshold that still keeps 90 % of what the first five results find. It differs per model
+(0.39 for Qwen, 0.78 for granite-97m, 0.83 for e5) and was chosen on this very set: real results
+will be worse.
+
+- **Without a threshold** every query shows five results, about 4 of them wrong, including all 10
+  queries with no answer. With the small models the threshold does not separate cleanly: the best
+  result of a query with no answer (median 0.78 for granite-97m) is close to a right one (0.81).
+  Show few results, set apart, never as exact matches. With three results and the threshold,
+  granite-97m finds 69 % with 1.6 wrong per query (bge-m3: 81 %, 1.2).
+- **FTS5 + vectors** (exact matches first, then close ones): the same recall as vectors alone on
+  these queries, and exact words back to 1.00 (with a threshold, vectors alone can find as little as
+  0.31 of the exact words).
+- **Cutting**: small pieces do 3 to 5 points better than one vector per text (Qwen: 6 worse). The test
+  texts are short; long notes should gain more.
+
+### Search and storage (no model needed)
+
+Random unit vectors. Scenario: 50,000 notes of 3 pieces and 500 meetings of 45 minutes of 70
+pieces, **about 200,000 vectors** (an assumption, not measured on a real history). One query,
+keeping the best 20, one thread; file cached.
+
+| 200,000 vectors | File (flat / SQLite) | M4 Max: in memory / read in blocks / SQLite | Linux (EPYC 9V74): same | Peak memory (memory / blocks / SQLite) |
+|---|---|---|---|---|
+| 384, int8 | 77 / 85 MB | 1 / 5 / 30 ms | 16 / 24 / 62 ms | 78 / 4 / 4 MB |
+| 384, float32 | 307 / 413 MB | 5 / 22 / 81 ms | | 309 / 14 / 4 MB |
+| 768, int8 | 154 / 167 MB | 2 / 10 / 43 ms | 30 / 48 / 102 ms | 155 / 8 / 4 MB |
+| 1024, float32 | 819 / 924 MB | 15 / 61 / 157 ms | 25 / 122 / 281 ms | 821 / 35 / 5 MB |
+
+- **A plain scan is enough**: no index library. At 500,000 vectors, 384 int8 stays at 75 ms in SQLite
+  on the M4 Max with 4 MB of memory. Reading from SQLite (or in blocks) keeps memory bounded whatever
+  the size; loading the whole file does not.
+- int8 loses nothing measurable and takes a quarter of float32. Fewer dimensions (granite-311m,
+  Qwen) lose little (0.89 and 0.82–0.87 at 256) but are not needed at these sizes.
+
+**Where**: a separate SQLite file (`vectors.db`) next to `khairan.db`, written by the core only.
+
+| | Table in `khairan.db` | Separate file (recommended) |
+|---|---|---|
+| Backups (`VACUUM INTO`, 7 daily and 2 pre-migration) | copied each time: up to 9 × 85 MB | never |
+| Migrations | a numbered migration, kept for ever | rebuildable: dropped and computed again when the model or the cutting changes |
+| « Tout supprimer » | one more table | delete the file |
+| Sync between devices | must be kept out by each path | never read by the sync |
+| Deletion | triggers in the same transaction | the core's job, see below |
+
+A vector can give away its text: the file is the user's only (0600) and follows the text.
+Confidential content may be indexed, nothing leaving the computer. Two databases share no trigger,
+so: the results are joined back through the `live_*` views and the aside, echo and confidentiality
+filters (a stale row never shows); deleting or putting in the trash removes the rows in the same
+core call, with `secure_delete` on (a few ms for one document in int8); each indexing pass removes the
+orphans (source gone or text changed, by hash). Asides, voice requests and the trash are never cut
+into pieces; a restored meeting is indexed again.
+
+### Cost of indexing
+
+Computed from the figures above, not measured end to end. 200,000 pieces of 150 tokens (30 million tokens, a heavy history), one process, low priority:
+
+| | granite-97m | e5-small | granite-311m | bge-m3 | Qwen3 |
+|---|---|---|---|---|---|
+| First indexing, Linux runner (4 threads) | 5 h | 5 h | 17 h | 44 h | 83 h |
+| 10,000 pieces (1,000 notes, 100 meetings) | 15 min | 15 min | 1 h | 2 h | 4 h |
+| One saved note of 3 pieces | < 1 s | 1 s | 1.7 s | 3 s | 5 s |
+
+Never while listening (as local summaries: `reserve_local`, deferred), one local model at a time,
+in a short-lived process (#1001, #1002) that takes a few hundred pieces (load 0.3–0.6 s), newest
+first, resumable, paused on battery. A saved note is indexed after a pause in typing. A search loads
+the model once (0.6 s): the exact matches show at once, the close ones after.
+
+### Limits
+
+- **56 texts**: finding five among 56 is far easier than among 200,000. Quality on a real history
+  was not measured.
+- Test set written by the same hand as the measure, clean text: no transcription errors, no spoken
+  French, no accent. Only two queries in English.
+- Speed and memory from virtual machines. On a `macos-15` runner (M1, 3 virtual cores) e5-small did
+  46 / 12 texts/s and granite-97m 43 / 12 with 2 threads; 4 threads on 3 cores and its virtual GPU
+  were 7 to 100 times slower. **Not measured**: a real Mac or laptop with the models, Metal,
+  battery, Windows, a phone.
+- « Related » under a note (text against text, no query) was not measured.
+
+To run the measure again: a `khairan-llm embed` command (texts in, vectors out, with the pooling
+above), a script that cuts `fixtures/search-by-meaning.json`, adds the prefixes, keeps each text's
+best piece and computes the figures, and a workflow that downloads each file at the revision above,
+checks its SHA-256 and runs it on a runner.
+
+### Recommendation
+
+**Do it**, with **granite-embedding-97m-multilingual-r2** (Q8_0, 115 MB, Apache-2.0), llama.cpp in
+`khairan-llm`, and int8 vectors in `vectors.db`. It is the smallest and fastest of the five and
+finds far more than e5-small of the same size. bge-m3 and granite-311m find a little more for 3 to 6
+times the download, and a first indexing 3 to 9 times longer.
+
+**Smallest first version**: off by default; turning it on downloads the model (checksum checked, as
+`agent/local-models.json`) and indexes notes and meetings; turning it off deletes `vectors.db`. The
+search screen adds « Proche par le sens » under the exact matches, at most three results above a
+threshold, each with its passage. No « Related » under notes yet, no phone, no question to the AI.
+Before shipping: measure on a real Mac and laptop, and on a larger history with real transcripts.
+
+**The maintainer must decide**:
+
+1. Whether to do it, and with which model (granite-97m, or 311m for 5 more points).
+2. A decision entry: D-016, as amended by D-024 and D-026, lists what the local AI may do; computing
+   embeddings, confidential content included, is a new use.
+3. Where the GGUF comes from: IBM publishes none. Pin the community file by checksum, or convert and
+   host our own.
 
 ## Done in this environment (Linux)
 
