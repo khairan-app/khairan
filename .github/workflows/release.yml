@@ -339,24 +339,27 @@ jobs:
           "./$FILE" /S
           test -f "$DIR/khairan-app.exe" && test ! -e "$DATA/khairan-app.exe" \
             || { echo "::error::a second install did not go to $DIR"; exit 1; }
-          # Nothing of Sténo may still run here (each `--version` above must exit): a running
+          # Nothing of Khairan may still run here (each `--version` above must exit): a running
           # program keeps its file locked and the uninstaller would leave it. `/FO`, not `//FO`:
           # MSYS_NO_PATHCONV leaves it as it is. The list is read first, so that a failing
           # tasklist fails the step instead of looking like no process.
           for _ in $(seq 15); do
             PROCS=$(tasklist /FO CSV /NH)
-            grep -qi '"steno' <<<"$PROCS" || break
+            grep -qi '"khairan' <<<"$PROCS" || break
             sleep 2
           done
-          if grep -i '"steno' <<<"$PROCS"; then
-            echo "::error::a Sténo process is still running before the uninstall"; exit 1
+          if grep -i '"khairan' <<<"$PROCS"; then
+            echo "::error::a Khairan process is still running before the uninstall"; exit 1
           fi
+          # A program that has just ended, or that Windows still scans after the install, keeps its file for a moment.
+          for _ in $(seq 30); do { : >>"$DIR/khairan-app.exe"; } 2>/dev/null && break; sleep 1; done
+          { : >>"$DIR/khairan-app.exe"; } || { echo "::error::$DIR/khairan-app.exe is still in use before the uninstall"; exit 1; }
           # The uninstaller copies itself elsewhere and returns at once: wait for it.
           "$DIR/uninstall.exe" /S
           for _ in $(seq 60); do test -f "$DIR/khairan-app.exe" || break; sleep 2; done
           if test -f "$DIR/khairan-app.exe"; then
             echo "Left in $DIR:"; ls -la "$DIR"
-            echo "Processes:"; tasklist /FO CSV /NH | grep -iE '"(steno|un_|uninstall|au_)' || true
+            echo "Processes:"; tasklist /FO CSV /NH | grep -iE '"(khairan|un_|uninstall|au_)' || true
             echo "::error::the silent uninstall left the app in place"; exit 1
           fi
           echo "$PLANTED" | sha256sum --check --strict \

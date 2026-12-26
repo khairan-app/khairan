@@ -767,7 +767,7 @@ jobs:
   # The Windows installer (issue #971): the per-user NSIS bundle (tauri.windows.conf.json) that
   # release.yml's windows job builds, with the same commands, installed silently, installed again
   # over itself (an update) and uninstalled silently on the runner. The programs must go to
-  # %LOCALAPPDATA%\Programs\Steno and nothing to Sténo's data folder %LOCALAPPDATA%\Steno
+  # %LOCALAPPDATA%\Programs\Khairan and nothing to Khairan's data folder %LOCALAPPDATA%\Khairan
   # (app/src-tauri/windows/installer-hooks.nsh), whose files no install, update or uninstall may
   # touch. To stay short it builds the debug profile with the `.exe` sidecar placeholders (the
   # Windows job tests the real crates): it checks where the files go, so only the app and the CLI
@@ -840,24 +840,27 @@ jobs:
           "./${SETUP[0]}" /S
           test -f "$DIR/khairan-app.exe" && test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
             || { echo "::error::a second install did not go to $DIR only"; exit 1; }
-          # Nothing of Sténo may still run here (`--version` above must exit): a running program
+          # Nothing of Khairan may still run here (`--version` above must exit): a running program
           # keeps its file locked and the uninstaller would leave it.
           # `/FO`, not `//FO`: MSYS_NO_PATHCONV passes the argument unchanged, and a failing
           # tasklist fails the step instead of looking like no process.
           for _ in $(seq 15); do
             PROCS=$(tasklist /FO CSV /NH)
-            grep -qi '"steno' <<<"$PROCS" || break
+            grep -qi '"khairan' <<<"$PROCS" || break
             sleep 2
           done
-          if grep -i '"steno' <<<"$PROCS"; then
-            echo "::error::a Sténo process is still running before the uninstall"; exit 1
+          if grep -i '"khairan' <<<"$PROCS"; then
+            echo "::error::a Khairan process is still running before the uninstall"; exit 1
           fi
+          # A program that has just ended, or that Windows still scans after the install, keeps its file for a moment.
+          for _ in $(seq 30); do { : >>"$DIR/khairan-app.exe"; } 2>/dev/null && break; sleep 1; done
+          { : >>"$DIR/khairan-app.exe"; } || { echo "::error::$DIR/khairan-app.exe is still in use before the uninstall"; exit 1; }
           # The uninstaller copies itself elsewhere and returns at once: wait for it.
           "$DIR/uninstall.exe" /S
           for _ in $(seq 60); do test -f "$DIR/khairan-app.exe" || break; sleep 2; done
           if test -f "$DIR/khairan-app.exe"; then
             echo "Left in $DIR:"; ls -la "$DIR"
-            echo "Processes:"; tasklist /FO CSV /NH | grep -iE '"(steno|un_|uninstall|au_)' || true
+            echo "Processes:"; tasklist /FO CSV /NH | grep -iE '"(khairan|un_|uninstall|au_)' || true
             echo "::error::the silent uninstall left the app in place"; exit 1
           fi
           echo "After the uninstall:"; ls -la "$DIR" 2>/dev/null || echo "$DIR removed"; find "$DATA"
