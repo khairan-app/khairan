@@ -6,14 +6,31 @@ import type { Meeting, UpcomingEvent } from '../lib/types';
 import { asTouched, onOpened, takeOpened, type Opened } from './native';
 import { closeLayers, nav, onTop, push, switchTab, topEntry, type Tab } from './nav.svelte';
 import { refreshCalendar, showCalendar } from './phoneCalendar.svelte';
-import { rec, startRecording } from './recording.svelte';
+import { rec, showPart, startRecording } from './recording.svelte';
 import { isSecretProject } from './secret.svelte';
 import { sheets } from './sheets.svelte';
+
+/** « Réponse prête »: the question, then its meeting. */
+const ANSWER = /^answer:([^:]+):(.+)$/;
+/** The question and its answer, on the page of the meeting, or of the recording when that meeting is `live`. */
+export async function showAnswer(meeting: string, question: string, live = rec.meeting?.id): Promise<void> {
+  closeLayers();
+  if (live === meeting) {
+    showPart('ask');
+    rec.open = true;
+    return;
+  }
+  await tick();
+  onTop();
+  push({ kind: 'meeting', id: meeting, question });
+}
 
 async function show(): Promise<void> {
   const touched = await takeOpened();
   if (!touched) return;
   const live = (await api.liveState()).meeting;
+  const [, question, asked] = ANSWER.exec(touched.id ?? '') ?? [];
+  if (asked) return showAnswer(asked, question, live?.id);
   if (live && (['recording', 'before', 'start'].includes(touched.open) || (touched.open === 'meeting' && live.id === bare(touched.id)))) {
     if (rec.open) return;
     closeLayers();

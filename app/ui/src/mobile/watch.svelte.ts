@@ -26,9 +26,9 @@ export async function readWatch(): Promise<void> {
 
 export async function chooseWatch(change: Partial<WatchChoice>): Promise<void> {
   if (!state) return;
-  const { meetings, actions, mic, ready } = { ...state, ...change };
+  const { meetings, actions, mic, ready, answers } = { ...state, ...change };
   state = { ...state, ...change };
-  await setWatch({ meetings, actions, mic, ready }).catch(toastError);
+  await setWatch({ meetings, actions, mic, ready, answers }).catch(toastError);
   await readWatch();
 }
 

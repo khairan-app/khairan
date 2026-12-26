@@ -5,7 +5,7 @@ import type { DeviceSyncStatus, DeviceSyncWaiting } from '../lib/types';
 import { toast, toastError } from '../lib/ui.svelte';
 import { onActions } from './actionChanges';
 import { FirstExchange } from './firstExchange';
-import { awayWords, computerOf, inTouch, isFirst, isLinked, isOn as goes, lessSilent, mainDevice, silentNow, type Silent } from './syncWords';
+import { answererOf, awayWords, computerOf, inTouch, isFirst, isLinked, isNear, isOn as goes, lessSilent, mainDevice, silentNow, type Silent } from './syncWords';
 
 /** A computer of the same network answers well before. */
 const LOOKING_MS = 6000;
@@ -19,6 +19,7 @@ let looking = $state(false);
 let asking = $state(false);
 const isOn = $derived(goes(status));
 const computer = $derived(computerOf(status));
+const answerer = $derived(answererOf(status));
 const away = $derived(isOn && !inTouch(status) && !looking);
 const unsent = $derived(away ? { notes: new Set(waiting.notes), meetings: new Set(waiting.meetings) } : null);
 
@@ -49,6 +50,14 @@ export const sync = {
   /** The computer what is written here goes to, when there is one and the sync is on. */
   get computer() {
     return computer;
+  },
+  /** The computer that answers the questions put here. */
+  get answerer() {
+    return answerer;
+  },
+  /** A question would wait here for that computer: it does not answer, and is not being looked for. */
+  get answererAway() {
+    return !!answerer && !isNear(answerer) && !looking;
   },
   /** Linked, the sync is on, and no device answers. */
   get away() {

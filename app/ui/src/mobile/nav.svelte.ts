@@ -11,7 +11,7 @@ export type Tab = (typeof TABS)[number];
 export type Page =
   | { kind: 'note'; id: number | null; project?: number | null; folder?: number | null; find?: string; start?: 'write' | 'list' | 'photo' }
   | { kind: 'history'; id: number }
-  | { kind: 'meeting'; id: string; segment?: number }
+  | { kind: 'meeting'; id: string; segment?: number; /** The question whose answer is looked for. */ question?: string }
   | { kind: 'example' }
   | { kind: 'search'; query?: string; of?: 'meeting' | 'memo' }
   | { kind: 'trash'; of: 'notes' | 'meetings' }
@@ -134,6 +134,8 @@ export function push(page: Page): void {
   for (const e of [pile.at(-1), pile[at]])
     if (e && samePage(e.page, page)) {
       nav.at[tab] = e.key;
+      // The same meeting, at another place of it.
+      if (page.kind === 'meeting' && page.question) e.page = page;
       return;
     }
   const entry = { key: ++keys, page };

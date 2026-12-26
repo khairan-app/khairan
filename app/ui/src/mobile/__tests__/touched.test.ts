@@ -14,7 +14,8 @@ const phone = vi.hoisted(() => ({
   live: null as unknown,
   touched: null as unknown,
   look: () => {},
-  rec: { open: false },
+  rec: { open: false } as { open: boolean; meeting?: { id: string } },
+  part: 'notes',
   started: [] as unknown[],
   starts: 'started',
 }));
@@ -40,7 +41,11 @@ vi.mock('../phoneCalendar.svelte', () => ({
   },
   showCalendar: () => Promise.resolve(void phone.asked++),
 }));
-vi.mock('../recording.svelte', () => ({ rec: phone.rec, startRecording: (o: unknown) => (phone.started.push(o), Promise.resolve(phone.starts)) }));
+vi.mock('../recording.svelte', () => ({
+  rec: phone.rec,
+  showPart: (part: string) => (phone.part = part),
+  startRecording: (o: unknown) => (phone.started.push(o), Promise.resolve(phone.starts)),
+}));
 
 import { nav, openLayer, push, resetNavigation, type Page } from '../nav.svelte';
 import { sheets } from '../sheets.svelte';
@@ -50,7 +55,8 @@ beforeEach(() => {
   resetNavigation();
   sheets.record = null;
   Object.assign(phone, { read: 0, asked: 0, events: [event], planned: [planned, secret], live: null, touched: null, started: [], starts: 'started' });
-  phone.rec.open = false;
+  Object.assign(phone.rec, { open: false, meeting: undefined });
+  phone.part = 'notes';
   followTouched();
 });
 
@@ -125,6 +131,25 @@ it('closes what is above the page, and keeps the page with what is typed in it',
   expect(closed.map((c) => c.mock.calls.length)).toEqual([1, 1]);
   expect(pages()).toEqual([typed, { kind: 'note', id: null, start: 'list' }]);
   for (const o of off) o();
+});
+
+it('shows an answer on the page of its meeting, or in the recording that goes on', async () => {
+  await touch('meeting', 'answer:req-4:daily-cygne');
+  expect(pages()).toEqual([{ kind: 'meeting', id: 'daily-cygne', question: 'req-4' }]);
+  // Another answer on the same meeting: no second page.
+  await touch('meeting', 'answer:req-5:daily-cygne');
+  expect(pages()).toEqual([{ kind: 'meeting', id: 'daily-cygne', question: 'req-5' }]);
+  const closed = vi.fn();
+  const off = openLayer(closed);
+  phone.live = { id: 'm9' };
+  await touch('meeting', 'answer:req-6:m9');
+  expect([phone.rec.open, phone.part, closed.mock.calls.length, pages().length]).toEqual([true, 'ask', 1, 1]);
+  off();
+  // It is about another meeting than the one being recorded, which goes on behind.
+  phone.rec.open = false;
+  phone.part = 'notes';
+  await touch('meeting', 'answer:req-7:m1');
+  expect([phone.rec.open, phone.part, pages().at(-1)]).toEqual([false, 'notes', { kind: 'meeting', id: 'm1', question: 'req-7' }]);
 });
 
 it('leads to each place', async () => {
