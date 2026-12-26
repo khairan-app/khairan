@@ -469,8 +469,13 @@ jobs:
         with:
           key: ios-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
       # As in the linux job: the cache keeps the folder of the speech library without its files.
+      # The phone app takes them from there (app/mobile/build.rs) and sherpa-onnx-sys, which
+      # unpacks them, comes back compiled: nothing would run it again. For the phone, it is
+      # compiled each time.
       - name: Drop the sherpa-onnx folder the cache emptied
-        run: rm -rf target/sherpa-onnx-prebuilt
+        run: |
+          rm -rf target/sherpa-onnx-prebuilt
+          cargo clean --locked -p sherpa-onnx-sys --target aarch64-apple-ios --target aarch64-apple-ios-sim
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # The newest 26.x, not the one cached on the runner: security releases apply at once.
@@ -574,9 +579,12 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
-      # As in the linux job: the cache keeps the folder of the speech library without its files.
+      # As in the macOS job: the files of the speech library are not in the cache, and the phone
+      # app takes them from there.
       - name: Drop the sherpa-onnx folder the cache emptied
-        run: rm -rf target/sherpa-onnx-prebuilt
+        run: |
+          rm -rf target/sherpa-onnx-prebuilt
+          cargo clean --locked -p sherpa-onnx-sys --target aarch64-linux-android
       # The build below compiles the same code, so the check is for when there is no build.
       - name: Phone app (compiles for Android)
         if: needs.changes.outputs.phone_app != 'true'
