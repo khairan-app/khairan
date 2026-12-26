@@ -49,6 +49,8 @@ pub(crate) fn run() {
             commands::microphone,
             commands::notifications,
             crate::outside::phone::take_opened,
+            crate::ground::phone::fetch_files,
+            crate::ground::phone::files_any_network,
             crate::asked::phone::ask_report,
             crate::asked::phone::asked_reports,
             crate::reminders::phone::reminders_on,
@@ -132,7 +134,13 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     let recorder = Some(crate::recording::recorder(app, &data));
     let core = Core::new(
         db,
-        CoreOptions { device: DeviceKind::Phone, recorder, encoder: Some(crate::recording::encoder(app)), ..Default::default() },
+        CoreOptions {
+            device: DeviceKind::Phone,
+            recorder,
+            encoder: Some(crate::recording::encoder(app)),
+            ground: Some(crate::ground::ground(app)),
+            ..Default::default()
+        },
     )
     .context("chargement des réglages")?;
     #[cfg(feature = "demo")]
