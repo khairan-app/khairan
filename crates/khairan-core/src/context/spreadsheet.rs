@@ -3,6 +3,9 @@
 use super::MAX_FILE_CHARS;
 use anyhow::{Context, Result, bail};
 
+/// Excel counts days up to 31 December 9999.
+const EXCEL_DAYS: f64 = 2_958_466.0;
+
 /// Spreadsheet text, row by row, counted in characters.
 #[derive(Default)]
 pub(super) struct SheetText {
@@ -75,12 +78,36 @@ impl SheetText {
     /// Sheet read cell by cell, with no dense grid; `true`: cap reached.
     fn stream(&mut self, name: &str, mut next: impl FnMut() -> Option<((u32, u32), calamine::Data)>) -> bool {
         while let Some((pos, value)) = next() {
-            if self.put(name, pos, &value.to_string()) {
+            if self.put(name, pos, &cell_text(&value)) {
                 return true;
             }
         }
         self.end_sheet();
         false
+    }
+}
+
+/// Text of a cell. Excel keeps a date as a number of days, a time as a part of a day, and only the
+/// format of the cell says so (#1488): `2027-01-08`, `2026-12-26T09:30:00`, `09:30:00`, and
+/// `36:30:00` for a duration. What Excel itself cannot show as a date stays a number.
+fn cell_text(value: &calamine::Data) -> String {
+    let calamine::Data::DateTime(date) = value else { return value.to_string() };
+    let days = date.as_f64();
+    if !(0.0..EXCEL_DAYS).contains(&days) {
+        return value.to_string();
+    }
+    if date.is_duration() {
+        let seconds = (days * 86_400.0).round();
+        return format!("{:02}:{:02}:{:02}", (seconds / 3_600.0).floor(), (seconds % 3_600.0 / 60.0).floor(), seconds % 60.0);
+    }
+    let (year, month, day, hour, minute, second, _) = date.to_ymd_hms_milli();
+    let time = format!("{hour:02}:{minute:02}:{second:02}");
+    if days < 1.0 {
+        time
+    } else if (hour, minute, second) == (0, 0, 0) {
+        format!("{year}-{month:02}-{day:02}")
+    } else {
+        format!("{year}-{month:02}-{day:02}T{time}")
     }
 }
 
