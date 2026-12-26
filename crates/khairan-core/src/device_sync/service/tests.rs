@@ -45,6 +45,7 @@ pub(super) const RHYTHM: Rhythm = Rhythm {
     last_word: LONG,
     answer: LONG,
     patience: Duration::from_hours(1),
+    held: Duration::from_millis(50),
     space: Pace {
         read: Duration::from_millis(50),
         look: Duration::from_millis(20),

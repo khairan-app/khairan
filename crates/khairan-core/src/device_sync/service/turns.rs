@@ -44,6 +44,8 @@ pub(super) struct Rhythm {
     pub answer: Duration,
     /// To hear from the others when this computer is back, before what may have changed meanwhile is touched.
     pub patience: Duration,
+    /// A device that waits for the answer to its question hears at the latest after this that it is still to come.
+    pub held: Duration,
     pub space: Pace,
 }
 
@@ -77,6 +79,7 @@ impl Default for Rhythm {
             last_word: Duration::from_millis(500),
             answer: Duration::from_mins(2),
             patience: Duration::from_secs(30),
+            held: Duration::from_secs(5),
             space: Pace::default(),
         }
     }

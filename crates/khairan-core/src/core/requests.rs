@@ -80,6 +80,17 @@ impl Core {
     }
 }
 
+/// The answer to a request to publish something (`is_publish_request`).
+pub(crate) fn never_publishes(lang: &str) -> String {
+    crate::i18n::tr(
+        lang,
+        "Je ne publie rien à l'extérieur (Slack, Jira, Confluence, GitLab, Datadog…). \
+         Demandez plutôt « rédige un brouillon de … » : vous le publierez vous-même.",
+        "I never publish anything outside (Slack, Jira, Confluence, GitLab, Datadog…). \
+         Ask instead for “a draft of …”: you will publish it yourself.",
+    )
+}
+
 /// Crée une demande et, si besoin, la tâche correspondante.
 pub(crate) fn create_request(
     inner: &Inner,
@@ -196,12 +207,7 @@ pub(crate) fn create_request_in(
                     &mut r,
                     "refused",
                     inner.tr("Je ne publie rien à l'extérieur.", "I never publish anything outside."),
-                    inner.tr(
-                        "Je ne publie rien à l'extérieur (Slack, Jira, Confluence, GitLab, Datadog…). \
-                         Demandez plutôt « rédige un brouillon de … » : vous le publierez vous-même.",
-                        "I never publish anything outside (Slack, Jira, Confluence, GitLab, Datadog…). \
-                         Ask instead for “a draft of …”: you will publish it yourself.",
-                    ),
+                    never_publishes(inner.lang()),
                 );
                 r.status = "refused".into();
             }

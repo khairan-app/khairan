@@ -6,6 +6,7 @@ use super::super::text::fitted_line;
 use super::MAX_TITLE_CHARS;
 use super::shape::{Shape, is_of};
 use crate::device_sync::questions::{Answer, Question};
+use anyhow::{Result, bail};
 
 /// Characters of a question.
 pub(crate) const MAX_QUESTION_CHARS: usize = 2_000;
@@ -44,6 +45,14 @@ pub(crate) fn question(mut question: Question) -> Option<Question> {
         cut(&mut one.answer, MAX_QUESTION_CHARS);
     }
     Some(question)
+}
+
+/// Refuses a question that is too long to be put.
+pub(crate) fn fits(text: &str) -> Result<()> {
+    if !is_of(text, MAX_QUESTION_CHARS) {
+        bail!("question trop longue ({MAX_QUESTION_CHARS} caractères au plus)");
+    }
+    Ok(())
 }
 
 /// `answer`, cut to its measure.
