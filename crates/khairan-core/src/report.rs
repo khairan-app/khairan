@@ -1076,6 +1076,15 @@ pub(crate) fn meeting_language(inner: &Inner, meeting: &Meeting) -> Result<Optio
     Ok(language.filter(|l| crate::settings::FINAL_LANGUAGES.contains(&l.as_str())))
 }
 
+/// The language the text of this meeting is written in: the one chosen for it, else its project's, else the settings'.
+pub(crate) fn text_language(inner: &Inner, meeting: &Meeting) -> Result<String> {
+    let own = match inner.db.meeting_language_choice(&meeting.id)? {
+        Some(chosen) => Some(chosen),
+        None => meeting_language(inner, meeting)?,
+    };
+    Ok(own.unwrap_or_else(|| inner.settings().live_language()))
+}
+
 /// Contexte, documents et modèle de la réunion, pour la demande de compte rendu.
 pub(crate) fn report_context(inner: &Inner, meeting: &Meeting) -> Result<crate::prompts::ReportContext> {
     let c = inner.db.meeting_context(&meeting.id)?;

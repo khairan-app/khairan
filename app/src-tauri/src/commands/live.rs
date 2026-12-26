@@ -71,6 +71,11 @@ pub(crate) fn set_live_confidential(st: State<'_, AppState>, on: bool) -> R<()> 
     st.core.set_live_confidential(on).map_err(er)
 }
 
+#[tauri::command(async)]
+pub(crate) fn set_live_language(st: State<'_, AppState>, language: Option<String>) -> R<()> {
+    st.core.set_live_language(language.as_deref()).map_err(er)
+}
+
 #[tauri::command]
 pub(crate) fn set_mic_muted(st: State<'_, AppState>, on: bool) {
     st.core.set_mic_muted(on);

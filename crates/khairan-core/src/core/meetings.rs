@@ -308,6 +308,7 @@ impl Core {
             r.error = r.error.map(|e| crate::text::truncate(&self.inner.device.says(self.inner.lang(), &e), 500));
             r
         });
+        c.language = self.inner.db.meeting_language_choice(id)?;
         // Waiting for the quota is no delay left to add context.
         c.report_at =
             if c.quota.as_ref().is_some_and(|q| q.kind == JobKind::Report) { None } else { crate::report::report_at(&self.inner, &m)? };

@@ -22,6 +22,7 @@ pub const COMMANDS: &[&str] = &[
     "retry_transcription",
     "set_aside",
     "set_live_confidential",
+    "set_live_language",
     "dictation_state",
     "start_dictation",
     "stop_dictation",
@@ -537,6 +538,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             ok(())
         }
         "set_live_confidential" => ok(core.set_live_confidential(a.get("on")?).map_err(e)?),
+        "set_live_language" => ok(core.set_live_language(a.opt::<String>("language")?.as_deref()).map_err(e)?),
         "dictation_state" => ok(core.dictation_state()),
         "start_dictation" => ok(core.start_dictation(a.opt("memoId")?, a.opt("hold")?.unwrap_or(false)).await.map_err(e)?),
         "stop_dictation" => ok(core.stop_dictation().await.map_err(e)?),

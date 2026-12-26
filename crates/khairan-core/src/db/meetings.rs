@@ -465,6 +465,7 @@ impl Db {
                 in_progress: vec![],
                 failure: None,
                 recorded_here: None,
+                language: None,
             })
         })
     }
@@ -601,6 +602,16 @@ impl Db {
             }
             Ok(())
         })
+    }
+
+    /// The language chosen for the text of this meeting; `None`: its project's, else the settings'.
+    pub(crate) fn meeting_language_choice(&self, id: &str) -> Result<Option<String>> {
+        self.with(|c| c.query_row("SELECT language FROM live_meetings WHERE id=?1", [id], |r| r.get(0)).optional().map(Option::flatten))
+    }
+
+    pub(crate) fn set_meeting_language(&self, id: &str, language: Option<&str>) -> Result<()> {
+        self.with(|c| c.execute("UPDATE meetings SET language=?2 WHERE id=?1 AND deleted_at IS NULL", params![id, language]))?;
+        Ok(())
     }
 
     /// Dernière modification du contexte (texte, format ou documents), UTC.

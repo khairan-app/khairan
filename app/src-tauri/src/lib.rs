@@ -569,6 +569,7 @@ pub fn run() {
             commands::retry_transcription,
             commands::set_aside,
             commands::set_live_confidential,
+            commands::set_live_language,
             commands::dictation_state,
             commands::start_dictation,
             commands::stop_dictation,

@@ -8,13 +8,18 @@
   import { meetingTitle } from '../meetingActions';
   import { rec } from '../recording.svelte';
   import { isSecretProject } from '../secret.svelte';
+  import { usualLanguage } from '../textLanguage.svelte';
   import Ico from './Ico.svelte';
+  import LanguageRow from './LanguageRow.svelte';
   import Row from './Row.svelte';
   import Sheet from './Sheet.svelte';
 
   let { meeting: m, onclose }: { meeting: Meeting; onclose: () => void } = $props();
   const kept = $derived(!!rec.state?.keep_audio);
   const locked = $derived(isSecretProject(m.project_id));
+  let language = $state<string | null>(null);
+  $effect(() => void api.getMeetingContext(m.id).then((c) => (language = c.language ?? null), () => {}));
+  const write = (code: string) => api.setLiveLanguage(code).then(() => void (language = code), toastError);
   async function rename() {
     const name = await promptDialog({ title: t('Nom de la réunion'), value: m.title ?? '', label: t('Nom de la réunion') });
     if (name?.trim()) await api.renameMeeting(m.id, name.trim()).catch(toastError);
@@ -39,6 +44,7 @@
   <div class="cd">
     <Row icon="pencil" label={t('Nom')} value={meetingTitle(m)} more onclick={() => void rename()} />
     <Row icon="project" label={t('Projet')} value={projectName(projects.list, m.project_id) ?? t('Aucun')} more onclick={() => void move()} />
+    <LanguageRow value={language ?? usualLanguage(m.project_id)} started onchoose={(code) => void write(code)} />
     <Row icon="lock" label={t('Confidentielle')} sub={locked ? t('Comme son projet') : t('Rien ne quitte ce téléphone')} checked={m.confidential} disabled={locked} onclick={() => void secret()} />
     {#if !m.confidential}<Row icon="wave" label={t('Conserver l’audio')} sub={t('Sur ce téléphone seulement, pour le réécouter')} checked={kept} onclick={() => void api.setKeepAudio(m.id, !kept).catch(toastError)} />{/if}
   </div>

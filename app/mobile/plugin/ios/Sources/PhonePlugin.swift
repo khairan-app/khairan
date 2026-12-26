@@ -92,6 +92,10 @@ struct StateAnswer: Encodable {
   let state: String
 }
 
+struct LanguagesAnswer: Encodable {
+  let languages: [WrittenLanguage]
+}
+
 class PhonePlugin: Plugin {
   private let viewer = FileViewer()
   private let pdf = PdfMaker()
@@ -413,6 +417,10 @@ class PhonePlugin: Plugin {
   @objc public func textState(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(LanguageArgs.self)
     Task { invoke.resolve(StateAnswer(state: await PhoneText.state(args.language, kept: await texts.written + [args.own]))) }
+  }
+
+  @objc public func textLanguages(_ invoke: Invoke) throws {
+    Task { invoke.resolve(LanguagesAnswer(languages: await PhoneText.languages())) }
   }
 
   @objc public func fetchText(_ invoke: Invoke) throws {

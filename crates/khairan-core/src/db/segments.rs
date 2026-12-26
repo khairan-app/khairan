@@ -133,6 +133,12 @@ impl Db {
         })
     }
 
+    /// Forgets what was written of the meeting from that second of its recording on.
+    pub(crate) fn drop_segments_from(&self, meeting_id: &str, from_s: f64) -> Result<()> {
+        self.with(|c| c.execute("DELETE FROM segments WHERE meeting_id=?1 AND t0 >= ?2", params![meeting_id, from_s]))?;
+        Ok(())
+    }
+
     /// Supprime une phrase de la transcription ; renvoie l'identifiant de sa réunion.
     pub(crate) fn delete_segment(&self, segment_id: i64) -> Result<Option<String>> {
         self.with(|c| {

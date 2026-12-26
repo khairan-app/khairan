@@ -96,6 +96,8 @@ export type ToRecord = {
   title: string;
   project: number | null;
   confidential: boolean;
+  /** `null` or left out: the project's, else the settings'. */
+  language?: string | null;
 };
 
 /** `denied`: the user does not let the app use the microphone, and nothing was started. */
@@ -106,6 +108,7 @@ export async function startRecording(o: ToRecord): Promise<'started' | 'denied' 
     if (denied) return;
     // Said before the first second: a meeting is never open, even for a moment, when it was asked not to be.
     await api.setLiveConfidential(o.confidential);
+    await api.setLiveLanguage(o.language ?? null);
     const planned = o.meeting ?? (o.event && (await api.planMeeting(o.title, o.event.start, o.event.id)));
     if (planned) {
       if (o.project !== planned.project_id) await api.setMeetingsProject([planned.id], o.project);

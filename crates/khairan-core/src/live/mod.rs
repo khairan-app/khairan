@@ -69,6 +69,11 @@ pub(crate) struct CaptureRecord {
     pub(crate) helper: Option<String>,
 }
 
+/// Kept until the meeting ends: its language changed while it was recorded.
+pub(crate) fn text_again_key(meeting_id: &str) -> String {
+    format!("text_again:{meeting_id}")
+}
+
 pub(crate) enum LiveCmd {
     /// `in_person` : réunion en présentiel (micro seul).
     Start {
@@ -115,6 +120,7 @@ pub(crate) enum LiveCmd {
     /// Pause / reprise de l'écoute (la réunion continue, rien n'est transcrit).
     Pause(bool),
     NextConfidential(bool),
+    NextLanguage(Option<String>),
     /// Arrêt demandé à la voix ou par une demande tapée (« arrête l'écoute »).
     StopRequested,
     SettingsChanged,
@@ -232,6 +238,7 @@ struct Session {
     /// Micro demandé au sidecar (UID, `None` = défaut du système).
     input_device: Option<String>,
     next_confidential: bool,
+    next_language: Option<String>,
     mic_muted: bool,
     paused: bool,
     wake_waiters: Vec<oneshot::Sender<Result<String>>>,
@@ -334,6 +341,7 @@ impl Session {
             calls: vec![],
             input_device: None,
             next_confidential: false,
+            next_language: None,
             mic_muted: false,
             paused: false,
             wake_waiters: vec![],

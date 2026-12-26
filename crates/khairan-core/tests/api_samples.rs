@@ -698,6 +698,7 @@ fn context(full: bool) -> MeetingContext {
         quota: full.then(|| QuotaWait { kind: JobKind::Report, agent: "Claude Code".into(), until: AT.into() }),
         in_progress: if full { vec![JobKind::Correlate] } else { Vec::new() },
         failure: full.then(|| JobFailure { kind: JobKind::Report, error: "délai dépassé".into() }),
+        language: full.then(|| "en".into()),
         recorded_here: full.then(|| recorded_here(true)),
     }
 }

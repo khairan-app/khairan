@@ -631,6 +631,8 @@ export function createMockBackend(): Backend {
   };
   /** As the core: said before the start, for the next meeting. */
   let nextConfidential = false;
+  let nextLanguage: string | null = null;
+  const textLanguages = new Map<string, string>();
   let writingHere: ReturnType<typeof setTimeout> | undefined;
   /** Phone: the summaries asked for from there, as they stand. */
   const askedOf = new Map<string, 'waiting' | 'writing' | 'failed'>();
@@ -3482,6 +3484,8 @@ export function createMockBackend(): Backend {
         if (a.projectId) due.meeting.project_id = findProject(a.projectId).id;
         due.meeting.confidential ||= nextConfidential;
         nextConfidential = false;
+        if (nextLanguage) textLanguages.set(due.meeting.id, nextLanguage);
+        nextLanguage = null;
         scriptPos = 0;
         stopPrompt = null;
         lastStopped = null;
@@ -3504,6 +3508,8 @@ export function createMockBackend(): Backend {
       };
       meetings.unshift({ meeting, segments: [], speakers: [{ label: 'Moi', display_name: null }], notes: [], requests: [], reports: [], refs: [], decisions: [], actions: [], drafts: [] });
       nextConfidential = false;
+      if (nextLanguage) textLanguages.set(id, nextLanguage);
+      nextLanguage = null;
       if (settings.privacy.keep_meeting_audio && !meeting.confidential) keptAudio.set(id, { ...offAudio(id), state: 'on' });
       scriptPos = 0;
       stopPrompt = null;
@@ -3565,6 +3571,14 @@ export function createMockBackend(): Backend {
       if (!liveStore()) return null;
       live.aside = !!a.on;
       emitLive();
+      return null;
+    },
+    set_live_language: (a) => {
+      const code = (a.language as string | null) || null;
+      const s = liveStore();
+      if (!s) nextLanguage = code;
+      else if (code) textLanguages.set(s.meeting.id, code);
+      else textLanguages.delete(s.meeting.id);
       return null;
     },
     set_live_confidential: (a) => {
@@ -5479,7 +5493,7 @@ export function createMockBackend(): Backend {
       const pid = projectOfMeeting(String(a.id));
       const fromProject = !c.template && pid ? projects.find((x) => x.id === pid)?.template ?? null : null;
       return {
-        ...c, recorded_here: clone(recordedHere.get(String(a.id)) ?? null), report_at: p && p.at > Date.now() + 1000 ? new Date(p.at).toISOString() : null,
+        ...c, recorded_here: clone(recordedHere.get(String(a.id)) ?? null), language: textLanguages.get(String(a.id)) ?? null, report_at: p && p.at > Date.now() + 1000 ? new Date(p.at).toISOString() : null,
         resumable_until: resumableUntil(String(a.id)),
         inherited_template: fromProject, inherited_source: fromProject ? 'project' : null,
         series: meetingSeries.get(String(a.id))?.series ?? null,

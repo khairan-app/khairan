@@ -1317,6 +1317,8 @@ export type MeetingContext = {
   failure?: JobFailure | null;
   /** The meeting was recorded by this phone: where its text is. */
   recorded_here?: RecordedHere | null;
+  /** The language chosen for its text (`set_live_language`), when one was. */
+  language?: string | null;
 };
 
 /** `waiting`: for another meeting's, or for what writes it to be there. `cut_at_s`: the recording did not end by the

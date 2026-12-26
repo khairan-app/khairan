@@ -154,7 +154,7 @@ impl Session {
             from: written.max(recording::recorded_from(&dir)),
             audio_dir: dir.display().to_string(),
             silence_ms: s.audio.silence_ms,
-            language: crate::report::meeting_language(&self.inner, &m)?.unwrap_or_else(|| s.live_language()),
+            language: crate::report::text_language(&self.inner, &m)?,
             vocabulary: s.audio.vocabulary.clone(),
         })
     }
@@ -249,7 +249,15 @@ impl Session {
     pub(super) fn after_recorded(&self, m: &Meeting, by_user: bool, no_space: bool) -> Result<()> {
         self.inner.db.set_runtime(crate::core::RESUMABLE, &m.id)?;
         let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id);
-        if let Some(seconds) = dir.as_deref().and_then(|d| recording::seconds(&d.join("me.wav"))) {
+        if let Some(dir) = dir.as_deref()
+            && let Some(seconds) = recording::seconds(&dir.join("me.wav"))
+        {
+            // Its language changed on the way: all of the text is written again, from the sound that is there.
+            let again = text_again_key(&m.id);
+            if self.inner.db.get_runtime(&again)?.is_some() {
+                self.inner.db.drop_segments_from(&m.id, recording::recorded_from(dir))?;
+                self.inner.db.delete_runtime(&again)?;
+            }
             self.inner.db.enqueue_text(&m.id, (!by_user).then_some(seconds), no_space)?;
             self.inner.jobs_notify.notify_one();
         } else {

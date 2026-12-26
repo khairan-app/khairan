@@ -308,7 +308,7 @@ pub(crate) mod phone {
     use super::*;
     use crate::started::Started;
     use khairan_audio_phone::{Come, Heard, SystemEngine, Words, Work, install, models_dir};
-    use khairan_phone::PhoneExt;
+    use khairan_phone::{PhoneExt, TextLanguage};
     use tauri::{AppHandle, Emitter, Manager};
     use tokio::sync::mpsc::UnboundedSender;
 
@@ -361,6 +361,30 @@ pub(crate) mod phone {
     pub(crate) async fn speech_any_network(app: AppHandle, on: bool) -> Result<(), String> {
         shared(&app).await?.use_any_network(on).await;
         Ok(())
+    }
+
+    /// The languages the user may choose for a meeting. None on Android, whose model finds the language by itself.
+    #[tauri::command]
+    pub(crate) async fn text_languages(app: AppHandle) -> Result<Vec<TextLanguage>, String> {
+        app.state::<Started>().core().await?;
+        if !cfg!(target_os = "ios") {
+            return Ok(Vec::new());
+        }
+        app.phone().text_languages().await.map_err(|e| e.to_string())
+    }
+
+    /// On the user's tap only: the system fetches the language, which needs a connection.
+    #[tauri::command]
+    pub(crate) async fn fetch_text_language(app: AppHandle, language: String) -> Result<(), String> {
+        app.state::<Started>().core().await?;
+        if !cfg!(target_os = "ios") {
+            return Err("this phone offers no choice of language".into());
+        }
+        let phone = ThisPhone::new(&app, &app.path().app_data_dir().map_err(|e| e.to_string())?);
+        SystemEngine::fetch(&phone, &language, Box::new(|_| {})).await.map_err(|e| {
+            tracing::error!("the language {language} did not arrive: {e:#}");
+            e.to_string()
+        })
     }
 
     /// Under this much memory, Android stops the app when it writes: a phone sold with 4 GB says a little less.

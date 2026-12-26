@@ -1,7 +1,7 @@
 //! Live session control: start, stop, pause, aside and meeting preparation.
 
 use super::{Core, Inner};
-use crate::events::LiveState;
+use crate::events::{CoreEvent, LiveState};
 use crate::live::LiveCmd;
 use crate::model::*;
 use crate::now_iso;
@@ -143,7 +143,7 @@ impl Core {
         let before = self.inner.db.recorded_here(id)?;
         self.inner.db.enqueue_text(id, before.as_ref().and_then(|r| r.cut_at_s), before.is_some_and(|r| r.no_space))?;
         self.inner.jobs_notify.notify_one();
-        self.inner.emit(crate::events::CoreEvent::MeetingsChanged);
+        self.inner.emit(CoreEvent::MeetingsChanged);
         Ok(())
     }
 
@@ -303,6 +303,32 @@ impl Core {
         } else {
             self.inner.send_live(LiveCmd::NextConfidential(on));
         }
+        Ok(())
+    }
+
+    /// The language the text of the meeting being recorded is written in, else that of the next one only. `None`: its
+    /// project's, else the settings'. Changed on the way, all of the text is written again once the meeting ends.
+    ///
+    /// # Errors
+    ///
+    /// Fails for what is not a language code, or when the database cannot be written. Which languages can be written is
+    /// the phone's to say: its engine knows more than the models of the computers.
+    pub fn set_live_language(&self, language: Option<&str>) -> Result<()> {
+        if let Some(code) = language
+            && !(matches!(code.len(), 2 | 3) && code.bytes().all(|b| b.is_ascii_lowercase()))
+        {
+            bail!("{}", self.inner.tr("langue inconnue", "unknown language"));
+        }
+        let Some(m) = self.inner.db.live_meeting()? else {
+            self.inner.send_live(LiveCmd::NextLanguage(language.map(String::from)));
+            return Ok(());
+        };
+        let before = crate::report::text_language(&self.inner, &m)?;
+        self.inner.db.set_meeting_language(&m.id, language)?;
+        if crate::report::text_language(&self.inner, &m)? != before {
+            self.inner.db.set_runtime(&crate::live::text_again_key(&m.id), "")?;
+        }
+        self.inner.emit(CoreEvent::MeetingsChanged);
         Ok(())
     }
 

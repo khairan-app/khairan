@@ -7,14 +7,17 @@
   import { second } from '../numbers';
   import { rec } from '../recording.svelte';
   import { speech } from '../speech.svelte';
+  import { meetingLang } from '../textLanguage.svelte';
 
-  let { meeting: of }: { meeting: string } = $props();
+  let { meeting: of, project }: { meeting: string; project?: number | null } = $props();
   // Of one meeting: a sentence may still come while the page closes, when there is no meeting any more.
   const meeting = untrack(() => of);
   /** Hours of talk: the page of the meeting has it all. */
   const SHOWN = 120;
   let said = $state.raw<Segment[]>([]);
   let loaded = $state(false);
+  // Read once: a language changed during the meeting is that of the text only at its end.
+  let lang = $state<string>();
   /** Not while the user reads an earlier sentence. */
   let atEnd = true;
 
@@ -50,6 +53,7 @@
   }
   onMount(() => {
     const offs = [onEvent('steno://segment', add)];
+    void meetingLang(meeting, project).then((code) => (lang = code));
     void api.getTranscript(meeting, true).then((all) => {
       const read = all.filter(wanted);
       const later = said.filter((s) => !read.some((r) => r.id === s.id));
@@ -64,7 +68,7 @@
   {#if said.length}
     <ol class="plain said" aria-live="off">
       {#each said as s (s.id)}
-        <li class:aside={s.private}><time>{second(s.t0 ?? 0)}</time><p>{s.text}{#if s.private}<em>{t('Aparté')}</em>{/if}</p></li>
+        <li class:aside={s.private}><time>{second(s.t0 ?? 0)}</time><p><span {lang}>{s.text}</span>{#if s.private}<em>{t('Aparté')}</em>{/if}</p></li>
       {/each}
     </ol>
   {:else if loaded}

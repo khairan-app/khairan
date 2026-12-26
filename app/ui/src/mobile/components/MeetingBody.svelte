@@ -22,6 +22,7 @@
   import MeetingSteps from './MeetingSteps.svelte';
   import NoSummary from './NoSummary.svelte';
   import Transcript from './Transcript.svelte';
+  import { meetingLang } from '../textLanguage.svelte';
 
   let {
     detail,
@@ -70,6 +71,8 @@
   $effect(() => {
     if (openAt !== undefined) transcript = [openAt];
   });
+  let lang = $state<string>();
+  $effect(() => void meetingLang(m.id, m.project_id).then((code) => (lang = code)));
   /** Recorded by this phone: whether its end is missing, and whether who says what could be told. */
   let here = $state<RecordedHere | null>(null);
   $effect(() => {
@@ -155,7 +158,7 @@
 {/if}
 
 {#if transcript}
-  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} voiceless={!!here?.no_voices} at={transcript} edit={example ? undefined : { live, actions: detail.actions, onnamed }} onclose={() => (transcript = null)} />{/key}
+  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} voiceless={!!here?.no_voices} at={transcript} edit={example ? undefined : { live, actions: detail.actions, onnamed }} {lang} onclose={() => (transcript = null)} />{/key}
 {/if}
 
 <style>

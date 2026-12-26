@@ -2225,6 +2225,7 @@
       ],
       "inherited_source": "project",
       "inherited_template": "standard",
+      "language": "en",
       "meeting_id": "m1",
       "quota": {
         "agent": "Claude Code",
@@ -2252,6 +2253,7 @@
       "in_progress": [],
       "inherited_source": null,
       "inherited_template": null,
+      "language": null,
       "meeting_id": "m1",
       "quota": null,
       "recorded_here": null,

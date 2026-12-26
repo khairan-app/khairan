@@ -131,6 +131,9 @@ pub struct MeetingContext {
     /// The meeting was recorded by this phone: where its text is.
     #[serde(default)]
     pub recorded_here: Option<RecordedHere>,
+    /// The language chosen for the text of this meeting, when one was (`set_live_language`).
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 /// A meeting recorded by this phone (`MeetingContext.recorded_here`).

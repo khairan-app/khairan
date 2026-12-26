@@ -140,6 +140,23 @@ export const remindersOn = () => (isTauri ? call<boolean>('reminders_on') : Prom
 export const setReminders = (on: boolean) =>
   isTauri ? call<boolean>('set_reminders', { on }) : Promise.resolve((playedReminders = on && new URLSearchParams(location.search).get('notifications') !== 'denied'));
 
+/** A language this phone can write a meeting in. `ready`: it has it already, else the system fetches it. */
+export type TextLanguage = { code: string; ready: boolean };
+// In a browser: an iPhone that has French and English. Android offers no choice. `?download=fail`: nothing comes.
+const playedLanguages: TextLanguage[] = [{ code: 'fr', ready: true }, { code: 'en', ready: true }, { code: 'es', ready: false }, { code: 'ja', ready: false }];
+/** Empty: this phone offers no choice. */
+export const textLanguages = (): Promise<TextLanguage[]> => {
+  if (isTauri) return call<TextLanguage[]>('text_languages');
+  return Promise.resolve(new URLSearchParams(location.search).get('os') === 'android' ? [] : playedLanguages.map((l) => ({ ...l })));
+};
+/** On the user's tap only: it needs a connection. Done once the phone has it. */
+export async function fetchTextLanguage(language: string): Promise<void> {
+  if (isTauri) return call('fetch_text_language', { language });
+  await new Promise((done) => setTimeout(done, 1000));
+  if (new URLSearchParams(location.search).get('download') === 'fail') throw new Error('no network');
+  playedLanguages.find((l) => l.code === language)!.ready = true;
+}
+
 /** A summary asked for from this phone that is not there yet. `computer`: the name of the one that writes it.
  * `waiting`: it has not heard of it, or does not have the text; `failed`: it says why on its page of the meeting. */
 export type AskedReport = { meeting_id: string; computer: string; state: 'waiting' | 'writing' | 'failed' };
