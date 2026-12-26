@@ -5807,10 +5807,15 @@ export function createMockBackend(): Backend {
     /** Phone: a summary asked for from there. The computer hears of it, then writes it. */
     askReport(id: string): void {
       mockApi.answerReport(id, 'waiting');
-      asksUnderWay.set(id, [setTimeout(() => tellAsked(id, 'writing'), 1000), setTimeout(() => {
-        askedOf.delete(id);
-        handlers.regenerate_report({ id });
-      }, 3000)]);
+      // As the core: nothing is written before the text is there.
+      const soon = () => {
+        if (meetings.find((x) => x.meeting.id === id)?.meeting.status !== 'done') return void asksUnderWay.set(id, [setTimeout(soon, 500)]);
+        asksUnderWay.set(id, [setTimeout(() => tellAsked(id, 'writing'), 1000), setTimeout(() => {
+          askedOf.delete(id);
+          handlers.regenerate_report({ id });
+        }, 3000)]);
+      };
+      soon();
     },
     askedReports: () => [...askedOf].map(([meeting_id, state]) => ({ meeting_id, computer: deviceSync().status().devices.find((d) => d.type === 'computer')?.name ?? '', state })),
     /** Test helper: what the computer says of it, and no more. */

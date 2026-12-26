@@ -323,6 +323,8 @@ const mobile: Record<string, string> = {
   'En attente de votre ordinateur': 'Waiting for your computer',
   '{name} est hors de portée. Le texte partira tout seul dès qu’il revient.': '{name} is out of reach. The text will leave by itself as soon as it is back.',
   'Texte envoyé à votre ordinateur': 'Text sent to your computer',
+  'Envoi du texte à votre ordinateur': 'Sending the text to your computer',
+  'La demande partira vers « {name} » avec le texte.': 'The request will go to “{name}” with the text.',
   'Avec l’IA choisie sur l’ordinateur, à votre demande.': 'With the AI chosen on the computer, when you ask for it.',
   'Khairan n’a pas accès au micro': 'Khairan cannot use the microphone',
   'Rien n’a été enregistré. Autorisez le micro dans les réglages du téléphone, puis revenez ici : la réunion est encore prête.':
