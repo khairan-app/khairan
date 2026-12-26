@@ -197,6 +197,8 @@ pub(crate) struct Meetings {
     pub(super) sent: Vec<Sent>,
     /// The words given to one thing (the title of a meeting, the correction of a sentence): one of them stays.
     given: BTreeMap<String, BTreeSet<String>>,
+    /// The words that a user replaced, having seen them: nothing says that they stay.
+    replaced: BTreeMap<String, BTreeSet<String>>,
     /// What the things that were removed were called then: that is kept with them, and stays instead of the name another
     /// user gave, when the one who removed them had not seen it.
     removed: BTreeMap<String, BTreeSet<String>>,
@@ -243,8 +245,11 @@ impl Meetings {
 
     /// Of the words given as the `what` of `thing`, nothing but those that are `left` has to stay.
     pub(super) fn leaves(&mut self, what: &str, thing: &str, left: impl Fn(&String) -> bool) {
-        if let Some(words) = self.given.get_mut(&self.named(what, thing)) {
-            words.retain(|word| left(word));
+        let thing = self.named(what, thing);
+        if let Some(words) = self.given.get_mut(&thing) {
+            let (stay, mut gone) = std::mem::take(words).into_iter().partition(|word| left(word));
+            *words = stay;
+            self.replaced.entry(thing).or_default().append(&mut gone);
         }
     }
 
@@ -355,6 +360,10 @@ impl Meetings {
 
     /// A database was put back to an older copy: the words that are `left`, and those a user worded ([`worded_by_hand`]).
     pub(super) fn put_back(&mut self, left: &BTreeSet<String>, by_hand: &BTreeSet<String>) {
+        // Where the text that replaced others is gone, one of those that are left is the last one again.
+        for (thing, words) in self.given.iter_mut().filter(|(_, words)| !words.is_subset(left)) {
+            words.extend(self.replaced.get(thing).into_iter().flatten().filter(|word| left.contains(*word)).cloned());
+        }
         let is_lost = |thing: &str, words: &BTreeSet<String>| {
             words.is_disjoint(left) || (thing.starts_with("the wording of ") && words.is_disjoint(by_hand))
         };
