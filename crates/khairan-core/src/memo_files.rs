@@ -298,7 +298,10 @@ pub(crate) fn private_copy(name: &str) -> Result<(PathBuf, File)> {
 /// Removes the temporary copies this process opened in other apps (when Khairan quits): another
 /// process of the computer (the `steno` CLI) never removes those of the app.
 pub(crate) fn remove_own_opened_copies() {
-    let dirs = std::mem::take(&mut *OPENED.lock().unwrap_or_else(|e| e.into_inner()));
+    // One folder for the whole program, except in the unit tests, which run side by side with a folder each
+    // (`paths::user_dir`): one that ends leaves the copies of the others.
+    let opened = crate::paths::opened_files_dir();
+    let dirs: Vec<PathBuf> = OPENED.lock().unwrap_or_else(|e| e.into_inner()).extract_if(.., |dir| dir.starts_with(&opened)).collect();
     for dir in dirs {
         if let Err(e) = std::fs::remove_dir_all(&dir)
             && e.kind() != std::io::ErrorKind::NotFound

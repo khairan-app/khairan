@@ -553,3 +553,18 @@ fn searching_a_thousand_attachments_stays_fast() {
     assert_eq!(listed.len(), 1000);
     assert!(started.elapsed() < Duration::from_secs(2), "listing 1,000 attachments took {:?}", started.elapsed());
 }
+
+#[test]
+fn a_test_that_ends_leaves_the_opened_copies_of_the_others() {
+    let (copy, _file) = private_copy("devis.pdf").unwrap();
+    std::thread::spawn(|| {
+        let (theirs, _file) = private_copy("devis.pdf").unwrap();
+        remove_own_opened_copies();
+        assert!(!theirs.exists());
+    })
+    .join()
+    .unwrap();
+    assert!(copy.exists());
+    remove_own_opened_copies();
+    assert!(!copy.exists());
+}
