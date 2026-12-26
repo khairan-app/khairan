@@ -225,6 +225,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - The fake backend's meetings have fixed hours (one held today at 9:30, one planned today at 16:30):
   what comes first, or counts as past, depends on the time of day. A browser test that relies on it
   installs a clock (`page.clock.install`, as `today.spec.ts` does), or CI fails at some hours only.
+  The page is in the time zone of Paris and the test in that of the machine (UTC in CI): a day such as
+  « hier » is worked out in the page (`page.evaluate`, as `device-sync.spec.ts` does).
 - Swift: a finished `Task` keeps its result until the runtime drops its own reference, which
   can happen just after the awaiting caller resumes. A weak reference to that result may still
   be non-nil for a moment after its owner released the task (`SpeechModelsTests`).

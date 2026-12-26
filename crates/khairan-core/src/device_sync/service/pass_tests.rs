@@ -159,11 +159,14 @@ fn khairan_quits_without_waiting_for_a_drive_it_has_nothing_to_say_to() {
     let (_drive, a) = still(RHYTHM);
     let (inner, sync) = (&a.core.inner, &a.core.inner.device_sync);
     let (mut word, mut leave) = (Some(Pass::LastWord), Some(Pass::Leave));
-    assert!(!Service::last_pass(inner, &mut sync.now(), &mut word) && word.is_some());
+    // A pass is over only once it has the lock: not before the last of these lines.
+    let mut now = sync.now();
+    assert!(!Service::last_pass(inner, &mut now, &mut word) && word.is_some());
     // That it leaves is always to be said.
-    assert!(Service::last_pass(inner, &mut sync.now(), &mut leave) && leave.is_none());
+    assert!(Service::last_pass(inner, &mut now, &mut leave) && leave.is_none());
     // One at a time.
-    assert!(Service::last_pass(inner, &mut sync.now(), &mut word) && word.is_some());
+    assert!(Service::last_pass(inner, &mut now, &mut word) && word.is_some());
+    drop(now);
     until("the pass is over", || a.online(|online| online.passes.under_way().is_none()));
 }
 
