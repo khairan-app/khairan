@@ -1222,3 +1222,67 @@ subscription, and can keep the local AI busy for a long time.
 ### Related
 
 #1028; follows D-024, amends D-007 and D-016. Decided by the maintainer.
+
+---
+
+## D-027 — The voice of a person may be remembered on this computer, to propose their name later
+
+- **Date**: 2026-12-25
+- **Status**: accepted (#1029); the 7 days of point 2 on 2026-12-26
+
+### Context
+
+The people of a meeting are « Eux-1 », « Eux-2 »… until the user names them, in every meeting again.
+Nothing is remembered from one meeting to the next. #1029 asks to propose a name when a voice
+comes back; the maintainer took it on 2026-12-25 (« On prend »).
+
+What has to be kept is a voiceprint: a list of a few hundred numbers from which nobody can hear the
+person, but which tells them apart from others. It is personal data about someone who is not the
+user, and may count as biometric data. No rule of `AGENTS.md` covers it.
+
+Measured with public recordings (`docs/spikes.md`, S7): the models already installed for the end of a
+meeting are enough, on macOS and on Linux. With about a minute of speech and a careful threshold, 24 to
+29 of 30 people were found again in another recording, and none was taken for someone else.
+
+### Decision
+
+1. **Off by default.** Settings → Privacy has the switch, with a reminder that the people concerned must
+   agree.
+2. **One person at a time.** With the switch on, naming a speaker offers to remember their voice; the
+   box is never ticked beforehand. Nobody is remembered because they were named. The sound is often
+   gone by then: with the switch on, the voiceprints of a meeting's voices wait for a name for **7 days
+   at most** after the voices were told apart. Beyond the comparison of point 3, made once at the end of
+   the meeting, they are compared with nothing and listed nowhere. They are deleted with the meeting,
+   when it becomes confidential, or when the switch is turned off.
+3. **A name is proposed, never applied.** At the end of a later meeting, once the voices are told apart,
+   a voice that matches shows the name with a question mark, and the user accepts or refuses it. Until
+   then no summary, export, question or search uses it. During the meeting, nothing is recognised.
+4. When in doubt, nothing is proposed: a voice with too little speech, two remembered people equally
+   close, or a match under the threshold.
+5. **Never from a confidential meeting or project, nor for one.** What was learnt from a meeting that
+   becomes confidential is deleted.
+6. Never from an aside, nor from the user's own voice.
+7. **The voiceprints never leave the computer**: not in a `.khairan` file, an export, a backup,
+   `khairan mcp`, the local API, a prompt, device sync (D-023) or a company server (D-009).
+   They are kept in files of their own, outside the database, so that no copy of it holds them.
+8. Settings → Privacy lists the people remembered (name, date, number of meetings), each with a
+   delete button. Turning the switch off proposes to delete them all. "Delete everything" deletes them.
+9. A person's voiceprint comes from the last five meetings where the user confirmed their name; a name
+   corrected afterwards takes its own back.
+   Deleting one of these meetings does not delete it: the user removes a person from the list.
+
+### Consequences
+
+- The sidecar protocol gains the voiceprints of a diarization, asked for by the core only when the
+  switch is on; both sidecars change together. A voiceprint is only compared with those of the
+  same model.
+- `SECURITY.md`, `docs/files.md`, `docs/contracts.md` and the privacy and meetings pages of the
+  guide, in both languages, change in the pull request that adds the feature.
+- Tests with made-up data: off by default; nothing kept past the 7 days without the box; nothing from nor for a
+  confidential meeting; absent from every export, backup and exchange; deleted on request and by
+  "Delete everything".
+- Without the switch, nothing changes.
+
+### Related
+
+#1029, part of #1024; #1441 (a resumed meeting keeps its names). Decided by the maintainer.

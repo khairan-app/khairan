@@ -25,6 +25,7 @@
 | S4 Workstation | ✅ passed on a Mac | `khairan doctor` shows the permission state reported by the sidecar and the steps to follow | Nothing |
 | S5 Footprint | ✅ passed on a Mac (after windows on demand) | Tauri app compiled and launched on Linux (Xvfb) with the real core | Measure again after a day of meetings; profile the WebKit growth and the core's peak; the sidecar's post-meeting jobs now run in a child process (see S5) |
 | S6 Windows (issue #946) | 🟡 conditional go: desk study + speech models measured on GitHub Windows runners | Nothing run on a Windows laptop | Teams desktop capture on a real Windows 11 machine, code-signing identity (see S6) |
+| S7 Voices (issue #1029) | ✅ measured on a Mac with public recordings, for macOS and Linux | Read English only, nobody talking over anybody | A real call, French (see S7) |
 
 ## S1 — Capture
 
@@ -443,6 +444,58 @@ Sizes: S ≤ 3 days, M ≤ 2 weeks, L > 2 weeks.
 | Policy | Windows path layer in the hook, with its tests run on Windows | L |
 | Policy | Hook in exec form, Codex sandbox check, custom command off, Windows fake CLIs in CI | M |
 | Release | NSIS config, Rust signature verifier, Windows updater, `install.ps1`, CI and release jobs, winget | L |
+
+## S7 — Voices: telling them apart, and knowing them again (issue #1029)
+
+Measured on 25 December 2026 on an Apple silicon Mac, with LibriSpeech dev-clean: 40 people reading
+English books aloud, CC BY 4.0, not in the repository. The recordings were put end to end as made-up
+meetings of 2 to 6 people.
+
+### Limits
+
+Nobody talks over anybody, everybody reads, and only English was tried. A real call is harder: the
+numbers compare versions and models with each other, they do not promise a result.
+
+### The same voice in another meeting
+
+Each person's voiceprint in one meeting is compared with everybody's in another one, made from
+other chapters and passed through a call codec (Opus, 16 kbit/s). 30 people, about 75 s of speech each,
+870 pairs of different people.
+
+| Threshold (cosine) | macOS, found again | macOS, wrong pairs | Linux, found again | Linux, wrong pairs |
+|---|---|---|---|---|
+| 0.50 | 29 of 30 | 1 | 28 of 30 | 19 |
+| 0.60 | 29 of 30 | 0 | 24 of 30 | 0 |
+| 0.65 | 29 of 30 | 0 | 24 of 30 | 0 |
+| 0.70 | 28 of 30 | 0 | 21 of 30 | 0 |
+
+- **macOS**: `DiarizationResult.speakerDatabase` of FluidAudio, 256 numbers per person, already
+  computed by the diarization.
+- **Linux and Windows**: the ERes2Net model that `khairan-audio-common` already downloads, run
+  on the speech of each person (the true turns, here, not those the diarization found). The diarization of
+  sherpa-onnx does not give its own: a second pass is needed, about half a second per person.
+- With 15 s of speech per person, two voices mixed up by the diarization give a voiceprint that matches
+  the wrong person (one pair at 0.82 on macOS): a minimum of speech is needed, not only a threshold.
+- The numbers of the two models cannot be compared with each other.
+- Measured again on 26 December 2026 with the diarization of Linux and Windows as it is since #1479, on the
+  turns it finds itself: 26 of 30 people at 0.60, 25 at 0.65, no wrong pair at either; the closest two
+  different people are at 0.57 (0.56 on macOS).
+
+### FluidAudio versions
+
+Number of people found, and share of the speech given to the wrong person, with
+`khairan-audio --job`:
+
+| | 0.18.5 | 0.18.7 | 0.18.8 |
+|---|---|---|---|
+| 60 meetings, 10 to 20 s per person: wrong number of people | 13 | 29 | 6 |
+| the same: speech given to the wrong person | 4.5 % | 17.0 % | 2.5 % |
+| 30 meetings, 30 to 45 s per person: wrong number of people | 0 | 2 | 0 |
+| the same: speech given to the wrong person | 0.9 % | 1.7 % | 0.9 % |
+| 18 meetings, more than a minute per person | same result | same result | same result |
+
+An update of FluidAudio can change how voices are told apart without failing a test: measure it again
+before merging one.
 
 ## Done in this environment (Linux)
 
