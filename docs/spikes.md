@@ -658,16 +658,37 @@ Before shipping: measure on a real Mac and laptop, and on a larger history with 
 **Recommendation: do it, with NVIDIA's Nemotron 3.5 ASR Streaming 0.6B, for the end-of-meeting
 re-transcription of the languages the current model does not cover.** One model, both runtimes we already
 ship (sherpa-onnx 2.0.4 on Linux and Windows, FluidAudio 0.18.5 on macOS), no new dependency, and it
-wrote nothing on silence, noise or music. Canary stays for its languages (on Linux it beats Nemotron there).
+wrote nothing on silence, noise or music. Canary stays for its languages (on Linux it beats Nemotron there). The maintainer turned Nemotron down once
+for the live French transcription (worse than Parakeet on a real call, 35 s to load); this is another use:
+the languages today's models do not write, and only after the meeting.
 
 | System | Runtime | The user downloads | On disk |
 |---|---|---|---|
 | Linux, Windows | sherpa-onnx, int8 | 475 MB | 685 MB |
 | macOS | FluidAudio `StreamingNemotronMultilingualAsrManager` | about 665 MB (from the file sizes) | about 665 MB |
 
-Licence: **OpenMDW-1.1** (model page and FluidInference's Core ML conversion, read on 26 December 2026):
-use, change and redistribution allowed, company use included; keep a copy of the licence and the
-notices; the rights end for whoever sues over the model's patents or copyrights.
+**Licence: OpenMDW-1.1 for all three files** (read on 26 December 2026): use, change and redistribution
+allowed, company use included ("to deal in the Model Materials without restriction"); whoever distributes
+keeps a copy of the licence and the notices; the rights end for whoever sues over the model's patents or
+copyrights. So Khairan would ship that copy and NVIDIA's attribution.
+
+| File | Card fields, as written | The card's sentence about the terms | Revision read |
+|---|---|---|---|
+| NVIDIA's checkpoint, `nvidia/nemotron-3.5-asr-streaming-0.6b` (not downloaded by users) | `license: other`, `license_name: openmdw-1.1`, `license_link: https://openmdw.ai/license/1-1/` | "Governing Terms: Use of the model is governed by the [OpenMDW-1.1](https://openmdw.ai/license/1-1/) license." and "This model is ready for commercial use." | `ea30d66d` |
+| sherpa-onnx archive, `…-1120ms-int8-2026-06-11.tar.bz2` | none: **no licence file in the archive**, and no licence line | its `README.md` only says "This model is from https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b" (then the chunk size and the language strings) | SHA-256 `adbdd5e9…` |
+| FluidInference's Core ML conversion | `license: other`, `license_name: openmdw-1.1`, `license_link: https://openmdw.ai/license/1-1/` | "This CoreML port is a derivative of those weights and is distributed under the same **OpenMDW-1.1** license; commercial use and redistribution are permitted under its terms." | `a70b9d1c` |
+
+Why public pages disagree: both cards changed licence. NVIDIA's named the « NVIDIA Software and Model
+Evaluation License » from 15 May 2026, the `nvidia-open-model-license` on 4 June (its text already saying
+OpenMDW-1.1), and OpenMDW-1.1 since 5 June. FluidInference's named the evaluation licence from 30 May until
+it was corrected on 3 July. Two limits:
+
+- the sherpa-onnx archive is dated 11 June, after NVIDIA's change, but does not record which revision it
+  was exported from, and grants nothing itself: the licence is NVIDIA's;
+- FluidInference's card says "Built on the **2026-05-29** base-checkpoint update", when NVIDIA's card still
+  named the evaluation licence. Both cards now say OpenMDW-1.1, but neither says that the change covers
+  that earlier checkpoint. Before shipping on macOS, have FluidInference or NVIDIA confirm it, or convert
+  again from a later revision.
 
 ### Today
 
