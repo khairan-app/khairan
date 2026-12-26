@@ -30,7 +30,7 @@ test.describe('fichiers .steno', () => {
     await detail(page).getByRole('button', { name: /Exporter la transcription/ }).click();
     const blocked = page.getByRole('menuitem', { name: /Partager en fichier Khairan/ });
     await expect(blocked).toBeDisabled();
-    await expect(blocked).toHaveAttribute('title', 'Réunion confidentielle : partage impossible.');
+    await expect(blocked).toHaveAttribute('title', /^Réunion confidentielle\s: partage impossible\.$/);
     await page.keyboard.press('Escape');
 
     // Share: the transcript goes in only when asked.
@@ -134,7 +134,7 @@ test.describe('fichiers .steno', () => {
     await dialog.getByRole('button', { name: 'Fusionner' }).click();
     await expect(dialog).toBeHidden();
     await expect(page).toHaveURL(/#\/meetings\/daily-cygne$/);
-    await expect(page.getByText(/Réunion fusionnée : 1 phrase ajoutée \(\d+ déjà présentes\) ; 0 action, 1 décision et 0 lien ajoutés\./)).toBeVisible();
+    await expect(page.getByText(/Réunion fusionnée\s: 1 phrase ajoutée \(\d+ déjà présentes\)\s; 0 action, 1 décision et 0 lien ajoutés\./)).toBeVisible();
     await expect(detail(page).getByRole('heading', { name: 'Daily CYGNE' })).toBeVisible();
     await page.goto('/#/meetings/daily-cygne?tab=transcript');
     await expect(detail(page).getByText('Phrase entendue seulement par Inès.')).toBeVisible();

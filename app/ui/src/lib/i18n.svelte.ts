@@ -63,7 +63,7 @@ export function tIn(lang: Lang, fr: string, vars?: Record<string, string | numbe
 }
 
 let french = (s: string): string => s;
-/** What a text of the interface in French goes through before it is shown (`unbreakable`, on a phone). Set before the first page. */
+/** What a text of the interface in French goes through before it is shown (`unbreakable`). Set before the first page. */
 export function showFrench(as: (s: string) => string): void {
   french = as;
 }

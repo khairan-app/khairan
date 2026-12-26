@@ -77,7 +77,7 @@ test('« Sélectionner » shows the checkboxes, and the notes checked move into 
   const bar = list.getByRole('toolbar', { name: 'Actions sur la sélection' });
   await expect(bar).toContainText('Aucune note sélectionnée');
   await expect(bar.getByRole('button', { name: 'Déplacer…', exact: true })).toBeDisabled();
-  await expect(list.getByRole('checkbox', { name: /^Sélectionner « / })).toHaveCount(4);
+  await expect(list.getByRole('checkbox', { name: /^Sélectionner «\s/ })).toHaveCount(4);
 
   await list.getByRole('checkbox', { name: 'Sélectionner « Atelier du jeudi »' }).check();
   await list.getByRole('checkbox', { name: 'Sélectionner « Idées pour la reprise sur erreur »' }).check();

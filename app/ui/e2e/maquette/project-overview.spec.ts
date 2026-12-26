@@ -17,7 +17,7 @@ test('the first screen shows the status, the late action and the next meeting', 
 
   // A late action, and a meeting planned later in the day.
   await detail(page).getByRole('link', { name: /^Voir (l’action|les \d+ actions)$/ }).click();
-  await detail(page).getByRole('button', { name: /^Corriger « Ajouter la reprise sur erreur/ }).click();
+  await detail(page).getByRole('button', { name: /^Corriger «\sAjouter la reprise sur erreur/ }).click();
   await detail(page).getByLabel('Échéance').fill('2026-11-20');
   await detail(page).getByRole('button', { name: 'Enregistrer' }).click();
   await page.evaluate(() => {

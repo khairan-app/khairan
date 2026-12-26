@@ -100,7 +100,7 @@ for (const [width, height] of [[860, 560], [1000, 700], [1040, 700], [1120, 700]
       aside: live.getByRole('button', { name: 'Maintenir pour un aparté' }),
       transcript: live.getByRole('region', { name: 'Transcription en direct' }),
       notes: live.getByRole('region', { name: 'Notes de la réunion' }),
-      hint: live.getByText(/^Entrée : nouvelle ligne/),
+      hint: live.getByText(/^Entrée\s: nouvelle ligne/),
       ask: live.locator('form.ask'),
     };
     const boxes: Record<string, Box> = {};

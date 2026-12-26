@@ -165,8 +165,8 @@ test('captures', async ({ page, browser, timezoneId }) => {
 
   await nav(page).getByRole('link', { name: 'Décisions & actions', exact: true }).click();
   await page.getByLabel('Statut').selectOption('all');
-  await expect(page.getByLabel(/^Fait : /).first()).toBeVisible();
-  await page.getByLabel(/^Fait : .*Confluence/).check();
+  await expect(page.getByLabel(/^Fait\s: /).first()).toBeVisible();
+  await page.getByLabel(/^Fait\s: .*Confluence/).check();
   await page.waitForTimeout(400);
   await shot(page, 'actions');
 

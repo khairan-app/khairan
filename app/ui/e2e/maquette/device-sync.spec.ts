@@ -292,7 +292,7 @@ test('a phone that is away is no fault, and taking a device away tells of the on
   await expect(note).toBeVisible();
   const phone = { ...OFFICE, id: 'telephone', name: 'iPhone de Camille', type: 'phone', state: 'unreachable', last_at: await yesterday(page) };
   await mock(page).set({ devices: [phone, OFFICE], space: { service: 'icloud', dir: '/home/demo/iCloud Drive', state: 'active', last_at: null, error: null } });
-  await expect(devices).toHaveText([/iPhone de Camille\s*Dernière synchronisation : hier/, /Ordinateur du bureau\s*Jamais relié depuis son ajout/]);
+  await expect(devices).toHaveText([/iPhone de Camille\s*Dernière synchronisation\s: hier/, /Ordinateur du bureau\s*Jamais relié depuis son ajout/]);
   await devices.getByRole('button', { name: 'Retirer iPhone de Camille' }).click();
   const ask = page.getByRole('dialog', { name: 'Retirer « iPhone de Camille » ?' });
   await expect(ask).toContainText('S’il n’est plus à vous, retirez-lui aussi l’accès à votre espace en ligne, dans les réglages de ce service.');

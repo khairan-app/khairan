@@ -325,7 +325,7 @@ test('a copy and a print carry the titles of now and the sentences of an embedde
     for (const sentence of sentences) expect(text).toContain(sentence.replace(/&/g, text === got['text/html'] ? '&amp;' : '&'));
     expect(text).not.toContain('steno:');
     // Who spoke, as the core's export names a speaker nobody named.
-    expect(text).toMatch(/Intervenant \d+ : /);
+    expect(text).toMatch(/Intervenant \d+\s: /);
     expect(text).not.toContain('Eux-');
   }
   const doc = await printed(page);

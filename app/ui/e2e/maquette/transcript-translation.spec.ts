@@ -125,7 +125,7 @@ for (const size of [{ width: 1200, height: 780 }, { width: 860, height: 560 }]) 
     await translate(page, 'Anglais');
     const status = panel(page).getByRole('status');
     // Cancelled once the first request is written: before it, nothing would be kept.
-    await expect(status).toContainText(/Traduction en cours : Anglais\. [1-9]\d* phrases sur \d+ traduites\./);
+    await expect(status).toContainText(/Traduction en cours\s: Anglais\. [1-9]\d* phrases sur \d+ traduites\./);
     await nothingCut(page, panel(page));
     await status.getByRole('button', { name: 'Annuler' }).click();
     await expect(status).not.toContainText('Traduction en cours');

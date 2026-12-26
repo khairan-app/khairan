@@ -162,7 +162,7 @@ test('templates are renamed, and deleted with « Annuler »', async ({ page }) =
     return page.getByRole('dialog', { name: 'Modèles de notes' });
   };
   let panel = await manage();
-  await expect(panel.getByRole('button', { name: /^(Renommer|Supprimer) « (Revue|Fiche|Entretien)/ })).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: /^(Renommer|Supprimer) «\s(Revue|Fiche|Entretien)/ })).toHaveCount(0);
   await panel.getByRole('button', { name: 'Renommer « Alpha »' }).click();
   await dialog(page).getByRole('textbox', { name: 'Nom du modèle' }).fill('bêta');
   await dialog(page).getByRole('button', { name: 'Enregistrer' }).click();

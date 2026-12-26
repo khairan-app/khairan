@@ -65,7 +65,7 @@ test('the only question, shown as the answer, leaves neither an empty list nor t
   await field.fill('');
   // The list takes over once the debounced search has seen the empty field; nothing of it shows
   // to wait for, so give it time to answer.
-  await expect(main(page).getByText(/^Essayez « Demander à l’IA »/)).toHaveCount(0);
+  await expect(main(page).getByText(/^Essayez «\sDemander à l’IA\s»/)).toHaveCount(0);
   await expect(intro).toHaveCount(0);
   await page.waitForTimeout(300);
   await expect(main(page).locator('article.req')).toHaveCount(1);
