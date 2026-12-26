@@ -1,6 +1,7 @@
 // What the phone itself does for the page, through the app's own commands (`app/mobile/src/commands.rs`).
 // In a browser (tests, development), the nearest thing a browser has.
 import { isTauri } from '../lib/api';
+import type { DeviceSyncStatus } from '../lib/types';
 import { copyText } from '../lib/ui.svelte';
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -171,13 +172,24 @@ export async function fetchTextLanguage(language: string): Promise<void> {
 /** A summary asked for from this phone that is not there yet. `computer`: the name of the one that writes it.
  * `waiting`: it has not heard of it, or does not have the text; `failed`: it says why on its page of the meeting. */
 export type AskedReport = { meeting_id: string; computer: string; state: 'waiting' | 'writing' | 'failed' };
-type PlayedAsks = { askReport(id: string): void; askedReports(): AskedReport[] };
-const playedAsks = () => (window as { __stenoMock?: PlayedAsks }).__stenoMock;
+type Played = {
+  askReport(id: string): void;
+  askedReports(): AskedReport[];
+  fetchFiles(memo: number, uid: string | null): void;
+  filesAnyNetwork(on: boolean): DeviceSyncStatus;
+};
+const playedCore = () => (window as { __stenoMock?: Played }).__stenoMock;
 /** « Générer dès que possible »: asks a linked computer to write the summary with its own AI, once it has the text. In a
  * browser: it comes after a moment. */
-export const askReport = async (meeting: string): Promise<void> => (isTauri ? call('ask_report', { meeting }) : playedAsks()?.askReport(meeting));
+export const askReport = async (meeting: string): Promise<void> => (isTauri ? call('ask_report', { meeting }) : playedCore()?.askReport(meeting));
 /** Those asked for, the last one last. What becomes of them is told with the meetings. */
-export const askedReports = async (): Promise<AskedReport[]> => (isTauri ? call('asked_reports') : (playedAsks()?.askedReports() ?? []));
+export const askedReports = async (): Promise<AskedReport[]> => (isTauri ? call('asked_reports') : (playedCore()?.askedReports() ?? []));
+
+/** The images the note `memo` still waits for come before all the rest, by any network; or the file `uid` of it, which was touched. In
+ * a browser: only noted, for the tests. */
+export const fetchFiles = async (memo: number, uid: string | null = null): Promise<void> => (isTauri ? call('fetch_files', { memo, uid }) : playedCore()?.fetchFiles(memo, uid));
+/** Whether the images and files of the notes come by any network, or only by one that costs nothing. */
+export const filesAnyNetwork = async (on: boolean): Promise<DeviceSyncStatus> => (isTauri ? call('files_any_network', { on }) : playedCore()!.filesAnyNetwork(on));
 
 /** What a notification or a widget that was touched opens. `id`: a meeting or an event of the calendar, by its id or by the key
  * the core gave the widget (`khairan_core::outside`), or a note. */

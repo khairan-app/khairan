@@ -34,10 +34,12 @@
   import { fileChange, Places, withFiles, type Place } from '../filePlace';
   import { fit } from '../fit';
   import { showFile } from '../files';
-  import { asTouched } from '../native';
+  import { asTouched, fetchFiles } from '../native';
   import { become, guardLeave, pop, push, type Entry, type Page } from '../nav.svelte';
   import { isSecretProject, secretPage } from '../secret.svelte';
   import { registerOpenNote, sheets } from '../sheets.svelte';
+  import { sync } from '../sync.svelte';
+  import { awaitedWords } from '../syncWords';
   import { isAndroid, screen, setWriting } from '../system.svelte';
 
   let { entry, page }: { entry: Entry; page: Extract<Page, { kind: 'note' }> } = $props();
@@ -183,7 +185,19 @@
   async function loadFiles(id: number, asked = filesOf(id)) {
     const run = ++filesRun;
     const read = await asked;
-    if (read && run === filesRun && !destroyed && saver.id === id) ({ files, awaited } = read);
+    if (!read || run !== filesRun || destroyed || saver.id !== id) return;
+    ({ files, awaited } = read);
+    askForImages(id);
+  }
+  /** What was asked for already: once is enough, however many times the note changes. */
+  const askedFor = new Set<string>();
+  /** The images of a note come as it is read, and not only by Wi-Fi. */
+  function askForImages(id: number) {
+    const images = (awaited ?? []).filter((f) => f.inline && !askedFor.has(f.uid));
+    if (!images.length) return;
+    for (const f of images) askedFor.add(f.uid);
+    // They come all the same, later.
+    void fetchFiles(id).catch(() => {});
   }
 
   // ---- What changes elsewhere: another device, another page ----
@@ -459,7 +473,10 @@
     fileUrl: (id) => api.memoFileUrl(id),
     // The system's own viewer also keeps, sends or prints the file.
     open: (f) => void showFile(f).catch(toastError),
-    awaited: () => toast(t('Ce fichier est encore sur un autre de vos appareils. Il arrivera tout seul.')),
+    awaited: (f) => {
+      toast(awaitedWords(sync.status, sync.away));
+      if (saver.id !== null) void fetchFiles(saver.id, f.uid).catch(toastError);
+    },
     attachFiles: (items, at) => void attach(items, at ?? view?.state.selection.main.head ?? 0),
     onDragState: () => {},
   };
