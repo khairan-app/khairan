@@ -1149,6 +1149,28 @@ fn a_meeting_that_stayed_for_a_passage_goes_once_a_lock_older_than_its_deletion_
     assert!(is_confidential(&b, &b.meeting_of(&a, &other)));
 }
 
+/// A summary had said a decision and an action, and the next one left them out: whoever deletes the meeting only heard that
+/// they were over. Where they still are, with the sentences they come from, they go with it.
+#[test]
+fn what_a_summary_left_out_does_not_keep_the_meeting_where_nobody_heard_so() {
+    let (a, b) = pair();
+    let c = Device::of(Db::open_in_memory().unwrap(), 3, true);
+    let id = meeting(&b, "Point", &["Bonjour.", "Hublot est prêt."]);
+    sync(&a, &b);
+    summarize(&b, &id, "# Point", &["Livrer mardi"], &["Camille: Relire"]);
+    c.read(&b);
+    later();
+    summarize(&b, &id, "# Tout autre chose", &[], &[]);
+    a.read(&b);
+    erase_meeting(&a, &a.meeting_of(&b, &id));
+    c.read(&a);
+    b.read(&a);
+    for (to, from) in [(&a, &c), (&b, &c), (&c, &b), (&a, &b)] {
+        to.read(from);
+    }
+    assert_eq!([&a, &b, &c].map(|d| count(d, "meetings")), [0; 3]);
+}
+
 /// Nobody locked the meeting: that only follows from the lock of its project, and is as old.
 #[test]
 fn the_lock_a_meeting_gets_from_its_project_is_as_old_as_that_one() {
@@ -1163,6 +1185,38 @@ fn the_lock_a_meeting_gets_from_its_project_is_as_old_as_that_one() {
     let (project, meeting) = (locked(Kind::Project, &b.same(&a, Kind::Project, p).to_string()), locked(Kind::Meeting, &there));
     assert!(is_confidential(&b, &there));
     assert_eq!((meeting.only_follows(), meeting.origin()), (true, project));
+}
+
+/// Nor does it keep one that was deleted for good by someone who had not heard of it, whichever comes first.
+#[test]
+fn a_meeting_that_only_the_lock_of_its_project_reached_goes_with_its_deletion() {
+    for lock_first in [true, false] {
+        let (a, b) = pair();
+        let c = Device::of(Db::open_in_memory().unwrap(), 3, true);
+        let p = project(&a, "Cygne", "");
+        sync(&a, &b);
+        sync(&a, &c);
+        let id = meeting(&b, "Point", &["Bonjour.", "Hublot est prêt."]);
+        ignore(b.attach_meeting(&id, Some(b.same(&a, Kind::Project, p))).unwrap());
+        // The one that locks the project never had the meeting.
+        c.read(&b);
+        later();
+        lock_project(&a, p, true);
+        capture(&a);
+        later();
+        erase_meeting(&b, &id);
+        let order = if lock_first { [&a, &b] } else { [&b, &a] };
+        for from in order {
+            c.read(from);
+        }
+        assert_eq!(count(&c, "meetings"), 0, "{lock_first}");
+        for (to, from) in [(&a, &c), (&b, &a), (&b, &c), (&c, &a), (&c, &b), (&a, &b)] {
+            to.read(from);
+        }
+        for d in [&a, &b, &c] {
+            assert_eq!((count(d, "meetings"), count(d, "projects WHERE confidential=1")), (0, 1), "{lock_first}");
+        }
+    }
 }
 
 /// A meeting deleted for good came back for a passage kept elsewhere, and for nothing else: what becomes of that passage
@@ -1973,6 +2027,27 @@ fn a_lock_does_not_wait_for_the_end_of_a_meeting() {
     b.set_confidential(&there, false).unwrap();
     sync(&a, &b);
     assert_eq!(transcript(&a, &id).len(), 3);
+    assert_eq!(a.all(), b.all());
+}
+
+/// Its user locks a meeting whose summary nobody was told of yet: another device that opens it hears nothing of what that says.
+#[test]
+fn what_a_summary_said_just_before_a_lock_is_made_public_by_its_author_only() {
+    let (a, b) = pair();
+    let id = meeting(&a, "Point", &["Bonjour."]);
+    sync(&a, &b);
+    let there = b.meeting_of(&a, &id);
+    summarize(&b, &there, "# Point", &["Livrer mardi"], &["Camille: Relire"]);
+    capture(&b);
+    b.set_confidential(&there, true).unwrap();
+    sync(&a, &b);
+    a.set_confidential(&id, false).unwrap();
+    sync(&a, &b);
+    let says = |d: &Device| ["Livrer mardi", "Relire"].map(|text| serde_json::to_string(&d.all()).unwrap().contains(text));
+    assert_eq!((is_confidential(&b, &there), says(&a), says(&b)), (true, [false; 2], [false; 2]));
+    b.set_confidential(&there, false).unwrap();
+    sync(&a, &b);
+    assert_eq!((decisions(&a, &id), actions(&a, &id)), (vec!["Livrer mardi".into()], vec!["Camille: Relire".into()]));
     assert_eq!(a.all(), b.all());
 }
 

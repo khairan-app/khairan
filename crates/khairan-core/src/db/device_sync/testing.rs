@@ -427,7 +427,10 @@ pub(crate) fn unnoticed(d: &Db) -> Vec<String> {
                 if is_unmet(&known) {
                     continue;
                 }
-                let now = snapshot::read(c, &id, &known)?.unwrap();
+                // With what is known of it for this device alone, as a reading does.
+                let mut read_as = known.clone();
+                read_as.bring_out();
+                let now = snapshot::read(c, &id, &read_as)?.unwrap();
                 if known.state.is_blank() && now.worth {
                     out.push(format!("{name}: never told"));
                     continue;

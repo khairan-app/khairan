@@ -296,16 +296,15 @@ fn read_decisions(t: &Connection, id: &str, uid: &str, told: &HashMap<i64, Quote
     Ok(())
 }
 
-/// Adds to `s` an action or a decision that a summary wrote at `written`. Nothing says when a user corrected one: what
-/// only an agent wrote is as old as the meeting, for the summary of another computer, a later one maybe, not to undo what
-/// was done `by_hand`.
+/// Adds to `s` an action or a decision that a summary wrote at `written`, whatever the user made of it since (`by_hand`):
+/// nothing says when they did.
 fn set_by_hand(s: &mut Snapshot, path: String, value: Value, written: &str, by_hand: bool) {
     s.rank(path.as_str(), u16::from(by_hand));
-    if by_hand {
-        s.set_at(path, value, written);
-    } else {
-        s.set(path, value);
+    // Only the user removes an action.
+    if !by_hand && !path.starts_with(REMOVED) {
+        s.nobody_typed(path.as_str());
     }
+    s.set_at(path, value, written);
 }
 
 /// The ids of the sentences that a passage from `t0` to `t1` shows, as `db::extracts` finds them.
@@ -328,7 +327,8 @@ fn read_extracts(t: &Connection, id: &str, known: &Known, told: &HashMap<i64, Qu
         .query_map([id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?
         .collect::<rusqlite::Result<_>>()?;
     for (row, title, created, updated, t0, t1) in extracts {
-        let name = ids::part_uid(t, Part::Extract, row, &known.uid, &[&created, title.as_deref().unwrap_or_default()])?;
+        // Whatever it is called: the user may have called it something else on one of two copies.
+        let name = ids::part_uid(t, Part::Extract, row, &known.uid, &[&created, ""])?;
         let path = format!("{EXTRACTS}{name}");
         let quoted = match (t0, t1) {
             (Some(t0), Some(t1)) => said_between(t, id, t0, t1)?.iter().filter_map(|id| told.get(id).copied()).collect(),

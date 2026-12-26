@@ -341,7 +341,7 @@ pub(super) fn linked_part_uid(t: &Connection, part: Part, id: i64) -> rusqlite::
     let (kind, columns) = match part {
         Part::Action => (Kind::Meeting, "meeting_id, coalesce(summary_owner, owner, ''), coalesce(summary_text, text, '')"),
         Part::Decision => (Kind::Meeting, "meeting_id, '', coalesce(summary_text, text, '')"),
-        Part::Extract => (Kind::Meeting, "meeting_id, created_at, coalesce(title, '')"),
+        Part::Extract => (Kind::Meeting, "meeting_id, created_at, ''"),
         Part::File => (Kind::Note, "CAST(memo_id AS TEXT), name, sha256"),
         Part::ProjectDoc => (Kind::Project, "CAST(project_id AS TEXT), name, text"),
         // No link names one.

@@ -182,7 +182,7 @@ impl Counters {
 
     /// The same, and no other device was told of it.
     pub(super) fn is_untold(&self, s: Stamp) -> bool {
-        self.is_ours(s) && s.is_since(self.told_at)
+        self.is_ours(s) && s.given().is_since(self.told_at)
     }
 
     /// `peer` is told how far this device's numbering goes as far as `next`, which is `all` there is, or not.

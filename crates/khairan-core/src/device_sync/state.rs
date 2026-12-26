@@ -5,7 +5,7 @@
 //! arrive: devices that have seen the same changes hold the same objects.
 
 use super::stamp::{DeviceId, Seen, SeenValue, SeenValues, Stamp};
-use super::transcript::{Fix, Told};
+use super::transcript::{Fix, Print, Told};
 use super::value::Digest;
 use super::wire::{Header, Mark, Object, Want};
 use serde::{Deserialize, Serialize};
@@ -220,7 +220,8 @@ pub(crate) struct Field {
     /// it here.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub p: bool,
-    /// Of a text ([`Kind::is_text`]): the texts it was written from, itself included.
+    /// Of a text ([`Kind::is_text`]): the texts it was written from, itself included. Of what is changed in a sentence under a
+    /// lock too, as long as that is private ([`ObjectState::forget_unheard`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub b: Option<Seen>,
     /// Of [`TRASHED`]: what the user would miss of the object ([`Kind::is_missed`]), as it was when it was
@@ -268,13 +269,14 @@ impl Tombstone {
     /// Whether the value given at `s` at `path` goes with the object: whoever deleted it had given or seen it,
     /// nothing says when it was given, or nobody would miss it.
     fn covers(&self, path: &str, s: Stamp) -> bool {
-        s.origin().clock == 0 || self.by.covers(s) || self.seen.covers(path, s) || is_drawn(path)
+        s.origin().clock == 0 || self.by.covers(s.given()) || self.seen.covers(path, s) || is_drawn(path)
     }
 
-    /// Whether the value `mark` announces at `path` does not bring the object back: it goes with it, or is the end of
-    /// something, that came with a lock.
+    /// Whether the value `mark` announces at `path` does not bring the object back: it goes with it, or it came with a lock,
+    /// as the end of something, or as the lock that a meeting got from its project. Nobody put that one on the meeting.
     fn takes(&self, path: &str, mark: &Mark) -> bool {
-        self.covers(path, mark.s) || (mark.is_the_end() && Kind::Meeting.ends_with_the_lock(path))
+        let came_with_a_lock = (mark.is_the_end() && Kind::Meeting.ends_with_the_lock(path)) || (path == SECRET && mark.s.only_follows());
+        self.covers(path, mark.s) || came_with_a_lock
     }
 
     /// Adds another device's deletion. Whether that said something new.
@@ -503,12 +505,17 @@ impl ObjectState {
         let mut given = Vec::new();
         let mut changed = self.opened(read.locked);
         let paths: BTreeSet<String> = self.f.keys().chain(read.values.keys()).cloned().collect();
-        for path in paths {
+        for path in paths.iter().cloned() {
             let now = read.of(&path);
             match self.f.get_mut(&path) {
                 // Never announced: it stays so. Announced once: a value withheld is no deletion.
                 None if read.apart.contains(&path) || now.is_none() => {}
-                None => given.push((path, now)),
+                None => {
+                    // An action removed before anyone was told of it may be in the list of another summary: not here.
+                    let listed = path.strip_prefix(REMOVED).map(|uid| format!("{ACTIONS}{uid}"));
+                    given.extend(listed.filter(|listed| !paths.contains(listed)).map(|listed| (listed, Digest::none())));
+                    given.push((path, now));
+                }
                 Some(f) if read.apart.contains(&path) => f.x = true,
                 // Said of an action or a decision that is nowhere here: where that stays, so does this.
                 Some(f) if k.said_of(&path).is_some_and(|item| !read.has(item)) => (f.x, f.l, f.v) = (true, None, None),
@@ -615,13 +622,13 @@ impl ObjectState {
     pub(crate) fn set_here(&mut self, k: Kind, values: impl IntoIterator<Item = (String, Digest)>, s: Stamp, locked: bool) {
         let mut thrown_away = false;
         for (path, h) in values {
-            let b = k.is_text(&path).then(|| {
+            let p = stays_private(k, &path, &h, locked);
+            let b = (k.is_text(&path) || (p && path.starts_with(FIXES))).then(|| {
                 let mut known = self.f.get(&path).map(Field::known).unwrap_or_default();
                 known.add(s);
                 known
             });
             thrown_away |= path == TRASHED && !h.is_none();
-            let p = stays_private(k, &path, &h, locked);
             self.f.insert(path, Field { b, p, ..Field::new(s, h) });
         }
         if thrown_away {
@@ -643,6 +650,18 @@ impl ObjectState {
         for (_, f) in self.f.iter_mut().filter(|(path, f)| stays_private(k, path, &f.h, true) && untold(f.s)) {
             f.p = true;
         }
+    }
+
+    /// The object is told: it is not confidential, or no longer. What was changed under a lock in a sentence that is neither
+    /// here nor known of the others (`told`: those that are) is forgotten: nobody is to hear that there was one. A copy of
+    /// this database may have a correction from before the sync: it is told that this one is over.
+    pub(crate) fn forget_unheard(&mut self, told: &Told) {
+        self.f.retain(|path, f| {
+            let Some(of) = path.strip_prefix(FIXES).and_then(Print::parse).filter(|_| f.p) else { return true };
+            let may_be_elsewhere = f.known().clock(DeviceId::BEFORE).is_some();
+            f.b = None;
+            told.has(of) || may_be_elsewhere
+        });
     }
 
     /// The other devices are not to hear of the object: nothing of it was told, but its lock or the trash once they do
@@ -751,7 +770,7 @@ impl ObjectState {
                 // What was said of it went with it, and may never have been told here.
                 let said = [COMES_FROM, DONE, CHECK, REPLACED].map(|part| format!("{path}{part}"));
                 for path in said.iter().filter(|path| Kind::Meeting.knows(path)) {
-                    d.seen.add(path, &SeenValue::Value(f.s));
+                    d.seen.add(path, &SeenValue::Value(f.s.given()));
                 }
             }
         }

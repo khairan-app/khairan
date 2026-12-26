@@ -4,6 +4,7 @@
 use super::capture::capture as capture_one;
 use super::copies_tests::{back_up, put_back};
 use super::joining_tests::copied;
+use super::meeting_sentences_tests::without_times;
 use super::meeting_testing::*;
 use super::objects;
 use super::testing::*;
@@ -28,6 +29,16 @@ fn correct_all(db: &Db, id: &str) {
     ignore(db.update_decision(decision(db, id, "Livrer mardi"), "Livrer jeudi").unwrap());
     ignore(db.update_action(action(db, id, "Relire"), Some("Relire tout"), None, None).unwrap());
     correct(db, id, 3, "On livre jeudi.");
+}
+
+fn is_locked(db: &Db, id: &str) -> bool {
+    db.get_meeting(id).unwrap().unwrap().confidential
+}
+
+/// What names the sentences of the meeting `id` that the devices heard were changed.
+fn changed(db: &Db, id: &str) -> Vec<String> {
+    let known = db.with(|c| Ok(objects::by_local(c, Kind::Meeting, id).unwrap().unwrap())).unwrap();
+    known.state.f.into_keys().filter(|path| path.starts_with("fixes/")).collect()
 }
 
 /// What it says, and whether it is confidential.
@@ -173,6 +184,20 @@ fn of_two_corrections_of_a_confidential_meeting_the_later_one_stays() {
         assert_eq!(d.get_meeting(&id).unwrap().unwrap().title.as_deref(), Some("Point Cygne"));
         assert_eq!(decisions(d, &id), ["Livrer mercredi"]);
     }
+
+    // Opened last, the earlier one is no later for that.
+    let one = |d: &Db, id: &String| correct(d, id, 2, "Hublot est livré.");
+    let two = |d: &Db, id: &String| correct(d, id, 2, "Hublot est parti.");
+    let (a, b, id, _dir) = both(secret_meeting, true, &one, &two);
+    b.set_confidential(&id, false).unwrap();
+    capture(&b);
+    later();
+    a.set_confidential(&id, false).unwrap();
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!(transcript(d, &id)[1], "2 Hublot est parti.");
+    }
+    assert_eq!(a.all(), b.all());
 }
 
 #[test]
@@ -183,6 +208,128 @@ fn a_sentence_deleted_from_a_confidential_meeting_does_not_come_back_from_its_co
     sync(&a, &b);
     for d in [&a, &b] {
         assert_eq!(transcript(d, &id), ["1 Bonjour Camille.", "3 On livre mardi."]);
+    }
+}
+
+/// Nobody hears that there was a sentence that was corrected, then hidden or deleted, all while the meeting was confidential.
+#[test]
+fn nothing_is_told_of_a_sentence_that_was_corrected_then_went_before_the_meeting_was_opened() {
+    let delete = |d: &Db, id: &str| ignore(d.delete_segment(sentence(d, id, 2)).unwrap());
+    let ways: [(&str, Act<'_>); 2] = [("hidden", &|d, id| hide(d, id, 2)), ("deleted", &delete)];
+    for (how, goes) in ways {
+        for read_in_between in [true, false] {
+            for was_told in [false, true] {
+                let (a, b) = pair();
+                let id = if was_told {
+                    let id = meeting(&a, "Point", &["Bonjour Camille."]);
+                    sync(&a, &b);
+                    a.set_confidential(&id, true).unwrap();
+                    listen_again(&a, &id);
+                    for text in ["Hublot est prêt.", "On livre mardi."] {
+                        ignore(say(&a, &id, text));
+                    }
+                    a.end_meeting(&id, "2026-12-01T10:45:00+01:00").unwrap();
+                    a.set_meeting_status(&id, "done").unwrap();
+                    id
+                } else {
+                    secret_meeting(&a)
+                };
+                sync(&a, &b);
+                correct(&a, &id, 2, "Hublot est livré.");
+                capture(&a);
+                goes(&a, &id);
+                if read_in_between {
+                    capture(&a);
+                }
+                a.set_confidential(&id, false).unwrap();
+                sync(&a, &b);
+                let there = b.meeting_of(&a, &id);
+                let seen = (transcript(&b, &there), changed(&b, &there));
+                let all = (vec!["1 Bonjour Camille.".to_owned(), "3 On livre mardi.".to_owned()], Vec::<String>::new());
+                assert_eq!(seen, all, "{how}, read in between: {read_in_between}, told before: {was_told}");
+            }
+        }
+    }
+}
+
+/// They had that sentence, and what it was corrected to. Imported again under the lock, its file says something else at its
+/// number: the correction is over for them too.
+#[test]
+fn a_correction_the_others_had_goes_with_what_its_file_said_before_the_lock() {
+    for corrected_again in [false, true] {
+        let (a, b) = pair();
+        let id = meeting(&a, "Point", &["Bonjour Camille.", "Hublot est prêt."]);
+        without_times(&a);
+        correct(&a, &id, 2, "Hublot est livré.");
+        sync(&a, &b);
+        a.set_confidential(&id, true).unwrap();
+        if corrected_again {
+            correct(&a, &id, 2, "Hublot est parti.");
+            capture(&a);
+        }
+        run(&a, "UPDATE segments SET text='Hublot attend.', original_text=NULL WHERE seq=2", &[]);
+        a.set_confidential(&id, false).unwrap();
+        sync(&a, &b);
+        for (d, id) in [(&a, &id), (&b, &b.meeting_of(&a, &id))] {
+            assert_eq!(transcript(d, id), ["1 Bonjour Camille.", "2 Hublot attend."]);
+            assert_eq!(paths(d, id, "fixes/"), Vec::<String>::new(), "{corrected_again}");
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// Its copy has the correction too.
+#[test]
+fn a_correction_taken_back_in_a_confidential_meeting_does_not_come_back_from_its_copy() {
+    let corrected = |d: &Db| {
+        let id = secret_meeting(d);
+        correct(d, &id, 3, "On livre jeudi.");
+        id
+    };
+    let take_back = |d: &Db, id: &String| ignore(d.edit_segment_text(sentence(d, id, 3), None).unwrap().unwrap());
+    for opened_by_both in [false, true] {
+        let (a, b, id, _dir) = both(corrected, true, &take_back, &|_, _| ());
+        a.set_confidential(&id, false).unwrap();
+        if opened_by_both {
+            b.set_confidential(&id, false).unwrap();
+        }
+        sync(&a, &b);
+        for d in [&a, &b] {
+            assert_eq!((said(d, &id), opened_by_both), ((as_it_was(), false), opened_by_both));
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// Its copy has that sentence, and the correction: it hears that both are over, whatever was typed here since, and whether or
+/// not its user opens it too.
+#[test]
+fn a_corrected_sentence_that_went_from_a_confidential_meeting_goes_from_its_copy_too() {
+    let corrected = |d: &Db| {
+        let id = secret_meeting(d);
+        correct(d, &id, 2, "Hublot est livré.");
+        id
+    };
+    let ways: [Act<'_>; 2] = [&|d, id| hide(d, id, 2), &|d, id| ignore(d.delete_segment(sentence(d, id, 2)).unwrap())];
+    for (goes, corrected_again, opened_by_both) in
+        ways.into_iter().flat_map(|goes| [(goes, false, false), (goes, false, true), (goes, true, false), (goes, true, true)])
+    {
+        let act = |d: &Db, id: &String| {
+            if corrected_again {
+                correct(d, id, 2, "Hublot est livré jeudi.");
+            }
+            goes(d, id);
+        };
+        let (a, b, id, _dir) = both(corrected, true, &act, &|_, _| ());
+        a.set_confidential(&id, false).unwrap();
+        if opened_by_both {
+            b.set_confidential(&id, false).unwrap();
+        }
+        sync(&a, &b);
+        for d in [&a, &b] {
+            assert_eq!((transcript(d, &id), is_locked(d, &id)), (vec!["1 Bonjour Camille.".into(), "3 On livre mardi.".into()], false));
+        }
+        assert_eq!(a.all(), b.all());
     }
 }
 

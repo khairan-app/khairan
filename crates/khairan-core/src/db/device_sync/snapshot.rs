@@ -37,6 +37,8 @@ pub(super) struct Snapshot {
     instants: BTreeMap<String, i64>,
     /// The values that matter more than others given at the same instant, and how much.
     ranks: BTreeMap<String, u16>,
+    /// The actions and the decisions that only a summary says.
+    typed_by_nobody: BTreeSet<String>,
     /// Of what was imported from a file: when that was written, and when it was imported here, in milliseconds.
     file: Option<(i64, i64)>,
 }
@@ -84,6 +86,17 @@ impl Snapshot {
     /// on: the higher, the more.
     pub(super) fn rank(&mut self, path: impl Into<String>, rank: u16) {
         self.ranks.insert(path.into(), rank);
+    }
+
+    /// The user typed nothing of the action or the decision at `path`, that a summary says.
+    pub(super) fn nobody_typed(&mut self, path: impl Into<String>) {
+        self.typed_by_nobody.insert(path.into());
+    }
+
+    /// The stamp of the value at `path`, given at `s` where there was none: what a summary says there, and nobody typed, may
+    /// have been said, then corrected, on a device that did not tell this one.
+    pub(super) fn first_given(&self, path: &str, s: Stamp) -> Stamp {
+        if self.typed_by_nobody.contains(path) { s.typed_by_nobody() } else { s }
     }
 
     /// The stamp of the value at `path`, given before the sync was turned on.

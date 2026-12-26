@@ -144,6 +144,9 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
         known.state.keep_back(kind, |s| counters.is_untold(s));
     }
     let read = now.reading();
+    if let Some(told) = &now.told {
+        known.state.forget_unheard(told);
+    }
     let took_back = known.state.says_too_much(kind, &read);
     let left = known.state.follow(kind, &read);
     if took_back || left {
@@ -164,7 +167,7 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
         if let Some(at) = now.was_written_at(path).filter(|_| was.is_none() && !is_new) {
             return counters.stamp_of(at, 0);
         }
-        match since {
+        let s = match since {
             Since::With(at) if !kind.is_text(path) => following(at, was, counters),
             Since::With(_) => *stamp.get_or_insert_with(|| counters.stamp()),
             // The same file may be imported on another computer, and what it says be changed there meanwhile.
@@ -178,7 +181,8 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
             },
             Since::Before => of_the_text(path, now.before(path)),
             Since::Always => of_the_text(path, Stamp::before(0, 0)),
-        }
+        };
+        if was.is_none() { now.first_given(path, s) } else { s }
     });
     known.arrived(id.to_string());
     known.remember(now);

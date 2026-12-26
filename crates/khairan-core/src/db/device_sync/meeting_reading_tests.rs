@@ -446,15 +446,15 @@ fn what_was_there_before_the_sync_keeps_the_instant_it_was_given() {
     let typed = only(&db, &id, "lines/");
     assert_eq!(s(&typed), of_the_text(&typed, at("2026-12-01T09:31:00+01:00", 0)));
     assert_eq!((s("summary"), s("chapters")), (written(0), written(0)));
-    // What only the agent wrote is as old as the meeting: whatever the user corrected counts more.
-    assert_eq!(s(&only(&db, &id, "decisions/")), at(END, 0));
+    // Whatever the user corrected, there or elsewhere, counts more than what only the agent wrote.
+    assert_eq!(s(&only(&db, &id, "decisions/")), written(0).typed_by_nobody());
     let of_actions = |part: &str| {
         let mut all: Vec<Stamp> =
             paths(&db, &id, "actions/").iter().filter(|p| p[8..].find('/').map_or("", |at| &p[8 + at..]) == part).map(|p| s(p)).collect();
         all.sort();
         all
     };
-    assert_eq!(of_actions(""), [at(END, 0), written(1)]);
+    assert_eq!(of_actions(""), [written(0).typed_by_nobody(), written(1)]);
     assert_eq!((of_actions("/status"), of_actions("/from")), (vec![written(0)], vec![written(0), written(0)]));
     // So does what they wrote themselves: a summary, a decision, the text, the owner or the date of an action.
     let mut theirs = ["summary", "actions/", "decisions/"].map(|prefix| paths(&db, &guessed, prefix)).concat();

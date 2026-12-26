@@ -201,6 +201,10 @@ impl Told {
         self.0.insert(of, number);
     }
 
+    pub(crate) fn has(&self, of: Print) -> bool {
+        self.0.contains_key(&of)
+    }
+
     /// Adds those of `other`. Whether one of them was not there.
     pub(crate) fn join(&mut self, other: Told) -> bool {
         let before = self.0.len();

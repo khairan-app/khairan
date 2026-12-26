@@ -4244,7 +4244,7 @@ What the merge does with some of the values:
   `chapters` and passages, the `status` of its project, the checks of that project's actions, what the summaries quote
   of the note. The end has the stamp of that change, or of the value when it is the later, and what is left of a value
   that of the value: with the last bit set. So it undoes nothing given since, anywhere, and brings nothing deleted
-  back.
+  back: a meeting that only the lock of its project reached goes with its deletion.
 - **What nobody typed** is no later than what it replaces. An action or a decision that a new summary words otherwise,
   leaves out, or says again after another left it out, a due date that a later meeting moves (one the user had set,
   too), and the title an app gives its call, are stamped just after the one they replace, as long as what the user
@@ -4255,8 +4255,11 @@ What the merge does with some of the values:
   does. All of these have the last bit set too: every device that replaces the same value gives the same stamp. A
   passage that quoted nothing any more before anyone was told of it is told once one of its sentences comes back: it is
   then as old as when its user made it or called it something else.
-  What only the new summary says, that summary, and what the user does (a correction, one taken back, an action
-  removed or put back) have the instant they were written.
+  An action or a decision that this device knew nothing of, and only a summary says, counts as given fifty years before
+  that summary was written. It may have been said, then corrected or removed, on a device that this one did not hear:
+  what the user did there stays, whenever that was, and of two summaries that say it the last one decides. The summary
+  itself, and what the user does (a correction, one taken back, an action removed or put back) have the instant they were
+  written. An action removed before anyone was told of it is told with that it is not in the list.
 - **Places and names that cannot be**: a folder moved into itself through others (the one with the greatest
   `uid` goes to the root), one that would be deeper than 24 levels, and what was in something deleted (a
   meeting, in its project) get another place, for every device, stamped just after the one it replaces, by
@@ -4300,6 +4303,8 @@ announced. A summary received is one more version, and the one it replaces stays
 - **Asides.** Each device remembers the sentences that were exchanged, those that came to a meeting that is confidential
   on it alone included, and says `gone` or `cut` of these alone, as long as they are not to be seen here, whatever has
   their numbers since: of the others, it says nothing. One hidden here stays hidden, whatever the others say of it.
+  Nor does it say that one of the others was corrected, while its meeting was confidential, before it was hidden or
+  deleted: only that a correction from before the sync, which a copy of the database may have, is over.
 - **Two transcripts** neither of which knew the other (a meeting listened to again on one device, a sentence deleted
   on another) become one: the sentences of both, but those that were taken out. The same moment of the recording is
   the same sentence, whatever each understood; one whose number another has goes after all the others.
@@ -4316,10 +4321,10 @@ announced. A summary received is one more version, and the one it replaces stays
   device changes in it, or its deletion, is done here too, and its deletion here is told. What is typed in it here
   meanwhile is told to nobody: once the line is changed or deleted elsewhere, it is another line, kept here as well.
 - An action or a decision is named after what the summary wrote, a line after when it was typed, a passage after when
-  it was kept: two copies of a meeting name them the same. One the user typed or corrected stays when a summary
-  written elsewhere, without knowing, leaves it out. Of an action removed on one device and changed on another,
-  neither knowing, the later of the two decides. An action is one value: of two changes of it, neither knowing the
-  other, the later stays.
+  it was kept, whatever it is called: two copies of a meeting name them the same. One the user typed or corrected
+  stays when a summary written elsewhere, without knowing, leaves it out. Of an action removed on one device and
+  changed on another, neither knowing, the later of the two decides. An action is one value: of two changes of it,
+  neither knowing the other, the later stays.
 - What is said of an action or a decision (`…/status`, `…/from`, `…/check`, `…/replaced`) says nothing without it.
   Where a summary left it out, that is not told as over, only put aside: it is taken again, whatever its stamp, with
   the action or the decision another device gives back.

@@ -74,8 +74,8 @@ struct Turn {
     running: Option<Instant>,
     /// Something new came while it was at it: it goes again.
     again: bool,
-    /// When the last thing it may not have been told came.
-    news: Option<Instant>,
+    /// When it was last wanted: something it may not have been told came, or everything was to be tried again.
+    wanted: Option<Instant>,
     /// Failures in a row.
     failures: usize,
     /// When the last exchange that went well started, whoever went: all the device had then is here.
@@ -85,6 +85,7 @@ struct Turn {
 impl Turn {
     /// At once, or once over when it is under way; the waits start over.
     fn retry(&mut self, now: Instant) {
+        self.wanted = Some(now);
         if self.running.is_some() {
             self.again = true;
         } else {
@@ -121,7 +122,7 @@ impl Turns {
     pub(super) fn keep(&mut self, devices: &BTreeSet<DeviceId>, now: Instant) {
         self.all.retain(|id, _| devices.contains(id));
         for id in devices {
-            self.all.entry(*id).or_insert(Turn { next: now, running: None, again: false, news: None, failures: 0, heard: None });
+            self.all.entry(*id).or_insert(Turn { next: now, running: None, again: false, wanted: None, failures: 0, heard: None });
         }
     }
 
@@ -173,7 +174,7 @@ impl Turns {
     /// gone to any sooner.
     pub(super) fn news(&mut self, from: Option<DeviceId>, now: Instant) {
         for (_, turn) in self.all.iter_mut().filter(|(id, _)| Some(**id) != from) {
-            turn.news = Some(now);
+            turn.wanted = Some(now);
             if turn.running.is_some() {
                 turn.again = true;
             } else if turn.failures == 0 {
@@ -203,7 +204,7 @@ impl Turns {
         if well {
             turn.heard = turn.heard.max(since);
             turn.failures = 0;
-            turn.news = turn.news.filter(|_| again);
+            turn.wanted = turn.wanted.filter(|_| again);
             turn.next = if again { now } else { now + rhythm.regular };
         } else {
             let wait = rhythm.retry[turn.failures.min(rhythm.retry.len() - 1)];
@@ -213,14 +214,14 @@ impl Turns {
     }
 
     /// `id` came by itself, at `since` when that is known, and all went well: it answers, and has what was
-    /// there when it came. There is nothing more to tell it for a while, unless something came since.
+    /// there when it came. There is no more to do with it for a while, unless it was wanted since.
     pub(super) fn came(&mut self, id: DeviceId, since: Option<Instant>, now: Instant) {
         let regular = self.rhythm.regular;
         let Some(turn) = self.all.get_mut(&id) else { return };
         turn.heard = turn.heard.max(since);
         if turn.running.is_none() {
-            turn.news = turn.news.filter(|at| since.is_none_or(|since| *at >= since));
-            turn.next = if turn.news.is_some() { now } else { now + regular };
+            turn.wanted = turn.wanted.filter(|at| since.is_none_or(|since| *at >= since));
+            turn.next = if turn.wanted.is_some() { now } else { now + regular };
             turn.failures = 0;
         }
     }
@@ -350,6 +351,29 @@ mod tests {
         // One that cannot be gone to changes nothing.
         turns.came(device(9), Some(after(t, 171)), after(t, 172));
         assert_eq!(turns.start(after(t, 999)), []);
+    }
+
+    /// The computer wakes up, or the user asks: a device that was here already may not have said all that it had to since.
+    #[test]
+    fn a_device_that_came_before_everyone_was_to_be_tried_again_is_gone_to_all_the_same() {
+        let t = Instant::now();
+        let mut turns = reached(&[1], t);
+        for since in [Some(after(t, 5)), None] {
+            turns.everyone(after(t, 6));
+            turns.came(device(1), since, after(t, 7));
+            assert_eq!(turns.next(), Some(after(t, 7)));
+        }
+        // It came since: there is nothing more to hear from it.
+        turns.came(device(1), Some(after(t, 8)), after(t, 9));
+        assert_eq!(turns.next(), Some(after(t, 69)));
+        // Nor once it was gone to, if it answered.
+        for (well, next) in [(true, 73), (false, 13)] {
+            turns.everyone(after(t, 10));
+            assert_eq!(turns.start(after(t, 11)), [device(1)]);
+            turns.ended(device(1), well, after(t, 12));
+            turns.came(device(1), Some(after(t, 5)), after(t, 13));
+            assert_eq!(turns.next(), Some(after(t, next)));
+        }
     }
 
     #[test]

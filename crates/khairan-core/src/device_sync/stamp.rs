@@ -22,6 +22,10 @@ const TEXT: u64 = ((1 << TEXT_BITS) - 1) * STEP;
 const MOST: u16 = 3;
 /// First clock refused: it would not fit SQLite's signed integers.
 const CLOCK_END: u64 = 1 << 63;
+/// Fifty years, as a clock: from the first instant of 1970 to that of 2020 ([`Stamp::typed_by_nobody`]).
+const FIFTY_YEARS: u64 = 1_577_836_800_000 << COUNTER_BITS;
+/// The clock of the first instant of 2025: there was no sync yet.
+const FIRST_GIVEN: u64 = 1_735_689_600_000 << COUNTER_BITS;
 /// The clock of the first instant of 2200.
 const CENTURIES_AWAY: u64 = 7_258_118_400_000 << COUNTER_BITS;
 
@@ -125,6 +129,19 @@ impl Stamp {
     /// Whether it is that of what is left of another value ([`Stamp::follow`]).
     pub(crate) fn only_follows(self) -> bool {
         self.clock & FOLLOWS != 0
+    }
+
+    /// The stamp of an action or a decision that only the summary written at this one says: fifty years earlier. Whoever has
+    /// the summary of another device may have corrected the same one there, or removed it, and nobody here heard of it: that
+    /// is later, whenever it was done. Of two summaries that say it, the one written last still is.
+    pub(crate) fn typed_by_nobody(self) -> Stamp {
+        Stamp { clock: self.clock.saturating_sub(FIFTY_YEARS), ..self }
+    }
+
+    /// When a device gave the value, even one that nobody typed ([`Stamp::typed_by_nobody`]).
+    pub(crate) fn given(self) -> Stamp {
+        let is_earlier = self.clock < FIFTY_YEARS && self.clock + FIFTY_YEARS >= FIRST_GIVEN;
+        if is_earlier { Stamp { clock: self.clock + FIFTY_YEARS, ..self } } else { self }
     }
 
     /// Whether two devices may give it to different values: those they had before they were linked, or what is left
@@ -428,6 +445,23 @@ mod tests {
         // Two devices may write in the same instant: one did not see the other's.
         let other = Stamp { device: DeviceId(8), ..given };
         assert!(!SeenValue::Value(given).covers(other) && !SeenValue::Value(given).covers(other.follow()));
+    }
+
+    #[test]
+    fn what_nobody_typed_is_earlier_than_whatever_a_user_did_and_the_last_written_later() {
+        let at = |ms: i64, device: u32| Stamp { clock: next_clock(0, ms), device: DeviceId(device) };
+        let (first, second) = (at(1_766_500_000_000, 7), at(1_766_500_000_001, 8));
+        let [one, other] = [first, second].map(Stamp::typed_by_nobody);
+        assert!(one < other && other < Stamp::before(1_577_836_800_000, 0) && other < first);
+        assert_eq!((one.given(), other.given()), (first, second));
+        // Left out by a summary, or said again by the next one, it still is.
+        let left_out = Stamp { clock: next_clock(one.follow().clock, 0), ..one };
+        assert!(one < left_out && left_out < other && left_out.given() > first && left_out.given() < second);
+        // What a user gave, or had before, was given then.
+        for s in [first, Stamp::before(1_766_500_000_000, 1), Stamp::before(1_577_836_800_000, 0), Stamp { clock: 0, device: DeviceId(7) }]
+        {
+            assert_eq!(s.given(), s);
+        }
     }
 
     #[test]

@@ -1298,7 +1298,7 @@ fn shared_without_times() -> (Device, Device, String, String) {
     (a, b, id, there)
 }
 
-fn without_times(db: &Db) {
+pub(super) fn without_times(db: &Db) {
     run(db, "UPDATE segments SET t0=NULL, t1=NULL, ts='2026-12-01T09:30:00+01:00'", &[]);
 }
 

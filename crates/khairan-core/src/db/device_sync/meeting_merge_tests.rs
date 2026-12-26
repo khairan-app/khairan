@@ -3,8 +3,8 @@
 
 use super::meeting_testing::*;
 use super::testing::*;
-use crate::db::{ContinuedAction, Db};
-use crate::model::{CheckStatus, ReplacedDecision};
+use crate::db::{ContinuedAction, Db, FromTrash};
+use crate::model::{CheckStatus, NewAction, ReplacedDecision};
 
 /// A meeting that two devices have, with a line, a context and a summary, and its row on each.
 fn shared() -> (Device, Device, String, String) {
@@ -168,6 +168,25 @@ fn of_an_action_removed_on_one_and_changed_on_the_other_the_later_stays() {
     }
 }
 
+/// One computer had removed it and put it back. Removed since on the other, which knew nothing of that, it is among the
+/// removed ones of both, where the user may put it back.
+#[test]
+fn an_action_removed_after_it_was_put_back_elsewhere_is_among_the_removed_ones() {
+    let (a, b, id, there) = shared();
+    let removed = |d: &Db, id: &str| column(d, &format!("SELECT text FROM removed_actions WHERE meeting_id='{id}'"));
+    b.remove_action(action(&b, &there, "Relire")).unwrap();
+    capture(&b);
+    b.restore_action(column(&b, "SELECT id FROM removed_actions")[0].parse().unwrap()).unwrap();
+    capture(&b);
+    later();
+    a.remove_action(action(&a, &id, "Relire")).unwrap();
+    sync(&a, &b);
+    for (d, id) in [(&a, &id), (&b, &there)] {
+        assert_eq!((actions(d, id), removed(d, id)), (vec!["Paul: Ranger".to_string()], vec!["Relire".to_string()]));
+    }
+    assert_eq!(a.all(), b.all());
+}
+
 #[test]
 fn a_summary_written_again_elsewhere_keeps_what_was_corrected_and_done_here() {
     let correct = |d: &Db, id: &str| {
@@ -323,6 +342,85 @@ fn what_a_summary_says_again_after_another_left_it_out_undoes_no_correction_made
         sync(&a, &b);
         for (d, id) in [(&a, &id), (&b, &there)] {
             assert_eq!((decisions(d, id), actions(d, id)), (vec!["Livrer jeudi".into()], vec!["Camille: Relire le contrat".into()]));
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// Two computers each write a summary of the same meeting, neither having heard of the other's, and both say the same. What
+/// the user made of a decision or an action of one stays, whichever was written last: nobody typed those of the other.
+#[test]
+fn a_first_summary_written_on_two_computers_undoes_nothing_of_what_the_user_made_of_either() {
+    let said = |d: &Db, id: &str| summarize(d, id, "# Point", &["Livrer mardi"], &["Camille: Relire", "Paul: Ranger", "Zoé: Prévenir"]);
+    let correct = |d: &Db, id: &str| {
+        said(d, id);
+        ignore(d.update_decision(decision(d, id, "Livrer mardi"), "Livrer jeudi").unwrap());
+        ignore(d.update_action(action(d, id, "Relire"), Some("Relire le contrat"), None, None).unwrap());
+        d.remove_action(action(d, id, "Ranger")).unwrap();
+    };
+    for (corrected_first, a_is_read_first) in [(true, true), (true, false), (false, true), (false, false)] {
+        let (a, b) = pair();
+        let id = meeting(&a, "Point", &["Bonjour Camille.", "Hublot est prêt."]);
+        sync(&a, &b);
+        let there = b.meeting_of(&a, &id);
+        apart([(&a, &id, &correct), (&b, &there, &said)], !corrected_first);
+        let (reader, other) = if a_is_read_first { (&b, &a) } else { (&a, &b) };
+        reader.read(other);
+        sync(&a, &b);
+        sync(&a, &b);
+        for (d, id) in [(&a, &id), (&b, &there)] {
+            let mut to_do = actions(d, id);
+            to_do.sort();
+            let left = (decisions(d, id), to_do);
+            let expected = (vec!["Livrer jeudi".to_string()], vec!["Camille: Relire le contrat".to_string(), "Zoé: Prévenir".into()]);
+            assert_eq!(left, expected, "{corrected_first} {a_is_read_first}");
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// Two computers each write summaries of the same meeting, neither having heard of the other's. What the last one says is
+/// there, as it says it, though the other computer had left it out since, and though the one that writes it had deleted the
+/// meeting for good before, which came back.
+#[test]
+fn of_two_summaries_that_neither_computer_knew_the_last_one_is_whole() {
+    let due = |d: &Db, id: &str, day: &str| {
+        let action = NewAction { owner: Some("Camille".into()), text: "Relire".into(), due: Some(day.into()) };
+        write_summary(d, id, &format!("# Pour {day}"), (&["Livrer mardi".to_string()], &[action]), &[], &opening(d, id));
+    };
+    let read = |d: &Db, id: &str| (decisions(d, id), column(d, &format!("SELECT due FROM actions WHERE meeting_id='{id}'")));
+    let cases =
+        [false, true].into_iter().flat_map(|gone| [(gone, true, true), (gone, true, false), (gone, false, true), (gone, false, false)]);
+    for (had_deleted_it, left_out, a_is_read_first) in cases {
+        let (a, b) = pair();
+        let id = meeting(&a, "Point", &["Bonjour Camille.", "Hublot est prêt."]);
+        sync(&a, &b);
+        if had_deleted_it {
+            let there = b.meeting_of(&a, &id);
+            ignore(b.trash_meeting(&there).unwrap());
+            ignore(b.delete_trashed_meetings(FromTrash::One(&there)).unwrap());
+            a.rename_meeting(&id, "Point Cygne").unwrap();
+            sync(&a, &b);
+        }
+        let there = b.meeting_of(&a, &id);
+        due(&a, &id, "jeudi");
+        capture(&a);
+        if left_out {
+            later();
+            summarize(&a, &id, "# Tout autre chose", &["Attendre"], &[]);
+            capture(&a);
+        }
+        later();
+        due(&b, &there, "vendredi");
+        let (reader, other) = if a_is_read_first { (&b, &a) } else { (&a, &b) };
+        reader.read(other);
+        sync(&a, &b);
+        sync(&a, &b);
+        for (d, id) in [(&a, &id), (&b, &there)] {
+            let (decided, to_do) = read(d, id);
+            assert!(decided.contains(&"Livrer mardi".to_string()), "{had_deleted_it} {left_out} {a_is_read_first} {decided:?}");
+            assert_eq!(to_do, ["vendredi"], "{had_deleted_it} {left_out} {a_is_read_first}");
+            assert_eq!(d.get_report(id).unwrap().unwrap().markdown, "# Pour vendredi");
         }
         assert_eq!(a.all(), b.all());
     }

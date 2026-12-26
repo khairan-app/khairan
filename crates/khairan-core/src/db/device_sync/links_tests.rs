@@ -1,4 +1,5 @@
 use super::ids;
+use super::joining_tests::copied;
 use super::links::{Localized, relink, to_local, to_portable};
 use super::testing::*;
 use crate::db::Db;
@@ -56,6 +57,14 @@ fn a_text_comes_back_the_same_and_leaves_without_a_local_number() {
     assert_eq!(local(&db, me, &there), Localized { text: body.clone(), waits: vec![] });
     // The same names each time.
     assert_eq!(portable(&db, &body), there);
+}
+
+/// Of two copies of a database, one reads the link first, the other what it names.
+#[test]
+fn a_link_names_a_thing_as_the_object_that_holds_it_does() {
+    let (a, b, (_, body), _dir) = copied(citing, |_, _| {}, |_, _| {});
+    capture(&a);
+    assert_eq!(portable(&b, &body), portable(&a, &body));
 }
 
 #[test]
