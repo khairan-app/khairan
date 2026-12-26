@@ -268,6 +268,31 @@ fn a_sentence_corrected_in_an_imported_meeting_and_hidden_in_another_import_of_i
     assert_eq!(one_after_the_other(&hidden, &corrected, read), ["1 0", "2 1"]);
 }
 
+/// What was taken out of it was so under its lock, though nobody could hear of it before another computer had the meeting too: only
+/// the user of this computer makes it public.
+#[test]
+fn a_confidential_import_that_a_sentence_was_taken_out_of_stays_so_when_another_computer_makes_the_meeting_public() {
+    let delete: fn(&Db, &str, i64) = |d, id, seq| ignore(d.delete_segment(sentence(d, id, seq)).unwrap());
+    let is_secret = |d: &Db, id: &str| d.get_meeting(id).unwrap().unwrap().confidential;
+    for (what, take_out) in [("hidden", hide as fn(&Db, &str, i64)), ("deleted", delete)] {
+        let (a, b) = pair();
+        let id = import(&a);
+        let there = import_as(&b, FIRST, &ImportOptions { confidential: true, ..Default::default() });
+        take_out(&b, &there, 2);
+        b.read(&a);
+        assert_eq!(unnoticed(&b), [""; 0], "{what}");
+        a.read(&b);
+        assert!(is_secret(&a, &id), "{what}");
+        a.set_confidential(&id, false).unwrap();
+        sync(&a, &b);
+        assert_eq!((is_secret(&a, &id), is_secret(&b, &there)), (false, true), "{what}");
+        assert_eq!(transcript(&a, &id), ["1 Bonjour.", "2 On livre mardi."], "{what}");
+        b.set_confidential(&there, false).unwrap();
+        sync(&a, &b);
+        assert_eq!((transcript(&a, &id), a.all()), (vec!["1 Bonjour.".to_string()], b.all()), "{what}");
+    }
+}
+
 /// Until the whole group is read, what is here is not told from it: it may be the same thing.
 /// Its only sentence was deleted before the copy, and a later file brings it back on both: nobody typed the passage then.
 #[test]

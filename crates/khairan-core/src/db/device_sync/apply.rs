@@ -829,8 +829,10 @@ impl Work<'_> {
             })?;
             news |= self.settle(&mut known, &values, at)?;
         }
-        if known.state.w {
-            known.state.m.join(heard);
+        if known.state.w && known.state.m.join(heard) && known.here {
+            // What the user of this device took out of the meeting is said of it now, for them alone: it was done under the lock.
+            values.stays_locked = true;
+            news |= self.settle(&mut known, &values, None)?;
         }
         known.save(self.t, self.counters, news)?;
         // Once it is written: a copy goes where it is, and is as confidential.
