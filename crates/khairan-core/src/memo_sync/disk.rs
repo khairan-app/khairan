@@ -74,6 +74,10 @@ pub(crate) fn walk_for(root: &Path, embedded: &HashSet<String>) -> DiskView {
         };
         for entry in entries {
             view.bare = false;
+            #[cfg(test)]
+            {
+                probe::look(root);
+            }
             let Ok(entry) = entry else {
                 view.complete = false;
                 continue;
@@ -126,6 +130,41 @@ pub(crate) fn walk_for(root: &Path, embedded: &HashSet<String>) -> DiskView {
     view
 }
 
+/// What one folder holds, as a walk takes it: the names only, no file looked at.
+#[derive(Debug, Default)]
+pub(crate) struct Listing {
+    /// Markdown files.
+    pub files: HashSet<String>,
+    pub dirs: HashSet<String>,
+    /// Temporary files of writes a crash interrupted.
+    pub leftovers: Vec<String>,
+}
+
+/// The folder `dir` of `root` (`""`: the root itself), not its sub-folders. `None`: it cannot all be
+/// read.
+pub(crate) fn list(root: &Path, dir: &str) -> Option<Listing> {
+    let mut listing = Listing::default();
+    for entry in std::fs::read_dir(root.join(dir)).ok()? {
+        #[cfg(test)]
+        {
+            probe::look(root);
+        }
+        let entry = entry.ok()?;
+        let Some(name) = entry.file_name().to_str().map(str::to_string) else { continue };
+        let kind = entry.file_type().ok()?;
+        if hidden(&name) {
+            if name.ends_with(TMP_SUFFIX) && kind.is_file() {
+                listing.leftovers.push(name);
+            }
+        } else if kind.is_dir() {
+            listing.dirs.insert(name);
+        } else if kind.is_file() && is_markdown_ext(&name) {
+            listing.files.insert(name);
+        }
+    }
+    Some(listing)
+}
+
 /// What the tests watch of the disk operations, per linked folder (tests run side by side, each
 /// with its own folder): the files read, and a check run while a walk is going on.
 #[cfg(test)]
@@ -137,18 +176,43 @@ pub(crate) mod probe {
     type Check = Arc<dyn Fn() + Send + Sync>;
 
     static READS: Mutex<Option<HashMap<PathBuf, usize>>> = Mutex::new(None);
+    static WALKS: Mutex<Option<HashMap<PathBuf, usize>>> = Mutex::new(None);
+    static LOOKED: Mutex<Option<HashMap<PathBuf, usize>>> = Mutex::new(None);
     static ON_WALK: Mutex<Option<HashMap<PathBuf, Check>>> = Mutex::new(None);
 
+    fn count(of: &Mutex<Option<HashMap<PathBuf, usize>>>, root: &Path) {
+        *of.lock().unwrap().get_or_insert_with(HashMap::new).entry(root.to_path_buf()).or_default() += 1;
+    }
+
+    fn counted(of: &Mutex<Option<HashMap<PathBuf, usize>>>, root: &Path) -> usize {
+        of.lock().unwrap().as_ref().and_then(|m| m.get(root).copied()).unwrap_or(0)
+    }
+
     pub(crate) fn read(root: &Path) {
-        *READS.lock().unwrap().get_or_insert_with(HashMap::new).entry(root.to_path_buf()).or_default() += 1;
+        count(&READS, root);
+    }
+
+    /// A file of `root` whose size and date were asked, or a name seen in one of its folders.
+    pub(crate) fn look(root: &Path) {
+        count(&LOOKED, root);
+    }
+
+    pub(crate) fn looked(root: &Path) -> usize {
+        counted(&LOOKED, root)
+    }
+
+    /// Walks of the whole of `root` so far.
+    pub(crate) fn walks(root: &Path) -> usize {
+        counted(&WALKS, root)
     }
 
     /// Files read under `root` so far (notes and raw reads before a write).
     pub(crate) fn reads(root: &Path) -> usize {
-        READS.lock().unwrap().as_ref().and_then(|m| m.get(root).copied()).unwrap_or(0)
+        counted(&READS, root)
     }
 
     pub(crate) fn walking(root: &Path) {
+        count(&WALKS, root);
         let check = ON_WALK.lock().unwrap().as_ref().and_then(|m| m.get(root).cloned());
         if let Some(check) = check {
             check();
@@ -262,6 +326,10 @@ pub(crate) fn read_embedded(root: &Path, rel: &str, max: u64) -> Result<Vec<u8>>
 
 /// The size and modification time of the file `rel` of `root`; `None`: not there ([`plain_file`]).
 pub(crate) fn stat_embedded(root: &Path, rel: &str) -> Option<DiskStat> {
+    #[cfg(test)]
+    {
+        probe::look(root);
+    }
     stat_of(rel, &plain_file(root, rel).ok()?).ok()
 }
 

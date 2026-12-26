@@ -1353,10 +1353,10 @@ fn ten_thousand_linked_files_stay_fast() {
     };
     let saved = note_titled("Note 777");
     let before = mtimes();
-    // Like every pass, a save's walks the folder (~15 ms here) and reads the link's rows (~8 ms);
-    // the file it rewrites holds the user's text, so it is flushed to the drive before it replaces
-    // the old one (5–15 ms on macOS). About 45 ms here, in the background, 2 s after the last
-    // keystroke, with no connection held while it walks or writes.
+    // A save's pass looks at what the saved notes need only (#1386): their rows, their files and the
+    // names in their folders, no walk. The file it rewrites holds the user's text, so it is flushed to
+    // the drive before it replaces the old one (5–15 ms on macOS): most of the 12 ms or so here, in
+    // the background, 2 s after the last keystroke, with no connection held while it writes.
     best_within(
         "a save's pass: one note written to its file",
         100,

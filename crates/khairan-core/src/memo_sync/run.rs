@@ -1034,6 +1034,8 @@ impl Pass<'_> {
 
 /// What one step of a pass did ([`Core::step`]).
 struct Done {
+    /// It looked at what the saved notes need only ([`super::narrow`]): nothing is left to do of their embeds and attachments.
+    is_narrow: bool,
     report: PassReport,
     errors: Vec<MemoSyncFileError>,
     /// The folder, as it was before.
@@ -1087,6 +1089,10 @@ impl Core {
         // Whatever it did, the polls compare the folders with the rows as they are now: the
         // sync's own writes are never taken for changes made on disk.
         self.inner.memo_sync.passed(link_id, report.as_ref().map_or(&[][..], |r| r.unsynced.as_slice()));
+        match &report {
+            Ok(_) => self.inner.memo_sync.pass_succeeded(link_id),
+            Err(_) => self.inner.memo_sync.pass_failed(link_id),
+        }
         let report = report?;
         if !deletions_confirmed {
             // The user's own choice to trash them does not count against the next removals.
@@ -1154,10 +1160,10 @@ impl Core {
         if let Some(taken) = taken {
             done.comes_after(taken);
         }
-        let Done { mut report, mut errors, mut view, embedded, orphans } = done;
+        let Done { is_narrow, mut report, mut errors, mut view, embedded, orphans } = done;
         let root = PathBuf::from(&link.dir);
         // (5) The images and files the notes embed, now that their texts are in.
-        let rows = db.link_embeds(link.id)?;
+        let rows = if is_narrow { Vec::new() } else { db.link_embeds(link.id)? };
         if !rows.is_empty() {
             let mut names = embeds::names(&rows);
             if !names.is_subset(&embedded) {
@@ -1173,7 +1179,7 @@ impl Core {
             errors.extend(embeds::refusals(&db.link_embeds(link.id)?, lang));
         }
         // The copies of the attachments: those changed on disk, then those to remove.
-        let copies = db.attachment_copies(link.id)?;
+        let copies = if is_narrow { Vec::new() } else { db.attachment_copies(link.id)? };
         if !copies.is_empty() || !orphans.is_empty() {
             match self.sync_copies(&link, &root, &view, (&copies, orphans), matches!(scope, Scope::All)) {
                 Ok((taken, removed)) => {
@@ -1210,16 +1216,26 @@ impl Core {
     ) -> Result<ControlFlow<PassReport, Done>> {
         let db = &self.inner.db;
         let (mut link, before) = (link.clone(), link.state);
-        // (1) The database: short reads only.
-        let (notes, rows, folders) = db.sync_scope(&link)?;
+        let narrow = match scope {
+            Scope::Notes(ids) if !taking => self.narrow_look(&link, ids)?,
+            _ => None,
+        };
+        let is_narrow = narrow.is_some();
         let project = db.sync_link_project(&link)?;
-        // (2) The disk, with no connection held.
         let root = PathBuf::from(&link.dir);
-        let embedded_rows = db.link_embeds(link.id)?;
-        let copies = db.attachment_copies(link.id)?;
-        let mut embedded = embeds::names(&embedded_rows);
-        embedded.extend(attachments::names(&copies));
-        let view: DiskView = disk::walk_for(&root, &embedded);
+        let (notes, rows, folders, embedded_rows, copies, embedded, view) = if let Some(n) = narrow {
+            (n.notes, n.rows, n.folders, Vec::new(), n.copies, HashSet::new(), n.view)
+        } else {
+            // (1) The database: short reads only.
+            let (notes, rows, folders) = db.sync_scope(&link)?;
+            // (2) The disk, with no connection held.
+            let embedded_rows = db.link_embeds(link.id)?;
+            let copies = db.attachment_copies(link.id)?;
+            let mut embedded = embeds::names(&embedded_rows);
+            embedded.extend(attachments::names(&copies));
+            let view = disk::walk_for(&root, &embedded);
+            (notes, rows, folders, embedded_rows, copies, embedded, view)
+        };
         if view.root_missing {
             if before != MemoSyncState::Missing {
                 db.set_sync_link_state(link.id, MemoSyncState::Missing, 0, None, &[])?;
@@ -1342,7 +1358,7 @@ impl Core {
         let (mut report, errors, orphans) = (pass.report, pass.errors, pass.copies.orphans());
         report.needs_full |= planned.needs_full;
         report.unsynced = unsynced;
-        Ok(ControlFlow::Continue(Done { report, errors, view, embedded, orphans }))
+        Ok(ControlFlow::Continue(Done { is_narrow, report, errors, view, embedded, orphans }))
     }
 
     /// Takes the copies changed on disk, then removes those that are not to be there any more, and those of no attachment.

@@ -326,17 +326,34 @@ impl Db {
     /// file is left), its rows (notes that left the scope included) and its folders (for a folder link: that
     /// folder and its sub-folders).
     pub(crate) fn sync_scope(&self, link: &LinkRow) -> Result<(Vec<ScopeNote>, Vec<SyncRow>, Vec<MemoFolder>)> {
+        self.scope_where(link, None)
+    }
+
+    /// [`Db::sync_scope`], with the notes and the rows of `memos` only (every folder).
+    pub(crate) fn sync_scope_of(&self, link: &LinkRow, memos: &[i64]) -> Result<(Vec<ScopeNote>, Vec<SyncRow>, Vec<MemoFolder>)> {
+        self.scope_where(link, Some(memos))
+    }
+
+    fn scope_where(&self, link: &LinkRow, memos: Option<&[i64]>) -> Result<(Vec<ScopeNote>, Vec<SyncRow>, Vec<MemoFolder>)> {
+        // Each condition takes its parameter, so that the statements are bound alike with or without it.
+        let (note_is, gone_is, json) = match memos {
+            Some(ids) => {
+                ("id IN (SELECT value FROM json_each(?4))", "memo_id IN (SELECT value FROM json_each(?2))", serde_json::to_string(ids)?)
+            }
+            None => ("?4 = ''", "?2 = ''", String::new()),
+        };
         self.with(|c| {
             let args = params![link.project_id, link.folder_id];
             let notes = {
                 let mut st = c.prepare_cached(&format!(
                     "SELECT id, uid, revision, title, CASE WHEN trim(title) <> '' THEN title ELSE first_line END, \
-                     folder_id, {MEMO_CONFIDENTIAL}, deleted_at IS NOT NULL, updated_at, 0 FROM memos WHERE {} \
+                     folder_id, {MEMO_CONFIDENTIAL}, deleted_at IS NOT NULL, updated_at, 0 FROM memos WHERE {} AND {note_is} \
                      UNION ALL SELECT memo_id, uid, synced_revision, synced_title, synced_title, NULL, secret, 1, synced_at, 1 \
-                     FROM memo_sync_gone WHERE link_id=?3 ORDER BY 1",
-                    in_scope("memos")
+                     FROM memo_sync_gone WHERE link_id=?3 AND {} ORDER BY 1",
+                    in_scope("memos"),
+                    gone_is.replace("?2", "?4")
                 ))?;
-                let rows = st.query_map(params![link.project_id, link.folder_id, link.id], |r| {
+                let rows = st.query_map(params![link.project_id, link.folder_id, link.id, json], |r| {
                     Ok(ScopeNote {
                         id: r.get(0)?,
                         uid: r.get(1)?,
@@ -354,10 +371,10 @@ impl Db {
             };
             let rows = {
                 let mut st = c.prepare_cached(&format!(
-                    "SELECT {ROW_COLS} FROM memo_sync_files WHERE link_id=?1 \
-                     UNION ALL SELECT {ROW_COLS} FROM memo_sync_gone WHERE link_id=?1 ORDER BY 1"
+                    "SELECT {ROW_COLS} FROM memo_sync_files WHERE +link_id=?1 AND {gone_is} \
+                     UNION ALL SELECT {ROW_COLS} FROM memo_sync_gone WHERE +link_id=?1 AND {gone_is} ORDER BY 1"
                 ))?;
-                let rows = st.query_map([link.id], sync_row)?;
+                let rows = st.query_map(params![link.id, json], sync_row)?;
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
             let folders = {
@@ -381,6 +398,31 @@ impl Db {
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
             Ok((notes, rows, folders))
+        })
+    }
+
+    /// The paths the link's rows have directly in the folder `dir` of the disk (`""`: its root).
+    pub(crate) fn sync_paths_in(&self, link_id: i64, dir: &str) -> Result<Vec<String>> {
+        // Everything under `dir/` sorts between it and `dir0` (`0` follows `/`), which the index on the paths finds.
+        let (from, to) = if dir.is_empty() { (String::new(), char::MAX.to_string()) } else { (format!("{dir}/"), format!("{dir}0")) };
+        self.with(|c| {
+            let mut st = c.prepare_cached(
+                "SELECT rel_path FROM memo_sync_files WHERE link_id=?1 AND rel_path >= ?2 AND rel_path < ?3 \
+                 AND instr(substr(rel_path, length(?2) + 1), '/') = 0 \
+                 UNION ALL SELECT rel_path FROM memo_sync_gone WHERE link_id=?1 AND rel_path >= ?2 AND rel_path < ?3 \
+                 AND instr(substr(rel_path, length(?2) + 1), '/') = 0",
+            )?;
+            let rows = st.query_map(params![link_id, from, to], |r| r.get(0))?;
+            rows.collect()
+        })
+    }
+
+    /// A few of the paths the link's rows have.
+    pub(crate) fn sync_some_paths(&self, link_id: i64) -> Result<Vec<String>> {
+        self.with(|c| {
+            let mut st = c.prepare_cached("SELECT rel_path FROM memo_sync_files WHERE link_id=?1 AND rel_path IS NOT NULL LIMIT 8")?;
+            let rows = st.query_map([link_id], |r| r.get(0))?;
+            rows.collect()
         })
     }
 

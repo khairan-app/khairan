@@ -45,6 +45,10 @@ pub(crate) struct DiskView {
     pub files: Vec<DiskStat>,
     /// Temporary files of writes a crash interrupted (`.<name>.khairan-tmp`), removed at the pass.
     pub leftovers: Vec<String>,
+    /// Of a save's pass ([`super::narrow`]), which has the stat of the saved notes' files only: the
+    /// other paths that are taken, and the folders that are there.
+    pub names: Vec<String>,
+    pub dirs: Vec<String>,
 }
 
 /// A file read for a pass.
@@ -258,11 +262,17 @@ pub(crate) fn files_to_read(s: &Snapshot, d: &DiskView, scope: &Scope) -> Vec<St
     out
 }
 
+/// The paths that are taken: the files of the folder and those the rows have.
+fn paths_of<'a>(s: &'a Snapshot, d: &'a DiskView) -> impl Iterator<Item = &'a str> {
+    let files = d.stats.iter().map(|st| st.rel_path.as_str()).chain(d.names.iter().map(String::as_str));
+    files.chain(s.rows.iter().filter_map(|r| r.rel_path.as_deref()))
+}
+
 /// The disk folder of each note folder of the link (`""`: the link's root), the existing disk
 /// folders of the same name (case aside) kept as they are spelled.
-fn folder_dirs(s: &Snapshot, d: &DiskView) -> HashMap<Option<i64>, String> {
-    let mut existing: HashSet<String> = HashSet::new();
-    let paths = d.stats.iter().map(|st| st.rel_path.as_str()).chain(s.rows.iter().filter_map(|r| r.rel_path.as_deref()));
+pub(super) fn folder_dirs(s: &Snapshot, d: &DiskView) -> HashMap<Option<i64>, String> {
+    let mut existing: HashSet<String> = d.dirs.iter().cloned().collect();
+    let paths = paths_of(s, d);
     for p in paths {
         let mut dir = dir_of(p);
         while !dir.is_empty() {
@@ -324,7 +334,7 @@ fn folder_dirs(s: &Snapshot, d: &DiskView) -> HashMap<Option<i64>, String> {
 fn expected_paths(s: &Snapshot, d: &DiskView, dirs: &HashMap<Option<i64>, String>) -> HashMap<i64, String> {
     let rows: HashMap<i64, &SyncRow> = s.rows.iter().map(|r| (r.memo_id, r)).collect();
     let mut taken: HashMap<String, HashSet<String>> = HashMap::new();
-    for p in d.stats.iter().map(|st| st.rel_path.as_str()).chain(s.rows.iter().filter_map(|r| r.rel_path.as_deref())) {
+    for p in paths_of(s, d) {
         taken.entry(name_key(dir_of(p))).or_default().insert(name_key(file_name_of(p)));
     }
     let mut notes: Vec<&ScopeNote> = s.notes.iter().filter(|n| !n.deleted && !n.secret).collect();
