@@ -78,6 +78,7 @@ pub const ALLOWED: &[&str] = &[
     "retry_transcription",
     "set_aside",
     "set_live_confidential",
+    "set_live_language",
     "add_note",
     "update_note",
     "delete_note",

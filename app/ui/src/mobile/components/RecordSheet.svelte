@@ -18,10 +18,12 @@
   import { sheets } from '../sheets.svelte';
   import { readSpeech, speech } from '../speech.svelte';
   import { sync } from '../sync.svelte';
+  import { usualLanguage, written } from '../textLanguage.svelte';
   import { whereItGoes } from '../syncWords';
   import { isAndroid } from '../system.svelte';
   import { choices, eventChoice, meetingChoice, type Choice } from '../toRecord';
   import Ico from './Ico.svelte';
+  import LanguageRow from './LanguageRow.svelte';
   import Notice from './Notice.svelte';
   import Row from './Row.svelte';
   import Sheet from './Sheet.svelte';
@@ -36,6 +38,8 @@
   let name = $state('');
   let project = $state<number | null>(asked?.meeting?.project_id ?? null);
   let confidential = $state(false);
+  /** `null`: the usual one. */
+  let language = $state<string | null>(null);
   let denied = $state(false);
   /** Seconds of sound this phone has room for. */
   let left = $state<number | null>(null);
@@ -76,7 +80,7 @@
     if (v !== null) project = v ? Number(v) : null;
   }
   async function start() {
-    const done = await startRecording({ meeting: chosen?.meeting, event: chosen?.event, title: chosen ? nameOf(chosen) : name, project, confidential: confidential || closed });
+    const done = await startRecording({ meeting: chosen?.meeting, event: chosen?.event, title: chosen ? nameOf(chosen) : name, project, confidential: confidential || closed, language: written.choosable ? language : null });
     denied = done === 'denied';
     if (done === 'started') close();
   }
@@ -124,6 +128,7 @@
     </div>
     <div class="cd">
       <Row icon="project" label={t('Projet')} value={projectName(projects.list, project) ?? t('Aucun')} more onclick={() => void pickProject()} />
+      <LanguageRow value={language ?? usualLanguage(project)} onchoose={(code) => (language = code)} />
       <Row icon="lock" label={t('Confidentielle')} sub={closed ? t('Comme son projet, ou comme elle a été prévue') : t('Rien ne quitte ce téléphone')} checked={confidential || closed} disabled={closed} onclick={() => (confidential = !confidential)} />
     </div>
     {#if prefs.consentReminder}

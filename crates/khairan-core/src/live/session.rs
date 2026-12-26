@@ -214,7 +214,7 @@ impl Session {
             apps,
             input_device: s.audio.input_device.clone(),
             room,
-            language: crate::report::meeting_language(&self.inner, m)?.unwrap_or_else(|| s.live_language()),
+            language: crate::report::text_language(&self.inner, m)?,
             text_from,
         });
         Ok(())
@@ -371,8 +371,13 @@ impl Session {
     /// Starts a meeting created as the user asked. "Confidential", ticked before listening, is only
     /// used up by a meeting that did start: it still holds for the next try.
     async fn begin_created(&mut self, m: Meeting, call_title: Option<String>) -> Result<Meeting> {
+        // Before the recorder is told what to write.
+        if let Some(language) = &self.next_language {
+            self.inner.db.set_meeting_language(&m.id, Some(language))?;
+        }
         let m = self.begin_meeting(m, Begin::New { call_title }).await?;
         self.next_confidential = false;
+        self.next_language = None;
         Ok(m)
     }
 

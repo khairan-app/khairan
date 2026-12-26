@@ -26,6 +26,12 @@ struct Heard: Encodable {
   let text: String
 }
 
+/// A language the engine can write; `ready`: the phone has it already.
+struct WrittenLanguage: Encodable {
+  let code: String
+  let ready: Bool
+}
+
 struct TextFailure: LocalizedError {
   let errorDescription: String?
 
@@ -58,6 +64,25 @@ enum PhoneText {
       return await AssetInventory.status(forModules: [writer]) == .installed ? "ready" : "missing"
     default: return "unsupported"
     }
+  }
+
+  /// The languages a meeting may be written in. Listing them asks iOS for none of them.
+  static func languages() async -> [WrittenLanguage] {
+    #if targetEnvironment(simulator)
+      if MadeUpListening.isThere { return ["fr", "en", "es"].map { WrittenLanguage(code: $0, ready: $0 != "es") } }
+    #endif
+    guard SpeechTranscriber.isAvailable else { return [] }
+    let installed = await SpeechTranscriber.installedLocales
+    var codes = Set<String>()
+    for locale in await SpeechTranscriber.supportedLocales {
+      if let code = locale.language.languageCode?.identifier { codes.insert(code) }
+    }
+    var languages: [WrittenLanguage] = []
+    for code in codes.sorted() {
+      guard let locale = await writer(code)?.selectedLocales.first else { continue }
+      languages.append(WrittenLanguage(code: code, ready: installed.contains { same($0, locale) }))
+    }
+    return languages
   }
 
   private static func same(_ a: Locale, _ b: Locale) -> Bool { a.identifier(.bcp47) == b.identifier(.bcp47) }

@@ -418,6 +418,8 @@ export const api = {
   setAside: (on: boolean) => call<null>('set_aside', { on }),
   setMicMuted: (on: boolean) => call<null>('set_mic_muted', { on }),
   setLiveConfidential: (on: boolean) => call<null>('set_live_confidential', { on }),
+  /** The language of the text of the meeting being recorded, else of the next one only. */
+  setLiveLanguage: (language: string | null) => call<null>('set_live_language', { language }),
   dictationState: () => call<DictationStatus>('dictation_state'),
   startDictation: (memoId?: number | null, hold = false) =>
     call<DictationStatus>('start_dictation', { ...(memoId != null ? { memoId } : {}), ...(hold ? { hold: true } : {}) }),

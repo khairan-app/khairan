@@ -26,6 +26,7 @@
     voiceless = false,
     at = [],
     edit,
+    lang,
     onclose,
   }: {
     /** Its id: what another device changes in it shows. */
@@ -45,6 +46,8 @@
       /** A speaker was given a name. */
       onnamed: () => void;
     };
+    /** The language the sentences are written in. */
+    lang?: string;
     onclose: () => void;
   } = $props();
 
@@ -165,7 +168,7 @@
         {#if titles.has(s.id) && !(searching && wanted) && !only}<h3 class="ch">{titles.get(s.id)}</h3>{/if}
         {#if searching && wanted}
           <button type="button" class="said" style:--c={speakerColor(s.speaker)} data-segment={s.id} onclick={() => void open(s.id)}>
-            <i class="av" aria-hidden="true">{initial(name)}</i><span><b>{name}</b> <time>{time(s.ts)}</time><span class="p">{@html highlight(s.text, words)}</span></span>
+            <i class="av" aria-hidden="true">{initial(name)}</i><span><b>{name}</b> <time>{time(s.ts)}</time><span class="p" {lang}>{@html highlight(s.text, words)}</span></span>
           </button>
         {:else}
           {@const at = time(s.ts)}
@@ -176,7 +179,7 @@
               {#if edit}<button type="button" class="name tap" data-speaker aria-label={t('Renommer {name}', { name })} onclick={() => (naming = s.speaker)}><b>{name}</b></button>{:else}<b>{name}</b>{/if}
               <time>{at}</time>
               {#if s.original_text !== null}<em>{t('Corrigée')}</em>{/if}
-              <p>{s.text}</p>
+              <p {lang}>{s.text}</p>
             </div>
             {#if edit}<button type="button" class="more tap" data-more aria-label={t('Actions de la phrase de {time}', { time: at })} onclick={() => (held = s)}></button>{/if}
           </div>

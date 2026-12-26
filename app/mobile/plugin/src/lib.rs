@@ -117,6 +117,14 @@ pub enum TextState {
     Unsupported,
 }
 
+/// A language the phone's own engine can write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TextLanguage {
+    pub code: String,
+    /// The phone has it already.
+    pub ready: bool,
+}
+
 /// What the phone has, in bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 pub struct Room {
@@ -662,6 +670,15 @@ impl<R: Runtime> Phone<R> {
             state: TextState,
         }
         self.ask::<State>("textState", serde_json::json!({ "language": language, "own": own })).await.map(|s| s.state)
+    }
+
+    /// iPhone: the languages the system's engine can write.
+    pub async fn text_languages(&self) -> Result<Vec<TextLanguage>, Unavailable> {
+        #[derive(Deserialize)]
+        struct Written {
+            languages: Vec<TextLanguage>,
+        }
+        self.ask::<Written>("textLanguages", serde_json::json!({})).await.map(|w| w.languages)
     }
 
     /// iPhone: has the system fetch what `language` needs. `progress`: 0 to 1.

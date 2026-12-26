@@ -49,6 +49,7 @@ impl Session {
             LiveCmd::Aside(on) => self.set_aside(on),
             LiveCmd::ToggleAside => self.set_aside(!self.aside),
             LiveCmd::NextConfidential(on) => self.next_confidential = on,
+            LiveCmd::NextLanguage(language) => self.next_language = language,
             LiveCmd::Pause(on) => {
                 if self.meeting.is_none() || on == self.paused {
                     return;

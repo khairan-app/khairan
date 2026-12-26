@@ -678,3 +678,102 @@ async fn stopped_and_resumed_at_once_the_same_text_goes_on() {
     assert_eq!(phone.texts(&m.id).len(), 2);
     assert_eq!(phone.status(&m.id), "ended");
 }
+
+impl Played {
+    /// Records a meeting in the language the recorder was asked for, in `project` or in none.
+    async fn starts_in(&mut self, project: Option<i64>) -> (Meeting, String) {
+        let core = self.core.clone();
+        let started = tokio::spawn(async move { core.start_meeting_in(Some("Point Cygne".into()), false, project).await });
+        let SidecarCommand::Start { language, .. } = self.asked().await else { panic!("not a start") };
+        self.says(SidecarEvent::State { state: "listening".into() });
+        (started.await.unwrap().unwrap(), language)
+    }
+
+    /// What the text left to write of `id` is asked in: from which second, in which language.
+    async fn rest_asked(&mut self, id: &str) -> (f64, String) {
+        let SidecarCommand::TranscribeRest { from, meeting_id, language, .. } = self.asked().await else { panic!("not the rest") };
+        assert_eq!(meeting_id, id);
+        (from, language)
+    }
+
+    fn chosen(&self, id: &str) -> Option<String> {
+        self.core.meeting_context(id).unwrap().language
+    }
+}
+
+fn english_project(core: &Core) -> i64 {
+    let id = core.create_project("Cygne").unwrap().project.id;
+    core.db().with(|c| c.execute("UPDATE projects SET language='en' WHERE id=?1", [id])).unwrap();
+    id
+}
+
+#[tokio::test]
+async fn the_language_chosen_before_a_meeting_is_the_one_of_that_meeting_only() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let project = english_project(&phone.core);
+    let settings = phone.core.settings().live_language();
+    phone.core.set_live_language(Some("de")).unwrap();
+    let (m, language) = phone.starts_in(Some(project)).await;
+    assert_eq!((language.as_str(), phone.chosen(&m.id).as_deref()), ("de", Some("de")));
+    hear(&m.id, 2);
+    phone.stop().await;
+    phone.ready();
+    assert_eq!(phone.rest_asked(&m.id).await, (0.0, "de".into()));
+    phone.says(SidecarEvent::RestDone { meeting_id: m.id.clone() });
+    assert!(matches!(phone.asked().await, SidecarCommand::Diarize { .. }));
+    phone.says(SidecarEvent::Diarization { meeting_id: m.id.clone(), turns: vec![], voiceprints: vec![] });
+    until(|| (phone.status(&m.id) == "done").then_some(())).await;
+
+    // Nothing of it stays for the next one: the project's, else the one of the settings.
+    let (next, language) = phone.starts_in(Some(project)).await;
+    assert_eq!((language.as_str(), phone.chosen(&next.id)), ("en", None));
+    phone.stop().await;
+    let (_, language) = phone.starts_in(None).await;
+    assert_eq!(language, settings);
+    assert_eq!(phone.core.db().get_project(project).unwrap().unwrap().language.as_deref(), Some("en"));
+}
+
+#[tokio::test]
+async fn a_language_changed_during_the_meeting_has_the_whole_text_written_again_at_its_end() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, _) = phone.starts_in(None).await;
+    hear(&m.id, 10);
+    phone.sentence(1.0, 4.0, "Ouais ze plane.", false);
+    phone.core.set_live_language(Some("en")).unwrap();
+    phone.heard().await;
+    assert_eq!(phone.chosen(&m.id).as_deref(), Some("en"));
+    // What is still heard in the first language is dropped with the rest.
+    phone.sentence(5.0, 6.0, "Encore.", false);
+    phone.stop().await;
+    assert_eq!(phone.texts(&m.id), Vec::<(String, f64, bool)>::new());
+    phone.ready();
+    assert_eq!(phone.rest_asked(&m.id).await, (0.0, "en".into()));
+    phone.rest(&m.id, 1.0, 4.0, "We keep the plan.");
+    phone.says(SidecarEvent::RestDone { meeting_id: m.id.clone() });
+    assert!(matches!(phone.asked().await, SidecarCommand::Diarize { .. }));
+    assert_eq!(phone.texts(&m.id), [("We keep the plan.".into(), 1.0, false)]);
+}
+
+#[tokio::test]
+async fn the_same_language_said_again_keeps_the_text_already_written() {
+    let mut phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    let (m, language) = phone.starts_in(None).await;
+    hear(&m.id, 10);
+    phone.sentence(1.0, 4.0, "On garde le plan.", false);
+    phone.core.set_live_language(Some(&language)).unwrap();
+    phone.heard().await;
+    phone.stop().await;
+    phone.ready();
+    assert_eq!(phone.rest_asked(&m.id).await, (4.0, language));
+}
+
+#[tokio::test]
+async fn what_is_not_a_language_code_is_refused() {
+    let phone = Played::new(crate::db::Db::open_in_memory().unwrap()).await;
+    for wrong in ["", "french", "../x", "FR"] {
+        assert!(phone.core.set_live_language(Some(wrong)).is_err(), "{wrong}");
+    }
+    // Apple writes languages the models of the computers do not.
+    assert!(phone.core.set_live_language(Some("ja")).is_ok());
+    assert!(phone.core.set_live_language(None).is_ok());
+}

@@ -610,7 +610,7 @@ const TOLD: [(&str, &[&str]); 17] = [
     ("meeting_participants", &[]),
     ("meeting_shares", &["share_id"]),
     ("meeting_tags", &[]),
-    ("meetings", &["agent_provider", "agent_session_id", "correlation"]),
+    ("meetings", &["agent_provider", "agent_session_id", "correlation", "language"]),
     ("notes", &["point_state", "point_by", "point_at_s", "carried_to"]),
     ("removed_actions", &[]),
     ("report_refs", &[]),
@@ -666,6 +666,24 @@ fn everything_there_is_of_a_meeting_marks_it_or_is_known_to_stay() {
     let mut wrong = columns_marked_wrong(&db, Kind::Meeting, &id, "meeting_id", &TOLD);
     wrong.extend(rows_not_marked(&db, Kind::Meeting, &id, &[&made[..], &NAMING].concat()));
     assert_eq!(wrong, Vec::<String>::new());
+}
+
+/// The language a phone writes a meeting in is its own business: a device of 2.0.0 is told the same meeting.
+#[test]
+fn the_language_the_text_is_written_in_stays_on_this_device() {
+    let db = synced(1);
+    let id = meeting(&db, "Point", &["Bonjour."]);
+    capture(&db);
+    let told_of = |db: &Db| {
+        let page = db.sync_changes(device(2), None, 100).unwrap();
+        let wants: Vec<Want> =
+            page.objects.iter().map(|o| Want { k: o.k, u: o.u.clone(), all: true, p: o.f.keys().cloned().collect() }).collect();
+        serde_json::to_string(&(page.objects.clone(), db.sync_values(&wants, 1_000_000).unwrap())).unwrap()
+    };
+    let before = told_of(&db);
+    db.set_meeting_language(&id, Some("de")).unwrap();
+    assert_eq!(dirty(&db), Vec::<String>::new());
+    assert_eq!(told_of(&db), before);
 }
 
 #[test]

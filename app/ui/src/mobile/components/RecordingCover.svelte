@@ -161,7 +161,7 @@
         <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls) -->
         <section class="live" aria-label={t('En direct')} tabindex="0" data-scroll onpointerdowncapture={() => (part = 'text')}>
           {#if split}<h2 class="st">{t('En direct')}</h2>{/if}
-          <LiveText meeting={m.id} />
+          <LiveText meeting={m.id} project={m.project_id} />
         </section>
       {/if}
     </div>

@@ -75,6 +75,8 @@ pub(crate) fn run() {
             speech::speech_fetch,
             speech::speech_cancel,
             speech::speech_any_network,
+            speech::text_languages,
+            speech::fetch_text_language,
         ])
         .setup(|app| {
             open(app.handle())?;
