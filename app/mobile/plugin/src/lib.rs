@@ -121,6 +121,9 @@ pub enum Stage {
 pub struct Outside {
     pub stage: Stage,
     pub title: String,
+    /// Stands for the title on a locked screen, for who hides there what is sensitive: it holds no name. Android only, as
+    /// [`Notice::locked`] and [`Reminder::locked`].
+    pub locked: String,
     pub line: String,
     /// Seconds recorded: the clock of [`Stage::Recording`] runs from there.
     pub recorded: f64,
@@ -154,6 +157,8 @@ pub struct Ended {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Notice {
     pub title: String,
+    /// All a locked screen says, for who hides there what is sensitive. It holds no name; empty, nothing is said.
+    pub locked: String,
     pub body: String,
     pub meeting: String,
     /// With the sound of the phone, also while Khairan is on the screen. On Android the user chooses which sound, or none, for
@@ -210,6 +215,8 @@ pub struct Reminder {
     /// Milliseconds since 1970.
     pub at: i64,
     pub title: String,
+    /// `{n}` as in `title`, and no name.
+    pub locked: String,
     pub body: String,
 }
 
@@ -465,9 +472,11 @@ impl<R: Runtime> Phone<R> {
         self.tell("takeBack", serde_json::json!({ "meeting": meeting })).await
     }
 
-    /// A notification that shows « Avant » for `about`, a meeting or none, once touched. It starts nothing.
+    /// A notification that shows « Avant » for `about`, a meeting or none, once touched. It starts nothing. `title` holds no
+    /// name: a locked screen says it too.
     pub async fn ask_to_start(&self, title: &str, body: &str, id: &str, about: Option<&str>) -> Result<(), Unavailable> {
-        self.tell("notify", serde_json::json!({ "title": title, "body": body, "meeting": id, "before": about.unwrap_or("") })).await
+        let what = serde_json::json!({ "title": title, "locked": title, "body": body, "meeting": id, "before": about.unwrap_or("") });
+        self.tell("notify", what).await
     }
 
     /// Tells `said` what the user's watch says, for as long as the app runs: each wants its [`Phone::answer_wrist`]. `folder`:

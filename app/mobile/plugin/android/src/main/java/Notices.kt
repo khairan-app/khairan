@@ -19,6 +19,9 @@ class NoticeArgs {
     lateinit var body: String
     lateinit var meeting: String
 
+    /** All a locked screen says, for who hides there what is sensitive. */
+    var locked: String = ""
+
     /** A touch opens « Avant » for that meeting; empty, for the one of this hour. */
     var before: String? = null
 
@@ -36,6 +39,7 @@ class ReminderArgs {
     lateinit var id: String
     var at: Long = 0
     lateinit var title: String
+    var locked: String = ""
     lateinit var body: String
 }
 
@@ -49,21 +53,26 @@ internal const val OPEN = "khairan.open"
 internal const val ABOUT = "khairan.about"
 
 internal object Notices {
-    /** `leaves`: for how long it may stay, in milliseconds. `at`: when it happened, if it is told late. */
-    fun tell(context: Context, title: String, body: String, meeting: String, before: String? = null, leaves: Long = 0, at: Long? = null) {
+    /**
+     * `locked`: the only words of a locked screen that hides what is sensitive, no name in them; empty, it says none.
+     * `leaves`: for how long it may stay, in milliseconds. `at`: when it happened, if it is told late.
+     */
+    fun tell(context: Context, title: String, locked: String, body: String, meeting: String, before: String? = null, leaves: Long = 0, at: Long? = null) {
         val system = context.getSystemService(NotificationManager::class.java)
         system.createNotificationChannel(NotificationChannel("notices", context.getString(R.string.khairan_notices), NotificationManager.IMPORTANCE_HIGH))
         val touched = openApp(context, { putExtra(OPEN, if (before != null) "before" else "meeting").putExtra(ABOUT, (before ?: meeting).ifEmpty { null }) }, meeting.hashCode())
-        val notification = Notification.Builder(context, "notices")
+        fun says(words: String?) = Notification.Builder(context, "notices")
             .setSmallIcon(R.drawable.khairan_microphone)
-            .setContentTitle(title)
+            .setContentTitle(words)
+            .setContentIntent(touched)
+            .apply { if (at != null) setWhen(at).setShowWhen(true) }
+        val notification = says(title)
             .setContentText(body)
             .setStyle(Notification.BigTextStyle().bigText(body))
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(says(locked.ifEmpty { null }).build())
             .setAutoCancel(true)
             .setTimeoutAfter(leaves)
-            .setContentIntent(touched)
-        if (at != null) notification.setWhen(at).setShowWhen(true)
         system.notify(named(meeting), 2, notification.build())
     }
 
@@ -82,7 +91,7 @@ internal object Notices {
             // are left when it shows.
             val from = it.at - TimeUnit.MINUTES.toMillis(11)
             alarms.setWindow(AlarmManager.RTC_WAKEUP, from, TimeUnit.MINUTES.toMillis(10), alarm(context, it.id) {
-                putExtra("at", it.at).putExtra("title", it.title).putExtra("body", it.body)
+                putExtra("at", it.at).putExtra("title", it.title).putExtra("locked", it.locked).putExtra("body", it.body)
             })
         }
         kept.edit().putStringSet("ids", all.map { it.id }.toSet()).apply()
@@ -100,6 +109,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val left = TimeUnit.MILLISECONDS.toMinutes(until + 30_000)
         val (title, body, id) = Triple(intent.getStringExtra("title"), intent.getStringExtra("body"), intent.action)
         if (left < 1 || title == null || body == null || id == null) return
-        Notices.tell(context, title.replace("{n}", left.toString()), body, id, id, until + TimeUnit.MINUTES.toMillis(10))
+        val locked = intent.getStringExtra("locked").orEmpty().replace("{n}", left.toString())
+        Notices.tell(context, title.replace("{n}", left.toString()), locked, body, id, id, until + TimeUnit.MINUTES.toMillis(10))
     }
 }

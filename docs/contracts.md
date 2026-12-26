@@ -4829,7 +4829,9 @@ before they have met. The messages, the link code and the digests are pinned by 
 `app/mobile` (`khairan-mobile`, identifier `app.khairan.mobile`): the core of the computer in an iPhone and
 an Android app, in development. It opens its own database, in the app's own folder, before its page loads;
 the core is still the only writer. That folder is left out of the phone's cloud backups, and on an iPhone
-it cannot be read before the phone is unlocked once after it starts.
+it cannot be read before the phone is unlocked once after it starts. Android copies nothing of the app to a new
+phone either: both Android apps exclude every domain, by its name, from the backup and from the transfer
+(`data_extraction_rules.xml`, checked by `app/mobile/tests/backup_rules.rs`).
 
 ### What a phone does not do
 
@@ -4906,6 +4908,10 @@ one device to the other: there is no server of Khairan's, and no account.
   real level and « Marquer », « Pause » or « Reprendre », « Arrêter », which go through the same commands as the page. Nothing
   else starts, resumes or stops a recording.
 - A confidential meeting is « Réunion confidentielle » there, from the second it is made so.
+- Android: every notification that says something is private, with a public version for a locked screen where the user hides
+  what is sensitive: `locked` in `Outside`, `Notice` and `Reminder`, chosen in Rust, which holds no name and no place
+  (« Enregistrement en cours » with its clock and its buttons, « Réunion dans 10 min », « Compte rendu prêt »). A notification
+  whose words hold no name says them there too.
 - Android: swiped out of the recent apps, the app goes on without a screen while it records or writes a text. A page the
   system ends alone ends nothing else: it is made again once the app is seen.
 - Android ends the app while it records (its memory, its battery, an update, the phone going off): « Enregistrement arrêté à
