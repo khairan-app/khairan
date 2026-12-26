@@ -1,5 +1,5 @@
 import { t } from '../lib/i18n.svelte';
-import type { Page, Tab } from './nav.svelte';
+import type { Page, SettingsPart, Tab } from './nav.svelte';
 
 export const tabName = (tab: Tab): string =>
   ({ today: t('Aujourd’hui'), notes: t('Notes'), meetings: t('Réunions'), actions: t('Actions') })[tab];
@@ -12,6 +12,8 @@ export function pageName(page: Page | null, tab: Tab): string {
     case 'note':
     case 'history':
       return t('Note');
+    case 'action':
+      return t('Action');
     case 'meeting':
     case 'example':
       return t('Réunion');
@@ -29,4 +31,21 @@ export function pageName(page: Page | null, tab: Tab): string {
     case 'settings':
       return t('Réglages');
   }
+}
+
+/** What a page is called beside another. */
+export function paneName(page: Page): string {
+  if (page.kind !== 'settings' || !page.part) return pageName(page, 'today');
+  const names: Record<SettingsPart, string> = {
+    appearance: t('Apparence'),
+    colours: t('Couleurs'),
+    language: t('Langue'),
+    calendar: t('Agenda'),
+    mic: t('Micro'),
+    transcription: t('Transcription'),
+    watch: t('Montre'),
+    privacy: t('Confidentialité'),
+    about: t('À propos'),
+  };
+  return names[page.part];
 }

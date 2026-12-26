@@ -1,6 +1,6 @@
 <script lang="ts">
   // A meeting: its summary, read from the core and followed.
-  import { onMount, untrack } from 'svelte';
+  import { onMount, untrack, type Snippet } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import { findTrashed } from '../../lib/meetingTrash';
@@ -16,7 +16,7 @@
   import { isSecretProject, secretPage } from '../secret.svelte';
   import { sheets } from '../sheets.svelte';
 
-  let { entry, page }: { entry: Entry; page: Extract<Page, { kind: 'meeting' }> } = $props();
+  let { entry, page, children }: { entry: Entry; page: Extract<Page, { kind: 'meeting' }>; /** Above the meeting, whose buttons go with its name then. */ children?: Snippet } = $props();
   const id = $derived(page.id);
   let detail = $state.raw<MeetingDetail | null>(null);
   let failed = $state<string | null>(null);
@@ -53,6 +53,7 @@
   });
 </script>
 
+{@render children?.()}
 <NavBar {entry}>
   {#if detail}
     {@const d = detail}

@@ -37,6 +37,19 @@ export async function textScale(): Promise<number> {
   return forced > 0 ? forced : 1;
 }
 
+export type Box = { x: number; y: number; width: number; height: number };
+/** What a screen has that is not flat glass, in points of the page: the fold it bends at, and what the system keeps for its clock and its camera. */
+export type Shape = { fold: (Box & { /** Half open: on a table, or held like a book. */ half: boolean }) | null; taken: Box[]; /** Up: the page does not know it once it has changed size. */ keyboard?: boolean };
+/** In a browser: the shape a test gives, `window.playedShape`. `shapechange` says when it changes. */
+export async function screenShape(): Promise<Shape> {
+  const flat: Shape = { fold: null, taken: [] };
+  if (isTauri) return call<Shape>('screen_shape').catch(() => flat);
+  return (window as { playedShape?: Shape }).playedShape ?? flat;
+}
+
+/** The keyboard, for the field that has the focus: Android takes it away while the phone is folded, and does not bring it back. */
+export const showKeyboard = () => (isTauri ? call<void>('show_keyboard').catch(() => {}) : Promise.resolve(window.dispatchEvent(new Event('playedkeyboard'))));
+
 export const tellLanguage = (code: string) => (isTauri ? call<void>('system_language', { code }) : Promise.resolve());
 
 export async function setAppearance(mode: Appearance): Promise<void> {

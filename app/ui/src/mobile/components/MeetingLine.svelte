@@ -6,7 +6,7 @@
   import type { MeetingSummary } from '../../lib/types';
   import { line } from '../gestures';
   import { meetingTitle } from '../meetingActions';
-  import { push } from '../nav.svelte';
+  import { isBeside, push } from '../nav.svelte';
   import { duration, time, tn } from '../numbers';
   import { sheets } from '../sheets.svelte';
   import { onWrist, watch } from '../watch.svelte';
@@ -19,7 +19,7 @@
 
 <li class="ln" use:line={{ onHold: () => (sheets.meeting = meeting), onLeft: () => void deleteMeeting(meeting) }}>
   <span class="under del" aria-hidden="true">{t('Supprimer')}<Ico name="trash" size={20} /></span>
-  <button type="button" data-slide data-meeting={meeting.id} onclick={() => push({ kind: 'meeting', id: meeting.id })}>
+  <button type="button" data-slide data-meeting={meeting.id} aria-current={isBeside('meeting', meeting.id)} onclick={() => push({ kind: 'meeting', id: meeting.id })}>
     <span class="it">
       <b>{meetingTitle(meeting)}</b>
       <time datetime={meeting.started_at}>{time(meeting.started_at)}</time>

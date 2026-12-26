@@ -160,7 +160,7 @@
   .how { position: relative; z-index: 2; margin-top: -36px; padding: 24px 22px calc(var(--safe-b) + 14px); border-radius: 36px 36px 0 0; background: var(--bg); }
   :global(.android) .how { margin-top: -28px; border-radius: 28px 28px 0 0; }
   h1 { font: 700 2.3rem / 1.26 var(--font); letter-spacing: -0.01em; overflow-wrap: anywhere; }
-  ol { display: grid; gap: 12px; margin: 15px 0 19px; font-size: 1.65rem; line-height: 1.38; }
+  ol { display: grid; gap: 12px; margin: 15px 0 19px; font-size: min(1.65rem, calc(var(--w) * 0.083)); line-height: 1.38; }
   li { display: grid; grid-template-columns: max(26px, 2.4rem) minmax(0, 1fr); gap: 12px; }
   li i { display: grid; place-items: center; width: max(26px, 2.4rem); height: max(26px, 2.4rem); border-radius: 50%; background: var(--accent-soft-2); color: var(--accent-text); font-size: 1.4rem; font-style: normal; font-weight: 600; }
   li span { padding-top: 1px; }

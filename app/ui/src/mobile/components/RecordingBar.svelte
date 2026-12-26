@@ -25,6 +25,9 @@
 
 <style>
   .on-air { --tone: var(--live-text); position: absolute; left: 12px; right: 12px; bottom: calc(var(--tabs-h) + var(--safe-b) + 11px); z-index: 28; display: flex; align-items: center; gap: 10px; min-height: 58px; padding-right: 11px; border-radius: 18px; background: var(--surface); border: 1px solid color-mix(in srgb, var(--live) 30%, var(--line)); box-shadow: 0 6px 22px rgba(20, 30, 26, 0.13); }
+  /* Under its list, or under the page alone. */
+  :global(.side) .on-air { left: calc(var(--rail-l) + 12px); right: calc(var(--rail-r) + 12px); max-width: 560px; margin: 0 auto; }
+  :global(.two:not(.table)) .on-air { right: auto; width: calc(var(--list-w) - 24px); }
   .on-air.paused { --tone: var(--warn-text); border-color: color-mix(in srgb, var(--warn-text) 30%, var(--line)); }
   .to { flex: 1; display: flex !important; align-items: center; gap: 11px; min-width: 0; min-height: 56px; padding: 7px 0 7px 18px !important; }
   .to i { flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--live-solid); box-shadow: 0 0 0 4px var(--live-soft); }

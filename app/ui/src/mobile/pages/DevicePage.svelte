@@ -31,7 +31,7 @@
     busy = true;
     try {
       const status = await api.deviceSyncRemoveDevice(id);
-      await pop();
+      await pop({ key: entry.key });
       putSync(status);
       toast(t('« {name} » est retiré.', { name }), 'ok');
     } catch (e) {

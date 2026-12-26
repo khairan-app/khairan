@@ -31,6 +31,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.9.0")
     implementation("androidx.appcompat:appcompat:1.6.0")
     implementation(project(":tauri-android"))
+    // The fold of the screen, which the page cannot know (`ScreenShape.kt`).
+    implementation("androidx.window:window:1.5.0")
     // The only way there is between a phone and a Wear OS watch (`Wrist.kt`).
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
     testImplementation("junit:junit:4.13.2")

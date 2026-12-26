@@ -13,7 +13,36 @@ export type Mock = {
 export type Recorder = { live?: Record<string, unknown>; here?: Record<string, unknown> & { id: string; status: string } };
 export type Os = 'ios' | 'android';
 
-export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
+/** A box of the screen, as the phone gives it (`native.ts`). */
+type Box = { x: number; y: number; width: number; height: number };
+/** A size of the app, what the system keeps of it on each side, its fold and what is cut out of the screen. */
+export type Room = { width: number; height: number; safe: { t: number; b: number; l: number; r: number }; fold?: Box & { half: boolean }; taken?: Box[]; /** What the keyboard has of it. */ keyboard?: number };
+/** The sizes of the drawings 40 to 45, as measured on the simulator of the iPhone Duo and on the emulator. */
+export const ROOMS = {
+  duoClosed: { width: 466, height: 678, safe: { t: 0, b: 34, l: 0, r: 84 }, taken: [{ x: 382, y: 0, width: 84, height: 174 }] },
+  duoOpen: { width: 951, height: 669, safe: { t: 20, b: 20, l: 0, r: 0 } },
+  duoTable: { width: 669, height: 951, safe: { t: 20, b: 20, l: 0, r: 0 }, fold: { x: 0, y: 466, width: 669, height: 20, half: true } },
+  foldClosed: { width: 475, height: 751, safe: { t: 40, b: 24, l: 0, r: 0 } },
+  foldOpen: { width: 933, height: 704, safe: { t: 36, b: 24, l: 0, r: 0 } },
+  ultraOpen: { width: 859, height: 954, safe: { t: 36, b: 24, l: 0, r: 0 } },
+  /** Half of an open phone, next to another app; and the smallest window Android gives. */
+  half: { width: 466, height: 704, safe: { t: 36, b: 24, l: 0, r: 0 } },
+  window: { width: 320, height: 480, safe: { t: 0, b: 0, l: 0, r: 0 } },
+} as const satisfies Record<string, Room>;
+/** Folds, unfolds, turns, or gives the app a part of the screen. */
+export async function resize(page: Page, room: Room): Promise<void> {
+  await page.evaluate((r) => {
+    for (const [k, v] of Object.entries(r.safe)) document.documentElement.style.setProperty(`--sim-${k}`, `${v}px`);
+    (window as unknown as { playedShape: unknown }).playedShape = { fold: r.fold ?? null, taken: r.taken ?? [], keyboard: !!r.keyboard };
+  }, room);
+  await page.setViewportSize({ width: room.width, height: room.height - (room.keyboard ?? 0) });
+  await page.evaluate(async () => {
+    window.dispatchEvent(new Event('shapechange'));
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  });
+}
+
+export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; room?: Room; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
 
 // The own font of Linux, so of CI, is a fifth wider than the ones of a phone: this one is as wide. `PHONE_FONT` gives another:
 // `Arial` shows on a Mac what CI sees, `Verdana` what a phone set to a wide font does.
@@ -40,6 +69,7 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   await expect(o.first ? shown(page).getByRole('heading') : page.getByRole('navigation')).toBeVisible();
   // The frame is drawn before the fake backend has been loaded.
   await page.waitForFunction(() => '__stenoMock' in window);
+  if (o.room) await resize(page, o.room);
   if (o.lang) await call(page, 'save_settings', { settings: await withLanguage(page, o.lang) });
   if (o.empty) await emptyPhone(page);
 }
@@ -71,8 +101,12 @@ async function emptyPhone(page: Page) {
   await call(page, 'delete_memos', { ids: notes.memos.map((m) => m.id) });
 }
 
-/** The page the user sees: the last of the pile of the tab shown. */
-export const shown = (page: Page) => page.locator('.pane:not(.off) > [data-page]:not([inert]):not([data-left])');
+const there = ':not([inert]):not([data-left])';
+/** The page the user looks at: the only one, or the one beside its list; the list as long as nothing is chosen in it. */
+export const shown = (page: Page) =>
+  page.locator(`.pane:not(.off) > [data-page]:not([data-place='list'])${there}, .pane:not(.off):not(:has(> [data-page][data-place='page'])) > [data-place='list']${there}`);
+/** The list, when a page is next to it. */
+export const list = (page: Page) => page.locator(`.pane:not(.off) > [data-place='list']${there}`);
 export const tab = (page: Page, name: 'today' | 'notes' | 'meetings' | 'actions') => page.locator(`[data-go="${name}"]`);
 export const sheet = (page: Page) => page.getByRole('dialog').last();
 

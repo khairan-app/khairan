@@ -1,7 +1,7 @@
 // What the fingers do on the phone beyond a tap: a line slid aside, a long press, the swipe back
 // from the left edge. Each is only a shorter way to something a button does too.
 import type { Action } from 'svelte/action';
-import { layerOpen, nav, pop } from './nav.svelte';
+import { layerOpen, nav, pop, ROOT, viewOf } from './nav.svelte';
 import { isAndroid } from './system.svelte';
 
 /** Left to the swipe back: a line never takes a touch that starts there. */
@@ -44,6 +44,7 @@ export const line: Action<HTMLElement, LineGestures> = (node, given) => {
   };
   const settle = () => {
     clearTimeout(timer);
+    removeEventListener('resize', settle);
     start = null;
     if (!sliding) return;
     sliding = false;
@@ -70,6 +71,8 @@ export const line: Action<HTMLElement, LineGestures> = (node, given) => {
     if (t.clientX < EDGE_PX) return;
     start = { x: t.clientX, y: t.clientY, at: e.timeStamp };
     dx = 0;
+    // The phone is folded under the finger: the line goes back to its place, and nothing is done.
+    addEventListener('resize', settle);
     timer = setTimeout(hold, HOLD_MS);
   }
   function drag(e: TouchEvent) {
@@ -118,6 +121,7 @@ export const line: Action<HTMLElement, LineGestures> = (node, given) => {
     update: (next) => (g = next ?? {}),
     destroy() {
       clearTimeout(timer);
+      removeEventListener('resize', settle);
       node.removeEventListener('touchstart', down);
       node.removeEventListener('touchmove', drag);
       node.removeEventListener('touchend', up);
@@ -127,7 +131,8 @@ export const line: Action<HTMLElement, LineGestures> = (node, given) => {
   };
 };
 
-/** The swipe back from the left edge, on the pages piled above a tab. Android has its own. */
+/** The swipe back from the left edge, on the pages piled above a tab. Android has its own. With a list and a page there is
+ * nothing under the page to go back to. */
 export const edgeBack: Action<HTMLElement> = (node) => {
   if (isAndroid) return;
   let from: { x: number; y: number; at: number } | null = null;
@@ -135,6 +140,10 @@ export const edgeBack: Action<HTMLElement> = (node) => {
   let under: HTMLElement | null = null;
   let x = 0;
 
+  const piled = () => {
+    const v = viewOf(nav.tab);
+    return v.list === null && v.page !== ROOT;
+  };
   const place = (dx: number) => {
     if (page) page.style.transform = dx ? `translateX(${dx}px)` : '';
     if (under) under.style.transform = dx ? `translateX(${(dx - innerWidth) * 0.28}px)` : '';
@@ -148,7 +157,7 @@ export const edgeBack: Action<HTMLElement> = (node) => {
   function down(e: TouchEvent) {
     from = null;
     const t = e.touches[0];
-    if (e.touches.length > 1 || t.clientX >= EDGE_PX || layerOpen() || !nav.piles[nav.tab].length) return;
+    if (e.touches.length > 1 || t.clientX >= EDGE_PX || layerOpen() || !piled()) return;
     from = { x: t.clientX, y: t.clientY, at: e.timeStamp };
     x = 0;
   }
@@ -163,9 +172,10 @@ export const edgeBack: Action<HTMLElement> = (node) => {
         from = null;
         return;
       }
-      const shown = [...node.querySelectorAll<HTMLElement>('[data-page]:not([data-left])')].filter((el) => el.dataset.tab === nav.tab);
-      page = shown.at(-1) ?? null;
-      under = shown.at(-2) ?? null;
+      const pages = [...node.querySelectorAll<HTMLElement>('[data-page]:not([data-left])')].filter((el) => el.dataset.tab === nav.tab);
+      const i = pages.findIndex((el) => el.dataset.place === 'alone');
+      page = pages[i] ?? null;
+      under = pages[i - 1] ?? null;
       under?.classList.add('peek');
     }
     if (e.cancelable) e.preventDefault();
@@ -198,12 +208,14 @@ export const edgeBack: Action<HTMLElement> = (node) => {
   node.addEventListener('touchmove', drag, { passive: false });
   node.addEventListener('touchend', up);
   node.addEventListener('touchcancel', cancel);
+  addEventListener('resize', cancel);
   return {
     destroy() {
       node.removeEventListener('touchstart', down);
       node.removeEventListener('touchmove', drag);
       node.removeEventListener('touchend', up);
       node.removeEventListener('touchcancel', cancel);
+      removeEventListener('resize', cancel);
     },
   };
 };

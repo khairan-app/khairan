@@ -7,6 +7,7 @@
   import { projectName, projects } from '../../lib/projects.svelte';
   import type { MemoSummary } from '../../lib/types';
   import { line } from '../gestures';
+  import { isBeside } from '../nav.svelte';
   import { openNotePage, trashNote } from '../noteActions';
   import { time, tn } from '../numbers';
   import { sheets } from '../sheets.svelte';
@@ -46,7 +47,7 @@
 <li class="ln" use:line={{ onHold: () => (sheets.note = note), onLeft: () => void trashNote(note.id), onRight: () => void togglePin(note) }} use:seen={note}>
   <span class="under pin" aria-hidden="true"><Ico name="pin" size={20} />{note.pinned_at ? t('Désépingler') : t('Épingler')}</span>
   <span class="under del" aria-hidden="true">{t('Supprimer')}<Ico name="trash" size={20} /></span>
-  <button type="button" data-slide data-note={note.id} onclick={() => openNotePage(note.id)}>
+  <button type="button" data-slide data-note={note.id} aria-current={isBeside('note', note.id)} onclick={() => openNotePage(note.id)}>
     <span class="it">
       <b>{memoListLabel(note, i18n.lang)}</b>
       <time datetime={note.updated_at}>{when}</time>

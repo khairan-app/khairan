@@ -12,7 +12,8 @@
   import { today } from '../clock.svelte';
   import { dueWord } from '../due';
   import { line } from '../gestures';
-  import { sheets } from '../sheets.svelte';
+  import { isBeside } from '../nav.svelte';
+  import { openAction } from '../sheets.svelte';
   import Ico from './Ico.svelte';
 
   let {
@@ -48,7 +49,7 @@
     }
   }
   const open = () => {
-    if (!onlocal) sheets.action = action;
+    if (!onlocal) openAction(action);
   };
 </script>
 
@@ -56,7 +57,7 @@
   <button type="button" class="tick" role="checkbox" aria-checked={done} aria-label={t('Fait : {text}', { text: action.text })} data-action={action.id} onclick={() => void tick()}>
     <i class="bx" class:on={done}>{#if done}<Ico name="check" size={16} stroke={2.8} />{/if}</i>
   </button>
-  <button type="button" class="main" use:line={{ onHold: open }} onclick={open}>
+  <button type="button" class="main" aria-current={isBeside('action', action.id)} use:line={{ onHold: open }} onclick={open}>
     <span>
       <b>{#if find}{@html highlight(action.text, find)}{:else}{action.text}{/if}</b>
       <small>

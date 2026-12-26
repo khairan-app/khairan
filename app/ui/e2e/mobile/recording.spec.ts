@@ -20,6 +20,17 @@ test('only « Démarrer » records, and people are to be told each time', async 
   await expect(page.locator('html')).toHaveAttribute('data-felt', '1');
 });
 
+test('« Terminé » on the keyboard leaves the name of the meeting: nothing hides « Démarrer »', async ({ page }) => {
+  await openPhone(page);
+  await page.getByRole('button', { name: 'Enregistrer une réunion' }).tap();
+  const name = sheet(page).getByLabel('Nom de la réunion');
+  await name.tap();
+  await name.fill('Atelier Brindille');
+  await name.press('Enter');
+  await expect(name).not.toBeFocused();
+  await expect(name).toHaveValue('Atelier Brindille');
+});
+
 test('a note, a moment and a pause during a meeting, then its end', async ({ page }) => {
   await openPhone(page);
   const id = await startsRecording(page);
@@ -201,6 +212,13 @@ test('the text is written without the file that tells the voices apart, and says
   await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
   await shown(page).getByRole('button', { name: 'Lire la transcription' }).tap();
   await expect(sheet(page)).toContainText('Les voix n’ont pas pu être distinguées dans cette réunion');
+});
+
+test('while the model is missing, the page of the recording says the text comes later', async ({ page }) => {
+  await openPhone(page, { plays: { speech: 'missing' } });
+  await startsRecording(page);
+  await page.locator(cover).getByRole('tab', { name: 'En direct' }).tap();
+  await expect(page.locator(cover)).toContainText('Le texte sera écrit dès que ce téléphone sera prêt.');
 });
 
 test('a meeting that is still on the watch says so, and the user may go without the rest', async ({ page }) => {
