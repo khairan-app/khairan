@@ -298,6 +298,8 @@ const backendPromise: Promise<Backend> = isTauri
   : isHttp
     ? Promise.resolve(httpBackend())
     : import('./mock').then((m) => m.createMockBackend());
+/** In a browser without a core: settled once the fake backend is there. */
+export const fakeBackend: Promise<unknown> | null = isTauri || isHttp ? null : backendPromise;
 
 /** A page's own backend, asked first while the page is shown; `undefined` leaves the command to the usual one. */
 export type PageBackend = (cmd: string, args?: Record<string, unknown>) => Promise<unknown> | undefined;

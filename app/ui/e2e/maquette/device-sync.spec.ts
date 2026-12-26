@@ -40,8 +40,6 @@ function parts(page: Page) {
 async function open(page: Page, scene = '') {
   await page.goto(`/${scene && `?deviceSync=${scene}`}#/settings?section=notes-sync`);
   await expect(page.getByRole('heading', { level: 1, name: 'Synchronisation', exact: true })).toBeVisible();
-  // The heading does not wait for the fake backend.
-  await page.waitForFunction(() => '__stenoMock' in window);
   return parts(page);
 }
 /** « hier », at any hour: for the page, whose time zone is not the one of the test. */
@@ -72,6 +70,8 @@ test('nothing is on by default: the three ways, and what never leaves', async ({
 
 test('the page is found by its former name and by what it links, before Help in the menu', async ({ page }) => {
   await page.goto('/#/today');
+  // No key is heard before the page is drawn.
+  await page.waitForFunction(() => '__stenoMock' in window);
   for (const words of ['dossiers synchronisés', 'tailscale']) {
     await page.keyboard.press('Meta+k');
     await page.getByRole('combobox', { name: 'Rechercher une réunion, une note ou une commande' }).fill(words);
@@ -544,6 +544,7 @@ test('« Synchroniser maintenant », then « Ne plus synchroniser » once confir
 
 test('a state that cannot be read is said, and read again on request', async ({ page }) => {
   await page.goto('/#/today');
+  await page.waitForFunction(() => '__stenoMock' in window);
   await mock(page).fail('device_sync_status');
   await page.evaluate(() => (location.hash = '#/settings?section=notes-sync'));
   const { main, toggle } = parts(page);

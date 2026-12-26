@@ -4,7 +4,7 @@ import { currentWindowLabel, mirrorsZoom, trackPageZoom } from './lib/pageZoom';
 import { applyRememberedTheme } from './lib/themes';
 import './app.css';
 import App from './App.svelte';
-import { isTauri } from './lib/api';
+import { fakeBackend, isTauri } from './lib/api';
 
 // Très tôt : `native-vibrancy` (Tauri sur macOS) rend la fenêtre transparente avant le premier rendu.
 applyPlatformClasses();
@@ -24,6 +24,7 @@ if (isTauri) {
   window.addEventListener('unhandledrejection', (e) => report(`promesse rejetée : ${String(e.reason?.stack ?? e.reason)}`));
 }
 
-const app = mount(App, { target: document.getElementById('app')! });
-
-export default app;
+const show = () => mount(App, { target: document.getElementById('app')! });
+// The tests speak to the fake backend as soon as the page shows something: it is there first.
+if (fakeBackend) void fakeBackend.finally(show);
+else show();
