@@ -319,7 +319,7 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     @Command
     fun notify(invoke: Invoke) {
         val args = invoke.parseArgs(NoticeArgs::class.java)
-        if (!shown || args.sound) Notices.tell(activity.applicationContext, args.title, args.body, args.meeting, args.before)
+        if (!shown || args.sound) Notices.tell(activity.applicationContext, args.title, args.locked, args.body, args.meeting, args.before)
         invoke.resolve()
     }
 

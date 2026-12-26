@@ -5,6 +5,7 @@
 use khairan_core::i18n::tr;
 use khairan_core::model::Meeting;
 use khairan_core::outside::meeting_title;
+use khairan_phone::Notice;
 
 /// The title and the line of the notification of a summary that has come, with so many actions.
 pub(crate) fn ready(lang: &str, meeting: &Meeting, actions: usize) -> (String, String) {
@@ -16,9 +17,15 @@ pub(crate) fn ready(lang: &str, meeting: &Meeting, actions: usize) -> (String, S
     (meeting_title(meeting, lang), body)
 }
 
+fn notice(lang: &str, meeting: &Meeting, actions: usize) -> Notice {
+    let (title, body) = ready(lang, meeting, actions);
+    let locked = tr(lang, "Compte rendu prêt", "Summary ready");
+    Notice { title, locked, body, meeting: meeting.id.clone(), ..Notice::default() }
+}
+
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::ready;
+    use super::notice;
     use crate::commands::CallError;
     use khairan_core::core::Core;
     use khairan_core::events::CoreEvent;
@@ -28,14 +35,13 @@ pub(crate) mod phone {
     use tauri::{AppHandle, Manager};
     use tokio::sync::broadcast::error::RecvError;
 
-    /// The id, the title and the line of each summary that has come since the last time.
-    fn come(core: &Core) -> anyhow::Result<Vec<(String, String, String)>> {
+    /// What to tell of each summary that has come since the last time.
+    fn come(core: &Core) -> anyhow::Result<Vec<Notice>> {
         let lang = core.settings().lang();
         let mut all = vec![];
         for id in core.device_sync_take_reports()? {
             let Some(meeting) = core.db().get_meeting(&id)? else { continue };
-            let (title, body) = ready(lang, &meeting, core.db().actions(&id)?.len());
-            all.push((id, title, body));
+            all.push(notice(lang, &meeting, core.db().actions(&id)?.len()));
         }
         Ok(all)
     }
@@ -50,8 +56,8 @@ pub(crate) mod phone {
                     vec![]
                 });
                 let told = crate::wrist::phone::tells_ready(&app);
-                for (id, title, body) in come.into_iter().filter(|_| told) {
-                    if let Err(e) = app.phone().notify(&Notice { title, body, meeting: id, ..Notice::default() }).await {
+                for what in come.into_iter().filter(|_| told) {
+                    if let Err(e) = app.phone().notify(&what).await {
                         tracing::warn!("a summary that has come is not announced: {e}");
                     }
                 }
@@ -105,5 +111,7 @@ mod tests {
         assert_eq!(said("fr", 1), line("Le compte rendu est prêt : 1 action"));
         assert_eq!(said("fr", 3), line("Le compte rendu est prêt : 3 actions"));
         assert_eq!(said("en", 3), line("The summary is ready: 3 actions"));
+        let locked = |lang| super::notice(lang, &meeting, 3).locked;
+        assert_eq!((locked("fr"), locked("en")), ("Compte rendu prêt".into(), "Summary ready".into()));
     }
 }

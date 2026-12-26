@@ -34,6 +34,8 @@ internal object Ended {
         val (body, meeting) = kept.getString("body", "").orEmpty() to kept.getString("meeting", "").orEmpty()
         val at = File(kept.getString("sound", "").orEmpty()).lastModified().takeIf { it > 0 } ?: System.currentTimeMillis()
         kept.edit().clear().apply()
-        Notices.tell(context, title.replace("{time}", DateFormat.getTimeFormat(context).format(Date(at))), body, meeting, at = at)
+        // No name in these words: a locked screen says them too.
+        val said = title.replace("{time}", DateFormat.getTimeFormat(context).format(Date(at)))
+        Notices.tell(context, said, said, body, meeting, at = at)
     }
 }

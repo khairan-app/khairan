@@ -4835,6 +4835,10 @@ one device to the other: there is no server of Khairan's, and no account.
   real level and « Marquer », « Pause » or « Reprendre », « Arrêter », which go through the same commands as the page. Nothing
   else starts, resumes or stops a recording.
 - A confidential meeting is « Réunion confidentielle » there, from the second it is made so.
+- Android: every notification that says something is private, with a public version for a locked screen where the user hides
+  what is sensitive: `locked` in `Outside`, `Notice` and `Reminder`, chosen in Rust, which holds no name and no place
+  (« Enregistrement en cours » with its clock and its buttons, « Réunion dans 10 min », « Compte rendu prêt »). A notification
+  whose words hold no name says them there too.
 - Android: swiped out of the recent apps, the app goes on without a screen while it records or writes a text. A page the
   system ends alone ends nothing else: it is made again once the app is seen.
 - Android ends the app while it records (its memory, its battery, an update, the phone going off): « Enregistrement arrêté à

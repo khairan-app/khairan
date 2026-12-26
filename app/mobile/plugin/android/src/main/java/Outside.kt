@@ -21,6 +21,9 @@ import app.tauri.annotation.InvokeArg
 class OutsideArgs {
     lateinit var stage: String
     lateinit var title: String
+
+    /** Stands for the title on a locked screen that hides what is sensitive. */
+    lateinit var locked: String
     lateinit var line: String
     var recorded: Double = 0.0
     var share: Double? = null
@@ -150,22 +153,27 @@ class RecordingService : Service() {
         val channel = NotificationChannel(CHANNEL, getString(R.string.khairan_recordings), NotificationManager.IMPORTANCE_DEFAULT)
         channel.setSound(null, null)
         channel.enableVibration(false)
-        channel.lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         channel.setShowBadge(false)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         return CHANNEL
     }
 
-    private fun draw(what: OutsideArgs): Notification {
+    /** Whole, and for a locked screen that hides what is sensitive: the same clock and buttons, without the title. */
+    private fun draw(what: OutsideArgs): Notification = shaped(what, what.title)
+        .setVisibility(Notification.VISIBILITY_PRIVATE)
+        .setPublicVersion(shaped(what, what.locked).build())
+        .build()
+
+    private fun shaped(what: OutsideArgs, title: String): Notification.Builder {
         val recording = what.stage == "recording"
         val clock = clock(what.recorded)
         val b = Notification.Builder(this, channel())
             .setSmallIcon(R.drawable.khairan_microphone)
             .setColor(if (recording) RED else GREEN)
-            .setContentTitle(what.title)
-            .setContentText(if (what.stage == "paused") "${what.line} · $clock" else what.line)
+            .setContentTitle(title)
+            // The text being written says itself once.
+            .setContentText(if (what.stage == "paused") "${what.line} · $clock" else what.line.takeIf { it != title })
             .setContentIntent(openApp(this))
-            .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setUsesChronometer(recording)
@@ -183,7 +191,7 @@ class RecordingService : Service() {
             b.setExtras(android.os.Bundle().apply { putBoolean("android.requestPromotedOngoing", true) })
             if (what.stage == "paused") b.setShortCriticalText(clock)
         }
-        return b.build()
+        return b
     }
 
     private fun action(button: String, name: String): Notification.Action =

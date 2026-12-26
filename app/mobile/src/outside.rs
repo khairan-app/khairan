@@ -168,8 +168,10 @@ impl Follower {
         };
         let mut orders = vec![];
         if std::mem::take(&mut self.recorded) && here.is_some_and(|h| h.no_space) {
+            let title = tr(lang, "Enregistrement arrêté", "Recording stopped");
             orders.push(Order::Tell(Notice {
-                title: tr(lang, "Enregistrement arrêté", "Recording stopped"),
+                locked: title.clone(),
+                title,
                 body: tr(
                     lang,
                     "Il n’y a plus de place sur le téléphone. Ce qui précède est gardé.",
@@ -232,9 +234,11 @@ impl Follower {
                 },
             ),
         };
-        let told = Notice { title, body, meeting: m.id.clone(), sound: refused, after: 0 };
+        let told = Notice { locked: title.clone(), title, body, meeting: m.id.clone(), sound: refused, after: 0 };
+        let paused = tr(lang, "Enregistrement toujours en pause", "Recording still paused");
         let still = STILL.map(|after| Notice {
-            title: tr(lang, "Enregistrement toujours en pause", "Recording still paused"),
+            locked: paused.clone(),
+            title: paused,
             body: tr(
                 lang,
                 "Rien n’est enregistré depuis {n} minutes. Reprenez sur le téléphone.",
@@ -258,8 +262,10 @@ impl Follower {
     pub(crate) fn free(&mut self, s: &LiveState, lang: &str, now: Instant) -> Vec<Order> {
         let (Some(m), Some(by), Some(Cut::Taken)) = (&s.meeting, &s.interrupted, self.cut) else { return vec![] };
         self.cut = Some(Cut::Over);
+        let title = over(&by.reason, lang);
         let told = Order::Tell(Notice {
-            title: over(&by.reason, lang),
+            locked: title.clone(),
+            title,
             body: tr(lang, "Reprendre l’enregistrement ?", "Resume recording?"),
             meeting: m.id.clone(),
             sound: true,
@@ -297,7 +303,15 @@ impl Follower {
             }
         };
         let ended = (stage != Stage::Closing).then(|| Box::new(ended(m, lang)));
+        let locked = match stage {
+            // What took the microphone is the title already.
+            Stage::Paused if s.interrupted.is_some() => title.clone(),
+            Stage::Paused => tr(lang, "Enregistrement en pause", "Recording paused"),
+            Stage::Recording => tr(lang, "Enregistrement en cours", "Recording in progress"),
+            Stage::Closing | Stage::Writing => line.clone(),
+        };
         Outside {
+            locked,
             recorded: s.recorded_s.unwrap_or(0.0),
             bars: self.bars.iter().copied().collect(),
             ended,
@@ -324,7 +338,7 @@ impl Follower {
         };
         let share = s.writing.as_ref().map(|w| if w.speakers || w.total_s <= 0.0 { 1.0 } else { (w.done_s / w.total_s).clamp(0.0, 1.0) });
         let left = s.writing.as_ref().map_or(0.0, |w| if w.speakers { 0.0 } else { (w.total_s - w.done_s).max(0.0) });
-        Some(Outside { share, left, ..words(Stage::Writing, title(&m, lang), line, lang) })
+        Some(Outside { share, left, locked: line.clone(), ..words(Stage::Writing, title(&m, lang), line, lang) })
     }
 
     fn becomes(&mut self, next: Option<Outside>, now: Instant) -> Option<Order> {
@@ -346,8 +360,10 @@ impl Follower {
 /// Whoever touched « Reprendre » believes that it records.
 #[cfg_attr(not(mobile), expect(dead_code, reason = "only a phone uses it"))]
 fn not_resumed(lang: &str) -> Order {
+    let title = tr(lang, "L’enregistrement n’a pas repris", "Recording did not resume");
     Order::Tell(Notice {
-        title: tr(lang, "L’enregistrement n’a pas repris", "Recording did not resume"),
+        locked: title.clone(),
+        title,
         body: tr(lang, "Ouvrez Khairan pour voir où en est la réunion.", "Open Khairan to see where the meeting stands."),
         sound: true,
         ..Notice::default()
@@ -365,6 +381,7 @@ fn over(reason: &str, lang: &str) -> String {
 fn words(stage: Stage, title: String, line: String, lang: &str) -> Outside {
     Outside {
         stage,
+        locked: String::new(),
         title,
         line,
         recorded: 0.0,
@@ -738,7 +755,7 @@ mod tests {
     }
 
     fn notice(p: &Played, title: &str, body: &str) -> Notice {
-        Notice { title: title.into(), body: body.into(), meeting: p.meeting.id.clone(), ..Notice::default() }
+        Notice { title: title.into(), locked: title.into(), body: body.into(), meeting: p.meeting.id.clone(), ..Notice::default() }
     }
 
     /// The system may say nothing of its end, nor leave the app running until then.
@@ -873,6 +890,24 @@ mod tests {
         assert_eq!(shown(&f.live(&live(&p, "paused", 1.0), &p, "fr", t)).ended, Some(ended), "paused, it ends too");
         assert_eq!(shown(&f.live(&live(&p, "processing", 1.0), &p, "fr", t)).ended, None, "stopped by the user");
         assert_eq!(shown(&f.live(&LiveState::default(), &p, "fr", t)).ended, None, "the text goes on when the app opens");
+    }
+
+    #[test]
+    fn a_locked_screen_reads_what_happens_and_no_title() {
+        let (p, mut f, t) = (played(false), Follower::default(), Instant::now());
+        let locked = |orders: &[Order]| {
+            let Some(Order::Show(o)) = orders.first() else { panic!("{orders:?}") };
+            o.locked.clone()
+        };
+        assert_eq!(locked(&f.live(&live(&p, "listening", 0.0), &p, "fr", t)), "Enregistrement en cours");
+        assert_eq!(locked(&f.live(&live(&p, "paused", 1.0), &p, "fr", t)), "Enregistrement en pause");
+        assert_eq!(locked(&f.live(&live(&p, "processing", 1.0), &p, "fr", t)), "Fin de l’enregistrement…");
+        let writing = Some(Writing { meeting_id: p.meeting.id.clone(), speakers: false, done_s: 1.0, total_s: 4.0 });
+        let text = LiveState { writing, sidecar: "running".into(), ..LiveState::default() };
+        assert_eq!(locked(&f.live(&text, &p, "en", t)), "Writing the text");
+        assert_eq!(locked(&f.live(&live(&p, "listening", 1.0), &p, "en", t)), "Recording in progress");
+        // Something else took the microphone: the title already says that, and no name.
+        assert_eq!(locked(&f.live(&cut(&p, "call"), &p, "fr", t)), "Un appel a pris le micro");
     }
 
     /// From the second it is made so, wherever it shows, to the end of its text.

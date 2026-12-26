@@ -28,6 +28,7 @@ pub(crate) fn reminders(all: &Upcoming, now: Timestamp, privacy: &PrivacySetting
         let at: Timestamp = start.parse().ok().filter(|at| *at > now)?;
         let hour = at.to_zoned_datetime(tz.clone()).strftime(if lang == "en" { "%-I:%M %p" } else { "%H:%M" }).to_string();
         Some(Reminder {
+            locked: tr(lang, "Réunion dans {n} min", "Meeting in {n} min"),
             id: id.into(),
             at: at.as_millisecond(),
             title: tr(lang, "{name} dans {n} min", "{name} in {n} min").replace("{name}", name),
@@ -197,5 +198,10 @@ mod tests {
             ]
         );
         assert_eq!(reminders(&all, now, &privacy, "en", &tz)[0].body, "2:30 PM, Salle Pléiade");
+        // Neither the name nor the place on a locked screen.
+        let locked =
+            |lang| reminders(&all, now, &privacy, lang, &tz).into_iter().map(|r| r.locked).collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(locked("fr"), ["Réunion dans {n} min".to_string()].into());
+        assert_eq!(locked("en"), ["Meeting in {n} min".to_string()].into());
     }
 }
