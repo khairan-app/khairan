@@ -96,10 +96,10 @@ pour lui est refusée avec un message, jamais reformulée en partie.
 Réglages → Agent IA → IA locale propose un catalogue de modèles (rapide, équilibré, meilleure
 qualité) avec leur taille de téléchargement, la mémoire nécessaire, leurs langues et leur licence,
 et ceux que cet ordinateur peut faire tourner avec une estimation du temps par réunion. Le modèle
-conseillé pour cet ordinateur vient en premier : un modèle que Khairan a testé, quand cet ordinateur
-peut le faire tourner, car un modèle mesuré est un meilleur conseil qu’un modèle jamais essayé. Un
-modèle pas encore testé est signalé comme tel ; téléchargez celui que vous voulez (rien n'est
-téléchargé à l'installation), supprimez-le quand vous voulez.
+conseillé pour cet ordinateur vient en premier : parmi ceux que Khairan a testés sur une réunion
+inventée, celui qui a la meilleure note et que cet ordinateur peut faire tourner. Un modèle qui a échoué
+au test n’est plus proposé, sauf si vous l’avez déjà. Un modèle pas encore testé est signalé comme tel ;
+téléchargez celui que vous voulez (rien n'est téléchargé à l'installation), supprimez-le quand vous voulez.
 
 Elle ne fait que rédiger les comptes rendus, les traduire ainsi que les transcriptions, et reformuler
 les notes : comme agent par

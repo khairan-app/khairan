@@ -2051,7 +2051,7 @@ type LocalModelEntry = { id: string; name: string; size_class: "fast" | "balance
   installed: boolean; verdict: "ok" | "slow" | "insufficient" /* on this machine */; minutes_per_meeting: number | null };
 type LocalDownload = { model: string; received: number; total: number;
   state: "downloading" | "verifying" | "done" | "failed" | "cancelled"; error: string | null };
-type LocalModelStatus = { active: string; recommended: string | null /* advised for this machine: among the models it can run, tested and passed first, then the default, then the best; null: none runs */; models: LocalModelEntry[]; helper: boolean /* khairan-llm found */;
+type LocalModelStatus = { active: string; recommended: string | null /* advised for this machine: among the models it can run and that did not fail the test, the best score first, then the default, then the best; null: none runs */; models: LocalModelEntry[] /* a model that failed the test only when it is downloaded */; helper: boolean /* khairan-llm found */;
   machine: { ram_gb: number | null; cores: number; apple_silicon: boolean; cpu_supported: boolean };
   download: LocalDownload | null };
 // An audio or video file before its import (`inspect_recording`): only its name, size, dates and the header that dates the recording

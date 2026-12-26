@@ -81,6 +81,13 @@ struct CatalogFile {
     models: Vec<CatalogModel>,
 }
 
+impl CatalogModel {
+    /// Tested, and under the threshold: never advised, and offered only to who has it already.
+    fn failed(&self) -> bool {
+        self.quality.as_ref().is_some_and(|q| !q.passed)
+    }
+}
+
 /// An entry is usable: a file name without a path, an https URL, a SHA-256, a size.
 fn valid_entry(m: &CatalogModel) -> bool {
     !m.id.is_empty()
@@ -144,22 +151,26 @@ fn unchosen<'a>(
     usual.filter(|m| installed(m)).or_else(|| recommended(default, models, hw)).or(usual)
 }
 
-/// The model to advise on this machine, among those it can run: the ones tested and passed first,
-/// then the default, then the best one (size class, then the default's family, then the
-/// catalogue's order). `None`: none can run.
+/// The model to advise on this machine, among those it can run: the one with the best score of those
+/// tested and passed, then the default, then the best one (size class, then the default's family,
+/// then the catalogue's order). `None`: none can run.
 fn recommended<'a>(default: &str, models: &'a [CatalogModel], hw: &Machine) -> Option<&'a CatalogModel> {
     let usual = models.iter().find(|m| m.id == default);
-    let rank = |m: &&CatalogModel| {
+    let rank = |m: &CatalogModel| {
         let class = match m.size_class.as_str() {
             "best" => 0,
             "balanced" => 1,
             "fast" => 2,
             _ => 3,
         };
-        let untested = !m.quality.as_ref().is_some_and(|q| q.passed);
-        (untested, m.id != default, class, usual.is_none_or(|u| u.family != m.family))
+        (m.id != default, class, usual.is_none_or(|u| u.family != m.family))
     };
-    models.iter().filter(|m| verdict(m, hw) != "insufficient").min_by_key(rank)
+    // Untested: under every score.
+    let score = |m: &CatalogModel| m.quality.as_ref().map_or(-1.0, |q| q.score);
+    models
+        .iter()
+        .filter(|m| verdict(m, hw) != "insufficient" && !m.failed())
+        .min_by(|a, b| score(b).total_cmp(&score(a)).then_with(|| rank(a).cmp(&rank(b))))
 }
 
 /// Folder of the downloaded models: `<data>/models/llm`.
@@ -202,6 +213,11 @@ pub(crate) fn installed(m: &CatalogModel) -> bool {
         return false;
     };
     size == m.size && marker["sha256"] == m.sha256 && marker["size"] == size && marker["mtime"] == mtime
+}
+
+/// Shown to the user: a model that failed the test only where it is already downloaded.
+pub(crate) fn offered(m: &CatalogModel) -> bool {
+    !m.failed() || installed(m)
 }
 
 /// Checks the SHA-256 of a model file put in place by hand (tests, evaluation, a copy from
@@ -425,6 +441,7 @@ pub(crate) fn status(inner: &Inner) -> LocalModelStatus {
         recommended,
         models: models
             .into_iter()
+            .filter(offered)
             .map(|m| {
                 let v = verdict(&m, &hw);
                 LocalModelEntry {
@@ -699,27 +716,54 @@ mod tests {
     }
 
     #[test]
-    fn a_tested_model_is_recommended_before_an_untested_one() {
-        // The 3B is the only measured model: it is advised wherever it runs, over the default.
-        for ram in [8, 12, 16, 36] {
-            assert_eq!(advised(Some(ram), true).as_deref(), Some("ministral-3-3b"), "{ram} GB");
+    fn the_best_score_this_computer_can_run_is_recommended() {
+        for (ram, id) in [(8, "ministral-3-3b"), (12, "qwen3-8b"), (16, "qwen3-8b"), (36, "qwen3-8b")] {
+            assert_eq!(advised(Some(ram), true).as_deref(), Some(id), "{ram} GB");
         }
-        assert_eq!(advised(None, true).as_deref(), Some("ministral-3-3b"), "unknown memory rules nothing out");
+        assert_eq!(advised(None, true).as_deref(), Some("qwen3-8b"), "unknown memory rules nothing out");
         assert_eq!(advised(Some(7), true), None, "nothing fits");
         assert_eq!(advised(Some(36), false), None, "no AVX2");
     }
 
     #[test]
-    fn the_default_is_recommended_again_once_it_has_a_passing_score() {
+    fn a_model_that_failed_is_never_recommended_and_the_default_wins_a_tie() {
         let (default, mut models) = parse_catalog(BUILTIN_CATALOG).unwrap();
         let advised = |models: &[CatalogModel], ram| recommended(&default, models, &hw(Some(ram), true)).map(|m| m.id.clone());
-        let score = |passed| Some(Quality { score: 80.0, passed, minutes: None, measured_on: "test".into() });
+        let tested = |score, passed| Some(Quality { score, passed, minutes: None, measured_on: "test".into() });
+        for m in &mut models {
+            m.quality = tested(80.0, true);
+        }
+        assert_eq!(advised(&models, 16), Some(default.clone()), "the same score: the default");
         let at = models.iter().position(|m| m.id == default).unwrap();
-        models[at].quality = score(false);
-        assert_eq!(advised(&models, 16).as_deref(), Some("ministral-3-3b"), "tested but failed does not count");
-        models[at].quality = score(true);
-        assert_eq!(advised(&models, 16), Some(default.clone()), "both passed: the default first");
-        assert_eq!(advised(&models, 8).as_deref(), Some("ministral-3-3b"), "the default does not fit");
+        models[at].quality = tested(99.0, false);
+        assert_eq!(advised(&models, 16).as_deref(), Some("qwen3-8b"), "a good score behind a failed gate does not count");
+        for m in &mut models {
+            m.quality = tested(40.0, false);
+        }
+        assert_eq!(advised(&models, 16), None);
+    }
+
+    #[test]
+    fn a_model_that_failed_is_offered_only_where_it_is_already_downloaded() {
+        let core = crate::core::Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let offered = || status(&core.inner).models.into_iter().map(|e| e.model.id).collect::<Vec<_>>();
+        assert!(!offered().contains(&"qwen3-4b".to_string()));
+        assert!(offered().contains(&"qwen3-8b".to_string()));
+        // A stand-in for the file and its checked record: nothing of 2.5 GB in a test.
+        let mut catalogue: serde_json::Value = serde_json::from_str(BUILTIN_CATALOG).unwrap();
+        for m in catalogue["models"].as_array_mut().unwrap() {
+            m["size"] = 3.into();
+        }
+        let folder = crate::paths::home().join("agent");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("local-models.json"), catalogue.to_string()).unwrap();
+        let m = catalog_model("qwen3-4b").unwrap();
+        std::fs::create_dir_all(models_dir()).unwrap();
+        std::fs::write(model_path(&m), "abc").unwrap();
+        write_marker(&m).unwrap();
+        assert!(offered().contains(&"qwen3-4b".to_string()), "whoever has it can still use it, or delete it");
+        std::fs::remove_dir_all(models_dir()).unwrap();
+        std::fs::remove_file(folder.join("local-models.json")).unwrap();
     }
 
     #[test]
@@ -757,18 +801,25 @@ mod tests {
         let (default, models) = parse_catalog(BUILTIN_CATALOG).unwrap();
         let unchosen = |ram, there: bool| unchosen(&default, &models, &hw(Some(ram), true), |_| there).map(|m| m.id.clone());
         assert_eq!(unchosen(8, false).as_deref(), Some("ministral-3-3b"));
-        assert_eq!(unchosen(16, false).as_deref(), Some("ministral-3-3b"));
+        assert_eq!(unchosen(16, false).as_deref(), Some("qwen3-8b"));
         assert_eq!(unchosen(8, true), Some(default.clone()), "a default already downloaded stays in use");
         assert_eq!(unchosen(16, true), Some(default.clone()), "a default already downloaded stays in use");
         assert_eq!(unchosen(4, false), Some(default.clone()), "nothing fits: the default, as before");
     }
 
     #[test]
-    fn the_catalogue_publishes_only_the_measured_score() {
+    fn the_catalogue_publishes_only_the_measured_scores() {
         let (_, models) = parse_catalog(BUILTIN_CATALOG).unwrap();
-        let tested: Vec<_> = models.iter().filter_map(|m| m.quality.as_ref().map(|q| (m.id.as_str(), q))).collect();
-        let measured = Quality { score: 79.2, passed: true, minutes: Some(0.8), measured_on: "Apple M4 Max, 2026-12-11".into() };
-        assert_eq!(tested, [("ministral-3-3b", &measured)]);
+        let tested: Vec<_> =
+            models.iter().filter_map(|m| m.quality.as_ref().map(|q| (m.id.as_str(), q.score, q.passed, q.minutes))).collect();
+        // The middle one of three runs for the 8B models, one run for the others (`docs/local-model.md`).
+        let measured = [
+            ("ministral-3-3b", 77.5, true, Some(17.7)),
+            ("ministral-3-8b", 81.0, true, Some(56.4)),
+            ("qwen3-4b", 45.0, false, Some(27.8)),
+            ("qwen3-8b", 96.7, true, Some(26.8)),
+        ];
+        assert_eq!(tested, measured);
     }
 
     #[test]

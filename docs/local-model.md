@@ -78,31 +78,54 @@ the local AI as the main engine; the saved summary, decisions and actions are co
 **Threshold**: it applies to the models that have been tested. A tested model passes with a score
 of **70/100 or more** and all of these gates: no forbidden fact (the asides: « entretien annuel »,
 « Julie », « réserver la salle »), no invented owner (an owner who is not in the meeting), a
-structured block saved, and the summary in the right language (French here). A model that fails is
-not kept in the built-in catalogue. Models not tested yet are offered too: their `quality` is empty
-and Settings says that Khairan has not tested them.
+structured block saved, and the summary in the right language (`KHAIRAN_EVAL_LANG`, `fr` by default, or
+`en`; a sentence of the meeting quoted in its own language does not count). A model that fails is
+never recommended, and Settings and the CLI offer it only where it is already downloaded, with its
+score: whoever has it can go on using it, or delete it. Models not tested yet are offered too: their
+`quality` is empty and Settings says that Khairan has not tested them.
 
 ## Results
 
-The catalogue's `quality` only publishes a measurement made with the final pipeline. There is one,
-detailed under [Apple Silicon](#apple-silicon-metal-issue-1007):
+Measured on 26 December 2026, all with the same pipeline, on GitHub's Linux runners (x86-64, 4 CPU cores,
+16 GB, no GPU), one model at a time on its runner. The catalogue's `quality` publishes the French
+score: the middle one of the runs.
 
-| Model | Language | Score | Gates | Time for the 45-min daily | Machine |
+| Model (Q4_K_M) | French | Gates | English | Gates | Time (French) |
 |---|---|---|---|---|---|
-| Ministral 3 3B (Q4_K_M) | French | 79.2 / 100 | passed | 0.8 min | Apple M4 Max (2026-12-11) |
+| **Qwen3 8B** | **96.7**, 96.7, 96.7 | passed | 93.8 | passed | 26 to 38 min |
+| Ministral 3 8B | 86.0, 81.0, 79.3 | passed | 88.3 | passed | 56 to 66 min |
+| Ministral 3 3B | 77.5 | passed | 86.0 | **failed**: written partly in French | 18 min |
+| Qwen3 4B | 45.0 | **failed** | 63.3 | **failed** | 28 min |
 
-Not tested: Ministral 3 8B and 14B, Qwen3 4B, 8B and 14B, and any model in English.
+Not tested: Ministral 3 14B and Qwen3 14B. They need 18 and 20 GB of memory, more than these runners have.
 
-An earlier revision of the pipeline, before the owner rule of step 4, scored Ministral 3 3B 92.5 /
-100 in French (sections 1, decisions 1, actions 1, owners 0.67, due dates 1, precision 0.75; gates
-passed; about 26 min). It is not in the catalogue.
+What the scores are made of, in French:
 
-Machine of that earlier run: shared Linux x86-64 VM, 4 cores (AVX2), 15 GB, no GPU, other jobs
-running (load average 4 to 7): its times are an upper bound.
+| Model | Decisions found | Actions found | Right owner | Right due date | Saved actions that are real |
+|---|---|---|---|---|---|
+| Qwen3 8B (3 runs) | 1 | 1 | 1 | 0.67 | 1 |
+| Ministral 3 8B (3 runs) | 1 | 1 | 0.67 to 1 | 0 | 0.43 to 0.6 |
+| Ministral 3 3B | 1 | 0.67 | 0.5 | 1 | 0.5 |
+| Qwen3 4B | 0 | 0.33 | 1 | 0 | 0.5 |
+
+- No model wrote a fact of an aside nor invented an owner. Ministral 3 8B finds every action, then adds
+  two to four that nobody took. Qwen3 4B misses the decision and two actions out of three.
+- The three runs of an 8B model only differ by the random seed of the generation (the usual one, 7 and
+  2026). Qwen3 8B found the same items each time.
+- Peak memory of the helper (RSS): about 11 GB for the 8B models, 5.4 to 6.9 GB for the 3B and the 4B.
+  About half is the model file, which the system can take back; llama.cpp also keeps a copy of the
+  weights arranged for the CPU. On a Mac's GPU it is far less (below).
+- **One made-up meeting**, clean text, 45 minutes. It ranks the models; it does not say how a summary of
+  a real meeting will be, nor how good a translation or a rewritten note is.
+- The time depends on the runner, whose processor changes from one run to the next.
+- In an English summary, the user is still called « Moi » in the text.
+
+These scores replace the ones published before: Ministral 3 3B had 79.2 on 11 December 2026 with the
+instructions of that day (Apple M4 Max), and 92.5 with an earlier revision of the pipeline.
 
 ### Apple Silicon (Metal), issue #1007
 
-Apple M4 Max (14 CPU cores, 36 GB), macOS 26, helper built by `make llm` (Metal, every layer on
+Measured on 11 December 2026, with the instructions of that day. Apple M4 Max (14 CPU cores, 36 GB), macOS 26, helper built by `make llm` (Metal, every layer on
 the GPU), Ministral 3 3B (Q4_K_M) downloaded from Settings' catalogue (SHA-256 checked):
 
 | Measure | Result |
@@ -119,26 +142,18 @@ shorter. The other models, and base M1 / M2 chips, are not measured yet.
 
 ## Default and recommended model
 
-The default of the catalogue, Ministral 3 8B, was **not chosen from a measurement**: it has none.
-It was set when the catalogue was created (#520), before the evaluation existed, as the balanced
-model of the Ministral 3 family, and no measurement has changed it since.
-
 Settings recommends one model for the computer, first in the list, and the first launch without an
 agent offers the same one (`local_model::recommended`). Among the models the computer can run
-(memory, and AVX2 on x86-64):
+(memory, and AVX2 on x86-64), those that failed left out:
 
-1. those tested and passed (`quality.passed`) come first: a measured model is better advice than
-   one Khairan has never tried;
+1. the best score of those tested and passed;
 2. then the catalogue's default;
 3. then the best one (size class, then the default's family, then the catalogue's order).
 
-So when no tested model can run (a replaced catalogue, for example), it is the default, else the
-best model that fits; when none can run, none is recommended. **Today it is Ministral 3 3B on
-every computer that can run it.** The default does not change: Ministral 3 8B is recommended again
-by itself once a passing score is added to its catalogue entry, without a code change. With no
-model chosen in the settings, the local AI uses the default if it is downloaded (nothing changes
-for someone who already uses it), else the recommended model.
+**Today it is Qwen3 8B from 12 GB of memory, and Ministral 3 3B under that.** When no tested model can
+run (a replaced catalogue, for example), it is the default, else the best model that fits; when none can
+run, none is recommended.
 
-The 3B's score dates from **2026-12-11**, and the summary instructions have changed since
-(`agent/INSTRUCTIONS.md`, `prompts.rs`): it says the model passed then, not what today's pipeline
-would score. Comparing the 3B with the 8B needs **both to be measured on the same revision**.
+The default of the catalogue stays Ministral 3 8B, set when the catalogue was created (#520), before the
+evaluation existed. It only serves who already has it: with no model chosen in the settings, the local
+AI uses the default if it is downloaded (nothing changes for them), else the recommended model.
