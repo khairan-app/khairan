@@ -202,6 +202,8 @@ test('a report the computer could not write is asked for again', async ({ page }
   await page.getByRole('button', { name: 'Arrêter' }).tap();
   await expect(shown(page)).toContainText('Compte rendu');
   await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
+  // The step of the text goes away and the button moves up: a finger down at that moment would miss it.
+  await expect(shown(page).getByRole('button', { name: 'Lire la transcription' })).toBeVisible();
   await shown(page).getByRole('button', { name: 'Générer dès que possible' }).tap();
   await expect(shown(page)).toContainText('Compte rendu demandé');
   await page.evaluate((m) => (window as unknown as { __stenoMock: { answerReport(id: string, state: string): void } }).__stenoMock.answerReport(m, 'failed'), id);
