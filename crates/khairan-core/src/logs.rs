@@ -1,10 +1,14 @@
 //! The app's log, `khairan.log`: what goes wrong is written there, and a phone has no folder its user could look into. It
-//! holds numbers and errors, never what the notes and the meetings say.
+//! holds numbers and errors, never what the notes and the meetings say. A meeting is named by its id, which starts with the day
+//! and has its title: a log given to somebody else is without it.
 
+use crate::i18n_messages::for_log;
 use anyhow::{Result, bail};
+use regex::Regex;
 use std::fs::File;
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 /// Longest panic message written to the log, in bytes.
 const PANIC_MESSAGE_MAX: usize = 2000;
@@ -15,7 +19,11 @@ const GIVEN: u64 = 2 * 1024 * 1024;
 /// Message of a panic as given to `panic!` or `expect`: on one line, of bounded length.
 fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
     let text = payload.downcast_ref::<&str>().copied().or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-    let text = text.unwrap_or("(no message)");
+    let mut text = text.unwrap_or("(no message)");
+    // Rust 1.94, the oldest Khairan is built with, ends with the text it could not cut.
+    if text.starts_with("byte index ") || text.starts_with("begin <= end ") {
+        text = text.split('`').next().unwrap_or(text);
+    }
     text[..text.floor_char_boundary(PANIC_MESSAGE_MAX)].escape_debug().to_string()
 }
 
@@ -55,8 +63,19 @@ fn end_of(path: &Path, room: u64) -> std::io::Result<Vec<u8>> {
     Ok(lines)
 }
 
-/// A private copy of the end of the log, for the share sheet of a phone, removed like those of the attached files. When the
-/// log has just been started over ([`crate::paths::rotate_log`]), the end of the one before comes first.
+/// The id of a meeting: its day, its time and the words of its title (`new_meeting_id`).
+#[expect(clippy::expect_used, reason = "a constant pattern")]
+static MEETING: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{4}-\d{2}-\d{2}-\d{4}-)[a-z0-9-]+").expect("valid pattern"));
+
+/// `lines` of the log for somebody else: a meeting keeps its day and its time, and what a message quotes is left out.
+fn without_titles(lines: &[u8]) -> String {
+    let text = String::from_utf8_lossy(lines);
+    text.lines().map(|line| MEETING.replace_all(&for_log(line), "${1}…").into_owned() + "\n").collect()
+}
+
+/// A private copy of the end of the log, for the share sheet of a phone, removed like those of the attached files: without the
+/// titles of the meetings. When the log has just been started over ([`crate::paths::rotate_log`]), the end of the one before
+/// comes first.
 ///
 /// # Errors
 ///
@@ -69,8 +88,8 @@ pub fn copy_to_share() -> Result<PathBuf> {
         bail!("le journal est vide");
     }
     let (copy, mut to) = crate::memo_files::private_copy("khairan-log.txt")?;
-    to.write_all(&before)?;
-    to.write_all(&now)?;
+    to.write_all(without_titles(&before).as_bytes())?;
+    to.write_all(without_titles(&now).as_bytes())?;
     Ok(copy)
 }
 
@@ -90,6 +109,48 @@ mod tests {
         // Cut at a character boundary: a byte-index cut inside `é` would panic in the hook.
         let long = format!("x{}", "é".repeat(PANIC_MESSAGE_MAX));
         assert_eq!(message(Box::new(long)).chars().count(), 1 + (PANIC_MESSAGE_MAX - 1) / 2);
+    }
+
+    /// Rust quotes the text it could not cut.
+    #[test]
+    fn a_panic_does_not_say_the_text_it_was_about() {
+        let note = String::from("Salaires de l’équipe");
+        let cut = |to: usize| std::panic::catch_unwind(|| note[..to].len()).unwrap_err();
+        for (to, says) in [(14, "14"), (99, "99")] {
+            let message = panic_message(cut(to).as_ref());
+            assert!(message.contains(says) && !message.contains("Salaires"), "{message}");
+        }
+        let nothing: Option<u8> = None;
+        let message = panic_message(std::panic::catch_unwind(|| nothing.unwrap()).unwrap_err().as_ref());
+        assert_eq!(message, "called `Option::unwrap()` on a `None` value");
+    }
+
+    #[test]
+    fn what_is_given_names_no_meeting() {
+        let db = crate::db::Db::open_in_memory().unwrap();
+        let start: jiff::ZonedDateTime = "2026-12-26T10:35:00+01:00[Europe/Paris]".parse().unwrap();
+        let id = db.new_meeting_id(&start, Some("Point salaires")).unwrap();
+        assert!(id.contains("salaires"), "the name of a meeting has its title: {id}");
+        let logs = crate::paths::logs_dir();
+        std::fs::create_dir_all(&logs).unwrap();
+        let lines = [
+            format!("INFO maintenance: audio deleted after processing meeting=\"{id}\""),
+            format!("INFO live::session: meeting {id}-2 resumed after its stop"),
+            "WARN jobs: tâche 4 (report) en échec : « Point salaires » est confidentielle".into(),
+            "WARN jobs: tâche 5 (report) en échec : « Point sal".into(),
+            "INFO jobs: tâche 6 (report) démarrée".into(),
+        ];
+        std::fs::write(logs.join("khairan.log"), lines.join("\n") + "\n").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(copy_to_share().unwrap()).unwrap().lines().collect::<Vec<_>>(),
+            [
+                "INFO maintenance: audio deleted after processing meeting=\"2026-12-26-1035-…\"",
+                "INFO live::session: meeting 2026-12-26-1035-… resumed after its stop",
+                "WARN jobs: tâche 4 (report) en échec : «…» est confidentielle",
+                "WARN jobs: tâche 5 (report) en échec : «…»",
+                "INFO jobs: tâche 6 (report) démarrée",
+            ]
+        );
     }
 
     #[test]
