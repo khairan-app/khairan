@@ -141,6 +141,21 @@ test('with more contrast, nothing shows through', async ({ page }) => {
   for (const of of ['nav.tabs', 'section.on-air'] as const) expect(await material(page, of), of).toEqual({ alpha: 1, blurred: false });
 });
 
+// WebKit says nothing of it to a page: the iPhone's part of the app does.
+test('with « Réduire la transparence », nothing shows through, as soon as it is on', async ({ page }) => {
+  const set = (less: boolean) => page.evaluate((less) => {
+    Object.assign(window, { playedLessTransparency: less });
+    window.dispatchEvent(new Event('transparencychange'));
+  }, less);
+  await page.addInitScript(() => Object.assign(window, { playedLessTransparency: true }));
+  await open(page, {}, true);
+  for (const of of ['nav.tabs', 'section.on-air'] as const) await expect.poll(() => material(page, of), of).toEqual({ alpha: 1, blurred: false });
+  await set(false);
+  for (const of of ['nav.tabs', 'section.on-air'] as const) await expect.poll(() => material(page, of), of).toMatchObject({ blurred: true });
+  await set(true);
+  for (const of of ['nav.tabs', 'section.on-air'] as const) await expect.poll(() => material(page, of), of).toEqual({ alpha: 1, blurred: false });
+});
+
 test('Android keeps a bar as wide as the screen, which lets nothing through', async ({ page }) => {
   await open(page, { os: 'android' }, true);
   const box = (await page.locator('nav.tabs').boundingBox())!;

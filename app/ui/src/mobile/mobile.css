@@ -122,6 +122,8 @@ html[data-app='phone'] #app {
 }
 :root.ios .glass { border: 0; background: var(--glass); backdrop-filter: var(--glass-under); box-shadow: var(--glass-edge); }
 :root.ios .glass.thick { background: var(--glass-thick); }
+/* « Réduire la transparence » (`system.svelte.ts`). */
+:root.ios.solid .glass { background: var(--surface); backdrop-filter: none; }
 @media (prefers-contrast: more) {
   :root.ios .glass:is(*, .thick) { background: var(--surface); backdrop-filter: none; box-shadow: 0 0 0 1px var(--text-2); }
 }

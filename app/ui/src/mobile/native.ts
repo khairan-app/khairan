@@ -37,6 +37,12 @@ export async function textScale(): Promise<number> {
   return forced > 0 ? forced : 1;
 }
 
+/** iPhone: « Réduire la transparence » is on, which WebKit does not tell a page. In a browser: what a test gives, `window.playedLessTransparency`. */
+export async function lessTransparency(): Promise<boolean> {
+  if (isTauri) return call<boolean>('less_transparency').catch(() => false);
+  return !!(window as { playedLessTransparency?: boolean }).playedLessTransparency;
+}
+
 export type Box = { x: number; y: number; width: number; height: number };
 /** What a screen has that is not flat glass, in points of the page: the fold it bends at, and what the system keeps for its clock and its camera. */
 export type Shape = { fold: (Box & { /** Half open: on a table, or held like a book. */ half: boolean }) | null; taken: Box[]; /** Up: the page does not know it once it has changed size. */ keyboard?: boolean };
