@@ -127,6 +127,12 @@ const mobile: Record<string, string> = {
   'Une note ou une réunion confidentielle ne quitte jamais ce téléphone, sauf si vous la partagez vous-même.':
     'A confidential note or meeting never leaves this phone, unless you share it yourself.',
   'Ce qui part': 'What leaves',
+  'Verrouillage': 'Lock',
+  'Verrouiller Khairan': 'Lock Khairan',
+  'Demandé à l’ouverture. Le code du téléphone marche aussi.': 'Asked when you open it. The phone’s code works too.',
+  'Ce téléphone n’a pas de code : ajoutez-en un dans ses réglages pour verrouiller Khairan.': 'This phone has no code: add one in its settings to lock Khairan.',
+  'Pour verrouiller Khairan, maintenez le doigt sur l’icône de Khairan, puis touchez « Exiger Face ID » (ou « Exiger Touch ID » ou « Exiger le code », selon l’iPhone).':
+    'To lock Khairan, touch and hold the Khairan icon, then tap “Require Face ID” (or “Require Touch ID” or “Require Passcode”, depending on the iPhone).',
   'À propos': 'About',
   'Un logiciel libre, distribué sous licence MIT. Son code est public.': 'Free software, under the MIT licence. Its code is public.',
   'Il contient les bibliothèques de Tauri, Svelte, CodeMirror, SQLite et d’autres projets libres, chacune sous sa licence.':

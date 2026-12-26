@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.Lifecycle
+import app.khairan.phone.Door
 import app.khairan.phone.Page
 import app.khairan.phone.RecordingService
 
@@ -21,11 +22,15 @@ class MainActivity : TauriActivity() {
   private var pageless = false
   private var comesBack = false
 
+  /** The lock, in front of the page. */
+  private var door: Door? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     awaited?.let { intent.putExtra("__wryActivityId", it) }
     awaited = null
     super.onCreate(savedInstanceState)
+    door = Door(this).also { it.created() }
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -57,7 +62,18 @@ class MainActivity : TauriActivity() {
 
   override fun onStart() {
     super.onStart()
+    door?.started()
     if (pageless) recreate()
+  }
+
+  override fun onResume() {
+    super.onResume()
+    door?.resumed()
+  }
+
+  override fun onStop() {
+    door?.stopped()
+    super.onStop()
   }
 
   override fun isChangingConfigurations() = comesBack || super.isChangingConfigurations()
@@ -67,6 +83,7 @@ class MainActivity : TauriActivity() {
       comesBack = true
       awaited = id
     }
+    door?.destroyed(isFinishing)
     super.onDestroy()
     if (comesBack) dropPage()
   }
@@ -81,6 +98,7 @@ class MainActivity : TauriActivity() {
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     enableEdgeToEdge()
+    door?.changed()
   }
 
   private companion object {

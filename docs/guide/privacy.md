@@ -38,6 +38,12 @@
 - **Your other devices** get your notes, projects and finished meetings only if you turn that on in
   Settings → Sync: directly from one device to the other, or through your own online storage, encrypted
   either way. Audio, asides and anything confidential never leave: [Sync your devices](sync.md).
+- **Locking the phone app** (in development). On Android: Settings → Privacy → "Lock Khairan", off by
+  default. Your face, your fingerprint or the phone's code is asked when the app opens, then when you
+  come back after more than a minute. Notifications and widgets then show no title and no text. A
+  recording in progress goes on, and its buttons work without unlocking. It is a door, not an
+  encryption. On an iPhone, iOS does the locking: touch and hold the Khairan icon, then tap "Require
+  Face ID" (or "Require Touch ID", or "Require Passcode").
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
   connectors, remembered voices, the trash, backups and logs, and rewrites the database so no deleted text is left in it.
   Settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent

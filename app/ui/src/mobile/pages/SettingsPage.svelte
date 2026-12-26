@@ -13,7 +13,7 @@
   import Row from '../components/Row.svelte';
   import TranscriptionPart from '../components/TranscriptionPart.svelte';
   import WatchPart from '../components/WatchPart.svelte';
-  import { microphone, openAppSettings, remindersOn, setReminders, shareLog, type Allowed } from '../native';
+  import { lockOn, microphone, openAppSettings, remindersOn, setLock, setReminders, shareLog, type Allowed } from '../native';
   import { isBeside, push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
   import { speech } from '../speech.svelte';
@@ -83,6 +83,17 @@
       toastError(e);
     }
   }
+  let locked = $state(false);
+  onMount(() => void (isAndroid && lockOn().then((on) => (locked = on), () => {})));
+  async function lock() {
+    try {
+      const state = await setLock(!locked);
+      locked = state === 'on';
+      if (state === 'no_code') toast(t('Ce téléphone n’a pas de code : ajoutez-en un dans ses réglages pour verrouiller Khairan.'), 'info');
+    } catch (e) {
+      toastError(e);
+    }
+  }
   const open = (p: SettingsPart) => push({ kind: 'settings', part: p });
 </script>
 
@@ -116,6 +127,12 @@
   <div class="cd text">
     <p>{isAndroid ? t('Pour écrire le texte de vos réunions : un modèle et le fichier qui distingue les voix, depuis GitHub.') : t('Pour écrire le texte de vos réunions : le modèle de votre langue, fourni par Apple, et le fichier qui distingue les voix, depuis GitHub.')} {t('Rien de vos notes ni de vos réunions n’est envoyé pour ce téléchargement.')}</p>
   </div>
+  <h2 class="st">{t('Verrouillage')}</h2>
+  {#if isAndroid}
+    <div class="cd"><Row icon="lock" label={t('Verrouiller Khairan')} sub={t('Demandé à l’ouverture. Le code du téléphone marche aussi.')} checked={locked} onclick={() => void lock()} /></div>
+  {:else}
+    <div class="cd text"><p>{t('Pour verrouiller Khairan, maintenez le doigt sur l’icône de Khairan, puis touchez « Exiger Face ID » (ou « Exiger Touch ID » ou « Exiger le code », selon l’iPhone).')}</p></div>
+  {/if}
 {:else if part === 'mic'}
   <h1 class="t1 inner">{t('Micro')}</h1>
   <div class="cd first"><Row icon="mic" label={isAndroid ? t('Micro de ce téléphone') : t('Micro de l’iPhone')} value={MICROPHONE[heard]} more onclick={() => void (heard === 'unknown' ? hear() : openAppSettings().catch(toastError))} /></div>

@@ -345,6 +345,25 @@ impl<R: Runtime> Phone<R> {
         self.tell("hideInSwitcher", serde_json::json!({ "on": on })).await
     }
 
+    /// Android: whether « Verrouiller Khairan » is on.
+    pub async fn lock_on(&self) -> Result<bool, Unavailable> {
+        #[derive(Deserialize)]
+        struct Lock {
+            on: bool,
+        }
+        self.ask::<Lock>("lockOn", ()).await.map(|lock| lock.on)
+    }
+
+    /// Android: switches the lock, once the system's question is answered. `on`, `off`, or `no_code`: a phone with no code
+    /// cannot have it.
+    pub async fn set_lock(&self, on: bool) -> Result<String, Unavailable> {
+        #[derive(Deserialize)]
+        struct Lock {
+            state: String,
+        }
+        self.ask::<Lock>("setLock", serde_json::json!({ "on": on })).await.map(|lock| lock.state)
+    }
+
     /// Opens the share sheet on a text.
     pub async fn share_text(&self, title: &str, text: &str) -> Result<(), Unavailable> {
         self.tell("shareText", serde_json::json!({ "title": title, "text": text })).await

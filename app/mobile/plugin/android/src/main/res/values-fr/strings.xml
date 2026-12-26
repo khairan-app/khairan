@@ -18,4 +18,6 @@
     <string name="khairan_photo">Prendre une photo</string>
     <string name="khairan_record">Enregistrer une réunion</string>
     <string name="khairan_never">Ouvrez Khairan une fois</string>
+    <string name="khairan_unlock_khairan">Déverrouiller Khairan</string>
+    <string name="khairan_unlock">Déverrouiller</string>
 </resources>

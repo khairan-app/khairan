@@ -158,8 +158,9 @@ class RecordingService : Service() {
         return CHANNEL
     }
 
-    /** Whole, and for a locked screen that hides what is sensitive: the same clock and buttons, without the title. */
-    private fun draw(what: OutsideArgs): Notification = shaped(what, what.title)
+    /** For a locked screen that hides what is sensitive: the same clock and buttons, without the title. With the lock on,
+     * without the title everywhere. */
+    private fun draw(what: OutsideArgs): Notification = shaped(what, Said.of(Lock.on(this), what.title, what.locked, what.line).title)
         .setVisibility(Notification.VISIBILITY_PRIVATE)
         .setPublicVersion(shaped(what, what.locked).build())
         .build()

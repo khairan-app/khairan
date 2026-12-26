@@ -71,6 +71,37 @@ test('a watch: what it shows and its microphone, as the user wants', async ({ pa
   await expect(shown(page)).toContainText('Khairan n’y est pas installé');
 });
 
+test('Android: the lock is a switch, off until asked, and switched by the system’s own question', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  await shown(page).getByRole('button', { name: /^Confidentialité/ }).tap();
+  const lock = shown(page).getByRole('switch', { name: /Verrouiller Khairan/ });
+  await expect(lock).toHaveAttribute('aria-checked', 'false');
+  await expect(lock).toContainText('Demandé à l’ouverture. Le code du téléphone marche aussi.');
+  await lock.tap();
+  await expect(lock).toHaveAttribute('aria-checked', 'true');
+  await lock.tap();
+  await expect(lock).toHaveAttribute('aria-checked', 'false');
+});
+
+test('Android: a phone with no code cannot have the lock, and one sentence says why', async ({ page }) => {
+  await openPhone(page, { os: 'android', plays: { lock: 'no_code' } });
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  await shown(page).getByRole('button', { name: /^Confidentialité/ }).tap();
+  const lock = shown(page).getByRole('switch', { name: /Verrouiller Khairan/ });
+  await lock.tap();
+  await expect(page.getByText('Ce téléphone n’a pas de code : ajoutez-en un dans ses réglages pour verrouiller Khairan.')).toBeVisible();
+  await expect(lock).toHaveAttribute('aria-checked', 'false');
+});
+
+test('iPhone: no lock of its own, one line says how iOS does it', async ({ page }) => {
+  await openPhone(page);
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  await shown(page).getByRole('button', { name: /^Confidentialité/ }).tap();
+  await expect(shown(page)).toContainText('maintenez le doigt sur l’icône de Khairan, puis touchez « Exiger Face ID » (ou « Exiger Touch ID » ou « Exiger le code », selon l’iPhone)');
+  await expect(shown(page).getByRole('switch')).toHaveCount(0);
+});
+
 for (const os of ['ios', 'android'] as const)
   test(`« Confidentialité » says what stays, what leaves, for whom, and what is downloaded: ${os}`, async ({ page }) => {
     await openPhone(page, { os });
