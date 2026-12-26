@@ -96,6 +96,7 @@ mod tests {
                 title: "Point client Hublot".into(),
                 started_at: "2026-12-01T08:30:00Z".into(),
                 live: true,
+                at: Some(6),
                 transcript: "[00:04] Sophie : Bonjour.\n[00:09] Moi : Bonjour.".into(),
                 cut: false,
                 notes: "- Freins".into(),

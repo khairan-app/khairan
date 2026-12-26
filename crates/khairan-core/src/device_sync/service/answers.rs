@@ -14,7 +14,7 @@ use crate::device_sync::stamp::DeviceId;
 use crate::i18n::tr;
 use crate::i18n_messages::localize;
 use crate::inbound::device_sync::questions as checked;
-use crate::jobs::{PANIC_ERROR, failure, is_stopped, project_block};
+use crate::jobs::{PANIC_ERROR, failure, project_block};
 use crate::model::{JobKind, Tier};
 use anyhow::Result;
 use std::sync::Arc;
@@ -139,11 +139,7 @@ async fn answer(inner: &Inner, question: &Question, stop: &CancellationToken) ->
         anyhow::ensure!(!run.answer.trim().is_empty(), "l'agent n'a rien répondu");
         Ok((State::Done, run.answer))
     };
-    answered.await.unwrap_or_else(|e| match &e {
-        // As any other request whose meeting is withdrawn while it is answered.
-        e if is_stopped(e) => (State::Failed, tr(lang, "Demande annulée.", "Request cancelled.")),
-        e => (State::Failed, failure(lang, e)),
-    })
+    answered.await.unwrap_or_else(|e| (State::Failed, failure(lang, &e)))
 }
 
 /// What `question` becomes: it goes by the rules of this computer, whatever the device that puts it knows of them.

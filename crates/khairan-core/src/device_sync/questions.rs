@@ -41,17 +41,20 @@ pub(crate) struct About {
     pub started_at: String,
     /// It goes on: more is said while the question is answered.
     pub live: bool,
+    /// Where the question was put, in seconds, when more was said since: it waited for the computer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<u32>,
     /// What was said, as a prompt has it (`prompts::format_transcript`).
     pub transcript: String,
     /// The start of it was left out.
     pub cut: bool,
-    /// The user's own notes, likewise.
+    /// The user's own notes, likewise (`prompts::notes_lines`).
     pub notes: String,
     /// Its summary, in Markdown.
     pub report: String,
 }
 
-/// A question answered before, and the short form of its answer.
+/// A question answered before, and its answer.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Before {
     pub question: String,
@@ -82,13 +85,6 @@ pub(crate) enum State {
     Running,
 }
 
-impl State {
-    /// Nothing more is to come.
-    pub(crate) fn is_over(self) -> bool {
-        self != State::Running
-    }
-}
-
 /// What a computer does of the questions of the other devices. Each call holds the connection it came by.
 pub(crate) trait Answers: Send + Sync {
     /// `from` puts `question`. One that is here already does not start again.
@@ -111,7 +107,6 @@ mod tests {
         assert_eq!(state(r#""thinking""#), State::Running);
         for known in [State::Done, State::Refused, State::Failed, State::Unknown, State::Running] {
             assert_eq!(state(&serde_json::to_string(&known).unwrap()), known);
-            assert_eq!(known.is_over(), known != State::Running);
         }
     }
 

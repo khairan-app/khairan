@@ -50,10 +50,12 @@ mod session;
 mod tests;
 mod tls;
 
+#[cfg(test)]
+pub(crate) use dialer::Asking;
 pub(crate) use {
     addresses::{Address, AddressKind, Via, computer_name, local_addresses},
     code::{Code, OnShow, SECRET_BYTES, Shown, new_secret},
-    dialer::{Asking, ask, exchange, join},
+    dialer::{ask, exchange, join},
     listener::Listener,
     qr::qr,
 };

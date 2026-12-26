@@ -10,25 +10,25 @@ use crate::inbound::device_sync::MAX_ASKS;
 use crate::model::{AskedReport, AskedReportState::*, JobKind};
 
 /// A computer and a phone, linked.
-fn computer_and_phone() -> (Device, Device) {
+pub(super) fn computer_and_phone() -> (Device, Device) {
     let (computer, phone) = (Device::first(1), Device::joining(2));
     is_a_phone(&phone);
     sync(&computer, &phone);
     (computer, phone)
 }
 
-fn is_a_phone(d: &Device) {
+pub(super) fn is_a_phone(d: &Device) {
     run(d, "UPDATE sync_devices SET type='phone' WHERE id=?1", &[&d.id.to_string()]);
 }
 
 /// `d` was last in touch with `with` at `at`, as an exchange leaves it.
-fn in_touch(d: &Device, with: &Device, at: &str) {
+pub(super) fn in_touch(d: &Device, with: &Device, at: &str) {
     d.sync_exchanged(with.id, Ok("wifi")).unwrap();
     run(d, "UPDATE sync_peers SET last_at=?2 WHERE device=?1", &[&with.id.to_string(), &at]);
 }
 
 /// `d` was told that the version of `of` is of the level `level`.
-fn has_level(d: &Device, of: &Device, level: Option<i64>) {
+pub(super) fn has_level(d: &Device, of: &Device, level: Option<i64>) {
     run(d, "UPDATE sync_devices SET level=?2 WHERE id=?1", &[&of.id.to_string(), &level]);
 }
 
