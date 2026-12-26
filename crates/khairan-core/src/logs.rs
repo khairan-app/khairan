@@ -120,8 +120,7 @@ mod tests {
             let message = panic_message(cut(to).as_ref());
             assert!(message.contains(says) && !message.contains("Salaires"), "{message}");
         }
-        let nothing: Option<u8> = None;
-        let message = panic_message(std::panic::catch_unwind(|| nothing.unwrap()).unwrap_err().as_ref());
+        let message = panic_message(std::panic::catch_unwind(|| "x".parse::<u8>().ok().unwrap()).unwrap_err().as_ref());
         assert_eq!(message, "called `Option::unwrap()` on a `None` value");
     }
 
