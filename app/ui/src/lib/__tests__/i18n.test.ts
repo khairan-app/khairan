@@ -8,6 +8,7 @@ import views from '../i18n/en/views';
 import settings from '../i18n/en/settings';
 import components from '../i18n/en/components';
 import settingsSearch from '../i18n/en/settingsSearch';
+import mobile from '../i18n/en/mobile';
 
 const SRC = join(__dirname, '..', '..');
 
@@ -62,7 +63,7 @@ describe('i18n', () => {
   it('a French text has a single English translation across the dictionaries', () => {
     // `index.ts` merges the files with object spread: a key defined in two files with two
     // different values silently keeps the last one, and changes the other screen's text.
-    const dictionaries: Record<string, Record<string, string>> = { common, views, settings, components, settingsSearch };
+    const dictionaries: Record<string, Record<string, string>> = { common, views, settings, components, settingsSearch, mobile };
     const values = new Map<string, Map<string, string[]>>();
     for (const [file, dict] of Object.entries(dictionaries)) {
       for (const [fr, value] of Object.entries(dict)) {

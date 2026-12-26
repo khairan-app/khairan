@@ -28,9 +28,10 @@ export function onActionUndone(reload: (id: number) => unknown): () => void {
 /**
  * Called before a new status is written: an earlier « Annuler » of this action would undo the wrong
  * change, so its message goes. Returns what shows the new one once the status is written, unless the
- * action has been changed again meanwhile.
+ * action has been changed again meanwhile. `short`: the message without the action's text (the phone's
+ * lists show it struck through just above).
  */
-export function actionChange(a: Pick<Action, 'id' | 'text'>, done: boolean): () => void {
+export function actionChange(a: Pick<Action, 'id' | 'text'>, done: boolean, short?: string): () => void {
   const n = (changes.get(a.id) ?? 0) + 1;
   changes.set(a.id, n);
   dismissToast(messages.get(a.id) ?? 0);
@@ -38,7 +39,7 @@ export function actionChange(a: Pick<Action, 'id' | 'text'>, done: boolean): () 
     if (changes.get(a.id) !== n) return;
     const chars = Array.from(a.text);
     const text = chars.length > MAX_TEXT ? `${chars.slice(0, MAX_TEXT).join('').trimEnd()}…` : a.text;
-    const said = done ? t('Action marquée comme faite. « {text} »', { text }) : t('Action rouverte. « {text} »', { text });
+    const said = short ?? (done ? t('Action marquée comme faite. « {text} »', { text }) : t('Action rouverte. « {text} »', { text }));
     const run = () => void undo(a.id, done ? 'open' : 'done');
     messages.set(a.id, toast(said, 'info', { action: { label: t('Annuler'), run }, duration: DURATION_MS }));
     const shown = toasts.list.filter((m) => [...messages.values()].includes(m.id));

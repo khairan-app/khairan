@@ -1,0 +1,385 @@
+import { expect, test, type Page } from '@playwright/test';
+import { call, longPress, openPhone, sheet, shown, slide, tab } from './phone';
+
+type Memo = { id: number; title: string; body: string; tags: string[]; pinned_at?: string | null; confidential: boolean };
+const NOTE = 'Idées pour la reprise sur erreur';
+const openNotes = async (page: Page) => {
+  await openPhone(page);
+  await tab(page, 'notes').tap();
+};
+const lineOf = (page: Page, title: string) => shown(page).locator('.ln').filter({ hasText: title });
+const memoOf = async (page: Page, title: string) => {
+  const { memos, pinned } = await call<{ memos: Memo[]; pinned?: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 200, pinsFirst: true } });
+  const found = [...(pinned ?? []), ...memos].find((m) => m.title === title);
+  return found ? call<Memo>(page, 'get_memo', { id: found.id }) : null;
+};
+/** Notes are saved a moment after the last key. */
+const saved = async (page: Page) => {
+  await page.clock.runFor(3000);
+};
+
+test('a note is written, saved as it is typed, and found again in the list', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).getByLabel('Titre de la note').fill('Visite des locaux Hublot');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Trois salles au deuxième étage');
+  await saved(page);
+  expect((await memoOf(page, 'Visite des locaux Hublot'))?.body).toBe('Trois salles au deuxième étage');
+  await shown(page).getByRole('button', { name: 'Retour : Notes' }).tap();
+  await expect(lineOf(page, 'Visite des locaux Hublot')).toContainText('Trois salles au deuxième étage');
+});
+
+test('a note left at once is saved all the same, and an empty one leaves nothing', async ({ page }) => {
+  await openNotes(page);
+  await expect(lineOf(page, NOTE)).toBeVisible();
+  const before = await shown(page).locator('.ln').count();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).getByRole('button', { name: 'Retour : Notes' }).tap();
+  await expect(shown(page).locator('.ln')).toHaveCount(before);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await page.keyboard.type('Rappeler Karim');
+  await shown(page).getByRole('button', { name: 'Retour : Notes' }).tap();
+  await expect(lineOf(page, 'Rappeler Karim')).toBeVisible();
+});
+
+test('a list of tasks started from a widget is kept once something is written in it, not before', async ({ page }) => {
+  const count = async () => (await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 200 } })).memos.length;
+  await openPhone(page, { plays: { open: 'list' } });
+  await expect(shown(page).locator('.cm-content')).toBeFocused();
+  await saved(page);
+  const before = await count();
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await saved(page);
+  expect(await count()).toBe(before);
+  await openPhone(page, { plays: { open: 'list' } });
+  await expect(shown(page).locator('.cm-content')).toBeFocused();
+  await page.keyboard.type('Badges');
+  await saved(page);
+  expect(await count()).toBe(before + 1);
+  const { memos } = await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 1 } });
+  expect((await call<Memo>(page, 'get_memo', { id: memos[0].id })).body).toBe('- [ ] Badges');
+});
+
+test('Android’s back button closes the keyboard, and the tabs come back', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  await tab(page, 'notes').tap();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  // The keyboard of the system takes the bottom of the page, then gives it back.
+  const { width, height } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: height - 300 });
+  await expect(page.locator('html')).toHaveClass(/\bkb\b/);
+  await expect(page.getByRole('toolbar', { name: 'Mise en forme' })).toBeVisible();
+  await page.setViewportSize({ width, height });
+  await expect(page.getByRole('navigation')).toBeVisible();
+  await expect(page.getByRole('toolbar', { name: 'Mise en forme' })).toHaveCount(0);
+});
+
+test('the bar shapes the line, undoes, and takes the place of the tabs', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await page.keyboard.type('Prévenir le support');
+  const bar = page.getByRole('toolbar', { name: 'Mise en forme' });
+  await bar.getByRole('button', { name: 'Liste de cases' }).tap();
+  await expect(bar.getByRole('button', { name: 'Liste de cases' })).toHaveAttribute('aria-pressed', 'true');
+  // The text keeps the focus: the keyboard stays up.
+  await expect(shown(page).locator('.cm-content')).toBeFocused();
+  await saved(page);
+  const body = async () => (await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 1 } })).memos[0].id;
+  const id = await body();
+  expect((await call<Memo>(page, 'get_memo', { id })).body).toBe('- [ ] Prévenir le support');
+  await bar.getByRole('button', { name: 'Annuler la frappe' }).tap();
+  await saved(page);
+  expect((await call<Memo>(page, 'get_memo', { id })).body).toBe('Prévenir le support');
+  await bar.getByRole('button', { name: 'Rétablir la frappe' }).tap();
+  await bar.getByRole('button', { name: 'Titres et autres formes' }).tap();
+  await bar.getByRole('button', { name: 'Titre 2' }).tap();
+  await saved(page);
+  expect((await call<Memo>(page, 'get_memo', { id })).body).toBe('## Prévenir le support');
+  await page.getByRole('button', { name: 'Fermer le clavier' }).tap();
+  await expect(page.getByRole('navigation')).toBeVisible();
+});
+
+test('a line slid to the left deletes the note, and « Annuler » brings it back', async ({ page }) => {
+  await openNotes(page);
+  await slide(page, lineOf(page, NOTE), 'left');
+  await expect(lineOf(page, NOTE)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Annuler' }).tap();
+  await expect(lineOf(page, NOTE)).toBeVisible();
+});
+
+test('a line slid to the right pins the note', async ({ page }) => {
+  await openNotes(page);
+  await slide(page, lineOf(page, NOTE), 'right');
+  await expect.poll(async () => !!(await memoOf(page, NOTE))?.pinned_at).toBe(true);
+  await page.clock.runFor(1000);
+  await expect(shown(page).locator('h2').first()).toHaveText(/Épinglée/);
+  // The tap that ends the slide opens nothing.
+  await expect(shown(page)).not.toHaveAttribute('data-kind');
+});
+
+test('a long press opens the menu of the page, and selects no text', async ({ page }) => {
+  await openNotes(page);
+  await longPress(page, lineOf(page, NOTE));
+  await expect(sheet(page).getByRole('heading', { name: NOTE })).toBeVisible();
+  const held = await sheet(page).locator('.rw b').allTextContents();
+  expect(held).toEqual(['Partager…', 'Copier le texte', 'Épingler', 'Déplacer vers…', 'Étiquettes…', 'Associer à une réunion prévue…', 'Historique', 'Dupliquer', 'Confidentielle', 'Supprimer']);
+  expect(await page.evaluate(() => String(getSelection()))).toBe('');
+  await page.touchscreen.tap(200, 60);
+  await lineOf(page, NOTE).tap();
+  await shown(page).getByRole('button', { name: 'Actions de la note' }).tap();
+  expect(await sheet(page).locator('.rw b').allTextContents()).toEqual(held);
+});
+
+test('a note deleted from its page goes back to the list; undone, it is open again', async ({ page }) => {
+  await openNotes(page);
+  await lineOf(page, NOTE).tap();
+  await shown(page).getByRole('button', { name: 'Actions de la note' }).tap();
+  await sheet(page).getByRole('button', { name: /^Supprimer/ }).tap();
+  await expect(shown(page)).not.toHaveAttribute('data-kind');
+  await page.getByRole('button', { name: 'Annuler' }).tap();
+  await expect(shown(page).getByLabel('Titre de la note')).toHaveValue(NOTE);
+});
+
+test('a confidential note says so on its line, shows nothing of its text, and warns before it is shared', async ({ page }) => {
+  await openNotes(page);
+  await lineOf(page, NOTE).tap();
+  await shown(page).getByRole('button', { name: 'Actions de la note' }).tap();
+  await sheet(page).getByRole('switch', { name: /Confidentielle/ }).tap();
+  await expect.poll(async () => (await memoOf(page, NOTE))?.confidential).toBe(true);
+  await sheet(page).getByRole('button', { name: /^Partager/ }).tap();
+  await sheet(page).getByRole('radio', { name: 'Texte' }).tap();
+  await expect(sheet(page)).toContainText('Partagée, elle quitte ce téléphone.');
+  await sheet(page).getByRole('button', { name: 'Annuler' }).tap();
+  await shown(page).getByRole('button', { name: 'Retour : Notes' }).tap();
+  await expect(lineOf(page, NOTE)).toContainText('Reste sur ce téléphone');
+  await expect(lineOf(page, NOTE)).not.toContainText('contexte');
+});
+
+test('tags are set in their sheet, and filter the list', async ({ page }) => {
+  await openNotes(page);
+  await longPress(page, lineOf(page, NOTE));
+  await sheet(page).getByRole('button', { name: /^Étiquettes/ }).tap();
+  await sheet(page).getByLabel('Ajouter une étiquette').fill('visite');
+  await page.keyboard.press('Enter');
+  await expect(sheet(page).getByRole('button', { name: 'Retirer l’étiquette visite' })).toBeVisible();
+  await expect.poll(async () => (await memoOf(page, NOTE))?.tags).toContain('visite');
+  await sheet(page).getByRole('button', { name: 'Fermer' }).tap();
+  await page.clock.runFor(1000);
+  await shown(page).getByRole('group', { name: 'Filtrer les notes' }).getByRole('button', { name: 'visite' }).tap();
+  await expect(shown(page).locator('.ln')).toHaveCount(1);
+  await shown(page).getByRole('button', { name: 'Toutes', exact: true }).tap();
+  await expect(shown(page).locator('.ln').nth(1)).toBeVisible();
+});
+
+test('the trash gives a note back, or erases it after a question', async ({ page }) => {
+  await openNotes(page);
+  await slide(page, lineOf(page, NOTE), 'left');
+  await expect(lineOf(page, NOTE)).toHaveCount(0);
+  await shown(page).getByRole('button', { name: 'Dossiers' }).tap();
+  await sheet(page).getByRole('button', { name: /^Corbeille/ }).tap();
+  await shown(page).getByRole('button', { name: `Restaurer « ${NOTE} »` }).tap();
+  await expect(shown(page)).toContainText('La corbeille est vide.');
+  expect(await memoOf(page, NOTE)).not.toBeNull();
+});
+
+test('a new note is filed in the project the list shows', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('group', { name: 'Filtrer les notes' }).getByRole('button', { name: 'CYGNE' }).tap();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).getByLabel('Titre de la note').fill('Suite du chantier');
+  await saved(page);
+  await expect(shown(page).locator('.chips')).toContainText('CYGNE');
+});
+
+test('a box is ticked by the left of its line, while the note is written too', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await page.keyboard.type('- [ ] Badges\nPlan des stands');
+  const box = shown(page).getByRole('checkbox', { name: 'Badges' });
+  await expect(shown(page).getByRole('checkbox')).toHaveCount(2);
+  const at = (await box.boundingBox())!;
+  await page.touchscreen.tap(8, at.y + at.height / 2);
+  await expect(box).toBeChecked();
+  await expect(shown(page).locator('.cm-task-done')).toHaveText(/Badges/);
+});
+
+/** One red pixel. */
+const PHOTO = { name: 'salle.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') };
+
+test('a photo goes below the line being written, never through a word', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await page.keyboard.type('Trois salles\nBadges');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  const asked = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Ajouter une photo' }).tap();
+  await (await asked).setFiles(PHOTO);
+  await expect(shown(page).locator('.cm-file-block')).toBeVisible();
+  // The system's own viewer keeps and sends the picture: one button opens it, not two.
+  await expect(shown(page).locator('.cm-file-btn')).toHaveCount(2);
+  await saved(page);
+  const { memos } = await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 1 } });
+  expect((await call<Memo>(page, 'get_memo', { id: memos[0].id })).body).toMatch(/^Trois salles\nBadges\n!\[/);
+});
+
+/** The fake backend takes `ms` more to store a file. */
+const slowFiles = (page: Page, ms: number) =>
+  page.evaluate((n) => (window as unknown as { __stenoMock: { slow: (cmd: string, ms: number) => void } }).__stenoMock.slow('add_memo_file', n), ms);
+const pick = async (page: Page, files: { name: string; mimeType: string; buffer: Buffer }[]) => {
+  const asked = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: 'Ajouter une photo' }).tap();
+  await (await asked).setFiles(files);
+};
+
+test('photos go on being added once the note is left', async ({ page }) => {
+  await openNotes(page);
+  await lineOf(page, NOTE).tap();
+  await shown(page).locator('.cm-content').tap();
+  const before = (await memoOf(page, NOTE))!.body;
+  await slowFiles(page, 2000);
+  await pick(page, [PHOTO, { ...PHOTO, name: 'plan.png' }]);
+  await expect(shown(page).getByText('Ajout des photos…')).toBeVisible();
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await expect(shown(page)).not.toHaveAttribute('data-kind');
+  await page.clock.runFor(8000);
+  const after = (await memoOf(page, NOTE))!.body;
+  expect(after).toMatch(/!\[[^\]]*\]\([^)]*\)\n!\[/);
+  // Below the last line, where the tap put the caret.
+  expect(after.startsWith(before.trimEnd())).toBe(true);
+});
+
+test('a new note left while its only photo is being added keeps it', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await slowFiles(page, 2000);
+  await pick(page, [PHOTO]);
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await page.clock.runFor(6000);
+  expect((await memoOf(page, 'salle'))?.body).toMatch(/^!\[/);
+});
+
+test('photos added while the note changed elsewhere are not lost with the version left', async ({ page }) => {
+  await openNotes(page);
+  await lineOf(page, NOTE).tap();
+  await shown(page).locator('.cm-line').first().tap();
+  const id = (await memoOf(page, NOTE))!.id;
+  await slowFiles(page, 2000);
+  await pick(page, [PHOTO]);
+  await page.keyboard.type('Écrit ici ');
+  await call(page, 'update_memo', { id, body: 'Écrit sur l’ordinateur' });
+  await page.clock.runFor(1500);
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await sheet(page).getByRole('button', { name: 'Quitter sans enregistrer' }).tap();
+  await page.clock.runFor(6000);
+  expect((await call<Memo>(page, 'get_memo', { id })).body).toMatch(/^Écrit sur l’ordinateur\n!\[/);
+});
+
+test('what is typed while a photo is stored stays as it was typed', async ({ page }) => {
+  await openNotes(page);
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  await page.keyboard.type('Trois salles\nBadges');
+  await page.keyboard.press('ArrowUp');
+  await slowFiles(page, 2000);
+  await pick(page, [PHOTO]);
+  await page.keyboard.press('Home');
+  await page.keyboard.type('Au deuxième étage : ');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' et plans');
+  await page.clock.runFor(3000);
+  await expect(shown(page).locator('.cm-file-block')).toBeVisible();
+  // The caret is where the user left it.
+  await page.keyboard.type(' des stands');
+  await saved(page);
+  const { memos } = await call<{ memos: Memo[] }>(page, 'list_memo_summaries', { filter: { limit: 1 } });
+  expect((await call<Memo>(page, 'get_memo', { id: memos[0].id })).body).toMatch(/^Au deuxième étage : Trois salles\n!\[[^\n]*\n+Badges et plans des stands$/);
+});
+
+test('Android asks whether to take the photo or to choose it', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  await tab(page, 'notes').tap();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).locator('.cm-content').tap();
+  for (const [choice, camera] of [['Prendre une photo', true], ['Choisir des photos', false]] as const) {
+    await page.getByRole('button', { name: 'Ajouter une photo' }).tap();
+    const asked = page.waitForEvent('filechooser');
+    await sheet(page).getByRole('radio', { name: choice }).tap();
+    expect(await (await asked).element().getAttribute('capture')).toBe(camera ? 'environment' : null);
+    // The camera gives its photo a long name of its own: the note shows a readable one.
+    await (await asked).setFiles({ ...PHOTO, name: 'JPEG_20261224_104354_8228226922270163007_8228226922270163007.jpg' });
+    await expect(shown(page).locator('.cm-file-block').last()).toContainText(camera ? 'photo-2026-11-26-1405.jpg' : 'JPEG_2026');
+    await shown(page).locator('.cm-line').first().tap();
+  }
+  // A long name is shortened: the page never slides sideways.
+  const wide = await shown(page).locator('.cm-scroller').evaluate((el) => el.scrollWidth - el.clientWidth);
+  expect(wide).toBeLessThanOrEqual(0);
+  const button = (await shown(page).locator('.cm-file-btn').first().boundingBox())!;
+  expect(Math.min(button.width, button.height)).toBeGreaterThanOrEqual(48);
+  if (process.env.PHONE_SHOTS) await page.screenshot({ path: `${process.env.PHONE_SHOTS}/photo.png` });
+});
+
+test('a folder is set in from its project', async ({ page }) => {
+  await openNotes(page);
+  const { id } = await call<{ id: number }>(page, 'create_memo_folder', { name: 'Fiches', projectId: 1 });
+  await call(page, 'create_memo_folder', { name: 'Anciennes', parentId: id });
+  await shown(page).getByRole('button', { name: 'Dossiers' }).tap();
+  const left = async (name: string) => (await sheet(page).locator('.to', { hasText: name }).locator('.icon').boundingBox())!.x;
+  await expect(sheet(page).locator('.to', { hasText: 'Anciennes' })).toBeVisible();
+  expect((await left('Fiches')) - (await left('CYGNE'))).toBeGreaterThan(20);
+  expect((await left('Anciennes')) - (await left('Fiches'))).toBeGreaterThan(20);
+});
+
+test('a note just written is above the line of the present', async ({ page }) => {
+  await openPhone(page, { empty: true });
+  await page.clock.runFor(10_000);
+  await call(page, 'create_memo', { title: 'Affiche', body: '' });
+  const day = shown(page).locator('.day > *');
+  await expect(day.filter({ hasText: 'Affiche' })).toBeVisible();
+  await expect(day).toContainText(['Affiche', 'maintenant', 'Point d’équipe']);
+});
+
+test('a note deleted elsewhere while it is open comes back with its restoration, and with what was being typed', async ({ page }) => {
+  await openNotes(page);
+  await lineOf(page, NOTE).tap();
+  const id = (await memoOf(page, NOTE))!.id;
+  await shown(page).locator('.cm-line').last().tap();
+  await page.keyboard.press('End');
+  await call(page, 'delete_memo', { id });
+  await expect(shown(page)).toContainText('Cette note a été supprimée ailleurs');
+  await call(page, 'restore_memo', { id });
+  await expect(shown(page).getByLabel('Titre de la note')).toHaveValue(NOTE);
+  await expect(shown(page).locator('.cm-content')).toContainText('contexte');
+
+  // Typed a moment before the deletion: saved once the note is back.
+  await shown(page).locator('.cm-line').last().tap();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Relire.');
+  await call(page, 'delete_memo', { id });
+  await expect(shown(page)).toContainText('Cette note a été supprimée ailleurs');
+  await call(page, 'restore_memo', { id });
+  await saved(page);
+  expect((await call<Memo>(page, 'get_memo', { id })).body).toMatch(/ Relire\.\s*$/);
+  // Written elsewhere before the page hears of the restoration: the user is asked.
+  await shown(page).locator('.cm-line').last().tap();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' Encore.');
+  await call(page, 'delete_memo', { id });
+  await expect(shown(page)).toContainText('Cette note a été supprimée ailleurs');
+  await page.evaluate((n) => {
+    const mock = (window as unknown as { __stenoMock: { invokeNow: (cmd: string, args: unknown) => unknown } }).__stenoMock;
+    mock.invokeNow('restore_memo', { id: n });
+    mock.invokeNow('update_memo', { id: n, body: 'Écrit sur l’ordinateur' });
+  }, id);
+  await saved(page);
+  await expect(shown(page).getByRole('alert')).toContainText('Modifiée ailleurs');
+  await expect(shown(page).locator('.cm-content')).toContainText('Relire. Encore.');
+});

@@ -1,0 +1,311 @@
+/* The phone app's own look, over the tokens of `app.css` (colours, shadows).
+   Sizes of text are in `rem`, 10 px at the system's usual size and up to 20 (`system.svelte.ts`);
+   margins and drawings stay in px. `html` carries `ios` or `android`, `xl` for large text, `kb`
+   while the keyboard is shown and `wide-clock` where an hour is long. */
+
+:root[data-app='phone'] {
+  --fs-h1: 2.2rem;
+  --fs-h2: 1.9rem;
+  --fs-h3: 1.75rem;
+  --fs-body: 1.7rem;
+  --fs-ui: 1.6rem;
+  --fs-meta: 1.45rem;
+  --fs-micro: 1.3rem;
+
+  /* A title is never larger: its longest word (« Synchronisation ») keeps to one line. */
+  --one-word: 11.2vw;
+  /* The column of the hours in a day: « 09:30 », or « 12:45 PM » (`wide-clock`). */
+  --hours: 4.5rem;
+
+  --side: 20px;
+  --touch: 44px;
+  --safe-t: max(env(safe-area-inset-top), var(--sim-t, 0px));
+  --safe-b: max(env(safe-area-inset-bottom), var(--sim-b, 0px));
+  --tabs-h: 50px;
+  /* Kept above the tabs for « a recording goes on » (`RecordingBar.svelte`); 0 while there is none. */
+  --above-tabs: 0px;
+  --bar: color-mix(in srgb, var(--surface) 97%, transparent);
+  --sheet-shade: rgba(10, 24, 18, 0.34);
+  --glide: cubic-bezier(0.22, 1, 0.36, 1);
+}
+/* « A recording goes on ». */
+:root[data-app='phone'].on-air { --above-tabs: 69px; }
+:root[data-app='phone'].wide-clock { --hours: 6.5rem; }
+/* « Tomorrow », above the hour of a meeting to come, is wider than « 09:30 ». */
+:root[data-app='phone']:lang(en):not(.wide-clock) .coming { --hours: 5.7rem; }
+:root[data-app='phone'].android {
+  --touch: 48px;
+  --tabs-h: 74px;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-app='phone'] { --sheet-shade: rgba(0, 0, 0, 0.5); }
+}
+
+html[data-app='phone'],
+html[data-app='phone'] body {
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+html[data-app='phone'] body {
+  position: fixed;
+  inset: 0;
+  font: 1.6rem / 1.4 var(--font);
+  letter-spacing: -0.01em;
+}
+.android body { letter-spacing: 0; }
+/* What the keyboard leaves of the screen. */
+html[data-app='phone'] #app {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: var(--view-top, 0px);
+  height: var(--view-h, 100%);
+  overflow: hidden;
+}
+
+[data-app='phone'] button {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+}
+[data-app='phone'] :where(h1, h2, h3, ul, ol) { margin: 0; padding: 0; }
+[data-app='phone'] :where(ul, ol).plain { list-style: none; }
+/* The finger's own feedback: no hover on a phone. */
+[data-app='phone'] button:not(:disabled):active { opacity: 0.62; }
+[data-app='phone'] button:disabled { opacity: 0.45; }
+
+/* The area a finger can touch, whatever the size drawn: 44 points, 48 on Android. */
+.tap { position: relative; }
+.tap::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: max(100%, var(--touch));
+  height: max(100%, var(--touch));
+  transform: translate(-50%, -50%);
+}
+
+/* ---------- Pages ---------- */
+.pg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  background: var(--bg);
+  padding-bottom: calc(var(--tabs-h) + var(--safe-b) + var(--above-tabs) + 24px);
+  scroll-padding: calc(var(--safe-t) + 60px) 0 calc(var(--tabs-h) + var(--safe-b) + 24px);
+}
+.pg.whole { padding-bottom: 0; }
+:is(.kb, .wr) .pg { padding-bottom: 72px; scroll-padding-bottom: 60px; }
+.pg-top {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: calc(var(--safe-t) + 46px);
+  padding: calc(var(--safe-t) + 4px) var(--side) 0;
+  background: var(--bg);
+}
+.pg-nav { padding-left: 14px; font-size: 1.7rem; color: var(--accent-text); }
+.android .pg-nav { min-height: calc(var(--safe-t) + 54px); color: var(--text); }
+.pg-nav .bk { display: flex; align-items: center; gap: 3px; min-width: 0; }
+.rbs { display: flex; flex: none; gap: 8px; }
+.date { font-size: 1.5rem; color: var(--text-2); }
+[data-app='phone'] .rb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  color: var(--accent-text);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-xs);
+}
+[data-app='phone'] .rb.full { background: linear-gradient(180deg, var(--start-1), var(--start-2)); color: #fff; border-color: transparent; }
+.android .rb:not(.full) { background: none; border-color: transparent; box-shadow: none; color: var(--text-2); }
+.t1 { padding: 0 var(--side); font: 700 min(3.3rem, var(--one-word)) / 1.18 var(--font-display); letter-spacing: -0.022em; overflow-wrap: anywhere; }
+.pg-top .t1 { padding: 0; }
+.t1.inner { font-size: min(2.9rem, var(--one-word)); line-height: 1.24; }
+.android .t1 { font-size: min(3rem, var(--one-word)); line-height: 1.27; font-weight: 600; letter-spacing: -0.01em; }
+[data-app='phone'] .sync-line { display: flex; align-items: center; gap: 7px; margin-top: 3px; padding: 0 var(--side); font-size: 1.4rem; color: var(--text-2); }
+.xl .sync-line { align-items: baseline; }
+.sync-line > span { min-width: 0; overflow-wrap: anywhere; }
+.led { flex: none; width: 8px; height: 8px; border: 2px solid var(--text-3); border-radius: 50%; }
+.led.on { border-color: var(--ok, var(--accent)); background: var(--ok, var(--accent)); }
+.st { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 21px var(--side) 9px !important; font-size: 1.5rem; line-height: 1.4; font-weight: 600; letter-spacing: -0.01em; color: var(--text-2); }
+.st button { font-weight: 500; color: var(--accent-text); }
+/* Its area goes up: below is the list. */
+.st .tap::after { top: auto; bottom: -8px; transform: translateX(-50%); }
+.st.up { margin: 19px var(--side) 7px !important; font-size: 1.25rem; letter-spacing: 0.07em; text-transform: uppercase; }
+.st.late { color: var(--live-text); }
+.xl .st { margin-top: 24px !important; }
+
+/* ---------- Fields ---------- */
+[data-app='phone'] .srch {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: calc(100% - 2 * var(--side));
+  min-height: max(42px, 2.6rem);
+  margin: 12px var(--side) 0;
+  padding: 4px 13px;
+  border-radius: 12px;
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-size: 1.6rem;
+}
+[data-app='phone'] .srch.big { min-height: max(54px, 3.4rem); margin-top: 15px; padding: 6px 17px; border-radius: 15px; background: var(--surface); border: 1px solid var(--field-border); color: var(--text-3); font-size: 1.7rem; }
+.android .srch { border-radius: 24px; min-height: max(48px, 3rem); padding: 4px 17px; }
+.android .srch.big { border-radius: 16px; min-height: max(56px, 3.5rem); }
+[data-app='phone'] .srch:focus-within:not(button) { background: var(--surface); box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px var(--accent-soft-2); }
+[data-app='phone'] :is(.srch input, .inp) { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; letter-spacing: inherit; }
+[data-app='phone'] :is(input, textarea)::placeholder { color: var(--text-3); opacity: 1; }
+[data-app='phone'] input[type='search'] { appearance: none; -webkit-appearance: none; }
+[data-app='phone'] input[type='search']::-webkit-search-cancel-button { display: none; }
+.boxed { display: block; margin: 0 var(--side); padding: 13px 16px; border-radius: 15px; border: 1px solid var(--field-border); background: var(--surface); font-size: 1.7rem; }
+.boxed:focus-within { border-color: transparent; box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px var(--accent-soft-2); }
+
+/* A name of a file or of a branch goes to the next line rather than off the screen. */
+[data-app='phone'] .md :not(pre) > code { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---------- Cards, chips, buttons ---------- */
+.cd { margin: 0 var(--side); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-xs); overflow: hidden; }
+[data-app='phone'] .cd > * + * { border-top: 1px solid var(--line); }
+.cd + .cd { margin-top: 13px; }
+/* Tall enough for the whole area a finger touches: what overflows a row that scrolls is cut. */
+.cps { --more: calc((var(--touch) - 34px) / 2); display: flex; gap: 8px; margin: calc(17px - var(--more)) 0 calc(-1 * var(--more)); padding: var(--more) var(--side); white-space: nowrap; overflow: auto hidden; scrollbar-width: none; }
+.cps::-webkit-scrollbar { display: none; }
+.cps.wrapped { flex-wrap: wrap; row-gap: 14px; overflow: visible; }
+.cp { display: inline-flex; flex: none; align-items: center; gap: 5px; max-width: 100%; min-height: 25px; padding: 1px 9px; border-radius: 99px; border: 1px solid var(--line-strong); background: var(--surface-2); color: var(--text-2); font-size: 1.3rem; line-height: 1.4; white-space: nowrap; }
+.cp > span { overflow: hidden; text-overflow: ellipsis; }
+.cp.acc { background: var(--accent-soft); border-color: transparent; color: var(--accent-text); font-weight: 500; }
+.cp.warn { background: var(--warn-soft); border-color: transparent; color: var(--warn-text); }
+[data-app='phone'] .cp.f { min-height: 34px; padding: 3px 14px; font-size: 1.45rem; background: var(--surface); border: 1px solid var(--line-strong); color: var(--text-2); }
+[data-app='phone'] .cp.f.on { background: var(--accent); border-color: transparent; color: var(--accent-ink); font-weight: 600; }
+[data-app='phone'] .bt { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--touch); padding: 5px 17px; border-radius: 13px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--text); font-weight: 600; font-size: 1.6rem; box-shadow: var(--shadow-xs); text-align: center; }
+[data-app='phone'] .bt.pri { background: linear-gradient(180deg, var(--start-1), var(--start-2)); color: #fff; border-color: transparent; }
+[data-app='phone'] .bt.red { background: var(--live-solid); color: #fff; border-color: transparent; }
+[data-app='phone'] .bt.big { min-height: 54px; border-radius: 16px; font-size: 1.75rem; }
+[data-app='phone'] .bt.sm { min-height: 36px; border-radius: 11px; font-size: 1.5rem; padding: 3px 14px; }
+[data-app='phone'] .bt.gh { background: none; border-color: transparent; box-shadow: none; color: var(--live-text); }
+[data-app='phone'] .bt.wide { width: calc(100% - 2 * var(--side)); margin: 13px var(--side) 0; }
+.android .bt { border-radius: 99px !important; font-weight: 500 !important; }
+.av { --k: var(--c, var(--sp-1)); display: grid; flex: none; place-items: center; width: 27px; height: 27px; border-radius: 50%; font-size: 12px; font-style: normal; font-weight: 600; color: color-mix(in srgb, var(--k) 78%, var(--text)); background: color-mix(in srgb, var(--k) 14%, transparent); border: 1px solid color-mix(in srgb, var(--k) 40%, transparent); }
+.bx { display: grid; place-items: center; width: 23px; height: 23px; border: 1.6px solid var(--text-3); border-radius: 7px; background: var(--surface); }
+.bx.on { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* ---------- Lines of the lists ---------- */
+.lst { padding: 0; }
+/* Thousands of lines: those far from the screen cost nothing to lay out. */
+.ln { position: relative; overflow: hidden; content-visibility: auto; contain-intrinsic-size: auto 9.4rem; }
+.ln::before { content: ''; position: absolute; left: var(--side); right: var(--side); top: 0; height: 1px; background: var(--line); }
+.ln:first-child::before { display: none; }
+[data-app='phone'] .ln > [data-slide] { position: relative; display: block; width: 100%; background: var(--bg); -webkit-touch-callout: none; }
+.ln:not([data-to]) > [data-slide] { background: none; }
+.ln > .under { position: absolute; inset: 1px 0 0; display: none; align-items: center; justify-content: flex-start; gap: 8px; padding: 0 var(--side); font-size: 1.5rem; font-weight: 600; color: var(--accent-text); background: var(--accent-soft-2); }
+.ln > .under.del { justify-content: flex-end; color: var(--live-text); background: var(--live-soft); }
+.ln[data-to='left'] > .under.del, .ln[data-to='right'] > .under.pin { display: flex; }
+.ln[data-ready] > .under { background: var(--accent); color: var(--accent-ink); }
+.ln[data-ready] > .under.del { background: var(--live-solid); color: #fff; }
+.it { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-content: center; min-height: var(--touch); padding: 12px var(--side) 13px; }
+.lst > .ln:first-child .it { padding-top: 4px; }
+.it b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; font-size: 1.65rem; line-height: 1.3; overflow-wrap: anywhere; }
+.it > time { justify-self: end; white-space: nowrap; font-size: 1.4rem; line-height: 2.1rem; color: var(--text-3); }
+.it p { grid-column: 1; margin-top: 2px; font-size: 1.5rem; line-height: 1.38; color: var(--text-2); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.it p.wide { grid-column: 1 / -1; }
+.it .tgs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 7px; font-size: 1.4rem; color: var(--text-2); }
+/* Beside the photo, not under it. */
+.it:has(.thumb) .tgs { grid-column: 1; }
+.it p + .tgs, .it .tgs + p { margin-top: 7px; }
+.it .thumb { grid-column: 2; grid-row: 2 / span 2; width: 58px; height: 58px; margin-top: 5px; border-radius: 11px; object-fit: cover; }
+.it p mark, .it b mark, .act mark { box-shadow: none; font-weight: inherit; padding: 0 1px; margin: 0; }
+/* Something shown on a line of its own: under the time rather than beside it. */
+.xl .it { grid-template-columns: minmax(0, 1fr); }
+.xl .it > time { grid-row: 1; justify-self: start; }
+.xl .it .thumb { grid-column: 1; grid-row: auto; }
+
+/* The day */
+.day { display: grid; gap: 8px; padding: 0 var(--side); }
+.ev { position: relative; border-radius: 15px; border: 1px solid var(--line); background: var(--surface); box-shadow: var(--shadow-xs); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; overflow: hidden; }
+[data-app='phone'] .ev > .main { display: grid; grid-template-columns: minmax(var(--hours), min-content) minmax(0, 1fr); gap: 11px; align-items: center; min-height: 62px; padding: 10px 13px; }
+.ev time { font-size: 1.45rem; white-space: nowrap; color: var(--text-2); }
+.ev b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-weight: 600; font-size: 1.65rem; line-height: 1.3; overflow-wrap: anywhere; }
+.ev small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 7px; margin-top: 3px; font-size: 1.4rem; line-height: 1.4; color: var(--text-2); }
+/* A picture and its words keep to the same line. */
+.ev:is(.plan, .mine) small { flex-wrap: nowrap; }
+.ev small > span:not(.cp) { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.ev .cp { white-space: normal; }
+.ev.mine { border-left: 4px solid var(--accent); }
+[data-app='phone'] .ev.mine > .main { padding-left: 10px; }
+.ev.plan { background: transparent; box-shadow: none; }
+[data-app='phone'] .go { display: grid; place-items: center; width: 44px; height: 44px; margin-right: 13px; border-radius: 50%; background: var(--accent-soft-2); color: var(--accent-text); }
+.xl .ev > .main { grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 14px 16px 15px; }
+.xl .go { width: 56px; height: 56px; }
+.now { display: flex; align-items: center; gap: 9px; font-size: 1.3rem; color: var(--accent-text); font-variant-numeric: tabular-nums; }
+.now::after { content: ''; flex: 1; height: 1px; background: var(--accent); opacity: 0.6; }
+
+/* An action: the whole left part of the line ticks it. */
+.act { position: relative; display: grid; grid-template-columns: 50px minmax(0, 1fr); align-items: start; }
+[data-app='phone'] .act > .tick { align-self: stretch; display: grid; justify-items: start; align-content: start; min-height: var(--touch); padding: 11px 0 10px 14px; }
+[data-app='phone'] .act > .main { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; min-height: var(--touch); padding: 11px 14px 11px 0; -webkit-touch-callout: none; }
+.act b { display: block; font-weight: 500; font-size: 1.6rem; line-height: 1.32; overflow-wrap: anywhere; }
+.act small { display: block; margin-top: 2px; font-size: 1.35rem; line-height: 1.4; color: var(--text-2); }
+.act small em { font-style: normal; font-weight: 600; color: var(--live-text); }
+.act.done b { color: var(--text-3); text-decoration: line-through; }
+
+/* ---------- Menus and settings ---------- */
+[data-app='phone'] .rw { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 13px; align-items: center; width: 100%; min-height: 54px; padding: 9px 14px; }
+.rw > i:first-child { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 9px; background: var(--accent-soft); color: var(--accent-text); }
+.rw b { display: block; font-weight: 500; font-size: 1.65rem; line-height: 1.3; }
+.rw small { display: block; font-size: 1.4rem; line-height: 1.36; color: var(--text-2); overflow-wrap: anywhere; }
+.rw:not(:has(> .v > span)) b { overflow-wrap: anywhere; }
+.rw > .v { display: flex; align-items: center; gap: 5px; max-width: 48vw; font-size: 1.55rem; color: var(--text-3); }
+.rw > .v > span { text-align: right; overflow-wrap: anywhere; }
+.rw.noic { grid-template-columns: minmax(0, 1fr) auto; }
+/* A value never goes over the name of its line: the name keeps its longest word whole, the value wraps in what is left. */
+[data-app='phone'] .rw:where(:has(> .v > span)) { grid-template-columns: 30px minmax(min-content, 1fr) auto; }
+.rw.noic:where(:has(> .v > span)) { grid-template-columns: minmax(min-content, 1fr) auto; }
+.rw.dgr b { color: var(--live-text); }
+.rw.dgr > i:first-child { background: var(--live-soft); color: var(--live-text); }
+.xl .rw { grid-template-columns: 30px minmax(0, 1fr); }
+.xl .rw.noic { grid-template-columns: minmax(0, 1fr); }
+.xl .rw > .v { grid-column: -2; justify-content: space-between; max-width: none; }
+.xl .rw > .v > span { text-align: left; }
+/* An arrow alone stays at the end of its line. */
+.xl .rw:has(> .v > .icon:only-child) { grid-template-columns: 30px minmax(0, 1fr) auto; }
+.xl .rw.noic:has(> .v > .icon:only-child) { grid-template-columns: minmax(0, 1fr) auto; }
+.xl .rw > .v:has(> .icon:only-child) { grid-column: auto; }
+.sw { position: relative; display: block; width: 52px; height: 31px; border-radius: 99px; background: color-mix(in srgb, var(--text) 45%, var(--bg)); transition: background 160ms; }
+.sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22); transition: transform 200ms var(--glide); }
+[aria-checked='true'] > .sw { background: var(--accent); }
+[aria-checked='true'] > .sw::after { transform: translateX(21px); }
+.android .sw { height: 32px; }
+.android .sw::after { top: 4px; left: 4px; width: 24px; height: 24px; }
+.android [aria-checked='true'] > .sw::after { transform: translateX(20px); }
+.inf { display: flex; gap: 10px; margin: 14px var(--side) 0; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); font-size: 1.5rem; line-height: 1.42; }
+.inf > .icon { margin-top: 1px; color: var(--accent-text); }
+.pp { padding: 0 var(--side); font-size: 1.55rem; line-height: 1.45; color: var(--text-2); }
+.seg2 { display: grid; grid-template-columns: 1fr 1fr; margin: 12px var(--side) 0; padding: 3px; border-radius: 12px; background: var(--surface-3); font-size: 1.5rem; font-weight: 500; color: var(--text-2); }
+[data-app='phone'] .seg2 button { min-height: 34px; padding: 5px 4px; border-radius: 9.5px; text-align: center; }
+[data-app='phone'] .seg2 [aria-selected='true'] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.13); }
+.android .seg2, .android .seg2 button { border-radius: 99px !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  [data-app='phone'] *, [data-app='phone'] *::before, [data-app='phone'] *::after { transition: none !important; animation: none !important; }
+}

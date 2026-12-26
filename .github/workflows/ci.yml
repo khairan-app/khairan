@@ -145,6 +145,33 @@ jobs:
           path: app/ui/test-results
           retention-days: 7
 
+  # The phone app's screens (Playwright project `mobile`) on the same fake backend, at the size of a phone.
+  mobile:
+    name: Tests (phone app's screens in the browser)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The newest 26.x, not the one cached on the runner: security releases apply at once.
+          node-version: 26
+          check-latest: true
+          cache: npm
+          cache-dependency-path: app/ui/package-lock.json
+      - name: UI (dependencies, build)
+        working-directory: app/ui
+        run: npm ci && npm run build:mobile
+      - name: e2e tests (mock backend)
+        working-directory: app/ui
+        run: npx playwright install chromium && npx playwright test --project=mobile
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rapport-playwright-mobile
+          path: app/ui/test-results
+          retention-days: 7
+
   lint:
     name: Format, lints and supply chain (rustfmt, clippy, rustdoc, cargo-deny)
     runs-on: ubuntu-24.04
@@ -761,7 +788,7 @@ jobs:
   ci-ok:
     name: CI
     if: always()
-    needs: [linux, maquette, lint, msrv, deb, changes, macos, windows, windows-installer, install]
+    needs: [linux, maquette, mobile, lint, msrv, deb, changes, macos, windows, windows-installer, install]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
