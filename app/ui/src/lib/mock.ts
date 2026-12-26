@@ -2,6 +2,7 @@
 // Il imite les commandes et les événements de docs/contracts.md §5.
 
 import { mockNoteTemplates } from './mock-note-templates';
+import { createMockVoices } from './mock-voices';
 import { daysAgo, mockDayNotes } from './mock-day-note';
 import { mockNoteBoxes } from './mock-note-boxes';
 import { createMockTranscriptTranslations, createMockTranslations } from './mock-translations';
@@ -2644,6 +2645,12 @@ export function createMockBackend(): Backend {
     plain: plainLine,
     update: (a) => handlers.update_memo(a),
   });
+  const voices = createMockVoices(
+    () => settings,
+    (id) => find(id).speakers,
+    (id) => find(id).meeting.confidential,
+  );
+  if (voices.demo) settings.privacy.remember_voices = true;
   const handlers: Record<string, (a: Args) => unknown> = {
     list_note_boxes: (a) => noteBoxes.list((a.filter ?? {}) as NoteBoxFilter),
     tick_note_box: (a) => noteBoxes.tick(a),
@@ -3935,12 +3942,27 @@ export function createMockBackend(): Backend {
     empty_meeting_trash: () => purgeMeetings(trashedMeetings.map((t) => t.store.meeting.id)),
     preview_delete_meetings: (a) => bulkMeetings(a.ids, false),
     delete_meetings: (a) => bulkMeetings(a.ids, true),
+    meeting_voices: (a) => voices.meetingVoices(a.meetingId as string),
+    refuse_voice: (a) => {
+      voices.refuse(a.meetingId as string);
+      return null;
+    },
+    list_remembered_voices: () => voices.list(),
+    forget_voice: (a) => {
+      voices.forget(String(a.id));
+      return null;
+    },
+    forget_all_voices: () => {
+      voices.forgetAll();
+      return null;
+    },
     rename_speaker: (a) => {
       const s = find(a.meetingId as string);
       const sp = s.speakers.find((x) => x.label === a.label);
       const name = String(a.displayName).trim() || null;
       if (sp) sp.display_name = name;
       else s.speakers.push({ label: String(a.label), display_name: name });
+      voices.named(a.meetingId as string, String(a.label), name ?? '', a.rememberVoice === true);
       return null;
     },
     add_note: (a) => {
@@ -5566,6 +5588,7 @@ export function createMockBackend(): Backend {
       translations.forget();
       transcriptTranslations.forget();
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
+      voices.forgetAll();
       meetings = [];
       trashedMeetings = [];
       projects = [];

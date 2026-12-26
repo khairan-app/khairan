@@ -18,6 +18,8 @@ pub(super) const PERSONAL_FIELDS: &[(&str, &str)] = &[
     ("report", "summary_choice_made"),
     // Whether new meetings keep their audio (D-004): theirs alone, a team file never turns it on.
     ("privacy", "keep_meeting_audio"),
+    // Remembering voices is the user's choice on this computer alone (D-027).
+    ("privacy", "remember_voices"),
     ("voice", "feedback_device"),
     ("audio", "input_device"),
     ("audio", "input_device_name"),

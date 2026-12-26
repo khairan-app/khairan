@@ -294,6 +294,30 @@ impl MeetingAudio {
     }
 }
 
+/// What is known of the voice of one speaker of a meeting (`meeting_voices`, D-027). Never a
+/// voiceprint.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct MeetingVoice {
+    pub label: String,
+    /// Naming this speaker may remember their voice.
+    pub can_remember: bool,
+    /// The name this speaker has is one of the remembered people.
+    pub remembered: bool,
+    /// The remembered person whose voice this one sounds like: to be accepted or refused.
+    pub proposed_name: Option<String>,
+}
+
+/// A person whose voice is remembered on this computer (`list_remembered_voices`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct RememberedVoice {
+    pub id: String,
+    pub name: String,
+    /// When the last meeting their voice comes from started (RFC 3339).
+    pub last_meeting: String,
+    /// Meetings their voice comes from.
+    pub meetings: u32,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Speaker {
     pub label: String,

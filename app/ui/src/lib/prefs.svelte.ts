@@ -22,6 +22,9 @@ export const prefs = $state({
   inputDeviceName: null as string | null,
   /** Rappel d'information des participants au début de l'écoute, et le message à copier. */
   consentReminder: true,
+  /** Voices are remembered (#1029), and the user's own name, never remembered. */
+  rememberVoices: false,
+  ownName: '',
   /** Saved message; read it through `consentMessage()` so a never-edited default follows the language. */
   consentMessage: '',
   /** End-of-meeting retranscription language (`auto`, `off` or an ISO code), for the transcript's `lang`. */
@@ -46,6 +49,8 @@ export function setPrefs(s: Settings): void {
   prefs.inputDeviceName = s.audio.input_device_name ?? null;
   prefs.consentReminder = s.privacy?.consent_reminder ?? true;
   prefs.consentMessage = s.privacy?.consent_message ?? '';
+  prefs.rememberVoices = s.privacy?.remember_voices ?? false;
+  prefs.ownName = s.profile?.name ?? '';
   prefs.finalTranscription = s.audio.final_transcription ?? 'auto';
   prefs.slashSearch = s.profile?.slash_search ?? true;
   prefs.appIcon = shownAppIcon(s.profile?.app_icon, s.profile?.color_theme);

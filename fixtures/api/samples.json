@@ -1569,6 +1569,7 @@
         "consent_reminder": true,
         "excluded_titles": [],
         "keep_meeting_audio": false,
+        "remember_voices": false,
         "transcript_retention_days": 90
       },
       "profile": {
@@ -2644,6 +2645,20 @@
     {
       "meetings": [],
       "total": 0
+    }
+  ],
+  "MeetingVoice": [
+    {
+      "can_remember": true,
+      "label": "Eux-2",
+      "proposed_name": "Sacha",
+      "remembered": false
+    },
+    {
+      "can_remember": false,
+      "label": "Eux-2",
+      "proposed_name": null,
+      "remembered": true
     }
   ],
   "MeetingsRestoration": [
@@ -4358,6 +4373,14 @@
       "title": "memo"
     }
   ],
+  "RememberedVoice": [
+    {
+      "id": "v1",
+      "last_meeting": "2026-03-02T09:00:00+01:00",
+      "meetings": 2,
+      "name": "Sacha"
+    }
+  ],
   "Repo": [
     {
       "exclude_globs": "",
@@ -4837,6 +4860,7 @@
         "consent_reminder": true,
         "excluded_titles": [],
         "keep_meeting_audio": false,
+        "remember_voices": false,
         "transcript_retention_days": 90
       },
       "profile": {
@@ -5012,6 +5036,7 @@
         "consent_reminder": true,
         "excluded_titles": [],
         "keep_meeting_audio": false,
+        "remember_voices": false,
         "transcript_retention_days": null
       },
       "profile": {

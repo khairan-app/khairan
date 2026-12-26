@@ -797,7 +797,8 @@ as it happens, with a line break before and after it:
 A voiceprint is a list of numbers that tells one voice from others (#1029). `diarize` and
 `transcribe_file` take an optional `"voiceprints": true` (left out when false; for
 `transcribe_file` it only counts with `diarize`), and `diarization` and `file_done` then carry one
-per speaker. **The core does not ask for any yet.**
+per speaker. The core asks for them only for [remembered voices](#remembered-voices): the switch is
+on, the meeting is not confidential and, held in the room, has no aside.
 
 ```json
 {"type":"diarization","meeting_id":"…","turns":[{"t0":0.0,"t1":41.25,"speaker":"S1"}],
@@ -1235,6 +1236,7 @@ Structure (default values):
                "excluded_titles": [],
                "confidential_local_summary": true,
                "keep_meeting_audio": false,   // new meetings keep their audio (D-004); off by default
+               "remember_voices": false,      // remembered voices (D-027); off by default
                "consent_reminder": true,   // when listening starts, remind to tell the participants
                "consent_message": "Pour information : j'utilise Khairan pour transcrire cette réunion et en préparer un compte rendu. La transcription reste sur mon ordinateur ; un assistant IA s'en sert pour rédiger le compte rendu. Dites-le-moi si vous préférez que je ne transcrive pas." },  // to paste in the call's chat; empty = this default; the former Sténo defaults (French or English) read as this one
   "profile": { "name": "", "role": "", "team": "", "jira_key_pattern": "[A-Z][A-Z0-9]+-\\d+",
@@ -1341,6 +1343,9 @@ Structure (default values):
   starts while it is on keeps its audio once it ends (§5, "Kept meeting audio"), unless it is
   confidential; each meeting can still turn it on or off (`set_keep_audio`). A personal field: a
   team file neither exports nor imports it.
+- `privacy.remember_voices` (D-027, default `false`): [remembered voices](#remembered-voices).
+  Turning it off deletes at once what waits for a name. A personal field: a team file neither
+  exports nor imports it, and no other device turns it on.
 - `privacy.confidential_local_summary` (D-001 in `docs/decisions.md`, default `true`): a
   confidential meeting (or a meeting of a confidential project) makes no AI call that leaves the
   computer; with this on and a local model ready (helper installed, the chosen model downloaded
@@ -1402,7 +1407,8 @@ Structure (default values):
   values): `profile.name`, `profile.role`, `profile.theme`, `profile.color_theme`, `profile.app_icon`, `profile.launch_at_login`, `profile.slash_search`, `audio.input_device`,
   `audio.input_device_name`, `audio.shortcuts`, `audio.island`, `voice.feedback_device`,
   `privacy.auto_export_dir`, `privacy.auto_export_vault`, `privacy.auto_export_wikilinks`,
-  `privacy.confidential_local_summary`, `privacy.keep_meeting_audio`, `agent.custom_command`,
+  `privacy.confidential_local_summary`, `privacy.keep_meeting_audio`, `privacy.remember_voices`,
+  `agent.custom_command`,
   `report.summary_choice_made`, `agent.quota_backup` and `agent.local_model` (`PERSONAL_FIELDS` in
   `settings/team.rs`). Every other field is exported, `profile.team`, `profile.jira_key_pattern`,
   `profile.language` and `privacy.consent_message` included: a team shares its interface language
@@ -1796,6 +1802,8 @@ type MeetingAudio = { meeting_id: string;
   no_audio: number[] /* ids of the sentences the audio has nothing for (merged from a received
     .khairan file, or outside the kept audio after a resume): never played */ };
 type Speaker = { label: string; display_name: string | null };
+type MeetingVoice = { label: string; can_remember: boolean; remembered: boolean; proposed_name: string | null }; // D-027
+type RememberedVoice = { id: string; name: string; last_meeting: string /* RFC 3339 */; meetings: number };
 type Note = { id: number; meeting_id: string; ts: string; text: string; source: "user" | "voice" | "shared" | "import" /* from a transcript file, `import_transcript` */;
   at_s: number | null; kind: "text" | "mark"; private: boolean };
 // text: Markdown as typed (a `#` heading or a `-` list item keeps the outline); at_s: seconds on the
@@ -2223,7 +2231,12 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `restore_meetings` | `ids: string[]` | `MeetingsRestoration`: in one transaction and one event. `ids`: as above |
 | `permanently_delete_meeting` | `id` | `null`: deletes a meeting of the trash as `delete_meeting` does. Not in the trash: « réunion introuvable » |
 | `empty_meeting_trash` | — | `number`: every meeting of the trash deleted the same way; how many |
-| `rename_speaker` | `meetingId, label, displayName` | `null` (unknown meeting: "meeting not found") |
+| `rename_speaker` | `meetingId, label, displayName, rememberVoice?: boolean` | `null` (unknown meeting: "meeting not found"). With [remembered voices](#remembered-voices) on, `rememberVoice` remembers the voice of that speaker under that name |
+| `meeting_voices` | `meetingId` | `MeetingVoice[]` (D-027): the speakers whose voice can be remembered, is remembered or sounds like a remembered person. Empty with the switch off, for a confidential meeting and for one in the trash. Never a voiceprint |
+| `refuse_voice` | `meetingId, label` | `null`: « no » to the proposed name, not proposed again for that voice of that meeting |
+| `list_remembered_voices` | — | `RememberedVoice[]`, by name; also with the switch off |
+| `forget_voice` | `id` | `null`: forgets one remembered person |
+| `forget_all_voices` | — | `null`: forgets them all |
 | `add_note` | `meetingId, text, before?: number` | `Note` (an empty note is refused; unknown meeting: "meeting not found"). For the meeting being listened to, `at_s` is where the note falls on the transcript (the last sentence saved, plus the time since it was said; else the time since the start) and `private` is the aside's state; `steno://notes` follows. A planned meeting takes notes too (#1173): they stay with it, and are its first ones once listening starts. `before`: id of a line of a planned meeting's notepad, the new line goes right above it (lines are ordered by the instant of `ts`, to the second: it takes the time of the line above, and when there is no room the lines above move back a second, never forward); ignored once listening has started or when that line is gone. Island (macOS): the live meeting only |
 | `update_note` | `id: number, text` | `null` (saved at every change by the notepad; a marked moment may be left without text) |
 | `delete_note` | `id: number` | `null`; `steno://notes` follows |
@@ -2404,6 +2417,44 @@ A deleted meeting stays 30 days (`MEETING_TRASH_DAYS`, no setting) in the trash 
   the text again, from its last sentence.
 - **Permanent deletion** (`permanently_delete_meeting`, `empty_meeting_trash`, `delete_meeting`, `delete_meetings` and so `khairan meetings delete`, or 30 days past, by the maintenance pass, without a notification) removes what `delete_meeting` removes and marks backups outdated.
 - **Importing** again a `.khairan` file of a trashed meeting, or a transcript with the same id, restores it rather than making a second one. An audio or video recording imported again makes a new meeting, as it does for a meeting that exists. Merging the file of a trashed meeting into another one is refused (restore it first).
+
+### Remembered voices
+
+D-027 in `docs/decisions.md`, figures from `docs/spikes.md`, S7. Off by default
+(`privacy.remember_voices`). The core keeps them in files of their own in the data folder
+(`voices/`, [Inputs](#remembered-voices-files)), never in the database: no backup, `.khairan` file,
+export, `khairan mcp` answer, prompt, device sync or company server holds them. No answer of a
+command contains a voiceprint, and none is logged.
+
+- **Asked for** ([§2](#voiceprints)) at the end of a meeting and for an imported recording, only
+  with the switch on and the meeting not confidential (its switch or its project's). A meeting held
+  in the room is read on the microphone: with one aside, nothing is kept from it.
+- **Whose**: a voiceprint belongs to a label of the meeting (`Eux-1`, or `Eux` for a single voice)
+  only when that voice's sentences all ended under it and no other voice's did. At least 30 s of
+  speech, to remember as to propose. Never for « Moi » or for the user's own name.
+- **What waits for a name**: those voiceprints, 7 days at most from the moment the voices were told
+  apart. Compared once with the remembered people when they arrive: a person is proposed from 0.65
+  (product of unit vectors of the same model) when the next one is 0.05 or more behind, for one
+  voice of the meeting at most, the closest, and never for a voice that has a name. Nothing is
+  applied until the user accepts.
+- **A remembered person** is a name, compared without case, accents and punctuation. Their
+  voiceprint is the mean, at unit length, of their samples of one model: the last five meetings
+  where the user confirmed the name (by their start). A name confirmed by hand, only:
+  `rename_speaker` with `rememberVoice` creates the person or adds a meeting; without it, a
+  remembered name adds a meeting only when the voice is at least 0.5 close. A name ending in `?`
+  (a summary's proposal) and the names of an import, a share or another device confirm nothing.
+  A name changed takes back the sample of that meeting and label; a person without a sample goes.
+- **Named during the meeting**, before the voiceprints exist: the same rules once they do, without
+  the box.
+- **Deleted**: what waits, with a meeting deleted for good (the trash keeps it, unread, within its
+  7 days); what waits **and** the samples learnt from it, when a meeting becomes confidential, by
+  any path; all of it by « Delete everything ». A meeting deleted does not remove a remembered
+  person: the user removes them from the list. At start, with the maintenance and after a
+  restoration, a pass removes what should not be there (unknown or confidential meeting, too old,
+  a name corrected on another device) and, with the switch off, everything that waits.
+- A proposal that arrives emits `steno://transcript` and `steno://meetings`.
+- **On a phone** (§11) nothing of this exists: the switch is refused, no command of this section
+  answers, and a diarization is asked for no voiceprint.
 
 ### Kept meeting audio
 
@@ -3191,12 +3242,31 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | People names | the name or key of a person (`get_person`, `find_people`, `merge_people`, `separate_person`, #1035) | `crates/khairan-core/src/core/people.rs`: refused over 200 characters (`inbound::text::checked_line`), then compared by its key (`text::normalize`: lowercase, no accents, punctuation as spaces); empty once normalized: nobody (`null`, `[]`, `false`), or « personne introuvable » for `merge_people`. Only used to find people already in the meetings: never stored except as a merge of two keys found there |
 | Selection ids | the lists of meetings or projects to share at once (`preview_share_selection`, `export_selection_archive`, `save_selection_archive`; `khairan export-selection`) | [Selection ids](#selection-ids) below |
 | Meeting title on the command line | `khairan listen start --title`, `khairan-app --title=` | `inbound::text::meeting_title_arg`: one line (control characters and line breaks become spaces, trimmed), 200 characters at most (refused above), empty = no title. Visible to other programs of the account as a process argument |
+| Remembered voices files | `voices/people.json` and `voices/waiting/<meeting id>.json` in the data folder | [Remembered voices files](#remembered-voices-files) below |
 | CLI files | files given to the `khairan` CLI | [CLI files](#cli-files) below |
 | Update metadata | the description of a new version, read when checking for updates | [Update metadata](#update-metadata) below |
 | Local model catalogue | `agent/local-models.json`, or the one in the data folder | [§4 Settings](#4-settings), `agent.local_model` |
 | Sténo 1.x's app | the `Info.plist` of a `Steno.app` in `/Applications`, `~/Applications` or the folder `Khairan.app` runs from, and the list of running processes (`/bin/ps -axww -o comm=`), read by `old_app_status` and `trash_old_app` | `crates/khairan-core/src/old_app.rs`: the `Info.plist` is read up to 1 MB (`inbound::bytes::read_bounded_file`) as an XML property list; only the `<string>` right after the `CFBundleIdentifier` key of the top-level `<dict>` counts, compared exactly with `app.getsteno.steno`. A larger, binary, malformed or missing plist, or any other identifier: not Sténo 1.x, never touched. Each `ps` line is the absolute path of a process's executable (other lines dropped); when `ps` fails, the app counts as running and is not moved |
 | Company server | what the server the user connected to answers: its description, lists, the sync manifest, `.khairan` files, team settings, errors | [§13](#13-company-server), Limits on what the app accepts |
 | Policy file | the user's `policy.toml`, the policy file of each run read by `khairan policy-hook`, and the tool call the agent's CLI gives the hook | [Policy file](#policy-file) below |
+
+### Remembered voices files
+
+Written by the core, read by it ([§5](#remembered-voices)) through `inbound::voices_file`. Folders
+0700, files 0600, each written to a temporary file then renamed.
+
+- `voices/people.json`: `{"version":1,"people":[{"id","name","samples":[{"meeting","label","date","model","vector"}]}]}`,
+  32 MB at most, 2,000 people, 100 samples each.
+- `voices/waiting/<meeting id>.json`: `{"version":1,"told_apart_at","voices":[{"label","model","seconds","vector","proposal","refused"}]}`,
+  2 MB at most, 100 voices. `proposal` and `refused` are identifiers of people.
+- `vector`: base64 of little-endian `f32`, 1 to 1,024 finite numbers. Names at most 200 characters,
+  labels and models 60, no control character.
+- A file over a limit, not of this shape or of another `version` is renamed with `.unreadable`,
+  with a warning that names the file alone, and read as empty. A file that cannot be read right now
+  is left as it is, and nothing is written over it.
+- A set-aside file is deleted by the clean-up 7 days later, so that no voiceprint stays where the
+  settings do not list it: `people.json.unreadable` 7 days after it was set aside, a waiting file 7
+  days after it was written.
 
 ### Project template import
 

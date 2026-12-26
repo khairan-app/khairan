@@ -1483,7 +1483,7 @@ async fn microphone_notifications_are_in_the_interface_language() {
 /// awaits.
 struct PendingRequests {
     wake: oneshot::Receiver<Result<String>>,
-    diarize: oneshot::Receiver<Result<Vec<Turn>>>,
+    diarize: oneshot::Receiver<Result<Diarized>>,
     retranscribe: oneshot::Receiver<Result<Vec<RetranscribedItem>>>,
 }
 

@@ -170,6 +170,9 @@ pub struct PrivacySettings {
     /// keeps its audio once it ends, to play it from the transcript. Off by default; each meeting
     /// can still turn it on or off.
     pub keep_meeting_audio: bool,
+    /// « Retenir la voix des personnes » (D-027): the voices the user chooses are remembered on
+    /// this computer, to propose their name in a later meeting. Off by default.
+    pub remember_voices: bool,
 }
 
 /// Message d'information par défaut : honnête sur ce qui sort de l'ordinateur (le compte rendu passe
@@ -204,6 +207,7 @@ impl Default for PrivacySettings {
             consent_message: DEFAULT_CONSENT_MESSAGE.into(),
             confidential_local_summary: true,
             keep_meeting_audio: false,
+            remember_voices: false,
         }
     }
 }

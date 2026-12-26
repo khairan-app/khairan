@@ -24,8 +24,11 @@ mod stop_tests;
 mod tests;
 
 pub use crate::sidecar::{InAppRecorder, RecorderChannels};
-pub(crate) use post_meeting::{diarize, retranscribe};
+pub(crate) use post_meeting::{diarize, retranscribe, voice_at};
 pub(crate) use recorder::transcribe_rest;
+
+/// What a diarization answers: its turns, and the voiceprints asked for.
+pub(crate) type Diarized = (Vec<Turn>, Vec<khairan_protocol::Voiceprint>);
 pub(crate) use recording::{MAX_SECONDS, aside_spans, open_samples, recorded_from as recording_starts_at};
 pub(crate) use session::inferred_title;
 
@@ -138,7 +141,7 @@ pub(crate) enum LiveCmd {
     },
     Diarize {
         meeting_id: String,
-        reply: oneshot::Sender<Result<Vec<Turn>>>,
+        reply: oneshot::Sender<Result<Diarized>>,
     },
     /// Événements du calendrier entre deux instants (ISO 8601).
     Calendar {
@@ -231,7 +234,7 @@ struct Session {
     mic_muted: bool,
     paused: bool,
     wake_waiters: Vec<oneshot::Sender<Result<String>>>,
-    diarize_waiters: HashMap<String, oneshot::Sender<Result<Vec<Turn>>>>,
+    diarize_waiters: HashMap<String, oneshot::Sender<Result<Diarized>>>,
     retranscribe_waiters: HashMap<String, oneshot::Sender<Result<Vec<RetranscribedItem>>>>,
     rest_waiters: HashMap<String, oneshot::Sender<Result<()>>>,
     calendar: calendar::CalendarRequests,

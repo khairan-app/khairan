@@ -48,6 +48,15 @@ seul document, avec la transcription dans un panneau latéral.
 - **Intervenants** : identification en fin de réunion (« Intervenant 1, 2… »), renommables. Si vous
   reprenez une réunion, vos noms restent sur leurs voix ; une voix que Khairan ne peut pas rattacher
   à une précédente reçoit un nouveau numéro, à vous de la nommer.
+- **Voix mémorisées** (désactivé par défaut) : activez « Retenir la voix des
+  personnes » dans Réglages → Confidentialité. Quand vous nommez un intervenant après une réunion, cochez
+  « Se souvenir de sa voix sur cet ordinateur » (jamais cochée d'avance). Dans une réunion suivante, une
+  voix qui y ressemble affiche le nom suivi d'un point d'interrogation à côté de l'intervenant :
+  répondez oui pour le nommer, ou non et ce nom n'est plus proposé pour cette réunion. Rien n'est nommé
+  sans votre réponse. Il faut au moins 30 secondes de parole, cela marche mieux en appel ou dans une
+  pièce calme, et peut se tromper ou ne rien trouver. Dans une réunion en présentiel, un seul aparté
+  suffit pour qu'aucune voix n'en soit gardée. Les personnes concernées doivent être d'accord. Voir
+  [Confidentialité](privacy.fr.md).
 
 ## Avant et pendant une réunion
 

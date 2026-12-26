@@ -504,6 +504,27 @@ export type Segment = {
 
 export type Speaker = { label: string; display_name: string | null };
 
+/** What is known of the voice of one speaker of a meeting (`meeting_voices`, D-027). */
+export type MeetingVoice = {
+  label: string;
+  /** Naming this speaker may remember their voice. */
+  can_remember: boolean;
+  /** The name this speaker has is one of the remembered people. */
+  remembered: boolean;
+  /** The remembered person this voice sounds like, to accept or refuse. */
+  proposed_name: string | null;
+};
+
+/** A person whose voice is remembered on this computer. */
+export type RememberedVoice = {
+  id: string;
+  name: string;
+  /** Start of the last meeting their voice comes from (RFC 3339). */
+  last_meeting: string;
+  /** Meetings their voice comes from. */
+  meetings: number;
+};
+
 /** A line of the notepad (#944). `text` is Markdown as typed: a `#` heading or a `-` list item keeps the outline. */
 /** A sentence of an extract, read from the transcript as it is now. */
 export type ExtractSentence = {
@@ -1203,6 +1224,8 @@ export type Settings = {
     confidential_local_summary: boolean;
     /** New meetings keep their audio to play it from the transcript (D-004). Off by default. */
     keep_meeting_audio: boolean;
+    /** « Retenir la voix des personnes » (D-027); off by default. */
+    remember_voices: boolean;
   };
   profile: {
     name: string;

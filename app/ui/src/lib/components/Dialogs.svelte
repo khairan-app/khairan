@@ -47,7 +47,7 @@
       {/if}
       <div class="row actions">
         {#if d.alternative}<button type="button" class="btn alt" onclick={() => done(false)}>{d.alternative}</button>{/if}
-        <button type="button" class="btn" onclick={() => done(null)}>{t('Annuler')}</button>
+        <button type="button" class="btn" onclick={() => done(null)}>{d.cancel ?? t('Annuler')}</button>
         <button type="submit" class="btn {d.danger ? 'danger solid' : 'primary'}" disabled={!canConfirm}>{d.confirm}</button>
       </div>
     </form>

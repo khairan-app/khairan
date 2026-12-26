@@ -13,6 +13,17 @@
   de conservation des transcriptions ou avec « Supprimer l'audio » ; une réunion à la corbeille le
   garde jusqu'à sa suppression définitive, 30 jours au plus. Il n'est dans aucun export,
   fichier `.khairan`, outil MCP ni prompt ([`docs/decisions.md`](../decisions.md), D-004).
+- **Voix mémorisées** (Réglages → Confidentialité, désactivé par défaut) : Khairan peut retenir
+  comment sonne la voix d'une personne, pour proposer son nom dans une réunion suivante. Seulement
+  les voix que vous choisissez, avec la case « Se souvenir de sa voix sur cet ordinateur » quand vous
+  nommez quelqu'un. Les personnes concernées doivent être d'accord : en Europe, une voix qui sert à
+  reconnaître quelqu'un est une donnée biométrique. La voix est gardée comme une courte suite de
+  nombres, pas comme du son, dans le dossier `voices/` de cet ordinateur. Elle n'est dans aucune
+  sauvegarde, aucun export, fichier `.khairan`, réponse de `khairan mcp` ni prompt, ne part jamais vers
+  vos autres appareils ni vers un serveur d'entreprise, et n'est jamais envoyée à une IA. Ce qui attend
+  que vous nommiez une voix est effacé au bout de 7 jours. Retirez une personne dans la liste sous
+  l'interrupteur. Une réunion rendue confidentielle reprend ce qui en avait été appris. Jamais pour une
+  réunion confidentielle. Voir aussi [Réunions](meetings.fr.md).
 - **Les notes hors réunion** (section « Notes ») sont stockées sur votre ordinateur comme les
   réunions. Une note confidentielle n'en sort jamais : aucun appel à une IA, et `khairan mcp`
   répond « note introuvable » comme pour une note inconnue. Seules les notes non confidentielles
@@ -34,7 +45,7 @@
   espace en ligne, chiffrés dans les deux cas. L'audio, les apartés et ce qui est confidentiel ne partent
   jamais : [Synchroniser vos appareils](sync.fr.md).
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
-  et connecteurs enregistrés, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
+  et connecteurs enregistrés, les voix mémorisées, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
   texte supprimé n'y reste. Les réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,
   pas l'historique des autres CLI d'agent (périmètre exact dans [`SECURITY.md`](../../SECURITY.md)).
 - **Sauvegardes** (copies complètes de la base, droits 600) dans le dossier `backups/` à côté
@@ -118,7 +129,9 @@ prévenues avant (RGPD en Europe). Deux textes y aident, en français et en angl
 - l'**avis détaillé** ci-dessous, pour une invitation à la réunion : Réglages → Confidentialité →
   « Copier l'avis en français » / « Copier l'avis en anglais » le copie avec vos propres durées de
   conservation (les textes ci-dessous reprennent celles par défaut : audio temporaire supprimé après
-  le traitement, transcriptions conservées jusqu'à ce que vous les supprimiez).
+  le traitement, transcriptions conservées jusqu'à ce que vous les supprimiez). Avec « Retenir la voix des personnes » activé, l'avis copié a une
+phrase de plus : la voix peut être mémorisée sur votre ordinateur, avec leur accord, et est effacée sur
+demande.
 
 Adaptez-les à votre situation (par exemple une adresse de contact, ou ce qui se passe pour une
 réunion confidentielle). Ils informent les participants ; ce n'est pas un avis juridique, et ils ne

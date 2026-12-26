@@ -742,5 +742,20 @@ const en: Record<string, string> = {
   '{n} réunions sont concernées.': '{n} meetings are affected.',
   'Les fichiers audio temporaires de plus de {n} jour seront supprimés.': 'Temporary audio files older than {n} day will be deleted.',
   'Les fichiers audio temporaires de plus de {n} jours seront supprimés.': 'Temporary audio files older than {n} days will be deleted.',
+  // Remembered voices (#1029).
+  'Voix des personnes': 'People’s voices',
+  'Seulement les voix que vous choisissez, gardées sur cet ordinateur, pour proposer le nom la fois suivante. Les personnes concernées doivent être d’accord.': 'Only the voices you choose, kept on this computer, to suggest the name next time. The people concerned must agree.',
+  'Retenir la voix des personnes': 'Remember people’s voices',
+  'En nommant une personne dans la transcription, cochez la case pour retenir sa voix. Jamais pour une réunion confidentielle.': 'When you name someone in the transcript, tick the box to remember their voice. Never for a confidential meeting.',
+  'Voix mémorisées': 'Remembered voices',
+  'Dernière réunion : {date}': 'Last meeting: {date}',
+  'Oublier la voix de {name}': 'Forget {name}’s voice',
+  'Oublier la voix de {name} ?': 'Forget {name}’s voice?',
+  'Son nom ne sera plus proposé dans les prochaines réunions.': 'Their name will no longer be suggested in later meetings.',
+  'Oublier': 'Forget',
+  'Effacer aussi les voix mémorisées ?': 'Delete the remembered voices too?',
+  'Gardées, elles ne sont plus comparées à rien tant que le réglage est désactivé.': 'If kept, they are compared with nothing while the setting is off.',
+  'Les garder': 'Keep them',
+  'Les effacer': 'Delete them',
 };
 export default en;

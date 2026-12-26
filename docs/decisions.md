@@ -1228,7 +1228,7 @@ subscription, and can keep the local AI busy for a long time.
 ## D-027 — The voice of a person may be remembered on this computer, to propose their name later
 
 - **Date**: 2026-12-25
-- **Status**: accepted (#1029); the 7 days of point 2 on 2026-12-26
+- **Status**: implemented (#1494); the 7 days of point 2 on 2026-12-26
 
 ### Context
 

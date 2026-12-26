@@ -2,8 +2,8 @@
   import { flushSync, onMount } from 'svelte';
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
   import { api } from '../../lib/api';
-  import type { MemoFilesUsage, Settings } from '../../lib/types';
-  import { formatBytes } from '../../lib/format';
+  import type { MemoFilesUsage, RememberedVoice, Settings } from '../../lib/types';
+  import { formatBytes, shortDate } from '../../lib/format';
   import { confirmDialog, copyText, toast, toastError } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { clearOpened } from '../../lib/opened.svelte';
@@ -25,9 +25,57 @@
       (u) => (filesUsage = u),
       () => {},
     );
+    void loadVoices();
   });
 
   const autosave = useAutosave();
+
+  // The people remembered (#1029): listed even with the switch off, as long as there is somebody.
+  let voices = $state<RememberedVoice[]>([]);
+  async function loadVoices() {
+    try {
+      voices = (await api.listRememberedVoices()) ?? [];
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  /** Turned off, what waits for a name goes at once (the core); the people remembered are asked about. */
+  async function setRememberVoices(on: boolean) {
+    settings.privacy.remember_voices = on;
+    if (on) return;
+    try {
+      await autosave?.commit();
+      await loadVoices();
+      if (!voices.length) return;
+      if (!(await confirmDialog({
+        title: t('Effacer aussi les voix mémorisées ?'),
+        message: t('Gardées, elles ne sont plus comparées à rien tant que le réglage est désactivé.'),
+        cancel: t('Les garder'),
+        confirm: t('Les effacer'),
+        danger: true,
+      }))) return;
+      await api.forgetAllVoices();
+      await loadVoices();
+    } catch (e) {
+      toastError(e);
+    }
+  }
+
+  async function forgetVoice(person: RememberedVoice) {
+    if (!(await confirmDialog({
+      title: t('Oublier la voix de {name} ?', { name: person.name }),
+      message: t('Son nom ne sera plus proposé dans les prochaines réunions.'),
+      confirm: t('Oublier'),
+      danger: true,
+    }))) return;
+    try {
+      await api.forgetVoice(person.id);
+      await loadVoices();
+    } catch (e) {
+      toastError(e);
+    }
+  }
   // Read from the settings, so that a refused confirmation also brings the switch back.
   const keepForever = $derived(settings.privacy.transcript_retention_days === null);
   /** The number of days shown again when "Conserver indéfiniment" is turned off. */
@@ -102,6 +150,7 @@
     try {
       await api.deleteAllData();
       filesUsage = { files: 0, bytes: 0 };
+      voices = [];
       // The meetings remembered for the palette: their ids hold their dates and titles.
       clearOpened();
       // The home's draft, kept locally: user text too.
@@ -153,6 +202,23 @@
       <button class="btn sm" type="button" onclick={() => copyNotice('en')}><Icon name="copy" size={13} />{t('Copier l’avis en anglais')}</button>
     </div>
 </SettingsRow>
+<SettingsRow label={t('Voix des personnes')} hint={t('Seulement les voix que vous choisissez, gardées sur cet ordinateur, pour proposer le nom la fois suivante. Les personnes concernées doivent être d’accord.')}>
+    <label class="check toggle"><span>{t('Retenir la voix des personnes')}</span><input class="switch" type="checkbox" role="switch" checked={settings.privacy.remember_voices} onchange={(e) => setRememberVoices(e.currentTarget.checked)} /></label>
+    <p class="small faint">{t('En nommant une personne dans la transcription, cochez la case pour retenir sa voix. Jamais pour une réunion confidentielle.')}</p>
+    {#if voices.length}
+      <ul class="voices" aria-label={t('Voix mémorisées')}>
+        {#each voices as v (v.id)}
+          <li class="row">
+            <span class="grow">
+              <span class="who">{v.name}</span>
+              <span class="small faint">{t('Dernière réunion : {date}', { date: shortDate(v.last_meeting) })} · {tn(v.meetings, '{n} réunion', '{n} réunions')}</span>
+            </span>
+            <button class="btn sm ghost icon" type="button" aria-label={t('Oublier la voix de {name}', { name: v.name })} title={t('Oublier la voix de {name}', { name: v.name })} onclick={() => forgetVoice(v)}><Icon name="trash" size={14} /></button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+</SettingsRow>
 <SettingsRow label={t('Réunions exclues')} hint={t('Transcrites, mais marquées confidentielles si le titre contient l’un de ces mots.')}>
   <TagInput bind:values={() => settings.privacy.excluded_titles, setExcluded} label={t('Titres exclus')} placeholder={t('Ex. RH, médical…')} />
 </SettingsRow>
@@ -181,6 +247,11 @@
   .row.small :global(.num) { width: 70px; height: 24px; }
   .row.small { gap: 6px; }
   .path { height: 28px; display: flex; align-items: center; padding: 0 10px; background: var(--surface-2); border-radius: 7px; color: var(--text-2); }
+  .voices { list-style: none; margin: 0; padding: 0; }
+  .voices li { gap: 10px; align-items: center; padding: 4px 0; border-top: 1px solid var(--line); }
+  .voices .grow { display: flex; flex-direction: column; min-width: 0; }
+  .voices .who { overflow-wrap: anywhere; }
+  .voices button { min-width: 24px; min-height: 24px; }
   /* The row is rendered by SettingsRow. */
   :global(.field.danger-zone) { margin-top: 28px; border-color: color-mix(in srgb, var(--err) 30%, transparent) !important; }
   :global(.field.danger-zone > .field-label) { color: var(--err); }

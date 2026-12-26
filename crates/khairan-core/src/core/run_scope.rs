@@ -215,6 +215,7 @@ impl Inner {
     /// of the meetings made confidential or deleted.
     pub(crate) fn settle(&self, w: &Withdrawn) {
         self.stop_runs(w);
+        self.forget_withdrawn_voices(w);
         // Their kept audio goes (D-004): the rows went with the change.
         for id in w.confidential.iter().chain(&w.deleted) {
             crate::meeting_audio::remove_files(id);

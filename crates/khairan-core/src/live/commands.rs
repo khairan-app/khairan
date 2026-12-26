@@ -137,11 +137,12 @@ impl Session {
                         return;
                     }
                 };
+                let voiceprints = self.inner.wants_voiceprints(&meeting_id);
                 if self.send(SidecarCommand::Diarize {
                     meeting_id: meeting_id.clone(),
                     audio_dir: dir.display().to_string(),
                     file,
-                    voiceprints: false,
+                    voiceprints,
                 }) {
                     self.diarize_waiters.insert(meeting_id, reply);
                 } else {

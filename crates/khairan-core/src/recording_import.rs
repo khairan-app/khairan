@@ -157,6 +157,8 @@ pub(crate) struct Transcript {
     /// Start, end (seconds from the start of the file) and text of each sentence, in order.
     pub sentences: Vec<(f64, f64, String)>,
     pub turns: Vec<Turn>,
+    /// Asked for when the voices may be remembered (D-027).
+    pub voiceprints: Vec<khairan_protocol::Voiceprint>,
 }
 
 /// Why an import ended without a meeting.
@@ -260,12 +262,13 @@ pub(crate) async fn follow(
                     current.sentences = transcript.sentences.len();
                 }
             }
-            SidecarEvent::FileDone { request_id, duration, turns, .. } if request_id == id => {
+            SidecarEvent::FileDone { request_id, duration, turns, voiceprints } if request_id == id => {
                 if cancelled {
                     return Err(Failure::Cancelled);
                 }
                 transcript.duration = if duration.is_finite() { duration.max(0.0) } else { 0.0 };
                 transcript.turns = turns;
+                transcript.voiceprints = voiceprints;
                 return Ok(transcript);
             }
             SidecarEvent::Error { code, message, .. } if code.starts_with("file_") => {
@@ -285,12 +288,7 @@ pub(crate) fn speaker_labels(sentences: &[(f64, f64, String)], turns: &[Turn]) -
     let labels: Vec<Option<usize>> = sentences
         .iter()
         .map(|(a, b, _)| {
-            let best = turns
-                .iter()
-                .map(|t| (t, (b.min(t.t1) - a.max(t.t0)).max(0.0)))
-                .filter(|(_, o)| *o > 0.0)
-                .max_by(|x, y| x.1.partial_cmp(&y.1).unwrap_or(std::cmp::Ordering::Equal))?;
-            let speaker = best.0.speaker.as_str();
+            let speaker = crate::live::voice_at(*a, *b, turns)?;
             Some(match names.iter().position(|n| *n == speaker) {
                 Some(i) => i,
                 None => {
@@ -598,7 +596,7 @@ async fn run(inner: &Arc<Inner>, job: &Job, spec: &crate::live::SidecarSpec, can
         language: job.language.clone(),
         vocabulary: job.vocabulary.clone(),
         diarize: true,
-        voiceprints: false,
+        voiceprints: inner.settings().privacy.remember_voices && !job.confidential,
     });
     let transcript = follow(
         &mut events,
@@ -635,6 +633,14 @@ async fn run(inner: &Arc<Inner>, job: &Job, spec: &crate::live::SidecarSpec, can
         r.sentences = transcript.sentences.len();
     });
     let labels = speaker_labels(&transcript.sentences, &transcript.turns);
+    // The voice the diarization gave each sentence, for the voiceprints (D-027).
+    let said: Vec<(&str, &str)> = transcript
+        .sentences
+        .iter()
+        .zip(&labels)
+        .filter_map(|((a, b, _), label)| Some((crate::live::voice_at(*a, *b, &transcript.turns)?, label.as_str())))
+        .collect();
+    let voices = crate::voices::by_label(&said, transcript.voiceprints);
     let record = crate::db::ImportedRecording {
         title: job.title.clone(),
         started_at: job.started_at.clone(),
@@ -654,6 +660,7 @@ async fn run(inner: &Arc<Inner>, job: &Job, spec: &crate::live::SidecarSpec, can
         ..Default::default()
     };
     let (id, flagged) = inner.db.insert_imported_recording(&record).map_err(Failure::Other)?;
+    inner.keep_voiceprints(&id, voices);
     tracing::info!(id = job.id, meeting = id, "recording imported ({} sentences)", record.sentences.len());
     inner.emit(CoreEvent::MeetingsChanged);
     inner.notes_flagged(flagged);
