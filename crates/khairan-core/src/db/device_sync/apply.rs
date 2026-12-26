@@ -19,7 +19,7 @@ use crate::device_sync::stamp::{DeviceId, Stamp};
 use crate::device_sync::state::{
     Absorbed, BODY, Field, Kind, LINES, Lost, ObjectState, PLACE, PROJECT, Reading, SECRET, Side, TRANSCRIPT, TRASHED, Why,
 };
-use crate::device_sync::transcript::{self, Sentence};
+use crate::device_sync::transcript::{self, Sentence, Told};
 use crate::device_sync::value::Digest;
 use crate::device_sync::wire::{FieldValue, Object};
 use anyhow::{Context, Result, bail};
@@ -181,6 +181,9 @@ pub(super) struct Met {
     lost: Vec<Other>,
     /// The transcripts of a meeting that did not: what they alone have is added to the one that did.
     transcripts: Vec<LostTranscript>,
+    /// The sentences of a meeting that came: they are among those that were exchanged, though none is said to be when a
+    /// locked one is read.
+    heard: Told,
     /// It is a meeting that is not finished here: nothing of it is read nor written, what arrives waits.
     pub busy: bool,
 }
@@ -431,6 +434,7 @@ impl Work<'_> {
             first: false,
             lost: Vec::new(),
             transcripts: Vec::new(),
+            heard: Told::default(),
             busy: false,
         };
         if met.known.gone {
@@ -631,6 +635,9 @@ impl Work<'_> {
             held.iter().filter(|(path, v)| !is_known(path, &Digest::of(v))).map(|(path, _)| path.clone()).collect();
         mine.extend(held);
         let mut done = met.known.state.absorb(o);
+        if let Some(theirs) = o.f.get(TRANSCRIPT) {
+            met.heard.join(transcript::from_value(&theirs.v).iter().map(|s| (s.print(), s.number())).collect());
+        }
         for lost in done.lost.iter_mut().filter(|lost| lost.side == Side::Mine) {
             if untold.get(&lost.path).is_some_and(|s| !met.known.state.went_untold(&lost.path, *s)) {
                 lost.s = None;
@@ -757,7 +764,7 @@ impl Work<'_> {
     /// Writes what is to be written to the object, with what waits, and records what the tables hold
     /// instead of a value.
     pub(super) fn write(&mut self, met: Met) -> Result<()> {
-        let Met { mut known, mut values, mut news, agreed, mut lost, transcripts, busy, .. } = met;
+        let Met { mut known, mut values, mut news, agreed, mut lost, transcripts, heard, busy, .. } = met;
         if busy {
             return known.save(self.t, self.counters, news);
         }
@@ -780,7 +787,7 @@ impl Work<'_> {
             if known.here {
                 known.dying = true;
             } else {
-                known.state.f.clear();
+                known.state.leave();
                 waits::forget(self.t, known.kind, &known.uid)?;
             }
             return known.save(self.t, self.counters, news);
@@ -818,6 +825,9 @@ impl Work<'_> {
                 Kind::Unknown => Ok(()),
             })?;
             news |= self.settle(&mut known, &values, at)?;
+        }
+        if known.state.w {
+            known.state.m.join(heard);
         }
         known.save(self.t, self.counters, news)?;
         // Once it is written: a copy goes where it is, and is as confidential.

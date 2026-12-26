@@ -4185,6 +4185,8 @@ What the merge does with some of the values:
   - What went with the object does not take the place of what brings it back, even when it is the later of the two,
     and a text that went is not kept in a copy: the user of its device deleted it. But a meeting comes back with all
     that was said: the sentences of a transcript that went are added to those of the one that brings it back.
+  - Once the object went, whichever device deleted it, nothing but `d` is remembered of it here: when a meeting comes
+    back, none of its sentences was [taken out](#meetings) here.
   - A sound attached to a note never left: a note deleted elsewhere leaves a copy of itself, with its
     attachments, in the trash of the device that has it. So does a meeting with a line that never left: it goes to
     the trash of that device under another name, and the others hear of it if the user restores it. A text that links to
@@ -4245,8 +4247,9 @@ What the merge does with some of the values:
 A meeting is told once it is **finished**: it is not listened to, and no job tells its speakers apart or writes its
 summary (one that only waits for its agent's quota holds nothing back). A planned one is told once it took place; one
 that holds nothing (no title the user typed, nothing said, typed nor written) never is. What arrives of a meeting that
-is not finished here waits, but a lock, and is merged once it is. One that is listened to again is told again, whole
-and once, when it ends; a device that asks for it meanwhile gets what was known of it and still holds.
+is not finished here waits, but a lock, and is merged as soon as it is: the others may have nothing more to say. One
+that is listened to again is told again, whole and once, when it ends; a device that asks for it meanwhile gets what was
+known of it and still holds.
 
 A meeting received is a finished one (`status` `done`, `correlation` `on_demand`): nothing is queued, exported nor
 announced. A summary received is one more version, and the one it replaces stays among them.
@@ -4270,9 +4273,9 @@ announced. A summary received is one more version, and the one it replaces stays
 | `extracts/<uid>` | a passage kept: `{title, from, created}`, `from` as an action's |
 | `trashed`, `secret` | as a note's |
 
-- **Asides.** Each device remembers the sentences that were exchanged, and says `gone` or `cut` of these alone, as long
-  as they are not to be seen here, whatever has their numbers since: of the others, it says nothing. One hidden here
-  stays hidden, whatever the others say of it.
+- **Asides.** Each device remembers the sentences that were exchanged, those that came to a meeting that is confidential
+  on it alone included, and says `gone` or `cut` of these alone, as long as they are not to be seen here, whatever has
+  their numbers since: of the others, it says nothing. One hidden here stays hidden, whatever the others say of it.
 - **Two transcripts** neither of which knew the other (a meeting listened to again on one device, a sentence deleted
   on another) become one: the sentences of both, but those that were taken out. The same moment of the recording is
   the same sentence, whatever each understood; one whose number another has goes after all the others.
