@@ -5032,7 +5032,14 @@ but `/server` takes a token (`401` without a valid one). A project or a meeting 
 `404 not_found`, as one that does not exist.
 
 Roles, per project: `reader` reads and subscribes, `contributor` also shares, `owner` also manages the rights (on the
-server) and takes over the meetings of authors who left (their account is closed, D-028). An administrator reads a project only as a member. A role the app does not know is `reader`.
+server) and takes over what people who left had shared (their account is closed, D-028). An administrator reads a
+project only as a member. A role the app does not know is `reader`.
+
+**An entry** is a meeting as one person shared it. The server gives it an `id` of its own, `{entry}` below: the
+`share_id` is written in the file, so whoever holds the file has it, and it says neither who recorded the meeting nor
+who may change what was shared. An entry belongs to the person who shared it (the « author » of D-009 and D-028): the
+one of the token, never one named in the file. **Several people may share the same `share_id`**: each has their own
+entry, and nobody can replace, withdraw or block another's.
 
 | Method and path | Who | Request | Answer | Errors |
 |---|---|---|---|---|
@@ -5042,10 +5049,11 @@ server) and takes over the meetings of authors who left (their account is closed
 | `POST /projects` | as the company sets it | `{ name }`, one line, 1 to 120 characters | `201` `Project`, the caller its `owner` | `forbidden`, `invalid_request` |
 | `PUT /projects/{id}/file` | contributor | a project `.khairan` file | `200` `{ meetings: [Shared] }` | upload errors |
 | `GET /projects/{id}/file` | reader | `If-None-Match` | `200` a project file with `meetings: []`, `ETag`; `304` | `not_found` |
-| `PUT /projects/{id}/meetings/{share_id}` | contributor, its author; an owner once the author has left | a meeting `.khairan` file of that `share_id` | `200` `Shared` | upload errors |
-| `DELETE /meetings/{share_id}` | its author; an owner once the author has left | | `204`, file and index deleted at once | `not_found`, `not_author` |
-| `POST /meetings/{share_id}/move` | the same, and contributor of the target | `{ project_id }` | `204`, also when already there | `not_found`, `forbidden`, `not_author`, `limit_reached`, `excluded_title` |
-| `GET /meetings/{share_id}/file` | reader | `If-None-Match` | `200` the stored file, `ETag`; `304` | `not_found` |
+| `PUT /projects/{id}/meetings/{share_id}` | contributor | a meeting `.khairan` file of that `share_id` | `200` `Shared`: the caller's own entry, created or replaced | upload errors |
+| `GET /meetings/{entry}/file` | reader | `If-None-Match` | `200` the stored file, `ETag`; `304` | `not_found` |
+| `PUT /meetings/{entry}/file` | an owner, once who shared it has left | a meeting `.khairan` file of the entry's `share_id` | `200` `Shared` | upload errors, `not_yours` |
+| `DELETE /meetings/{entry}` | who shared it; an owner once they have left | | `204`, file and index deleted at once | `not_found`, `not_yours` |
+| `POST /meetings/{entry}/move` | the same, and contributor of the target | `{ project_id }` | `204`, also when already there | `not_found`, `forbidden`, `not_yours`, `limit_reached`, `excluded_title` |
 | `PUT` / `DELETE /subscriptions/{project_id}` | reader | | `204`, also when already so | `not_found`, `limit_reached` |
 | `GET /sync` | signed in | `If-None-Match` | `200` the manifest, `ETag`; `304` | `rate_limited` |
 | `GET /team-settings?format=1` | signed in | `If-None-Match` | `200` TOML, `ETag`; `304` | `not_found` (none), `unsupported_format` |
@@ -5060,8 +5068,10 @@ server) and takes over the meetings of authors who left (their account is closed
 ```
 
 `Project` is `{ "id": "b5d7…", "name": "Tamarin API",
-"role": "contributor", "subscribed": false }`. `Shared` is `{ "share_id": "0f3a…", "status": "created" | "updated" |
-"unchanged", "etag": "sha256:…", "same_as": ["7c21…"] }` (`same_as`: the other recordings of the same meeting).
+"role": "contributor", "subscribed": false }`. `Shared` is `{ "id": "e2b0…", "share_id": "0f3a…", "status": "created" |
+"updated" | "unchanged", "etag": "sha256:…", "same_as": ["7c21…"] }`. `same_as`: the other entries of the same meeting,
+recorded or shared by someone else, by their `id`, and only those the caller may read. Two entries of one project with
+the same `share_id` are always the same meeting.
 
 ### Sharing
 
@@ -5072,19 +5082,22 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
 
 - The export's own refusals apply first: a confidential, planned or live meeting and a confidential project are not sent.
 - A project file sent leaves out the copies fetched from a server, and a meeting sent what was merged from such a copy:
-  it is someone else's. A copy is sent only by a project owner, alone, once its author has left.
-- A meeting belongs to one project. Sharing it again replaces the file (**only the current version is kept**): same
-  author, a later `exported_at`. The same bytes are `unchanged`. In another project: `conflict`; move it.
-- Once the author has left, a project owner updates, withdraws and moves the meeting as the author would. `author` still
-  names who first shared it (or what the company replaces the name with); anyone else gets `not_author`.
-- A move keeps the file, its `etag` and its author: nothing is uploaded, and no copy is lost on the way.
+  it is someone else's. A copy is sent only by a project owner, alone, to its own entry, once who shared it has left. A
+  meeting received as a file by other means is sent as one's own: the entry says « shared by » its sender, and the
+  interface never calls them its author.
+- A person has **one entry per `share_id`**, in one project. Sharing it again replaces the file (**only the current
+  version is kept**), with a later `exported_at`. The same bytes are `unchanged`. In another project: `conflict`; move it.
+- Once who shared it has left, a project owner updates, withdraws and moves an entry as they would. `shared_by` still
+  names them (or what the company replaces the name with); anyone else gets `not_yours`.
+- A move keeps the entry: its `id`, its file, its `etag` and who shared it. Nothing is uploaded, and no copy is lost on
+  the way.
 - A shared meeting that becomes confidential is no longer updated, and the app offers to withdraw it.
 - A project file updates the project's template and each of its meetings as if sent one by one. It is taken whole or
   refused whole, and a refused file is not stored, not even in part.
-- The server reads the file with the app's limits (§5, Reading), takes the author from the token and never from
+- The server reads the file with the app's limits (§5, Reading), takes who shares from the token and never from
   `sender`, and refuses what it can recognise of the rules above (upload errors).
 
-Upload errors: `forbidden`, `not_found`, `not_author`, `conflict`, `outdated`, `limit_reached` (2,000 meetings in a
+Upload errors: `forbidden`, `not_found`, `conflict`, `outdated`, `limit_reached` (2,000 entries in a
 project), `too_large`, `invalid_file`, `unsupported_format`, `protected_file`, `confidential` (a confidential
 template), `excluded_title`, `transcript_forbidden`.
 
@@ -5095,14 +5108,14 @@ template), `excluded_title`, `transcript_forbidden`.
   "projects": [
     { "id": "b5d7…", "name": "Tamarin API", "role": "reader", "template_etag": "sha256:…",
       "meetings": [
-        { "share_id": "0f3a…", "etag": "sha256:…", "exported_at": "2026-12-10T09:30:00Z",
-          "author": "Léa Martin", "author_left": false, "transcript": false, "same_as": [] } ] } ],
+        { "id": "e2b0…", "share_id": "0f3a…", "etag": "sha256:…", "exported_at": "2026-12-10T09:30:00Z",
+          "shared_by": "Léa Martin", "sharer_left": false, "transcript": false, "same_as": [] } ] } ],
   "team_settings_etag": "sha256:…", "min_interval_s": 1800 }
 ```
 
-The manifest lists **every meeting of every project the person subscribed to and may read now**. `template_etag` is
+The manifest lists **every entry of every project the person subscribed to and may read now**. `template_etag` is
 `null` for a project that never got a project file, `team_settings_etag` when there are no team settings.
-`author_left` says that the author's account is closed: an owner may take the meeting over (Sharing).
+`sharer_left` says that the account of who shared it is closed: an owner may take the entry over (Sharing).
 
 **When.** While the work space is open, every N seconds, N being the larger of the manifest's `min_interval_s` and the
 policy's `min_sync_interval_s`, held between 1,800 and 86,400; and on the sync button, **once a minute at most**. The
@@ -5111,23 +5124,26 @@ waits that long (60 s to 86,400 s) before any request, button included. `If-None
 The app keeps the manifest's `ETag` only once everything it asked for is done; otherwise it asks without it.
 
 **Complete and valid.** A `200` answer read to its end, within the limits, every required field with its type, no
-project or `share_id` twice, the `server_id` and `person_id` the app signed in to. One entry at fault refuses the whole
+project or entry `id` twice, the `server_id` and `person_id` the app signed in to. One entry at fault refuses the whole
 manifest. **Only a complete and valid manifest, or the closed account answer above, deletes anything**: an error, a
 timeout, a cut or refused answer, any other refused sign-in or a `304` never does.
 
-**A copy** is a meeting that the sync created here, kept with the `server_id` and `person_id` it came from. A
-`share_id` already here (the user's own meeting, one imported or merged from a file passed on by other means) is never a
-copy: the sync neither changes nor deletes it.
+**A copy** is a meeting that the sync created here, kept with the `server_id`, the `person_id` and the entry's `id` it
+came from, as is what is merged from it. The app recognises a copy **by that `id` only**: two entries of one `share_id`
+are two copies, each with its « shared by », neither of which can change the other, and opening a file of that
+`share_id` changes none of them. A meeting already here by its `share_id` otherwise (the user's own, one imported or
+merged from a file passed on by other means) is never a copy: the sync neither changes nor deletes it, and fetches no
+entry of that `share_id`.
 
 The app then, in this order:
 
-1. **Deletes** its copies of this server and person that no project lists, for good (not to the trash), those already in
+1. **Deletes** its copies of this server and person whose entry no project lists, for good (not to the trash), those already in
    the trash included, with what the user added to them. What was **merged from such a copy** into another meeting is
    deleted too, the rest of that meeting staying whole (D-029). Unsubscribing therefore removes the project's copies.
-2. **Fetches** each listed meeting whose `etag` changed, checks that the bytes have that SHA-256, reads them as any
-   `.khairan` file (§5), requires a meeting file of that one `share_id`, and imports it with `update` (§5, Import). A
-   copy holds what the current file holds: a transcript the new file no longer has is deleted. A file that fails keeps
-   the copy as it was, and is asked again next time.
+2. **Fetches** each listed entry whose `etag` changed, checks that the bytes have that SHA-256, reads them as any
+   `.khairan` file (§5), requires a meeting file of that one `share_id`, and creates or updates the copy of that entry
+   with the rules of an import with `update` (§5, Import). A copy holds what the current file holds: a transcript the new
+   file no longer has is deleted. A file that fails keeps the copy as it was, and is asked again next time.
 3. Creates the local project of a subscription at its first fetch, from the template, narrowed as an imported project
    (§5, Project files); a later template or name does not change it.
 4. Applies the team settings when their `etag` changed.
@@ -5146,14 +5162,14 @@ keeps its copies; and, as for any removal, an export made before is not undone (
 ### Errors
 
 ```json
-{ "error": { "code": "not_author", "message": "already shared by its author" } }
+{ "error": { "code": "not_yours", "message": "shared by someone else" } }
 ```
 
 | Status | Codes |
 |---|---|
 | 400 | `invalid_request` |
 | 401 | `unauthorized` |
-| 403 | `forbidden`, `not_author` |
+| 403 | `forbidden`, `not_yours` |
 | 404 | `not_found` |
 | 409 | `conflict`, `outdated`, `limit_reached` |
 | 413 | `too_large` |
@@ -5200,9 +5216,9 @@ the whole answer is refused (nothing cut, nothing deleted).
 - Sizes, after decompression: 1 MB for a JSON answer or an error, **16 MB for the manifest**, 32 MB and
   `max_file_bytes` for a file, 1 MB for team settings. A connection that gives nothing for 30 s is dropped. One sync
   downloads 1 GB at most and goes on the next time.
-- Counts: 500 projects, 50,000 meetings in a manifest; 100 groups, 100 devices and 100 `same_as` entries. A server never
+- Counts: 500 projects, 50,000 entries in a manifest; 100 groups, 100 devices and 100 `same_as` entries. A server never
   answers more.
-- Texts (names, `author`): one line, cut at 200 characters (§9); shown as text, never as markup, and never an instruction
+- Texts (names, `shared_by`): one line, cut at 200 characters (§9); shown as text, never as markup, and never an instruction
   to an AI.
 - Ids are UUIDs and `etag`s have the form above, checked before they go into a request. **No name, id or header of the
   server's is used as a path**: `Content-Disposition` is ignored, and a meeting takes its id as one from a file (§5).
