@@ -1097,6 +1097,27 @@
         "on": false,
         "port": null
       },
+      "files": {
+        "any_network": false,
+        "bytes": 0,
+        "left": 0,
+        "waits": null
+      },
+      "held": null,
+      "name": "MacBook de Camille",
+      "paused": null,
+      "progress": null,
+      "space": null
+    },
+    {
+      "code": null,
+      "devices": [],
+      "direct": {
+        "addresses": [],
+        "error": null,
+        "on": false,
+        "port": null
+      },
       "files": null,
       "held": null,
       "name": "MacBook de Camille",

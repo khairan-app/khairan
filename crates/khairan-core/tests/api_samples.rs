@@ -1600,6 +1600,10 @@ fn nested_samples() -> Value {
                 files: Some(DeviceSyncFiles { left: 1, bytes: 1_200, waits: Some(DeviceSyncFilesWait::Room), any_network: true }),
                 ..device_sync_status(false)
             },
+            DeviceSyncStatus {
+                files: Some(DeviceSyncFiles { left: 0, bytes: 0, waits: None, any_network: false }),
+                ..device_sync_status(false)
+            },
             DeviceSyncStatus { space: Some(device_sync_space(DeviceSyncSpaceState::Missing)), ..device_sync_status(false) },
             DeviceSyncStatus { space: Some(device_sync_space(DeviceSyncSpaceState::Error)), ..device_sync_status(false) },
         ],

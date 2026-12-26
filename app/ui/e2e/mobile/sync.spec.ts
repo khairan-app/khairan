@@ -123,6 +123,39 @@ test('« Synchronisation » shows each computer, and syncs now', async ({ page }
   await expect(shown(page).getByRole('button', { name: 'Synchroniser maintenant' })).toHaveCount(0);
 });
 
+test('images and files come by Wi-Fi only, unless the user says otherwise, and what they wait for is said', async ({ page }) => {
+  await openPhone(page, { sync: 'mobile' });
+  // The texts are in step all the same.
+  await expect(line(page)).toHaveText('À jour avec MacBook de Camille');
+  await toSync(page);
+  const files = shown(page).locator('[data-files]');
+  const only = files.getByRole('switch', { name: /^Images et fichiers en Wi-Fi seulement/ });
+  await expect(only).toHaveAttribute('aria-checked', 'true');
+  await expect(files.locator('.coming')).toHaveText(/^12 attendent le Wi-Fi\s·\s34\sMo$/);
+  await only.tap();
+  await expect(only).toHaveAttribute('aria-checked', 'false');
+  await expect(files.locator('.coming')).toHaveText(/^Encore 12 à recevoir\s·\s34\sMo$/);
+  // They come.
+  await setSync(page, { files: { left: 0, bytes: 0, waits: null, any_network: true } });
+  await expect(files.locator('.coming')).toHaveCount(0);
+  await only.tap();
+  await expect(only).toHaveAttribute('aria-checked', 'true');
+  // Nothing to choose any more once the sync is off for good.
+  await shown(page).getByRole('button', { name: /^Ne plus synchroniser/ }).tap();
+  await sheet(page).getByRole('button', { name: 'Ne plus synchroniser' }).tap();
+  await expect(files).toHaveCount(0);
+});
+
+test('a phone with too little room left says so from its first page', async ({ page }) => {
+  await openPhone(page, { sync: 'full' });
+  await expect(line(page)).toHaveText('Plus assez de place pour vos images et fichiers');
+  await expect(line(page).locator('.led')).not.toHaveClass(/\bon\b/);
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  await expect(shown(page).getByRole('button', { name: /^Synchronisation/ })).toContainText('Plus assez de place pour vos images et fichiers');
+  await shown(page).getByRole('button', { name: /^Synchronisation/ }).tap();
+  await expect(shown(page).locator('[data-files] .coming')).toHaveText(/^48 attendent de la place\s·\s163\sMo\s?Khairan garde 1\sGo libre sur ce téléphone\. Libérez de la place pour tout recevoir\.$/);
+});
+
 test('a second computer is linked from the first one, or the phone changes for another', async ({ page }) => {
   await openPhone(page, { sync: 'linked' });
   await toSync(page);

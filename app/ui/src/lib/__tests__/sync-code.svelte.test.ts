@@ -277,7 +277,7 @@ describe('the phone’s part', () => {
 
 describe('the deletions made on another device', () => {
   const status = (held: DeviceSyncStatus['held']): DeviceSyncStatus => ({
-    name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, code: null, paused: null,
+    name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, code: null, paused: null, files: null,
   });
   /** Mounts the page with deletions waiting, and clicks `label` twice in a row. */
   async function choose(label: string) {

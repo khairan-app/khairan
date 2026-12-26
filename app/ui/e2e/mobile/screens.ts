@@ -384,6 +384,8 @@ export const SCREENS: Screen[] = [
   { name: 'sync', phone: { sync: 'linked' }, go: sync },
   { name: 'sync-alone', go: sync },
   { name: 'sync-removed', phone: { sync: 'removed' }, go: sync },
+  { name: 'sync-mobile-data', phone: { sync: 'mobile' }, go: sync },
+  { name: 'sync-no-room', phone: { sync: 'full' }, go: sync },
   {
     name: 'sync-away',
     phone: { sync: 'away' },

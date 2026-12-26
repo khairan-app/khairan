@@ -2,7 +2,7 @@
 import { shortDate } from '../lib/format';
 import { locale, t } from '../lib/i18n.svelte';
 import type { DeviceSyncDevice, DeviceSyncStatus, DeviceSyncWaiting } from '../lib/types';
-import { count, time, tn } from './numbers';
+import { count, time, tn, weight } from './numbers';
 
 /** `on`: a filled dot, the phone and the computer are in touch. */
 export type SyncLine = { text: string; on: boolean };
@@ -53,6 +53,31 @@ export function progressLabel(p: { done: number; total: number }): string {
   return t('{done} sur {total}', { done: count(p.done), total: count(p.total) });
 }
 
+type Files = NonNullable<DeviceSyncStatus['files']>;
+/** The images and files stopped coming: too little room is left for them. */
+const isFull = (f: Files | null): boolean => !!f?.left && f.waits === 'room';
+const fullWords = () => t('Plus assez de place pour vos images et fichiers');
+
+/** Under « Images et fichiers en Wi-Fi seulement »: how many are still to come, and what they wait for. */
+export function filesWords(f: Files): { text: string; full: boolean } | null {
+  if (!f.left) return null;
+  const what =
+    f.waits === 'network' ? tn(f.left, '{n} attend le Wi-Fi', '{n} attendent le Wi-Fi')
+    : f.waits === 'room' ? tn(f.left, '{n} attend de la place', '{n} attendent de la place')
+    : t('Encore {n} à recevoir', { n: count(f.left) });
+  return { text: [what, f.bytes ? weight(f.bytes) : ''].filter(Boolean).join(' · '), full: isFull(f) };
+}
+
+/** A file that is not here yet was touched, and asked for: what becomes of it. */
+export function awaitedWords(s: DeviceSyncStatus | null, away: boolean): string {
+  const then =
+    s && !isOn(s) ? t('Il arrivera quand ce téléphone sera de nouveau synchronisé.')
+    : away ? t('Il arrivera dès que cet appareil sera à portée.')
+    : isFull(s?.files ?? null) ? t('S’il n’arrive pas, libérez de la place sur ce téléphone.')
+    : t('Khairan va le chercher.');
+  return `${t('Ce fichier est encore sur un autre de vos appareils.')} ${then}`;
+}
+
 /** Under « Aujourd’hui ». `looking`: the phone has just opened or was asked, and nobody has answered yet. */
 export function syncLine(s: DeviceSyncStatus | null, looking: boolean): SyncLine | null {
   if (!s) return null;
@@ -64,7 +89,7 @@ export function syncLine(s: DeviceSyncStatus | null, looking: boolean): SyncLine
   const { name } = d;
   if (isFirst(s) && inTouch(s)) return { text: s.progress ? t('Première synchronisation : {progress}', { progress: progressLabel(s.progress) }) : t('Première synchronisation'), on: true };
   if (d.state === 'syncing') return { text: t('Synchronisation avec {name}…', { name }), on: true };
-  if (d.state === 'up_to_date') return { text: t('À jour avec {name}', { name }), on: true };
+  if (d.state === 'up_to_date') return isFull(s.files) ? { text: fullWords(), on: false } : { text: t('À jour avec {name}', { name }), on: true };
   if (looking) return { text: t('Recherche de {name}…', { name }), on: false };
   // It answers, and the two cannot go on: its own line says why.
   if (d.error) return { text: t('La synchronisation avec {name} n’aboutit pas', { name }), on: false };
@@ -76,7 +101,7 @@ export const awayWords = (name: string) => t('{name} est hors de portée', { nam
 export function settingsLine(s: DeviceSyncStatus | null, looking: boolean): string {
   const d = s && !s.paused ? mainDevice(s.devices) : null;
   if (s && !s.paused && !d) return t('Aucun ordinateur relié');
-  if (d?.state === 'up_to_date' && (s?.direct.on || s?.space)) return t('{name}, à jour', { name: d.name });
+  if (d?.state === 'up_to_date' && (s?.direct.on || s?.space)) return isFull(s.files) ? fullWords() : t('{name}, à jour', { name: d.name });
   return syncLine(s, looking)?.text ?? '';
 }
 

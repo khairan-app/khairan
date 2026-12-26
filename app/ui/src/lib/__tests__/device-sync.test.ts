@@ -25,7 +25,7 @@ const device = (patch: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({
   id: 'a1', name: 'Ordinateur du bureau', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:58:00+01:00', error: null, version: 'same', ...patch,
 });
 const status = (patch: Partial<DeviceSyncStatus> = {}): DeviceSyncStatus => ({
-  name: 'Ordinateur du bureau', direct: { on: false, port: null, addresses: [], error: null }, space: null, devices: [], progress: null, held: null, code: null, paused: null, ...patch,
+  name: 'Ordinateur du bureau', direct: { on: false, port: null, addresses: [], error: null }, space: null, devices: [], progress: null, held: null, code: null, paused: null, files: null, ...patch,
 });
 const WIFI: DeviceSyncAddress = { kind: 'wifi', value: '192.168.1.24' };
 const TAILSCALE: DeviceSyncAddress = { kind: 'tailscale', value: '100.101.102.103' };
