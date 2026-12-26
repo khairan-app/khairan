@@ -1,5 +1,5 @@
-import { expect, test } from '@playwright/test';
-import { call, openPhone, setWatch, sheet, shown } from './phone';
+import { expect, test, type Page } from '@playwright/test';
+import { call, openPhone, setSync, setWatch, sheet, shown } from './phone';
 
 test('the appearance, the colours and the language are kept', async ({ page }) => {
   await openPhone(page);
@@ -86,3 +86,45 @@ for (const os of ['ios', 'android'] as const)
     ])
       await expect(shown(page)).toContainText(words);
   });
+
+const exportPage = async (page: Page, plays?: Record<string, string>) => {
+  await openPhone(page, plays ? { plays } : {});
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  await shown(page).getByRole('button', { name: /^Exporter mes notes/ }).tap();
+};
+
+test('the export leaves out what is confidential unless it is ticked', async ({ page }) => {
+  await exportPage(page);
+  await expect(shown(page).getByText('12 notes, 8 réunions', { exact: true })).toBeVisible();
+  await expect(shown(page).getByText('3 notes confidentielles laissées de côté')).toBeVisible();
+  await expect(shown(page).getByText('1 réunion confidentielle laissée de côté')).toBeVisible();
+  const include = shown(page).getByRole('switch', { name: /Inclure ce qui est confidentiel/ });
+  await expect(include).toHaveAttribute('aria-checked', 'false');
+  await include.tap();
+  await expect(shown(page).getByText('15 notes, 9 réunions', { exact: true })).toBeVisible();
+  await expect(shown(page).getByText(/laissées? de côté/)).toHaveCount(0);
+  await shown(page).getByRole('button', { name: 'Exporter', exact: true }).tap();
+  // Never kept: the next visit starts unticked.
+  await shown(page).getByRole('button', { name: 'Retour : Réglages' }).tap();
+  await shown(page).getByRole('button', { name: /^Exporter mes notes/ }).tap();
+  await expect(include).toHaveAttribute('aria-checked', 'false');
+});
+
+test('an iPhone shares the file at once, an export can be cancelled', async ({ page }) => {
+  await exportPage(page, { export: 'slow' });
+  await shown(page).getByRole('button', { name: 'Exporter', exact: true }).tap();
+  await expect(shown(page).getByRole('progressbar', { name: 'Préparation du fichier' })).toHaveAttribute('aria-valuenow', '50');
+  await shown(page).getByRole('button', { name: 'Annuler' }).tap();
+  await expect(shown(page).getByRole('button', { name: 'Exporter', exact: true })).toBeVisible();
+  await expect(page.locator('html')).not.toHaveAttribute('data-shared');
+});
+
+test('the settings say when the notes are only on this phone', async ({ page }) => {
+  await openPhone(page);
+  await setSync(page, { devices: [] });
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  const row = shown(page).getByRole('button', { name: /^Exporter mes notes/ });
+  await expect(row).toContainText('Vos notes ne sont que sur ce téléphone');
+  await row.tap();
+  await expect(shown(page).getByText('Vos notes ne sont que sur ce téléphone.', { exact: true })).toBeVisible();
+});

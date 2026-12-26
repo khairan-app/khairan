@@ -3514,11 +3514,13 @@ the source files:
 - **front matter:** hand-written reader for `.md`/`.markdown` files (`title`, `created`/`date`,
   `updated`/`modified`, `tags`). Unknown keys are preserved verbatim at the top of the body inside
   a fenced code block whose backtick fence is strictly longer than any run of backticks inside them.
+  `confidential: true` makes the note confidential whatever the import asks (and is not kept as
+  text); `title: ""`, written so, is a note without a title;
   Dates are normalized to RFC 3339 (falling back to file/zip timestamps, then now) and preserved
   across pass-2 rewriting. A file's creation date is the earlier of its creation and modification
   times (a copied file keeps its modification time but is born later on Linux and Windows), and a
   note is never changed before it was created: when the change date is earlier, a front-matter
-  creation date wins, else the creation date becomes the change date. When no front matter `title` is given, a leading `# Heading` is used as
+  creation date wins, else the creation date becomes the change date. When no front matter `title` key is given (or an empty one other than `""`), a leading `# Heading` is used as
   the title and stripped from the body, else the file stem;
 - **limits & security:** the same limits as typed notes apply (500-char title, 1 MiB body, 30 tags
   of ≤ 40 chars); files failing validation are listed with their localized `error` and skipped.
@@ -3532,6 +3534,8 @@ the source files:
   count: a file whose note is in the trash is imported again as a new note (links of the import go
   to it), and the trashed note keeps its origin, so restoring it gives it back as it was, next to
   the new one;
+- **a phone's export (#1457):** what is under `_khairan-files/` at the top of the source is only
+  attached files, never notes, whatever their extension;
 - **folders (#1221):** each note goes into the folder matching its path relative to the import
   root (`Lectures/Romans/Dune.md` into `Lectures` › `Romans`; a note at the root of the import, and
   a single-file import, into the destination itself), below the destination: the chosen folder
@@ -4882,6 +4886,11 @@ names. The others ask the system for something:
 | `hide_in_switcher` | `on: boolean` | nothing: what is on screen is left out of the list of open apps |
 | `share_attached_file` | `id: number` | nothing: the share sheet on an attached file |
 | `save_attached_file` | `id: number` | Android: `boolean`, `false` when the user changed their mind |
+| `export_counts` | none | `{ notes, meetings, confidential_notes, confidential_meetings }`: what « Exporter mes notes » would write, and what it leaves out unless asked ([below](#phone-export)) |
+| `export_write` | `confidential: boolean` | `{ files, notes, meetings }`, or null when cancelled: the archives are written; the event `phone://export` (`{ done, total }`) follows it |
+| `export_cancel` | none | nothing: stops it, and nothing of it is left |
+| `export_share` | none | nothing: the share sheet on the archives |
+| `export_save` | none | Android: `boolean`, the system asks where for each archive; `false` when the user changed their mind |
 | `keep_screen_on` | `on: boolean` | nothing: the screen stays on, during a first exchange shown |
 | `local_network` | `ask: boolean` (true only as the user links a computer) | `"granted" \| "denied" \| "unknown"`: Android 17 asks, and refused once is `denied`; an iPhone asks by itself at the first connection and never says the answer |
 | `start_scan` | none | iPhone: `"granted" \| "denied" \| "unknown"`; the camera shows behind the page, and each QR code seen is sent as the event `phone://code` (its text) |
@@ -4904,6 +4913,25 @@ names. The others ask the system for something:
 | `set_watch` | `choice: { meetings, actions, mic, ready }` | nothing: the watch is told at once if it is beside the phone |
 | `without_watch` | `meeting: string` | nothing: no longer waits for what is left on the watch; the text is written from what came |
 | `as_touched` | none | nothing: iPhone, the event `astouched` comes back to the page as if the user had touched it, for the keyboard and the camera |
+
+### Phone export
+
+« Exporter mes notes » (`export/takeout.rs`, #1457) writes `.zip` archives that « Importer des
+notes… » reads on a computer ([Note imports](#note-imports)); nothing reads them back on a phone.
+
+- A note is one `.md` file in the folders of the app, a project being a folder of its own, with the
+  front matter `title` (`""` without one), `created`, `updated`, `tags` and, when it is confidential,
+  `confidential: true`; a link to another note of the same archive is a relative path. The files its
+  text shows are `_khairan-files/<note>/<name>`; a file the text no longer shows is not written.
+- A finished meeting (neither planned nor being recorded) is the Markdown of `export_meeting`, in
+  « Réunions » / "Meetings"; a confidential one has the front matter `confidential: true`.
+- Never an aside, nor anything in the trash. What is confidential only when asked.
+- One archive holds 5,000 notes and meetings, 20,000 entries and 240 MB at most, under what the
+  import accepts: more makes `khairan-<day>-1.zip`, `-2.zip`…, a link between two of them reading as
+  the other note's title.
+- The archives are temporary files of the app's data folder, kept out of the backups: deleted when
+  cancelled or failed, once saved, at the next export, at the next start of the app and by the
+  cleanup, once an hour old.
 
 ### Sync on a phone
 

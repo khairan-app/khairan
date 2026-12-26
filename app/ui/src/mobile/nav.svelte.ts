@@ -23,7 +23,7 @@ export type Page =
   | { kind: 'held' }
   /** An action beside its list. On one page it is a sheet (`ActionSheet.svelte`). */
   | { kind: 'action'; id: number; action: Action };
-export type SettingsPart = 'appearance' | 'colours' | 'language' | 'calendar' | 'mic' | 'transcription' | 'watch' | 'privacy' | 'about';
+export type SettingsPart = 'appearance' | 'colours' | 'language' | 'calendar' | 'mic' | 'transcription' | 'watch' | 'privacy' | 'export' | 'about';
 
 export type Entry = { key: number; page: Page };
 

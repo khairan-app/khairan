@@ -319,6 +319,14 @@ export const SCREENS: Screen[] = [
   },
   { name: 'settings', go: settings },
   {
+    name: 'settings-export',
+    go: async (p) => {
+      await settings(p);
+      await shown(p).getByRole('button', { name: /^(Exporter mes notes|Export my notes)/ }).tap();
+      await shown(p).getByRole('switch').waitFor();
+    },
+  },
+  {
     name: 'settings-watch',
     phone: { plays: { watch: 'near' } },
     go: async (p) => {

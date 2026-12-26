@@ -174,6 +174,12 @@ fn is_note_ext(path: &str) -> bool {
     ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown") || ext.eq_ignore_ascii_case("txt")
 }
 
+/// Whether the file at `key` is read as a note: by its extension, but for the files attached to the
+/// notes of a phone's export (#1457), whatever they are.
+fn is_note_key(key: &str) -> bool {
+    is_note_ext(key) && !key.split_once('/').is_some_and(|(top, _)| top == crate::export::takeout::FILES_DIR)
+}
+
 pub(crate) fn is_markdown_ext(path: &str) -> bool {
     let ext = Path::new(path).extension().and_then(|e| e.to_str()).unwrap_or_default();
     ext.eq_ignore_ascii_case("md") || ext.eq_ignore_ascii_case("markdown")
@@ -338,6 +344,10 @@ pub(crate) fn parse_inline_tags(raw: &str) -> Vec<String> {
 #[derive(Debug, Default)]
 struct FrontMatter {
     title: Option<String>,
+    /// `title: ""`: a note that has no title, as a phone's export writes it (#1457).
+    untitled: bool,
+    /// `confidential: true`: a note or a meeting a phone's export marked so (#1457).
+    confidential: bool,
     created: Option<String>,
     updated: Option<String>,
     tags: Vec<String>,
@@ -390,8 +400,14 @@ fn split_front_matter(text: &str) -> (FrontMatter, &str) {
             let key = raw_key.trim().to_ascii_lowercase();
             let val = raw_val.trim();
             match key.as_str() {
+                "confidential" if val == "true" => {
+                    fm.confidential = true;
+                    i += 1;
+                    continue;
+                }
                 "title" => {
                     let v = unquote(val);
+                    fm.untitled = val == "\"\"";
                     if !v.trim().is_empty() {
                         fm.title = Some(v);
                     }
@@ -1115,6 +1131,8 @@ struct ParsedNote {
     created_at: String,
     updated_at: String,
     tags: Vec<String>,
+    /// The file says so itself, whatever the import asks.
+    confidential: bool,
     content_sha256: String,
 }
 
@@ -1185,6 +1203,7 @@ fn parse_note_bytes(key: &str, bytes: &[u8], file_created: Option<String>, file_
 
     if markdown
         && title.is_none()
+        && !fm.untitled
         && let Some((h1, rest)) = take_leading_h1(&body)
     {
         title = Some(h1);
@@ -1196,7 +1215,7 @@ fn parse_note_bytes(key: &str, bytes: &[u8], file_created: Option<String>, file_
         body = if trimmed_body.is_empty() { fenced } else { format!("{fenced}\n\n{trimmed_body}") };
     }
 
-    let raw_title = title.unwrap_or_else(|| title_from_key(key));
+    let raw_title = title.unwrap_or_else(|| if fm.untitled { String::new() } else { title_from_key(key) });
     let checked_title = checked_line("titre de la note", &raw_title, MAX_TITLE_CHARS)?;
     let neutralized = neutralize_steno_links(&body);
     let checked_body = checked_block("texte de la note", &neutralized, Max::Bytes(MAX_BODY_BYTES))?;
@@ -1214,7 +1233,17 @@ fn parse_note_bytes(key: &str, bytes: &[u8], file_created: Option<String>, file_
     let updated_at = fm_updated.or(file_updated).unwrap_or_else(|| created_at.clone());
     let (created_at, updated_at) = ordered_dates(created_at, created_explicit, updated_at);
 
-    Ok(ParsedNote { key: key.to_owned(), title: checked_title, body: checked_body, created_at, updated_at, tags, content_sha256 })
+    let confidential = fm.confidential;
+    Ok(ParsedNote {
+        key: key.to_owned(),
+        title: checked_title,
+        body: checked_body,
+        created_at,
+        updated_at,
+        tags,
+        confidential,
+        content_sha256,
+    })
 }
 
 /// Refuses ([`FOLDER_TOO_LARGE`]) a read of `size` bytes when fewer are left in `budget`.
@@ -1304,7 +1333,7 @@ fn load_source_within(raw_path: &str, keep_zip_bytes: bool, mut folder_total: u6
                             truncated = true;
                         }
                     } else if kind.is_file() {
-                        if is_note_ext(&rel) {
+                        if is_note_key(&rel) {
                             if note_paths.len() >= MAX_NOTE_FILES {
                                 truncated = true;
                             } else {
@@ -1339,7 +1368,7 @@ fn load_source_within(raw_path: &str, keep_zip_bytes: bool, mut folder_total: u6
             for idx in 0..archive.len() {
                 let Some(raw_name) = archive.name(idx) else { continue };
                 let Some(rel) = sanitize_zip_entry_path(&raw_name) else { continue };
-                if is_note_ext(&rel) {
+                if is_note_key(&rel) {
                     if note_indices.len() >= MAX_NOTE_FILES {
                         truncated = true;
                     } else {
@@ -1441,7 +1470,7 @@ impl Core {
                     }
                     items.push(MemoImportItem {
                         key: note.key.clone(),
-                        title: note.title.clone(),
+                        title: crate::export::memo_text_title(&note.title, &note.body).unwrap_or_else(|| title_from_key(&note.key)),
                         created_at: Some(note.created_at.clone()),
                         updated_at: Some(note.updated_at.clone()),
                         tags: note.tags.clone(),
@@ -1586,7 +1615,7 @@ impl Core {
                         title: &note.title,
                         body: &note.body,
                         project_id,
-                        confidential: request.confidential,
+                        confidential: request.confidential || note.confidential,
                         created_at: &note.created_at,
                         updated_at: &note.updated_at,
                         tags: &note.tags,

@@ -391,6 +391,11 @@ impl<R: Runtime> Phone<R> {
         self.tell("shareFile", serde_json::json!({ "path": path })).await
     }
 
+    /// Opens the share sheet on several files of the app at once.
+    pub async fn share_files(&self, paths: &[String]) -> Result<(), Unavailable> {
+        self.tell("shareFiles", serde_json::json!({ "paths": paths })).await
+    }
+
     /// Android: copies a file of the app where the user says, in the system's own window. Whether they did.
     pub async fn save_file(&self, path: &str) -> Result<bool, Unavailable> {
         self.ask::<Saved>("saveFile", serde_json::json!({ "path": path })).await.map(|s| s.saved)

@@ -183,6 +183,25 @@ below it (preselected to the folder or project the list shows, or use "Import no
 folder tree's menu). A folder import reads at most 512 MB, as a `.zip`. Everything runs locally with
 no AI calls.
 
+### Exporting from a phone
+
+The phone app (in development) can put your notes in a file: **Settings → Export my notes**. Without
+a computer linked, **your notes are only on your phone**: Android copies nothing of Khairan to its
+cloud nor to a new phone, and an iPhone leaves them out of its backups. This export is then the only
+way to get them out. Make one from time to time, and before changing phones.
+
+The `.zip` file holds your notes, with their images and attached files, in their folders (a project
+becomes a folder), and your finished meetings (summary and transcript). Asides and what is in the
+Trash are never in it. Confidential notes and meetings are left out, and the screen says how many,
+unless you tick "Include what is confidential"; whoever gets the file can then read them. Save it in
+Files or send it: the copy Khairan made is deleted afterwards.
+
+On a computer, "Import notes…" reads it back: notes, folders, tags, dates, images and files, and what
+was confidential stays so (update Khairan on the computer first: an older version imports it as
+ordinary notes, so tick the confidential box of the import there). Meetings come back as notes, in a
+folder "Meetings". A very large history makes several files: import them one by one. The file cannot
+be loaded back onto a phone.
+
 ### Syncing with a folder
 
 A project or a note folder can instead be kept in sync with a folder on disk, such as an Obsidian

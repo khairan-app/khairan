@@ -274,3 +274,35 @@ export function onWatch(then: () => void): () => void {
   watching.add(then);
   return () => watching.delete(then);
 }
+
+/** What « Exporter mes notes » would write, and what it leaves out unless asked. In a browser: made-up numbers, `?export=none` for none. */
+export type ExportCounts = { notes: number; meetings: number; confidential_notes: number; confidential_meetings: number };
+export type Exported = { files: number; notes: number; meetings: number };
+const exportPlay = () => new URLSearchParams(location.search).get('export');
+let playedExport: { cancelled: boolean; tell?: (p: { done: number; total: number }) => void } = { cancelled: false };
+export const exportCounts = () =>
+  isTauri
+    ? call<ExportCounts>('export_counts')
+    : Promise.resolve<ExportCounts>(exportPlay() === 'none' ? { notes: 0, meetings: 0, confidential_notes: 0, confidential_meetings: 0 } : { notes: 12, meetings: 8, confidential_notes: 3, confidential_meetings: 1 });
+/** Writes the file. `null`: cancelled. In a browser: `?export=slow` stays half way, `?export=parts` makes three files. */
+export async function writeExport(confidential: boolean): Promise<Exported | null> {
+  if (isTauri) return call<Exported | null>('export_write', { confidential });
+  const run = (playedExport = { cancelled: false, tell: playedExport.tell });
+  const [notes, meetings] = confidential ? [15, 9] : [12, 8];
+  run.tell?.({ done: Math.floor((notes + meetings) / 2), total: notes + meetings });
+  while (exportPlay() === 'slow' && !run.cancelled) await new Promise((r) => setTimeout(r, 50));
+  return run.cancelled ? null : { files: exportPlay() === 'parts' ? 3 : 1, notes, meetings };
+}
+export const onExportProgress = (then: (p: { done: number; total: number }) => void) => {
+  if (isTauri) return heard('phone://export', then);
+  playedExport.tell = then;
+  return () => {};
+};
+export const cancelExport = () => (isTauri ? call<void>('export_cancel') : Promise.resolve(void (playedExport.cancelled = true)));
+/** The share sheet on the file just written. In a browser: only noted, for the tests. */
+export async function shareExport(): Promise<void> {
+  if (isTauri) await call('export_share');
+  else document.documentElement.dataset.shared = 'export';
+}
+/** Android: saves it where the user says. `false`: they changed their mind. */
+export const saveExport = () => (isTauri ? call<boolean>('export_save') : Promise.resolve(true));

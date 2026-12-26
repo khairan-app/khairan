@@ -34,7 +34,12 @@ enum ShareSheet {
 
   /// A file made to be shared: removed once the sheet is closed.
   static func show(file: URL, from screen: UIViewController) {
-    present([file], from: screen) { try? FileManager.default.removeItem(at: file) }
+    show(files: [file], from: screen)
+  }
+
+  /// The same for several at once.
+  static func show(files: [URL], from screen: UIViewController) {
+    present(files, from: screen) { files.forEach { try? FileManager.default.removeItem(at: $0) } }
   }
 
   private static func present(_ items: [Any], from screen: UIViewController, closed: @escaping () -> Void) {

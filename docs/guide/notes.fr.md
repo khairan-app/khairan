@@ -204,6 +204,28 @@ par la liste est proposé d'office ; ou « Importer des notes ici… » dans le 
 dossiers). Un import de dossier lit au plus 512 Mo, comme une archive `.zip`. Tout reste local, sans
 appel d'IA.
 
+### Exporter depuis un téléphone
+
+L'application du téléphone (en cours de développement) peut mettre vos notes dans un fichier :
+**Réglages → Exporter mes notes**. Sans ordinateur relié, **vos notes ne sont que sur votre
+téléphone** : Android ne copie rien de Khairan dans son cloud ni sur un nouveau téléphone, et un
+iPhone les laisse hors de ses sauvegardes. Cet export est alors le seul moyen de les en sortir.
+Faites-en un de temps en temps, et avant de changer de téléphone.
+
+Le fichier `.zip` contient vos notes, avec leurs images et leurs fichiers joints, dans leurs dossiers
+(un projet devient un dossier), et vos réunions terminées (compte rendu et transcription). Les
+apartés et ce qui est dans la corbeille n'y sont jamais. Les notes et les réunions confidentielles
+sont laissées de côté, et l'écran dit combien, sauf si vous cochez « Inclure ce qui est
+confidentiel » ; qui reçoit le fichier peut alors les lire. Enregistrez-le dans Fichiers ou
+envoyez-le : la copie faite par Khairan est ensuite effacée.
+
+Sur un ordinateur, « Importer des notes… » le relit : notes, dossiers, étiquettes, dates, images et
+fichiers, et ce qui était confidentiel le reste (mettez d'abord Khairan à jour sur l'ordinateur :
+une version plus ancienne les importe comme des notes ordinaires, cochez alors la case
+confidentielle de l'import). Les réunions reviennent sous forme de notes, dans un dossier
+« Réunions ». Un très grand historique donne plusieurs fichiers : importez-les un par un. Le fichier
+ne se recharge pas sur un téléphone.
+
 ### Synchroniser avec un dossier
 
 Un projet ou un dossier de notes peut aussi rester synchronisé avec un dossier du disque, comme un

@@ -15,6 +15,10 @@ struct FolderArgs: Decodable {
   let path: String
 }
 
+struct PathsArgs: Decodable {
+  let paths: [String]
+}
+
 struct AppearanceArgs: Decodable {
   let mode: String
 }
@@ -540,6 +544,16 @@ class PhonePlugin: Plugin {
     DispatchQueue.main.async {
       guard let screen = self.manager.viewController else { return invoke.reject("no screen") }
       ShareSheet.show(file: URL(fileURLWithPath: path), from: screen)
+      invoke.resolve()
+    }
+  }
+
+  /// The same for several files, removed together once the sheet is closed.
+  @objc public func shareFiles(_ invoke: Invoke) throws {
+    let paths = try invoke.parseArgs(PathsArgs.self).paths
+    DispatchQueue.main.async {
+      guard let screen = self.manager.viewController else { return invoke.reject("no screen") }
+      ShareSheet.show(files: paths.map { URL(fileURLWithPath: $0) }, from: screen)
       invoke.resolve()
     }
   }

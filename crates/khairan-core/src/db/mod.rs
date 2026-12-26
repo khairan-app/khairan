@@ -45,6 +45,7 @@ mod segments;
 mod shares;
 mod sources;
 mod tags;
+mod takeout;
 #[cfg(test)]
 mod tests;
 mod transcript_translations;

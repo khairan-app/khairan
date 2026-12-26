@@ -24,6 +24,8 @@ mod speech;
 #[cfg(mobile)]
 mod start;
 pub mod started;
+#[cfg(any(mobile, test))]
+mod takeout;
 #[cfg(test)]
 mod testing;
 #[cfg(any(mobile, test))]

@@ -573,7 +573,7 @@ impl Core {
     }
 
     /// The attachment `id` with its stored file's path.
-    fn stored_file(&self, id: i64) -> Result<(MemoFile, PathBuf)> {
+    pub(crate) fn stored_file(&self, id: i64) -> Result<(MemoFile, PathBuf)> {
         let stored = self.inner.db.stored_memo_file(id)?.context("pièce jointe introuvable")?;
         let path = stored_path(&stored.sha256).filter(|p| p.is_file()).context("pièce jointe introuvable")?;
         Ok((stored.file, path))

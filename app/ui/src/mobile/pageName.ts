@@ -45,6 +45,7 @@ export function paneName(page: Page): string {
     transcription: t('Transcription'),
     watch: t('Montre'),
     privacy: t('Confidentialité'),
+    export: t('Exporter'),
     about: t('À propos'),
   };
   return names[page.part];
