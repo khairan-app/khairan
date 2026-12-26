@@ -542,7 +542,8 @@ fn blank_planned(t: &Connection, meeting_id: &str) -> rusqlite::Result<bool> {
 }
 
 /// Moves a meeting to the trash (#1258): its requests and jobs are cancelled, its project forgets
-/// what it derived from it, and nothing reads it until [`restore_meeting`]. A blank planned meeting
+/// what it derived from it, and nothing reads it until [`restore_meeting`]. The text a phone had not
+/// finished stays to be written (`Db::text_left`), and its recording with it. A blank planned meeting
 /// is deleted at once. Returns whether it went to the trash. Refused for an unknown or already
 /// trashed meeting, and for one being listened to.
 pub(super) fn trash_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withdrawn) -> Result<bool> {
@@ -572,12 +573,13 @@ pub(super) fn trash_meeting(t: &Transaction<'_>, meeting_id: &str, w: &mut Withd
     Ok(true)
 }
 
-/// Takes a meeting out of the trash, as it was. `None` when it is not in it; else the notes that
-/// citing it again made confidential (`links::spread`).
+/// Takes a meeting out of the trash, as it was: the text a phone had not finished is queued again.
+/// `None` when it is not in it; else the notes that citing it again made confidential (`links::spread`).
 pub(super) fn restore_meeting(t: &Transaction<'_>, meeting_id: &str) -> rusqlite::Result<Option<Vec<i64>>> {
     if t.execute("UPDATE meetings SET deleted_at=NULL WHERE id=?1 AND deleted_at IS NOT NULL", [meeting_id])? == 0 {
         return Ok(None);
     }
+    super::jobs::write_text_again(t, meeting_id)?;
     Ok(Some(spread_withdrawing(t, &Seeds::meeting(meeting_id))?))
 }
 
@@ -786,6 +788,23 @@ impl Db {
         project_id: Option<i64>,
         confidential: bool,
     ) -> Result<Withdrawn> {
+        self.planned_becomes("live", meeting_id, started_at, call_app, project_id, confidential)
+    }
+
+    /// A planned meeting was held in front of a watch: what it recorded is still to come.
+    pub(crate) fn planned_was_held(&self, meeting_id: &str, started_at: &str, call_app: &str) -> Result<Withdrawn> {
+        self.planned_becomes("ended", meeting_id, started_at, Some(call_app), None, false)
+    }
+
+    fn planned_becomes(
+        &self,
+        status: &str,
+        meeting_id: &str,
+        started_at: &str,
+        call_app: Option<&str>,
+        project_id: Option<i64>,
+        confidential: bool,
+    ) -> Result<Withdrawn> {
         let ((), withdrawn) = self.withdraw(|t, w| {
             // Still planned while it changes project: an empty one takes nothing away.
             let current = live_membership(t, meeting_id)?.context("réunion introuvable")?.0;
@@ -795,8 +814,8 @@ impl Db {
             }
             attach(t, meeting_id, project_id.or(current), w)?;
             t.execute(
-                "UPDATE meetings SET status='live', started_at=?2, call_app=COALESCE(?3, call_app) WHERE id=?1 AND status='planned'",
-                params![meeting_id, started_at, call_app],
+                "UPDATE meetings SET status=?4, started_at=?2, call_app=COALESCE(?3, call_app) WHERE id=?1 AND status='planned'",
+                params![meeting_id, started_at, call_app, status],
             )?;
             Ok(())
         })?;

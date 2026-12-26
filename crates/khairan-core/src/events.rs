@@ -37,6 +37,33 @@ pub struct LiveState {
     pub call_ended: bool,
     /// The meeting being listened to keeps its audio once it ends (D-004): shown while on.
     pub keep_audio: bool,
+    /// Recorder inside the app (a phone): seconds of sound recorded so far, pauses left out.
+    pub recorded_s: Option<f64>,
+    /// Recorder inside the app: paused by something else than the user, until they resume.
+    pub interrupted: Option<Interruption>,
+    /// Recorder inside the app: seconds of sound the phone still has room for, `null` when there is enough.
+    pub space_left_s: Option<f64>,
+    /// Recorder inside the app: how far the text of a stopped meeting is, `null` when none is being written.
+    pub writing: Option<Writing>,
+}
+
+/// The text of a stopped meeting being written from its recording, in seconds of sound.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Writing {
+    pub meeting_id: String,
+    /// The text is there: its speakers are being told apart, which says nothing of where it stands.
+    pub speakers: bool,
+    pub done_s: f64,
+    pub total_s: f64,
+}
+
+/// What took the microphone from a meeting being recorded.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+pub struct Interruption {
+    /// `call`, `app` or `microphone` ([`khairan_protocol::INTERRUPTIONS`]).
+    pub reason: String,
+    /// The second of the recording it stopped at.
+    pub at_s: f64,
 }
 
 impl Default for LiveState {
@@ -53,6 +80,10 @@ impl Default for LiveState {
             call: CallState::default(),
             call_ended: false,
             keep_audio: false,
+            recorded_s: None,
+            interrupted: None,
+            space_left_s: None,
+            writing: None,
         }
     }
 }

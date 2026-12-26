@@ -231,7 +231,11 @@ impl Inner {
                 tracing::warn!("cannot tell whether the audio of meeting {id} may be deleted: {e:#}");
             }
         }
-        // In the trash: with a 0-day retention, the recording its cancelled jobs waited for goes now.
+        for id in w.trashed.iter().chain(&w.deleted) {
+            self.drop_text(id);
+        }
+        // In the trash: with a 0-day retention, the recording its cancelled jobs waited for goes now. That of a text a
+        // phone has not finished stays (`Db::text_left`).
         for id in &w.trashed {
             if let Err(e) = crate::maintenance::release_audio_if_done(self, id) {
                 tracing::warn!("cannot tell whether the audio of meeting {id} may be deleted: {e:#}");

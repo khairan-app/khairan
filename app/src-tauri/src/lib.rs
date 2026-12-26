@@ -465,7 +465,7 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
     // program lookup (see `khairan_core::paths::effective_path`).
     std::thread::spawn(|| tracing::info!("PATH: {} directories", std::env::split_paths(&khairan_core::paths::effective_path()).count()));
     let db = Db::open_default().context("ouverture de la base de données")?;
-    let core = Core::new(db, CoreOptions { hook_exe: std::env::current_exe().ok(), sidecar: Some(sidecar_spec()) })
+    let core = Core::new(db, CoreOptions { hook_exe: std::env::current_exe().ok(), sidecar: Some(sidecar_spec()), ..Default::default() })
         .context("chargement des réglages")?;
     // L'assistant s'ouvre tant qu'il n'a pas été terminé ou passé (`complete_onboarding`),
     // même si l'app a été relancée entre-temps.
@@ -595,6 +595,7 @@ pub fn run() {
             commands::dismiss_call_end_notice,
             commands::take_stop_prompt,
             commands::resume_stopped_meeting,
+            commands::retry_transcription,
             commands::set_aside,
             commands::set_live_confidential,
             commands::dictation_state,
@@ -663,6 +664,7 @@ pub fn run() {
             commands::device_sync_join,
             commands::device_sync_remove_device,
             commands::device_sync_now,
+            commands::device_sync_waiting,
             commands::device_sync_held_items,
             commands::device_sync_answer_deletions,
             commands::device_sync_leave,

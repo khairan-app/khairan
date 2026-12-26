@@ -215,7 +215,7 @@ fn two_devices_end_the_same_after_one_exchange() {
     let mut seen = Vec::new();
     assert_eq!(a.exchange(&b.at(open.port()), &mut |p| seen.push(p)).unwrap(), Via::Wifi);
     assert!(matches!(open.event(), DirectEvent::Exchanged { peer, via: Via::Wifi } if peer == a.id()));
-    assert_eq!(seen, [Progress { done: 2, total: 2 }, Progress { done: 3, total: 3 }]);
+    assert_eq!(seen, [(0, 2), (2, 2), (3, 3)].map(|(done, total)| Progress { done, total }));
     assert_eq!((a.memory.count(), b.memory.count()), (1_201, 1_201));
     for (kind, uid) in [(Kind::Note, "n1"), (Kind::Note, "n1199"), (Kind::Note, "n5"), (Kind::Project, "p1"), (Kind::Note, "m1")] {
         assert_eq!(a.memory.read(kind, uid), b.memory.read(kind, uid), "{uid}");
@@ -367,12 +367,17 @@ fn an_exchange_cut_in_the_middle_goes_on_from_there() {
     a.notes(0, 1_200);
     let (port, cut) = relay(open.port());
     // Once the first page is read.
-    b.exchange(&a.at(port), &mut |_| cut()).unwrap_err();
+    b.exchange(&a.at(port), &mut |p| {
+        if p.done > 0 {
+            cut();
+        }
+    })
+    .unwrap_err();
     assert!(matches!(open.event(), DirectEvent::Failed { peer, .. } if peer == b.id()));
     assert_eq!((b.memory.count(), a.memory.asked()), (500, 500));
     let mut seen = Vec::new();
     b.exchange(&a.at(open.port()), &mut |p| seen.push(p)).unwrap();
-    assert_eq!(seen, [Progress { done: 500, total: 700 }, Progress { done: 700, total: 700 }]);
+    assert_eq!(seen, [0, 500, 700].map(|done| Progress { done, total: 700 }));
     assert_eq!((b.memory.count(), a.memory.asked()), (1_200, 1_200));
 }
 

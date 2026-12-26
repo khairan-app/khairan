@@ -274,7 +274,7 @@ async fn evaluate(model: &str) {
         program: env!("CARGO_BIN_EXE_khairan").into(),
         args: vec!["replay".into(), root().join("fixtures/daily-45min.jsonl").display().to_string(), "--speed".into(), "0".into()],
     };
-    let c = Core::new(Db::open(&home.join("eval.db")).unwrap(), CoreOptions { hook_exe: None, sidecar: Some(sidecar) }).unwrap();
+    let c = Core::new(Db::open(&home.join("eval.db")).unwrap(), CoreOptions { sidecar: Some(sidecar), ..Default::default() }).unwrap();
     let mut s = c.settings();
     (s.report.auto_summary, s.report.context_delay_s, s.report.ask_context_on_stop) = (true, 0, false);
     s.profile.language = eval_lang();

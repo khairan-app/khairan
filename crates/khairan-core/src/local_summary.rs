@@ -43,7 +43,8 @@ pub(crate) const MAX_TOTAL: Duration = Duration::from_secs(6 * 3600);
 
 /// A meeting started being listened to between two steps of a local summary: the summary job is
 /// put back in the queue (`jobs::execute`) and starts again once listening has stopped, so live
-/// transcription is not slowed down for long.
+/// transcription is not slowed down for long. The same for the text of another meeting on a phone,
+/// whose recorder writes one at a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ListeningStarted;
 

@@ -1,9 +1,11 @@
 //! When each device of the group is exchanged with.
 //!
 //! A device that answers is talked to every minute, and as soon as there is something new to tell it.
-//! One that does not is tried less and less often. One that listens nowhere, a phone, comes by itself.
+//! One that does not is tried less and less often. A phone, which the others often cannot go to, comes by
+//! itself, more often than that.
 
 use super::passes::Pace;
+use crate::core::DeviceKind;
 use crate::device_sync::stamp::DeviceId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
@@ -41,6 +43,18 @@ pub(super) struct Rhythm {
     /// To hear from the others when this computer is back, before what may have changed meanwhile is touched.
     pub patience: Duration,
     pub space: Pace,
+}
+
+impl Rhythm {
+    /// That of a device of this kind. Many networks let a phone go to a computer and not the reverse: what is
+    /// written there is only heard of when the phone goes and asks. It does so with its app open only.
+    pub(super) fn of(device: DeviceKind) -> Rhythm {
+        let regular = match device {
+            DeviceKind::Computer => Duration::from_mins(1),
+            DeviceKind::Phone => Duration::from_secs(15),
+        };
+        Rhythm { regular, ..Rhythm::default() }
+    }
 }
 
 impl Default for Rhythm {

@@ -36,6 +36,9 @@ fn command_index(c: &SidecarCommand) -> usize {
         SidecarCommand::DictateStart { .. } => 20,
         SidecarCommand::DictateStop { .. } => 21,
         SidecarCommand::DictateCancel { .. } => 22,
+        SidecarCommand::TranscribeRest { .. } | SidecarCommand::DropRest { .. } => {
+            unreachable!("only the recorder inside the phone app gets it")
+        }
     }
 }
 
@@ -103,6 +106,7 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
                 input_device: Some("alsa_input.usb".into()),
                 room: false,
                 language: "fr".into(),
+                text_from: None,
             },
             Command::Start(StartOptions {
                 vocabulary: strings(&["Sténo", "Nova"]),
@@ -125,6 +129,7 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
                 input_device: None,
                 room: true,
                 language: String::new(),
+                text_from: None,
             },
             Command::Start(StartOptions {
                 silence_ms: SILENCE_RANGE.1,

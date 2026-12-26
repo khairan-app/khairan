@@ -29,6 +29,7 @@ pub(crate) use plain_line::plain_line;
 pub(crate) mod memos;
 mod merges;
 pub(crate) mod note_templates;
+mod outside;
 mod people;
 mod points;
 mod privacy;
@@ -51,6 +52,7 @@ mod transcript_translations;
 mod trash_tests;
 pub(crate) mod wikilink_renames;
 mod wikilinks;
+mod wrist;
 
 pub(crate) use backlinks::{AROUND_BYTES, BacklinkRow, BacklinkScope, WIKILINK};
 pub(crate) use chapters::{NewChapter, NewSuggestion};
@@ -73,6 +75,7 @@ pub(crate) use segments::NewNote;
 pub use segments::NewSegment;
 pub(crate) use shares::{ImportedMeeting, ImportedProject, ProjectInto};
 
+use crate::core::DeviceKind;
 use anyhow::{Context, Result};
 use rusqlite::Connection;
 use rusqlite_migration::{M, Migrations};
@@ -248,9 +251,23 @@ fn configure(conn: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// A database at `path` as the version of the app that knew `version` migrations left it.
+#[cfg(test)]
+pub(crate) fn write_older_database(path: &Path, version: usize) {
+    let mut conn = Connection::open(path).unwrap();
+    register_functions(&conn).unwrap();
+    migrations().to_version(&mut conn, version).unwrap();
+}
+
 impl Db {
     /// Ouvre (ou crée) la base au chemin donné et applique les migrations.
     pub fn open(path: &Path) -> Result<Db> {
+        Db::open_on(path, DeviceKind::Computer)
+    }
+
+    /// The same on a device of this kind: a phone copies nothing before a migration (they all run in one
+    /// transaction), and removes the copies an earlier version made.
+    pub fn open_on(path: &Path, device: DeviceKind) -> Result<Db> {
         if let Some(dir) = path.parent() {
             crate::paths::create_private_dir(dir).with_context(|| format!("impossible de créer {}", dir.display()))?;
         }
@@ -274,7 +291,7 @@ impl Db {
                     MIGRATIONS.len()
                 );
             }
-            if current > 0 && current < known {
+            if current > 0 && current < known && device.keeps_copies() {
                 // Sauvegarde juste avant une migration.
                 let backup = crate::paths::backups_dir().join(format!(
                     "avant-migration-v{}-{}.db",
@@ -298,6 +315,13 @@ impl Db {
         db.reindex_memos_once().context("indexation des références des notes")?;
         db.index_wikilinks_once().context("indexation des liens [[…]] des notes")?;
         db.index_embeds_once().context("indexation des images des notes")?;
+        let copies = crate::paths::backups_dir();
+        if !device.keeps_copies()
+            && let Err(e) = std::fs::remove_dir_all(&copies)
+            && e.kind() != std::io::ErrorKind::NotFound
+        {
+            tracing::warn!("copies of the database not removed: {e}");
+        }
         Ok(db)
     }
 

@@ -96,6 +96,18 @@ impl Inner {
         self.summary_holds.lock().unwrap_or_else(|e| e.into_inner()).remove(meeting_id);
         self.db.delete_post_meeting_jobs(meeting_id)
     }
+
+    /// The meeting was deleted: a phone stops writing its text. A computer has it all by then.
+    pub(super) fn drop_text(&self, meeting_id: &str) {
+        if self.recorder.is_none() {
+            return;
+        }
+        let token = self.post_meeting.lock().unwrap_or_else(|e| e.into_inner()).remove(meeting_id);
+        if let Some(token) = token {
+            token.cancel();
+            self.send_live(LiveCmd::DropRest { meeting_id: meeting_id.into() });
+        }
+    }
 }
 
 impl Core {
@@ -106,6 +118,33 @@ impl Core {
             bail!("la session en direct n'est pas démarrée");
         }
         rx.await.context("session en direct arrêtée")?
+    }
+
+    /// Listens again, on the user's request, to the meeting that was being recorded when the system ended the app, which this
+    /// start has just closed. However long ago its last sound was: a pause has no longest time either.
+    ///
+    /// # Errors
+    ///
+    /// Fails when this start found no such meeting, and once another one has begun.
+    pub async fn resume_left_meeting(&self) -> Result<Meeting> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::ResumeLeft { reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
+        }
+        rx.await.context("session en direct arrêtée")?
+    }
+
+    /// Writes the text of a meeting recorded by this phone again, after it failed or was left unfinished.
+    pub fn retry_transcription(&self, id: &str) -> Result<()> {
+        self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
+        if !self.inner.db.text_left(id)? {
+            bail!("la transcription de cette réunion n'a pas échoué");
+        }
+        let before = self.inner.db.recorded_here(id)?;
+        self.inner.db.enqueue_text(id, before.as_ref().and_then(|r| r.cut_at_s), before.is_some_and(|r| r.no_space))?;
+        self.inner.jobs_notify.notify_one();
+        self.inner.emit(crate::events::CoreEvent::MeetingsChanged);
+        Ok(())
     }
 
     pub fn live_state(&self) -> LiveState {
@@ -158,6 +197,13 @@ impl Core {
         let m = self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
         if m.status != "planned" {
             bail!("cette réunion n'est pas une réunion prévue");
+        }
+        if self.inner.recorder.is_some() {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            if !self.inner.send_live(LiveCmd::StartPlanned { id: id.into(), reply: tx }) {
+                bail!("la session en direct n'est pas démarrée");
+            }
+            return rx.await.context("session en direct arrêtée")?;
         }
         // L'heure prévue devient maintenant : la réunion est reprise au démarrage.
         self.inner.db.with(|c| c.execute("UPDATE meetings SET started_at=?2 WHERE id=?1", rusqlite::params![id, now_iso()]))?;

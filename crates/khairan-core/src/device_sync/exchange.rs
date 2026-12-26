@@ -153,6 +153,12 @@ pub(super) fn pull_objects(
 ) -> Result<()> {
     let mut at = engine.read_so_far(from)?;
     let (mut left_out, mut epochs) = (0, 0);
+    let mut told = None;
+    let mut tell = |p: Progress| {
+        if told.replace(p) != Some(p) {
+            progress(p);
+        }
+    };
     loop {
         let page = remote.changes(at.as_ref())?;
         let next = Place { epoch: page.epoch.clone(), next: page.next };
@@ -164,7 +170,11 @@ pub(super) fn pull_objects(
         if page.left > 0 && (!moved || epochs > 2) {
             bail!("la numérotation de l'autre appareil n'avance pas");
         }
-        also_left_out(&mut left_out, take(engine, &page, remote))?;
+        let announced = count(page.objects.len());
+        let total = done.done + announced + page.left;
+        // A page of long meetings takes a while: each answer counts.
+        let within = |left: usize| Progress { done: done.done + announced.saturating_sub(count(left)), total };
+        also_left_out(&mut left_out, take(engine, &page, remote, &mut |left| tell(within(left))))?;
         let is_last = page.left == 0;
         if is_last {
             also_left_out(&mut left_out, engine.finish())?;
@@ -175,20 +185,21 @@ pub(super) fn pull_objects(
             engine.set_read(from, &next)?;
         }
         at = Some(next);
-        done.done += count(page.objects.len());
-        done.total = done.done + page.left;
-        progress(*done);
+        *done = within(0);
+        tell(*done);
         if is_last {
             return if left_out == 0 { Ok(()) } else { Err(LeftOut(left_out).into()) };
         }
     }
 }
 
-/// Asks `remote` for what this device lacks of what `page` announces, and writes it.
-pub(super) fn take(engine: &dyn Engine, page: &Page, remote: &mut dyn Remote) -> Result<()> {
+/// Asks `remote` for what this device lacks of what `page` announces, and writes it. `left` is told how many
+/// objects are still to come: before the first ones, then after each answer.
+pub(super) fn take(engine: &dyn Engine, page: &Page, remote: &mut dyn Remote, left: &mut dyn FnMut(usize)) -> Result<()> {
     let mut left_out = 0;
     let mut wants = engine.missing(page)?;
     while !wants.is_empty() {
+        left(wants.len());
         let objects = remote.values(&wants)?;
         if objects.is_empty() || objects.len() > wants.len() {
             bail!("{} objets reçus pour {} demandés", objects.len(), wants.len());
@@ -251,13 +262,25 @@ mod tests {
             a.write(Kind::Note, &format!("n{i}"), "title", json!(format!("Note {i}")));
         }
         let seen = read(&a, &b);
-        assert_eq!(seen.first(), Some(&Progress { done: 500, total: 1_200 }));
-        assert_eq!(seen.last(), Some(&Progress { done: 1_200, total: 1_200 }));
+        assert_eq!(seen, [0, 500, 1_000, 1_200].map(|done| Progress { done, total: 1_200 }));
         assert_eq!(b.read(Kind::Note, "n7"), a.read(Kind::Note, "n7"));
         // Nothing new: one empty page, and what came from here is not asked back.
         assert_eq!(read(&a, &b), [Progress::default()]);
         read(&b, &a);
         assert_eq!((a.asked(), b.asked()), (1_200, 0));
+    }
+
+    #[test]
+    fn a_page_of_long_meetings_is_counted_as_it_comes() {
+        let (a, b) = (Memory::new(1), Memory::new(2));
+        let long = "Réunion Cygne. ".repeat(ANSWER_BYTES / 40);
+        for i in 0..8 {
+            a.write(Kind::Note, &format!("n{i}"), "body", json!(long));
+        }
+        let seen = read(&a, &b);
+        assert!(seen.len() > 3, "{seen:?}");
+        assert_eq!((seen[0], seen[seen.len() - 1]), (Progress { done: 0, total: 8 }, Progress { done: 8, total: 8 }));
+        assert!(seen.is_sorted_by(|one, next| one.done < next.done && one.total == next.total), "{seen:?}");
     }
 
     #[test]
@@ -284,7 +307,7 @@ mod tests {
         }
         pull(&b, Source::Direct(a.id()), &mut Cut(Direct(&a, b.id()), 3), &mut |_| {}).unwrap_err();
         assert_eq!(b.count(), 1_000);
-        assert_eq!(read(&a, &b), [Progress { done: 200, total: 200 }]);
+        assert_eq!(read(&a, &b), [0, 200].map(|done| Progress { done, total: 200 }));
         assert_eq!(b.count(), 1_200);
     }
 

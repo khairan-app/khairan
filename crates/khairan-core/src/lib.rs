@@ -34,6 +34,7 @@ pub mod memo_import;
 pub(crate) mod memo_sync;
 pub mod model;
 pub mod old_app;
+pub mod outside;
 pub mod paths;
 pub mod permissions;
 pub mod planning;
@@ -57,6 +58,7 @@ pub mod updates;
 pub mod wake;
 #[cfg(windows)]
 pub(crate) mod win32;
+pub mod wrist;
 
 pub(crate) use db::Db;
 /// Bounded file reads for the programs built on the core (the `steno` CLI): the same check as the

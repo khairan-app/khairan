@@ -1552,8 +1552,8 @@ async fn french_messages_of_older_sidecars_still_end_the_requests() {
 #[test]
 fn untitled_meeting_is_named_in_the_interface_language() {
     let now = khairan_protocol::parse_rfc3339("2026-11-03T14:05:00+01:00").unwrap();
-    assert_eq!(session::inferred_title(&now, "en"), "Meeting on Nov 3 at 14:05");
-    assert_eq!(session::inferred_title(&now, "fr"), "Réunion du 03/11 à 14:05");
+    assert_eq!(inferred_title(&now, "en"), "Meeting on Nov 3 at 14:05");
+    assert_eq!(inferred_title(&now, "fr"), "Réunion du 03/11 à 14:05");
 }
 
 #[tokio::test]

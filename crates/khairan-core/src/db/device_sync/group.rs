@@ -98,6 +98,15 @@ impl Db {
         .context(OFF)
     }
 
+    /// What this device is: `computer` or `phone`. The others hear of it with the rest.
+    pub(crate) fn sync_is_a(&self, kind: &str) -> Result<()> {
+        self.with_sync(|t, counters| {
+            t.execute("UPDATE sync_devices SET type=?2 WHERE id=?1 AND type<>?2", params![counters.device.to_string(), kind])?;
+            Ok(())
+        })?
+        .context(OFF)
+    }
+
     /// Takes the device `id` out of the group, this one or another. Whether it was in it.
     pub(crate) fn sync_remove_device(&self, id: DeviceId) -> Result<bool> {
         self.with_sync(|t, _| {

@@ -18,6 +18,27 @@ fn env_home_from(khairan: Option<&str>, steno: Option<&str>) -> Option<PathBuf> 
     khairan.filter(|h| !h.is_empty()).or_else(|| steno.filter(|h| !h.is_empty())).map(PathBuf::from)
 }
 
+/// The folders the app gave ([`use_app_folders`]).
+static APP_FOLDERS: OnceLock<AppFolders> = OnceLock::new();
+
+struct AppFolders {
+    data: PathBuf,
+    cache: PathBuf,
+}
+
+/// Keeps everything in the folders given by the app that embeds the core: on a phone, an app has
+/// folders of its own, which only the system's own interfaces name. To call once, before anything
+/// else of the core; returns `false`, and changes nothing, once the folders are chosen.
+pub fn use_app_folders(data: PathBuf, cache: PathBuf) -> bool {
+    APP_FOLDERS.set(AppFolders { data, cache }).is_ok()
+}
+
+/// The folder the app gave, else the one asked for by the environment (tests, development). In that order: cargo sets
+/// `KHAIRAN_HOME` for all it starts (`.cargo/config.toml`), the tests of the app that gives its folders included.
+fn given_folder(app: Option<&PathBuf>, env: Option<PathBuf>) -> Option<PathBuf> {
+    app.cloned().or(env)
+}
+
 /// Resolves the app folder under `parent`: `Khairan` by default, falling back to an existing
 /// `Steno` folder when `Khairan` does not exist yet so earlier installs keep their data untouched.
 fn resolve_app_dir(parent: Option<PathBuf>) -> PathBuf {
@@ -33,7 +54,7 @@ fn resolve_app_dir(parent: Option<PathBuf>) -> PathBuf {
 pub(crate) fn home() -> PathBuf {
     // Unit tests keep to their own folders, whatever the environment (see `user_dir`).
     if !cfg!(test)
-        && let Some(h) = env_home()
+        && let Some(h) = given_folder(APP_FOLDERS.get().map(|f| &f.data), env_home())
     {
         return h;
     }
@@ -149,6 +170,9 @@ pub fn env_var_os(suffix: &str) -> Option<OsString> {
 /// (the system's cache folder there is `%LOCALAPPDATA%` itself, which already holds the data
 /// folder).
 pub(crate) fn cache_dir() -> PathBuf {
+    if let Some(folders) = APP_FOLDERS.get() {
+        return folders.cache.clone();
+    }
     if !cfg!(test) && (cfg!(windows) || env_home().is_some()) {
         return home().join("cache");
     }
@@ -250,7 +274,7 @@ fn models_dir_from(models: Option<&str>, steno_home: Option<&str>, data: Option<
 pub fn migrate_legacy() -> std::io::Result<()> {
     // Unit tests never move the user's own folders (see `user_dir`).
     // The former name never shipped on Windows: a `Scribe` folder there belongs to another app.
-    if cfg!(test) || cfg!(windows) || env_home().is_some() {
+    if cfg!(test) || cfg!(windows) || env_home().is_some() || APP_FOLDERS.get().is_some() {
         return Ok(());
     }
     for (base, new) in [(data_parent(), home()), (dirs::cache_dir(), cache_dir())] {
@@ -384,6 +408,10 @@ const LOGIN_SHELL_TIMEOUT: Duration = Duration::from_secs(10);
 ///    npm, Bun and Volta, Snap, `/usr/bin`, `/bin`; on Windows: npm, WinGet, Scoop, Cargo,
 ///    `~\.local\bin`, Node.js and `System32`).
 pub fn effective_path() -> OsString {
+    // An app on a phone starts no program, and has no login shell to ask.
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        return OsString::new();
+    }
     let current = std::env::var_os("PATH").unwrap_or_default();
     merge_paths(&[&current, login_shell_path()], &standard_dirs())
 }
@@ -793,6 +821,14 @@ fn marked_path(out: &[u8]) -> Option<OsString> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_folder_the_app_gave_comes_before_the_one_of_the_environment() {
+        let (env, app) = (PathBuf::from("/tmp/env"), PathBuf::from("/data/app"));
+        assert_eq!(given_folder(Some(&app), Some(env.clone())), Some(app));
+        assert_eq!(given_folder(None, Some(env.clone())), Some(env));
+        assert_eq!(given_folder(None, None), None);
+    }
 
     #[test]
     fn dossier_des_modeles() {

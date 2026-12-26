@@ -50,6 +50,9 @@ fn command_name(c: &SidecarCommand) -> &'static str {
         SidecarCommand::RequestPermission { .. } => "request_permission",
         SidecarCommand::CalendarEvents { .. } => "calendar_events",
         SidecarCommand::Shutdown => "shutdown",
+        SidecarCommand::TranscribeRest { .. } | SidecarCommand::DropRest { .. } => {
+            unreachable!("only the recorder inside the phone app gets it")
+        }
     }
 }
 
@@ -105,6 +108,7 @@ fn commands() -> Vec<SidecarCommand> {
             input_device: None,
             room: false,
             language: s("fr"),
+            text_from: None,
         },
         SidecarCommand::Start {
             vocabulary: vec![],
@@ -115,6 +119,7 @@ fn commands() -> Vec<SidecarCommand> {
             input_device: Some(s("usb-casque-42")),
             room: true,
             language: s("en"),
+            text_from: None,
         },
         SidecarCommand::Start {
             vocabulary: vec![],
@@ -125,6 +130,7 @@ fn commands() -> Vec<SidecarCommand> {
             input_device: None,
             room: false,
             language: String::new(),
+            text_from: None,
         },
         SidecarCommand::SetInput { device: None },
         SidecarCommand::SetInput { device: Some(s("usb-casque-42")) },
@@ -252,6 +258,13 @@ fn event_name(e: &SidecarEvent) -> Option<&'static str> {
         SidecarEvent::Error { .. } => "error",
         // Read for older sidecars only; no sidecar sends them any more.
         SidecarEvent::TeamsCall { .. } | SidecarEvent::Unknown => return None,
+        // Only the recorder inside the phone app sends them.
+        SidecarEvent::Recorded { .. }
+        | SidecarEvent::Interrupted { .. }
+        | SidecarEvent::Space { .. }
+        | SidecarEvent::RestSegment { .. }
+        | SidecarEvent::RestProgress { .. }
+        | SidecarEvent::RestDone { .. } => return None,
     })
 }
 
