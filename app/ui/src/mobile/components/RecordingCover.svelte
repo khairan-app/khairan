@@ -1,6 +1,6 @@
 <script lang="ts">
   // The page of the meeting being recorded, above the whole app. Closed by the arrow or by back, the recording goes on.
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
@@ -42,6 +42,12 @@
     else begun ??= untrack(() => ({ ts: new Date().toISOString(), at_s: rec.seconds, private: aside }));
   });
   let page: HTMLElement | undefined = $state();
+  /** Where the window is too low for the whole page, it goes down to what is said. */
+  async function show(next: Part) {
+    part = next;
+    await tick();
+    if (reading && page) page.scrollTop = page.scrollHeight;
+  }
   let about = $state(false);
   const cut = $derived(rec.state?.interrupted ?? null);
   const left = $derived(rec.state?.space_left_s ?? null);
@@ -146,7 +152,7 @@
           {/if}
           {#if !split}
             <div class="parts" role="tablist">
-              {#each PARTS as p (p.id)}<button type="button" role="tab" aria-selected={part === p.id} onclick={() => (part = p.id)}>{p.name}</button>{/each}
+              {#each PARTS as p (p.id)}<button type="button" role="tab" aria-selected={part === p.id} onclick={() => void show(p.id)}>{p.name}</button>{/each}
             </div>
           {/if}
         {/if}
@@ -233,8 +239,9 @@
   .reading .about > h1 { padding-right: 0; font-size: min(2.4rem, var(--one-word)); }
   .reading .about > .clock { align-self: center; font-size: min(3.4rem, calc(var(--w) * 0.14)); }
   :global(.xl) .reading .about > :is(h1, .clock) { grid-column: 1 / -1; padding-right: var(--side); }
-  /* A few lines at least, where the page itself has to scroll. */
-  .reading .live { flex: 1 0 11em; height: 0; border-top: 1px solid var(--line-strong); padding-top: 12px; }
+  /* A few lines at least, where the page itself has to scroll: what the head and the two tabs leave, which are then whole. */
+  .reading .page { container: reading / size; }
+  .reading .live { flex: 1 0 clamp(5em, 100cqh - var(--safe-t) - var(--touch) - 84px, 11em); height: 0; border-top: 1px solid var(--line-strong); padding-top: 12px; }
   .split .page { display: grid; grid-template: auto minmax(0, 1fr) / 1.12fr 1fr; padding: 0; overflow: hidden; }
   .split .about { grid-column: 1 / -1; padding-bottom: 14px; border-bottom: 1px solid var(--line-strong); }
   .split .wv { --wave-h: 44px; margin-top: 8px; }
