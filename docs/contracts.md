@@ -2046,10 +2046,10 @@ type LocalDownload = { model: string; received: number; total: number;
 type LocalModelStatus = { active: string; recommended: string | null /* advised for this machine: among the models it can run, tested and passed first, then the default, then the best; null: none runs */; models: LocalModelEntry[]; helper: boolean /* khairan-llm found */;
   machine: { ram_gb: number | null; cores: number; apple_silicon: boolean; cpu_supported: boolean };
   download: LocalDownload | null };
-// An audio or video file before its import (`inspect_recording`): only its name, size and dates
+// An audio or video file before its import (`inspect_recording`): only its name, size, dates and the header that dates the recording
 // are read.
 type RecordingPreview = { path: string /* absolute, links resolved */; file_name: string; size: number;
-  title: string /* from the file name */; started_at: string | null /* the file's creation date, local time */ };
+  title: string /* from the file name */; started_at: string | null /* the recording's own date, else the file's creation date, local time */ };
 // A transcript file before its import (`inspect_transcript`): read and parsed, nothing written.
 type TranscriptPreview = { path: string /* absolute, links resolved */; file_name: string; size: number;
   format: "vtt" | "srt" | "txt" | "md"; title: string /* the file's, else from its name */;
@@ -2287,7 +2287,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `open_meeting_file` | `path: string, password?: string` | `OpenedMeetingFile`: the `.khairan` file at `path` read by the core, of either kind, and what it holds (as `inspect_meeting_file`, with the same `password` refusals); `data` is the file as read (still protected: the import takes the same password); nothing is written. Only a regular file named `*.khairan` (any case) is read, 32 MB at most, plus 77 bytes for a protected file (see "`.khairan` files", Opening a file) |
 | `take_opened_files` | — | `string[]` (app: paths of the `.khairan` files the OS asked Sténo to open since the last call, oldest first, taken once; `[]` outside the app) |
 | `pick_recording` | — | `string \| null`: the audio or video file picked in the system's file dialog (app), `null` when cancelled; `null` outside the app (the interface asks for the path) |
-| `inspect_recording` | `path: string` | `RecordingPreview`. Refused for a path that is not that of a recording Sténo imports (§9, Imported recordings); nothing is read but the file's name, size and dates, nothing is written |
+| `inspect_recording` | `path: string` | `RecordingPreview`. Refused for a path that is not that of a recording Sténo imports (§9, Imported recordings); nothing is read but the file's name, size, dates and the header that dates the recording, nothing is written |
 | `import_recording` | `path: string, title?: string, startedAt?: string, projectId?: number, confidential?: boolean, context?: string` | `RecordingImport` (`running`): the recording is transcribed in the background by a sidecar of its own (§2, Recording import) at the project's language (else the settings' end-of-meeting language, else the interface's), the speakers told apart, then saved as a done meeting in one transaction: sentences on channel `them`, `Eux-1`, `Eux-2`… when two speakers or more were found, `context` as the meeting's context, titled `title` (the file name's when empty) and starting at `startedAt` (RFC 3339; the file's creation date when empty). Confidential when asked, when the project is, or when the title has an excluded word: confidential from the start (D-001). No summary is written: the user asks for one. Progress and the end come as `steno://recording-import`, then `steno://meetings`. The original is never copied; the temporary decoded audio is removed. A file Sténo cannot read ends `failed` with the reason (unsupported format, damaged, protected, no sound, no speech) and no meeting. Refused, starting nothing, for a path refused by `inspect_recording`, an invalid date, an unknown or archived project, a missing audio engine, while another import runs (one at a time), or while a meeting is being listened to, here or in the app next to the CLI (a second sidecar would load the speech models again and slow live transcription): import once listening has stopped. Starting to listen cancels the import running, at once (the capture never waits for its sidecar to stop): it ends `cancelled` with `cancelled_by: "listening"`, no meeting, no file left, and a system notification (« L'import de « <file> » a été annulé car l'écoute a démarré. Relancez-le après la réunion. »); an import run by `khairan import` notices the app listening within 2 s (it checks for a live meeting and the app's heartbeat, as this refusal does) and stops the same way (exit code 1). On Linux and Windows, a format only `ffmpeg` reads ends `failed` with « install ffmpeg to import Opus files » when it is not installed |
 | `cancel_recording_import` | `id: string` | `null`: the import `id` stops if it is still running (`cancelled`, `cancelled_by: null`): no meeting, no file left |
 | `pick_transcript` | — | `string \| null`: the transcript file (`.vtt`, `.srt`, `.txt`, `.md`) picked in the system's file dialog (app), `null` when cancelled; `null` outside the app (the interface asks for the path) |
@@ -3303,7 +3303,11 @@ Checked in `crates/khairan-core/src/inbound/recording.rs`, before anything reads
   non pris en charge » otherwise);
 - not empty, and 20 GB at most.
 
-The core reads only its name, size and dates (creation, else last change); the title comes from
+The core reads only its name, its size, its dates and the header where a recording says when it was made. The
+start of the meeting is, in this order: the date inside an MP4 or QuickTime file (`mvhd`; less the length of the
+recording when Android's own recorder wrote it, which dates the end) or inside a broadcast WAV (`bext`, local hour);
+a full date with an hour in the name (`20261226_103000`, `2026-12-26 10.30`, local hour); the file's
+creation, else its last change. A date before 2 January 2000 or in the future is passed over. The title comes from
 the name without its extension (`_` made spaces, one line, 200 characters at most). The content is
 decoded by the audio sidecar (§2, Recording import), which says when it cannot read it
 (`file_unsupported`, `file_damaged`, `file_protected`, `file_empty`). The sentences it sends back

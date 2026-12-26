@@ -70,8 +70,8 @@ pub struct RecordingPreview {
     pub size: u64,
     /// Title from the file name (editable).
     pub title: String,
-    /// The file's creation date (else its last change), local time; the start of the meeting
-    /// (editable). `None` when the system does not tell.
+    /// When the recording started, as the file or its name says, else the file's creation date (else
+    /// its last change), local time; the start of the meeting (editable). `None` when nothing tells.
     pub started_at: Option<String>,
 }
 
@@ -82,7 +82,7 @@ pub struct RecordingImportRequest {
     /// Title of the meeting; the file name's when empty.
     #[serde(default)]
     pub title: Option<String>,
-    /// Start of the meeting (RFC 3339); the file's creation date when empty.
+    /// Start of the meeting (RFC 3339); when empty, that of [`RecordingPreview::started_at`].
     #[serde(default)]
     pub started_at: Option<String>,
     #[serde(default)]
@@ -391,7 +391,8 @@ impl Drop for TempDir {
 
 impl Core {
     /// What the import window shows of the file at `path`: its name, size, the title and the start
-    /// it gives the meeting. Reads only the file's name, size and dates.
+    /// it gives the meeting. Reads only the file's name, size, dates and the header that dates the
+    /// recording.
     ///
     /// # Errors
     ///
@@ -404,7 +405,7 @@ impl Core {
             title: crate::inbound::recording::title_from_name(&f.name),
             file_name: f.name,
             size: f.size,
-            started_at: f.created.map(|t| khairan_protocol::iso8601(&t.to_zoned_datetime(tz))),
+            started_at: f.started.map(|t| khairan_protocol::iso8601(&t.to_zoned_datetime(tz))),
         })
     }
 
@@ -441,7 +442,7 @@ impl Core {
         let tz = jiff::tz::TimeZone::system();
         let started_at = match request.started_at.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             Some(s) => crate::inbound::date::rfc3339("started_at", s)?,
-            None => file.created.unwrap_or_else(jiff::Timestamp::now),
+            None => file.started.unwrap_or_else(jiff::Timestamp::now),
         }
         .to_zoned_datetime(tz);
         let project = match request.project_id {

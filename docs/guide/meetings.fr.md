@@ -162,6 +162,11 @@ n'est envoyé nulle part : vous transmettez vous-même le texte ou le fichier.
   aucun compte rendu n'est rédigé sans votre demande. Sous Linux, Opus et quelques autres codecs
   demandent `ffmpeg` (`sudo apt install ffmpeg` ; le paquet ne l'installe pas). Sous macOS, le FLAC
   dans Ogg et le WebM/Matroska ne sont pas pris en charge.
+- **Une réunion loin de votre ordinateur** : enregistrez-la avec le dictaphone de votre téléphone ou un
+  enregistreur, après avoir prévenu les participants. Envoyez ensuite le fichier sur votre
+  ordinateur (AirDrop, câble, Quick Share…) et importez-le comme ci-dessus. Khairan propose la date et
+  l'heure de l'enregistrement, pas celles de la copie, quand le fichier ou son nom les donne : vérifiez-les
+  avant d'importer. Effacez ensuite l'enregistrement du téléphone si vous n'en avez plus besoin.
 - **Import d'une transcription** faite par un autre outil : WebVTT (`.vtt`), SubRip (`.srt`), texte
   (`.txt`, une ligne `Nom : phrase` par réplique, horaires facultatifs) ou Markdown (`.md`, gardé
   comme notes de la réunion ; une section « Transcript » ou « Transcription » y est lue comme la
