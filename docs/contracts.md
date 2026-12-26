@@ -4244,7 +4244,7 @@ What the merge does with some of the values:
   `chapters` and passages, the `status` of its project, the checks of that project's actions, what the summaries quote
   of the note. The end has the stamp of that change, or of the value when it is the later, and what is left of a value
   that of the value: with the last bit set. So it undoes nothing given since, anywhere, and brings nothing deleted
-  back.
+  back: a meeting that only the lock of its project reached goes with its deletion.
 - **What nobody typed** is no later than what it replaces. An action or a decision that a new summary words otherwise,
   leaves out, or says again after another left it out, a due date that a later meeting moves (one the user had set,
   too), and the title an app gives its call, are stamped just after the one they replace, as long as what the user

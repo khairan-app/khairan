@@ -272,10 +272,11 @@ impl Tombstone {
         s.origin().clock == 0 || self.by.covers(s) || self.seen.covers(path, s) || is_drawn(path)
     }
 
-    /// Whether the value `mark` announces at `path` does not bring the object back: it goes with it, or is the end of
-    /// something, that came with a lock.
+    /// Whether the value `mark` announces at `path` does not bring the object back: it goes with it, or it came with a lock,
+    /// as the end of something, or as the lock that a meeting got from its project. Nobody put that one on the meeting.
     fn takes(&self, path: &str, mark: &Mark) -> bool {
-        self.covers(path, mark.s) || (mark.is_the_end() && Kind::Meeting.ends_with_the_lock(path))
+        let came_with_a_lock = (mark.is_the_end() && Kind::Meeting.ends_with_the_lock(path)) || (path == SECRET && mark.s.only_follows());
+        self.covers(path, mark.s) || came_with_a_lock
     }
 
     /// Adds another device's deletion. Whether that said something new.
@@ -647,7 +648,7 @@ impl ObjectState {
     }
 
     /// The object is told: it is not confidential, or no longer. What was changed under a lock in a sentence that is nowhere
-    /// now is forgotten, unless the others heard of that sentence (`told`): what names one is made of its words. A copy of
+    /// now is forgotten, unless the others heard of that sentence (`told`): nobody is to hear that there was one. A copy of
     /// this database may have a correction from before the sync: it is told that this one is over.
     pub(crate) fn forget_unheard(&mut self, read: &Reading, told: &Told) {
         self.f.retain(|path, f| {

@@ -1165,6 +1165,38 @@ fn the_lock_a_meeting_gets_from_its_project_is_as_old_as_that_one() {
     assert_eq!((meeting.only_follows(), meeting.origin()), (true, project));
 }
 
+/// Nor does it keep one that was deleted for good by someone who had not heard of it, whichever comes first.
+#[test]
+fn a_meeting_that_only_the_lock_of_its_project_reached_goes_with_its_deletion() {
+    for lock_first in [true, false] {
+        let (a, b) = pair();
+        let c = Device::of(Db::open_in_memory().unwrap(), 3, true);
+        let p = project(&a, "Cygne", "");
+        sync(&a, &b);
+        sync(&a, &c);
+        let id = meeting(&b, "Point", &["Bonjour.", "Hublot est prêt."]);
+        ignore(b.attach_meeting(&id, Some(b.same(&a, Kind::Project, p))).unwrap());
+        // The one that locks the project never had the meeting.
+        c.read(&b);
+        later();
+        lock_project(&a, p, true);
+        capture(&a);
+        later();
+        erase_meeting(&b, &id);
+        let order = if lock_first { [&a, &b] } else { [&b, &a] };
+        for from in order {
+            c.read(from);
+        }
+        assert_eq!(count(&c, "meetings"), 0, "{lock_first}");
+        for (to, from) in [(&a, &c), (&b, &a), (&b, &c), (&c, &a), (&c, &b), (&a, &b)] {
+            to.read(from);
+        }
+        for d in [&a, &b, &c] {
+            assert_eq!((count(d, "meetings"), count(d, "projects WHERE confidential=1")), (0, 1), "{lock_first}");
+        }
+    }
+}
+
 /// A meeting deleted for good came back for a passage kept elsewhere, and for nothing else: what becomes of that passage
 /// since does not delete it.
 #[test]

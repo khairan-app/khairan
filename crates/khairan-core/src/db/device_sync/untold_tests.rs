@@ -196,10 +196,9 @@ fn a_sentence_deleted_from_a_confidential_meeting_does_not_come_back_from_its_co
     }
 }
 
-/// What names a sentence is made of its words: nobody hears even that of one that was corrected, then hidden or deleted, all
-/// while the meeting was confidential.
+/// Nobody hears that there was a sentence that was corrected, then hidden or deleted, all while the meeting was confidential.
 #[test]
-fn nothing_names_a_sentence_that_was_corrected_then_went_before_the_meeting_was_opened() {
+fn nothing_is_told_of_a_sentence_that_was_corrected_then_went_before_the_meeting_was_opened() {
     let delete = |d: &Db, id: &str| ignore(d.delete_segment(sentence(d, id, 2)).unwrap());
     let ways: [(&str, Act<'_>); 2] = [("hidden", &|d, id| hide(d, id, 2)), ("deleted", &delete)];
     for (how, goes) in ways {
