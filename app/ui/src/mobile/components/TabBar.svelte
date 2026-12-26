@@ -67,7 +67,7 @@
 {/if}
 
 <style>
-  .tabs { position: absolute; z-index: 30; display: grid; color: var(--text-2); }
+  .tabs { position: absolute; z-index: 30; display: grid; color: var(--text); }
   .tabs > button { display: grid !important; justify-items: center; font-size: 12px !important; line-height: 1.3 !important; font-weight: 500 !important; letter-spacing: 0 !important; text-align: center !important; white-space: nowrap; }
   .tabs i { display: grid; place-items: center; }
   .tabs > .on { color: var(--accent-text) !important; font-weight: 600 !important; }
@@ -77,12 +77,12 @@
 
   :global(.ios) .tabs { left: var(--tabs-x); right: var(--tabs-x); bottom: var(--tabs-b); grid-template-columns: 1.14fr 1fr 58px 1fr 1fr; align-items: center; height: 62px; padding: 0 4px; border-radius: 31px; }
   :global(.ios) .tabs > button { align-content: center; gap: 2px; height: 54px; border-radius: 27px; font-size: clamp(10px, 3vw, 12px) !important; }
-  :global(.ios) .tabs > .on { background: var(--accent-soft-2); }
+  :global(.ios) .tabs > .on { background: var(--glass-chosen); }
   :global(.ios) .tabs .rec i { width: 52px; height: 52px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18); }
   /* The page goes away under them, down to the edge of the screen. */
   .fade { position: absolute; z-index: 27; left: 0; right: 0; bottom: 0; height: calc(var(--tabs-b) + 53px); background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 88%, transparent) 62%, var(--bg)); pointer-events: none; }
 
-  :global(.android) .tabs { left: 0; right: 0; bottom: 0; grid-template-columns: 1.12fr 1fr 70px 1fr 1fr; height: calc(var(--tabs-h) + var(--safe-b)); padding: 0 6px; background: var(--bg-2); border-top: 1px solid transparent; }
+  :global(.android) .tabs { left: 0; right: 0; bottom: 0; grid-template-columns: 1.12fr 1fr 70px 1fr 1fr; height: calc(var(--tabs-h) + var(--safe-b)); padding: 0 6px; background: var(--bg-2); border-top: 1px solid transparent; color: var(--text-2); }
   :global(.android) .tabs > button { align-content: start; gap: 4px; height: var(--tabs-h); padding-top: 11px !important; }
   :global(.android) .tabs > button:not(.rec) i { width: 60px; height: 32px; border-radius: 16px; }
   :global(.android) .tabs > .on i { background: var(--accent-soft-2); }

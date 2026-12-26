@@ -68,21 +68,56 @@ for (const [way, phone] of Object.entries(WAYS)) {
   }
 }
 
-// A photo in a note passes under the bar too, as dark, as bright or as coloured as it comes.
+/** A photo of one colour, as large as the page. */
+const photo = (page: Page, colour: string) =>
+  page.locator(PAGE).evaluate((e, colour) => {
+    e.querySelector('[data-photo]')?.remove();
+    const box = Object.assign(document.createElement('div'), { style: `position: absolute; z-index: 9; inset: 0; height: 2000px; background: ${colour}` });
+    box.dataset.photo = '';
+    e.append(box);
+  }, colour);
+
 for (const dark of [false, true]) {
-  test(`names stay readable over a photo, ${dark ? 'dark' : 'light'}`, async ({ page }) => {
+  const way = dark ? 'dark' : 'light';
+
+  test(`what passes under the tabs is seen, ${way}`, async ({ page }) => {
+    await open(page, { dark }, false);
+    /** Of the glass, near its top and its end, where nothing is written. */
+    const green = async (under: string) => {
+      await photo(page, under);
+      const bar = (await page.locator('nav.tabs').boundingBox())!;
+      const png = await page.screenshot({ clip: { x: bar.x + bar.width - 12, y: bar.y + 14, width: 1, height: 1 }, scale: 'css' });
+      return page.evaluate(async (png) => {
+        const g = new OffscreenCanvas(1, 1).getContext('2d')!;
+        g.drawImage(await createImageBitmap(await (await fetch(`data:image/png;base64,${png}`)).blob()), 0, 0);
+        return g.getImageData(0, 0, 1, 1).data[1];
+      }, png.toString('base64'));
+    };
+    // The page alone, then as a line of text once blurred.
+    const [bare, written] = dark ? ['#141b18', '#454e49'] : ['#fbfcf9', '#d0d5d2'];
+    expect(Math.abs((await green(bare)) - (await green(written)))).toBeGreaterThanOrEqual(9);
+  });
+
+  // A photo in a note passes under the bar too, as dark, as bright or as coloured as it comes.
+  test(`names stay readable over a photo, ${way}`, async ({ page }) => {
     await open(page, { dark }, true);
     for (const paused of [false, true]) {
       if (paused) await page.locator('section.on-air').getByRole('button', { name: 'Mettre en pause' }).tap();
-      for (const photo of ['#000', '#fff', '#777', '#d00', '#0a0', '#00d', '#fe0']) {
-        await page.locator(PAGE).evaluate((e, photo) => {
-          e.querySelector('[data-photo]')?.remove();
-          const box = Object.assign(document.createElement('div'), { style: `position: absolute; z-index: 9; inset: 0; height: 2000px; background: ${photo}` });
-          box.dataset.photo = '';
-          e.append(box);
-        }, photo);
-        expect.soft(await paleText(page), `${photo}${paused ? ', paused' : ''}`).toEqual([]);
+      for (const colour of ['#000', '#fff', '#777', '#d00', '#0a0', '#00d', '#fe0']) {
+        await photo(page, colour);
+        expect.soft(await paleText(page), `${colour}${paused ? ', paused' : ''}`).toEqual([]);
       }
+    }
+  });
+
+  test(`and so they do in each colour of the app, ${way}`, async ({ page }) => {
+    await open(page, { dark }, true);
+    await photo(page, dark ? '#fff' : '#000');
+    const themes = await page.evaluate(() => [...document.styleSheets].flatMap((s) => [...s.cssRules].flatMap((r) => /^:root\[data-theme="?(\w+)"?\] \{/.exec(r.cssText)?.[1] ?? [])));
+    expect(themes.length).toBeGreaterThanOrEqual(12);
+    for (const theme of themes) {
+      await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+      expect.soft(await paleText(page), theme).toEqual([]);
     }
   });
 }

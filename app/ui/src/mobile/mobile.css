@@ -102,21 +102,23 @@ html[data-app='phone'] #app {
 }
 
 /* ---------- What floats over the page on an iPhone: the tabs, « a recording goes on » ---------- */
-/* What passes under is blurred, and brought close to the colour of the glass (`contrast`, `brightness`): names stay readable over
-   a photo, black or white. */
+/* Names are readable whatever passes under, a photo included: they have the colour of the text, and what is in another colour
+   (the chosen tab, the words in red) a ground that lets less through. */
 :root[data-app='phone'].ios {
   --glass: color-mix(in srgb, var(--surface) 66%, transparent);
-  /* Behind words in red. */
-  --glass-thick: color-mix(in srgb, var(--surface) 78%, transparent);
-  --glass-under: blur(14px) saturate(1.8) contrast(0.4) brightness(1.5);
+  --glass-thick: color-mix(in srgb, var(--surface) 87%, transparent);
+  --glass-chosen: linear-gradient(var(--accent-soft-2) 0 0) var(--surface);
+  --glass-under: blur(14px) saturate(1.8);
   /* The shadow stays below: over the glass are the last lines of a list. */
   --glass-edge: 0 8px 14px -4px rgba(10, 30, 22, 0.13), 0 0 0 0.5px rgba(10, 30, 22, 0.16), inset 0 1px 0.5px rgba(255, 255, 255, 0.85), inset 0 -1px 0.5px rgba(255, 255, 255, 0.35);
 }
 @media (prefers-color-scheme: dark) {
   :root[data-app='phone'].ios {
     --glass: color-mix(in srgb, color-mix(in srgb, var(--text) 16%, var(--surface)) 62%, transparent);
-    --glass-thick: color-mix(in srgb, var(--surface-2) 88%, transparent);
-    --glass-under: blur(14px) saturate(1.8) contrast(0.4) brightness(0.5);
+    --glass-thick: color-mix(in srgb, var(--surface-2) 94%, transparent);
+    --glass-chosen: linear-gradient(var(--accent-soft-2) 0 0) var(--surface-2);
+    /* Darker, for a white photo under light names. */
+    --glass-under: blur(14px) saturate(1.8) brightness(0.66);
     --glass-edge: 0 8px 14px -4px rgba(0, 0, 0, 0.4), inset 0 0 0 0.5px rgba(255, 255, 255, 0.16), inset 0 1px 0.5px rgba(255, 255, 255, 0.28);
   }
 }
