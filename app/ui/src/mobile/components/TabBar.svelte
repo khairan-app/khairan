@@ -75,8 +75,8 @@
   .rec i { width: 56px; height: 56px; border-radius: 50%; color: #fff; background: linear-gradient(180deg, var(--start-1), var(--start-2)); box-shadow: 0 5px 14px rgba(10, 50, 36, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.18); }
   .rec.busy i { color: var(--live-text); background: color-mix(in srgb, var(--live) 16%, var(--bg)); border: 1px solid color-mix(in srgb, var(--live) 30%, transparent); box-shadow: none; }
 
-  :global(.ios) .tabs { left: var(--tabs-x); right: var(--tabs-x); bottom: var(--tabs-b); grid-template-columns: 1.14fr 1fr 58px 1fr 1fr; align-items: center; height: 62px; padding: 0 4px; border-radius: 31px; }
-  :global(.ios) .tabs > button { align-content: center; gap: 2px; height: 54px; border-radius: 27px; font-size: clamp(10px, 3vw, 12px) !important; }
+  :global(.ios) .tabs { --name: minmax(max-content, 1fr); left: var(--tabs-x); right: var(--tabs-x); bottom: var(--tabs-b); grid-template-columns: minmax(max-content, 1.14fr) var(--name) 58px var(--name) var(--name); align-items: center; height: 62px; padding: 0 4px; border-radius: 31px; }
+  :global(.ios) .tabs > button { align-content: center; gap: 2px; height: 54px; padding: 0 3px !important; border-radius: 27px; }
   :global(.ios) .tabs > .on { background: var(--glass-chosen); }
   :global(.ios) .tabs .rec i { width: 52px; height: 52px; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18); }
   /* The page goes away under them, down to the edge of the screen. */
