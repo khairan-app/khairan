@@ -1,11 +1,13 @@
 //! What is deleted for good on one device, and what that does on the others.
 
 use super::deletions::HeldItem;
-use super::meeting_testing::meeting;
+use super::meeting_testing::{decision, line, meeting, summarize};
 use super::testing::*;
+use crate::db::Db;
 use crate::db::memos::MemoChange;
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Source};
 use crate::device_sync::state::Kind;
+use crate::model::ReplacedDecision;
 use std::time::Duration;
 
 /// Two devices that have the same `n` notes, with their ids on each.
@@ -236,6 +238,52 @@ fn a_note_written_elsewhere_survives_its_deletion() {
     let back = a.same(&b, Kind::Note, there[0]);
     assert_eq!(text_of(&a, back).1, "Écrit entre-temps");
     assert_eq!(a.all(), b.all());
+}
+
+/// A later meeting that replaced a decision of one deleted elsewhere is no reason for that one to come back: neither when it
+/// says so for the first time, nor when its own decision is worded otherwise. With another one, that comes back too.
+#[test]
+fn what_a_later_meeting_says_of_a_deleted_one_does_not_bring_it_back() {
+    let old_and_new = |d: &Db| {
+        let decided = "SELECT m.title || ': ' || d.text || coalesce(', then ' || d.replaced_by, '') FROM decisions d \
+                       JOIN meetings m ON m.id = d.meeting_id ORDER BY m.title";
+        column(d, decided)
+    };
+    for (said_before, wrote_a_line) in [(true, false), (false, false), (true, true)] {
+        let (a, b) = pair();
+        let [old, next] = [("Point", "Livrer mardi"), ("Suite", "Livrer vendredi")].map(|(title, decided)| {
+            let id = meeting(&a, title, &["Bonjour."]);
+            summarize(&a, &id, "# Compte rendu", &[decided], &[]);
+            id
+        });
+        let replace = |d: &Db, old: &str, next: &str| {
+            let replaced = ReplacedDecision { id: decision(d, old, "Livrer mardi"), by: "Livrer vendredi".into() };
+            d.set_replaced_decisions(next, &[replaced]).unwrap();
+        };
+        if said_before {
+            replace(&a, &old, &next);
+        }
+        sync(&a, &b);
+        let [there, later] = [&old, &next].map(|id| b.meeting_of(&a, id));
+        ignore(a.delete_meeting(&old).unwrap());
+        if said_before {
+            assert!(b.update_decision(decision(&b, &later, "Livrer vendredi"), "Livrer jeudi").unwrap());
+        } else {
+            replace(&b, &there, &later);
+        }
+        if wrote_a_line {
+            line(&b, &there, "Voir les horaires");
+        }
+        sync(&a, &b);
+        let left: &[&str] = match (said_before, wrote_a_line) {
+            (_, true) => &["Point: Livrer mardi, then Livrer jeudi", "Suite: Livrer jeudi"],
+            (true, false) => &["Suite: Livrer jeudi"],
+            (false, false) => &["Suite: Livrer vendredi"],
+        };
+        for (name, d) in [("a", &a), ("b", &b)] {
+            assert_eq!(old_and_new(d), left, "on {name}, said before: {said_before}, and a line: {wrote_a_line}");
+        }
+    }
 }
 
 #[test]

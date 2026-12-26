@@ -218,6 +218,14 @@ impl Counters {
         self.taken_back = self.seq;
     }
 
+    /// Does `what`, that gives stamps and tells nothing.
+    pub(super) fn keeping_quiet<T>(&mut self, what: impl FnOnce(&mut Counters) -> T) -> T {
+        let before = (self.seq, self.taken_back, self.gave);
+        let done = what(self);
+        (self.seq, self.taken_back, self.gave) = before;
+        done
+    }
+
     /// Writes back what was given and seen.
     pub(super) fn save(&mut self, t: &Connection) -> Result<()> {
         if self.before != (self.seq, self.clock) {

@@ -259,7 +259,7 @@ pub(crate) struct Tombstone {
 
 impl Tombstone {
     /// Whether the value given at `s` at `path` goes with the object: whoever deleted it had given or seen it,
-    /// nothing says when it was given, or the agent drew it from the rest.
+    /// nothing says when it was given, or nobody would miss it.
     fn covers(&self, path: &str, s: Stamp) -> bool {
         s.origin().clock == 0 || self.by.covers(s) || self.seen.covers(path, s) || is_drawn(path)
     }
@@ -376,6 +376,10 @@ pub(crate) struct ObjectState {
     /// is announced again once it is, and once only.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub r: bool,
+    /// What a meeting known to the others already held when its database, an older copy, was opened while it was not
+    /// finished: told once it is, that is as old as this says, unless it was changed since.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub c: BTreeMap<String, (Digest, Stamp)>,
 }
 
 impl ObjectState {
@@ -399,6 +403,12 @@ impl ObjectState {
     /// whatever brings the object back.
     pub(crate) fn went(&self, path: &str, s: Option<Stamp>) -> bool {
         self.d.as_ref().zip(s).is_some_and(|(d, s)| d.covers(path, s))
+    }
+
+    /// The same for a text given at `s` before the link, that this device never told. The copies of a database may each hold
+    /// another one there, and nothing says which is the later: only that very one was seen.
+    pub(crate) fn went_untold(&self, path: &str, s: Stamp) -> bool {
+        self.d.as_ref().is_some_and(|d| d.seen.ends_with(path, s))
     }
 
     /// Whether a device that does not have it has nothing to wait for: it was deleted, and all that its author had not
@@ -961,9 +971,11 @@ fn is_held_back(path: &str) -> bool {
     path.starts_with(LINES)
 }
 
-/// Whether the agent draws the value at `path` from the rest: nobody would miss it.
+/// Whether nobody would miss the value at `path`: the agent draws it from the rest, or it quotes the meeting that replaced a
+/// decision, which says it too.
 fn is_drawn(path: &str) -> bool {
-    matches!(path, STATUS | CHAPTERS) || (path.starts_with(ACTIONS) && path.ends_with(CHECK))
+    let is_of = |group: &str, part: &str| path.starts_with(group) && path.ends_with(part);
+    matches!(path, STATUS | CHAPTERS) || is_of(ACTIONS, CHECK) || is_of(DECISIONS, REPLACED)
 }
 
 /// Whether the value given at `path` at `theirs` takes the place of the one given at `mine`: the later one stays, but for

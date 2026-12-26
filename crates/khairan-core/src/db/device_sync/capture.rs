@@ -152,7 +152,11 @@ pub(super) fn take_in(counters: &mut Counters, known: &mut Known, id: &str, now:
     let (mut stamp, over, is_new) = (None, known.state.latest_clock(), known.state.is_unread());
     let of_the_text = |path: &str, s: Stamp| if kind.is_text(path) { s.of_text(&read.of(path)) } else { s };
     let rewritten = known.state.rewritten(kind, &read);
+    let held = std::mem::take(&mut known.state.c);
     let news = known.state.notice(kind, &read, |path, was| {
+        if let Some((_, s)) = held.get(path).filter(|(h, _)| *h == read.of(path)) {
+            return *s;
+        }
         let nobody_typed_it = (read.fell_out && kind.place() == Some(path)) || rewritten.contains(path);
         if let Some(was) = was.filter(|_| nobody_typed_it) {
             return counters.stamp_instead_of(was);
@@ -263,17 +267,26 @@ pub(super) fn read_an_older_copy(c: &Connection) -> Result<()> {
     Ok(t.commit()?)
 }
 
-/// Remembers what the object `id` holds, when it was never read: it is told the next time it is read, with what is
-/// written in it until then, and only that is of then.
+/// Remembers what the object `id` holds: it is told the next time it is read, with what is written in it until then, and
+/// only that is of then.
 fn note(t: &Connection, counters: &mut Counters, kind: Kind, id: &str) -> Result<()> {
     let Some(uid) = ids::uid_of(t, kind, id)? else { return Ok(()) };
     let mut known = objects::by_uid(t, kind, &uid)?.unwrap_or_else(|| Known::new(kind, uid));
-    if !known.state.is_unread() || known.is_apart() {
+    if known.is_apart() {
         return Ok(());
     }
     let (Some(mark), Some(now)) = (mark_of(t, kind, id)?, written_here(t, id, &known)?) else { return Ok(()) };
-    let told = !known.state.is_blank();
-    known.state.r = take_in_or_apart(counters, &mut known, id, &now, mark.untold_since(), told);
+    if known.state.is_unread() {
+        let told = !known.state.is_blank();
+        known.state.r = take_in_or_apart(counters, &mut known, id, &now, mark.untold_since(), told);
+    } else {
+        // The others may ask for it before then: they are given what it was the last time it was read.
+        let mut then = known.clone();
+        counters.keeping_quiet(|counters| take_in(counters, &mut then, id, &now, mark.since()));
+        let is_known = |path: &String, s: Stamp| known.state.f.get(path).is_some_and(|f| f.s == s);
+        let written = then.state.f.into_iter().filter(|(path, f)| !is_known(path, f.s));
+        known.state.c = written.map(|(path, f)| (path, (f.h, f.s))).collect();
+    }
     known.save(t, counters, false)
 }
 

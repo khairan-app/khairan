@@ -21,6 +21,7 @@ use crate::device_sync::wire::Object;
 use anyhow::Result;
 use rusqlite::Connection;
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 /// The path that says a project is archived.
 pub(super) const ARCHIVED: &str = "archived";
@@ -32,9 +33,11 @@ fn is_undated(kind: Kind, path: &str) -> bool {
 
 /// `known` is an object of this device from before the link, just taken in, and `theirs` the same one on
 /// another: readies it for their merge. `values`: what is to be written to it. What its user gave it since the link is
-/// a change like any other.
-pub(super) fn meet_the_group(known: &mut Known, theirs: &Object, values: &mut Values) {
+/// a change like any other. The texts from before the link, with the stamp of each, as they were.
+pub(super) fn meet_the_group(known: &mut Known, theirs: &Object, values: &mut Values) -> BTreeMap<String, Stamp> {
     let is_before = |s: Stamp| s.device == DeviceId::BEFORE;
+    let texts = known.state.f.iter().filter(|(_, f)| is_before(f.s) && f.b.is_some());
+    let texts = texts.map(|(path, f)| (path.clone(), f.s)).collect();
     for (path, f) in known.state.f.iter_mut().filter(|(_, f)| is_before(f.s)) {
         let as_old = theirs.f.get(path).map(|t| t.s).filter(|t| t.is_as_old_as(f.s));
         if is_undated(known.kind, path) {
@@ -48,7 +51,7 @@ pub(super) fn meet_the_group(known: &mut Known, theirs: &Object, values: &mut Va
     }
     if theirs.f.is_empty() {
         // Deleted there.
-        return;
+        return texts;
     }
     let there = |path: &str| theirs.f.get(path).map(|f| &f.v).filter(|v| !v.is_null());
     // What is not said of a confidential project is not known.
@@ -58,6 +61,7 @@ pub(super) fn meet_the_group(known: &mut Known, theirs: &Object, values: &mut Va
             values.insert(path, Value::Null);
         }
     }
+    texts
 }
 
 /// The project or the folder of this device, not linked yet, that is called as the one whose values are

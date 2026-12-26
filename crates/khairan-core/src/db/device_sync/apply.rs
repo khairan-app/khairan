@@ -619,9 +619,8 @@ impl Work<'_> {
         if self.counters.mode.is_first_reading() {
             joining::keep_ones_own(&mut met.known, o);
         }
-        if std::mem::take(&mut met.first) {
-            joining::meet_the_group(&mut met.known, o, &mut met.values);
-        }
+        let first = std::mem::take(&mut met.first);
+        let untold = if first { joining::meet_the_group(&mut met.known, o, &mut met.values) } else { BTreeMap::new() };
         let private: BTreeSet<String> = met.known.state.f.iter().filter(|(_, f)| f.p).map(|(path, _)| path.clone()).collect();
         let before = if mine.is_empty() { BTreeMap::new() } else { met.known.state.f.clone() };
         let is_known = |path: &String, here: &Digest| {
@@ -632,6 +631,11 @@ impl Work<'_> {
             held.iter().filter(|(path, v)| !is_known(path, &Digest::of(v))).map(|(path, _)| path.clone()).collect();
         mine.extend(held);
         let mut done = met.known.state.absorb(o);
+        for lost in done.lost.iter_mut().filter(|lost| lost.side == Side::Mine) {
+            if untold.get(&lost.path).is_some_and(|s| !met.known.state.went_untold(&lost.path, *s)) {
+                lost.s = None;
+            }
+        }
         let replaced = only_here.into_iter().filter(|path| done.taken.contains(path));
         done.lost.extend(replaced.map(|path| Lost { path, side: Side::Mine, why: Why::Conflict, s: None }));
         met.news |= done.changed;
