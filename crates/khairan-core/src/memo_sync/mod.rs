@@ -24,6 +24,7 @@ mod format_tests;
 #[cfg(test)]
 #[path = "link_tests.rs"]
 mod link_tests;
+mod narrow;
 pub(crate) mod plan;
 #[cfg(test)]
 #[path = "plan_tests.rs"]
@@ -37,6 +38,9 @@ pub(crate) mod renames;
 #[path = "renames_tests.rs"]
 mod renames_tests;
 pub(crate) mod run;
+#[cfg(test)]
+#[path = "save_tests.rs"]
+mod save_tests;
 #[cfg(test)]
 mod tests;
 pub(crate) mod wikilinks;

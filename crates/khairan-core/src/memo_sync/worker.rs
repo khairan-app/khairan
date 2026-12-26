@@ -45,6 +45,8 @@ pub(crate) struct SyncQueue {
     pub(crate) polls: Mutex<Polls>,
     /// Per link, the lock its passes hold.
     pass_locks: Mutex<HashMap<i64, Arc<Mutex<()>>>>,
+    /// Links whose last pass failed outright: no word of it is in the link.
+    failed: Mutex<HashSet<i64>>,
     /// Full passes run (tests).
     #[cfg(test)]
     pub(crate) full_passes: std::sync::atomic::AtomicUsize,
@@ -159,6 +161,21 @@ impl SyncQueue {
     /// The user chose what to do with the link's files gone: earlier trashes count no more.
     pub(crate) fn reset_trashes(&self, link: i64) {
         self.polls.lock().unwrap_or_else(|e| e.into_inner()).reset_trashes(link);
+    }
+
+    /// The pass of the link `link` failed: the next one looks at everything.
+    pub(crate) fn pass_failed(&self, link: i64) {
+        self.failed.lock().unwrap_or_else(|e| e.into_inner()).insert(link);
+    }
+
+    /// The link `link` had a pass that ran to its end.
+    pub(crate) fn pass_succeeded(&self, link: i64) {
+        self.failed.lock().unwrap_or_else(|e| e.into_inner()).remove(&link);
+    }
+
+    /// Whether the last pass of the link `link` failed.
+    pub(crate) fn had_failed(&self, link: i64) -> bool {
+        self.failed.lock().unwrap_or_else(|e| e.into_inner()).contains(&link)
     }
 
     /// The lock a pass of the link `link` holds: two passes of one link never run at once (the

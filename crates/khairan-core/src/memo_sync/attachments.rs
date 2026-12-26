@@ -92,6 +92,13 @@ fn copied(name: &str) -> bool {
     !is_markdown_ext(name)
 }
 
+/// Whether an attachment that `body`, the text of note `memo`, cites is to have a copy and has none among `rows`.
+pub(super) fn waits_for_a_copy(db: &Db, memo: i64, body: &str, rows: &[CopyRow]) -> Result<bool> {
+    let has_one = |id: &i64| rows.iter().any(|r| r.memo_id == memo && r.file_id == *id);
+    let ids: Vec<i64> = cited(body).into_iter().filter(|id| !has_one(id)).collect();
+    Ok(db.owned_memo_files(memo, &ids)?.values().any(|(f, _)| copied(&f.name)))
+}
+
 /// The most common of `dirs`, the first in the alphabet among equals.
 fn usual<'a>(dirs: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut count: BTreeMap<&str, usize> = BTreeMap::new();

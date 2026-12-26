@@ -42,6 +42,19 @@ pub(crate) struct CopyRow {
 impl Db {
     /// The copies the folder of the link `link_id` holds.
     pub(crate) fn attachment_copies(&self, link_id: i64) -> Result<Vec<CopyRow>> {
+        self.copies_where(link_id, None)
+    }
+
+    /// [`Db::attachment_copies`], of the notes `memos` only.
+    pub(crate) fn attachment_copies_of(&self, link_id: i64, memos: &[i64]) -> Result<Vec<CopyRow>> {
+        self.copies_where(link_id, Some(memos))
+    }
+
+    fn copies_where(&self, link_id: i64, memos: Option<&[i64]>) -> Result<Vec<CopyRow>> {
+        let (only, json) = match memos {
+            Some(ids) => (" AND w.memo_id IN (SELECT value FROM json_each(?2))", serde_json::to_string(ids)?),
+            None => (" AND ?2 = ''", String::new()),
+        };
         self.with(|c| {
             c.prepare_cached(&format!(
                 "SELECT w.memo_id, w.file_id, w.path, w.sha256, w.size, w.mtime_ns, w.written, w.made, w.error, \
@@ -51,9 +64,9 @@ impl Db {
                  FROM memo_sync_attachments w LEFT JOIN memos ON memos.id = w.memo_id \
                  LEFT JOIN memo_files f ON f.id = w.file_id AND f.memo_id = w.memo_id \
                  LEFT JOIN memo_sync_files s ON s.memo_id = w.memo_id AND s.link_id = w.link_id \
-                 WHERE w.link_id=?1 ORDER BY w.memo_id, w.file_id"
+                 WHERE w.link_id=?1{only} ORDER BY w.memo_id, w.file_id"
             ))?
-            .query_map([link_id], |r| {
+            .query_map(params![link_id, json], |r| {
                 Ok(CopyRow {
                     memo_id: r.get(0)?,
                     file_id: r.get(1)?,

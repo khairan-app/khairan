@@ -11,6 +11,9 @@ use std::collections::{HashMap, HashSet};
 /// The `runtime` key that says the notes written before migration 050 have their rows.
 const INDEXED_KEY: &str = "memo_embeds_indexed";
 
+/// Of one embed: the file read for it (path, size, modification time), and why it was refused.
+pub(crate) type EmbedState = (Option<(String, u64, i64)>, Option<String>);
+
 /// An embed of a note that has a file in a linked folder, and what was last read for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct EmbedRow {
@@ -118,6 +121,22 @@ impl Db {
                 })
             })?
             .collect()
+        })
+    }
+
+    /// The state of each embed of note `memo_id`.
+    pub(crate) fn memo_embed_reads(&self, memo_id: i64) -> Result<Vec<EmbedState>> {
+        self.with(|c| {
+            c.prepare_cached("SELECT path, size, mtime_ns, error FROM memo_embeds WHERE memo_id=?1")?
+                .query_map([memo_id], |r| {
+                    let read: (Option<String>, Option<i64>, Option<i64>) = (r.get(0)?, r.get(1)?, r.get(2)?);
+                    let read = match read {
+                        (Some(p), Some(s), Some(m)) => u64::try_from(s).ok().map(|s| (p, s, m)),
+                        _ => None,
+                    };
+                    Ok((read, r.get(3)?))
+                })?
+                .collect()
         })
     }
 
