@@ -11,6 +11,7 @@ use crate::device_sync::exchange::{Engine, Progress};
 use crate::device_sync::identity::Identity;
 use crate::device_sync::questions::{Answer, KNOWN, Question};
 use crate::device_sync::stamp::DeviceId;
+use crate::inbound::device_sync::questions as checked;
 use anyhow::{Error, Result};
 use rustls::AlertDescription;
 use std::collections::HashSet;
@@ -82,12 +83,13 @@ pub(super) fn ask_within(
 impl Asking {
     /// Puts `question`: what becomes of it is asked by [`Asking::wait`].
     pub(crate) fn put(&mut self, question: Question) -> Result<Answer> {
-        self.said(&Message::Question(Box::new(question)))
+        let id = question.id.clone();
+        self.said(&Message::Question(Box::new(question)), &id)
     }
 
     /// What became of the question `id`: the other device answers once it is over, or after a moment.
     pub(crate) fn wait(&mut self, id: &str) -> Result<Answer> {
-        self.said(&Message::Wait { id: id.into() })
+        self.said(&Message::Wait { id: id.into() }, id)
     }
 
     /// The answer to the question `id` is here, or is not wanted any more.
@@ -96,10 +98,11 @@ impl Asking {
         frame::send(&mut self.link, &Message::Bye)
     }
 
-    fn said(&mut self, what: &Message) -> Result<Answer> {
+    /// Says `what`, about the question `id`.
+    fn said(&mut self, what: &Message, id: &str) -> Result<Answer> {
         frame::send(&mut self.link, what)?;
         match receive(&mut self.link)? {
-            Frame::Message(Message::Answer(answer)) => Ok(answer),
+            Frame::Message(Message::Answer(answer)) if answer.id == id => Ok(checked::answer(answer)),
             other => Err(no_answer(what.name(), &other)),
         }
     }
