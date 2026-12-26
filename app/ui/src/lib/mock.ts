@@ -14,7 +14,7 @@ import type {
   NotePoint,
   PointState,
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, DeviceSyncHeldItem, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, DeviceSyncHeldItem, DeviceSyncWaiting, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, LocalDownload, LocalModelStatus,
@@ -3113,6 +3113,7 @@ export function createMockBackend(): Backend {
       deviceSync().now();
       return null;
     },
+    device_sync_waiting: (): DeviceSyncWaiting => ({ notes: [], meetings: [], actions: [] }),
     // As many of each as the state counts, among those there are.
     device_sync_held_items: (): DeviceSyncHeldItem[] => {
       const held = deviceSync().status().held ?? { notes: 0, meetings: 0, projects: 0, folders: 0 };
@@ -5384,6 +5385,11 @@ export function createMockBackend(): Backend {
       if (oldApp.running) return clone(oldApp);
       oldApp = null;
       return null;
+    },
+    // Only a phone writes the text after the meeting.
+    retry_transcription: (a) => {
+      find(String(a.id));
+      throw 'La transcription de cette réunion n’a pas échoué.';
     },
     get_meeting_context: (a) => {
       const p = pendingReports.get(String(a.id));

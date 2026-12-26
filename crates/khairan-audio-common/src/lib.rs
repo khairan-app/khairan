@@ -34,6 +34,7 @@ compile_error!(
      and an explicit --target (see the crate documentation)"
 );
 
+pub mod adts;
 pub mod aec;
 pub mod calls;
 pub mod devices;

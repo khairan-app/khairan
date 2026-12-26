@@ -136,6 +136,11 @@ fn finalize_header(path: &Path) -> std::io::Result<Finalized> {
     Ok(Finalized::Done)
 }
 
+/// How long the recording is; `None` when nothing in it can be read.
+pub(super) fn seconds(path: &Path) -> Option<f64> {
+    open_samples(path).map(|(_, samples)| f64::from(samples) / 16_000.0).filter(|s| *s > 0.0)
+}
+
 /// Whether `path` is one of our recordings whose header declares at least one sample, so a
 /// standard WAV reader gets audio from it. A missing file is not reported; any other failure is.
 pub(super) fn has_readable_wav(path: &Path) -> bool {
@@ -167,6 +172,12 @@ pub(crate) fn open_samples(path: &Path) -> Option<(File, u32)> {
     let (_, declared) = data_sizes(&mut file).ok().flatten()?;
     file.seek(SeekFrom::Start(44)).ok()?;
     Some((file, declared / 2))
+}
+
+/// When sound was last added to the recording in `dir`.
+pub(super) fn last_written(dir: &Path) -> Option<String> {
+    let at = std::fs::metadata(dir.join("me.wav")).ok()?.modified().ok()?;
+    Some(khairan_protocol::iso8601(&jiff::Timestamp::try_from(at).ok()?.to_zoned_datetime(jiff::tz::TimeZone::system())))
 }
 
 /// File of a meeting's audio folder saying from which second the recording holds real sound: what
@@ -321,6 +332,21 @@ pub(super) fn prepare_resume(dir: &Path, last_segment_end: f64, lang: &str) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The phone app writes and reads the same file (`khairan-audio-phone`, `journal::tests`).
+    #[test]
+    fn the_journal_reads_as_on_a_phone() {
+        #[derive(Deserialize)]
+        struct Example {
+            journal: Vec<String>,
+            asides: Vec<[Option<f64>; 2]>,
+        }
+        let example: Example = serde_json::from_str(include_str!("../../../../fixtures/recording-journal.json")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(JOURNAL), example.journal.join("\n")).unwrap();
+        let read = aside_spans(dir.path());
+        assert_eq!(read.iter().map(|[from, to]| [Some(*from), to.is_finite().then_some(*to)]).collect::<Vec<_>>(), example.asides);
+    }
 
     #[test]
     fn restart_aligns_channels_to_audio_beyond_the_last_segment() {

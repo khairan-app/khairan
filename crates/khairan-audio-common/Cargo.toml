@@ -16,7 +16,10 @@ description = "Khairan — system-independent code of the audio sidecars (protoc
 # the end of `transcribe_file` that runs the models. Linux and Windows. On Windows the sidecar
 # must be built with `-C target-feature=+crt-static` (sherpa-onnx's prebuilt libraries use the
 # static C runtime): see `src/lib.rs`.
-speech = ["dep:sherpa-onnx", "dep:crossbeam-channel", "dep:dirs", "dep:ureq", "dep:bzip2", "dep:sha2", "dep:tar", "dep:windows-sys"]
+speech = ["dep:sherpa-onnx", "dep:crossbeam-channel", "dep:bzip2", "dep:sha2", "dep:tar", "dep:windows-sys"]
+# Downloads a missing model by itself, into the data folder. Both computers' sidecars; on a phone the
+# system downloads the files, and the app says where they are (`models::keep_in`).
+download = ["speech", "dep:dirs", "dep:ureq"]
 # Echo cancellation (WebRTC AEC3) on the microphone, with the call app's sound as reference.
 # Without it, `aec::EchoCanceller3::new` returns `None`. Linux: WebRTC's C++ code
 # (`webrtc-audio-processing`). Windows: `sonora`, a pure Rust port of the same code, because the

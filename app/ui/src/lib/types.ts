@@ -319,6 +319,9 @@ export type DeviceSyncStatus = {
 /** One of the things `held` counts. `title`: empty for a note without a word, or a confidential one without a title; `at`: when a note was last written or a meeting started. */
 export type DeviceSyncHeldItem = { kind: 'note' | 'meeting' | 'project' | 'folder'; id: string; title: string; at: string | null; confidential: boolean };
 
+/** What was written here and that no other device was told of yet, by id (`device_sync_waiting`). `actions`: of meetings where nothing else was written. */
+export type DeviceSyncWaiting = { notes: number[]; meetings: string[]; actions: number[] };
+
 /** What links another device: good for 10 minutes, once. `qr`: the same as a QR code, one path on a grid of `size`, without its margin. */
 export type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expires_at: string };
 
@@ -958,6 +961,14 @@ export type LiveState = {
   call_ended: boolean;
   /** The meeting being listened to keeps its audio once it ends (D-004): shown while on. */
   keep_audio: boolean;
+  /** Recorder inside the app (a phone): seconds of sound recorded so far, pauses left out. */
+  recorded_s?: number | null;
+  /** Same: paused by something else than the user, until they resume. `at_s`: the second of the recording it stopped at. */
+  interrupted?: { reason: 'call' | 'app' | 'microphone'; at_s: number } | null;
+  /** Same: seconds of sound the phone still has room for, when little is left. */
+  space_left_s?: number | null;
+  /** Same: how far the text of a stopped meeting is, in seconds of sound. */
+  writing?: { meeting_id: string; speakers: boolean; done_s: number; total_s: number } | null;
 };
 
 /** State of an in-progress or last-finished voice dictation (`steno://dictation`, #1083). */
@@ -1275,6 +1286,19 @@ export type MeetingContext = {
   in_progress?: ('report' | 'correlate')[];
   /** The meeting's last summary or correlation, when it failed: which, and why (in the user's language). */
   failure?: JobFailure | null;
+  /** The meeting was recorded by this phone: where its text is. */
+  recorded_here?: RecordedHere | null;
+};
+
+/** `waiting`: for another meeting's, or for what writes it to be there. `cut_at_s`: the recording did not end by the
+    user's hand, but at that second; `no_space`: because the phone was full, the app was stopped in the middle otherwise. */
+export type RecordedHere = {
+  text: 'waiting' | 'writing' | 'failed' | 'written';
+  error: string | null;
+  cut_at_s: number | null;
+  no_space: boolean;
+  /** The text is written, but who says what could not be told. */
+  no_voices: boolean;
 };
 
 export type JobFailure = {

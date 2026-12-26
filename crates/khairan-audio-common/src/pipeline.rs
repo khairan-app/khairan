@@ -406,7 +406,7 @@ mod tests {
 
     impl Decoder for Heard {
         fn decode(&self, _samples: &[f32]) -> anyhow::Result<Transcript> {
-            Ok(Transcript { text: self.text.into(), confidence: self.confidence })
+            Ok(Transcript { text: self.text.into(), confidence: self.confidence, pieces: vec![] })
         }
     }
 

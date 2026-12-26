@@ -90,7 +90,8 @@ fn env() -> &'static PathBuf {
 fn core(name: &str, sidecar: Option<SidecarSpec>) -> Core {
     let home = env();
     let db = Db::open(&home.join(format!("{name}.db"))).unwrap();
-    let c = Core::new(db, CoreOptions { hook_exe: Some(PathBuf::from(env!("CARGO_BIN_EXE_khairan"))), sidecar }).unwrap();
+    let c =
+        Core::new(db, CoreOptions { hook_exe: Some(PathBuf::from(env!("CARGO_BIN_EXE_khairan"))), sidecar, ..Default::default() }).unwrap();
     // Automatic summary, at once and without the window after a stop (the context delay is tested
     // apart, in `delai_de_contexte_avant_la_redaction`; manual writing in the core's tests).
     let mut s = c.settings();

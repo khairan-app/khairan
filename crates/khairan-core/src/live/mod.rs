@@ -11,6 +11,9 @@ mod dictation;
 mod dictation_tests;
 mod events;
 mod post_meeting;
+mod recorder;
+#[cfg(test)]
+mod recorder_tests;
 mod recording;
 #[cfg(test)]
 mod resume_tests;
@@ -20,8 +23,11 @@ mod stop_tests;
 #[cfg(test)]
 mod tests;
 
+pub use crate::sidecar::{InAppRecorder, RecorderChannels};
 pub(crate) use post_meeting::{diarize, retranscribe};
+pub(crate) use recorder::transcribe_rest;
 pub(crate) use recording::{MAX_SECONDS, aside_spans, open_samples, recorded_from as recording_starts_at};
+pub(crate) use session::inferred_title;
 
 use crate::core::{Inner, create_request};
 use crate::echo::EchoFilter;
@@ -69,9 +75,19 @@ pub(crate) enum LiveCmd {
         project_id: Option<i64>,
         reply: oneshot::Sender<Result<Meeting>>,
     },
+    /// Recorder inside the app: records the planned meeting `id`, and no other. There, `Start` never takes up a planned one:
+    /// the screen names the meeting it records.
+    StartPlanned {
+        id: String,
+        reply: oneshot::Sender<Result<Meeting>>,
+    },
     /// The user asked to listen to the last stopped meeting again.
     Resume {
         meeting_id: String,
+        reply: oneshot::Sender<Result<Meeting>>,
+    },
+    /// The user asked to go on with the meeting this start found live, and closed.
+    ResumeLeft {
         reply: oneshot::Sender<Result<Meeting>>,
     },
     Stop {
@@ -136,6 +152,15 @@ pub(crate) enum LiveCmd {
         items: Vec<RetranscribeItem>,
         reply: oneshot::Sender<Result<Vec<RetranscribedItem>>>,
     },
+    /// The text a stopped meeting still lacks (the recorder inside the app).
+    TranscribeRest {
+        meeting_id: String,
+        reply: oneshot::Sender<Result<()>>,
+    },
+    /// The meeting was deleted: neither its text nor its speakers are wanted any more (the recorder inside the app).
+    DropRest {
+        meeting_id: String,
+    },
     /// Redemande l'état des permissions au sidecar.
     RefreshPermissions,
     /// Déclenche l'invite système d'un droit.
@@ -160,6 +185,9 @@ const ASIDE_GRACE: Duration = Duration::from_millis(2500);
 /// channel's copy of a loudspeaker echo arrives within it and takes the echo out of the request
 /// (issue #228), the same guard as for a spoken stop command.
 const ASIDE_ECHO_GUARD: Duration = crate::wake::assembler::STOP_FLUSH_AFTER;
+
+/// Everyone heard by the only microphone of an in-person meeting, until the speakers are told apart.
+const ROOM_SPEAKER: &str = "Salle";
 
 /// A transcribed sentence received from the sidecar (`SidecarEvent::Segment`).
 struct IncomingSegment<'a> {
@@ -193,6 +221,8 @@ struct Session {
     end_at: Option<Instant>,
     /// The meeting being ended was stopped by the user.
     user_stop: bool,
+    /// The phone has no room left for the recording: the meeting ends by itself.
+    no_space: bool,
     /// Appels en cours (app, titre), du plus ancien au plus récent.
     calls: Vec<(String, Option<String>)>,
     /// Micro demandé au sidecar (UID, `None` = défaut du système).
@@ -203,6 +233,7 @@ struct Session {
     wake_waiters: Vec<oneshot::Sender<Result<String>>>,
     diarize_waiters: HashMap<String, oneshot::Sender<Result<Vec<Turn>>>>,
     retranscribe_waiters: HashMap<String, oneshot::Sender<Result<Vec<RetranscribedItem>>>>,
+    rest_waiters: HashMap<String, oneshot::Sender<Result<()>>>,
     calendar: calendar::CalendarRequests,
     restart_at: Option<Instant>,
     /// What this session last wrote in `runtime.capture`.
@@ -219,6 +250,8 @@ struct Session {
     last_level_emit: Instant,
     /// A meeting left live by a crash is to be closed, as soon as this session records none.
     close_stale: bool,
+    /// The meeting closed so, until another one begins.
+    left: Option<String>,
     /// Notice of the live model's first download (a recoverable `model_missing`), shown in
     /// `last_error` until the first sentence proves the model is ready.
     model_notice: Option<String>,
@@ -292,6 +325,7 @@ impl Session {
             aside_flush_at: None,
             end_at: None,
             user_stop: false,
+            no_space: false,
             calls: vec![],
             input_device: None,
             next_confidential: false,
@@ -300,6 +334,7 @@ impl Session {
             wake_waiters: vec![],
             diarize_waiters: HashMap::new(),
             retranscribe_waiters: HashMap::new(),
+            rest_waiters: HashMap::new(),
             calendar: Default::default(),
             restart_at: None,
             recorded_capture: None,
@@ -311,6 +346,7 @@ impl Session {
             levels: Levels { me: -90.0, them: -90.0 },
             last_level_emit: Instant::now(),
             close_stale,
+            left: None,
             model_notice: None,
             capture_failure: None,
             hotkey_ids: BTreeSet::new(),

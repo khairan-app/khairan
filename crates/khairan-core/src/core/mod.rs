@@ -15,6 +15,7 @@ mod corrections_tests;
 mod day_notes;
 #[cfg(test)]
 mod day_notes_tests;
+mod device;
 mod extracts;
 #[cfg(test)]
 mod extracts_tests;
@@ -87,6 +88,7 @@ pub(crate) use bulk::{checked_meeting_ids, checked_memo_ids, checked_project_ids
 pub(crate) use capabilities::LOCAL_ONLY;
 pub use capabilities::{AgentCapabilities, LocalOnly};
 pub(crate) use day_notes::DayNoteRefusal;
+pub use device::DeviceKind;
 pub use extracts::{EXTRACT_FORMATS, MARK_AFTER_S, MARK_BEFORE_S};
 pub(crate) use link_match::LinkQuery;
 pub(crate) use links::MAX_TITLE_CHARS;
@@ -124,6 +126,12 @@ pub struct CoreOptions {
     pub hook_exe: Option<PathBuf>,
     /// Sidecar audio à lancer (absent : pas de capture, demandes texte uniquement).
     pub sidecar: Option<SidecarSpec>,
+    /// The recorder inside the app, on a system where it starts no program: used instead of `sidecar`.
+    pub recorder: Option<crate::live::InAppRecorder>,
+    /// Makes the kept sound small, on a system where the core starts no program ([`crate::meeting_audio`]).
+    pub encoder: Option<crate::meeting_audio::AudioEncoder>,
+    /// What the core runs on: a phone does less ([`DeviceKind`]).
+    pub device: DeviceKind,
 }
 
 /// `runtime` key changed on every settings save (see `Inner::reload_settings_if_changed`).
@@ -145,6 +153,7 @@ pub(crate) struct Inner {
     /// `runtime`): another process (the CLI) changing it means the settings must be reloaded.
     pub(super) settings_rev: Mutex<Option<String>>,
     pub hook_exe: Option<PathBuf>,
+    pub(crate) device: DeviceKind,
     pub jobs_notify: Notify,
     /// True while this process owns the heartbeat (`Db::beat_heartbeat`): only the owner
     /// claims jobs, so a second core next to the app leaves the queue to it.
@@ -194,6 +203,10 @@ pub(crate) struct Inner {
     /// Dernière liste de périphériques reçue du sidecar.
     pub audio_devices: Mutex<crate::sidecar::AudioDevices>,
     pub sidecar_spec: Option<SidecarSpec>,
+    pub(crate) recorder: Option<crate::live::InAppRecorder>,
+    pub(crate) encoder: Option<crate::meeting_audio::AudioEncoder>,
+    /// The recorder said it is ready to write the text of a recording.
+    pub(crate) writes_text: AtomicBool,
     pub shutdown: CancellationToken,
     /// Cancelled by `Core::shutdown_and_wait` when jobs are still running at its deadline: their
     /// tasks drop what they were doing, so an agent run kills its process group instead of
@@ -326,6 +339,7 @@ impl Inner {
     }
 
     pub(crate) fn adapter(&self) -> Result<Arc<dyn AgentAdapter>> {
+        self.device.require_agents()?;
         let s = self.settings();
         agents::adapter_for(&s.agent.provider, &s.agent.custom_command).with_context(|| format!("agent inconnu : {}", s.agent.provider))
     }
@@ -333,6 +347,7 @@ impl Inner {
     /// Agent choisi pour un usage dans ces réglages (Réglages → Agent IA → Modèles et
     /// réflexion, éventuellement remplacés par le projet de la réunion : [`Inner::settings_for`]).
     pub(crate) fn adapter_in(&self, s: &Settings, tier: Tier) -> Result<Arc<dyn AgentAdapter>> {
+        self.device.require_agents()?;
         let id = s.agent.agent_for(tier);
         agents::adapter_for(&id, &s.agent.custom_command).with_context(|| format!("agent inconnu : {id}"))
     }
@@ -576,7 +591,8 @@ impl std::fmt::Debug for Core {
 
 impl Core {
     pub fn new(db: Db, opts: CoreOptions) -> Result<Core> {
-        Self::with_sync(db, opts, crate::device_sync::service::Service::new(crate::paths::home()))
+        let device_sync = crate::device_sync::service::Service::new(crate::paths::home(), opts.device);
+        Self::with_sync(db, opts, device_sync)
     }
 
     pub(crate) fn with_sync(db: Db, opts: CoreOptions, device_sync: crate::device_sync::service::Service) -> Result<Core> {
@@ -585,6 +601,16 @@ impl Core {
         }
         let settings = Settings::load(&db)?;
         let settings_rev = db.get_runtime(SETTINGS_REV)?.map(|(v, _)| v);
+        if let Some(kinds) = opts.device.only_jobs() {
+            db.close_job_queue(kinds)?;
+        }
+        if opts.device == DeviceKind::Phone {
+            device_sync.waits_for_the_app();
+            // One process at a time has this folder. The one before may have been stopped a second ago, and its
+            // number says nothing here: iOS tells nobody whether another process is there.
+            db.forget_heartbeat()?;
+        }
+        let update = if opts.device.checks_updates() { crate::updates::initial_status() } else { Default::default() };
         let (tx, _) = broadcast::channel(1024);
         Ok(Core {
             inner: Arc::new(Inner {
@@ -593,6 +619,7 @@ impl Core {
                 settings: RwLock::new(settings),
                 settings_rev: Mutex::new(settings_rev),
                 hook_exe: opts.hook_exe,
+                device: opts.device,
                 jobs_notify: Notify::new(),
                 owns_heartbeat: AtomicBool::new(false),
                 drainer: OnceLock::new(),
@@ -603,7 +630,7 @@ impl Core {
                 post_meeting: Mutex::default(),
                 stop_prompt: Mutex::default(),
                 old_app_later: AtomicBool::new(false),
-                update: Mutex::new(crate::updates::initial_status()),
+                update: Mutex::new(update),
                 calendar_cache: Mutex::new(vec![]),
                 local_download: Mutex::new(None),
                 recording_import: Mutex::new(None),
@@ -616,6 +643,9 @@ impl Core {
                 live: Mutex::new(None),
                 audio_devices: Mutex::new(Default::default()),
                 sidecar_spec: opts.sidecar,
+                recorder: opts.recorder,
+                encoder: opts.encoder,
+                writes_text: AtomicBool::new(false),
                 shutdown: CancellationToken::new(),
                 stop_jobs: CancellationToken::new(),
                 tasks: TaskTracker::new(),
@@ -673,9 +703,13 @@ impl Core {
         // Decoded audio left by an import whose process was killed.
         crate::recording_import::sweep_leftovers();
         crate::maintenance::spawn(self.inner.clone());
-        crate::memo_sync::spawn(self.inner.clone());
+        if self.inner.device.follows_folders() {
+            crate::memo_sync::spawn(self.inner.clone());
+        }
         crate::device_sync::service::spawn(self.inner.clone());
-        crate::updates::spawn(self.inner.clone());
+        if self.inner.device.checks_updates() {
+            crate::updates::spawn(self.inner.clone());
+        }
     }
 
     /// Signals every background task to stop and closes the task tracker, so that a wait ends

@@ -3,7 +3,7 @@
 use super::passes::Pace;
 use super::turns::Rhythm;
 use super::{Network, Service, Standing, Ways};
-use crate::core::{Core, CoreOptions, MemoInput};
+use crate::core::{Core, CoreOptions, DeviceKind, MemoInput};
 use crate::db::Db;
 use crate::db::device_sync::FORMAT_LEVEL;
 use crate::db::device_sync::meeting_testing::{meeting, sentence};
@@ -96,16 +96,45 @@ impl Computer {
         Computer { core: Self::core(&dir, rhythm, HERE), at_work: None, dir }
     }
 
+    /// A phone where the app is open.
+    pub(super) fn phone() -> Computer {
+        Self::phone_with(RHYTHM)
+    }
+
+    pub(super) fn phone_with(rhythm: Rhythm) -> Computer {
+        let phone = Self::phone_asleep(rhythm);
+        phone.core.device_sync_wake();
+        phone
+    }
+
+    /// One whose app has not said yet that it is there.
+    pub(super) fn phone_not_awake() -> Computer {
+        Self::phone_asleep(RHYTHM)
+    }
+
+    fn phone_asleep(rhythm: Rhythm) -> Computer {
+        let dir = Arc::new(tempfile::tempdir().unwrap());
+        Self::at_work(Self::core_of(&dir, rhythm, HERE, DeviceKind::Phone), &dir)
+    }
+
     fn core(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network) -> Core {
+        Self::core_of(dir, rhythm, network, DeviceKind::Computer)
+    }
+
+    fn core_of(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network, device: DeviceKind) -> Core {
         let db = Db::open(&dir.path().join("khairan.db")).unwrap();
-        let core = Core::with_sync(db, CoreOptions::default(), Service::with(dir.path().into(), rhythm, network)).unwrap();
+        let options = CoreOptions { device, ..CoreOptions::default() };
+        let core = Core::with_sync(db, options, Service::with(dir.path().into(), rhythm, network)).unwrap();
         core.inner.owns_heartbeat.store(true, Ordering::SeqCst);
         core
     }
 
     /// The same, on the network `network`.
     pub(super) fn on(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network) -> Computer {
-        let core = Self::core(dir, rhythm, network);
+        Self::at_work(Self::core(dir, rhythm, network), dir)
+    }
+
+    fn at_work(core: Core, dir: &Arc<TempDir>) -> Computer {
         let inner = core.inner.clone();
         let at_work = thread::spawn(move || {
             tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {

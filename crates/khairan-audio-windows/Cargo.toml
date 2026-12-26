@@ -33,7 +33,7 @@ khairan-protocol = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 # Needs `-C target-feature=+crt-static` (Makefile, `make sidecar`): see khairan-audio-common.
-khairan-audio-common = { workspace = true, features = ["speech"] }
+khairan-audio-common = { workspace = true, features = ["download"] }
 anyhow = { workspace = true }
 crossbeam-channel = "0.5"
 # WASAPI in safe Rust (MIT): process loopback per call app (process tree included), shared-mode
@@ -62,7 +62,7 @@ windows = { version = "0.62", features = [
 windows-registry = "0.101"
 
 [target.'cfg(windows)'.dev-dependencies]
-khairan-audio-common = { workspace = true, features = ["speech", "test-support"] }
+khairan-audio-common = { workspace = true, features = ["download", "test-support"] }
 tempfile = "3"
 
 [dev-dependencies]

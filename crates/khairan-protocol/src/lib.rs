@@ -38,6 +38,10 @@ pub const AUDIO_FILES: [&str; 2] = ["them.wav", "me.wav"];
 /// transcribing its sentences, identifying its speakers.
 pub const FILE_STAGES: [&str; 3] = ["decode", "transcribe", "diarize"];
 
+/// Why the recorder inside the app paused by itself, as `interrupted.reason` names it: a phone call, another app
+/// (the assistant, an alarm, a recorder), or the microphone itself (unplugged, or its headset out of reach).
+pub const INTERRUPTIONS: [&str; 3] = ["call", "app", "microphone"];
+
 /// Name of the temporary decoded audio (16 kHz mono WAV) a `transcribe_file` writes in its
 /// `audio_dir`.
 pub const DECODED_FILE: &str = "decoded.wav";

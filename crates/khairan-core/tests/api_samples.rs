@@ -18,11 +18,12 @@
 
 use khairan_core::agents::skill::{CliLink, McpTarget, SkillStatus, SkillTarget};
 use khairan_core::agents::{AgentInfo, Capabilities, ModelInfo, Support};
-use khairan_core::context::{ContextFile, JobFailure, MeetingContext};
+use khairan_core::context::{ContextFile, JobFailure, MeetingContext, RecordedHere, TextState};
 use khairan_core::core::{AgentCapabilities, BulkOutcome, NoteTemplate, NoteTemplateText, SkipReason, Skipped};
 use khairan_core::doctor::DoctorItem;
 use khairan_core::events::{
-    CallState, CoreEvent, DictationStatus, IslandState, Levels, LiveState, MemoChangeKind, MemosChanged, Navigate, Notch,
+    CallState, CoreEvent, DictationStatus, Interruption, IslandState, Levels, LiveState, MemoChangeKind, MemosChanged, Navigate, Notch,
+    Writing,
 };
 use khairan_core::local_model::{CatalogModel, Download, LocalModelEntry, LocalModelStatus, Machine, Quality};
 use khairan_core::memo_import::{MemoImportFailure, MemoImportItem, MemoImportOutcome, MemoImportPreview};
@@ -697,6 +698,17 @@ fn context(full: bool) -> MeetingContext {
         quota: full.then(|| QuotaWait { kind: JobKind::Report, agent: "Claude Code".into(), until: AT.into() }),
         in_progress: if full { vec![JobKind::Correlate] } else { Vec::new() },
         failure: full.then(|| JobFailure { kind: JobKind::Report, error: "délai dépassé".into() }),
+        recorded_here: full.then(|| recorded_here(true)),
+    }
+}
+
+fn recorded_here(full: bool) -> RecordedHere {
+    RecordedHere {
+        text: if full { TextState::Failed } else { TextState::Written },
+        error: full.then(|| "transcription interrompue".into()),
+        cut_at_s: full.then_some(1_458.0),
+        no_space: full,
+        no_voices: full,
     }
 }
 
@@ -1463,6 +1475,7 @@ fn nested_samples() -> Value {
         "ContextFile": context.files,
         "QuotaWait": json!([context.quota]),
         "JobFailure": json!([context.failure]),
+        "RecordedHere": pair(recorded_here(true), recorded_here(false)),
         "Project": pair(project(true), project(false)),
         "ProjectFile": project_detail.files,
         "ProjectStatus": pair(project_detail.status.clone().unwrap(), bare_status),
@@ -1567,6 +1580,10 @@ fn nested_samples() -> Value {
         "DeviceSyncHeldItem": pair(
             DeviceSyncHeldItem { kind: DeviceSyncItemKind::Note, id: "1".into(), title: "Idée Hublot".into(), at: Some(AT.into()), confidential: true },
             DeviceSyncHeldItem { kind: DeviceSyncItemKind::Project, id: "2".into(), title: "Cygne".into(), at: None, confidential: false },
+        ),
+        "DeviceSyncWaiting": pair(
+            DeviceSyncWaiting { notes: vec![1], meetings: vec!["2026-12-01_0930_cygne".into()], actions: vec![3] },
+            DeviceSyncWaiting::default(),
         ),
         "DeviceSyncCodeState": device_sync_code_states(),
         "DeviceSyncStatus": [
@@ -1768,6 +1785,10 @@ fn samples() -> Value {
         },
         call_ended: full,
         keep_audio: full,
+        recorded_s: full.then_some(1_458.0),
+        interrupted: full.then(|| Interruption { reason: "call".into(), at_s: 1_458.0 }),
+        space_left_s: full.then_some(1_200.0),
+        writing: full.then(|| Writing { meeting_id: "m0".into(), speakers: false, done_s: 600.0, total_s: 2_520.0 }),
         ..LiveState::default()
     };
     let audio = MeetingAudio {

@@ -164,10 +164,10 @@ fn take_backup(inner: &Inner, dir: &Path, dest: &Path) -> Result<()> {
     written
 }
 
-/// Today's backup (`VACUUM INTO`), if not taken yet.
+/// Today's backup (`VACUUM INTO`), if not taken yet. None on a phone.
 pub(crate) fn daily_backup(inner: &Inner) -> Result<()> {
     let _writing = inner.backups.lock().unwrap_or_else(|e| e.into_inner());
-    if inner.db.path().is_none() {
+    if inner.db.path().is_none() || !inner.device.keeps_copies() {
         return Ok(());
     }
     let dir = crate::paths::backups_dir();
@@ -274,7 +274,7 @@ pub(crate) fn backups_outdated(db: &Db) {
 pub(crate) fn refresh_backups_if_outdated(inner: &Inner) -> Result<()> {
     let _writing = inner.backups.lock().unwrap_or_else(|e| e.into_inner());
     let Some((mark, _)) = inner.db.get_runtime(BACKUPS_OUTDATED)? else { return Ok(()) };
-    if inner.db.path().is_some() {
+    if inner.db.path().is_some() && inner.device.keeps_copies() {
         let dir = crate::paths::backups_dir();
         let today = dir.join(daily_backup_name(jiff::ZonedDateTime::now().date()));
         take_backup(inner, &dir, &today)?;
@@ -449,11 +449,13 @@ fn clean_audio(inner: &Inner) -> Result<()> {
 }
 
 /// Whether the meeting's processing is still to come: a `diarize` job (which retranscribes and
-/// diarizes from the recording) or a `report` job, pending or running, or its kept audio
+/// diarizes from the recording) or a `report` job, pending or running, a text a phone has not finished
+/// (`Db::text_left`: it failed, or the meeting is in the trash), or its kept audio
 /// ([`crate::meeting_audio::holds_recording`]).
 fn processing_pending(inner: &Inner, meeting_id: &str) -> Result<bool> {
     Ok(inner.db.has_job(JobKind::Report, meeting_id, &["pending", "running"])?
         || inner.db.has_job(JobKind::Diarize, meeting_id, &["pending", "running"])?
+        || inner.db.text_left(meeting_id)?
         || crate::meeting_audio::holds_recording(inner, meeting_id)?)
 }
 
@@ -484,7 +486,7 @@ pub(crate) fn release_audio_if_done(inner: &Inner, meeting_id: &str) -> Result<(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::core::Core;
+    use crate::core::{Core, DeviceKind};
     use crate::db::NewSegment;
     use crate::model::Meeting;
 
@@ -551,6 +553,33 @@ mod tests {
                 is_echo: false,
             })
             .unwrap();
+    }
+
+    /// Nothing on a phone could restore a copy, and nine whole databases take its room. What an earlier version left
+    /// goes when the database opens.
+    #[test]
+    fn only_a_computer_keeps_copies_of_its_database() {
+        for (device, kept) in [(DeviceKind::Computer, true), (DeviceKind::Phone, false)] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("khairan.db");
+            crate::db::write_older_database(&path, 40);
+            let _ = std::fs::remove_dir_all(crate::paths::backups_dir());
+            std::fs::create_dir_all(crate::paths::backups_dir()).unwrap();
+            let daily = daily_backup_name(day(1));
+            touch(&daily);
+            let db = Db::open_on(&path, device).unwrap();
+            assert_eq!(crate::paths::backups_dir().join(&daily).exists(), kept);
+            let before = "avant-migration-v40-";
+            let names = || if crate::paths::backups_dir().exists() { backups() } else { vec![] };
+            assert_eq!(names().iter().any(|n| n.starts_with(before)), kept, "{:?}", names());
+
+            let core = Core::new(db, crate::core::CoreOptions { device, ..Default::default() }).unwrap();
+            backups_outdated(core.db());
+            assert!(run_once(&core.inner).is_empty());
+            assert_eq!(names().contains(&daily_backup_name(day(0))), kept);
+            assert_eq!(names().is_empty(), !kept);
+            assert!(core.db().get_runtime(BACKUPS_OUTDATED).unwrap().is_none());
+        }
     }
 
     /// Backup files (daily and pre-migration) whose bytes contain `text`.

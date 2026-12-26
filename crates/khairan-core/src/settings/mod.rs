@@ -17,6 +17,7 @@ pub(crate) use audio::{
     too_broad_bundle,
 };
 pub(crate) use locale::system_lang;
+pub use locale::use_system_language;
 pub use shortcut::{Modifier, SHORTCUT_IDS, ShortcutError, ShortcutKind, parse_shortcut, shortcut_label, shortcut_rule, sidecar_bindings};
 pub use voice::{Shortcuts, VoiceSettings};
 
@@ -409,7 +410,7 @@ impl Settings {
 
     /// Spoken language hinted to the live recognizer: the end-of-meeting retranscription
     /// language when one is set, otherwise the interface language.
-    pub(crate) fn live_language(&self) -> String {
+    pub fn live_language(&self) -> String {
         self.final_language().unwrap_or_else(|| self.lang().to_string())
     }
 

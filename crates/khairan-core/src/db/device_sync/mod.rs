@@ -16,7 +16,8 @@
 //! - [`copies`]: a database put back to an older copy;
 //! - [`mirrors`], [`past`]: the folders of Markdown files that several of the devices keep;
 //! - [`space`]: what the online space asks;
-//! - [`group`]: the devices of the group, for what connects them.
+//! - [`group`]: the devices of the group, for what connects them;
+//! - [`waiting`]: what no other device was told of yet.
 
 mod apply;
 mod asks;
@@ -45,6 +46,7 @@ mod sentences;
 mod snapshot;
 pub(crate) mod space;
 mod tracking;
+pub(crate) mod waiting;
 mod waits;
 
 #[cfg(test)]

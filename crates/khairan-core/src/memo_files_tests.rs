@@ -346,10 +346,15 @@ fn only_documents_and_media_open_from_a_private_copy() {
             "ce type de fichier ne s'ouvre pas depuis Khairan : enregistrez-le pour l'ouvrir",
             "{name}"
         );
+        // A phone gives it to its share sheet, from a copy of the same kind.
+        assert!(!core.memo_file_opens(f.id).unwrap());
+        assert_eq!(std::fs::read(core.memo_file_copy_to_share(f.id).unwrap()).unwrap(), name.as_bytes());
     }
+    assert!(core.memo_file_opens(pdf.id).unwrap());
     // Removed when this process quits.
     remove_own_opened_copies();
     assert!(!copy.exists());
+    assert_eq!(std::fs::read_dir(crate::paths::opened_files_dir()).unwrap().count(), 0);
     // Saving copies the file where the user chose.
     let dir = tempfile::tempdir().unwrap();
     core.save_memo_file(pdf.id, &dir.path().join("devis.pdf")).unwrap();

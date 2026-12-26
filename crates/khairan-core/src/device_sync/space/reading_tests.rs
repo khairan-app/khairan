@@ -313,8 +313,8 @@ fn a_file_replaced_while_it_was_to_be_read_is_read_in_the_other() {
     assert!(old.len() > 5, "{old:?}");
     let mut is_first = true;
     b.space
-        .read(&b.engine, &mut |_| {
-            if std::mem::take(&mut is_first) {
+        .read(&b.engine, &mut |p| {
+            if p.done > 0 && std::mem::take(&mut is_first) {
                 a.space.visit(&a.engine).unwrap().write_after(0, Vec::new()).unwrap();
                 a.write();
                 assert!(a.own_files().iter().all(|new| !old.contains(new)));
@@ -336,7 +336,7 @@ fn what_cannot_be_saved_is_said_until_it_is() {
     run(&b, REFUSE, &[]);
     let mut reads = 0;
     for _ in 0..3 {
-        assert_eq!(left_out(b.space.read(&b.engine, &mut |_| reads += 1)), 1);
+        assert_eq!(left_out(b.space.read(&b.engine, &mut |p| reads += u32::from(p.done == p.total))), 1);
     }
     assert_eq!((titles(&b), reads, b.is_all_read()), (vec!["Gardée".to_string()], 1, false));
     // The daily work goes on, and so does what this one writes.

@@ -91,6 +91,8 @@ impl Core {
             for id in &restored {
                 self.export_again(id)?;
             }
+            // The text of a meeting a phone recorded, if it was not finished.
+            self.inner.jobs_notify.notify_one();
             self.inner.emit(CoreEvent::MeetingsChanged);
         }
         let not_found = ids.into_iter().filter(|id| !restored.contains(id)).collect();
