@@ -102,6 +102,13 @@ impl Computer {
         Computer { core: Self::core(&dir, rhythm, network), at_work: None, dir }
     }
 
+    /// The one of the data folder `dir`, back: the others find it, and it goes to nobody.
+    pub(super) fn still_back(dir: &Arc<TempDir>) -> Computer {
+        let computer = Computer { core: Self::core(dir, RHYTHM, HERE), at_work: None, dir: dir.clone() };
+        computer.core.device_sync_set_direct(true).unwrap();
+        computer
+    }
+
     /// A phone where the app is open.
     pub(super) fn phone() -> Computer {
         Self::phone_with(RHYTHM)

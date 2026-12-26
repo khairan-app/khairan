@@ -1,9 +1,10 @@
 //! The questions the user puts from their phone, up to the answer they read there: two real cores, and an agent played by the
 //! test.
 
-use super::answers_tests::{count, goes, linked, run, shared, speaks};
-use super::questions::asked;
+use super::answers_tests::{count, device, goes, linked, linked_to, run, shared, speaks};
+use super::questions::{asked, leaves};
 use super::tests::{A_WHILE, Computer, LONG, RHYTHM, until};
+use super::turns::Rhythm;
 use crate::agents::AgentError;
 use crate::agents::fake::FakeAgent;
 use crate::core::MemoInput;
@@ -12,12 +13,16 @@ use crate::db::{Db, NewNote, NewSegment};
 use crate::device_sync::questions::State;
 use crate::events::CoreEvent;
 use crate::inbound::device_sync::questions::MAX_SAID_CHARS;
-use crate::model::{Request, RequestScope};
+use crate::model::{MeetingFilter, Request, RequestScope};
 use rusqlite::params;
 use std::thread;
+use std::time::Duration;
 use tokio::sync::broadcast::Receiver;
 
 const QUESTION: &str = "Quand est prévue la livraison ?";
+
+/// What failed is not tried again by itself before the test is over.
+const PATIENT: Rhythm = Rhythm { retry: [Duration::from_hours(1); 6], ..RHYTHM };
 
 /// A meeting of `phone`, and a question put about it.
 fn put(phone: &Computer) -> (String, String) {
@@ -52,6 +57,13 @@ fn told(events: &mut Receiver<CoreEvent>) -> Vec<String> {
     let states =
         std::iter::from_fn(|| events.try_recv().ok()).filter_map(|e| if let CoreEvent::Request(r) = e { Some(r.status) } else { None });
     states.collect()
+}
+
+/// A meeting that both have: the name it has on the phone, and on the computer.
+fn of_both(computer: &Computer, phone: &Computer) -> (String, String) {
+    let (_, there) = shared(computer, phone);
+    let here = phone.core.inner.db.list_meetings(&MeetingFilter::default()).unwrap().remove(0).meeting.id;
+    (here, there)
 }
 
 /// Khairan opened again on the computer that had closed, with an agent.
@@ -90,8 +102,19 @@ fn a_question_is_answered_by_the_computer_and_read_on_the_phone() {
 #[test]
 fn a_question_put_just_before_the_phone_sleeps_is_answered_meanwhile() {
     let (computer, phone, mut agent) = linked();
-    let (_, id) = put(&phone);
+    // The phone has nothing else to tell, and the computer takes its time.
+    let (m, _) = of_both(&computer, &phone);
+    until("the two are in step", || phone.is_in_step_with(&computer) && computer.is_in_step_with(&phone));
+    let db = computer.core.inner.db.clone();
+    let busy = thread::spawn(move || {
+        db.with(|_| {
+            thread::sleep(A_WHILE);
+            Ok(())
+        })
+    });
+    let id = ask(&phone, &m, QUESTION);
     phone.core.device_sync_sleep(LONG);
+    busy.join().unwrap().unwrap();
     assert_eq!(request(&phone, &id).status, "running", "it left before the phone slept");
     run(&mut agent).answer("Lundi.");
     thread::sleep(A_WHILE);
@@ -110,18 +133,7 @@ fn a_question_waits_for_a_computer_that_is_away() {
     thread::sleep(A_WHILE);
     assert_eq!(request(&phone, &id).status, "queued");
     // What was said since goes with it, and where it was put.
-    let since = NewSegment {
-        meeting_id: m.clone(),
-        ts: "2099-01-01T10:00:00+01:00".into(),
-        t0: Some(312.0),
-        t1: Some(315.0),
-        channel: "them".into(),
-        speaker: "Eux-1".into(),
-        text: "Finalement mardi.".into(),
-        private: false,
-        is_echo: false,
-    };
-    phone.core.inner.db.insert_segment(&since).unwrap();
+    say_since(&phone.core.inner.db, &m, "Finalement mardi.", false, false);
     let (computer, mut agent) = reopened(&dir);
     let run = run(&mut agent);
     let prompt = &run.req.prompt;
@@ -129,6 +141,33 @@ fn a_question_waits_for_a_computer_that_is_away() {
     run.answer("Lundi, puis mardi.");
     becomes(&phone, &id, "done");
     is_settled(&phone, &computer, &id);
+}
+
+/// The computer that is back goes to the phone first.
+#[test]
+fn a_question_that_waits_leaves_as_soon_as_its_computer_comes() {
+    let (computer, phone, _) = linked_to(Computer::phone_with(PATIENT));
+    let of = device(&computer);
+    let dir = computer.quits();
+    let (_, id) = put(&phone);
+    until("the question found nobody", || phone.core.inner.device_sync.now().questions.failures(of) > 0);
+    let (_computer, mut agent) = reopened(&dir);
+    run(&mut agent).answer("Lundi.");
+    becomes(&phone, &id, "done");
+}
+
+/// It would be shown out of reach while its AI answers.
+#[test]
+fn a_computer_that_a_question_reaches_is_exchanged_with_at_once() {
+    let (computer, phone, _) = linked_to(Computer::phone_with(PATIENT));
+    let dir = computer.quits();
+    phone.writes("Cygne");
+    until("the exchange found nobody", || !goes_well(&phone));
+    let computer = Computer::still_back(&dir);
+    thread::sleep(A_WHILE);
+    assert!(computer.titles().is_empty(), "nobody goes to the other by itself");
+    put(&phone);
+    computer.hears_of("Cygne");
 }
 
 #[test]
@@ -290,13 +329,29 @@ fn say(db: &Db, m: &str, text: &str, private: bool, is_echo: bool) {
     .unwrap();
 }
 
+/// Said after everything the test asks.
+fn say_since(db: &Db, m: &str, text: &str, private: bool, is_echo: bool) {
+    db.insert_segment(&NewSegment {
+        meeting_id: m.into(),
+        ts: "2099-01-01T10:00:00+01:00".into(),
+        t0: Some(312.0),
+        t1: Some(315.0),
+        channel: "them".into(),
+        speaker: "Eux-1".into(),
+        text: text.into(),
+        private,
+        is_echo,
+    })
+    .unwrap();
+}
+
 fn answered(db: &Db, id: &str, text: &str) {
     assert!(db.finish_request(id, "done", Some(text), Some(text), &[], None).unwrap());
 }
 
 #[test]
 fn what_goes_with_a_question_is_what_an_ai_may_read() {
-    let (_computer, phone, _) = linked();
+    let (computer, phone, _) = linked();
     let (core, db) = (&phone.core, &phone.core.inner.db);
     let project = core.create_project("Hublot").unwrap().project.id;
     let m = meeting(db, "Point Hublot", &["On commence."]);
@@ -319,6 +374,10 @@ fn what_goes_with_a_question_is_what_an_ai_may_read() {
     let failed = db.sync_ask(&m, "Et la suite ?").unwrap();
     assert!(db.finish_request(&failed.id, "error", None, None, &[], Some("délai dépassé")).unwrap());
     let id = db.sync_ask(&m, QUESTION).unwrap().id;
+    // One put later may well be answered first.
+    let later = db.sync_ask(&m, "Qui d'autre ?").unwrap();
+    db.with(|c| c.execute("UPDATE requests SET created_at='2099-01-01T10:00:00+01:00' WHERE id=?1", [&later.id])).unwrap();
+    answered(db, &later.id, "Personne.");
     until("the group knows both", || db.sync_told_names(&m, Some(project)).unwrap() != (None, None) && names(db, &m, project).1.is_some());
 
     let question = asked(db, "fr", &id).unwrap().unwrap();
@@ -334,12 +393,22 @@ fn what_goes_with_a_question_is_what_an_ai_may_read() {
     let before: Vec<_> = question.before.iter().map(|b| (b.question.as_str(), b.answer.as_str())).collect();
     assert_eq!(before, [("Qui prévient Karim ?", "TL;DR: Vous.\n\nVous l'avez dit à 00:30.")]);
 
-    // A note withdrawn since: the answers may quote it.
+    // An aside or an echo since: the computer does not hear that anything was said.
+    say_since(db, &m, "Encore entre nous.", true, false);
+    say_since(db, &m, "Encore l'écho.", false, true);
+    assert_eq!(asked(db, "fr", &id).unwrap().unwrap().meeting.at, None);
+
+    // A note withdrawn since: the answers may quote it, and so may what was just read.
     let note = core.create_memo(MemoInput { title: Some("Hublot".into()), ..Default::default() }).unwrap();
-    db.sync_question_goes(&earlier.id, crate::device_sync::stamp::DeviceId::parse("0a1b2c3d").unwrap(), 0).unwrap();
-    phone.core.inner.db.with(|c| c.execute("UPDATE requests SET notes_rev=0 WHERE id=?1", [&earlier.id])).unwrap();
+    let read = db.notes_rev().unwrap();
+    db.with(|c| c.execute("UPDATE requests SET notes_rev=?2 WHERE id=?1", params![earlier.id, read])).unwrap();
+    let (question, to) = (asked(db, "fr", &id).unwrap().unwrap(), device(&computer));
+    assert_eq!(question.before.len(), 1);
     core.update_memo(note.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
-    assert!(asked(db, "fr", &id).unwrap().unwrap().before.is_empty());
+    assert!(leaves(db, question, to, read).unwrap().is_none());
+    let question = asked(db, "fr", &id).unwrap().unwrap();
+    assert!(question.before.is_empty());
+    assert_eq!(leaves(db, question, to, db.notes_rev().unwrap()).unwrap().map(|q| q.id), Some(id.clone()));
     core.trash_meeting(&m).unwrap();
     assert!(asked(db, "fr", &id).unwrap().is_none());
 }
@@ -371,8 +440,7 @@ fn a_meeting_too_long_to_go_whole_keeps_its_end() {
 #[test]
 fn a_question_about_a_meeting_of_the_computer_goes_by_what_it_is_there() {
     let (computer, phone, mut agent) = linked();
-    let (_, of_computer) = shared(&computer, &phone);
-    let m = phone.core.inner.db.list_meetings(&Default::default()).unwrap()[0].meeting.id.clone();
+    let (m, of_computer) = of_both(&computer, &phone);
     let id = ask(&phone, &m, QUESTION);
     let first = run(&mut agent);
     computer.core.set_confidential(&of_computer, true).unwrap();
