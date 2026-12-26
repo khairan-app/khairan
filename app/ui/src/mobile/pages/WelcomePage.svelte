@@ -30,7 +30,7 @@
   .welcome > * { width: 100%; max-width: 480px; margin-inline: auto; }
   header { padding: 0 26px; text-align: center; }
   header img { width: 88px; height: 88px; }
-  h1 { margin-top: 18px; font: 700 3.2rem / 1.19 var(--font-display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+  h1 { margin-top: 18px; font: 700 min(3.2rem, calc(var(--w) * 0.16)) / 1.19 var(--font-display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
   header p { margin-top: 9px; font-size: 1.75rem; color: #c3d2cb; }
   ul { display: grid; gap: 25px; margin-block: 44px 30px; padding: 0 34px; }
   li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 15px; align-items: center; }

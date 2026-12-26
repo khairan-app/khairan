@@ -14,7 +14,8 @@ const writing = async (page: Page) => {
   await shown(page).locator('.cm-content').tap();
   await page.locator('#strip button').first().waitFor();
 };
-const settings = async (page: Page) => shown(page).locator('.rbs button').last().tap();
+/** At the top of the day, or among the tabs. */
+const settings = async (page: Page) => page.locator('[data-go="settings"]').tap();
 const meeting = async (page: Page) => {
   await tab(page, 'meetings').tap();
   await shown(page).locator('.ln [data-meeting="daily-cygne"]').tap();

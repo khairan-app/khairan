@@ -119,7 +119,7 @@
   .grab { display: block; width: 38px; height: 5px; margin: 7px auto 0; border-radius: 9px; background: var(--text-3); opacity: 0.45; }
   .top { flex: none; touch-action: none; }
   .sh { display: grid; grid-template-columns: minmax(40px, 1fr) auto minmax(40px, 1fr); align-items: center; gap: 8px; min-height: 40px; padding: 9px 16px 4px; }
-  .sh h2 { font-size: 1.75rem; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; text-align: center; outline: none; overflow-wrap: anywhere; }
+  .sh h2 { font-size: min(1.75rem, calc(var(--w) * 0.088)); line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; text-align: center; outline: none; overflow-wrap: anywhere; }
   .sh .r { display: flex; justify-content: flex-end; gap: 8px; }
   .sh :global(.rb.in) { width: 36px; height: 36px; }
   :global(.android) .sh :global(.rb.in) { width: 40px; height: 40px; }

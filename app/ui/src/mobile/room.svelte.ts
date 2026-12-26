@@ -27,6 +27,8 @@ const LIST_UPRIGHT = 0.44;
 const LIST_MOST = 400;
 /** Each half of a phone on a table holds something. */
 const HALF = 260;
+/** From this many points down, the tabs on the side have the settings under them. */
+const SETTINGS = 380;
 /** With a text this large, or in a part of the screen this many usual points across or less, the lines of the lists are stacked rather than cut. */
 const LARGE = 1.3;
 const NARROW = 280;
@@ -39,6 +41,8 @@ export type Layout = {
   /** Their width, and where they may start. */
   rail: number;
   from: number;
+  /** The settings are among them, not at the top of « Aujourd’hui ». */
+  settings: boolean;
   /** A list and a page. `list`: its width; `gap`: the fold between the two. */
   two: boolean;
   list: number;
@@ -63,7 +67,8 @@ export function layoutOf(r: Room): Layout {
   const room = r.width - rail - (side === 'left' ? r.right : r.left);
   const table = fold?.half && fold.width > fold.height && fold.y >= HALF && r.height - fold.y - fold.height >= HALF ? { top: fold.y, bottom: fold.y + fold.height } : null;
   const all = isStacked(room, r.scale);
-  const alone: Layout = { side, rail, from, two: false, list: 0, gap: 0, table, stacked: { all, list: all, page: all } };
+  const settings = side === 'left' && r.height - (table?.bottom ?? 0) > SETTINGS;
+  const alone: Layout = { side, rail, from, settings, two: false, list: 0, gap: 0, table, stacked: { all, list: all, page: all } };
   if (table) return { ...alone, two: room >= page };
   if (!wide || room < least + page) return alone;
   const split = (list: number, gap: number): Layout => ({ ...alone, two: true, list, gap, stacked: { all, list: isStacked(list, r.scale), page: isStacked(room - list - gap, r.scale) } });
@@ -79,7 +84,7 @@ export function layoutOf(r: Room): Layout {
 /** In the list that comes beside the page that had the screen, the line of that page. */
 const OPENED = '.pane:not(.off) > [data-place="list"] [aria-current="true"]';
 
-export const layout = $state<Layout>({ side: 'none', rail: 0, from: 0, two: false, list: 0, gap: 0, table: null, stacked: { all: false, list: false, page: false } });
+export const layout = $state<Layout>({ side: 'none', rail: 0, from: 0, settings: false, two: false, list: 0, gap: 0, table: null, stacked: { all: false, list: false, page: false } });
 
 let shape: Shape = { fold: null, taken: [] };
 /** As large as the page, inside the margins of the system, which only the style sheet knows. */

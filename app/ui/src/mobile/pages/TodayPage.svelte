@@ -24,6 +24,7 @@
   import { openNotePage, writeNote } from '../noteActions';
   import { duration, time, tn } from '../numbers';
   import { calendarRead } from '../phoneCalendar.svelte';
+  import { layout } from '../room.svelte';
   import { sheets } from '../sheets.svelte';
   import { sync } from '../sync.svelte';
   import { syncLine, waitingWords } from '../syncWords';
@@ -144,7 +145,7 @@
   <span class="date">{date}</span>
   <div class="rbs">
     <button type="button" class="rb tap" aria-label={t('Rechercher')} onclick={() => push({ kind: 'search' })}><Ico name="search" size={21} stroke={1.8} /></button>
-    <button type="button" class="rb tap" aria-label={t('Réglages')} onclick={() => push({ kind: 'settings' })}><Ico name="settings" size={21} stroke={1.8} /></button>
+    {#if !layout.settings}<button type="button" class="rb tap" data-go="settings" aria-label={t('Réglages')} onclick={() => push({ kind: 'settings' })}><Ico name="settings" size={21} stroke={1.8} /></button>{/if}
   </div>
 </div>
 <h1 class="t1">{t('Aujourd’hui')}</h1>

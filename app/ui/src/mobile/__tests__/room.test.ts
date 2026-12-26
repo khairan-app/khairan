@@ -22,6 +22,20 @@ describe('how the screen is shared out', () => {
     expect(brief(951, 669, { right: 84 })).toBe('right two');
   });
 
+  it('the settings are under the tabs on the side when there is room for them, and at the top of the day otherwise', () => {
+    const settings = (width: number, height: number, o?: Partial<Room>) => room(width, height, o).settings;
+    expect(settings(933, 704)).toBe(true);
+    expect(settings(412, 915)).toBe(false);
+    // An ordinary phone held sideways, or half of a screen cut across.
+    expect(settings(915, 380)).toBe(false);
+    // Under its clock, an iPhone Duo has room for the tabs and the microphone only.
+    expect(settings(466, 678, { right: 84 })).toBe(false);
+    // On a table, they have the lower half.
+    const table = (y: number) => ({ shape: { fold: { x: 0, y, width: 669, height: 20, half: true }, taken: [] } });
+    expect(settings(669, 951, table(466))).toBe(true);
+    expect(settings(669, 800, table(400))).toBe(false);
+  });
+
   it('a large text gives one page rather than two narrow ones', () => {
     expect(brief(933, 704, { scale: 1.5 })).toBe('left two');
     expect(brief(859, 954, { scale: 1.5 })).toBe('left two');

@@ -13,7 +13,7 @@
   const ICONS: Record<Tab, string> = { today: 'sun', notes: 'notes', meetings: 'meetings', actions: 'actions' };
   const side = $derived(layout.side);
   /** The settings are a page of « Aujourd’hui », with a place of their own when there is one. */
-  const settings = $derived(side === 'left' && nav.tab === 'today' && nav.piles.today.some((e) => e.page.kind === 'settings' && !e.page.part));
+  const settings = $derived(layout.settings && nav.tab === 'today' && nav.piles.today.some((e) => e.page.kind === 'settings' && !e.page.part));
   async function go(tab: Tab) {
     // The recording goes on: the tabs are beside it.
     rec.open = false;
@@ -49,9 +49,10 @@
         {@render tab('meetings')}
         {@render tab('actions')}
       </div>
-      {#if side === 'left'}
-        <button type="button" class="end" class:on={settings} aria-current={settings ? 'page' : undefined} onclick={() => void openSettings()}><i><Ico name="settings" size={24} stroke={settings ? 1.9 : 1.6} /></i><span>{t('Réglages')}</span></button>
-      {:else}{@render mic()}{/if}
+      {#if side === 'right'}{@render mic()}{/if}
+      {#if layout.settings}
+        <button type="button" class="end" class:on={settings} data-go="settings" aria-current={settings ? 'page' : undefined} onclick={() => void openSettings()}><i><Ico name="settings" size={24} stroke={settings ? 1.9 : 1.6} /></i><span>{t('Réglages')}</span></button>
+      {/if}
     </div>
   </nav>
 {:else if !screen.keyboard && !screen.writing}
@@ -109,10 +110,10 @@
     .left button { min-height: 48px; }
     .left button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   }
+  /* A keyboard has taken the room, of the settings first. */
   @container (max-height: 380px) {
     .left .end { display: none !important; }
   }
-  /* A keyboard has taken the room. */
   @container (max-height: 270px) {
     .col { visibility: hidden; }
   }

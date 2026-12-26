@@ -73,7 +73,7 @@ Run at least the tests for the area you touched before handing back. CI (Ubuntu)
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
 test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
 (mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt, and so
-does the `mobile` project (the phone app's screens). CI builds neither the phone
+does the `mobile` project (the phone app's screens, folding phones included). CI builds neither the phone
 apps nor the Wear OS one; on Linux it runs the Kotlin tests that need nothing of Android (`kotlin-tests`), the plugin's others are run
 by hand (`cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest`). A
 Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in

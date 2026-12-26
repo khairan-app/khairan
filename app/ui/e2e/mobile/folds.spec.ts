@@ -220,6 +220,57 @@ test('a transcription stays at the sentence it was at', async ({ page }) => {
   }
 });
 
+test('a long paragraph stays at the words that were read', async ({ page }) => {
+  await openPhone(page, { os: 'android', room: PHONE });
+  const words = Array.from({ length: 900 }, (_, i) => `mot${i + 1}`).join(' ');
+  await call(page, 'create_memo', { title: 'Un long texte', body: `Le début.\n\n${words}` });
+  await openNote(page, 'Un long texte');
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important }' });
+  /** The number of the first word seen under the head of the page. */
+  const first = () =>
+    shown(page).evaluate((e) => {
+      const box = e.getBoundingClientRect();
+      const line = e.querySelector('.cm-line:last-child')!.getBoundingClientRect();
+      const at = document.caretPositionFromPoint(line.left + 60, Math.max(box.top, e.querySelector('.pg-top')!.getBoundingClientRect().bottom) + 14)!;
+      return +/mot(\d+)/.exec(at.offsetNode.textContent!.slice(at.offset))![1];
+    });
+  await shown(page).evaluate((e) => e.scrollTo(0, (e.scrollHeight - e.clientHeight) * 0.7));
+  await page.waitForTimeout(100);
+  await page.clock.runFor(200);
+  const read = await first();
+  expect(read).toBeGreaterThan(400);
+  for (const room of [OPEN, ROOMS.window, PHONE]) {
+    await resize(page, room);
+    await page.waitForTimeout(150);
+    await page.clock.runFor(200);
+    // A few lines of it, never another part of the text.
+    expect(Math.abs((await first()) - read), `${room.width} × ${room.height}`).toBeLessThan(25);
+  }
+});
+
+test('the place is not taken from a screen that has just changed', async ({ page }) => {
+  await openPhone(page, { os: 'android', room: PHONE });
+  await tab(page, 'meetings').tap();
+  await page.locator('.ln [data-meeting="daily-cygne"]').tap();
+  await shown(page).locator('[data-transcript]').tap();
+  const text = sheet(page).locator('.in-sheet');
+  await text.locator('.said').first().waitFor();
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important }' });
+  const top = () => text.evaluate((e) => [...e.querySelectorAll<HTMLElement>('.said')].find((s) => s.getBoundingClientRect().bottom > e.getBoundingClientRect().top + 4)!.dataset.segment);
+  await text.evaluate((e) => e.scrollTo(0, (e.scrollHeight - e.clientHeight) * 0.6));
+  await page.waitForTimeout(100);
+  await page.clock.runFor(200);
+  const at = await top();
+  // The finger has just moved, and the page has its new width before it is told of it.
+  await text.evaluate((e) => new Promise((seen) => (e.addEventListener('scroll', seen, { once: true }), (e.scrollTop += 1))));
+  const early = await page.addStyleTag({ content: '#app { right: calc(100vw - 300px) !important }' });
+  await page.clock.runFor(200);
+  await early.evaluate((e) => (e as Element).remove());
+  await resize(page, OPEN);
+  await page.waitForTimeout(100);
+  expect(await top()).toBe(at);
+});
+
 test('opened, the page that filled the screen has its line in sight in the list', async ({ page }) => {
   await openPhone(page, { os: 'android', room: PHONE });
   for (let i = 0; i < 60; i++) await call(page, 'create_memo', { title: `Visite ${i}`, body: 'Un détail à retenir. '.repeat((i % 5) * 4) });
@@ -333,6 +384,22 @@ test('beside the notes, what is said stays at its last sentence whatever the scr
   await resize(page, { ...ROOMS.duoTable });
   await page.clock.runFor(500);
   expect(await left()).toBeGreaterThan(60);
+});
+
+test('the settings are there once: at the top of the day, or under the tabs when these are on the side', async ({ page }) => {
+  await openPhone(page, { os: 'android', room: PHONE });
+  const settings = page.getByRole('button', { name: 'Réglages' });
+  await expect(settings).toHaveCount(1);
+  await expect(shown(page).getByRole('button', { name: 'Réglages' })).toBeVisible();
+  await resize(page, OPEN);
+  await expect(settings).toHaveCount(1);
+  await expect(page.getByRole('navigation').getByRole('button', { name: 'Réglages' })).toBeVisible();
+  // Under its clock, an iPhone Duo has room for the tabs only.
+  await resize(page, ROOMS.duoClosed);
+  await expect(settings).toHaveCount(1);
+  await expect(shown(page).getByRole('button', { name: 'Réglages' })).toBeVisible();
+  await settings.tap();
+  await expect(shown(page).locator('h1')).toHaveText('Réglages');
 });
 
 test('nothing starts, opens or is touched by unfolding', async ({ page }) => {

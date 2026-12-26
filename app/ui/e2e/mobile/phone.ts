@@ -70,7 +70,11 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   // The frame is drawn before the fake backend has been loaded.
   await page.waitForFunction(() => '__stenoMock' in window);
   if (o.room) await resize(page, o.room);
-  if (o.lang) await call(page, 'save_settings', { settings: await withLanguage(page, o.lang) });
+  if (o.lang) {
+    await call(page, 'save_settings', { settings: await withLanguage(page, o.lang) });
+    // Its words move what is touched next.
+    if (o.lang !== 'auto') await expect(page.locator('html')).toHaveAttribute('lang', o.lang);
+  }
   if (o.empty) await emptyPhone(page);
 }
 
