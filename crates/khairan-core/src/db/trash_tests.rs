@@ -52,6 +52,8 @@ const EXCEPTIONS: &[(&str, &str, &str)] = &[
     ("db/device_sync/outcomes.rs", "write_extracts", "the same"),
     ("db/device_sync/projects.rs", "read_docs", "the same, for the documents of a meeting"),
     ("db/device_sync/projects.rs", "write_doc", "the same"),
+    ("db/device_sync/questions.rs", "sync_question_is_open", "a question of a meeting in the trash is not open: `IS_OPEN` reads its view"),
+    ("db/device_sync/questions.rs", "sync_questions", "the same, and the computer that has it is told"),
     ("db/device_sync/reading.rs", "sync_read_so_far", "{table} is sync_peers or sync_space_read"),
     ("db/device_sync/sentences.rs", "about_to_purge", "the retentions apply in the trash"),
     ("db/device_sync/sentences.rs", "read", "the user's devices exchange the trash"),

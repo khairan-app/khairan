@@ -1,0 +1,348 @@
+//! The questions the user puts from this device to the AI of a linked computer (D-023, point 10). Each goes as soon as a
+//! computer answers, on a connection of its own, with what this device has of its meeting by then, and stays there until
+//! its answer comes. A phone sleeps most of the time: what a computer has is answered meanwhile, and asked for again once
+//! the app is back.
+//!
+//! [`kept`] says where they are, and [`answers`] is the other end.
+//!
+//! [`kept`]: crate::db::device_sync::questions
+//! [`answers`]: super::answers
+
+use super::phone::go_away;
+use super::{CoreEngine, Now, Service};
+use crate::core::{Core, Inner};
+use crate::db::device_sync::{Put, Questions as Waiting};
+use crate::db::{Db, utc_rfc3339};
+use crate::device_sync::direct::{self, Peer};
+use crate::device_sync::exchange::Engine;
+use crate::device_sync::identity::Identity;
+use crate::device_sync::questions::{About, Answer, Before, Question, State};
+use crate::device_sync::stamp::DeviceId;
+use crate::events::CoreEvent;
+use crate::i18n::tr;
+use crate::i18n_messages::localize;
+use crate::inbound::device_sync::questions as checked;
+use crate::jobs::emit_request;
+use crate::model::{Intent, Meeting, Request, Segment};
+use crate::prompts::{format_transcript, notes_lines, speaker_names};
+use crate::report::extract_summary;
+use crate::text::{truncate, whole};
+use anyhow::{Result, anyhow};
+use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// Questions on their way at once. The next ones wait for their turn here.
+const AT_ONCE: usize = 3;
+/// After that many failures in a row, the computer that has a question may well be somewhere else: another one is asked.
+const LOST: usize = 2;
+/// Characters of what a computer says of its failure.
+const MAX_REASON_CHARS: usize = 500;
+
+/// The questions of this device that are on their way.
+#[derive(Default)]
+pub(super) struct Questions {
+    /// Whether a computer has each of them by now.
+    on_their_way: BTreeMap<String, bool>,
+    /// The computers that did not answer: how many times in a row, and when they are gone to again.
+    away: BTreeMap<DeviceId, (usize, Instant)>,
+}
+
+impl Questions {
+    /// Some have not reached a computer yet.
+    pub(super) fn are_leaving(&self) -> bool {
+        self.on_their_way.values().any(|arrived| !arrived)
+    }
+
+    /// Every computer is gone to again, whatever failed before.
+    pub(super) fn at_once(&mut self) {
+        self.away.clear();
+    }
+
+    /// The computer `id` answers.
+    pub(super) fn reached(&mut self, id: DeviceId) {
+        self.away.remove(&id);
+    }
+
+    fn failures(&self, id: DeviceId) -> usize {
+        self.away.get(&id).map_or(0, |(failures, _)| *failures)
+    }
+
+    fn is_due(&self, id: DeviceId, t: Instant) -> bool {
+        self.away.get(&id).is_none_or(|(_, next)| *next <= t)
+    }
+}
+
+impl Now {
+    /// Which of `computers`, the one last in touch first, hears of `put` at `t`.
+    fn computer(&self, put: &Put, computers: &[DeviceId], t: Instant) -> Option<DeviceId> {
+        let asked = &self.questions;
+        let is_due = |id: &DeviceId| self.peers.contains_key(id) && asked.is_due(*id, t);
+        match put.of {
+            // Nobody waits for it any more: that computer is told if it is there.
+            Some(of) if !put.is_open => Some(of).filter(|of| is_due(of) && asked.failures(*of) == 0 && self.turns.failures(*of) == 0),
+            Some(of) if computers.contains(&of) && asked.failures(of) < LOST => Some(of).filter(is_due),
+            _ => computers.iter().copied().filter(is_due).min_by_key(|id| asked.failures(*id)),
+        }
+    }
+}
+
+impl Core {
+    /// Puts the question `text` about the meeting `meeting_id` to the AI of a linked computer, on the user's action. It
+    /// goes at once when a computer is within reach, or as soon as one is, and [`CoreEvent::Request`] tells what becomes of
+    /// it. [`Core::cancel_request`] gives it up.
+    ///
+    /// # Errors
+    ///
+    /// Fails when no linked computer answers questions, and for anything confidential.
+    pub fn device_sync_ask(&self, meeting_id: &str, text: &str) -> Result<Request> {
+        let asked = self.inner.db.sync_ask(meeting_id, text)?;
+        self.inner.emit(CoreEvent::Request(asked.clone()));
+        let service = &self.inner.device_sync;
+        service.now().questions.at_once();
+        service.wake.notify_one();
+        Ok(asked)
+    }
+}
+
+impl Service {
+    /// Goes to the computers for the questions of this device.
+    pub(super) fn go_ask(&self, inner: &Arc<Inner>) -> Result<()> {
+        let Some(Waiting { put, computers, nobody }) = inner.db.sync_questions()? else { return Ok(()) };
+        if let Some(why) = nobody {
+            for lost in put.iter().filter(|put| put.is_open) {
+                finish(inner, &lost.id, "error", &localize(inner.lang(), &why))?;
+            }
+        }
+        for trip in self.trips(inner, put, &computers) {
+            let (id, engine) = (trip.put.id.clone(), trip.engine.clone());
+            if !go_away(inner, move || trip.go())
+                && let Some(mut now) = self.current(&engine)
+            {
+                now.questions.on_their_way.remove(&id);
+            }
+        }
+        Ok(())
+    }
+
+    /// The questions of `put` that leave now, each under way from then on.
+    fn trips(&self, inner: &Arc<Inner>, put: Vec<Put>, computers: &[DeviceId]) -> Vec<Trip> {
+        let (mut now, t, mut trips) = (self.now(), Instant::now(), Vec::new());
+        for put in put {
+            if now.questions.on_their_way.len() >= AT_ONCE {
+                break;
+            }
+            if now.questions.on_their_way.contains_key(&put.id) {
+                continue;
+            }
+            let peer = now.computer(&put, computers, t).and_then(|to| now.peers.get(&to)).cloned();
+            let Some((peer, open)) = peer.zip(now.open.as_ref()) else { continue };
+            let (identity, engine, cut) = (open.identity.clone(), open.engine.clone(), open.cut.clone());
+            now.questions.on_their_way.insert(put.id.clone(), !put.is_open);
+            trips.push(Trip { inner: inner.clone(), identity, engine, cut, peer, put });
+        }
+        trips
+    }
+
+    /// `trip` is over.
+    fn is_back(&self, trip: &Trip, went: Result<Went>) {
+        let Some(mut now) = self.current(&trip.engine) else { return };
+        let (peer, questions) = (trip.peer.id, &mut now.questions);
+        questions.on_their_way.remove(&trip.put.id);
+        let failures = questions.failures(peer);
+        let wait = |failures: usize| self.rhythm.retry.get(failures).copied().unwrap_or(Duration::ZERO);
+        let away = match went {
+            Ok(Went::Well) => None,
+            Ok(Went::ToNobody) => Some((LOST, wait(self.rhythm.retry.len() - 1))),
+            // The user is there, and waits: it is gone to more often than for an exchange.
+            Ok(Went::ForNothing) => Some((failures + 1, wait(failures.min(1)))),
+            Err(e) => {
+                tracing::debug!("device sync: a question did not reach {peer}, or its answer this device: {e:#}");
+                Some((failures + 1, wait(failures.min(1))))
+            }
+        };
+        match away {
+            None => questions.reached(peer),
+            Some((failures, wait)) => drop(questions.away.insert(peer, (failures, Instant::now() + wait))),
+        }
+        drop(now);
+        // For those that wait for their turn.
+        self.wake.notify_one();
+    }
+}
+
+/// How a trip ended, when nothing cut it short.
+enum Went {
+    /// The question is over, and the computer knows.
+    Well,
+    /// The question is still to be answered.
+    ForNothing,
+    /// That computer answers none.
+    ToNobody,
+}
+
+/// A question that goes to a computer, and stays there until its answer comes.
+struct Trip {
+    inner: Arc<Inner>,
+    identity: Arc<Identity>,
+    engine: Arc<CoreEngine>,
+    cut: Arc<AtomicBool>,
+    peer: Peer,
+    put: Put,
+}
+
+impl Trip {
+    fn go(self) {
+        let went = catch_unwind(AssertUnwindSafe(|| self.ask())).unwrap_or_else(|_panic| Err(anyhow!("échange interrompu")));
+        self.inner.device_sync.is_back(&self, went);
+    }
+
+    fn ask(&self) -> Result<Went> {
+        let (db, id) = (&self.inner.db, self.put.id.as_str());
+        let engine: Arc<dyn Engine> = self.engine.clone();
+        let Some(mut asking) = direct::ask(&self.identity, &self.peer, &engine, self.cut.clone())? else { return Ok(Went::ToNobody) };
+        self.is_reached();
+        let has_it = self.put.is_open && self.put.of == Some(self.peer.id);
+        let mut answer = if has_it { asking.wait(id)? } else { Answer { id: id.into(), state: State::Unknown, text: String::new() } };
+        let mut was_put = false;
+        // The user may give it up at any time, or lock its meeting.
+        while db.sync_question_is_open(id)? {
+            answer = match answer.state {
+                State::Running => {
+                    self.has_arrived()?;
+                    asking.wait(id)?
+                }
+                State::Unknown if !was_put => {
+                    was_put = true;
+                    let Some(question) = self.question()? else { return Ok(Went::ForNothing) };
+                    asking.put(question)?
+                }
+                // Khairan closes there.
+                State::Unknown => return Ok(Went::ForNothing),
+                State::Done | State::Refused | State::Failed => {
+                    self.keep(&answer)?;
+                    break;
+                }
+            };
+        }
+        asking.over(id)?;
+        db.sync_question_told(id, self.peer.id)?;
+        Ok(Went::Well)
+    }
+
+    /// The computer answers: it does for the exchanges too.
+    fn is_reached(&self) {
+        let service = &self.inner.device_sync;
+        let Some(mut now) = service.current(&self.engine) else { return };
+        now.questions.reached(self.peer.id);
+        if now.turns.failures(self.peer.id) > 0 {
+            now.turns.again(self.peer.id, Instant::now());
+            service.wake.notify_one();
+        }
+    }
+
+    /// The computer has the question: it is answered there whatever becomes of this device.
+    fn has_arrived(&self) -> Result<()> {
+        let (service, id) = (&self.inner.device_sync, self.put.id.as_str());
+        let arrived = service.current(&self.engine).and_then(|mut now| now.questions.on_their_way.insert(id.into(), true));
+        if arrived != Some(false) {
+            return Ok(());
+        }
+        // A phone about to sleep waits for that only.
+        service.ended.notify_all();
+        if self.inner.db.set_request_running(id)? {
+            emit_request(&self.inner, id);
+        }
+        Ok(())
+    }
+
+    /// The question, as it goes now. `None`: it may not, or something it quotes was withdrawn while it was read.
+    fn question(&self) -> Result<Option<Question>> {
+        let (db, id) = (&self.inner.db, self.put.id.as_str());
+        let read = db.notes_rev()?;
+        let Some(question) = asked(db, self.inner.lang(), id)? else { return Ok(None) };
+        Ok(db.sync_question_goes(id, self.peer.id, read)?.then_some(question))
+    }
+
+    /// Keeps what became of the question, as the user reads it.
+    fn keep(&self, answer: &Answer) -> Result<()> {
+        let (inner, id, text) = (&self.inner, self.put.id.as_str(), answer.text.as_str());
+        match answer.state {
+            State::Done => {
+                if inner.db.finish_request(id, "done", Some(&extract_summary(text)), Some(text), &[], None)? {
+                    emit_request(inner, id);
+                }
+                Ok(())
+            }
+            State::Refused => finish(inner, id, "refused", text),
+            _ => {
+                let name = inner.db.sync_devices()?.into_iter().find(|d| d.id == self.peer.id).map(|d| d.name).unwrap_or_default();
+                let why = truncate(text, MAX_REASON_CHARS);
+                let why =
+                    tr(inner.lang(), &format!("« {name} » n'a pas pu répondre : {why}"), &format!("“{name}” could not answer: {why}"));
+                finish(inner, id, "error", &why)
+            }
+        }
+    }
+}
+
+/// The question `id` ends with no answer, for the reason `why`.
+fn finish(inner: &Inner, id: &str, status: &str, why: &str) -> Result<()> {
+    if inner.db.finish_request(id, status, None, None, &[], Some(why))? {
+        emit_request(inner, id);
+    }
+    Ok(())
+}
+
+/// The question `id` of this device, in the language `lang`, with what this device has of its meeting. `None`: it is gone, or
+/// its meeting is.
+pub(super) fn asked(db: &Db, lang: &str, id: &str) -> Result<Option<Question>> {
+    let Some(r) = db.get_request(id)? else { return Ok(None) };
+    let Some(m) = r.meeting_id.as_deref().map(|m| db.get_meeting(m)).transpose()?.flatten() else { return Ok(None) };
+    let (meeting, before) = (about(db, lang, &m, &r.created_at)?, before(db, &m.id, &r)?);
+    Ok(checked::question(Question { id: r.id, text: r.query, lang: lang.into(), meeting, before }))
+}
+
+/// What an AI may read of the meeting `m`, for a question put at `at`: no aside, no echo, no note written in private, and
+/// nothing of what the notes quote and may not say.
+fn about(db: &Db, lang: &str, m: &Meeting, at: &str) -> Result<About> {
+    let said = db.segments(&m.id, false, false)?;
+    let names = speaker_names(&db.speakers(&m.id)?);
+    let (uid, project) = db.sync_told_names(&m.id, m.project_id)?;
+    Ok(About {
+        uid,
+        project,
+        title: m.title.clone().unwrap_or_default(),
+        started_at: instant(&m.started_at).map(utc_rfc3339).unwrap_or_default(),
+        live: m.status == "live",
+        at: place(&said, at),
+        transcript: format_transcript(&said, &names),
+        cut: false,
+        notes: notes_lines(&db.public_notes(&m.id, lang)?, Some(m)),
+        report: db.public_report(&m.id)?.map(|r| r.markdown).unwrap_or_default(),
+    })
+}
+
+fn instant(at: &str) -> Option<jiff::Timestamp> {
+    khairan_protocol::parse_rfc3339(at).map(|at| at.timestamp())
+}
+
+/// Where the transcript was at the instant `at`, in seconds, when more was `said` since.
+fn place(said: &[Segment], at: &str) -> Option<u32> {
+    let at = instant(at)?;
+    let since = said.iter().position(|s| instant(&s.ts).is_some_and(|said| said > at))?;
+    let last = since.checked_sub(1).and_then(|before| said.get(before));
+    u32::try_from(whole(last.and_then(|s| s.t1.or(s.t0)).unwrap_or(0.0))).ok()
+}
+
+/// What was asked in the meeting `id` before `r`, and answered, the last one last: without what the answers may quote and
+/// was withdrawn since.
+fn before(db: &Db, id: &str, r: &Request) -> Result<Vec<Before>> {
+    let is_before =
+        |b: &Request| b.id != r.id && b.created_at <= r.created_at && b.origin != "hotkey" && b.intent == Intent::Search.as_str();
+    let all = db.replayable_requests(id)?.into_iter().filter(|b| b.status == "done" && is_before(b));
+    Ok(all.filter_map(|b| Some(Before { question: b.query, answer: b.answer_md? })).collect())
+}

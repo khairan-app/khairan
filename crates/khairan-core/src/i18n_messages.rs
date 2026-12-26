@@ -340,6 +340,10 @@ static TABLE: &[(&str, &str)] = &[
     ("question trop longue ({} caractères au plus)", "question too long ({} characters at most)"),
     ("une question n'a pas de nom valide", "a question has no valid name"),
     (
+        "mettez à jour Khairan sur « {} » : sa version ne répond pas encore aux questions posées d'un autre appareil",
+        "update Khairan on “{}”: its version does not answer the questions put from another device yet",
+    ),
+    (
         "l'IA de cet ordinateur ne rédige que des comptes rendus : choisissez-en une autre sur l'ordinateur, dans Réglages → Agent IA",
         "the AI of this computer only writes summaries: choose another one on the computer, in Settings → AI agent",
     ),

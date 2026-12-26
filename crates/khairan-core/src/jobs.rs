@@ -415,12 +415,7 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 /// whose sources were withdrawn, whatever the message says (an agent's own output may mention
 /// "annulée").
 fn failed_status(err: &anyhow::Error) -> &'static str {
-    if is_stopped(err) { "cancelled" } else { "error" }
-}
-
-/// Whether `err` says that a run was cancelled, or that something it reads was withdrawn.
-pub(crate) fn is_stopped(err: &anyhow::Error) -> bool {
-    AgentError::is_cancelled(err) || SourcesChanged::find(err).is_some()
+    if AgentError::is_cancelled(err) || SourcesChanged::find(err).is_some() { "cancelled" } else { "error" }
 }
 
 /// What the user reads of the failure `err` of a request, in the language `lang`.
@@ -1171,7 +1166,7 @@ fn previous_exchanges(requests: &[Request], current: &str, current_is_aside: boo
         .collect()
 }
 
-fn emit_request(inner: &Inner, id: &str) {
+pub(crate) fn emit_request(inner: &Inner, id: &str) {
     match inner.db.get_request(id) {
         Ok(Some(r)) => inner.emit(CoreEvent::Request(r)),
         Ok(None) => {}

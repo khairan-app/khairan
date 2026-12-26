@@ -62,8 +62,8 @@ pub(crate) struct Settled {
 }
 
 /// What an ask depends on, of a meeting that is not in the trash.
-struct Facts {
-    confidential: bool,
+pub(super) struct Facts {
+    pub confidential: bool,
     /// It is listened to or not held yet, or its speakers are being told apart.
     unfinished: bool,
     /// Something was said that an AI may read.
@@ -80,7 +80,7 @@ impl Facts {
     }
 }
 
-fn facts(t: &Connection, id: &str) -> rusqlite::Result<Option<Facts>> {
+pub(super) fn facts(t: &Connection, id: &str) -> rusqlite::Result<Option<Facts>> {
     let job = |kind| format!("EXISTS (SELECT 1 FROM jobs WHERE meeting_id = m.id AND type = {kind} AND status IN ('pending', 'running'))");
     t.prepare_cached(&format!(
         "SELECT m.confidential <> 0 OR coalesce(p.confidential <> 0, 0), m.status IN ('live', 'planned') OR {}, \
@@ -115,28 +115,29 @@ fn say<T: Serialize>(t: &Connection, id: &str, column: &str, list: &[T]) -> Resu
 }
 
 /// A computer linked to this device.
-struct Computer {
-    id: String,
-    name: String,
-    /// Its version writes what is asked of it, as far as is known: one linked a moment ago has not said it yet.
-    writes: bool,
+pub(super) struct Computer {
+    pub id: String,
+    pub name: String,
+    /// Its version does what is asked of it, as far as is known: one linked a moment ago has not said it yet.
+    pub does: bool,
 }
 
-/// The computers linked to the device `me`, the one last in touch first. `since`: those in touch since then.
-fn computers(t: &Connection, me: &str, since: Option<&str>) -> rusqlite::Result<Vec<Computer>> {
+/// The computers linked to the device `me`, the one last in touch first. `level`: that of the first version that does what is
+/// asked. `since`: those in touch since then.
+pub(super) fn computers(t: &Connection, me: &str, level: i64, since: Option<&str>) -> rusqlite::Result<Vec<Computer>> {
     t.prepare_cached(
         "SELECT d.id, d.name, coalesce(d.level >= ?3, 1) FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id \
          WHERE d.id <> ?1 AND d.type = 'computer' AND d.removed_at IS NULL AND (?2 IS NULL OR unixepoch(p.last_at) > unixepoch(?2)) \
          AND EXISTS (SELECT 1 FROM sync_devices WHERE id = ?1 AND removed_at IS NULL) \
          ORDER BY unixepoch(p.last_at) DESC NULLS LAST, d.id",
     )?
-    .query_map(params![me, since, LEVEL], |r| Ok(Computer { id: r.get(0)?, name: r.get(1)?, writes: r.get(2)? }))?
+    .query_map(params![me, since, level], |r| Ok(Computer { id: r.get(0)?, name: r.get(1)?, does: r.get(2)? }))?
     .collect()
 }
 
 /// The computer to ask, of [`computers`].
 fn computer(t: &Connection, me: &str, since: Option<&str>) -> rusqlite::Result<Option<String>> {
-    Ok(computers(t, me, since)?.into_iter().find(|c| c.writes).map(|c| c.id))
+    Ok(computers(t, me, LEVEL, since)?.into_iter().find(|c| c.does).map(|c| c.id))
 }
 
 /// What became of `ask` on its computer. `None`: it said nothing of it yet.
@@ -176,7 +177,7 @@ impl Db {
                 bail!("rien n'a été dit dans cette réunion");
             }
             let Some(to) = computer(t, &me, None)? else {
-                match computers(t, &me, None)?.first() {
+                match computers(t, &me, LEVEL, None)?.first() {
                     None => bail!("aucun ordinateur n'est relié à cet appareil"),
                     Some(Computer { name, .. }) => bail!(
                         "mettez à jour Khairan sur « {name} » : sa version n'écrit pas encore les comptes rendus demandés d'un autre appareil"

@@ -17,7 +17,7 @@ use std::sync::Arc;
 use std::thread;
 
 /// A computer whose AI is played by the test, and a phone linked to it.
-fn linked() -> (Computer, Computer, FakeAgent) {
+pub(super) fn linked() -> (Computer, Computer, FakeAgent) {
     let (computer, phone) = (Computer::new(), Computer::phone());
     speaks(&computer, "fr");
     let agent = FakeAgent::install(&computer.core);
@@ -25,14 +25,14 @@ fn linked() -> (Computer, Computer, FakeAgent) {
     (computer, phone, agent)
 }
 
-fn speaks(c: &Computer, lang: &str) {
+pub(super) fn speaks(c: &Computer, lang: &str) {
     let mut s = c.core.settings();
     s.profile.language = lang.into();
     c.core.save_settings(s).unwrap();
 }
 
 /// A connection from `from` to put questions to `to`. `None`: it answers none.
-fn goes(from: &Computer, to: &Computer) -> Option<Asking> {
+pub(super) fn goes(from: &Computer, to: &Computer) -> Option<Asking> {
     let (identity, engine, peer) = {
         let now = from.core.inner.device_sync.now();
         let open = now.open.as_ref().unwrap();
@@ -50,7 +50,7 @@ fn block<T>(future: impl Future<Output = T>) -> T {
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(future)
 }
 
-fn run(agent: &mut FakeAgent) -> FakeRun {
+pub(super) fn run(agent: &mut FakeAgent) -> FakeRun {
     block(agent.run())
 }
 
@@ -82,26 +82,26 @@ fn put(phone: &Computer, computer: &Computer, question: Question) -> (State, Str
 fn over(asking: &mut Asking, id: &str, first: impl FnOnce(&mut Asking) -> Answer) -> (State, String) {
     let mut answer = first(asking);
     until("the question is over", || {
-        if !answer.state.is_over() {
+        if answer.state == State::Running {
             answer = asking.wait(id).unwrap();
         }
-        answer.state.is_over()
+        answer.state != State::Running
     });
     (answer.state, std::mem::take(&mut answer.text))
 }
 
-fn count(c: &Computer, table: &str) -> i64 {
+pub(super) fn count(c: &Computer, table: &str) -> i64 {
     c.core.inner.db.with(|c| c.query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))).unwrap()
 }
 
 /// What the group calls the object `id` of `c`.
-fn uid(c: &Computer, kind: &str, id: &str) -> String {
+pub(super) fn uid(c: &Computer, kind: &str, id: &str) -> String {
     let named = "SELECT uid FROM sync_objects WHERE kind=?1 AND local_id=?2";
     c.core.inner.db.with(|c| c.query_row(named, [kind, id], |r| r.get(0))).unwrap()
 }
 
 /// The meeting « Hublot », on both, as the group calls it, with its number on the computer.
-fn shared(computer: &Computer, phone: &Computer) -> (String, String) {
+pub(super) fn shared(computer: &Computer, phone: &Computer) -> (String, String) {
     let id = meeting(&computer.core.inner.db, "Hublot", &["Bonjour Camille."]);
     computer.core.inner.emit(CoreEvent::MeetingsChanged);
     until("the meeting is on the phone", || count(phone, "live_meetings") == 1);
@@ -216,7 +216,10 @@ fn what_is_confidential_on_the_computer_never_goes_to_an_ai() {
     asking.put(about(1)).unwrap();
     let run = run(&mut agent);
     computer.core.set_confidential(&id, true).unwrap();
-    assert_eq!(over(&mut asking, &about(1).id, |a| a.wait(&about(1).id).unwrap()), (State::Failed, "Demande annulée.".into()));
+    assert_eq!(
+        over(&mut asking, &about(1).id, |a| a.wait(&about(1).id).unwrap()),
+        (State::Failed, "les réunions utilisées ont changé entre-temps".into())
+    );
     assert!(run.abandoned());
     let refused = (State::Refused, "réunion confidentielle : aucun appel IA".to_string());
     assert_eq!(put(&phone, &computer, about(2)), refused);
@@ -241,7 +244,10 @@ fn nothing_goes_to_an_ai_from_a_confidential_project() {
     asking.put(about(1)).unwrap();
     let run = run(&mut agent);
     computer.core.set_project_settings(project, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
-    assert_eq!(over(&mut asking, &about(1).id, |a| a.wait(&about(1).id).unwrap()), (State::Failed, "Demande annulée.".into()));
+    assert_eq!(
+        over(&mut asking, &about(1).id, |a| a.wait(&about(1).id).unwrap()),
+        (State::Failed, "les réunions utilisées ont changé entre-temps".into())
+    );
     assert!(run.abandoned());
     assert_eq!(put(&phone, &computer, about(2)), (State::Refused, "projet confidentiel : aucun appel IA".into()));
     assert_eq!(agent.pending(), 0);

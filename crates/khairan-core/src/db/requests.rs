@@ -19,34 +19,37 @@ fn notes_rev_col(c: &rusqlite::Connection) -> rusqlite::Result<&'static str> {
     Ok(if has { "r.notes_rev" } else { "NULL" })
 }
 
+/// Writes `r`, a new request.
+pub(super) fn insert(c: &rusqlite::Connection, r: &Request) -> rusqlite::Result<()> {
+    c.execute(
+        &format!("INSERT INTO requests ({REQUEST_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"),
+        params![
+            r.id,
+            r.meeting_id,
+            r.created_at,
+            r.origin,
+            r.intent,
+            r.query,
+            r.context_seconds,
+            r.tier,
+            r.status,
+            r.started_at,
+            r.finished_at,
+            r.error,
+            r.summary,
+            r.answer_md,
+            serde_json::to_string(&r.tools_used).unwrap_or_else(|_| "[]".into()),
+            r.project_id
+        ],
+    )?;
+    Ok(())
+}
+
 impl Db {
     // ---------------------------------------------------------------- demandes
 
     pub fn insert_request(&self, r: &Request) -> Result<()> {
-        self.with(|c| {
-            c.execute(
-                &format!("INSERT INTO requests ({REQUEST_COLS}) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16)"),
-                params![
-                    r.id,
-                    r.meeting_id,
-                    r.created_at,
-                    r.origin,
-                    r.intent,
-                    r.query,
-                    r.context_seconds,
-                    r.tier,
-                    r.status,
-                    r.started_at,
-                    r.finished_at,
-                    r.error,
-                    r.summary,
-                    r.answer_md,
-                    serde_json::to_string(&r.tools_used).unwrap_or_else(|_| "[]".into()),
-                    r.project_id
-                ],
-            )
-        })?;
-        Ok(())
+        self.with(|c| insert(c, r))
     }
 
     pub fn get_request(&self, id: &str) -> Result<Option<Request>> {

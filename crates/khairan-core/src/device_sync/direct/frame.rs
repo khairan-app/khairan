@@ -444,6 +444,7 @@ mod tests {
                 title: "Point Hublot".into(),
                 started_at: "2026-12-01T10:00:00Z".into(),
                 live: true,
+                at: Some(12),
                 transcript: "[00:12] Inès : Bonjour".into(),
                 cut: true,
                 notes: "- à relire".into(),
@@ -454,7 +455,7 @@ mod tests {
         let asked = json!({
             "id": "q1", "text": "Qui vérifie les droits ?", "lang": "fr",
             "meeting": {"uid": "m1", "project": "p1", "title": "Point Hublot", "started_at": "2026-12-01T10:00:00Z", "live": true,
-                        "transcript": "[00:12] Inès : Bonjour", "cut": true, "notes": "- à relire", "report": "## Résumé"},
+                        "at": 12, "transcript": "[00:12] Inès : Bonjour", "cut": true, "notes": "- à relire", "report": "## Résumé"},
             "before": [{"question": "Et avant ?", "answer": "Rien"}],
         });
         let answer = |state, text: &str| Message::Answer(Answer { id: "q1".into(), state, text: text.into() });

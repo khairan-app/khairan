@@ -195,11 +195,25 @@ impl Service {
     }
 }
 
+/// Does `what`, that goes to another device, on a thread of its own. Whether there was one to be had. The lock of what is going
+/// on is not held: a thread that does not start takes it.
+pub(super) fn go_away(inner: &Arc<Inner>, what: impl FnOnce() + Send + 'static) -> bool {
+    let away = Gone::new(inner.clone());
+    let gone = std::thread::Builder::new().name("khairan.sync".into()).spawn(move || {
+        what();
+        drop(away);
+    });
+    if let Err(e) = &gone {
+        tracing::warn!("device sync: no thread to go to another device: {e}");
+    }
+    gone.is_ok()
+}
+
 /// A thread that goes to another device, until it is back.
-pub(super) struct Gone(Arc<Inner>);
+struct Gone(Arc<Inner>);
 
 impl Gone {
-    pub(super) fn new(inner: Arc<Inner>) -> Gone {
+    fn new(inner: Arc<Inner>) -> Gone {
         inner.device_sync.gone.fetch_add(1, Ordering::SeqCst);
         Gone(inner)
     }

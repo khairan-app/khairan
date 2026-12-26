@@ -107,6 +107,8 @@ pub(crate) mod perf_tests;
 #[cfg(test)]
 mod places_tests;
 #[cfg(test)]
+mod questions_tests;
+#[cfg(test)]
 pub(crate) mod random_tests;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -125,6 +127,7 @@ pub(crate) use copies::OwnFiles;
 pub(super) use copies::mark_copy;
 pub(crate) use mirrors::{Claim, KeptFolders, Written};
 pub(crate) use past::{Past, Said};
+pub(crate) use questions::{Put, Questions};
 pub(super) use sentences::about_to_purge;
 
 use super::Db;
@@ -141,7 +144,7 @@ use std::time::{Duration, Instant};
 /// the other devices are then read again from the start. Each device says the one of its version: what a version does for
 /// another device that asks it is not asked of one of a lower level, and the user reads which one to update (see
 /// [`asks::LEVEL`]).
-pub(crate) const FORMAT_LEVEL: i64 = 4;
+pub(crate) const FORMAT_LEVEL: i64 = 5;
 
 /// A transaction that kept the database this long is followed by a [`BREATH`].
 const LONG: Duration = Duration::from_millis(10);
@@ -244,6 +247,7 @@ pub(super) fn forget(c: &Connection) -> rusqlite::Result<()> {
 /// do the names of what is gone, that texts still hold.
 fn leave(c: &Connection) -> Result<()> {
     mirrors::leave(c)?;
+    questions::leave(c)?;
     tracking::stop(c)?;
     for table in OF_THE_GROUP {
         c.execute(&format!("DELETE FROM {table}"), [])?;
