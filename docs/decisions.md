@@ -1378,3 +1378,53 @@ says what becomes of it.
 ### Related
 
 #1038, #1044, #1045; D-009. Server repository: khairan-app/Steno-Server#27. Decided by the maintainer.
+
+---
+
+## D-030 — The search may find notes and meetings by their meaning, with a model that runs on this computer
+
+- **Date**: 2026-12-26
+- **Status**: accepted (#1506)
+- **Replaces**: once implemented, the list of what the local AI does (D-016, as amended by D-024 and D-026), for this
+  use only, and the matching sentences of `AGENTS.md` (rule 3), `SECURITY.md` and `docs/local-model.md`. Every other
+  task stays refused for the local AI.
+
+### Context
+
+The search finds words. A note about « retards de livraison » does not find the meeting where « les colis arrivent trop
+tard » was said (#1176). The spike (`docs/spikes.md`, S8) measured it on 56 made-up texts: on 45 questions asked with
+other words than the text, today's search finds nothing, and a model of 115 MB puts 85 % of the right texts in its
+first five results. A real history was not measured, and will do less well.
+
+An embedding model writes no text: it turns a passage into a list of numbers, and close lists mean close subjects. No
+earlier decision allows the local AI to do this, least of all for what is confidential.
+
+### Decision
+
+1. The search may show results close in meaning, « Proche par le sens »: **three at most, under the exact matches and
+   apart from them**, never as exact matches.
+2. **Off by default.** Turning it on downloads the model and indexes the notes and the meetings; turning it off deletes
+   what was computed.
+3. The model is **granite-embedding-97m-multilingual-r2** (Q8_0, 115 MB, Apache-2.0), run by the llama.cpp of
+   `khairan-llm`.
+4. **Confidential notes and meetings may be indexed**, because everything is computed and kept on this computer: neither
+   the texts, nor what is computed from them, nor a search ever leaves it.
+5. IBM publishes no file in the format llama.cpp reads. The app downloads a **community conversion**, at a fixed
+   revision and with its checksum verified, as the other local models are. The project does not host its own.
+6. It comes **after 2.0.0**.
+
+### Consequences
+
+- What is computed from a text can give the text away: it follows the text's rules. It goes when the text is deleted, put
+  in the trash or made an aside, and with "Delete everything"; no export, `.khairan` file, backup, `khairan mcp`, device
+  sync (D-023) or company server (D-009) carries it.
+- Asides and voice requests are never indexed. Nothing is indexed while listening.
+- Before it ships: measured on a real Mac and a laptop, and on a larger history with real transcripts, which stay on the
+  computer that measures.
+- Not covered: notes "related" to the one being read, the phone, and questions to the AI that would use these results.
+- `AGENTS.md` (rule 3), `SECURITY.md`, `docs/local-model.md`, `docs/contracts.md` and the pages of the guide, in both
+  languages, change in the pull request that adds the feature.
+
+### Related
+
+#1176 (the spike), #1506 (the feature), part of #1080; D-007, D-016. Decided by the maintainer.
