@@ -2,7 +2,7 @@
 
 use super::deletions::Held;
 use super::meeting_testing::{
-    END, action, decision, decisions, later, line, line_at, lines, listen_again, meeting, say, summarize, transcript,
+    END, action, decision, decisions, later, line, line_at, lines, listen_again, meeting, say, sentence, summarize, transcript,
 };
 use super::objects::Mode;
 use super::testing::*;
@@ -748,6 +748,25 @@ fn what_a_user_corrected_is_not_undone_by_a_later_summary_of_a_copy() {
         for d in [&a, &b] {
             assert_eq!(column(d, "SELECT text FROM actions"), ["Relire le plan"]);
             assert_eq!(decisions(d, &id), ["Livrer mardi"]);
+        }
+        assert_eq!(a.all(), b.all());
+    }
+}
+
+/// A passage is named after when it was kept, whatever it is called.
+#[test]
+fn a_passage_that_one_copy_called_something_else_is_still_one() {
+    let before = |db: &Db| {
+        let id = meeting(db, "Point", &["Bonjour.", "On livre mardi."]);
+        let passage = db.create_extract(&id, &[sentence(db, &id, 2)], Some("La date")).unwrap();
+        run(db, "UPDATE extracts SET created_at='2026-12-01T10:40:00+01:00', updated_at='2026-12-01T10:40:00+01:00'", &[]);
+        passage
+    };
+    let renamed = |db: &Db, passage: &i64| ignore(db.rename_extract(*passage, Some("La livraison")).unwrap());
+    for (a, b, _, _dir) in [copied(before, renamed, |_, _| {}), copied(before, |_, _| {}, renamed)] {
+        sync(&a, &b);
+        for d in [&a, &b] {
+            assert_eq!(column(d, "SELECT title FROM extracts"), ["La livraison"]);
         }
         assert_eq!(a.all(), b.all());
     }

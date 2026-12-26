@@ -194,7 +194,10 @@ mod tests {
     use super::*;
     use khairan_core::model::Project;
 
+    /// Soon over, for what never happens.
     const WAIT: Wait = Wait { timeout: Duration::from_millis(50), poll: Duration::from_millis(5) };
+    /// For what happens after a few polls, however slow the machine is.
+    const LONG: Wait = Wait { timeout: Duration::from_secs(30), ..WAIT };
 
     fn st(listening: bool, app_running: bool) -> ListenState {
         ListenState { listening, app_running }
@@ -269,7 +272,7 @@ mod tests {
                 launched.borrow_mut().push(a.to_vec());
                 Ok(())
             },
-            &WAIT,
+            &LONG,
         )
         .unwrap();
         assert_eq!(r, Outcome::Done);

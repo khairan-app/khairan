@@ -1234,6 +1234,15 @@ fn devices_agree_on_what_is_said_of_the_items_that_stay() {
     }
 }
 
+/// What another device says of a sentence that is still to come waits for it, though nobody ever told this one of any.
+#[test]
+fn a_correction_that_comes_before_its_sentence_is_kept() {
+    let mut mine = absorbing(&[&meeting_object([("fixes/0000000a", value(at(5, 2), json!("Hublot est livré.")))])]);
+    let before = mine.clone();
+    mine.forget_unheard(&reading(&[]), &Told::default());
+    assert_eq!(mine, before);
+}
+
 #[test]
 fn what_a_summary_writes_again_is_told_from_what_the_user_made_of_it() {
     let item = |v: Value| [("actions/a", v)];

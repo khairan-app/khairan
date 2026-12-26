@@ -4,6 +4,7 @@
 use super::capture::capture as capture_one;
 use super::copies_tests::{back_up, put_back};
 use super::joining_tests::copied;
+use super::meeting_sentences_tests::without_times;
 use super::meeting_testing::*;
 use super::objects;
 use super::testing::*;
@@ -183,6 +184,20 @@ fn of_two_corrections_of_a_confidential_meeting_the_later_one_stays() {
         assert_eq!(d.get_meeting(&id).unwrap().unwrap().title.as_deref(), Some("Point Cygne"));
         assert_eq!(decisions(d, &id), ["Livrer mercredi"]);
     }
+
+    // Opened last, the earlier one is no later for that.
+    let one = |d: &Db, id: &String| correct(d, id, 2, "Hublot est livré.");
+    let two = |d: &Db, id: &String| correct(d, id, 2, "Hublot est parti.");
+    let (a, b, id, _dir) = both(secret_meeting, true, &one, &two);
+    b.set_confidential(&id, false).unwrap();
+    capture(&b);
+    later();
+    a.set_confidential(&id, false).unwrap();
+    sync(&a, &b);
+    for d in [&a, &b] {
+        assert_eq!(transcript(d, &id)[1], "2 Hublot est parti.");
+    }
+    assert_eq!(a.all(), b.all());
 }
 
 #[test]
@@ -234,6 +249,32 @@ fn nothing_is_told_of_a_sentence_that_was_corrected_then_went_before_the_meeting
                 assert_eq!(seen, all, "{how}, read in between: {read_in_between}, told before: {was_told}");
             }
         }
+    }
+}
+
+/// They had that sentence, and what it was corrected to. Imported again under the lock, its file says something else at its
+/// number: the correction is over for them too.
+#[test]
+fn a_correction_the_others_had_goes_with_what_its_file_said_before_the_lock() {
+    for corrected_again in [false, true] {
+        let (a, b) = pair();
+        let id = meeting(&a, "Point", &["Bonjour Camille.", "Hublot est prêt."]);
+        without_times(&a);
+        correct(&a, &id, 2, "Hublot est livré.");
+        sync(&a, &b);
+        a.set_confidential(&id, true).unwrap();
+        if corrected_again {
+            correct(&a, &id, 2, "Hublot est parti.");
+            capture(&a);
+        }
+        run(&a, "UPDATE segments SET text='Hublot attend.', original_text=NULL WHERE seq=2", &[]);
+        a.set_confidential(&id, false).unwrap();
+        sync(&a, &b);
+        for (d, id) in [(&a, &id), (&b, &b.meeting_of(&a, &id))] {
+            assert_eq!(transcript(d, id), ["1 Bonjour Camille.", "2 Hublot attend."]);
+            assert_eq!(paths(d, id, "fixes/"), Vec::<String>::new(), "{corrected_again}");
+        }
+        assert_eq!(a.all(), b.all());
     }
 }
 

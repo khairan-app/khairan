@@ -269,7 +269,7 @@ impl Tombstone {
     /// Whether the value given at `s` at `path` goes with the object: whoever deleted it had given or seen it,
     /// nothing says when it was given, or nobody would miss it.
     fn covers(&self, path: &str, s: Stamp) -> bool {
-        s.origin().clock == 0 || self.by.covers(s) || self.seen.covers(path, s) || is_drawn(path)
+        s.origin().clock == 0 || self.by.covers(s.given()) || self.seen.covers(path, s) || is_drawn(path)
     }
 
     /// Whether the value `mark` announces at `path` does not bring the object back: it goes with it, or it came with a lock,
@@ -505,12 +505,17 @@ impl ObjectState {
         let mut given = Vec::new();
         let mut changed = self.opened(read.locked);
         let paths: BTreeSet<String> = self.f.keys().chain(read.values.keys()).cloned().collect();
-        for path in paths {
+        for path in paths.iter().cloned() {
             let now = read.of(&path);
             match self.f.get_mut(&path) {
                 // Never announced: it stays so. Announced once: a value withheld is no deletion.
                 None if read.apart.contains(&path) || now.is_none() => {}
-                None => given.push((path, now)),
+                None => {
+                    // An action removed before anyone was told of it may be in the list of another summary: not here.
+                    let listed = path.strip_prefix(REMOVED).map(|uid| format!("{ACTIONS}{uid}"));
+                    given.extend(listed.filter(|listed| !paths.contains(listed)).map(|listed| (listed, Digest::none())));
+                    given.push((path, now));
+                }
                 Some(f) if read.apart.contains(&path) => f.x = true,
                 // Said of an action or a decision that is nowhere here: where that stays, so does this.
                 Some(f) if k.said_of(&path).is_some_and(|item| !read.has(item)) => (f.x, f.l, f.v) = (true, None, None),
@@ -765,7 +770,7 @@ impl ObjectState {
                 // What was said of it went with it, and may never have been told here.
                 let said = [COMES_FROM, DONE, CHECK, REPLACED].map(|part| format!("{path}{part}"));
                 for path in said.iter().filter(|path| Kind::Meeting.knows(path)) {
-                    d.seen.add(path, &SeenValue::Value(f.s));
+                    d.seen.add(path, &SeenValue::Value(f.s.given()));
                 }
             }
         }

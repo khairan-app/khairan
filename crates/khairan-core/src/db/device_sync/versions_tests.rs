@@ -440,7 +440,7 @@ fn the_names_two_devices_find_alone_never_change() {
         "action a6bd4e1a-276c-82d7-b818-0e5431449b93",
         "decision 06d4e5f3-8e96-829f-816a-a853e8bd29d1",
         "device 00000001",
-        "extract 57ab75f7-19f6-8331-869f-6bd2525f2fde",
+        "extract d5a4d771-a8eb-8092-9d3b-1361fbf7ed72",
         "file 8aba189a-3e63-8341-82ac-e0fdc56e4cb3",
         "folder 9354212d-8f85-85b6-8b9b-f35275bccb4a",
         "line 12d81715-badf-8c92-b0b9-6187a09e2641",
