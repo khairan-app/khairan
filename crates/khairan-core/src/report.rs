@@ -7,6 +7,7 @@ use crate::model::{ActionFilter, JobKind, Meeting, NewAction, ReplacedDecision, 
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::LazyLock;
 use tokio_util::sync::CancellationToken;
 
 /// Modèle de compte rendu : consignes ajoutées à la procédure de compte rendu.
@@ -818,7 +819,35 @@ pub(crate) fn read_answer(answer: &str, agent: &str) -> (String, ReportJson) {
             }
         }
     }
-    (md, parsed.bounded())
+    (without_false_links(&md).into_owned(), parsed.bounded())
+}
+
+/// A link of a Markdown text: its words, then its address.
+static LINK: LazyLock<regex::Regex> = LazyLock::new(|| {
+    #[expect(clippy::expect_used, reason = "a constant pattern, compiled by the tests")]
+    let link = regex::Regex::new(r"\[([^\[\]\n]{1,200})\]\(([^()\s]*)\)").expect("valid pattern");
+    link
+});
+
+/// `md` with the times of the transcript written as plain text. A small model makes a link of them,
+/// `[02:01](https://transcription)`, which leads nowhere and is listed among the links of the
+/// meeting. Only a time whose address cannot be a site's (no dot nor port in its host) is touched: a
+/// message quoted by its time keeps its link.
+fn without_false_links(md: &str) -> std::borrow::Cow<'_, str> {
+    LINK.replace_all(md, |link: &regex::Captures<'_>| {
+        let (words, address) = (&link[1], &link[2]);
+        let mut parts = words.split([',', ' ', '-', '–', '→']).filter(|w| !w.is_empty()).peekable();
+        let is_time = parts.peek().is_some() && parts.all(is_transcript_time);
+        let host = address.split_once("://").map(|(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or_default());
+        let leads_somewhere = host.is_some_and(|h| h.contains(['.', ':']));
+        if is_time && !leads_somewhere { words.to_string() } else { link[0].to_string() }
+    })
+}
+
+/// `mm:ss` or `h:mm:ss`, as the transcript given to the agents writes them.
+fn is_transcript_time(word: &str) -> bool {
+    let parts: Vec<&str> = word.split(':').collect();
+    (2..=3).contains(&parts.len()) && parts.iter().all(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Repli : décisions et actions lues dans les sections markdown.
@@ -1438,6 +1467,29 @@ mod tests {
         let r: ReportJson = serde_json::from_value(j.unwrap()).unwrap();
         assert_eq!(r.actions[0].owner.as_deref(), Some("Marie"));
         assert_eq!(r.speakers["Eux-1"], "Marie");
+    }
+
+    /// As written by Ministral 3 8B about the sample meeting: 25 of them in one summary.
+    #[test]
+    fn a_time_of_the_transcript_is_no_link() {
+        let read =
+            |md: &str| read_answer(&answer_with(&serde_json::json!({"decisions": [], "actions": []})).replace("# Point", md), "local").0;
+        for (written, kept) in [
+            ("Vu ([02:01](https://transcription), [1:03:07](https://transcription)).", "Vu (02:01, 1:03:07)."),
+            ("- [02:01](transcription) la saga", "- 02:01 la saga"),
+            ("[02:01 – 03:10](#transcription) et [04:00]()", "02:01 – 03:10 et 04:00"),
+        ] {
+            assert!(read(written).contains(kept), "{}", read(written));
+            assert!(!read(written).contains("]("), "{}", read(written));
+        }
+        for whole in [
+            "Message de [10:42](https://chat.example.com/archives/C1/p2)",
+            "Tableau de [10:42](http://localhost:3000/d/1)",
+            "Voir [la page](https://wiki/verrou) et [APP-1234](https://tickets.example.com/APP-1234)",
+            "Relu à [02:01] (Marie) ; la case [ ](x) et [-](y)",
+        ] {
+            assert!(read(whole).contains(whole), "{}", read(whole));
+        }
     }
 
     #[test]

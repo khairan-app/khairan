@@ -3940,6 +3940,9 @@ the Markdown, a bullet that only says there is nothing, in French or English («
 `report::read_answer` bounds it before anything is saved, and the summary is always saved: over a
 count, the first items are kept and the others dropped; a longer text is cut.
 
+In the Markdown that is saved, a time of the transcript written as a link that can lead to no site
+(`[02:01](https://transcription)`, no dot nor port in its host) keeps its words only (`02:01`).
+
 | Field | Most items | Texts |
 |---|---|---|
 | `decisions` | 200 | 2,000 characters, single line |
