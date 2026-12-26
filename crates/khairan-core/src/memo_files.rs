@@ -275,8 +275,25 @@ pub(crate) fn sweep(inner: &crate::core::Inner) -> Result<()> {
     Ok(())
 }
 
-/// The folders of the copies this process opened ([`Core::memo_file_copy_to_open`]).
+/// The folders of the copies this process opened ([`private_copy`]).
 static OPENED: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+
+/// An empty file `name`, alone in a private folder, for what another app is about to be given. Removed when this process
+/// quits, or by the cleanup.
+pub(crate) fn private_copy(name: &str) -> Result<(PathBuf, File)> {
+    let opened = crate::paths::opened_files_dir();
+    let dir = opened.join(uuid::Uuid::new_v4().to_string());
+    crate::paths::create_private_dir(&opened)?;
+    crate::paths::create_private_dir(&dir)?;
+    OPENED.lock().unwrap_or_else(|e| e.into_inner()).push(dir.clone());
+    let copy = dir.join(name);
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let file = opts.open(&copy)?;
+    Ok((copy, file))
+}
 
 /// Removes the temporary copies this process opened in other apps (when Khairan quits): another
 /// process of the computer (the `steno` CLI) never removes those of the app.
@@ -615,18 +632,8 @@ impl Core {
     /// « pièce jointe introuvable », and a write that fails.
     pub fn memo_file_copy_to_share(&self, id: i64) -> Result<PathBuf> {
         let (file, path) = self.stored_file(id)?;
-        let name = file_name::disk_name(&file.name);
-        let dir = crate::paths::opened_files_dir().join(uuid::Uuid::new_v4().to_string());
-        crate::paths::create_private_dir(&crate::paths::opened_files_dir())?;
-        crate::paths::create_private_dir(&dir)?;
-        OPENED.lock().unwrap_or_else(|e| e.into_inner()).push(dir.clone());
-        let copy = dir.join(name);
         let mut from = File::open(&path)?.take(MAX_BYTES as u64);
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
-        let mut to = opts.open(&copy)?;
+        let (copy, mut to) = private_copy(&file_name::disk_name(&file.name))?;
         std::io::copy(&mut from, &mut to)?;
         Ok(copy)
     }

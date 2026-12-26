@@ -4869,6 +4869,8 @@ names. The others ask the system for something:
 | `stop_scan` | none | nothing |
 | `read_code` | `width: number, pixels: string` (grey levels, base64) | Android: the text of the QR code in a picture of the camera, or `null` |
 | `leave_app` | none | nothing: Android's back button with nothing left to go back to |
+| `share_log` | none | nothing: the share sheet on the end of the app's log (`khairan.log`, 2 MB at most), which holds neither notes nor meetings; answers without a core too |
+| `start_again` | none | nothing, once the core is open: the start done once more after it failed (no room left, a locked phone); fails with why it still is not |
 | `microphone`, `notifications` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"` |
 | `recording_room` | none | `number \| null`: seconds of sound there is room for |
 | `feel` | none | nothing: a light vibration |

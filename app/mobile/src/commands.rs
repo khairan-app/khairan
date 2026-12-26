@@ -2,7 +2,8 @@
 
 use crate::started::Started;
 use khairan_core::api::{self, ApiError};
-use khairan_core::core::Core;
+use khairan_core::core::{Core, DeviceKind};
+use khairan_core::settings::Settings;
 use khairan_phone::{Allowed, Appearance, PhoneExt};
 use serde::Serialize;
 use serde_json::Value;
@@ -209,8 +210,23 @@ async fn with_core<R: Runtime, T: Send + 'static>(
     what: impl FnOnce(&Core) -> anyhow::Result<T> + Send + 'static,
 ) -> Result<T, CallError> {
     let core = core(app).await?;
+    let lang = core.settings().lang();
     let done = tauri::async_runtime::spawn_blocking(move || what(&core)).await.map_err(|e| e.to_string())?;
-    done.map_err(|e| format!("{e:#}").into())
+    done.map_err(|e| said(lang, &e))
+}
+
+/// Why the core did not do it, in the language of the page.
+fn said(lang: &str, e: &anyhow::Error) -> CallError {
+    DeviceKind::Phone.says(lang, &format!("{e:#}")).into()
+}
+
+/// Gives the end of the app's log to the system's share sheet: nobody can look into the folders of a phone. The page of an app
+/// that could not open asks for it too, without a core.
+#[tauri::command]
+pub async fn share_log<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
+    let copy = tauri::async_runtime::spawn_blocking(khairan_core::logs::copy_to_share).await.map_err(|e| e.to_string())?;
+    let copy = copy.map_err(|e| said(Settings::default().lang(), &e))?;
+    app.phone().share_file(&copy.to_string_lossy()).await.map_err(|e| e.to_string().into())
 }
 
 /// Shows a file attached to a note with the system's viewer, from a private copy the core removes. `false`: a program,
@@ -254,13 +270,13 @@ pub async fn keep_screen_on<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(
     app.phone().keep_screen_on(on).await.map_err(|e| e.to_string().into())
 }
 
-/// The recording started, was paused or stopped, a moment was marked: felt without looking.
 /// A widget was touched, which the page has not felt: some things of the system only open for a touch.
 #[tauri::command]
 pub async fn as_touched<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
     app.phone().as_touched().await.map_err(|e| e.to_string().into())
 }
 
+/// The recording started, was paused or stopped, a moment was marked: felt without looking.
 #[tauri::command]
 pub async fn feel<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
     app.phone().feel().await.map_err(|e| e.to_string().into())

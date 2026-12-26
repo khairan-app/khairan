@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, drag, openPhone, sheet, shown, tab } from './phone';
+import { call, drag, openPhone, opens, sheet, shown, tab } from './phone';
 
 test('each tab keeps its place, and its pages, while another is shown', async ({ page }) => {
   await openPhone(page);
@@ -173,7 +173,7 @@ test('a phone turned, a screen shared or zoomed is no keyboard: the tabs stay', 
   await expect(tabs).toBeVisible();
 });
 
-test('while the core opens, the page says it is loading, then that it prepares the notes, and why it could not', async ({ page }) => {
+test('while the core opens, the page says it is loading, then that it prepares the notes', async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => localStorage.setItem('khairan.phone.welcomed', '1'));
   // The page asks before the fake backend is there: held back until told.
@@ -194,21 +194,23 @@ test('while the core opens, the page says it is loading, then that it prepares t
   await page.clock.runFor(1000);
   await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
   await expect(said).toHaveCount(0);
+});
 
-  await page.addInitScript(() => {
-    Object.defineProperty(window, '__stenoMock', {
-      configurable: true,
-      set(mock: { fail: (cmd: string) => void }) {
-        mock.fail('get_settings');
-        Object.defineProperty(window, '__stenoMock', { value: mock });
-      },
-    });
-  });
-  await page.reload();
-  await page.clock.runFor(1000);
-  await expect(page.locator('.start')).toContainText('Khairan n’a pas pu s’ouvrir');
-  await expect(page.locator('.start')).toContainText('Échec simulé');
+test('an app that could not open says why, gives its log away, and opens once more when asked', async ({ page }) => {
+  await openPhone(page, { closed: true });
+  const start = page.locator('.start');
+  await expect(start).toContainText('Khairan n’a pas pu s’ouvrir');
+  await expect(start).toContainText('Échec simulé');
   await expect(page.getByRole('navigation')).toHaveCount(0);
+  await start.getByRole('button', { name: 'Envoyer le journal technique' }).tap();
+  await expect(page.locator('html')).toHaveAttribute('data-log-given');
+  // Still closed: it says so again.
+  await start.getByRole('button', { name: 'Réessayer' }).tap();
+  await expect(start.getByRole('button', { name: 'Réessayer' })).toBeVisible();
+  await opens(page);
+  await start.getByRole('button', { name: 'Réessayer' }).tap();
+  await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+  await expect(start).toHaveCount(0);
 });
 
 test('a confidential note, meeting or project on screen is left out of the list of open apps', async ({ page }) => {

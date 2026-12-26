@@ -60,6 +60,8 @@ static TABLE: &[(&str, &str)] = &[
     ("création des dossiers de données", "creating the data folders"),
     ("ouverture de la base de données", "opening the database"),
     ("chargement des réglages", "loading the settings"),
+    ("démarrage interrompu : fermez Khairan, puis rouvrez-le", "start interrupted: close Khairan, then open it again"),
+    ("le journal est vide", "the log is empty"),
     ("lecture de l'état de l'assistant de démarrage", "reading the onboarding state"),
     ("création de l'icône de la barre des menus", "creating the menu bar icon"),
     ("création de l'icône de la zone de notification", "creating the notification area icon"),

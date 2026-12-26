@@ -27,6 +27,7 @@ pub(crate) mod jobs;
 pub mod live;
 pub mod local_model;
 pub(crate) mod local_summary;
+pub mod logs;
 pub(crate) mod maintenance;
 pub mod meeting_audio;
 pub mod memo_files;

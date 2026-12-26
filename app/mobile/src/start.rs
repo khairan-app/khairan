@@ -3,8 +3,8 @@
 use crate::commands;
 use crate::files;
 use crate::speech::phone as speech;
-use crate::started::Started;
-use anyhow::{Context, anyhow};
+use crate::started::{Failure, INTERRUPTED, Started};
+use anyhow::Context;
 use khairan_core::core::{Core, CoreOptions, DeviceKind};
 use khairan_core::db::Db;
 use khairan_core::paths;
@@ -36,6 +36,8 @@ pub(crate) fn run() {
             commands::share_text,
             commands::share_pdf,
             commands::leave_app,
+            commands::share_log,
+            start_again,
             commands::open_attached_file,
             commands::share_attached_file,
             commands::save_attached_file,
@@ -66,17 +68,7 @@ pub(crate) fn run() {
             speech::speech_any_network,
         ])
         .setup(|app| {
-            // Off the main thread: an older database takes a while to bring up to date, and a system stops an app that
-            // does not answer.
-            let handle = app.handle().clone();
-            std::thread::Builder::new().name("khairan.start".into()).spawn(move || {
-                let opened =
-                    catch_unwind(AssertUnwindSafe(|| open_core(&handle))).unwrap_or_else(|_panic| Err(anyhow!("démarrage interrompu")));
-                if let Err(e) = &opened {
-                    tracing::error!("startup failed: {e:#}");
-                }
-                handle.state::<Started>().over(opened.map_err(|e| format!("{e:#}")));
-            })?;
+            open(app.handle())?;
             Ok(())
         })
         .build(tauri::generate_context!());
@@ -90,8 +82,39 @@ pub(crate) fn run() {
     }
 }
 
+/// Opens the core off the main thread: an older database takes a while to bring up to date, and a system stops an app that
+/// does not answer.
+fn open(app: &AppHandle) -> std::io::Result<()> {
+    let app = app.clone();
+    std::thread::Builder::new().name("khairan.start".into()).spawn(move || {
+        let opened = match catch_unwind(AssertUnwindSafe(|| open_core(&app))) {
+            Ok(opened) => opened.map_err(|e| Failure { why: format!("{e:#}"), for_good: false }),
+            Err(_panic) => Err(Failure { why: INTERRUPTED.into(), for_good: true }),
+        };
+        if let Err(e) = &opened {
+            tracing::error!("startup failed: {}", e.why);
+        }
+        app.state::<Started>().over(opened);
+    })?;
+    Ok(())
+}
+
+/// « Réessayer », on the page of an app that could not open: its user made room, or unlocked the phone. Ends once the core is
+/// open, or says why it still is not.
+#[tauri::command]
+async fn start_again(app: AppHandle) -> Result<(), commands::CallError> {
+    let started = app.state::<Started>().inner().clone();
+    if started.again()
+        && let Err(e) = open(&app)
+    {
+        started.over(Err(Failure { why: e.to_string(), for_good: false }));
+    }
+    started.core().await?;
+    Ok(())
+}
+
 /// Opens the core in the app's own folders. A failure is shown by the page, which has nothing to
-/// show without it.
+/// show without it: nothing may have been started before the last step that can fail, since it is all done again.
 fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     let data = app.path().app_data_dir().context("data folder")?;
     // What the core calls its cache holds the sound of the meetings that have no text yet: in the data, since a system
@@ -137,8 +160,14 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     Ok(core)
 }
 
-/// The log of the app, bounded, next to its data. It never holds what the notes and meetings say.
+/// The log of the app, bounded, next to its data. It never holds what the notes and meetings say. Opened once: a start done
+/// again goes on in the same file.
 fn init_logs() {
+    static OPENED: std::sync::Once = std::sync::Once::new();
+    OPENED.call_once(open_logs);
+}
+
+fn open_logs() {
     let path = paths::logs_dir().join("khairan.log");
     let _ = paths::rotate_log(&path, paths::LOG_ROTATE_BYTES);
     if let Ok(file) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
@@ -148,6 +177,8 @@ fn init_logs() {
             .with_writer(std::sync::Mutex::new(file))
             .try_init();
     }
+    khairan_core::logs::write_panics();
+    tracing::info!("Khairan {} starts on {}", env!("CARGO_PKG_VERSION"), std::env::consts::OS);
 }
 
 fn forward_events(app: AppHandle, core: &Core) {

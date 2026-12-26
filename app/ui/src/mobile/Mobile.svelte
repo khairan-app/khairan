@@ -10,8 +10,8 @@
   import { initProjects } from '../lib/projects.svelte';
   import { toastError } from '../lib/ui.svelte';
   import ActionSheet from './components/ActionSheet.svelte';
+  import CouldNotOpen from './components/CouldNotOpen.svelte';
   import Dialogs from './components/Dialogs.svelte';
-  import Empty from './components/Empty.svelte';
   import FoldersSheet from './components/FoldersSheet.svelte';
   import Late from './components/Late.svelte';
   import RecordingBar from './components/RecordingBar.svelte';
@@ -239,9 +239,9 @@
         </div>
       {/each}
     {:else}
-      <div class="start">
+      <div class="start" data-scroll>
         {#if broken !== null}
-          <Empty icon="notes" title={t('Khairan n’a pas pu s’ouvrir')} text={broken} />
+          <CouldNotOpen why={broken} />
         {:else}
           <Late long={t('Préparation de vos notes…')} />
         {/if}
@@ -267,7 +267,7 @@
 <style>
   .frame, .pages, .pane { position: absolute; inset: 0; overflow: hidden; }
   .off { visibility: hidden; }
-  .start { display: grid; place-content: center; height: 100%; padding: 0 var(--side); text-align: center; }
+  .start { display: grid; align-content: safe center; height: 100%; padding: var(--safe-t) var(--side) var(--safe-b); overflow: hidden auto; text-align: center; }
   .pg { outline: none; }
   /* A page under another stays until the one above has arrived. */
   .left { visibility: hidden; transition: visibility 0s 360ms; }
