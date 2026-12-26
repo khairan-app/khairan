@@ -5,7 +5,7 @@
 //! arrive: devices that have seen the same changes hold the same objects.
 
 use super::stamp::{DeviceId, Seen, SeenValue, SeenValues, Stamp};
-use super::transcript::Told;
+use super::transcript::{Fix, Told};
 use super::value::Digest;
 use super::wire::{Header, Mark, Object, Want};
 use serde::{Deserialize, Serialize};
@@ -144,17 +144,24 @@ impl Kind {
     }
 
     /// Whether what was said at `path`, whose digest was `was`, says too much now that it is `now`: words that were
-    /// taken away, or a transcript, that changes when a sentence is deleted. Not what is only said otherwise, nor what
-    /// another summary replaced.
+    /// taken away, a transcript, that changes when a sentence is deleted, or the correction of a sentence that is hidden
+    /// or deleted since. Not what is only said otherwise, nor what another summary replaced.
     fn takes_back(self, path: &str, was: &Digest, now: &Digest) -> bool {
+        if was.is_none() || was == now {
+            return false;
+        }
         let is_in = |groups: &[&str]| groups.iter().any(|group| path.starts_with(group));
+        if self == Kind::Meeting && is_in(&[FIXES]) {
+            let withdrawn = [Fix::Gone, Fix::Cut].map(|fix| Digest::of(&fix.to_value()));
+            return withdrawn.contains(now) && !withdrawn.contains(was);
+        }
         let holds_words = match self {
             Kind::Project => path == CONTEXT || is_in(&["docs/"]),
             Kind::Note => is_in(&["files/"]),
             Kind::Meeting => matches!(path, TRANSCRIPT | SUMMARY | CONTEXT) || is_in(&["docs/", LINES, EXTRACTS]),
             Kind::Device | Kind::Folder | Kind::Unknown => false,
         };
-        holds_words && !was.is_none() && was != now && (path == TRANSCRIPT || now.is_none())
+        holds_words && (path == TRANSCRIPT || now.is_none())
     }
 
     /// Whether the value at `path` may hold words of other objects: what the agent wrote from them, and the decision of

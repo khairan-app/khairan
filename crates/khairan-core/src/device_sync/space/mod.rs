@@ -264,7 +264,7 @@ impl<H: Host> Visit<'_, H> {
 }
 
 /// The time, in seconds since 1970.
-fn now() -> u64 {
+pub(crate) fn now() -> u64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
     #[cfg(test)]
     let now = now.saturating_add_signed(testing::waited());

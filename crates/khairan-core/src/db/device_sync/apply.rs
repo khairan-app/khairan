@@ -829,8 +829,10 @@ impl Work<'_> {
             })?;
             news |= self.settle(&mut known, &values, at)?;
         }
-        if known.state.w {
-            known.state.m.join(heard);
+        if known.state.w && known.state.m.join(heard) && known.here {
+            // What the user of this device took out of the meeting is said of it now, for them alone: it was done under the lock.
+            values.stays_locked = true;
+            news |= self.settle(&mut known, &values, None)?;
         }
         known.save(self.t, self.counters, news)?;
         // Once it is written: a copy goes where it is, and is as confidential.
@@ -864,7 +866,9 @@ impl Work<'_> {
         self.counters.gave |= news;
         if other {
             let (kind, mut stamp) = (known.kind, None);
-            let ends = |path: &str| now.of(path).is_none() && kind.ends_with_the_lock(path);
+            // Without a lock, what quotes sentences went with one of them.
+            let went_with_it = |path: &str| now.locked || !kind.quotes_the_transcript(path);
+            let ends = |path: &str| now.of(path).is_none() && kind.ends_with_the_lock(path) && went_with_it(path);
             let counters = &mut *self.counters;
             news |= known.state.notice(kind, &now, |path, was| match (at, was) {
                 (Some(at), _) if path == SECRET || ends(path) => derived::following(at, was, counters),

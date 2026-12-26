@@ -9,6 +9,7 @@
 use super::objects::integer;
 use super::{OFF, ids, space};
 use crate::db::Db;
+use crate::device_sync::space::now;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Place, epoch_in_names};
@@ -61,22 +62,28 @@ pub(super) fn recognize(c: &Connection, path: &Path) -> rusqlite::Result<bool> {
     let is_older = was != file && !was.is_empty();
     if is_older {
         tracing::warn!("sync: this database is a copy put in the place of the one the other devices know");
-        put_back(&t, jiff::Timestamp::now().as_millisecond())?;
+        put_back(&t, jiff::Timestamp::now().as_millisecond(), now())?;
     }
     t.execute("UPDATE sync_state SET file=?1", [&file])?;
     t.commit()?;
     Ok(is_older)
 }
 
-/// This database is an older copy. All is told again under another numbering, what the others deleted since
-/// is asked about, and what is written from the instant `since` on is another writer's.
-fn put_back(t: &Connection, since: i64) -> rusqlite::Result<()> {
+/// This database is an older copy. All is told again under another numbering, that starts at `now` (seconds since 1970), what
+/// the others deleted since is asked about, and what is written from the instant `since` on is another writer's.
+fn put_back(t: &Connection, since: i64, now: u64) -> rusqlite::Result<()> {
     t.execute(
         "UPDATE sync_state SET epoch=?1, mode=CASE WHEN mode IN ('joining', 'matching') THEN 'joining' ELSE 'restored' END, former=writer, writer=?2, since=?3",
-        params![super::new_epoch(), DeviceId::random().to_string(), since],
+        params![super::new_epoch(now), DeviceId::random().to_string(), since],
     )?;
     t.execute("UPDATE sync_peers SET told=0", [])?;
     Ok(())
+}
+
+/// When the numbering `epoch` started, in seconds since 1970, as its name says ([`super::new_epoch`]). `None`: it was named before
+/// names said so.
+fn start_of(epoch: &str) -> Option<u64> {
+    epoch.split_once('-')?.1.parse().ok()
 }
 
 /// What had just been made when the database was last written goes by its name from now on. In an older copy, which
@@ -108,7 +115,7 @@ impl Db {
             let older = integer(read.next) > told.unwrap_or(0);
             if older {
                 // Since when, nothing says: what was not told yet may have been written on the copy.
-                put_back(t, 0)?;
+                put_back(t, 0, now())?;
             }
             Ok(older)
         })?
@@ -136,10 +143,12 @@ impl Db {
             let first: Option<i64> = t
                 .prepare_cached("SELECT min(written) FROM sync_space_own WHERE epoch IS ?1 AND lost=0")?
                 .query_row([present], |r| r.get(0))?;
-            let is_later = |(written, epoch): &(u64, u32)| Some(*epoch) == present || first.is_some_and(|first| first < integer(*written));
+            // The clock may have gone back since it started.
+            let start = start_of(&counters.epoch).map(integer).into_iter().chain(first).min();
+            let is_later = |(written, epoch): &(u64, u32)| Some(*epoch) == present || start.is_some_and(|start| start < integer(*written));
             let is_older = unknown.iter().any(is_later);
             if is_older {
-                put_back(t, 0)?;
+                put_back(t, 0, now)?;
             }
             for (written, epoch) in unknown {
                 space::note_file(t, (written, epoch), true, Some(now))?;
@@ -157,7 +166,7 @@ impl Db {
             let were_there = "SELECT EXISTS (SELECT 1 FROM sync_space_own WHERE epoch IS ?1 AND seen IS NOT NULL)";
             let were_there: bool = t.prepare_cached(were_there)?.query_row([epoch_in_names(&counters.epoch)], |r| r.get(0))?;
             if were_there {
-                put_back(t, 0)?;
+                put_back(t, 0, now())?;
             }
             Ok(were_there)
         })?
