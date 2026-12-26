@@ -241,6 +241,31 @@ fn undo_restores_the_action_with_its_id_and_what_it_had() {
     assert_eq!(format!("{:#}", core.restore_action(paul).unwrap_err()), "action introuvable");
 }
 
+/// A sentence it quoted was deleted meanwhile: the next one said, in this meeting or another, takes its number in the database.
+#[test]
+fn undo_quotes_nothing_that_was_said_since() {
+    for said_in in [ID, "later"] {
+        let (core, paul, _) = summarized();
+        let db = core.db();
+        db.insert_meeting(&meeting("later", "2026-12-01T10:00:00+01:00", None)).unwrap();
+        let say = |id: &str, seq: i64, text: &str| -> i64 {
+            let sql =
+                "INSERT INTO segments (meeting_id, seq, ts, channel, speaker, text) VALUES (?1, ?2, 'now', 'them', 'Eux', ?3) RETURNING id";
+            db.with(|c| c.query_row(sql, rusqlite::params![id, seq, text], |r| r.get(0))).unwrap()
+        };
+        let (kept, deleted) = (say(ID, 1, "On relance."), say(ID, 2, "Avant lundi."));
+        for sentence in [kept, deleted] {
+            db.with(|c| c.execute("INSERT INTO action_sources (action_id, segment_id) VALUES (?1, ?2)", [paul, sentence])).unwrap();
+        }
+        core.remove_action(paul).unwrap();
+        db.delete_segment(deleted).unwrap();
+        assert_eq!(say(said_in, 3, "On verra."), deleted);
+        core.restore_action(paul).unwrap();
+        let quoted = "SELECT group_concat(s.text) FROM action_sources x JOIN segments s ON s.id = x.segment_id WHERE x.action_id=?1";
+        assert_eq!(db.with(|c| c.query_row(quoted, [paul], |r| r.get::<_, String>(0))).unwrap(), "On relance.", "{said_in}");
+    }
+}
+
 /// Every text a removed action could leak through.
 fn outbound(core: &Core, project: i64) -> Vec<String> {
     let db = core.db();
