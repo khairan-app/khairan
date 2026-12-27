@@ -29,6 +29,8 @@ struct ToDo: Codable, Hashable, Sendable, Identifiable {
 
 /// What the phone's own microphone records.
 struct Live: Codable, Equatable, Sendable {
+  /// The meeting, for what is asked about it. `nil`: it is confidential, or the phone does not say.
+  var key: String?
   var title: String
   var secret: Bool
   var paused: Bool
@@ -47,6 +49,39 @@ struct Report: Codable, Equatable, Sendable {
   var project: String?
   var brief: String
   var actions: [ToDo]
+}
+
+/// The computer whose AI answers what is asked about the phone's recording.
+struct Answerer: Codable, Equatable, Sendable {
+  /// Its name.
+  var by: String
+  /// It is within reach of the phone: a question goes at once.
+  var near: Bool
+  /// The user was told on the phone which AI reads what is asked, and agreed. No question leaves before.
+  var agreed: Bool
+}
+
+/// A question put from the wrist, and what became of it.
+struct Asked: Codable, Equatable, Sendable, Identifiable {
+  /// Given here.
+  var id: String
+  /// The meeting it is about.
+  var key: String
+  /// `nil` until the phone wrote it.
+  var text: String?
+  /// `writes`, `waits`, `runs`; then `done`, `none` or `nothing`: no answer, nothing was heard.
+  var state: String
+  /// The answer, or why there is none.
+  var answer: String?
+  /// The phone has more of it.
+  var more: Bool
+  /// The second of the meeting it rests on.
+  var at: Int?
+  /// Who spoke then.
+  var who: String?
+
+  /// Nothing more comes.
+  var over: Bool { ["done", "none", "nothing"].contains(state) }
 }
 
 /// The little that the system hands over while this app is off the screen: what a watch face shows, and nothing confidential
@@ -85,6 +120,13 @@ struct State: Codable, Equatable, Sendable {
   var report: Report?
   /// The recordings of this watch whose meeting is confidential.
   var secret: [String]? = []
+  /// `nil`: nothing may be asked about what the phone records, or it does not know how.
+  var ask: Answerer?
+  /// The last questions put from this wrist, the last one first.
+  var asked: [Asked]? = []
+
+  /// The meeting that a question would be about.
+  var askable: String? { ask == nil ? nil : live?.key }
 
   /// The meeting that « Enregistrer » would record: around the user, under way or in less than an hour.
   func next(_ now: Int) -> Coming? { meetings?.first { $0.call == nil && $0.end > now && $0.start - now < 3_600 } }

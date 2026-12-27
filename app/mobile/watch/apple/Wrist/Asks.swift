@@ -11,10 +11,15 @@ struct Ask: Codable, Equatable, Sendable {
   var on: Bool?
   var action: Int?
   var done: Bool?
+  /// One of the questions the watch proposes: `five`, `open`.
+  var proposed: String?
+  /// The one whose answer was shown.
+  var question: String?
 
   enum CodingKeys: String, CodingKey {
-    case id, key, at, on, action, done
+    case id, key, at, on, action, done, question
     case what = "do"
+    case proposed = "what"
   }
 }
 

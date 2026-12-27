@@ -59,13 +59,19 @@ struct Piece: Equatable {
 struct Kept: Equatable {
   var head: Head
   var own: Own
+
+  /// The phone may hear of it: of a question, only once its user sent it.
+  var isSaid: Bool { head.over || (head.kind != "question" && !head.stretches.isEmpty) }
 }
 
 /// `full`: the phone has no room for them.
 struct Waiting: Equatable {
   var seconds = 0.0
   var notes = 0
+  var questions = 0
   var full = false
+
+  var any: Bool { seconds > 0 || notes > 0 || questions > 0 }
 }
 
 final class Store: @unchecked Sendable {
@@ -77,7 +83,7 @@ final class Store: @unchecked Sendable {
   var changed: @Sendable () -> Void = {}
 
   /// Reads what is there. A recording that was going on has ended with the app: what it had is kept, in pause if that was
-  /// `lately`, so that the user may go on.
+  /// `lately`, so that the user may go on. A question that they had not sent goes to nobody.
   init(folder: URL, lately: (URL) -> Bool = Store.lately) {
     self.folder = folder
     let files = FileManager.default
@@ -88,6 +94,10 @@ final class Store: @unchecked Sendable {
     try? here.setResourceValues(out)
     for dir in (try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] {
       guard let head: Head = read(dir.appending(path: "head.json")), let own: Own = read(dir.appending(path: "own.json")) else {
+        continue
+      }
+      if head.kind == "question", !head.over {
+        try? files.removeItem(at: dir)
         continue
       }
       var kept = Kept(head: head, own: own)
@@ -127,11 +137,12 @@ final class Store: @unchecked Sendable {
 
   func recording(_ id: String) -> Kept? { lock.withLock { all[id] } }
 
-  /// Seconds of the meetings that are over and not all sent; how many notes.
+  /// Seconds of the meetings that are over and not all sent; how many notes and questions.
   var waiting: Waiting {
-    let over = recordings.filter(\.head.over)
-    let seconds = over.filter { $0.head.kind == "meeting" }.map(\.head.seconds).reduce(0, +)
-    return Waiting(seconds: seconds, notes: over.filter { $0.head.kind == "note" }.count, full: lock.withLock { full })
+    let over = recordings.map(\.head).filter(\.over)
+    let count = { kind in over.count { $0.kind == kind } }
+    let seconds = over.filter { $0.kind == "meeting" }.map(\.seconds).reduce(0, +)
+    return Waiting(seconds: seconds, notes: count("note"), questions: count("question"), full: lock.withLock { full })
   }
 
   private func dir(_ id: String) -> URL { folder.appending(path: id) }

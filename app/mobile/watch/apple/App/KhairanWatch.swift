@@ -47,9 +47,9 @@ import WidgetKit
       MainActor.assumeIsolated {
         let device = WKInterfaceDevice.current()
         let waiting = model.wrist.store.waiting
-        guard model.wrist.run?.own == true || model.wrist.note else {
+        guard model.wrist.run?.own == true || model.wrist.saying != nil else {
           // What stopped on its way leaves again.
-          if waiting.seconds > 0 || waiting.notes > 0 { model.pass() }
+          if waiting.any { model.pass() }
           return
         }
         if device.batteryLevel >= 0 { model.wrist.battery(Int(device.batteryLevel * 100), charging: device.batteryState == .charging) }
@@ -67,14 +67,32 @@ import WidgetKit
     }
   }
 
-  /// The iPhone's reminder, touched on the wrist: « Avant » for its meeting.
+  /// A notification of the iPhone, touched on the wrist: « Avant » for the meeting of a reminder, its page for an answer.
   nonisolated func userNotificationCenter(
     _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler done: @escaping () -> Void
   ) {
     let about = response.notification.request.content.userInfo
     let reminder = Reminder(id: about["meeting"] as? String ?? "", at: about["at"] as? Int ?? 0)
-    if about["reminder"] as? Bool == true { Task { @MainActor in model.opened("record", reminder) } }
+    if about["reminder"] as? Bool == true {
+      Task { @MainActor in model.opened("record", reminder) }
+    } else if let question = TheWatch.answered(about) {
+      Task { @MainActor in model.opened(answer: question) }
+    }
     done()
+  }
+
+  /// The app is on the screen, on another page than the one of the question: the iPhone says nothing when that one is open.
+  nonisolated func userNotificationCenter(
+    _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+    withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void
+  ) {
+    done(TheWatch.answered(notification.request.content.userInfo) == nil ? [] : .banner)
+  }
+
+  /// The question whose answer a notification of the iPhone tells of: `answer:<question>:<where it was asked>`.
+  nonisolated private static func answered(_ about: [AnyHashable: Any]) -> String? {
+    let parts = (about["meeting"] as? String ?? "").split(separator: ":").map(String.init)
+    return parts.count > 2 && parts[0] == "answer" ? parts[1] : nil
   }
 
   private static func tap(_ tap: Tap) { WKInterfaceDevice.current().play(tap == .light ? .click : .notification) }

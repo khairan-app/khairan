@@ -29,9 +29,27 @@ enum News { case interrupted, battery, batteryStop, spaceStop }
 /// How a touch on « Démarrer » ended.
 enum Started { case yes, denied, busy, noRoom, away, touch }
 
+/// Where a question put from the wrist is.
+enum Stands: Equatable, Sendable {
+  /// On its way to the phone; here until the phone is beside the watch, or has room.
+  case leaves, kept, full
+  /// The phone writes its text.
+  case writes
+  /// The computer is out of reach: its name, if the phone says it.
+  case waits(String?)
+  case searches
+  /// The phone has it, and is out of reach.
+  case away
+  /// Nothing more comes: `Asked` says what came.
+  case over
+}
+
 final class Wrist: @unchecked Sendable {
-  /// Two minutes.
+  /// Two minutes, and one.
   static let noteLasts = 120.0
+  static let questionLasts = 60.0
+  /// Enough was said for a question that the watch proposes.
+  static let proposesFrom = 300.0
   static let batteryLow = 10
   static let batteryStop = 3
   private static let levelsKept = 48
@@ -113,17 +131,25 @@ final class Wrist: @unchecked Sendable {
     return state.live.map { Run(own: false, title: $0.title, secret: $0.secret, paused: $0.paused ? $0.interrupted ?? "user" : nil, aside: $0.aside) }
   }
 
-  /// A note is being said.
-  var note: Bool { own?.head.kind == "note" }
+  /// What is being said, `note` or `question`. The phone may record a meeting meanwhile.
+  var saying: String? { own.flatMap { $0.head.kind == "meeting" ? nil : $0.head.kind } }
 
-  /// Seconds recorded: pauses do not count.
+  /// Seconds of it.
+  var said: Double { own.map { $0.head.kind == "meeting" ? 0 : seconds(of: $0) } ?? 0 }
+
+  /// Why the microphone no longer hears the question being said: `long`, or what took it. Its user may still send it.
+  var cut: String? { own.flatMap { $0.head.kind == "question" ? $0.own.paused : nil } }
+
+  /// Seconds recorded of the meeting: pauses do not count.
   var seconds: Double {
-    if let kept = own {
-      let with = lock.withLock { recorder }
-      return with?.id == kept.head.id ? with?.seconds ?? 0 : kept.head.seconds
-    }
+    if let kept = own, kept.head.kind == "meeting" { return seconds(of: kept) }
     guard let live = state.live else { return 0 }
     return live.paused ? Double(live.recorded) : max(0, now().timeIntervalSince1970 - Double(live.since))
+  }
+
+  private func seconds(of kept: Kept) -> Double {
+    let with = lock.withLock { recorder }
+    return with?.id == kept.head.id ? with?.seconds ?? 0 : kept.head.seconds
   }
 
   /// The last levels heard by the watch, 0 to 1, about eight a second.
@@ -143,6 +169,12 @@ final class Wrist: @unchecked Sendable {
   func start(_ meeting: Coming?, untitled: String) -> Started { begin("meeting", meeting?.key, meeting?.title ?? untitled, meeting?.place) }
 
   func startNote() -> Started { begin("note", nil, "", nil) }
+
+  /// A question about what the phone records.
+  func startQuestion() -> Started {
+    guard run?.own == false, let about = state.askable else { return .busy }
+    return begin("question", about, "", nil)
+  }
 
   private func begin(_ kind: String, _ key: String?, _ title: String, _ place: String?) -> Started {
     lock.withLock {
@@ -178,7 +210,11 @@ final class Wrist: @unchecked Sendable {
       return Float(min(1, max(0.05, (20 * log10(max(power, 1e-4)) + 60) / 48)))
     }
     levelLock.withLock { heard = (heard + parts).suffix(Wrist.levelsKept) }
-    if with.seconds >= Wrist.noteLasts, store.recording(with.id)?.head.kind == "note" { over(with, "user") }
+    switch store.recording(with.id)?.head.kind {
+    case "note" where with.seconds >= Wrist.noteLasts: over(with, "user")
+    case "question" where with.seconds >= Wrist.questionLasts: lost(with, "long")
+    default: break
+    }
   }
 
   /// From the thread that hears: it may not wait for its own end.
@@ -262,6 +298,26 @@ final class Wrist: @unchecked Sendable {
     if let kept = own, kept.head.kind == "note" { stopOwn(kept.head.id, "user") }
   }
 
+  /// Its user sends what they said. `nil`: they said nothing.
+  func sendQuestion() -> String? {
+    guard let id = own?.head.id, saying == "question" else { return nil }
+    stopOwn(id, "user")
+    if store.recording(id)?.head.pieces != 0 { return id }
+    try? store.forget(id)
+    return nil
+  }
+
+  /// They do not: it goes to nobody.
+  func dropQuestion() {
+    lock.withLock {
+      guard let id = own?.head.id, saying == "question" else { return }
+      ear.close()
+      recorder = nil
+      levelLock.withLock { heard = [] }
+      try? store.forget(id)
+    }
+  }
+
   /// `false`: it was over.
   @discardableResult private func stopOwn(_ id: String, _ why: String) -> Bool {
     lock.withLock {
@@ -305,6 +361,42 @@ final class Wrist: @unchecked Sendable {
 
   /// They no longer want to.
   func forgetStart() async { _ = await answer(Ask(what: "forget")) }
+
+  // MARK: the AI of the user's computer
+
+  /// Something may be asked now about what the phone records.
+  var mayAsk: Bool { run?.own == false && state.askable != nil && (state.mic || proposes) }
+
+  var proposes: Bool { run?.own == false && seconds >= Wrist.proposesFrom }
+
+  func asked(_ id: String) -> Asked? { state.asked?.first { $0.id == id } }
+
+  func stands(_ id: String) -> Stands {
+    guard let one = asked(id) else { return store.recording(id) == nil ? .leaves : store.waiting.full ? .full : near ? .leaves : .kept }
+    if one.over { return .over }
+    if !near { return .away }
+    switch one.state {
+    case "writes": return .writes
+    // Within reach, it is about to have it.
+    case "waits" where state.ask?.near != true: return .waits(state.ask?.by)
+    default: return .searches
+    }
+  }
+
+  /// Puts one of the questions that the watch proposes: now, or not at all, as it is about what was just said. `nil`: no answer, or
+  /// the phone does not say why.
+  func ask(_ proposed: String) async -> String? {
+    guard run?.own == false, let about = state.askable else { return nil }
+    let ask = Ask(what: "ask", key: about, proposed: proposed)
+    let done = await asked(ask)
+    return done || asked(ask.id) != nil ? ask.id : nil
+  }
+
+  /// The answer to `question` was shown here: the phone does not announce it.
+  func read(_ question: String) {
+    asks.add(Ask(what: "read", question: question))
+    leaves()
+  }
 
   /// What was ticked since the page was opened stays on it, to be read and taken back, though the phone no longer gives it.
   private struct Here {

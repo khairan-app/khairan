@@ -61,7 +61,7 @@ actor Sender {
   private func once() async {
     // What became confidential is known first, whatever is left to send.
     var told: [String: Told] = [:]
-    for kept in store.recordings where !kept.head.stretches.isEmpty || kept.head.over {
+    for kept in store.recordings where kept.isSaid {
       guard let answer = await say(kept.head.id) else { return }
       told[kept.head.id] = answer
     }

@@ -8,7 +8,8 @@ struct WatchView: View {
 
   var body: some View {
     Group {
-      if let run = model.run, !model.left, !model.told {
+      // With the wrist down, only the minutes: an answer is for its user. A question goes on being said.
+      if let run = model.run, !model.left, dim ? model.path.last != .question : !model.above {
         if dim { Dim(model: model, run: run) } else { During(model: model, run: run) }
       } else {
         pages
@@ -38,6 +39,9 @@ private struct Page: View {
     case .microphones(let meeting): Microphones(model: model, meeting: meeting)
     case .touch(let meeting): Touch(model: model, meeting: meeting)
     case .note: Note(model: model)
+    case .ask: Proposals(model: model)
+    case .question: Saying(model: model)
+    case .answer(let id): Reply(model: model, id: id)
     case .toDo: Actions(model: model)
     case .report: LastReport(model: model)
     case .sent(let id, let note, let why): Sent(model: model, id: id, note: note, why: why)
@@ -50,7 +54,7 @@ private struct Page: View {
 }
 
 /// A page that scrolls when it has to, its button always there.
-private struct Paper<Content: View, Button: View>: View {
+struct Paper<Content: View, Button: View>: View {
   var spacing = 4.0
   @ViewBuilder let content: Content
   @ViewBuilder let button: Button
@@ -261,12 +265,7 @@ private struct Note: View {
     let words = model.words
     VStack(spacing: 4) {
       Spacer(minLength: 0)
-      TimelineView(.periodic(from: .now, by: 0.125)) { _ in
-        VStack(spacing: 4) {
-          Line(words.clock(model.note ? model.wrist.seconds : 0), 40, .light, lines: 1).monospacedDigit().minimumScaleFactor(0.6)
-          Wave(levels: model.note ? model.wrist.levels : [], color: .green).frame(height: 34).padding(.horizontal, 14)
-        }
-      }
+      Heard(model: model, on: model.note)
       Spacer(minLength: 0)
       if model.note {
         Bottom(words: words["finish"], icon: "checkmark") { model.finishNote() }.disabled(model.busy)
@@ -325,7 +324,7 @@ private struct Sent: View {
 }
 
 /// From the watch to the phone.
-private struct Journey: View {
+struct Journey: View {
   let words: Words
 
   var body: some View {
