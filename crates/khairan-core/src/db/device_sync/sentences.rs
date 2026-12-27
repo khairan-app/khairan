@@ -12,6 +12,7 @@ use crate::inbound::device_sync::MAX_WORD_CHARS;
 use crate::share::{MAX_NAME, MAX_SEGMENT_TEXT};
 use anyhow::Result;
 use rusqlite::{Connection, params};
+use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 /// Where the names of the speakers are, by their label.
@@ -179,9 +180,37 @@ pub(super) fn read(t: &Connection, id: &str, known: &Known, s: &mut Snapshot) ->
     Ok(quoted)
 }
 
-/// The ids of the sentences of the meeting `id` that are to be seen, by what names them.
-pub(super) fn seen(t: &Connection, id: &str) -> rusqlite::Result<HashMap<Quoted, i64>> {
-    Ok(rows(t, id)?.into_iter().filter(|r| !r.hidden).map(|r| (r.quoted(), r.id)).collect())
+/// The sentences of a meeting, for what quotes them. `None`: it is hidden, or there are several.
+#[derive(Default)]
+pub(super) struct Seen {
+    numbered: HashMap<Quoted, Option<i64>>,
+    named: HashMap<Print, Option<i64>>,
+}
+
+impl Seen {
+    pub(super) fn of(t: &Connection, id: &str) -> rusqlite::Result<Seen> {
+        let mut seen = Seen::default();
+        for r in rows(t, id)? {
+            let row = (!r.hidden).then_some(r.id);
+            seen.numbered.insert(r.quoted(), row);
+            seen.named.entry(r.of).and_modify(|row| *row = None).or_insert(row);
+        }
+        Ok(seen)
+    }
+
+    /// The row of the sentence `quoted`, if it is to be seen. Where it was quoted it may have another number: the two
+    /// transcripts are put together here, which that device has not heard of, and may never.
+    pub(super) fn row(&self, quoted: Quoted) -> Option<i64> {
+        *self.numbered.get(&quoted).or_else(|| self.named.get(&quoted.of))?
+    }
+
+    /// Whether all the sentences that `quotes` names are to be seen, one of them at least under another number.
+    pub(super) fn are_renumbered(&self, quotes: &Value) -> bool {
+        let quoted: Option<Vec<Quoted>> = quotes.as_array().into_iter().flatten().map(Quoted::from_value).collect();
+        quoted.is_some_and(|all| {
+            all.iter().all(|quoted| self.row(*quoted).is_some()) && all.iter().any(|quoted| !self.numbered.contains_key(quoted))
+        })
+    }
 }
 
 /// Gives the speakers of the meeting `id` the names of `values`.

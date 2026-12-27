@@ -4589,8 +4589,11 @@ announced. A summary received is one more version, and the one it replaces stays
   of its own (a text imported without times, or with one time for several sentences) is named by its number and its
   words, `{seq}\n{text}`: in a file imported again, one that says something else at that number takes its place.
 - What is changed in a sentence is changed in no other, and waits for it while it is not here; so does what quotes it
-  (`chapters`, `extracts/`, `…/from`), which also says its number and shows no other. Of two corrections of one
-  sentence, the later stays. A sentence that was corrected stays, whoever deleted it without knowing.
+  (`chapters`, `extracts/`, `…/from`), which also says its number and shows no other. The number tells which of two said
+  at the same moment is quoted. Where the sentence is alone at its moment and has another number, two transcripts being
+  one there, it is the one that is quoted all the same, and the quote is told again with that number: the device it comes
+  from may never do so. Of two corrections of one sentence, the later stays. A sentence that was corrected stays, whoever
+  deleted it without knowing.
 - **A line that cites something confidential here** and that the others know stays what they make of it: what another
   device changes in it, or its deletion, is done here too, and its deletion here is told. What is typed in it here
   meanwhile is told to nobody: once the line is changed or deleted elsewhere, it is another line, kept here as well.
@@ -5008,7 +5011,8 @@ before they have met. The messages, the link code and the digests are pinned by 
 - Of two sentences said at once by the same side of a call, from one same instant to another, only what is changed in
   the first is told; and a sentence without a moment of its own that takes another number when two transcripts meet
   leaves behind what another device changes in it meanwhile. When one of two such sentences is hidden on one device while
-  another imports their file again under other numbers, the other one may take its place.
+  another imports their file again under other numbers, the other one may take its place; when one is deleted on one
+  device, what another one quotes of it meanwhile may show the other.
 - A sentence deleted from a confidential meeting that two copies of one database have comes back when the other copy
   was resumed meanwhile and both are made public: nothing says that it was deleted, nor that there was one.
 - A sentence or a passage deleted just before its whole meeting, when no other device had heard of that, comes back with
@@ -5021,7 +5025,8 @@ before they have met. The messages, the link code and the digests are pinned by 
   is public again once another device unlocks that note.
 - A whole disk put back to an earlier state keeps the identity of its files: the older copy is recognized only
   when it meets another device, finds files of its own in the space that it does not know, or misses some that
-  were there. What it writes before that in a text it had changed since replaces that text without keeping it.
+  were there. What it writes before that in a text it had changed since, or in a note of the day it had put together
+  since, replaces that text without keeping it.
 - A computer that stopped using the space but left its files there counts as one that uses it: what comes from it
   directly is said in the space 10 minutes later, and the others show it in step by the space.
 - A computer that quits during its first exchange after a link by the space alone does not say there that it left
