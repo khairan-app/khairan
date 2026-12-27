@@ -26,8 +26,8 @@ use tempfile::TempDir;
 /// have none of the files of the one that wrote the notes.
 static CONTENTS: Mutex<BTreeMap<String, Vec<u8>>> = Mutex::new(BTreeMap::new());
 
-/// The engine of a computer that has them. Each takes a moment to come.
-struct Answers(Arc<dyn Engine>);
+/// The engine of a computer that has them. Each takes a moment to come. What is second is called each time it has read a device.
+struct Answers(Arc<dyn Engine>, fn());
 
 impl Engine for Answers {
     fn is_with(&self, peer: DeviceId) -> Result<bool> {
@@ -40,7 +40,9 @@ impl Engine for Answers {
         self.0.read_so_far(from)
     }
     fn set_read(&self, from: Source, at: &Place) -> Result<()> {
-        self.0.set_read(from, at)
+        self.0.set_read(from, at)?;
+        (self.1)();
+        Ok(())
     }
     fn changes(&self, peer: DeviceId, since: Option<&Place>, limit: usize) -> Result<Page> {
         self.0.changes(peer, since, limit)
@@ -75,8 +77,9 @@ impl Engine for Answers {
     }
 }
 
-const LISTEN: Listen =
-    |port, identity, engine, peers, code, events| Listener::start_here(port, identity, Arc::new(Answers(engine)), peers, code, events);
+const LISTEN: Listen = |port, identity, engine, peers, code, events| {
+    Listener::start_here(port, identity, Arc::new(Answers(engine, || ())), peers, code, events)
+};
 
 /// A computer that goes to nobody: only what answers has the contents.
 fn computer() -> Computer {
@@ -196,6 +199,44 @@ fn many_images_hold_back_nothing_that_is_written_meanwhile() {
     assert!(start.elapsed() < LONG / 3, "{:?}", start.elapsed());
     assert!(computer.titles().contains(&"Potager".to_string()));
     assert!(Db::open(&dir.path().join("khairan.db")).unwrap().sync_wanted_count().unwrap() > 0, "all of them came first");
+}
+
+/// The app is left at the very moment an exchange ends: what was written while it lasted leaves all the same.
+#[test]
+fn what_is_written_while_an_exchange_ends_is_told_before_the_phone_sleeps() {
+    /// Held, the computer does not say that it has read the phone, which it then `HAS`.
+    static READS: Mutex<()> = Mutex::new(());
+    static HAS: AtomicBool = AtomicBool::new(false);
+    const LATE: Listen = |port, identity, engine, peers, code, events| {
+        let read = || {
+            HAS.store(true, Ordering::SeqCst);
+            drop(READS.lock().unwrap());
+        };
+        Listener::start_here(port, identity, Arc::new(Answers(engine, read)), peers, code, events)
+    };
+    let computer = Computer::still_on(RHYTHM, Network { listen: LATE, ..HERE });
+    let phone = Computer::phone();
+    phone.joins(&computer);
+    let service = &phone.core.inner.device_sync;
+    until("the loop has nothing left to settle", || !service.look_again.load(Ordering::SeqCst));
+
+    let reads = READS.lock().unwrap();
+    HAS.store(false, Ordering::SeqCst);
+    phone.writes("Cygne");
+    until("the computer has read the phone", || HAS.load(Ordering::SeqCst));
+    // The exchange ends once the phone, on its way to sleep, has gone to whom it had to, and before it looks whether it is done.
+    let (acting, putting) = (service.act(), service.putting.lock().unwrap());
+    phone.writes("Verger");
+    let core = phone.core.clone();
+    let asleep = thread::spawn(move || core.device_sync_sleep(LONG));
+    until("it falls asleep", || service.is_asleep());
+    drop(acting);
+    thread::sleep(A_WHILE);
+    drop(reads);
+    until("the exchange is over", || service.now().turns.under_way().next().is_none());
+    drop(putting);
+    asleep.join().unwrap();
+    assert_eq!(computer.titles(), ["Cygne", "Verger"]);
 }
 
 #[test]

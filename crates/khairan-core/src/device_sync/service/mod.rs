@@ -693,6 +693,7 @@ impl Service {
         let (until, mut last) = (Instant::now() + most, Some(last));
         let falls_asleep = self.is_asleep();
         let mut told = self.capture(inner, most).map(|_left| ());
+        let mut tried = BTreeSet::new();
         loop {
             // One that is at it already, whoever went, is gone to again for what came since.
             told = told.and_then(|()| self.go(inner)).and_then(|()| self.go_ask(inner));
@@ -700,17 +701,23 @@ impl Service {
                 tracing::warn!("device sync: what was written last is not told: {e:#}");
                 return;
             }
-            let (mut now, left) = (self.now(), until.saturating_duration_since(Instant::now()));
+            let (mut now, t) = (self.now(), Instant::now());
+            let left = until.saturating_duration_since(t);
             if falls_asleep && !self.is_asleep() {
                 // The user is back.
                 return;
             }
+            now.turns.once_more(&mut tried, t);
+            // An exchange may have ended since the devices were gone to above: with something new to tell, one is due again.
+            let is_due = now.turns.is_due(t);
             // What a computer has is answered without this device.
             let is_online = Self::last_pass(inner, &mut now, &mut last) || now.questions.are_leaving();
-            if left.is_zero() || (!is_online && now.visits.is_empty() && now.turns.under_way().next().is_none()) {
+            if left.is_zero() || (!is_due && !is_online && now.visits.is_empty() && now.turns.under_way().next().is_none()) {
                 return;
             }
-            drop(self.ended.wait_timeout(now, left));
+            if !is_due {
+                drop(self.ended.wait_timeout(now, left));
+            }
         }
     }
 
