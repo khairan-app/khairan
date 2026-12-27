@@ -19,7 +19,8 @@ test('860×560: every choice stays inside the meeting page', async ({ page }) =>
   await expect(page.locator('article.report')).toBeVisible();
   await page.evaluate(() => (window as unknown as Mock).__stenoMock.agentMissing('daily-cygne'));
   const empty = page.locator('.empty', { hasText: 'Claude Code n’est pas installé.' });
-  await expect(empty).toBeVisible();
+  // The other agents come a moment later: until then, there is only « Réessayer » to measure.
+  await expect(empty.getByRole('button')).toHaveCount(5);
   const area = (await empty.boundingBox())!;
   for (const button of await empty.getByRole('button').all()) {
     const box = (await button.boundingBox())!;
