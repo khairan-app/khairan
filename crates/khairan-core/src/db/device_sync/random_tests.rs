@@ -2,6 +2,7 @@
 //! same, nothing that was written is lost, and nothing that was locked leaves.
 
 use super::objects::{self, Known};
+use super::sentences::Row;
 use super::testing::*;
 use super::world::{Meetings, World, name_of, words_in, words_of_histories};
 use super::{days, ids, snapshot};
@@ -210,6 +211,9 @@ fn differences(w: &World, story: Story) -> Vec<String> {
         quotes.is_some_and(|(uid, path)| purged.contains(uid) && Kind::Meeting.quotes_the_transcript(path))
     }));
     kept.extend(quotes_what_is_gone(w, story));
+    if story == Story::PutBack {
+        kept.extend(devices.iter().flat_map(Device::waiting).filter(|path| corrects_nothing(devices, path)));
+    }
     // A folder whose name is taken is shown with a number, but on the computer whose user deleted the
     // project it was in: there, two may be called the same.
     let same_name = |(path, value): (String, Value)| {
@@ -233,14 +237,13 @@ fn differences(w: &World, story: Story) -> Vec<String> {
     };
     // Nothing else is known and not written: the name of a folder is, when another has it there.
     let in_reserve = |path: &String| path.starts_with("folder ") && path.ends_with(" name");
-    let is_of_nothing = |path: &str| story == Story::PutBack && corrects_nothing(devices, path);
     let claims: Vec<BTreeSet<(String, String, bool)>> = devices.iter().map(day_claims).collect();
     // The day of a note that another one has here.
     let has_another = |at: usize, path: &String, d: &Device| {
         let Some(uid) = path.strip_prefix("note ").and_then(|path| path.strip_suffix(" day")) else { return false };
         claims[at].iter().any(|(day, of, _)| of == uid && column(d, &held_day(day)).iter().any(|has_it| has_it != uid))
     };
-    let waits = |path: &String| is_shared(path) && !out_of_sight.contains(path) && !in_reserve(path) && !is_of_nothing(path);
+    let waits = |path: &String| is_shared(path) && !out_of_sight.contains(path) && !in_reserve(path);
     let mut out = Vec::new();
     for (at, d) in devices.iter().enumerate() {
         let waiting = d.waiting().into_iter().filter(|path| waits(path) && !has_another(at, path, d));
@@ -288,14 +291,15 @@ fn day_claims(d: &Device) -> BTreeSet<(String, String, bool)> {
     d.with(look).unwrap()
 }
 
-/// Whether `path` is the correction of a sentence that no computer knows of: it was only on one that was put back to an older copy.
+/// Whether `path` is the correction of a sentence that no computer has: it was only on one that was put back to an older copy.
+/// The others never had it, or had deleted it, not knowing of the correction.
 fn corrects_nothing(devices: &[Device], path: &str) -> bool {
     let Some((uid, sentence)) = path.strip_prefix("meeting ").and_then(|path| path.split_once(&format!(" {FIXES}"))) else { return false };
-    let knows = |d: &Device| {
-        let known = d.with(|c| Ok(objects::by_uid(c, Kind::Meeting, uid).unwrap())).unwrap();
-        known.is_some_and(|known| known.state.m.iter().any(|(of, _)| of.to_string() == sentence))
+    let has_it = |d: &Device| {
+        let named = |(id, r): &(String, Row)| r.of.to_string() == sentence && name_of(d, Kind::Meeting, id).as_deref() == Some(uid);
+        sentences_of(d).iter().any(named)
     };
-    !devices.iter().any(knows)
+    !devices.iter().any(has_it)
 }
 
 /// What `d` knows of the value at `path`, that of an object it is part of.

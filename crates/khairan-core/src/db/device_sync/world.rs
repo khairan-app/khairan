@@ -643,6 +643,17 @@ pub(crate) fn words_of_object(d: &Device, kind: Kind, uid: &str) -> BTreeSet<Str
     }
 }
 
+/// The words in the text of each note of `d`, and when each writer last wrote in that text.
+pub(crate) fn notes_of(d: &Device) -> BTreeMap<String, (BTreeMap<String, String>, BTreeSet<String>)> {
+    let known = "SELECT uid || ' ' || local_id || ' ' || (state -> '$.f.body.b') FROM sync_objects WHERE kind='note' AND here=1";
+    let of = |note: &String| {
+        let [uid, id, writers] = note.splitn(3, ' ').collect::<Vec<_>>()[..] else { panic!("{note}") };
+        let words = words_of(&text_of(d, id.parse().unwrap()).1).collect();
+        (uid.to_string(), (serde_json::from_str(writers).unwrap(), words))
+    };
+    column(d, &format!("{known} AND state -> '$.f.body.b' IS NOT NULL")).iter().map(of).collect()
+}
+
 /// The words that go when the note `id` is deleted: its history goes with it.
 fn given_up_with(db: &Db, id: i64) -> BTreeSet<String> {
     let mut words = words_of_histories(db, &format!("m.id = {id}"));
