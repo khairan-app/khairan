@@ -42,6 +42,10 @@ pub const ALLOWED: &[&str] = &[
     "resolve_links",
     "resolve_wikilinks",
     "list_tags",
+    // The note of the day
+    "get_day_note",
+    "add_day_note_line",
+    "list_day_notes",
     // Meetings
     "list_meetings",
     "get_meeting",

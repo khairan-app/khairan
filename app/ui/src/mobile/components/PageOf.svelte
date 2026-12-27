@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Entry } from '../nav.svelte';
+  import DaysPage from '../pages/DaysPage.svelte';
   import ExamplePage from '../pages/ExamplePage.svelte';
   import HistoryPage from '../pages/HistoryPage.svelte';
   import MeetingPage from '../pages/MeetingPage.svelte';
@@ -19,6 +20,7 @@
 
 {#if entry.page.kind === 'note'}<NotePage {entry} page={entry.page} />
 {:else if entry.page.kind === 'history'}<HistoryPage {entry} id={entry.page.id} />
+{:else if entry.page.kind === 'days'}<DaysPage {entry} />
 {:else if entry.page.kind === 'meeting'}<MeetingPage {entry} page={entry.page} />
 {:else if entry.page.kind === 'example'}<ExamplePage {entry} />
 {:else if entry.page.kind === 'search'}<SearchPage {entry} page={entry.page} />

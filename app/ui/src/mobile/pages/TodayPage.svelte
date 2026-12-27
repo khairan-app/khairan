@@ -1,19 +1,22 @@
 <script lang="ts">
   // « Aujourd’hui »: a note to write, the day in order of time with a « now » line, and the open
   // actions. On the first day, where to start.
-  import { onMount, untrack } from 'svelte';
+  import { flushSync, onMount, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
+  import { isOwnLine } from '../../lib/dayNote.svelte';
   import { isoDate } from '../../lib/format';
   import { overdueFirst } from '../../lib/group';
   import { i18n, locale, t } from '../../lib/i18n.svelte';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../../lib/memos';
   import { MemoReads } from '../../lib/memoReads';
   import { buildDay, sameLocalDay } from '../../lib/today';
-  import type { Action, Meeting, MeetingSummary, MemosChanged, MemoSummary, UpcomingEvent } from '../../lib/types';
+  import type { Action, DayNote, Meeting, MeetingSummary, MemosChanged, MemoSummary, UpcomingEvent } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
   import { onActions, ticked } from '../actionChanges';
   import { readClock, thisMoment, today } from '../clock.svelte';
   import ActionLine from '../components/ActionLine.svelte';
+  import DayLineSheet from '../components/DayLineSheet.svelte';
+  import DayNoteCard from '../components/DayNoteCard.svelte';
   import HeldCard from '../components/HeldCard.svelte';
   import FirstSteps from '../components/FirstSteps.svelte';
   import Ico from '../components/Ico.svelte';
@@ -46,7 +49,15 @@
   const said = $derived(isAlone(sync.status) && anything !== false ? null : syncLine(sync.status, sync.looking));
   let loaded = $state(false);
 
-  const day = $derived(buildDay({ now, meetings, planned, events, memos }));
+  let dayNote = $state.raw<DayNote | null>(null);
+  /** Asked for at least once: until then, the day could say its note a second time. */
+  let dayNoteRead = $state(false);
+  /** The sheet that adds a line to it. */
+  let adding = $state(false);
+  /** What a screen reader hears once a line is in it. */
+  let heard = $state('');
+  // The note of the day is said once, in its card.
+  const day = $derived(buildDay({ now, meetings, planned, events, memos: memos.filter((m) => m.id !== dayNote?.id) }));
   const date = $derived.by(() => {
     const d = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
     return d.charAt(0).toUpperCase() + d.slice(1);
@@ -80,9 +91,50 @@
     const [m, n] = await Promise.all([api.listMeetings({ limit: 1 }), api.listMemoSummaries({ limit: 1 })]);
     anything = m.length > 0 || n.memos.length > 0 || (n.pinned?.length ?? 0) > 0;
   }
+  let dayNoteSeq = 0;
+  let dayNoteSoon: ReturnType<typeof setTimeout> | undefined;
+  /** What the card shows. A failed read keeps what it showed. */
+  async function loadDayNote() {
+    clearTimeout(dayNoteSoon);
+    const my = ++dayNoteSeq;
+    try {
+      const note = await api.getDayNote();
+      if (my === dayNoteSeq) dayNote = note;
+    } catch {
+      // Nothing to say: the day tells its own failures.
+    }
+    dayNoteRead = true;
+  }
+  /** Reads the card again only for what can change it, as on the computer. */
+  function dayNoteChanged(ev: MemosChanged) {
+    if (isOwnLine(ev.write_id)) return;
+    const shown = dayNote;
+    const isShown = shown !== null && ev.id === shown.id;
+    const appeared = shown === null && ev.memo !== null && sameLocalDay(ev.memo.created_at, readClock()) && !memos.some((m) => m.id === ev.id);
+    if (ev.id !== null && !isShown && !appeared) return;
+    // Its text leaves the screen at once, before the core is asked again.
+    if (isShown && ev.change === 'deleted') dayNote = null;
+    else if (isShown && ev.memo?.confidential) dayNote = { ...shown, confidential: true, lines: [], line_count: 0 };
+    dayNoteSeq++;
+    clearTimeout(dayNoteSoon);
+    dayNoteSoon = setTimeout(() => void loadDayNote(), 300);
+  }
+  /** The card comes with the answer: the event of one's own line is not read back. */
+  function added(note: DayNote) {
+    dayNoteSeq++;
+    dayNote = note;
+    anything = true;
+    heard = t('Ligne ajoutée à la note du jour.');
+  }
+  /** At once, while the finger's touch still lets the keyboard come. */
+  const addLine = () => {
+    heard = '';
+    flushSync(() => (adding = true));
+  };
+
   async function load() {
     try {
-      await Promise.all([loadMeetings(), loadMemos(), look()]);
+      await Promise.all([loadMeetings(), loadMemos(), loadDayNote(), look()]);
     } catch (e) {
       if (!loaded) toastError(e);
     }
@@ -92,6 +144,7 @@
   let soon: ReturnType<typeof setTimeout> | undefined;
   function memosChanged(ev: MemosChanged) {
     reads.saw(ev);
+    dayNoteChanged(ev);
     // A note just written is behind us, not after the « now » line until its next move.
     const now = readClock();
     const next = applyMemoChange(memos, ev, { keep: (m) => sameLocalDay(m.created_at, now), complete: memos.length < DAY_MEMOS });
@@ -121,6 +174,7 @@
     return () => {
       for (const off of offs) off();
       clearTimeout(soon);
+      clearTimeout(dayNoteSoon);
       document.removeEventListener('visibilitychange', shown);
     };
   });
@@ -129,6 +183,7 @@
   $effect(() => {
     if (today() === read) return;
     read = today();
+    dayNote = null; // yesterday's: today's, if there is one, comes with the load
     untrack(() => void load());
   });
   // The calendar arrives after the core has started: its events are read again then.
@@ -158,13 +213,14 @@
 {/if}
 <button type="button" class="srch big" onclick={() => writeNote()}>{t('Écrire une note…')}</button>
 
-{#if loaded}
+{#if loaded && dayNoteRead}
   {#if anything === false}
     <FirstSteps day={day.items.length > 0 || day.allDay.length > 0} />
   {/if}
   <div class="parts">
   {#if day.items.length || day.allDay.length || anything !== false}
     <section>
+    {#if anything !== false}<DayNoteCard note={dayNote} onadd={addLine} />{/if}
     <h2 class="st">{t('La journée')}</h2>
     <div class="day">
       {#each day.allDay as e (e.id)}
@@ -217,6 +273,9 @@
   {/if}
   </div>
 {/if}
+
+<p class="sr-only" role="status">{heard}</p>
+{#if adding}<DayLineSheet onadded={added} onclose={() => (adding = false)} />{/if}
 
 {#snippet nowLine()}
   <div class="now">{t('maintenant · {time}', { time: time(now.toISOString()) })}</div>

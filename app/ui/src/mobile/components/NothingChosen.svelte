@@ -14,9 +14,9 @@
 
 {#if list?.kind === 'search'}
   <Empty icon="search" title={t('Choisissez un résultat, il s’ouvre ici.')} />
-{:else if list}
+{:else if list && list.kind !== 'days'}
   <Empty icon="settings" title={t('Choisissez un réglage, il s’ouvre ici.')} />
-{:else if tab === 'notes'}
+{:else if tab === 'notes' || list?.kind === 'days'}
   <Empty icon="notes" title={t('Choisissez une note, elle s’ouvre ici.')}><button type="button" class="bt pri" onclick={() => writeNote()}><Ico name="notes" size={19} stroke={1.8} />{t('Écrire une note')}</button></Empty>
 {:else if tab === 'meetings'}
   <Empty icon="meetings" title={t('Choisissez une réunion, elle s’ouvre ici.')}>

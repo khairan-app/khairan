@@ -38,6 +38,11 @@ Au-dessus d'une note du jour ouverte, des flèches vont aux jours précédents e
 une, avec « Aujourd'hui » et « Jours précédents » (les sept derniers) ; se déplacer ne crée rien.
 L'accueil propose « Notes des jours précédents » dès qu'il y en a.
 
+**Sur un téléphone**, « Aujourd’hui » a une carte « Note du jour » sous « Écrire une note… » : ses trois
+dernières lignes, qui l’ouvrent, et « Ajouter une ligne », qui prend une ou plusieurs lignes de texte dans
+un volet. Ce que vous y avez tapé est encore là si vous fermez le volet sans l’ajouter. Dans « Notes »,
+« Notes du jour » ouvre une page des jours, mois par mois ; il n’y a pas de flèches d’un jour à l’autre.
+
 ### Brouillons, premiers pas et barre latérale
 
 Ce que vous tapez dans le champ y reste en brouillon, sur cet ordinateur seulement, même si la

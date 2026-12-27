@@ -96,7 +96,53 @@ const importDone = async (page: Page) => {
   await shown(page).getByRole('button', { name: /^(Voir les notes|Show the notes)$/ }).waitFor();
 };
 
+/** A note of the day with its lines, one long enough to wrap, and two earlier days. */
+const dayLines = async (page: Page) => {
+  await page.evaluate(() => {
+    const mock = (window as unknown as { __stenoMock: { seedDayNote: (day: string, title: string, body: string) => number } }).__stenoMock;
+    mock.seedDayNote('2026-10-30', 'Vendredi 30 octobre 2026', '- **17:40** Bilan de la semaine');
+    mock.seedDayNote('2026-11-25', 'Mercredi 25 novembre 2026', '- **18:05** Rappeler Karim au sujet du devis');
+  });
+  for (const text of ['Commander les badges pour jeudi', 'Le loueur confirme la salle, avec l’écran et les chaises, à partir de huit heures et demie', 'Prévenir Camille']) await call(page, 'add_day_note_line', { text });
+  await page.clock.runFor(1000);
+};
+const dayLine = async (page: Page) => {
+  await shown(page).locator('[data-add-line]').tap();
+  await sheet(page).getByRole('textbox').fill('Voir avec Camille pour le stand : il manque les affiches.');
+};
+const dayNotes = async (page: Page) => {
+  await dayLines(page);
+  await tab(page, 'notes').tap();
+  await shown(page).locator('[data-day-group]').waitFor();
+};
+
 export const SCREENS: Screen[] = [
+  { name: 'today-day-note', go: dayLines },
+  {
+    name: 'today-day-note-confidential',
+    go: async (p) => {
+      await dayLines(p);
+      const note = await call<{ id: number }>(p, 'get_day_note');
+      await call(p, 'update_memo', { id: note.id, confidential: true });
+      await p.clock.runFor(1000);
+    },
+  },
+  {
+    name: 'day-line',
+    go: async (p) => {
+      await dayLines(p);
+      await dayLine(p);
+    },
+  },
+  { name: 'notes-days', go: dayNotes },
+  {
+    name: 'days',
+    go: async (p) => {
+      await dayNotes(p);
+      await shown(p).locator('[data-day-group] button').tap();
+      await shown(p).locator('[data-note]').first().waitFor();
+    },
+  },
   { name: 'import', go: importPage },
   { name: 'import-preview', go: importPreview },
   { name: 'import-done', go: importDone },
