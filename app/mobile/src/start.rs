@@ -78,7 +78,7 @@ pub(crate) fn run() {
             crate::intake::phone::import_discard,
             crate::wrist::phone::watch,
             crate::wrist::phone::set_watch,
-            crate::wrist::phone::agreed_to_ai,
+            crate::wrist::phone::agree_to_ai,
             crate::wrist::phone::without_watch,
             commands::start_scan,
             commands::stop_scan,

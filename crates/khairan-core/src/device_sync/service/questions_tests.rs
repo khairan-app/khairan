@@ -136,6 +136,35 @@ fn the_app_knows_which_questions_wait_for_an_answer() {
     assert!(awaited().is_empty());
 }
 
+/// The user no longer agrees that an AI reads what they ask of it.
+#[test]
+fn all_that_waits_for_an_ai_is_taken_back() {
+    let (computer, phone, mut agent) = linked();
+    let (m, read) = put(&phone);
+    run(&mut agent).answer("TL;DR: Lundi.");
+    becomes(&phone, &read, "done");
+    let put = ask(&phone, &m, "Qui la prépare ?");
+    let under_way = run(&mut agent);
+    phone.core.device_sync_sleep(LONG);
+    let waits = ask(&phone, &m, "Et le reste ?");
+    phone.core.device_sync_ask_report(&m).unwrap();
+    let mut events = phone.core.subscribe();
+
+    phone.core.device_sync_take_back_all().unwrap();
+    assert!(phone.core.device_sync_awaited_questions().unwrap().is_empty());
+    assert!(phone.core.device_sync_asked_reports().unwrap().is_empty());
+    let status = [&read, &put, &waits].map(|id| request(&phone, id).status);
+    assert_eq!(status, ["done", "cancelled", "cancelled"], "what was answered stays");
+    let told: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).collect();
+    assert!(told.iter().any(|e| matches!(e, CoreEvent::MeetingsChanged)), "its page says no more that a summary is asked for");
+    phone.core.device_sync_wake();
+    until("the computer stops", || under_way.abandoned());
+    phone.writes("Cygne");
+    computer.hears_of("Cygne");
+    thread::sleep(A_WHILE);
+    assert_eq!((agent.pending(), count(&computer, "jobs")), (0, 0), "nothing more goes to an AI");
+}
+
 /// The app is frozen a few seconds after the phone goes back in the pocket: the computer answers all the same.
 #[test]
 fn a_question_put_just_before_the_phone_sleeps_is_answered_meanwhile() {

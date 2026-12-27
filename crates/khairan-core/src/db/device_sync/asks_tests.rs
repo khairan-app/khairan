@@ -117,6 +117,24 @@ fn one_that_could_not_be_written_says_so_and_may_be_asked_for_again() {
 }
 
 #[test]
+fn all_that_was_asked_for_is_taken_back_but_what_has_begun() {
+    let (computer, phone) = computer_and_phone();
+    assert!(!phone.sync_forget_asks().unwrap(), "nothing was");
+    let begun = meeting(&phone, "Atelier Brindille", &["On commence."]);
+    phone.sync_ask_report(&begun).unwrap();
+    sync(&computer, &phone);
+    let there = computer.meeting_of(&phone, &begun);
+    assert_eq!(looks(&computer), [there.as_str()]);
+    let waits = meeting(&phone, "Point Hublot", &["On continue."]);
+    phone.sync_ask_report(&waits).unwrap();
+
+    assert!(phone.sync_forget_asks().unwrap());
+    assert_eq!(phone.sync_asked_reports().unwrap(), vec![]);
+    sync(&computer, &phone);
+    assert_eq!((looks(&computer), to_write(&computer)), (vec![], vec![there]));
+}
+
+#[test]
 fn an_ask_waits_for_the_text() {
     let (computer, phone) = computer_and_phone();
     let m = meeting(&phone, "Atelier Brindille", &[]);

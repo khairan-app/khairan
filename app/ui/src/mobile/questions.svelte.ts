@@ -5,7 +5,7 @@ import { api, onEvent } from '../lib/api';
 import { t } from '../lib/i18n.svelte';
 import type { MeetingDetail, Request } from '../lib/types';
 import { toast, toastError } from '../lib/ui.svelte';
-import { agree } from './aiAgreement';
+import { agree } from './aiAgreement.svelte';
 import { inSight } from './inSight.svelte';
 import { askQuestion, feel } from './native';
 import { rec } from './recording.svelte';

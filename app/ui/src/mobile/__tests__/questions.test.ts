@@ -37,7 +37,7 @@ vi.mock('../../lib/ui.svelte', () => ({
   toast: (text: string, kind: string, o: { action: { run: () => void } }) => phone.toasts.push({ text, kind, see: o.action.run }),
   toastError: (e: unknown) => phone.errors.push(e),
 }));
-vi.mock('../aiAgreement', () => ({ agree: (message: string | undefined) => (phone.agreement.push(message), Promise.resolve(phone.agrees)) }));
+vi.mock('../aiAgreement.svelte', () => ({ agree: (message: string | undefined) => (phone.agreement.push(message), Promise.resolve(phone.agrees)) }));
 vi.mock('../native', () => ({ askQuestion: (_: string, question: string) => (phone.asked.push(question), phone.answers(question)), feel: () => phone.felt++ }));
 vi.mock('../recording.svelte', () => ({ rec: phone.rec, parts: phone.parts }));
 vi.mock('../room.svelte', () => ({ layout: phone.layout }));

@@ -111,6 +111,20 @@ fn has_agreed(folder: &Path) -> bool {
     folder.join(AGREED).is_file()
 }
 
+/// Keeps whether they agree. Whether that changes something for a watch.
+#[cfg_attr(not(any(mobile, test)), expect(dead_code, reason = "only a phone uses it"))]
+fn agree(folder: &Path, yes: bool) -> std::io::Result<bool> {
+    if yes == has_agreed(folder) {
+        return Ok(false);
+    }
+    if yes {
+        write(folder, AGREED, &true)?
+    } else {
+        std::fs::remove_file(folder.join(AGREED))?
+    }
+    Ok(true)
+}
+
 /// Puts a question that the watch proposes, under the name `id`. `false`: it goes to nobody.
 fn asks(core: &Core, folder: &Path, id: &str, what: What, key: &str) -> anyhow::Result<bool> {
     let text = what.question(core.settings().lang());
@@ -419,9 +433,10 @@ pub(crate) fn join(sound: &khairan_core::wrist::Sound, to: &Path) -> anyhow::Res
 #[cfg(mobile)]
 pub(crate) mod phone {
     use super::{
-        AGREED, Act, CHOICE, Choice, Course, Given, Open, STATE, answer, asks, differs, face, file, folder, has_agreed, join, piece, state,
+        Act, CHOICE, Choice, Course, Given, Open, STATE, agree, answer, asks, differs, face, file, folder, has_agreed, join, piece, state,
         to_send, write,
     };
+    use crate::commands::{CallError, with_core};
     use khairan_audio_phone::Work;
     use khairan_core::core::Core;
     use khairan_core::events::CoreEvent;
@@ -615,24 +630,25 @@ pub(crate) mod phone {
                 // The wrist says that its text is being written.
                 self.changed.notify_one();
                 let lang = self.core.settings().lang().to_string();
-                if has_agreed(&self.folder) {
-                    match self.text(&said).await {
-                        Ok(Some(text)) => {
-                            self.core.put_question_of_the_watch(&inbox, &said.id, &text)?;
-                            crate::asked::phone::leaves_from_the_pocket(&self.app, &self.core);
-                        }
-                        Ok(None) => return Ok(()),
-                        // Tried once more, and then said: nobody waits longer than that for an answer.
-                        Err(e) if of(&self.unwritten).replace(said.id.clone()).as_ref() != Some(&said.id) => return Err(e),
-                        Err(e) => {
-                            tracing::warn!("a question said to the watch is left: {e:#}");
-                            let why = tr(&lang, "son texte n’a pas pu être écrit", "its text could not be written");
-                            self.core.leave_question_of_the_watch(&inbox, &said.id, &why)?;
-                        }
+                let text = if has_agreed(&self.folder) { Some(self.text(&said).await) } else { None };
+                // The user may take it back while the text is being written.
+                match text.filter(|_| has_agreed(&self.folder)) {
+                    None => {
+                        let why = tr(&lang, "posez votre première question sur le téléphone", "ask your first question on the phone");
+                        self.core.leave_question_of_the_watch(&inbox, &said.id, &why)?;
                     }
-                } else {
-                    let why = tr(&lang, "posez votre première question sur le téléphone", "ask your first question on the phone");
-                    self.core.leave_question_of_the_watch(&inbox, &said.id, &why)?;
+                    Some(Ok(Some(text))) => {
+                        self.core.put_question_of_the_watch(&inbox, &said.id, &text)?;
+                        crate::asked::phone::leaves_from_the_pocket(&self.app, &self.core);
+                    }
+                    Some(Ok(None)) => return Ok(()),
+                    // Tried once more, and then said: nobody waits longer than that for an answer.
+                    Some(Err(e)) if of(&self.unwritten).replace(said.id.clone()).as_ref() != Some(&said.id) => return Err(e),
+                    Some(Err(e)) => {
+                        tracing::warn!("a question said to the watch is left: {e:#}");
+                        let why = tr(&lang, "son texte n’a pas pu être écrit", "its text could not be written");
+                        self.core.leave_question_of_the_watch(&inbox, &said.id, &why)?;
+                    }
                 }
                 self.changed.notify_one();
             }
@@ -734,15 +750,16 @@ pub(crate) mod phone {
         Ok(())
     }
 
-    /// The user was told on the phone what an AI reads of what is asked, and agreed: a watch may ask too.
+    /// The user was told on the phone which AI reads what is asked, and agreed: a watch may ask too. `yes` false: they take it back, and
+    /// what was asked and is not done is given up.
     #[tauri::command]
-    pub(crate) async fn agreed_to_ai(app: AppHandle) -> Result<(), String> {
-        let Some(wrist) = wrist(&app) else { return Ok(()) };
-        if !has_agreed(&wrist.folder) {
-            write(&wrist.folder, AGREED, &true).map_err(|e| e.to_string())?;
+    pub(crate) async fn agree_to_ai(app: AppHandle, yes: bool) -> Result<(), CallError> {
+        if let Some(wrist) = wrist(&app)
+            && agree(&wrist.folder, yes).map_err(|e| e.to_string())?
+        {
             wrist.changed.notify_one();
         }
-        Ok(())
+        if yes { Ok(()) } else { with_core(&app, Core::device_sync_take_back_all).await }
     }
 
     /// Whether the question `id` came from the watch, which may show its answer by itself.
@@ -1283,10 +1300,15 @@ mod tests {
         let put = || asks(&core, dir.path(), ID, What::Five, &key).unwrap();
         let asked = || core.asked_from_the_wrist(&Inbox::new(dir.path().into()), jiff::Timestamp::now()).unwrap();
         assert!(!put() && asked().is_empty(), "nobody was asked");
-        write(dir.path(), AGREED, &true).unwrap();
+        assert!(!agree(dir.path(), false).unwrap(), "there is nothing to take back");
+        assert!(agree(dir.path(), true).unwrap() && !agree(dir.path(), true).unwrap(), "the watch is told once");
         // This phone is linked to nobody.
         assert!(!put());
         assert_eq!(asked()[0].answer.as_deref(), Some("La synchronisation est arrêtée."));
+
+        assert!(agree(dir.path(), false).unwrap());
+        let other = "11111111-2222-4333-8444-555555555555";
+        assert!(!asks(&core, dir.path(), other, What::Open, &key).unwrap() && asked().len() == 1, "taken back: nobody was asked");
     }
 
     #[test]

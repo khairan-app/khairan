@@ -25,7 +25,7 @@
   import TagsSheet from './components/TagsSheet.svelte';
   import Toasts from './components/Toasts.svelte';
   import PullSpin from './components/PullSpin.svelte';
-  import { sayAgreed } from './aiAgreement';
+  import { sayAgreed } from './aiAgreement.svelte';
   import { keepFocus } from './focus';
   import { edgeBack } from './gestures';
   import { followSight } from './inSight.svelte';
