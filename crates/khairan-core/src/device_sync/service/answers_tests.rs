@@ -308,6 +308,18 @@ fn a_question_commands_nothing_on_the_computer() {
     assert_eq!(computer.core.inner.db.public_notes(&id, "fr").unwrap().len(), notes);
 }
 
+/// Only an order to publish is refused without the AI.
+#[test]
+fn a_question_that_names_a_publication_is_answered() {
+    let (computer, phone, mut agent) = linked();
+    for (n, text) in (1..).zip(["Qui envoie le devis ?", "Cherche sur Slack ce qu'a dit Paul"]) {
+        let mut asking = goes(&phone, &computer).unwrap();
+        assert_eq!(asking.put(asked(n, text)).unwrap().state, State::Running, "{text}");
+        run(&mut agent).answer("Sophie.");
+        assert_eq!(over(&mut asking, &asked(n, "").id, |a| a.wait(&asked(n, "").id).unwrap()), (State::Done, "Sophie.".into()));
+    }
+}
+
 /// The phone may be in another language than the computer.
 #[test]
 fn what_is_not_asked_is_refused_in_the_language_of_the_phone() {

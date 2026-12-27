@@ -14,7 +14,7 @@ use crate::settings::VoiceSettings;
 use crate::text::normalize;
 
 /// Formules de politesse tolérées entre le mot d'appel et le verbe.
-const FILLERS: &[&str] = &[
+pub(crate) const FILLERS: &[&str] = &[
     "est-ce que tu peux",
     "est ce que tu peux",
     "est-ce que tu pourrais",
@@ -39,7 +39,7 @@ const FILLERS: &[&str] = &[
 /// Short interjections that may open a sentence before the bare wake word, with no pause
 /// (« Bon Khairan, cherche… », "So Khairan, search…"), in normalized form. Any other word in that
 /// place (« La sténo note… ») means the wake word is just part of the sentence.
-const OPENERS: &[&str] = &[
+pub(crate) const OPENERS: &[&str] = &[
     "bon", "alors", "euh", "bah", "ben", "eh", "oh", "ah", "hum", "ok", "okay", "ouais", "allez", "tiens", "so", "well", "um", "uh",
     "right", "alright", "yeah", "hey",
 ];
