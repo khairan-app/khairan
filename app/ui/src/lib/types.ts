@@ -967,7 +967,8 @@ export type SearchHit = {
   meeting_id: string;
   title: string | null;
   started_at: string;
-  kind: 'segment' | 'report' | 'note' | 'extract' | 'memo' | 'memo_file';
+  /** `title`: the meeting itself, found by its title. */
+  kind: 'title' | 'segment' | 'report' | 'note' | 'extract' | 'memo' | 'memo_file';
   snippet: string;
   ts: string | null;
   /** The sentence a `segment` hit comes from, or an `extract` hit's first one (the transcript opens at it); null for a report. */

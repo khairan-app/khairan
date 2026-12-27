@@ -196,6 +196,19 @@ test('the search answers as it is typed, for one kind or for all', async ({ page
   await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
 });
 
+test('a meeting is found by its title, and opens', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  await shown(page).getByRole('button', { name: 'Rechercher dans les réunions' }).tap();
+  await shown(page).getByRole('searchbox').fill('huddle equipe');
+  await page.clock.runFor(400);
+  const found = shown(page).locator('.lst .ln');
+  await expect(found).toHaveCount(1);
+  await expect(found.locator('mark')).toHaveText(['Huddle', 'equipe']);
+  await found.tap();
+  await expect(shown(page).getByRole('heading', { name: 'Huddle #equipe-flotte' })).toBeVisible();
+});
+
 test('each speaker has a colour, the same in the chips and in the words, and « Moi » comes first', async ({ page }) => {
   await openPhone(page);
   await tab(page, 'meetings').tap();

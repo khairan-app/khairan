@@ -1864,7 +1864,7 @@ fn samples() -> Value {
         "Request": pair(request(true), request(false)),
         "MeetingDetail": pair(detail(true), detail(false)),
         "MeetingContext": pair(context(true), context(false)),
-        "SearchHit": json!([hit("segment"), hit("extract"), hit("memo"), hit("memo_file"), hit("bare")]),
+        "SearchHit": json!([hit("title"), hit("segment"), hit("extract"), hit("memo"), hit("memo_file"), hit("bare")]),
         "Action": pair(action(true), action(false)),
         "ItemSource": pair(item_source(true), item_source(false)),
         "Decision": pair(decision(true), decision(false)),

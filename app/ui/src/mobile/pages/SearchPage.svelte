@@ -84,7 +84,7 @@
     {#each list as r (r.key)}
       <li class="ln">
         <button type="button" data-slide aria-current={isBeside(kind, kind === 'note' ? Number(r.key) : r.key)} onclick={() => open(r)}>
-          <span class="it"><b>{@html highlight(r.title, asked)}</b><time datetime={r.at}>{nearDay(r.at)}</time><p class="wide">{@html highlight(r.text, asked)}</p></span>
+          <span class="it"><b>{@html highlight(r.title, asked)}</b><time datetime={r.at}>{nearDay(r.at)}</time>{#if r.text}<p class="wide">{@html highlight(r.text, asked)}</p>{/if}</span>
         </button>
       </li>
     {/each}

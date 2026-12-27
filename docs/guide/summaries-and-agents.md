@@ -102,9 +102,9 @@ after the meeting, at a lower priority than transcription.
   recognized even mid-sentence, in French or English, or as an aside (hold ⌃⌥Space; on Linux,
   Ctrl+Alt+Space toggles). Short answer as a notification, full sourced answer in the app. With
   Claude Code, the agent can rely on **your skills** (Jira, Datadog, code…), always read-only.
-- **History**: full-text search, decisions and actions, natural-language questions, and a read-only
-  MCP server (`khairan mcp`) for your agents, which also exposes projects (status, open actions with
-  their checks, standing decisions), your extracts and your notes outside meetings (`list_notes`,
-  `get_note`, with their folder), and filters every tool by project and notes by folder. Your past
-  questions to the AI and their answers are listed on the Search page while its field is empty
-  (latest first, by project), also from "See all" in the menu bar panel.
+- **History**: full-text search (meeting titles included), decisions and actions, natural-language
+  questions, and a read-only MCP server (`khairan mcp`) for your agents, which also exposes projects
+  (status, open actions with their checks, standing decisions), your extracts and your notes outside
+  meetings (`list_notes`, `get_note`, with their folder), and filters every tool by project and notes
+  by folder. Your past questions to the AI and their answers are listed on the Search page while its
+  field is empty (latest first, by project), also from "See all" in the menu bar panel.

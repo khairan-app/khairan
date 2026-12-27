@@ -115,10 +115,10 @@ réunion, avec une priorité plus basse que la transcription.
   Linux, Ctrl+Alt+Espace en bascule). Réponse courte en notification, réponse complète et sourcée
   dans l'app. Avec Claude Code, l'agent peut s'appuyer sur **vos skills** (Jira, Datadog, code…),
   toujours en lecture seule.
-- **Historique** : recherche plein texte, décisions et actions, questions en langage naturel, et
-  serveur MCP `khairan mcp` (lecture seule) pour vos agents, qui expose aussi les projets (état,
-  actions en attente avec leur vérification, décisions valables), vos extraits et vos notes hors
-  réunion (`list_notes`, `get_note`, avec leur dossier), et filtre chaque outil par projet et les
-  notes par dossier. Vos demandes à l’IA et leurs réponses sont listées dans la Recherche tant que
-  le champ est vide (les dernières d’abord, par projet), aussi depuis « Tout voir » dans le panneau
-  de la barre de menu.
+- **Historique** : recherche plein texte (titres des réunions compris), décisions et actions,
+  questions en langage naturel, et serveur MCP `khairan mcp` (lecture seule) pour vos agents, qui
+  expose aussi les projets (état, actions en attente avec leur vérification, décisions valables), vos
+  extraits et vos notes hors réunion (`list_notes`, `get_note`, avec leur dossier), et filtre chaque
+  outil par projet et les notes par dossier. Vos demandes à l’IA et leurs réponses sont listées dans
+  la Recherche tant que le champ est vide (les dernières d’abord, par projet), aussi depuis « Tout
+  voir » dans le panneau de la barre de menu.

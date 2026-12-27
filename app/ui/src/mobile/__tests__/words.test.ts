@@ -77,6 +77,15 @@ describe('the results of a search', () => {
     expect(meetings.map((r) => [r.key, r.text])).toEqual([['a', 'Compte rendu : premier'], ['b', 'Compte rendu : l’export attend']]);
     expect(notes.map((r) => r.key)).toEqual(['4']);
   });
+  it('keeps the place of a meeting found by its title, and shows under it what was said there', () => {
+    const titled = (id: string) => hit({ kind: 'title', meeting_id: id, snippet: 'Revue' });
+    const { meetings } = resultsOf([titled('a'), titled('b'), hit({ meeting_id: 'c' }), hit({ snippet: 'premier' }), hit({ snippet: 'second' })], 'fr');
+    expect(meetings.map((r) => [r.key, r.text, r.hit.kind])).toEqual([
+      ['a', 'Compte rendu : premier', 'report'],
+      ['b', '', 'title'],
+      ['c', 'Compte rendu : l’export attend', 'report'],
+    ]);
+  });
   it('finds the actions by the start of their words, whatever the accents', () => {
     const list = ['Rédiger la fiche de l’export', 'Prévenir le support'].map((text, id) => ({ id, text }) as Action);
     expect(actionsWith(list, 'redig EXP').map((a) => a.id)).toEqual([0]);

@@ -83,6 +83,29 @@ describe('search results footer', () => {
   });
 });
 
+describe('a meeting found by its title', () => {
+  it('is a line that opens it, with what was said in it under it', async () => {
+    const titled = (id: string) => ({ ...hit(id, '2026-11-20T14:00:00+01:00', 'title'), title: `Point Nova ${id}` });
+    await show([titled('a'), titled('b'), hit('b', '2026-11-20T14:00:00+01:00', 'segment')]);
+    const [a, b] = target.querySelectorAll('.group');
+    expect(a.querySelector('a')?.getAttribute('href')).toBe('#/meetings/a');
+    expect(a.querySelector('mark')?.textContent).toBe('Nova');
+    expect([a, b].map((g) => g.querySelectorAll('li').length)).toEqual([0, 1]);
+    expect(a.querySelector('ul')).toBeNull();
+    expect(target.querySelector('p.count')?.textContent).toBe('3 résultats dans 2 réunions');
+  });
+});
+
+describe('a note found', () => {
+  it('has a space between its title and the passage found, and before the name of its file', async () => {
+    const note = (kind: 'memo' | 'memo_file', snippet: string) => ({
+      ...hit('', '2026-11-20T14:00:00+01:00', kind, snippet), title: 'Reprise', memo_id: 7, ...(kind === 'memo_file' ? { file_id: 1, file_name: 'plan.pdf' } : {}),
+    });
+    await show([note('memo', 'Voir Nova.'), note('memo_file', 'Page de Nova.')]);
+    expect([...target.querySelectorAll('.snip')].map((x) => x.textContent)).toEqual(['Reprise Voir Nova.', 'Reprise · plan.pdf Page de Nova.']);
+  });
+});
+
 describe('search with no result (#1267)', () => {
   const count = () => target.querySelector('p.count');
   const empty = () => target.querySelector('.empty')?.textContent ?? '';
