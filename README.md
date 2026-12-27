@@ -169,8 +169,8 @@ Releasing a version: [`RELEASING.md`](RELEASING.md).
 
 ## License
 
-[MIT](LICENSE) © 2026 The Khairan contributors. Audio models and third-party libraries have their own
-licenses: see [`NOTICE.md`](NOTICE.md).
+[MIT](LICENSE) © 2026 Nakile Solutions and the Khairan contributors. Audio models and third-party
+libraries have their own licenses: see [`NOTICE.md`](NOTICE.md).
 
 ---
 

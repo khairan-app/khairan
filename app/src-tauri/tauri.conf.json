@@ -107,7 +107,7 @@
       "signingIdentity": "-",
       "entitlements": "macos/Khairan.entitlements"
     },
-    "copyright": "© 2026 The Khairan contributors — MIT License",
+    "copyright": "© 2026 Nakile Solutions and the Khairan contributors — MIT License",
     "publisher": "The Khairan contributors <contact@khairan.app>",
     "linux": {
       "deb": {
