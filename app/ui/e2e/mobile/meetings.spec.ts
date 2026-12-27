@@ -111,6 +111,27 @@ test('a project shows its meetings only, and what is coming leaves', async ({ pa
   await expect(shown(page).locator('.ln').first()).toBeVisible();
 });
 
+type Mock = { slow: (cmd: string, ms: number) => void; fail: (cmd: string) => void };
+
+test('what is coming has its place before the list is drawn: no line moves under a finger', async ({ page }) => {
+  await openPhone(page);
+  await page.evaluate(() => (window as unknown as { __stenoMock: Mock }).__stenoMock.slow('upcoming', 1000));
+  await tab(page, 'meetings').tap();
+  const line = shown(page).locator('.lst .ln').filter({ hasText: 'Daily CYGNE' });
+  await line.waitFor();
+  const drawn = await line.boundingBox();
+  await expect(shown(page).getByRole('heading', { name: 'À venir' })).toBeVisible();
+  expect(await line.boundingBox()).toEqual(drawn);
+});
+
+test('what is coming cannot be read: the list is there all the same', async ({ page }) => {
+  await openPhone(page);
+  await page.evaluate(() => (window as unknown as { __stenoMock: Mock }).__stenoMock.fail('upcoming'));
+  await tab(page, 'meetings').tap();
+  await expect(shown(page).locator('.lst .ln').filter({ hasText: 'Daily CYGNE' })).toBeVisible();
+  await expect(shown(page).getByRole('heading', { name: 'À venir' })).toHaveCount(0);
+});
+
 test('with many projects, « Réunions » has one chip for them all', async ({ page }) => {
   await openPhone(page);
   await tab(page, 'meetings').tap();
