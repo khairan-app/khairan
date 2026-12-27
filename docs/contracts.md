@@ -1574,10 +1574,9 @@ entry, which loads only what it needs, not the rest of the interface.
   focus, it closes it, as Escape and a save do (`action: "close"`). The text not saved is kept in
   the webview's storage (`khairan.capture.draft`: text, confidentiality and a project chosen by
   hand), apart from the home screen's draft.
-- macOS: it shows on every Space and over full-screen apps; when it closes, the app that was in
-  front gets the focus back, unless the user has moved to another app meanwhile. Not guaranteed:
-  activating it over a full-screen app or with the main window open may still bring that window's
-  Space forward (only a non-activating panel would rule it out).
+- macOS: it opens on the Space in front, over a full-screen app too, and stays on that Space: the
+  shortcut brings it to the one in front. When it closes, the app that was in front gets the focus
+  back, unless the user has moved to another app meanwhile.
 - Linux and Windows: the window manager decides who gets the focus when it closes. Wayland gives
   an app no control over focus or position: it may open behind, elsewhere, or without the focus.
 

@@ -123,11 +123,10 @@ pub(crate) fn setup(app: &AppHandle) {
     });
 }
 
-/// The island's window level, Spaces and full-screen behaviour, also wanted by the quick capture
-/// window (`capture.rs`).
+/// Puts the quick capture window (`capture.rs`) above the menu bar, on the Space in front.
 #[cfg(target_os = "macos")]
-pub(crate) fn raise(window: &tauri::WebviewWindow) {
-    native::raise(window);
+pub(crate) fn raise_in_front(window: &tauri::WebviewWindow) {
+    native::raise(window, native::SPACE_IN_FRONT);
 }
 
 /// Creates the hidden island window. Main thread only. The notch goes in the page's address: an
@@ -160,7 +159,7 @@ fn create(app: &AppHandle, notch: Option<Notch>) -> Option<tauri::WebviewWindow>
     };
     let _ = window.set_ignore_cursor_events(true);
     #[cfg(target_os = "macos")]
-    native::raise(&window);
+    native::raise(&window, native::EVERY_SPACE);
     Some(window)
 }
 
@@ -290,10 +289,17 @@ mod native {
         super::notch_from(screen.safeAreaInsets().top, width)
     }
 
-    /// Puts the island (or the quick capture window) above the menu bar (status window level), on every Space and over
-    /// full-screen apps.
+    /// On every Space, and over full-screen apps while Khairan has no Dock icon (its main window closed).
+    pub(super) const EVERY_SPACE: NSWindowCollectionBehavior =
+        NSWindowCollectionBehavior::CanJoinAllSpaces.union(NSWindowCollectionBehavior::Stationary);
+    /// On the Space in front each time the window is shown or gets the focus, a full-screen app's too.
+    /// With [`EVERY_SPACE`] and the main window open, macOS keeps the window on the main window's
+    /// Space: it would take the keys typed over a full-screen app and not be seen.
+    pub(super) const SPACE_IN_FRONT: NSWindowCollectionBehavior = NSWindowCollectionBehavior::MoveToActiveSpace;
+
+    /// Puts a window above the menu bar (status window level), on `spaces`.
     #[expect(unsafe_code, reason = "Tauri gives the NSWindow only as a raw pointer (`ns_window`)")]
-    pub(super) fn raise(window: &tauri::WebviewWindow) {
+    pub(super) fn raise(window: &tauri::WebviewWindow, spaces: NSWindowCollectionBehavior) {
         let Ok(ptr) = window.ns_window() else { return };
         if ptr.is_null() || MainThreadMarker::new().is_none() {
             return;
@@ -303,12 +309,9 @@ mod native {
         // this function, and AppKit is only called on the main thread (checked above).
         let ns_window: &NSWindow = unsafe { &*ptr.cast::<NSWindow>() };
         ns_window.setLevel(NSStatusWindowLevel);
-        ns_window.setCollectionBehavior(
-            ns_window.collectionBehavior()
-                | NSWindowCollectionBehavior::CanJoinAllSpaces
-                | NSWindowCollectionBehavior::Stationary
-                | NSWindowCollectionBehavior::FullScreenAuxiliary,
-        );
+        // The two choices exclude each other: AppKit raises an exception when both are set.
+        let others = ns_window.collectionBehavior().difference(EVERY_SPACE.union(SPACE_IN_FRONT));
+        ns_window.setCollectionBehavior(others | spaces | NSWindowCollectionBehavior::FullScreenAuxiliary);
     }
 }
 

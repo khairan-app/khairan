@@ -51,7 +51,8 @@ de la barre de menu) : une petite fenêtre par-dessus l'application où vous êt
 entre « Note du jour » et « Nouvelle note » (son projet et « Confidentielle »). ⌘↩ (Ctrl+Entrée)
 enregistre et la ferme, Entrée va à la ligne ; sous macOS, l'application où vous étiez reprend la
 main. Échap la ferme en gardant le texte, qui revient à l'ouverture suivante. Elle reste ouverte
-pendant que vous copiez depuis une autre application. Pendant une réunion confidentielle, elle
+pendant que vous copiez depuis une autre application ; sous macOS, si vous changez d'espace ou passez à
+une application en plein écran, refaites ⌃⌥C pour l'y amener. Pendant une réunion confidentielle, elle
 s'ouvre sur une nouvelle note confidentielle. Elle n'écoute jamais et n'appelle jamais l'IA.
 
 ### Brouillons, premiers pas et barre latérale

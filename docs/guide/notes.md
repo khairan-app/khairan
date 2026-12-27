@@ -45,8 +45,9 @@ month; there are no arrows from one day to the next.
 small window over the app you are in, with the same choice between "Today’s note" and "New note"
 (its project and "Confidential"). ⌘↩ (Ctrl+Enter) saves and closes it, Enter is a new line; on
 macOS the app you were in gets the focus back. Escape closes it and keeps the text, which is there
-again next time. It stays open while you copy from another app. During a confidential meeting it
-starts on a new confidential note. It never listens and never calls an AI.
+again next time. It stays open while you copy from another app; on macOS, if you go to another Space
+or to a full-screen app, press ⌃⌥C again to bring it there. During a confidential meeting it starts
+on a new confidential note. It never listens and never calls an AI.
 
 ### Drafts, first start and sidebar
 

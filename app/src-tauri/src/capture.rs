@@ -139,9 +139,9 @@ fn show(app: &AppHandle, previous: Option<i32>) {
     let Some((w, created)) = crate::windows::get_or_create(app, LABEL, None) else { return };
     if created {
         READY.store(false, Ordering::SeqCst);
-        // Above the other windows, on every Space and over full-screen apps.
+        // Above the other windows, over full-screen apps too.
         #[cfg(target_os = "macos")]
-        crate::island::raise(&w);
+        crate::island::raise_in_front(&w);
     }
     lock(&REQUESTED).get_or_insert(asked);
     if READY.load(Ordering::SeqCst) {
