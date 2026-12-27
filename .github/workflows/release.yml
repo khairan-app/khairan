@@ -145,8 +145,8 @@ jobs:
           dist/pkg/Khairan.app/Contents/MacOS/khairan-llm --version
           dist/pkg/Khairan.app/Contents/MacOS/khairan --version
           tar -C dist/pkg -czf "dist/$FILE" Khairan.app khairan local-signing.sh Khairan.entitlements LICENSE NOTICE.md
-          for F in LICENSE NOTICE.md Khairan.app/Contents/Resources/LICENSE Khairan.app/Contents/Resources/NOTICE.md \
-            Khairan.app/Contents/Resources/third-party-licenses.txt Khairan.app/Contents/MacOS/khairan; do
+          for F in LICENSE NOTICE.md Khairan.app/Contents/Resources/LICENSE Khairan.app/Contents/Resources/third-party-licenses.txt \
+            Khairan.app/Contents/Resources/NOTICE.md Khairan.app/Contents/MacOS/khairan; do
             tar -tzf "dist/$FILE" | grep -qx "$F" || { echo "::error::$F is missing from the archive"; exit 1; }
           done
           grep -q '^FluidAudio ' dist/pkg/Khairan.app/Contents/Resources/third-party-licenses.txt \
