@@ -5419,14 +5419,18 @@ but `/server` takes a token (`401` without a valid one). A project or a meeting 
 `404 not_found`, as one that does not exist.
 
 Roles, per project: `reader` reads and subscribes, `contributor` also shares, `owner` also manages the rights (on the
-server) and takes over what people who left had shared (their account is closed, D-028). An administrator reads a
-project only as a member. A role the app does not know is `reader`.
+server), may remove any entry of the project (D-033), and takes over what people who left had shared (their account is
+closed, D-028). An administrator reads a project only as a member. A role the app does not know is `reader`.
+
+**An archived project** (D-033) is read, subscribed to and synced as before, but takes nothing new: no share, no update, no
+entry moved into it (`archived`). Entries can still be withdrawn or moved out. Its owners archive, reopen and delete it on
+the server's own pages, not through this API.
 
 **An entry** is a meeting as one person shared it. The server gives it an `id` of its own, `{entry}` below: the
 `share_id` is written in the file, so whoever holds the file has it, and it says neither who recorded the meeting nor
 who may change what was shared. An entry belongs to the person who shared it (the « author » of D-009 and D-028): the
 one of the token, never one named in the file. **Several people may share the same `share_id`**: each has their own
-entry, and nobody can replace, withdraw or block another's.
+entry, and nobody can replace another's. An owner of the project may remove one, never change it.
 
 | Method and path | Who | Request | Answer | Errors |
 |---|---|---|---|---|
@@ -5436,11 +5440,11 @@ entry, and nobody can replace, withdraw or block another's.
 | `POST /projects` | as the company sets it | `{ name }`, one line, 1 to 120 characters | `201` `Project`, the caller its `owner` | `forbidden`, `invalid_request` |
 | `PUT /projects/{id}/file` | contributor | a project `.khairan` file | `200` `{ meetings: [Shared] }` | upload errors |
 | `GET /projects/{id}/file` | reader | `If-None-Match` | `200` a project file with `meetings: []`, `ETag`; `304` | `not_found` |
-| `PUT /projects/{id}/meetings/{share_id}` | contributor | a meeting `.khairan` file of that `share_id` | `200` `Shared`: the caller's own entry, created or replaced | upload errors |
+| `PUT /projects/{id}/meetings/{share_id}` | contributor | a meeting `.khairan` file of that `share_id`; `If-Match: *` to replace only | `200` `Shared`: the caller's own entry, created or replaced | upload errors, `not_shared` |
 | `GET /meetings/{entry}/file` | reader | `If-None-Match` | `200` the stored file, `ETag`; `304` | `not_found` |
 | `PUT /meetings/{entry}/file` | an owner, once who shared it has left | a meeting `.khairan` file of the entry's `share_id` | `200` `Shared` | upload errors, `not_yours` |
-| `DELETE /meetings/{entry}` | who shared it; an owner once they have left | | `204`, file and index deleted at once | `not_found`, `not_yours` |
-| `POST /meetings/{entry}/move` | the same, and contributor of the target | `{ project_id }` | `204`, also when already there | `not_found`, `forbidden`, `not_yours`, `limit_reached`, `excluded_title` |
+| `DELETE /meetings/{entry}` | who shared it; an owner | | `204`, file and index deleted at once | `not_found`, `not_yours` |
+| `POST /meetings/{entry}/move` | who shared it, or an owner once they have left; contributor of the target | `{ project_id }` | `204`, also when already there | `not_found`, `forbidden`, `not_yours`, `limit_reached`, `excluded_title`, `archived` |
 | `PUT` / `DELETE /subscriptions/{project_id}` | reader | | `204`, also when already so | `not_found`, `limit_reached` |
 | `GET /sync` | signed in | `If-None-Match` | `200` the manifest, `ETag`; `304` | `rate_limited` |
 | `GET /team-settings?format=1` | signed in | `If-None-Match` | `200` TOML, `ETag`; `304` | `not_found` (none), `unsupported_format` |
@@ -5455,8 +5459,8 @@ entry, and nobody can replace, withdraw or block another's.
 ```
 
 `Project` is `{ "id": "b5d7…", "name": "Tamarin API",
-"role": "contributor", "subscribed": false }`. `Shared` is `{ "id": "e2b0…", "share_id": "0f3a…", "status": "created" |
-"updated" | "unchanged", "etag": "sha256:…", "same_as": ["7c21…"] }`. `same_as`: the other entries of the same meeting,
+"role": "contributor", "subscribed": false, "archived": false }`. `Shared` is `{ "id": "e2b0…", "share_id": "0f3a…",
+"status": "created" | "updated" | "unchanged", "etag": "sha256:…", "same_as": ["7c21…"] }`. `same_as`: the other entries of the same meeting,
 recorded or shared by someone else, by their `id`, and only those the caller may read. Two entries of one project with
 the same `share_id` are always the same meeting.
 
@@ -5478,7 +5482,13 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
   (`clock_ahead`; a file opened by hand has 24 hours, §5): kept, it would make every later correction `outdated`. The user
   reads that this computer's clock is wrong. What the server itself shows or sorts by date uses its own clock.
 - Once who shared it has left, a project owner updates, withdraws and moves an entry as they would. `shared_by` still
-  names them (or what the company replaces the name with); anyone else gets `not_yours`.
+  names them (or what the company replaces the name with); anyone else gets `not_yours`. Before that, an owner may only
+  remove it: every copy goes at the next sync, and who shared it keeps their own meeting (D-033).
+- **What an owner removed does not come back unseen.** To update an entry it knows of, the app sends `If-Match: *`: with
+  no such entry on the server any more, the answer is `412 not_shared` and nothing is stored. The user then reads that the
+  meeting is no longer in the project, removed by one of its owners or withdrawn from another computer, and only their
+  press shares it again, without the header. A project file has no such check: a meeting that it brings back is `created`
+  in the answer, and the app says so.
 - A move keeps the entry: its `id`, its file, its `etag` and who shared it. Nothing is uploaded, and no copy is lost on
   the way.
 - A shared meeting that becomes confidential is no longer updated, and the app offers to withdraw it.
@@ -5488,7 +5498,7 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
   `sender`, and refuses what it can recognise of the rules above (upload errors).
 
 Upload errors: `forbidden`, `not_found`, `conflict`, `outdated`, `limit_reached` (2,000 entries in a
-project), `too_large`, `invalid_file`, `unsupported_format`, `protected_file`, `confidential` (a confidential
+project), `archived`, `too_large`, `invalid_file`, `unsupported_format`, `protected_file`, `confidential` (a confidential
 template), `excluded_title`, `transcript_forbidden`, `clock_ahead`.
 
 ### Sync
@@ -5531,9 +5541,10 @@ text into a local meeting.
 
 The app then, in this order:
 
-1. **Deletes** its copies of this server and person whose entry no project lists, for good (not to the trash), those already in
-   the trash included, with what the user added to them. What was **merged from such a copy** into another meeting is
-   deleted too, the rest of that meeting staying whole (D-029). Unsubscribing therefore removes the project's copies.
+1. **Deletes** its copies of this server and person whose entry no project lists (withdrawn, removed by an owner, or its
+   project deleted), for good (not to the trash), those already in the trash included, with what the user added to them.
+   What was **merged from such a copy** into another meeting is deleted too, the rest of that meeting staying whole
+   (D-029). Unsubscribing therefore removes the project's copies.
 2. **Fetches** each listed entry whose `etag` changed, checks that the bytes have that SHA-256, reads them as any
    `.khairan` file (§5), requires a meeting file of that one `share_id`, and creates or updates the copy of that entry
    with the rules of an import with `update` (§5, Import). A copy holds what the current file holds: a transcript the new
@@ -5565,7 +5576,8 @@ keeps its copies; and, as for any removal, an export made before is not undone (
 | 401 | `unauthorized` |
 | 403 | `forbidden`, `not_yours` |
 | 404 | `not_found` |
-| 409 | `conflict`, `outdated`, `limit_reached` |
+| 409 | `conflict`, `outdated`, `limit_reached`, `archived` |
+| 412 | `not_shared` |
 | 413 | `too_large` |
 | 422 | `invalid_file`, `unsupported_format`, `protected_file`, `confidential`, `excluded_title`, `transcript_forbidden`, `clock_ahead` |
 | 429 | `rate_limited`, with `Retry-After` |
