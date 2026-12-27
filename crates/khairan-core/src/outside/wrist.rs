@@ -44,15 +44,19 @@ pub struct LastReport {
 pub struct Answerer {
     /// Its name.
     pub by: String,
-    /// It is within reach: a question goes at once.
+    /// It is within reach, as far as this phone knows: a question goes at once.
     pub near: bool,
 }
 
+/// As the page of the phone has it (`isNear`, `syncWords.ts`).
+fn is_in_touch(d: &DeviceSyncDevice) -> bool {
+    matches!(d.state, DeviceSyncDeviceState::Syncing | DeviceSyncDeviceState::UpToDate) && !d.silent
+}
+
 impl Answerer {
-    /// The one in touch, or the last one that was.
-    fn among(devices: Vec<DeviceSyncDevice>) -> Option<Answerer> {
+    /// The one that is `near`, or the last one that was in touch.
+    fn among(devices: Vec<DeviceSyncDevice>, near: impl Fn(&DeviceSyncDevice) -> bool) -> Option<Answerer> {
         use DeviceSyncDeviceState::{Never, Syncing, Unreachable, UpToDate};
-        let near = |d: &DeviceSyncDevice| matches!(d.state, Syncing | UpToDate) && !d.silent;
         let order = |d: &DeviceSyncDevice| (!near(d), [Syncing, UpToDate, Unreachable, Never].iter().position(|s| *s == d.state));
         let mut all: Vec<_> = devices.into_iter().filter(|d| d.answers).collect();
         all.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| b.last_at.cmp(&a.last_at)));
@@ -188,9 +192,12 @@ impl Core {
     ///
     /// Fails when the database cannot be read.
     pub fn answerer(&self) -> Result<Option<Answerer>> {
-        let status = self.device_sync_status()?;
+        let (status, service) = (self.device_sync_status()?, &self.inner.device_sync);
         let on = status.paused.is_none() && (status.direct.on || status.space.is_some());
-        Ok(on.then(|| Answerer::among(status.devices)).flatten())
+        // Off the screen, the app goes to no computer by itself: each is held to be there, until a question was tried in vain.
+        let in_vain = service.is_asleep() && self.inner.db.sync_question_waits()?;
+        let near = |d: &DeviceSyncDevice| !in_vain && (is_in_touch(d) || service.is_still_to_look_for(&d.id));
+        Ok(on.then(|| Answerer::among(status.devices, near)).flatten())
     }
 
     fn last_report(&self, now: Timestamp) -> Result<Option<LastReport>> {
@@ -317,7 +324,7 @@ mod tests {
             answers: true,
             silent: false,
         };
-        let among = |devices: &[DeviceSyncDevice]| Answerer::among(devices.to_vec());
+        let among = |devices: &[DeviceSyncDevice]| Answerer::among(devices.to_vec(), is_in_touch);
         let is = |by: &str, near| Some(Answerer { by: by.into(), near });
         let (bureau, portable) = (device("Bureau", UpToDate, "13:05"), device("Portable", Unreachable, "13:00"));
         assert_eq!(among(&[portable.clone(), bureau.clone()]), is("Bureau", true));

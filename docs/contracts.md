@@ -5304,10 +5304,10 @@ meeting is confidential: the watch keeps its time and nothing else), `full` (no 
 About the meeting that the **phone** records, while it does. A linked computer answers it as one put on the phone
 (§10, « Questions asked of a computer »), and by the same rules.
 
-- `ask`: `by` (the name of the computer that will answer), `near` (it is within reach: the question goes at once), `agreed` (on
-  the phone, the user was told which AI reads it and agreed). Null, and nothing is offered: no recording, a confidential one,
-  nobody to answer, or the meetings are kept off the wrist. While `agreed` is false the watch says to put the first one on the
-  phone, and the phone puts none that comes from a watch, whatever it says.
+- `ask`: `by` (the name of the computer that will answer), `near` (it is within reach, as far as the phone knows: the question
+  goes at once), `agreed` (on the phone, the user was told which AI reads it and agreed). Null, and nothing is offered: no
+  recording, a confidential one, nobody to answer, or the meetings are kept off the wrist. While `agreed` is false the watch says
+  to put the first one on the phone, and the phone puts none that comes from a watch, whatever it says.
 - `do: ask` puts one that the watch proposes: `what` is `five` (« Résume les 5 dernières minutes. ») or `open` (« Qu’est-ce qui
   reste à trancher ? »), and `key` the meeting, that of `live`. It is put now or not at all: it is about what was just said.
 - One said to the watch is a recording of the kind `question`, a minute at most. **Nothing of it leaves the watch before its
@@ -5315,6 +5315,11 @@ About the meeting that the **phone** records, while it does. A linked computer a
   erases it. The phone writes its text in the language of the meeting, then erases the sound; it is dated of when it was said.
   The phone being away, it leaves later.
 - A question keeps the name the watch gave it (`id`), from the wrist to the computer: put twice, it is still one.
+- The phone may be in a pocket, where its app goes to no computer by itself. A question from the wrist opens the sync at once, for as
+  long as the app waits for an answer (§11, « A summary or an answer that is awaited »). When no computer was there, it leaves in the
+  next moment off the screen that the system gives, when the app is opened, or when the user looks at their watch while the phone
+  records (`hello`: 18 seconds at most, 90 on Android while the answer is being written). Meanwhile `near` holds a computer to be
+  there, until a question waits for it in vain.
 - `asked`: the last three put from the wrist in the last 24 hours, the last one first; empty when the meetings are kept off the
   wrist: `id`, `key`, `text` (null until it is written), `state` (`writes`: the phone writes its text; `nothing` was heard;
   `waits` for the computer; `runs`; `done`; `none`: it stays without an answer), `answer` (at most 480 characters and without

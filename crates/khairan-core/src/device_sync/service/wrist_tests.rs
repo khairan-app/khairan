@@ -4,6 +4,7 @@ use super::answers_tests::{count, linked, linked_to, run};
 use super::tests::{A_WHILE, Computer, LONG, RHYTHM, until};
 use super::turns::Rhythm;
 use crate::agents::AgentError;
+use crate::agents::fake::FakeAgent;
 use crate::core::Core;
 use crate::db::device_sync::meeting_testing::meeting;
 use crate::outside::{Answerer, Asked, Stands};
@@ -162,6 +163,43 @@ fn a_wrist_is_told_which_computer_answers_and_whether_it_is_there() {
     assert_eq!([4, 5].map(says), [false, true], "an older version answers none");
     core.device_sync_set_direct(false).unwrap();
     assert_eq!(told(), None, "the sync is off");
+}
+
+/// A phone whose app is off the screen goes to no computer by itself, and exchanged with this one longer ago than that.
+fn in_a_pocket(out_of_reach: Duration) -> (Computer, Computer, FakeAgent) {
+    let (computer, phone, agent) = linked_to(Computer::phone_with(Rhythm { retry: [Duration::from_hours(1); 6], out_of_reach, ..RHYTHM }));
+    phone.core.device_sync_sleep(LONG);
+    thread::sleep(out_of_reach + Duration::from_millis(50));
+    (computer, phone, agent)
+}
+
+#[test]
+fn a_computer_is_held_to_be_there_until_a_question_finds_it_gone() {
+    let (computer, phone, _agent) = in_a_pocket(Duration::from_secs(2));
+    let (core, m) = of(&phone);
+    let near = || core.answerer().unwrap().unwrap().near;
+    assert!(near(), "nobody has looked for it since");
+    computer.quits();
+    core.device_sync_wake();
+    let asked = core.device_sync_ask(&m, QUESTION).unwrap();
+    until("the question did not reach it", || !near());
+    core.device_sync_sleep(LONG);
+    assert!(!near(), "a question still waits for it");
+    core.cancel_request(&asked.id).unwrap();
+    assert!(near());
+}
+
+#[test]
+fn a_computer_that_is_there_is_never_said_to_be_gone_while_the_phone_wakes_up_for_a_question() {
+    let (_computer, phone, mut agent) = in_a_pocket(Duration::from_secs(2));
+    let (core, m) = of(&phone);
+    core.device_sync_wake();
+    let asked = core.device_sync_ask(&m, QUESTION).unwrap();
+    let is_queued = || core.db().get_request(&asked.id).unwrap().unwrap().status == "queued";
+    while is_queued() {
+        assert!(core.answerer().unwrap().unwrap().near);
+    }
+    run(&mut agent).answer("Lundi.");
 }
 
 #[test]

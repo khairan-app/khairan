@@ -99,20 +99,26 @@ impl Questions {
 /// What Android leaves an app that asks for it (`Phone::stays`), and a look of the closed one: a minute is promised.
 const MINUTE: Duration = Duration::from_secs(90);
 
+/// Whether the recording keeps the app running off the screen, `live` being where it is. An iPhone stops the app of a paused one.
+fn goes_on(live: &str) -> bool {
+    live == "listening" || (live == "paused" && cfg!(target_os = "android"))
+}
+
 /// How long the app waits for the answer to a question once its user has left it, `live` being where the recording is: while it
 /// records, for all that a computer may take. An iPhone leaves it half a minute in all otherwise, last words included.
 fn patience(live: &str) -> Duration {
-    match live {
-        "listening" => Duration::from_secs(5 * 60),
-        "paused" if cfg!(target_os = "android") => Duration::from_secs(5 * 60),
-        _ if cfg!(target_os = "ios") => Duration::from_secs(12),
-        _ => MINUTE,
+    if goes_on(live) {
+        Duration::from_secs(5 * 60)
+    } else if cfg!(target_os = "ios") {
+        Duration::from_secs(12)
+    } else {
+        MINUTE
     }
 }
 
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{MINUTE, Questions, awaits, notice, patience, question_of};
+    use super::{MINUTE, Questions, awaits, goes_on, notice, patience, question_of};
     use crate::commands::CallError;
     use khairan_core::core::{Core, DeviceKind};
     use khairan_core::events::CoreEvent;
@@ -147,12 +153,16 @@ pub(crate) mod phone {
         Some(awaits(&asked) || !core.device_sync_awaited_questions().ok()?.is_empty())
     }
 
+    /// Whether a question still is to be answered.
+    fn is_awaited(core: &Core) -> bool {
+        core.device_sync_awaited_questions().is_ok_and(|asked| !asked.is_empty())
+    }
+
     /// The user has just left the app: until the questions they put are answered, for as long as the system leaves it running,
     /// and while `away`. How long that took.
     pub(crate) async fn waits_for_answers(app: &AppHandle, core: &Core, away: impl Fn() -> bool) -> Duration {
         let since = Instant::now();
-        let awaited = || core.device_sync_awaited_questions().is_ok_and(|asked| !asked.is_empty());
-        if !awaited() {
+        if !is_awaited(core) {
             return Duration::ZERO;
         }
         // The service of the recording keeps the app running by itself.
@@ -160,7 +170,7 @@ pub(crate) mod phone {
         if stays && let Err(e) = app.phone().stays(true).await {
             tracing::warn!("the app may be stopped before an answer comes: {e}");
         }
-        while away() && awaited() && since.elapsed() < patience(&core.live_state().state) {
+        while away() && is_awaited(core) && since.elapsed() < patience(&core.live_state().state) {
             tokio::time::sleep(STEP).await;
         }
         if stays {
@@ -169,6 +179,30 @@ pub(crate) mod phone {
             let _ = app.phone().stays(false).await;
         }
         since.elapsed()
+    }
+
+    /// A question was put from the wrist, with the phone in a pocket: it leaves at once, and is waited for as if its user had just
+    /// left the app.
+    pub(crate) fn leaves_from_the_pocket(app: &AppHandle, core: &Core) {
+        if crate::life::awake(app) || !is_awaited(core) {
+            return;
+        }
+        let (phone, asked) = (app.clone(), core.clone());
+        let answered = async move {
+            waits_for_answers(&phone, &asked, || !crate::life::awake(&phone)).await;
+        };
+        tauri::async_runtime::spawn(crate::life::out_of_the_pocket(app, core, answered));
+    }
+
+    /// The user looks at their wrist, where the answer to a question may still be to come: the computer may be back. Only while the
+    /// recording keeps the app running.
+    pub(crate) fn looks_from_the_pocket(app: &AppHandle, core: &Core) {
+        if crate::life::is_open(app) || !goes_on(&core.live_state().state) || !is_awaited(core) {
+            return;
+        }
+        let asked = core.clone();
+        let looked = async move { waits(&asked, || false).await };
+        tauri::async_runtime::spawn(crate::life::out_of_the_pocket(app, core, looked));
     }
 
     /// Whether a computer is working on the answer to a question.

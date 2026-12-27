@@ -296,6 +296,8 @@ pub(crate) fn folder(data: &Path) -> PathBuf {
 pub(crate) trait Open {
     /// Something came: it is taken in, soon.
     fn came(&self);
+    /// The user looks at their wrist: what they wait for there is looked for again.
+    fn seen(&self);
     /// What the wrist shows now.
     fn state(&self) -> Value;
     /// Does what the phone's own buttons do, asked under the name `id`. `false`: it could not, or the user has to touch the phone.
@@ -351,7 +353,10 @@ pub(crate) fn answer(folder: &Path, text: &[u8], app: Option<&dyn Open>) -> Opti
     match message.ask.as_str() {
         "hello" => {
             let state = match app {
-                Some(app) => app.state(),
+                Some(app) => {
+                    app.seen();
+                    app.state()
+                }
                 None => serde_json::from_slice(&std::fs::read(folder.join(STATE)).ok()?).ok()?,
             };
             Some(reply(json!({ "state": state })))
@@ -470,6 +475,10 @@ pub(crate) mod phone {
             self.said.notify_one();
         }
 
+        fn seen(&self) {
+            crate::asked::phone::looks_from_the_pocket(&self.app, &self.core);
+        }
+
         fn state(&self) -> Value {
             self.tell();
             of(&self.told).clone()
@@ -492,7 +501,10 @@ pub(crate) mod phone {
                     Ok(())
                 }
                 Act::Ask { what, key } => match asks(&self.core, &self.folder, id, *what, key) {
-                    Ok(true) => Ok(()),
+                    Ok(true) => {
+                        crate::asked::phone::leaves_from_the_pocket(&self.app, &self.core);
+                        Ok(())
+                    }
                     Ok(false) => return false,
                     Err(e) => Err(e),
                 },
@@ -587,7 +599,10 @@ pub(crate) mod phone {
                 let lang = self.core.settings().lang().to_string();
                 if has_agreed(&self.folder) {
                     match self.text(&said).await {
-                        Ok(Some(text)) => self.core.put_question_of_the_watch(&inbox, &said.id, &text)?,
+                        Ok(Some(text)) => {
+                            self.core.put_question_of_the_watch(&inbox, &said.id, &text)?;
+                            crate::asked::phone::leaves_from_the_pocket(&self.app, &self.core);
+                        }
                         Ok(None) => return Ok(()),
                         // Tried once more, and then said: nobody waits longer than that for an answer.
                         Err(e) if of(&self.unwritten).replace(said.id.clone()).as_ref() != Some(&said.id) => return Err(e),
@@ -945,11 +960,19 @@ mod tests {
     const ID: &str = "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5";
 
     #[derive(Default)]
-    struct Told(Cell<u32>, RefCell<Vec<Act>>);
+    struct Told {
+        came: Cell<u32>,
+        seen: Cell<u32>,
+        did: RefCell<Vec<Act>>,
+    }
 
     impl Open for Told {
         fn came(&self) {
-            self.0.set(self.0.get() + 1);
+            self.came.set(self.came.get() + 1);
+        }
+
+        fn seen(&self) {
+            self.seen.set(self.seen.get() + 1);
         }
 
         fn state(&self) -> Value {
@@ -957,7 +980,7 @@ mod tests {
         }
 
         fn does(&self, _: &str, act: &Act) -> bool {
-            self.1.borrow_mut().push(act.clone());
+            self.did.borrow_mut().push(act.clone());
             *act != Act::Stop
         }
     }
@@ -995,7 +1018,7 @@ mod tests {
         send(&folder, 2, pieces[2], None).unwrap();
         assert_eq!(ask(&folder, &head(1, true), None).unwrap()["told"]["have"], json!([0, 2]));
         assert_eq!(send(&folder, 1, pieces[1], Some(&app)).unwrap()["told"]["all"], true);
-        assert_eq!(app.0.get(), 3);
+        assert_eq!(app.came.get(), 3);
 
         let core = crate::testing::phone();
         assert_eq!(core.take_in_wrist(&Inbox::new(folder), &join).unwrap(), []);
@@ -1032,7 +1055,7 @@ mod tests {
         ] {
             assert_eq!(ask(dir.path(), &unknown, Some(&app)).unwrap()["unknown"], true, "{unknown}");
         }
-        assert_eq!((app.0.get(), app.1.borrow().len()), (0, 0));
+        assert_eq!((app.came.get(), app.seen.get(), app.did.borrow().len()), (0, 0, 0));
         // Nothing was read.
         assert_eq!(ask(dir.path(), &json!([]), Some(&app)), None);
         assert_eq!(answer(dir.path(), b"{", Some(&app)), None);
@@ -1060,8 +1083,8 @@ mod tests {
                 let answer = ask(dir.path(), &said, Some(&app)).unwrap();
                 assert_eq!(answer.get("unknown"), None, "{from}: {said}");
             }
-            assert_eq!(app.1.borrow().len(), said_of("do").len(), "{from}: each was done");
-            assert_eq!(app.0.get() as usize, said_of("head").len(), "{from}");
+            assert_eq!(app.did.borrow().len(), said_of("do").len(), "{from}: each was done");
+            assert_eq!((app.came.get() as usize, app.seen.get() as usize), (said_of("head").len(), said_of("hello").len()), "{from}");
             assert!(khairan_core::wrist::Piece::deserialize(&said["piece"]).is_ok(), "{from}");
             let not_there: Vec<_> = known.iter().filter(|name| !said_of("do").iter().any(|s| s["do"] == **name)).collect();
             assert!(n > 0 || not_there.is_empty(), "no example of {not_there:?} in {from}");
@@ -1165,13 +1188,13 @@ mod tests {
         for _ in 0..2 {
             assert_eq!(ask(dir.path(), &wants("b", "stop", &json!({})), Some(&app)).unwrap()["done"], false);
         }
-        assert_eq!(*app.1.borrow(), [Act::Mark { at: "2026-12-25T14:05:00+01:00".into() }, Act::Stop]);
+        assert_eq!(*app.did.borrow(), [Act::Mark { at: "2026-12-25T14:05:00+01:00".into() }, Act::Stop]);
         ask(dir.path(), &wants("c", "start", &json!({ "key": "meeting:cygne" })), Some(&app)).unwrap();
         ask(dir.path(), &wants("d", "start", &json!({ "key": null })), Some(&app)).unwrap();
-        assert_eq!(app.1.borrow()[2..], [Act::Start { key: Some("meeting:cygne".into()) }, Act::Start { key: None }]);
+        assert_eq!(app.did.borrow()[2..], [Act::Start { key: Some("meeting:cygne".into()) }, Act::Start { key: None }]);
         // Without what tells it from another.
         assert_eq!(ask(dir.path(), &wants("", "pause", &json!({})), Some(&app)).unwrap()["done"], false);
-        assert_eq!(app.1.borrow().len(), 4);
+        assert_eq!(app.did.borrow().len(), 4);
     }
 
     #[test]

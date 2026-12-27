@@ -184,6 +184,14 @@ impl Db {
         })
     }
 
+    /// Whether a question of this device still waits for a computer to take it.
+    pub(crate) fn sync_question_waits(&self) -> Result<bool> {
+        self.with(|c| {
+            c.prepare_cached(&format!("SELECT EXISTS (SELECT 1 FROM live_requests r WHERE r.status='queued' AND {IS_OPEN})"))?
+                .query_row([], |r| r.get(0))
+        })
+    }
+
     /// Whether the question `id` of this device waits for its answer, and an AI may still read its meeting.
     pub(crate) fn sync_question_is_open(&self, id: &str) -> Result<bool> {
         self.with(|c| {
