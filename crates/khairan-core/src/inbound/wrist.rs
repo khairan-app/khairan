@@ -28,6 +28,8 @@ pub enum SoundKind {
     Meeting,
     /// A few words, for a note.
     Note,
+    /// A few words, for the AI: about the meeting of its key, which the phone records.
+    Question,
 }
 
 /// Why the watch stopped.
@@ -132,6 +134,7 @@ pub(crate) fn head(text: &[u8]) -> Result<Head, Refused> {
     let second = |s: f64| (0.0..=MAX_SECONDS).contains(&s);
     let fits = valid_id(&head.id)
         && head.key.as_ref().is_none_or(|k| !k.is_empty() && k.len() <= MAX_KEY && super::text::is_single_line(k))
+        && (head.kind != SoundKind::Question || head.key.is_some())
         // None: the recording is over, and nothing of it was heard.
         && (!head.stretches.is_empty() || head.over && head.pieces == 0)
         && head.stretches.len() <= MAX_STRETCHES
@@ -204,17 +207,19 @@ mod tests {
         assert_eq!(head.marks, [12.0, 80.5]);
         assert_eq!((head.why, head.lost.len(), head.stretches[1].samples), (None, 0, None));
         assert_eq!(with(|h| h["why"] = "heat".into()).unwrap().why, Some(Why::Other), "its sound is not left on the watch for that");
+        assert_eq!(with(|h| h["kind"] = "question".into()).unwrap().kind, SoundKind::Question);
     }
 
     #[test]
     fn what_a_watch_of_khairan_never_says_is_refused_whole() {
         type Change = fn(&mut serde_json::Value);
-        let refused: [(&str, Change); 15] = [
+        let refused: [(&str, Change); 16] = [
             ("a later version", |h| h["v"] = 2.into()),
             ("a folder elsewhere", |h| h["id"] = "../../../../../../../../../../etc/pass".into()),
             ("another name", |h| h["id"] = "0C7D1F2E-5A3B-4C6D-8E9F-A0B1C2D3E4F5".into()),
             ("a kind of its own", |h| h["kind"] = "video".into()),
             ("a key of two lines", |h| h["key"] = "meeting:a\nb".into()),
+            ("a question about nothing", |h| (h["kind"], h["key"]) = ("question".into(), json!(null))),
             ("no sound", |h| h["stretches"] = json!([])),
             ("no first piece", |h| h["stretches"][0]["piece"] = 1.into()),
             ("two stretches in one piece", |h| h["stretches"][1]["piece"] = 0.into()),

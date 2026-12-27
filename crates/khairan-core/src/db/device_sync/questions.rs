@@ -10,6 +10,7 @@ use super::{OFF, ids};
 use crate::db::Db;
 use crate::db::privacy::notes_rev;
 use crate::db::requests::insert;
+use crate::db::rows::{REQUEST_COLS, request_row};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use crate::inbound::device_sync::questions::fits;
@@ -68,6 +69,13 @@ fn told_name(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<St
         .optional()
 }
 
+/// The question `id`, if it was put already.
+fn kept(t: &Connection, id: &str) -> rusqlite::Result<Option<Request>> {
+    t.prepare_cached(&format!("SELECT {REQUEST_COLS} FROM live_requests WHERE id=?1 AND asked_of IS NOT NULL"))?
+        .query_row([id], request_row)
+        .optional()
+}
+
 impl DeviceRow {
     /// It is a computer whose version answers questions, as far as is known.
     pub(crate) fn answers(&self) -> bool {
@@ -104,12 +112,21 @@ impl Db {
 
     /// Keeps the question `text` about the meeting `meeting`, that the user puts to the AI of a linked computer.
     pub(crate) fn sync_ask(&self, meeting: &str, text: &str) -> Result<Request> {
+        self.sync_ask_once(&uuid::Uuid::new_v4().to_string(), &now_iso(), meeting, text)
+    }
+
+    /// [`Db::sync_ask`] for a question that has its name already, `id`, and was said at the instant `at`. It may be put twice: the
+    /// one that is kept is then the answer.
+    pub(crate) fn sync_ask_once(&self, id: &str, at: &str, meeting: &str, text: &str) -> Result<Request> {
         let text = text.trim();
         if text.is_empty() {
             bail!("la demande est vide");
         }
         fits(text)?;
         self.with_sync(|t, counters| {
+            if let Some(kept) = kept(t, id)? {
+                return Ok(kept);
+            }
             let about = facts(t, meeting)?.context("réunion introuvable")?;
             if about.confidential {
                 bail!("réunion confidentielle : aucun appel IA");
@@ -118,9 +135,9 @@ impl Db {
                 return Err(why);
             }
             let r = Request {
-                id: uuid::Uuid::new_v4().to_string(),
+                id: id.into(),
                 meeting_id: Some(meeting.into()),
-                created_at: now_iso(),
+                created_at: at.into(),
                 origin: "text".into(),
                 intent: Intent::Search.as_str().into(),
                 query: text.into(),

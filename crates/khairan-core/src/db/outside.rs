@@ -9,6 +9,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 /// An action `a` of a meeting that is confidential neither by itself nor by its project.
 const PUBLIC_ACTION: &str = "EXISTS (SELECT 1 FROM live_meetings m LEFT JOIN projects p ON p.id = m.project_id \
      WHERE m.id = a.meeting_id AND m.confidential = 0 AND COALESCE(p.confidential, 0) = 0)";
+/// The meeting `?1` is neither confidential, by itself or by its project, nor in the trash.
+const PUBLIC_MEETING: &str = "EXISTS (SELECT 1 FROM live_meetings m LEFT JOIN projects p ON p.id = m.project_id \
+     WHERE m.id = ?1 AND m.confidential = 0 AND COALESCE(p.confidential, 0) = 0)";
 /// The due date of `a`, when it is one and not words (« vendredi »).
 const DUE_DAY: &str = "CASE WHEN a.due GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' THEN substr(a.due, 1, 10) END";
 
@@ -95,6 +98,11 @@ impl Db {
             })?
             .collect()
         })
+    }
+
+    /// Whether something of this meeting may be seen outside the app.
+    pub(crate) fn is_public_meeting(&self, id: &str) -> Result<bool> {
+        self.with(|c| c.prepare_cached(&format!("SELECT {PUBLIC_MEETING}"))?.query_row([id], |r| r.get(0)))
     }
 
     pub(crate) fn confidential_project_ids(&self) -> Result<HashSet<i64>> {

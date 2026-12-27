@@ -99,10 +99,15 @@ impl Core {
     ///
     /// Fails when no linked computer answers questions, and for anything confidential.
     pub fn device_sync_ask(&self, meeting_id: &str, text: &str) -> Result<Request> {
+        self.ask_a_computer(|db| db.sync_ask(meeting_id, text))
+    }
+
+    /// Puts the question that `kept` writes.
+    pub(crate) fn ask_a_computer(&self, kept: impl FnOnce(&Db) -> Result<Request>) -> Result<Request> {
         let service = &self.inner.device_sync;
         let asked = {
             let _leaves_after = service.put();
-            let asked = self.inner.db.sync_ask(meeting_id, text)?;
+            let asked = kept(&self.inner.db)?;
             self.inner.emit(CoreEvent::Request(asked.clone()));
             asked
         };

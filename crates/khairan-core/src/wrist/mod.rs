@@ -7,10 +7,11 @@
 
 mod meetings;
 mod notes;
+mod questions;
 
 pub use crate::inbound::wrist::{Head, Piece, Refused, SoundKind, Stretch, Why};
 pub use meetings::{Join, OnWatch, Sound, SoundStretch};
-pub use notes::SaidNote;
+pub use notes::Said;
 
 use crate::inbound::wrist as inbound;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -74,8 +75,13 @@ impl Kept {
         (0..head.pieces).filter(|n| !self.pieces.contains(n) && !head.lost.contains(n)).count()
     }
 
+    /// The watch stopped, and all that it can give is here.
+    fn is_whole(&self, head: &Head) -> bool {
+        head.over && self.missing(head) == 0
+    }
+
     fn told(&self, id: &str, full: bool) -> Told {
-        let all = self.known.over || self.head.as_ref().is_some_and(|h| h.over && self.missing(h) == 0);
+        let all = self.known.over || self.head.as_ref().is_some_and(|h| self.is_whole(h));
         Told { v: inbound::VERSION, id: id.into(), have: self.pieces.iter().copied().collect(), all, secret: self.known.secret, full }
     }
 }
@@ -264,12 +270,16 @@ impl Inbox {
         self.ids().iter().filter_map(|id| self.kept(id).known.meeting).collect()
     }
 
+    /// The recordings that wait for something here.
+    fn under_way(&self) -> Vec<(String, Kept)> {
+        let ids = self.ids().into_iter().filter(|id| !self.is_over(id));
+        ids.map(|id| (id.clone(), self.kept(&id))).collect()
+    }
+
     /// The recordings under way whose meeting is confidential: the watch says no more of them than that.
     #[must_use]
     pub fn secrets(&self) -> Vec<String> {
-        let mut ids = self.ids();
-        ids.retain(|id| matches!(self.kept(id).known, Known { secret: true, over: false, .. }));
-        ids
+        self.under_way().into_iter().filter(|(_, kept)| kept.known.secret).map(|(id, _)| id).collect()
     }
 
     fn known(&self, id: &str, known: &Known) -> io::Result<()> {
@@ -303,4 +313,4 @@ impl Inbox {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
