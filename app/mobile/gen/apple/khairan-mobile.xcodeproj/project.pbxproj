@@ -18,6 +18,7 @@
 		1C007C77FCE3151068D4D7B4 /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = 90E84EDD0824551046A0CE94 /* main.mm */; };
 		23A5C29DA5A71D6ABE6C5299 /* Glance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 65A13500EF70A4F07544095D /* Glance.swift */; };
 		28B2AADB218B2D1A891F6244 /* RecordingIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47D2D1B20BABE610724A9FCF /* RecordingIntents.swift */; };
+		2A307B1A1EB64ADA5E5CF9F9 /* Silence.wav in Resources */ = {isa = PBXBuildFile; fileRef = DD8367833D3602A988BBAEE3 /* Silence.wav */; };
 		2F8F153CBDBF4EB2BBD83D52 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 8B3508B0D257A3EB2E86B090 /* Localizable.strings */; };
 		376973734752477F141CF7C3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B43AAC61E6C2225A17349A15 /* PrivacyInfo.xcprivacy */; };
 		385295B8C2479909E3FAC730 /* TickIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E9B37A696728406B786C9F /* TickIntent.swift */; };
@@ -134,6 +135,7 @@
 		D2E9B37A696728406B786C9F /* TickIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TickIntent.swift; sourceTree = "<group>"; };
 		D83A3918C5D61FFFECFBC632 /* code.rs */ = {isa = PBXFileReference; path = code.rs; sourceTree = "<group>"; };
 		D8DFC91700A4A14BC1BA48FC /* Island.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Island.swift; sourceTree = "<group>"; };
+		DD8367833D3602A988BBAEE3 /* Silence.wav */ = {isa = PBXFileReference; lastKnownFileType = audio.wav; path = Silence.wav; sourceTree = "<group>"; };
 		DF2175CE47531F7BF94E636F /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		E1C9E36E80054DF4302479B7 /* UIKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = UIKit.framework; path = System/Library/Frameworks/UIKit.framework; sourceTree = SDKROOT; };
 		E215735C14C6A924D4664D14 /* reminders.rs */ = {isa = PBXFileReference; path = reminders.rs; sourceTree = "<group>"; };
@@ -205,6 +207,14 @@
 			path = Externals;
 			sourceTree = "<group>";
 		};
+		4FD2D0DFC20B0D6AA1E564C0 /* Sounds */ = {
+			isa = PBXGroup;
+			children = (
+				DD8367833D3602A988BBAEE3 /* Silence.wav */,
+			);
+			path = Sounds;
+			sourceTree = "<group>";
+		};
 		5693B4FDF5D7450D9D421C1E = {
 			isa = PBXGroup;
 			children = (
@@ -216,6 +226,7 @@
 				93C8DEE13740140D3A490149 /* Island */,
 				0F4277E2D10B84312095D95A /* khairan-mobile_iOS */,
 				D3EF1AB561FEE09D9E4DB9CE /* Share */,
+				4FD2D0DFC20B0D6AA1E564C0 /* Sounds */,
 				F3A06EB85A1BA64B14DBE73B /* Sources */,
 				588324D12770F9C9E0E04D40 /* Sources */,
 				71768CCA9B3D8385D59FF939 /* src */,
@@ -460,6 +471,7 @@
 				0D766CF27128B6D6CF8B1FAB /* LaunchScreen.storyboard in Resources */,
 				F27CE3BF3C9F62A60DA3B51B /* Localizable.strings in Resources */,
 				E8468FD57FA74FC36E8A52EB /* PrivacyInfo.xcprivacy in Resources */,
+				2A307B1A1EB64ADA5E5CF9F9 /* Silence.wav in Resources */,
 				0CE6EDFAD23541FEE6811A8A /* assets in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

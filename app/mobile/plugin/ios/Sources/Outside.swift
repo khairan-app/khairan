@@ -29,11 +29,16 @@ final class Outside {
   }
   private var activity: Activity<RecordingAttributes>?
   private var last: OutsideArgs?
+  /// When what `last` counts would have begun: it is drawn again seconds after it was said.
+  private var since = Date()
+  private var answer: RecordingAttributes.ContentState.Answer?
   private var after = AfterStop()
   private var watching: [any NSObjectProtocol] = []
   private let notices: Notices
   /// Seconds an app that starts has to resume.
   private static let waits = 15.0
+  /// Seconds a touch on the island leads to an answer. iOS shuts it before, and it then has its buttons again.
+  private static let keeps = 15.0
 
   init(_ notices: Notices) {
     self.notices = notices
@@ -46,7 +51,8 @@ final class Outside {
       center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
         MainActor.assumeIsolated {
           guard let self else { return }
-          if let last = self.last { self.show(last) } else { self.nothing() }
+          self.answer = nil
+          if let last = self.last { self.draw(last) } else { self.nothing() }
         }
       },
     ]
@@ -75,13 +81,62 @@ final class Outside {
     notices.nothingIsPaused()
   }
 
+  private func content(_ what: OutsideArgs) -> ActivityContent<RecordingAttributes.ContentState> {
+    var state = what.state(since: since)
+    if what.stage == "recording" { state.answer = answer }
+    // Bars that are not refreshed would say that it still listens.
+    return ActivityContent(state: state, staleDate: what.stage == "paused" ? nil : Date(timeIntervalSinceNow: 90))
+  }
+
+  /// An answer has come while another app is on the screen: the island opens on it, for the few seconds iOS gives it. Whether
+  /// it did. A locked phone, and the wrist with it, only says that it has come: the notification does. So does one whose screen
+  /// is shown to others, or filmed.
+  func opens(on what: NoticeArgs) async -> Bool {
+    guard let seen = what.glimpse, let last, last.stage == "recording", let activity, activity.activityState == .active,
+      UIApplication.shared.applicationState == .background, UIApplication.shared.isProtectedDataAvailable, !Self.isSeenByOthers
+    else { return false }
+    answer = .init(question: what.body, text: seen.text, said: seen.said, ready: what.title, meeting: what.meeting)
+    DispatchQueue.main.asyncAfter(deadline: .now() + Self.keeps) { [weak self, answer] in
+      MainActor.assumeIsolated { if let self, self.answer == answer { self.closes(on: [what.meeting]) } }
+    }
+    // iOS wants a sound, and a meeting is being recorded.
+    let alert = AlertConfiguration(title: "\(what.title)", body: "\(what.body)", sound: .named("Silence.wav"))
+    await activity.update(content(last), alertConfiguration: alert)
+    return true
+  }
+
+  private static var isSeenByOthers: Bool {
+    UIApplication.shared.connectedScenes.contains { ($0 as? UIWindowScene)?.screen.isCaptured == true }
+  }
+
+  /// These answers were read, or may no longer be shown.
+  func closes(on all: [String]) {
+    guard let shown = answer, all.contains(shown.meeting) else { return }
+    answer = nil
+    if let last { draw(last) }
+  }
+
+  /// What is recorded, as it is now.
   func show(_ what: OutsideArgs) {
+    since = Date(timeIntervalSinceNow: -what.recorded)
+    draw(what)
+  }
+
+  private func draw(_ what: OutsideArgs) {
+    let before = last
     last = what
     after.follow(what)
-    // Bars that are not refreshed would say that it still listens.
-    let content = ActivityContent(state: what.state, staleDate: what.stage == "paused" ? nil : Date(timeIntervalSinceNow: 90))
+    if answer != nil {
+      // iOS opens the island once it has drawn what came with the alert, a second or two later: bars that move meanwhile would take
+      // its place, and the island would stay shut. The clock runs by itself.
+      if let before, before.goesOn(in: what) { return }
+      // Paused, stopped, or confidential from now on: the answer goes at once.
+      answer = nil
+    }
+    let content = content(what)
     if let activity, activity.activityState == .active || activity.activityState == .stale {
-      Task { await activity.update(content) }
+      // Nor does what waited for its turn take the place of an answer that has come since.
+      Task { if self.answer == nil { await activity.update(content) } }
       return
     }
     // Put away by the user: not shown again before the next recording.
@@ -92,6 +147,7 @@ final class Outside {
 
   func hide() {
     last = nil
+    answer = nil
     after.over()
     // If « Reprendre » waits, it resumed nothing.
     LeftToAsk.answer(false)
@@ -102,10 +158,15 @@ final class Outside {
 }
 
 extension OutsideArgs {
-  fileprivate var state: RecordingAttributes.ContentState {
+  /// Whether `other` is the same recording as far as an answer about it goes: what is heard, and the room left for it, may differ.
+  fileprivate func goesOn(in other: OutsideArgs) -> Bool {
+    (stage, title) == (other.stage, other.title)
+  }
+
+  fileprivate func state(since: Date) -> RecordingAttributes.ContentState {
     .init(
-      stage: stage, title: title, line: line, recorded: recorded, since: Date(timeIntervalSinceNow: -recorded), share: share, bars: bars,
-      mark: mark, pause: pause, resume: resume, stop: stop, gone: gone)
+      stage: stage, title: title, line: line, recorded: recorded, since: since, share: share, bars: bars, mark: mark, pause: pause,
+      resume: resume, stop: stop, gone: gone)
   }
 }
 

@@ -212,9 +212,12 @@ class PhonePlugin: Plugin {
 
   @objc public func feel(_ invoke: Invoke) {
     DispatchQueue.main.async {
-      // iOS keeps the phone still as long as a microphone is open, unless it is told otherwise.
-      try? AVAudioSession.sharedInstance().setAllowHapticsAndSystemSoundsDuringRecording(true)
+      // iOS keeps the phone still and silent as long as a microphone is open, unless it is told otherwise: for this touch only, or the
+      // alerts of every app would be heard in the recording from then on.
+      let session = AVAudioSession.sharedInstance()
+      try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
       UIImpactFeedbackGenerator(style: .light).impactOccurred()
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { try? session.setAllowHapticsAndSystemSoundsDuringRecording(false) }
       invoke.resolve()
     }
   }
@@ -281,17 +284,21 @@ class PhonePlugin: Plugin {
 
   @objc public func notify(_ invoke: Invoke) throws {
     let what = try invoke.parseArgs(NoticeArgs.self)
-    Task {
+    Task { @MainActor in
       do {
-        try await notices.tell(what)
+        try await notices.tell(what, seen: await outside?.opens(on: what) ?? false)
         invoke.resolve()
       } catch { invoke.reject(error.localizedDescription) }
     }
   }
 
   @objc public func takeBack(_ invoke: Invoke) throws {
-    notices.takeBack(try invoke.parseArgs(MeetingArgs.self).meeting)
-    invoke.resolve()
+    let all = try invoke.parseArgs(TakenBackArgs.self).all
+    notices.takeBack(all)
+    DispatchQueue.main.async {
+      self.outside?.closes(on: all)
+      invoke.resolve()
+    }
   }
 
   @objc public func remind(_ invoke: Invoke) throws {

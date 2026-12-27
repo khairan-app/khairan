@@ -6,10 +6,9 @@ import { t } from '../lib/i18n.svelte';
 import type { MeetingDetail, Request } from '../lib/types';
 import { toast, toastError } from '../lib/ui.svelte';
 import { agree } from './aiAgreement';
+import { inSight } from './inSight.svelte';
 import { askQuestion, feel } from './native';
-import { topEntry } from './nav.svelte';
-import { parts, rec } from './recording.svelte';
-import { layout } from './room.svelte';
+import { rec } from './recording.svelte';
 import { sync } from './sync.svelte';
 import { showAnswer } from './touched';
 
@@ -68,12 +67,10 @@ export async function readMeeting(id: string): Promise<MeetingDetail> {
 /** An answer, or that there is none. The page that has it shows it; the others say so. With the app out of sight, the phone does. */
 function came(q: Request, meeting: string): void {
   if (document.visibilityState === 'visible') feel();
+  if (inSight() === meeting) return;
   const recorded = rec.meeting?.id === meeting;
-  if (recorded && rec.open && (layout.two ? parts.beside : parts.one) === 'ask') return;
   if (recorded) unseen.add(meeting);
   if (document.visibilityState !== 'visible' || (recorded && rec.open)) return;
-  const top = topEntry()?.page;
-  if (!rec.open && top?.kind === 'meeting' && top.id === meeting) return;
   const action = { label: t('Voir'), run: () => void showAnswer(meeting, q.id) };
   if (hasFailed(q)) toast(t('Question restée sans réponse'), 'err', { action });
   else toast(t('Réponse prête'), 'ok', { action });

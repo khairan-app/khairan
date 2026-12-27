@@ -28,6 +28,7 @@
   import { sayAgreed } from './aiAgreement';
   import { keepFocus } from './focus';
   import { edgeBack } from './gestures';
+  import { followSight } from './inSight.svelte';
   import { hideInSwitcher, lightClock, onSystemBack, setAppearance, tellLanguage } from './native';
   import { back, isWhole, nav, ROOT, shownLayers, startNavigation, TABS, topEntry, touched, viewOf, wayBack, type Tab, type View } from './nav.svelte';
   import { paneName, tabName } from './pageName';
@@ -76,6 +77,7 @@
     const stopSync = startSync();
     const stopRecording = followRecording();
     const stopQuestions = followQuestions();
+    const stopSight = followSight();
     const stopSpeech = followSpeech();
     const stopWatch = followWatch();
     const stopTouched = followTouched();
@@ -94,6 +96,7 @@
       stopSync();
       stopRecording();
       stopQuestions();
+      stopSight();
       stopSpeech();
       stopWatch();
       stopTouched();

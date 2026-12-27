@@ -515,7 +515,7 @@ pub(crate) mod phone {
                 Act::Tick { action, done, .. } => self.core.tick_outside(*action, *done).map(|_| ()),
                 Act::Start { key } => return self.start(key.clone()),
                 Act::Forget => {
-                    let _ = tauri::async_runtime::block_on(self.app.phone().take_back(START));
+                    let _ = tauri::async_runtime::block_on(self.app.phone().take_back(&[START]));
                     Ok(())
                 }
                 Act::Ask { what, key } => match asks(&self.core, &self.folder, id, *what, key) {
@@ -581,7 +581,7 @@ pub(crate) mod phone {
         fn is_read(&self, question: &str) -> anyhow::Result<()> {
             of(&self.read).push(question.into());
             if let Some(about) = self.core.db().get_request(question)?.and_then(|asked| asked.meeting_id) {
-                let _ = tauri::async_runtime::block_on(self.app.phone().take_back(&crate::asked::opens(question, &about)));
+                let _ = tauri::async_runtime::block_on(self.app.phone().take_back(&[crate::asked::opens(question, &about)]));
             }
             Ok(())
         }

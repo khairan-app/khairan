@@ -190,6 +190,9 @@ export const askedReports = async (): Promise<AskedReport[]> => (isTauri ? call(
  * is within reach. What becomes of it is told by `steno://request`. */
 export const askQuestion = async (meeting: string, question: string): Promise<Request> => (isTauri ? call('ask_question', { meeting, question }) : playedCore()!.askQuestion(meeting, question));
 
+/** The screen shows this meeting: what the phone has told of it leaves the list of notifications. */
+export const meetingSeen = async (meeting: string): Promise<void> => void (isTauri && (await call('meeting_seen', { meeting })));
+
 /** The images the note `memo` still waits for come before all the rest, by any network; or the file `uid` of it, which was touched. In
  * a browser: only noted, for the tests. */
 export const fetchFiles = async (memo: number, uid: string | null = null): Promise<void> => (isTauri ? call('fetch_files', { memo, uid }) : playedCore()?.fetchFiles(memo, uid));

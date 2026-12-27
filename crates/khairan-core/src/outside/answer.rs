@@ -1,12 +1,16 @@
-//! An answer of an AI as a wrist reads it: its words without their marks, no longer than one reads there, and when the first
-//! thing it rests on was said. The AI ends with « Sources : [22:41] Sophie » (`phone_question`, `prompts.rs`) and writes that line
-//! in many ways: the pages of the phone read it in `answer.ts`, where the user touches each of them.
+//! An answer of an AI as a wrist reads it, or the island of an iPhone: its words without their marks, no longer than one reads
+//! there, and when the first thing it rests on was said. The AI ends with « Sources : [22:41] Sophie » (`phone_question`,
+//! `prompts.rs`) and writes that line in many ways: the pages of the phone read it in `answer.ts`, where the user touches each
+//! of them.
 
 use crate::db::plain_line;
-use crate::inbound::text::single_line;
+use crate::inbound::text::{fitted_line, single_line};
+use crate::prompts::clock;
 
 /// Longest answer given, in characters: a few turns of the crown.
 const READ: usize = 480;
+/// Longest answer of a [`Glimpse`], in characters: more than an island shows.
+const GLIMPSED: usize = 240;
 /// Longest name of who spoke.
 const NAME: usize = 40;
 const LABELS: [&str; 2] = ["sources", "source"];
@@ -21,6 +25,23 @@ pub(super) struct Short {
     pub at: Option<u32>,
     /// Who spoke then, when that is known.
     pub who: Option<String>,
+}
+
+/// What the island of a phone says of an answer, for the few seconds it opens.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Glimpse {
+    /// Its beginning, on one line.
+    pub text: String,
+    /// When what it rests on was said, and by whom when that is known: « 23:20, Thomas ».
+    pub said: Option<String>,
+}
+
+/// `None`: nothing of `markdown` reads at a glance.
+#[must_use]
+pub fn glimpse(markdown: &str) -> Option<Glimpse> {
+    let Short { text, at, who, .. } = short(markdown);
+    let said = at.map(|at| [Some(clock(Some(f64::from(at)))), who].into_iter().flatten().collect::<Vec<_>>().join(", "));
+    Some(Glimpse { text: fitted_line(&text, GLIMPSED)?, said })
 }
 
 pub(super) fn short(markdown: &str) -> Short {
@@ -266,6 +287,21 @@ mod tests {
         assert_eq!((text.chars().count(), more), (READ + 1, true));
         let (text, ..) = read(&"mot ".repeat(400));
         assert!(text.ends_with(" mot…"), "{text}");
+    }
+
+    #[test]
+    fn an_island_shows_the_beginning_of_an_answer_and_who_said_it_when() {
+        let seen = |markdown: &str| glimpse(markdown).map(|seen| (seen.text, seen.said));
+        let said = |text: &str, said: Option<&str>| Some((text.to_string(), said.map(String::from)));
+        assert_eq!(
+            seen("TL;DR: **Thomas**, d’ici lundi.\n\nIl relit `export.csv` avant.\n\nSources : [23:20] Thomas ; [24:02] Sophie"),
+            said("Thomas, d’ici lundi. Il relit export.csv avant.", Some("23:20, Thomas"))
+        );
+        assert_eq!(seen("Oui.\n\nSources : [1:02:58] Salle"), said("Oui.", Some("1:02:58")));
+        assert_eq!(seen("Oui."), said("Oui.", None));
+        assert_eq!(seen(&"mot ".repeat(400)).unwrap().0.chars().count(), GLIMPSED);
+        assert_eq!(seen("Sources : [22:41] Sophie"), None);
+        assert_eq!(seen("```\nlet a = 1;\n```"), None);
     }
 
     #[test]

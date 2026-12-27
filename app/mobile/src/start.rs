@@ -60,6 +60,7 @@ pub(crate) fn run() {
             crate::asked::phone::ask_report,
             crate::asked::phone::asked_reports,
             crate::asked::phone::ask_question,
+            crate::asked::phone::meeting_seen,
             crate::reminders::phone::reminders_on,
             crate::reminders::phone::set_reminders,
             crate::recording::recording_room,

@@ -211,6 +211,16 @@ pub struct Notice {
     pub quiet: bool,
     /// Seconds the system waits before it shows it, whatever becomes of the app. 0: now. iPhone only.
     pub after: u32,
+    /// What the Dynamic Island opens on instead, while a meeting is recorded on a phone that is not locked. iPhone only.
+    pub glimpse: Option<Glimpse>,
+}
+
+/// The beginning of an answer, which no notification says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Glimpse {
+    pub text: String,
+    /// When what it rests on was said, and by whom.
+    pub said: Option<String>,
 }
 
 /// What a notification or a widget opens once touched. It starts nothing.
@@ -562,9 +572,9 @@ impl<R: Runtime> Phone<R> {
         self.tell("notify", what).await
     }
 
-    /// The notification about `meeting`, if it still shows or is to come, is no longer true.
-    pub async fn take_back(&self, meeting: &str) -> Result<(), Unavailable> {
-        self.tell("takeBack", serde_json::json!({ "meeting": meeting })).await
+    /// Those of these notifications that still show, or are to come, are read or no longer true: each by its [`Notice::meeting`].
+    pub async fn take_back<S: Serialize + Sync>(&self, all: &[S]) -> Result<(), Unavailable> {
+        self.tell("takeBack", serde_json::json!({ "all": all })).await
     }
 
     /// A notification that shows « Avant » for `about`, a meeting or none, once touched. It starts nothing. `title` holds no

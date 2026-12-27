@@ -349,6 +349,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Phone app, Android: with `uiMode` in `configChanges`, a light or dark chosen in the app reaches the page only once the window is told
   (`decorView.dispatchConfigurationChanged`, `Appearance.kt`). An alarm that does not wake the phone may come minutes late: a widget
   counts from the hours in its file, never from how many times it was drawn.
+- Phone app, iPhone: iOS opens the island for an alert once it has drawn the update that came with it, a second or two later. Another
+  update sent meanwhile takes its place and the island stays shut: `draw` sends none until then (`plugin/ios/Sources/Outside.swift`).
 - Phone app, iPhone: `SpeechAnalyzer` answers a request to conclude only once it was given a little more sound, and cuts the word
   that starts in what it was already given (`crates/khairan-audio-phone/src/system.rs`). It runs on a Mac too (macOS 26): measure there.
 - Watches: nothing goes through Google's `DataClient`, which keeps a copy online (`MessageClient` and `ChannelClient` only, to a phone

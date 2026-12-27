@@ -103,7 +103,7 @@ class RecordingService : Service() {
             startForeground(ONE, Notification.Builder(this, channel()).setSmallIcon(R.drawable.khairan_microphone).build(), type("writing"))
             over()
         } else {
-            what.ended?.let { Notices.takeBack(this, it.meeting) }
+            what.ended?.let { Notices.takeBack(this, listOf(it.meeting)) }
             show(what)
         }
         return comesBack()

@@ -11,10 +11,18 @@ struct NoticeArgs: Decodable {
   var sound: Bool?
   /// Seconds the system waits before it shows it, even with the app gone. The next one about the meeting comes instead.
   var after: Double?
+  /// What the island shows of an answer.
+  var glimpse: GlimpseArgs?
 }
 
-struct MeetingArgs: Decodable {
-  let meeting: String
+struct GlimpseArgs: Decodable {
+  let text: String
+  var said: String?
+}
+
+/// Each by the `meeting` it was told with.
+struct TakenBackArgs: Decodable {
+  let all: [String]
 }
 
 struct ReminderArgs: Decodable {
@@ -57,9 +65,11 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
-  func tell(_ what: NoticeArgs) async throws {
+  /// `seen`: the island has just said it. It is only left in the list, for who was not looking.
+  func tell(_ what: NoticeArgs, seen: Bool = false) async throws {
     let made = content(what.title, what.body, what.before ?? what.meeting, what.before != nil)
     if what.sound == true { made.sound = .default }
+    if seen { made.interruptionLevel = .passive }
     // By another name: iOS takes back at once the one it shows when another is left with it under the same.
     let later = "later \(what.meeting)"
     center.removePendingNotificationRequests(withIdentifiers: [later])
@@ -69,16 +79,18 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     try await center.add(UNNotificationRequest(identifier: later, content: made, trigger: UNTimeIntervalNotificationTrigger(timeInterval: after, repeats: false)))
   }
 
-  func takeBack(_ meeting: String) {
-    center.removePendingNotificationRequests(withIdentifiers: ["later \(meeting)"])
-    center.removeDeliveredNotifications(withIdentifiers: ["now \(meeting)", "later \(meeting)"])
+  func takeBack(_ all: [String]) {
+    let later = all.map { "later \($0)" }
+    center.removePendingNotificationRequests(withIdentifiers: later)
+    center.removeDeliveredNotifications(withIdentifiers: later + all.map { "now \($0)" })
   }
 
   /// The user knows that nothing is being recorded: what is said of a pause, or left with iOS to be said, goes.
   func nothingIsPaused() {
     Task {
       let all = await center.pendingNotificationRequests() + center.deliveredNotifications().map(\.request)
-      for one in all where one.identifier.hasPrefix("later ") { takeBack(String(one.identifier.dropFirst("later ".count))) }
+      let later = all.map(\.identifier).filter { $0.hasPrefix("later ") }
+      takeBack(later.map { String($0.dropFirst("later ".count)) })
     }
   }
 

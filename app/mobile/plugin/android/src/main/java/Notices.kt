@@ -29,9 +29,10 @@ class NoticeArgs {
     var quiet: Boolean = false
 }
 
+/** Each by the `meeting` it was told with. */
 @InvokeArg
-class MeetingArgs {
-    lateinit var meeting: String
+class TakenBackArgs {
+    var all: List<String> = listOf()
 }
 
 @InvokeArg
@@ -101,7 +102,10 @@ internal object Notices {
         }
     }
 
-    fun takeBack(context: Context, meeting: String) = context.getSystemService(NotificationManager::class.java).cancel(named(meeting), 2)
+    fun takeBack(context: Context, all: List<String>) {
+        val system = context.getSystemService(NotificationManager::class.java)
+        all.forEach { system.cancel(named(it), 2) }
+    }
 
     /** The apps that may read notifications also read this name, and the meeting's own is made from its title. */
     private fun named(meeting: String) = UUID.nameUUIDFromBytes(meeting.toByteArray()).toString()

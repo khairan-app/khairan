@@ -71,6 +71,8 @@ class CalendarJob : JobService() {
     }
 
     private fun found(found: JSONObject) {
+        val gone = found.getJSONArray("gone")
+        Notices.takeBack(this, List(gone.length()) { gone.getString(it) })
         val notices = found.getJSONArray("notices")
         for (at in 0 until notices.length()) {
             val one = notices.getJSONObject(at)
