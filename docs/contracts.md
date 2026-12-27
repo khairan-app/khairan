@@ -5095,6 +5095,7 @@ system for something:
 | `speech_any_network` | `on: boolean` | nothing: not only over Wi-Fi |
 | `ask_report` | `meeting: string` | nothing: « Générer dès que possible »: a linked computer writes it with its own AI ([§10](#summaries-asked-of-a-computer)), which says what is refused |
 | `ask_question` | `meeting, question: string` (what the user typed, or a suggestion they touched) | [`Request`](#types-typescript): the AI of a linked computer is asked ([§10](#questions-asked-of-a-computer)), which says what is refused. `steno://request` follows it, `get_meeting` has it among the `requests` of its meeting, and `cancel_request` takes it back |
+| `meeting_seen` | `meeting: string` | nothing: the screen shows this meeting, or its questions while it is recorded. What the phone has told of it leaves the list of its notifications ([Outside the app](#outside-the-app)) |
 | `text_languages` | none | `{ code, ready }[]`: the languages the user may choose for the text of one meeting, and whether the phone has each already. Empty: this phone offers no choice (Android, whose model finds the language by itself) |
 | `fetch_text_language` | `language: string` (on the user's tap only) | nothing, once the system has the language: it needs a connection. Refused where there is no choice |
 | `asked_reports` | none | `{ meeting_id, computer, state: "waiting" \| "writing" \| "failed" }[]`: the reports asked for from this phone that are not there yet, and the name of the computer each is asked of |
@@ -5194,6 +5195,14 @@ one device to the other: there is no server of Khairan's, and no account.
 - « Réponse prête », or « Question restée sans réponse », says which question it was, and opens it. It makes no sound, since a
   meeting may be recorded: on Android it has a channel of its own, « Réponses à vos questions », with one short vibration. It is
   not told while Khairan is on the screen, which shows the answer, nor about a meeting that is confidential by then.
+- iPhone: when an answer comes during a recording while another app is on the screen, the Dynamic Island opens on it for the few
+  seconds iOS gives it (about 6): the question, the beginning of the answer (240 characters at most), when what it rests on was said
+  and by whom, beside the time recorded. A touch opens the question, and the notification is only left in the list, without a
+  banner. A locked phone, the wrist and an iPhone without an island say « Réponse prête » and nothing else of it. With the screen
+  shared or filmed, there is only the notification, and so it is for a question left unanswered. A pause, a stop or a meeting made
+  confidential takes the answer off the island at once.
+- What was told of a meeting leaves the list of notifications once the app shows that meeting (its questions, while it is
+  recorded), once the wrist has shown the answer, and once the meeting is confidential. The reminders are not concerned.
 - A call or another app takes the microphone: « Enregistrement en pause » is told without a sound. The end of a call is told once, with a
   sound: « L’appel est terminé », « Reprendre l’enregistrement ? ». Nothing resumes by itself. iOS promises neither to tell the app of that end
   nor to leave it running until then: what is shown during the pause stays true after it (« Un appel a pris le micro »), and a

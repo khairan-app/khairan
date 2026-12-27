@@ -274,6 +274,14 @@ pub(crate) mod phone {
         summaries.into_iter().filter(|_| ready).chain(over.into_iter().filter(|_| answers)).collect()
     }
 
+    /// What was told of the meetings made confidential since the last time.
+    fn gone(core: &Core, secrets: &mut Secrets) -> Vec<String> {
+        secrets.come(core).unwrap_or_else(|e| {
+            tracing::warn!("the confidential meetings could not be looked at: {e:#}");
+            vec![]
+        })
+    }
+
     /// What to tell of each summary that has come since the last time.
     fn come(core: &Core) -> anyhow::Result<Vec<Notice>> {
         let lang = core.settings().lang();
@@ -294,10 +302,7 @@ pub(crate) mod phone {
             let mut questions = Questions::default();
             let mut secrets = Secrets::default();
             loop {
-                match secrets.come(&core) {
-                    Ok(told) => take_back(&app, &told).await,
-                    Err(e) => tracing::warn!("the confidential meetings could not be looked at: {e:#}"),
-                }
+                take_back(&app, &gone(&core, &mut secrets)).await;
                 let wants = crate::wrist::phone::choice(&app);
                 // On the screen, the page shows an answer.
                 let answers = wants.answers && !crate::life::awake(&app);
@@ -358,7 +363,7 @@ pub(crate) mod phone {
     /// nothing records.
     #[cfg(target_os = "android")]
     mod closed {
-        use super::{LOOKING, Questions, STARTED, told, waiting, waits};
+        use super::{LOOKING, Questions, STARTED, Secrets, gone, told, waiting, waits};
         use jni::JNIEnv;
         use jni::objects::{JObject, JString};
         use jni::sys::jstring;
@@ -377,6 +382,8 @@ pub(crate) mod phone {
         #[derive(Serialize)]
         struct Found {
             notices: Vec<Notice>,
+            /// What leaves the list of the phone: it was told of a meeting that is confidential now.
+            gone: Vec<String>,
             awaits: bool,
         }
 
@@ -387,9 +394,10 @@ pub(crate) mod phone {
             let db = Db::open_on(&khairan_core::paths::db_path(), DeviceKind::Phone)?;
             let core = Core::new(db, CoreOptions { device: DeviceKind::Phone, ..CoreOptions::default() })?;
             core.set_this_device(Some(name), Some(machine));
-            let mut questions = Questions::default();
-            // Those of now: nothing is over yet.
+            let (mut questions, mut secrets) = (Questions::default(), Secrets::default());
+            // Those of now: nothing is over yet, nor made confidential.
             questions.come(&core)?;
+            secrets.come(&core)?;
             // What was ticked on a widget is written before any exchange with a computer.
             let widgets = crate::widgets::phone::Closed::new(data.join("files/widgets"), &core);
             core.start_sync_only();
@@ -399,11 +407,12 @@ pub(crate) mod phone {
             let _ = tauri::async_runtime::spawn_blocking(move || last.device_sync_sleep(CLOSE)).await;
             // Nothing fails from here on without the core being closed.
             let wants = crate::wrist::choice(data);
+            let gone = gone(&core, &mut secrets);
             let notices = told(&core, &mut questions, wants.ready, wants.answers);
             widgets.write(&core);
             let awaits = waiting(&core) != Some(false);
             core.stop_sync_only(CLOSE).await;
-            Ok(Found { notices, awaits })
+            Ok(Found { notices, gone, awaits })
         }
 
         /// Called by `CalendarJob.kt`. Null: nothing was looked at.

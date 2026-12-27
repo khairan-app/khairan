@@ -1,6 +1,7 @@
 //! An answer of an AI as a wrist reads it, or the island of an iPhone: its words without their marks, no longer than one reads
-//! there, and when the first thing it rests on was said. The AI ends with « Sources : [22:41] Sophie » (`phone_question`, `prompts.rs`) and writes that line
-//! in many ways: the pages of the phone read it in `answer.ts`, where the user touches each of them.
+//! there, and when the first thing it rests on was said. The AI ends with « Sources : [22:41] Sophie » (`phone_question`,
+//! `prompts.rs`) and writes that line in many ways: the pages of the phone read it in `answer.ts`, where the user touches each
+//! of them.
 
 use crate::db::plain_line;
 use crate::inbound::text::{fitted_line, single_line};

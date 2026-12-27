@@ -454,7 +454,9 @@ or account either. What is said above holds there. Besides:
   the text of the meeting and the notes taken in it and, for a question, whatever else it may read there, such as your past
   meetings. Before the first one, the phone says so, and that this goes to the company behind that AI unless it is a local one:
   nothing is asked without your agreement. Neither the question nor its answer goes to your other devices, and the notification
-  that an answer has come says which question it is about, never the answer.
+  that an answer has come says which question it is about, never the answer. On an iPhone that records, the Dynamic Island
+  shows the beginning of the answer for a few seconds while you use another app: never on a locked phone, nor while its screen is
+  shared or recorded. One setting turns off both.
 - **The sound of a meeting never leaves the phone**, which writes the text itself: with the engine of iOS on an iPhone, with a
   model inside the app on Android. Recorded by your watch, it goes from the watch to the phone beside it, by no server, and
   is erased from the watch once the phone has it.
