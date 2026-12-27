@@ -1150,6 +1150,7 @@ mod tests {
                 answer_md: None,
                 tools_used: vec![],
                 project_id: None,
+                asked_about: None,
             })
         };
         assert!(super::needs_answers_refresh(&CoreEvent::MeetingsChanged));

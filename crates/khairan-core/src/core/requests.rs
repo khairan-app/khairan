@@ -137,6 +137,7 @@ pub(crate) fn create_request_in(
         answer_md: None,
         tools_used: vec![],
         project_id: scope.project_id(),
+        asked_about: None,
     };
     let finish = |r: &mut Request, status: &str, summary: String, answer: String| {
         r.status = status.into();

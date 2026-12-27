@@ -354,6 +354,7 @@ static TABLE: &[(&str, &str)] = &[
         "the AI of this computer only writes summaries: choose another one on the computer, in Settings → AI agent",
     ),
     ("l'agent n'a rien répondu", "the agent gave no answer"),
+    ("cette réunion n'est plus sur l'ordinateur", "this meeting is no longer on the computer"),
     (
         "mettez à jour Khairan sur « {} » : sa version n'écrit pas encore les comptes rendus demandés d'un autre appareil",
         "update Khairan on “{}”: its version does not write the summaries asked for from another device yet",
@@ -497,6 +498,10 @@ static TABLE: &[(&str, &str)] = &[
     ("l'autre appareil a mis trop de temps à répondre", "the other device took too long to answer"),
     ("l'autre appareil a fermé la connexion", "the other device closed the connection"),
     ("l'autre appareil n'est plus dans le groupe", "the other device is no longer in the group"),
+    (
+        "l'autre appareil ne suit plus cet ordinateur sur cette connexion",
+        "the other device no longer follows this computer on this connection",
+    ),
     ("l'autre appareil ne parle pas ce protocole", "the other device does not speak this protocol"),
     ("l'autre appareil n'a prouvé aucune clé", "the other device proved no key"),
     ("réponse inattendue à `{}` : `{}`", "unexpected answer to `{}`: `{}`"),

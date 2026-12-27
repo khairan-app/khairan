@@ -3,9 +3,9 @@
   // « Fermer » close it; the focus goes in, and comes back where it was.
   import { onMount, tick, untrack, type Snippet } from 'svelte';
   import { fade } from 'svelte/transition';
-  import { cubicOut } from 'svelte/easing';
   import { t } from '../../lib/i18n.svelte';
   import { keepFocus, toPage } from '../focus';
+  import { layer, rise } from '../layer';
   import { openLayer, shownLayers } from '../nav.svelte';
   import Ico from './Ico.svelte';
 
@@ -34,11 +34,6 @@
   let depth = $state(0);
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  function layer(node: HTMLElement) {
-    document.getElementById('layers')?.append(node);
-    return { destroy: () => node.remove() };
-  }
-
   // Before anything here has it.
   const giveBack = keepFocus();
   onMount(() => {
@@ -52,12 +47,6 @@
       // Once what is below can be reached again, and unless another sheet has come instead.
       void tick().then(() => giveBack((was) => !was.closest('[inert]')));
     };
-  });
-
-  const rise = (node: HTMLElement, { duration = 280 } = {}) => ({
-    duration: reduced ? 0 : duration,
-    easing: cubicOut,
-    css: (_: number, u: number) => `transform: translateY(${u * node.offsetHeight}px)`,
   });
 
   // The pull on the top of the sheet.

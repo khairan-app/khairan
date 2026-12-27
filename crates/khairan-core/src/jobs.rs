@@ -1832,6 +1832,7 @@ mod tests {
             answer_md: None,
             tools_used: vec![],
             project_id: None,
+            asked_about: None,
         }
     }
 

@@ -1,6 +1,6 @@
 // Every screen of the phone app, and how a finger gets there. The checks go through all of them.
 import { expect, type Page } from '@playwright/test';
-import { answers, awaitFiles, call, CODE, longPress, recorder, setAis, setSync, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
+import { answers, awaitFiles, call, callBecomes, CODE, longPress, recorder, setAis, setSync, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
 
 export type Screen = { name: string; phone?: Phone; /** Never seen on Android. */ iphone?: true; go: (page: Page) => Promise<void> };
 
@@ -67,6 +67,22 @@ const put = async (page: Page, question: string) => {
   await field.fill(question);
   await field.press('Enter');
   await page.locator('[data-question]').filter({ hasText: question.replace(' ?', '') }).waitFor();
+};
+/** The meeting that the computer listens to, on its own screen, with these questions and their answers. */
+const listening = async (page: Page, ...questions: string[]) => {
+  await shown(page).locator('.listened .bt').first().tap();
+  for (const question of questions) {
+    await put(page, question);
+    await page.clock.runFor(4000);
+  }
+};
+const back = (page: Page) => page.locator('[data-listening] .head button').tap();
+/** Its computer is closed. */
+const closes = async (page: Page) => {
+  const { devices } = await call<{ devices: Record<string, unknown>[] }>(page, 'device_sync_status');
+  await setSync(page, { devices: devices.map((d) => ({ ...d, state: 'unreachable', silent: true })) });
+  await callBecomes(page, { state: 'away', heard_at: '2026-11-26T14:05:00+01:00' });
+  await page.clock.runFor(7000);
 };
 /** The computer has a version of Khairan from before the questions. */
 export const olderComputer = (page: Page) =>
@@ -593,6 +609,75 @@ export const SCREENS: Screen[] = [
     },
   },
   { name: 'today-away', phone: { sync: 'away' }, go: away },
+  {
+    name: 'today-listening',
+    phone: { sync: 'listening' },
+    go: async (p) => {
+      const { devices, elsewhere } = await call<{ devices: Record<string, unknown>[]; elsewhere: Record<string, unknown>[] }>(p, 'device_sync_status');
+      const other = { ...elsewhere[0], meeting: 'atelier', device: 'bureau', title: 'Atelier Verger : reprise des relevés et calendrier des livraisons', call_app: 'room', state: 'paused' };
+      await setSync(p, { devices: [devices[0], { ...devices[0], id: 'bureau', name: 'Ordinateur du bureau' }], elsewhere: [other, elsewhere[0]] });
+      await listening(p);
+      await put(p, 'Qui vient jeudi ?');
+      await back(p);
+      await answers(p, { status: 'error', error: 'l’agent n’a rien répondu' });
+      await shown(p).locator('.listened .bt').nth(1).tap();
+      await put(p, 'Quel prix avait-on annoncé ?');
+      await back(p);
+      await p.clock.runFor(4000);
+    },
+  },
+  {
+    name: 'today-listening-over',
+    phone: { sync: 'listening' },
+    go: async (p) => {
+      await listening(p, 'Quel prix avait-on annoncé ?');
+      await back(p);
+      await callBecomes(p, { state: 'over' });
+    },
+  },
+  { name: 'listening-first', phone: { sync: 'listening' }, go: listening },
+  {
+    name: 'listening-asked',
+    phone: { sync: 'listening' },
+    go: async (p) => {
+      await listening(p, 'Quel prix avait-on annoncé en janvier ?');
+      await put(p, 'Combien de sites ont-ils ?');
+    },
+  },
+  {
+    name: 'listening-paused',
+    phone: { sync: 'listening' },
+    go: async (p) => {
+      await listening(p);
+      await callBecomes(p, { state: 'paused' });
+    },
+  },
+  {
+    name: 'listening-away',
+    phone: { sync: 'listening' },
+    go: async (p) => {
+      await listening(p);
+      await closes(p);
+      await put(p, 'Quel prix avait-on annoncé en janvier ?');
+    },
+  },
+  {
+    name: 'listening-over',
+    phone: { sync: 'listening' },
+    go: async (p) => {
+      await listening(p, 'Quel prix avait-on annoncé en janvier ?');
+      await callBecomes(p, { state: 'over' });
+    },
+  },
+  {
+    name: 'listening-here',
+    phone: { sync: 'listening' },
+    go: async (p) => {
+      await listening(p, 'Quel prix avait-on annoncé en janvier ?');
+      await callBecomes(p, { state: 'over' });
+      await callBecomes(p, 'here');
+    },
+  },
   { name: 'today-deletions', phone: { sync: 'emptied' }, go: async () => {} },
   { name: 'deletions', phone: { sync: 'held' }, go: (p) => shown(p).locator('.held .see').tap() },
 ];

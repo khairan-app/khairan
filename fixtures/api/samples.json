@@ -962,6 +962,56 @@
       "via": null
     }
   ],
+  "DeviceSyncElsewhere": [
+    {
+      "asked": 2,
+      "call_app": "teams",
+      "device": "0a1b2c3d",
+      "heard_at": null,
+      "here": null,
+      "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+      "project_id": 1,
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "state": "listening",
+      "title": "Point client Hublot"
+    },
+    {
+      "asked": 0,
+      "call_app": null,
+      "device": "0a1b2c3d",
+      "heard_at": null,
+      "here": null,
+      "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+      "project_id": null,
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "state": "paused",
+      "title": ""
+    },
+    {
+      "asked": 2,
+      "call_app": null,
+      "device": "0a1b2c3d",
+      "heard_at": "2026-03-02T09:00:00+01:00",
+      "here": null,
+      "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+      "project_id": null,
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "state": "away",
+      "title": ""
+    },
+    {
+      "asked": 2,
+      "call_app": null,
+      "device": "0a1b2c3d",
+      "heard_at": null,
+      "here": "m1",
+      "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+      "project_id": null,
+      "started_at": "2026-03-02T09:00:00+01:00",
+      "state": "over",
+      "title": ""
+    }
+  ],
   "DeviceSyncHeldItem": [
     {
       "at": "2026-03-02T09:00:00+01:00",
@@ -1092,6 +1142,56 @@
         "on": true,
         "port": 47810
       },
+      "elsewhere": [
+        {
+          "asked": 2,
+          "call_app": "teams",
+          "device": "0a1b2c3d",
+          "heard_at": null,
+          "here": null,
+          "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+          "project_id": 1,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "state": "listening",
+          "title": "Point client Hublot"
+        },
+        {
+          "asked": 0,
+          "call_app": null,
+          "device": "0a1b2c3d",
+          "heard_at": null,
+          "here": null,
+          "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+          "project_id": null,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "state": "paused",
+          "title": ""
+        },
+        {
+          "asked": 2,
+          "call_app": null,
+          "device": "0a1b2c3d",
+          "heard_at": "2026-03-02T09:00:00+01:00",
+          "here": null,
+          "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+          "project_id": null,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "state": "away",
+          "title": ""
+        },
+        {
+          "asked": 2,
+          "call_app": null,
+          "device": "0a1b2c3d",
+          "heard_at": null,
+          "here": "m1",
+          "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+          "project_id": null,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "state": "over",
+          "title": ""
+        }
+      ],
       "files": {
         "any_network": false,
         "bytes": 34000000,
@@ -1127,6 +1227,7 @@
         "on": false,
         "port": null
       },
+      "elsewhere": [],
       "files": null,
       "held": null,
       "name": "MacBook de Camille",
@@ -1143,6 +1244,7 @@
         "on": false,
         "port": null
       },
+      "elsewhere": [],
       "files": null,
       "held": null,
       "name": "MacBook de Camille",
@@ -1159,6 +1261,7 @@
         "on": false,
         "port": null
       },
+      "elsewhere": [],
       "files": {
         "any_network": true,
         "bytes": 1200,
@@ -1180,6 +1283,7 @@
         "on": false,
         "port": null
       },
+      "elsewhere": [],
       "files": {
         "any_network": false,
         "bytes": 0,
@@ -1201,6 +1305,7 @@
         "on": false,
         "port": null
       },
+      "elsewhere": [],
       "files": null,
       "held": null,
       "name": "MacBook de Camille",
@@ -1223,6 +1328,7 @@
         "on": false,
         "port": null
       },
+      "elsewhere": [],
       "files": null,
       "held": null,
       "name": "MacBook de Camille",
@@ -1414,6 +1520,56 @@
         "on": true,
         "port": 47810
       },
+      "elsewhere": [
+        {
+          "asked": 2,
+          "call_app": "teams",
+          "device": "0a1b2c3d",
+          "heard_at": null,
+          "here": null,
+          "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+          "project_id": 1,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "state": "listening",
+          "title": "Point client Hublot"
+        },
+        {
+          "asked": 0,
+          "call_app": null,
+          "device": "0a1b2c3d",
+          "heard_at": null,
+          "here": null,
+          "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+          "project_id": null,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "state": "paused",
+          "title": ""
+        },
+        {
+          "asked": 2,
+          "call_app": null,
+          "device": "0a1b2c3d",
+          "heard_at": "2026-03-02T09:00:00+01:00",
+          "here": null,
+          "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+          "project_id": null,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "state": "away",
+          "title": ""
+        },
+        {
+          "asked": 2,
+          "call_app": null,
+          "device": "0a1b2c3d",
+          "heard_at": null,
+          "here": "m1",
+          "meeting": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
+          "project_id": null,
+          "started_at": "2026-03-02T09:00:00+01:00",
+          "state": "over",
+          "title": ""
+        }
+      ],
       "files": {
         "any_network": false,
         "bytes": 34000000,
@@ -4724,6 +4880,7 @@
     },
     {
       "answer_md": null,
+      "asked_about": "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418",
       "context_seconds": null,
       "created_at": "2026-03-02T09:00:00+01:00",
       "error": null,

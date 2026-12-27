@@ -329,6 +329,29 @@ export type DeviceSyncStatus = {
    * `any_network`: the user lets them come by any (`files_any_network`, `src/mobile/native.ts`). `null` on a computer.
    */
   files: { left: number; bytes: number; waits: 'network' | 'room' | null; any_network: boolean } | null;
+  /** On a phone: those its computers listen to first, then those they listened to and those that something was asked about. */
+  elsewhere: DeviceSyncElsewhere[];
+};
+
+/** A meeting that a linked computer listens to, or listened to. Nothing of what is said in it is on this phone. */
+export type DeviceSyncElsewhere = {
+  /** What the user's devices call it: `Request.asked_about` until it comes. */
+  meeting: string;
+  /** Which of `devices`. */
+  device: string;
+  /** Empty when it has none. */
+  title: string;
+  project_id: number | null;
+  call_app: string | null;
+  started_at: string;
+  /** `away`: that computer is not heard for now. `over`: it comes once its summary is written there. */
+  state: 'listening' | 'paused' | 'over' | 'away';
+  /** When its computer was last heard, for one that is `away`; `null`: not since the app opened. */
+  heard_at: string | null;
+  /** Questions that wait for it here (`askedElsewhere`). */
+  asked: number;
+  /** Its id on this phone, once it came. */
+  here: string | null;
 };
 
 /** One of the things `held` counts. `title`: empty for a note without a word, or a confidential one without a title; `at`: when a note was last written or a meeting started. */
@@ -647,6 +670,8 @@ export type Request = {
   tools_used: string[];
   /** Question sur les réunions de ce projet seulement. */
   project_id?: number | null;
+  /** The meeting on a linked computer that it is about (`DeviceSyncElsewhere.meeting`), until `meeting_id` takes its place. */
+  asked_about?: string | null;
 };
 
 export type Report = {

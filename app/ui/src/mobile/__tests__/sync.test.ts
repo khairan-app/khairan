@@ -1,27 +1,15 @@
 // What the phone says of the sync.
 import { afterEach, describe, expect, it } from 'vitest';
 import { setLang } from '../../lib/i18n.svelte';
-import type { DeviceSyncDevice, DeviceSyncStatus } from '../../lib/types';
+import type { DeviceSyncStatus } from '../../lib/types';
 import { FirstExchange } from '../firstExchange';
 import { answererLine, answererOf, arrivedWords, awaitedWords, deviceLine, filesWords, heldWords, isFirst, isLinked, lessSilent, mainDevice, progressLabel, settingsLine, silentNow, sinceDay, syncLine, versionLine, waitingWords, whereItGoes } from '../syncWords';
+import { laptop, status } from './linked';
 
 const NOW = new Date('2026-11-26T14:05:00');
-const laptop = (o: Partial<DeviceSyncDevice> = {}): DeviceSyncDevice => ({ id: 'portable', name: 'MacBook de Camille', type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00', error: null, version: 'same', answers: true, silent: false, ai: { report: [], question: [] }, ...o });
 const office = laptop({ id: 'bureau', name: 'Ordinateur du bureau', state: 'unreachable', via: 'tailscale', last_at: '2026-11-25T18:30:00' });
 type Files = NonNullable<DeviceSyncStatus['files']>;
 const files = (o: Partial<Files> = {}): Files => ({ left: 0, bytes: 0, waits: null, any_network: false, ...o });
-const status = (o: Partial<DeviceSyncStatus> = {}): DeviceSyncStatus => ({
-  name: 'iPhone de Camille',
-  direct: { on: true, port: 47810, addresses: [], error: null },
-  space: null,
-  devices: [laptop()],
-  progress: null,
-  held: null,
-  code: null,
-  paused: null,
-  files: files(),
-  ...o,
-});
 const said = (s: DeviceSyncStatus, looking = false) => syncLine(s, looking)!;
 afterEach(() => setLang('fr'));
 

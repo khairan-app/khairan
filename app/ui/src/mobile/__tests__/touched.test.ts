@@ -1,6 +1,6 @@
 // What is touched outside the app leads where it says, whatever the app was showing, also when the touch started it.
 import { beforeEach, expect, it, vi } from 'vitest';
-import type { Meeting, UpcomingEvent } from '../../lib/types';
+import type { Meeting, Request, UpcomingEvent } from '../../lib/types';
 import type { Opened } from '../native';
 
 const event = { id: 'e1', title: 'Atelier Brindille', start: '2026-12-24T22:20:00+01:00', meeting_id: null } as unknown as UpcomingEvent;
@@ -18,14 +18,20 @@ const phone = vi.hoisted(() => ({
   part: 'notes',
   started: [] as unknown[],
   starts: 'started',
+  /** What was asked about the meeting that a computer has. */
+  there: [] as unknown[],
+  said: [] as string[],
 }));
 vi.mock('../../lib/api', () => ({
   api: {
     liveState: () => Promise.resolve({ meeting: phone.live }),
     upcoming: () => Promise.resolve({ planned: phone.planned, events: phone.events }),
+    deviceSyncWaiting: () => Promise.resolve(null),
   },
 }));
+vi.mock('../../lib/ui.svelte', () => ({ toast: (text: string) => phone.said.push(text) }));
 vi.mock('../native', () => ({
+  askedElsewhere: (meeting: string) => Promise.resolve(meeting === 'u1' ? phone.there : []),
   onOpened: (look: () => void) => ((phone.look = look), () => {}),
   takeOpened: () => {
     const it = phone.touched;
@@ -47,16 +53,21 @@ vi.mock('../recording.svelte', () => ({
   startRecording: (o: unknown) => (phone.started.push(o), Promise.resolve(phone.starts)),
 }));
 
+import { listening } from '../listening.svelte';
 import { nav, openLayer, push, resetNavigation, type Page } from '../nav.svelte';
 import { sheets } from '../sheets.svelte';
-import { followTouched } from '../touched';
+import { putSync } from '../sync.svelte';
+import { followTouched, showAnswer } from '../touched';
+import { status, there } from './linked';
 
 beforeEach(() => {
   resetNavigation();
   sheets.record = null;
-  Object.assign(phone, { read: 0, asked: 0, events: [event], planned: [planned, secret], live: null, touched: null, started: [], starts: 'started' });
+  Object.assign(phone, { read: 0, asked: 0, events: [event], planned: [planned, secret], live: null, touched: null, started: [], starts: 'started', there: [], said: [] });
   Object.assign(phone.rec, { open: false, meeting: undefined });
   phone.part = 'notes';
+  listening.open = null;
+  putSync(status());
   followTouched();
 });
 
@@ -150,6 +161,38 @@ it('shows an answer on the page of its meeting, or in the recording that goes on
   phone.part = 'notes';
   await touch('meeting', 'answer:req-7:m1');
   expect([phone.rec.open, phone.part, pages().at(-1)]).toEqual([false, 'notes', { kind: 'meeting', id: 'm1', question: 'req-7' }]);
+});
+
+it('shows an answer about a meeting that a computer has on the screen of that one, or on its page once it came', async () => {
+  const closed = vi.fn();
+  const off = openLayer(closed);
+  phone.there = [{ id: 'req-1', meeting_id: null }, { id: 'req-2', meeting_id: null }] as Request[];
+  await touch('meeting', 'answer:req-2:there:u1');
+  expect([listening.open, closed.mock.calls.length, pages(), phone.said]).toEqual(['u1', 1, [], []]);
+  off();
+  listening.open = null;
+  phone.there = [{ id: 'req-2', meeting_id: 'm1' }] as Request[];
+  await touch('meeting', 'answer:req-2:there:u1');
+  expect([listening.open, pages()]).toEqual([null, [{ kind: 'meeting', id: 'm1', question: 'req-2' }]]);
+});
+
+it('says that an answer is gone with its meeting', async () => {
+  phone.there = [{ id: 'req-1', meeting_id: null }] as Request[];
+  push({ kind: 'note', id: 7 });
+  for (const gone of ['answer:req-9:there:u1', 'answer:req-1:there:u2']) {
+    phone.said = [];
+    await touch('meeting', gone);
+    expect([listening.open, nav.tab, pages(), phone.said]).toEqual([null, 'today', [], ['Cette réponse n’est plus sur ce téléphone.']]);
+  }
+});
+
+it('goes from « Voir » to the screen or to the page of the meeting', async () => {
+  putSync(status({ elsewhere: [there('u1'), there('u2', { state: 'over', here: 'm2' })] }));
+  await showAnswer('u1', 'req-1');
+  expect([listening.open, pages()]).toEqual(['u1', []]);
+  listening.open = null;
+  await showAnswer('m2', 'req-1');
+  expect([listening.open, pages()]).toEqual([null, [{ kind: 'meeting', id: 'm2', question: 'req-1' }]]);
 });
 
 it('leads to each place', async () => {

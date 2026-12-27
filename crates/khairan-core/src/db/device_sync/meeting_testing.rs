@@ -44,6 +44,31 @@ pub(crate) fn meeting(db: &Db, title: &str, said: &[&str]) -> String {
     id
 }
 
+/// The meeting that `db` listens to, started two minutes ago.
+pub(crate) fn live(db: &Db, title: Option<&str>) -> String {
+    let start = jiff::Timestamp::now() - jiff::SignedDuration::from_mins(2);
+    let start = start.to_zoned_datetime(jiff::tz::TimeZone::UTC);
+    let id = db.new_meeting_id(&start, title).unwrap();
+    ignore(
+        db.insert_meeting(&Meeting {
+            id: id.clone(),
+            title: title.map(Into::into),
+            title_source: title.map(|_| "user".into()),
+            started_at: khairan_protocol::iso8601(&start),
+            ended_at: None,
+            status: "live".into(),
+            confidential: false,
+            agent_provider: None,
+            agent_session_id: None,
+            correlation: None,
+            call_app: Some("teams".into()),
+            project_id: None,
+        })
+        .unwrap(),
+    );
+    id
+}
+
 /// Imports the file of `meeting` that a colleague wrote at `exported`.
 pub(super) fn import_file(db: &Db, exported: &str, meeting: &Value, options: &ImportOptions) -> anyhow::Result<ImportOutcome> {
     let manifest = json!({

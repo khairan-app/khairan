@@ -410,7 +410,7 @@ Khairan never looks for devices on the network. The exact rules are in
 
 - **What never leaves**: audio, kept or not, and the sound and video files attached to a note; the
   content of a confidential note, meeting or project; asides, and that there is one; the private lines of
-  a meeting's notepad; a meeting that is not finished. Of something confidential that another device
+  a meeting's notepad; a meeting that is not finished, but for the two cases below. Of something confidential that another device
   already had, only its lock, that it went to the trash and its deletion are told. What is sent is read in
   the same transaction that checks its lock, so nothing leaves between the two.
 - **Linking a device** takes a code that one of yours shows: good for 10 minutes and for one device, and
@@ -443,6 +443,10 @@ Khairan never looks for devices on the network. The exact rules are in
   tool calls, and never on what is confidential on the computer. So whoever holds a linked phone, unlocked, can read what that
   AI can read. Taking the phone out in Settings → Sync ends that at once, and stops the answers under way. Khairan keeps
   neither the question nor the answer on the computer: only the AI's own program may, as for your other questions.
+- **What your computer listens to is shown on your phone** while the phone app is open: the title of the meeting, its project,
+  the app of the call, since when, and whether it is paused. Not a word of what is said, nor who is there, and nothing at all of a
+  confidential meeting, nor that there is one. A question put about it from the phone is answered from what the computer has. It
+  goes directly from one to the other, never by the online storage, and is written on the phone only once you asked something.
 - **A folder or a git repository** (the third way) encrypts nothing: notes are Markdown files there.
   Confidential ones are never written in it, but the history of the repository, or a backup of the folder,
   may keep an earlier version of a note made confidential since.

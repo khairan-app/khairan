@@ -34,7 +34,7 @@ export const strayEnds = (page: Page) =>
 /** Controls whose own touched area is under `size` points: what is drawn, what is added around it, less what a neighbour takes. */
 export const smallTargets = (page: Page, size: number) =>
   page.evaluate((size) => {
-    const BARS = 'nav, .pg-top, #strip, .sh, .ends, section.on-air';
+    const BARS = 'nav, .pg-top, #strip, .sh, .ends, .toast, section.on-air';
     const found: string[] = [];
     for (const el of document.querySelectorAll<HTMLElement>('button, input, textarea, [role="switch"]')) {
       if (el.matches('.sr-only, [hidden], [tabindex="-1"]') || el.closest('[inert]')) continue;
@@ -64,7 +64,7 @@ export const smallTargets = (page: Page, size: number) =>
     return found;
   }, size);
 
-/** Words that leave the screen on the side, that their box cuts, that are in two pieces, or that are over others or a button. */
+/** Words that leave the screen on the side, that their box cuts, that are in two pieces, or that are over others or a button; and a button out of its card. */
 export const cutText = (page: Page) =>
   page.evaluate(() => {
     const found: string[] = [];
@@ -130,10 +130,20 @@ export const cutText = (page: Page) =>
         if (wide > 1 && high > Math.min(a.r.height, b.r.height) / 3) say(b.e, `over « ${(a.e.textContent ?? '').trim().slice(0, 30)} »`);
       }
     }
-    // Words that go under the control next to them.
+    /** What `e` is drawn on: the first box around it with a line or a colour of its own. */
+    const cardOf = (e: Element) => {
+      for (let box = e.parentElement; box; box = box.parentElement) {
+        const s = getComputedStyle(box);
+        if (parseFloat(s.borderRightWidth) || s.backgroundImage !== 'none' || !/^rgba\(.*, 0\)$/.test(s.backgroundColor)) return box.getBoundingClientRect();
+      }
+      return new DOMRect(0, 0, innerWidth, innerHeight);
+    };
+    // A control wider than its card, and words that go under the control next to them.
     for (const c of document.querySelectorAll('button')) {
       if (!seen(c)) continue;
       const [b, layer] = [c.getBoundingClientRect(), layerOf(c)];
+      const card = cardOf(c);
+      if (!c.closest('.cps:not(.wrapped), .strip, .cm-table') && (b.right > card.right + 1 || b.left < card.left - 1)) say(c, 'wider than its card');
       const { top, bottom } = inSight(c, b);
       for (const { e, r, layer: own } of lines) {
         if (own !== layer || c.contains(e) || e.contains(c)) continue;
@@ -164,10 +174,12 @@ export async function paleText(page: Page): Promise<string[]> {
         if (q.width < 2 || q.height < 2) continue;
         const top = document.elementFromPoint(q.x + q.width / 2, q.y + q.height / 2);
         if (!top || !(top === e || e.contains(top) || top.contains(e)) || top.matches('.pg, .sheet, .in-sheet')) continue;
+        // Out of what scrolls, where nothing is over it: a phone on a table shows the page on its upper half only.
+        const home = e.closest('.pg, .in-sheet, [data-scroll], .open') ?? document.body;
+        if (!home.contains(top)) continue;
         // Beside the tabs that float, or between them and the edge of the screen: on its way out.
         if (e.closest('.pg') && q.bottom > tabs) continue;
         // Half out of what scrolls, or under a bar and its shadow: a finger brings the rest.
-        const home = e.closest('.pg, .in-sheet, [data-scroll], .open') ?? document.body;
         const covered = (y: number, by: Element | null = document.elementFromPoint(q.x + q.width / 2, y)) => !!by && (!home.contains(by) || (!!by.closest('nav, section.on-air') && !e.closest('nav, section.on-air')));
         // The same for a line of choices that slides sideways.
         const row = e.closest('.cps, .strip')?.getBoundingClientRect();

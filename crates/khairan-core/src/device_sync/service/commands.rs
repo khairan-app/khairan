@@ -1,6 +1,7 @@
 //! What the settings page asks. Each command blocks: linking a device takes as long as it takes to reach
 //! it, and leaving a group as long as telling the others.
 
+use super::following::Heard;
 use super::passes::Pass;
 use super::{Now, Service, Standing, Ways};
 use crate::core::{Core, Inner};
@@ -528,6 +529,7 @@ impl Service {
     /// This computer is in no group, and nothing is followed any more.
     fn forget(&self, inner: &Inner) -> Result<()> {
         self.close(Some(Instant::now()));
+        self.now().heard = Heard::default();
         inner.db.stop_device_sync()?;
         inner.db.delete_runtime(super::WAYS)?;
         match Identity::load(&self.dir) {

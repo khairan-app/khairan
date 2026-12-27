@@ -14,6 +14,7 @@
   import Dialogs from './components/Dialogs.svelte';
   import FoldersSheet from './components/FoldersSheet.svelte';
   import Late from './components/Late.svelte';
+  import ListeningCover from './components/ListeningCover.svelte';
   import RecordingBar from './components/RecordingBar.svelte';
   import RecordingCover from './components/RecordingCover.svelte';
   import RecordSheet from './components/RecordSheet.svelte';
@@ -41,6 +42,7 @@
   import WelcomePage from './pages/WelcomePage.svelte';
   import { refreshCalendar } from './phoneCalendar.svelte';
   import { wideClock } from './numbers';
+  import { elsewhere, followListening, listening } from './listening.svelte';
   import { pullDown } from './pull';
   import { secretShown } from './secret.svelte';
   import { followQuestions } from './questions.svelte';
@@ -80,6 +82,7 @@
     const stopRecording = followRecording();
     const stopQuestions = followQuestions();
     const stopSight = followSight();
+    const stopListening = followListening();
     const stopSpeech = followSpeech();
     const stopWatch = followWatch();
     const stopTouched = followTouched();
@@ -98,6 +101,7 @@
       stopRecording();
       stopQuestions();
       stopSight();
+      stopListening();
       stopSpeech();
       stopWatch();
       stopTouched();
@@ -158,8 +162,13 @@
   });
   const top = $derived(topEntry());
   const covered = $derived(shownLayers.count > 0);
-  /** The recording leaves the tabs their place on a side: they stay in reach. */
-  const beside = $derived(layout.side !== 'none' && !layout.table && rec.open && !!rec.meeting);
+  /** One at a time above the app: the meeting recorded here, or one that a computer listens to. */
+  const there = $derived(listening.open && !rec.open ? elsewhere(listening.open) : null);
+  $effect(() => {
+    if (rec.open) listening.open = null;
+  });
+  /** It leaves the tabs their place on a side: they stay in reach. */
+  const beside = $derived(layout.side !== 'none' && !layout.table && (rec.open || !!there));
   const railCovered = $derived(shownLayers.count > (beside ? 1 : 0));
 
   $effect.pre(() => {
@@ -296,6 +305,7 @@
 {#if sheets.action}{#key sheets.action.id}<ActionSheet action={sheets.action} />{/key}{/if}
 {#if sheets.tags}<TagsSheet {...sheets.tags} />{/if}
 {#if sheets.folders}<FoldersSheet />{/if}
+{#if there}{#key there.meeting}<ListeningCover meeting={there} />{/key}{/if}
 {#if rec.open && rec.meeting}<RecordingCover meeting={rec.meeting} />{/if}
 {#if sheets.record}{#key sheets.record}<RecordSheet {...sheets.record} />{/key}{/if}
 <Dialogs />

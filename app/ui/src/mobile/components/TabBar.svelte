@@ -3,6 +3,7 @@
   // On a wide screen they stand on its left, the microphone at the top; or in the strip the phone keeps on a side for its clock and its
   // camera, without their names and the microphone at the bottom.
   import { t } from '../../lib/i18n.svelte';
+  import { listening } from '../listening.svelte';
   import { nav, push, switchTab, type Tab } from '../nav.svelte';
   import { tabName } from '../pageName';
   import { rec } from '../recording.svelte';
@@ -15,15 +16,19 @@
   const side = $derived(layout.side);
   /** The settings are a page of « Aujourd’hui », with a place of their own when there is one. */
   const settings = $derived(layout.settings && nav.tab === 'today' && nav.piles.today.some((e) => e.page.kind === 'settings' && !e.page.part));
-  async function go(tab: Tab) {
-    // The recording goes on: the tabs are beside it.
+  /** The screen of a meeting that goes on is beside the tabs: it leaves its place to what they open. */
+  function uncover() {
     rec.open = false;
+    listening.open = null;
+  }
+  async function go(tab: Tab) {
+    uncover();
     if ((await switchTab(tab)) !== 'top') return;
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
     document.querySelector(`[data-page][data-tab='${tab}']`)?.scrollTo({ top: 0, behavior: still ? 'auto' : 'smooth' });
   }
   async function openSettings() {
-    rec.open = false;
+    uncover();
     if (nav.tab !== 'today') await switchTab('today');
     if (!settings) push({ kind: 'settings' });
   }
@@ -85,7 +90,7 @@
 
   :global(.android) .tabs { left: 0; right: 0; bottom: 0; grid-template-columns: 1.12fr 1fr 70px 1fr 1fr; height: calc(var(--tabs-h) + var(--safe-b)); padding: 0 6px; background: var(--bg-2); border-top: 1px solid transparent; color: var(--text-2); }
   :global(.android) .tabs > button { align-content: start; gap: 4px; height: var(--tabs-h); padding-top: 11px !important; }
-  :global(.android) .tabs > button:not(.rec) i { width: 60px; height: 32px; border-radius: 16px; }
+  :global(.android) .tabs > button:not(.rec) i { width: min(60px, 100%); height: 32px; border-radius: 16px; }
   :global(.android) .tabs > .on i { background: var(--accent-soft-2); }
   :global(.android) .tabs > .rec { padding-top: 0 !important; }
   :global(.android) .rec i { margin-top: 5px; border-radius: 19px; }

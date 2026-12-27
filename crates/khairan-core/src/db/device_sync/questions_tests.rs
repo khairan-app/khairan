@@ -8,32 +8,32 @@ use crate::db::Db;
 use crate::model::Request;
 
 /// A computer that answers questions, and a phone.
-fn answering() -> (Device, Device) {
+pub(super) fn answering() -> (Device, Device) {
     let (computer, phone) = computer_and_phone();
     has_level(&phone, &computer, Some(LEVEL));
     (computer, phone)
 }
 
-fn why(r: anyhow::Result<Request>) -> String {
+pub(super) fn why(r: anyhow::Result<Request>) -> String {
     r.err().unwrap().to_string()
 }
 
 /// The question `id`, that `of` has.
-fn put(id: &str, of: Option<&Device>, is_open: bool) -> Put {
-    Put { id: id.into(), of: of.map(|d| d.id), is_open }
+pub(super) fn put(id: &str, of: Option<&Device>, is_open: bool) -> Put {
+    Put { id: id.into(), of: of.map(|d| d.id), is_open, there: None }
 }
 
 /// What the computers are to hear of.
-fn waiting(phone: &Db) -> Vec<Put> {
+pub(super) fn waiting(phone: &Db) -> Vec<Put> {
     phone.sync_questions().unwrap().map(|q| q.put).unwrap_or_default()
 }
 
 /// The question goes to `to`, with what was just read of its meeting.
-fn goes(phone: &Db, id: &str, to: &Device) -> bool {
+pub(super) fn goes(phone: &Db, id: &str, to: &Device) -> bool {
     phone.sync_question_goes(id, to.id, phone.notes_rev().unwrap()).unwrap()
 }
 
-fn answer(phone: &Db, id: &str, text: &str) -> bool {
+pub(super) fn answer(phone: &Db, id: &str, text: &str) -> bool {
     phone.finish_request(id, "done", Some(text), Some(text), &[], None).unwrap()
 }
 

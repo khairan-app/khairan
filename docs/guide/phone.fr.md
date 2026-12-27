@@ -94,7 +94,13 @@ Si l'ordinateur est éteint ou hors de portée, votre demande attend son retour.
 quand la réponse ou le compte rendu est là. Application fermée, elle peut tarder : c'est le téléphone qui
 décide quand Khairan peut regarder.
 
-Une réunion confidentielle n'a ni compte rendu ni réponse sur le téléphone : rien n'en part.
+**Quand c'est votre ordinateur qui écoute une réunion**, « Aujourd’hui » montre son titre, l'application de
+l'appel et depuis quand il l'écoute, jamais ce qui s'y dit. Touchez-la pour poser une question : votre
+ordinateur répond avec ce qu'il a entendu, et vos questions rejoignent la réunion quand elle arrive sur le
+téléphone.
+
+Une réunion confidentielle n'a ni compte rendu ni réponse sur le téléphone : rien n'en part. Si votre
+ordinateur en écoute une, il n'en dit rien au téléphone.
 
 ## Widgets et raccourcis
 

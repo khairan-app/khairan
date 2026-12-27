@@ -184,6 +184,8 @@ type Played = {
   askReport(id: string): void;
   askedReports(): AskedReport[];
   askQuestion(meeting: string, question: string): Request;
+  askElsewhere(meeting: string, question: string): Request;
+  askedElsewhere(meeting: string): Request[];
   fetchFiles(memo: number, uid: string | null): void;
   filesAnyNetwork(on: boolean): DeviceSyncStatus;
 };
@@ -197,6 +199,11 @@ export const askedReports = async (): Promise<AskedReport[]> => (isTauri ? call(
 /** Puts a question about a meeting to the AI of a linked computer, on the user's action: it goes at once, or as soon as that computer
  * is within reach. What becomes of it is told by `steno://request`. */
 export const askQuestion = async (meeting: string, question: string): Promise<Request> => (isTauri ? call('ask_question', { meeting, question }) : playedCore()!.askQuestion(meeting, question));
+/** The same about a meeting that a computer listens to, or listened to: `meeting` is what the devices call it (`DeviceSyncElsewhere.meeting`),
+ * and that computer alone answers, from what it has. */
+export const askElsewhere = async (meeting: string, question: string): Promise<Request> => (isTauri ? call('ask_elsewhere', { meeting, question }) : playedCore()!.askElsewhere(meeting, question));
+/** What was asked about it, the oldest first, also once it is on this phone (`Request.meeting_id`). */
+export const askedElsewhere = async (meeting: string): Promise<Request[]> => (isTauri ? call('asked_elsewhere', { meeting }) : (playedCore()?.askedElsewhere(meeting) ?? []));
 
 /** The screen shows this meeting: what the phone has told of it leaves the list of notifications. */
 export const meetingSeen = async (meeting: string): Promise<void> => void (isTauri && (await call('meeting_seen', { meeting })));

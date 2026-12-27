@@ -28,17 +28,17 @@ use crate::prompts::{format_sentences, notes_lines, speaker_names};
 use crate::report::extract_summary;
 use crate::text::{truncate, whole};
 use anyhow::{Result, anyhow};
+use jiff::Timestamp;
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, MutexGuard};
-use std::time::Duration;
 use tokio::time::Instant;
 
 /// Questions on their way at once. The next ones wait for their turn here.
 const AT_ONCE: usize = 3;
 /// After that many failures in a row, the computer that has a question may well be somewhere else: another one is asked.
-const LOST: usize = 2;
+pub(super) const LOST: usize = 2;
 /// Characters of what a computer says of its failure.
 const MAX_REASON_CHARS: usize = 500;
 
@@ -81,11 +81,12 @@ impl Now {
     fn computer(&self, put: &Put, computers: &[DeviceId], t: Instant) -> Option<DeviceId> {
         let asked = &self.questions;
         let is_due = |id: &DeviceId| self.peers.contains_key(id) && asked.is_due(*id, t);
+        let can = |id: &DeviceId| put.there.is_none_or(|there| there == *id);
         match put.of {
             // Nobody waits for it any more: that computer is told if it is there.
             Some(of) if !put.is_open => Some(of).filter(|of| is_due(of) && asked.failures(*of) == 0 && self.turns.failures(*of) == 0),
             Some(of) if computers.contains(&of) && asked.failures(of) < LOST => Some(of).filter(is_due),
-            _ => computers.iter().copied().filter(is_due).min_by_key(|id| asked.failures(*id)),
+            _ => computers.iter().copied().filter(|id| can(id) && is_due(id)).min_by_key(|id| asked.failures(*id)),
         }
     }
 }
@@ -134,6 +135,8 @@ impl Service {
 
     /// Goes to the computers for the questions of this device.
     pub(super) fn go_ask(&self, inner: &Arc<Inner>) -> Result<()> {
+        // Those about a meeting that is here by now are its own, and nobody answers those about one that cannot come.
+        inner.db.sync_settle_elsewhere()?;
         let waiting = {
             let _no_other_is_put = self.put();
             inner.db.sync_questions()?
@@ -182,15 +185,15 @@ impl Service {
         let questions = &mut now.questions;
         questions.on_their_way.remove(&trip.put.id);
         let failures = questions.failures(peer);
-        let wait = |failures: usize| self.rhythm.retry.get(failures).copied().unwrap_or(Duration::ZERO);
+        // The user is there, and waits: it is gone to more often than for an exchange.
+        let soon = self.rhythm.wait(failures.min(1));
         let away = match went {
             Ok(Went::Well) => None,
-            Ok(Went::ToNobody) => Some((LOST, wait(self.rhythm.retry.len() - 1))),
-            // The user is there, and waits: it is gone to more often than for an exchange.
-            Ok(Went::ForNothing) => Some((failures + 1, wait(failures.min(1)))),
+            Ok(Went::ToNobody) => Some((LOST, self.rhythm.wait(usize::MAX))),
+            Ok(Went::ForNothing) => Some((failures + 1, soon)),
             Err(e) => {
                 tracing::debug!("device sync: a question did not reach {peer}, or its answer this device: {e:#}");
-                Some((failures + 1, wait(failures.min(1))))
+                Some((failures + 1, soon))
             }
         };
         match away {
@@ -233,7 +236,7 @@ impl Trip {
         let (db, id) = (&self.inner.db, self.put.id.as_str());
         let engine: Arc<dyn Engine> = self.engine.clone();
         let Some(mut asking) = direct::ask(&self.identity, &self.peer, &engine, self.cut.clone())? else { return Ok(Went::ToNobody) };
-        self.is_reached();
+        self.inner.device_sync.reaches(&self.engine, self.peer.id);
         let has_it = self.put.is_open && self.put.of == Some(self.peer.id);
         let mut answer = if has_it { asking.wait(id)? } else { Answer { id: id.into(), state: State::Unknown, text: String::new() } };
         let mut was_put = false;
@@ -262,21 +265,6 @@ impl Trip {
         Ok(Went::Well)
     }
 
-    /// The computer answers: it does for the exchanges too.
-    fn is_reached(&self) {
-        let service = &self.inner.device_sync;
-        let Some(mut now) = service.current(&self.engine) else { return };
-        now.questions.reached(self.peer.id);
-        let was_gone = now.turns.answered(self.peer.id);
-        let failed = now.turns.failures(self.peer.id) > 0;
-        if failed {
-            now.turns.again(self.peer.id, Instant::now());
-        }
-        if failed || was_gone {
-            service.wake.notify_one();
-        }
-    }
-
     /// The computer has the question: it is answered there whatever becomes of this device.
     fn has_arrived(&self) -> Result<()> {
         let (service, id) = (&self.inner.device_sync, self.put.id.as_str());
@@ -294,9 +282,10 @@ impl Trip {
 
     /// The question, as it goes now. `None`: it may not, or something it quotes was withdrawn while it was read.
     fn question(&self) -> Result<Option<Question>> {
-        let (db, id) = (&self.inner.db, self.put.id.as_str());
+        let (db, id, to) = (&self.inner.db, self.put.id.as_str(), self.peer.id);
+        let listened = self.inner.device_sync.now().heard.listened(to).map(str::to_string);
         let read = db.notes_rev()?;
-        asked(db, self.inner.lang(), id)?.map_or(Ok(None), |question| leaves(db, question, self.peer.id, read))
+        asked(db, self.inner.lang(), id, listened.as_deref())?.map_or(Ok(None), |question| leaves(db, question, to, read))
     }
 
     /// Keeps what became of the question, as the user reads it.
@@ -335,18 +324,33 @@ pub(super) fn leaves(db: &Db, question: Question, to: DeviceId, read: i64) -> Re
     Ok(db.sync_question_goes(&question.id, to, read)?.then_some(question))
 }
 
-/// The question `id` of this device, in the language `lang`, with what this device has of its meeting. `None`: it is gone, or
-/// its meeting is.
-pub(super) fn asked(db: &Db, lang: &str, id: &str) -> Result<Option<Question>> {
+/// The question `id` of this device, in the language `lang`, with what this device has of its meeting. Nothing goes of one that
+/// the computer has better: it is not here, or that computer listens to it (`listened`, as the group calls it) again. `None`: the
+/// question is gone, or its meeting is.
+pub(super) fn asked(db: &Db, lang: &str, id: &str, listened: Option<&str>) -> Result<Option<Question>> {
     let Some(r) = db.get_request(id)? else { return Ok(None) };
-    let Some(m) = r.meeting_id.as_deref().map(|m| db.get_meeting(m)).transpose()?.flatten() else { return Ok(None) };
-    let (meeting, before) = (about(db, lang, &m, &r.created_at)?, before(db, &m.id, &r)?);
+    let put_at = instant(&r.created_at);
+    let there = |uid: &str| {
+        let ago = put_at.map_or(0, |at| Timestamp::now().duration_since(at).as_secs().max(0));
+        About { uid: Some(uid.into()), yours: true, ago: ago.try_into().unwrap_or(u32::MAX), ..About::default() }
+    };
+    let (meeting, all) = if let Some(uid) = r.asked_about.as_deref() {
+        (there(uid), db.replayable_elsewhere(uid)?)
+    } else {
+        let Some(m) = r.meeting_id.as_deref().map(|m| db.get_meeting(m)).transpose()?.flatten() else { return Ok(None) };
+        let all = db.replayable_requests(&m.id)?;
+        match listened {
+            Some(uid) if db.sync_told_names(&m.id, None)?.0.as_deref() == Some(uid) => (there(uid), all),
+            _ => (about(db, lang, &m, put_at)?, all),
+        }
+    };
+    let before = before(all, &r);
     Ok(checked::question(Question { id: r.id, text: r.query, lang: lang.into(), meeting, before }))
 }
 
 /// What an AI may read of the meeting `m`, for a question put at `at`: no aside, no echo, no note written in private, and
 /// nothing of what the notes quote and may not say.
-fn about(db: &Db, lang: &str, m: &Meeting, at: &str) -> Result<About> {
+pub(super) fn about(db: &Db, lang: &str, m: &Meeting, at: Option<Timestamp>) -> Result<About> {
     let said = db.segments(&m.id, false, false)?;
     let names = speaker_names(&db.speakers(&m.id)?);
     let (uid, project) = db.sync_told_names(&m.id, m.project_id)?;
@@ -356,31 +360,30 @@ fn about(db: &Db, lang: &str, m: &Meeting, at: &str) -> Result<About> {
         title: m.title.clone().unwrap_or_default(),
         started_at: instant(&m.started_at).map(utc_rfc3339).unwrap_or_default(),
         live: m.status == "live",
-        at: place(&said, at),
+        at: at.and_then(|at| place(&said, at)),
         transcript: format_sentences(&said, &names),
         cut: false,
         notes: notes_lines(&db.public_notes(&m.id, lang)?, Some(m)),
         report: db.public_report(&m.id)?.map(|r| r.markdown).unwrap_or_default(),
+        ..About::default()
     })
 }
 
-fn instant(at: &str) -> Option<jiff::Timestamp> {
+fn instant(at: &str) -> Option<Timestamp> {
     khairan_protocol::parse_rfc3339(at).map(|at| at.timestamp())
 }
 
 /// Where the transcript was at the instant `at`, in seconds, when more was `said` since.
-fn place(said: &[Segment], at: &str) -> Option<u32> {
-    let at = instant(at)?;
+fn place(said: &[Segment], at: Timestamp) -> Option<u32> {
     let since = said.iter().position(|s| instant(&s.ts).is_some_and(|said| said > at))?;
     let last = since.checked_sub(1).and_then(|before| said.get(before));
     u32::try_from(whole(last.and_then(|s| s.t1.or(s.t0)).unwrap_or(0.0))).ok()
 }
 
-/// What was asked in the meeting `id` before `r`, and answered, the last one last: without the answers that may quote what was
-/// withdrawn since.
-fn before(db: &Db, id: &str, r: &Request) -> Result<Vec<Before>> {
+/// What was asked before `r`, and answered, of `all` that was asked in its meeting ([`Db::replayable_requests`]): the last one
+/// last.
+fn before(all: Vec<Request>, r: &Request) -> Vec<Before> {
     let is_before =
         |b: &Request| b.id != r.id && b.created_at <= r.created_at && b.origin != "hotkey" && b.intent == Intent::Search.as_str();
-    let all = db.replayable_requests(id)?.into_iter().filter(is_before);
-    Ok(all.filter_map(|b| Some(Before { question: b.query, answer: b.answer_md? })).collect())
+    all.into_iter().filter(is_before).filter_map(|b| Some(Before { question: b.query, answer: b.answer_md? })).collect()
 }

@@ -24,12 +24,12 @@ export const agreedAis = () => agreed;
 
 const among = (all: readonly DeviceSyncAi[], a: DeviceSyncAi) => all.some((b) => a.name === b.name && a.company === b.company);
 
-/** The user is told which AIs would read, what, and which companies that goes to, then says so, once for each. The App Store and Google
- * Play ask for it, and closing the question is no. Nothing to agree to: what is read stays on the computer, or there is none, and the core
- * says so. */
-export async function agree(use: keyof DeviceSyncDevice['ai'], confirm: string): Promise<boolean> {
+/** The user is told which AIs of `may`, the computers it may go to, would read, what, and which companies that goes to, then says so, once
+ * for each. The App Store and Google Play ask for it, and closing the question is no. Nothing to agree to: what is read stays on the
+ * computer, or there is none, and the core says so. */
+export async function agree(use: keyof DeviceSyncDevice['ai'], confirm: string, may = (use === 'question' ? answerersOf : computersOf)(sync.status)): Promise<boolean> {
   if (!sync.status) return false;
-  const computers = (use === 'question' ? answerersOf : computersOf)(sync.status).filter((d) => d.ai[use].length);
+  const computers = may.filter((d) => d.ai[use].length);
   const ais = computers.flatMap((d) => d.ai[use]);
   const others = ais.filter((a) => !among(agreed, a));
   if (!others.length) return true;

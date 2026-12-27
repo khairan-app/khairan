@@ -22,6 +22,46 @@ pub struct DeviceSyncStatus {
     pub paused: Option<DeviceSyncPause>,
     /// The contents of attachments still to come, on a phone. `None` on a computer, which takes them with the rest.
     pub files: Option<DeviceSyncFiles>,
+    /// On a phone, the meetings the linked computers listen to, first, then those they listened to a moment ago and those that wait
+    /// for what was asked about them, the last one first.
+    pub elsewhere: Vec<DeviceSyncElsewhere>,
+}
+
+/// A meeting that a linked computer listens to, or listened to, as this phone knows it: nothing of what is said in it is here
+/// until it is over and comes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DeviceSyncElsewhere {
+    /// What the group calls it.
+    pub meeting: String,
+    /// The computer: one of the devices.
+    pub device: String,
+    /// Empty when it has none.
+    pub title: String,
+    /// Its project, on this phone.
+    pub project_id: Option<i64>,
+    /// The app of the call.
+    pub call_app: Option<String>,
+    /// By the clock of this phone (RFC 3339).
+    pub started_at: String,
+    pub state: DeviceSyncElsewhereState,
+    /// When its computer was last heard, for one that is `away`; `None`: not since the app opened.
+    pub heard_at: Option<String>,
+    /// How many questions were put about it and wait here for it.
+    pub asked: u32,
+    /// Its id here, once it came.
+    pub here: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DeviceSyncElsewhereState {
+    /// The computer listens to it now.
+    Listening,
+    Paused,
+    /// The computer is done with it. It comes once its summary is written there.
+    Over,
+    /// The computer is not heard for now: whether it still listens to it is not known.
+    Away,
 }
 
 /// What a phone still waits for: the images and files of notes that are here.

@@ -4,7 +4,7 @@
 use khairan_core::core::{Core, CoreOptions, DeviceKind};
 use khairan_core::db::Db;
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 /// The folder all the tests of this run share. Chosen before the first core is made.
 pub(crate) fn folder() -> &'static Path {
@@ -20,6 +20,12 @@ pub(crate) fn folder() -> &'static Path {
 pub(crate) fn core_on(db: impl FnOnce() -> Db, options: CoreOptions) -> Core {
     folder();
     Core::new(db(), options).unwrap()
+}
+
+/// Held by a test that turns the sync on: the key of this device is in the folder that all of them share.
+pub(crate) fn syncs() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// A phone's core, over nothing.

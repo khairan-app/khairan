@@ -1,14 +1,15 @@
-//! One conversation on an open connection: an exchange, where each of the two devices reads the other in its turn, or
-//! questions, that a phone puts to a computer.
+//! One conversation on an open connection: an exchange, where each of the two devices reads the other in its turn, or what a
+//! phone asks a computer: questions for its AI, or what it listens to.
 
 use super::frame::{self, Frame, MAX_FRAME, Message, Refused};
 use super::{DirectError, Peers};
 use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Progress, Remote, Shut, Source, pull};
-use crate::device_sync::questions::{Answers, KNOWN};
+use crate::device_sync::listening::{self, Told};
+use crate::device_sync::questions::{self, Answers};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Object, Page, Place, Want};
-use crate::inbound::device_sync::questions as checked;
+use crate::inbound::device_sync as checked;
 use anyhow::{Context, Error, Result, anyhow, bail, ensure};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
@@ -68,7 +69,7 @@ pub(super) fn no_answer(question: &str, said: &Frame) -> Error {
 pub(super) enum Talk {
     /// The two have read each other.
     Exchange,
-    /// It put questions to this one.
+    /// It put questions to this one, or followed what it listens to.
     Questions,
 }
 
@@ -96,10 +97,13 @@ impl<L: Read + Write> Session<'_, L> {
     pub(super) fn run_server(&mut self, format: u32, read: Option<&Place>, peers: &dyn Peers) -> Result<Talk> {
         let answers = peers.answers();
         let done = match (self.greeted(format, read, answers.is_some()), answers) {
-            (Ok(Frame::Message(first @ (Message::Question(_) | Message::Wait { .. } | Message::Over { .. }))), Some(answers)) => {
+            (
+                Ok(Frame::Message(first @ (Message::Question(_) | Message::Wait { .. } | Message::Over { .. } | Message::Follow { .. }))),
+                Some(answers),
+            ) => {
                 // A phone cuts it as soon as its user leaves the app: what is asked goes on, and it comes back for the answer.
                 if let Err(e) = self.answer_questions(first, answers) {
-                    tracing::debug!("device sync: the questions of {} did not go to their end: {e:#}", self.peer);
+                    tracing::debug!("device sync: what {} asked did not go to its end: {e:#}", self.peer);
                 }
                 return Ok(Talk::Questions);
             }
@@ -136,7 +140,7 @@ impl<L: Read + Write> Session<'_, L> {
     fn greeted(&mut self, format: u32, read: Option<&Place>, answers: bool) -> Result<Frame> {
         check_format(self.link, format)?;
         self.engine.met(self.peer, read)?;
-        self.hello(if answers { vec![KNOWN.into()] } else { Vec::new() })?;
+        self.hello(if answers { vec![questions::KNOWN.into(), listening::KNOWN.into()] } else { Vec::new() })?;
         self.asked()
     }
 
@@ -197,24 +201,29 @@ impl<L: Read + Write> Session<'_, L> {
         if is_over { reading.map(Ok) } else { Ok(reading) }
     }
 
-    /// Answers the questions of the other device, the `first` one said already, until it leaves.
+    /// Answers what the other device asks besides an exchange, the `first` thing said already, until it leaves.
     fn answer_questions(&mut self, first: Message, answers: &dyn Answers) -> Result<()> {
-        let mut said = Frame::Message(first);
+        let (mut said, mut told) = (Frame::Message(first), Told::default());
         loop {
             let answer = match said {
                 Frame::Message(Message::Question(question)) => {
-                    Some(answers.asked(self.peer, checked::question(*question).context("une question n'a pas de nom valide")?))
+                    let question = checked::questions::question(*question).context("une question n'a pas de nom valide")?;
+                    Some(Message::Answer(answers.asked(self.peer, question)))
                 }
-                Frame::Message(Message::Wait { id }) => Some(answers.wait(self.peer, &id)),
+                Frame::Message(Message::Wait { id }) => Some(Message::Answer(answers.wait(self.peer, &id))),
                 Frame::Message(Message::Over { id }) => {
                     answers.over(self.peer, &id);
                     None
+                }
+                Frame::Message(Message::Follow { about }) => {
+                    let about = checked::listening::about(about);
+                    Some(Message::Listening(answers.listening(self.peer, &about, &mut told)?))
                 }
                 Frame::Message(Message::Bye) => return Ok(()),
                 other => bail!("message inattendu : `{other:?}`"),
             };
             if let Some(answer) = answer {
-                frame::send(self.link, &Message::Answer(answer))?;
+                frame::send(self.link, &answer)?;
             }
             said = self.asked()?;
         }

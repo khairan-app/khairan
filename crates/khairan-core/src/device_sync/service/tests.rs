@@ -48,6 +48,7 @@ pub(super) const RHYTHM: Rhythm = Rhythm {
     answer: LONG,
     patience: Duration::from_hours(1),
     held: Duration::from_millis(50),
+    news: LONG,
     space: Pace {
         read: Duration::from_millis(50),
         look: Duration::from_millis(20),
@@ -124,7 +125,19 @@ impl Computer {
     }
 
     pub(super) fn phone_with(rhythm: Rhythm) -> Computer {
-        let phone = Self::phone_asleep(rhythm);
+        Self::phone_in(HERE, rhythm)
+    }
+
+    /// The same, on the network `network`.
+    pub(super) fn phone_in(network: Network, rhythm: Rhythm) -> Computer {
+        let phone = Self::phone_asleep(rhythm, network);
+        phone.core.device_sync_wake();
+        phone
+    }
+
+    /// The one of the data folder `dir`, back: the app is open again.
+    pub(super) fn phone_back(dir: &Arc<TempDir>) -> Computer {
+        let phone = Self::at_work(Self::core_of(dir, RHYTHM, HERE, DeviceKind::Phone, None), dir);
         phone.core.device_sync_wake();
         phone
     }
@@ -138,12 +151,12 @@ impl Computer {
 
     /// One whose app has not said yet that it is there.
     pub(super) fn phone_not_awake() -> Computer {
-        Self::phone_asleep(RHYTHM)
+        Self::phone_asleep(RHYTHM, HERE)
     }
 
-    fn phone_asleep(rhythm: Rhythm) -> Computer {
+    fn phone_asleep(rhythm: Rhythm, network: Network) -> Computer {
         let dir = Arc::new(tempfile::tempdir().unwrap());
-        Self::at_work(Self::core_of(&dir, rhythm, HERE, DeviceKind::Phone, None), &dir)
+        Self::at_work(Self::core_of(&dir, rhythm, network, DeviceKind::Phone, None), &dir)
     }
 
     fn core(dir: &Arc<TempDir>, rhythm: Rhythm, network: Network) -> Core {
@@ -703,6 +716,8 @@ fn a_sentence_corrected_elsewhere_is_told_to_the_transcript_on_screen() {
     until("the meeting came", || there().is_some());
     let there = there().unwrap();
     let sentences = || -> Vec<String> { b.core.inner.db.segments(&there, false, false).unwrap().into_iter().map(|s| s.text).collect() };
+    // It may have gone before what was said in it was written.
+    until("its sentences came", || sentences().len() == 2);
     assert_eq!(sentences(), ["Bonjour Camille.", "Hublot est pret."]);
     until("the two are in step", || a.is_in_step_with(&b) && b.is_in_step_with(&a));
 

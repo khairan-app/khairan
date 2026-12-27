@@ -2,6 +2,7 @@
 //! what this version knows, of the type and the size the user could have given here. Whatever else is
 //! left out, with a warning that says where it was and nothing of what it said; the rest is kept.
 
+pub(crate) mod listening;
 mod meetings;
 pub(crate) mod questions;
 pub(crate) mod shape;

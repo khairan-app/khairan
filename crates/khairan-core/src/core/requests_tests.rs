@@ -47,6 +47,7 @@ fn request(core: &Core, id: &str, meeting_id: Option<&str>, project_id: Option<i
             answer_md: Some("réponse".into()),
             tools_used: vec![],
             project_id,
+            asked_about: None,
         })
         .unwrap();
 }

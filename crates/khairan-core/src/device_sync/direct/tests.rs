@@ -1,7 +1,7 @@
 //! Whole conversations between devices, over real connections on this computer's own loopback.
 
 use super::code::{Code, Offer, OnShow, hash_of, new_secret};
-use super::dialer::{Asking, ask_within, exchange_within, join_within};
+use super::dialer::{Asking, Following, ask_within, exchange_within, follow_within, join_within};
 use super::frame::{self, Frame, MAX_FRAME, Message, Pair, Refused};
 use super::listener::Listener;
 use super::session::{FORMAT, receive};
@@ -9,6 +9,7 @@ use super::tls::{self, Dialed, Expected};
 use super::{Address, AddressKind, DirectError, DirectEvent, Limits, Member, Newcomer, Peer, Peers, Via};
 use crate::device_sync::exchange::{Engine, Progress};
 use crate::device_sync::identity::{Group, Identity, encode};
+use crate::device_sync::listening::{Listened, Listening, Told};
 use crate::device_sync::memory::Memory;
 use crate::device_sync::questions::{About, Answer, Answers, Question, State};
 use crate::device_sync::stamp::DeviceId;
@@ -66,6 +67,9 @@ struct Played {
     given: Condvar,
     /// What was put, and what was over, in order.
     heard: Mutex<Vec<String>>,
+    /// What it listens to.
+    on: Mutex<Listening>,
+    changed: Condvar,
 }
 
 impl Played {
@@ -76,6 +80,11 @@ impl Played {
 
     fn hears(&self, what: String) {
         self.heard.lock().unwrap().push(what);
+    }
+
+    fn listens_to(&self, on: Listening) {
+        *self.on.lock().unwrap() = on;
+        self.changed.notify_all();
     }
 }
 
@@ -94,6 +103,14 @@ impl Answers for Played {
 
     fn over(&self, from: DeviceId, id: &str) {
         self.hears(format!("{from} is done with {id}"));
+    }
+
+    fn listening(&self, from: DeviceId, about: &BTreeSet<String>, told: &mut Told) -> Result<Listening> {
+        self.hears(format!("{from} follows it, and asks after {about:?}"));
+        let on = self.on.lock().unwrap();
+        let (on, _) = self.changed.wait_timeout_while(on, LONG, |on| told.last.as_ref() == Some(on)).unwrap();
+        told.last = Some(on.clone());
+        Ok(on.clone())
     }
 }
 
@@ -205,6 +222,12 @@ impl Device {
     fn asks(&self, peer: &Peer, cut: &Arc<AtomicBool>) -> Result<Option<Asking>> {
         let engine: Arc<dyn Engine> = self.memory.clone();
         ask_within(LIMITS, &self.identity, peer, &engine, cut.clone())
+    }
+
+    /// Goes to `peer` to follow what it listens to, until `cut`.
+    fn follows(&self, peer: &Peer, cut: &Arc<AtomicBool>) -> Result<Option<Following>> {
+        let engine: Arc<dyn Engine> = self.memory.clone();
+        follow_within(LIMITS, &self.identity, peer, &engine, cut.clone())
     }
 
     fn played(&self) -> &Played {
@@ -658,10 +681,61 @@ fn a_question_waited_for_is_cut_at_once_and_taken_up_again() {
 }
 
 #[test]
+fn what_a_computer_listens_to_is_followed() {
+    let (phone, computer) = phone_and_computer();
+    let open = computer.listen(LIMITS);
+    let (to, cut) = (computer.at(open.port()), Arc::new(AtomicBool::new(false)));
+    let mut other = phone.follows(&to, &cut).unwrap().unwrap();
+    // At once the first time, even when there is nothing to say.
+    assert!(other.next(Vec::new()).unwrap() == Listening::default());
+    let meeting = Listened { uid: Q0.into(), title: "Point client Hublot".into(), seconds: 3, ..Listened::default() };
+    let on = Listening { meeting: Some(meeting), gone: vec![Q1.into()] };
+    thread::scope(|s| {
+        let waiting = s.spawn(|| other.next(vec![Q1.into(), "../12".into()]).unwrap());
+        thread::sleep(Duration::from_millis(20));
+        assert!(!waiting.is_finished());
+        computer.played().listens_to(on.clone());
+        assert!(waiting.join().unwrap() == on);
+    });
+    // An app that leaves the screen waits for nothing.
+    thread::scope(|s| {
+        let waiting = s.spawn(|| other.next(Vec::new()).map(drop).unwrap_err());
+        thread::sleep(Duration::from_millis(20));
+        assert!(!waiting.is_finished());
+        cut.store(true, Ordering::SeqCst);
+        waiting.join().unwrap();
+    });
+    let asks = |after: &[&str]| format!("{} follows it, and asks after {after:?}", phone.id()).replace('[', "{").replace(']', "}");
+    assert_eq!(*computer.played().heard.lock().unwrap(), [asks(&[]), asks(&[Q1]), asks(&[])]);
+    // Neither read the other.
+    assert_eq!(*computer.known.visits.lock().unwrap(), []);
+    phone.exchange(&to, &mut |_| {}).unwrap();
+    assert!(matches!(open.event(), DirectEvent::Exchanged { .. }));
+}
+
+/// Its version answers questions, and is older than what a phone may follow.
+#[test]
+fn a_computer_that_does_not_say_what_it_listens_to_is_left_in_peace() {
+    let (phone, computer) = linked();
+    let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = socket.local_addr().unwrap().port();
+    let config = tls::server_config(&computer.identity).unwrap();
+    let served = thread::spawn(move || {
+        let (mut link, _) = tls::accept(socket.accept().unwrap().0, &config, LONG, Instant::now() + LONG).unwrap();
+        assert!(matches!(receive(&mut link), Ok(Frame::Message(Message::Hello { .. }))));
+        frame::send(&mut link, &Message::Hello { format: FORMAT, read: None, knows: vec!["question".into()] }).unwrap();
+        matches!(receive(&mut link), Ok(Frame::Message(Message::Bye)))
+    });
+    assert!(phone.follows(&computer.at(port), &Arc::default()).unwrap().is_none());
+    assert!(served.join().unwrap());
+}
+
+#[test]
 fn a_device_that_answers_no_question_is_asked_none() {
     let (a, b) = linked();
     let open = b.listen(LIMITS);
     assert!(a.asks(&b.at(open.port()), &Arc::default()).unwrap().is_none());
+    assert!(a.follows(&b.at(open.port()), &Arc::default()).unwrap().is_none());
     // Nor is one that does not know this one.
     let (stranger, computer) = (Device::new(), Device::with(Some(Played::default())));
     let open = computer.listen(LIMITS);

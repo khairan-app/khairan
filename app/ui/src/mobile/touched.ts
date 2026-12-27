@@ -2,17 +2,21 @@
 // before a meeting, and only its button records, here or on the watch (`start`).
 import { tick } from 'svelte';
 import { api } from '../lib/api';
+import { t } from '../lib/i18n.svelte';
 import type { Meeting, UpcomingEvent } from '../lib/types';
-import { asTouched, onOpened, takeOpened, type Opened } from './native';
+import { toast } from '../lib/ui.svelte';
+import { elsewhere, listening } from './listening.svelte';
+import { askedElsewhere, asTouched, onOpened, takeOpened, type Opened } from './native';
 import { closeLayers, nav, onTop, push, switchTab, topEntry, type Tab } from './nav.svelte';
 import { refreshCalendar, showCalendar } from './phoneCalendar.svelte';
 import { rec, showPart, startRecording } from './recording.svelte';
 import { isSecretProject } from './secret.svelte';
 import { sheets } from './sheets.svelte';
 
-/** « Réponse prête »: the question, then its meeting. */
-const ANSWER = /^answer:([^:]+):(.+)$/;
-/** The question and its answer, on the page of the meeting, or of the recording when that meeting is `live`. */
+/** « Réponse prête »: the question, then its meeting, on this phone or `there`, on a computer. */
+const ANSWER = /^answer:([^:]+):(there:)?(.+)$/;
+/** The question and its answer, on the page of the meeting, or of the recording when that meeting is `live`; on a screen of its own for a
+ * meeting that is on a computer only. */
 export async function showAnswer(meeting: string, question: string, live = rec.meeting?.id): Promise<void> {
   closeLayers();
   if (live === meeting) {
@@ -20,17 +24,28 @@ export async function showAnswer(meeting: string, question: string, live = rec.m
     rec.open = true;
     return;
   }
+  const there = elsewhere(meeting);
+  if (there && !there.here) return void (listening.open = meeting);
   await tick();
   onTop();
   push({ kind: 'meeting', id: meeting, question });
+}
+/** The meeting that a computer had when it answered may be here since, or gone with what was asked about it. */
+async function showThere(meeting: string, question: string): Promise<void> {
+  const q = (await askedElsewhere(meeting)).find((x) => x.id === question);
+  if (q?.meeting_id) return showAnswer(q.meeting_id, question);
+  closeLayers();
+  if (q) return void (listening.open = meeting);
+  await list('today');
+  toast(t('Cette réponse n’est plus sur ce téléphone.'));
 }
 
 async function show(): Promise<void> {
   const touched = await takeOpened();
   if (!touched) return;
   const live = (await api.liveState()).meeting;
-  const [, question, asked] = ANSWER.exec(touched.id ?? '') ?? [];
-  if (asked) return showAnswer(asked, question, live?.id);
+  const [, question, there, asked] = ANSWER.exec(touched.id ?? '') ?? [];
+  if (asked) return there ? showThere(asked, question) : showAnswer(asked, question, live?.id);
   if (live && (['recording', 'before', 'start'].includes(touched.open) || (touched.open === 'meeting' && live.id === bare(touched.id)))) {
     if (rec.open) return;
     closeLayers();

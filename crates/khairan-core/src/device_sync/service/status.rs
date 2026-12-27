@@ -53,6 +53,7 @@ impl Service {
         };
         let (ways, rows, held) = (Ways::load(db)?, db.sync_devices()?, db.sync_held()?);
         state.files = self.later.as_ref().map(|later| later.files(db, ways.any_network)).transpose()?;
+        state.elsewhere = self.elsewhere(db)?;
         let service = ways.space.as_deref().map(space::service_of);
         let now = self.now();
         let told = now.told.as_ref();
@@ -164,7 +165,10 @@ fn shown_address(a: &direct::Address) -> Option<DeviceSyncAddress> {
 
 /// How long ago `at` was; for ever when it cannot be read.
 fn age(at: &str) -> Duration {
-    let Some(at) = khairan_protocol::parse_rfc3339(at) else { return Duration::MAX };
-    // In the future once the clock is put back: just now.
-    Duration::try_from(jiff::Timestamp::now().duration_since(at.timestamp())).unwrap_or_default()
+    khairan_protocol::parse_rfc3339(at).map_or(Duration::MAX, |at| since(at.timestamp()))
+}
+
+/// How long ago `at` was. In the future once the clock is put back: just now.
+pub(super) fn since(at: jiff::Timestamp) -> Duration {
+    Duration::try_from(jiff::Timestamp::now().duration_since(at)).unwrap_or_default()
 }

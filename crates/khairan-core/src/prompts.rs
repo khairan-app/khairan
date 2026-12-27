@@ -1179,6 +1179,7 @@ mod tests {
             answer_md: None,
             tools_used: vec![],
             project_id: None,
+            asked_about: None,
         };
         let p = report(&m, "d", "t", &[], &[r("voice", "verrou de créneau"), r("hotkey", "salaire de Marie")], &ReportContext::default());
         assert!(p.contains("verrou de créneau"));

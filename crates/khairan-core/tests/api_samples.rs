@@ -251,6 +251,26 @@ fn device_sync_code_states() -> [DeviceSyncCodeState; 3] {
     [DeviceSyncCodeState::Shown, DeviceSyncCodeState::Used { device: "0a1b2c3d".into() }, DeviceSyncCodeState::Over]
 }
 
+/// What the user's devices call a meeting that is not here yet.
+const ELSEWHERE: &str = "7d3f1c52-8a4e-4b0f-9c36-2e5b7a90d418";
+
+fn device_sync_elsewhere() -> Vec<DeviceSyncElsewhere> {
+    use DeviceSyncElsewhereState::{Away, Listening, Over, Paused};
+    let meeting = |state| DeviceSyncElsewhere {
+        meeting: ELSEWHERE.into(),
+        device: "0a1b2c3d".into(),
+        title: if state == Listening { "Point client Hublot".into() } else { String::new() },
+        project_id: (state == Listening).then_some(1),
+        call_app: (state == Listening).then(|| "teams".into()),
+        started_at: AT.into(),
+        state,
+        heard_at: (state == Away).then(|| AT.into()),
+        asked: if state == Paused { 0 } else { 2 },
+        here: (state == Over).then(|| "m1".into()),
+    };
+    [Listening, Paused, Away, Over].map(meeting).into()
+}
+
 fn device_sync_status(full: bool) -> DeviceSyncStatus {
     let name = "MacBook de Camille".into();
     if !full {
@@ -271,6 +291,7 @@ fn device_sync_status(full: bool) -> DeviceSyncStatus {
         files: Some(DeviceSyncFiles { left: 12, bytes: 34_000_000, waits: Some(DeviceSyncFilesWait::Network), any_network: false }),
         code: Some(DeviceSyncCodeState::Shown),
         paused: Some(DeviceSyncPause::Copied),
+        elsewhere: device_sync_elsewhere(),
     }
 }
 
@@ -435,6 +456,7 @@ fn request(full: bool) -> Request {
         answer_md: full.then(|| "Vendredi.".into()),
         tools_used: if full { vec!["Read".into()] } else { Vec::new() },
         project_id: full.then_some(1),
+        asked_about: (!full).then(|| ELSEWHERE.into()),
     }
 }
 
@@ -1615,6 +1637,7 @@ fn nested_samples() -> Value {
             DeviceSyncWaiting::default(),
         ),
         "DeviceSyncCodeState": device_sync_code_states(),
+        "DeviceSyncElsewhere": device_sync_elsewhere(),
         "DeviceSyncStatus": [
             device_sync_status(true),
             device_sync_status(false),

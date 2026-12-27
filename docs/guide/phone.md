@@ -84,7 +84,12 @@ it, then asks for your agreement. It asks again if another AI may read. To take 
 If the computer is off or out of reach, your request waits for its return. A notification tells you when the
 answer or the summary is there. With the app closed it may be late: the phone decides when Khairan may look.
 
-A confidential meeting has neither a summary nor an answer on the phone: nothing of it leaves.
+**While your computer listens to a meeting**, "Today" shows its title, the app of the call and since when it
+listens, never what is said there. Tap it to ask a question: your computer answers with what it has heard, and
+your questions join the meeting when it reaches the phone.
+
+A confidential meeting has neither a summary nor an answer on the phone: nothing of it leaves. If your computer
+listens to one, it says nothing of it to the phone.
 
 ## Widgets and shortcuts
 

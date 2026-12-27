@@ -31,6 +31,9 @@
 //! over {id}, bye                    →
 //! ```
 //!
+//! And another one while the app is on its screen, to follow what a computer listens to when it says so
+//! ([`super::listening`]): `follow {about}`, answered with `listening {meeting, gone}` as soon as that changes.
+//!
 //! A device that is not in the group may only say `pair`, once, with the secret of the code it was
 //! shown ([`code`], [`join`]); it hears `welcome`, with the group. Whoever cannot go on says `refused` and
 //! why, then closes. What a device receives and cannot save is no reason to: it says `turn` or `bye` all
@@ -51,11 +54,11 @@ mod tests;
 mod tls;
 
 #[cfg(test)]
-pub(crate) use dialer::Asking;
+pub(crate) use dialer::{Asking, Following};
 pub(crate) use {
     addresses::{Address, AddressKind, Via, computer_name, local_addresses},
     code::{Code, OnShow, SECRET_BYTES, Shown, new_secret},
-    dialer::{ask, exchange, join},
+    dialer::{ask, exchange, follow, join},
     listener::Listener,
     qr::qr,
 };
@@ -134,7 +137,7 @@ pub(crate) trait Peers: Send + Sync {
     /// `id` came to exchange, and starts reading this device.
     fn visited(&self, _id: DeviceId) {}
 
-    /// Where the questions of the other devices go. `None`: this one answers none.
+    /// Where what the other devices ask besides an exchange goes. `None`: this one answers nothing else.
     fn answers(&self) -> Option<&dyn Answers> {
         None
     }

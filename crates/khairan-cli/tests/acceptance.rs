@@ -820,6 +820,7 @@ async fn cancel_and_recap_of_an_aside_without_leak() {
         answer_md: None,
         tools_used: vec![],
         project_id: None,
+        asked_about: None,
     };
     // « Annule » said publicly while an aside is waiting: its text does not come out.
     c.db().insert_request(&pending("aparte-1", "hotkey", "le salaire de Marie")).unwrap();
@@ -959,6 +960,7 @@ async fn confidential_and_asides_never_sent_to_the_agent() {
         answer_md: None,
         tools_used: vec![],
         project_id: None,
+        asked_about: None,
     };
 
     // Summary: the requests made in an aside are not in it.

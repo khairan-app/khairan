@@ -16,15 +16,19 @@ pub(crate) const MAX_SAID_CHARS: usize = 200_000;
 pub(crate) const MAX_PAGE_CHARS: usize = 40_000;
 /// Questions answered before it.
 pub(crate) const MAX_BEFORE: usize = 5;
+/// The longest a question may have waited, in seconds: a month.
+const MAX_AGO: u32 = 30 * 24 * 3_600;
 /// Characters of an answer.
 pub(crate) const MAX_ANSWER_CHARS: usize = 100_000;
 
+/// [`measured`] of a question. `None`: it has no name.
+pub(crate) fn question(question: Question) -> Option<Question> {
+    valid_uid(&question.id).then(|| measured(question))
+}
+
 /// `question`, with what goes with it cut to its measure, and without what is not what it says. Its own text is left as it
-/// is: cut, it would be another question. `None`: it has no name.
-pub(crate) fn question(mut question: Question) -> Option<Question> {
-    if !valid_uid(&question.id) {
-        return None;
-    }
+/// is: cut, it would be another question.
+pub(crate) fn measured(mut question: Question) -> Question {
     let about = &mut question.meeting;
     about.uid = about.uid.take().filter(|uid| valid_uid(uid));
     about.project = about.project.take().filter(|uid| valid_uid(uid));
@@ -38,13 +42,14 @@ pub(crate) fn question(mut question: Question) -> Option<Question> {
     }
     cut(&mut about.notes, MAX_PAGE_CHARS);
     cut(&mut about.report, MAX_PAGE_CHARS);
+    about.ago = about.ago.min(MAX_AGO);
     let before = &mut question.before;
     before.drain(..before.len().saturating_sub(MAX_BEFORE));
     for one in before {
         cut(&mut one.question, MAX_QUESTION_CHARS);
         cut(&mut one.answer, MAX_QUESTION_CHARS);
     }
-    Some(question)
+    question
 }
 
 /// Refuses a question that is too long to be put.
@@ -91,6 +96,8 @@ mod tests {
             text: "Qui vérifie les freins ?".into(),
             lang: "fr".into(),
             meeting: About {
+                yours: true,
+                ago: MAX_AGO,
                 uid: Some(UID.into()),
                 project: Some(UID.into()),
                 title: "Point client Hublot".into(),
@@ -124,12 +131,13 @@ mod tests {
     #[test]
     fn what_goes_with_it_is_cut_to_its_measure() {
         let mut long = asked();
+        long.meeting.ago = u32::MAX;
         long.meeting.title = "é\n".repeat(MAX_TITLE_CHARS);
         long.meeting.notes = format!("{}!", "é".repeat(MAX_PAGE_CHARS));
         long.meeting.report = long.meeting.notes.clone();
         long.before = (0..9).map(|n| Before { question: n.to_string(), answer: "é".repeat(MAX_QUESTION_CHARS + 1) }).collect();
         let kept = question(long).unwrap();
-        assert_eq!(kept.meeting.title.chars().count(), MAX_TITLE_CHARS);
+        assert_eq!((kept.meeting.title.chars().count(), kept.meeting.ago), (MAX_TITLE_CHARS, MAX_AGO));
         assert!(!kept.meeting.title.contains('\n') && kept.meeting.title.ends_with('…'));
         assert!(kept.meeting.notes == "é".repeat(MAX_PAGE_CHARS) && kept.meeting.report == kept.meeting.notes);
         // The last ones.

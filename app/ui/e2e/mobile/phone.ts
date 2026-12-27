@@ -12,6 +12,7 @@ export type Mock = {
   fileComes: (uid: string, data: string) => void;
   filesAsked: FileAsked[];
   answerQuestion: (patch: Record<string, unknown>, id?: string) => void;
+  elsewhere: (meeting: string, next: Record<string, unknown> | 'here' | null) => void;
   permission: (kind: 'calendar', value: 'unknown' | 'granted') => void;
 };
 /** A file attached to a note on another device, and not here yet. */
@@ -130,6 +131,10 @@ export const filesAsked = (page: Page) => page.evaluate(() => (window as unknown
 
 /** What becomes of the last question put to the computer (`Request` in `types.ts`), and no more. */
 export const answers = (page: Page, patch: Record<string, unknown>) => page.evaluate((p) => (window as unknown as { __stenoMock: Mock }).__stenoMock.answerQuestion(p), patch);
+
+/** What becomes of the call that the computer listens to (`sync: 'listening'`): `'here'`, it comes with its questions; `null`, it never will. */
+export const callBecomes = (page: Page, next: Record<string, unknown> | 'here' | null) =>
+  page.evaluate((n) => (window as unknown as { __stenoMock: Mock }).__stenoMock.elsewhere('point-hublot', n), next);
 
 export const recorder = (page: Page, o: Recorder) => page.evaluate((x) => (window as unknown as { __stenoMock: Mock }).__stenoMock.recorder(x), o);
 /** The meeting `id` was recorded around another device, which sent it here without its sound. */

@@ -152,6 +152,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/067_meeting_language.sql"),
     include_str!("migrations/068_phone_questions.sql"),
     include_str!("migrations/069_device_ai.sql"),
+    include_str!("migrations/070_meetings_elsewhere.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

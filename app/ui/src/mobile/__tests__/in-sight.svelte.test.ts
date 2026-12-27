@@ -11,9 +11,12 @@ vi.mock('../recording.svelte', () => {
 vi.mock('../native', async (real) => ({ ...(await real<typeof import('../native')>()), meetingSeen: (id: string) => (phone.seen.push(id), Promise.resolve()) }));
 
 import { followSight, inSight } from '../inSight.svelte';
+import { listening } from '../listening.svelte';
 import { onTop, push, resetNavigation, switchTab } from '../nav.svelte';
 import { parts, rec as recorded } from '../recording.svelte';
 import { layout } from '../room.svelte';
+import { putSync } from '../sync.svelte';
+import { status, there } from './linked';
 
 const rec = recorded as { open: boolean; meeting: { id: string } | null };
 let stop = () => {};
@@ -24,6 +27,8 @@ beforeEach(() => {
   Object.assign(rec, { open: false, meeting: null });
   Object.assign(parts, { one: 'notes', beside: 'notes' });
   layout.two = false;
+  listening.open = null;
+  putSync(status());
 });
 afterEach(() => stop());
 
@@ -72,6 +77,34 @@ describe('what was told of a meeting is read', () => {
     stop();
     expect(after(() => push({ kind: 'meeting', id: 'point' }))).toEqual([]);
     expect(after(turns('visible'))).toEqual([]);
+  });
+});
+
+describe('the meeting a computer listens to', () => {
+  beforeEach(() => void putSync(status({ elsewhere: [there('u1'), there('u2')] })));
+
+  it('is read on its own screen, above the pages, and by its name here once it came', () => {
+    push({ kind: 'meeting', id: 'point' });
+    after(starts);
+    expect(after(() => (listening.open = 'u1'))).toEqual(['u1']);
+    expect(after(turns('visible'))).toEqual(['u1']);
+    expect(after(() => putSync(status({ elsewhere: [there('u1', { state: 'over', here: 'm1' })] })))).toEqual(['m1']);
+    expect(after(() => (listening.open = null))).toEqual(['point']);
+  });
+
+  it('is not once its screen is closed, for want of anything to show', () => {
+    listening.open = 'u3';
+    expect(inSight()).toBeUndefined();
+    push({ kind: 'meeting', id: 'point' });
+    expect(inSight()).toBe('point');
+  });
+
+  it('is under the recording of this phone', () => {
+    Object.assign(rec, { open: true, meeting: { id: 'direct' } });
+    listening.open = 'u1';
+    expect(inSight()).toBeUndefined();
+    rec.open = false;
+    expect(inSight()).toBe('u1');
   });
 });
 

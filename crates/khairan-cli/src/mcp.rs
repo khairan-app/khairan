@@ -1850,6 +1850,7 @@ mod tests {
             answer_md: None,
             tools_used: vec![],
             project_id: None,
+            asked_about: None,
         };
         db.insert_request(&q("voice", "où est le verrou de créneau")).unwrap();
         db.insert_request(&q("hotkey", "question en aparté sur l'entretien annuel")).unwrap();
@@ -1944,6 +1945,7 @@ mod tests {
                 answer_md: Some(format!("réponse {id}")),
                 tools_used: vec![],
                 project_id: None,
+                asked_about: None,
             })
             .unwrap();
             db.set_request_context(id, p, rev).unwrap();
