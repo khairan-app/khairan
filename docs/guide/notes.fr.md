@@ -225,6 +225,21 @@ Les dates des fichiers sont conservées. Si Khairan se ferme pendant un import, 
 entrées restent : choisissez les mêmes fichiers pour avoir le reste, sans doublon. Les fichiers Word
 ne sont pas encore lus.
 
+### Partager depuis une autre app vers un téléphone
+
+Dans une autre app (une page, une photo, un message, un fichier), touchez **Partager** et choisissez **Khairan** : cela
+devient une note, une seule, quoi que vous partagiez, jusqu’à 20 éléments. Une page de navigateur garde son titre, son
+lien et le texte sélectionné ; les images et les fichiers sont dans la note (20 Mo par fichier au plus). Rien d’autre ne
+se passe : aucun appel à une IA, aucun enregistrement, rien n’est envoyé. Ce qui ne peut pas être gardé est dit.
+
+- **Android** : Khairan s’ouvre et montre la note. Avec « Verrouiller Khairan », la note est créée une fois que vous avez
+  déverrouillé.
+- **iPhone** : une petite fenêtre montre ce qui sera gardé, avec un champ pour un titre. La note est dans Khairan à sa
+  prochaine ouverture.
+
+Des fichiers texte (`.md`, `.txt`) et des archives `.zip` partagés seuls ouvrent **Importer des notes**, les fichiers déjà
+donnés : c’est ainsi qu’une note sort de Notes d’Apple ou de Samsung Notes.
+
 ### Exporter depuis un téléphone
 
 L'application du téléphone (en cours de développement) peut mettre vos notes dans un fichier :

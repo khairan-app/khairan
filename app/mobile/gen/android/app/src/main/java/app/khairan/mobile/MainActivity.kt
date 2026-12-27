@@ -11,6 +11,7 @@ import androidx.lifecycle.Lifecycle
 import app.khairan.phone.Door
 import app.khairan.phone.Page
 import app.khairan.phone.RecordingService
+import app.khairan.phone.Shares
 
 /**
  * Swiped out of the recent apps, this screen is destroyed, and Tauri would end the app with it. While a meeting is recorded or
@@ -31,6 +32,8 @@ class MainActivity : TauriActivity() {
     awaited = null
     super.onCreate(savedInstanceState)
     door = Door(this).also { it.created() }
+    // A screen made again comes with the intent it had: what it shared is taken already.
+    if (savedInstanceState == null) Shares.take(this, intent)
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -90,6 +93,7 @@ class MainActivity : TauriActivity() {
 
   /** Kept until the plugin is there to read it: a notification touched may bring back a screen whose process was gone. */
   override fun onNewIntent(intent: Intent) {
+    Shares.take(this, intent)
     setIntent(intent)
     super.onNewIntent(intent)
   }

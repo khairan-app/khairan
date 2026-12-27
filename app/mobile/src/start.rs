@@ -23,6 +23,7 @@ pub(crate) fn run() {
         .manage(crate::outside::phone::Touched::default())
         .manage(std::sync::Arc::new(crate::takeout::Export::default()))
         .manage(std::sync::Arc::new(crate::intake::Intake::default()))
+        .manage(crate::shared::phone::Taking::default())
         .plugin(khairan_phone::init())
         .register_asynchronous_uri_scheme_protocol(files::SCHEME, files::handle)
         .register_asynchronous_uri_scheme_protocol(files::SOUND_SCHEME, files::handle_sound)
@@ -55,6 +56,7 @@ pub(crate) fn run() {
             crate::outside::phone::take_opened,
             crate::ground::phone::fetch_files,
             crate::ground::phone::files_any_network,
+            crate::shared::phone::take_shared,
             crate::asked::phone::ask_report,
             crate::asked::phone::asked_reports,
             crate::asked::phone::ask_question,
@@ -185,6 +187,7 @@ fn open_core(app: &AppHandle) -> anyhow::Result<Core> {
     tauri::async_runtime::spawn(async move { background.start_background() });
     forward_events(app.clone(), &core);
     crate::outside::phone::follow(app, &core);
+    crate::shared::phone::follow(app);
     crate::reminders::phone::follow(app, &core);
     crate::asked::phone::follow(app, &core);
     speech::start(app, &data);

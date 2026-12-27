@@ -113,6 +113,7 @@ class PhonePlugin: Plugin {
   private let widgets = Widgets()
   private let wrist = Wrist()
   private var leftToOpen: (any NSObjectProtocol)?
+  private var shared: Channel?
   private var camera: CodeCamera?
   private weak var page: WKWebView?
   private var textSize: (any NSObjectProtocol)?
@@ -301,6 +302,35 @@ class PhonePlugin: Plugin {
         invoke.resolve()
       } catch { invoke.reject(error.localizedDescription) }
     }
+  }
+
+  /// Where what was shared with the app waits, its pictures readied. Without the right to share a folder, nowhere. The system
+  /// locks the phone itself: never `locked`.
+  @objc public func sharedFolder(_ invoke: Invoke) {
+    guard let root = ShareFolder.root else { return invoke.resolve(["path": "", "locked": false] as JsonObject) }
+    // Converting a photo takes a moment: not on the screen's thread.
+    DispatchQueue.global(qos: .userInitiated).async {
+      do {
+        try ShareFolder.protect(root)
+        ShareFolder.convertPictures(root)
+        invoke.resolve(["path": root.path, "locked": false] as JsonObject)
+      } catch { invoke.reject(error.localizedDescription) }
+    }
+  }
+
+  /// The extension of the share sheet says so to a running app; another one asks when it comes to the front.
+  @objc public func watchShared(_ invoke: Invoke) throws {
+    shared = try invoke.parseArgs(ChannelArgs.self).channel
+    let center = CFNotificationCenterGetDarwinNotifyCenter()
+    let me = Unmanaged.passUnretained(self).toOpaque()
+    CFNotificationCenterRemoveObserver(center, me, CFNotificationName(ShareFolder.shared as CFString), nil)
+    CFNotificationCenterAddObserver(
+      center, me,
+      { _, me, _, _, _ in
+        guard let me else { return }
+        Unmanaged<PhonePlugin>.fromOpaque(me).takeUnretainedValue().shared?.send([:] as JsonObject)
+      }, ShareFolder.shared as CFString, nil, .deliverImmediately)
+    invoke.resolve()
   }
 
   @objc public func watchOpened(_ invoke: Invoke) throws {

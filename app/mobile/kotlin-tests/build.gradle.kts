@@ -28,10 +28,10 @@ sourceSets {
         kotlin.srcDir("../plugin/android/src/main/java")
         kotlin.srcDir("../gen/android/buildSrc/src/main/java")
         // Of the plugin, only what the widgets show, a microphone kept silent, the end of a call, which way up the app is held,
-        // the alarms of the reminders, the lock and what is said with it on, what a touch of the tile asks for; of the app's build,
-        // the version it gives.
+        // the alarms of the reminders, the lock and what is said with it on, what a touch of the tile asks for, what another
+        // app shares; of the app's build, the version it gives.
         kotlin.include {
-            val plugin = listOf("Glance.kt", "Interruption.kt", "Silence.kt", "Turns.kt", "Reminding.kt", "Locking.kt", "Discreet.kt", "TileTouch.kt")
+            val plugin = listOf("Glance.kt", "Interruption.kt", "Silence.kt", "Turns.kt", "Reminding.kt", "Locking.kt", "Discreet.kt", "TileTouch.kt", "Shared.kt")
             it.isDirectory || it.name in plugin + "AppVersion.kt" || it.file.parentFile.name == "logic"
         }
     }

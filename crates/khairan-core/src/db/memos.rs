@@ -909,6 +909,23 @@ impl Db {
     /// [`Db::insert_memo_flagging`] into `folder` (#1221), which must be one of `m.project_id`'s
     /// (« ce dossier n'est pas dans ce projet » otherwise).
     pub(crate) fn insert_memo_in(&self, m: &NewMemo<'_>, folder: Option<i64>) -> Result<MemoInserted> {
+        self.insert_memo_once(m, folder, None)
+    }
+
+    /// The note made from `origin` ([`Db::insert_memo_once`]), and whether it is not in the trash.
+    pub(crate) fn memo_of_share(&self, origin: &str) -> Result<Option<(i64, bool)>> {
+        self.with(|c| {
+            c.prepare_cached(
+                "SELECT m.id, m.deleted_at IS NULL FROM memo_origins o JOIN memos m ON m.id = o.memo_id \
+                 WHERE o.source_path=?1 ORDER BY o.memo_id LIMIT 1",
+            )?
+            .query_row([origin], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()
+        })
+    }
+
+    /// [`Db::insert_memo_in`], recording in the same transaction what the note is made from.
+    pub(crate) fn insert_memo_once(&self, m: &NewMemo<'_>, folder: Option<i64>, origin: Option<&str>) -> Result<MemoInserted> {
         let now = now_iso();
         let (id, others, cites, raised) = self.try_tx(|t| {
             if let Some(f) = folder {
@@ -937,6 +954,12 @@ impl Db {
                 "INSERT INTO memo_bodies (memo_id, body, search_body) VALUES (?1,?2,?3)",
                 rusqlite::params![id, m.body, search_text(m.body)],
             )?;
+            if let Some(origin) = origin {
+                t.execute(
+                    "INSERT INTO memo_origins (memo_id, source_path, content_sha256, imported_at) VALUES (?1,?2,'',?3)",
+                    rusqlite::params![id, origin, now],
+                )?;
+            }
             let links = reindex_links(t, id, m.body)?;
             // A note that cites confidential content becomes confidential, and a confidential one
             // flags the notes that already cited its id (typed ahead). A public note citing nothing

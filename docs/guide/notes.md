@@ -200,6 +200,20 @@ they are confidential. Nothing leaves the phone.
 The dates of the files are kept. If Khairan is closed during an import, the notes already in stay:
 choose the same files again to get the rest, without duplicates. Word files are not read yet.
 
+### Sharing from another app to a phone
+
+In another app (a page, a photo, a message, a file), tap **Share** and choose **Khairan**: it becomes one note, whatever
+you share, up to 20 things. A page of a browser keeps its title, its link and the text you selected; images and files are
+in the note (20 MB a file at most). Nothing else happens: no AI call, no recording, nothing sent. What cannot be kept is
+said.
+
+- **Android**: Khairan opens and shows the note. With « Lock Khairan » on, the note is made once you have unlocked.
+- **iPhone**: a small sheet shows what will be kept, with a field for a title. The note is in Khairan the next time you
+  open it.
+
+Text files (`.md`, `.txt`) and `.zip` archives shared on their own open **Import notes**, the files already given: this is
+how a note leaves Apple Notes or Samsung Notes.
+
 ### Exporting from a phone
 
 The phone app (in development) can put your notes in a file: **Settings → Export my notes**. Without

@@ -1,0 +1,15 @@
+/* The sheet of « Share »: in the language of the phone. */
+"cancel" = "Cancel";
+"save" = "Save";
+"close" = "Close";
+"field" = "A title, or a word of yours";
+"reading" = "Reading…";
+"saved" = "The note will be in Khairan when you next open it.";
+"saved.import" = "Khairan will show you these notes when you next open it.";
+"cannot" = "Khairan cannot keep what you share on this phone.";
+"full" = "No room left on this phone. What you shared was not kept.";
+"nothing" = "There is nothing to keep here.";
+"too_big" = "“%@” exceeds 20 MB";
+"unreadable" = "“%@” cannot be read";
+"no_room" = "There is no room left for “%@”";
+"more" = "20 things at most at a time: the rest will not be kept.";

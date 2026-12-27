@@ -21,6 +21,7 @@
 		2F8F153CBDBF4EB2BBD83D52 /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 8B3508B0D257A3EB2E86B090 /* Localizable.strings */; };
 		376973734752477F141CF7C3 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B43AAC61E6C2225A17349A15 /* PrivacyInfo.xcprivacy */; };
 		385295B8C2479909E3FAC730 /* TickIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2E9B37A696728406B786C9F /* TickIntent.swift */; };
+		47195271830E87951D4AA8C4 /* KhairanShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = F74D264165DB4E47D0CD1101 /* KhairanShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		4A181686B9FDB9F9DE7A3BE1 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A75FA424B0C0B8A6DA421B6 /* Security.framework */; };
 		56D31A5C3ED1072F490E74A9 /* RecordingIsland.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83B5BA3DD9E0B73FBBE31DB4 /* RecordingIsland.swift */; };
 		57023ED3D8C6109D35B827D5 /* OpenIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 814FA293253D7E8B9F87060A /* OpenIntents.swift */; };
@@ -31,9 +32,12 @@
 		9336B360D84D918C1ACF64F5 /* WidgetFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1E190D518C020FF760D93327 /* WidgetFolder.swift */; };
 		9404AC080361771CE50C7C0E /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = 665BF39F6BE187720A6D682F /* InfoPlist.strings */; };
 		9B6BB4BB2F43CB1F60101965 /* Shots.swift in Sources */ = {isa = PBXBuildFile; fileRef = C006D5F256E4E930E5769EF0 /* Shots.swift */; };
+		A3BA835D4795654A7D7CEC85 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = F824FDFEA148D018E856FC2C /* ShareViewController.swift */; };
 		B556D27C937D54DE4D19CD1B /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 04AB6550F7D1AA1A3582AC95 /* CoreGraphics.framework */; };
 		C93FEE808C779A27C0C8271E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 82E9B4818FA67A37AF05EDA1 /* Assets.xcassets */; };
 		CC907D32932D06005CC19934 /* RecordingAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = F2874A06BA04A7850979F096 /* RecordingAttributes.swift */; };
+		D3CB413C4618BBE17E4B27FA /* ShareFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 305B0F1E0AB8CEAFF9FBD1A1 /* ShareFolder.swift */; };
+		D5537D70A68107453878E75F /* Localizable.strings in Resources */ = {isa = PBXBuildFile; fileRef = 74EB0A5FC2AED1DF2DBC6EDC /* Localizable.strings */; };
 		D8BFECF8271726D26A1981CA /* Tiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = 02EDC42174F6DF09288C9FEE /* Tiles.swift */; };
 		DB6429CFC4093D8DB292E491 /* AppShortcuts.strings in Resources */ = {isa = PBXBuildFile; fileRef = 7ED6AA0B9D7366DD45E50D03 /* AppShortcuts.strings */; };
 		E16F564F349489FD98B62FC6 /* Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 623625F30F1E17C762D2022E /* Shortcuts.swift */; };
@@ -44,6 +48,13 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		4C13901BA9FE2C6A1E439163 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 5917E5249561A8BAB2E0800B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 99F35D9F721F6B48C31ABEA4;
+			remoteInfo = KhairanShare;
+		};
 		759FC8D4788722E3E61709EB /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = 5917E5249561A8BAB2E0800B /* Project object */;
@@ -61,6 +72,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				E78359EDDFCC8EA124277E93 /* KhairanIsland.appex in Embed Foundation Extensions */,
+				47195271830E87951D4AA8C4 /* KhairanShare.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -78,7 +90,9 @@
 		125D7180A0F4C46F9A935C3A /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		19CC4F823B808E9584B8EAAC /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 		1E190D518C020FF760D93327 /* WidgetFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetFolder.swift; sourceTree = "<group>"; };
+		305B0F1E0AB8CEAFF9FBD1A1 /* ShareFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareFolder.swift; sourceTree = "<group>"; };
 		3FE76A6ED76C09B6B19866CD /* libapp.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; path = libapp.a; sourceTree = "<group>"; };
+		4368464ACF7788862F07BA8F /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		46727633FBAA24E28CEBA609 /* widgets.rs */ = {isa = PBXFileReference; path = widgets.rs; sourceTree = "<group>"; };
 		47D2D1B20BABE610724A9FCF /* RecordingIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingIntents.swift; sourceTree = "<group>"; };
 		4DA4E1A839F2BAD6F5028119 /* recording.rs */ = {isa = PBXFileReference; path = recording.rs; sourceTree = "<group>"; };
@@ -87,6 +101,7 @@
 		54826125B36B4FA953BDA7C5 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		564F327F2927788D24B60907 /* speech.rs */ = {isa = PBXFileReference; path = speech.rs; sourceTree = "<group>"; };
 		623625F30F1E17C762D2022E /* Shortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shortcuts.swift; sourceTree = "<group>"; };
+		623AE0333EF82345C33D7052 /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/Localizable.strings; sourceTree = "<group>"; };
 		65A13500EF70A4F07544095D /* Glance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glance.swift; sourceTree = "<group>"; };
 		6BC38918025C4BB2C07CFD22 /* started.rs */ = {isa = PBXFileReference; path = started.rs; sourceTree = "<group>"; };
 		6D3486D729463182C494C0C7 /* takeout.rs */ = {isa = PBXFileReference; path = takeout.rs; sourceTree = "<group>"; };
@@ -108,12 +123,14 @@
 		ADF05599A6C7175D6CDFDDBD /* fr */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = fr; path = fr.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
 		B0B1E24D9DFFA2BC03B21F73 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
 		B43AAC61E6C2225A17349A15 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
+		B4545CD4BCFCAB9340E8A615 /* shared.rs */ = {isa = PBXFileReference; path = shared.rs; sourceTree = "<group>"; };
 		BBA3E42B7AAE41FA2A2F93A4 /* WebKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = WebKit.framework; path = System/Library/Frameworks/WebKit.framework; sourceTree = SDKROOT; };
 		BC0D8A88FEB029DDC386FFA1 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = LaunchScreen.storyboard; sourceTree = "<group>"; };
 		BCBC6B7F5C65A66253CF1756 /* PrivacyInfo.xcprivacy */ = {isa = PBXFileReference; path = PrivacyInfo.xcprivacy; sourceTree = "<group>"; };
 		BEAEC48307598221D5E7AB3C /* assets */ = {isa = PBXFileReference; lastKnownFileType = folder; path = assets; sourceTree = SOURCE_ROOT; };
 		C006D5F256E4E930E5769EF0 /* Shots.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shots.swift; sourceTree = "<group>"; };
 		C1640BE7E33BBD917874C1D3 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/InfoPlist.strings; sourceTree = "<group>"; };
+		CF2D738C77148BAC65001407 /* intake.rs */ = {isa = PBXFileReference; path = intake.rs; sourceTree = "<group>"; };
 		D2E9B37A696728406B786C9F /* TickIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TickIntent.swift; sourceTree = "<group>"; };
 		D83A3918C5D61FFFECFBC632 /* code.rs */ = {isa = PBXFileReference; path = code.rs; sourceTree = "<group>"; };
 		D8DFC91700A4A14BC1BA48FC /* Island.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Island.swift; sourceTree = "<group>"; };
@@ -122,7 +139,9 @@
 		E215735C14C6A924D4664D14 /* reminders.rs */ = {isa = PBXFileReference; path = reminders.rs; sourceTree = "<group>"; };
 		EAE826F06D247A400FA990D4 /* lib.rs */ = {isa = PBXFileReference; path = lib.rs; sourceTree = "<group>"; };
 		F2874A06BA04A7850979F096 /* RecordingAttributes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingAttributes.swift; sourceTree = "<group>"; };
+		F74D264165DB4E47D0CD1101 /* KhairanShare.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = KhairanShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		F7AEAD9E2FCF8206D55A5F89 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/AppShortcuts.strings; sourceTree = "<group>"; };
+		F824FDFEA148D018E856FC2C /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 		FE76281021286D4E8BFAC189 /* files.rs */ = {isa = PBXFileReference; path = files.rs; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -196,6 +215,7 @@
 				0846E8A207B24AC0CAC151A5 /* Intents */,
 				93C8DEE13740140D3A490149 /* Island */,
 				0F4277E2D10B84312095D95A /* khairan-mobile_iOS */,
+				D3EF1AB561FEE09D9E4DB9CE /* Share */,
 				F3A06EB85A1BA64B14DBE73B /* Sources */,
 				588324D12770F9C9E0E04D40 /* Sources */,
 				71768CCA9B3D8385D59FF939 /* src */,
@@ -209,6 +229,7 @@
 			isa = PBXGroup;
 			children = (
 				F2874A06BA04A7850979F096 /* RecordingAttributes.swift */,
+				305B0F1E0AB8CEAFF9FBD1A1 /* ShareFolder.swift */,
 				1E190D518C020FF760D93327 /* WidgetFolder.swift */,
 			);
 			name = Sources;
@@ -233,11 +254,13 @@
 				11CCB36C666DF12C2AC1F41A /* commands.rs */,
 				8AC046DDB3BC26C2CCA43E27 /* demo.rs */,
 				FE76281021286D4E8BFAC189 /* files.rs */,
+				CF2D738C77148BAC65001407 /* intake.rs */,
 				EAE826F06D247A400FA990D4 /* lib.rs */,
 				77DD74B0B0829A9D7188A589 /* life.rs */,
 				0D9AA6D89BC77B2E6C27C0E8 /* outside.rs */,
 				4DA4E1A839F2BAD6F5028119 /* recording.rs */,
 				E215735C14C6A924D4664D14 /* reminders.rs */,
+				B4545CD4BCFCAB9340E8A615 /* shared.rs */,
 				564F327F2927788D24B60907 /* speech.rs */,
 				04A955483FBBC44A45F65C98 /* start.rs */,
 				6BC38918025C4BB2C07CFD22 /* started.rs */,
@@ -280,8 +303,18 @@
 			children = (
 				7D5600C0271720DC165EB7CA /* khairan-mobile_iOS.app */,
 				095025A427EDBAEF1C4A8811 /* KhairanIsland.appex */,
+				F74D264165DB4E47D0CD1101 /* KhairanShare.appex */,
 			);
 			name = Products;
+			sourceTree = "<group>";
+		};
+		D3EF1AB561FEE09D9E4DB9CE /* Share */ = {
+			isa = PBXGroup;
+			children = (
+				F824FDFEA148D018E856FC2C /* ShareViewController.swift */,
+				74EB0A5FC2AED1DF2DBC6EDC /* Localizable.strings */,
+			);
+			path = Share;
 			sourceTree = "<group>";
 		};
 		E5CA5CF85D887B055603066E /* bindings */ = {
@@ -301,23 +334,27 @@
 			path = Sources;
 			sourceTree = "<group>";
 		};
-		"TEMP_44E5C7B6-0A1E-4149-8DD1-F893D7E46A88" /* arm64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = arm64;
-			sourceTree = "<group>";
-		};
-		"TEMP_F111A8F7-BB26-477B-A08B-2A5BD46A5DD4" /* x86_64 */ = {
-			isa = PBXGroup;
-			children = (
-			);
-			path = x86_64;
-			sourceTree = "<group>";
-		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		99F35D9F721F6B48C31ABEA4 /* KhairanShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 00E7C650C827C531E90DA70D /* Build configuration list for PBXNativeTarget "KhairanShare" */;
+			buildPhases = (
+				A850BED46DDC85832B9AEABF /* Sources */,
+				2BEF648C3A46836D40A59F2B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = KhairanShare;
+			packageProductDependencies = (
+			);
+			productName = KhairanShare;
+			productReference = F74D264165DB4E47D0CD1101 /* KhairanShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 		C06086CB56F8487DD6609DD8 /* KhairanIsland */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = 1764F618F89C3025A5923B08 /* Build configuration list for PBXNativeTarget "KhairanIsland" */;
@@ -352,6 +389,7 @@
 			);
 			dependencies = (
 				9EE4F4D93A9A234A42330FFD /* PBXTargetDependency */,
+				74F61935C8A8DE100FE4FE73 /* PBXTargetDependency */,
 			);
 			name = "khairan-mobile_iOS";
 			packageProductDependencies = (
@@ -387,12 +425,21 @@
 			projectRoot = "";
 			targets = (
 				EC450BD1B21EEB06A9B41F97 /* khairan-mobile_iOS */,
+				99F35D9F721F6B48C31ABEA4 /* KhairanShare */,
 				C06086CB56F8487DD6609DD8 /* KhairanIsland */,
 			);
 		};
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
+		2BEF648C3A46836D40A59F2B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D5537D70A68107453878E75F /* Localizable.strings in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		6AFE6B615BC681609DC19C4F /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -499,6 +546,15 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A850BED46DDC85832B9AEABF /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				D3CB413C4618BBE17E4B27FA /* ShareFolder.swift in Sources */,
+				A3BA835D4795654A7D7CEC85 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		F54C42F9EA2087C81473BB87 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -514,6 +570,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		74F61935C8A8DE100FE4FE73 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 99F35D9F721F6B48C31ABEA4 /* KhairanShare */;
+			targetProxy = 4C13901BA9FE2C6A1E439163 /* PBXContainerItemProxy */;
+		};
 		9EE4F4D93A9A234A42330FFD /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = C06086CB56F8487DD6609DD8 /* KhairanIsland */;
@@ -529,6 +590,15 @@
 				19CC4F823B808E9584B8EAAC /* fr */,
 			);
 			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+		74EB0A5FC2AED1DF2DBC6EDC /* Localizable.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				4368464ACF7788862F07BA8F /* en */,
+				623AE0333EF82345C33D7052 /* fr */,
+			);
+			name = Localizable.strings;
 			sourceTree = "<group>";
 		};
 		7ED6AA0B9D7366DD45E50D03 /* AppShortcuts.strings */ = {
@@ -615,6 +685,28 @@
 			};
 			name = release;
 		};
+		1A327ACF1C9C81DD07687577 /* debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = (
+					arm64,
+				);
+				CODE_SIGN_ENTITLEMENTS = KhairanShare/KhairanShare.entitlements;
+				INFOPLIST_FILE = KhairanShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile.share;
+				PRODUCT_NAME = KhairanShare;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALID_ARCHS = arm64;
+			};
+			name = debug;
+		};
 		62E825F81F9655341913814F /* debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -636,6 +728,28 @@
 				VALID_ARCHS = arm64;
 			};
 			name = debug;
+		};
+		65D7BF40165218635E9BF00F /* release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ARCHS = (
+					arm64,
+				);
+				CODE_SIGN_ENTITLEMENTS = KhairanShare/KhairanShare.entitlements;
+				INFOPLIST_FILE = KhairanShare/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = app.khairan.mobile.share;
+				PRODUCT_NAME = KhairanShare;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+				VALID_ARCHS = arm64;
+			};
+			name = release;
 		};
 		8AD91ED606692AB10495F9B5 /* release */ = {
 			isa = XCBuildConfiguration;
@@ -791,6 +905,15 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
+		00E7C650C827C531E90DA70D /* Build configuration list for PBXNativeTarget "KhairanShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				1A327ACF1C9C81DD07687577 /* debug */,
+				65D7BF40165218635E9BF00F /* release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = debug;
+		};
 		1764F618F89C3025A5923B08 /* Build configuration list for PBXNativeTarget "KhairanIsland" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (

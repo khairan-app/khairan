@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- What another app shared could not be kept at all. -->
+    <string name="khairan_share_no_room">Plus de place sur ce téléphone. Ce que vous avez partagé n’a pas été gardé.</string>
+    <string name="khairan_share_failed">Ce que vous avez partagé n’a pas été gardé.</string>
     <string name="khairan_recordings">Enregistrement en cours</string>
     <string name="khairan_notices">Réunions</string>
     <string name="khairan_answers">Réponses à vos questions</string>

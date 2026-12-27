@@ -29,6 +29,7 @@ pub(crate) mod links;
 pub(crate) mod list;
 pub(crate) mod recording;
 mod recording_date;
+pub(crate) mod shared;
 pub(crate) mod tags;
 pub(crate) mod text;
 pub(crate) mod transcript;

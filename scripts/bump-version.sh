@@ -16,7 +16,7 @@ replace "s#<string>$OLD</string>#<string>$NEW</string>#" audio/KhairanAudio/Info
 replace "s/CFBundleShortVersionString: $OLD/CFBundleShortVersionString: $NEW/; s/CFBundleVersion: \"$OLD\"/CFBundleVersion: \"$NEW\"/" \
   app/mobile/gen/apple/project.yml
 replace "s#<string>$OLD</string>#<string>$NEW</string>#" \
-  app/mobile/gen/apple/khairan-mobile_iOS/Info.plist app/mobile/gen/apple/KhairanIsland/Info.plist
+  app/mobile/gen/apple/khairan-mobile_iOS/Info.plist app/mobile/gen/apple/KhairanIsland/Info.plist app/mobile/gen/apple/KhairanShare/Info.plist
 replace "s/_VERSION: $OLD/_VERSION: $NEW/" app/mobile/watch/apple/project.yml
 replace "s/_VERSION = $OLD;/_VERSION = $NEW;/" app/mobile/watch/apple/KhairanWatch.xcodeproj/project.pbxproj
 # A pattern that matched nothing (a file not at $OLD, reformatted) changes nothing silently:
@@ -29,6 +29,7 @@ for check in "Cargo.toml:^version = \"$NEW\"" \
   "app/mobile/gen/apple/project.yml:CFBundleShortVersionString: $NEW" \
   "app/mobile/gen/apple/khairan-mobile_iOS/Info.plist:<string>$NEW</string>" \
   "app/mobile/gen/apple/KhairanIsland/Info.plist:<string>$NEW</string>" \
+  "app/mobile/gen/apple/KhairanShare/Info.plist:<string>$NEW</string>" \
   "app/mobile/watch/apple/project.yml:MARKETING_VERSION: $NEW" \
   "app/mobile/watch/apple/KhairanWatch.xcodeproj/project.pbxproj:MARKETING_VERSION = $NEW;"; do
   f=${check%%:*}

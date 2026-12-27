@@ -40,6 +40,7 @@ mod note_boxes_tests;
 pub(crate) use memos::MAX_BODY_BYTES;
 mod note_templates;
 pub use note_templates::{NoteTemplate, NoteTemplateText};
+pub use shared::{Share, SharedFailure};
 #[cfg(test)]
 mod memos_tests;
 #[cfg(test)]
@@ -72,6 +73,9 @@ mod transcript_translations_tests;
 pub(crate) use session::RESUMABLE;
 mod share;
 mod share_selection;
+mod shared;
+#[cfg(test)]
+mod shared_tests;
 #[cfg(test)]
 mod sources_tests;
 mod system;

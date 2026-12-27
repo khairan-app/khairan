@@ -1,0 +1,15 @@
+/* The sheet of « Partager » : in the language of the phone. */
+"cancel" = "Annuler";
+"save" = "Enregistrer";
+"close" = "Fermer";
+"field" = "Un titre, ou un mot de vous";
+"reading" = "Lecture…";
+"saved" = "La note sera dans Khairan à sa prochaine ouverture.";
+"saved.import" = "Khairan vous montrera ces notes à sa prochaine ouverture.";
+"cannot" = "Khairan ne peut pas garder ce partage sur ce téléphone.";
+"full" = "Plus de place sur ce téléphone. Ce que vous avez partagé n’a pas été gardé.";
+"nothing" = "Il n’y a rien à garder ici.";
+"too_big" = "« %@ » dépasse 20 Mo";
+"unreadable" = "« %@ » ne peut pas être lu";
+"no_room" = "Il n’y a plus de place pour « %@ »";
+"more" = "20 éléments au plus à la fois : le reste ne sera pas gardé.";

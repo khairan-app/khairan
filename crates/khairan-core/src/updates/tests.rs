@@ -244,9 +244,10 @@ fn every_copy_of_the_version_of_the_phone_and_watch_apps_agrees() {
     let ios = ["CFBundleShortVersionString", "CFBundleVersion"];
     let watch = ["MARKETING_VERSION", "CURRENT_PROJECT_VERSION"];
     let copies = [
-        (file!("gen/apple/project.yml"), ios, 2),
+        (file!("gen/apple/project.yml"), ios, 3),
         (file!("gen/apple/khairan-mobile_iOS/Info.plist"), ios, 1),
         (file!("gen/apple/KhairanIsland/Info.plist"), ios, 1),
+        (file!("gen/apple/KhairanShare/Info.plist"), ios, 1),
         (file!("watch/apple/project.yml"), watch, 1),
         (file!("watch/apple/KhairanWatch.xcodeproj/project.pbxproj"), watch, 2),
     ];
