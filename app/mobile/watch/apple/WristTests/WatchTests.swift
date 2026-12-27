@@ -280,7 +280,7 @@ private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> 
   scene.ear.seconds(59)
   #expect(wrist.cut == nil)
   scene.ear.seconds(1)
-  try await until { wrist.cut == "long" }
+  try await until { wrist.cut == "long" && !scene.news.isEmpty }
   #expect(scene.ear.hear == nil && scene.news == [.interrupted] && wrist.saying == "question" && wrist.said == 60)
   #expect(wrist.sendQuestion() != nil && wrist.store.waiting.questions == 1)
   // Cut by a call: what was heard may still be sent, or not.
