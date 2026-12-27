@@ -219,8 +219,9 @@ images in a `.khairan` file, the PDF is the window's print, and there is no rest
 core. A password on a `.khairan` file takes a fixed 64 MB while the key is derived (Argon2id,
 `share/crypt.rs`), freed after.
 
-The notes import now reads each note twice (load, then use): the same wall time, which the disk and
-the database decide, and more CPU (0.3 s for the 4 KB vault, 2 s for the 40 KB one).
+The notes import now reads each note twice (load, then use): more CPU (0.3 s for the 4 KB vault,
+2 s for the 40 KB one); the wall time, decided by the disk and the database, stays within what varies
+from one run to the next.
 
 Not changed:
 
