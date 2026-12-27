@@ -114,7 +114,8 @@ enum Tap { case light, strong }
     // Two minutes went by: it ended by itself.
     case .note where !note: if let sayingID { home(.sent(id: sayingID, note: true, why: nil)) }
     case .ask where state.askable == nil: home()
-    case .question where run?.secret == true: drop()
+    // It was dropped with what it was about.
+    case .question where run?.secret == true: home()
     case .answer(let id):
       let (before, now) = (shown?.id == id ? shown : nil, wrist.asked(id))
       // Its meeting became confidential, or it was given up on the phone: nothing of it stays here.
@@ -142,8 +143,7 @@ enum Tap { case light, strong }
     case .interrupted: break
     case .battery: low = true
     case .batteryStop, .spaceStop:
-      guard let kept = wrist.store.recordings.last(where: \.head.over)?.head else { break }
-      home(kept.kind == "question" ? .answer(kept.id) : .sent(id: kept.id, note: kept.kind == "note", why: news == .batteryStop ? "battery" : "space"))
+      if let kept = wrist.store.recordings.last(where: \.head.over)?.head { home(.sent(id: kept.id, note: kept.kind == "note", why: news == .batteryStop ? "battery" : "space")) }
     }
   }
 
@@ -323,13 +323,14 @@ enum Tap { case light, strong }
     Task.detached { [wrist] in wrist.dropQuestion() }
   }
 
-  /// It left, and the phone says nothing of it: once asked again, there is nothing to show.
+  /// The phone has it, and says nothing of it: once asked again, there is nothing to show.
   func missing(_ question: String) async {
-    try? await Task.sleep(for: .seconds(10))
-    if Task.isCancelled { return }
-    await wrist.pass()
-    look()
-    if path.last == .answer(question), wrist.asked(question) == nil, wrist.stands(question) == .leaves, near { home() }
+    while path.last == .answer(question) {
+      do { try await Task.sleep(for: .seconds(10)) } catch { return }
+      await wrist.pass()
+      look()
+      if path.last == .answer(question), near, wrist.isMissing(question) { return home() }
+    }
   }
 
   func mark(_ run: Run) {

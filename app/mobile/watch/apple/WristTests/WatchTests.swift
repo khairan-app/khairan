@@ -113,6 +113,10 @@ private func answered(_ rev: Int, near: Bool = true, asked: [Asked] = []) -> Sta
   State(rev: rev, live: live(), ask: Answerer(by: "MacBook de Camille", near: near, agreed: true), asked: asked)
 }
 
+private func confidential(_ rev: Int) -> State {
+  State(rev: rev, live: Live(title: "", secret: true, paused: false, recorded: 60, since: Int(at) - 300, aside: false))
+}
+
 private func one(_ id: String, _ state: String, answer: String? = nil) -> Asked {
   Asked(id: id, key: hublot, text: "Qui apporte le plan ?", state: state, answer: answer, more: false)
 }
@@ -261,6 +265,11 @@ private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> 
   await wrist.pass()
   _ = wrist.startQuestion()
   #expect(wrist.sendQuestion() == nil && wrist.store.waiting.questions == 1 && wrist.saying == nil)
+  // The meeting became confidential while it was being said.
+  _ = wrist.startQuestion()
+  scene.ear.seconds(2)
+  wrist.told(confidential(8))
+  #expect(wrist.saying == nil && scene.ear.hear == nil && wrist.store.waiting.questions == 1)
 }
 
 @Test func aQuestionIsHeardForAMinuteAndWaitsForItsUser() async throws {
@@ -282,6 +291,18 @@ private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> 
   #expect(wrist.startNote() == .busy)
   wrist.dropQuestion()
   #expect(wrist.store.waiting.questions == 1 && wrist.saying == nil)
+  // Nor does an empty battery send it, or a full watch.
+  let ends = ["battery": { wrist.battery(3, charging: false) }, "space": { scene.room = 1_000; wrist.space() }]
+  for why in ends.keys.sorted() {
+    #expect(wrist.startQuestion() == .yes)
+    scene.ear.seconds(2)
+    wrist.battery(9, charging: false)
+    ends[why]?()
+    try await until { wrist.cut == why }
+    #expect(wrist.store.waiting.questions == 1 && wrist.said == 2)
+    wrist.dropQuestion()
+  }
+  #expect(!scene.news.contains { $0 != .interrupted }, "nor is a battery that runs low said for so short a time")
 }
 
 @Test func aQuestionThatWasBeingSaidWhenTheAppStoppedGoesToNobody() {
@@ -351,6 +372,13 @@ private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> 
   desk.near = true
   wrist.told(State(rev: 90, asked: [one(id, "waits")]))
   #expect(wrist.stands(id) == .waits(nil))
+  // It is here, or the phone says where it is; or neither: its page has nothing to wait for.
+  let missing = { wrist.isMissing(id) }
+  #expect(!missing())
+  wrist.told(State(rev: 91))
+  #expect(!missing() && wrist.stands(id) == .full)
+  try wrist.store.told(Told(id: id, have: [0], all: true, secret: false, full: false))
+  #expect(missing() && wrist.stands(id) == .leaves)
 }
 
 /// The screens of a watch, and how many times it was felt on the wrist.
@@ -382,9 +410,7 @@ private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> 
   model.show("a")
   #expect(felt == 1)
   // The meeting became confidential: nothing of it is left on the wrist, whatever was open.
-  var secret = answered(7)
-  (secret.live, secret.ask) = (Live(title: "", secret: true, paused: false, recorded: 60, since: Int(at) - 300, aside: false), nil)
-  says(secret)
+  says(confidential(7))
   #expect(model.path.isEmpty && !model.above)
   for (rev, page) in [(8, Place.ask), (10, .question)] {
     says(answered(rev))
@@ -392,11 +418,9 @@ private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> 
     model.home(page)
     model.look()
     #expect(model.path == [page])
-    secret.rev = rev + 1
-    says(secret)
-    #expect(model.path.isEmpty, "\(page)")
+    says(confidential(rev + 1))
+    #expect(model.path.isEmpty && wrist.store.recordings.isEmpty, "\(page)")
   }
-  try await until { wrist.store.recordings.isEmpty }
 }
 
 @MainActor @Test func aNoticeOpensTheAnswerPutFromThisWristOnly() async throws {
@@ -410,10 +434,13 @@ private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> 
   model.opened(answer: "a")
   try await until { model.path == [.answer("a")] }
   #expect(model.shown?.asked?.answer == "Thomas." && !model.left)
+  let hellos = { desk.asked.count { $0["ask"] as? String == "hello" } }
+  // The second one goes with the word that it was read.
+  try await until { hellos() == 2 }
   // Put on the phone: this watch has nothing of it.
   model.home()
   model.opened(answer: "b")
-  try await until { desk.asked.count { $0["ask"] as? String == "hello" } == 2 }
+  try await until { hellos() == 3 }
   try await Task.sleep(for: .milliseconds(50))
   #expect(model.path.isEmpty)
 }
@@ -772,6 +799,7 @@ private func made(_ of: Any) -> String {
   #expect(english.keys.allSatisfy { !english[$0].replacing(/\{(n|h|m|day|name|time|title|when)\}/, with: "").contains("{") })
   #expect(words["touch"] == "Touchez votre iPhone")
   #expect(["call", "", "rain"].map(words.cut) == ["Un appel a pris le micro", "Le micro s’est arrêté", "Le micro s’est arrêté"])
+  #expect(["long", "battery", "space"].map(words.cut) == ["Une minute au plus", "Batterie presque vide", "Plus de place sur la montre"])
   #expect([7.9, 1458, 3723].map(words.clock) == ["0:07", "24:18", "1:02:03"])
   #expect([3, 2520, 3900].map(words.long) == ["1 min", "42 min", "1 h 05"])
   let due = [nil, "quand il pourra", "2026-11-23", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-12-08", "2026-11-02"].map {

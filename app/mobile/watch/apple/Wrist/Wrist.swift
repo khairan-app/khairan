@@ -172,7 +172,7 @@ final class Wrist: @unchecked Sendable {
 
   /// A question about what the phone records.
   func startQuestion() -> Started {
-    guard run?.own == false, let about = state.askable else { return .busy }
+    guard let about = state.askable else { return .busy }
     return begin("question", about, "", nil)
   }
 
@@ -180,7 +180,8 @@ final class Wrist: @unchecked Sendable {
     lock.withLock {
       if own != nil { return .busy }
       guard free() >= Wrist.roomToStart, let id = try? store.begin(kind: kind, key: key, title: title, place: place) else { return .noRoom }
-      warned = false
+      // A question is too short to say that power runs low.
+      warned = kind == "question"
       let answer = open(of(id))
       if answer != "open" {
         recorder = nil
@@ -220,8 +221,13 @@ final class Wrist: @unchecked Sendable {
   /// From the thread that hears: it may not wait for its own end.
   private func over(_ with: Recorder, _ why: String) {
     DispatchQueue.global().async { [self] in
-      if stopOwn(with.id, why), why == "space" { news(.spaceStop) }
+      if why == "space" { runsOut(with.id, why, .spaceStop) } else { stopOwn(with.id, why) }
     }
+  }
+
+  /// No power or no room is left: what was recorded is kept. Of a question, it waits for its user, who alone sends it.
+  private func runsOut(_ id: String, _ why: String, _ said: News) {
+    if store.recording(id)?.head.kind == "question" { lost(lock.withLock { of(id) }, why) } else if stopOwn(id, why) { news(said) }
   }
 
   private func lost(_ with: Recorder, _ why: String) {
@@ -336,8 +342,7 @@ final class Wrist: @unchecked Sendable {
   func battery(_ percent: Int, charging: Bool) {
     guard let kept = own, kept.own.paused == nil, !charging else { return }
     if percent <= Wrist.batteryStop {
-      stopOwn(kept.head.id, "battery")
-      news(.batteryStop)
+      runsOut(kept.head.id, "battery", .batteryStop)
     } else if percent <= Wrist.batteryLow, !lock.withLock({ warned }) {
       lock.withLock { warned = true }
       news(.battery)
@@ -347,8 +352,7 @@ final class Wrist: @unchecked Sendable {
   /// To be called now and then while it records.
   func space() {
     guard free() < Wrist.roomToGoOn, let kept = own, kept.own.paused == nil else { return }
-    stopOwn(kept.head.id, "space")
-    news(.spaceStop)
+    runsOut(kept.head.id, "space", .spaceStop)
   }
 
   // MARK: the phone
@@ -371,6 +375,9 @@ final class Wrist: @unchecked Sendable {
 
   func asked(_ id: String) -> Asked? { state.asked?.first { $0.id == id } }
 
+  /// The phone has it, and says nothing of it.
+  func isMissing(_ id: String) -> Bool { asked(id) == nil && store.recording(id) == nil }
+
   func stands(_ id: String) -> Stands {
     guard let one = asked(id) else { return store.recording(id) == nil ? .leaves : store.waiting.full ? .full : near ? .leaves : .kept }
     if one.over { return .over }
@@ -386,7 +393,7 @@ final class Wrist: @unchecked Sendable {
   /// Puts one of the questions that the watch proposes: now, or not at all, as it is about what was just said. `nil`: no answer, or
   /// the phone does not say why.
   func ask(_ proposed: String) async -> String? {
-    guard run?.own == false, let about = state.askable else { return nil }
+    guard let about = state.askable else { return nil }
     let ask = Ask(what: "ask", key: about, proposed: proposed)
     let done = await asked(ask)
     return done || asked(ask.id) != nil ? ask.id : nil
@@ -472,6 +479,8 @@ final class Wrist: @unchecked Sendable {
         own.place = nil
       }
     }
+    // Nor is anything asked about it.
+    if new.live?.secret == true { dropQuestion() }
     try? JSONEncoder().encode(new).write(to: stateFile, options: Store.whole)
     changed()
   }

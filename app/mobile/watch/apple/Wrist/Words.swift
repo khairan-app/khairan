@@ -28,7 +28,7 @@ struct Words: Sendable {
   subscript(_ key: String) -> String { all[key] ?? key }
 
   /// Why the sound stopped. One that this version does not know is still said.
-  func cut(_ why: String) -> String { self[all["cut_\(why)"] == nil ? "cut_microphone" : "cut_\(why)"] }
+  func cut(_ why: String) -> String { self[["cut_\(why)", "\(why)_stop"].first { all[$0] != nil } ?? "cut_microphone"] }
 
   func say(_ key: String, _ with: KeyValuePairs<String, Any>) -> String {
     with.reduce(self[key]) { $0.replacingOccurrences(of: "{\($1.key)}", with: "\($1.value)") }
