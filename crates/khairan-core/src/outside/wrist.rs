@@ -1,7 +1,9 @@
 //! What the watch of the user is given: less than the widgets, and never what the user keeps off it.
 
-use super::{Coming, ToDo, meeting_title, single_line};
+use super::answer::{Short, short};
+use super::{Coming, ToDo, meeting_key, meeting_title, single_line};
 use crate::core::Core;
+use crate::model::{DeviceSyncDevice, DeviceSyncDeviceState, Request};
 use crate::text::normalize;
 use anyhow::Result;
 use jiff::Timestamp;
@@ -9,6 +11,8 @@ use serde::Serialize;
 
 /// Longest « En bref » given, in characters.
 const BRIEF: usize = 400;
+/// Longest reason given, in characters.
+const WHY: usize = 240;
 /// How long the last report stays on the wrist, in days.
 const REPORT_STAYS: i64 = 7;
 
@@ -33,6 +37,112 @@ pub struct LastReport {
     pub brief: String,
     /// Those still open.
     pub actions: Vec<ToDo>,
+}
+
+/// The computer that answers what is asked of its AI from this phone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Answerer {
+    /// Its name.
+    pub by: String,
+    /// It is within reach, as far as this phone knows: a question goes at once.
+    pub near: bool,
+}
+
+/// As the page of the phone has it (`isNear`, `syncWords.ts`).
+fn is_in_touch(d: &DeviceSyncDevice) -> bool {
+    matches!(d.state, DeviceSyncDeviceState::Syncing | DeviceSyncDeviceState::UpToDate) && !d.silent
+}
+
+impl Answerer {
+    /// The one that is `near`, or the last one that was in touch.
+    fn among(devices: Vec<DeviceSyncDevice>, near: impl Fn(&DeviceSyncDevice) -> bool) -> Option<Answerer> {
+        use DeviceSyncDeviceState::{Never, Syncing, Unreachable, UpToDate};
+        let order = |d: &DeviceSyncDevice| (!near(d), [Syncing, UpToDate, Unreachable, Never].iter().position(|s| *s == d.state));
+        let mut all: Vec<_> = devices.into_iter().filter(|d| d.answers).collect();
+        all.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| b.last_at.cmp(&a.last_at)));
+        all.first().map(|d| Answerer { near: near(d), by: single_line(&d.name, super::CHARS) })
+    }
+}
+
+/// A question put from the wrist.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Asked {
+    /// Given by the watch.
+    pub id: String,
+    /// The meeting it is about, named as in [`Coming::key`].
+    pub key: String,
+    /// `None` until it is written.
+    pub text: Option<String>,
+    pub state: Stands,
+    /// The answer, or why there is none.
+    pub answer: Option<String>,
+    /// The phone has more of it.
+    pub more: bool,
+    /// The second of the meeting it rests on.
+    pub at: Option<u32>,
+    /// Who spoke then.
+    pub who: Option<String>,
+}
+
+impl Asked {
+    pub(crate) fn new(id: &str, key: String, state: Stands) -> Asked {
+        Asked { id: id.into(), key, text: None, state, answer: None, more: false, at: None, who: None }
+    }
+
+    /// The question `id` about `meeting` went to no computer: `why`, or nothing was heard.
+    pub(crate) fn lost(id: &str, meeting: &str, why: &str) -> Asked {
+        let state = if why.is_empty() { Stands::Nothing } else { Stands::None };
+        let answer = (!why.is_empty()).then(|| reason(why));
+        Asked { answer, ..Asked::new(id, meeting_key(meeting), state) }
+    }
+
+    /// What became of `asked`, about `meeting`. `None`: its user gave it up.
+    pub(crate) fn of(meeting: &str, asked: &Request) -> Option<Asked> {
+        let state = match asked.status.as_str() {
+            "queued" => Stands::Waits,
+            "running" => Stands::Runs,
+            "done" => Stands::Done,
+            "error" | "refused" => Stands::None,
+            _ => return None,
+        };
+        let text = Some(single_line(&asked.query, super::CHARS));
+        let one = Asked { text, ..Asked::new(&asked.id, meeting_key(meeting), state) };
+        Some(match state {
+            Stands::Done => {
+                let Short { text, more, at, who } = short(asked.answer_md.as_deref().unwrap_or_default());
+                Asked { answer: Some(text), more, at, who, ..one }
+            }
+            Stands::None => Asked { answer: asked.error.as_deref().map(reason), ..one },
+            _ => one,
+        })
+    }
+}
+
+/// Where a question put from the wrist is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stands {
+    /// Its sound is on the phone, which writes its text.
+    Writes,
+    /// Nothing was heard.
+    Nothing,
+    /// For the computer to be within reach.
+    Waits,
+    /// The computer has it.
+    Runs,
+    Done,
+    /// It stays without an answer.
+    None,
+}
+
+/// What the core says of a failure, as a sentence of its own (`sentence`, `format.ts`).
+fn reason(why: &str) -> String {
+    let mut chars = why.trim().chars();
+    let mut all: String = chars.next().into_iter().flat_map(char::to_uppercase).chain(chars).collect();
+    if !all.ends_with(['.', '!', '?', '…']) {
+        all.push('.');
+    }
+    single_line(&all, WHY)
 }
 
 /// What « En bref » says, without its marks. As `report.ts` finds it in the pages of the app.
@@ -75,6 +185,21 @@ impl Core {
         })
     }
 
+    /// Who answers a question put now: the page of the phone names the same one (`answererOf`, `syncWords.ts`). `None`: nobody
+    /// is linked, or no version of theirs answers.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read.
+    pub fn answerer(&self) -> Result<Option<Answerer>> {
+        let (status, service) = (self.device_sync_status()?, &self.inner.device_sync);
+        let on = status.paused.is_none() && (status.direct.on || status.space.is_some());
+        // Off the screen, the app goes to no computer by itself: each is held to be there, until a question was tried in vain.
+        let in_vain = service.is_asleep() && self.inner.db.sync_question_waits()?;
+        let near = |d: &DeviceSyncDevice| !in_vain && (is_in_touch(d) || service.is_still_to_look_for(&d.id));
+        Ok(on.then(|| Answerer::among(status.devices, near)).flatten())
+    }
+
     fn last_report(&self, now: Timestamp) -> Result<Option<LastReport>> {
         let (db, settings) = (&self.inner.db, self.inner.settings());
         let since = now.as_second() - REPORT_STAYS * 24 * 3600;
@@ -97,7 +222,7 @@ mod tests {
     use super::*;
     use crate::core::{CoreOptions, DeviceKind};
     use crate::db::Db;
-    use crate::model::{Meeting, NewAction, ProjectSettings};
+    use crate::model::{DeviceSyncDeviceKind, DeviceSyncVersion, Meeting, NewAction, ProjectSettings};
     use crate::planning::CalendarEvent;
 
     const REPORT: &str =
@@ -181,6 +306,41 @@ mod tests {
             assert!(!after.contains(word), "{word}: {after}");
         }
         assert_eq!(after.matches("réunion confidentielle").count(), 2, "their hours stay");
+    }
+
+    /// The same as the page of the phone (`sync.test.ts`).
+    #[test]
+    fn the_computer_in_touch_answers_or_else_the_last_one_that_was() {
+        use DeviceSyncDeviceState::{Never, Syncing, Unreachable, UpToDate};
+        let device = |name: &str, state, last_at: &str| DeviceSyncDevice {
+            id: name.into(),
+            name: name.into(),
+            kind: DeviceSyncDeviceKind::Computer,
+            state,
+            via: None,
+            last_at: Some(format!("2026-11-26T{last_at}:00Z")),
+            error: None,
+            version: DeviceSyncVersion::Same,
+            answers: true,
+            silent: false,
+        };
+        let among = |devices: &[DeviceSyncDevice]| Answerer::among(devices.to_vec(), is_in_touch);
+        let is = |by: &str, near| Some(Answerer { by: by.into(), near });
+        let (bureau, portable) = (device("Bureau", UpToDate, "13:05"), device("Portable", Unreachable, "13:00"));
+        assert_eq!(among(&[portable.clone(), bureau.clone()]), is("Bureau", true));
+        let silent = DeviceSyncDevice { silent: true, ..bureau.clone() };
+        assert_eq!(among(&[silent.clone(), device("Atelier", Syncing, "12:00")]), is("Atelier", true));
+        assert_eq!(among(&[portable.clone(), silent]), is("Bureau", false), "in step a moment ago");
+        let long_ago = device("Atelier", Unreachable, "09:00");
+        assert_eq!(among(&[device("Neuf", Never, "13:06"), long_ago, portable]), is("Portable", false));
+        assert_eq!(among(&[DeviceSyncDevice { answers: false, ..bureau }]), None);
+    }
+
+    #[test]
+    fn a_failure_is_said_in_a_sentence() {
+        assert_eq!(reason("la synchronisation est arrêtée"), "La synchronisation est arrêtée.");
+        assert_eq!(reason(" Trop de questions attendent déjà une réponse. "), "Trop de questions attendent déjà une réponse.");
+        assert_eq!(reason("l’agent dit :\n« pas maintenant… »\nFin"), "L’agent dit : « pas maintenant… » Fin.");
     }
 
     #[test]

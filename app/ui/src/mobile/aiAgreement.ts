@@ -1,6 +1,7 @@
 // Whether an AI may read a meeting of this phone. Asked once, before the first time one would.
 import { t } from '../lib/i18n.svelte';
 import { confirmDialog } from '../lib/ui.svelte';
+import { agreedToAi } from './native';
 
 const AGREED = 'khairan.phone.ai.agreed';
 function agreed(): boolean {
@@ -22,5 +23,11 @@ export async function agree(message: string | undefined, confirm: string): Promi
   } catch {
     // As above.
   }
+  sayAgreed();
   return true;
+}
+
+/** The app keeps it too, for the watch: nothing is asked of an AI from there before (`app/mobile/src/wrist.rs`). */
+export function sayAgreed(): void {
+  if (agreed()) void agreedToAi().catch(() => {});
 }

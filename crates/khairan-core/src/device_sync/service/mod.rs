@@ -40,6 +40,8 @@ mod status;
 mod tests;
 mod turns;
 mod worker;
+#[cfg(test)]
+mod wrist_tests;
 
 pub use commands::SpaceOfOthers;
 pub(crate) use commands::is_by_the_space;

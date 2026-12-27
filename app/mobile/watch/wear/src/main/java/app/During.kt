@@ -64,9 +64,9 @@ private fun hour(at: Instant = Instant.now()): String = DateTimeFormatter.ofPatt
 
 /** The seconds and the levels, eight times a second while it is looked at. */
 @Composable
-fun heard(app: Khairan): Pair<Double, List<Float>> = produceState(app.wrist.seconds() to app.wrist.levels) {
+fun heard(app: Khairan, count: Wrist.() -> Double = { seconds() }): Pair<Double, List<Float>> = produceState(app.wrist.count() to app.wrist.levels) {
     while (true) {
-        value = app.wrist.seconds() to app.wrist.levels
+        value = app.wrist.count() to app.wrist.levels
         delay(125)
     }
 }.value
@@ -150,8 +150,11 @@ private fun Controls(hands: Hands, seen: Seen, run: Run) {
                 Control(Icons.pause, words["pause"], Look.amber, Look.pause, !hands.busy) { hands.ask { hands.wrist.pause(run) } }
                 Control(Icons.stop, words["stop"], Look.stopText, Look.stop, !hands.busy) { hands.stop(run) }
             }
-            Control(Icons.hand, words["aside"], if (run.aside) Color.Black else Look.text, if (run.aside) Look.amber else Look.raised, !hands.busy) {
-                hands.ask { hands.wrist.aside(run, !run.aside) }
+            Row(Modifier, Arrangement.spacedBy(8.dp)) {
+                Control(Icons.hand, words["aside"], if (run.aside) Color.Black else Look.text, if (run.aside) Look.amber else Look.raised, !hands.busy) {
+                    hands.ask { hands.wrist.aside(run, !run.aside) }
+                }
+                if (hands.wrist.mayAsk) Control(Icons.ask, words["ask"], Look.accent, Look.seal, !hands.busy) { hands.open(Place.Ask) }
             }
             // The screen is narrow there: only which one, when the text is large.
             val short = LocalDensity.current.fontScale > 1.1f
@@ -167,7 +170,7 @@ private fun Control(icon: ImageVector, words: String, color: Color, on: Color, e
     Modifier.width(72.dp).clickable(remember { MutableInteractionSource() }, null, enabled, words, Role.Button, touched), horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     Box(Modifier.size(64.dp, 40.dp).clip(CircleShape).background(on), Alignment.Center) { Drawing(icon, color) }
-    Line(words, size = 13, lines = 1)
+    Fitted(words, Modifier, 13, FontWeight.Normal, 1)
 }
 
 /** By the user, or because something took the microphone, 68: only the user goes on. */
@@ -201,8 +204,9 @@ private fun Battery(hands: Hands, words: Words) = Box(Modifier.fillMaxSize()) {
 
 /** The wrist is down, 67: the minutes, in grey. */
 @Composable
-fun Dim(app: Khairan, seen: Seen, run: Run, at: Long) = Column(Modifier.fillMaxSize().background(Color.Black), Arrangement.Center, Alignment.CenterHorizontally) {
+fun Dim(app: Khairan, seen: Seen, run: Run?, at: Long) = Column(Modifier.fillMaxSize().background(Color.Black), Arrangement.Center, Alignment.CenterHorizontally) {
     Line(hour(Instant.ofEpochMilli(at)), color = Look.dim, size = 14)
+    if (run == null) return@Column
     Spacer(Modifier.size(14.dp))
     Dot(if (run.paused == null) Color(0xFFB04A4F) else Color(0xFF8F6C34), 9.dp)
     Line(seen.words.long(app.wrist.seconds()), color = Look.dim, size = 32, weight = FontWeight.Light)

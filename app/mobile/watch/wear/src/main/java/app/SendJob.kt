@@ -15,7 +15,7 @@ class SendJob : JobService() {
         thread(name = "khairan.send") {
             val app = Khairan.of(this)
             app.passNow()
-            jobFinished(params, waits(app))
+            jobFinished(params, app.wrist.store.waiting.any)
         }
         return true
     }
@@ -24,8 +24,6 @@ class SendJob : JobService() {
     override fun onStopJob(params: JobParameters) = true
 
     companion object {
-        private fun waits(app: Khairan) = app.wrist.store.waiting.run { seconds > 0 || notes > 0 }
-
         /** Once now, then less and less often: the phone coming back asks too. */
         fun ask(context: Context) {
             val jobs = context.getSystemService(JobScheduler::class.java)

@@ -33,6 +33,10 @@ private final class Desk: Link, @unchecked Sendable {
   var deaf = 0
   /// Its app is older: this is new to it.
   var unknown: ([String: Any]) -> Bool = { _ in false }
+  /// It does what it is asked.
+  var does = true
+  /// Why no computer has what is asked of an AI.
+  var refuses: String?
 
   func ask(_ text: Data) throws -> Data {
     let ask = try JSONSerialization.jsonObject(with: text) as! [String: Any]
@@ -42,7 +46,11 @@ private final class Desk: Link, @unchecked Sendable {
     }
     asked.append(ask)
     if unknown(ask) { return try JSONSerialization.data(withJSONObject: ["v": 1, "app": "2.0.0", "unknown": true]) }
-    var reply: [String: Any] = ["v": 1, "app": "9.0.0", "done": true]
+    if ask["do"] as? String == "ask", let refuses {
+      state?.rev += 1
+      state?.asked = [one(ask["id"] as! String, "none", answer: refuses)]
+    }
+    var reply: [String: Any] = ["v": 1, "app": "9.0.0", "done": does]
     if let state { reply["state"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) }
     if let head = ask["head"] as? [String: Any] {
       reply["told"] = ["id": head["id"]!, "have": [Int](), "all": false, "secret": false, "full": true]
@@ -94,12 +102,27 @@ private final class Scene: @unchecked Sendable {
 private let at = 1_798_203_900.0
 private let atelier = Coming(key: "meeting:cygne", start: 0, end: 0, title: "Point Cygne")
 
+private let hublot = "meeting:hublot"
+
 private func live(paused: Bool = false) -> Live {
-  Live(title: "Point Hublot", secret: false, paused: paused, recorded: 60, since: Int(at) - 300, aside: false)
+  Live(key: hublot, title: "Point Hublot", secret: false, paused: paused, recorded: 60, since: Int(at) - 300, aside: false)
+}
+
+/// The phone records, and a computer answers what is asked about it.
+private func answered(_ rev: Int, near: Bool = true, asked: [Asked] = []) -> State {
+  State(rev: rev, live: live(), ask: Answerer(by: "MacBook de Camille", near: near, agreed: true), asked: asked)
+}
+
+private func confidential(_ rev: Int) -> State {
+  State(rev: rev, live: Live(title: "", secret: true, paused: false, recorded: 60, since: Int(at) - 300, aside: false))
+}
+
+private func one(_ id: String, _ state: String, answer: String? = nil) -> Asked {
+  Asked(id: id, key: hublot, text: "Qui apporte le plan ?", state: state, answer: answer, more: false)
 }
 
 /// What stops by itself does so on a thread of its own.
-private func until(_ what: () -> Bool) async throws {
+private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> Bool) async throws {
   for _ in 0..<4_000 where !what() { try await Task.sleep(for: .milliseconds(5)) }
   #expect(what())
 }
@@ -199,17 +222,290 @@ private func until(_ what: () -> Bool) async throws {
   let scene = Scene()
   let wrist = scene.wrist()
   #expect(wrist.startNote() == .yes)
-  #expect(wrist.note && wrist.run == nil)
+  #expect(wrist.saying == "note" && wrist.run == nil)
   scene.ear.seconds(119)
-  #expect(wrist.note)
+  #expect(wrist.saying == "note" && wrist.said == 119)
   scene.ear.seconds(1)
-  try await until { !wrist.note }
+  try await until { wrist.saying == nil }
   #expect(wrist.store.waiting.notes == 1)
   // Or when the user says so.
   _ = wrist.startNote()
   scene.ear.seconds(3)
   wrist.stopNote()
   #expect(wrist.store.waiting.notes == 2)
+}
+
+@Test func aQuestionLeavesOnlyWhenItsUserSendsIt() async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  let heads = { desk.asked.compactMap { $0["head"] as? [String: Any] } }
+  #expect(wrist.startQuestion() == .busy && scene.ear.opened == 0, "nothing is recorded")
+  desk.state = answered(5)
+  await wrist.pass()
+  #expect(wrist.startQuestion() == .yes && wrist.saying == "question")
+  #expect(wrist.run?.own == false && wrist.seconds == 300, "the meeting is still the phone's")
+  scene.ear.seconds(4)
+  #expect(wrist.said == 4 && wrist.seconds == 300)
+  await wrist.pass()
+  #expect(heads().isEmpty, "the phone hears nothing of it yet")
+  wrist.dropQuestion()
+  #expect(wrist.saying == nil && scene.ear.hear == nil && wrist.store.recordings.isEmpty)
+  // Sent, about the meeting that was on: what comes after it changes nothing.
+  _ = wrist.startQuestion()
+  scene.ear.seconds(3)
+  desk.state = State(rev: 6)
+  await wrist.pass()
+  let id = try #require(wrist.sendQuestion())
+  #expect(wrist.store.waiting == Waiting(questions: 1))
+  await wrist.pass()
+  let head = try #require(heads().last)
+  #expect(head["id"] as? String == id && head["kind"] as? String == "question" && head["key"] as? String == hublot && head["over"] as? Bool == true)
+  // Sent before a word was said.
+  desk.state = answered(7)
+  await wrist.pass()
+  _ = wrist.startQuestion()
+  #expect(wrist.sendQuestion() == nil && wrist.store.waiting.questions == 1 && wrist.saying == nil)
+  // The meeting became confidential while it was being said.
+  _ = wrist.startQuestion()
+  scene.ear.seconds(2)
+  wrist.told(confidential(8))
+  #expect(wrist.saying == nil && scene.ear.hear == nil && wrist.store.waiting.questions == 1)
+}
+
+@Test func aQuestionIsHeardForAMinuteAndWaitsForItsUser() async throws {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  wrist.told(answered(5))
+  _ = wrist.startQuestion()
+  scene.ear.seconds(59)
+  #expect(wrist.cut == nil)
+  scene.ear.seconds(1)
+  try await until { wrist.cut == "long" }
+  #expect(scene.ear.hear == nil && scene.news == [.interrupted] && wrist.saying == "question" && wrist.said == 60)
+  #expect(wrist.sendQuestion() != nil && wrist.store.waiting.questions == 1)
+  // Cut by a call: what was heard may still be sent, or not.
+  _ = wrist.startQuestion()
+  scene.ear.seconds(2)
+  scene.ear.lost("call")
+  try await until { wrist.cut == "call" }
+  #expect(wrist.startNote() == .busy)
+  wrist.dropQuestion()
+  #expect(wrist.store.waiting.questions == 1 && wrist.saying == nil)
+  // Nor does an empty battery send it, or a full watch.
+  let ends = ["battery": { wrist.battery(3, charging: false) }, "space": { scene.room = 1_000; wrist.space() }]
+  for why in ends.keys.sorted() {
+    #expect(wrist.startQuestion() == .yes)
+    scene.ear.seconds(2)
+    wrist.battery(9, charging: false)
+    ends[why]?()
+    try await until { wrist.cut == why }
+    #expect(wrist.store.waiting.questions == 1 && wrist.said == 2)
+    wrist.dropQuestion()
+  }
+  #expect(!scene.news.contains { $0 != .interrupted }, "nor is a battery that runs low said for so short a time")
+}
+
+@Test func aQuestionThatWasBeingSaidWhenTheAppStoppedGoesToNobody() {
+  let scene = Scene()
+  do {
+    let wrist = scene.wrist()
+    wrist.told(answered(5))
+    _ = wrist.startQuestion()
+    scene.ear.seconds(5)
+    scene.ear.close()
+  }
+  let wrist = scene.wrist()
+  #expect(wrist.store.recordings.isEmpty && wrist.saying == nil)
+  let left = try? FileManager.default.contentsOfDirectory(atPath: wrist.store.folder.path)
+  #expect(left?.isEmpty == true, "nor its sound")
+}
+
+@Test func aProposedQuestionIsPutNowOrNotAtAll() async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  #expect(await wrist.ask("five") == nil && desk.did.isEmpty, "nothing is recorded")
+  wrist.told(answered(5))
+  desk.near = false
+  #expect(await wrist.ask("five") == nil)
+  desk.near = true
+  await wrist.pass()
+  #expect(desk.did.isEmpty, "it is not put later, about other words")
+  // One name, however many times the phone has to be asked.
+  desk.deaf = 1
+  let id = try #require(await wrist.ask("open"))
+  #expect(desk.done.map { $0["id"] as? String } == [id] && desk.done[0]["what"] as? String == "open" && desk.done[0]["key"] as? String == hublot)
+  // Refused: the phone says why, or nothing.
+  desk.does = false
+  #expect(await wrist.ask("open") == nil)
+  (desk.state, desk.refuses) = (answered(6), "Trop de questions attendent déjà une réponse.")
+  let known = try #require(await wrist.ask("five"))
+  #expect(wrist.asked(known)?.answer == desk.refuses)
+}
+
+@Test func thePageOfAQuestionSaysWhereItIs() async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  wrist.told(answered(5))
+  _ = wrist.startQuestion()
+  scene.ear.seconds(3)
+  desk.near = false
+  let id = try #require(wrist.sendQuestion())
+  #expect(wrist.stands(id) == .kept)
+  desk.near = true
+  #expect(wrist.stands(id) == .leaves)
+  await wrist.pass()
+  #expect(wrist.stands(id) == .full, "the phone of this test has no room")
+  var rev = 5
+  let page = { (state: String, near: Bool) in
+    rev += 1
+    wrist.told(answered(rev, near: near, asked: [one(id, state, answer: "Thomas.")]))
+    return wrist.stands(id)
+  }
+  #expect(page("writes", true) == .writes)
+  #expect(page("waits", true) == .searches, "about to leave")
+  #expect(page("waits", false) == .waits("MacBook de Camille"))
+  #expect(page("runs", false) == .searches && page("dances", true) == .searches, "a word of a later phone")
+  desk.near = false
+  #expect(wrist.stands(id) == .away)
+  #expect(page("done", true) == .over && page("none", true) == .over && page("nothing", true) == .over, "what came stays, the phone near or far")
+  // The recording is over: the phone no longer says which computer.
+  desk.near = true
+  wrist.told(State(rev: 90, asked: [one(id, "waits")]))
+  #expect(wrist.stands(id) == .waits(nil))
+  // It is here, or the phone says where it is; or neither: its page has nothing to wait for.
+  let missing = { wrist.isMissing(id) }
+  #expect(!missing())
+  wrist.told(State(rev: 91))
+  #expect(!missing() && wrist.stands(id) == .full)
+  try wrist.store.told(Told(id: id, have: [0], all: true, secret: false, full: false))
+  #expect(missing() && wrist.stands(id) == .leaves)
+}
+
+/// The screens of a watch, and how many times it was felt on the wrist.
+@MainActor private func screens(_ wrist: Wrist, felt: @escaping @MainActor (Tap) -> Void = { _ in }) throws -> Model {
+  let json = try Data(contentsOf: URL(filePath: #filePath).appending(path: "../../../words/words.json").standardized)
+  return Model(wrist: wrist, json: json, choice: UserDefaults(suiteName: "wrist-tests-\(UUID().uuidString)")!, tap: felt, allowed: { true })
+}
+
+@MainActor @Test func anAnswerIsFeltOnceAndGoesWithItsMeeting() async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  var felt = 0
+  let model = try screens(wrist) { _ in felt += 1 }
+  let says = { (state: State) in
+    wrist.told(state)
+    model.look()
+  }
+  says(answered(5, asked: [one("a", "runs")]))
+  model.show("a")
+  #expect(model.path == [.answer("a")] && model.shown?.stands == .searches && felt == 0)
+  // It comes while its user looks: felt once, and the phone need not announce it.
+  says(answered(6, asked: [one("a", "done", answer: "Thomas.")]))
+  model.look()
+  #expect(model.shown?.stands == .over && felt == 1)
+  await wrist.pass()
+  #expect(desk.did == ["read"] && desk.done[0]["question"] as? String == "a")
+  // Opened again later, it is not felt.
+  model.home(.ask)
+  model.show("a")
+  #expect(felt == 1)
+  // The meeting became confidential: nothing of it is left on the wrist, whatever was open.
+  says(confidential(7))
+  #expect(model.path.isEmpty && !model.above)
+  for (rev, page) in [(8, Place.ask), (10, .question)] {
+    says(answered(rev))
+    if page == .question { #expect(wrist.startQuestion() == .yes) }
+    model.home(page)
+    model.look()
+    #expect(model.path == [page])
+    says(confidential(rev + 1))
+    #expect(model.path.isEmpty && wrist.store.recordings.isEmpty, "\(page)")
+  }
+}
+
+@MainActor @Test func anAnswerIsNotDrawnWithTheWristDown() throws {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  let model = try screens(wrist)
+  // The meeting is over: no minutes take its place.
+  var state = answered(5, asked: [one("a", "done", answer: "Thomas.")])
+  state.live = nil
+  wrist.told(state)
+  model.show("a")
+  #expect(model.run == nil && model.shown?.asked?.answer == "Thomas.")
+  #expect(try isDrawn(Reply(model: model, id: "a"), dim: false))
+  #expect(try !isDrawn(Reply(model: model, id: "a"), dim: true))
+}
+
+@MainActor @Test func aNoticeOpensTheAnswerPutFromThisWristOnly() async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  let model = try screens(wrist)
+  wrist.told(answered(5, asked: [one("a", "runs")]))
+  model.left = true
+  // The phone has said nothing yet: it is asked first.
+  desk.state = answered(6, asked: [one("a", "done", answer: "Thomas.")])
+  model.opened(answer: "a")
+  try await until { model.path == [.answer("a")] }
+  #expect(model.shown?.asked?.answer == "Thomas." && !model.left)
+  let hellos = { desk.asked.count { $0["ask"] as? String == "hello" } }
+  // The second one goes with the word that it was read.
+  try await until { hellos() == 2 }
+  // Put on the phone: this watch has nothing of it.
+  model.home()
+  model.opened(answer: "b")
+  try await until { hellos() == 3 }
+  try await Task.sleep(for: .milliseconds(50))
+  #expect(model.path.isEmpty)
+}
+
+@MainActor @Test func aProposedQuestionWithoutAnAnswerSaysSo() async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  let model = try screens(wrist)
+  desk.state = answered(5)
+  await wrist.pass()
+  model.look()
+  model.open(.ask)
+  desk.near = false
+  model.ask("five")
+  try await until { !model.busy }
+  #expect(model.path == [.ask, .said(model.words["no_answer"])])
+  model.back()
+  // Not agreed to on the phone meanwhile: the page says it by itself.
+  var first = answered(6)
+  first.ask?.agreed = false
+  desk.near = true
+  (desk.state, desk.does) = (first, false)
+  model.ask("five")
+  try await until { !model.busy }
+  #expect(model.path == [.ask] && model.state.ask?.agreed == false)
+}
+
+@Test func whatMayBeAskedIsWhatThePhoneSays() {
+  let wrist = Scene().wrist()
+  #expect(!wrist.mayAsk && !wrist.proposes)
+  wrist.told(answered(5))
+  #expect(wrist.mayAsk && wrist.proposes, "five minutes are there")
+  var state = answered(6)
+  state.live?.since = Int(at) - 299
+  wrist.told(state)
+  #expect(wrist.mayAsk && !wrist.proposes)
+  // Without the watch's microphone there is nothing to ask yet.
+  (state.rev, state.mic) = (7, false)
+  wrist.told(state)
+  #expect(!wrist.mayAsk)
+  // Confidential, an older phone, a computer that does not answer.
+  for (rev, change) in [(8, { $0.live?.secret = true; $0.live?.key = nil }), (9, { $0.live?.key = nil }), (10, { $0.ask = nil })] as [(Int, (inout State) -> Void)] {
+    var state = answered(rev)
+    change(&state)
+    wrist.told(state)
+    #expect(!wrist.mayAsk && wrist.startQuestion() == .busy)
+  }
+  // The watch records by itself: the phone's AI knows nothing of it.
+  wrist.told(answered(11))
+  _ = wrist.start(nil, untitled: "Réunion")
+  #expect(!wrist.mayAsk && !wrist.proposes)
 }
 
 @Test func thePhonesRecordingIsAskedAndMarksWaitForIt() async throws {
@@ -336,13 +632,16 @@ private func made(_ of: Any) -> String {
   _ = await wrist.startOnPhone("meeting:cygne")
   _ = await wrist.startOnPhone(nil)
   await wrist.forgetStart()
+  desk.state = answered(6)
+  await wrist.pass()
+  for proposed in ["five", "open"] { wrist.read(try #require(await wrist.ask(proposed))) }
   await wrist.pass()
   let watch = try #require(examples()[0]["watch"] as? [String: [String: Any]])
   let expected = watch.values.filter { $0["ask"] as? String != "head" }
   let words = { (of: [String: Any]) in "\(of["ask"] ?? "") \(of["do"] ?? "")" }
   for one in expected { #expect(desk.asked.contains { words($0) == words(one) && made($0) == made(one) }, "\(one)") }
   #expect(Set(expected.map(words)) == Set(desk.asked.map(words)), "nothing else is")
-  for name in ["head", "note"] {
+  for name in ["head", "note", "question"] {
     let head = try #require(watch[name]?["head"] as? [String: Any])
     let read: Head = try decoded(head)
     let said = try JSONSerialization.jsonObject(with: JSONEncoder().encode(read)) as! [String: Any]
@@ -358,11 +657,16 @@ private func made(_ of: Any) -> String {
     let id = "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5"
     let whole = State(
       rev: 1_798_203_900_000, lang: "fr", mic: true, warn: true,
-      live: Live(title: "Point Hublot", secret: false, paused: true, interrupted: "call", recorded: 60, since: 1_798_203_840, aside: true),
+      live: Live(key: "meeting:2026-12-25-1400-hublot", title: "Point Hublot", secret: false, paused: true, interrupted: "call", recorded: 60, since: 1_798_203_840, aside: true),
       meetings: [Coming(key: "event:cygne", start: 1_798_207_200, end: 1_798_210_800, title: "Point Cygne", place: "Salle Pléiade", call: "Teams")],
       until: 1_798_808_700, actions: [ToDo(id: 4, text: "Prévenir le support", due: "2026-12-26")], open: 3,
       report: Report(title: "Atelier Brindille", minutes: 42, project: "Brindille", brief: "Deux écrans de moins.", actions: [ToDo(id: 5, text: "Relire la page", due: "vendredi")]),
-      secret: [id])
+      secret: [id], ask: Answerer(by: "MacBook de Camille", near: true, agreed: true),
+      asked: [
+        Asked(
+          id: "10000000-0000-4000-8000-00000000000b", key: "meeting:2026-12-25-1400-hublot", text: "Qu’est-ce qui reste à trancher ?", state: "done",
+          answer: "Le nombre de sites.\nThomas demande à Karim d’ici lundi.", more: true, at: 1_400, who: "Thomas")
+      ])
     #expect(try answer("state").state == whole)
     let nothing = State(rev: 1_798_203_900_001, lang: "en", mic: false, warn: false, live: nil, meetings: nil, until: 1_798_808_700, actions: nil, open: 0, report: nil, secret: [])
     #expect(try answer("nothing").state == nothing)
@@ -509,6 +813,7 @@ private func made(_ of: Any) -> String {
   #expect(english.keys.allSatisfy { !english[$0].replacing(/\{(n|h|m|day|name|time|title|when)\}/, with: "").contains("{") })
   #expect(words["touch"] == "Touchez votre iPhone")
   #expect(["call", "", "rain"].map(words.cut) == ["Un appel a pris le micro", "Le micro s’est arrêté", "Le micro s’est arrêté"])
+  #expect(["long", "battery", "space"].map(words.cut) == ["Une minute au plus", "Batterie presque vide", "Plus de place sur la montre"])
   #expect([7.9, 1458, 3723].map(words.clock) == ["0:07", "24:18", "1:02:03"])
   #expect([3, 2520, 3900].map(words.long) == ["1 min", "42 min", "1 h 05"])
   let due = [nil, "quand il pourra", "2026-11-23", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-12-08", "2026-11-02"].map {

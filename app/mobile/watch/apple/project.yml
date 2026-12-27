@@ -59,7 +59,7 @@ targets:
     sources:
       - path: Widgets
       - path: Wrist
-        excludes: [Screens.swift, During.swift, Model.swift, MadeUp.swift]
+        excludes: [Screens.swift, During.swift, Questions.swift, Model.swift, MadeUp.swift]
       - path: ../words/words.json
         buildPhase: resources
     info:

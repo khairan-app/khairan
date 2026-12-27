@@ -357,8 +357,11 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Watches, the Apple app is a project of its own (`app/mobile/watch/apple`): Tauri gives `-sdk` to `xcodebuild`, which would build a watch
   target of the iPhone's project for the iPhone. `embed.sh` builds it and puts it in the iPhone's app; in a simulator only with
   `KHAIRAN_WATCH=1` given to `xcodebuild` itself (Tauri does not pass the environment on). Its icons have no alpha, or the App Store refuses them.
-- Watches, trying them: with `made-up`, a local socket plays the link and `sound.wav` the microphone. Without a watch simulator,
-  `swift build --product WristStage` in `app/mobile` draws the Apple Watch's screens on a Mac.
+- Watches, trying them: with `made-up`, a local socket plays the link and `sound.wav` the microphone. The phone cannot speak first there:
+  leave the app and come back for the watch to ask again. Without a watch simulator, `swift build --product WristStage` in `app/mobile`
+  draws the Apple Watch's screens on a Mac.
+- Watches, Wear OS: with the wrist down no page is drawn again, so what must go on then (an answer that comes, a question being said) is
+  followed in `Khairan`, not in a page. `Link.near` waits for the system: never on the main thread.
 - Watches, Swift: a closure made on the main actor and called from a recording or sending thread ends the app: write it `@Sendable`.
   Kotlin: `OffsetDateTime.toString()` leaves out seconds that are zero, which the core refuses: use a formatter.
 

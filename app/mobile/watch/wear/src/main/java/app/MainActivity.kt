@@ -41,6 +41,16 @@ class MainActivity : ComponentActivity() {
         opened = intent.getStringExtra(OPEN)
     }
 
+    override fun onStart() {
+        super.onStart()
+        Khairan.of(this).looked(true)
+    }
+
+    override fun onStop() {
+        Khairan.of(this).looked(false)
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         Khairan.of(this).pass()

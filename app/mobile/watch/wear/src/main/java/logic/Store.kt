@@ -71,7 +71,10 @@ data class Own(
     val paused: String? = null,
 )
 
-data class Kept(val head: Head, val own: Own)
+data class Kept(val head: Head, val own: Own) {
+    /** The phone may hear of it: of a question, only once its user sent it. */
+    val isSaid get() = head.over || (head.kind != "question" && head.stretches.isNotEmpty())
+}
 
 data class Told(val id: String, val have: List<Int>, val all: Boolean, val secret: Boolean, val full: Boolean) {
     companion object {
@@ -82,10 +85,12 @@ data class Told(val id: String, val have: List<Int>, val all: Boolean, val secre
 class Piece(val recording: String, val n: Int, val file: File)
 
 /** [full]: the phone has no room for them. */
-class Waiting(val seconds: Double, val notes: Int, val full: Boolean = false)
+data class Waiting(val seconds: Double = 0.0, val notes: Int = 0, val questions: Int = 0, val full: Boolean = false) {
+    val any get() = seconds > 0 || notes > 0 || questions > 0
+}
 
 /** Reads what is there. A recording that was going on has ended with the app: what it had is kept, in pause if that was
- * [lately], so that the user may go on. */
+ * [lately], so that the user may go on. A question that they had not sent goes to nobody. */
 class Store(val folder: File, lately: (File) -> Boolean = ::lately) {
     private val all = HashMap<String, Kept>()
 
@@ -104,6 +109,10 @@ class Store(val folder: File, lately: (File) -> Boolean = ::lately) {
             } catch (_: Exception) {
                 continue
             }
+            if (kept.head.kind == "question" && !kept.head.over) {
+                dir.deleteRecursively()
+                continue
+            }
             all[kept.head.id] = if (kept.head.over) kept else mended(kept, dir, lately(File(dir, HEAD)))
         }
     }
@@ -116,11 +125,11 @@ class Store(val folder: File, lately: (File) -> Boolean = ::lately) {
     @Synchronized
     fun recording(id: String): Kept? = all[id]
 
-    /** Seconds of the meetings that are over and not all sent; how many notes. */
+    /** Seconds of the meetings that are over and not all sent; how many notes, and how many questions. */
     val waiting: Waiting
         get() {
             val over = recordings.map { it.head }.filter { it.over }
-            return Waiting(over.filter { it.kind == "meeting" }.sumOf { it.seconds }, over.count { it.kind == "note" }, full)
+            return Waiting(over.filter { it.kind == "meeting" }.sumOf { it.seconds }, over.count { it.kind == "note" }, over.count { it.kind == "question" }, full)
         }
 
     private fun dir(id: String) = File(folder, id)

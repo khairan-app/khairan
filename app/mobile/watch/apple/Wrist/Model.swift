@@ -10,11 +10,24 @@ enum Place: Hashable {
   /// The phone waits to be touched.
   case touch(Coming?)
   case note
+  /// What to ask about the meeting that the phone records.
+  case ask
+  /// The question being said.
+  case question
+  /// What became of one.
+  case answer(String)
   case toDo
   case report
   /// Something was recorded: is it on the phone? `why`: it ended without the user.
   case sent(id: String, note: Bool, why: String?)
   case said(String)
+}
+
+/// A question put from the wrist, as its page shows it.
+struct Shown: Equatable {
+  var id: String
+  var asked: Asked?
+  var stands: Stands
 }
 
 /// Light: something was done. Strong: something stopped.
@@ -34,7 +47,10 @@ enum Tap { case light, strong }
   private(set) var busy = false
   private(set) var state: State
   private(set) var run: Run?
-  private(set) var note = false
+  /// What is being said, `note` or `question`.
+  private(set) var saying: String?
+  /// Why the question being said is no longer heard.
+  private(set) var cut: String?
   private(set) var waiting = Waiting()
   /// Seconds of each recording that is over and not all sent.
   private(set) var kept: [String: Double] = [:]
@@ -74,18 +90,43 @@ enum Tap { case light, strong }
 
   func look() {
     let over = run != nil && wrist.run == nil
-    (state, run, note, waiting, ticks, near) = (wrist.page, wrist.run, wrist.note, wrist.store.waiting, wrist.ticks, wrist.near)
+    (state, run, saying, cut) = (wrist.page, wrist.run, wrist.saying, wrist.cut)
+    (waiting, ticks, near) = (wrist.store.waiting, wrist.ticks, wrist.near)
     kept = wrist.store.recordings.map(\.head).filter(\.over).reduce(into: [:]) { $0[$1.id] = $1.seconds }
     let lang = Words.choose(state.lang, Locale.current.language.languageCode?.identifier ?? "en")
     if lang != words.lang { words = Words(json, lang) }
     if over { (left, low, marked) = (false, false, nil) }
-    // Two minutes went by: it ended by itself.
-    if !note, path.last == .note, let id = noteID { home(.sent(id: id, note: true, why: nil)) }
-    if !note { noteID = nil }
+    follow()
+    if saying == nil { sayingID = nil }
     draw()
   }
 
-  @ObservationIgnored private var noteID: String?
+  var note: Bool { saying == "note" }
+
+  /// The note or the question being said.
+  @ObservationIgnored private var sayingID: String?
+  /// The question on the page.
+  private(set) var shown: Shown?
+
+  /// A page goes with what it is about.
+  private func follow() {
+    switch path.last {
+    // Two minutes went by: it ended by itself.
+    case .note where !note: if let sayingID { home(.sent(id: sayingID, note: true, why: nil)) }
+    case .ask where state.askable == nil: home()
+    // It was dropped with what it was about.
+    case .question where run?.secret == true: home()
+    case .answer(let id):
+      let (before, now) = (shown?.id == id ? shown : nil, wrist.asked(id))
+      // Its meeting became confidential, or it was given up on the phone: nothing of it stays here.
+      if now == nil, before?.asked != nil || run?.secret == true { return home() }
+      shown = Shown(id: id, asked: now, stands: wrist.stands(id))
+      guard let now, now.over, before?.asked?.over != true else { return }
+      wrist.read(id)
+      if before != nil { tap(.light) }
+    default: break
+    }
+  }
 
   func pass() {
     look()
@@ -102,13 +143,17 @@ enum Tap { case light, strong }
     case .interrupted: break
     case .battery: low = true
     case .batteryStop, .spaceStop:
-      guard let kept = wrist.store.recordings.last(where: \.head.over)?.head else { break }
-      home(.sent(id: kept.id, note: kept.kind == "note", why: news == .batteryStop ? "battery" : "space"))
+      if let kept = wrist.store.recordings.last(where: \.head.over)?.head { home(.sent(id: kept.id, note: kept.kind == "note", why: news == .batteryStop ? "battery" : "space")) }
     }
   }
 
-  /// What did not work, above the recording.
-  var told: Bool { if case .said = path.last { true } else { false } }
+  /// A page above the recording: what is asked about it, or what did not work.
+  var above: Bool {
+    switch path.last {
+    case .ask, .question, .answer, .said: true
+    default: false
+    }
+  }
 
   func readLow() { low = false }
 
@@ -130,6 +175,16 @@ enum Tap { case light, strong }
     case "actions": home(.toDo)
     case "report": home(.report)
     default: left = false
+    }
+  }
+
+  /// From the notification of the phone, touched on the wrist. One about a question put on the phone opens nothing here.
+  func opened(answer id: String) {
+    left = false
+    Task {
+      if wrist.asked(id)?.over != true { await wrist.pass() }
+      look()
+      if wrist.asked(id) != nil { show(id) }
     }
   }
 
@@ -204,18 +259,77 @@ enum Tap { case light, strong }
       await record({ [wrist] in wrist.startNote() }) { [self] in
         home(.note)
         look()
-        noteID = wrist.store.recordings.last { !$0.head.over }?.head.id
+        sayingID = wrist.store.recordings.last { !$0.head.over }?.head.id
       }
     }
   }
 
   func finishNote() {
-    let id = noteID
+    let id = sayingID
     off { [self] in
-      noteID = nil
+      sayingID = nil
       await Task.detached { [wrist] in wrist.stopNote() }.value
       look()
       home(id.map { .sent(id: $0, note: true, why: nil) })
+    }
+  }
+
+  // MARK: a question
+
+  /// What the phone records may be asked about.
+  var mayAsk: Bool { state.askable != nil && wrist.mayAsk }
+
+  /// Enough of it was said for the questions that the watch proposes.
+  var proposes: Bool { state.askable != nil && wrist.proposes }
+
+  /// Those already put about it, from this wrist.
+  var already: [Asked] { state.asked?.filter { $0.key == state.askable } ?? [] }
+
+  func show(_ question: String) {
+    shown = nil
+    home(.answer(question))
+    look()
+  }
+
+  func ask(_ proposed: String) {
+    off { [self] in
+      if let id = await wrist.ask(proposed) { return show(id) }
+      look()
+      // The page says it when it is for the user to agree first.
+      if path.last == .ask, state.ask?.agreed == true { open(.said(words["no_answer"])) }
+    }
+  }
+
+  func startQuestion() {
+    if wrist.state.askable == nil { return look() }
+    off { [self] in
+      await record({ [wrist] in wrist.startQuestion() }) { [self] in
+        home(.question)
+        look()
+      }
+    }
+  }
+
+  func sendQuestion() {
+    off { [self] in
+      let id = await Task.detached { [wrist] in wrist.sendQuestion() }.value
+      if let id { show(id) } else { home(.ask) }
+    }
+  }
+
+  /// Going back: it is not sent.
+  func drop() {
+    if path.last == .question { home() }
+    Task.detached { [wrist] in wrist.dropQuestion() }
+  }
+
+  /// The phone has it, and says nothing of it: once asked again, there is nothing to show.
+  func missing(_ question: String) async {
+    while path.last == .answer(question) {
+      do { try await Task.sleep(for: .seconds(10)) } catch { return }
+      await wrist.pass()
+      look()
+      if path.last == .answer(question), near, wrist.isMissing(question) { return home() }
     }
   }
 

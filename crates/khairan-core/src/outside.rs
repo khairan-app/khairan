@@ -2,9 +2,10 @@
 //! a wrist. All of it is chosen here, before it leaves the core: anybody who looks at the phone may read it, so nothing
 //! confidential is in it, not even its name. The native sides only draw what they are given.
 
+mod answer;
 mod wrist;
 
-pub use wrist::{ForWrist, LastReport};
+pub use wrist::{Answerer, Asked, ForWrist, LastReport, Stands};
 
 use crate::core::Core;
 use crate::i18n::tr;
@@ -27,6 +28,19 @@ pub const DAYS: i64 = 7;
 const LASTS: SignedDuration = SignedDuration::from_hours(1);
 /// Longest text given, in characters: more than any widget shows.
 const CHARS: usize = 160;
+
+/// What a meeting is called where a touch opens it ([`Coming::key`]). Never for a confidential one: its id is made from its title.
+const MEETING_KEY: &str = "meeting:";
+
+#[must_use]
+pub fn meeting_key(id: &str) -> String {
+    format!("{MEETING_KEY}{id}")
+}
+
+/// The meeting that `key` names, if it names one of this phone.
+pub(crate) fn meeting_of(key: &str) -> Option<&str> {
+    key.strip_prefix(MEETING_KEY).filter(|id| !id.is_empty())
+}
 
 /// The name of a meeting.
 #[must_use]
@@ -317,7 +331,7 @@ impl Core {
             let Some(start) = seconds(&m.started_at) else { continue };
             let around = m.call_app.as_deref() == Some("room");
             let coming = Coming {
-                key: if m.confidential { secret_key(start) } else { format!("meeting:{}", m.id) },
+                key: if m.confidential { secret_key(start) } else { meeting_key(&m.id) },
                 start,
                 end: start + LASTS.as_secs(),
                 title: meeting_title(&m, settings.lang()),

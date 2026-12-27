@@ -205,6 +205,11 @@ impl Turns {
         self.all.get(&id).is_some_and(|turn| turn.silent >= GONE)
     }
 
+    /// Whether nothing says yet that `id` is there, or that it is gone.
+    pub(super) fn is_sought(&self, id: DeviceId) -> bool {
+        self.all.get(&id).is_some_and(|turn| turn.heard.is_none() && turn.silent == 0)
+    }
+
     /// The devices whose word is older than `since`, or that never said one.
     pub(super) fn unheard(&self, since: Instant) -> impl Iterator<Item = DeviceId> + '_ {
         self.all.iter().filter(move |(_, t)| t.heard.is_none_or(|at| at < since)).map(|(id, _)| *id)

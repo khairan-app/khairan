@@ -311,6 +311,8 @@ if (!isTauri) {
 }
 export const watchState = (): Promise<WatchState> => (isTauri ? call('watch') : Promise.resolve({ ...playedWatch }));
 export const setWatch = (choice: WatchChoice) => (isTauri ? call<void>('set_watch', { choice }) : playWatch(choice));
+/** The user agreed that an AI reads what is asked: a watch may ask too. */
+export const agreedToAi = () => (isTauri ? call<void>('agreed_to_ai') : Promise.resolve());
 /** The text is written from what came, and the rest is erased from the watch. */
 export const withoutWatch = (meeting: string) =>
   isTauri ? call<void>('without_watch', { meeting }) : playWatch({ waiting: playedWatch.waiting.filter((w) => w.meeting !== meeting) });

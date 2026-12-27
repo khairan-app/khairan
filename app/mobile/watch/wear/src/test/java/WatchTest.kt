@@ -15,6 +15,7 @@ import java.io.IOException
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.ZoneId
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 
 /** A microphone that hears what it is given. */
@@ -46,7 +47,12 @@ private class Desk : Link {
     val asked = mutableListOf<JSONObject>()
     var state: JSONObject? = null
     var deaf = 0
+
+    /** It does what it is asked. */
     var done = true
+
+    /** Why no computer has what is asked of an AI. */
+    var refuses: String? = null
 
     /** Its app is older: this is new to it. */
     var unknown: (JSONObject) -> Boolean = { false }
@@ -59,6 +65,7 @@ private class Desk : Link {
         }
         asked += ask
         if (unknown(ask)) return JSONObject().put("v", 1).put("app", "2.0.0").put("unknown", true).toString()
+        if (ask.optString("do") == "ask") refuses?.let { state = answered(7, one(ask.getString("id"), "none", it)) }
         val reply = JSONObject().put("v", 1).put("app", "9.0.0").put("state", state ?: JSONObject.NULL)
         if (ask.getString("ask") == "do") reply.put("done", done)
         if (ask.getString("ask") == "head") {
@@ -71,6 +78,24 @@ private class Desk : Link {
 
     fun did() = asked.filter { it.getString("ask") == "do" }.map { it.getString("do") }
 }
+
+private const val HUBLOT = "meeting:hublot"
+
+private fun state(rev: Long, live: JSONObject? = null) = JSONObject().put("rev", rev).put("lang", "fr").put("mic", true).put("warn", true).put("live", live ?: JSONObject.NULL)
+    .put("meetings", JSONArray()).put("until", 0).put("calendar", "granted").put("actions", JSONArray()).put("open", 0).put("report", JSONObject.NULL).put("secret", JSONArray())
+
+/** It began five minutes before the time of these tests. */
+private fun live(paused: Boolean = false) = JSONObject().put("key", HUBLOT).put("title", "Point Hublot").put("secret", false).put("paused", paused)
+    .put("interrupted", JSONObject.NULL).put("recorded", 60).put("since", OffsetDateTime.parse("2026-12-25T14:00:00+01:00").toEpochSecond()).put("aside", false)
+
+/** The phone records, and a computer answers what is asked about it. */
+private fun answered(rev: Long, vararg asked: JSONObject, near: Boolean = true) =
+    state(rev, live()).put("ask", JSONObject().put("by", "MacBook de Camille").put("near", near).put("agreed", true)).put("asked", JSONArray(asked))
+
+private fun confidential(rev: Long) = state(rev, live().put("key", JSONObject.NULL).put("title", "").put("secret", true))
+
+private fun one(id: String, state: String, answer: String? = null) = JSONObject().put("id", id).put("key", HUBLOT).put("text", "Qui apporte le plan ?")
+    .put("state", state).put("answer", answer ?: JSONObject.NULL).put("more", false).put("at", JSONObject.NULL).put("who", JSONObject.NULL)
 
 class WatchTest {
     @get:Rule
@@ -94,12 +119,6 @@ class WatchTest {
     }
 
     private fun wrist() = Wrist(folder.root, ear, desk, "2.0.0", { room }, { true }, { OffsetDateTime.parse("2026-12-25T14:05:00+01:00") }) { Silent() }
-
-    private fun state(rev: Long, live: JSONObject? = null) = JSONObject().put("rev", rev).put("lang", "fr").put("mic", true).put("warn", true).put("live", live ?: JSONObject.NULL)
-        .put("meetings", JSONArray()).put("until", 0).put("calendar", "granted").put("actions", JSONArray()).put("open", 0).put("report", JSONObject.NULL).put("secret", JSONArray())
-
-    private fun live(paused: Boolean = false) = JSONObject().put("title", "Point Hublot").put("secret", false).put("paused", paused).put("interrupted", JSONObject.NULL)
-        .put("recorded", 60).put("since", OffsetDateTime.parse("2026-12-25T14:00:00+01:00").toEpochSecond()).put("aside", false)
 
     /** What stops by itself does so on a thread of its own. */
     private fun until(what: () -> Boolean) {
@@ -214,17 +233,213 @@ class WatchTest {
     fun aNoteEndsAfterTwoMinutes() {
         val wrist = wrist()
         assertEquals(Started.Yes, wrist.startNote())
-        assertTrue(wrist.note && wrist.run == null)
+        assertTrue(wrist.saying == "note" && wrist.run == null)
         ear.seconds(119)
-        assertTrue(wrist.note)
+        assertEquals("note" to 119.0, wrist.saying to wrist.said)
         ear.seconds(1)
-        until { !wrist.note }
+        until { wrist.saying == null }
         assertEquals(1, wrist.store.waiting.notes)
         // Or when the user says so.
         wrist.startNote()
         ear.seconds(3)
         wrist.stopNote()
         assertEquals(2, wrist.store.waiting.notes)
+    }
+
+    @Test
+    fun aQuestionLeavesOnlyWhenItsUserSendsIt() {
+        val wrist = wrist()
+        fun heads() = desk.asked.mapNotNull { it.optJSONObject("head") }
+        assertEquals("nothing is recorded", Started.Busy to 0, wrist.startQuestion() to ear.opened)
+        desk.state = answered(5)
+        wrist.pass()
+        assertEquals(Started.Yes to "question", wrist.startQuestion() to wrist.saying)
+        ear.seconds(4)
+        assertEquals("the meeting is still the phone's", listOf(false, 300.0, 4.0), listOf(wrist.run?.own, wrist.seconds(), wrist.said))
+        wrist.pass()
+        assertTrue("the phone hears nothing of it yet", heads().isEmpty())
+        wrist.dropQuestion()
+        assertTrue(wrist.saying == null && ear.hear == null && wrist.store.recordings.isEmpty())
+        // Sent, about the meeting that was on: what comes after it changes nothing.
+        wrist.startQuestion()
+        ear.seconds(3)
+        desk.state = state(6)
+        wrist.pass()
+        val id = checkNotNull(wrist.sendQuestion())
+        assertEquals(Waiting(questions = 1), wrist.store.waiting)
+        wrist.pass()
+        assertEquals(listOf(id, "question", HUBLOT, true), listOf("id", "kind", "key", "over").map(heads().last()::get))
+        // Sent before a word was said.
+        desk.state = answered(7)
+        wrist.pass()
+        wrist.startQuestion()
+        assertNull(wrist.sendQuestion())
+        assertEquals(1 to null, wrist.store.waiting.questions to wrist.saying)
+        // The meeting became confidential while it was being said.
+        wrist.startQuestion()
+        ear.seconds(2)
+        wrist.told(confidential(8))
+        assertTrue(wrist.saying == null && ear.hear == null && wrist.store.waiting.questions == 1)
+    }
+
+    @Test
+    fun aQuestionIsHeardForAMinuteAndWaitsForItsUser() {
+        val wrist = wrist()
+        val news = CopyOnWriteArrayList<News>()
+        wrist.news = { news += it }
+        wrist.told(answered(5))
+        wrist.startQuestion()
+        ear.seconds(59)
+        assertNull(wrist.cut)
+        ear.seconds(1)
+        until { wrist.cut == "long" && news.isNotEmpty() }
+        assertEquals(listOf(null, listOf(News.Interrupted), "question", 60.0), listOf(ear.hear, news, wrist.saying, wrist.said))
+        assertTrue(wrist.sendQuestion() != null && wrist.store.waiting.questions == 1)
+        // Cut by a call: what was heard may still be sent, or not.
+        wrist.startQuestion()
+        ear.seconds(2)
+        ear.lost("call")
+        until { wrist.cut == "call" }
+        assertEquals(Started.Busy, wrist.startNote())
+        wrist.dropQuestion()
+        assertEquals(1 to null, wrist.store.waiting.questions to wrist.saying)
+        // Nor does an empty battery send it, or a full watch.
+        val ends = listOf("battery" to { wrist.battery(3, false) }, "space" to { room = 1_000; wrist.space() })
+        for ((why, end) in ends) {
+            assertEquals(Started.Yes, wrist.startQuestion())
+            ear.seconds(2)
+            wrist.battery(9, false)
+            end()
+            until { wrist.cut == why }
+            assertEquals(1 to 2.0, wrist.store.waiting.questions to wrist.said)
+            wrist.dropQuestion()
+        }
+        assertEquals("nor is a battery that runs low said for so short a time", setOf(News.Interrupted), news.toSet())
+    }
+
+    @Test
+    fun aQuestionThatWasBeingSaidWhenTheAppStoppedGoesToNobody() {
+        wrist().run {
+            told(answered(5))
+            startQuestion()
+        }
+        ear.seconds(5)
+        ear.close()
+        val wrist = wrist()
+        assertTrue(wrist.store.recordings.isEmpty() && wrist.saying == null)
+        assertEquals("nor its sound", 0, wrist.store.folder.list()?.size)
+    }
+
+    @Test
+    fun aProposedQuestionIsPutNowOrNotAtAll() {
+        val wrist = wrist()
+        assertNull("nothing is recorded", wrist.ask("five"))
+        wrist.told(answered(5))
+        desk.near = false
+        assertNull(wrist.ask("five"))
+        desk.near = true
+        wrist.pass()
+        assertEquals("it is not put later, about other words", listOf<String>(), desk.did())
+        // One name, however many times the phone has to be asked.
+        desk.deaf = 1
+        val id = wrist.ask("open")
+        val said = desk.asked.single { it.getString("ask") == "do" }
+        assertEquals(listOf(id, "open", HUBLOT), listOf("id", "what", "key").map(said::get))
+        // Refused: the phone says why, or nothing.
+        desk.done = false
+        assertNull(wrist.ask("open"))
+        desk.refuses = "Trop de questions attendent déjà une réponse."
+        assertEquals(desk.refuses, wrist.asked(checkNotNull(wrist.ask("five")))?.answer)
+    }
+
+    @Test
+    fun thePageOfAQuestionSaysWhereItIs() {
+        val wrist = wrist()
+        wrist.told(answered(5))
+        wrist.startQuestion()
+        ear.seconds(3)
+        val id = checkNotNull(wrist.sendQuestion())
+        assertEquals(listOf(Stands.Leaves, Stands.Kept), listOf(true, false).map { wrist.stands(id, it) })
+        wrist.pass()
+        assertEquals("the phone of this test has no room", Stands.Full, wrist.stands(id, near = true))
+        var rev = 5L
+        fun page(state: String, computer: Boolean): Stands {
+            wrist.told(answered(++rev, one(id, state, "Thomas."), near = computer))
+            return wrist.stands(id, near = true)
+        }
+        assertEquals(Stands.Writes, page("writes", true))
+        assertEquals("about to leave", Stands.Searches, page("waits", true))
+        assertEquals(Stands.Waits, page("waits", false))
+        assertEquals("a word of a later phone", listOf(Stands.Searches, Stands.Searches), listOf(page("runs", false), page("dances", true)))
+        assertEquals(Stands.Away, wrist.stands(id, near = false))
+        for (over in listOf("done", "none", "nothing")) {
+            page(over, true)
+            assertEquals("what came stays, the phone near or far", listOf(Stands.Over, Stands.Over), listOf(true, false).map { wrist.stands(id, it) })
+        }
+        // The recording is over: the phone no longer says which computer.
+        wrist.told(state(90).put("asked", JSONArray(listOf(one(id, "waits")))))
+        assertEquals(Stands.Waits, wrist.stands(id, near = true))
+        // It is here, or the phone says where it is; or neither: its page has nothing to wait for.
+        assertFalse(wrist.isMissing(id))
+        wrist.told(state(91))
+        assertEquals(false to Stands.Full, wrist.isMissing(id) to wrist.stands(id, near = true))
+        wrist.store.told(Told(id, listOf(0), all = true, secret = false, full = false))
+        assertEquals(true to Stands.Leaves, wrist.isMissing(id) to wrist.stands(id, near = true))
+    }
+
+    @Test
+    fun anAnswerIsFeltOnceAndGoesWithItsMeeting() {
+        val wrist = wrist()
+        fun page(id: String, before: Shown?, looked: Boolean = true) = wrist.shown(id, before, near = true, looked)
+        wrist.told(answered(5, one("a", "runs")))
+        var shown = page("a", null)
+        assertEquals(Stands.Searches to false, shown?.stands to shown?.felt)
+        // It comes while its user looks: felt once, and the phone need not announce it.
+        wrist.told(answered(6, one("a", "done", "Thomas.")))
+        shown = page("a", shown)
+        assertEquals(listOf("Thomas.", Stands.Over, true), listOf(shown?.asked?.answer, shown?.stands, shown?.felt))
+        shown = page("a", shown)
+        assertEquals(false, shown?.felt)
+        wrist.pass()
+        assertEquals(listOf("read"), desk.did())
+        assertEquals("a", desk.asked.last { it.has("do") }.getString("question"))
+        assertEquals("opened again later", false, page("a", null)?.felt)
+        // The app is not on the screen: it is left to the phone, which announces it.
+        wrist.told(answered(7, one("b", "runs")))
+        val left = page("b", null)
+        wrist.pass()
+        wrist.told(answered(8, one("b", "done", "Karim.")))
+        assertEquals(left, page("b", left, looked = false))
+        wrist.pass()
+        assertEquals("b was not read", setOf("a"), desk.asked.filter { it.has("do") }.map { it.getString("question") }.toSet())
+        // The meeting became confidential: nothing of it is left on the wrist, looked at or not, nor of one that the phone did not hear of.
+        wrist.told(confidential(9))
+        for (looked in listOf(true, false)) for (id in listOf("b", "c")) assertNull(page(id, left.takeIf { id == "b" }, looked))
+    }
+
+    @Test
+    fun whatMayBeAskedIsWhatThePhoneSays() {
+        val wrist = wrist()
+        fun may() = wrist.mayAsk to wrist.proposes
+        assertEquals(false to false, may())
+        wrist.told(answered(5))
+        assertEquals("five minutes are there", true to true, may())
+        val young = live().run { put("since", getLong("since") + 1) }
+        wrist.told(answered(6).put("live", young))
+        assertEquals(true to false, may())
+        // Without the watch's microphone there is nothing to ask yet.
+        wrist.told(answered(7).put("live", young).put("mic", false))
+        assertEquals(false to false, may())
+        // Confidential, an older phone, a computer that does not answer.
+        val none = listOf(confidential(8), answered(9).put("live", live().put("key", JSONObject.NULL)), answered(10).put("ask", JSONObject.NULL))
+        for (state in none) {
+            wrist.told(state)
+            assertEquals(false to Started.Busy, wrist.mayAsk to wrist.startQuestion())
+        }
+        // The watch records by itself: the phone's AI knows nothing of it.
+        wrist.told(answered(11))
+        wrist.start(null, "Réunion")
+        assertEquals(false to false, may())
     }
 
     @Test
@@ -345,6 +560,11 @@ class WatchTest {
         wrist.startOnPhone("meeting:cygne")
         wrist.startOnPhone(null)
         wrist.forgetStart()
+        desk.state = answered(6)
+        wrist.pass()
+        val asked = listOf("five", "open").map { checkNotNull(wrist.ask(it)) }
+        wrist.told(answered(7, one(asked[0], "done", "Thomas.")))
+        wrist.shown(asked[0], null, near = true)
         wrist.pass()
         val watch = examples().first().getJSONObject("watch")
         val expected = watch.keySet().filter { watch.getJSONObject(it).getString("ask") != "head" }.map { watch.getJSONObject(it) }
@@ -353,7 +573,7 @@ class WatchTest {
             assertTrue("$one", said.any { made(it) == made(one) })
         }
         assertEquals("nothing else is", expected.map { it.optString("do") }.toSet(), desk.asked.map { it.optString("do") }.toSet())
-        for (name in listOf("head", "note")) {
+        for (name in listOf("head", "note", "question")) {
             val head = watch.getJSONObject(name).getJSONObject("head")
             assertTrue(name, Head.read(head).json().similar(head))
         }
@@ -366,9 +586,17 @@ class WatchTest {
             fun state(name: String) = State.of(phone.getJSONObject(name).getJSONObject("state"))
             val meeting = Coming("event:cygne", 1_798_207_200, 1_798_210_800, "Point Cygne", "Salle Pléiade", "Teams")
             val report = Report("Atelier Brindille", 42, "Brindille", "Deux écrans de moins.", listOf(ToDo(5, "Relire la page", "vendredi")))
-            val live = Live("Point Hublot", secret = false, paused = true, interrupted = "call", recorded = 60, since = 1_798_203_840, aside = true)
+            val hublot = "meeting:2026-12-25-1400-hublot"
+            val live = Live(hublot, "Point Hublot", secret = false, paused = true, interrupted = "call", recorded = 60, since = 1_798_203_840, aside = true)
             val id = "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5"
-            val whole = State(1_798_203_900_000, "fr", mic = true, warn = true, live, listOf(meeting), 1_798_808_700, listOf(ToDo(4, "Prévenir le support", "2026-12-26")), 3, report, listOf(id))
+            val asked = Asked(
+                "10000000-0000-4000-8000-00000000000b", hublot, "Qu’est-ce qui reste à trancher ?", "done",
+                "Le nombre de sites.\nThomas demande à Karim d’ici lundi.", more = true, at = 1_400, who = "Thomas",
+            )
+            val whole = State(
+                1_798_203_900_000, "fr", mic = true, warn = true, live, listOf(meeting), 1_798_808_700, listOf(ToDo(4, "Prévenir le support", "2026-12-26")), 3, report, listOf(id),
+                Answerer("MacBook de Camille", near = true, agreed = true), listOf(asked),
+            )
             assertEquals(whole, state("state"))
             assertEquals(State(1_798_203_900_001, "en", mic = false, warn = false, null, null, 1_798_808_700, null, 0, null, listOf()), state("nothing"))
             assertEquals(Told(id, listOf(0, 2), all = false, secret = false, full = false), Told.read(phone.getJSONObject("told").getJSONObject("told")))
@@ -487,6 +715,8 @@ class WatchTest {
         assertTrue(keys("fr").none { "{" in Words(json, "en")[it].replace(Regex("\\{(n|h|m|day|name|time|title|when)}"), "") })
         assertEquals("Touchez votre téléphone", words["touch"])
         assertEquals(listOf("Un appel a pris le micro", "Le micro s’est arrêté", "Le micro s’est arrêté"), listOf("call", "", "rain").map(words::cut))
+        assertEquals(listOf("Une minute au plus", "Batterie presque vide", "Plus de place sur la montre"), listOf("long", "battery", "space").map(words::cut))
+        assertEquals(listOf("1 question à envoyer", "2 questions à envoyer", "1 note à envoyer"), listOf(Waiting(questions = 1), Waiting(questions = 2), Waiting(notes = 1, questions = 1)).map(words::waiting))
         assertEquals(listOf("0:07", "24:18", "1:02:03"), listOf(7.9, 1458.0, 3723.0).map(words::clock))
         assertEquals(listOf("1 min", "42 min", "1 h 05"), listOf(3.0, 2520.0, 3900.0).map(words::long))
         val today = LocalDate.parse("2026-11-26")

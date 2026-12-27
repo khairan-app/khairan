@@ -17,7 +17,11 @@ import kotlinx.coroutines.flow.StateFlow
 class Seen(
     val state: State,
     val run: Run?,
-    val note: Boolean,
+    /** What is being said, `note` or `question`, and why the question is no longer heard. */
+    val saying: String?,
+    val cut: String?,
+    /** The question whose page is open. */
+    val question: Shown?,
     val waiting: Waiting,
     /** The phone is beside the watch, as it was found a moment ago. */
     val near: Boolean,
@@ -42,6 +46,11 @@ class Khairan : Application() {
 
     @Volatile
     private var news: News? = null
+
+    /** The question whose page is open. It is followed here: with the wrist down, the page is not drawn. */
+    @Volatile
+    private var question: Shown? = null
+    private var looked = false
 
     override fun onCreate() {
         super.onCreate()
@@ -82,9 +91,30 @@ class Khairan : Application() {
         private set
 
     private fun look() = Seen(
-        wrist.page, wrist.run, wrist.note, wrist.store.waiting, near, wrist.ticks,
+        wrist.page, wrist.run, wrist.saying, wrist.cut, question, wrist.store.waiting, near, wrist.ticks,
         Words(json, Words.choose(wrist.state.lang, Locale.getDefault().language)), news,
     )
+
+    /** The page of a question opens, or is left. */
+    fun opens(id: String?) {
+        synchronized(this) { question = id?.let { wrist.shown(it, null, near) } }
+        changed()
+    }
+
+    /** The app is on the screen, the wrist up or down; or it no longer is, and an answer is left to the phone, which announces it. */
+    fun looked(on: Boolean) {
+        synchronized(this) { looked = on }
+        // What came meanwhile is read now, and not felt: the phone said it.
+        if (on && question?.asked?.over != true) opens(question?.id)
+    }
+
+    /** Its answer is felt on the wrist, once. */
+    @Synchronized
+    private fun follow() {
+        val before = question ?: return
+        question = wrist.shown(before.id, before, near, looked)
+        if (question?.felt == true) vibrate(LIGHT)
+    }
 
     /** What the faces and the tiles show. */
     private var faces: Any? = null
@@ -98,6 +128,7 @@ class Khairan : Application() {
     }
 
     private fun changed() {
+        follow()
         shown.value = look()
         faces()
         RecordingService.follow(this)
@@ -115,7 +146,7 @@ class Khairan : Application() {
         passes.execute {
             asked.set(false)
             passNow()
-            if (wrist.store.waiting.run { seconds > 0 || notes > 0 }) SendJob.ask(this)
+            if (wrist.store.waiting.any) SendJob.ask(this)
         }
     }
 

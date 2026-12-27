@@ -13,6 +13,8 @@ data class ToDo(val id: Long, val text: String, val due: String?)
 
 /** What the phone's own microphone records. */
 data class Live(
+    /** The meeting, for what is asked about it. `null`: it is confidential, or the phone does not say. */
+    val key: String?,
     val title: String,
     val secret: Boolean,
     val paused: Boolean,
@@ -26,6 +28,39 @@ data class Live(
 )
 
 data class Report(val title: String, val minutes: Int, val project: String?, val brief: String, val actions: List<ToDo>)
+
+/** The computer whose AI answers what is asked about the phone's recording. */
+data class Answerer(
+    /** Its name. */
+    val by: String,
+    /** It is within reach of the phone: a question goes at once. */
+    val near: Boolean,
+    /** The user was told on the phone which AI reads what is asked, and agreed. No question leaves before. */
+    val agreed: Boolean,
+)
+
+/** A question put from the wrist, and what became of it. */
+data class Asked(
+    /** Given here. */
+    val id: String,
+    /** The meeting it is about. */
+    val key: String,
+    /** `null` until the phone wrote it. */
+    val text: String?,
+    /** `writes`, `waits`, `runs`; then `done`, `none` or `nothing`: no answer, nothing was heard. */
+    val state: String,
+    /** The answer, or why there is none. */
+    val answer: String?,
+    /** The phone has more of it. */
+    val more: Boolean,
+    /** The second of the meeting it rests on. */
+    val at: Long?,
+    /** Who spoke then. */
+    val who: String?,
+) {
+    /** Nothing more comes. */
+    val over get() = state == "done" || state == "none" || state == "nothing"
+}
 
 data class State(
     val rev: Long = 0,
@@ -45,7 +80,14 @@ data class State(
     val report: Report? = null,
     /** The recordings of this watch whose meeting is confidential. */
     val secret: List<String> = listOf(),
+    /** `null`: nothing may be asked about what the phone records, or it does not know how. */
+    val ask: Answerer? = null,
+    /** The last questions put from this wrist, the last one first. */
+    val asked: List<Asked> = listOf(),
 ) {
+    /** The meeting that a question would be about. */
+    val askable: String? get() = if (ask == null) null else live?.key
+
     /** The meeting that « Enregistrer » would record: around the user, under way or in less than an hour. */
     fun next(now: Long): Coming? = meetings?.firstOrNull { it.call == null && it.end > now && it.start - now < 3_600 }
 
@@ -66,7 +108,7 @@ data class State(
             o.getBoolean("mic"),
             o.getBoolean("warn"),
             o.part("live")?.let {
-                Live(it.getString("title"), it.getBoolean("secret"), it.getBoolean("paused"), it.text("interrupted"), it.getLong("recorded"), it.getLong("since"), it.getBoolean("aside"))
+                Live(it.text("key"), it.getString("title"), it.getBoolean("secret"), it.getBoolean("paused"), it.text("interrupted"), it.getLong("recorded"), it.getLong("since"), it.getBoolean("aside"))
             },
             o.optJSONArray("meetings")?.objects()?.map {
                 Coming(it.getString("key"), it.getLong("start"), it.getLong("end"), it.getString("title"), it.text("place"), it.text("call"))
@@ -78,6 +120,10 @@ data class State(
                 Report(it.getString("title"), it.getInt("minutes"), it.text("project"), it.getString("brief"), it.getJSONArray("actions").objects().map(::toDo))
             },
             o.optJSONArray("secret")?.let { all -> List(all.length()) { all.getString(it) } }.orEmpty(),
+            o.part("ask")?.let { Answerer(it.getString("by"), it.getBoolean("near"), it.getBoolean("agreed")) },
+            o.optJSONArray("asked")?.objects()?.map {
+                Asked(it.getString("id"), it.getString("key"), it.text("text"), it.getString("state"), it.text("answer"), it.getBoolean("more"), if (it.isNull("at")) null else it.getLong("at"), it.text("who"))
+            }.orEmpty(),
         )
 
         private fun toDo(o: JSONObject) = ToDo(o.getLong("id"), o.getString("text"), o.text("due"))

@@ -2,13 +2,13 @@
 //! says its last words and closes its connections before the system freezes the app, and listens again on the way back.
 
 use khairan_core::events::{CoreEvent, Levels, LiveState, Writing};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 #[cfg(mobile)]
 use {
     crate::started::Started,
     khairan_core::core::Core,
     khairan_phone::PhoneExt,
-    std::{sync::Arc, time::Duration},
+    std::time::Duration,
     tauri::{AppHandle, Manager},
 };
 
@@ -64,9 +64,15 @@ impl Life {
 
     /// Something needs the sync until this is dropped: nothing else closes it meanwhile. Who drops it then falls asleep, if the
     /// app still is off the screen.
-    fn keeps(&self) -> Kept<'_> {
+    fn keeps(self: &Arc<Self>) -> Kept {
         self.now().kept += 1;
-        Kept(self)
+        Kept(self.clone())
+    }
+
+    /// Whether the sync is open: the app is on the screen, or something needs it.
+    fn is_open(&self) -> bool {
+        let now = *self.now();
+        now.awake || now.kept > 0
     }
 
     /// Falls asleep for the change `turn`, on a thread of its own: the app may have come back before, or meanwhile. Whoever still
@@ -85,9 +91,9 @@ impl Life {
 }
 
 /// See [`Life::keeps`].
-struct Kept<'a>(&'a Life);
+struct Kept(Arc<Life>);
 
-impl Drop for Kept<'_> {
+impl Drop for Kept {
     fn drop(&mut self) {
         self.0.now().kept -= 1;
     }
@@ -140,6 +146,12 @@ pub(crate) fn awake(app: &AppHandle) -> bool {
     app.try_state::<Arc<Life>>().is_some_and(|life| life.asleep().is_none())
 }
 
+/// Whether the app may go to the other devices now: it is on the screen, or something it does there needs them.
+#[cfg(mobile)]
+pub(crate) fn is_open(app: &AppHandle) -> bool {
+    app.try_state::<Arc<Life>>().is_some_and(|life| life.is_open())
+}
+
 /// The app is not on the screen, and has something new for the other devices: a meeting that has just been written.
 /// Nothing when it is there: it tells them as it goes.
 #[cfg(mobile)]
@@ -149,19 +161,21 @@ pub(crate) async fn tells_from_the_pocket(app: &AppHandle, core: &Core) {
     }
 }
 
-/// The sync is open for as long as `meanwhile` takes, also off the screen.
+/// The sync is open for as long as `meanwhile` takes, also off the screen: from the call on, whenever what this gives is waited for.
 #[cfg(mobile)]
-pub(crate) async fn out_of_the_pocket(app: &AppHandle, core: &Core, meanwhile: impl Future<Output = ()>) {
-    let life = app.state::<Arc<Life>>().inner().clone();
+pub(crate) fn out_of_the_pocket<F: Future<Output = ()>>(app: &AppHandle, core: &Core, meanwhile: F) -> impl Future<Output = ()> + use<F> {
+    let (life, core) = (app.state::<Arc<Life>>().inner().clone(), core.clone());
     let kept = life.keeps();
     if life.asleep().is_some() {
         core.device_sync_wake();
     }
-    meanwhile.await;
-    drop(kept);
-    // Its user may have come and gone since.
-    if let Some(turn) = life.asleep() {
-        falls_asleep(&life, core, turn, LAST_WORDS).await;
+    async move {
+        meanwhile.await;
+        drop(kept);
+        // Its user may have come and gone since.
+        if let Some(turn) = life.asleep() {
+            falls_asleep(&life, &core, turn, LAST_WORDS).await;
+        }
     }
 }
 
@@ -220,12 +234,15 @@ mod tests {
     fn the_sync_stays_open_off_the_screen_for_whoever_needs_it() {
         let did = RefCell::new(vec![]);
         let act = |what: &'static str| did.borrow_mut().push(what);
-        let life = Life::default();
+        let life = Arc::new(Life::default());
         let falls_asleep = || life.falls_asleep(life.asleep().unwrap(), || act("sleep"), || act("wake"));
+        assert!(life.is_open(), "on the screen");
 
         // An answer is waited for, and the system asks for a look at the computer meanwhile.
         life.becomes(false);
+        assert!(!life.is_open());
         let (answer, look) = (life.keeps(), life.keeps());
+        assert!(life.is_open());
         falls_asleep();
         drop(look);
         falls_asleep();

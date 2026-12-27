@@ -5272,31 +5272,64 @@ app that speaks: the two may differ, and a field that is not known is left alone
 |---|---|---|
 | `hello` | none | `state`: what the watch shows |
 | `head` | `head`: where a recording is | `told`: what the phone has of it |
-| `do` | `id`, `do` and what it needs | `done`, and `state` when the app is open |
+| `do` | `id`, `do` and what it needs | `done`, and `state`, but for what is done with the app closed |
 | another one | | `unknown` |
 
 `state`, also sent by the phone when it changes: `rev` (milliseconds; an older one is left alone), `lang`, `mic` (the watch may use its own
-microphone), `warn` (« Prévenez les personnes présentes »), `live` (the phone's own recording: `title`, `secret`, `paused`, `aside`,
+microphone), `warn` (« Prévenez les personnes présentes »), `live` (the phone's own recording: `key`, `title`, `secret`, `paused`, `aside`,
 `interrupted`, `recorded`, `since`; or null), `meetings` (`key`, `start`, `end`, `title`, `place`, `call`; null when the user does not want
 them on their wrist), `until`, `calendar`, `actions` (`id`, `text`, `due`; or null), `open` (how many), `report` (`title`, `minutes`, `project`,
-`brief`, `actions`; or null), `secret` (the recordings of the watch whose meeting is confidential). The core chooses it
-(`Core::for_wrist`), by the rules of the widgets: nothing confidential, not even its title.
+`brief`, `actions`; or null), `secret` (the recordings of the watch whose meeting is confidential), `ask` and `asked` (below). The core
+chooses it (`Core::for_wrist`), by the rules of the widgets: nothing confidential, not even its title; `live.key` is null then.
 
 `do`, a closed list, each done by the code of the phone's own button, once for an `id`: `mark` (`at`, the time of day it was touched),
 `pause`, `resume`, `stop`, `aside` (`on`), `tick` (`action`, `done`, `at`), `start` (`key` or null: records with the phone's microphone if
-Khairan is on its screen, otherwise a notification asks to touch it and `done` is false), `forget` (takes that notification back). With
-the app closed, on Android, only a `tick` is taken in.
+Khairan is on its screen, otherwise a notification asks to touch it and `done` is false), `forget` (takes that notification back), `ask`
+(`what`, `key`) and `read` (`question`), below. With the app closed, on Android, only a `tick` is taken in, and `live` is null: only the
+app records, and it may have been ended in the middle of a meeting.
 
-`head`: `id` (a UUID of the watch), `kind` (`meeting` or `note`), `rev` (higher at each change; an older one says nothing), `key` (the
-meeting, as the phone named it, or null), `stretches` (from an opening of the microphone to a pause: `day`, RFC 3339; `piece`, its first
-one; `skip`, samples to leave out at the beginning; `samples`, null while it goes on), `marks` (seconds of the recording), `asides`
-(`[from, to]`, `to` null while it goes on), `seconds`, `pieces` (how many are finished), `lost` (those the watch can no longer give),
-`over`, `why` (`user`, `battery`, `space`, `killed`; another one, of a later watch, refuses nothing). `stretches` may be empty only for a
-recording that is `over` with no `pieces`: nothing was heard (a note stopped at once). Its answer is `all`, so the watch forgets it, and the
-phone keeps nothing of it; watches of every version say it this way.
+`head`: `id` (a UUID of the watch), `kind` (`meeting`, `note` or `question`), `rev` (higher at each change; an older one says
+nothing), `key` (the meeting, as the phone named it, or null; a question is always about one), `stretches` (from an opening of the
+microphone to a pause: `day`, RFC 3339; `piece`, its first one; `skip`, samples to leave out at the beginning; `samples`, null while
+it goes on), `marks` (seconds of the recording), `asides` (`[from, to]`, `to` null while it goes on), `seconds`, `pieces` (how many
+are finished), `lost` (those the watch can no longer give), `over`, `why` (`user`, `battery`, `space`, `killed`; another one, of a
+later watch, refuses nothing). `stretches` may be empty only for a recording that is `over` with no `pieces`: nothing was heard (a
+note stopped at once). Its answer is `all`, so the watch forgets it, and the phone keeps nothing of it; watches of every version say
+it this way.
 
 `told`: `id`, `have` (the pieces on the phone's disk), `all` (nothing is missing: the watch forgets the recording), `secret` (the
 meeting is confidential: the watch keeps its time and nothing else), `full` (no room left on the phone).
+
+### A question to the AI
+
+About the meeting that the **phone** records, while it does. A linked computer answers it as one put on the phone
+(§10, « Questions asked of a computer »), and by the same rules.
+
+- `ask`: `by` (the name of the computer that will answer), `near` (it is within reach, as far as the phone knows: the question
+  goes at once), `agreed` (on the phone, the user was told which AI reads it and agreed). Null, and nothing is offered: no
+  recording, a confidential one, nobody to answer, or the meetings are kept off the wrist. While `agreed` is false the watch says
+  to put the first one on the phone, and the phone puts none that comes from a watch, whatever it says.
+- `do: ask` puts one that the watch proposes: `what` is `five` (« Résume les 5 dernières minutes. ») or `open` (« Qu’est-ce qui
+  reste à trancher ? »), and `key` the meeting, that of `live`. It is put now or not at all: it is about what was just said.
+- One said to the watch is a recording of the kind `question`, a minute at most. **Nothing of it leaves the watch before its
+  user touches « Envoyer »**, not even its `head`: another page, a meeting that becomes confidential or an app stopped meanwhile
+  erases it. The phone writes its text in the language of the meeting, then erases the sound; it is dated of when it was said.
+  The phone being away, it leaves later.
+- A question keeps the name the watch gave it (`id`), from the wrist to the computer: put twice, it is still one.
+- The phone may be in a pocket, where its app goes to no computer by itself. A question from the wrist opens the sync at once, for as
+  long as the app waits for an answer (§11, « A summary or an answer that is awaited »). When no computer was there, it leaves in the
+  next moment off the screen that the system gives, when the app is opened, or when the user looks at their watch while the phone
+  records (`hello`: 18 seconds at most, 90 on Android while the answer is being written). Meanwhile `near` holds a computer to be
+  there, until a question waits for it in vain.
+- `asked`: the last three put from the wrist in the last 24 hours, the last one first; empty when the meetings are kept off the
+  wrist: `id`, `key`, `text` (null until it is written), `state` (`writes`: the phone writes its text; `nothing` was heard;
+  `waits` for the computer; `runs`; `done`; `none`: it stays without an answer), `answer` (at most 480 characters and without
+  its marks, or why there is none, 240), `more` (the phone has more of it), `at` (the second of the meeting it rests on), `who`
+  (who spoke then, when that is known). One that was given up, or whose meeting became confidential or was deleted, is no longer
+  in it, and its page closes on the wrist.
+- `do: read` says that the watch showed the answer to `question`, or why there is none. Of a question that came from the wrist,
+  while the phone records, the phone's own « Réponse prête » waits two seconds for it, and is taken back when it comes later.
+  With the wrist down, no answer is drawn: only the minutes of a recording.
 
 ### Between versions
 

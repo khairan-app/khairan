@@ -69,7 +69,7 @@ impl Head {
     }
 
     /// The time of day of the second `t`.
-    fn clock(&self, t: f64) -> Option<ZonedDateTime> {
+    pub(super) fn clock(&self, t: f64) -> Option<ZonedDateTime> {
         let (at, day) = self.openings().into_iter().take_while(|(at, _)| *at <= t).last()?;
         day.checked_add(SignedDuration::try_from_secs_f64((t - at).max(0.0)).ok()?).ok()
     }

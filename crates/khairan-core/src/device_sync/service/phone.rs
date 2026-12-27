@@ -9,6 +9,7 @@ use super::commands::go_by;
 use super::passes::Pass;
 use super::{Now, Service, Ways, is_unreachable};
 use crate::core::{Core, DeviceKind, Inner};
+use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::{direct, identity};
 use crate::i18n::tr;
 use crate::model::DeviceSyncStatus;
@@ -130,8 +131,15 @@ impl Service {
     }
 
     /// Whether nothing may be opened: the app is frozen, or about to be.
-    pub(super) fn is_asleep(&self) -> bool {
+    pub(crate) fn is_asleep(&self) -> bool {
         self.asleep.load(Ordering::SeqCst)
+    }
+
+    /// Whether this phone has not gone to the device `id` yet since its app was left, or came back: that they last met long
+    /// ago does not say that it is gone.
+    pub(crate) fn is_still_to_look_for(&self, id: &str) -> bool {
+        let now = self.now();
+        now.open.is_none() || DeviceId::parse(id).is_some_and(|id| now.turns.is_sought(id))
     }
 
     /// A phone says when it is there: nothing is opened before.
@@ -189,7 +197,7 @@ impl Service {
 
     #[cfg(test)]
     pub(super) fn failures(&self, id: &str) -> usize {
-        crate::device_sync::stamp::DeviceId::parse(id).map_or(0, |id| self.now().turns.failures(id))
+        DeviceId::parse(id).map_or(0, |id| self.now().turns.failures(id))
     }
 }
 

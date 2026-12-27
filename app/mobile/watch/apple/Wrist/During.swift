@@ -119,7 +119,12 @@ private struct Controls: View {
         control("pause.fill", words["pause"], .amber, Color(0x3B2F1B)) { model.pause(run) }
         control("stop.fill", words["stop"], Color(0xFF9DA2), Color(0x3E2023)) { model.stop(run) }
       }
-      control("hand.raised", words["aside"], run.aside ? .black : .words, run.aside ? .amber : .raised) { model.aside(run) }.frame(maxWidth: 84)
+      TimelineView(.periodic(from: .now, by: 20)) { _ in
+        HStack(spacing: 8) {
+          control("hand.raised", words["aside"], run.aside ? .black : .words, run.aside ? .amber : .raised) { model.aside(run) }.frame(maxWidth: model.mayAsk ? .infinity : 84)
+          if model.mayAsk { control("sparkles", words["ask"], .green, Color(0x17302A)) { model.open(.ask) } }
+        }
+      }
       Line(words[run.own ? "with_mic_watch" : "with_mic_phone"], 13, .regular, .soft, lines: 1).minimumScaleFactor(0.8)
     }
     .disabled(model.busy)
@@ -133,7 +138,8 @@ private struct Controls: View {
     Button(action: touched) {
       VStack(spacing: 1) {
         Image(systemName: icon).sized(17, .medium).foregroundStyle(color).frame(maxWidth: .infinity, minHeight: 40).background(on, in: .capsule)
-        Line(words, 13, lines: 1).minimumScaleFactor(0.8)
+        // Never under its usual size: « Demander » is the longest.
+        Line(words, 13, lines: 1).minimumScaleFactor(0.67)
       }
       .contentShape(.rect)
     }

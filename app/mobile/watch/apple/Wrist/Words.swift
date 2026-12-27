@@ -28,7 +28,7 @@ struct Words: Sendable {
   subscript(_ key: String) -> String { all[key] ?? key }
 
   /// Why the sound stopped. One that this version does not know is still said.
-  func cut(_ why: String) -> String { self[all["cut_\(why)"] == nil ? "cut_microphone" : "cut_\(why)"] }
+  func cut(_ why: String) -> String { self[["cut_\(why)", "\(why)_stop"].first { all[$0] != nil } ?? "cut_microphone"] }
 
   func say(_ key: String, _ with: KeyValuePairs<String, Any>) -> String {
     with.reduce(self[key]) { $0.replacingOccurrences(of: "{\($1.key)}", with: "\($1.value)") }
@@ -89,9 +89,10 @@ struct Words: Sendable {
 
   /// What waits here for the phone; `nil`: nothing.
   func waiting(_ waiting: Waiting) -> String? {
-    if waiting.full && (waiting.seconds > 0 || waiting.notes > 0) { return self["phone_full"] }
+    if waiting.full && waiting.any { return self["phone_full"] }
     if waiting.seconds > 0 { return say("to_send", ["time": long(waiting.seconds)]) }
-    if waiting.notes == 1 { return self["to_send_note"] }
-    return waiting.notes > 1 ? say("to_send_notes", ["n": waiting.notes]) : nil
+    let (count, what) = waiting.notes > 0 ? (waiting.notes, "note") : (waiting.questions, "question")
+    if count == 1 { return self["to_send_\(what)"] }
+    return count > 1 ? say("to_send_\(what)s", ["n": count]) : nil
   }
 }

@@ -25,6 +25,7 @@
   import TagsSheet from './components/TagsSheet.svelte';
   import Toasts from './components/Toasts.svelte';
   import PullSpin from './components/PullSpin.svelte';
+  import { sayAgreed } from './aiAgreement';
   import { keepFocus } from './focus';
   import { edgeBack } from './gestures';
   import { hideInSwitcher, lightClock, onSystemBack, setAppearance, tellLanguage } from './native';
@@ -106,6 +107,11 @@
     document.documentElement.lang = i18n.lang;
     document.documentElement.classList.toggle('wide-clock', wideClock());
     void tellLanguage(i18n.lang).catch(() => {});
+  });
+
+  // Said before the app had a use for it.
+  $effect(() => {
+    if (ready) sayAgreed();
   });
 
   // The bar of the recording names the meeting on every page.

@@ -38,6 +38,34 @@ enum class News { Interrupted, Battery, BatteryStop, SpaceStop }
 /** How a touch on « Démarrer » ended. */
 enum class Started { Yes, Denied, Busy, NoRoom, Away, Touch }
 
+/** Where a question put from the wrist is. */
+enum class Stands {
+    /** On its way to the phone; here until the phone is beside the watch, or has room. */
+    Leaves, Kept, Full,
+
+    /** The phone writes its text. */
+    Writes,
+
+    /** The computer is out of reach. */
+    Waits,
+    Searches,
+
+    /** The phone has it, and is out of reach. */
+    Away,
+
+    /** Nothing more comes: [Asked] says what came. */
+    Over,
+}
+
+/** A question put from the wrist, as its page shows it. */
+data class Shown(
+    val id: String,
+    val asked: Asked?,
+    val stands: Stands,
+    /** Its answer came while its user was looking. */
+    val felt: Boolean = false,
+)
+
 class Wrist(
     folder: File,
     private val ear: Ear,
@@ -94,41 +122,44 @@ class Wrist(
             return Run(false, live.title, live.secret, if (live.paused) live.interrupted ?: "user" else null, live.aside)
         }
 
-    /** A note is being said. */
-    val note: Boolean get() = own?.head?.kind == "note"
+    /** What is being said, `note` or `question`. The phone may record a meeting meanwhile. */
+    val saying: String? get() = own?.head?.kind?.takeIf { it != "meeting" }
 
-    /** Seconds recorded: pauses do not count. */
+    /** Seconds of it. */
+    val said: Double get() = own?.takeIf { it.head.kind != "meeting" }?.let(::seconds) ?: 0.0
+
+    /** Why the microphone no longer hears the question being said: `long`, or what took it. Its user may still send it. */
+    val cut: String? get() = own?.takeIf { it.head.kind == "question" }?.own?.paused
+
+    /** Seconds recorded of the meeting: pauses do not count. */
     fun seconds(at: Long = now().toEpochSecond()): Double {
-        own?.let { kept -> return recorder?.takeIf { it.id == kept.head.id }?.seconds ?: kept.head.seconds }
+        own?.takeIf { it.head.kind == "meeting" }?.let { return seconds(it) }
         val live = state.live ?: return 0.0
         return if (live.paused) live.recorded.toDouble() else maxOf(0L, at - live.since).toDouble()
     }
 
+    private fun seconds(of: Kept) = recorder?.takeIf { it.id == of.head.id }?.seconds ?: of.head.seconds
+
     /** The last levels heard by the watch, 0 to 1, about eight a second. */
     val levels: List<Float> get() = synchronized(heard) { heard.toList() }
-
-    val near get() = link.near
 
     // Recording.
 
     /** With the watch's own microphone. Nothing of it was open before. */
-    @Synchronized
-    fun start(meeting: Coming?, untitled: String): Started {
-        if (own != null) return Started.Busy
-        if (free() < ROOM_TO_START) return Started.NoRoom
-        return begin("meeting", meeting?.key, meeting?.title ?: untitled, meeting?.place)
-    }
+    fun start(meeting: Coming?, untitled: String): Started = begin("meeting", meeting?.key, meeting?.title ?: untitled, meeting?.place)
+
+    fun startNote(): Started = begin("note", null, "", null)
+
+    /** A question about what the phone records. */
+    fun startQuestion(): Started = state.askable?.let { begin("question", it, "", null) } ?: Started.Busy
 
     @Synchronized
-    fun startNote(): Started {
-        if (own != null) return Started.Busy
-        if (free() < ROOM_TO_START) return Started.NoRoom
-        return begin("note", null, "", null)
-    }
-
     private fun begin(kind: String, key: String?, title: String, place: String?): Started {
+        if (own != null) return Started.Busy
+        if (free() < ROOM_TO_START) return Started.NoRoom
         val id = store.begin(kind, key, title, place)
-        warned = false
+        // A question is too short to say that power runs low.
+        warned = kind == "question"
         val answer = open(Recorder(store, id, { dayOf(now()) }, encoder = encoder))
         if (answer != "open") {
             recorder = null
@@ -166,14 +197,20 @@ class Wrist(
             }
             while (heard.size > LEVELS) heard.removeFirst()
         }
-        if (with.seconds >= NOTE_LASTS && store.recording(with.id)?.head?.kind == "note") over(with, "user")
+        when (store.recording(with.id)?.head?.kind) {
+            "note" -> if (with.seconds >= NOTE_LASTS) over(with, "user")
+            "question" -> if (with.seconds >= QUESTION_LASTS) lost(with, "long")
+        }
     }
 
     /** From the thread that hears: it may not wait for its own end. */
     private fun over(with: Recorder, why: String) {
-        thread {
-            if (stopOwn(with.id, why) && why == "space") news(News.SpaceStop)
-        }
+        thread { if (why == "space") runsOut(with.id, why, News.SpaceStop) else stopOwn(with.id, why) }
+    }
+
+    /** No power or no room is left: what was recorded is kept. Of a question, it waits for its user, who alone sends it. */
+    private fun runsOut(id: String, why: String, said: News) {
+        if (store.recording(id)?.head?.kind == "question") lost(of(id), why) else if (stopOwn(id, why)) news(said)
     }
 
     private fun lost(with: Recorder, why: String) {
@@ -196,7 +233,7 @@ class Wrist(
     // Each of these is of the recording the user sees: the phone may record too.
 
     /** `false`: the phone did not answer. */
-    fun pause(run: Run) = if (run.own) pauseOwn() else asked("pause")
+    fun pause(run: Run) = if (run.own) pauseOwn() else does("pause")
 
     @Synchronized
     private fun pauseOwn(): Boolean {
@@ -206,7 +243,7 @@ class Wrist(
     }
 
     /** Only the user goes on: never the end of a call. */
-    fun resume(run: Run): Boolean = if (run.own) goOn() else asked("resume")
+    fun resume(run: Run): Boolean = if (run.own) goOn() else does("resume")
 
     @Synchronized
     private fun goOn(): Boolean {
@@ -230,20 +267,39 @@ class Wrist(
     }
 
     fun aside(run: Run, on: Boolean): Boolean {
-        if (!run.own) return asked("aside", "on" to on)
+        if (!run.own) return does("aside", "on" to on)
         own?.let { of(it.head.id).aside(on) }
         return true
     }
 
     /** `false`: it goes on, the phone did not answer. */
     fun stop(run: Run): Boolean {
-        if (!run.own) return asked("stop")
+        if (!run.own) return does("stop")
         own?.let { stopOwn(it.head.id, "user") }
         return true
     }
 
     fun stopNote() {
         own?.takeIf { it.head.kind == "note" }?.let { stopOwn(it.head.id, "user") }
+    }
+
+    /** Its user sends what they said. `null`: they said nothing. */
+    fun sendQuestion(): String? {
+        val id = own?.head?.takeIf { it.kind == "question" }?.id ?: return null
+        stopOwn(id, "user")
+        if (store.recording(id)?.head?.pieces != 0) return id
+        store.forget(id)
+        return null
+    }
+
+    /** They do not: it goes to nobody. */
+    @Synchronized
+    fun dropQuestion() {
+        val id = own?.head?.takeIf { it.kind == "question" }?.id ?: return
+        ear.close()
+        recorder = null
+        synchronized(heard) { heard.clear() }
+        store.forget(id)
     }
 
     /** `false`: it was over. */
@@ -264,10 +320,7 @@ class Wrist(
         val kept = own?.takeIf { it.own.paused == null } ?: return
         when {
             charging -> {}
-            percent <= BATTERY_STOP -> {
-                stopOwn(kept.head.id, "battery")
-                news(News.BatteryStop)
-            }
+            percent <= BATTERY_STOP -> runsOut(kept.head.id, "battery", News.BatteryStop)
             percent <= BATTERY_LOW && !warned -> {
                 warned = true
                 news(News.Battery)
@@ -279,8 +332,7 @@ class Wrist(
     fun space() {
         if (free() >= ROOM_TO_GO_ON) return
         val kept = own?.takeIf { it.own.paused == null } ?: return
-        stopOwn(kept.head.id, "space")
-        news(News.SpaceStop)
+        runsOut(kept.head.id, "space", News.SpaceStop)
     }
 
     // The phone.
@@ -294,6 +346,63 @@ class Wrist(
     /** They no longer want to. */
     fun forgetStart() {
         answer(Asks.make("forget"))
+    }
+
+    // The AI of the user's computer.
+
+    /** Something may be asked now about what the phone records. */
+    val mayAsk: Boolean get() = run?.own == false && state.askable != null && (state.mic || proposes)
+
+    /** Enough of it was said for the questions that the watch proposes. */
+    val proposes: Boolean get() = run?.own == false && state.askable != null && seconds() >= PROPOSES_FROM
+
+    fun asked(id: String): Asked? = state.asked.firstOrNull { it.id == id }
+
+    /** The phone has it, and says nothing of it. */
+    fun isMissing(id: String) = asked(id) == null && store.recording(id) == null
+
+    /** [near]: the phone was beside the watch a moment ago. To ask for it now may take a while. */
+    fun stands(id: String, near: Boolean): Stands {
+        val one = asked(id) ?: return when {
+            store.recording(id) == null -> Stands.Leaves
+            store.waiting.full -> Stands.Full
+            else -> if (near) Stands.Leaves else Stands.Kept
+        }
+        return when {
+            one.over -> Stands.Over
+            !near -> Stands.Away
+            one.state == "writes" -> Stands.Writes
+            // Within reach, it is about to have it.
+            one.state == "waits" && state.ask?.near != true -> Stands.Waits
+            else -> Stands.Searches
+        }
+    }
+
+    /** What the page of a question shows, after [before]. `null`: nothing of it is to be seen any more. [looked]: the app is on the
+     * screen; otherwise the answer is left to the phone, which announces it. */
+    fun shown(id: String, before: Shown?, near: Boolean, looked: Boolean = true): Shown? {
+        val now = asked(id)
+        // Its meeting became confidential, or it was given up on the phone: nothing of it stays here.
+        if (now == null && (before?.asked != null || run?.secret == true)) return null
+        if (!looked) return before
+        val came = now?.over == true && before?.asked?.over != true
+        if (came) read(id)
+        return Shown(id, now, stands(id, near), felt = came && before != null)
+    }
+
+    /** Puts one of the questions that the watch proposes: now, or not at all, as it is about what was just said. `null`: no answer, or
+     * the phone does not say why. */
+    fun ask(proposed: String): String? {
+        val about = state.askable ?: return null
+        val ask = Asks.make("ask", "what" to proposed, "key" to about)
+        val done = answer(ask)?.optBoolean("done") == true
+        return ask.getString("id").takeIf { done || asked(it) != null }
+    }
+
+    /** The answer to [question] was shown here: the phone does not announce it. */
+    private fun read(question: String) {
+        asks.add(Asks.make("read", "question" to question))
+        leaves()
     }
 
     /** What was ticked since the page was opened stays on it, to be read and taken back, though the phone no longer gives it. */
@@ -343,7 +452,7 @@ class Wrist(
         leaves()
     }
 
-    private fun asked(what: String, vararg with: Pair<String, Any?>): Boolean = answer(Asks.make(what, *with))?.optBoolean("done") == true
+    private fun does(what: String, vararg with: Pair<String, Any?>): Boolean = answer(Asks.make(what, *with))?.optBoolean("done") == true
 
     /** Twice, with the same id: the phone does it once. */
     private fun answer(ask: JSONObject): JSONObject? {
@@ -368,6 +477,8 @@ class Wrist(
         state = new
         // Before it is shown: a title that is no longer to be seen goes at once.
         for (id in new.secret) store.own(id) { it.copy(secret = true, title = "", place = null) }
+        // Nor is anything asked about it.
+        if (new.live?.secret == true) dropQuestion()
         runCatching { Store.whole(stateFile, said.toString().toByteArray()) }
         changed()
     }
@@ -384,8 +495,12 @@ class Wrist(
     }
 
     companion object {
-        /** Two minutes. */
+        /** Two minutes, and one. */
         const val NOTE_LASTS = 120.0
+        const val QUESTION_LASTS = 60.0
+
+        /** Enough was said for a question that the watch proposes. */
+        const val PROPOSES_FROM = 300.0
         const val BATTERY_LOW = 10
         const val BATTERY_STOP = 3
         private const val LEVELS = 48

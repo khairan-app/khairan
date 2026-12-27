@@ -4,16 +4,16 @@ use super::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-pub(super) const ID: &str = "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5";
+pub(crate) const ID: &str = "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5";
 
-pub(super) fn inbox() -> (tempfile::TempDir, Inbox) {
+pub(crate) fn inbox() -> (tempfile::TempDir, Inbox) {
     let dir = tempfile::tempdir().unwrap();
     let inbox = Inbox::new(dir.path().join("wrist"));
     (dir, inbox)
 }
 
 /// A recording of `pieces` finished pieces, a minute each.
-pub(super) fn head(rev: u64, pieces: u32, over: bool) -> Value {
+pub(crate) fn head(rev: u64, pieces: u32, over: bool) -> Value {
     json!({
         "v": 1, "id": ID, "kind": "meeting", "rev": rev, "seconds": 60 * pieces, "pieces": pieces, "over": over,
         "stretches": [{"day": "2026-12-25T14:05:03+01:00", "piece": 0, "skip": 2112, "samples": 960_000 * u64::from(pieces)}],
@@ -21,7 +21,21 @@ pub(super) fn head(rev: u64, pieces: u32, over: bool) -> Value {
     })
 }
 
-pub(super) fn say(inbox: &Inbox, head: &Value) -> Told {
+/// A question about `meeting`, as it was said in a minute until now.
+pub(crate) fn question(meeting: &str) -> Value {
+    let mut said = head(1, 1, true);
+    let day = jiff::ZonedDateTime::now().checked_sub(jiff::SignedDuration::from_mins(1)).unwrap();
+    said["stretches"][0]["day"] = khairan_protocol::iso8601(&day).into();
+    (said["kind"], said["key"]) = ("question".into(), format!("meeting:{meeting}").into());
+    said
+}
+
+/// Writes `RIFF` where the sound goes.
+pub(crate) fn join(_: &Sound, to: &Path) -> anyhow::Result<()> {
+    Ok(std::fs::write(to.join("me.wav"), b"RIFF")?)
+}
+
+pub(crate) fn say(inbox: &Inbox, head: &Value) -> Told {
     inbox.head(head.to_string().as_bytes()).unwrap()
 }
 
@@ -36,7 +50,7 @@ fn send_as(inbox: &Inbox, n: u32, meant: &[u8], sound: &[u8]) -> Result<Told, Re
     told
 }
 
-pub(super) fn send(inbox: &Inbox, n: u32) -> Told {
+pub(crate) fn send(inbox: &Inbox, n: u32) -> Told {
     let sound = format!("the sound of piece {n}");
     send_as(inbox, n, sound.as_bytes(), sound.as_bytes()).unwrap()
 }

@@ -17,7 +17,7 @@ private struct Stage: View {
   var body: some View {
     VStack(spacing: 0) {
       HStack(spacing: 4) {
-        if !model.path.isEmpty, model.run == nil || model.left {
+        if !model.path.isEmpty, model.run == nil || model.left || model.above, !look.dim {
           Image(systemName: "chevron.left").font(.system(size: 12, weight: .semibold)).frame(width: 24, height: 24).background(Color.raised, in: .circle)
         }
         Text(top.title).font(.system(size: 13, weight: .medium)).foregroundStyle(top.color).lineLimit(1)
@@ -130,6 +130,12 @@ private struct Stage: View {
     case ("do", "start"): model.start(meeting)
     case ("do", "note"): model.startNote()
     case ("do", "finish"): model.finishNote()
+    case ("do", "ask"): model.open(.ask)
+    case ("do", "five"), ("do", "open"): model.ask(words[1])
+    case ("do", "dictate"): model.startQuestion()
+    case ("do", "send"): model.sendQuestion()
+    case ("do", "answer"): if let latest = model.state.asked?.first { model.show(latest.id) }
+    case ("do", "back"): model.back()
     case ("do", "home"): model.home()
     case ("do", "left"): model.left = true
     case ("do", "tick"): if let first = model.state.actions?.first { model.tick(first) }
