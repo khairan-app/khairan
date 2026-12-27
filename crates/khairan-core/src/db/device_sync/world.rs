@@ -508,8 +508,9 @@ impl World {
             34..ACTS => act.on_the_day(what - 34),
             _ => act.on_a_lock(what - ACTS),
         }
-        let Act { said, gone, deleted, wrote, .. } = act;
+        let Act { said, gone, deleted, moved, wrote, .. } = act;
         self.say(format!("{at}: {word} {said}"));
+        self.meetings.iter_mut().for_each(|m| moved.iter().for_each(|start| m.deeds.done(at, start, false)));
         self.took_place(gone, deleted);
         if wrote {
             self.written.insert(word.clone(), at);
@@ -715,6 +716,8 @@ struct Act<'a> {
     gone: BTreeSet<String>,
     /// The notes and the projects deleted for good, those merged into another included.
     deleted: Vec<(Kind, String)>,
+    /// When the meetings started that are in another project now, or in none.
+    moved: Vec<String>,
     /// The new word is in a text now.
     wrote: bool,
 }
@@ -732,8 +735,14 @@ impl<'a> Act<'a> {
             said: String::new(),
             gone: BTreeSet::new(),
             deleted: Vec::new(),
+            moved: Vec::new(),
             wrote: false,
         }
+    }
+
+    /// When the meetings of that project started.
+    fn meetings_of(&self, project: i64) -> Vec<String> {
+        column(self.d, &format!("SELECT unixepoch(started_at) FROM meetings WHERE project_id = {project}"))
     }
 
     /// What the log calls it.
@@ -956,15 +965,17 @@ impl<'a> Act<'a> {
                 self.does("deletes project", Kind::Project, id);
                 self.gone = all_of_a_project(d, id);
                 self.deleted.extend(name_of(self.d, Kind::Project, id).map(|uid| (Kind::Project, uid)));
+                self.moved = self.meetings_of(id);
                 ignore(d.delete_project(id, false).unwrap());
             }
             31 => {
                 if let Some(into) = other.filter(|into| *into != id) {
                     self.does("merges", Kind::Project, id);
                     self.said += &format!(" into {}", self.name(Kind::Project, into));
-                    let uid = name_of(self.d, Kind::Project, id);
+                    let (uid, moved) = (name_of(self.d, Kind::Project, id), self.meetings_of(id));
                     if d.merge_projects(id, into).is_ok() {
                         self.deleted.extend(uid.map(|uid| (Kind::Project, uid)));
+                        self.moved = moved;
                     }
                 }
             }
