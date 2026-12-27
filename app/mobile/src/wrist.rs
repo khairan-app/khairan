@@ -1335,19 +1335,20 @@ mod tests {
             assert!(answer.is_none() || answer == Some(Some("La synchronisation est arrêtée.".into())), "{answer:?}");
             answer.is_some()
         };
-        let (claude, codex, unnamed) = (ai("Claude Code", "Anthropic"), ai("Codex", "OpenAI"), DeviceSyncAi::default());
-        assert!(!leaves(Some(&read_by(&[claude.clone()]))));
+        let all = [ai("Claude Code", "Anthropic"), ai("Codex", "OpenAI"), DeviceSyncAi::default()];
+        let (claude, both, unnamed) = (&all[..1], &all[..2], &all[2..]);
+        assert!(!leaves(Some(&read_by(claude))));
         assert!(!agree(dir.path(), &[]).unwrap(), "there is nothing to take back");
-        assert!(agree(dir.path(), &[claude.clone()]).unwrap() && !agree(dir.path(), &[claude.clone()]).unwrap(), "the watch is told once");
-        assert!(leaves(Some(&read_by(&[claude.clone()]))));
+        assert!(agree(dir.path(), claude).unwrap() && !agree(dir.path(), claude).unwrap(), "the watch is told once");
+        assert!(leaves(Some(&read_by(claude))));
 
         // Another AI may read it, or one the computer does not name.
-        assert!(!leaves(Some(&read_by(&[claude.clone(), codex.clone()]))) && !leaves(Some(&read_by(&[unnamed.clone()]))));
-        assert!(agree(dir.path(), &[claude.clone(), codex.clone(), unnamed.clone()]).unwrap());
-        assert!(leaves(Some(&read_by(&[codex, claude.clone()]))) && leaves(Some(&read_by(&[unnamed]))));
+        assert!(!leaves(Some(&read_by(both))) && !leaves(Some(&read_by(unnamed))));
+        assert!(agree(dir.path(), &all).unwrap());
+        assert!(leaves(Some(&read_by(both))) && leaves(Some(&read_by(unnamed))));
 
         assert!(agree(dir.path(), &[]).unwrap());
-        assert!(!leaves(Some(&read_by(&[claude]))), "taken back");
+        assert!(!leaves(Some(&read_by(claude))), "taken back");
         // What is read stays on the computer, or there is none: the core says so.
         assert!(leaves(Some(&read_by(&[]))) && leaves(None));
     }
@@ -1356,9 +1357,9 @@ mod tests {
     fn an_agreement_that_named_no_ai_is_none() {
         let dir = tempfile::tempdir().unwrap();
         write(dir.path(), AGREED, &true).unwrap();
-        let claude = ai("Claude Code", "Anthropic");
-        assert!(!has_agreed(dir.path(), Some(&read_by(&[claude.clone()]))));
-        assert!(agree(dir.path(), &[claude.clone()]).unwrap() && has_agreed(dir.path(), Some(&read_by(&[claude]))));
+        let claude = [ai("Claude Code", "Anthropic")];
+        assert!(!has_agreed(dir.path(), Some(&read_by(&claude))));
+        assert!(agree(dir.path(), &claude).unwrap() && has_agreed(dir.path(), Some(&read_by(&claude))));
     }
 
     #[test]

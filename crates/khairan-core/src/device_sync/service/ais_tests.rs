@@ -63,7 +63,7 @@ fn the_ones_of_the_settings_are_named_with_their_companies() {
 #[test]
 fn the_local_one_is_not_named() {
     let core = core_with(|s| s.agent.provider = "local".into());
-    assert_eq!(read(&core), [vec![String::new(); 0], vec![]]);
+    assert_eq!(read(&core), [Vec::<String>::new(), vec![]]);
     choose(&core, |s| (s.agent.provider, s.agent.tiers.summary) = ("claude-code".into(), agent("local")));
     assert_eq!(read(&core), [vec![], vec!["Claude Code (Anthropic)".to_string()]]);
 }
@@ -94,7 +94,7 @@ fn a_choice_that_cannot_be_read_keeps_nothing_from_being_told() {
 #[test]
 fn an_agent_that_does_not_exist_reads_nothing() {
     let core = core_with(|s| s.agent.provider = "autre".into());
-    assert_eq!(read(&core), [vec![String::new(); 0], vec![]]);
+    assert_eq!(read(&core), [Vec::<String>::new(), vec![]]);
 }
 
 /// Whether the AI of the searches is named with a summary goes with what follows one (`jobs::run_report`), for a meeting that comes
