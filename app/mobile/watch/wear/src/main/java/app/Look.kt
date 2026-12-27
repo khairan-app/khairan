@@ -47,6 +47,7 @@ object Look {
     val stop = Color(0xFF3E2023)
     val stopText = Color(0xFFFF9DA2)
     val pause = Color(0xFF3B2F1B)
+    val seal = Color(0xFF17302A)
     val dim = Color(0xFFA4B0AA)
 
     val scheme = ColorScheme(
@@ -77,6 +78,12 @@ object Icons {
     val file = of("M7 3.5h7l4 4v13H7z M14 3.5v4h4 M10 12.5h5 M10 16h5")
     val watch = of("M8 7h8v10H8z M9.5 7l.6-3.5h3.8l.6 3.5 M9.5 17l.6 3.5h3.8l.6-3.5")
     val phone = of("M7.5 3.5h9v17h-9z M11 18h2")
+    val laptop = of("M5.5 6.5a1 1 0 0 1 1-1h11a1 1 0 0 1 1 1v8h-13z M3.5 14.5h17l.5 3h-18z")
+    val ask = of("M12 3.5l1.8 4.7 4.7 1.8-4.7 1.8L12 16.5l-1.8-4.7L5.5 10l4.7-1.8z M18 16l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z")
+    val send = of("M12 19V5 M6 11l6-6 6 6")
+    val clock = of("M12 3.5a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17z M12 7.5V12l3 2")
+    val wave = of("M3 12h2l2-5 3 10 3-14 3 12 2-3h3")
+    val alert = of("M12 5.5v8 M12 18.3v.1")
     val hand = of("M8 12.5V6.2a1.3 1.3 0 0 1 2.6 0V11 M10.6 11V4.8a1.3 1.3 0 0 1 2.6 0V11 M13.2 11V5.8a1.3 1.3 0 0 1 2.6 0V12 M15.8 9a1.3 1.3 0 0 1 2.6 0v5.5a6 6 0 0 1-6 6c-2.7 0-4-1-5.300-3.2L4.900 13.700a1.300 1.300 0 0 1 2.200-1.400L8 13.500")
 }
 

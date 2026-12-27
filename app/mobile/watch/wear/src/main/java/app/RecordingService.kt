@@ -75,13 +75,13 @@ class RecordingService : Service() {
     private fun draw() {
         val seen = app.seen.value
         val run = seen.run?.takeIf { it.own }
-        if (run == null && !seen.note && !app.starting) {
+        if (run == null && seen.saying == null && !app.starting) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             return stopSelf()
         }
-        val hears = run?.paused == null
+        val hears = run?.paused == null && seen.cut == null
         if (hears != awake.isHeld) if (hears) awake.acquire(TimeUnit.HOURS.toMillis(12)) else awake.release()
-        val what = Triple(run, seen.note, seen.words.lang)
+        val what = listOf(run, seen.saying, seen.cut, seen.words.lang)
         if (drawn == what) return
         drawn = what
         getSystemService(NotificationManager::class.java).notify(1, notification())
@@ -89,16 +89,18 @@ class RecordingService : Service() {
 
     private fun notification(): Notification {
         val seen = app.seen.value
-        val (run, words) = seen.run to seen.words
+        // The phone may record too: that is not what this one is about.
+        val (run, words) = seen.run?.takeIf { it.own } to seen.words
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel("recording", getString(R.string.recording), NotificationManager.IMPORTANCE_LOW))
-        val title = if (run == null) words["note"] else if (run.secret) words["secret_meeting"] else run.title.ifEmpty { words["meeting"] }
-        val paused = run?.paused != null
+        val title = if (run == null) words[seen.saying ?: "note"] else if (run.secret) words["secret_meeting"] else run.title.ifEmpty { words["meeting"] }
+        // What still hears nothing: a recording in pause, or a question that waits for its user.
+        val still = if (run?.paused != null) words["paused"] else seen.cut?.let(words::cut)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val made = NotificationCompat.Builder(this, "recording").setSmallIcon(R.drawable.microphone).setContentTitle(title)
-            .setContentText(words[if (paused) "paused" else "recording"]).setContentIntent(open).setOngoing(true).setCategory(NotificationCompat.CATEGORY_STOPWATCH)
-        val since = SystemClock.elapsedRealtime() - (app.wrist.seconds() * 1000).toLong()
-        val clock = if (paused) Status.TextPart(words["paused"]) else Status.StopwatchPart(since)
+            .setContentText(still ?: words["recording"]).setContentIntent(open).setOngoing(true).setCategory(NotificationCompat.CATEGORY_STOPWATCH)
+        val seconds = if (run == null) app.wrist.said else app.wrist.seconds()
+        val clock = if (still != null) Status.TextPart(still) else Status.StopwatchPart(SystemClock.elapsedRealtime() - (seconds * 1000).toLong())
         OngoingActivity.Builder(applicationContext, 1, made).setStaticIcon(R.drawable.microphone).setTouchIntent(open)
             .setStatus(Status.Builder().addTemplate("#clock#").addPart("clock", clock).build()).setLocusId(LocusIdCompat("recording")).build().apply(applicationContext)
         return made.build()

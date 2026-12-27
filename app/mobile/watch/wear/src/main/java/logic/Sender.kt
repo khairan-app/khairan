@@ -46,7 +46,7 @@ class Sender(private val store: Store, private val asks: Asks, private val link:
     private fun once() {
         // What became confidential is known first, whatever is left to send.
         val told = HashMap<String, Told>()
-        for (kept in store.recordings) if (kept.head.stretches.isNotEmpty() || kept.head.over) told[kept.head.id] = say(kept.head.id) ?: return
+        for (kept in store.recordings) if (kept.isSaid) told[kept.head.id] = say(kept.head.id) ?: return
         while (true) {
             val ask = asks.first ?: break
             if (does(ask) == null) return

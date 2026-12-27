@@ -25,7 +25,7 @@ class Words(json: String, val lang: String) {
     operator fun get(key: String) = all.getValue(key)
 
     /** Why the sound stopped. One that this version does not know is still said. */
-    fun cut(why: String) = all["cut_$why"] ?: get("cut_microphone")
+    fun cut(why: String) = all["cut_$why"] ?: all["${why}_stop"] ?: get("cut_microphone")
 
     fun say(key: String, vararg with: Pair<String, Any>) = with.fold(get(key)) { text, (name, value) -> text.replace("{$name}", value.toString()) }
 
@@ -72,11 +72,14 @@ class Words(json: String, val lang: String) {
 
     /** What waits here for the phone; `null`: nothing. */
     fun waiting(waiting: Waiting): String? = when {
-        waiting.full && (waiting.seconds > 0 || waiting.notes > 0) -> get("phone_full")
+        waiting.full && waiting.any -> get("phone_full")
         waiting.seconds > 0 -> say("to_send", "time" to long(waiting.seconds))
-        waiting.notes > 0 -> if (waiting.notes == 1) get("to_send_note") else say("to_send_notes", "n" to waiting.notes)
+        waiting.notes > 0 -> many("to_send_note", waiting.notes)
+        waiting.questions > 0 -> many("to_send_question", waiting.questions)
         else -> null
     }
+
+    private fun many(what: String, count: Int) = if (count == 1) get(what) else say("${what}s", "n" to count)
 
     companion object {
         /** The phone's language, or the watch's until it said one. */

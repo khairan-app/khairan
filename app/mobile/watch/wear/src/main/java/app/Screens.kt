@@ -1,4 +1,5 @@
-// The screens before and after a recording: 61 to 63, 74, 75, 78 to 81, 84, 94 and 95 of the mockups.
+// The screens before and after a recording: 61 to 63, 74, 75, 78 to 81, 84, 94 and 95 of the mockups. Those of a question are in
+// `Questions.kt`.
 package app.khairan.wrist
 
 import android.Manifest
@@ -91,6 +92,15 @@ sealed interface Place {
     /** The phone waits to be touched. */
     data class Touch(val meeting: Coming?) : Place
     data object Note : Place
+
+    /** What to ask about the meeting that the phone records. */
+    data object Ask : Place
+
+    /** The question being said. */
+    data object Question : Place
+
+    /** What became of one. */
+    data class Answer(val question: String) : Place
     data object ToDo : Place
     data object Report : Place
 
@@ -103,6 +113,12 @@ sealed interface Place {
 class Hands(val app: Khairan, private val run: (suspend () -> Unit) -> Unit, private val allowed: ((Boolean) -> Unit) -> Unit) {
     val stack = mutableStateListOf<Place>(Place.Home)
     val wrist get() = app.wrist
+
+    init {
+        // The screen was made again while its user speaks.
+        if (wrist.saying == "question") stack += Place.Question
+    }
+
     private val words get() = app.seen.value.words
 
     /** The recording goes on, the user looks at something else. */
@@ -179,6 +195,25 @@ class Hands(val app: Khairan, private val run: (suspend () -> Unit) -> Unit, pri
         val id = wrist.store.recordings.lastOrNull { !it.head.over && it.head.kind == "note" }?.head?.id ?: return home()
         off({ wrist.stopNote() }) { home(Place.Sent(id, note = true)) }
     }
+
+    // A question.
+
+    fun show(question: String) {
+        app.opens(question)
+        home(Place.Answer(question))
+    }
+
+    /** One of those that the watch proposes. */
+    fun propose(what: String) = off({ wrist.ask(what) }) {
+        // The page says it when it is for the user to agree first.
+        if (it != null) show(it) else if (stack.last() == Place.Ask && wrist.state.ask?.agreed == true) open(Place.Said(words["no_answer"]))
+    }
+
+    fun question() {
+        if (wrist.state.askable != null) record({ wrist.startQuestion() }) { home(Place.Question) }
+    }
+
+    fun sendQuestion() = off({ wrist.sendQuestion() }) { if (it != null) show(it) else home(Place.Ask) }
 }
 
 @Composable
@@ -203,7 +238,7 @@ fun Watch(app: Khairan, dim: Long?, opened: String?, seenIt: () -> Unit) {
     LaunchedEffect(opened) {
         when (opened) {
             "record" -> if (run == null) hands.home(Place.Before(seen.state.next(System.currentTimeMillis() / 1000))) else hands.left = false
-            "note" -> if (!seen.note) hands.home(Place.Note)
+            "note" -> if (seen.saying != "note") hands.home(Place.Note)
             "actions" -> hands.home(Place.ToDo)
             "report" -> hands.home(Place.Report)
             else -> return@LaunchedEffect
@@ -211,9 +246,15 @@ fun Watch(app: Khairan, dim: Long?, opened: String?, seenIt: () -> Unit) {
         if (opened != "record") hands.left = true
         seenIt()
     }
+    // Another page than the one where it is said: the question goes to nobody. Here, as no page is drawn with the wrist down.
+    val place = hands.stack.last()
+    LaunchedEffect(place) {
+        if (place !is Place.Answer) app.opens(null)
+        if (place != Place.Question) withContext(Dispatchers.IO) { app.wrist.dropQuestion() }
+    }
     // What stopped on its way leaves again while the screen is looked at; off it, `SendJob` does it.
-    LaunchedEffect(seen.waiting.run { seconds > 0 || notes > 0 }, dim == null) {
-        while (dim == null && app.seen.value.waiting.run { seconds > 0 || notes > 0 }) {
+    LaunchedEffect(seen.waiting.any, dim == null) {
+        while (dim == null && app.seen.value.waiting.any) {
             delay(20_000)
             app.pass()
         }
@@ -237,14 +278,16 @@ fun Watch(app: Khairan, dim: Long?, opened: String?, seenIt: () -> Unit) {
                 delay(1_000 - System.currentTimeMillis() % 1_000)
             }
         }
-        if (dim != null && run != null) return@MaterialTheme Dim(app, seen, run, dim)
-        // What did not work is said above it.
-        val during = run != null && !hands.left && hands.stack.last() !is Place.Said
+        // An answer is for its user.
+        if (dim != null && (run != null || place is Place.Answer)) return@MaterialTheme Dim(app, seen, run, dim)
+        // What is asked about it, and what did not work, are above it.
+        val above = place == Place.Ask || place == Place.Question || place is Place.Answer || place is Place.Said
+        val during = run != null && !hands.left && !above
         val leaves = {
             when {
                 during -> hands.left = true
-                hands.stack.last() == Place.Note && seen.note -> hands.finishNote()
-                hands.stack.last() is Place.Touch -> hands.forgetStart { hands.back() }
+                place == Place.Note && seen.saying == "note" -> hands.finishNote()
+                place is Place.Touch -> hands.forgetStart { hands.back() }
                 else -> hands.back()
             }
         }
@@ -254,11 +297,11 @@ fun Watch(app: Khairan, dim: Long?, opened: String?, seenIt: () -> Unit) {
             SwipeToDismissBox(
                 onDismissed = leaves,
                 userSwipeEnabled = during || hands.stack.size > 1,
-                backgroundKey = if (during) hands.stack.last() else hands.stack.getOrElse(hands.stack.size - 2) { Place.Home },
-                contentKey = if (during) "during" else hands.stack.last(),
+                backgroundKey = if (during) place else hands.stack.getOrElse(hands.stack.size - 2) { Place.Home },
+                contentKey = if (during) "during" else place,
             ) { behind ->
                 if (behind) return@SwipeToDismissBox Box(Modifier.fillMaxSize().background(Color.Black))
-                if (during) During(hands, seen, run) else Page(hands, hands.stack.last(), seen, now)
+                if (during) During(hands, seen, run) else Page(hands, place, seen, now)
             }
         }
     }
@@ -272,6 +315,9 @@ private fun Page(hands: Hands, place: Place, seen: Seen, now: Long) {
         is Place.Microphones -> Microphones(hands, place.before.meeting, seen)
         is Place.Touch -> Touch(hands, place.meeting, seen)
         is Place.Note -> Note(hands, seen)
+        is Place.Ask -> Proposals(hands, seen)
+        is Place.Question -> Saying(hands, seen)
+        is Place.Answer -> Reply(hands, place.question, seen)
         is Place.ToDo -> ToDo(hands, seen)
         is Place.Report -> Report(hands, seen)
         is Place.Sent -> Sent(hands, place, seen)
@@ -281,7 +327,7 @@ private fun Page(hands: Hands, place: Place, seen: Seen, now: Long) {
 
 /** A list that bends at its ends. Its button is always there: it never has to be looked for. */
 @Composable
-private fun Bent(button: (@Composable () -> Unit)?, rows: TransformingLazyColumnScope.() -> Unit) = Box(Modifier.fillMaxSize()) {
+fun Bent(button: (@Composable () -> Unit)?, rows: TransformingLazyColumnScope.() -> Unit) = Box(Modifier.fillMaxSize()) {
     val state = rememberTransformingLazyColumnState()
     ScreenScaffold(state, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 30.dp, bottom = if (button == null) 34.dp else 56.dp)) {
         TransformingLazyColumn(Modifier.fillMaxSize(), state, contentPadding = it, verticalArrangement = Arrangement.spacedBy(4.dp), content = rows)
@@ -350,7 +396,7 @@ private fun Home(hands: Hands, seen: Seen, now: Long) {
         if (state.actions != null && state.rev != 0L) {
             item { Choice(Icons.actions, if (state.open == 0) words["nothing"] else words.say("to_do_many", "n" to state.open)) { hands.open(Place.ToDo) } }
         }
-        if (state.mic && !seen.note && seen.run == null) item { Choice(Icons.pencil, words["say_note"]) { hands.note() } }
+        if (state.mic && seen.saying == null && seen.run == null) item { Choice(Icons.pencil, words["say_note"]) { hands.note() } }
         if (state.report != null) item { Choice(Icons.file, words["last_report"]) { hands.open(Place.Report) } }
         words.waiting(seen.waiting)?.let { item { Line(it, Modifier.padding(4.dp), Look.soft, 13) } }
     }
@@ -362,7 +408,7 @@ private fun Choice(icon: ImageVector, words: String, touched: () -> Unit) =
 
 /** Three lines in the middle: when, what, where. */
 @Composable
-private fun Row2(above: String, title: String, under: String? = null, color: Color = Look.accent, touched: () -> Unit) =
+fun Row2(above: String, title: String, under: String? = null, color: Color = Look.accent, touched: () -> Unit) =
     Button(touched, Modifier.fillMaxWidth(), colors = Look.quiet(), contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Line(above, color = color, size = 13, weight = FontWeight.Medium)
@@ -483,20 +529,26 @@ private fun Note(hands: Hands, seen: Seen) {
     val words = seen.words
     // Two minutes went by: it ended by itself.
     var id by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(seen.note) {
-        if (seen.note) id = hands.wrist.store.recordings.lastOrNull { !it.head.over }?.head?.id else id?.let { hands.home(Place.Sent(it, note = true)) }
+    val on = seen.saying == "note"
+    LaunchedEffect(on) {
+        if (on) id = hands.wrist.store.recordings.lastOrNull { !it.head.over }?.head?.id else id?.let { hands.home(Place.Sent(it, note = true)) }
     }
-    val (seconds, levels) = heard(hands.app)
-    Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = 62.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Line(words["note"], color = Look.accent, weight = FontWeight.SemiBold)
-            Line(words.clock(if (seen.note) seconds else 0.0), size = 38, weight = FontWeight.Light)
-            Wave(if (seen.note) levels else listOf(), Look.accent, words)
-        }
-        Box(Modifier.align(Alignment.BottomCenter)) {
-            if (seen.note) Bottom(words["finish"], Icons.check, !hands.busy) { hands.finishNote() } else Bottom(words["start"], Icons.microphone, !hands.busy) { hands.note() }
-        }
+    Heard(hands, seen, words["note"], on) {
+        if (on) Bottom(words["finish"], Icons.check, !hands.busy) { hands.finishNote() } else Bottom(words["start"], Icons.microphone, !hands.busy) { hands.note() }
     }
+}
+
+/** How long the user has been speaking, and that they are heard; or [cut]: why they no longer are. */
+@Composable
+fun Heard(hands: Hands, seen: Seen, title: String, on: Boolean, cut: String? = null, button: @Composable () -> Unit) = Box(Modifier.fillMaxSize()) {
+    val words = seen.words
+    val (seconds, levels) = heard(hands.app) { said }
+    Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = 62.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Line(title, color = Look.accent, weight = FontWeight.SemiBold)
+        Line(words.clock(if (on) seconds else 0.0), size = 38, weight = FontWeight.Light)
+        if (cut == null) Wave(if (on) levels else listOf(), Look.accent, words) else Line(cut, Modifier.padding(horizontal = 24.dp), Look.amber, 14, FontWeight.Medium, 2)
+    }
+    Box(Modifier.align(Alignment.BottomCenter)) { button() }
 }
 
 // What was recorded goes to the phone, 79 and 95.
@@ -526,7 +578,7 @@ private fun Sent(hands: Hands, place: Place.Sent, seen: Seen) {
 }
 
 @Composable
-private fun Notice(
+fun Notice(
     seen: Seen, icon: ImageVector?, title: String, more: String?, button: String, going: Boolean = false, touched: () -> Unit,
 ) = Bent({ Bottom(button, quiet = true, touched = touched) }) {
     if (going) item { Journey(seen) }
@@ -537,11 +589,11 @@ private fun Notice(
 
 @Composable
 fun Seal(icon: ImageVector, size: Dp = 34.dp) =
-    Box(Modifier.size(size).clip(CircleShape).background(Color(0xFF17302A)), Alignment.Center) { Drawing(icon, Look.accent, size / 2) }
+    Box(Modifier.size(size).clip(CircleShape).background(Look.seal), Alignment.Center) { Drawing(icon, Look.accent, size / 2) }
 
 /** From the watch to the phone. */
 @Composable
-private fun Journey(seen: Seen) = Row(Modifier.clearAndSetSemantics { contentDescription = seen.words["sending"] }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+fun Journey(seen: Seen) = Row(Modifier.clearAndSetSemantics { contentDescription = seen.words["sending"] }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
     Drawing(Icons.watch, Look.accent, 24.dp)
     Box(Modifier.size(38.dp, 4.dp).clip(CircleShape).background(Look.raised)) { Spacer(Modifier.size(24.dp, 4.dp).clip(CircleShape).background(Look.accent)) }
     Drawing(Icons.phone, Look.accent, 24.dp)
