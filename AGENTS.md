@@ -80,8 +80,8 @@ The phone app: a change of what it is compiled from (core, protocol, its audio c
 lockfile) is checked to compile for `aarch64-linux-android` and, in the macOS job, `aarch64-apple-ios`.
 A change of the app itself (`app/mobile/`, `khairan-audio-phone`, the UI's dependencies), or a run by
 hand, also builds a debug APK, the Wear OS app and, on macOS, the iPhone app for the simulator (by
-hand: tick `macos`), unsigned and kept five days. CI does not build for a real iPhone, a release, or
-with `demo` or `made-up`, starts none of them, and does not run the plugin's Android tests (by hand:
+hand: tick `macos`), unsigned and kept five days. CI does not build for a real iPhone, a release
+(but the Wear OS app's, to see what it keeps), or with `demo` or `made-up`, starts none of them, and does not run the plugin's Android tests (by hand:
 `cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest`). A
 Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in
 the `speed` pass of `npm run test:unit`, after the other files and one file at a time
@@ -364,6 +364,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   draws the Apple Watch's screens on a Mac.
 - Watches, Wear OS: with the wrist down no page is drawn again, so what must go on then (an answer that comes, a question being said) is
   followed in `Khairan`, not in a page. `Link.near` waits for the system: never on the main thread.
+- Watches, Wear OS: what a release build must keep for someone outside the app (`android_wear_capabilities`, read by Google's services) is
+  written in `res/raw/keep_*.xml`: a `tools:keep` in `res/values` is not read. A debug build takes nothing out, so an emulator shows no
+  difference: look for the name with `aapt2 dump resources` in the release APK.
 - Watches, Swift: a closure made on the main actor and called from a recording or sending thread ends the app: write it `@Sendable`.
   Kotlin: `OffsetDateTime.toString()` leaves out seconds that are zero, which the core refuses: use a formatter.
 

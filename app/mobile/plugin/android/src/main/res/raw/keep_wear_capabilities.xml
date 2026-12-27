@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google's services read `values/wear.xml` by its name, which nothing in the app does: a release build would take it out, and the
+     phone and the watch would no longer find each other. Such a build reads what to keep in this folder only. -->
+<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@array/android_wear_capabilities" />

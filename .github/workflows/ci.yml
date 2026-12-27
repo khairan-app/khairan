@@ -618,7 +618,10 @@ jobs:
           (cd app/ui && npm ci)
           cd app/mobile
           ../ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 --ci
-          gen/android/gradlew --console=plain -p gen/android :wear:assembleDebug
+          gen/android/gradlew --console=plain -p gen/android :wear:assembleDebug :wear:assembleRelease
+          # A release build alone takes out what nothing in the app names, such as the name by which the phone finds the watch.
+          aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          "$aapt2" dump resources watch/wear/build/outputs/apk/release/wear-release-unsigned.apk | grep array/android_wear_capabilities
           mkdir -p "$RUNNER_TEMP/apk"
           cp gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk "$RUNNER_TEMP/apk/khairan-phone-debug.apk"
           cp watch/wear/build/outputs/apk/debug/wear-debug.apk "$RUNNER_TEMP/apk/khairan-wear-debug.apk"
