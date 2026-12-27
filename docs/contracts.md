@@ -5521,7 +5521,7 @@ entry, and nobody can replace another's. An owner of the project may remove one,
 | `GET /me` | signed in | | `200` `Me` | |
 | `GET /projects` | signed in | | `200` `{ projects: [Project] }`, those the person is a member of | |
 | `POST /projects` | as the company sets it | `{ name }`, one line, 1 to 120 characters | `201` `Project`, the caller its `owner` | `forbidden`, `invalid_request` |
-| `PUT /projects/{id}/file` | contributor | a project `.khairan` file | `200` `{ meetings: [Shared] }` | upload errors |
+| `PUT /projects/{id}/file` | contributor; the template, an owner | a project `.khairan` file | `200` `{ template: "taken" \| "kept", meetings: [Shared] }` | upload errors |
 | `GET /projects/{id}/file` | reader | `If-None-Match` | `200` a project file with `meetings: []`, `ETag`; `304` | `not_found` |
 | `PUT /projects/{id}/meetings/{share_id}` | contributor | a meeting `.khairan` file of that `share_id`; `If-Match: *` to replace only | `200` `Shared`: the caller's own entry, created or replaced | upload errors, `not_shared` |
 | `GET /meetings/{entry}/file` | reader | `If-None-Match` | `200` the stored file, `ETag`; `304` | `not_found` |
@@ -5544,7 +5544,7 @@ entry, and nobody can replace another's. An owner of the project may remove one,
 `Project` is `{ "id": "b5d7…", "name": "Tamarin API",
 "role": "contributor", "subscribed": false, "archived": false }`. `Shared` is `{ "id": "e2b0…", "share_id": "0f3a…",
 "status": "created" | "updated" | "unchanged", "etag": "sha256:…", "same_as": ["7c21…"] }`. `same_as`: the other entries of the same meeting,
-recorded or shared by someone else, by their `id`, and only those the caller may read. Two entries of one project with
+whoever recorded or shared them, by their `id`, and only those the caller may read. Two entries of one project with
 the same `share_id` are always the same meeting.
 
 ### Sharing
@@ -5565,7 +5565,7 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
   (`clock_ahead`; a file opened by hand has 24 hours, §5): kept, it would make every later correction `outdated`. The user
   reads that this computer's clock is wrong. What the server itself shows or sorts by date uses its own clock.
 - Once who shared it has left, a project owner updates, withdraws and moves an entry as they would. `shared_by` still
-  names them (or what the company replaces the name with); anyone else gets `not_yours`. Before that, an owner may only
+  names them, unless the company had the name erased (`null`, Sync); anyone else gets `not_yours`. Before that, an owner may only
   remove it: every copy goes at the next sync, and who shared it keeps their own meeting (D-033).
 - **What an owner removed does not come back unseen.** To update an entry it knows of, the app sends `If-Match: *`: with
   no such entry on the server any more, the answer is `412 not_shared` and nothing is stored. The user then reads that the
@@ -5582,8 +5582,13 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
   of them chose.
 - The file sent leaves out which AI wrote the summary: `summary.provider` and `summary.model` are `null` (D-034). A
   file exported by hand keeps them.
-- A project file updates the project's template and each of its meetings as if sent one by one. It is taken whole or
-  refused whole, and a refused file is not stored, not even in part.
+- A project file updates each of its meetings as if sent one by one. It is taken whole or refused whole, and a refused
+  file is not stored, not even in part.
+- **The template is the owners'.** Its base context goes to the AI of everybody who subscribes, so only an owner's project
+  file sets or replaces the project's template. From a contributor, the meetings are shared and the template is left
+  aside: the answer says `"template": "kept"`, and the app tells the user. `"template": "taken"` otherwise.
+- **Only the computer that holds a meeting updates it.** On another computer of the same person, what they shared
+  comes as a copy like anybody's, which the app shows as shared from another of their computers, and never sends.
 - The server reads the file with the app's limits (§5, Reading), takes who shares from the token and never from
   `sender`, and refuses what it can recognise of the rules above (upload errors).
 
@@ -5606,6 +5611,8 @@ template), `excluded_title`, `transcript_forbidden`, `clock_ahead`.
 The manifest lists **every entry of every project the person subscribed to and may read now**. `template_etag` is
 `null` for a project that never got a project file, `team_settings_etag` when there are no team settings.
 `sharer_left` says that the account of who shared it is closed: an owner may take the entry over (Sharing).
+`shared_by` is `null` when the company had the name of somebody who left erased: the app writes « ancien membre » /
+"former member", in its own language.
 
 **When.** While the work space is open, every N seconds, N being the larger of the manifest's `min_interval_s` and the
 policy's `min_sync_interval_s`, held between 1,800 and 86,400; and on the sync button, **once a minute at most**. The
@@ -5634,7 +5641,8 @@ The app then, in this order:
 1. **Deletes** its copies of this server and person whose entry no project lists (withdrawn, removed by an owner, or its
    project deleted), for good (not to the trash), those already in the trash included, with what the user added to them.
    What was **merged from such a copy** into another meeting is deleted too, the rest of that meeting staying whole
-   (D-029). Unsubscribing therefore removes the project's copies.
+   (D-029). Unsubscribing therefore removes the project's copies. As after a deletion by the user, the app's own backups
+   no longer hold them (§1).
 2. **Fetches** each listed entry whose `etag` changed, checks that the bytes have that SHA-256, reads them as any
    `.khairan` file (§5), requires a meeting file of that one `share_id`, and creates or updates the copy of that entry
    with the rules of an import with `update` (§5, Import). A copy holds what the current file holds: a transcript the new
@@ -5643,6 +5651,8 @@ The app then, in this order:
    (D-034). A file that fails keeps the copy as it was, and is asked again next time.
 3. Creates the local project of a subscription at its first fetch, from the template, narrowed as an imported project
    (§5, Project files), without its `retention_days` (D-034); a later template or name does not change it.
+   Its base context was written by somebody else and goes to the user's AI: the app shows it before the first request that
+   would hold it, and the user may leave it out.
 4. Applies the team settings when their `etag` changed.
 
 **Never deleted:** the user's own meetings, meetings from files, local projects, and anything when the server or the
