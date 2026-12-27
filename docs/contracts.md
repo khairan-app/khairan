@@ -5049,6 +5049,11 @@ What the app keeps, sends and asks access to is said to its users in the [privac
 App Store and Google Play, which « Confidentialité » opens. It changes in the same pull request as the app:
 `app/mobile/tests/privacy_policy.rs` compares it with the access that the apps declare.
 
+« Licences », in « À propos », shows every free project that the app holds, with the text of its licence. The list, `licences.json`, is
+made beside the page as the app is built (`app/ui/licences/collect.ts`): the crates that Cargo puts in the program for that system, the
+npm packages that are in the page, and what neither of them lists (`byHand.ts`: the libraries of Android, those inside sherpa-onnx, the
+models). The app is not built when one of them comes without its licence. The Wear OS app has a file of its own, `assets/licences.txt`.
+
 ### What a phone does not do
 
 `CoreOptions.device` is `DeviceKind::Phone`: no agent, no local model, no sidecar, no update, no folder of notes on
