@@ -11,6 +11,8 @@ export type Tab = (typeof TABS)[number];
 export type Page =
   | { kind: 'note'; id: number | null; project?: number | null; folder?: number | null; find?: string; start?: 'write' | 'list' | 'photo' }
   | { kind: 'history'; id: number }
+  /** « Notes du jour »: the days, gathered apart from the list of notes. */
+  | { kind: 'days' }
   | { kind: 'meeting'; id: string; segment?: number; /** The question whose answer is looked for. */ question?: string }
   | { kind: 'example' }
   | { kind: 'search'; query?: string; of?: 'meeting' | 'memo' }
@@ -62,7 +64,7 @@ export const ROOT = -1;
 export type View = { list: number | null; page: number | null };
 
 /** Pages that are a list of others: beside what is chosen in them when there is room. */
-export const isList = (page: Page): boolean => page.kind === 'search' || (page.kind === 'settings' && !page.part);
+export const isList = (page: Page): boolean => page.kind === 'search' || page.kind === 'days' || (page.kind === 'settings' && !page.part);
 const listAt = (pile: Entry[], i: number) => i === ROOT || isList(pile[i].page);
 function touchedAt(tab: Tab): number {
   const key = nav.at[tab];
@@ -119,7 +121,7 @@ export function touched(key: number): void {
 
 const samePage = (a: Page, b: Page) => a.kind === b.kind && ('id' in a && 'id' in b ? a.id !== null && a.id === b.id : ALONE.has(a.kind));
 /** Pages there is one of: a second tap never opens another. */
-const ALONE = new Set<Page['kind']>(['link', 'linked', 'sync', 'held', 'import']);
+const ALONE = new Set<Page['kind']>(['link', 'linked', 'sync', 'held', 'import', 'days']);
 /** Pages that take the whole screen, without the tabs. */
 const WHOLE = new Set<Page['kind']>(['link', 'linked']);
 export const isWhole = (page: Page | undefined): boolean => !!page && WHOLE.has(page.kind);

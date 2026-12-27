@@ -34,6 +34,11 @@ keeps, a pinned one sits with the pinned notes. Above an opened note of the day,
 previous and next days that have one, with "Today" and "Previous days" (the last seven); moving
 around creates nothing. The home screen has "Notes from previous days" once there are some.
 
+**On a phone**, "Today" has a "Today’s note" card under "Write a note…": its last three lines, which open
+it, and "Add a line", which takes one or several lines of text in a sheet. What you typed there is still
+there if you close the sheet without adding it. In "Notes", "Daily notes" opens a page of the days, by
+month; there are no arrows from one day to the next.
+
 ### Drafts, first start and sidebar
 
 What you type in the field stays there as a draft, on this computer only, even when the window

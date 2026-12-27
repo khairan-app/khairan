@@ -12,6 +12,8 @@ export function pageName(page: Page | null, tab: Tab): string {
     case 'note':
     case 'history':
       return t('Note');
+    case 'days':
+      return t('Notes du jour');
     case 'action':
       return t('Action');
     case 'meeting':

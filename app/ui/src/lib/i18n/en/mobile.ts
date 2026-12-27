@@ -640,5 +640,9 @@ const mobile: Record<string, string> = {
   'Une note est arrivée.': 'A note came in.',
   '{n} notes sont arrivées.': '{n} notes came in.',
   '{n} autres éléments n’ont pas été gardés.': '{n} other things were not kept.',
+  // The note of the day.
+  'Ajouter une ligne': 'Add a line',
+  'Ajouter une ligne à la note du jour': 'Add a line to today’s note',
+  'Ligne': 'Line',
 };
 export default mobile;
