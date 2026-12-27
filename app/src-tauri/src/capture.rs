@@ -12,7 +12,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
 pub(crate) const LABEL: &str = "capture";
 /// A page that never says it is ready is shown anyway after this long.
@@ -63,8 +63,8 @@ fn app_to_return_to(previous: Option<i32>, frontmost: Option<i32>, own: i32) -> 
     other_app(previous, own)
 }
 
-/// Top-left corner (physical pixels) of a window of size `window` on the screen at `origin`:
-/// centred, a bit above the middle.
+/// Top-left corner of a window of size `window` on the screen at `origin`: centred, a bit above
+/// the middle.
 fn position(origin: (f64, f64), screen: (f64, f64), window: (f64, f64)) -> (f64, f64) {
     let x = origin.0 + ((screen.0 - window.0) / 2.0).max(0.0);
     let y = origin.1 + ((screen.1 - window.1) * 0.35).max(0.0);
@@ -186,22 +186,13 @@ fn present(app: &AppHandle, w: &WebviewWindow) {
 
 /// On the screen under the pointer. Not remembered: computed at each opening.
 fn place(app: &AppHandle, w: &WebviewWindow) {
-    let monitor = app
-        .cursor_position()
-        .ok()
-        .and_then(|p| app.monitor_from_point(p.x, p.y).ok().flatten())
-        .or_else(|| w.current_monitor().ok().flatten());
-    let (Some(m), Some(declared)) = (monitor, app.config().app.windows.iter().find(|w| w.label == LABEL)) else {
+    let declared = app.config().app.windows.iter().find(|w| w.label == LABEL);
+    let (Some(screen), Some(declared)) = (crate::screens::under_pointer(app, w), declared) else {
         let _ = w.center();
         return;
     };
-    let scale = m.scale_factor();
-    let (x, y) = position(
-        (f64::from(m.position().x), f64::from(m.position().y)),
-        (f64::from(m.size().width), f64::from(m.size().height)),
-        (declared.width * scale, declared.height * scale),
-    );
-    let _ = w.set_position(PhysicalPosition::new(x, y));
+    let size = (declared.width * screen.scale, declared.height * screen.scale);
+    crate::screens::place(w, position(screen.origin, screen.size, size));
 }
 
 /// Escape, a save, closing the window: hides it and gives the focus back. The text not saved

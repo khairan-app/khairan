@@ -19,6 +19,7 @@ mod notify;
 mod off_main;
 mod opened;
 mod quit;
+mod screens;
 mod shortcuts;
 mod trash;
 mod tray;

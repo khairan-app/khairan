@@ -12,7 +12,7 @@ use khairan_core::events::LiveState;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Wry};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 
 /// Éléments du menu dont le libellé ou l'état change.
 pub(crate) struct TrayItems {
@@ -568,23 +568,20 @@ pub(crate) fn show_panel(app: &AppHandle) {
     // Before the panel activates Khairan: « Écrire une note » gives the focus back to that app.
     crate::capture::remember_before_panel();
     let Some((w, _)) = crate::windows::get_or_create(app, "tray", None) else { return };
-    let scale = w.scale_factor().unwrap_or(1.0);
-    let size = w.outer_size().unwrap_or_else(|_| tauri::LogicalSize::new(360.0, 540.0).to_physical(scale));
-    // Monitor under the pointer (the menu bar that was clicked), else the window's monitor.
-    let monitor =
-        w.cursor_position().ok().and_then(|p| w.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| w.current_monitor().ok().flatten());
-    let (origin_x, origin_y, monitor_w) =
-        monitor.map(|m| (m.position().x as f64, m.position().y as f64, m.size().width as f64)).unwrap_or((0.0, 0.0, 1440.0 * scale));
-    let (x, y) = panel_position(origin_x, origin_y, monitor_w, size.width as f64, scale);
-    let _ = w.set_position(PhysicalPosition::new(x, y));
+    // The screen under the pointer (the menu bar that was clicked), else the window's.
+    if let Some(screen) = crate::screens::under_pointer(app, &w) {
+        // Its width in the interface's pixels, whatever the screen it was last on.
+        let width = w.outer_size().map_or(360.0, |s| f64::from(s.width) / w.scale_factor().unwrap_or(1.0));
+        crate::screens::place(&w, panel_position(screen, width));
+    }
     let _ = w.show();
     let _ = w.set_focus();
 }
 
-/// Top-right corner of the monitor (origin `origin_x`, `origin_y`, physical pixels), below the
-/// menu bar. On a secondary monitor the origin is not (0, 0).
-fn panel_position(origin_x: f64, origin_y: f64, monitor_w: f64, panel_w: f64, scale: f64) -> (f64, f64) {
-    (origin_x + monitor_w - panel_w - 12.0 * scale, origin_y + 30.0 * scale)
+/// Top-right corner of the screen, below the menu bar, for a panel of that width in the
+/// interface's pixels. On a secondary screen the origin is not (0, 0).
+fn panel_position(screen: crate::screens::Screen, width: f64) -> (f64, f64) {
+    (screen.origin.0 + screen.size.0 - (width + 12.0) * screen.scale, screen.origin.1 + 30.0 * screen.scale)
 }
 
 /// Affiche la fenêtre principale (et l'icône dans le Dock tant qu'elle est ouverte).
@@ -870,10 +867,11 @@ mod tests {
 
     #[test]
     fn panel_on_secondary_monitor() {
-        // Main monitor 2880 px wide (Retina, ×2), 720 px panel.
-        assert_eq!(panel_position(0.0, 0.0, 2880.0, 720.0, 2.0), (2136.0, 60.0));
-        // Secondary monitor on the right (origin x = 2880), shifted upwards.
-        assert_eq!(panel_position(2880.0, -200.0, 1920.0, 360.0, 1.0), (4428.0, -170.0));
+        use crate::screens::Screen;
+        // Main screen 2880 px wide (×2), panel of 360 interface pixels.
+        assert_eq!(panel_position(Screen { origin: (0.0, 0.0), size: (2880.0, 1800.0), scale: 2.0 }, 360.0), (2136.0, 60.0));
+        // Secondary screen on the right (origin x = 2880), shifted upwards.
+        assert_eq!(panel_position(Screen { origin: (2880.0, -200.0), size: (1920.0, 1080.0), scale: 1.0 }, 360.0), (4428.0, -170.0));
     }
 
     /// Linux tray icons: only built where they are used, so macOS has no unused helpers.
