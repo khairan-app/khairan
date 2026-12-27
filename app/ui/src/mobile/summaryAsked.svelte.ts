@@ -1,6 +1,7 @@
 // The summary of a meeting asked of the computer from this phone: where it stands, and its words.
 import { t } from '../lib/i18n.svelte';
-import { confirmDialog, toastError } from '../lib/ui.svelte';
+import { toastError } from '../lib/ui.svelte';
+import { agree } from './aiAgreement';
 import { askedReports, askReport, type AskedReport } from './native';
 import { sync } from './sync.svelte';
 
@@ -15,37 +16,17 @@ function words({ computer: name, state }: AskedReport, writing: boolean): { titl
   return { title: t('Compte rendu demandé'), text };
 }
 
-const AGREED = 'khairan.phone.ai.agreed';
-function agreed(): boolean {
-  try {
-    return localStorage.getItem(AGREED) !== null;
-  } catch {
-    // Storage unavailable: asked each time.
-    return false;
-  }
-}
-/** Whether an AI may read a meeting of this phone: the user is told which one, what it reads and where that goes, then says so,
- * once. The App Store and Google Play ask for it, and closing the question is no. */
-async function agree(): Promise<boolean> {
-  if (agreed()) return true;
-  const name = sync.computer?.name;
-  if (!name) return false;
-  const message = t('L’IA choisie sur « {name} » lira le texte de cette réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.', { name });
-  if (!(await confirmDialog({ title: t('Faire lire cette réunion par une IA ?'), message, confirm: t('Demander le compte rendu') }))) return false;
-  try {
-    localStorage.setItem(AGREED, '1');
-  } catch {
-    // As above.
-  }
-  return true;
-}
-
 /** For the meeting `id()`, asked for again each time it is read. Made as its component is. `writing`: its text is still
  * being written here. */
 export function summaryAsked(id: () => string, writing: () => boolean = () => false) {
   let asked = $state.raw<AskedReport | null>(null);
   let asking = $state(false);
-  const read = (of: string) => askedReports().then((all) => void (of === id() && (asked = all.find((a) => a.meeting_id === of) ?? null)), () => {});
+  let turns = 0;
+  /** Asked twice, the first answer may come last. */
+  const read = (of: string) => {
+    const my = ++turns;
+    return askedReports().then((all) => void (my === turns && of === id() && (asked = all.find((a) => a.meeting_id === of) ?? null)), () => {});
+  };
   // What becomes of it is told with the meetings, which are read again then.
   $effect(() => void read(id()));
   return {
@@ -61,7 +42,9 @@ export function summaryAsked(id: () => string, writing: () => boolean = () => fa
       return asking;
     },
     async ask(): Promise<void> {
-      if (!(await agree())) return;
+      const name = sync.computer?.name;
+      const message = name && t('L’IA choisie sur « {name} » lira le texte de cette réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.', { name });
+      if (!(await agree(message, t('Demander le compte rendu')))) return;
       asking = true;
       try {
         await askReport(id());

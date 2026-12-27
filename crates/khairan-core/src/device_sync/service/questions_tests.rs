@@ -13,7 +13,7 @@ use crate::db::{Db, NewNote, NewSegment};
 use crate::device_sync::questions::State;
 use crate::events::CoreEvent;
 use crate::inbound::device_sync::questions::MAX_SAID_CHARS;
-use crate::model::{MeetingFilter, Request, RequestScope};
+use crate::model::{DeviceSyncDeviceState, MeetingFilter, Request, RequestScope};
 use rusqlite::params;
 use std::thread;
 use std::time::Duration;
@@ -91,6 +91,45 @@ fn a_question_is_answered_by_the_computer_and_read_on_the_phone() {
     assert_eq!((count(&computer, "requests"), agent.pending()), (0, 0));
 }
 
+#[test]
+fn the_phone_tells_which_computer_answers() {
+    let (computer, phone, _agent) = linked();
+    assert!(!computer.device(&phone.id()).unwrap().answers, "a phone has no AI to ask");
+    // Nothing is exchanged while the test says which version the computer has.
+    phone.core.device_sync_sleep(LONG);
+    let answers = |level: Option<i64>| {
+        let says = "UPDATE sync_devices SET level=?1 WHERE id=?2";
+        phone.core.inner.db.with(|c| c.execute(says, params![level, computer.id()])).unwrap();
+        phone.device(&computer.id()).unwrap().answers
+    };
+    // Written out: a version that is out never answers more than it did. One that says none is from before they said it.
+    assert_eq!([None, Some(4), Some(5), Some(6)].map(answers), [false, false, true, true]);
+    // Linked a moment ago, it has not said its own yet.
+    phone.core.inner.db.with(|c| c.execute("DELETE FROM sync_peers", [])).unwrap();
+    assert!(answers(None));
+}
+
+#[test]
+fn the_app_knows_which_questions_wait_for_an_answer() {
+    let (_computer, phone, mut agent) = linked();
+    let awaited = || phone.core.device_sync_awaited_questions().unwrap();
+    assert!(awaited().is_empty());
+    let (m, first) = put(&phone);
+    let of_first = run(&mut agent);
+    phone.core.device_sync_sleep(LONG);
+    let second = ask(&phone, &m, "Et le reste ?");
+    assert_eq!(awaited(), [first.clone(), second.clone()]);
+    // Given up: the computer that has it is still to be told, and nobody waits for it any more.
+    phone.core.cancel_request(&first).unwrap();
+    assert_eq!(awaited(), [second.as_str()]);
+
+    phone.core.device_sync_wake();
+    of_first.abandoned();
+    run(&mut agent).answer("TL;DR: Mardi.");
+    becomes(&phone, &second, "done");
+    assert!(awaited().is_empty());
+}
+
 /// The app is frozen a few seconds after the phone goes back in the pocket: the computer answers all the same.
 #[test]
 fn a_question_put_just_before_the_phone_sleeps_is_answered_meanwhile() {
@@ -134,6 +173,24 @@ fn a_question_waits_for_a_computer_that_is_away() {
     run.answer("Lundi, puis mardi.");
     becomes(&phone, &id, "done");
     is_settled(&phone, &computer, &id);
+}
+
+/// The two were in step a moment ago, and stay shown so for a while: that says nothing of whether it answers now.
+#[test]
+fn a_computer_that_a_question_does_not_reach_is_told_at_once() {
+    let (computer, phone, _) = linked_to(Computer::phone_with(PATIENT));
+    let of = computer.id();
+    let is = || phone.device(&of).map(|d| (d.state, d.silent)).unwrap();
+    until("it answers", || is() == (DeviceSyncDeviceState::UpToDate, false));
+    let dir = computer.quits();
+    let (_, id) = put(&phone);
+    until("it gives no answer", || is().1);
+    assert_eq!((is().0, request(&phone, &id).status.as_str()), (DeviceSyncDeviceState::UpToDate, "queued"));
+    let (_computer, mut agent) = Computer::back_with_an_agent(&dir);
+    let run = run(&mut agent);
+    until("it answers again", || !is().1);
+    run.answer("Lundi.");
+    becomes(&phone, &id, "done");
 }
 
 /// The computer that is back goes to the phone first.

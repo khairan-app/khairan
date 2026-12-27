@@ -1,7 +1,7 @@
 // What the phone itself does for the page, through the app's own commands (`app/mobile/src/commands.rs`).
 // In a browser (tests, development), the nearest thing a browser has.
 import { isTauri } from '../lib/api';
-import type { DeviceSyncStatus } from '../lib/types';
+import type { DeviceSyncStatus, Request } from '../lib/types';
 import { copyText } from '../lib/ui.svelte';
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -175,6 +175,7 @@ export type AskedReport = { meeting_id: string; computer: string; state: 'waitin
 type Played = {
   askReport(id: string): void;
   askedReports(): AskedReport[];
+  askQuestion(meeting: string, question: string): Request;
   fetchFiles(memo: number, uid: string | null): void;
   filesAnyNetwork(on: boolean): DeviceSyncStatus;
 };
@@ -184,6 +185,10 @@ const playedCore = () => (window as { __stenoMock?: Played }).__stenoMock;
 export const askReport = async (meeting: string): Promise<void> => (isTauri ? call('ask_report', { meeting }) : playedCore()?.askReport(meeting));
 /** Those asked for, the last one last. What becomes of them is told with the meetings. */
 export const askedReports = async (): Promise<AskedReport[]> => (isTauri ? call('asked_reports') : (playedCore()?.askedReports() ?? []));
+
+/** Puts a question about a meeting to the AI of a linked computer, on the user's action: it goes at once, or as soon as that computer
+ * is within reach. What becomes of it is told by `steno://request`. */
+export const askQuestion = async (meeting: string, question: string): Promise<Request> => (isTauri ? call('ask_question', { meeting, question }) : playedCore()!.askQuestion(meeting, question));
 
 /** The images the note `memo` still waits for come before all the rest, by any network; or the file `uid` of it, which was touched. In
  * a browser: only noted, for the tests. */
@@ -285,14 +290,14 @@ export function onSpeech(then: (s: SpeechState) => void): () => void {
 
 /** A meeting whose sound is not all on this phone. `going_on`: the watch still records. */
 export type OnWatch = { meeting: string; left_s: number; going_on: boolean };
-/** What the user wants on their wrist. `ready`: told that a report is ready, here and there. */
-export type WatchChoice = { meetings: boolean; actions: boolean; mic: boolean; ready: boolean };
+/** What the user wants on their wrist, and to be told of here and there: `ready`, a report they asked for; `answers`, the answer to a question. */
+export type WatchChoice = { meetings: boolean; actions: boolean; mic: boolean; ready: boolean; answers: boolean };
 /** The watch paired with this phone (`app/mobile/src/wrist.rs`). `name`: when the system gives one. `notes`: said to the watch, without
  * their text yet. `full`: this phone has no room for the rest. `recorded`: the meetings it recorded lately. */
 export type WatchState = WatchChoice & { watch: { name: string | null; app: boolean; near: boolean } | null; waiting: OnWatch[]; notes: number; full: boolean; recorded: string[] };
 
 // In a browser: none, or `?watch=near`, `far`, `bare` (without Khairan on it). An event of the page changes it, for the tests.
-const playedWatch: WatchState = { watch: null, meetings: true, actions: true, mic: true, ready: true, waiting: [], notes: 0, full: false, recorded: [] };
+const playedWatch: WatchState = { watch: null, meetings: true, actions: true, mic: true, ready: true, answers: true, waiting: [], notes: 0, full: false, recorded: [] };
 const watching = new Set<() => void>();
 function playWatch(change: Partial<WatchState>): Promise<void> {
   Object.assign(playedWatch, change);

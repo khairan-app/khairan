@@ -16,7 +16,7 @@ export function mainDevice(devices: readonly DeviceSyncDevice[]): DeviceSyncDevi
 }
 
 /** A device is in touch, or about to be told all there is. */
-export const inTouch = (s: DeviceSyncStatus | null): boolean => !!s && !s.paused && s.devices.some((d) => d.state === 'syncing' || d.state === 'up_to_date');
+export const inTouch = (s: DeviceSyncStatus | null): boolean => !!s && !s.paused && s.devices.some(isNear);
 
 /** What each device was last heard of, when the user asked and none answered. */
 export type Silent = ReadonlyMap<string, string | null>;
@@ -38,6 +38,21 @@ export const isOn = (s: DeviceSyncStatus | null): boolean => isLinked(s) && (s!.
 /** The computer what is written here goes to. */
 export const computerOf = (s: DeviceSyncStatus | null): DeviceSyncDevice | null =>
   isOn(s) ? mainDevice(s!.devices.filter((d) => d.type !== 'phone')) : null;
+
+/** The computer that answers the questions put here: not one whose version of Khairan does not know them, nor one that is gone while another is there. */
+export function answererOf(s: DeviceSyncStatus | null): DeviceSyncDevice | null {
+  const all = isOn(s) ? s!.devices.filter((d) => d.answers) : [];
+  return mainDevice(all.filter(canAnswer)) ?? mainDevice(all);
+}
+export const isNear = (d: DeviceSyncDevice): boolean => d.state === 'syncing' || d.state === 'up_to_date';
+/** In step a moment ago is not enough: a question goes to it now. */
+export const canAnswer = (d: DeviceSyncDevice): boolean => isNear(d) && !d.silent;
+
+/** Above the questions: whether that computer can answer now. */
+export function answererLine(d: DeviceSyncDevice, looking: boolean): SyncLine {
+  if (canAnswer(d)) return { text: t('{name} répond', { name: d.name }), on: true };
+  return { text: looking ? t('Recherche de {name}…', { name: d.name }) : awayWords(d.name), on: false };
+}
 
 /** Under « Démarrer », for a meeting that is not confidential. */
 export function whereItGoes(s: DeviceSyncStatus | null): string {

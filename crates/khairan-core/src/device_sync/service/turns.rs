@@ -85,6 +85,10 @@ impl Default for Rhythm {
     }
 }
 
+/// A device that gave no answer this many times in a row is not there. Once says nothing: a phone may wake up before its
+/// network does.
+const GONE: usize = 2;
+
 /// Where the exchanges with a device are.
 #[derive(Debug)]
 struct Turn {
@@ -100,6 +104,9 @@ struct Turn {
     failures: usize,
     /// When the last exchange that went well started, whoever went: all the device had then is here.
     heard: Option<Instant>,
+    /// How many times in a row this device went to it, for whatever it was, and had no answer. That it comes by itself says
+    /// nothing of that: it may let nobody in.
+    silent: usize,
 }
 
 impl Turn {
@@ -142,7 +149,8 @@ impl Turns {
     pub(super) fn keep(&mut self, devices: &BTreeSet<DeviceId>, now: Instant) {
         self.all.retain(|id, _| devices.contains(id));
         for id in devices {
-            self.all.entry(*id).or_insert(Turn { next: now, running: None, again: false, wanted: None, failures: 0, heard: None });
+            let new = Turn { next: now, running: None, again: false, wanted: None, failures: 0, heard: None, silent: 0 };
+            self.all.entry(*id).or_insert(new);
         }
     }
 
@@ -178,6 +186,23 @@ impl Turns {
     /// How many times in a row `id` failed.
     pub(super) fn failures(&self, id: DeviceId) -> usize {
         self.all.get(&id).map_or(0, |t| t.failures)
+    }
+
+    /// `id`, that this device went to, answered. Whether it was held to be gone.
+    pub(super) fn answered(&mut self, id: DeviceId) -> bool {
+        self.all.get_mut(&id).is_some_and(|turn| std::mem::take(&mut turn.silent) >= GONE)
+    }
+
+    /// `id`, that this device went to, gave no answer. `is_awaited`: by the user, who is told at once.
+    pub(super) fn gave_no_answer(&mut self, id: DeviceId, is_awaited: bool) {
+        if let Some(turn) = self.all.get_mut(&id) {
+            turn.silent = if is_awaited { GONE } else { turn.silent + 1 };
+        }
+    }
+
+    /// Whether `id` is held to be gone: nothing can be asked of it for now.
+    pub(super) fn is_silent(&self, id: DeviceId) -> bool {
+        self.all.get(&id).is_some_and(|turn| turn.silent >= GONE)
     }
 
     /// The devices whose word is older than `since`, or that never said one.
@@ -315,6 +340,30 @@ mod tests {
         turns.start(after(at, 60));
         turns.ended(device(1), false, after(at, 60));
         assert_eq!(turns.next(), Some(after(at, 65)), "from the shortest wait again");
+    }
+
+    #[test]
+    fn a_device_is_gone_once_it_gave_no_answer_twice_in_a_row() {
+        let t = Instant::now();
+        let (id, mut turns) = (device(1), reached(&[1], t));
+        turns.gave_no_answer(id, false);
+        assert!(!turns.is_silent(id));
+        assert!(!turns.answered(id), "nobody was told that it was gone");
+        turns.gave_no_answer(id, false);
+        assert!(!turns.is_silent(id), "it answered in between");
+        // It lets nobody in, and comes by itself.
+        turns.came(id, Some(t), t);
+        turns.gave_no_answer(id, false);
+        assert!(turns.is_silent(id));
+        turns.came(id, Some(t), t);
+        assert!(turns.is_silent(id));
+        assert_eq!((turns.answered(id), turns.is_silent(id)), (true, false));
+        // Once is enough for the user who waits.
+        turns.gave_no_answer(id, true);
+        assert!(turns.is_silent(id));
+        // One that was taken out of the group meanwhile.
+        turns.gave_no_answer(device(2), true);
+        assert!(!turns.is_silent(device(2)) && !turns.answered(device(2)));
     }
 
     #[test]

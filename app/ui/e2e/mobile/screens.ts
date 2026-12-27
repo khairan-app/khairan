@@ -1,6 +1,6 @@
 // Every screen of the phone app, and how a finger gets there. The checks go through all of them.
 import type { Page } from '@playwright/test';
-import { awaitFiles, call, CODE, longPress, recorder, setSync, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
+import { answers, awaitFiles, call, CODE, longPress, recorder, setSync, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
 
 export type Screen = { name: string; phone?: Phone; /** Never seen on Android. */ iphone?: true; go: (page: Page) => Promise<void> };
 
@@ -45,11 +45,21 @@ const away = async (page: Page) => {
 };
 
 const record = (page: Page) => page.locator('nav .rec').tap();
-/** What is noted, or said: a wide screen shows both at once. */
-const part = async (page: Page, i: number) => {
-  const parts = page.locator('[data-recording] [role=tab]');
-  if (await parts.count()) await parts.nth(i).tap();
+/** What is said has no tab on a wide screen, which always shows it. */
+const part = async (page: Page, name: 'text' | 'ask') => {
+  const tab = page.locator(`[data-recording] [data-part=${name}]`);
+  if (name === 'ask' || (await tab.count())) await tab.tap();
 };
+/** Puts a question where it can be written: the page of a meeting, or the recording. */
+const put = async (page: Page, question: string) => {
+  const field = page.locator('.ask textarea:visible');
+  await field.fill(question);
+  await field.press('Enter');
+  await page.locator('[data-question]').filter({ hasText: question.replace(' ?', '') }).waitFor();
+};
+/** The computer has a version of Khairan from before the questions. */
+export const olderComputer = (page: Page) =>
+  setSync(page, { devices: [{ id: 'portable', name: 'MacBook de Camille', type: 'computer', answers: false, silent: false, state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T13:05:00Z', error: null, version: 'older' }] });
 /** A meeting that was just stopped, whose text stands so. */
 const stopped = async (page: Page, here: Record<string, unknown>, live: Record<string, unknown> = {}) => {
   const id = await startsRecording(page);
@@ -113,7 +123,7 @@ export const SCREENS: Screen[] = [
     go: async (p) => {
       await startsRecording(p);
       await p.clock.runFor(9000);
-      await part(p, 1);
+      await part(p, 'text');
     },
   },
   {
@@ -121,7 +131,7 @@ export const SCREENS: Screen[] = [
     go: async (p) => {
       await startsRecording(p);
       await p.clock.runFor(120_000);
-      await part(p, 1);
+      await part(p, 'text');
     },
   },
   {
@@ -130,7 +140,46 @@ export const SCREENS: Screen[] = [
       await startsRecording(p);
       await p.clock.runFor(9000);
       await p.locator('.ends .bt').first().tap();
-      await part(p, 1);
+      await part(p, 'text');
+    },
+  },
+  {
+    name: 'recording-ask-first',
+    phone: { sync: 'linked' },
+    go: async (p) => {
+      await startsRecording(p);
+      await part(p, 'ask');
+    },
+  },
+  {
+    name: 'recording-ask',
+    phone: { sync: 'linked' },
+    go: async (p) => {
+      await startsRecording(p);
+      await part(p, 'ask');
+      await p.clock.runFor(120_000);
+      await put(p, 'Qu’est-ce qui reste à trancher ?');
+      await p.clock.runFor(200_000);
+      await put(p, 'Combien de points pour la validation des numéros de cadre ?');
+    },
+  },
+  {
+    name: 'recording-ask-away',
+    phone: { sync: 'away' },
+    go: async (p) => {
+      await startsRecording(p);
+      await p.clock.runFor(7000);
+      await part(p, 'ask');
+      await put(p, 'Qui reprend les doublons de comptes ?');
+    },
+  },
+  {
+    name: 'recording-ask-older',
+    phone: { sync: 'linked' },
+    go: async (p) => {
+      await startsRecording(p);
+      await olderComputer(p);
+      await part(p, 'ask');
     },
   },
   {
@@ -268,6 +317,27 @@ export const SCREENS: Screen[] = [
   { name: 'meetings-empty', phone: { empty: true }, go: (p) => tab(p, 'meetings').tap() },
   { name: 'meeting', go: meeting },
   {
+    name: 'meeting-asked',
+    phone: { sync: 'linked' },
+    go: async (p) => {
+      await meeting(p);
+      await put(p, 'Qu’est-ce qui reste à trancher ?');
+      await p.clock.runFor(4000);
+      await put(p, 'Qui suit la migration ?');
+      await answers(p, { status: 'error', error: 'l’agent n’a rien répondu' });
+      await put(p, 'Quand passe le batch de stations en production ?');
+    },
+  },
+  {
+    name: 'meeting-ask-older',
+    phone: { sync: 'linked' },
+    go: async (p) => {
+      await olderComputer(p);
+      await meeting(p);
+      await shown(p).getByText(/^(Demander à|Ask) Khairan$/).scrollIntoViewIfNeeded();
+    },
+  },
+  {
     name: 'meeting-menu',
     go: async (p) => {
       await meeting(p);
@@ -337,6 +407,7 @@ export const SCREENS: Screen[] = [
     },
   },
   { name: 'settings', go: settings },
+  { name: 'settings-linked', phone: { sync: 'linked' }, go: settings },
   {
     name: 'settings-export',
     go: async (p) => {
@@ -443,8 +514,8 @@ export const SCREENS: Screen[] = [
     phone: { sync: 'linked' },
     go: async (p) => {
       await sync(p);
-      const computer = { type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00+01:00', error: null };
-      await setSync(p, { devices: [{ ...computer, id: 'portable', name: 'MacBook de Camille', version: 'newer' }, { ...computer, id: 'bureau', name: 'Ordinateur du bureau', version: 'older' }] });
+      const computer = { type: 'computer', state: 'up_to_date', via: 'wifi', last_at: '2026-11-26T14:00:00+01:00', error: null, answers: true, silent: false };
+      await setSync(p, { devices: [{ ...computer, id: 'portable', name: 'MacBook de Camille', version: 'newer' }, { ...computer, id: 'bureau', name: 'Ordinateur du bureau', version: 'older', answers: false }] });
     },
   },
   { name: 'today-away', phone: { sync: 'away' }, go: away },

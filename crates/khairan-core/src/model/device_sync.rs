@@ -127,6 +127,11 @@ pub struct DeviceSyncDevice {
     /// What keeps it from being in step, in the interface's language.
     pub error: Option<String>,
     pub version: DeviceSyncVersion,
+    /// It is a computer whose version answers what is asked of its AI from another device, as far as is known.
+    pub answers: bool,
+    /// It gave no answer when this device last went to it, whatever `state` says of when the two were last in step: a question
+    /// would wait here.
+    pub silent: bool,
 }
 
 /// The version of Khairan of another device, next to the one of this device: what they exchange, not their numbers.

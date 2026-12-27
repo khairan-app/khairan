@@ -283,6 +283,10 @@ export type DeviceSyncDevice = {
   error: string | null;
   /** Its version of Khairan next to this one's: the older of the two leaves aside what the other one added. */
   version: 'same' | 'older' | 'newer';
+  /** A computer whose version answers what is asked of its AI from another device, as far as is known. */
+  answers: boolean;
+  /** It gave no answer when this device last went to it, whatever `state` says of when the two were last in step. */
+  silent: boolean;
 };
 
 /** What became of the code made here: `shown`, it can be used; `used`, it linked `device`; `over`, tried too many times. */

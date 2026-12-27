@@ -14,6 +14,15 @@ const LOUD_DB = -12;
 /** A level in dBFS as the height of a bar, 0 to 1. */
 export const barOf = (db: number): number => Math.min(1, Math.max(0, (db - SILENT_DB) / (LOUD_DB - SILENT_DB)));
 
+export type Part = 'notes' | 'text' | 'ask';
+/** What the page of the recording shows: `one` part when there is room for one only, else what is said with `beside` next to it. The
+ * page comes and goes, and shows the same again. */
+export const parts = $state<{ one: Part; beside: Exclude<Part, 'text'> }>({ one: 'notes', beside: 'notes' });
+export function showPart(part: Part): void {
+  parts.one = part;
+  if (part !== 'text') parts.beside = part;
+}
+
 let state = $state.raw<LiveState | null>(null);
 let bars = $state.raw<number[]>([]);
 let open = $state(false);
@@ -57,6 +66,7 @@ export const rec = {
 };
 
 function follow(s: LiveState): void {
+  if (state && s.meeting?.id !== state.meeting?.id) showPart('notes');
   if (s.meeting?.id !== state?.meeting?.id) bars = [];
   else if (s.state === 'listening' && s.recorded_s != null && s.recorded_s !== state?.recorded_s) bars = [...bars, barOf(s.levels.me)].slice(-BARS);
   state = s;

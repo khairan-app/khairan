@@ -339,7 +339,7 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     @Command
     fun notify(invoke: Invoke) {
         val args = invoke.parseArgs(NoticeArgs::class.java)
-        if (!shown || args.sound) Notices.tell(activity.applicationContext, args.title, args.locked, args.body, args.meeting, args.before)
+        if (!shown || args.sound) Notices.tell(activity.applicationContext, args.title, args.locked, args.body, args.meeting, args.before, quiet = args.quiet)
         invoke.resolve()
     }
 
@@ -453,6 +453,12 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     @Command
     fun awaits(invoke: Invoke) {
         CalendarJob.awaits(activity.applicationContext, invoke.parseArgs(SwitchArgs::class.java).on)
+        invoke.resolve()
+    }
+
+    @Command
+    fun stays(invoke: Invoke) {
+        CalendarJob.stays(activity.applicationContext, invoke.parseArgs(SwitchArgs::class.java).on)
         invoke.resolve()
     }
 

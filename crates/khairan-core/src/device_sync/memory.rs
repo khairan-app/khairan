@@ -9,7 +9,7 @@ use super::wire::{FieldValue, Object, Page, Place, Want, WantedFile};
 use anyhow::Result;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Mutex, MutexGuard};
 
 /// A repeatable source of choices (SplitMix64).
@@ -55,6 +55,8 @@ struct Inner {
     refused: Option<String>,
     /// Values asked of it so far.
     asked: usize,
+    /// The devices that are not in the group any more.
+    out: BTreeSet<DeviceId>,
 }
 
 pub(crate) struct Memory {
@@ -136,6 +138,11 @@ impl Memory {
         self.lock().refused = u.map(String::from);
     }
 
+    /// `peer` is taken out of the group.
+    pub(crate) fn take_out(&self, peer: DeviceId) {
+        self.lock().out.insert(peer);
+    }
+
     pub(crate) fn asked(&self) -> usize {
         self.lock().asked
     }
@@ -164,6 +171,10 @@ impl Memory {
 }
 
 impl Engine for Memory {
+    fn is_with(&self, peer: DeviceId) -> Result<bool> {
+        Ok(!self.lock().out.contains(&peer))
+    }
+
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()> {
         let mut i = self.lock();
         let told = i.told.get(&peer).copied().unwrap_or(0);

@@ -637,6 +637,20 @@ fn a_device_that_does_not_answer_is_shown_out_of_reach() {
 }
 
 #[test]
+fn a_device_that_gives_no_answer_is_silent_until_it_does() {
+    let often = Rhythm { regular: Duration::from_millis(100), ..RHYTHM };
+    let (a, b) = (Computer::with(&Arc::new(tempfile::tempdir().unwrap()), often), Computer::new());
+    b.joins(&a);
+    let of_b = b.id();
+    let is = || a.device(&of_b).map(|d| (d.state, d.silent)).unwrap();
+    until("it answers", || is() == (DeviceSyncDeviceState::UpToDate, false));
+    let dir = b.quits();
+    until("it gives no answer", || is() == (DeviceSyncDeviceState::UpToDate, true));
+    let _b = Computer::still_back(&dir);
+    until("it answers again", || is() == (DeviceSyncDeviceState::UpToDate, false));
+}
+
+#[test]
 fn one_process_syncs_at_a_time() {
     let (a, b) = Computer::linked();
     a.core.inner.set_heartbeat_owner(false);

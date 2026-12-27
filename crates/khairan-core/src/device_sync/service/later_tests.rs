@@ -30,6 +30,9 @@ static CONTENTS: Mutex<BTreeMap<String, Vec<u8>>> = Mutex::new(BTreeMap::new());
 struct Answers(Arc<dyn Engine>);
 
 impl Engine for Answers {
+    fn is_with(&self, peer: DeviceId) -> Result<bool> {
+        self.0.is_with(peer)
+    }
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()> {
         self.0.met(peer, read)
     }

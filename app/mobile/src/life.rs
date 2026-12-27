@@ -2,7 +2,7 @@
 //! says its last words and closes its connections before the system freezes the app, and listens again on the way back.
 
 use khairan_core::events::{CoreEvent, Levels, LiveState, Writing};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 #[cfg(mobile)]
 use {
     crate::started::Started,
@@ -17,44 +17,79 @@ use {
 #[cfg(mobile)]
 const LAST_WORDS: Duration = if cfg!(target_os = "android") { Duration::from_secs(7) } else { Duration::from_secs(20) };
 
+/// They have this left at least, however long an answer was waited for before them.
+#[cfg(mobile)]
+const AT_LEAST: Duration = Duration::from_secs(5);
+
 /// For the connections to open again before what is new is told.
 #[cfg(mobile)]
 const OPENS: Duration = Duration::from_secs(4);
 
-/// Whether the app is on the screen, and how many times that changed.
+#[derive(Debug, Clone, Copy)]
+struct Stands {
+    /// How many times the app left the screen or came back.
+    turn: u64,
+    /// It is on the screen.
+    awake: bool,
+    /// How many keep the sync open off the screen.
+    kept: u32,
+}
+
 #[derive(Debug)]
-struct Life(Mutex<(u64, bool)>);
+struct Life(Mutex<Stands>);
 
 /// On the screen, as an app that opens is, until the system says where it stands.
 impl Default for Life {
     fn default() -> Self {
-        Life(Mutex::new((0, true)))
+        Life(Mutex::new(Stands { turn: 0, awake: true, kept: 0 }))
     }
 }
 
 impl Life {
+    fn now(&self) -> MutexGuard<'_, Stands> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn becomes(&self, awake: bool) -> u64 {
-        let mut now = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        *now = (now.0 + 1, awake);
-        now.0
+        let mut now = self.now();
+        *now = Stands { turn: now.turn + 1, awake, ..*now };
+        now.turn
     }
 
     /// The change that put it to sleep, while it is.
     fn asleep(&self) -> Option<u64> {
-        let now = *self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        (!now.1).then_some(now.0)
+        let now = *self.now();
+        (!now.awake).then_some(now.turn)
     }
 
-    /// Falls asleep for the change `turn`, on a thread of its own: the app may have come back before, or meanwhile.
+    /// Something needs the sync until this is dropped: nothing else closes it meanwhile. Who drops it then falls asleep, if the
+    /// app still is off the screen.
+    fn keeps(&self) -> Kept<'_> {
+        self.now().kept += 1;
+        Kept(self)
+    }
+
+    /// Falls asleep for the change `turn`, on a thread of its own: the app may have come back before, or meanwhile. Whoever still
+    /// needs the sync does it once done.
     fn falls_asleep(&self, turn: u64, sleep: impl FnOnce(), wake: impl FnOnce()) {
-        let now = || *self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        if now().0 != turn {
+        let now = *self.now();
+        if now.turn != turn || now.kept > 0 {
             return;
         }
         sleep();
-        if now().1 {
+        let now = *self.now();
+        if now.awake || now.kept > 0 {
             wake();
         }
+    }
+}
+
+/// See [`Life::keeps`].
+struct Kept<'a>(&'a Life);
+
+impl Drop for Kept<'_> {
+    fn drop(&mut self) {
+        self.0.now().kept -= 1;
     }
 }
 
@@ -77,16 +112,26 @@ pub(crate) fn follow(app: &AppHandle, core: &Core) {
                 core.device_sync_wake();
                 return;
             }
-            let _ = tauri::async_runtime::spawn_blocking(move || {
-                life.falls_asleep(turn, || core.device_sync_sleep(LAST_WORDS), || core.device_sync_wake());
-            })
-            .await;
+            let kept = life.keeps();
+            let waited = crate::asked::phone::waits_for_answers(&app, &core, || life.asleep() == Some(turn)).await;
+            drop(kept);
+            falls_asleep(&life, &core, turn, LAST_WORDS.saturating_sub(waited).max(AT_LEAST)).await;
             let _ = app.phone().slept(which).await;
         });
     };
     if let Err(e) = tauri::async_runtime::block_on(app.phone().watch_life(changed)) {
         tracing::error!("the app does not hear when it leaves the screen: {e}");
     }
+}
+
+/// The last words take `most`.
+#[cfg(mobile)]
+async fn falls_asleep(life: &Arc<Life>, core: &Core, turn: u64, most: Duration) {
+    let (life, core) = (life.clone(), core.clone());
+    let _ = tauri::async_runtime::spawn_blocking(move || {
+        life.falls_asleep(turn, || core.device_sync_sleep(most), || core.device_sync_wake());
+    })
+    .await;
 }
 
 /// Whether the app is on the screen.
@@ -108,14 +153,16 @@ pub(crate) async fn tells_from_the_pocket(app: &AppHandle, core: &Core) {
 #[cfg(mobile)]
 pub(crate) async fn out_of_the_pocket(app: &AppHandle, core: &Core, meanwhile: impl Future<Output = ()>) {
     let life = app.state::<Arc<Life>>().inner().clone();
-    let Some(turn) = life.asleep() else { return meanwhile.await };
-    core.device_sync_wake();
+    let kept = life.keeps();
+    if life.asleep().is_some() {
+        core.device_sync_wake();
+    }
     meanwhile.await;
-    let core = core.clone();
-    let _ = tauri::async_runtime::spawn_blocking(move || {
-        life.falls_asleep(turn, || core.device_sync_sleep(LAST_WORDS), || core.device_sync_wake());
-    })
-    .await;
+    drop(kept);
+    // Its user may have come and gone since.
+    if let Some(turn) = life.asleep() {
+        falls_asleep(&life, core, turn, LAST_WORDS).await;
+    }
 }
 
 /// What the page was last told of the recording. Nobody sees it off the screen: how loud the sound is and how long it runs, said four
@@ -167,6 +214,40 @@ mod tests {
         };
         life.falls_asleep(turn, back, || act("wake"));
         assert_eq!(did.take(), ["sleep", "wake"]);
+    }
+
+    #[test]
+    fn the_sync_stays_open_off_the_screen_for_whoever_needs_it() {
+        let did = RefCell::new(vec![]);
+        let act = |what: &'static str| did.borrow_mut().push(what);
+        let life = Life::default();
+        let falls_asleep = || life.falls_asleep(life.asleep().unwrap(), || act("sleep"), || act("wake"));
+
+        // An answer is waited for, and the system asks for a look at the computer meanwhile.
+        life.becomes(false);
+        let (answer, look) = (life.keeps(), life.keeps());
+        falls_asleep();
+        drop(look);
+        falls_asleep();
+        assert!(did.take().is_empty(), "the answer is still waited for");
+        // The user came and went meanwhile.
+        life.becomes(true);
+        life.becomes(false);
+        drop(answer);
+        falls_asleep();
+        assert_eq!(did.take(), ["sleep"]);
+
+        // Asked for while the app was falling asleep: what opened the sync came too early.
+        let kept = RefCell::new(None);
+        let sleeps = || {
+            act("sleep");
+            kept.replace(Some(life.keeps()));
+        };
+        life.falls_asleep(life.asleep().unwrap(), sleeps, || act("wake"));
+        assert_eq!(did.take(), ["sleep", "wake"]);
+        drop(kept.take());
+        falls_asleep();
+        assert_eq!(did.take(), ["sleep"]);
     }
 
     #[test]

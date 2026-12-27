@@ -10,6 +10,7 @@ export type Mock = {
   awaitFile: (memoId: number, file: Awaited) => void;
   fileComes: (uid: string, data: string) => void;
   filesAsked: FileAsked[];
+  answerQuestion: (patch: Record<string, unknown>, id?: string) => void;
   permission: (kind: 'calendar', value: 'unknown' | 'granted') => void;
 };
 /** A file attached to a note on another device, and not here yet. */
@@ -109,6 +110,9 @@ export const fileComes = (page: Page, uid: string, data: string) => page.evaluat
 
 /** What the phone asked for before the rest, since the last time this was read. */
 export const filesAsked = (page: Page) => page.evaluate(() => (window as unknown as { __stenoMock: Mock }).__stenoMock.filesAsked.splice(0));
+
+/** What becomes of the last question put to the computer (`Request` in `types.ts`), and no more. */
+export const answers = (page: Page, patch: Record<string, unknown>) => page.evaluate((p) => (window as unknown as { __stenoMock: Mock }).__stenoMock.answerQuestion(p), patch);
 
 export const recorder = (page: Page, o: Recorder) => page.evaluate((x) => (window as unknown as { __stenoMock: Mock }).__stenoMock.recorder(x), o);
 /** Records the meeting offered, or another when there is none. */

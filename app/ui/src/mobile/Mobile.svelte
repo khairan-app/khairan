@@ -40,6 +40,7 @@
   import { wideClock } from './numbers';
   import { pullDown } from './pull';
   import { secretShown } from './secret.svelte';
+  import { followQuestions } from './questions.svelte';
   import { followRecording, rec } from './recording.svelte';
   import { followSpeech } from './speech.svelte';
   import { sheets } from './sheets.svelte';
@@ -72,6 +73,7 @@
     const stopRoom = startRoom();
     const stopSync = startSync();
     const stopRecording = followRecording();
+    const stopQuestions = followQuestions();
     const stopSpeech = followSpeech();
     const stopWatch = followWatch();
     const stopTouched = followTouched();
@@ -88,6 +90,7 @@
       stopRoom();
       stopSync();
       stopRecording();
+      stopQuestions();
       stopSpeech();
       stopWatch();
       stopTouched();

@@ -37,11 +37,13 @@ pub(crate) struct Choice {
     pub mic: bool,
     /// The notification that a report asked for is ready: the system shows it on the wrist too.
     pub ready: bool,
+    /// The one that a question put from the phone is answered.
+    pub answers: bool,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Choice { meetings: true, actions: true, mic: true, ready: true }
+        Choice { meetings: true, actions: true, mic: true, ready: true, answers: true }
     }
 }
 
@@ -198,10 +200,10 @@ fn file<T: serde::de::DeserializeOwned>(folder: &Path, name: &str) -> Option<T> 
     serde_json::from_slice(&std::fs::read(folder.join(name)).ok()?).ok()
 }
 
-/// Whether the user wants to be told that a report is ready, read with the app closed.
+/// What the user wants to be told of, read with the app closed.
 #[cfg(target_os = "android")]
-pub(crate) fn tells_ready(data: &Path) -> bool {
-    file::<Choice>(&folder(data), CHOICE).unwrap_or_default().ready
+pub(crate) fn choice(data: &Path) -> Choice {
+    file(&folder(data), CHOICE).unwrap_or_default()
 }
 
 /// Written whole, or not at all.
@@ -556,9 +558,9 @@ pub(crate) mod phone {
         Shown { watch, choice: *of(&wrist.choice), waiting: of(&wrist.waiting).clone(), notes: *of(&wrist.notes), full, recorded }
     }
 
-    /// Whether the user wants to be told that a report is ready.
-    pub(crate) fn tells_ready(app: &AppHandle) -> bool {
-        wrist(app).is_none_or(|wrist| of(&wrist.choice).ready)
+    /// What the user wants to be told of.
+    pub(crate) fn choice(app: &AppHandle) -> Choice {
+        wrist(app).map(|wrist| *of(&wrist.choice)).unwrap_or_default()
     }
 
     /// What the user wants on their wrist.
@@ -1159,6 +1161,6 @@ mod tests {
         let choice: Choice = serde_json::from_str(r#"{"mic":false}"#).unwrap();
         assert_eq!(choice, Choice { mic: false, ..Choice::default() });
         let all = Choice::default();
-        assert!(all.mic && all.meetings && all.actions && all.ready);
+        assert!(all.mic && all.meetings && all.actions && all.ready && all.answers);
     }
 }

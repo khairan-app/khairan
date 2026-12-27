@@ -1,12 +1,17 @@
-//! The summaries asked for from this phone, « Générer dès que possible »: a linked computer writes them with its own AI,
-//! once it has the text. The core carries the request and the answer with the rest of the sync; here, the summary that has
-//! come is announced, and only one that was asked for from this phone. While one is awaited, the system gives the app a
+//! What this phone asks of the AI of a linked computer: the summaries, « Générer dès que possible », which it writes once it
+//! has the text, and the questions about a meeting. The core carries the requests and the answers with the sync; here, what
+//! has come is announced, and only what was asked for from this phone. While something is awaited, the system gives the app a
 //! moment off the screen now and then, and the computer is looked at: a job on Android, a background refresh on an iPhone.
 
+use khairan_core::core::Core;
 use khairan_core::i18n::tr;
-use khairan_core::model::{AskedReport, AskedReportState, Meeting};
+use khairan_core::model::{AskedReport, AskedReportState, Meeting, Request};
 use khairan_core::outside::meeting_title;
 use khairan_phone::Notice;
+use std::time::Duration;
+
+/// Of a question, in its notification: the system cuts what does not fit.
+const QUESTION_CHARS: usize = 120;
 
 /// The title and the line of the notification of a summary that has come, with so many actions.
 pub(crate) fn ready(lang: &str, meeting: &Meeting, actions: usize) -> (String, String) {
@@ -30,14 +35,79 @@ pub(crate) fn awaits(asked: &[AskedReport]) -> bool {
     asked.iter().any(|one| one.state != AskedReportState::Failed)
 }
 
+/// The notification that the question `asked` is over. It says which one, and never what was answered. `None`: its user gave
+/// it up.
+fn answered(lang: &str, asked: &Request, meeting: &Meeting) -> Option<Notice> {
+    let title = match asked.status.as_str() {
+        "done" => tr(lang, "Réponse prête", "Answer ready"),
+        "error" | "refused" => tr(lang, "Question restée sans réponse", "Question left unanswered"),
+        _ => return None,
+    };
+    let mut body = asked.query.split_whitespace().collect::<Vec<_>>().join(" ");
+    if let Some((end, _)) = body.char_indices().nth(QUESTION_CHARS) {
+        body.truncate(end);
+        body.push('…');
+    }
+    // One for each question, also about the same meeting.
+    let opens = format!("answer:{}:{}", asked.id, meeting.id);
+    Some(Notice { locked: title.clone(), title, body, meeting: opens, quiet: true, ..Notice::default() })
+}
+
+/// The questions put from this phone that were still awaited when they were last looked at.
+#[derive(Debug, Default)]
+pub(crate) struct Questions(Vec<String>);
+
+impl Questions {
+    /// The question `id` was heard of: it may be over before the next look.
+    pub(crate) fn hears_of(&mut self, id: &str) {
+        if !self.0.iter().any(|one| one == id) {
+            self.0.push(id.into());
+        }
+    }
+
+    /// Those that are over, `open` being the ones that are not.
+    fn over(&mut self, open: Vec<String>) -> Vec<String> {
+        let mut over = std::mem::replace(&mut self.0, open);
+        over.retain(|id| !self.0.contains(id));
+        over
+    }
+
+    /// What to tell of each one that is over since.
+    pub(crate) fn come(&mut self, core: &Core) -> anyhow::Result<Vec<Notice>> {
+        let mut all = vec![];
+        for id in self.over(core.device_sync_awaited_questions()?) {
+            let Some(asked) = core.db().get_request(&id)? else { continue };
+            let about = asked.meeting_id.as_deref().map(|meeting| core.db().get_meeting(meeting)).transpose()?.flatten();
+            // Locked since it was answered: nothing is said of it any more.
+            if let Some(meeting) = about.filter(|meeting| !meeting.confidential) {
+                all.extend(answered(core.settings().lang(), &asked, &meeting));
+            }
+        }
+        Ok(all)
+    }
+}
+
+/// What Android leaves an app that asks for it (`Phone::stays`), and a look of the closed one: a minute is promised.
+const MINUTE: Duration = Duration::from_secs(90);
+
+/// How long the app waits for the answer to a question once its user has left it, `live` being where the recording is: while it
+/// records, for all that a computer may take. An iPhone leaves it half a minute in all otherwise, last words included.
+fn patience(live: &str) -> Duration {
+    match live {
+        "listening" => Duration::from_secs(5 * 60),
+        "paused" if cfg!(target_os = "android") => Duration::from_secs(5 * 60),
+        _ if cfg!(target_os = "ios") => Duration::from_secs(12),
+        _ => MINUTE,
+    }
+}
+
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{awaits, notice};
+    use super::{MINUTE, Questions, awaits, notice, patience};
     use crate::commands::CallError;
-    use khairan_core::core::Core;
+    use khairan_core::core::{Core, DeviceKind};
     use khairan_core::events::CoreEvent;
-    use khairan_core::i18n_messages::localize;
-    use khairan_core::model::AskedReport;
+    use khairan_core::model::{AskedReport, Request};
     use khairan_phone::{Notice, PhoneExt};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Mutex, PoisonError};
@@ -60,20 +130,53 @@ pub(crate) mod phone {
         drop(LOOKING.lock().unwrap_or_else(PoisonError::into_inner));
     }
 
-    /// Whether a summary is still to come; `None` when the data cannot be read.
+    /// Whether a summary or an answer is still to come; `None` when the data cannot be read.
     fn waiting(core: &Core) -> Option<bool> {
-        core.device_sync_asked_reports().ok().map(|asked| awaits(&asked))
+        let asked = core.device_sync_asked_reports().ok()?;
+        Some(awaits(&asked) || !core.device_sync_awaited_questions().ok()?.is_empty())
     }
 
-    /// Until no summary is awaited, [`LOOK`] at most, or until the app starts.
+    /// The user has just left the app: until the questions they put are answered, for as long as the system leaves it running,
+    /// and while `away`. How long that took.
+    pub(crate) async fn waits_for_answers(app: &AppHandle, core: &Core, away: impl Fn() -> bool) -> Duration {
+        let since = Instant::now();
+        let awaited = || core.device_sync_awaited_questions().is_ok_and(|asked| !asked.is_empty());
+        if !awaited() {
+            return Duration::ZERO;
+        }
+        // The service of the recording keeps the app running by itself.
+        let stays = core.live_state().state == "idle";
+        if stays && let Err(e) = app.phone().stays(true).await {
+            tracing::warn!("the app may be stopped before an answer comes: {e}");
+        }
+        while away() && awaited() && since.elapsed() < patience(&core.live_state().state) {
+            tokio::time::sleep(STEP).await;
+        }
+        if stays {
+            // For what has come to be announced before.
+            tokio::time::sleep(STEP).await;
+            let _ = app.phone().stays(false).await;
+        }
+        since.elapsed()
+    }
+
+    /// Whether a computer is working on the answer to a question.
+    fn is_answered(core: &Core) -> bool {
+        let asked = core.device_sync_awaited_questions().unwrap_or_default();
+        asked.iter().any(|id| core.db().get_request(id).is_ok_and(|asked| asked.is_some_and(|asked| asked.status == "running")))
+    }
+
+    /// Until nothing is awaited, [`LOOK`] at most, or until the app starts. An answer under way takes a minute: Android lets a
+    /// look wait for it.
     async fn waits(core: &Core, cut: impl Fn() -> bool) {
-        let end = Instant::now() + LOOK;
-        while Instant::now() < end && !cut() && waiting(core) == Some(true) {
+        let since = Instant::now();
+        let more = || cfg!(target_os = "android") && since.elapsed() < MINUTE && is_answered(core);
+        while !cut() && waiting(core) == Some(true) && (since.elapsed() < LOOK || more()) {
             tokio::time::sleep(STEP).await;
         }
     }
 
-    /// The system gave the app a moment off the screen: the computer is looked at, if a summary is awaited. Whether it
+    /// The system gave the app a moment off the screen: the computer is looked at, if something is awaited. Whether it
     /// was.
     pub(crate) async fn look(app: &AppHandle, core: &Core) -> bool {
         if waiting(core) != Some(true) {
@@ -88,6 +191,17 @@ pub(crate) mod phone {
         true
     }
 
+    /// Of what has come, what the user wants to be told: `ready` for the summaries, `answers` for the questions.
+    fn told(core: &Core, questions: &mut Questions, ready: bool, answers: bool) -> Vec<Notice> {
+        let unread = |e: anyhow::Error| {
+            tracing::warn!("what was asked of the computer could not be looked at: {e:#}");
+            vec![]
+        };
+        let summaries = come(core).unwrap_or_else(unread);
+        let over = questions.come(core).unwrap_or_else(unread);
+        summaries.into_iter().filter(|_| ready).chain(over.into_iter().filter(|_| answers)).collect()
+    }
+
     /// What to tell of each summary that has come since the last time.
     fn come(core: &Core) -> anyhow::Result<Vec<Notice>> {
         let lang = core.settings().lang();
@@ -99,21 +213,20 @@ pub(crate) mod phone {
         Ok(all)
     }
 
-    /// Says from here on when a summary asked for has come.
+    /// Says from here on when a summary or an answer has come.
     pub(crate) fn follow(app: &AppHandle, core: &Core) {
         let (app, core, mut events) = (app.clone(), core.clone(), core.subscribe());
         tauri::async_runtime::spawn(async move {
-            // What the system was last told: it gives the app moments off the screen while a summary is awaited.
+            // What the system was last told: it gives the app moments off the screen while something is awaited.
             let mut said = None;
+            let mut questions = Questions::default();
             loop {
-                let come = come(&core).unwrap_or_else(|e| {
-                    tracing::warn!("the summaries asked for could not be looked at: {e:#}");
-                    vec![]
-                });
-                let told = crate::wrist::phone::tells_ready(&app);
-                for what in come.into_iter().filter(|_| told) {
+                let wants = crate::wrist::phone::choice(&app);
+                // On the screen, the page shows an answer.
+                let answers = wants.answers && !crate::life::awake(&app);
+                for what in told(&core, &mut questions, wants.ready, answers) {
                     if let Err(e) = app.phone().notify(&what).await {
-                        tracing::warn!("a summary that has come is not announced: {e}");
+                        tracing::warn!("what has come from the computer is not announced: {e}");
                     }
                 }
                 let waiting = waiting(&core);
@@ -126,6 +239,11 @@ pub(crate) mod phone {
                 loop {
                     match events.recv().await {
                         Ok(CoreEvent::MeetingsChanged | CoreEvent::Report { .. }) | Err(RecvError::Lagged(_)) => break,
+                        // A phone has no AI of its own: every one of them is asked of a computer.
+                        Ok(CoreEvent::Request(asked)) => {
+                            questions.hears_of(&asked.id);
+                            break;
+                        }
                         Ok(_) => {}
                         Err(RecvError::Closed) => return,
                     }
@@ -138,7 +256,7 @@ pub(crate) mod phone {
     /// nothing records.
     #[cfg(target_os = "android")]
     mod closed {
-        use super::{LOOKING, STARTED, come, waiting, waits};
+        use super::{LOOKING, Questions, STARTED, told, waiting, waits};
         use jni::JNIEnv;
         use jni::objects::{JObject, JString};
         use jni::sys::jstring;
@@ -167,6 +285,9 @@ pub(crate) mod phone {
             let db = Db::open_on(&khairan_core::paths::db_path(), DeviceKind::Phone)?;
             let core = Core::new(db, CoreOptions { device: DeviceKind::Phone, ..CoreOptions::default() })?;
             core.set_this_device(Some(name), Some(machine));
+            let mut questions = Questions::default();
+            // Those of now: nothing is over yet.
+            questions.come(&core)?;
             // What was ticked on a widget is written before any exchange with a computer.
             let widgets = crate::widgets::phone::Closed::new(data.join("files/widgets"), &core);
             core.start_sync_only();
@@ -175,13 +296,8 @@ pub(crate) mod phone {
             let last = core.clone();
             let _ = tauri::async_runtime::spawn_blocking(move || last.device_sync_sleep(CLOSE)).await;
             // Nothing fails from here on without the core being closed.
-            let mut notices = come(&core).unwrap_or_else(|e| {
-                tracing::warn!("the summaries asked for could not be looked at: {e:#}");
-                vec![]
-            });
-            if !crate::wrist::tells_ready(data) {
-                notices.clear();
-            }
+            let wants = crate::wrist::choice(data);
+            let notices = told(&core, &mut questions, wants.ready, wants.answers);
             widgets.write(&core);
             let awaits = waiting(&core) != Some(false);
             core.stop_sync_only(CLOSE).await;
@@ -218,7 +334,17 @@ pub(crate) mod phone {
 
     /// What the core refuses, in the language of the settings.
     fn refused(core: &Core, e: &anyhow::Error) -> CallError {
-        localize(core.settings().lang(), &format!("{e:#}")).into()
+        DeviceKind::Phone.says(core.settings().lang(), &format!("{e:#}")).into()
+    }
+
+    /// A question about the meeting `meeting`, for the AI of a linked computer.
+    #[tauri::command]
+    pub(crate) async fn ask_question(app: AppHandle, meeting: String, question: String) -> Result<Request, CallError> {
+        let core = app.state::<crate::started::Started>().core().await?;
+        let asked = core.device_sync_ask(&meeting, &question).map_err(|e| refused(&core, &e))?;
+        // The answer may come when another app is in front. The page does not wait for what the user answers here.
+        tauri::async_runtime::spawn(async move { app.phone().notifications(true).await });
+        Ok(asked)
     }
 
     /// « Générer dès que possible ».
@@ -241,7 +367,69 @@ pub(crate) mod phone {
 
 #[cfg(test)]
 mod tests {
-    use super::ready;
+    use super::{Questions, patience, ready};
+    use std::time::Duration;
+
+    #[test]
+    fn a_question_is_over_once_no_longer_awaited() {
+        let names = |all: &[&str]| all.iter().map(|id| (*id).to_string()).collect::<Vec<_>>();
+        let mut questions = Questions::default();
+        assert!(questions.over(names(&["a", "b"])).is_empty(), "those the app finds as it starts");
+        assert_eq!(questions.over(names(&["b"])), ["a"]);
+        assert!(questions.over(names(&["b"])).is_empty(), "said once");
+        // Answered before the next look, which would never have seen it.
+        questions.hears_of("c");
+        questions.hears_of("b");
+        assert_eq!(questions.over(vec![]), ["b", "c"]);
+        assert!(questions.over(vec![]).is_empty());
+    }
+
+    #[test]
+    fn an_answer_that_has_come_is_told_without_what_it_says() {
+        let core = crate::testing::phone();
+        let meeting = |id: &str, confidential| {
+            let meeting = serde_json::json!({
+                "id": id, "title": "Atelier Brindille", "started_at": "2026-11-26T14:30:00+01:00", "status": "done", "confidential": confidential,
+            });
+            core.db().insert_meeting(&serde_json::from_value(meeting).unwrap()).unwrap();
+        };
+        meeting("m", false);
+        meeting("secret", true);
+        let put = |id: &str, about: &str, status: &str, query: &str| {
+            let asked = serde_json::json!({
+                "id": id, "meeting_id": about, "created_at": "2026-11-26T14:40:00+01:00", "origin": "text", "intent": "question", "query": query,
+                "tier": "search", "status": status, "tools_used": [], "error": "détail", "summary": "Le 12.", "answer_md": "Le 12 décembre.",
+            });
+            core.db().insert_request(&serde_json::from_value(asked).unwrap()).unwrap();
+        };
+        let told = |ids: &[&str]| {
+            let mut questions = Questions::default();
+            ids.iter().for_each(|id| questions.hears_of(id));
+            questions.come(&core).unwrap()
+        };
+        put("a", "m", "done", "Quand livre-t-on\n le lot 2 ?");
+        let [notice] = &told(&["a"])[..] else { panic!("one notice") };
+        assert_eq!((&*notice.title, &*notice.body, &*notice.locked), ("Réponse prête", "Quand livre-t-on le lot 2 ?", "Réponse prête"));
+        assert_eq!(notice.meeting, "answer:a:m");
+        assert!(notice.quiet && !notice.sound, "a meeting may be recorded");
+
+        put("b", "m", "error", &"é".repeat(300));
+        put("c", "m", "refused", "Et le lot 3 ?");
+        let left: Vec<_> = told(&["b", "c"]).into_iter().map(|notice| (notice.title, notice.body, notice.meeting)).collect();
+        let title = "Question restée sans réponse".to_string();
+        let long = format!("{}…", "é".repeat(120));
+        assert_eq!(left, [(title.clone(), long, "answer:b:m".into()), (title, "Et le lot 3 ?".into(), "answer:c:m".into())]);
+
+        put("d", "m", "cancelled", "Laisse");
+        put("e", "secret", "done", "Qui part ?");
+        assert!(told(&["d", "e", "gone"]).is_empty());
+    }
+
+    #[test]
+    fn an_app_that_records_waits_longer_for_an_answer() {
+        assert_eq!(patience("listening"), Duration::from_secs(300));
+        assert!(patience("idle") < Duration::from_secs(100), "the system would freeze it");
+    }
 
     #[test]
     fn a_computer_is_looked_at_only_while_a_summary_is_awaited() {

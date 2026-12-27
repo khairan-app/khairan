@@ -10,6 +10,7 @@
   import ExportPart from '../components/ExportPart.svelte';
   import Ico from '../components/Ico.svelte';
   import NavBar from '../components/NavBar.svelte';
+  import ReadyRows from '../components/ReadyRows.svelte';
   import Row from '../components/Row.svelte';
   import TranscriptionPart from '../components/TranscriptionPart.svelte';
   import WatchPart from '../components/WatchPart.svelte';
@@ -121,7 +122,7 @@
   <div class="cd text">
     <p>{t('Ce que vous partagez ou copiez, vers l’app que vous choisissez.')}</p>
     <p>{t('Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.')}</p>
-    <p>{t('Si vous demandez un compte rendu : l’IA choisie sur l’ordinateur lit le texte de la réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.')}</p>
+    <p>{t('Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit le texte de la réunion, les notes que vous y avez prises et, pour vous répondre, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.')}</p>
   </div>
   <h2 class="st">{t('Ce qui est téléchargé')}</h2>
   <div class="cd text">
@@ -172,7 +173,8 @@
     <Row icon="wave" label={t('Transcription')} sub={speech.now?.state === 'unsupported' ? t('Impossible sur ce téléphone') : speech.coming ? t('Le modèle se télécharge') : speech.missing ? t('Modèle à télécharger') : speech.now?.writes ? t('Sans distinguer les voix') : t('Faite sur ce téléphone')} more current={isBeside('settings', 'transcription')} onclick={() => open('transcription')} />
     <Row icon="speaker" label={t('Conserver l’audio')} sub={t('Sur ce téléphone seulement')} checked={!!settings?.privacy.keep_meeting_audio} disabled={!settings} onclick={() => void save((s) => (s.privacy.keep_meeting_audio = !s.privacy.keep_meeting_audio))} />
     <Row icon="clock" label={t('Rappel avant une réunion')} sub={t('Quelques minutes avant, ici et à votre poignet')} checked={reminded} onclick={() => void remind()} />
-    {#if watch.now?.watch}<Row icon="watch" label={t('Montre')} sub={watch.now.watch.app ? t('Ce qu’elle montre, son micro') : t('Khairan n’y est pas installé')} more current={isBeside('settings', 'watch')} onclick={() => open('watch')} />{/if}
+    {#if watch.now?.watch}<Row icon="watch" label={t('Montre')} sub={watch.now.watch.app ? t('Ce qu’elle montre, son micro') : t('Khairan n’y est pas installé')} more current={isBeside('settings', 'watch')} onclick={() => open('watch')} />
+    {:else if sync.computer}<ReadyRows wrist={false} />{/if}
     <Row icon="info" label={t('Rappel de prévenir')} sub={t('Avant chaque enregistrement')} checked={!!settings?.privacy.consent_reminder} disabled={!settings} onclick={() => void save((s) => (s.privacy.consent_reminder = !s.privacy.consent_reminder))} />
   </div>
   <h2 class="st">Khairan</h2>

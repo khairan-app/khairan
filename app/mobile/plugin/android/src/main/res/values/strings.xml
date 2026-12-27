@@ -3,6 +3,7 @@
     <!-- The kinds of notifications, in the settings of Android. -->
     <string name="khairan_recordings">Recording in progress</string>
     <string name="khairan_notices">Meetings</string>
+    <string name="khairan_answers">Answers to your questions</string>
     <!-- A download by Android itself, among its notifications. -->
     <string name="khairan_fetch">Khairan’s model for writing meetings</string>
     <!-- The widgets, in the list of Android and before the app was opened. -->

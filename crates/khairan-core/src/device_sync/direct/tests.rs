@@ -410,6 +410,36 @@ fn a_device_removed_from_the_group_reads_no_more() {
     assert_eq!((a.memory.count(), b.memory.count()), (2 + 2 + 1, 2 + 1 + 1));
 }
 
+/// Whoever holds it may keep the connection it had.
+#[test]
+fn a_device_taken_out_of_the_group_is_answered_nothing_more() {
+    let (a, b) = linked();
+    let open = a.listen(LIMITS);
+    a.notes(0, 2);
+    let mut link = b.call(&a.at(open.port()));
+    let mut says = |said: &Message| {
+        frame::send(&mut link, said).unwrap();
+        receive(&mut link)
+    };
+    assert!(matches!(says(&hello()), Ok(Frame::Message(Message::Hello { .. }))));
+    assert!(matches!(says(&Message::Changes { since: None }), Ok(Frame::Message(Message::Page(page))) if page.objects.len() == 2));
+    a.memory.take_out(b.id());
+    assert_eq!(why(says(&Message::Changes { since: None })), Some(DirectError::OtherFailed));
+    assert!(matches!(open.event(), DirectEvent::Failed { peer, .. } if peer == b.id()));
+}
+
+/// Nor on a connection this device opened.
+#[test]
+fn a_device_taken_out_while_it_is_read_reads_nothing_in_its_turn() {
+    let (a, b) = linked();
+    let open = b.listen(LIMITS);
+    a.notes(0, 2);
+    b.notes(10, 11);
+    a.exchange(&b.at(open.port()), &mut |_| a.memory.take_out(b.id())).unwrap_err();
+    assert!(matches!(open.event(), DirectEvent::Failed { peer, .. } if peer == a.id()));
+    assert_eq!((a.memory.count(), b.memory.count()), (3, 1));
+}
+
 #[test]
 fn a_web_page_does_not_disturb_the_listener() {
     let (a, b) = linked();

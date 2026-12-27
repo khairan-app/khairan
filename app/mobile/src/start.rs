@@ -57,6 +57,7 @@ pub(crate) fn run() {
             crate::ground::phone::files_any_network,
             crate::asked::phone::ask_report,
             crate::asked::phone::asked_reports,
+            crate::asked::phone::ask_question,
             crate::reminders::phone::reminders_on,
             crate::reminders::phone::set_reminders,
             crate::recording::recording_room,

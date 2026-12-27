@@ -95,6 +95,8 @@ pub const ALLOWED: &[&str] = &[
     "search",
     "list_projects",
     "create_project",
+    // A question put to a computer (`ask_question`) that its user gives up
+    "cancel_request",
     // The app
     "get_settings",
     "save_settings",

@@ -624,7 +624,11 @@ export function createMockBackend(): Backend {
   /** The phone app's page: the recorder is inside the app, and a stopped meeting has its text written there. */
   const onPhone = typeof location !== 'undefined' && location.pathname.endsWith('/mobile.html');
   const recordedHere = new Map<string, RecordedHere>();
-  if (onPhone) live.call = { active: false, app: null, app_name: null, title: null };
+  if (onPhone) {
+    live.call = { active: false, app: null, app_name: null, title: null };
+    // What was asked on a computer stays on it.
+    for (const s of meetings) s.requests = [];
+  }
   /** The recorder starts from here: a new meeting, or the same one going on. */
   const recordsFrom = (seconds: number) => {
     if (onPhone) Object.assign(live, { recorded_s: seconds, interrupted: null, space_left_s: null, writing: null });
@@ -640,6 +644,41 @@ export function createMockBackend(): Backend {
   function tellAsked(id: string, state: 'waiting' | 'writing' | 'failed') {
     askedOf.set(id, state);
     emit('steno://meetings', null);
+  }
+  /** Phone: the questions put from there, with what happens to each next. */
+  const answering = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Made up, for a question about the talk of `LIVE_SCRIPT`. */
+  const ANSWERS: [about: RegExp, answer: string][] = [
+    [/^(résume|sum up)/i, 'La validation des numéros de cadre (APP-1260) est estimée à trois points. Les doublons de comptes (APP-1262) demandent d’abord une analyse.'],
+    [/trancher|to decide/i, 'L’estimation d’APP-1262 : le groupe attend l’analyse des doublons de comptes.'],
+    [/concerne|concerns/i, 'L’analyse des doublons de comptes (APP-1262) : vous avez proposé de la faire cette semaine, et elle vous a été confiée.'],
+  ];
+  /** As the core on a phone: the question leaves once a computer that answers is in touch, and its AI ends with where that was said. */
+  function askComputer(store: MeetingStore, question: string): Request {
+    const req: Request = {
+      id: `req-${++reqSeq}`, meeting_id: store.meeting.id, created_at: iso(new Date()), origin: 'text', intent: 'search', query: question,
+      context_seconds: null, tier: 'search', status: 'queued', started_at: null, finished_at: null, error: null, summary: null, answer_md: null, tools_used: [],
+    };
+    store.requests.push(req);
+    const say = (patch: Partial<Request>) => emit('steno://request', Object.assign(req, patch));
+    const answers = () => {
+      if (req.status !== 'running') return;
+      const summary = ANSWERS.find(([about]) => about.test(question))?.[1] ?? 'Trois points, à condition de réutiliser la table de référence des modèles de vélos.';
+      const clock = (s: number) => [...(s >= 3600 ? [Math.floor(s / 3600)] : []), Math.floor(s / 60) % 60, Math.floor(s) % 60].map((n) => String(n).padStart(2, '0')).join(':');
+      // Everyone has the same name until the voices are told apart.
+      const name = (label: string) => (store.meeting.status === 'live' ? 'Salle' : (store.speakers.find((x) => x.label === label)?.display_name ?? label));
+      const from = saidOf(store).slice(-2).map((s) => `[${clock(s.t0 ?? 0)}] ${name(s.speaker)}`);
+      say({ status: 'done', finished_at: iso(new Date()), summary, answer_md: `TL;DR: ${summary}${from.length ? `\n\nSources : ${from.join(' ; ')}` : ''}` });
+    };
+    const leaves = () => {
+      if (req.status !== 'queued') return;
+      if (!deviceSync().status().devices.some((d) => d.answers && !d.silent && ['up_to_date', 'syncing'].includes(d.state))) return void answering.set(req.id, setTimeout(leaves, 500));
+      say({ status: 'running', started_at: iso(new Date()) });
+      answering.set(req.id, setTimeout(answers, 2500));
+    };
+    answering.set(req.id, setTimeout(leaves, 300));
+    say({});
+    return clone(req);
   }
   /** As the core on a phone: the rest of the text, then who speaks, then the meeting is done, without a summary. */
   const writeHere = (store: MeetingStore) => {
@@ -879,7 +918,8 @@ export function createMockBackend(): Backend {
     setTimeout(() => (speaking = { me: false, them: false }), 1600);
     const priv = live.aside && speaker === 'Moi';
     const seg = pushSegment(store, speaker, text, priv);
-    const det = speaker === 'Moi' && !priv ? wakeDetect(text) : null;
+    // A phone obeys no spoken command.
+    const det = speaker === 'Moi' && !priv && !onPhone ? wakeDetect(text) : null;
     if (det?.detected && det.intent === 'stop') {
       // « Khairan, arrête l'écoute » : seule façon, avec le bouton et le raccourci, de terminer.
       const now = iso(new Date());
@@ -5860,6 +5900,21 @@ export function createMockBackend(): Backend {
       soon();
     },
     askedReports: () => [...askedOf].map(([meeting_id, state]) => ({ meeting_id, computer: deviceSync().status().devices.find((d) => d.type === 'computer')?.name ?? '', state })),
+    /** Phone: a question about a meeting, for the AI of the computer. */
+    askQuestion(meeting: string, question: string): Request {
+      const store = find(meeting);
+      const text = question.trim();
+      if (!text) throw 'La demande est vide.';
+      if (text.length > 2000) throw 'Question trop longue (2000 caractères au plus).';
+      if (store.meeting.confidential) throw 'Réunion confidentielle : aucun appel IA.';
+      return askComputer(store, text);
+    },
+    /** Test helper: what becomes of the last question put, or of the question `id`, and no more. */
+    answerQuestion(patch: Partial<Request>, id?: string): void {
+      const req = allRequests().find((r) => r.id === (id ?? `req-${reqSeq}`))!;
+      clearTimeout(answering.get(req.id));
+      emit('steno://request', Object.assign(req, patch));
+    },
     /** Test helper: what the computer says of it, and no more. */
     answerReport(id: string, state: 'waiting' | 'writing' | 'failed'): void {
       asksUnderWay.get(id)?.forEach(clearTimeout);

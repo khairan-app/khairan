@@ -4,6 +4,7 @@
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import type { Segment } from '../../lib/types';
+  import { followEnd } from '../followEnd';
   import { second } from '../numbers';
   import { rec } from '../recording.svelte';
   import { speech } from '../speech.svelte';
@@ -28,29 +29,6 @@
     // Without its first sentences, what is being read would move.
     said = atEnd ? all.slice(-SHOWN) : all;
   }
-  /** The part stays at its end, whatever comes and whatever the screen becomes, until the user goes up in it. */
-  function follow(node: HTMLElement) {
-    const part = node.closest<HTMLElement>('[data-scroll]')!;
-    const sizes = () => `${part.clientWidth} ${part.clientHeight} ${part.scrollHeight}`;
-    let size = '';
-    const seen = new ResizeObserver(() => {
-      size = sizes();
-      if (atEnd) part.scrollTo({ top: part.scrollHeight });
-    });
-    // Another size moves it too: only what the user does in it counts.
-    const scrolled = () => {
-      if (size === sizes() && part.scrollHeight - part.clientHeight > 60) atEnd = part.scrollHeight - part.scrollTop - part.clientHeight < 60;
-    };
-    part.addEventListener('scroll', scrolled, { passive: true });
-    seen.observe(part);
-    seen.observe(node);
-    return {
-      destroy() {
-        seen.disconnect();
-        part.removeEventListener('scroll', scrolled);
-      },
-    };
-  }
   onMount(() => {
     const offs = [onEvent('steno://segment', add)];
     void meetingLang(meeting, project).then((code) => (lang = code));
@@ -64,7 +42,7 @@
   });
 </script>
 
-<div class="text" use:follow>
+<div class="text" use:followEnd={{ moved: (is) => (atEnd = is) }}>
   {#if said.length}
     <ol class="plain said" aria-live="off">
       {#each said as s (s.id)}

@@ -9,7 +9,7 @@ use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use crate::device_sync::wire::{Object, Page, Place, Want};
 use crate::inbound::device_sync::questions as checked;
-use anyhow::{Context, Error, Result, anyhow, bail};
+use anyhow::{Context, Error, Result, anyhow, bail, ensure};
 use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::sync::{Condvar, Mutex};
@@ -137,7 +137,15 @@ impl<L: Read + Write> Session<'_, L> {
         check_format(self.link, format)?;
         self.engine.met(self.peer, read)?;
         self.hello(if answers { vec![KNOWN.into()] } else { Vec::new() })?;
-        receive(self.link)
+        self.asked()
+    }
+
+    /// What the other device asks next. One that was taken out of the group is answered nothing more: whoever holds it could
+    /// keep the connection it had.
+    fn asked(&mut self) -> Result<Frame> {
+        let asked = receive(self.link)?;
+        ensure!(self.engine.is_with(self.peer)?, "l'autre appareil n'est plus dans le groupe");
+        Ok(asked)
     }
 
     /// Both readings, the one of this device first. How that one went is inside, as from [`Session::read`].
@@ -145,7 +153,7 @@ impl<L: Read + Write> Session<'_, L> {
         self.greet()?;
         let reading = self.read(progress)?;
         frame::send(self.link, &Message::Turn)?;
-        let first = receive(self.link)?;
+        let first = self.asked()?;
         self.answer_until(first, |m| matches!(m, Message::Bye))?;
         Ok(reading)
     }
@@ -205,7 +213,7 @@ impl<L: Read + Write> Session<'_, L> {
             if let Some(answer) = answer {
                 frame::send(self.link, &Message::Answer(answer))?;
             }
-            said = receive(self.link)?;
+            said = self.asked()?;
         }
     }
 
@@ -237,7 +245,7 @@ impl<L: Read + Write> Session<'_, L> {
                 Frame::Message(said) if last(&said) => return Ok(()),
                 other => bail!("message inattendu : `{other:?}`"),
             }
-            said = receive(self.link)?;
+            said = self.asked()?;
         }
     }
 }

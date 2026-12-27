@@ -1036,7 +1036,7 @@ had a 30-day trash since D-018.
 ## D-023 — A person's own devices may exchange their notes and meetings
 
 - **Date**: 2026-12-23; what concerns the phone app (points 4, 6 and 10), 2026-12-24
-- **Status**: implemented for the computers (#1371, #1372, #1375, #1392, #1425, #1427); point 10 is not
+- **Status**: implemented for the computers (#1371, #1372, #1375, #1392, #1425, #1427); point 10 in the phone app (#1539, #1540)
 - **Replaces**: in rule 3 of `AGENTS.md`, "Only text is sent, and only to the agent the user picked";
   in rule 2, the reading that forbids the app itself to send anything but to a company server
   (D-009). Once it can be turned on, and only for users who do: "Only **text** … is sent, and only to
