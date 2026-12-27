@@ -54,7 +54,7 @@ fn manifest(kind: &str, sender: &Sender, transcript: bool, meetings: Vec<String>
 /// The file written (`plain`), read back as the recipient's Khairan will (what it would refuse is not
 /// shared), then protected by `password` when there is one.
 fn finished(plain: Vec<u8>, password: Option<&str>) -> Result<Vec<u8>> {
-    share::read(&plain)?;
+    share::check(&plain)?;
     match password {
         Some(p) => share::protect(&plain, p),
         None => Ok(plain),
@@ -652,9 +652,11 @@ impl Core {
         let sender = self.share_sender();
         let now = jiff::Timestamp::now();
         let project = SharedProject { share_id: db.project_share_id(id)?, template };
-        let meetings = kept.iter().map(|m| self.shared_meeting(m, transcript, &sender, now)).collect::<Result<Vec<_>>>()?;
-        let manifest = manifest(share::KIND_PROJECT, &sender, transcript, meetings.iter().map(|m| m.share_id.clone()).collect(), now)?;
-        let bytes = finished(share::write(&manifest, Some(&project), &meetings)?, password)?;
+        let ids = kept.iter().map(|m| db.meeting_share_id(&m.id)).collect::<Result<_>>()?;
+        let manifest = manifest(share::KIND_PROJECT, &sender, transcript, ids, now)?;
+        // Each meeting is read from the database when the file gets to it, never all at once.
+        let meetings = kept.iter().map(|m| self.shared_meeting(m, transcript, &sender, now));
+        let bytes = finished(share::write_each(&manifest, Some(&project), meetings, share::MAX_FILE_BYTES)?, password)?;
         // Made confidential while the file was being written: not shared.
         self.shareable_project(id)?;
         for m in &kept {

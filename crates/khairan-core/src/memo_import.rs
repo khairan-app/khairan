@@ -1192,10 +1192,53 @@ struct ParsedNote {
     blank: bool,
 }
 
+/// What stays of a note once its file was read and checked: never its text, which is read again
+/// when it is used ([`NoteReader`]). A vault holds thousands of notes (#1002).
+struct NoteHead {
+    blank: bool,
+}
+
+impl From<ParsedNote> for NoteHead {
+    fn from(note: ParsedNote) -> Self {
+        NoteHead { blank: note.blank }
+    }
+}
+
+/// Where a note is read from.
+enum NoteAt {
+    File(PathBuf),
+    /// Entry of the source's archive.
+    Zip(usize),
+}
+
 struct DiscoveredNote {
     key: String,
     fallback_title: String,
-    parsed: Result<ParsedNote>,
+    at: NoteAt,
+    parsed: Result<NoteHead>,
+}
+
+/// One pass over the notes of a source. Its archive is opened once, at its first note: each entry
+/// counts once against the archive's bound, as when the source was loaded.
+#[derive(Default)]
+struct NoteReader {
+    zip: Option<Archive<BufReader<std::fs::File>>>,
+}
+
+impl NoteReader {
+    fn read(&mut self, loaded: &LoadedSource, entry: &DiscoveredNote) -> Result<ParsedNote> {
+        match (&entry.at, &loaded.source) {
+            (NoteAt::File(path), _) => read_note(path, &entry.key),
+            (NoteAt::Zip(idx), Source::Zip(path)) => {
+                let archive = match &mut self.zip {
+                    Some(archive) => archive,
+                    none => none.insert(open_archive(path)?),
+                };
+                read_zip_note(archive, *idx, &entry.key)
+            }
+            (NoteAt::Zip(_), _) => bail!("archive zip introuvable"),
+        }
+    }
 }
 
 struct LoadedSource {
@@ -1318,9 +1361,31 @@ fn spend(budget: &mut u64, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn read_note_file(path: &Path, key: &str, budget: &mut u64) -> DiscoveredNote {
+/// Reads and parses the note file at `path`.
+fn read_note(path: &Path, key: &str) -> Result<ParsedNote> {
+    let meta = std::fs::symlink_metadata(path).context("fichier introuvable")?;
+    if !meta.file_type().is_file() {
+        bail!("fichier non pris en charge");
+    }
+    let bytes = crate::inbound::bytes::read_bounded_file(path, MAX_RAW_NOTE_BYTES)
+        .map_err(|e| if crate::inbound::refusal(&e).is_some() { anyhow::anyhow!("le fichier dépasse 1 Mo") } else { e })?;
+    let (fc, fu) = file_timestamps(&meta);
+    parse_note_bytes(key, &bytes, fc, fu)
+}
+
+/// Reads and parses the note that is the entry `idx` of `archive`.
+fn read_zip_note(archive: &mut Archive<BufReader<std::fs::File>>, idx: usize, key: &str) -> Result<ParsedNote> {
+    let data = archive
+        .entry_at(idx, MAX_RAW_NOTE_BYTES)
+        .map_err(|e| if crate::inbound::refusal(&e).is_some() { anyhow::anyhow!("le fichier dépasse 1 Mo") } else { e })?;
+    let dt = archive.last_modified(idx).and_then(civil_to_rfc3339);
+    parse_note_bytes(key, &data, dt.clone(), dt)
+}
+
+/// A note of a folder, a file or a choice of files, read within `budget`.
+fn discover_note_file(path: &Path, key: &str, budget: &mut u64) -> DiscoveredNote {
     let fallback_title = title_from_key(key);
-    let parsed = (|| -> Result<ParsedNote> {
+    let parsed = (|| -> Result<NoteHead> {
         let meta = std::fs::symlink_metadata(path).context("fichier introuvable")?;
         if !meta.file_type().is_file() {
             bail!("fichier non pris en charge");
@@ -1331,9 +1396,9 @@ fn read_note_file(path: &Path, key: &str, budget: &mut u64) -> DiscoveredNote {
             .map_err(|e| if crate::inbound::refusal(&e).is_some() { anyhow::anyhow!("le fichier dépasse 1 Mo") } else { e })?;
         spend(budget, &bytes)?;
         let (fc, fu) = file_timestamps(&meta);
-        parse_note_bytes(key, &bytes, fc, fu)
+        parse_note_bytes(key, &bytes, fc, fu).map(NoteHead::from)
     })();
-    DiscoveredNote { key: key.to_owned(), fallback_title, parsed }
+    DiscoveredNote { key: key.to_owned(), fallback_title, at: NoteAt::File(path.to_owned()), parsed }
 }
 
 fn load_source(raw_path: &str) -> Result<LoadedSource> {
@@ -1357,7 +1422,7 @@ fn load_source_within(raw_path: &str, mut folder_total: u64) -> Result<LoadedSou
         Source::Loose(_) => bail!("fichier non pris en charge"),
         Source::File(path) => {
             let key = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            let note = read_note_file(path, &key, &mut folder_total);
+            let note = discover_note_file(path, &key, &mut folder_total);
             Ok(LoadedSource {
                 source: src,
                 notes: vec![note],
@@ -1411,7 +1476,7 @@ fn load_source_within(raw_path: &str, mut folder_total: u64) -> Result<LoadedSou
                 }
             }
             attachment_keys.sort();
-            let notes = note_paths.into_iter().map(|(key, path)| read_note_file(&path, &key, &mut folder_total)).collect();
+            let notes = note_paths.into_iter().map(|(key, path)| discover_note_file(&path, &key, &mut folder_total)).collect();
             Ok(LoadedSource { source: src, notes, attachment_keys, zip_entries: HashMap::new(), folder_budget: folder_total, truncated })
         }
         Source::Zip(path) => {
@@ -1438,14 +1503,8 @@ fn load_source_within(raw_path: &str, mut folder_total: u64) -> Result<LoadedSou
             let mut notes = Vec::with_capacity(note_indices.len());
             for (key, idx) in note_indices {
                 let fallback_title = title_from_key(&key);
-                let parsed = (|| -> Result<ParsedNote> {
-                    let data = archive
-                        .entry_at(idx, MAX_RAW_NOTE_BYTES)
-                        .map_err(|e| if crate::inbound::refusal(&e).is_some() { anyhow::anyhow!("le fichier dépasse 1 Mo") } else { e })?;
-                    let dt = archive.last_modified(idx).and_then(civil_to_rfc3339);
-                    parse_note_bytes(&key, &data, dt.clone(), dt)
-                })();
-                notes.push(DiscoveredNote { key, fallback_title, parsed });
+                let parsed = read_zip_note(&mut archive, idx, &key).map(NoteHead::from);
+                notes.push(DiscoveredNote { key, fallback_title, at: NoteAt::Zip(idx), parsed });
             }
             Ok(LoadedSource { source: src, notes, attachment_keys, zip_entries, folder_budget: 0, truncated })
         }
@@ -1520,8 +1579,13 @@ impl Core {
         let index = ImportIndex::of(loaded);
         let mut shown = HashSet::new();
         preview.truncated |= loaded.truncated;
+        let mut reader = NoteReader::default();
         for entry in &loaded.notes {
-            match &entry.parsed {
+            let read = match &entry.parsed {
+                Ok(_) => reader.read(loaded, entry),
+                Err(err) => Err(anyhow::anyhow!("{err}")),
+            };
+            match read {
                 Ok(note) => {
                     let existing = self.inner.db.memo_by_origin(&note.key, &note.content_sha256)?;
                     let (_, stats) = scan_and_rewrite_links(&note.key, &note.body, &index, |resolved| {
@@ -1618,7 +1682,9 @@ impl Core {
         // Map of relative note key -> memo_id (both newly created AND already-imported notes,
         // so incremental re-imports still resolve links to previously imported notes!).
         let mut note_ids: HashMap<String, i64> = HashMap::new();
-        let mut linking: Vec<(i64, &ParsedNote)> = Vec::new();
+        // The notes finished in pass 2, and the content they were created from.
+        let mut linking: Vec<(i64, &DiscoveredNote, String)> = Vec::new();
+        let mut reader = NoteReader::default();
         // Folder of each sub-folder path of the import (#1221), created once, under the chosen
         // folder (#1243), or at the root of the chosen project or « No project ».
         let mut folders: HashMap<String, Option<i64>> = HashMap::new();
@@ -1634,7 +1700,11 @@ impl Core {
                 break;
             }
             let chosen = run.selected.as_ref().is_none_or(|s| s.contains(entry.key.as_str()));
-            match &entry.parsed {
+            let read = match &entry.parsed {
+                Ok(_) => reader.read(loaded, entry),
+                Err(err) => Err(anyhow::anyhow!("{err}")),
+            };
+            match read {
                 Ok(note) => {
                     let (_, stats) = scan_and_rewrite_links(&note.key, &note.body, &all, |_| None);
                     if let Some(existing_id) = self.inner.db.memo_by_origin(&note.key, &note.content_sha256)? {
@@ -1645,7 +1715,7 @@ impl Core {
                             let unfinished = stats.links + stats.unresolved + stats.attachments > 0
                                 && self.inner.db.memo(existing_id)?.is_some_and(|m| m.body == note.body);
                             if unfinished {
-                                linking.push((existing_id, note));
+                                linking.push((existing_id, entry, note.content_sha256));
                             }
                             run.step();
                         }
@@ -1689,9 +1759,9 @@ impl Core {
                             note_ids.insert(note.key.clone(), id);
                             run.outcome.created.push(id);
                             if stats.links == 0 {
-                                self.finish_imported_note(loaded, &mut files, &all, &note_ids, id, note, &mut run.outcome);
+                                self.finish_imported_note(loaded, &mut files, &all, &note_ids, id, &note, &mut run.outcome);
                             } else {
-                                linking.push((id, note));
+                                linking.push((id, entry, note.content_sha256));
                             }
                             run.step();
                         }
@@ -1712,8 +1782,16 @@ impl Core {
         }
         let known_note_keys: Vec<String> = note_ids.keys().cloned().collect();
         let index = ImportIndex::build(&known_note_keys, &loaded.attachment_keys);
-        for (memo_id, note) in linking {
-            self.finish_imported_note(loaded, &mut files, &index, &note_ids, memo_id, note, &mut run.outcome);
+        let mut reader = NoteReader::default();
+        for (memo_id, entry, content_sha256) in linking {
+            match reader.read(loaded, entry) {
+                Ok(note) if note.content_sha256 == content_sha256 => {
+                    self.finish_imported_note(loaded, &mut files, &index, &note_ids, memo_id, &note, &mut run.outcome);
+                }
+                // Its file changed or went during the import: the note keeps the text it was made of.
+                Ok(_) => tracing::warn!("an imported note's links are left as they were: its file changed"),
+                Err(e) => tracing::warn!("an imported note's links are left as they were: {e:#}"),
+            }
         }
         Ok(())
     }
