@@ -1514,3 +1514,51 @@ themselves. The maintainer answered on 2026-12-27.
 ### Related
 
 D-009, D-028, D-031. Server repository: khairan-app/Steno-Server#24, #58, #112, #133. Decided by the maintainer.
+
+---
+
+## D-034 — On the company server, the app offers and never acts alone on what was shared, and the server cannot shorten what a computer keeps
+
+- **Date**: 2026-12-27
+- **Status**: accepted
+- **Replaces**: in D-009, "team settings, which can only narrow, as a settings import does today", for how long things are
+  kept: a server hands out no retention.
+
+### Context
+
+The review of the server's design left questions about what follows a share, before the app's side is written. A settings
+import can only shorten the retention, which looked like a protection; but shortening it deletes, so a wrong value on the
+server would erase transcripts on every connected computer. Nothing said what becomes of a shared meeting that its author
+then changes, deletes or makes confidential, nor that the AI agent of each member may read what colleagues share, nor that
+a `.khairan` file says which AI and model wrote its summary. The maintainer answered on 2026-12-27.
+
+### Decision
+
+1. **A server cannot shorten how long a computer keeps anything.** The app ignores the retention of the settings and of
+   the project templates that come from a server. A settings file or a template that the user imports by hand keeps
+   today's rule.
+2. When a shared meeting is changed, moved to another project, deleted or made confidential on its author's computer, the
+   app **offers** to update, move or withdraw what was shared, and **never does it alone**. A meeting made confidential
+   is no longer updated, and the app says that what was shared before stays readable until it is withdrawn.
+3. **Each member's own AI may read what is shared** with them, as it reads their own meetings. The app says so when
+   somebody shares. A setting that forbids it may come later.
+4. The app **does not send the AI and the model** that wrote a summary to a server. A file exported by hand is unchanged.
+5. When a company forbids transcripts after some were shared, its server removes them from the meetings already shared
+   and keeps the rest. Everybody keeps the transcripts of their own meetings.
+6. Two recordings of the same meeting are linked on the server when they overlap by at least half of the shorter one.
+   Nothing is merged, and any of those who shared them can undo the link.
+7. In the first version, a computer is connected to **one company server at a time**.
+
+### Consequences
+
+- `docs/contracts.md` §13 says it in the pull request that adds this entry. The app does not call this API yet: the code
+  and its tests come with #1042 to #1044. Among them: a retention sent by a server changes and deletes nothing; a
+  meeting made confidential sends nothing by itself, a withdrawal included; no file sent to a server holds the AI or the
+  model.
+- The server's part is in its `docs/design.md` (sections 4, 7, 8 and 10).
+- Nothing changes for users of the app.
+
+### Related
+
+D-001, D-009, D-028, D-033. Server repository: khairan-app/khairan-server#23, #26, #91, #104, #107, #123, #124. Decided
+by the maintainer.

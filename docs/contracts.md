@@ -5430,6 +5430,8 @@ elsewhere saying that nothing is sent stay true until it does.
 - **HTTPS only**, certificates always checked against the system's trust store, through the system's HTTPS proxy when
   there is one. A debug build and the tests also accept `http://127.0.0.1` and `http://[::1]`; a release build does not.
 - The configured address is an origin, `https://host[:port]`, without path, query or user name.
+- **One server at a time** on a computer (D-034): to connect to another, the user signs out of the first. `server_id`, not the
+  address, says which server it is: one that moved to another address keeps its copies.
 
 ### Finding the server and signing in
 
@@ -5558,7 +5560,14 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
   in the answer, and the app says so.
 - A move keeps the entry: its `id`, its file, its `etag` and who shared it. Nothing is uploaded, and no copy is lost on
   the way.
-- A shared meeting that becomes confidential is no longer updated, and the app offers to withdraw it.
+- **After the share, the app offers and never acts alone** (D-034). On its author's computer, a shared meeting that
+  changed is offered for an update, one moved to another project for a move, one deleted for a withdrawal. One that
+  becomes confidential is no longer updated: the app says that what was shared stays readable, and offers to
+  withdraw it. Without an answer, nothing is sent.
+- **Said when sharing** (D-034): every member of the project may read the meeting, and so may the AI agent that each
+  of them chose.
+- The file sent leaves out which AI wrote the summary: `summary.provider` and `summary.model` are `null` (D-034). A
+  file exported by hand keeps them.
 - A project file updates the project's template and each of its meetings as if sent one by one. It is taken whole or
   refused whole, and a refused file is not stored, not even in part.
 - The server reads the file with the app's limits (§5, Reading), takes who shares from the token and never from
@@ -5615,9 +5624,11 @@ The app then, in this order:
 2. **Fetches** each listed entry whose `etag` changed, checks that the bytes have that SHA-256, reads them as any
    `.khairan` file (§5), requires a meeting file of that one `share_id`, and creates or updates the copy of that entry
    with the rules of an import with `update` (§5, Import). A copy holds what the current file holds: a transcript the new
-   file no longer has is deleted. A file that fails keeps the copy as it was, and is asked again next time.
+   file no longer has is deleted. An `etag` that changed is enough, even with the `exported_at` of the copy: when a
+   company forbids transcripts, its server removes them from the files already shared and changes nothing else
+   (D-034). A file that fails keeps the copy as it was, and is asked again next time.
 3. Creates the local project of a subscription at its first fetch, from the template, narrowed as an imported project
-   (§5, Project files); a later template or name does not change it.
+   (§5, Project files), without its `retention_days` (D-034); a later template or name does not change it.
 4. Applies the team settings when their `etag` changed.
 
 **Never deleted:** the user's own meetings, meetings from files, local projects, and anything when the server or the
@@ -5659,7 +5670,9 @@ must be updated, or that the last sync failed and since when; `rate_limited` say
 
 `GET /team-settings` returns one [team settings](#4-settings) TOML file for the person (`application/toml`,
 `steno_format = 1`). The app applies it to the **work space** exactly as a settings import (§4): it only narrows, and
-never touches the personal space. `format` is the highest `steno_format` the app reads: the server sends none above it
+never touches the personal space. One thing is left out: **how long things are kept**. The app ignores
+`privacy.transcript_retention_days` and `privacy.audio_retention_days` in this file, since shortening them deletes
+(D-034). `format` is the highest `steno_format` the app reads: the server sends none above it
 (`unsupported_format`). A file the app refuses leaves the settings as they are.
 
 The table `[company_ai]` is **reserved** for the company's AI and its block, defined by #1047 (D-028). Until then the
