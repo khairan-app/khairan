@@ -123,6 +123,13 @@ pub(crate) fn setup(app: &AppHandle) {
     });
 }
 
+/// The island's window level, Spaces and full-screen behaviour, also wanted by the quick capture
+/// window (`capture.rs`).
+#[cfg(target_os = "macos")]
+pub(crate) fn raise(window: &tauri::WebviewWindow) {
+    native::raise(window);
+}
+
 /// Creates the hidden island window. Main thread only. The notch goes in the page's address: an
 /// event sent while the page is still loading would be lost. Not fatal: Khairan works without the
 /// island.
@@ -283,7 +290,7 @@ mod native {
         super::notch_from(screen.safeAreaInsets().top, width)
     }
 
-    /// Puts the island above the menu bar (status window level), on every Space and over
+    /// Puts the island (or the quick capture window) above the menu bar (status window level), on every Space and over
     /// full-screen apps.
     #[expect(unsafe_code, reason = "Tauri gives the NSWindow only as a raw pointer (`ns_window`)")]
     pub(super) fn raise(window: &tauri::WebviewWindow) {

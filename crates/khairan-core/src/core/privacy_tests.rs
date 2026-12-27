@@ -1147,6 +1147,17 @@ async fn deleting_everything_stops_the_runs() {
     assert!(core.db().get_report("pub").unwrap().is_none());
 }
 
+/// The interface is told, so that what a window keeps of the user's text goes too (the quick
+/// capture window's draft, #1179); the event carries nothing.
+#[test]
+fn deleting_everything_tells_the_windows() {
+    let core = core();
+    let mut events = core.subscribe();
+    core.delete_all_data().unwrap();
+    let sent: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).filter_map(|e| e.to_wire()).collect();
+    assert!(sent.contains(&("steno://data-deleted", serde_json::Value::Null)), "{sent:?}");
+}
+
 /// Deleting a meeting, a project with its meetings, or everything, removes what the agent CLIs kept
 /// of their runs in their own history, and nothing else.
 #[test]

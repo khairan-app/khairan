@@ -582,7 +582,7 @@ export function defaultSettings(): Settings {
       final_transcription: 'auto',
       island: true,
       vocabulary: ['ms-booking', 'ms-stations', 'ms-pricing', 'CYGNE', 'Brindille'],
-      shortcuts: { toggle: 'Ctrl+Alt+S', aside: 'Ctrl+Alt+Space', quick_note: 'Ctrl+Alt+N', mark: 'Ctrl+Alt+M', dictate: 'Ctrl+Alt+D', new_note: 'Ctrl+Alt+J' },
+      shortcuts: { toggle: 'Ctrl+Alt+S', aside: 'Ctrl+Alt+Space', quick_note: 'Ctrl+Alt+N', mark: 'Ctrl+Alt+M', dictate: 'Ctrl+Alt+D', new_note: 'Ctrl+Alt+J', capture: 'Ctrl+Alt+C' },
     },
     correlation: { mode: 'on_demand', budget: 30, exclude_words: ['1:1', 'RH', 'entretien', 'perso'] },
     privacy: {

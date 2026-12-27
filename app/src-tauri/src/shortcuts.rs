@@ -4,7 +4,7 @@
 //! Sous Wayland, les raccourcis globaux d'une app ne fonctionnent pas (le greffon passe par
 //! X11). Les mêmes actions existent donc en ligne de commande, transmises à l'instance déjà
 //! lancée (`tauri-plugin-single-instance`) : `khairan-app --toggle`, `--aside` (bascule l'aparté),
-//! `--note`, `--mark`, `--show`. L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
+//! `--note`, `--mark`, `--capture`, `--show`. L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
 //! Paramètres › Clavier › Raccourcis personnalisés). L'état des raccourcis globaux et la
 //! commande à lier sont notés dans `runtime.app_shortcuts` (lus par `doctor` et l'interface).
 //!
@@ -41,6 +41,8 @@ pub(crate) enum CliAction {
     Dictate,
     /// Open the main window on a new empty note.
     NewNote,
+    /// Open, focus or close the quick capture window (#1179).
+    Capture,
     /// Afficher la fenêtre principale.
     Show,
 }
@@ -58,6 +60,7 @@ pub(crate) fn cli_action(args: &[String]) -> Option<CliAction> {
         "--mark" => Some(CliAction::Mark),
         "--dictate" => Some(CliAction::Dictate),
         "--new-note" => Some(CliAction::NewNote),
+        "--capture" => Some(CliAction::Capture),
         "--show" => Some(CliAction::Show),
         _ => None,
     })?;
@@ -192,6 +195,7 @@ pub(crate) fn run_action(app: &AppHandle, core: &Core, action: CliAction) {
         CliAction::Mark => mark_moment(app, core),
         CliAction::Dictate => toggle_dictation(app, core),
         CliAction::NewNote => crate::tray::show_main(app, Some("/notes/new")),
+        CliAction::Capture => crate::capture::shortcut(app),
         CliAction::Show => crate::tray::show_main(app, None),
     }
 }
@@ -240,6 +244,7 @@ pub(crate) enum Which {
     Mark,
     Dictate,
     NewNote,
+    Capture,
 }
 
 impl Which {
@@ -252,6 +257,7 @@ impl Which {
             "mark" => Some(Which::Mark),
             "dictate" => Some(Which::Dictate),
             "new_note" => Some(Which::NewNote),
+            "capture" => Some(Which::Capture),
             _ => None,
         }
     }
@@ -265,6 +271,7 @@ impl Which {
             Which::Mark => tr(lang, "Marquer ce moment", "Mark this moment"),
             Which::Dictate => tr(lang, "Dicter une note (maintenir)", "Dictate a note (hold)"),
             Which::NewNote => tr(lang, "Nouvelle note", "New note"),
+            Which::Capture => tr(lang, "Capture rapide", "Quick capture"),
         }
     }
 }
@@ -338,6 +345,7 @@ fn act(app: &AppHandle, core: &Core, which: Which, pressed: bool) {
         Which::QuickNote => crate::tray::show_panel(app),
         Which::Mark => mark_moment(app, core),
         Which::NewNote => crate::tray::show_main(app, Some("/notes/new")),
+        Which::Capture => crate::capture::shortcut(app),
     }
 }
 
@@ -363,6 +371,7 @@ fn try_all(sc: &Shortcuts, mut try_one: impl FnMut(Which, &str) -> Result<(), St
         (Which::Mark, &sc.mark),
         (Which::Dictate, &sc.dictate),
         (Which::NewNote, &sc.new_note),
+        (Which::Capture, &sc.capture),
     ] {
         match parse_shortcut(text) {
             Ok(ShortcutKind::Off) => continue,
@@ -494,7 +503,7 @@ fn register(app: &AppHandle, core: &Core, sc: &Shortcuts) {
     let wayland = khairan_core::permissions::session_type().as_deref() == Some("wayland");
     if wayland {
         tracing::info!(
-            "session Wayland : raccourcis globaux indisponibles ; lier « {} --toggle | --aside | --note | --mark | --dictate | --new-note » à des raccourcis du bureau",
+            "session Wayland : raccourcis globaux indisponibles ; lier « {} --toggle | --aside | --note | --mark | --dictate | --new-note | --capture » à des raccourcis du bureau",
             app_command()
         );
     }
@@ -559,6 +568,7 @@ mod tests {
             mark: String::new(),
             dictate: String::new(),
             new_note: String::new(),
+            capture: String::new(),
         }
     }
 
@@ -573,6 +583,7 @@ mod tests {
                 mark: String::new(),
                 dictate: String::new(),
                 new_note: String::new(),
+                capture: String::new(),
             };
             let refused = try_all(&sc, |which, _| {
                 tried.push(which);
@@ -592,6 +603,7 @@ mod tests {
             mark: String::new(),
             dictate: String::new(),
             new_note: String::new(),
+            capture: String::new(),
         };
         let refused = try_all(&sc, |_, _| panic!("a double press is not for the plugin"));
         assert!(refused.is_empty());
@@ -603,6 +615,7 @@ mod tests {
         assert_eq!(Which::from_id("aside"), Some(Which::Aside));
         assert_eq!(Which::from_id("dictate"), Some(Which::Dictate));
         assert_eq!(Which::from_id("new_note"), Some(Which::NewNote));
+        assert_eq!(Which::from_id("capture"), Some(Which::Capture));
         assert_eq!(Which::from_id("unknown"), None);
     }
 
@@ -667,6 +680,38 @@ mod tests {
     }
 
     #[test]
+    fn desktop_capture_action_is_listed() {
+        for entry in
+            [include_str!("../../../packaging/linux/khairan.desktop"), include_str!("../../../packaging/linux/khairan-deb.desktop")]
+        {
+            assert!(entry.contains("\nActions=Toggle;Aside;Note;Capture;\n"), "the list of actions");
+            assert!(entry.contains("[Desktop Action Capture]\nName=Quick capture\nName[fr]=Capture rapide\n"), "the action");
+            assert!(entry.contains(" --capture\n"), "its command");
+        }
+    }
+
+    /// Every shortcut of the settings is one the app acts on, and the plugin is given it: a
+    /// disabled one (empty) is not.
+    #[test]
+    fn every_shortcut_is_registered_unless_off() {
+        let ids = khairan_core::settings::SHORTCUT_IDS;
+        assert!(ids.iter().all(|(id, _)| Which::from_id(id).is_some()));
+        let tried = |sc: &Shortcuts| {
+            let mut out = Vec::new();
+            try_all(sc, |which, _| {
+                out.push(which);
+                Ok(())
+            });
+            out
+        };
+        let defaults = tried(&Shortcuts::default());
+        assert_eq!(defaults.len(), ids.len());
+        assert!(defaults.contains(&Which::Capture));
+        let off = Shortcuts { capture: String::new(), ..Shortcuts::default() };
+        assert!(!tried(&off).contains(&Which::Capture));
+    }
+
+    #[test]
     fn a_value_the_rules_refuse_gets_its_own_notice() {
         // The keys as this system names them (#1121).
         let (rule_fr, rule_en) = match std::env::consts::OS {
@@ -706,6 +751,7 @@ mod tests {
         assert_eq!(a(&["khairan-app", "--mark"]), Some(CliAction::Mark));
         assert_eq!(a(&["khairan-app", "--dictate"]), Some(CliAction::Dictate));
         assert_eq!(a(&["khairan-app", "--new-note"]), Some(CliAction::NewNote));
+        assert_eq!(a(&["khairan-app", "--capture"]), Some(CliAction::Capture));
         assert_eq!(a(&["khairan-app", "--show"]), Some(CliAction::Show));
         assert_eq!(a(&["--toggle"]), None, "le nom du programme n'est pas une action");
         assert_eq!(a(&["khairan-app", "--autostart"]), None);

@@ -1,7 +1,7 @@
 //! Icône de la barre d'état (macOS : en haut à droite, à côté de l'heure ; Linux : zone
 //! d'indicateurs, via libayatana-appindicator) et son menu natif : démarrer / arrêter l'écoute,
 //! réunion en présentiel, pause, aparté, micro coupé, réunion confidentielle, demande rapide,
-//! ouvrir l'app, réglages. Le menu suit l'état en direct (libellés mis à jour à chaque événement
+//! écrire une note, ouvrir l'app, réglages. Le menu suit l'état en direct (libellés mis à jour à chaque événement
 //! `Live`).
 //!
 //! Sous Linux, le clic sur l'icône n'est pas remonté à l'app (seul le menu s'ouvre) : tout ce
@@ -35,6 +35,8 @@ pub(crate) struct TrayItems {
     /// What the static labels were last written for: language, and local AI only.
     labelled: std::sync::Mutex<Option<(&'static str, bool)>>,
     quick: MenuItem<Wry>,
+    /// « Écrire une note… »: the quick capture window (#1179).
+    write: MenuItem<Wry>,
     live: MenuItem<Wry>,
     open: MenuItem<Wry>,
     settings: MenuItem<Wry>,
@@ -57,6 +59,7 @@ struct StaticLabels {
     mute: String,
     answers: String,
     quick: String,
+    write: String,
     live: String,
     open: String,
     settings: String,
@@ -77,6 +80,7 @@ fn static_labels(lang: &str, local_only: bool) -> StaticLabels {
         } else {
             l(lang, "Demande rapide…", "Quick request…")
         },
+        write: l(lang, "Écrire une note…", "Write a note…"),
         live: l(lang, "Voir la transcription en direct", "Show live transcript"),
         open: l(lang, "Ouvrir Khairan", "Open Khairan"),
         settings: l(lang, "Réglages…", "Settings…"),
@@ -101,6 +105,7 @@ pub(crate) fn relabel(app: &AppHandle) {
     let _ = items.mute.set_text(t.mute);
     let _ = items.answers.set_text(t.answers);
     let _ = items.quick.set_text(t.quick);
+    let _ = items.write.set_text(t.write);
     let _ = items.live.set_text(t.live);
     let _ = items.open.set_text(t.open);
     let _ = items.settings.set_text(t.settings);
@@ -344,6 +349,7 @@ pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
     let mute = CheckMenuItem::with_id(app, "mute", t.mute, false, false, None::<&str>)?;
     let answers = Submenu::with_id(app, "answers", t.answers, true)?;
     let quick = MenuItem::with_id(app, "quick", t.quick, true, None::<&str>)?;
+    let write = MenuItem::with_id(app, "write", t.write, true, None::<&str>)?;
     let live = MenuItem::with_id(app, "live", t.live, true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", t.open, true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", t.settings, true, None::<&str>)?;
@@ -363,6 +369,7 @@ pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
             &sep()?,
             &answers,
             &quick,
+            &write,
             &live,
             &open,
             &settings,
@@ -380,6 +387,7 @@ pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
         mute,
         answers,
         quick,
+        write,
         live,
         open,
         settings,
@@ -454,6 +462,7 @@ fn menu_event(app: &AppHandle, id: &str) {
             crate::off_main::queue(move || resync(&handle));
         }
         "quick" => show_panel(app),
+        "write" => crate::capture::open(app, false),
         id if id.starts_with("req:") => {
             let rid = id[4..].to_owned();
             crate::off_main::queue(move || {
@@ -556,6 +565,8 @@ pub(crate) fn refresh(app: &AppHandle, st: &LiveState) {
 
 /// Panneau rapide (demande, 5 dernières réponses), en haut à droite de l'écran.
 pub(crate) fn show_panel(app: &AppHandle) {
+    // Before the panel activates Khairan: « Écrire une note » gives the focus back to that app.
+    crate::capture::remember_before_panel();
     let Some((w, _)) = crate::windows::get_or_create(app, "tray", None) else { return };
     let scale = w.scale_factor().unwrap_or(1.0);
     let size = w.outer_size().unwrap_or_else(|_| tauri::LogicalSize::new(360.0, 540.0).to_physical(scale));
@@ -603,7 +614,7 @@ pub(crate) fn remember_onboarded(done: bool) {
 
 /// Whether the wizard is over, for [`show_main`] on the main thread. The database is only read
 /// while it was not: during the first run.
-fn onboarded(app: &AppHandle) -> bool {
+pub(crate) fn onboarded(app: &AppHandle) -> bool {
     if ONBOARDED.load(Ordering::SeqCst) {
         return true;
     }

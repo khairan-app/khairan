@@ -105,8 +105,15 @@ impl ShortcutKind {
 
 /// The shortcuts and whether each one is held (active while the key is held): one line to add
 /// an id.
-pub const SHORTCUT_IDS: &[(&str, bool)] =
-    &[("toggle", false), ("aside", true), ("quick_note", false), ("mark", false), ("dictate", true), ("new_note", false)];
+pub const SHORTCUT_IDS: &[(&str, bool)] = &[
+    ("toggle", false),
+    ("aside", true),
+    ("quick_note", false),
+    ("mark", false),
+    ("dictate", true),
+    ("new_note", false),
+    ("capture", false),
+];
 
 /// The French label of a shortcut, as the settings screen shows it (`i18n_messages` has the
 /// English duplicate message for each). Every id of `SHORTCUT_IDS` has one.
@@ -118,6 +125,7 @@ pub fn shortcut_label(id: &str) -> &'static str {
         "mark" => "Marquer ce moment",
         "dictate" => "Dicter une note (maintenir)",
         "new_note" => "Nouvelle note",
+        "capture" => "Capture rapide",
         other => unreachable!("shortcut {other} has no label"),
     }
 }
@@ -179,6 +187,7 @@ impl Shortcuts {
             "mark" => Some(&self.mark),
             "dictate" => Some(&self.dictate),
             "new_note" => Some(&self.new_note),
+            "capture" => Some(&self.capture),
             _ => None,
         }
     }
@@ -243,6 +252,7 @@ mod tests {
             quick_note: "S".into(),
             dictate: "Ctrl+Alt+D".into(),
             new_note: "Ctrl+Alt+J".into(),
+            capture: "Ctrl+Alt+C".into(),
         };
         let b = |id: &str, keys: &str, hold| khairan_protocol::HotkeyBinding { id: id.into(), keys: keys.into(), hold };
         assert_eq!(sidecar_bindings(&sc), vec![b("toggle", "Shift+Shift", false), b("aside", "Alt+Alt", true)]);

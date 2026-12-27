@@ -537,6 +537,12 @@ export function createMockBackend(): Backend {
     call_ended: false,
     keep_audio: false,
   };
+  // `?liveMeeting=confidential` (tests of the quick capture window, #1179): a confidential meeting
+  // of the first project is being listened to.
+  if (typeof location !== 'undefined' && new URLSearchParams(location.search).get('liveMeeting') === 'confidential') {
+    live.state = 'listening';
+    live.meeting = { ...meetings[0].meeting, id: 'live-confidential', status: 'live', confidential: true, project_id: 1 };
+  }
   let dictation: DictationStatus = {
     id: null,
     state: 'idle',
@@ -4689,6 +4695,11 @@ export function createMockBackend(): Backend {
     },
     print_window: () => null,
     open_main: () => null,
+    // No window to open or close in a browser: told to the page, for the tests.
+    capture_window: (a) => {
+      window.dispatchEvent(new CustomEvent('khairan:capture-window', { detail: a.action }));
+      return null;
+    },
     set_unsaved_changes: () => null,
     notes_saved: () => null,
     pause_meeting: () => {
@@ -5681,6 +5692,7 @@ export function createMockBackend(): Backend {
       live.state = 'idle';
       live.meeting = null;
       emitLive();
+      emit('steno://data-deleted', null);
       emit('steno://meetings', null);
       emit('steno://memos', MANY_MEMOS);
       return null;

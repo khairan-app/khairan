@@ -50,7 +50,7 @@ function mockHandlers(): string[] {
 
 /** Commands only the desktop app has a use for: the fake backend never receives them. */
 const APP_ONLY = [
-  'log_ui_error', // `main.ts`, under Tauri only
+  'log_ui_error', // `lib/boot.ts`, under Tauri only
   'open_main', // `openMain` of each backend, under Tauri only
 ];
 
@@ -60,7 +60,7 @@ describe('commands', () => {
   const core = coreCommands();
 
   it('the interface calls every command of the core, and no other', () => {
-    const ui = [...invoked('app/ui/src/lib/api.ts'), ...invoked('app/ui/src/main.ts')];
+    const ui = [...invoked('app/ui/src/lib/api.ts'), ...invoked('app/ui/src/lib/boot.ts')];
     expect({ neverCalled: missing(core, ui), unknownToTheCore: missing(ui, core) }).toEqual({
       neverCalled: [],
       unknownToTheCore: [],

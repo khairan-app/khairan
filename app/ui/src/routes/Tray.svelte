@@ -252,6 +252,9 @@
     <kbd>↩</kbd>
   </form>
 
+  <!-- The quick capture window (#1179): no second field, no second draft here. -->
+  <button class="btn ghost sm write" onclick={() => api.captureWindow('open').catch(toastError)}><Icon name="pencil" size={13} />{t('Écrire une note')}</button>
+
   <section class="recent">
     <div class="row rhead">
       <h2 class="label grow">{t('Dernières réponses')}</h2>
@@ -399,6 +402,7 @@
   .ask:focus-within { border-color: var(--focus); box-shadow: var(--field-ring); color: var(--accent-text); }
   .ask input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; }
   .ask input::placeholder { color: var(--text-3); }
+  .write { flex: none; align-self: flex-start; margin: 2px 10px 0; gap: 6px; color: var(--text-2); }
   .recent { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 10px 6px; }
   .rhead { padding: 0 0 6px 4px; min-height: 30px; }
   ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
