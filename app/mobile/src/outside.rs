@@ -545,7 +545,7 @@ pub(crate) mod phone {
                 Order::Show(outside) => phone.show_outside(outside).await,
                 Order::Hide => phone.hide_outside().await,
                 Order::Tell(what) => phone.notify(what).await,
-                Order::TakeBack { meeting } => phone.take_back(meeting).await,
+                Order::TakeBack { meeting } => phone.take_back(&[meeting]).await,
             };
             if let Err(e) = done {
                 tracing::warn!("the phone does not show how the recording stands: {e}");

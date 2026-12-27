@@ -20,8 +20,9 @@ struct GlimpseArgs: Decodable {
   var said: String?
 }
 
-struct MeetingArgs: Decodable {
-  let meeting: String
+/// Each by the `meeting` it was told with.
+struct TakenBackArgs: Decodable {
+  let all: [String]
 }
 
 struct ReminderArgs: Decodable {
@@ -78,16 +79,18 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     try await center.add(UNNotificationRequest(identifier: later, content: made, trigger: UNTimeIntervalNotificationTrigger(timeInterval: after, repeats: false)))
   }
 
-  func takeBack(_ meeting: String) {
-    center.removePendingNotificationRequests(withIdentifiers: ["later \(meeting)"])
-    center.removeDeliveredNotifications(withIdentifiers: ["now \(meeting)", "later \(meeting)"])
+  func takeBack(_ all: [String]) {
+    let later = all.map { "later \($0)" }
+    center.removePendingNotificationRequests(withIdentifiers: later)
+    center.removeDeliveredNotifications(withIdentifiers: later + all.map { "now \($0)" })
   }
 
   /// The user knows that nothing is being recorded: what is said of a pause, or left with iOS to be said, goes.
   func nothingIsPaused() {
     Task {
       let all = await center.pendingNotificationRequests() + center.deliveredNotifications().map(\.request)
-      for one in all where one.identifier.hasPrefix("later ") { takeBack(String(one.identifier.dropFirst("later ".count))) }
+      let later = all.map(\.identifier).filter { $0.hasPrefix("later ") }
+      takeBack(later.map { String($0.dropFirst("later ".count)) })
     }
   }
 

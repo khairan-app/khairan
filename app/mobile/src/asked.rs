@@ -8,6 +8,7 @@ use khairan_core::i18n::tr;
 use khairan_core::model::{AskedReport, AskedReportState, Meeting, Request};
 use khairan_core::outside::{glimpse, meeting_title};
 use khairan_phone::{Glimpse, Notice};
+use std::collections::HashSet;
 use std::time::Duration;
 
 /// Of a question, in its notification: the system cuts what does not fit.
@@ -38,6 +39,30 @@ pub(crate) fn awaits(asked: &[AskedReport]) -> bool {
 /// What a touch of that notification opens. One for each question, also about the same meeting.
 pub(crate) fn opens(question: &str, meeting: &str) -> String {
     format!("answer:{question}:{meeting}")
+}
+
+/// All that may have been told of `meeting`, with the questions put about it: what is said of a meeting while it is `recorded` is
+/// for the recorder to take back.
+fn told_of(meeting: &str, asked: &[Request], recorded: bool) -> Vec<String> {
+    asked.iter().map(|asked| opens(&asked.id, meeting)).chain((!recorded).then(|| meeting.into())).collect()
+}
+
+/// The confidential meetings, as they were last looked at.
+#[derive(Debug, Default)]
+pub(crate) struct Secrets(Option<HashSet<String>>);
+
+impl Secrets {
+    /// All that may have been told of the meetings made confidential since.
+    pub(crate) fn come(&mut self, core: &Core) -> anyhow::Result<Vec<String>> {
+        let now = core.db().confidential_meeting_ids()?;
+        let recorded = core.live_state().meeting.map(|m| m.id);
+        let mut told = vec![];
+        for id in self.0.iter().flat_map(|before| now.difference(before)) {
+            told.extend(told_of(id, &core.db().requests(id)?, recorded.as_ref() == Some(id)));
+        }
+        self.0 = Some(now);
+        Ok(told)
+    }
 }
 
 /// The question that a notification opens, when it is about one.
@@ -120,7 +145,7 @@ fn patience(live: &str) -> Duration {
 
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{MINUTE, Questions, awaits, goes_on, notice, patience, question_of};
+    use super::{MINUTE, Questions, Secrets, awaits, goes_on, notice, patience, question_of, told_of};
     use crate::commands::CallError;
     use khairan_core::core::{Core, DeviceKind};
     use khairan_core::events::CoreEvent;
@@ -267,7 +292,12 @@ pub(crate) mod phone {
             // What the system was last told: it gives the app moments off the screen while something is awaited.
             let mut said = None;
             let mut questions = Questions::default();
+            let mut secrets = Secrets::default();
             loop {
+                match secrets.come(&core) {
+                    Ok(told) => take_back(&app, &told).await,
+                    Err(e) => tracing::warn!("the confidential meetings could not be looked at: {e:#}"),
+                }
                 let wants = crate::wrist::phone::choice(&app);
                 // On the screen, the page shows an answer.
                 let answers = wants.answers && !crate::life::awake(&app);
@@ -313,6 +343,14 @@ pub(crate) mod phone {
     async fn notify(app: &AppHandle, what: &Notice) {
         if let Err(e) = app.phone().notify(what).await {
             tracing::warn!("what has come from the computer is not announced: {e}");
+        }
+    }
+
+    async fn take_back(app: &AppHandle, told: &[String]) {
+        if !told.is_empty()
+            && let Err(e) = app.phone().take_back(told).await
+        {
+            tracing::warn!("what was told stays in the list of the phone: {e}");
         }
     }
 
@@ -411,6 +449,16 @@ pub(crate) mod phone {
         Ok(asked)
     }
 
+    /// The screen shows `meeting`, or its questions while it is recorded: what was told of it is read.
+    #[tauri::command]
+    pub(crate) async fn meeting_seen(app: AppHandle, meeting: String) -> Result<(), CallError> {
+        let core = app.state::<crate::started::Started>().core().await?;
+        let asked = core.db().requests(&meeting).map_err(|e| refused(&core, &e))?;
+        let recorded = core.live_state().meeting.is_some_and(|m| m.id == meeting);
+        take_back(&app, &told_of(&meeting, &asked, recorded)).await;
+        Ok(())
+    }
+
     /// « Générer dès que possible ».
     #[tauri::command]
     pub(crate) async fn ask_report(app: AppHandle, meeting: String) -> Result<(), CallError> {
@@ -431,9 +479,26 @@ pub(crate) mod phone {
 
 #[cfg(test)]
 mod tests {
-    use super::{Questions, patience, ready};
+    use super::{Questions, Secrets, patience, ready, told_of};
+    use khairan_core::core::Core;
     use khairan_phone::Glimpse;
     use std::time::Duration;
+
+    fn meeting(core: &Core, id: &str, confidential: bool) {
+        let meeting = serde_json::json!({
+            "id": id, "title": "Atelier Brindille", "started_at": "2026-11-26T14:30:00+01:00", "status": "done", "confidential": confidential,
+        });
+        core.db().insert_meeting(&serde_json::from_value(meeting).unwrap()).unwrap();
+    }
+
+    fn put(core: &Core, id: &str, about: &str, status: &str, query: &str) {
+        let asked = serde_json::json!({
+            "id": id, "meeting_id": about, "created_at": "2026-11-26T14:40:00+01:00", "origin": "text", "intent": "question", "query": query,
+            "tier": "search", "status": status, "tools_used": [], "error": "détail", "summary": "Le 12.",
+            "answer_md": "TL;DR: Le **12 décembre**.\n\nSources : [23:20] Thomas",
+        });
+        core.db().insert_request(&serde_json::from_value(asked).unwrap()).unwrap();
+    }
 
     #[test]
     fn a_question_is_over_once_no_longer_awaited() {
@@ -452,22 +517,9 @@ mod tests {
     #[test]
     fn an_answer_that_has_come_is_told_without_what_it_says() {
         let core = crate::testing::phone();
-        let meeting = |id: &str, confidential| {
-            let meeting = serde_json::json!({
-                "id": id, "title": "Atelier Brindille", "started_at": "2026-11-26T14:30:00+01:00", "status": "done", "confidential": confidential,
-            });
-            core.db().insert_meeting(&serde_json::from_value(meeting).unwrap()).unwrap();
-        };
-        meeting("m", false);
-        meeting("secret", true);
-        let put = |id: &str, about: &str, status: &str, query: &str| {
-            let asked = serde_json::json!({
-                "id": id, "meeting_id": about, "created_at": "2026-11-26T14:40:00+01:00", "origin": "text", "intent": "question", "query": query,
-                "tier": "search", "status": status, "tools_used": [], "error": "détail", "summary": "Le 12.",
-                "answer_md": "TL;DR: Le **12 décembre**.\n\nSources : [23:20] Thomas",
-            });
-            core.db().insert_request(&serde_json::from_value(asked).unwrap()).unwrap();
-        };
+        meeting(&core, "m", false);
+        meeting(&core, "secret", true);
+        let put = |id: &str, about: &str, status: &str, query: &str| put(&core, id, about, status, query);
         let told = |ids: &[&str]| {
             let mut questions = Questions::default();
             ids.iter().for_each(|id| questions.hears_of(id));
@@ -493,6 +545,34 @@ mod tests {
         put("d", "m", "cancelled", "Laisse");
         put("e", "secret", "done", "Qui part ?");
         assert!(told(&["d", "e", "gone"]).is_empty());
+    }
+
+    #[test]
+    fn what_was_told_of_a_meeting_goes_once_it_is_confidential() {
+        let core = crate::testing::phone();
+        for (id, confidential) in [("m", false), ("other", false), ("secret", true)] {
+            meeting(&core, id, confidential);
+            put(&core, &format!("a-{id}"), id, "done", "Quand livre-t-on ?");
+            put(&core, &format!("b-{id}"), id, "error", "Et le lot 3 ?");
+        }
+        let mut secrets = Secrets::default();
+        assert!(secrets.come(&core).unwrap().is_empty(), "those the app finds as it starts");
+        core.set_confidential("m", true).unwrap();
+        assert_eq!(secrets.come(&core).unwrap(), ["answer:a-m:m", "answer:b-m:m", "m"]);
+        assert!(secrets.come(&core).unwrap().is_empty(), "once");
+        core.set_confidential("m", false).unwrap();
+        assert!(secrets.come(&core).unwrap().is_empty());
+        core.set_confidential("m", true).unwrap();
+        assert_eq!(secrets.come(&core).unwrap().len(), 3);
+    }
+
+    #[test]
+    fn what_is_told_of_a_recording_is_for_the_recorder_to_take_back() {
+        let core = crate::testing::phone();
+        meeting(&core, "m", false);
+        assert_eq!(told_of("m", &core.db().requests("m").unwrap(), false), ["m"]);
+        put(&core, "a", "m", "done", "Quand livre-t-on ?");
+        assert_eq!(told_of("m", &core.db().requests("m").unwrap(), true), ["answer:a:m"]);
     }
 
     #[test]

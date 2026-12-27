@@ -572,9 +572,9 @@ impl<R: Runtime> Phone<R> {
         self.tell("notify", what).await
     }
 
-    /// The notification about `meeting`, if it still shows or is to come, is no longer true.
-    pub async fn take_back(&self, meeting: &str) -> Result<(), Unavailable> {
-        self.tell("takeBack", serde_json::json!({ "meeting": meeting })).await
+    /// Those of these notifications that still show, or are to come, are read or no longer true: each by its [`Notice::meeting`].
+    pub async fn take_back<S: Serialize + Sync>(&self, all: &[S]) -> Result<(), Unavailable> {
+        self.tell("takeBack", serde_json::json!({ "all": all })).await
     }
 
     /// A notification that shows « Avant » for `about`, a meeting or none, once touched. It starts nothing. `title` holds no

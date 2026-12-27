@@ -97,7 +97,7 @@ final class Outside {
     else { return false }
     answer = .init(question: what.body, text: seen.text, said: seen.said, ready: what.title, meeting: what.meeting)
     DispatchQueue.main.asyncAfter(deadline: .now() + Self.keeps) { [weak self, answer] in
-      MainActor.assumeIsolated { if let self, self.answer == answer { self.closes(on: what.meeting) } }
+      MainActor.assumeIsolated { if let self, self.answer == answer { self.closes(on: [what.meeting]) } }
     }
     // iOS wants a sound, and a meeting is being recorded.
     let alert = AlertConfiguration(title: "\(what.title)", body: "\(what.body)", sound: .named("Silence.wav"))
@@ -109,9 +109,9 @@ final class Outside {
     UIApplication.shared.connectedScenes.contains { ($0 as? UIWindowScene)?.screen.isCaptured == true }
   }
 
-  /// That answer was read, or may no longer be shown.
-  func closes(on meeting: String) {
-    guard answer?.meeting == meeting else { return }
+  /// These answers were read, or may no longer be shown.
+  func closes(on all: [String]) {
+    guard let shown = answer, all.contains(shown.meeting) else { return }
     answer = nil
     if let last { draw(last) }
   }

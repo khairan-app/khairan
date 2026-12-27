@@ -293,10 +293,10 @@ class PhonePlugin: Plugin {
   }
 
   @objc public func takeBack(_ invoke: Invoke) throws {
-    let meeting = try invoke.parseArgs(MeetingArgs.self).meeting
-    notices.takeBack(meeting)
+    let all = try invoke.parseArgs(TakenBackArgs.self).all
+    notices.takeBack(all)
     DispatchQueue.main.async {
-      self.outside?.closes(on: meeting)
+      self.outside?.closes(on: all)
       invoke.resolve()
     }
   }

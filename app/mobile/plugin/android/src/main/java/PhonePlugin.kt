@@ -370,7 +370,7 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
 
     @Command
     fun takeBack(invoke: Invoke) {
-        Notices.takeBack(activity.applicationContext, invoke.parseArgs(MeetingArgs::class.java).meeting)
+        Notices.takeBack(activity.applicationContext, invoke.parseArgs(TakenBackArgs::class.java).all)
         invoke.resolve()
     }
 
