@@ -25,6 +25,13 @@ describe('toast timing', () => {
     expect(toasts.list).toEqual([]);
   });
 
+  it('says what a command of the app answers when it fails', () => {
+    // As Tauri gives it: no `Error`, but what the command returned.
+    toastError({ message: 'Synthetic full phone', code: null });
+    toastError('Synthetic refusal');
+    expect(texts()).toEqual(['Synthetic full phone', 'Synthetic refusal']);
+  });
+
   it('closes a short info toast after at least four seconds', () => {
     toast('Saved.', 'ok');
     vi.advanceTimersByTime(3_900);

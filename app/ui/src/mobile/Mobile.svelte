@@ -2,7 +2,7 @@
   // The frame of the phone app: the four tabs with their piles of pages, the sheets above them, and
   // the questions and messages of the shared code. It alone knows how the screen is shared out (`room.svelte.ts`): a page is
   // the same one whether it has the whole screen or stands beside a list, and moves from one to the other without being made again.
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { api, onEvent } from '../lib/api';
   import { i18n, t } from '../lib/i18n.svelte';
@@ -81,7 +81,6 @@
     const stopSpeech = followSpeech();
     const stopWatch = followWatch();
     const stopTouched = followTouched();
-    const stopShared = followShared();
     void refreshCalendar();
     if (isAndroid) void onSystemBack(back);
     const shown = () => document.visibilityState === 'visible' && void refreshCalendar();
@@ -100,7 +99,6 @@
       stopSpeech();
       stopWatch();
       stopTouched();
-      stopShared();
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('languagechange', relearn);
     };
@@ -115,6 +113,11 @@
   // Said before the app had a use for it.
   $effect(() => {
     if (ready) sayAgreed();
+  });
+
+  // What another app shared waits for this one to be open.
+  $effect(() => {
+    if (ready) return untrack(followShared);
   });
 
   // The bar of the recording names the meeting on every page.

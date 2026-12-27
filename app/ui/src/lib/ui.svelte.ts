@@ -1,6 +1,7 @@
 // Notifications éphémères et boîtes de dialogue (confirmation, saisie).
 
 import { tick } from 'svelte';
+import { apiError } from './errors';
 import { t } from './i18n.svelte';
 
 /** A button in a toast (for example "Undo"); clicking it also closes the toast. */
@@ -79,7 +80,7 @@ export function runToastAction(id: number): void {
 }
 
 export function toastError(e: unknown): void {
-  toast(e instanceof Error ? e.message : String(e), 'err');
+  toast(apiError(e).message, 'err');
 }
 
 export type DialogReq = {
