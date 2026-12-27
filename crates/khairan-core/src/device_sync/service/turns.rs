@@ -210,9 +210,12 @@ impl Turns {
         self.all.get(&id).is_some_and(|turn| turn.silent >= GONE)
     }
 
-    /// Whether nothing says yet that `id` is there, or that it is gone.
-    pub(super) fn is_sought(&self, id: DeviceId) -> bool {
-        self.all.get(&id).is_some_and(|turn| turn.heard.is_none() && turn.silent == 0)
+    /// Whether `id` is held to be there at `now`: nothing says yet that it is, or that it is gone, or all went well with it
+    /// lately, and nothing failed since.
+    pub(super) fn is_held_to_be_there(&self, id: DeviceId, now: Instant) -> bool {
+        let lately = |at: Instant| now.duration_since(at) < self.rhythm.out_of_reach;
+        let is_there = |turn: &Turn| turn.heard.is_none_or(|at| turn.failures == 0 && lately(at));
+        self.all.get(&id).is_some_and(|turn| turn.silent == 0 && is_there(turn))
     }
 
     /// The devices whose word is older than `since`, or that never said one.
@@ -428,6 +431,32 @@ mod tests {
         // One that was taken out of the group meanwhile.
         turns.gave_no_answer(device(2), true);
         assert!(!turns.is_silent(device(2)) && !turns.answered(device(2)));
+    }
+
+    #[test]
+    fn a_device_is_held_to_be_there_until_something_says_that_it_is_not() {
+        let t = Instant::now();
+        let (id, mut turns) = (device(1), Turns { most: 9, ..Turns::default() });
+        assert!(!turns.is_held_to_be_there(id, t), "it is not of the group");
+        turns.keep(&[id].into(), t);
+        assert!(turns.is_held_to_be_there(id, after(t, 999)), "nobody went to it");
+        turns.start(after(t, 1000));
+        turns.ended(id, true, after(t, 1001));
+        assert!(turns.is_held_to_be_there(id, after(t, 1149)));
+        assert!(!turns.is_held_to_be_there(id, after(t, 1150)), "not heard of for two minutes and a half");
+        // It answers, and something fails.
+        turns.start(after(t, 1061));
+        turns.ended(id, false, after(t, 1062));
+        assert!(!turns.is_held_to_be_there(id, after(t, 1063)));
+        turns.came(id, Some(after(t, 1064)), after(t, 1065));
+        assert!(turns.is_held_to_be_there(id, after(t, 1066)));
+        // It gave no answer to something else than an exchange.
+        turns.gave_no_answer(id, false);
+        assert!(!turns.is_held_to_be_there(id, after(t, 1067)));
+        // Nor to the first try.
+        turns.keep(&[device(2)].into(), t);
+        turns.gave_no_answer(device(2), false);
+        assert!(!turns.is_held_to_be_there(device(2), t));
     }
 
     #[test]

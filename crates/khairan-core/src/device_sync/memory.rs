@@ -1,6 +1,6 @@
 //! An engine without a database, to test the ways of exchanging: it holds any object as it is.
 
-use super::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Remote, Source};
+use super::exchange::{ANSWER_BYTES, Engine, LeftOut, PAGE_OBJECTS, Remote, Shut, Source};
 use super::later::Later;
 use super::stamp::{DeviceId, Stamp, next_clock};
 use super::state::{Kind, ObjectState};
@@ -57,6 +57,8 @@ struct Inner {
     asked: usize,
     /// The devices that are not in the group any more.
     out: BTreeSet<DeviceId>,
+    /// How many more things may be asked of it before it closes. `None`: it does not.
+    left: Option<usize>,
 }
 
 pub(crate) struct Memory {
@@ -143,6 +145,20 @@ impl Memory {
         self.lock().out.insert(peer);
     }
 
+    /// It closes once `calls` more things were asked of it.
+    pub(crate) fn shut_after(&self, calls: usize) {
+        self.lock().left = Some(calls);
+    }
+
+    /// What it holds, for one more thing asked of it.
+    fn open(&self) -> Result<MutexGuard<'_, Inner>> {
+        let mut inner = self.lock();
+        if let Some(left) = &mut inner.left {
+            *left = left.checked_sub(1).ok_or(Shut)?;
+        }
+        Ok(inner)
+    }
+
     pub(crate) fn asked(&self) -> usize {
         self.lock().asked
     }
@@ -172,11 +188,11 @@ impl Memory {
 
 impl Engine for Memory {
     fn is_with(&self, peer: DeviceId) -> Result<bool> {
-        Ok(!self.lock().out.contains(&peer))
+        Ok(!self.open()?.out.contains(&peer))
     }
 
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()> {
-        let mut i = self.lock();
+        let mut i = self.open()?;
         let told = i.told.get(&peer).copied().unwrap_or(0);
         if read.is_some_and(|r| r.epoch == i.epoch && r.next > told) {
             i.epoch.push('+');
@@ -186,16 +202,16 @@ impl Engine for Memory {
     }
 
     fn read_so_far(&self, from: Source) -> Result<Option<Place>> {
-        Ok(self.lock().read.get(&from).cloned())
+        Ok(self.open()?.read.get(&from).cloned())
     }
 
     fn set_read(&self, from: Source, at: &Place) -> Result<()> {
-        self.lock().read.insert(from, at.clone());
+        self.open()?.read.insert(from, at.clone());
         Ok(())
     }
 
     fn changes(&self, peer: DeviceId, since: Option<&Place>, limit: usize) -> Result<Page> {
-        let mut i = self.lock();
+        let mut i = self.open()?;
         let since = since.filter(|s| s.epoch == i.epoch).map_or(0, |s| s.next);
         let mut changed: Vec<(&(Kind, String), &Held)> = i.objects.iter().filter(|(_, h)| h.seq > since).collect();
         changed.sort_by_key(|(_, h)| h.seq);
@@ -209,14 +225,14 @@ impl Engine for Memory {
     }
 
     fn missing(&self, page: &Page) -> Result<Vec<Want>> {
-        let i = self.lock();
+        let i = self.open()?;
         let blank = ObjectState::default();
         let state = |k: Kind, u: &str| i.objects.get(&(k, u.to_string())).map_or(&blank, |h| &h.state);
         Ok(page.objects.iter().filter_map(|h| state(h.k, &h.u).wants(h)).collect())
     }
 
     fn values(&self, wants: &[Want], max_bytes: usize) -> Result<Vec<Object>> {
-        let mut i = self.lock();
+        let mut i = self.open()?;
         i.asked += wants.len();
         let mut out: Vec<Object> = Vec::new();
         let mut bytes = 0;
@@ -240,7 +256,7 @@ impl Engine for Memory {
     }
 
     fn apply(&self, objects: &[Object]) -> Result<()> {
-        let mut i = self.lock();
+        let mut i = self.open()?;
         let mut left_out = 0;
         for o in objects.iter().filter(|o| o.d.is_some() || !o.f.is_empty()) {
             if i.refused.as_ref() == Some(&o.u) {
@@ -273,11 +289,11 @@ impl Engine for Memory {
     }
 
     fn finish(&self) -> Result<()> {
-        Ok(())
+        self.open().map(drop)
     }
 
     fn wanted_files(&self, limit: usize) -> Result<Vec<WantedFile>> {
-        let i = self.lock();
+        let i = self.open()?;
         let named = i.objects.values().flat_map(|h| h.values.iter()).filter(|(p, _)| p.starts_with("files/"));
         let mut out: Vec<WantedFile> = named.filter_map(|(_, v)| serde_json::from_value(v.clone()).ok()).collect();
         out.retain(|f| !i.files.contains_key(&f.sha256));
@@ -292,12 +308,12 @@ impl Engine for Memory {
     }
 
     fn is_told(&self, peer: DeviceId) -> Result<bool> {
-        let i = self.lock();
+        let i = self.open()?;
         Ok(i.told.get(&peer).is_some_and(|told| *told >= i.seq))
     }
 
     fn file(&self, sha256: &str) -> Result<Option<Vec<u8>>> {
-        Ok(self.lock().files.get(sha256).cloned())
+        Ok(self.open()?.files.get(sha256).cloned())
     }
 
     fn store_file(&self, sha: &str, content: &[u8]) -> Result<()> {

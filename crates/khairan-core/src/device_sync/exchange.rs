@@ -8,6 +8,7 @@
 use super::later::Later;
 use super::stamp::DeviceId;
 use super::wire::{Object, Page, Place, Want, WantedFile};
+use crate::db::device_sync::OFF;
 use anyhow::{Result, bail};
 use std::collections::HashSet;
 use std::fmt;
@@ -30,6 +31,19 @@ impl fmt::Display for LeftOut {
 }
 
 impl std::error::Error for LeftOut {}
+
+/// Nothing is read nor written here any more: Khairan quits, the user left the app of a phone, or this device leaves the group.
+/// Every method of an [`Engine`] fails with this from then on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Shut;
+
+impl fmt::Display for Shut {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(OFF)
+    }
+}
+
+impl std::error::Error for Shut {}
 
 /// Whose objects are read, and by which way: each way has its own place in the numbering of the device.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

@@ -7,6 +7,7 @@ use crate::agents::AgentError;
 use crate::agents::fake::FakeAgent;
 use crate::core::Core;
 use crate::db::device_sync::meeting_testing::meeting;
+use crate::model::DeviceSyncDeviceState;
 use crate::outside::{Answerer, Asked, Stands};
 use crate::wrist::Inbox;
 use crate::wrist::tests::{ID, inbox, join, question, say, send};
@@ -165,17 +166,22 @@ fn a_wrist_is_told_which_computer_answers_and_whether_it_is_there() {
     assert_eq!(told(), None, "the sync is off");
 }
 
-/// A phone whose app is off the screen goes to no computer by itself, and exchanged with this one longer ago than that.
-fn in_a_pocket(out_of_reach: Duration) -> (Computer, Computer, FakeAgent) {
-    let (computer, phone, agent) = linked_to(Computer::phone_with(Rhythm { retry: [Duration::from_hours(1); 6], out_of_reach, ..RHYTHM }));
+/// A phone whose app is off the screen goes to no computer by itself, and last met this one long ago.
+fn in_a_pocket() -> (Computer, Computer, FakeAgent) {
+    let (computer, phone, agent) = linked_to(Computer::phone_with(Rhythm { retry: [Duration::from_hours(1); 6], ..RHYTHM }));
     phone.core.device_sync_sleep(LONG);
-    thread::sleep(out_of_reach + Duration::from_millis(50));
+    last_met_long_ago(&phone);
     (computer, phone, agent)
+}
+
+fn last_met_long_ago(phone: &Computer) {
+    let written = phone.core.inner.db.with(|c| c.execute("UPDATE sync_peers SET last_at='2020-01-01T00:00:00Z'", [])).unwrap();
+    assert_eq!(written, 1);
 }
 
 #[test]
 fn a_computer_is_held_to_be_there_until_a_question_finds_it_gone() {
-    let (computer, phone, _agent) = in_a_pocket(Duration::from_secs(2));
+    let (computer, phone, _agent) = in_a_pocket();
     let (core, m) = of(&phone);
     let near = || core.answerer().unwrap().unwrap().near;
     assert!(near(), "nobody has looked for it since");
@@ -191,7 +197,7 @@ fn a_computer_is_held_to_be_there_until_a_question_finds_it_gone() {
 
 #[test]
 fn a_computer_that_is_there_is_never_said_to_be_gone_while_the_phone_wakes_up_for_a_question() {
-    let (_computer, phone, mut agent) = in_a_pocket(Duration::from_secs(2));
+    let (_computer, phone, mut agent) = in_a_pocket();
     let (core, m) = of(&phone);
     core.device_sync_wake();
     let asked = core.device_sync_ask(&m, QUESTION).unwrap();
@@ -200,6 +206,16 @@ fn a_computer_that_is_there_is_never_said_to_be_gone_while_the_phone_wakes_up_fo
         assert!(core.answerer().unwrap().unwrap().near);
     }
     run(&mut agent).answer("Lundi.");
+}
+
+#[test]
+fn a_computer_that_has_just_answered_is_there_before_that_is_written() {
+    let (_computer, phone, _agent) = in_a_pocket();
+    let core = &phone.core;
+    core.device_sync_wake();
+    until("the two met", || core.device_sync_status().unwrap().devices[0].state == DeviceSyncDeviceState::UpToDate);
+    last_met_long_ago(&phone);
+    assert!(core.answerer().unwrap().unwrap().near);
 }
 
 #[test]

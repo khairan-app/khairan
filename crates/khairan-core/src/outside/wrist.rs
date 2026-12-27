@@ -196,7 +196,7 @@ impl Core {
         let on = status.paused.is_none() && (status.direct.on || status.space.is_some());
         // Off the screen, the app goes to no computer by itself: each is held to be there, until a question was tried in vain.
         let in_vain = service.is_asleep() && self.inner.db.sync_question_waits()?;
-        let near = |d: &DeviceSyncDevice| !in_vain && (is_in_touch(d) || service.is_still_to_look_for(&d.id));
+        let near = |d: &DeviceSyncDevice| !in_vain && (is_in_touch(d) || service.is_held_to_be_there(&d.id));
         Ok(on.then(|| Answerer::among(status.devices, near)).flatten())
     }
 

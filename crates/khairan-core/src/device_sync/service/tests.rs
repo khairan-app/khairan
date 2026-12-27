@@ -10,6 +10,7 @@ use crate::db::device_sync::FORMAT_LEVEL;
 use crate::db::device_sync::meeting_testing::{meeting, sentence};
 use crate::device_sync::direct::{Address, AddressKind, Listener};
 use crate::device_sync::identity::Identity;
+use crate::device_sync::stamp::DeviceId;
 use crate::events::CoreEvent;
 use crate::i18n_messages::localize;
 use crate::model::{
@@ -648,6 +649,18 @@ fn a_device_that_gives_no_answer_is_silent_until_it_does() {
     until("it gives no answer", || is() == (DeviceSyncDeviceState::UpToDate, true));
     let _b = Computer::still_back(&dir);
     until("it answers again", || is() == (DeviceSyncDeviceState::UpToDate, false));
+}
+
+/// Its last words are over, and its connections still open for a moment.
+#[test]
+fn a_device_that_closes_is_not_shown_as_one_that_failed() {
+    let (a, b) = Computer::linked();
+    let of_b = b.id();
+    let failures = || a.core.inner.device_sync.now().turns.failures(DeviceId::parse(&of_b).unwrap());
+    b.core.inner.device_sync.now().open.as_ref().unwrap().engine.shut();
+    a.writes("Cygne");
+    until("it goes there in vain", || failures() > 1);
+    assert_eq!(a.device(&of_b).map(|d| (d.state, d.error)), Some((DeviceSyncDeviceState::UpToDate, None)));
 }
 
 #[test]
