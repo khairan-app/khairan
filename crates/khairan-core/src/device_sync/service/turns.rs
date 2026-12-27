@@ -173,6 +173,11 @@ impl Turns {
         if self.free() == 0 { None } else { self.all.values().filter(|t| t.running.is_none()).map(|t| t.next).min() }
     }
 
+    /// Whether one is to be gone to `now`.
+    pub(super) fn is_due(&self, now: Instant) -> bool {
+        self.next().is_some_and(|at| at <= now)
+    }
+
     /// Since when each of those under way is.
     pub(super) fn under_way(&self) -> impl Iterator<Item = Instant> + '_ {
         self.all.values().filter_map(|t| t.running)
@@ -236,6 +241,17 @@ impl Turns {
     /// Everything is tried again, whatever failed before: the network changed, or the user asks.
     pub(super) fn everyone(&mut self, now: Instant) {
         self.all.values_mut().for_each(|turn| turn.retry(now));
+    }
+
+    /// There is no later: a device that failed, and was not told all, is gone to at once, whatever its wait. One held to be gone
+    /// is not. Each goes into `tried`, whose devices are left to their wait.
+    pub(super) fn once_more(&mut self, tried: &mut BTreeSet<DeviceId>, now: Instant) {
+        for (id, turn) in &mut self.all {
+            let failed = turn.running.is_none() && turn.failures > 0 && turn.silent < GONE;
+            if failed && turn.wanted.is_some() && tried.insert(*id) {
+                turn.next = now;
+            }
+        }
     }
 
     /// `id` is somewhere else.
@@ -319,6 +335,49 @@ mod tests {
         assert_eq!((turns.next(), turns.running(device(1))), (Some(after(t, 62)), None));
         assert_eq!(turns.start(after(t, 61)), []);
         assert_eq!(turns.start(after(t, 62)), [device(1)]);
+    }
+
+    #[test]
+    fn a_device_is_due_from_its_time_on_while_one_more_can_be_gone_to() {
+        let t = Instant::now();
+        let mut turns = reached(&[1, 2], t);
+        assert_eq!((turns.is_due(after(t, 59)), turns.is_due(after(t, 60))), (false, true));
+        turns.news(None, after(t, 5));
+        assert!(turns.is_due(after(t, 5)));
+        assert_eq!(turns.start(after(t, 5)), [device(1), device(2)]);
+        assert!(!turns.is_due(after(t, 600)), "both are under way");
+        // Something new came while it was at it: it is due at the very moment it ends.
+        turns.news(None, after(t, 6));
+        turns.ended(device(1), true, after(t, 7));
+        assert!(turns.is_due(after(t, 7)));
+        turns.at_most(1);
+        assert!(!turns.is_due(after(t, 7)), "as many as may be are under way");
+    }
+
+    #[test]
+    fn before_there_is_no_later_a_device_that_failed_is_gone_to_once_more() {
+        let t = Instant::now();
+        let mut turns = reached(&[1, 2, 3, 4], t);
+        turns.news(None, after(t, 1));
+        let mut tried = BTreeSet::new();
+        turns.once_more(&mut tried, after(t, 1));
+        assert_eq!(tried, [].into(), "none of them has failed");
+        // The first one does: the second was told all, the third is held to be gone, and all goes well with the fourth.
+        turns.all.get_mut(&device(2)).unwrap().wanted = None;
+        assert_eq!(turns.start(after(t, 60)).len(), 4);
+        for id in [1, 2, 3] {
+            turns.gave_no_answer(device(id), id == 3);
+            turns.ended(device(id), false, after(t, 60));
+        }
+        turns.ended(device(4), true, after(t, 60));
+        assert_eq!(turns.start(after(t, 61)), []);
+
+        turns.once_more(&mut tried, after(t, 61));
+        assert_eq!(tried, [device(1)].into());
+        assert_eq!(turns.start(after(t, 61)), [device(1)]);
+        turns.ended(device(1), false, after(t, 62));
+        turns.once_more(&mut tried, after(t, 62));
+        assert_eq!(turns.start(after(t, 62)), [], "it had its last chance");
     }
 
     #[test]

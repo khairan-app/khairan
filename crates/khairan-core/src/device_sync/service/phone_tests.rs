@@ -65,6 +65,23 @@ fn a_phone_that_goes_to_sleep_says_what_it_wrote_last_and_listens_no_more() {
     until("it listens again", || phone.state().direct.port.is_some());
 }
 
+/// A phone may be taken up before its network is, and put away once a line is written: there is no later for it.
+#[test]
+fn a_phone_that_reached_nobody_tries_once_more_before_it_sleeps() {
+    let patient = Rhythm { retry: [Duration::from_hours(1); 6], ..RHYTHM };
+    let (computer, phone) = (Computer::new(), Computer::phone_with(patient));
+    phone.joins(&computer);
+    let of_computer = computer.id();
+    let dir = computer.quits();
+    phone.writes("Cygne");
+    until("it failed", || phone.core.inner.device_sync.failures(&of_computer) > 0);
+    // It is there again, and goes to nobody.
+    let computer = Computer::still_back(&dir);
+    phone.writes("Verger");
+    phone.core.device_sync_sleep(LONG);
+    assert_eq!(computer.titles(), ["Cygne", "Verger"]);
+}
+
 #[test]
 fn a_phone_that_wakes_does_not_wait_for_its_next_try() {
     // After a failure, nothing is tried again for an hour.
