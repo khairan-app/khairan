@@ -73,8 +73,18 @@
   const oneByOne = $derived(!planned && detail.notes.every((n) => !/^\s*(#|>|[-*+] |\d+[.)] |\|)|\n/.test(n.text)));
   const notes = $derived(oneByOne ? '' : notesMarkdown(detail.notes, '', t('Moment marqué')).replace(/^\s*##\s*\n/, '').trim());
   const live = $derived(m.status === 'live');
-  /** Recorded around this phone, and not summarised: where it is. */
-  const steps = $derived(!example && !planned && !live && isRoom(m) && !reportText(detail));
+  const summarised = $derived(!!reportText(detail));
+  /** Recorded by this phone: whether its end is missing, and whether who says what could be told. `undefined`: the core has not said yet. */
+  let here = $state<RecordedHere | null>();
+  $effect(() => {
+    void m.status;
+    if (example || !isRoom(m)) return;
+    const id = m.id;
+    void api.getMeetingContext(id).then((c) => id === m.id && (here = c.recorded_here ?? null), () => id === m.id && (here ??= null));
+  });
+  /** Not summarised: where it is, when this phone recorded it. What another device recorded comes here once it is written. */
+  const steps = $derived(!example && !planned && !live && !summarised && isRoom(m) && (m.status !== 'done' || !!here));
+  const unsaid = $derived(!example && !summarised && !steps && isRoom(m) && here === undefined);
 
   const questions = $derived(example ? [] : questionsOf(m.id));
   /** The AI of a linked computer can be asked about it: never about something confidential, and once its text is written. */
@@ -100,14 +110,6 @@
   });
   let lang = $state<string>();
   $effect(() => void meetingLang(m.id, m.project_id).then((code) => (lang = code)));
-  /** Recorded by this phone: whether its end is missing, and whether who says what could be told. */
-  let here = $state<RecordedHere | null>(null);
-  $effect(() => {
-    void m.status;
-    if (example || !isRoom(m)) return;
-    const id = m.id;
-    void api.getMeetingContext(id).then((c) => id === m.id && (here = c.recorded_here ?? null), () => {});
-  });
   // The example's actions are ticked on the page only.
   let own = $state<Record<number, Action['status']>>({});
   // A meeting's own actions come with the label of their speaker, not with the name given to them.
@@ -137,19 +139,19 @@
   <button type="button" class="bt pri wide" onclick={() => (rec.open = true)}><Ico name="mic" size={19} stroke={1.8} />{t('Voir l’enregistrement en cours')}</button>
 {:else if steps}
   <MeetingSteps meeting={m} onread={() => (transcript = [])} />
-{:else if !planned}
+{:else if !planned && !unsaid}
   <button type="button" class="bt wide" data-transcript onclick={() => (transcript = [])}><Ico name="wave" size={19} stroke={1.8} />{t('Transcription')}</button>
   {#if !example && isRoom(m)}<div class="heard"><Listen meeting={m} /></div>{/if}
 {/if}
 {#if shown(parts.brief)}
   <section class="brief"><h2><Ico name="ask" size={16} stroke={1.8} />{t('En bref')}</h2><Markdown source={parts.brief!.body} /></section>
+{:else if m.confidential && !planned && (live || !summarised)}
+  <div class="inf"><Ico name="shield" size={19} /><p><b>{t('Cette réunion reste sur ce téléphone.')}</b> {t('Ni le son, ni le texte, ni vos notes ne partent. Aucune IA ne la lit : elle n’a pas de compte rendu.')}</p></div>
 {:else if steps || live}
-  {#if m.confidential}
-    <div class="inf"><Ico name="shield" size={19} /><p><b>{t('Cette réunion reste sur ce téléphone.')}</b> {t('Ni le son, ni le texte, ni vos notes ne partent. Aucune IA ne la lit : elle n’a pas de compte rendu.')}</p></div>
-  {:else if m.status !== 'done'}
+  {#if m.status !== 'done'}
     <div class="inf"><Ico name="shield" size={19} /><p>{t('Le son ne quitte jamais ce téléphone. Il est effacé après la transcription, sauf si vous choisissez de le conserver.')}</p></div>
   {/if}
-{:else if !planned && !reportText(detail)}
+{:else if !planned && !summarised && !unsaid}
   <NoSummary meeting={m} />
 {:else if planned}
   <div class="inf"><Ico name="info" size={19} /><div>{t('Cette réunion est prévue. Son compte rendu sera ici ensuite.')}</div></div>

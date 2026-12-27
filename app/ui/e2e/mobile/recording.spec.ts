@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { call, openPhone, recorder, ROOMS, setSync, setWaiting, setWatch, sheet, shown, startsRecording, tab } from './phone';
+import { call, comesFromAnother, openPhone, recorder, ROOMS, setSync, setWaiting, setWatch, sheet, shown, startsRecording, tab } from './phone';
 
 const cover = '[data-recording]';
 type Live = { state: string; meeting: { id: string } | null };
@@ -240,6 +240,59 @@ test('the report of a meeting of the computer is asked for too, once a computer 
   await expect(shown(page)).toContainText('Compte rendu en cours');
   await page.clock.runFor(6000);
   await expect(shown(page)).toContainText('En bref');
+});
+
+test('a meeting recorded around another device does not say that this phone did it', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  const meeting = { path: '/tmp/atelier.vtt', title: 'Atelier Brindille', startedAt: '2026-11-26T11:00:00+01:00' };
+  const { meeting_id: id } = await call<{ meeting_id: string }>(page, 'import_transcript', meeting);
+  await comesFromAnother(page, id);
+  await tab(page, 'meetings').tap();
+  await shown(page).getByText('Atelier Brindille').tap();
+  await expect(shown(page)).toContainText('Pas encore de compte rendu');
+  for (const words of ['Transcrite', 'Texte envoyé', 'sur ce téléphone']) await expect(shown(page)).not.toContainText(words);
+  await shown(page).getByRole('button', { name: 'Transcription', exact: true }).tap();
+  await sheet(page).getByRole('button', { name: 'Fermer' }).tap();
+  await shown(page).getByRole('button', { name: 'Générer dès que possible' }).tap();
+  await expect(shown(page)).toContainText('La demande part vers « MacBook de Camille ».');
+  // Made confidential here, no AI reads it any more.
+  await call(page, 'set_confidential', { id, on: true });
+  await call(page, 'rename_meeting', { id, title: 'Atelier Verger' });
+  await expect(shown(page)).toContainText('Atelier Verger');
+  await expect(shown(page)).toContainText('Cette réunion reste sur ce téléphone.');
+  await expect(shown(page)).not.toContainText('Pas encore de compte rendu');
+  await expect(shown(page).getByRole('button', { name: 'Générer dès que possible' })).toHaveCount(0);
+});
+
+test('a meeting recorded here never seems to come from another device, however long the phone takes to say so', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  const id = await startsRecording(page);
+  await page.clock.runFor(3000);
+  await page.getByRole('button', { name: 'Arrêter' }).tap();
+  await expect(shown(page)).toContainText('Enregistrée sur ce téléphone');
+  await recorder(page, { here: { id, status: 'done', text: 'written', error: null, cut_at_s: null, no_space: false, no_voices: false }, live: { writing: null } });
+  await call(page, 'rename_meeting', { id, title: 'Atelier Brindille' });
+  const opens = async (ms: number | null) => {
+    await page.evaluate((late) => {
+      const mock = (window as unknown as { __stenoMock: { slow: (cmd: string, ms: number) => void; fail: (cmd: string) => void } }).__stenoMock;
+      mock.slow('get_meeting_context', late ?? 0);
+      if (late === null) mock.fail('get_meeting_context');
+    }, ms);
+    await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+    await tab(page, 'meetings').tap();
+    await shown(page).getByText('Atelier Brindille').tap();
+    await expect(shown(page).getByRole('heading', { name: 'Atelier Brindille' })).toBeVisible();
+  };
+  // Longer than any of these lines waits.
+  await opens(60_000);
+  await expect(shown(page)).not.toContainText('Pas encore de compte rendu');
+  await expect(shown(page).getByRole('button', { name: 'Transcription', exact: true })).toHaveCount(0);
+  await page.clock.runFor(60_000);
+  await expect(shown(page)).toContainText('Transcrite sur ce téléphone');
+  // Not known at all, the meeting can still be read and summarised.
+  await opens(null);
+  await expect(shown(page)).toContainText('Pas encore de compte rendu');
+  await expect(shown(page).getByRole('button', { name: 'Transcription', exact: true })).toBeVisible();
 });
 
 test('before the first report, the user is told that an AI reads the meeting, and asked: only once', async ({ page }) => {

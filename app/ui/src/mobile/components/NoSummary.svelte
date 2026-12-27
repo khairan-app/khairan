@@ -1,5 +1,5 @@
 <script lang="ts">
-  // A meeting of the computer that has no summary: it can be asked for from here once a computer is linked.
+  // A meeting of another device that has no summary: it can be asked for from here once a computer is linked.
   import { t } from '../../lib/i18n.svelte';
   import type { Meeting } from '../../lib/types';
   import { summaryAsked } from '../summaryAsked.svelte';
