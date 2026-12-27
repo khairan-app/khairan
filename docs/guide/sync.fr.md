@@ -62,6 +62,21 @@ comme document du projet. Vous pouvez continuer à utiliser Khairan pendant ce t
 
 Pour relier un troisième ordinateur, demandez un code à n'importe lequel des deux.
 
+## Relier un téléphone
+
+L'application pour iPhone et Android est en cours de développement.
+
+1. Sur l'ordinateur, dans Réglages → Synchronisation, activez « En direct entre vos appareils », puis
+   « Relier un autre appareil ». Un QR code s'affiche, avec le même code en texte. Il est valable
+   10 minutes, une seule fois.
+2. Sur le téléphone, ouvrez Khairan et touchez « Relier à un ordinateur ». Ce bouton est aussi dans
+   Réglages → Synchronisation.
+3. Scannez le QR code. S'il n'est pas lu, copiez le code sur l'ordinateur, envoyez-le au téléphone et
+   touchez « Coller un code ».
+
+Le téléphone et l'ordinateur doivent être sur le même Wi-Fi, ou reliés par Tailscale : le téléphone ne
+passe pas par votre espace en ligne. Il se synchronise quand Khairan y est ouvert.
+
 ## En direct entre vos appareils
 
 Les deux ordinateurs doivent être allumés, avec Khairan ouvert, et sur le même réseau. Quand vous êtes

@@ -1,10 +1,9 @@
-// Settings › « Synchronisation »: when the code that links another computer is asked for, replaced and
-// cancelled, the phone's part kept hidden, what the deletion guard holds, one by one, and what each answer sends.
+// Settings › « Synchronisation »: when the code that links another device is asked for, replaced and
+// cancelled, its drawing for a phone, what the deletion guard holds, one by one, and what each answer sends.
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceSyncAddress, DeviceSyncCodeState, DeviceSyncDevice, DeviceSyncHeldItem, DeviceSyncStatus } from '../types';
 
-const env = vi.hoisted(() => ({ phone: false }));
 const mocks = vi.hoisted(() => ({
   deviceSyncStatus: vi.fn(),
   deviceSyncNewCode: vi.fn(),
@@ -16,12 +15,6 @@ vi.mock('../api', () => ({
   isTauri: false,
   api: new Proxy({}, { get: (_, k: string) => (k in mocks ? mocks[k as keyof typeof mocks] : async () => []) }),
   onEvent: () => () => {},
-}));
-vi.mock('../deviceSync', async (original) => ({
-  ...(await original<typeof import('../deviceSync')>()),
-  get PHONE_APP() {
-    return env.phone;
-  },
 }));
 
 import { putDeviceSync } from '../deviceSync.svelte';
@@ -43,7 +36,6 @@ const onclose = vi.fn();
 beforeEach(() => {
   target = document.createElement('div');
   document.body.appendChild(target);
-  env.phone = false;
   codes = 0;
   toasts.list = [];
   dialogs.current = null;
@@ -87,7 +79,7 @@ const button = (name: string) => [...target.querySelectorAll('button')].find((b)
 const boxes = () => [...target.querySelectorAll<HTMLInputElement>('fieldset input')];
 const asked = () => mocks.deviceSyncNewCode.mock.calls.map(([ways]) => ways);
 
-describe('the code that links another computer', () => {
+describe('the code that links another device', () => {
   it('carries every address at first, and is cancelled when it goes away', async () => {
     await open();
     expect(asked()).toEqual([{ wifi: true, tailscale: true }]);
@@ -244,16 +236,10 @@ describe('the code that links another computer', () => {
 });
 
 describe('the phone’s part', () => {
-  it('is hidden while there is no phone app', async () => {
+  it('shows its steps and the QR code, with the margin a reader needs', async () => {
     await open();
-    expect(target.querySelector('svg[role="img"]')).toBeNull();
-    expect(target.textContent).not.toMatch(/téléphone/);
-  });
-
-  it('shows its steps and the QR code, with the margin a reader needs, once there is one', async () => {
-    env.phone = true;
-    await open();
-    expect(target.textContent).toContain('Ouvrez Khairan, puis touchez « Relier à un ordinateur ».');
+    // The phone may have been used alone for a while: the button is not on its first page any more.
+    expect(target.textContent).toContain('Ouvrez Khairan, puis touchez « Relier à un ordinateur ». Ce bouton est aussi dans Réglages › Synchronisation.');
     // A phone whose camera does not read it: the code itself is next to the drawing.
     expect(target.textContent).toContain('S’il n’est pas lu, envoyez-vous le code et touchez « Coller un code ».');
     expect(target.querySelector('[data-code]')?.textContent).toBe('khairan://link#1');
@@ -264,7 +250,6 @@ describe('the phone’s part', () => {
   });
 
   it('goes with the last address: a phone does not read the online space', async () => {
-    env.phone = true;
     const props = await open([WIFI], { space: true });
     expect(target.querySelector('h3')?.textContent).toBe('Relier un autre appareil');
     props.addresses = [];
@@ -275,10 +260,24 @@ describe('the phone’s part', () => {
   });
 });
 
+const status = (held: DeviceSyncStatus['held']): DeviceSyncStatus => ({
+  name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, code: null, paused: null, files: null,
+});
+
+it('does not call a computer a device it has not heard of yet: it may be a phone', async () => {
+  mocks.deviceSyncStatus.mockResolvedValue(status(null));
+  component = mount(SyncSection, { target });
+  await settle();
+  button('Relier un autre appareil').click();
+  await settle();
+  for (const code of [{ state: 'shown' }, { state: 'used', device: 'inconnu' }] as const) {
+    putDeviceSync({ ...status(null), code });
+    await settle();
+  }
+  expect(toasts.list.map((x) => x.text)).toEqual(['L’autre appareil est relié.']);
+});
+
 describe('the deletions made on another device', () => {
-  const status = (held: DeviceSyncStatus['held']): DeviceSyncStatus => ({
-    name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, code: null, paused: null, files: null,
-  });
   /** Mounts the page with deletions waiting, and clicks `label` twice in a row. */
   async function choose(label: string) {
     mocks.deviceSyncStatus.mockResolvedValue(status({ notes: 25, meetings: 3, projects: 1, folders: 4 }));

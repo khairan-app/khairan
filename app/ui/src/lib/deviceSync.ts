@@ -4,9 +4,6 @@ import { dayLabel, sinceDay, time } from './format';
 import { locale, t, tk, tn } from './i18n.svelte';
 import type { DeviceSyncAddress, DeviceSyncDevice, DeviceSyncService, DeviceSyncSpaceChoice, DeviceSyncStatus } from './types';
 
-/** The phone app does not exist yet. `true` shows its steps and the QR code above the code to copy (`SyncCode.svelte`). */
-export const PHONE_APP: boolean = false;
-
 /** The line under a device's name. */
 export function deviceLine(d: DeviceSyncDevice): string {
   if (d.error) return d.error;

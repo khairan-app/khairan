@@ -60,6 +60,19 @@ document of the project. You can keep using Khairan meanwhile.
 
 To link a third computer, ask either of the two for a code.
 
+## Linking a phone
+
+The app for iPhone and Android is in development.
+
+1. On the computer, in Settings → Sync, turn on "Directly between your devices", then "Link another
+   device". A QR code appears, with the same code as text. It is good for 10 minutes, once.
+2. On the phone, open Khairan and tap "Link to a computer". This button is also in Settings → Sync.
+3. Scan the QR code. If it is not read, copy the code on the computer, send it to the phone and tap
+   "Paste a code".
+
+The phone and the computer have to be on the same Wi-Fi, or linked by Tailscale: the phone does not go
+through your online storage. It syncs while Khairan is open on it.
+
 ## Directly between your devices
 
 Both computers have to be on, with Khairan open, and on the same network. When you are elsewhere,

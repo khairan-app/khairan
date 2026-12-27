@@ -596,7 +596,7 @@ const en: Record<string, string> = {
   '« {name} » est retiré.': '“{name}” is removed.',
   'Un téléphone se synchronise quand Khairan y est ouvert.': 'A phone syncs while Khairan is open on it.',
   '« {name} » est relié.': '“{name}” is linked.',
-  'L’autre ordinateur est relié.': 'The other computer is linked.',
+  'L’autre appareil est relié.': 'The other device is linked.',
   'Relier un autre appareil': 'Link another device',
   'Relier un autre ordinateur': 'Link another computer',
   'Copiez le code et envoyez-le à l’autre ordinateur, par exemple dans un message à vous-même.': 'Copy the code and send it to the other computer, for example in a message to yourself.',
@@ -621,7 +621,8 @@ const en: Record<string, string> = {
   'Le code n’a pas pu être copié.': 'The code could not be copied.',
   'Sur un téléphone': 'On a phone',
   'QR code à scanner avec le téléphone': 'QR code to scan with the phone',
-  'Ouvrez Khairan, puis touchez « Relier à un ordinateur ».': 'Open Khairan, then tap “Link to a computer”.',
+  'Ouvrez Khairan, puis touchez « Relier à un ordinateur ». Ce bouton est aussi dans Réglages › Synchronisation.':
+    'Open Khairan, then tap “Link to a computer”. This button is also in Settings › Sync.',
   'Scannez le QR code. S’il n’est pas lu, envoyez-vous le code et touchez « Coller un code ».': 'Scan the QR code. If it is not read, send yourself the code and tap “Paste a code”.',
   'Sur un autre ordinateur': 'On another computer',
   'Relier cet ordinateur à un autre': 'Link this computer to another one',
