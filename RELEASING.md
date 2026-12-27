@@ -53,9 +53,9 @@ public API, every 6 hours) and offer to install it:
    - once both are built, a separate job (no checkout, no build) checks that each package is the
      one its build job produced, attests it (GitHub artifact attestation,
      `<file>.sigstore.json`) and attaches both to the draft:
-     - `Khairan-X.Y.Z-macos-arm64.tar.gz`: `Khairan.app` (with the Swift sidecar and local AI
-       helper), the `khairan` CLI, `Khairan.entitlements`, `LICENSE` and `NOTICE.md`, initially
-       ad hoc signed by the runner;
+     - `Khairan-X.Y.Z-macos-arm64.tar.gz`: `Khairan.app` (with the Swift sidecar, the local AI
+       helper and the licenses of the libraries), the `khairan` CLI, `Khairan.entitlements`,
+       `LICENSE` and `NOTICE.md`, initially ad hoc signed by the runner;
      - `khairan_X.Y.Z_amd64.deb`: the Debian / Ubuntu package, built on Ubuntu 22.04 (the
        oldest supported system: binaries run on their build system's glibc or a newer one).
        The job fails if a binary needs a newer glibc than the package's `libc6` dependency

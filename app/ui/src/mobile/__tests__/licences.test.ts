@@ -3,12 +3,13 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { byHand } from '../../../licences/byHand.ts';
-import { allOf, gathered, packagesOf, page, type Found } from '../../../licences/collect.ts';
+import { byHand, said } from '../../../licences/byHand.ts';
+import { allOf, asText, gathered, LICENCES_FILE, packagesOf, page, type Found } from '../../../licences/collect.ts';
 import { inWatch, watchLicences } from '../../../licences/watch.ts';
 import { paragraphs } from '../licences';
 
 const ui = join(__dirname, '../../..');
+const app = join(ui, '..');
 const mobile = join(ui, '../mobile');
 const words = (text: string) => text.split(/\s+/).filter((w) => w && !/^[-=_*#~]{4,}$/.test(w));
 const one = (over: Partial<Found> = {}): Found => ({ name: 'verger', version: '1.0.0', licence: 'MIT', url: 'https://example.org/verger', texts: ['MIT License\n\nCopyright (c) Verger'], ...over });
@@ -64,9 +65,53 @@ describe('what is gathered', () => {
     expect(held[0].texts[0]).toContain('Svelte Contributors');
   });
 
+  test('is written out with each text once, under the names of those that share it', () => {
+    const shared = one({ name: 'potager' });
+    const all = gathered([shared, one({ name: 'cygne', version: '', licence: 'BSD-2-Clause', texts: ['Copyright (c) Cygne'] }), one({ version: '1.2.0' })]);
+    expect(asText(all, 'What Brindille holds.')).toBe(
+      `What Brindille holds.
+
+cygne: BSD-2-Clause, https://example.org/verger
+potager 1.0.0: MIT, https://example.org/verger
+verger 1.2.0: MIT, https://example.org/verger
+
+${'-'.repeat(80)}
+cygne
+
+Copyright (c) Cygne
+
+${'-'.repeat(80)}
+potager, verger
+
+MIT License
+
+Copyright (c) Verger
+`,
+    );
+  });
+
   test('gives an address that a browser opens', () => {
     for (const at of ['git+https://github.com/a/b.git', 'git://github.com/a/b.git', 'ssh://git@github.com/a/b.git', 'github:a/b', 'a/b', 'https://github.com/a/b'])
       expect(page(at)).toBe('https://github.com/a/b');
+  });
+});
+
+describe('the packages of the computer', () => {
+  const read = (...file: string[]) => readFileSync(join(app, ...file), 'utf8');
+
+  test('each carry the file', () => {
+    const { macOS, linux } = JSON.parse(read('src-tauri/tauri.conf.json')).bundle;
+    const from = `../ui/dist/${LICENCES_FILE}`;
+    expect(macOS.files[`Resources/${LICENCES_FILE}`]).toBe(from);
+    expect(linux.deb.files[`/usr/share/doc/khairan/${LICENCES_FILE}`]).toBe(from);
+    // Given as the installer is made, like the CLI: on Windows, the app alone does not compile without what its configuration names.
+    for (const workflow of ['ci', 'release']) expect(read(`../.github/workflows/${workflow}.yml`)).toContain(`"${from}":"${LICENCES_FILE}"`);
+  });
+
+  test('have the licence of each Swift package', () => {
+    const { pins } = JSON.parse(read('../audio/KhairanAudio/Package.resolved')) as { pins: { location: string }[] };
+    expect(pins.length).toBeGreaterThan(0);
+    for (const { location } of pins) expect(said[/([^/]+?)(\.git)?$/.exec(location)![1]]?.licence, location).toMatch(/^[\w.-]+$/);
   });
 });
 
@@ -103,19 +148,31 @@ const cargo = () => {
 };
 // Once, on Linux and on a Mac: it reads the whole of the workspace.
 describe.skipIf(process.platform === 'win32' || (!process.env.CI && !cargo()))('the crates', () => {
+  const ANDROID = ['Android Jetpack', 'jni'];
+  const SPEECH = ['ONNX Runtime', 'sherpa-onnx'];
+  const HELPER = ['JSON for Modern C++', 'llama-cpp-sys-2', 'llamafile', 'lobe-icons', 'clap'];
   test.each([
-    ['aarch64-linux-android', 'Android Jetpack', 'jni'],
-    ['aarch64-apple-ios', undefined, 'objc2'],
-  ])('all have their licence: %s', { timeout: 240_000 }, (target, library, crate) => {
-    const { projects, texts } = allOf('khairan-mobile', target, []);
+    { target: 'aarch64-linux-android', holds: [...ANDROID, ...SPEECH], not: ['objc2', 'llama-cpp-sys-2', 'lobe-icons', 'Abseil'] },
+    { target: 'aarch64-apple-ios', holds: ['objc2', ...SPEECH], not: [...ANDROID, 'llama-cpp-sys-2', 'lobe-icons', 'FluidAudio'] },
+    { target: 'x86_64-unknown-linux-gnu', holds: ['gtk', 'webrtc-audio-processing-sys', 'Abseil', ...SPEECH, ...HELPER], not: [...ANDROID, 'FluidAudio', 'sonora', 'Microsoft Edge WebView2'] },
+    { target: 'x86_64-pc-windows-msvc', holds: ['sonora', 'Microsoft Edge WebView2', ...SPEECH, ...HELPER], not: [...ANDROID, 'FluidAudio', 'Abseil', 'gtk'] },
+  ])('all have their licence: $target', { timeout: 240_000 }, ({ target, holds, not }) => {
+    const { projects, texts } = allOf(target, []);
     const names = projects.map((p) => p.name);
-    expect(names).toEqual(expect.arrayContaining(['Khairan', 'ONNX Runtime', 'rusqlite', 'tauri', crate]));
-    expect(names.includes('Android Jetpack')).toBe(!!library);
+    expect(names).toEqual(expect.arrayContaining(['Khairan', 'rusqlite', 'tauri', ...holds]));
     // Ours, and what only builds the app, are not in it.
-    expect(names.filter((n) => /^khairan-|^(cc|serde_derive)$/.test(n))).toEqual([]);
+    expect(names.filter((n) => not.includes(n) || /^khairan-|^(cc|serde_derive)$/.test(n))).toEqual([]);
     for (const p of projects) {
       expect(p.url, p.name).toMatch(/^https:\/\/\S+$/);
       if (p.licence !== 'Public domain') expect(p.texts.map((at) => texts[at].length > 200), p.name).toContain(true);
     }
+    // What a package holds of others is in a folder of its own, with their licence.
+    const inside = { ring: 'the fiat-crypto authors', 'tracing-core': 'Mathijs van de Nes', 'bzip2-sys': 'Julian R Seward', 'llama-cpp-sys-2': 'The ggml authors', 'webrtc-audio-processing-sys': 'Julien Pommier' };
+    for (const [name, holder] of Object.entries(inside)) {
+      const p = projects.find((one) => one.name === name);
+      if (p) expect(p.texts.some((at) => texts[at].includes(holder)), name).toBe(true);
+    }
+    // None of them asks that the whole be under the same licence.
+    expect(projects.filter((p) => p.texts.some((at) => /^\s*GNU (AFFERO |LESSER )?GENERAL PUBLIC LICENSE/m.test(texts[at]))).map((p) => p.name)).toEqual([]);
   });
 });

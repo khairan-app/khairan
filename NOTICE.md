@@ -82,14 +82,20 @@ versions, not the licenses. To list the licenses:
 - UI: `npm query '*'` in `app/ui` prints every package with its `license` field;
 - Swift: the only package in `Package.resolved` is FluidAudio, listed above.
 
-The phone app shows them all, each with the text of its license: Settings → About and licences →
-Licences. The list is made as the app is built (`app/ui/licences/`).
+Every library in the programs is listed with the text of its license, and so is the code of others
+that some of them hold: in the phone app, Settings → About and licences → Licences; on a computer,
+the file `third-party-licenses.txt` of the package (below). Both are made as the app is built
+(`app/ui/licences/`), which stops when a library comes without its license.
 
 ## In the packages
 
 The macOS archive (`Khairan-X.Y.Z-macos-arm64.tar.gz`) carries `LICENSE` and this file at its
 top level and in `Khairan.app/Contents/Resources/`. The `.deb` installs them as
-`/usr/share/doc/khairan/copyright` and `/usr/share/doc/khairan/NOTICE.md`.
+`/usr/share/doc/khairan/copyright` and `/usr/share/doc/khairan/NOTICE.md`. The Windows installer
+puts them next to the app.
+
+`third-party-licenses.txt`, the licenses of the libraries, goes with them: in
+`Khairan.app/Contents/Resources/`, in `/usr/share/doc/khairan/`, and next to the app on Windows.
 
 The app of the Wear OS watches carries the licenses of its libraries in `assets/licences.txt`.
 
