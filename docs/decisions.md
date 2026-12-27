@@ -1428,3 +1428,49 @@ earlier decision allows the local AI to do this, least of all for what is confid
 ### Related
 
 #1176 (the spike), #1506 (the feature), part of #1080; D-007, D-016. Decided by the maintainer.
+
+---
+
+## D-031 — The company server has its own web screens, and reads files with a crate shared with the app
+
+- **Date**: 2026-12-27
+- **Status**: accepted
+- **Replaces**: in D-009, "the employee web view reuses the app's interface", which now means its style and not its
+  screens, and the last sentence of its Decision: how the server is packaged and how it reuses the app's interface are
+  decided.
+
+### Context
+
+D-009 left open how the server is packaged and how it reuses the interface of this repository. The review of the design
+(2026-12-12) read "reuses the app's interface" as its style, not its screens: a company's projects, people and rights are
+not a personal app. The server also has to refuse what is not the text of a `.khairan` file, so it must read these files
+with the app's rules and limits, when the app's crates are internal and may change in any version.
+
+The maintainer answered the questions that came before any code of the server on 2026-12-27 (« oui à tout pour le
+serveur »).
+
+### Decision
+
+1. The server's web application has **its own screens**, written in its repository, with the app's style: theme, icons,
+   Markdown rendering, both languages, accessibility checks.
+2. This repository provides **a small stable crate, `khairan-format`** (MIT), that reads and writes `.khairan` files. The
+   app and the server both use it, so that they agree on what a valid file is.
+3. The app still depends on **nothing** of the server's code (D-009).
+4. The other answers concern the server alone and are in its `docs/design.md`: the first slice to build, Rust with an
+   embedded SQLite database and a single instance, one Linux binary and a container image made from it, sign-in through
+   the company's identity provider only, an administrator who joins a project is logged and shown to its owners, the
+   audit log without IP addresses and kept one year, no outside contribution at first.
+
+### Consequences
+
+- `khairan-format` is taken out of `khairan-core` (`inbound/`, `share/`) without changing what the app reads or writes.
+  It is a stable interface: `docs/contracts.md` (Compatibility) lists it in the pull request that adds it. It comes after
+  2.0.0, as the rest of the app's side does (#1041 to #1047).
+- How the style is shared with the web application, a package published from here or a copy kept there, is still to
+  decide, before that application is written.
+- Nothing changes for users of the app.
+
+### Related
+
+D-009, D-028, D-029. Server repository: khairan-app/Steno-Server#3, #4, #5, #6, #7, #10, #13, #16, #17, #88. Decided by
+the maintainer.
