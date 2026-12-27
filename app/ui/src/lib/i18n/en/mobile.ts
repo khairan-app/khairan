@@ -637,5 +637,8 @@ const mobile: Record<string, string> = {
   'La note est vide.': 'The note is empty.',
   'Seuls les fichiers .txt, .md et .zip sont lus.': 'Only .txt, .md and .zip files are read.',
   'Tirée de {name}': 'From {name}',
+  'Une note est arrivée.': 'A note came in.',
+  '{n} notes sont arrivées.': '{n} notes came in.',
+  '{n} autres éléments n’ont pas été gardés.': '{n} other things were not kept.',
 };
 export default mobile;

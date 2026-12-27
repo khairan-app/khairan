@@ -3,6 +3,7 @@
 import { api, fileBase64, isTauri } from '../lib/api';
 import { t } from '../lib/i18n.svelte';
 import type { MemoImportItem, MemoImportOutcome, MemoImportPreview } from '../lib/types';
+import { playedImport } from './shared';
 
 /** The computer's preview, of several files at once. */
 export type FilesPreview = Omit<MemoImportPreview, 'source'> & { source: string };
@@ -51,10 +52,13 @@ async function copyFiles(files: File[], read: (bytes: number) => void, goOn: () 
   return goOn() ? call<FilesPreview>('import_preview') : null;
 }
 
+/** The preview of files another app shared, which the app has already. */
+export const sharedPreview = () => (isTauri ? inTurn(() => call<FilesPreview>('import_preview')) : playPreview(playedImport.files, () => true));
+
 /** `null`: one was already going on. */
 export const runImport = (to: Destination, total: number) => (isTauri ? call<MemoImportOutcome | null>('import_run', to) : playRun(to, total));
 export const cancelImport = () => (isTauri ? call<void>('import_cancel') : Promise.resolve(void (played.cancelled = true)));
-export const discardFiles = () => (isTauri ? inTurn(() => call<void>('import_discard')).catch(() => {}) : Promise.resolve(void (played.notes = [])));
+export const discardFiles = () => (isTauri ? inTurn(() => call<void>('import_discard')).catch(() => {}) : Promise.resolve(void (played.notes = playedImport.files = [])));
 
 /** Follows the number of notes dealt with. */
 export function onImportProgress(then: (done: number) => void): () => void {
@@ -113,6 +117,7 @@ async function playPreview(files: File[], goOn: () => boolean): Promise<FilesPre
 
 async function playRun(to: Destination, total: number): Promise<MemoImportOutcome> {
   played.cancelled = false;
+  playedImport.going = true;
   const slow = new URLSearchParams(location.search).get('import') === 'slow';
   const created: number[] = [];
   for (const note of played.notes) {
@@ -123,5 +128,7 @@ async function playRun(to: Destination, total: number): Promise<MemoImportOutcom
     played.tell?.(created.length);
     while (slow && !played.cancelled) await new Promise((r) => setTimeout(r, 50));
   }
+  playedImport.going = false;
+  playedImport.files = [];
   return { created, existing: total - played.notes.length, attachments: 0, links_converted: 0, failed: [] };
 }

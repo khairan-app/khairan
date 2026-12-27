@@ -1,5 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- What another app shared could not be kept at all. -->
+    <string name="khairan_share_no_room">No room left on this phone. What you shared was not kept.</string>
+    <string name="khairan_share_failed">What you shared was not kept.</string>
     <!-- The kinds of notifications, in the settings of Android. -->
     <string name="khairan_recordings">Recording in progress</string>
     <string name="khairan_notices">Meetings</string>

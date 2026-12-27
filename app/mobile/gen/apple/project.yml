@@ -102,6 +102,7 @@ targets:
       groups: [app]
     dependencies:
       - target: KhairanIsland
+      - target: KhairanShare
       - framework: libapp.a
         embed: false
       - sdk: CoreGraphics.framework
@@ -137,6 +138,44 @@ targets:
       - script: ../../watch/apple/embed.sh
         name: Ship the watch's app
         basedOnDependencyAnalysis: false
+  # « Partager » to Khairan, from another app: keeps what is shared in the shared folder. It has nothing of the core, never
+  # opens the data and asks nothing of the network.
+  KhairanShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Share
+      - path: ../../plugin/ios/Sources/ShareFolder.swift
+    info:
+      path: KhairanShare/Info.plist
+      properties:
+        CFBundleDisplayName: Khairan
+        CFBundleLocalizations: [fr, en]
+        CFBundleShortVersionString: 1.2.0
+        CFBundleVersion: "1.2.0"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareViewController
+          NSExtensionAttributes:
+            # What Khairan takes: never `TRUEPREDICATE`, which the App Store refuses.
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 20
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsMovieWithMaxCount: 20
+              NSExtensionActivationSupportsFileWithMaxCount: 20
+    entitlements:
+      path: KhairanShare/KhairanShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.app.khairan.mobile]
+    settings:
+      base:
+        PRODUCT_NAME: KhairanShare
+        PRODUCT_BUNDLE_IDENTIFIER: app.khairan.mobile.share
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_VERSION: "6.0"
+        ARCHS: [arm64]
+        VALID_ARCHS: arm64
   # Draws the recording on the island and on the lock screen, and the widgets. It reads one small file, never the data.
   KhairanIsland:
     type: app-extension

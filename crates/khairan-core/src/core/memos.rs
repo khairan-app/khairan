@@ -188,6 +188,18 @@ impl Core {
     /// Those of [`Core::create_memo`], an unknown folder, and a `project_id` that is not the
     /// folder's (« ce dossier n'est pas dans ce projet »).
     pub fn create_memo_in(&self, input: MemoInput, folder: Option<i64>, write_id: Option<i64>) -> Result<Memo> {
+        self.create_memo_once(input, folder, write_id, None)
+    }
+
+    /// [`Core::create_memo_in`]; `origin`, what the note is made from, is recorded with it
+    /// (`memo_origins`): a share is never two notes (`core/shared.rs`).
+    pub(super) fn create_memo_once(
+        &self,
+        input: MemoInput,
+        folder: Option<i64>,
+        write_id: Option<i64>,
+        origin: Option<&str>,
+    ) -> Result<Memo> {
         let project_id = match folder {
             Some(f) => {
                 let p = self.inner.db.memo_folder(f)?.ok_or_else(|| anyhow!("dossier introuvable"))?.project_id;
@@ -203,9 +215,10 @@ impl Core {
         if title.is_empty() && body.trim().is_empty() {
             bail!("la note est vide");
         }
-        let inserted = self.inner.db.insert_memo_in(
+        let inserted = self.inner.db.insert_memo_once(
             &NewMemo { title: &title, body: &body, project_id, confidential: input.confidential.unwrap_or(false), source: "typed" },
             folder,
+            origin,
         )?;
         self.inner.stop_runs(&inserted.withdrawn);
         self.emit_memo(inserted.memo.id, MemoChangeKind::Body, write_id, inserted.cites);

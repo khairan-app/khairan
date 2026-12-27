@@ -24,6 +24,8 @@ mod recording;
 #[cfg(any(mobile, test))]
 mod reminders;
 #[cfg(any(mobile, test))]
+mod shared;
+#[cfg(any(mobile, test))]
 mod speech;
 #[cfg(mobile)]
 mod start;

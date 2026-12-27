@@ -2,9 +2,10 @@
 import { t } from '../lib/i18n.svelte';
 import type { MemoImportOutcome } from '../lib/types';
 import { toast, toastError } from '../lib/ui.svelte';
-import { cancelImport, discardFiles, giveFiles, onImportProgress, runImport, type Destination, type FilesPreview } from './intake';
+import { cancelImport, discardFiles, giveFiles, onImportProgress, runImport, sharedPreview, type Destination, type FilesPreview } from './intake';
 import { keepScreenOn } from './native';
 import { tn } from './numbers';
+import { lookAgain } from './shared';
 
 export type Step =
   | { at: 'start' }
@@ -33,7 +34,8 @@ export const importing = {
   forget(): void {
     round++;
     step = { at: 'start' };
-    void discardFiles();
+    // What was shared during the import opens it again.
+    void discardFiles().then(lookAgain);
   },
 };
 
@@ -48,6 +50,21 @@ export async function choose(files: File[]): Promise<void> {
     if (found && goOn()) step = { at: 'preview', found };
   } catch (e) {
     if (!goOn()) return;
+    importing.forget();
+    toastError(e);
+  }
+}
+
+/** Another app shared files of notes, which the app holds already (`shared.ts`). */
+export async function given(): Promise<void> {
+  if (step.at === 'importing') return;
+  const mine = ++round;
+  step = { at: 'reading', done: 0, total: 0 };
+  try {
+    const found = await sharedPreview();
+    if (found && mine === round) step = { at: 'preview', found };
+  } catch (e) {
+    if (mine !== round) return;
     importing.forget();
     toastError(e);
   }
@@ -70,11 +87,10 @@ export async function start(to: Destination): Promise<void> {
     if (!shown) {
       const n = outcome.created.length;
       toast(n ? tn(n, '1 note importée.', '{n} notes importées.') : t('Aucune note importée.'), 'ok');
-      step = { at: 'start' };
+      importing.forget();
     }
   } catch (e) {
-    step = { at: 'start' };
-    void discardFiles();
+    importing.forget();
     toastError(e);
   } finally {
     off();

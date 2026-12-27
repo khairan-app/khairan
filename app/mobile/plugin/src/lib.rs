@@ -225,6 +225,15 @@ pub struct Opened {
     pub id: Option<String>,
 }
 
+/// The folder of what was shared with the app.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SharedFolder {
+    /// Empty: the app was built without the right to share one (iPhone).
+    pub path: std::path::PathBuf,
+    /// Behind « Verrouiller Khairan » (Android): nothing is taken yet.
+    pub locked: bool,
+}
+
 /// What the widgets show may no longer be true.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -600,6 +609,16 @@ impl<R: Runtime> Phone<R> {
     /// Tells `then` what a notification or a widget that was touched opens, also the one that opened the app.
     pub async fn watch_opened(&self, then: impl Fn(Opened) + Send + Sync + 'static) -> Result<(), Unavailable> {
         self.tell("watchOpened", serde_json::json!({ "channel": channel(then) })).await
+    }
+
+    /// Where what other apps shared waits (#1459), and whether it may be taken now.
+    pub async fn shared_folder(&self) -> Result<SharedFolder, Unavailable> {
+        self.ask("sharedFolder", serde_json::json!({})).await
+    }
+
+    /// Tells `then` that something was shared, or that the phone was unlocked and it may be taken.
+    pub async fn watch_shared(&self, then: impl Fn() + Send + Sync + 'static) -> Result<(), Unavailable> {
+        self.tell("watchShared", serde_json::json!({ "channel": channel(move |_: serde_json::Value| then()) })).await
     }
 
     /// Tells the page to do what waits for a touch (`asTouched` in `native.ts`).

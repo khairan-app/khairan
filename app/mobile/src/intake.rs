@@ -27,6 +27,8 @@ pub(crate) struct Intake {
     held: AtomicU64,
     cancel: AtomicBool,
     running: AtomicBool,
+    /// The folders of the shares whose files are being imported (`shared.rs`): deleted with them.
+    shares: Mutex<Vec<PathBuf>>,
 }
 
 struct Given {
@@ -87,6 +89,32 @@ impl Intake {
         let modified = (modified_ms > 0).then(|| SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(modified_ms))).flatten();
         files.push(Given { path, modified });
         Ok(number)
+    }
+
+    /// The files of shares, imported from where they are instead of files of the page, with those of the shares it holds
+    /// already: shared one after the other, all of them wait. `false`: an import is going on.
+    pub(crate) fn give(&self, paths: Vec<PathBuf>, shares: Vec<PathBuf>) -> bool {
+        if self.running.load(Ordering::SeqCst) {
+            return false;
+        }
+        let mut held = std::mem::take(&mut *self.shares());
+        let mut files = std::mem::take(&mut *self.files());
+        files.retain(|f| held.iter().any(|share| f.path.starts_with(share)));
+        self.discard();
+        files.extend(paths.into_iter().map(|path| Given { path, modified: None }));
+        held.extend(shares);
+        *self.files() = files;
+        *self.shares() = held;
+        true
+    }
+
+    /// Whether the files of the share in `folder` are the ones being imported.
+    pub(crate) fn holds(&self, folder: &std::path::Path) -> bool {
+        self.shares().iter().any(|held| held == folder)
+    }
+
+    fn shares(&self) -> MutexGuard<'_, Vec<PathBuf>> {
+        self.shares.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Writes the next slice (base64) of the file `number`.
@@ -175,6 +203,13 @@ impl Intake {
         let mut files = self.files();
         files.clear();
         self.held.store(0, Ordering::SeqCst);
+        for share in self.shares().drain(..) {
+            if let Err(e) = std::fs::remove_dir_all(share)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!("what was shared is left over: {e}");
+            }
+        }
         if let Err(e) = std::fs::remove_dir_all(self.folder())
             && e.kind() != std::io::ErrorKind::NotFound
         {

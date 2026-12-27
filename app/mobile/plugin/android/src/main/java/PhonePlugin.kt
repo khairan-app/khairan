@@ -135,7 +135,10 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
         // own copy, nothing is left outside the app's data.
         activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
         Sharing.forget(activity)
-        Lock.opened = { opens(activity.intent) }
+        Lock.opened = {
+            opens(activity.intent)
+            Shares.news?.invoke()
+        }
         Ended.tell(activity.applicationContext)
     }
 
@@ -378,6 +381,17 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
             Reminders.keep(activity.applicationContext, args.all, args.on)
             invoke.resolve()
         }
+    }
+
+    /** Where what was shared waits, and whether it may be taken: behind the lock it waits. */
+    @Command
+    fun sharedFolder(invoke: Invoke) = invoke.resolve(JSObject().put("path", Shares.folder(activity).path).put("locked", Lock.shut(activity)))
+
+    @Command
+    fun watchShared(invoke: Invoke) {
+        val channel = invoke.parseArgs(ChannelArgs::class.java).channel
+        Shares.news = { channel.send(JSObject()) }
+        invoke.resolve()
     }
 
     @Command
