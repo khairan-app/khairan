@@ -15,7 +15,8 @@
   import Row from '../components/Row.svelte';
   import TranscriptionPart from '../components/TranscriptionPart.svelte';
   import WatchPart from '../components/WatchPart.svelte';
-  import { hasAgreed, withdraw } from '../aiAgreement.svelte';
+  import { agreedAis, withdraw } from '../aiAgreement.svelte';
+  import { agreedWords } from '../aiWords';
   import { lockOn, microphone, openAppSettings, remindersOn, setLock, setReminders, shareLog, type Allowed } from '../native';
   import { isBeside, push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
@@ -137,10 +138,10 @@
   <div class="cd text">
     <p>{t('Ce que vous partagez ou copiez, vers l’app que vous choisissez.')}</p>
     <p>{t('Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.')}</p>
-    <p>{t('Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit le texte de la réunion, les notes que vous y avez prises et, pour vous répondre, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.')} {t('Khairan vous demande votre accord avant la première fois.')}</p>
+    <p>{t('Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit vos questions, le texte de la réunion, vos notes et, si besoin, vos autres réunions et ce que vous lui laissez lire sur l’ordinateur. Ce qui est lu est envoyé à l’entreprise qui propose cette IA, sauf si c’est une IA locale.')} {t('Khairan vous la nomme et demande votre accord avant la première fois, puis si elle change.')}</p>
   </div>
-  {#if hasAgreed()}
-    <div class="cd"><Row icon="ask" label={t('Retirer mon accord pour l’IA')} sub={t('Khairan vous le redemandera la prochaine fois')} disabled={withdrawing} onclick={() => void withdrawForAi()} /></div>
+  {#if agreedAis().length}
+    <div class="cd"><Row icon="ask" label={t('Retirer mon accord pour l’IA')} sub={t('Donné pour {ais}. Khairan vous le redemandera.', { ais: agreedWords(agreedAis()) })} disabled={withdrawing} onclick={() => void withdrawForAi()} /></div>
   {/if}
   <h2 class="st">{t('Ce qui est téléchargé')}</h2>
   <div class="cd text">

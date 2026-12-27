@@ -1,7 +1,7 @@
 // What the phone itself does for the page, through the app's own commands (`app/mobile/src/commands.rs`).
 // In a browser (tests, development), the nearest thing a browser has.
 import { isTauri } from '../lib/api';
-import type { DeviceSyncStatus, Request } from '../lib/types';
+import type { DeviceSyncAi, DeviceSyncStatus, Request } from '../lib/types';
 import { copyText } from '../lib/ui.svelte';
 
 async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
@@ -314,8 +314,8 @@ if (!isTauri) {
 }
 export const watchState = (): Promise<WatchState> => (isTauri ? call('watch') : Promise.resolve({ ...playedWatch }));
 export const setWatch = (choice: WatchChoice) => (isTauri ? call<void>('set_watch', { choice }) : playWatch(choice));
-/** The user agrees that an AI reads what is asked: a watch may ask too. Taken back, what was asked and is not done is given up. */
-export const agreeToAi = (yes: boolean) => (isTauri ? call<void>('agree_to_ai', { yes }) : Promise.resolve());
+/** The AIs the user lets read what they ask: a watch may ask them too. None any more: what was asked and is not done is given up. */
+export const agreeToAi = (ais: readonly DeviceSyncAi[]) => (isTauri ? call<void>('agree_to_ai', { ais }) : Promise.resolve());
 /** The text is written from what came, and the rest is erased from the watch. */
 export const withoutWatch = (meeting: string) =>
   isTauri ? call<void>('without_watch', { meeting }) : playWatch({ waiting: playedWatch.waiting.filter((w) => w.meeting !== meeting) });

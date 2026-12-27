@@ -346,11 +346,12 @@ const mobile: Record<string, string> = {
   'Ce que vous partagez ou copiez, vers l’app que vous choisissez.': 'What you share or copy, to the app you choose.',
   'Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.':
     'If you link a computer: your notes, your projects and your finished meetings. They go directly from one device to the other, over Wi-Fi or over Tailscale, encrypted. Neither anything confidential nor the sound leaves.',
-  'Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit le texte de la réunion, les notes que vous y avez prises et, pour vous répondre, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.':
-    'If you ask for a summary or ask a question: the AI chosen on the computer reads the text of the meeting, the notes you took in it and, to answer you, your past meetings. They are sent to the company behind that AI, unless it is a local one.',
-  'Khairan vous demande votre accord avant la première fois.': 'Khairan asks for your consent before the first time.',
+  'Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit vos questions, le texte de la réunion, vos notes et, si besoin, vos autres réunions et ce que vous lui laissez lire sur l’ordinateur. Ce qui est lu est envoyé à l’entreprise qui propose cette IA, sauf si c’est une IA locale.':
+    'If you ask for a summary or ask a question: the AI chosen on the computer reads your questions, the text of the meeting, your notes and, if needed, your other meetings and what you let it read on the computer. What is read is sent to the company that provides this AI, unless it is a local one.',
+  'Khairan vous la nomme et demande votre accord avant la première fois, puis si elle change.': 'Khairan names it and asks for your consent before the first time, then if it changes.',
   'Retirer mon accord pour l’IA': 'Withdraw my consent for AI',
-  'Khairan vous le redemandera la prochaine fois': 'Khairan will ask you again next time',
+  'Donné pour {ais}. Khairan vous le redemandera.': 'Given for {ais}. Khairan will ask you again.',
+  'l’IA choisie sur votre ordinateur': 'the AI chosen on your computer',
   'Accord retiré. Khairan vous le redemandera.': 'Consent withdrawn. Khairan will ask you again.',
   'Ce qui est téléchargé': 'What is downloaded',
   'Politique de confidentialité': 'Privacy policy',
@@ -504,8 +505,16 @@ const mobile: Record<string, string> = {
   'Quelques minutes avant, ici et à votre poignet': 'A few minutes before, here and on your wrist',
   'Générer dès que possible': 'Generate as soon as possible',
   'Faire lire cette réunion par une IA ?': 'Let an AI read this meeting?',
-  'L’IA choisie sur « {name} » lira le texte de cette réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.':
-    'The AI chosen on “{name}” will read the text of this meeting and the notes you took in it. They are sent to the company behind that AI, unless it is a local one. The sound is never sent. Khairan asks you this only once.',
+  'Sur « {name} », {ais} lira vos questions, le texte de cette réunion, vos notes et, si besoin, vos autres réunions et ce que vous lui laissez lire sur cet ordinateur.':
+    'On “{name}”, {ais} will read your questions, the text of this meeting, your notes and, if needed, your other meetings and what you let it read on that computer.',
+  'Sur l’un de vos ordinateurs, {ais} lira vos questions, le texte de cette réunion, vos notes et, si besoin, vos autres réunions et ce que vous lui laissez lire sur cet ordinateur.':
+    'On one of your computers, {ais} will read your questions, the text of this meeting, your notes and, if needed, your other meetings and what you let it read on that computer.',
+  'une autre IA': 'another AI',
+  'l’IA choisie': 'the chosen AI',
+  'Ce qui est lu est envoyé à l’entreprise qui propose cette IA : {companies}.': 'What is read is sent to the company that provides this AI: {companies}.',
+  'Ce qui est lu est envoyé à l’entreprise qui propose cette IA, sauf si c’est une IA locale.': 'What is read is sent to the company that provides this AI, unless it is a local one.',
+  'Le son et ce qui est confidentiel ne partent jamais.': 'The sound and anything confidential never leave.',
+  'Khairan ne vous le redemandera que pour une autre IA.': 'Khairan will ask you again only for another AI.',
   'Demander le compte rendu': 'Ask for the summary',
   'Compte rendu demandé': 'Summary requested',
   'La demande part vers « {name} ». Gardez Khairan ouvert un instant.': 'The request is going to “{name}”. Keep Khairan open for a moment.',
@@ -513,8 +522,6 @@ const mobile: Record<string, string> = {
   'Compte rendu en cours': 'Summary under way',
   '{name} l’écrit avec son IA. Vous pouvez quitter Khairan : vous le trouverez ici en revenant.': '{name} is writing it with its AI. You can leave Khairan: you will find it here when you come back.',
   // Questions put to the AI of the computer.
-  'L’IA choisie sur « {name} » lira votre question, le texte de cette réunion, les notes que vous y avez prises et, si besoin, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.':
-    'The AI chosen on “{name}” will read your question, the text of this meeting, the notes you took in it and, if needed, your past meetings. They are sent to the company behind that AI, unless it is a local one. The sound is never sent. Khairan asks you this only once.',
   'Poser la question': 'Ask the question',
   '{name} répond': 'Answered by {name}',
   'Une question sur ce qui se dit ?': 'A question about what is being said?',

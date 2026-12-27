@@ -111,7 +111,7 @@ for (const os of ['ios', 'android'] as const)
       'Le son de vos réunions ne quitte jamais ce téléphone, qui en écrit lui-même le texte.',
       'Si vous enregistrez avec votre montre, il passe directement ici, puis s’efface de la montre.',
       'Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées.',
-      'Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit le texte de la réunion, les notes que vous y avez prises et, pour vous répondre, vos réunions passées.',
+      'Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit vos questions, le texte de la réunion, vos notes et, si besoin, vos autres réunions et ce que vous lui laissez lire sur l’ordinateur.',
       os === 'ios' ? 'le modèle de votre langue, fourni par Apple, et le fichier qui distingue les voix, depuis GitHub.' : 'un modèle et le fichier qui distingue les voix, depuis GitHub.',
       'Rien de vos notes ni de vos réunions n’est envoyé pour ce téléchargement.',
     ])
@@ -119,12 +119,12 @@ for (const os of ['ios', 'android'] as const)
   });
 
 test('the consent for AI is taken back where what leaves is said, and asked again the next time', async ({ page }) => {
-  await openPhone(page, { sync: 'linked', asksForAi: true });
+  await openPhone(page, { sync: 'linked', agreed: [] });
   for (const title of ['Atelier Brindille', 'Atelier Potager'])
     await call(page, 'import_transcript', { path: '/tmp/atelier.vtt', title, startedAt: '2026-11-26T11:00:00+01:00' });
   await shown(page).getByRole('button', { name: 'Réglages' }).tap();
   await shown(page).getByRole('button', { name: /^Confidentialité/ }).tap();
-  await expect(shown(page)).toContainText('Khairan vous demande votre accord avant la première fois.');
+  await expect(shown(page)).toContainText('Khairan vous la nomme et demande votre accord avant la première fois, puis si elle change.');
   const withdraw = shown(page).getByRole('button', { name: /^Retirer mon accord pour l’IA/ });
   await expect(withdraw).toHaveCount(0);
 
@@ -138,6 +138,7 @@ test('the consent for AI is taken back where what leaves is said, and asked agai
   await expect(shown(page)).toContainText('Compte rendu demandé');
 
   await tab(page, 'today').tap();
+  await expect(withdraw).toContainText('Donné pour Claude Code (Anthropic). Khairan vous le redemandera.');
   await withdraw.tap();
   await expect(page.getByText('Accord retiré. Khairan vous le redemandera.', { exact: true })).toBeVisible();
   await expect(withdraw).toHaveCount(0);

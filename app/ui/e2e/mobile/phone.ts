@@ -51,7 +51,11 @@ export async function resize(page: Page, room: Room): Promise<void> {
   });
 }
 
-export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; room?: Room; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The user has not said yet that an AI may read a meeting. */ asksForAi?: boolean; /** Why Khairan cannot open, until `opens` is asked for and the page loaded again. */ closed?: string; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
+export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; room?: Room; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The AIs the user agreed to: the one of the fake backend's computers, unless said. */ agreed?: Ai[]; /** Why Khairan cannot open, until `opens` is asked for and the page loaded again. */ closed?: string; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
+
+type Ai = { name?: string; company?: string };
+/** The one of the fake backend's computers (`mock-device-sync.ts`). */
+export const AI: Ai = { name: 'Claude Code', company: 'Anthropic' };
 
 // The own font of Linux, so of CI, is a fifth wider than the ones of a phone: this one is as wide. `PHONE_FONT` gives another:
 // `Arial` shows on a Mac what CI sees, `Verdana` what a phone set to a wide font does.
@@ -73,7 +77,8 @@ export async function openPhone(page: Page, o: Phone = {}): Promise<void> {
   if (FONT)
     await page.addInitScript((font) => document.addEventListener('DOMContentLoaded', () => ['--font', '--font-display'].forEach((name) => document.documentElement.style.setProperty(name, font))), FONT);
   if (!o.first) await page.addInitScript(() => localStorage.setItem('khairan.phone.welcomed', '1'));
-  if (!o.asksForAi) await page.addInitScript(() => localStorage.setItem('khairan.phone.ai.agreed', '1'));
+  // Once: the page that is loaded again has what the user did since.
+  await page.addInitScript((ais) => localStorage.setItem('khairan.phone.ai.agreed', localStorage.getItem('khairan.phone.ai.agreed') ?? JSON.stringify(ais)), o.agreed ?? [AI]);
   if (o.closed)
     await page.addInitScript(([lang, why]) => {
       if (lang && lang !== 'auto') localStorage.setItem('steno.language', lang);
@@ -189,6 +194,11 @@ export async function slide(page: Page, line: Locator, side: 'left' | 'right') {
 /** The sync as the core could announce it, and what waits here for a computer. */
 export const setSync = (page: Page, patch: Record<string, unknown>) =>
   page.evaluate((p) => (window as unknown as { __stenoMock: Mock }).__stenoMock.setDeviceSync(p), patch);
+/** The user chose `ais` on each of the computers: none is a local one. */
+export async function setAis(page: Page, ais: Ai[]) {
+  const { devices } = await call<{ devices: Record<string, unknown>[] }>(page, 'device_sync_status');
+  await setSync(page, { devices: devices.map((d) => ({ ...d, ai: { report: ais, question: ais } })) });
+}
 export const setWaiting = (page: Page, waiting: { notes?: number[]; meetings?: string[]; actions?: number[] }) =>
   page.evaluate((w) => (window as unknown as { __stenoMock: Mock }).__stenoMock.setDeviceSyncWaiting(w), { notes: [], meetings: [], actions: [], ...waiting });
 /** The camera reads `text`. */
