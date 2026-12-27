@@ -176,8 +176,8 @@ Codex…) : [`AGENTS.md`](AGENTS.md). Chaque participant respecte le
 
 ## Licence
 
-[MIT](LICENSE) © 2026 The Khairan contributors. Les modèles audio et les bibliothèques tierces ont
-leur propre licence : voir [`NOTICE.md`](NOTICE.md).
+[MIT](LICENSE) © 2026 Nakile Solutions and the Khairan contributors. Les modèles audio et les
+bibliothèques tierces ont leur propre licence : voir [`NOTICE.md`](NOTICE.md).
 
 ---
 
