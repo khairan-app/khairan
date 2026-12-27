@@ -5520,7 +5520,7 @@ entry, and nobody can replace another's. An owner of the project may remove one,
 | `GET /server` | anyone | | `200`, above | |
 | `GET /me` | signed in | | `200` `Me` | |
 | `GET /projects` | signed in | | `200` `{ projects: [Project] }`, those the person is a member of | |
-| `POST /projects` | as the company sets it | `{ name }`, one line, 1 to 120 characters | `201` `Project`, the caller its `owner` | `forbidden`, `invalid_request` |
+| `POST /projects` | as the company sets it | `{ name }`, 1 to 120 characters, kept on one line: a line break becomes a space | `201` `Project`, the caller its `owner` | `forbidden`, `invalid_request` |
 | `PUT /projects/{id}/file` | contributor; the template, an owner | a project `.khairan` file | `200` `{ template: "taken" \| "kept", meetings: [Shared] }` | upload errors |
 | `GET /projects/{id}/file` | reader | `If-None-Match` | `200` a project file with `meetings: []`, `ETag`; `304` | `not_found` |
 | `PUT /projects/{id}/meetings/{share_id}` | contributor | a meeting `.khairan` file of that `share_id`; `If-Match: *` to replace only | `200` `Shared`: the caller's own entry, created or replaced | upload errors, `not_shared` |
@@ -5529,7 +5529,7 @@ entry, and nobody can replace another's. An owner of the project may remove one,
 | `DELETE /meetings/{entry}` | who shared it; an owner | | `204`, file and index deleted at once | `not_found`, `not_yours` |
 | `POST /meetings/{entry}/move` | who shared it, or an owner once they have left; contributor of the target | `{ project_id }` | `204`, also when already there | `not_found`, `forbidden`, `not_yours`, `limit_reached`, `excluded_title`, `archived` |
 | `PUT` / `DELETE /subscriptions/{project_id}` | reader | | `204`, also when already so | `not_found`, `limit_reached` |
-| `GET /sync` | signed in | `If-None-Match` | `200` the manifest, `ETag`; `304` | `rate_limited` |
+| `GET /sync` | signed in | `If-None-Match` | `200` the manifest, `ETag`; `304` | `rate_limited`, `limit_reached` (Sync) |
 | `GET /team-settings?format=1` | signed in | `If-None-Match` | `200` TOML, `ETag`; `304` | `not_found` (none), `unsupported_format` |
 
 `Me`, with `server_role` `member` or `admin`:
@@ -5569,9 +5569,9 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
   remove it: every copy goes at the next sync, and who shared it keeps their own meeting (D-033).
 - **What an owner removed does not come back unseen.** To update an entry it knows of, the app sends `If-Match: *`: with
   no such entry on the server any more, the answer is `412 not_shared` and nothing is stored. The user then reads that the
-  meeting is no longer in the project, removed by one of its owners or withdrawn from another computer, and only their
-  press shares it again, without the header. A project file has no such check: a meeting that it brings back is `created`
-  in the answer, and the app says so.
+  meeting is no longer in the project, removed by one of its owners or withdrawn by themselves from another computer or on
+  the server's pages (D-035), and only their press shares it again, without the header. A project file has no such check:
+  a meeting that it brings back is `created` in the answer, and the app says so.
 - A move keeps the entry: its `id`, its file, its `etag` and who shared it. Nothing is uploaded, and no copy is lost on
   the way.
 - **After the share, the app offers and never acts alone** (D-034). On its author's computer, a shared meeting that
@@ -5593,8 +5593,15 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
   `sender`, and refuses what it can recognise of the rules above (upload errors).
 
 Upload errors: `forbidden`, `not_found`, `conflict`, `outdated`, `limit_reached` (2,000 entries in a
-project), `archived`, `too_large`, `invalid_file`, `unsupported_format`, `protected_file`, `confidential` (a confidential
+project), `storage_full`, `archived`, `too_large`, `invalid_file`, `unsupported_format`, `protected_file`, `confidential` (a confidential
 template), `excluded_title`, `transcript_forbidden`, `clock_ahead`.
+
+**No room left** (D-035): a company may limit how much a project, a person and the whole server hold. A file that would
+pass a limit is refused with `storage_full`, and nothing is stored. The error says which one in `limit`: `"project"`,
+`"person"` or `"server"`, the last also when the server's disk is nearly full. The app says it in those terms, and what
+can be done: withdraw meetings from the project, or some of one's own; for the server, ask whoever runs it. A `limit` it
+does not know is said as the server's. An update no larger than the file it replaces passes no limit; a disk that is nearly full
+refuses any file.
 
 ### Sync
 
@@ -5619,6 +5626,13 @@ policy's `min_sync_interval_s`, held between 1,800 and 86,400; and on the sync b
 server answers `429 rate_limited` with `Retry-After` (seconds) to a device asking more than once a minute; the app
 waits that long (60 s to 86,400 s) before any request, button included. `If-None-Match` answers `304`: nothing to do.
 The app keeps the manifest's `ETag` only once everything it asked for is done; otherwise it asks without it.
+
+**Too much for one person** (D-035). A project grows after somebody subscribed to it, so the projects of one person may come
+to hold more than a manifest may (Limits). The server then answers `409 limit_reached` and no manifest: **nothing is
+fetched and nothing is deleted**. The user reads that they follow more meetings than Khairan can receive, and that they have to
+unsubscribe from some projects, which the app lets them do from there: `GET /projects` and `DELETE /subscriptions/{project_id}`
+answer as before. The app goes on asking at the usual interval, so the sync comes back by itself, and the copies of what was
+withdrawn or removed meanwhile are deleted then.
 
 **Complete and valid.** A `200` answer read to its end, within the limits, every required field with its type, no
 project or entry `id` twice, the `server_id` and `person_id` the app signed in to. One entry at fault refuses the whole
@@ -5672,23 +5686,30 @@ keeps its copies; and, as for any removal, an export made before is not undone (
 { "error": { "code": "not_yours", "message": "shared by someone else" } }
 ```
 
+`storage_full` adds `"limit"` beside `code` (Sharing).
+
 | Status | Codes |
 |---|---|
 | 400 | `invalid_request` |
 | 401 | `unauthorized` |
 | 403 | `forbidden`, `not_yours` |
 | 404 | `not_found` |
-| 409 | `conflict`, `outdated`, `limit_reached`, `archived` |
+| 405 | `invalid_request`, for a method that a path does not take |
+| 409 | `conflict`, `outdated`, `limit_reached`, `storage_full`, `archived` |
 | 412 | `not_shared` |
 | 413 | `too_large` |
 | 422 | `invalid_file`, `unsupported_format`, `protected_file`, `confidential`, `excluded_title`, `transcript_forbidden`, `clock_ahead` |
 | 429 | `rate_limited`, with `Retry-After` |
 | 500, 503 | `server_error`, `unavailable` |
 
+`unauthorized`, `rate_limited`, `invalid_request` and the two last lines may answer any request, whether its row above
+lists them or not.
+
 The app words what it shows from the `code`, in the interface's language; a code it does not know, or a body of another
 shape, is taken by its status. `message` is for the server's operator: never shown, never logged. After a button press,
 the user reads why it failed. In the background, they see only that they must sign in again, that the app or the server
-must be updated, or that the last sync failed and since when; `rate_limited` says nothing.
+must be updated, that they follow too many meetings (Sync), or that the last sync failed and since when; `rate_limited`
+says nothing.
 
 ### Team settings and the company's AI
 

@@ -1562,3 +1562,54 @@ a `.khairan` file says which AI and model wrote its summary. The maintainer answ
 
 D-001, D-009, D-028, D-033. Server repository: khairan-app/khairan-server#23, #26, #91, #104, #107, #123, #124. Decided
 by the maintainer.
+
+---
+
+## D-035 — On the company server, one may withdraw a share from its pages, and each person says which names are theirs
+
+- **Date**: 2026-12-27
+- **Status**: accepted
+- **Replaces**: in D-009, "the employee web view reuses the app's interface to read, search and ask", for withdrawing: a
+  person may also take back there what they shared.
+
+### Context
+
+Nine questions kept parts of the company server from being built or finished. Some touch what the app does or what the
+contract says: a share could be stopped only from the computer it came from; nothing said what happens when the projects
+of one person hold more meetings than the app accepts in one answer; nothing limited how much a server stores; and the
+actions of a meeting name people in free text, which nothing links to the people of the server. The maintainer answered on
+2026-12-27.
+
+### Decision
+
+1. A person may **withdraw from the server's pages** a meeting they shared. Sharing and updating stay in the app, on the
+   user's action.
+2. When the projects a person follows hold more than 50,000 meetings, **the sync stops and deletes nothing**, and the
+   app tells them to unsubscribe from some projects.
+3. A company may limit how much **a project, a person and the whole server** hold. None of the three is set by default. A
+   refused share says which limit it was.
+4. The server's pages show « My actions »: those of the meetings a person may read that carry **a name they declared as
+   theirs**, matched exactly. The server guesses nothing, and a declared name gives no access.
+5. **Ticking one's own action** on those pages comes later, once the app gives each action an identifier. The tick is kept
+   beside the shared file, which does not change.
+6. The server speaks to the company's AI the **OpenAI-compatible Chat Completions API**, the one planned for the app
+   (#1046), so that a company gives one address to both.
+7. Accounts created and closed by the company's directory itself (SCIM) are **not in the first version**: the server asks the
+   directory again every 15 minutes.
+8. No independent security review is paid for before the first version. A **pre-release, "not for real data", with a call
+   for review**, comes first, and the server's `SECURITY.md` says that no independent review took place.
+
+### Consequences
+
+- `docs/contracts.md` §13 says points 1 to 3 in the pull request that adds this entry: `storage_full` and its `limit`, and
+  `limit_reached` on `GET /sync`. The app does not call this API yet: the code and its tests come with #1042 to #1044.
+  Among them: a sync answered `limit_reached` fetches and deletes nothing. A removal is then enforced on that computer
+  only once the person unsubscribed from enough; the server refuses them at once, as always.
+- Point 5 needs a new field of the `.khairan` format, written in the contract before anything is built.
+- The server's part is in its `docs/design.md` (sections 4, 5, 7, 10, 11 and 13).
+- Nothing changes for users of the app, and nothing of the server is published without the maintainer's agreement.
+
+### Related
+
+D-009, D-028, D-031, D-033, D-034. Server repository: khairan-app/khairan-server#67, #69, #76, #77, #93, #102, #108, #115.
+Decided by the maintainer.
