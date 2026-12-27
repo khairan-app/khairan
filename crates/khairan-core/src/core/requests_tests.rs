@@ -55,6 +55,22 @@ fn ids(list: Vec<Request>) -> Vec<String> {
     list.into_iter().map(|r| r.id).collect()
 }
 
+/// It is refused without the agent. A question that only names a publication, or a place where one publishes, is not: it
+/// would be left without its answer.
+#[test]
+fn only_an_order_to_publish_is_refused_at_once() {
+    let core = core();
+    let status = |query: &str| core.ask(query, None, "text").unwrap().status;
+    for question in
+        ["Qui envoie le devis ?", "Qu'est-ce que Paul a dit sur Slack ?", "Cherche sur Slack ce qu'a dit Paul", "Cherche poste de Karim"]
+    {
+        assert_eq!(status(question), "queued", "{question}");
+    }
+    for order in ["Envoie le devis à Paul", "Tu peux mettre ça sur Slack ?"] {
+        assert_eq!(status(order), "refused", "{order}");
+    }
+}
+
 #[test]
 fn pages_give_every_request_once_even_with_the_same_time() {
     let core = core();

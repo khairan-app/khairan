@@ -278,64 +278,6 @@ fn is_local(adapter: &dyn agents::AgentAdapter) -> bool {
     adapter.id() == crate::local_model::AGENT_ID || (cfg!(test) && adapter.id() == "fake")
 }
 
-/// Mots qui, en tête de demande, signifient « publier à l'extérieur ».
-///
-/// French and English requests are both checked, whatever the interface language: people
-/// often speak the other language to the wake word.
-pub(crate) fn is_publish_request(query: &str) -> bool {
-    let n = crate::text::normalize(query);
-    let words: Vec<&str> = n.split(' ').collect();
-    if n.contains("brouillon") || words.iter().any(|w| *w == "draft" || *w == "drafts") {
-        return false;
-    }
-    const VERBS: &[&str] = &[
-        "poste",
-        "postes",
-        "publie",
-        "envoie",
-        "envoies",
-        "partage",
-        "cree",
-        "crees",
-        "ouvre",
-        "commente",
-        "ferme",
-        "transitionne",
-        "merge",
-        "fusionne",
-        "deploie",
-        "assigne",
-        "supprime",
-        "reponds",
-        "transfere",
-        "notifie",
-    ];
-    // English imperatives. Words that are also common French words ("comment", "transition",
-    // "message") or common read queries ("open issues") are left out on purpose.
-    const VERBS_EN: &[&str] =
-        &["post", "publish", "send", "share", "create", "close", "deploy", "assign", "delete", "reply", "respond", "forward", "notify"];
-    // Polite English openings before the verb: "can you please post this on Slack".
-    const LEAD_EN: &[&[&str]] =
-        &[&["please"], &["pls"], &["kindly"], &["can", "you"], &["could", "you"], &["would", "you"], &["will", "you"]];
-    let mut start = 0;
-    while let Some(lead) = LEAD_EN.iter().find(|l| words[start..].starts_with(l)) {
-        start += lead.len();
-    }
-    let is_verb = |i: usize| {
-        let (w, next) = (words.get(i).copied().unwrap_or(""), words.get(i + 1).copied().unwrap_or(""));
-        // Nouns, not verbs: "merge requests from yesterday", "post mortem of the incident".
-        if (w == "merge" && next.starts_with("request")) || (w == "post" && next == "mortem") {
-            return false;
-        }
-        VERBS.contains(&w) || VERBS_EN.contains(&w)
-    };
-    is_verb(0)
-        || is_verb(1)
-        || (start > 0 && is_verb(start))
-        || ["sur slack", "dans slack", "sur teams", "par mail", "par e-mail", "par email"].iter().any(|p| n.contains(p))
-        || ["by email", "by e-mail", "by mail", "via email", "via e-mail", "via slack", "via teams"].iter().any(|p| n.contains(p))
-}
-
 /// One agent run asked by the core, for [`Inner::run_agent`].
 #[derive(Debug)]
 pub(crate) struct AgentCall<'a> {

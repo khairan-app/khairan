@@ -1,7 +1,6 @@
 //! Requests: creation, control commands and cancellation.
 
-use super::agent_run::is_publish_request;
-use super::{Core, Inner};
+use super::{Core, Inner, is_publish_request};
 use crate::events::CoreEvent;
 use crate::live::LiveCmd;
 use crate::model::*;
@@ -202,7 +201,8 @@ pub(crate) fn create_request_in(
                     "Indisponible avec l'IA locale : elle ne rédige que les comptes rendus.",
                     "Unavailable with the local AI: it only writes summaries.",
                 ));
-            } else if is_publish_request(query) {
+            } else if verb.is_none() && is_publish_request(query) {
+                // With a verb (« cherche sur Slack… »), something is looked up.
                 finish(
                     &mut r,
                     "refused",
