@@ -515,6 +515,7 @@ Migrations after `001_init.sql` (the schema above):
 | `066_removed_action_sentences.sql` | Trigger `removed_actions_sentence_ad`: the id of a deleted sentence leaves `removed_actions.segments`, SQLite giving it to the next sentence said, in any meeting |
 | `067_meeting_language.sql` | `meetings.language TEXT` (#1444): the language the text of a meeting recorded by a phone is written in, chosen for that meeting (`set_live_language`); `NULL` = its project's, else the settings'. The summary does not follow it, and it stays on this device ([§10](#what-never-leaves)). |
 | `068_phone_questions.sql` | Questions the user puts from a phone to the AI of a linked computer ([§10](#questions-asked-of-a-computer)). `requests.asked_of TEXT`: the computer that has the question (`sync_devices.id`), `''` when none has it or once it was told that the question is over, `NULL` for a request of this device's own AI. Partial index `requests_asked(created_at) WHERE asked_of IS NOT NULL` |
+| `069_device_ai.sql` | The AIs that read what the user asks of a computer from another device ([§10](#the-ais-of-a-computer)). `sync_devices.ai TEXT` (JSON `{report: [{name?, company?}], question: […]}`): those the computer says it has; `NULL`: a phone, or a computer whose version does not say them |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
@@ -1711,11 +1712,15 @@ type DeviceSyncAddress = { kind: "wifi" | "tailscale"; value: string };
 // other added (§10, Between versions); `same` too for a device that has not said it yet. `answers`: it is a computer whose
 // version answers what is asked of its AI from another device (§10, Questions asked of a computer), as far as is known.
 // `silent`: it gave no answer when this device last went to it (§10, When), whatever `state` says of when the two were last in
-// step.
+// step. `ai`: the AIs that read what is asked of it from this device, a summary or a question (§10, The AIs of a computer);
+// none for a phone, nor when what they read stays on that computer.
 type DeviceSyncDevice = { id: string; name: string; type: "computer" | "phone";
   state: "up_to_date" | "syncing" | "unreachable" | "never"; via: "wifi" | "tailscale" | "space" | null;
   last_at: string | null; error: string | null; version: "same" | "older" | "newer"; answers: boolean;
-  silent: boolean };
+  silent: boolean; ai: { report: DeviceSyncAi[]; question: DeviceSyncAi[] } };
+// An AI, as the user knows it. `name`: missing for a command of theirs, and for the AI of a computer whose version does not say
+// it. `company`: the one that receives what it reads; missing for an AI that sends it where its own settings say.
+type DeviceSyncAi = { name?: string; company?: string };
 // `folder`: a folder that is not one of a known service.
 type DeviceSyncService = "icloud" | "google_drive" | "onedrive" | "dropbox" | "nextcloud" | "folder";
 // What became of the code made last on this computer: it can be used until its time is over (`shown`), it linked `device`
@@ -3758,7 +3763,8 @@ which kind of object and which path (`title`, `files`), never the value nor the 
   stored.
 - `addresses`: 16 at most, 255 characters each. `mirrors`: 1,000 at most, each taken from 100 devices and with
   5,000 copies at most, whose places are paths of 1,000 characters below the folder, without `..` nor anything hidden.
-  `asks`: 100 at most, `answers`: 1,000; one entry that is not as described leaves the whole list out.
+  `asks`: 100 at most, `answers`: 1,000; one entry that is not as described leaves the whole list out. `ai`: 20 at most for a
+  summary and as many for a question, whose names are lines of 60 characters.
 - Of a meeting (`inbound/device_sync/meetings.rs`), the limits are those of the [`.khairan` files](#khairan-files), or
   what this computer accepts itself when that is more: a transcript of 200,000 sentences of 20,000 characters, whose
   places in the recording are whole milliseconds; a summary of 2 MiB and 500 references; an action or a decision of
@@ -4371,7 +4377,7 @@ Kinds are written here in this order, since an object may name those before it.
 
 | Kind | Paths (in bold, without which the object is not written) |
 |---|---|
-| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `level` (what its version exchanges and does for the others: [between versions](#between-versions)), `mirrors` (`[{of, since, from?, wrote?}]`: what it keeps in [folders of Markdown files](#notes-kept-in-a-folder-of-markdown-files)), `asks` and `answers` ([summaries asked of a computer](#summaries-asked-of-a-computer)) |
+| `device` | `name`, `type` (`computer`, `phone`), **`key`**, `addresses` (`[{kind, value}]`, `kind`: `wifi`, `tailscale`, `name`), `port`, `added`, `removed`, `level` (what its version exchanges and does for the others: [between versions](#between-versions)), `mirrors` (`[{of, since, from?, wrote?}]`: what it keeps in [folders of Markdown files](#notes-kept-in-a-folder-of-markdown-files)), `asks` and `answers` ([summaries asked of a computer](#summaries-asked-of-a-computer)), `ai` (`{report, question}`, each `[{name?, company?}]`: [the AIs of a computer](#the-ais-of-a-computer)) |
 | `project` | **`name`**, `context`, `template`, `language`, `archived`, `created`, `keep_days`, `status` (`{markdown, updated}`), `secret`, `docs/<uid>` (`{name, kind, size, text, truncated, added}`) |
 | `folder` | **`name`**, `place` (`{"in": folder}` or `{"project": project}`), `position`, `created` |
 | `note` | `title`, **`body`**, `place` (as a folder's), `created`, `updated`, `source`, `pinned`, `trashed`, `secret`, `day` (`"YYYY-MM-DD"` of a [note of the day](#the-note-of-the-day), absent for any other note), `tags/<key>`, `files/<uid>` (`{name, mime, size, sha256, added, as}`) |
@@ -4624,10 +4630,7 @@ meeting:
 - **On the user's action only**, one meeting at a time (`Core::device_sync_ask_report`: `ask_report` of the
   phone app, [§11](#11-phone-app); no computer asks another one). Refused for a meeting that is confidential, by itself or by
   its project, where nothing was said, or when no computer is linked. Nothing but the names above comes with it: no text an AI would read.
-  Before the first summary, or the first [question](#questions-asked-of-a-computer), the phone says which AI will read what, and
-  where that goes, and asks once for all (`aiAgreement.svelte.ts`, kept in the page's storage): closing that asks for nothing.
-  The user takes it back in « Confidentialité » (`agree_to_ai`, [§11](#11-phone-app)): the questions without an answer and the
-  summaries that no computer has begun are given up (`Core::device_sync_take_back_all`), and the phone asks again the next time.
+  The phone first names the AI that will read the meeting, and the user [agrees to it](#the-ais-of-a-computer).
 - **One computer writes it**: the one last in touch with the device that asks. When it says nothing of the ask and was not
   in touch since, and another computer was, the ask goes to that one. It also does when the computer is taken out of
   the group; with no other, it is forgotten.
@@ -4643,6 +4646,31 @@ meeting:
   was deleted).
 - The computer looks at each exchange that ends, and every 5 s. `steno://meetings-changed` is emitted there when it starts
   one, and on the device that asks when one of its asks moves on.
+
+### The AIs of a computer
+
+What the user asks of a computer from their phone is read there by an AI that most often sends it to a company. The App Store
+and Google Play want the user to be told which one, and to agree, before anything goes: each computer says which AIs it has, and
+the phone names them. Code: `device_sync/service/ais.rs`, `db/device_sync/ais.rs`; the companies are in `AgentAdapter::company`.
+
+- **`ai` of its `device`** has two lists, each AI once, whatever the meeting: the computer cannot tell which one will be asked about.
+  `question`: the AI of the searches, that of the settings and that of each project that has its own and is not confidential.
+  `report`: the AI of the summaries, in the same way; the one of the searches as well where something follows a summary by itself
+  (the check with the code, the status of the project); and the one that takes over when the first is out of quota
+  (`agent.quota_backup`).
+- **The local AI is not in them**: an empty list says that nothing that is read leaves the computer. A command of the user's own
+  is there without a name, and an AI that sends what it reads where its own settings say (OpenCode) without a company.
+- The computer looks at them on each turn, 5 s apart at most, and tells the others only when they are no longer the same. A phone has
+  none to say. A computer whose version does not say them, below level 7, has one without a name.
+- **The user agrees to each one by its name and its company** (`aiAgreement.svelte.ts`). Before a question or a summary leaves,
+  the phone looks at the computers it may go to: those that answer questions, or all of them for a summary, which goes to another one
+  when the first does not take it. When one of their AIs was not agreed to yet, it names them all, says what they may read and which
+  companies receive it, and asks: closing that sends nothing. It asks nothing when all of them were agreed to, nor when what is read
+  stays on the computer.
+- What the user agreed to is kept in the page's storage, and by the app for the watch (`agree_to_ai`, [§11](#11-phone-app)). What was asked
+  before a computer turned to another AI, and still waits for it, leaves all the same: its user chose that AI there.
+- **The user takes it back** in « Confidentialité », for all of them at once: the questions without an answer and the summaries that no
+  computer has begun are given up (`Core::device_sync_take_back_all`), and the phone asks again the next time.
 
 ### Questions asked of a computer
 
@@ -4676,7 +4704,7 @@ and the folder of an online drive would keep the user waiting.
   answers questions ([between versions](#between-versions): the user reads which one to update). Nothing goes of an
   aside or an echo, nor that there was one, nor of a private line, nor what a line cites of something confidential. The
   lock is looked at in the transaction that gives the question to a computer, and so is whether a note was withdrawn
-  while the meeting was read. The first one waits for the same agreement as a [summary](#summaries-asked-of-a-computer).
+  while the meeting was read. The user [agrees first](#the-ais-of-a-computer) to the AIs that may answer it.
 - **On the phone it is a request of its meeting** (`requests`, `origin` `text`, `intent` `search`), of which no other
   device hears: `queued` until a computer has it, `running` while one does, then `done`, `refused`, `error` or
   `cancelled`. `requests.asked_of` names the computer that has it, until that one was told that the question is over. No
@@ -5113,7 +5141,7 @@ system for something:
 | `speech_any_network` | `on: boolean` | nothing: not only over Wi-Fi |
 | `ask_report` | `meeting: string` | nothing: « Générer dès que possible »: a linked computer writes it with its own AI ([§10](#summaries-asked-of-a-computer)), which says what is refused |
 | `ask_question` | `meeting, question: string` (what the user typed, or a suggestion they touched) | [`Request`](#types-typescript): the AI of a linked computer is asked ([§10](#questions-asked-of-a-computer)), which says what is refused. `steno://request` follows it, `get_meeting` has it among the `requests` of its meeting, and `cancel_request` takes it back |
-| `agree_to_ai` | `yes: boolean` | nothing: the user agreed that an AI reads what they ask about, and a watch may ask too ([§12](#a-question-to-the-ai)). `false`: they take it back, and what was asked and is not done is given up ([§10](#summaries-asked-of-a-computer)) |
+| `agree_to_ai` | `ais:` [`DeviceSyncAi[]`](#types-typescript) | nothing: all the AIs the user lets read what they ask about ([§10](#the-ais-of-a-computer)), said when that changes and each time the page opens; a watch may ask them too ([§12](#a-question-to-the-ai)). None: they take it back, and what was asked and is not done is given up |
 | `meeting_seen` | `meeting: string` | nothing: the screen shows this meeting, or its questions while it is recorded. What the phone has told of it leaves the list of its notifications ([Outside the app](#outside-the-app)) |
 | `text_languages` | none | `{ code, ready }[]`: the languages the user may choose for the text of one meeting, and whether the phone has each already. Empty: this phone offers no choice (Android, whose model finds the language by itself) |
 | `fetch_text_language` | `language: string` (on the user's tap only) | nothing, once the system has the language: it needs a connection. Refused where there is no choice |
@@ -5368,9 +5396,10 @@ About the meeting that the **phone** records, while it does. A linked computer a
 (§10, « Questions asked of a computer »), and by the same rules.
 
 - `ask`: `by` (the name of the computer that will answer), `near` (it is within reach, as far as the phone knows: the question
-  goes at once), `agreed` (on the phone, the user was told which AI reads it and agreed; false again once they take it back). Null,
+  goes at once), `agreed` (the user was told on the phone of each AI that may read it, and
+  [agreed](#the-ais-of-a-computer); false again once they take it back, or once a computer has another one). Null,
   and nothing is offered: no recording, a confidential one, nobody to answer, or the meetings are kept off the wrist. While
-  `agreed` is false the watch says to put the first one on the phone, and the phone puts none that comes from a watch, whatever it
+  `agreed` is false the watch says to put one on the phone first, and the phone puts none that comes from a watch, whatever it
   says.
 - `do: ask` puts one that the watch proposes: `what` is `five` (« Résume les 5 dernières minutes. ») or `open` (« Qu’est-ce qui
   reste à trancher ? »), and `key` the meeting, that of `live`. It is put now or not at all: it is about what was just said.

@@ -6,7 +6,7 @@ const listed = (parts: string[], type: 'conjunction' | 'disjunction') => new Int
 /** « Claude Code (Anthropic) ». One the user set up may have no company, and a command of theirs has no name. */
 const named = ({ name, company }: DeviceSyncAi, unnamed: string) => (name && company ? `${name} (${company})` : (name ?? unnamed));
 
-/** Before the first time: which of `ais` would read what, on which computer, and where that goes. */
+/** Before the first time: which of `ais` would read what, on which computer, and where that goes. One line for each. */
 export function askWords(ais: readonly DeviceSyncAi[], computers: readonly DeviceSyncDevice[]): string {
   const companies = ais.flatMap((a) => (a.name && a.company ? [a.company] : []));
   const told = companies.length === ais.length;
@@ -19,9 +19,8 @@ export function askWords(ais: readonly DeviceSyncAi[], computers: readonly Devic
     told
       ? t('Ce qui est lu est envoyé à l’entreprise qui propose cette IA : {companies}.', { companies: listed(companies, 'disjunction') })
       : t('Ce qui est lu est envoyé à l’entreprise qui propose cette IA, sauf si c’est une IA locale.'),
-    t('Le son et ce qui est confidentiel ne partent jamais.'),
-    t('Khairan ne vous le redemandera que pour une autre IA.'),
-  ].join(' ');
+    `${t('Le son et ce qui est confidentiel ne partent jamais.')} ${t('Khairan ne vous le redemandera que pour une autre IA.')}`,
+  ].join('\n');
 }
 
 /** Those the user agreed to, in « Confidentialité ». */

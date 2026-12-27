@@ -146,31 +146,31 @@ describe('what the user reads', () => {
   const UNLESS_LOCAL = 'Ce qui est lu est envoyé à l’entreprise qui propose cette IA, sauf si c’est une IA locale.';
 
   test('the AI, its company, what it reads and where', async () => {
-    expect(await said()).toBe(`Sur « MacBook de Camille », Claude Code lira ${READS} Ce qui est lu est envoyé à l’entreprise qui propose cette IA : Anthropic. ${REST}`);
+    expect(await said()).toBe(`Sur « MacBook de Camille », Claude Code lira ${READS}\nCe qui est lu est envoyé à l’entreprise qui propose cette IA : Anthropic.\n${REST}`);
   });
 
   test('each of those that may read, and each company once', async () => {
     linked({ report: [CODEX, GEMINI, { name: 'Antigravity', company: 'Google' }] });
     expect(await said()).toBe(
-      `Sur « MacBook de Camille », Codex, Gemini CLI ou Antigravity lira ${READS} Ce qui est lu est envoyé à l’entreprise qui propose cette IA : OpenAI ou Google. ${REST}`,
+      `Sur « MacBook de Camille », Codex, Gemini CLI ou Antigravity lira ${READS}\nCe qui est lu est envoyé à l’entreprise qui propose cette IA : OpenAI ou Google.\n${REST}`,
     );
   });
 
   test('one that goes by its own settings, and one without a name', async () => {
     linked({ report: [OPENCODE] });
-    expect(await said()).toBe(`Sur « MacBook de Camille », OpenCode lira ${READS} ${UNLESS_LOCAL} ${REST}`);
+    expect(await said()).toBe(`Sur « MacBook de Camille », OpenCode lira ${READS}\n${UNLESS_LOCAL}\n${REST}`);
     linked({ report: [CODEX, OPENCODE, {}] });
     expect(await said()).toContain('Sur « MacBook de Camille », Codex (OpenAI), OpenCode ou une autre IA lira vos questions');
     linked({ report: [{}] });
-    expect(await said()).toBe(`Sur « MacBook de Camille », l’IA choisie lira ${READS} ${UNLESS_LOCAL} ${REST}`);
+    expect(await said()).toBe(`Sur « MacBook de Camille », l’IA choisie lira ${READS}\n${UNLESS_LOCAL}\n${REST}`);
   });
 
   test('in English', async () => {
     await opens('en');
     linked({ report: [CODEX, GEMINI] });
     expect(await said()).toBe(
-      'On “MacBook de Camille”, Codex or Gemini CLI will read your questions, the text of this meeting, your notes and, if needed, your other meetings and what you let it read on that computer. '
-        + 'What is read is sent to the company that provides this AI: OpenAI or Google. The sound and anything confidential never leave. Khairan will ask you again only for another AI.',
+      'On “MacBook de Camille”, Codex or Gemini CLI will read your questions, the text of this meeting, your notes and, if needed, your other meetings and what you let it read on that computer.\n'
+        + 'What is read is sent to the company that provides this AI: OpenAI or Google.\nThe sound and anything confidential never leave. Khairan will ask you again only for another AI.',
     );
     linked({ report: [CODEX, {}] });
     expect(await said()).toContain('On “MacBook de Camille”, Codex (OpenAI) or another AI will read your questions');
