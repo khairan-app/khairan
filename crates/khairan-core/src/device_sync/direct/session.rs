@@ -3,7 +3,7 @@
 
 use super::frame::{self, Frame, MAX_FRAME, Message, Refused};
 use super::{DirectError, Peers};
-use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Progress, Remote, Source, pull};
+use crate::device_sync::exchange::{ANSWER_BYTES, Engine, PAGE_OBJECTS, Progress, Remote, Shut, Source, pull};
 use crate::device_sync::questions::{Answers, KNOWN};
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
@@ -173,10 +173,11 @@ impl<L: Read + Write> Session<'_, L> {
         frame::send(self.link, &Message::Hello { format: FORMAT, read, knows })
     }
 
-    /// Tells the other device when this one gives up: it would take it for a network that fails.
+    /// Tells the other device when this one gives up: it would take it for a network that fails. Not when this one closes:
+    /// nothing failed, and the other one would show that it did for as long as this one is away.
     fn end(&mut self, done: Result<Result<()>>) -> Result<()> {
         done.unwrap_or_else(|e| {
-            if DirectError::find(&e).is_none() {
+            if DirectError::find(&e).is_none() && !e.is::<Shut>() {
                 // In vain when the connection is what failed.
                 let _ = frame::send(self.link, &Message::Refused(Refused::Failed));
             }
@@ -191,7 +192,9 @@ impl<L: Read + Write> Session<'_, L> {
         let Some(_reading) = Reading::start(self.me, self.peer, self.patience) else { return Ok(Err(DirectError::Busy.into())) };
         let mut other = Asking { link: self.link, is_near: self.is_near, lost: false };
         let reading = pull(self.engine, Source::Direct(self.peer), &mut other, progress);
-        if other.lost { reading.map(Ok) } else { Ok(reading) }
+        // Once this one closes, it does not say either that all went well.
+        let is_over = other.lost || reading.as_ref().is_err_and(|e| e.is::<Shut>());
+        if is_over { reading.map(Ok) } else { Ok(reading) }
     }
 
     /// Answers the questions of the other device, the `first` one said already, until it leaves.
@@ -490,6 +493,28 @@ mod tests {
             assert!(DirectError::find(&e).is_none() && !e.is::<std::io::Error>(), "{e:#}");
             drop(near);
             assert!(frame::read(&mut far, MAX_FRAME).unwrap().is_none());
+        }
+    }
+
+    /// Khairan quits, or the user of a phone leaves its app.
+    #[test]
+    fn a_device_that_closes_in_the_middle_of_an_exchange_has_not_failed() {
+        for first_closes in [true, false] {
+            let goes_well = |calls: usize| {
+                let (a, b) = (Memory::new(0xa6), Memory::new(0xb6));
+                notes(&a, 0, 2);
+                notes(&b, 2, 4);
+                let closes = if first_closes { &a } else { &b };
+                closes.shut_after(calls);
+                let (first, second) = exchange(&a, &b);
+                let (here, there) = if first_closes { (first, second) } else { (second, first) };
+                assert!(here.is_ok() || here.is_err_and(|e| e.is::<Shut>()));
+                // Nor is it said to have all, when it has not.
+                assert!(there.is_err() || closes.count() == 4, "{calls}");
+                assert_eq!(there.as_ref().err().and_then(DirectError::find), None, "{calls}");
+                there.is_ok()
+            };
+            assert!((0..100).find(|&calls| goes_well(calls)).is_some_and(|calls| calls > 5));
         }
     }
 

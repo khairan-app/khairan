@@ -135,11 +135,12 @@ impl Service {
         self.asleep.load(Ordering::SeqCst)
     }
 
-    /// Whether this phone has not gone to the device `id` yet since its app was left, or came back: that they last met long
-    /// ago does not say that it is gone.
-    pub(crate) fn is_still_to_look_for(&self, id: &str) -> bool {
+    /// Whether the device `id` is there, as far as this phone knows, whatever is written of it: that they last met long ago does
+    /// not say that it is gone when nobody went to it since the app was left, or came back; and an exchange that has just gone
+    /// well is written a moment after.
+    pub(crate) fn is_held_to_be_there(&self, id: &str) -> bool {
         let now = self.now();
-        now.open.is_none() || DeviceId::parse(id).is_some_and(|id| now.turns.is_sought(id))
+        now.open.is_none() || DeviceId::parse(id).is_some_and(|id| now.turns.is_held_to_be_there(id, Instant::now()))
     }
 
     /// A phone says when it is there: nothing is opened before.

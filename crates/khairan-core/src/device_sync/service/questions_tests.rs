@@ -86,7 +86,13 @@ fn a_question_is_answered_by_the_computer_and_read_on_the_phone() {
     run.answer("TL;DR: Lundi.\n\nSophie l'a dit.");
     let r = becomes(&phone, &id, "done");
     assert_eq!((r.summary.as_deref(), r.answer_md.as_deref(), r.error), (Some("Lundi."), Some("TL;DR: Lundi.\n\nSophie l'a dit."), None));
-    assert_eq!(told(&mut events), ["queued", "running", "done"]);
+    // Told a moment after it is written.
+    let mut states = Vec::new();
+    until("the screens are told", || {
+        states.extend(told(&mut events));
+        states.last().is_some_and(|s| s == "done")
+    });
+    assert_eq!(states, ["queued", "running", "done"]);
     is_settled(&phone, &computer, &id);
     assert_eq!((count(&computer, "requests"), agent.pending()), (0, 0));
 }

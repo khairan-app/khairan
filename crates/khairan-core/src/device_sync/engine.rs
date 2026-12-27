@@ -1,14 +1,14 @@
 //! The engine on this device's own database: what the ways of exchanging ask of it, in the
 //! transactions it takes, and what each of them tells the rest of the core.
 
-use super::exchange::{Engine, LeftOut, Source};
+use super::exchange::{Engine, LeftOut, Shut, Source};
 use super::later::Later;
 use super::stamp::DeviceId;
 use super::wire::{Object, Page, Place, Want, WantedFile};
 use crate::db::Db;
-use crate::db::device_sync::{Applied, OFF, SLICE};
+use crate::db::device_sync::{Applied, SLICE};
 use crate::inbound::device_sync as checked;
-use anyhow::{Result, bail};
+use anyhow::Result;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock, RwLockReadGuard};
@@ -88,7 +88,7 @@ impl<H: Host> Stored<H> {
     pub(super) fn db(&self) -> Result<Open<'_>> {
         let shut = self.shut.read().unwrap_or_else(|e| e.into_inner());
         if *shut {
-            bail!(OFF);
+            return Err(Shut.into());
         }
         Ok(Open { db: self.host.db(), _shut: shut })
     }
