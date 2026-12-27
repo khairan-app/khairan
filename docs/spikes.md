@@ -181,6 +181,60 @@ Version 0.11.1 after 2 days and 3 meetings, idle: core 79 MB (peak 1224 MB), sid
   cannot be attached to, so this needs a development build run with `MallocStackLogging=1` and
   `malloc_history` after a few real meetings.
 
+### Core alone, one large path at a time (27 December 2026, issue #1002)
+
+Apple M4 Max, macOS 26.6.1, release build of the core without the app or the sidecar, a new
+`KHAIRAN_HOME`, made-up data only. Peak is the process's peak footprint (`/usr/bin/time -l`), one
+operation per process (about 4 MB once the database is open); "stays" is `footprint` 30 s later,
+where measured. Data: a meeting of 3 hours with 4,000 sentences, two 330 MB recordings (tone, noise,
+silence), a project of 150 meetings of 1,500 sentences, a vault of 5,000 notes of 4 KB with 100
+images (250 MB), another of 5,000 notes of 40 KB (195 MB).
+
+| Path | Peak | Stays | What holds it |
+|---|---|---|---|
+| Keep the sound of a meeting (mix, encode, cuts) | 9 MB | 9 MB | read and written in pieces (`meeting_audio.rs` `mix`); the encoder is another process |
+| Play or seek the kept sound (`Range: bytes=0-`) | 9 MB | | 4 MB a piece (`meeting_audio.rs` `read_chunk`) |
+| Same, without a `Range` header | 36 MB | | the whole file (`read_chunk`, `Ok(None)`), see below |
+| Meeting as a `.khairan` file / import of it | 14 MB / 10 MB | | one meeting |
+| Word / subtitles export | 7 MB / 10 MB | | one meeting |
+| **Project file export**, before | **198 MB** | **128 MB** | every meeting built, then the whole file read back beside them |
+| Project file export, after | 30 MB | 30 MB | one meeting at a time (`share/mod.rs` `write_each`, `check`) |
+| Import of that project file | 96 MB | 70 MB | every meeting of the file, for one transaction (`core/share.rs` `import_project_file`) |
+| **Notes import, 40 KB notes**, before | **255 MB** | **255 MB** | the text of every note, for the whole import (`memo_import.rs` `load_source`) |
+| Notes import, 40 KB notes, after (preview) | 17 MB (15 MB) | 17 MB | each note read when used (`NoteReader`) |
+| Notes import, 4 KB notes, folder / zip, before | 44 / 48 MB | 18 MB | same cause |
+| Notes import, 4 KB notes, folder / zip, after | 25 / 29 MB | 25 / 23 MB | |
+| Linked folder, 5,000 notes: first pass, either way | 26 to 47 MB | 16 to 25 MB | hashes and paths (`memo_sync/run.rs`, `light`) |
+| Export of everything as a phone does (takeout) | 11 MB | 10 MB | one note and one file at a time |
+| Start with its passes and the day's backup (90 MB database) | 10 MB | 10 MB | `VACUUM INTO`, SQLite's own cache |
+| "Delete everything" (search index rebuilt) | 16 MB | 16 MB | |
+| First exchange with a second device: 5,000 notes, 243 MB of images | 27 MB sending, 36 MB receiving | 14 MB | one item at a time |
+| First exchange: 152 meetings, 229,000 sentences | 69 MB each side | 40 MB | one meeting at a time |
+
+By reading the code, nothing large goes through the core for: the texts and speakers written after a
+meeting and the voiceprints (the sidecar reads the recordings), an imported sound or video (the core
+keeps its sentences), a recording resumed (`set_len`, `live/recording.rs`), an extract's sound (copied
+in pieces, `meeting_audio_extract.rs`), attachments (20 MB at most each, one at a time). There are no
+images in a `.khairan` file, the PDF is the window's print, and there is no restore of a backup in the
+core. A password on a `.khairan` file takes a fixed 64 MB while the key is derived (Argon2id,
+`share/crypt.rs`), freed after.
+
+The notes import now reads each note twice (load, then use): the same wall time, which the disk and
+the database decide, and more CPU (0.3 s for the 4 KB vault, 2 s for the 40 KB one).
+
+Not changed:
+
+- **Import of a project file** grows with the file, up to its limits (32 MB, 128 MB decompressed):
+  importing in one transaction without holding the meetings needs a second reading of the file
+  inside the transaction, with every check made first.
+- **Kept sound without a `Range` header**: the whole file is the right HTTP answer and the players
+  ask for ranges. It would be about 350 MB for three hours on Windows, whose kept sound is WAV.
+- **The 78 blocks of 352 KB** did not show up: `khairan serve` with `MallocStackLogging=1`, after
+  100 meetings opened, searched and exported, had in `heap` a single block over 200 KB (576 KB) and
+  none of 352 KB. They were seen in the installed app, which cannot be attached to.
+- **The 1.2 GB peak** is not explained: no path above comes near it. What is left runs in the app
+  only (the commands' answers on their way to the windows) or needs real meetings.
+
 ### Main window's webview during and after meetings (11 December 2026, issue #1001)
 
 Reported: version 0.11.1 after 2 days and 3 meetings (about 1 h 30 of listening), main window open,
@@ -255,7 +309,9 @@ controls.
 - What in the arrival of new sentences (or the call's controls) adds about 55 MB of surfaces to the
   main window's WebContent process while a meeting is shown, and what keeps about 130 MB after it
   (see #1001 above).
-- The core's 1.2 GB peak and its 78 blocks of 352 KB (see above).
+- The core's 1.2 GB peak and its 78 blocks of 352 KB: not found in the core run alone (see "Core
+  alone, one large path at a time"). Measure `khairan-app` itself (a development build with
+  `MallocStackLogging=1`) after a few real meetings.
 - The memory the live capture (Parakeet, VAD) leaves in the sidecar after `stop`: not measured
   (no capture from a terminal); measure the sidecar's footprint after a real meeting.
 - Measure again after a full day of meetings with this version.
