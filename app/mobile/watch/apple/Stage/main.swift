@@ -134,7 +134,7 @@ private struct Stage: View {
     case ("do", "five"), ("do", "open"): model.ask(words[1])
     case ("do", "dictate"): model.startQuestion()
     case ("do", "send"): model.sendQuestion()
-    case ("do", "answer"): if let last = model.state.asked?.last { model.show(last.id) }
+    case ("do", "answer"): if let latest = model.state.asked?.first { model.show(latest.id) }
     case ("do", "back"): model.back()
     case ("do", "home"): model.home()
     case ("do", "left"): model.left = true
