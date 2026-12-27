@@ -343,6 +343,19 @@ fn reply(with: Value) -> Value {
     all
 }
 
+/// What a watch was told last, for one that speaks to an app that is closed. Not that the phone records, for only the app does: it
+/// was ended in the middle of a meeting.
+fn left_behind(folder: &Path, now: jiff::Timestamp) -> Option<Value> {
+    let mut state: Value = serde_json::from_slice(&std::fs::read(folder.join(STATE)).ok()?).ok()?;
+    if state["live"].is_object() {
+        // The watch leaves aside what is not newer.
+        state["rev"] = now.as_millisecond().max(state["rev"].as_i64().unwrap_or(0) + 1).into();
+        state["live"] = Value::Null;
+        state["ask"] = Value::Null;
+    }
+    Some(state)
+}
+
 /// Answers what the watch said. What this version does not know, from a later watch, is answered so: the watch leaves it aside and
 /// goes on with the rest. `None`: nothing was read, or there is nothing to say yet, and the watch asks again.
 pub(crate) fn answer(folder: &Path, text: &[u8], app: Option<&dyn Open>) -> Option<Value> {
@@ -357,7 +370,7 @@ pub(crate) fn answer(folder: &Path, text: &[u8], app: Option<&dyn Open>) -> Opti
                     app.seen();
                     app.state()
                 }
-                None => serde_json::from_slice(&std::fs::read(folder.join(STATE)).ok()?).ok()?,
+                None => left_behind(folder, jiff::Timestamp::now())?,
             };
             Some(reply(json!({ "state": state })))
         }
@@ -365,7 +378,12 @@ pub(crate) fn answer(folder: &Path, text: &[u8], app: Option<&dyn Open>) -> Opti
             let act = Act::deserialize(&said).inspect_err(|e| tracing::warn!("a watch asks for something unknown: {e}"));
             let Ok(act) = act else { return unknown() };
             let done = !message.id.is_empty() && does(folder, &message.id, &act, app);
-            Some(reply(json!({ "done": done, "state": app.map(Open::state) })))
+            let state = match app {
+                Some(app) => Some(app.state()),
+                None if done => None,
+                None => left_behind(folder, jiff::Timestamp::now()),
+            };
+            Some(reply(json!({ "done": done, "state": state })))
         }
         "head" => {
             let told = inbox.head(message.head.to_string().as_bytes()).inspect_err(|e| tracing::warn!("a watch says {e:?}"));
@@ -1026,6 +1044,25 @@ mod tests {
         assert_eq!((m.started_at.as_str(), m.ended_at.as_deref()), ("2026-12-25T14:05:00+01:00", Some("2026-12-25T14:05:10+01:00")));
         assert_eq!(khairan_audio_phone::seconds(&crate::testing::folder().join("work").join(&m.id).join("me.wav")), 10.0);
         assert_eq!(core.db().notes(&m.id).unwrap()[0].at_s, Some(4.0));
+    }
+
+    /// Ended in the middle of a meeting, it left behind that it was recording.
+    #[test]
+    fn a_phone_whose_app_is_closed_is_not_said_to_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let live = json!({ "key": "meeting:1", "title": "Point Cygne", "secret": false, "paused": false, "recorded": 60, "since": 5 });
+        let answerer = json!({ "by": "MacBook de Camille", "near": true, "agreed": true });
+        let mut left = json!({ "rev": 7, "lang": "fr", "live": live, "ask": answerer, "open": 2 });
+        write(dir.path(), STATE, &left).unwrap();
+        let hello = json!({ "v": 1, "ask": "hello" });
+        for said in [&hello, &wants("a", "stop", &json!({}))] {
+            let state = &ask(dir.path(), said, None).unwrap()["state"];
+            assert_eq!((&state["live"], &state["ask"], &state["open"]), (&Value::Null, &Value::Null, &json!(2)), "{said}");
+            assert!(state["rev"].as_i64() > Some(7), "the watch would leave it aside: {state}");
+        }
+        left["live"] = Value::Null;
+        write(dir.path(), STATE, &left).unwrap();
+        assert_eq!(ask(dir.path(), &hello, None).unwrap()["state"], left, "nothing to put right");
     }
 
     #[test]

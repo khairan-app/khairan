@@ -5272,7 +5272,7 @@ app that speaks: the two may differ, and a field that is not known is left alone
 |---|---|---|
 | `hello` | none | `state`: what the watch shows |
 | `head` | `head`: where a recording is | `told`: what the phone has of it |
-| `do` | `id`, `do` and what it needs | `done`, and `state` when the app is open |
+| `do` | `id`, `do` and what it needs | `done`, and `state`, but for what is done with the app closed |
 | another one | | `unknown` |
 
 `state`, also sent by the phone when it changes: `rev` (milliseconds; an older one is left alone), `lang`, `mic` (the watch may use its own
@@ -5285,7 +5285,8 @@ chooses it (`Core::for_wrist`), by the rules of the widgets: nothing confidentia
 `do`, a closed list, each done by the code of the phone's own button, once for an `id`: `mark` (`at`, the time of day it was touched),
 `pause`, `resume`, `stop`, `aside` (`on`), `tick` (`action`, `done`, `at`), `start` (`key` or null: records with the phone's microphone if
 Khairan is on its screen, otherwise a notification asks to touch it and `done` is false), `forget` (takes that notification back), `ask`
-(`what`, `key`) and `read` (`question`), below. With the app closed, on Android, only a `tick` is taken in.
+(`what`, `key`) and `read` (`question`), below. With the app closed, on Android, only a `tick` is taken in, and `live` is null: only the
+app records, and it may have been ended in the middle of a meeting.
 
 `head`: `id` (a UUID of the watch), `kind` (`meeting`, `note` or `question`), `rev` (higher at each change; an older one says
 nothing), `key` (the meeting, as the phone named it, or null; a question is always about one), `stretches` (from an opening of the
