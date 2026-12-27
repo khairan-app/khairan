@@ -5,6 +5,8 @@ use crate::core::Core;
 use crate::db::{Db, NewSegment};
 use crate::model::{NewAction, ProjectSettings, ReplacedDecision, ReportRef};
 use crate::planning::Participant;
+use std::borrow::Borrow;
+use std::cell::Cell;
 use std::io::{Read as _, Write as _};
 
 pub(super) const ID: &str = "2026-11-24-1000-revue-nova";
@@ -1720,4 +1722,79 @@ fn a_file_s_tags_are_cleaned_and_bounded() {
     assert!(read(&with(serde_json::json!([1]))).is_err());
     let too_many: Vec<String> = (0..=1000).map(|i| format!("t{i}")).collect();
     assert!(read(&with(serde_json::json!(too_many))).is_err());
+}
+
+/// A meeting that counts how many of its kind are held at once.
+struct Held<'a>(SharedMeeting, &'a Cell<usize>);
+
+impl Borrow<SharedMeeting> for Held<'_> {
+    fn borrow(&self) -> &SharedMeeting {
+        &self.0
+    }
+}
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.1.set(self.1.get() - 1);
+    }
+}
+
+/// `count` meetings of `bytes` of text that does not compress, built one by one, and the file's
+/// manifest; `held` counts those alive.
+fn held_meetings<'a>(
+    count: usize,
+    bytes: usize,
+    held: &'a Cell<usize>,
+    built: &'a Cell<usize>,
+) -> (Manifest, impl Iterator<Item = Result<Held<'a>>>) {
+    let ids: Vec<String> = (0..count).map(|_| uuid::Uuid::new_v4().to_string()).collect();
+    let manifest = Manifest {
+        format: FORMAT.into(),
+        version: VERSION,
+        kind: KIND_PROJECT.into(),
+        exported_at: "2026-03-12T12:00:00Z".into(),
+        app_version: String::new(),
+        sender: None,
+        transcript: false,
+        meetings: ids.clone(),
+    };
+    let meetings = ids.into_iter().map(move |id| {
+        let text: String = (0..bytes / 32).map(|_| uuid::Uuid::new_v4().simple().to_string()).collect();
+        let m: SharedMeeting = serde_json::from_value(serde_json::json!({
+            "share_id": id, "title": "Point", "started_at": "2026-03-12T09:00:00Z",
+            "summary": {"markdown": text},
+        }))?;
+        held.set(held.get() + 1);
+        built.set(built.get() + 1);
+        Ok(Held(m, held))
+    });
+    (manifest, meetings)
+}
+
+/// A project's file is written one meeting at a time: a project of thousands of meetings is never
+/// whole in memory (#1002).
+#[test]
+fn a_file_holds_one_meeting_at_a_time() {
+    let (held, built) = Default::default();
+    let (manifest, meetings) = held_meetings(5, 1024, &held, &built);
+    let mut most = 0;
+    let meetings = meetings.inspect(|_| most = most.max(held.get()));
+    let project: SharedProject = serde_json::from_value(
+        serde_json::json!({"share_id": "8c1f4a52-1f0e-4f6e-9d55-2a4c1b7e9a10", "template": {"name": "Projet Cygne"}}),
+    )
+    .unwrap();
+    let bytes = write_each(&manifest, Some(&project), meetings, MAX_FILE_BYTES).unwrap();
+    assert_eq!((most, built.get(), held.get()), (1, 5, 0));
+    assert_eq!(read_counted(&bytes, "2026-03-13T00:00:00Z".parse().unwrap()).0.unwrap().meetings.len(), 5);
+}
+
+/// A file that the recipient would refuse for its size is given up as soon as it passes it, not
+/// after every meeting of a large project.
+#[test]
+fn a_file_too_large_is_given_up_as_soon_as_it_is() {
+    let (held, built) = Default::default();
+    let (manifest, meetings) = held_meetings(20, 64 * 1024, &held, &built);
+    let error = write_each(&manifest, None, meetings, 100 * 1024).unwrap_err();
+    assert!(error.to_string().contains("trop volumineux"), "{error}");
+    assert!(built.get() < 10, "{} meetings built", built.get());
 }

@@ -47,9 +47,11 @@ use crate::model::{Meeting, Project, ProjectTemplate};
 use crate::settings::{TierChoice, TierChoices};
 use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Deserializer, Serialize};
-use std::borrow::Cow;
-use std::io::{Cursor, Write};
+use std::borrow::{Borrow, Cow};
+use std::cell::Cell;
+use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::rc::Rc;
 
 pub use crypt::{Password, PasswordRequired, WrongPassword};
 
@@ -656,7 +658,20 @@ pub fn protect(plain: &[u8], password: &str) -> Result<Vec<u8>> {
 
 /// Writes a `.steno` file: the manifest, the project of a `project` file, then each meeting.
 pub(crate) fn write(manifest: &Manifest, project: Option<&SharedProject>, meetings: &[SharedMeeting]) -> Result<Vec<u8>> {
-    let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    write_each(manifest, project, meetings.iter().map(Ok), MAX_FILE_BYTES)
+}
+
+/// [`write`], one meeting at a time: `meetings` gives each one when the file gets to it, and it is
+/// dropped once written, so a project of thousands of meetings is never whole in memory. Given up
+/// as too large as soon as the file passes `max` bytes.
+pub(crate) fn write_each<M: Borrow<SharedMeeting>>(
+    manifest: &Manifest,
+    project: Option<&SharedProject>,
+    meetings: impl IntoIterator<Item = Result<M>>,
+    max: usize,
+) -> Result<Vec<u8>> {
+    let written = Rc::new(Cell::new(0));
+    let mut zip = zip::ZipWriter::new(Counted { data: Cursor::new(Vec::new()), written: written.clone() });
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     let mut add = |name: String, json: Vec<u8>| -> Result<()> {
         zip.start_file(name, options)?;
@@ -668,9 +683,38 @@ pub(crate) fn write(manifest: &Manifest, project: Option<&SharedProject>, meetin
         add("project.json".into(), serde_json::to_vec_pretty(p)?).context("écriture du fichier Khairan")?;
     }
     for m in meetings {
+        let m = m?;
+        let m: &SharedMeeting = m.borrow();
         add(format!("meetings/{}.json", m.share_id), serde_json::to_vec(m)?).context("écriture du fichier Khairan")?;
+        if written.get() > max {
+            return Err(too_large());
+        }
     }
-    Ok(zip.finish().context("écriture du fichier Khairan")?.into_inner())
+    Ok(zip.finish().context("écriture du fichier Khairan")?.data.into_inner())
+}
+
+/// The file being written, and how far it got (the zip writer does not say).
+struct Counted {
+    data: Cursor<Vec<u8>>,
+    written: Rc<Cell<usize>>,
+}
+
+impl Write for Counted {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        let n = self.data.write(buf)?;
+        self.written.set(self.data.get_ref().len());
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Seek for Counted {
+    fn seek(&mut self, pos: SeekFrom) -> std::io::Result<u64> {
+        self.data.seek(pos)
+    }
 }
 
 /// Reads and checks a `.steno` file (untrusted input): see the module's documentation.
@@ -685,6 +729,16 @@ pub fn read(bytes: &[u8]) -> Result<SharedFile> {
     read_at(bytes, jiff::Timestamp::now())
 }
 
+/// [`read`] without keeping what is read: the same refusals, one meeting in memory at a time. What
+/// a file just written is checked with.
+///
+/// # Errors
+///
+/// As [`read`].
+pub(crate) fn check(bytes: &[u8]) -> Result<()> {
+    read_each(bytes, jiff::Timestamp::now(), &mut |_| {}).0.map(drop)
+}
+
 /// [`read`], `now` being the current time (an export date further than [`MAX_CLOCK_AHEAD`] after
 /// it is refused).
 pub(crate) fn read_at(bytes: &[u8], now: jiff::Timestamp) -> Result<SharedFile> {
@@ -694,6 +748,18 @@ pub(crate) fn read_at(bytes: &[u8], now: jiff::Timestamp) -> Result<SharedFile> 
 /// [`read_at`], and the bytes its reading decompressed, whether it succeeded or not: an archive of
 /// `.steno` files ([`archive`]) bounds what all of its files decompress.
 pub(crate) fn read_counted(bytes: &[u8], now: jiff::Timestamp) -> (Result<SharedFile>, u64) {
+    let mut meetings = vec![];
+    let (file, unzipped) = read_each(bytes, now, &mut |m| meetings.push(m));
+    (file.map(|(manifest, project)| SharedFile { manifest, project, meetings }), unzipped)
+}
+
+/// The manifest and the project of a file, each meeting going to `meeting` once read and checked,
+/// and the bytes decompressed.
+fn read_each(
+    bytes: &[u8],
+    now: jiff::Timestamp,
+    meeting: &mut dyn FnMut(SharedMeeting),
+) -> (Result<(Manifest, Option<SharedProject>)>, u64) {
     if bytes.len() > MAX_FILE_BYTES {
         return (Err(too_large()), 0);
     }
@@ -703,12 +769,16 @@ pub(crate) fn read_counted(bytes: &[u8], now: jiff::Timestamp) -> (Result<Shared
         Ok(None) => return (Err(anyhow!("ce fichier n'est pas un fichier Khairan")), 0),
         Err(e) => return (Err(archive_refused(e)), 0),
     };
-    let file = read_entries(&mut zip, now);
+    let file = read_entries(&mut zip, now, meeting);
     (file, zip.unzipped())
 }
 
-/// The content of a `.steno` file opened by [`read_counted`], checked.
-fn read_entries(zip: &mut inbound::zip::InMemory<'_>, now: jiff::Timestamp) -> Result<SharedFile> {
+/// The content of a `.steno` file opened by [`read_each`], checked.
+fn read_entries(
+    zip: &mut inbound::zip::InMemory<'_>,
+    now: jiff::Timestamp,
+    meeting: &mut dyn FnMut(SharedMeeting),
+) -> Result<(Manifest, Option<SharedProject>)> {
     let Some(raw) = entry(zip, "manifest.json", MAX_MANIFEST_BYTES)? else {
         bail!("ce fichier n'est pas un fichier Khairan");
     };
@@ -735,7 +805,6 @@ fn read_entries(zip: &mut inbound::zip::InMemory<'_>, now: jiff::Timestamp) -> R
     } else {
         None
     };
-    let mut meetings = vec![];
     for id in &manifest.meetings {
         let name = format!("meetings/{id}.json");
         let raw = entry(zip, &name, MAX_UNZIPPED_BYTES)?.ok_or_else(|| invalid(format!("réunion {id} absente")))?;
@@ -744,9 +813,9 @@ fn read_entries(zip: &mut inbound::zip::InMemory<'_>, now: jiff::Timestamp) -> R
         if m.share_id != *id {
             return Err(invalid("identifiant de partage invalide".into()));
         }
-        meetings.push(m);
+        meeting(m);
     }
-    Ok(SharedFile { manifest, project, meetings })
+    Ok((manifest, project))
 }
 
 /// Content of the entry `name`, decompressed up to `limit` bytes within what is left of the bytes
