@@ -1,5 +1,6 @@
 // « Licences »: the free projects that the app holds, each with the text of its licence. `licences/collect.ts` gathers them
 // while the app is built.
+export type System = 'android' | 'ios' | 'linux' | 'macos' | 'windows';
 export type Project = {
   name: string;
   /** The app may hold several of them. */
@@ -7,8 +8,8 @@ export type Project = {
   /** As its authors name it, an SPDX expression most often. */
   licence: string;
   url: string;
-  /** In the app of one system only. */
-  on?: 'ios' | 'android';
+  /** In the app of these systems only. */
+  on?: System[];
   /** Not in the app: it is downloaded. */
   downloaded?: true;
   /** Their places in `Licences.texts`. */

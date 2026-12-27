@@ -24,7 +24,7 @@
 {#await read}
   <Late />
 {:then { projects, texts }}
-  {@const here = projects.filter((p) => !p.on || p.on === os)}
+  {@const here = projects.filter((p) => !p.on || p.on.includes(os))}
   <div class="cd first">{@render lines(here.filter((p) => p.name === 'Khairan'))}</div>
   <h2 class="st">{t('Ce qui est téléchargé')}</h2>
   <div class="cd">{@render lines(here.filter((p) => p.downloaded))}</div>

@@ -334,9 +334,11 @@ jobs:
           if ldd /usr/bin/khairan-app /usr/bin/khairan-audio | grep 'not found'; then
             echo "::error::a shared library is missing: add its package to tauri.conf.json (deb depends)"; exit 1
           fi
-          # License and third-party notices (tauri.conf.json, deb files).
+          # License and third-party notices (tauri.conf.json, deb files). The licenses of the libraries are
+          # gathered as the UI is built for the package (app/ui/licences): sherpa-onnx is one of them.
           test -s /usr/share/doc/khairan/copyright && test -s /usr/share/doc/khairan/NOTICE.md \
-            || { echo "::error::the package does not install its license and NOTICE.md"; exit 1; }
+            && grep -q '^sherpa-onnx ' /usr/share/doc/khairan/third-party-licenses.txt \
+            || { echo "::error::the package does not install its license, NOTICE.md and the licenses of its libraries"; exit 1; }
           khairan-app --version && khairan-audio --version && khairan --help >/dev/null
       - name: Package metadata (what apt show and software centres display)
         # From tauri.conf.json: publisher (Maintainer), homepage, shortDescription and
@@ -513,7 +515,11 @@ jobs:
           DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
         run: xcodebuild -quiet -project KhairanWatch.xcodeproj -target KhairanWatch -configuration debug -sdk watchos CODE_SIGNING_ALLOWED=NO SYMROOT="$RUNNER_TEMP/watch" OBJROOT="$RUNNER_TEMP/watch/objects" build
       - name: App
-        run: make app PROFILE=debug
+        run: |
+          make app PROFILE=debug
+          # The licenses of its libraries, gathered as the UI is built for the app (app/ui/licences).
+          grep -q '^FluidAudio ' target/debug/bundle/macos/Khairan.app/Contents/Resources/third-party-licenses.txt \
+            || { echo "::error::the app does not carry the licenses of its libraries"; exit 1; }
       # The Linux lint job never compiles the `cfg(target_os = "macos")` code. `make app` has
       # just built what the workspace embeds (app/ui/dist and the sidecar binary), in the
       # debug profile clippy also uses: build scripts already run are not run again.
@@ -815,12 +821,12 @@ jobs:
         run: |
           make sidecar-placeholder
           cargo build -p khairan-cli --locked
-      # As in release.yml, in the debug profile: the CLI goes next to the app.
+      # As in release.yml, in the debug profile: the CLI and the licenses of the libraries go next to the app.
       - name: Build the installer
         run: |
           (cd app/ui && npm ci)
           cd app && ui/node_modules/.bin/tauri build --debug --bundles nsis \
-            --config '{"bundle":{"resources":{"../../target/debug/khairan.exe":"khairan.exe"}}}' -- --locked
+            --config '{"bundle":{"resources":{"../../target/debug/khairan.exe":"khairan.exe","../ui/dist/third-party-licenses.txt":"third-party-licenses.txt"}}}' -- --locked
       - name: Installer installs silently per user, again over itself, and uninstalls
         env:
           # Git Bash would turn `/S` into a Windows path.
@@ -840,9 +846,10 @@ jobs:
           "./${SETUP[0]}" /S
           echo "Installed into $DIR:"; ls -l "$DIR"
           echo "Data folder $DATA:"; find "$DATA"
-          for F in khairan-app.exe khairan-audio.exe khairan-llm.exe khairan.exe uninstall.exe LICENSE NOTICE.md; do
+          for F in khairan-app.exe khairan-audio.exe khairan-llm.exe khairan.exe uninstall.exe LICENSE NOTICE.md third-party-licenses.txt; do
             test -f "$DIR/$F" || { echo "::error::$F is missing from the installed app ($DIR)"; exit 1; }
           done
+          grep -q '^sherpa-onnx ' "$DIR/third-party-licenses.txt" || { echo "::error::the licenses of the libraries are not in third-party-licenses.txt"; exit 1; }
           test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
             || { echo "::error::the install wrote into the data folder ($DATA)"; exit 1; }
           "$DIR/khairan-app.exe" --version

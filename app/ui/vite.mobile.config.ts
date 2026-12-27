@@ -6,7 +6,7 @@ import { licences } from './licences/collect.ts';
 // desktop's.
 export default defineConfig({
   base: './',
-  plugins: [svelte(), licences('khairan-mobile')],
+  plugins: [svelte(), licences('licences.json', (all) => JSON.stringify(all))],
   clearScreen: false,
   // Not the desktop's public files: a phone needs none of them.
   publicDir: false,

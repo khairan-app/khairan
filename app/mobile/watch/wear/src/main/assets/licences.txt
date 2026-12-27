@@ -1,17 +1,17 @@
-What this app holds, and the texts of the licences.
-
---------------------------------------------------------------------------------
+The app of the watch holds what follows, each part under its own license. The texts come after the list.
 
 Android Jetpack: Apache-2.0, https://github.com/androidx/androidx
 Google Play services: Android Software Development Kit License, https://developer.android.com/studio/terms.html
+Guava ListenableFuture: Apache-2.0, https://github.com/google/guava
+JetBrains Java annotations: Apache-2.0, https://github.com/JetBrains/java-annotations
+JSpecify: Apache-2.0, https://github.com/jspecify/jspecify
 Kotlin: Apache-2.0, https://github.com/JetBrains/kotlin
 Kotlin coroutines: Apache-2.0, https://github.com/Kotlin/kotlinx.coroutines
-JetBrains Java annotations: Apache-2.0, https://github.com/JetBrains/java-annotations
-Guava ListenableFuture: Apache-2.0, https://github.com/google/guava
-JSpecify: Apache-2.0, https://github.com/jspecify/jspecify
 Protocol Buffers: BSD-3-Clause, https://github.com/protocolbuffers/protobuf
 
 --------------------------------------------------------------------------------
+Android Jetpack, Google Play services, Guava ListenableFuture, JetBrains Java
+annotations, JSpecify, Kotlin, Kotlin coroutines
 
 Apache License
                            Version 2.0, January 2004
@@ -216,6 +216,7 @@ Apache License
    limitations under the License.
 
 --------------------------------------------------------------------------------
+Google Play services
 
 Google Play services is closed software, under the Android Software Development Kit License:
 https://developer.android.com/studio/terms.html
@@ -352,8 +353,9 @@ standalone and requires a support library to be linked with it.  This
 support library is itself covered by the above license.
 
 --------------------------------------------------------------------------------
+Protocol Buffers
 
-Copyright (c) 2008 Google Inc.. All rights reserved.
+Copyright (c) 2008 Google Inc. All rights reserved.
 
 Redistribution and use in source and binary forms, with or without modification,
 are permitted provided that the following conditions are met:

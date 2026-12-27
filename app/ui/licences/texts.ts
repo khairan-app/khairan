@@ -10,4 +10,5 @@ export const khairan = () => read('../../../LICENSE');
 export const apache = () => text('Apache-2.0.txt');
 export const mpl = () => text('MPL-2.0.txt');
 export const mit = (holder: string) => heldBy('MIT.txt', holder);
-export const bsd3 = (holder: string) => heldBy('BSD-3-Clause.txt', holder);
+/** Its first line ends the name with a full stop. */
+export const bsd3 = (holder: string) => heldBy('BSD-3-Clause.txt', holder.replace(/\.$/, ''));
