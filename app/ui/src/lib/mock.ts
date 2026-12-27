@@ -5935,6 +5935,12 @@ export function createMockBackend(): Backend {
       emitLive();
       emit('steno://meetings', null);
     },
+    /** Test helper: this meeting was recorded around another device, which sent it here without its sound. */
+    comesFromAnother(id: string): void {
+      recordedHere.delete(id);
+      Object.assign(find(id).meeting, { call_app: 'room', status: 'done' });
+      emit('steno://meetings', null);
+    },
     /** Raccourci : appel Teams (ou fin d'appel avec `false`). */
     teams(active: boolean, title: string | null = TEAMS_TITLE): boolean {
       return mockApi.call(active ? 'teams' : null, active ? title : null);

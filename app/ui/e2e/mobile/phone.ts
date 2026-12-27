@@ -7,6 +7,7 @@ export type Mock = {
   invokeNow: (cmd: string, args?: Record<string, unknown>) => unknown;
   emit: (name: string, payload: unknown) => void;
   recorder: (o: Recorder) => void;
+  comesFromAnother: (id: string) => void;
   awaitFile: (memoId: number, file: Awaited) => void;
   fileComes: (uid: string, data: string) => void;
   filesAsked: FileAsked[];
@@ -115,6 +116,8 @@ export const filesAsked = (page: Page) => page.evaluate(() => (window as unknown
 export const answers = (page: Page, patch: Record<string, unknown>) => page.evaluate((p) => (window as unknown as { __stenoMock: Mock }).__stenoMock.answerQuestion(p), patch);
 
 export const recorder = (page: Page, o: Recorder) => page.evaluate((x) => (window as unknown as { __stenoMock: Mock }).__stenoMock.recorder(x), o);
+/** The meeting `id` was recorded around another device, which sent it here without its sound. */
+export const comesFromAnother = (page: Page, id: string) => page.evaluate((m) => (window as unknown as { __stenoMock: Mock }).__stenoMock.comesFromAnother(m), id);
 /** Records the meeting offered, or another when there is none. */
 export async function startsRecording(page: Page): Promise<string> {
   await page.locator('nav .rec').tap();
