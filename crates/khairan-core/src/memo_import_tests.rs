@@ -462,6 +462,28 @@ fn a_folder_import_reads_within_a_total_budget() {
     assert_eq!(load_source(path).unwrap().notes.iter().filter(|n| n.parsed.is_ok()).count(), 3);
 }
 
+/// A loaded source holds no note text: a vault of thousands of notes would not fit in memory
+/// (#1002). Each note is read again when it is used, so what is imported is what the file then says.
+#[test]
+fn a_loaded_source_holds_no_note_text() {
+    let core = core_in_memory();
+    let dir = TempDir::new().unwrap();
+    write_file(dir.path(), "a.md", b"# A\n\nAs first read.");
+    write_file(dir.path(), "b.md", b"# B\n\nSee [[a]], as first read.");
+    let loaded = load_source(dir.path().to_str().unwrap()).unwrap();
+    write_file(dir.path(), "a.md", b"# A\n\nAs read for the import.");
+    write_file(dir.path(), "b.md", b"# B\n\nSee [[a]], as read for the import.");
+
+    let request = MemoImportRequest::default();
+    let mut untold = |_| {};
+    let mut run = ImportRun::new(None, None, &request, &mut untold, &NEVER_GIVEN_UP);
+    core.import_source(&loaded, &mut run).unwrap();
+    let ids = core.end_import(run).created;
+
+    let bodies: Vec<String> = ids.iter().map(|id| core.db().memo(*id).unwrap().unwrap().body).collect();
+    assert_eq!(bodies, ["As read for the import.".to_string(), format!("See [a](steno:note/{}), as read for the import.", ids[0])]);
+}
+
 /// Each note goes into the folder matching its path in the import (#1221), created under the
 /// chosen project, or reused when one with the same name (case aside) is already there; a note at
 /// the root of the import goes to the project's root. A zip's paths work the same way.

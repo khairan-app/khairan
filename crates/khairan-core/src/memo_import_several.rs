@@ -31,7 +31,7 @@ fn loose(paths: &[PathBuf]) -> LoadedSource {
         if !is_note_ext(&name) {
             others.insert(name, path.clone());
         } else if notes.len() < MAX_NOTE_FILES {
-            notes.push(read_note_file(path, &name, &mut budget));
+            notes.push(discover_note_file(path, &name, &mut budget));
         } else {
             truncated = true;
         }
@@ -103,7 +103,9 @@ impl Core {
         // What no note showed is not read.
         let index = ImportIndex::of(&files);
         let mut shown = HashSet::new();
-        for note in files.notes.iter().filter_map(|n| n.parsed.as_ref().ok()) {
+        let mut reader = NoteReader::default();
+        for entry in files.notes.iter().filter(|n| n.parsed.is_ok()) {
+            let Ok(note) = reader.read(&files, entry) else { continue };
             scan_and_rewrite_links(&note.key, &note.body, &index, |resolved| {
                 if let ResolvedRef::File { file_key, .. } = resolved {
                     shown.insert(file_key.clone());
