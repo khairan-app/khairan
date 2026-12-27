@@ -29,6 +29,8 @@ final class Outside {
   }
   private var activity: Activity<RecordingAttributes>?
   private var last: OutsideArgs?
+  /// When what `last` counts would have begun: it is drawn again seconds after it was said.
+  private var since = Date()
   private var answer: RecordingAttributes.ContentState.Answer?
   private var after = AfterStop()
   private var watching: [any NSObjectProtocol] = []
@@ -50,7 +52,7 @@ final class Outside {
         MainActor.assumeIsolated {
           guard let self else { return }
           self.answer = nil
-          if let last = self.last { self.show(last) } else { self.nothing() }
+          if let last = self.last { self.draw(last) } else { self.nothing() }
         }
       },
     ]
@@ -80,7 +82,7 @@ final class Outside {
   }
 
   private func content(_ what: OutsideArgs) -> ActivityContent<RecordingAttributes.ContentState> {
-    var state = what.state
+    var state = what.state(since: since)
     if what.stage == "recording" { state.answer = answer }
     // Bars that are not refreshed would say that it still listens.
     return ActivityContent(state: state, staleDate: what.stage == "paused" ? nil : Date(timeIntervalSinceNow: 90))
@@ -111,10 +113,16 @@ final class Outside {
   func closes(on meeting: String) {
     guard answer?.meeting == meeting else { return }
     answer = nil
-    if let last { show(last) }
+    if let last { draw(last) }
   }
 
+  /// What is recorded, as it is now.
   func show(_ what: OutsideArgs) {
+    since = Date(timeIntervalSinceNow: -what.recorded)
+    draw(what)
+  }
+
+  private func draw(_ what: OutsideArgs) {
     let before = last
     last = what
     after.follow(what)
@@ -155,10 +163,10 @@ extension OutsideArgs {
     (stage, title) == (other.stage, other.title)
   }
 
-  fileprivate var state: RecordingAttributes.ContentState {
+  fileprivate func state(since: Date) -> RecordingAttributes.ContentState {
     .init(
-      stage: stage, title: title, line: line, recorded: recorded, since: Date(timeIntervalSinceNow: -recorded), share: share, bars: bars,
-      mark: mark, pause: pause, resume: resume, stop: stop, gone: gone)
+      stage: stage, title: title, line: line, recorded: recorded, since: since, share: share, bars: bars, mark: mark, pause: pause,
+      resume: resume, stop: stop, gone: gone)
   }
 }
 
