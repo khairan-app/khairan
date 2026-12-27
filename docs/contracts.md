@@ -5477,6 +5477,11 @@ browser, never a webview. The app listens on `http://127.0.0.1:<random port>/cal
 It is the public client `khairan-app`, without secret.
 
 - `GET {authorization_endpoint}?response_type=code&client_id=khairan-app&redirect_uri=…&state=…&code_challenge=…&code_challenge_method=S256`.
+- Before the app gets its code, **the server's page asks the person** to let Khairan on this computer sign in: a sign-in
+  open at the identity provider is not enough. The answer comes to the loopback address with the `state`: `code`, or
+  `error=access_denied` when the person refuses or their account may not sign in, or `error=temporarily_unavailable` when
+  the identity provider cannot be reached or the person signed in too often (the app says to try again in a few minutes).
+  A double click may bring the same answer twice: the app takes the first.
 - `POST {token_endpoint}` (form): `grant_type=authorization_code`, `code`, `redirect_uri`, `client_id`, `code_verifier`,
   `device_name` (« Khairan (macOS) », « Khairan (Linux) »: never the computer's name). Answer: `{ "access_token": "…",
   "token_type": "Bearer", "expires_in": 900, "refresh_token": "…", "device_id": "<UUID>" }`.
