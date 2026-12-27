@@ -5348,7 +5348,7 @@ from 2.0.0 on says, both ways.
 ## 13. Company server
 
 The API between the app and a Khairan server that a company hosts (D-009); the server is another program, in
-`khairan-app/Steno-Server`, written to this section. The app does not call it yet (#1042 to #1044), so the sentences
+`khairan-app/khairan-server`, written to this section. The app does not call it yet (#1042 to #1044), so the sentences
 elsewhere saying that nothing is sent stay true until it does.
 
 ### Rules
