@@ -3,13 +3,15 @@ package app.khairan.phone
 
 import android.app.DownloadManager
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.HandlerThread
 import java.io.File
 
-/** Where a download is, in bytes. [waits]: for a network it may use. */
-class Fetching(val done: Long, val total: Long, val waits: Boolean)
+/** Where a download is, in bytes. [waits]: for a network it may use; [retries]: the server did not answer, and is asked again later. */
+class Fetching(val done: Long, val total: Long, val waits: Boolean, val retries: Boolean)
 
 class FileFetch(private val context: Context) {
     private val system = context.getSystemService(DownloadManager::class.java)
@@ -69,10 +71,22 @@ class FileFetch(private val context: Context) {
             DownloadManager.STATUS_SUCCESSFUL -> done(if (to.isFile) Result.success(to.path) else Result.failure(Exception("the file is gone")))
             DownloadManager.STATUS_FAILED -> done(Result.failure(Exception("Android gave up (${task.reason})")))
             else -> {
-                progress(Fetching(task.done, maxOf(0, task.total), task.status != DownloadManager.STATUS_RUNNING))
+                val network = hasNetwork(to)
+                val retries = network && task.status == DownloadManager.STATUS_PAUSED && task.reason == DownloadManager.PAUSED_WAITING_TO_RETRY
+                // With a network, one that has not begun is about to.
+                val goes = task.status == DownloadManager.STATUS_RUNNING || network && task.status == DownloadManager.STATUS_PENDING
+                progress(Fetching(task.done, maxOf(0, task.total), !goes && !retries, retries))
                 thread.postDelayed({ follow(to, progress, done) }, 500)
             }
         }
+    }
+
+    /** Whether the phone is on a network that the download of [to] may use, as [start] asked. */
+    private fun hasNetwork(to: File): Boolean {
+        val system = context.getSystemService(ConnectivityManager::class.java)
+        val network = system.getNetworkCapabilities(system.activeNetwork) ?: return false
+        return network.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING) &&
+            (choices().getBoolean(to.name, false) || network.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED))
     }
 
     /** Also once the file is used: it is Android's until it is given back. */

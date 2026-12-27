@@ -500,6 +500,16 @@ test('the bar that reduces the recording stays above a long list of notes', asyn
   await expect(field).toBeInViewport({ ratio: 1 });
 });
 
+test('a server that does not answer is not said to be a missing Wi-Fi, and the download may still be stopped', async ({ page }) => {
+  await openPhone(page, { plays: { speech: 'retrying' } });
+  await page.getByRole('button', { name: 'Réglages', exact: true }).tap();
+  await shown(page).getByRole('button', { name: /^Transcription/ }).tap();
+  await expect(shown(page)).toContainText('Le serveur ne répond pas pour l’instant. Le téléchargement reprendra tout seul.');
+  await expect(shown(page).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '41');
+  await shown(page).getByRole('button', { name: 'Annuler' }).tap();
+  await expect(shown(page)).toContainText('Pas encore sur ce téléphone.');
+});
+
 test('while the model is missing, the page of the recording says the text comes later', async ({ page }) => {
   await openPhone(page, { plays: { speech: 'missing' } });
   await startsRecording(page);

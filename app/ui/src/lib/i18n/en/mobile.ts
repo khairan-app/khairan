@@ -462,6 +462,7 @@ const mobile: Record<string, string> = {
   'Vérification et installation…': 'Checking and installing…',
   'En attente du réseau. Le téléchargement reprendra tout seul.': 'Waiting for the network. The download will resume by itself.',
   'En attente du Wi-Fi. Le téléchargement reprendra tout seul.': 'Waiting for Wi-Fi. The download will resume by itself.',
+  'Le serveur ne répond pas pour l’instant. Le téléchargement reprendra tout seul.': 'The server is not answering for now. The download will resume by itself.',
   'Le téléchargement continue si vous quittez Khairan.': 'The download goes on if you leave Khairan.',
   'Pas encore sur ce téléphone.': 'Not on this phone yet.',
   'En Wi-Fi seulement': 'Over Wi-Fi only',

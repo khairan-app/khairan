@@ -1,7 +1,7 @@
 // « Partager » to Khairan from another app (#1459), on both systems. What the system gives is played in the browser
 // (`shared.ts`); what it becomes on a phone is checked by the tests of the core.
 import { expect, test, type Page } from '@playwright/test';
-import { call, openPhone, shown, startsRecording, tab, type Os } from './phone';
+import { call, openPhone, opens, shown, startsRecording, tab, type Os } from './phone';
 
 type Thing = { name: string; type?: string; content?: string; tooBig?: boolean };
 type Play = { title?: string; text?: string; url?: string; files?: Thing[]; show?: boolean };
@@ -127,6 +127,19 @@ test('behind the lock of Android, nothing is made before it is unlocked', async 
     window.dispatchEvent(new Event('playedunlock'));
   });
   await expect(editor(page)).toContainText('Secret du voisin');
+});
+
+test('what is shared with an app that cannot open waits for it, and nothing is said over the reason', async ({ page }) => {
+  await openPhone(page, { closed: 'une raison', plays: { share: 'Acheter des bulbes' } });
+  await page.clock.runFor(1000);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.clock.runFor(1000);
+  await expect(page.locator('.start')).toContainText('Une raison');
+  expect(await page.locator('.toast').count()).toBe(0);
+  await opens(page);
+  await page.locator('.start').getByRole('button', { name: 'Réessayer' }).tap();
+  await page.getByRole('button', { name: 'Ouvrir', exact: true }).tap();
+  await expect(editor(page)).toContainText('Acheter des bulbes');
 });
 
 test('during a recording, its screen stays and the note is offered', async ({ page }) => {

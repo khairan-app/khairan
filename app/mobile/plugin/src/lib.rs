@@ -143,6 +143,9 @@ pub struct Fetching {
     pub total: u64,
     /// For a network it may use.
     pub waits: bool,
+    /// The server did not answer, and is asked again later. Said by Android only.
+    #[serde(default)]
+    pub retries: bool,
 }
 
 /// Where a recording is.

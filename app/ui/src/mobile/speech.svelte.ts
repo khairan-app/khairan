@@ -19,7 +19,7 @@ export const speech = {
   },
   /** It is on its way. */
   get coming(): boolean {
-    return !!state && ['fetching', 'waiting', 'installing'].includes(state.state);
+    return !!state && ['fetching', 'waiting', 'retrying', 'installing'].includes(state.state);
   },
 };
 

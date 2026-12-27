@@ -170,7 +170,7 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
         val args = invoke.parseArgs(FetchArgs::class.java)
         files.fetch(
             args.url, args.path, args.cellular,
-            { args.channel.send(JSObject().put("done", it.done).put("total", it.total).put("waits", it.waits)) },
+            { args.channel.send(JSObject().put("done", it.done).put("total", it.total).put("waits", it.waits).put("retries", it.retries)) },
             { it.fold({ path -> invoke.resolve(JSObject().put("path", path)) }, { why -> invoke.reject(why.message ?: "download failed") }) },
         )
     }
