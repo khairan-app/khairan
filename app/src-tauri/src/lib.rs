@@ -10,6 +10,8 @@ mod app_icon;
 mod audio_stream;
 mod autostart;
 mod commands;
+#[cfg(target_os = "macos")]
+mod correction;
 mod file_stream;
 mod island;
 mod notify;
@@ -500,6 +502,8 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
 pub fn run() {
     init_logs();
     khairan_core::logs::write_panics();
+    #[cfg(target_os = "macos")]
+    correction::turn_off();
     let built = tauri::Builder::default()
         // Second lancement : ses arguments arrivent ici (`--toggle`, `--aside`, `--note`,
         // `--show`, ou rien : on montre la fenêtre). Il se termine ensuite tout seul.

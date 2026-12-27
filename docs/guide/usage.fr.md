@@ -50,6 +50,9 @@ configuration un serveur MCP local qui lance `khairan mcp` ([docs/adapters.md](.
   d'app au choix, ou celle assortie au thème (Réglages → Profil) : dans le Dock sur macOS tant que
   Khairan est ouvert, sur ses fenêtres sous Linux (selon le bureau ; GNOME sous Wayland garde
   l'icône d'origine).
+- Sur un Mac, Khairan ne remplace jamais un mot pendant que vous écrivez : la correction automatique
+  de macOS y est désactivée, parce que sa bulle empêchait l'app de répondre aux raccourcis tant
+  qu'elle restait affichée.
 
 ## Réglages d'équipe
 

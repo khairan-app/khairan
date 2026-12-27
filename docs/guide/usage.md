@@ -47,6 +47,8 @@ running it again repairs a registration that still points to a former `steno` (a
   High contrast). Thirteen app icons to choose from, or the one matching the theme (Settings →
   Profile): in the Dock on macOS while Khairan is open, on its windows on Linux (depending on the
   desktop; GNOME on Wayland keeps the original icon).
+- On a Mac, Khairan never replaces a word while you write: macOS's automatic correction is off in
+  it, because its bubble kept the app from answering shortcuts for as long as it was shown.
 
 ## Team settings
 
