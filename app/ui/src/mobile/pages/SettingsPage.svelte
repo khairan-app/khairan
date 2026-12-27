@@ -11,6 +11,7 @@
   import Ico from '../components/Ico.svelte';
   import NavBar from '../components/NavBar.svelte';
   import ReadyRows from '../components/ReadyRows.svelte';
+  import LicencesPart from '../components/LicencesPart.svelte';
   import Row from '../components/Row.svelte';
   import TranscriptionPart from '../components/TranscriptionPart.svelte';
   import WatchPart from '../components/WatchPart.svelte';
@@ -162,13 +163,15 @@
   <WatchPart {reminded} {remind} />
 {:else if part === 'export'}
   <ExportPart />
+{:else if part === 'licences'}
+  <LicencesPart />
 {:else if part === 'about'}
   <h1 class="t1 inner">{t('À propos')}</h1>
   <div class="cd first text">
     <p><b>Khairan {version}</b></p>
     <p>{t('Un logiciel libre, distribué sous licence MIT. Son code est public.')}</p>
-    <p>{t('Il contient les bibliothèques de Tauri, Svelte, CodeMirror, SQLite et d’autres projets libres, chacune sous sa licence.')}</p>
   </div>
+  <div class="cd"><Row icon="file" label={t('Licences')} sub={t('Khairan et les projets libres qu’il contient')} more onclick={() => open('licences')} /></div>
   <h2 class="st">{t('En cas de problème')}</h2>
   <div class="cd"><Row icon="share" label={t('Envoyer le journal technique')} sub={t('Il ne contient ni vos notes ni vos réunions')} onclick={() => void shareLog().catch(toastError)} /></div>
 {:else}

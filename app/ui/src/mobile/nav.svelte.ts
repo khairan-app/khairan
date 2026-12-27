@@ -27,7 +27,7 @@ export type Page =
   | { kind: 'import'; project?: number | null; folder?: number | null }
   /** An action beside its list. On one page it is a sheet (`ActionSheet.svelte`). */
   | { kind: 'action'; id: number; action: Action };
-export type SettingsPart = 'appearance' | 'colours' | 'language' | 'calendar' | 'mic' | 'transcription' | 'watch' | 'privacy' | 'export' | 'about';
+export type SettingsPart = 'appearance' | 'colours' | 'language' | 'calendar' | 'mic' | 'transcription' | 'watch' | 'privacy' | 'export' | 'about' | 'licences';
 
 export type Entry = { key: number; page: Page };
 

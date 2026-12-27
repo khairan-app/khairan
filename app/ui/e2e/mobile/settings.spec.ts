@@ -163,6 +163,41 @@ for (const [lang, privacy, policy, file] of [
     await expect.poll(() => opened).toEqual([`https://github.com/khairan-app/khairan/blob/main/docs/${file}`]);
   });
 
+for (const [os, held, not] of [
+  ['android', ['Android Jetpack', 'NVIDIA Parakeet TDT 0.6B v3'], []],
+  ['ios', [], ['Android Jetpack', 'NVIDIA Parakeet TDT 0.6B v3', 'Silero VAD']],
+] as const)
+  test(`each free project in the app is there with the text of its licence: ${os}`, async ({ page }) => {
+    const opened: string[] = [];
+    page.on('console', (m) => m.text().startsWith('[mock] lien externe ignoré') && opened.push(m.text().split(' : ')[1]));
+    await openPhone(page, { os });
+    await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+    await shown(page).getByRole('button', { name: /^À propos/ }).tap();
+    await shown(page).getByRole('button', { name: /^Licences/ }).tap();
+    const line = (name: string) => shown(page).getByRole('button', { name: new RegExp(`^${name}`) });
+    for (const name of ['Khairan MIT', '3D-Speaker', 'ONNX Runtime', 'svelte', ...held]) await expect(line(name)).toBeVisible();
+    for (const name of not) await expect(line(name)).toHaveCount(0);
+
+    await line('KISS FFT').tap();
+    await expect(sheet(page)).toContainText('Mark Borgerding');
+    await expect(sheet(page).locator('[lang="en"]')).toContainText('Redistributions in binary form must reproduce the above copyright notice');
+    await sheet(page).getByRole('button', { name: /^Page du projet/ }).tap();
+    await expect.poll(() => opened).toEqual(['https://github.com/mborgerding/kissfft']);
+    await sheet(page).getByRole('button', { name: 'Fermer' }).tap();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await shown(page).getByRole('button', { name: 'Retour : À propos' }).tap();
+    await shown(page).getByRole('button', { name: 'Retour : Réglages' }).tap();
+  });
+
+test('licences that could not be read are said to be so', async ({ page }) => {
+  await openPhone(page);
+  await page.route('**/licences.json', (r) => r.fulfill({ status: 404 }));
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  await shown(page).getByRole('button', { name: /^À propos/ }).tap();
+  await shown(page).getByRole('button', { name: /^Licences/ }).tap();
+  await expect(shown(page).getByRole('alert')).toHaveText('Les licences n’ont pas pu être lues.');
+});
+
 const exportPage = async (page: Page, plays?: Record<string, string>) => {
   await openPhone(page, plays ? { plays } : {});
   await shown(page).getByRole('button', { name: 'Réglages' }).tap();
