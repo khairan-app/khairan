@@ -1,6 +1,6 @@
 // A phone that is folded, unfolded, turned, or whose screen is shared: nothing that is being done is lost, and the page is the
 // same one before and after.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { call, drag, letGo, list, openPhone, resize, ROOMS, sheet, shown, startsRecording, tab, type Room } from './phone';
 
 const PHONE: Room = ROOMS.foldClosed;
@@ -12,6 +12,14 @@ async function openNote(page: Page, text = 'reprise sur erreur') {
   await notes(page, text).tap();
   await shown(page).locator('.cm-content').waitFor();
 }
+/** Scrolls `part` to the point `y`. The page notes the line at the top a moment after it hears of it (`keepPlace.ts`), and a busy
+ *  machine tells it late. */
+async function scrollTo(part: Locator, y: number) {
+  await part.evaluate((e, y) => new Promise((told) => (e.addEventListener('scroll', told, { once: true }), e.scrollTo(0, y))), y);
+  await part.page().clock.runFor(200);
+}
+/** The same, to `share` of what it holds. */
+const scroll = async (part: Locator, share: number) => scrollTo(part, await part.evaluate((e, share) => (e.scrollHeight - e.clientHeight) * share, share));
 /** The same element after a change: it was moved, not made again. */
 const mark = (page: Page, css: string) => page.locator(css).first().evaluate((e) => ((e as HTMLElement).dataset.kept = 'yes'));
 
@@ -184,10 +192,8 @@ test('a list and a page stay at the line they were at', async ({ page }) => {
       const line = [...node.querySelectorAll<HTMLElement>('.ln, .cm-line')].find((e) => e.textContent?.trim() && e.getBoundingClientRect().bottom > head + 4)!;
       return line.textContent!.trim().slice(0, 12);
     }, which);
-  await list(page).evaluate((e) => e.scrollTo(0, 1500));
-  await shown(page).evaluate((e) => e.scrollTo(0, 2000));
-  await page.waitForTimeout(150);
-  await page.clock.runFor(200);
+  await scroll(list(page), 0.4);
+  await scroll(shown(page), 0.4);
   const [inList, inPage] = [await topLine('list'), await topLine('page')];
   const seen = async () => (await page.waitForTimeout(100), [await topLine('list'), await topLine('page')]);
   await shown(page).locator('.cm-content').dispatchEvent('pointerdown');
@@ -209,15 +215,40 @@ test('a transcription stays at the sentence it was at', async ({ page }) => {
   await text.locator('.said').first().waitFor();
   await page.addStyleTag({ content: '* { overflow-anchor: none !important }' });
   const top = () => text.evaluate((e) => [...e.querySelectorAll<HTMLElement>('.said')].find((s) => s.getBoundingClientRect().bottom > e.getBoundingClientRect().top + 4)!.dataset.segment);
-  await text.evaluate((e) => e.scrollTo(0, (e.scrollHeight - e.clientHeight) * 0.6));
-  await page.waitForTimeout(100);
-  await page.clock.runFor(200);
+  await scroll(text, 0.6);
   const at = await top();
   for (const room of [ROOMS.window, OPEN, ROOMS.duoTable, PHONE]) {
     await resize(page, room);
     await page.waitForTimeout(100);
     expect(await top(), `${room.width} × ${room.height}`).toBe(at);
   }
+});
+
+test('between two lines, it is the next one that stays', async ({ page }) => {
+  await openPhone(page, { os: 'android', room: PHONE });
+  await tab(page, 'meetings').tap();
+  await page.locator('.ln [data-meeting="daily-cygne"]').tap();
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important }' });
+  /** Points from the top of what scrolls, under its head, to `line`. */
+  const under = (line: Locator) =>
+    line.evaluate((e) => {
+      const part = e.closest('.pg, .in-sheet')!;
+      return e.getBoundingClientRect().top - Math.max(part.getBoundingClientRect().top, part.querySelector('.pg-top')?.getBoundingClientRect().bottom ?? 0);
+    });
+  const stays = async (part: Locator, line: Locator) => {
+    await line.waitFor();
+    await scrollTo(part, (await part.evaluate((e) => e.scrollTop)) + (await under(line)) - 4);
+    for (const [change, room] of Object.entries({ keyboard: { ...PHONE, keyboard: 280 }, open: OPEN, window: ROOMS.window, closed: PHONE })) {
+      await resize(page, room);
+      await page.waitForTimeout(100);
+      expect(Math.abs((await under(line)) - 4), `${await line.innerText()}, ${change}`).toBeLessThan(3);
+    }
+  };
+  // In a card, then out of the cards.
+  await stays(shown(page), shown(page).locator('li', { hasText: 'APP-1251 bloqué' }));
+  await stays(shown(page), shown(page).getByRole('heading', { name: 'Questions ouvertes' }));
+  await shown(page).locator('[data-transcript]').tap();
+  await stays(sheet(page).locator('.in-sheet'), sheet(page).getByRole('heading', { name: 'Pagination du batch de stations' }));
 });
 
 test('a long paragraph stays at the words that were read', async ({ page }) => {
@@ -234,9 +265,7 @@ test('a long paragraph stays at the words that were read', async ({ page }) => {
       const at = document.caretPositionFromPoint(line.left + 60, Math.max(box.top, e.querySelector('.pg-top')!.getBoundingClientRect().bottom) + 14)!;
       return +/mot(\d+)/.exec(at.offsetNode.textContent!.slice(at.offset))![1];
     });
-  await shown(page).evaluate((e) => e.scrollTo(0, (e.scrollHeight - e.clientHeight) * 0.7));
-  await page.waitForTimeout(100);
-  await page.clock.runFor(200);
+  await scroll(shown(page), 0.7);
   const read = await first();
   expect(read).toBeGreaterThan(400);
   for (const room of [OPEN, ROOMS.window, PHONE]) {
@@ -257,9 +286,7 @@ test('the place is not taken from a screen that has just changed', async ({ page
   await text.locator('.said').first().waitFor();
   await page.addStyleTag({ content: '* { overflow-anchor: none !important }' });
   const top = () => text.evaluate((e) => [...e.querySelectorAll<HTMLElement>('.said')].find((s) => s.getBoundingClientRect().bottom > e.getBoundingClientRect().top + 4)!.dataset.segment);
-  await text.evaluate((e) => e.scrollTo(0, (e.scrollHeight - e.clientHeight) * 0.6));
-  await page.waitForTimeout(100);
-  await page.clock.runFor(200);
+  await scroll(text, 0.6);
   const at = await top();
   // The finger has just moved, and the page has its new width before it is told of it.
   await text.evaluate((e) => new Promise((seen) => (e.addEventListener('scroll', seen, { once: true }), (e.scrollTop += 1))));
@@ -280,16 +307,13 @@ test('opened, the page that filled the screen has its line in sight in the list'
   await notes(page, 'Visite 20').scrollIntoViewIfNeeded();
   await notes(page, 'Visite 20').tap();
   await shown(page).locator('.cm-content').waitFor();
-  await page.locator('.pg[data-tab=notes]:not([data-kind])').evaluate((e) => (e.scrollTop = 0));
-  await page.waitForTimeout(150);
+  await scroll(page.locator('.pg[data-tab=notes]:not([data-kind])'), 0);
   await resize(page, OPEN);
   await expect(line).toContainText('Visite 20');
   await expect(line).toBeInViewport({ ratio: 0.9 });
   // The list touched last stays where the finger left it.
   await list(page).locator('h1').tap();
-  await list(page).evaluate((e) => (e.scrollTop = 0));
-  await page.waitForTimeout(150);
-  await page.clock.runFor(200);
+  await scroll(list(page), 0);
   await resize(page, PHONE);
   await resize(page, OPEN);
   await page.waitForTimeout(100);
