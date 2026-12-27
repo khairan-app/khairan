@@ -102,6 +102,14 @@ pub(super) fn uid_of(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<O
     if let Some(uid) = kept_name(t, kind, id)? {
         return Ok(Some(uid));
     }
+    if let Some(day) = day_of(t, kind, id)? {
+        let group: Option<String> = t.prepare_cached("SELECT group_id FROM sync_state")?.query_row([], |r| r.get(0)).optional()?;
+        if let Some(group) = group {
+            let uid = day_name(t, &group, &day)?;
+            keep_name(t, kind, id, &uid)?;
+            return Ok(Some(uid));
+        }
+    }
     let made: Option<(String, i64)> = t
         .prepare_cached("SELECT s.device, d.made FROM sync_dirty d JOIN sync_state s WHERE d.kind=?1 AND d.id=?2 AND d.made > 0")?
         .query_row([kind.as_str(), id], |r| Ok((r.get(0)?, r.get(1)?)))
@@ -115,6 +123,30 @@ pub(super) fn uid_of(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<O
     };
     keep_name(t, kind, id, &uid)?;
     Ok(Some(uid))
+}
+
+/// The day the note `id` is the note of, out of the trash.
+fn day_of(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<String>> {
+    if kind != Kind::Note {
+        return Ok(None);
+    }
+    let day = t.prepare_cached("SELECT day FROM memos WHERE id=?1 AND deleted_at IS NULL")?.query_row([id], |r| r.get(0)).optional()?;
+    Ok(day.flatten())
+}
+
+/// The name of the note of `day` on every device of `group`: the first that is neither here nor remembered, so that one
+/// begun after the earlier one was thrown away or deleted is another. With the group, as the name is written in the files of
+/// a linked folder, which several people may share.
+fn day_name(t: &Connection, group: &str, day: &str) -> rusqlite::Result<String> {
+    let mut remembered = t.prepare_cached("SELECT EXISTS (SELECT 1 FROM sync_objects WHERE kind=?1 AND uid=?2)")?;
+    let mut rank = 0_u32;
+    loop {
+        let uid = derived(&["day", group, day, &rank.to_string()]);
+        if local_of(t, Kind::Note, &uid)?.is_none() && !remembered.query_row([Kind::Note.as_str(), &uid], |r| r.get::<_, bool>(0))? {
+            return Ok(uid);
+        }
+        rank += 1;
+    }
 }
 
 /// The object named `uid`, when it is there.
@@ -180,7 +212,7 @@ pub(super) fn number_it_had(t: &Connection, kind: Kind, uid: &str) -> rusqlite::
 
 /// Names the objects that have no name yet after what they are, [`NAMED_AT_ONCE`] at most. Whether
 /// some are left.
-pub(super) fn name_after_what_they_are(t: &Connection) -> rusqlite::Result<bool> {
+pub(super) fn name_after_what_they_are(t: &Connection, group: &str) -> rusqlite::Result<bool> {
     let mut left = NAMED_AT_ONCE;
     // By id: of two that are the same, the older one gets the first name.
     let queries = [
@@ -207,6 +239,10 @@ pub(super) fn name_after_what_they_are(t: &Connection) -> rusqlite::Result<bool>
             .collect::<rusqlite::Result<_>>()?;
         left -= rows.len();
         for (id, since, second, third) in rows {
+            if let Some(day) = day_of(t, kind, &id)? {
+                keep_name(t, kind, &id, &day_name(t, group, &day)?)?;
+                continue;
+            }
             let mut parts = vec![kind.as_str()];
             match (kind, &second, &third) {
                 // Imported from a file: the same file imported elsewhere is the same note.

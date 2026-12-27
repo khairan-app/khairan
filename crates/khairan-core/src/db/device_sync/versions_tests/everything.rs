@@ -51,6 +51,7 @@ fn notes(a: &Device, plan: &str) -> i64 {
     let inner = a.create_memo_folder("Décembre", Some(folder), None).unwrap();
     ignore(note_in(a, "Suivi du marché", "Une ligne", Some(p), None));
     let note = note_in(a, "Relire le plan", "![](plan.png)", Some(p), Some(inner));
+    run(a, "UPDATE memos SET day='2026-12-01' WHERE id=?1", &[&note]);
     ignore(a.set_memo_tags(note, &["À relire".into()]).unwrap());
     assert!(a.set_memo_pinned(note, true).unwrap());
     let (file, _) = attach(a, note, "plan.png", plan.as_bytes());

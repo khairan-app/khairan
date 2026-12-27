@@ -24,6 +24,8 @@ pub(crate) enum Shape {
     Number(i64, i64),
     /// In UTC and to the second.
     Instant,
+    /// A day of the calendar, `YYYY-MM-DD`.
+    Day,
     /// The name of an object on every device.
     Uid,
     /// The name of a device.
@@ -67,6 +69,7 @@ impl Shape {
             Shape::True => v.as_bool() == Some(true),
             Shape::Number(from, to) => v.as_i64().is_some_and(|n| (*from..=*to).contains(&n)),
             Shape::Instant => is(&|s| s.len() == 20 && s.ends_with('Z') && khairan_protocol::parse_rfc3339(s).is_some()),
+            Shape::Day => is(&|s| s.parse::<jiff::civil::Date>().is_ok_and(|day| day.to_string() == s)),
             Shape::Uid => is(&valid_uid),
             Shape::Device => is(&|s| named(Kind::Device, s)),
             Shape::Key => is(&|s| key_bytes(s).is_some()),
@@ -130,6 +133,11 @@ mod tests {
                 Shape::Instant,
                 vec![json!("2026-12-01T08:30:00Z")],
                 vec![json!("2026-12-01T08:30:00.5Z"), json!("2026-12-01T08:30:00z"), json!("2026-13-01T08:30:00Z")],
+            ),
+            (
+                Shape::Day,
+                vec![json!("2026-12-01"), json!("2028-02-29")],
+                vec![json!("2026-02-29"), json!("2026-12-1"), json!("20261201"), json!("2026-12-01T00:00"), json!("+002026-12-01")],
             ),
             (Shape::Uid, vec![json!(UID)], vec![json!(UID.to_uppercase()), json!("3")]),
             (Shape::Device, vec![json!("0a1b2c3d")], vec![json!("00000000"), json!("0A1B2C3D"), json!("0a1b2c3")]),

@@ -63,7 +63,7 @@ fn triggers() -> Vec<(String, String, String)> {
     let objects = [
         ("project", "projects", "name, context, template, language, archived, created_at, confidential, retention_days"),
         ("folder", "memo_folders", "parent_id, project_id, name, position, created_at, private"),
-        ("note", "memos", "title, project_id, folder_id, confidential, source, created_at, updated_at, pinned_at, deleted_at"),
+        ("note", "memos", "title, project_id, folder_id, confidential, source, created_at, updated_at, pinned_at, deleted_at, day"),
         ("meeting", "meetings", "title, title_source, started_at, ended_at, status, confidential, call_app, project_id, deleted_at"),
         ("device", "sync_devices", "key, name, type, addresses, port, added_at, removed_at, mirrors, asks, answers, level"),
     ];

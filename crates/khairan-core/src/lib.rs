@@ -13,6 +13,7 @@ pub(crate) mod assist;
 pub mod context;
 pub mod core;
 pub(crate) mod correlate;
+pub(crate) mod day_text;
 pub mod db;
 pub(crate) mod device_sync;
 pub mod doctor;

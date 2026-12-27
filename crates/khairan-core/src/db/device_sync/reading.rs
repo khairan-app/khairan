@@ -242,7 +242,7 @@ fn give(t: &Connection, counters: &mut Counters, paths: Option<&[String]>, objec
     for (path, f) in given.into_iter().filter(|(path, f)| !f.x && !f.p && may_leave(&known, path, locked)) {
         let v = if f.l.is_some() { f.v.clone() } else { held.remove(path) }.unwrap_or(Value::Null);
         if Digest::of(&v) == f.h {
-            object.f.insert(path.clone(), FieldValue { s: f.s, v, b: f.b.clone(), o: f.o.clone() });
+            object.f.insert(path.clone(), FieldValue { s: f.s, v, b: f.b.clone(), o: f.o.clone(), a: f.a.clone() });
         } else {
             missed = Some(path.clone());
         }

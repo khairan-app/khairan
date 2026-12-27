@@ -19,7 +19,7 @@ there mixes the latest notes and meetings.
 **The note of the day**: beside the field, "Today’s note" (the choice at first) or "New note"; the
 last choice is kept on this computer. With "Today’s note", Enter adds a line with its time at the
 end of today's note and you stay on the home screen; the note is created with its first line, titled
-with the date (you may rename it).
+with the date (you may rename it). Your [linked devices](sync.md) share this one note a day.
 
 It is a note like any other (search, tags, project, confidentiality, history, export): what you
 choose there applies to the whole note. In "The day", a card shows its last three lines and opens

@@ -21,7 +21,8 @@ Récents » y mélange les dernières notes et réunions.
 **La note du jour** : à côté du champ, « Note du jour » (le choix au départ) ou « Nouvelle note » ;
 le dernier choix est gardé sur cet ordinateur. Avec « Note du jour », Entrée ajoute une ligne
 précédée de l'heure à la fin de la note d'aujourd'hui et vous restez sur l'accueil ; la note est
-créée à sa première ligne, avec pour titre la date (vous pouvez la renommer).
+créée à sa première ligne, avec pour titre la date (vous pouvez la renommer). Vos
+[appareils reliés](sync.fr.md) partagent cette note unique du jour.
 
 C'est une note comme les autres (recherche, étiquettes, projet, confidentialité, historique, export)
 : ce que vous y choisissez vaut pour la note entière. Dans « La journée », une carte en montre les

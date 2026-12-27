@@ -24,6 +24,7 @@ mod asks;
 mod capture;
 mod conflicts;
 mod copies;
+mod days;
 mod deletions;
 mod derived;
 mod devices;
@@ -60,6 +61,8 @@ mod capture_tests;
 mod claims_tests;
 #[cfg(test)]
 mod copies_tests;
+#[cfg(test)]
+mod day_tests;
 #[cfg(test)]
 mod deletions_tests;
 #[cfg(test)]
@@ -125,6 +128,7 @@ pub(crate) use apply::{Applied, SLICE};
 pub(crate) use asks::Settled;
 pub(crate) use copies::OwnFiles;
 pub(super) use copies::mark_copy;
+pub(in crate::db) use days::leave_the_trash;
 pub(crate) use mirrors::{Claim, KeptFolders, Written};
 pub(crate) use past::{Past, Said};
 pub(crate) use questions::{Put, Questions};
@@ -144,7 +148,7 @@ use std::time::{Duration, Instant};
 /// the other devices are then read again from the start. Each device says the one of its version: what a version does for
 /// another device that asks it is not asked of one of a lower level, and the user reads which one to update (see
 /// [`asks::LEVEL`]).
-pub(crate) const FORMAT_LEVEL: i64 = 5;
+pub(crate) const FORMAT_LEVEL: i64 = 6;
 
 /// A transaction that kept the database this long is followed by a [`BREATH`].
 const LONG: Duration = Duration::from_millis(10);
@@ -223,6 +227,8 @@ fn read_again(c: &Connection) -> rusqlite::Result<()> {
     if c.execute("UPDATE sync_state SET level=?1 WHERE level < ?1", [FORMAT_LEVEL])? > 0 {
         c.execute("UPDATE sync_peers SET epoch='', next=0", [])?;
         c.execute("UPDATE sync_space_read SET epoch='', next=0", [])?;
+        // What this version says that the one before did not: the days of the notes it had read already.
+        c.execute("INSERT INTO sync_dirty (kind, id) SELECT 'note', id FROM memos WHERE day IS NOT NULL ON CONFLICT DO NOTHING", [])?;
     }
     Ok(())
 }
@@ -264,10 +270,10 @@ impl Db {
     /// followed. A group already joined is left.
     pub(crate) fn start_device_sync(&self, new: NewSync<'_>) -> Result<()> {
         // By batches, the database free between two of them.
-        while breathe(|| self.tx(|t| ids::name_after_what_they_are(t)))? {}
+        while breathe(|| self.tx(|t| ids::name_after_what_they_are(t, new.group)))? {}
         self.try_tx(|t| {
             // What was created meanwhile.
-            while ids::name_after_what_they_are(t)? {}
+            while ids::name_after_what_they_are(t, new.group)? {}
             leave(t)?;
             t.execute(
                 "INSERT INTO sync_state (id, group_id, device, writer, epoch, level, mode, file) VALUES (1, ?1, ?2, ?2, ?3, ?4, ?5, ?6)",

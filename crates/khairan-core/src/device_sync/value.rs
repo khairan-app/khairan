@@ -21,6 +21,23 @@ impl Digest {
         if value.is_null() { Digest::none() } else { Digest(hex_prefix(canonical(value).as_bytes(), 16)) }
     }
 
+    /// Those of the texts `text[..end]`, for each of `ends`, which go up: `text` is read once.
+    pub(crate) fn of_prefixes(text: &str, ends: &[usize]) -> Vec<Digest> {
+        // As `canonical` writes a text, one piece at a time: a character is escaped the same wherever it is.
+        let mut hash = Sha256::new();
+        hash.update(b"\"");
+        let mut done = 0;
+        let digest = |end: &usize| {
+            let piece = Value::from(&text[done..*end]).to_string();
+            hash.update(&piece.as_bytes()[1..piece.len() - 1]);
+            done = *end;
+            let mut whole = hash.clone();
+            whole.update(b"\"");
+            Digest(whole.finalize().iter().take(16).map(|b| format!("{b:02x}")).collect())
+        };
+        ends.iter().map(digest).collect()
+    }
+
     pub(crate) fn is_none(&self) -> bool {
         self.0 == "-"
     }

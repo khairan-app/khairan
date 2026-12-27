@@ -35,8 +35,11 @@ La suite de cette page parle des deux premiers chemins, qui relient vos appareil
 - une réunion en cours ou seulement prévue, tant qu'elle n'est pas finie.
 
 Restent aussi sur l'ordinateur où ils sont : vos réglages, vos modèles de note, vos formats de compte
-rendu, les versions précédentes d'un compte rendu et ses traductions. La note du jour d'un autre
-ordinateur arrive comme une note ordinaire : chaque ordinateur garde la sienne.
+rendu, les versions précédentes d'un compte rendu et ses traductions.
+
+Tous vos appareils reliés partagent une seule note du jour. Les lignes ajoutées sur deux appareils qui ne
+pouvaient pas se joindre sont réunies. Quand les deux y ont écrit librement, un texte reste et l'autre
+est gardé dans une note « conflit ». Comme pour toute note, rien d’une note confidentielle n’est échangé.
 
 Le texte d'une note peut arriver avant ses images et ses fichiers. Leur place y est alors marquée « pas
 encore arrivé », et ils s'y affichent dès qu'ils sont là.

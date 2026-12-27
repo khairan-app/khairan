@@ -6,7 +6,7 @@ use super::objects::Known;
 use super::projects::KEEP_DAYS;
 use super::{devices, folders, meetings, notes, projects};
 use crate::device_sync::stamp::Stamp;
-use crate::device_sync::state::{EXTRACTS, IMPORT, Kind, PROJECT, Reading, SECRET, TRASHED, typed};
+use crate::device_sync::state::{BODY, DAY, EXTRACTS, IMPORT, Kind, PROJECT, Reading, SECRET, TRASHED, typed};
 use crate::device_sync::transcript::Told;
 use crate::device_sync::value::Digest;
 use crate::inbound::text::fitted_line;
@@ -129,6 +129,7 @@ impl Snapshot {
             apart: self.apart.clone(),
             whole: self.whole.clone(),
             typed: self.values.iter().filter_map(|(path, v)| Some((path.clone(), typed(path, v)?))).collect(),
+            day_text: self.values.get(DAY).and(self.values.get(BODY)).and_then(Value::as_str).map(String::from),
             locked: self.locked,
             fell_out: self.fell_out,
         }

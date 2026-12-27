@@ -8,6 +8,7 @@ use super::stamp::{DeviceId, Seen, SeenValue, SeenValues, Stamp};
 use super::transcript::{Fix, Print, Told};
 use super::value::Digest;
 use super::wire::{Header, Mark, Object, Want};
+use crate::day_text::{self, Ends, Previous};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +17,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) const BODY: &str = "body";
 /// The path of the context the user gave to a project or a meeting.
 pub(crate) const CONTEXT: &str = "context";
+/// The path of the day a note is the note of.
+pub(crate) const DAY: &str = "day";
 /// The path of the instant an object was made, which nobody changes.
 const CREATED: &str = "created";
 /// When a meeting took place.
@@ -231,15 +234,22 @@ pub(crate) struct Field {
     /// Of what is written for the user, who may type something else instead: what they typed of it ([`typed`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub u: Option<Digest>,
+    /// Of the text of a note of the day: the timed items it ends with ([`crate::day_text`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a: Option<Ends>,
+    /// Of the text of a note: the digest of it without the blank lines it ends with, when it ends with some
+    /// ([`day_text::kept`]). Of this device only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub e: Option<Digest>,
 }
 
 impl Field {
     fn new(s: Stamp, h: Digest) -> Field {
-        Field { s, h, l: None, v: None, x: false, p: false, b: None, o: None, u: None }
+        Field { s, h, l: None, v: None, x: false, p: false, b: None, o: None, u: None, a: None, e: None }
     }
 
     /// The texts this one was written from, itself included.
-    fn known(&self) -> Seen {
+    pub(crate) fn known(&self) -> Seen {
         let mut seen = self.b.clone().unwrap_or_default();
         seen.add(self.s);
         seen
@@ -343,6 +353,8 @@ pub(crate) struct Reading {
     pub whole: BTreeMap<String, Digest>,
     /// The digests of what the user typed of the values that are also written for them ([`typed`]).
     pub typed: BTreeMap<String, Digest>,
+    /// The text of a note of the day: what it ends with is found in it.
+    pub day_text: Option<String>,
     /// The object is confidential.
     pub locked: bool,
     /// The folder or the project it was in was deleted here, which alone says where it is now.
@@ -536,10 +548,20 @@ impl ObjectState {
         // Last what remembers the others: with their stamps of now.
         given.sort_by_key(|(path, _)| path == TRASHED);
         for (path, h) in given {
-            let s = stamp(&path, self.f.get(&path).map(|f| f.s));
+            let was = self.f.get(&path);
+            let s = stamp(&path, was.map(|f| f.s));
+            let text = read.day_text.as_deref().filter(|_| path == BODY && !h.is_none());
+            let ends = text.map(|text| {
+                let previous =
+                    was.filter(|f| !f.h.is_none()).map(|f| Previous { kept: f.e.as_ref().unwrap_or(&f.h), a: f.a.as_ref(), s: f.s });
+                (day_text::ends_after(previous, text, s), day_text::kept(text))
+            });
             self.set_here(k, [(path.clone(), h)], s, read.locked);
             if let Some(f) = self.f.get_mut(&path) {
                 f.u = read.typed.get(&path).cloned();
+                if let Some((a, e)) = ends {
+                    (f.a, f.e) = (a, e);
+                }
             }
         }
         if thrown_away && read.fell_out {
@@ -594,7 +616,7 @@ impl ObjectState {
                 continue;
             }
             if f.h == was {
-                (f.s, f.h) = (after(f.s.clock), is);
+                (f.s, f.h, f.e) = (after(f.s.clock), is, None);
                 if k.is_text(path) {
                     f.b = Some(f.known());
                 }
@@ -629,7 +651,9 @@ impl ObjectState {
                 known
             });
             thrown_away |= path == TRASHED && !h.is_none();
-            self.f.insert(path, Field { b, p, ..Field::new(s, h) });
+            // The same text given again ends as it did.
+            let (a, e) = self.f.get(&path).filter(|f| f.h == h).map_or((None, None), |f| (f.a.clone(), f.e.clone()));
+            self.f.insert(path, Field { b, p, a, e, ..Field::new(s, h) });
         }
         if thrown_away {
             // The values given at the same time included.
@@ -669,6 +693,22 @@ impl ObjectState {
     pub(crate) fn never_told(&mut self) {
         for (_, f) in self.f.iter_mut().filter(|(path, _)| *path != SECRET && *path != TRASHED) {
             f.p = true;
+        }
+    }
+
+    /// The tables no longer hold the `day` of this note, which another note has here: it goes on claiming it, and nobody
+    /// hears of it.
+    pub(crate) fn claim_day(&mut self, day: &str) {
+        if let Some(f) = self.f.get_mut(DAY) {
+            f.l = Some(Digest::none());
+            f.v = Some(Value::String(day.to_string()));
+        }
+    }
+
+    /// The tables hold the day of this note again ([`ObjectState::claim_day`]).
+    pub(crate) fn holds_its_day(&mut self) {
+        if let Some(f) = self.f.get_mut(DAY) {
+            (f.l, f.v) = (None, None);
         }
     }
 
@@ -818,6 +858,10 @@ impl ObjectState {
             if text {
                 new.b.clone_from(&t.b);
                 new.b = Some(new.known());
+                if theirs.k == Kind::Note {
+                    new.a.clone_from(&t.a);
+                    new.e = t.v.as_str().and_then(day_text::kept);
+                }
             } else if path == TRASHED {
                 new.o.clone_from(&t.o);
             }
@@ -862,6 +906,7 @@ impl ObjectState {
                 mine.s = new.s;
                 mine.p = false;
                 mine.o = new.o;
+                (mine.a, mine.e) = (new.a, new.e);
                 continue;
             }
             if is_apart {
@@ -1013,7 +1058,8 @@ fn is_held_back(path: &str) -> bool {
 /// decision, which says it too.
 fn is_drawn(path: &str) -> bool {
     let is_of = |group: &str, part: &str| path.starts_with(group) && path.ends_with(part);
-    matches!(path, STATUS | CHAPTERS) || is_of(ACTIONS, CHECK) || is_of(DECISIONS, REPLACED)
+    // The day of a note is given by the app.
+    matches!(path, STATUS | CHAPTERS | DAY) || is_of(ACTIONS, CHECK) || is_of(DECISIONS, REPLACED)
 }
 
 /// Whether the value given at `path` at `theirs` takes the place of the one given at `mine`: the later one stays, but for

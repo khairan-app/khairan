@@ -340,6 +340,20 @@ impl Known {
         self.own = None;
     }
 
+    /// It gave up the day it claims: see [`ObjectState::claim_day`].
+    pub(super) fn claim_day(&mut self, day: &str) {
+        for state in std::iter::once(&mut self.state).chain(&mut self.own) {
+            state.claim_day(day);
+        }
+    }
+
+    /// The tables hold the day it claimed again: see [`ObjectState::holds_its_day`].
+    pub(super) fn holds_its_day(&mut self) {
+        for state in std::iter::once(&mut self.state).chain(&mut self.own) {
+            state.holds_its_day();
+        }
+    }
+
     /// Whether it was read for this device alone.
     pub(super) fn is_apart(&self) -> bool {
         self.own.is_some()

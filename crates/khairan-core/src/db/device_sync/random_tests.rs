@@ -4,7 +4,7 @@
 use super::objects::{self, Known};
 use super::testing::*;
 use super::world::{Meetings, World, name_of, words_in, words_of_histories};
-use super::{ids, snapshot};
+use super::{days, ids, snapshot};
 use crate::db::Db;
 use crate::device_sync::state::{FIXES, Kind};
 use crate::device_sync::transcript::Quoted;
@@ -184,6 +184,7 @@ pub(crate) fn broken(d: &Db) -> Vec<String> {
             "a public note in a confidential project",
             "SELECT m.id FROM memos m JOIN projects p ON p.id = m.project_id WHERE p.confidential <> 0 AND m.confidential = 0",
         ),
+        ("two notes of one day", "SELECT day FROM memos WHERE day IS NOT NULL AND deleted_at IS NULL GROUP BY day HAVING count(*) > 1"),
         ("a note without a text", "SELECT id FROM memos WHERE id NOT IN (SELECT memo_id FROM memo_bodies)"),
         (
             "a public meeting in a confidential project",
@@ -233,21 +234,58 @@ fn differences(w: &World, story: Story) -> Vec<String> {
     // Nothing else is known and not written: the name of a folder is, when another has it there.
     let in_reserve = |path: &String| path.starts_with("folder ") && path.ends_with(" name");
     let is_of_nothing = |path: &str| story == Story::PutBack && corrects_nothing(devices, path);
+    let claims: Vec<BTreeSet<(String, String, bool)>> = devices.iter().map(day_claims).collect();
+    // The day of a note that another one has here.
+    let has_another = |at: usize, path: &String, d: &Device| {
+        let Some(uid) = path.strip_prefix("note ").and_then(|path| path.strip_suffix(" day")) else { return false };
+        claims[at].iter().any(|(day, of, _)| of == uid && column(d, &held_day(day)).iter().any(|has_it| has_it != uid))
+    };
     let waits = |path: &String| is_shared(path) && !out_of_sight.contains(path) && !in_reserve(path) && !is_of_nothing(path);
     let mut out = Vec::new();
     for (at, d) in devices.iter().enumerate() {
-        out.extend(d.waiting().into_iter().filter(waits).map(|path| format!("{path}: waits on {at}, {}", known_of(d, &path))));
+        let waiting = d.waiting().into_iter().filter(|path| waits(path) && !has_another(at, path, d));
+        out.extend(waiting.map(|path| format!("{path}: waits on {at}, {}", known_of(d, &path))));
     }
     for (at, d) in devices.iter().enumerate().skip(1) {
         for (a, b) in [(shared(devices[0].all()), shared(d.all())), (shown(&devices[0]), shown(d))] {
             let paths: BTreeSet<&String> = a.keys().chain(b.keys()).filter(|path| a.get(*path) != b.get(*path)).collect();
-            out.extend(paths.into_iter().map(|path| {
+            // The day may differ where one of the two has a note for it that is confidential on some computer: that one says
+            // nothing of what became of it since.
+            let is_of_a_secret_day = |path: &&String| {
+                let Some(uid) = path.strip_prefix("note ").and_then(|path| path.strip_suffix(" day")) else { return false };
+                let secrets = |of: usize| claims[of].iter().filter(|(_, uid, secret)| *secret || apart.contains(&format!("note {uid}")));
+                let lacks = |of: usize, other: usize| {
+                    secrets(of).filter(|claim| !claims[other].contains(claim)).map(|(day, ..)| day).collect::<BTreeSet<_>>()
+                };
+                let hidden: BTreeSet<&String> = lacks(0, at).union(&lacks(at, 0)).copied().collect();
+                [0, at].iter().any(|&of| claims[of].iter().any(|(day, of, _)| of == uid && hidden.contains(day)))
+            };
+            out.extend(paths.into_iter().filter(|path| !is_of_a_secret_day(path)).map(|path| {
                 let known: Vec<String> = devices.iter().map(|d| known_of(d, path)).collect();
                 format!("{path}: {:?} on 0, {:?} on {at}; known as {known:#?}", a.get(path), b.get(path))
             }));
         }
     }
     out
+}
+
+fn held_day(day: &str) -> String {
+    format!("SELECT uid FROM memos WHERE day = '{day}' AND deleted_at IS NULL")
+}
+
+/// The live notes of `d` that claim a day, the one that has it and those that gave it up: each day, the name of the note,
+/// and whether it is confidential there.
+fn day_claims(d: &Device) -> BTreeSet<(String, String, bool)> {
+    let look = |c: &rusqlite::Connection| {
+        let mut all = days::set_aside_claims(c)?;
+        let mut st = c.prepare("SELECT id, day FROM memos WHERE day IS NOT NULL AND deleted_at IS NULL")?;
+        for row in st.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))? {
+            let (row, day) = row?;
+            all.push((row, ids::uid_of(c, Kind::Note, &row.to_string())?.unwrap(), day));
+        }
+        all.into_iter().map(|(row, uid, day)| Ok((day, uid, snapshot::is_locked(c, Kind::Note, &row.to_string())?))).collect()
+    };
+    d.with(look).unwrap()
 }
 
 /// Whether `path` is the correction of a sentence that no computer knows of: it was only on one that was put back to an older copy.

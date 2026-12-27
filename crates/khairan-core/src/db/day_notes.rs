@@ -12,6 +12,7 @@ use super::memos::{
 use super::plain_line::plain_line;
 use super::privacy::project_flags;
 use crate::core::{DayNoteRefusal, MEMO_MAX_BODY_BYTES};
+use crate::day_text::{timed, with_item};
 use crate::model::{DayNote, DayNoteAround, DayNoteLine, DayNotePage, MemoFilter, MemoSummary};
 use anyhow::{Context, Result};
 use rusqlite::types::Value;
@@ -41,19 +42,6 @@ fn card_in(c: &Connection, day: &str, id: i64) -> rusqlite::Result<DayNote> {
             .unwrap_or_default()
     };
     Ok(DayNote { id, day: day.to_string(), confidential, lines, line_count })
-}
-
-/// The time and the text of a line written by [`Db::add_day_note_line`]: `- **09:10** text`.
-fn timed(line: &str) -> Option<(&str, &str)> {
-    let rest = line.strip_prefix("- **")?;
-    let time = rest.get(..5)?;
-    let b = time.as_bytes();
-    let digits = [0, 1, 3, 4].iter().all(|&i| b[i].is_ascii_digit());
-    if !digits || b[2] != b':' || time[..2] > *"23" || time[3..] > *"59" {
-        return None;
-    }
-    let text = rest[5..].strip_prefix("**")?;
-    (text.is_empty() || text.starts_with(' ')).then_some((time, text))
 }
 
 /// Adds the plain text of `raw` to `text`, up to [`CARD_LINE_CHARS`].
@@ -103,44 +91,6 @@ fn last_lines(body: &str) -> (Vec<DayNoteLine>, i64) {
         }
     }
     (last.into(), count)
-}
-
-/// Whether the last block of `body` is a list: its last line is an item, or continues one.
-fn ends_in_a_list(body: &str) -> bool {
-    for line in body.lines().rev() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let s = line.trim_start();
-        let digits = s.bytes().take_while(u8::is_ascii_digit).count();
-        let item = ["- ", "* ", "+ "].iter().any(|m| s.starts_with(m))
-            || (digits > 0 && (s[digits..].starts_with(". ") || s[digits..].starts_with(") ")));
-        if item {
-            return true;
-        }
-        if !line.starts_with("  ") && !line.starts_with('\t') {
-            return false;
-        }
-    }
-    false
-}
-
-/// `body` with `item` at its end: in the list it ends with, else after a blank line.
-fn with_item(body: &str, item: &str) -> String {
-    // Without the blank lines it ends with.
-    let mut end = body.len();
-    while let Some(start) = body[..end].rfind('\n') {
-        if !body[start..end].trim().is_empty() {
-            break;
-        }
-        end = start;
-    }
-    let kept = &body[..end];
-    if kept.trim().is_empty() {
-        return item.to_string();
-    }
-    let sep = if ends_in_a_list(kept) { "\n" } else { "\n\n" };
-    format!("{kept}{sep}{item}")
 }
 
 /// The notes of the day `f` keeps: the `FROM … WHERE` of their page and of their count, on

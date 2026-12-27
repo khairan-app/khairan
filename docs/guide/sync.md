@@ -35,8 +35,11 @@ The rest of this page is about the first two ways, which link your devices toget
 - a meeting under way, or only planned, until it is finished.
 
 These also stay on the computer they are on: your settings, your note templates, your summary formats,
-the earlier versions of a summary and its translations. The note of the day of another computer arrives
-as an ordinary note: each computer keeps its own.
+the earlier versions of a summary and its translations.
+
+All your linked devices share one note of the day. Lines added on two devices that could not reach each
+other are put together. When both devices wrote freely in it, one text stays and the other is kept in a
+"… (conflict <date>)" note. As for any note, nothing is exchanged of a confidential one.
 
 The text of a note may arrive before its images and files. Their place in it then says "not here yet",
 and they show there as soon as they have come.
