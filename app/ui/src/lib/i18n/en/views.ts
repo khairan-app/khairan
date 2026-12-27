@@ -264,7 +264,7 @@ const en: Record<string, string> = {
 
   // Recherche
   'Recherche': 'Search',
-  'Transcriptions, comptes rendus, notes et extraits de toutes vos réunions.': 'Transcripts, summaries, notes and extracts from all your meetings.',
+  'Titres, transcriptions, comptes rendus, notes et extraits de toutes vos réunions.': 'Titles, transcripts, summaries, notes and extracts from all your meetings.',
   'Mot, ticket (APP-1234), service, personne…': 'Word, ticket (APP-1234), service, person…',
   'Rechercher dans toutes les réunions': 'Search all meetings',
   'Poser la question à l’agent IA, qui lit l’historique via le serveur MCP Khairan':

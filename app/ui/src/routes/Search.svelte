@@ -217,7 +217,7 @@
   <div class="inner">
     <header class="head">
       <h1>{t('Recherche')}</h1>
-      <p class="muted small">{t('Transcriptions, comptes rendus, notes et extraits de toutes vos réunions.')}</p>
+      <p class="muted small">{t('Titres, transcriptions, comptes rendus, notes et extraits de toutes vos réunions.')}</p>
     </header>
     <form class="bar row" onsubmit={(e) => { e.preventDefault(); run(); }}>
       <label class="searchbox">
@@ -297,21 +297,21 @@
         {:else}
           <a class="gtitle row" href={href(`/meetings/${g.id}`)}>
             <span class="gic" aria-hidden="true"><Icon name="meetings" size={14} /></span>
-            <span class="grow ellipsis">{g.title ?? t('Réunion sans titre')}</span>
+            <span class="grow ellipsis">{@html highlight(g.title ?? t('Réunion sans titre'), searched)}</span>
             <span class="faint small tnum">{dayLabel(g.started_at)} · {time(g.started_at)}</span>
             <Icon name="chevron" size={13} />
           </a>
         {/if}
-        <ul>
+        {#if g.hits.length}<ul>
           {#each g.hits as h, i (i)}
             <li>
               <a class="hit" href={href(hitPath(h, searched))}>
                 <span class="kind" class:rep={h.kind !== 'segment'}>{h.kind === 'report' ? t('Compte rendu') : h.kind === 'note' || h.kind === 'memo' ? t('Note') : h.kind === 'memo_file' ? t('Pièce jointe') : h.kind === 'extract' ? t('Extrait') : h.ts ? time(h.ts) : t('Transcription')}</span>
-                <span class="snip">{#if h.kind === 'memo'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong> {:else if h.kind === 'memo_file'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong>{#if h.file_name} <span class="mfile">· {h.file_name}</span>{/if} {/if}{@html highlight(cleanSnippet(h.snippet, searched), searched)}</span>
+                <span class="snip">{#if h.kind === 'memo'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong>{' '}{:else if h.kind === 'memo_file'}<strong class="mtitle">{memoHitLabel(h, i18n.lang)}</strong>{#if h.file_name}{' '}<span class="mfile">· {h.file_name}</span>{/if}{' '}{/if}{@html highlight(cleanSnippet(h.snippet, searched), searched)}</span>
               </a>
             </li>
           {/each}
-        </ul>
+        </ul>{/if}
       </section>
     {:else}
       {#if searched}
@@ -377,6 +377,7 @@
     animation: appear var(--t) var(--ease) both;
   }
   .gtitle { padding: 11px 14px; font-weight: 600; text-decoration: none; color: inherit; border-bottom: 1px solid var(--line); gap: 10px; transition: background var(--t-fast) var(--ease); }
+  .gtitle:last-child { border-bottom: 0; }
   .gtitle > :global(.icon:last-child) { color: var(--text-3); }
   .gtitle:hover { background: var(--hover); }
   .gic { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); flex: none; }

@@ -68,6 +68,12 @@ describe('groupHits with notes', () => {
     expect(hitPath({ ...seg('x'), kind: 'report' })).toBe('/meetings/x?tab=report');
     expect(hitPath({ ...seg('x'), segment_id: 4 })).toBe('/meetings/x?tab=transcript&segment=4');
   });
+  it('shows a meeting found by its title without a line of its own, and opens its page', () => {
+    const titled = (id: string): SearchHit => ({ ...seg(id), kind: 'title', snippet: id });
+    const g = groupHits([titled('x'), titled('y'), seg('y')]);
+    expect(g.map((x) => [x.id, x.hits.map((h) => h.kind)])).toEqual([['x', []], ['y', ['segment']]]);
+    expect(hitPath(titled('x'))).toBe('/meetings/x');
+  });
   it('counts note hits in the per-kind cap', () => {
     const hits = Array.from({ length: SEARCH_LIMIT }, (_, i) => memo(i + 1, null));
     expect(searchCapped(hits)).toBe(true);

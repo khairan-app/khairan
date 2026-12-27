@@ -24,7 +24,7 @@ export function byStart(a: Pick<MeetingSummary, 'started_at'>, b: Pick<MeetingSu
   return Number.isNaN(d) ? a.started_at.localeCompare(b.started_at) : d;
 }
 
-/** `meeting`: the hits of one meeting; `memo`: every hit on a note outside meetings (`id` is then `memos`). */
+/** `meeting`: the hits of one meeting, none when only its title was found; `memo`: every hit on a note outside meetings (`id` is then `memos`). */
 export type HitGroup = { kind: 'meeting' | 'memo'; id: string; title: string | null; started_at: string; hits: SearchHit[] };
 
 /** Groups search results by meeting, in arrival order; the hits on notes (#1081) share one group. */
@@ -35,13 +35,13 @@ export function groupHits(hits: SearchHit[]): HitGroup[] {
     const key = kind === 'memo' ? 'memos' : h.meeting_id;
     let g = map.get(key);
     if (!g) map.set(key, (g = { kind, id: key, title: kind === 'memo' ? null : h.title, started_at: h.started_at, hits: [] }));
-    g.hits.push(h);
+    if (h.kind !== 'title') g.hits.push(h);
   }
   return [...map.values()];
 }
 
 /**
- * Where a hit leads. A report excerpt opens the report, a meeting note the notes; a sentence
+ * Where a hit leads. A title opens the meeting, a report excerpt the report, a meeting note the notes; a sentence
  * opens the transcript at that sentence, an extract at its first one; a note opens the note.
  */
 export function hitPath(h: SearchHit, find?: string): string {
@@ -49,6 +49,7 @@ export function hitPath(h: SearchHit, find?: string): string {
     const q = find?.trim();
     return q && h.kind === 'memo' ? `/notes/${h.memo_id}?find=${encodeURIComponent(q)}` : `/notes/${h.memo_id}`;
   }
+  if (h.kind === 'title') return `/meetings/${h.meeting_id}`;
   if (h.kind === 'report') return `/meetings/${h.meeting_id}?tab=report`;
   if (h.kind === 'note') return `/meetings/${h.meeting_id}?tab=notes`;
   return `/meetings/${h.meeting_id}?tab=transcript${h.segment_id != null ? `&segment=${h.segment_id}` : ''}`;

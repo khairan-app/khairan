@@ -4715,7 +4715,15 @@ export function createMockBackend(): Backend {
       const hits: SearchHit[] = [];
       const tag = cleanTag(String(a.tag ?? ''));
       const tagged = (s?: MeetingStore) => !tag || (s?.tags ?? []).some((t) => tagKey(t) === tagKey(tag));
-      for (const s of meetings.filter((m) => (!a.projectId || m.meeting.project_id === Number(a.projectId)) && tagged(m))) {
+      const inReach = meetings.filter((m) => (!a.projectId || m.meeting.project_id === Number(a.projectId)) && tagged(m));
+      const phrases = searchPhrases(q);
+      // By their title, the latest first (`search_titles`).
+      const titles = inReach
+        .filter((s) => phrases && searchNotes([indexNote(s.meeting.title ?? '', '')], phrases).length)
+        .sort((x, y) => Date.parse(y.meeting.started_at) - Date.parse(x.meeting.started_at))
+        .slice(0, 100)
+        .map(({ meeting: m }): SearchHit => ({ meeting_id: m.id, title: m.title, started_at: m.started_at, kind: 'title', snippet: m.title ?? '', ts: null, segment_id: null }));
+      for (const s of inReach) {
         for (const seg of s.segments) {
           if (!seg.private && !seg.is_echo && fold(seg.text).includes(fq))
             hits.push({ meeting_id: s.meeting.id, title: s.meeting.title, started_at: s.meeting.started_at, kind: 'segment', snippet: seg.text, ts: seg.ts, segment_id: seg.id });
@@ -4739,12 +4747,12 @@ export function createMockBackend(): Backend {
         const first = e.sentences[0];
         hits.push({ meeting_id: e.meeting_id, title: e.meeting_title, started_at: e.meeting_started_at, kind: 'extract', snippet: e.title, ts: first?.ts ?? null, segment_id: first?.segment_id ?? null, extract_id: e.id });
       }
-      // Like the core: at most 100 sentences, then at most 100 notes, then at most 100 summary lines, then the extracts.
+      // Like the core: the latest five by their title, at most 100 sentences, then at most 100 notes, then at most 100 summary lines,
+      // then the extracts and the others by their title.
       const kind = (k: SearchHit['kind']) => hits.filter((h) => h.kind === k).slice(0, 100);
       // The user's notes outside meetings, last (never sent to the agent).
       // As the core (`search_memos`): matched by the full-text index, best match first; the
       // snippet is the first line of its search text holding the first word (FTS5 cuts its own).
-      const phrases = searchPhrases(q);
       const matched = [...(memoMatches(q) ?? new Map<Memo, number>())]
         .filter(([m]) => (!a.projectId || m.project_id === Number(a.projectId)) && (!tag || m.tags.some((t) => tagKey(t) === tagKey(tag))))
         .sort((x, y) => y[1] - x[1]);
@@ -4761,7 +4769,7 @@ export function createMockBackend(): Backend {
         const line = f.text.split('\n').find((l) => fold(l).includes(fq)) ?? f.name;
         hits.push({ meeting_id: '', title: m.title || null, started_at: m.updated_at, kind: 'memo_file', snippet: line, ts: null, segment_id: null, memo_id: m.id, file_id: f.id, file_name: f.name });
       }
-      return [...kind('segment'), ...kind('note'), ...kind('report'), ...kind('extract'), ...kind('memo'), ...kind('memo_file')];
+      return [...titles.slice(0, 5), ...kind('segment'), ...kind('note'), ...kind('report'), ...kind('extract'), ...titles.slice(5), ...kind('memo'), ...kind('memo_file')];
     },
     list_actions: (a) => {
       const f = (a.filter ?? {}) as ActionFilter;

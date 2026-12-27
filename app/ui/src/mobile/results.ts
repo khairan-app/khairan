@@ -8,10 +8,12 @@ import { time } from './numbers';
 
 export type Result = { key: string; title: string; at: string; text: string; hit: SearchHit };
 
-/** « 14:12 : « On garde l’export en CSV. » », « Compte rendu : l’export attend. » */
+/** « 14:12 : « On garde l’export en CSV. » », « Compte rendu : l’export attend. » Nothing for a title, which is shown already. */
 export function passage(h: SearchHit): string {
   const text = cleanSnippet(h.snippet);
   switch (h.kind) {
+    case 'title':
+      return '';
     case 'segment':
       return h.ts ? t('{time} : « {text} »', { time: time(h.ts), text }) : t('« {text} »', { text });
     case 'report':
@@ -35,7 +37,8 @@ export function resultsOf(hits: readonly SearchHit[], lang: 'fr' | 'en'): { meet
     const isNote = hit.kind === 'memo' || hit.kind === 'memo_file';
     const key = isNote ? String(hit.memo_id) : hit.meeting_id;
     const into = isNote ? notes : meetings;
-    if (into.has(key)) continue;
+    // One found by its title keeps its place: what was said there is only shown under it.
+    if (into.get(key)?.text) continue;
     into.set(key, { key, title: isNote ? memoHitLabel(hit, lang) : hit.title?.trim() || t('Réunion sans titre'), at: hit.started_at, text: passage(hit), hit });
   }
   return { meetings: [...meetings.values()], notes: [...notes.values()] };

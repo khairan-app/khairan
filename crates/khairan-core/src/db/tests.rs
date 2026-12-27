@@ -106,6 +106,70 @@ fn search_hits_name_the_sentence_they_come_from() {
 }
 
 #[test]
+fn a_meeting_is_found_by_its_title() {
+    let db = Db::open_in_memory().unwrap();
+    db.insert_meeting(&Meeting { status: "done".into(), ..meeting("m1", "Point client : l’Étoile du Nord") }).unwrap();
+    db.insert_meeting(&meeting("m2", "Point d’équipe")).unwrap();
+    db.insert_meeting(&Meeting { title: None, ..meeting("m3", "") }).unwrap();
+    let found = |query: &str| {
+        let hits = db.search(query, 10).unwrap();
+        assert!(hits.iter().all(|h| h.kind == "title" && Some(&h.snippet) == h.title.as_ref()));
+        hits.into_iter().map(|h| h.meeting_id).collect::<Vec<_>>()
+    };
+    assert_eq!(found("etoile"), ["m1"]);
+    assert_eq!(found("ÉQUIPE poi"), ["m2"]);
+    assert_eq!(found("point").len(), 2);
+    assert!(found("toile").is_empty(), "a word is found by its beginning");
+    assert!(found("point budget").is_empty(), "every word is to be there");
+    let (is_trashed, _) = db.trash_meeting("m1").unwrap();
+    assert!(is_trashed && found("etoile").is_empty());
+}
+
+#[test]
+fn the_search_by_title_keeps_to_a_project_and_a_tag() {
+    let db = Db::open_in_memory().unwrap();
+    let project = db.insert_project("Hublot").unwrap();
+    for (id, project_id) in [("in", Some(project)), ("tagged", None), ("out", None)] {
+        db.insert_meeting(&Meeting { project_id, ..meeting(id, "Point client") }).unwrap();
+    }
+    db.set_meeting_tags("tagged", &["devis".into()]).unwrap();
+    let found = |project, tag| {
+        let hits = db.search_filtered("client", 10, project, tag).unwrap();
+        hits.into_iter().map(|h| h.meeting_id).collect::<Vec<_>>()
+    };
+    assert_eq!(found(None, None).len(), 3);
+    assert_eq!(found(Some(project), None), ["in"]);
+    assert_eq!(found(None, Some("Devis")), ["tagged"]);
+    assert!(found(Some(project), Some("devis")).is_empty());
+}
+
+/// Those of a weekly meeting would hide what was said about it.
+#[test]
+fn the_latest_meetings_of_a_title_come_first_and_the_others_after_what_was_said() {
+    let db = Db::open_in_memory().unwrap();
+    for day in 10..=17 {
+        let started_at = format!("2026-11-{day}T09:30:00+01:00");
+        db.insert_meeting(&Meeting { started_at, ..meeting(&format!("m{day}"), "Daily CYGNE") }).unwrap();
+    }
+    db.insert_segment(&seg("m11", "them", "Cygne garde l’export en CSV", false)).unwrap();
+    let found = |limit| {
+        let hits = db.search("cygne", limit).unwrap();
+        hits.into_iter().map(|h| format!("{} {}", h.meeting_id, h.kind)).collect::<Vec<_>>()
+    };
+    let latest = ["m17 title", "m16 title", "m15 title", "m14 title", "m13 title"];
+    assert_eq!(found(100), [&latest[..], &["m11 segment", "m12 title", "m11 title", "m10 title"]].concat());
+    assert_eq!(found(6), [&latest[..], &["m11 segment", "m12 title"]].concat());
+}
+
+#[test]
+fn an_agent_does_not_search_by_title() {
+    let db = Db::open_in_memory().unwrap();
+    db.insert_meeting(&meeting("m1", "Point client")).unwrap();
+    assert!(db.search_public("client", 10).unwrap().is_empty());
+    assert!(db.search_relevant("que veut le client ?", 10).unwrap().is_empty());
+}
+
+#[test]
 fn fts_ignores_tokens_without_letters_or_digits() {
     assert_eq!(fts_query("Daily - Équipe").as_deref(), Some("\"Daily\"* \"Équipe\"*"));
     assert_eq!(fts_query("---"), None);
@@ -114,8 +178,11 @@ fn fts_ignores_tokens_without_letters_or_digits() {
     let db = Db::open_in_memory().unwrap();
     db.insert_meeting(&meeting("m1", "Daily - Équipe")).unwrap();
     db.insert_segment(&seg("m1", "them", "Le daily de l'équipe Nova", false)).unwrap();
-    assert_eq!(db.search("Daily - Équipe", 10).unwrap().len(), 1);
-    assert!(db.search("---", 10).unwrap().is_empty());
+    let kinds = |query: &str| db.search(query, 10).unwrap().into_iter().map(|h| h.kind).collect::<Vec<_>>();
+    assert_eq!(kinds("Daily - Équipe"), ["title", "segment"]);
+    assert!(kinds("---").is_empty());
+    // A vowel sign alone: a letter for the index, and nothing once the accents are set aside.
+    assert!(fts_query("\u{93e}").is_some() && kinds("\u{93e}").is_empty());
     assert!(db.search_relevant("quoi de neuf --- sur Nova ?", 10).unwrap().len() == 1);
     let list = db.list_meetings(&MeetingFilter { query: Some("daily - équipe".into()), ..Default::default() }).unwrap();
     assert_eq!(list.len(), 1);

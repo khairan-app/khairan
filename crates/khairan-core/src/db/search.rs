@@ -45,6 +45,14 @@ pub(super) fn snippet_terms(input: &str) -> Vec<String> {
     out
 }
 
+/// Whether each of `terms` (see [`snippet_terms`]) is how a word of `text` starts.
+fn holds_every_term(text: &str, terms: &[String]) -> bool {
+    let mut scratch = String::new();
+    let mut starts_a_word =
+        |term| text.split(|c: char| !c.is_alphanumeric()).any(|word| word_matches_terms(word, std::slice::from_ref(term), &mut scratch));
+    !terms.is_empty() && terms.iter().all(&mut starts_a_word)
+}
+
 /// Folds one alphanumeric word into `out`: lowercase, diacritics removed, `œ`/`æ` expanded.
 fn fold_word_into(word: &str, out: &mut String) {
     for c in word.nfd() {
@@ -243,10 +251,14 @@ pub(super) fn fts_query_any(input: &str) -> Option<String> {
     if toks.is_empty() { None } else { Some(toks.join(" OR ")) }
 }
 
+/// How many of the meetings found by their title come before what was said: those of a weekly meeting all have the same one.
+const TITLES_FIRST: usize = 5;
+
 impl Db {
     // ---------------------------------------------------------------- recherche
 
     /// Full-text search in transcripts and meeting notes (asides excluded) and summaries, plus the
+    /// meetings by their title (`title` hits: the latest come first, the others after the extracts), the
     /// user's extracts (`extract` hits), notes outside meetings (`memo` hits) and the files attached
     /// to them (`memo_file` hits, last), for the user
     /// themselves: confidential meetings and confidential notes included. For the user's own
@@ -269,8 +281,11 @@ impl Db {
     pub fn search_filtered(&self, query: &str, limit: i64, project_id: Option<i64>, tag: Option<&str>) -> Result<Vec<SearchHit>> {
         let Some(q) = fts_query(query) else { return Ok(vec![]) };
         let tag = tag.and_then(crate::inbound::tags::filter_key);
-        let mut hits = self.search_fts(&q, limit, true, project_id, tag.as_deref())?;
+        let mut hits = self.search_titles(query, limit, project_id, tag.as_deref())?;
+        let others = hits.split_off(hits.len().min(TITLES_FIRST));
+        hits.extend(self.search_fts(&q, limit, true, project_id, tag.as_deref())?);
         hits.extend(self.search_extracts(query, limit, project_id, tag.as_deref())?);
+        hits.extend(others);
         // The user's own notes outside meetings, confidential ones included: this is the only
         // search that reads them.
         hits.extend(self.search_memos(&q, query, limit, project_id, tag.as_deref())?);
@@ -278,6 +293,43 @@ impl Db {
         // note, never mixed into the notes' index that `list_memo_summaries { query }` reads.
         hits.extend(self.search_memo_files(&q, query, limit, project_id, tag.as_deref())?);
         Ok(hits)
+    }
+
+    /// The meetings whose title holds every word of `query`, the latest first. The titles are in no index: there are only as many
+    /// as there are meetings.
+    fn search_titles(&self, query: &str, limit: i64, project_id: Option<i64>, tag: Option<&str>) -> Result<Vec<SearchHit>> {
+        let (terms, limit) = (snippet_terms(query), usize::try_from(limit)?);
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT m.id, m.title, m.started_at FROM live_meetings m \
+                 WHERE m.title IS NOT NULL AND (?1 IS NULL OR m.project_id = ?1) \
+                   AND (?2 IS NULL OR EXISTS (SELECT 1 FROM live_meeting_tags g WHERE g.meeting_id = m.id AND g.tag_key = ?2)) \
+                 ORDER BY unixepoch(m.started_at) DESC, m.id DESC",
+            )?;
+            let mut rows = st.query(params![project_id, tag])?;
+            let mut out = Vec::new();
+            while out.len() < limit
+                && let Some(r) = rows.next()?
+            {
+                let title: String = r.get(1)?;
+                if holds_every_term(&title, &terms) {
+                    out.push(SearchHit {
+                        meeting_id: r.get(0)?,
+                        snippet: title.clone(),
+                        title: Some(title),
+                        started_at: r.get(2)?,
+                        kind: "title".into(),
+                        ts: None,
+                        segment_id: None,
+                        extract_id: None,
+                        memo_id: None,
+                        file_id: None,
+                        file_name: None,
+                    });
+                }
+            }
+            Ok(out)
+        })
     }
 
     /// Full-text search without confidential meetings (MCP server, third-party tools).
