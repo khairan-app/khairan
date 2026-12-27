@@ -5,8 +5,9 @@
 Pour l'app Khairan sur iPhone, sur les téléphones Android, sur Apple Watch et sur les montres Wear OS. Dernière
 modification le 27 décembre 2026.
 
-« Nous », ce sont les personnes qui font Khairan, une app gratuite dont le code est public. Pour Khairan sur un
-ordinateur, voir [Confidentialité](guide/privacy.fr.md).
+Khairan est une app gratuite dont le code est public. « Nous », c'est **Nakile Solutions**, qui la publie : ses coordonnées
+sont dans les [mentions légales](https://khairan.app/mentions-legales/) de khairan.app. Pour Khairan sur un ordinateur, voir
+[Confidentialité](guide/privacy.fr.md).
 
 ## En bref
 

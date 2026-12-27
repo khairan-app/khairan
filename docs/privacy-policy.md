@@ -5,7 +5,8 @@
 For the Khairan app on iPhone, Android phones, Apple Watch and Wear OS watches. Last changed on
 27 December 2026.
 
-"We" are the people who make Khairan, a free app whose code is public. For Khairan on a computer, see
+Khairan is a free app whose code is public. "We" means **Nakile Solutions**, which publishes it: its address is in the
+[legal notice](https://khairan.app/en/legal-notice/) of khairan.app. For Khairan on a computer, see
 [Privacy](guide/privacy.md).
 
 ## In short
