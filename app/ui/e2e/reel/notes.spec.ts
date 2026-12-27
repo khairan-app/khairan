@@ -226,6 +226,44 @@ test('notes: two pages on one note, a change made in one is never written over b
   }
 });
 
+test('notes: a line added to the note of the day while it is typed in stays with what is typed (#1459)', async ({ page }) => {
+  const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
+    const r = await page.request.post(`/api/invoke/${cmd}`, { data });
+    expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
+    return r.json();
+  };
+  await invoke('complete_onboarding');
+  const { id } = await invoke('add_day_note_line', { text: 'Compter les lanternes' });
+  try {
+    const before = (await invoke('get_memo', { id })).body as string;
+    await go(page, `/notes/${id}`);
+    const body = main(page).getByRole('textbox', { name: 'Texte de la note' });
+    await body.click();
+    await page.keyboard.press('ControlOrMeta+End');
+    // This page's save is held until the line is there: the core refuses it.
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    let holding = false;
+    await page.route('**/api/invoke/update_memo', async (route) => {
+      holding = true;
+      await held;
+      await route.continue();
+    });
+    await page.keyboard.type(' du môle');
+    await expect.poll(() => holding).toBe(true);
+    await invoke('add_day_note_line', { text: 'Puis les balises' });
+    const line = ((await invoke('get_memo', { id })).body as string).slice(before.length);
+    expect(line).toMatch(/^\n- \*\*\d\d:\d\d\*\* Puis les balises$/);
+    release();
+    await expect.poll(async () => (await invoke('get_memo', { id })).body).toBe(`${before} du môle${line}`);
+    await expect(body).toContainText('Puis les balises');
+    await expect(body).toBeFocused();
+    await expect(main(page).locator('[data-memo-conflict]')).toHaveCount(0);
+  } finally {
+    await page.request.post('/api/invoke/delete_memo', { data: { id } });
+  }
+});
+
 const PNG_1X1 = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
   'base64',

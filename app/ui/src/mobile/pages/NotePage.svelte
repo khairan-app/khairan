@@ -127,6 +127,7 @@
       unsaved: (e) => (unsaved = e === null ? null : e instanceof Error ? e.message : String(e)),
       bytes: (n) => (bodyBytes = n),
       conflict: (on) => (conflict = on),
+      show: (body) => setBody(body),
       hasFiles: () => files.length > 0 || !!awaited?.length,
     },
     { creates: first.id === null },

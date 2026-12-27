@@ -136,7 +136,9 @@ aviez déjà tapé, la note affiche « Modifiée ailleurs · ce que vous avez é
 », n'enregistre plus, garde votre texte et propose « Garder ma version » (écrite par-dessus l'autre)
 ou « Prendre l'autre version » (demande d'abord : votre texte est alors perdu). La quitter à ce
 moment demande d'abord confirmation. Une modification faite ailleurs seulement sur ses étiquettes,
-son projet ou sa confidentialité ne demande jamais rien.
+son projet ou sa confidentialité ne demande jamais rien. Une ligne seulement ajoutée ailleurs, comme
+une ligne de la note du jour pendant que cette note est ouverte, non plus : elle s'affiche sous ce que
+vous tapez, et les deux sont enregistrés.
 
 Dans une très longue note, la mise en forme au-delà d'environ 20 000 caractères d'un même paragraphe
 s'affiche en texte brut, mais les références restent des pastilles.
