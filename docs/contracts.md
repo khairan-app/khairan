@@ -4625,7 +4625,9 @@ meeting:
   phone app, [§11](#11-phone-app); no computer asks another one). Refused for a meeting that is confidential, by itself or by
   its project, where nothing was said, or when no computer is linked. Nothing but the names above comes with it: no text an AI would read.
   Before the first summary, or the first [question](#questions-asked-of-a-computer), the phone says which AI will read what, and
-  where that goes, and asks once for all (`aiAgreement.ts`, kept in the page's storage): closing that asks for nothing.
+  where that goes, and asks once for all (`aiAgreement.svelte.ts`, kept in the page's storage): closing that asks for nothing.
+  The user takes it back in « Confidentialité » (`agree_to_ai`, [§11](#11-phone-app)): the questions without an answer and the
+  summaries that no computer has begun are given up (`Core::device_sync_take_back_all`), and the phone asks again the next time.
 - **One computer writes it**: the one last in touch with the device that asks. When it says nothing of the ask and was not
   in touch since, and another computer was, the ask goes to that one. It also does when the computer is taken out of
   the group; with no other, it is forgotten.
@@ -5043,6 +5045,10 @@ it cannot be read before the phone is unlocked once after it starts. Android cop
 phone either: both Android apps exclude every domain, by its name, from the backup and from the transfer
 (`data_extraction_rules.xml`, checked by `app/mobile/tests/backup_rules.rs`).
 
+What the app keeps, sends and asks access to is said to its users in the [privacy policy](privacy-policy.md), the page meant for the
+App Store and Google Play, which « Confidentialité » opens. It changes in the same pull request as the app:
+`app/mobile/tests/privacy_policy.rs` compares it with the access that the apps declare.
+
 ### What a phone does not do
 
 `CoreOptions.device` is `DeviceKind::Phone`: no agent, no local model, no sidecar, no update, no folder of notes on
@@ -5100,6 +5106,7 @@ system for something:
 | `speech_any_network` | `on: boolean` | nothing: not only over Wi-Fi |
 | `ask_report` | `meeting: string` | nothing: « Générer dès que possible »: a linked computer writes it with its own AI ([§10](#summaries-asked-of-a-computer)), which says what is refused |
 | `ask_question` | `meeting, question: string` (what the user typed, or a suggestion they touched) | [`Request`](#types-typescript): the AI of a linked computer is asked ([§10](#questions-asked-of-a-computer)), which says what is refused. `steno://request` follows it, `get_meeting` has it among the `requests` of its meeting, and `cancel_request` takes it back |
+| `agree_to_ai` | `yes: boolean` | nothing: the user agreed that an AI reads what they ask about, and a watch may ask too ([§12](#a-question-to-the-ai)). `false`: they take it back, and what was asked and is not done is given up ([§10](#summaries-asked-of-a-computer)) |
 | `meeting_seen` | `meeting: string` | nothing: the screen shows this meeting, or its questions while it is recorded. What the phone has told of it leaves the list of its notifications ([Outside the app](#outside-the-app)) |
 | `text_languages` | none | `{ code, ready }[]`: the languages the user may choose for the text of one meeting, and whether the phone has each already. Empty: this phone offers no choice (Android, whose model finds the language by itself) |
 | `fetch_text_language` | `language: string` (on the user's tap only) | nothing, once the system has the language: it needs a connection. Refused where there is no choice |
@@ -5354,9 +5361,10 @@ About the meeting that the **phone** records, while it does. A linked computer a
 (§10, « Questions asked of a computer »), and by the same rules.
 
 - `ask`: `by` (the name of the computer that will answer), `near` (it is within reach, as far as the phone knows: the question
-  goes at once), `agreed` (on the phone, the user was told which AI reads it and agreed). Null, and nothing is offered: no
-  recording, a confidential one, nobody to answer, or the meetings are kept off the wrist. While `agreed` is false the watch says
-  to put the first one on the phone, and the phone puts none that comes from a watch, whatever it says.
+  goes at once), `agreed` (on the phone, the user was told which AI reads it and agreed; false again once they take it back). Null,
+  and nothing is offered: no recording, a confidential one, nobody to answer, or the meetings are kept off the wrist. While
+  `agreed` is false the watch says to put the first one on the phone, and the phone puts none that comes from a watch, whatever it
+  says.
 - `do: ask` puts one that the watch proposes: `what` is `five` (« Résume les 5 dernières minutes. ») or `open` (« Qu’est-ce qui
   reste à trancher ? »), and `key` the meeting, that of `live`. It is put now or not at all: it is about what was just said.
 - One said to the watch is a recording of the kind `question`, a minute at most. **Nothing of it leaves the watch before its

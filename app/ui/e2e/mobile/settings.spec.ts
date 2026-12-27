@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { call, openPhone, setSync, setWatch, sheet, shown } from './phone';
+import { call, openPhone, setSync, setWatch, sheet, shown, tab } from './phone';
 
 test('the appearance, the colours and the language are kept', async ({ page }) => {
   await openPhone(page);
@@ -116,6 +116,51 @@ for (const os of ['ios', 'android'] as const)
       'Rien de vos notes ni de vos réunions n’est envoyé pour ce téléchargement.',
     ])
       await expect(shown(page)).toContainText(words);
+  });
+
+test('the consent for AI is taken back where what leaves is said, and asked again the next time', async ({ page }) => {
+  await openPhone(page, { sync: 'linked', asksForAi: true });
+  for (const title of ['Atelier Brindille', 'Atelier Potager'])
+    await call(page, 'import_transcript', { path: '/tmp/atelier.vtt', title, startedAt: '2026-11-26T11:00:00+01:00' });
+  await shown(page).getByRole('button', { name: 'Réglages' }).tap();
+  await shown(page).getByRole('button', { name: /^Confidentialité/ }).tap();
+  await expect(shown(page)).toContainText('Khairan vous demande votre accord avant la première fois.');
+  const withdraw = shown(page).getByRole('button', { name: /^Retirer mon accord pour l’IA/ });
+  await expect(withdraw).toHaveCount(0);
+
+  // Given under another tab, while this page stays open under its own.
+  await tab(page, 'meetings').tap();
+  await shown(page).getByText('Atelier Brindille').tap();
+  const ask = shown(page).getByRole('button', { name: 'Générer dès que possible' });
+  const said = page.getByRole('dialog', { name: 'Faire lire cette réunion par une IA ?' });
+  await ask.tap();
+  await said.getByRole('button', { name: 'Demander le compte rendu' }).tap();
+  await expect(shown(page)).toContainText('Compte rendu demandé');
+
+  await tab(page, 'today').tap();
+  await withdraw.tap();
+  await expect(page.getByText('Accord retiré. Khairan vous le redemandera.', { exact: true })).toBeVisible();
+  await expect(withdraw).toHaveCount(0);
+
+  await tab(page, 'meetings').tap();
+  await shown(page).getByRole('button', { name: 'Retour : Réunions' }).tap();
+  await shown(page).getByText('Atelier Potager').tap();
+  await ask.tap();
+  await expect(said).toBeVisible();
+});
+
+for (const [lang, privacy, policy, file] of [
+  ['fr', /^Confidentialité/, 'Politique de confidentialité', 'privacy-policy.fr.md'],
+  ['en', /^Privacy/, 'Privacy policy', 'privacy-policy.md'],
+] as const)
+  test(`the privacy policy is one touch away, in the language of the app: ${lang}`, async ({ page }) => {
+    const opened: string[] = [];
+    page.on('console', (m) => m.text().startsWith('[mock] lien externe ignoré') && opened.push(m.text().split(' : ')[1]));
+    await openPhone(page, { lang });
+    await shown(page).getByRole('button', { name: lang === 'fr' ? 'Réglages' : 'Settings' }).tap();
+    await shown(page).getByRole('button', { name: privacy }).tap();
+    await shown(page).getByRole('button', { name: policy }).tap();
+    await expect.poll(() => opened).toEqual([`https://github.com/khairan-app/khairan/blob/main/docs/${file}`]);
   });
 
 const exportPage = async (page: Page, plays?: Record<string, string>) => {

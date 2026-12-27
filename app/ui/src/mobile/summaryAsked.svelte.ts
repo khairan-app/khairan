@@ -1,7 +1,7 @@
 // The summary of a meeting asked of the computer from this phone: where it stands, and its words.
 import { t } from '../lib/i18n.svelte';
 import { toastError } from '../lib/ui.svelte';
-import { agree } from './aiAgreement';
+import { agree } from './aiAgreement.svelte';
 import { askedReports, askReport, type AskedReport } from './native';
 import { sync } from './sync.svelte';
 

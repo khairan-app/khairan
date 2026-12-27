@@ -32,6 +32,22 @@ impl Core {
         self.inner.db.sync_asked_reports()
     }
 
+    /// Gives up all that was asked here of the AI of a linked computer and is not done: the user no longer agrees that one reads
+    /// their meetings. A summary that the computer has begun is written there all the same.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be read or written.
+    pub fn device_sync_take_back_all(&self) -> Result<()> {
+        for question in self.device_sync_awaited_questions()? {
+            self.cancel_request(&question)?;
+        }
+        if self.inner.db.sync_forget_asks()? {
+            self.inner.emit(CoreEvent::MeetingsChanged);
+        }
+        Ok(())
+    }
+
     /// The meetings whose summary was asked for here and has come, each said once.
     ///
     /// # Errors

@@ -50,7 +50,8 @@
   notifications et les widgets ne montrent alors plus aucun titre ni texte. Un enregistrement en
   cours continue, et ses boutons marchent sans déverrouiller. C'est une porte, pas un chiffrement.
   Sur un iPhone, c'est iOS qui verrouille : maintenez le doigt sur l'icône de Khairan, puis touchez
-  « Exiger Face ID » (ou « Exiger Touch ID », ou « Exiger le code »).
+  « Exiger Face ID » (ou « Exiger Touch ID », ou « Exiger le code »). Ce que cette application garde,
+  envoie et demande est dans sa [politique de confidentialité](../privacy-policy.fr.md).
 - **Tout supprimer** (Réglages → Confidentialité) efface les réunions, les notes hors réunion, les projets, les dépôts
   et connecteurs enregistrés, les voix mémorisées, la corbeille, les sauvegardes et les journaux, et réécrit la base pour qu'aucun
   texte supprimé n'y reste. Les réglages sont conservés ; les sessions de Claude Code et Codex sont nettoyées,

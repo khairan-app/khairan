@@ -2,7 +2,7 @@
   // The settings of the phone.
   import { onMount } from 'svelte';
   import { version } from '../../../package.json';
-  import { api, onEvent } from '../../lib/api';
+  import { api, onEvent, openExternal } from '../../lib/api';
   import { i18n, t } from '../../lib/i18n.svelte';
   import { applyTheme, COLOR_THEMES, DEFAULT_THEME } from '../../lib/themes';
   import type { Settings } from '../../lib/types';
@@ -14,9 +14,11 @@
   import Row from '../components/Row.svelte';
   import TranscriptionPart from '../components/TranscriptionPart.svelte';
   import WatchPart from '../components/WatchPart.svelte';
+  import { hasAgreed, withdraw } from '../aiAgreement.svelte';
   import { lockOn, microphone, openAppSettings, remindersOn, setLock, setReminders, shareLog, type Allowed } from '../native';
   import { isBeside, push, type Entry, type SettingsPart } from '../nav.svelte';
   import { calendarRead, showCalendar } from '../phoneCalendar.svelte';
+  import { privacyPolicy } from '../policy';
   import { speech } from '../speech.svelte';
   import { sync } from '../sync.svelte';
   import { settingsLine } from '../syncWords';
@@ -95,6 +97,18 @@
       toastError(e);
     }
   }
+  let withdrawing = $state(false);
+  async function withdrawForAi() {
+    withdrawing = true;
+    try {
+      await withdraw();
+      toast(t('Accord retiré. Khairan vous le redemandera.'));
+    } catch (e) {
+      toastError(e);
+    } finally {
+      withdrawing = false;
+    }
+  }
   const open = (p: SettingsPart) => push({ kind: 'settings', part: p });
 </script>
 
@@ -122,12 +136,16 @@
   <div class="cd text">
     <p>{t('Ce que vous partagez ou copiez, vers l’app que vous choisissez.')}</p>
     <p>{t('Si vous reliez un ordinateur : vos notes, vos projets et vos réunions terminées. Ils vont directement d’un appareil à l’autre, par le Wi-Fi ou par Tailscale, chiffrés. Ni ce qui est confidentiel, ni le son ne part.')}</p>
-    <p>{t('Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit le texte de la réunion, les notes que vous y avez prises et, pour vous répondre, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.')}</p>
+    <p>{t('Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit le texte de la réunion, les notes que vous y avez prises et, pour vous répondre, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.')} {t('Khairan vous demande votre accord avant la première fois.')}</p>
   </div>
+  {#if hasAgreed()}
+    <div class="cd"><Row icon="ask" label={t('Retirer mon accord pour l’IA')} sub={t('Khairan vous le redemandera la prochaine fois')} disabled={withdrawing} onclick={() => void withdrawForAi()} /></div>
+  {/if}
   <h2 class="st">{t('Ce qui est téléchargé')}</h2>
   <div class="cd text">
     <p>{isAndroid ? t('Pour écrire le texte de vos réunions : un modèle et le fichier qui distingue les voix, depuis GitHub.') : t('Pour écrire le texte de vos réunions : le modèle de votre langue, fourni par Apple, et le fichier qui distingue les voix, depuis GitHub.')} {t('Rien de vos notes ni de vos réunions n’est envoyé pour ce téléchargement.')}</p>
   </div>
+  <div class="cd"><Row icon="globe" label={t('Politique de confidentialité')} sub={t('S’ouvre dans votre navigateur')} more onclick={() => void openExternal(privacyPolicy(i18n.lang)).catch(toastError)} /></div>
   <h2 class="st">{t('Verrouillage')}</h2>
   {#if isAndroid}
     <div class="cd"><Row icon="lock" label={t('Verrouiller Khairan')} sub={t('Demandé à l’ouverture. Le code du téléphone marche aussi.')} checked={locked} onclick={() => void lock()} /></div>

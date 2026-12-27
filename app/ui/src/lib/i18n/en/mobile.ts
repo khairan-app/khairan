@@ -344,7 +344,13 @@ const mobile: Record<string, string> = {
     'If you link a computer: your notes, your projects and your finished meetings. They go directly from one device to the other, over Wi-Fi or over Tailscale, encrypted. Neither anything confidential nor the sound leaves.',
   'Si vous demandez un compte rendu ou posez une question : l’IA choisie sur l’ordinateur lit le texte de la réunion, les notes que vous y avez prises et, pour vous répondre, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale.':
     'If you ask for a summary or ask a question: the AI chosen on the computer reads the text of the meeting, the notes you took in it and, to answer you, your past meetings. They are sent to the company behind that AI, unless it is a local one.',
+  'Khairan vous demande votre accord avant la première fois.': 'Khairan asks for your consent before the first time.',
+  'Retirer mon accord pour l’IA': 'Withdraw my consent for AI',
+  'Khairan vous le redemandera la prochaine fois': 'Khairan will ask you again next time',
+  'Accord retiré. Khairan vous le redemandera.': 'Consent withdrawn. Khairan will ask you again.',
   'Ce qui est téléchargé': 'What is downloaded',
+  'Politique de confidentialité': 'Privacy policy',
+  'S’ouvre dans votre navigateur': 'Opens in your browser',
   'Pour écrire le texte de vos réunions : un modèle et le fichier qui distingue les voix, depuis GitHub.':
     'To write the text of your meetings: a model and the file that tells the voices apart, from GitHub.',
   'Pour écrire le texte de vos réunions : le modèle de votre langue, fourni par Apple, et le fichier qui distingue les voix, depuis GitHub.':

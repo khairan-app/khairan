@@ -201,6 +201,19 @@ impl Db {
         Ok(self.with_sync(|t, counters| asked(t, &counters.device.to_string()))?.unwrap_or_default())
     }
 
+    /// Asks for no summary any more. Whether one was asked for.
+    pub(crate) fn sync_forget_asks(&self) -> Result<bool> {
+        let forgot = self.with_sync(|t, counters| {
+            let me = counters.device.to_string();
+            let asks = !list::<Ask>(t, &me, "asks")?.is_empty();
+            if asks {
+                say::<Ask>(t, &me, "asks", &[])?;
+            }
+            Ok(asks)
+        })?;
+        Ok(forgot.unwrap_or_default())
+    }
+
     /// The meetings whose summary was asked for here and has come: it is asked for no more.
     pub(crate) fn sync_take_reports(&self) -> Result<Vec<String>> {
         let come = self.with_sync(|t, counters| {

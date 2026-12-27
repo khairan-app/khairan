@@ -446,14 +446,16 @@ Khairan never looks for devices on the network. The exact rules are in
 ### The phone app
 
 Not released yet. It is the same core, with its own database in the phone (`docs/contracts.md`, §11), and no Khairan server
-or account either. What is said above holds there. Besides:
+or account either. What is said above holds there. Its [privacy policy](docs/privacy-policy.md) says, for its users, what it
+keeps, what leaves it, and what it asks access to. Besides:
 
 - **Before a computer is linked**, its page says what the devices will share, and what never leaves: sound and anything
   confidential.
 - **No AI agent runs on the phone.** A summary, or the answer to a question, is asked of a linked computer, whose own AI reads
   the text of the meeting and the notes taken in it and, for a question, whatever else it may read there, such as your past
   meetings. Before the first one, the phone says so, and that this goes to the company behind that AI unless it is a local one:
-  nothing is asked without your agreement. Neither the question nor its answer goes to your other devices, and the notification
+  nothing is asked without your agreement. You take it back in Settings → Privacy: the questions without an answer are given up,
+  and so are the summaries that no computer has started. Neither the question nor its answer goes to your other devices, and the notification
   that an answer has come says which question it is about, never the answer. On an iPhone that records, the Dynamic Island
   shows the beginning of the answer for a few seconds while you use another app: never on a locked phone, nor while its screen is
   shared or recorded. One setting turns off both.
@@ -466,6 +468,8 @@ or account either. What is said above holds there. Besides:
   beginning of their answers, nothing about a confidential meeting, and no answer while your wrist is down.
 - **What it downloads**: that model on Android and the file that tells the voices apart, from the `models-1` release, checked
   as on Linux; on an iPhone, iOS gets the model of your language from Apple. The phone app does not look for updates.
+- **No measure of how it is used**: on Android, Khairan turns off the usage statistics that the system's WebView would send to
+  Google for the users who share their diagnostics.
 - **Backups**: its data is left out of the backups of iCloud and Google, and Android copies none of it to a new phone. A linked
   computer is the other copy.
 
