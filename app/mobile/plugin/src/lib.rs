@@ -211,6 +211,16 @@ pub struct Notice {
     pub quiet: bool,
     /// Seconds the system waits before it shows it, whatever becomes of the app. 0: now. iPhone only.
     pub after: u32,
+    /// What the Dynamic Island opens on instead, while a meeting is recorded on a phone that is not locked. iPhone only.
+    pub glimpse: Option<Glimpse>,
+}
+
+/// The beginning of an answer, which no notification says.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Glimpse {
+    pub text: String,
+    /// When what it rests on was said, and by whom.
+    pub said: Option<String>,
 }
 
 /// What a notification or a widget opens once touched. It starts nothing.

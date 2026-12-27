@@ -6,8 +6,8 @@
 use khairan_core::core::Core;
 use khairan_core::i18n::tr;
 use khairan_core::model::{AskedReport, AskedReportState, Meeting, Request};
-use khairan_core::outside::meeting_title;
-use khairan_phone::Notice;
+use khairan_core::outside::{glimpse, meeting_title};
+use khairan_phone::{Glimpse, Notice};
 use std::time::Duration;
 
 /// Of a question, in its notification: the system cuts what does not fit.
@@ -46,8 +46,8 @@ fn question_of(notice: &Notice) -> Option<&str> {
     notice.meeting.strip_prefix("answer:")?.split(':').next()
 }
 
-/// The notification that the question `asked` is over. It says which one, and never what was answered. `None`: its user gave
-/// it up.
+/// The notification that the question `asked` is over. It says which one, and never what was answered: only the island of an
+/// iPhone does. `None`: its user gave it up.
 fn answered(lang: &str, asked: &Request, meeting: &Meeting) -> Option<Notice> {
     let title = match asked.status.as_str() {
         "done" => tr(lang, "Réponse prête", "Answer ready"),
@@ -59,7 +59,9 @@ fn answered(lang: &str, asked: &Request, meeting: &Meeting) -> Option<Notice> {
         body.truncate(end);
         body.push('…');
     }
-    Some(Notice { locked: title.clone(), title, body, meeting: opens(&asked.id, &meeting.id), quiet: true, ..Notice::default() })
+    let seen = asked.answer_md.as_deref().filter(|_| asked.status == "done").and_then(glimpse);
+    let glimpse = seen.map(|seen| Glimpse { text: seen.text, said: seen.said });
+    Some(Notice { locked: title.clone(), title, body, meeting: opens(&asked.id, &meeting.id), quiet: true, glimpse, ..Notice::default() })
 }
 
 /// The questions put from this phone that were still awaited when they were last looked at.
@@ -430,6 +432,7 @@ pub(crate) mod phone {
 #[cfg(test)]
 mod tests {
     use super::{Questions, patience, ready};
+    use khairan_phone::Glimpse;
     use std::time::Duration;
 
     #[test]
@@ -460,7 +463,8 @@ mod tests {
         let put = |id: &str, about: &str, status: &str, query: &str| {
             let asked = serde_json::json!({
                 "id": id, "meeting_id": about, "created_at": "2026-11-26T14:40:00+01:00", "origin": "text", "intent": "question", "query": query,
-                "tier": "search", "status": status, "tools_used": [], "error": "détail", "summary": "Le 12.", "answer_md": "Le 12 décembre.",
+                "tier": "search", "status": status, "tools_used": [], "error": "détail", "summary": "Le 12.",
+                "answer_md": "TL;DR: Le **12 décembre**.\n\nSources : [23:20] Thomas",
             });
             core.db().insert_request(&serde_json::from_value(asked).unwrap()).unwrap();
         };
@@ -474,10 +478,14 @@ mod tests {
         assert_eq!((&*notice.title, &*notice.body, &*notice.locked), ("Réponse prête", "Quand livre-t-on le lot 2 ?", "Réponse prête"));
         assert_eq!(notice.meeting, "answer:a:m");
         assert!(notice.quiet && !notice.sound, "a meeting may be recorded");
+        let seen = Glimpse { text: "Le 12 décembre.".into(), said: Some("23:20, Thomas".into()) };
+        assert_eq!(notice.glimpse, Some(seen), "for the island alone");
 
         put("b", "m", "error", &"é".repeat(300));
         put("c", "m", "refused", "Et le lot 3 ?");
-        let left: Vec<_> = told(&["b", "c"]).into_iter().map(|notice| (notice.title, notice.body, notice.meeting)).collect();
+        let left = told(&["b", "c"]);
+        assert!(left.iter().all(|notice| notice.glimpse.is_none()), "nothing was answered");
+        let left: Vec<_> = left.into_iter().map(|notice| (notice.title, notice.body, notice.meeting)).collect();
         let title = "Question restée sans réponse".to_string();
         let long = format!("{}…", "é".repeat(120));
         assert_eq!(left, [(title.clone(), long, "answer:b:m".into()), (title, "Et le lot 3 ?".into(), "answer:c:m".into())]);

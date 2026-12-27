@@ -5,6 +5,7 @@
 mod answer;
 mod wrist;
 
+pub use answer::{Glimpse, glimpse};
 pub use wrist::{Answerer, Asked, ForWrist, LastReport, Stands};
 
 use crate::core::Core;

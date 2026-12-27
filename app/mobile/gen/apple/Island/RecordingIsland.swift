@@ -1,4 +1,5 @@
-// The recording on the Dynamic Island, the lock screen and the Smart Stack of a watch. It draws what the app gives it.
+// The recording on the Dynamic Island, the lock screen and the Smart Stack of a watch, and the answer the island opens on. It
+// draws what the app gives it.
 
 import ActivityKit
 import AppIntents
@@ -33,6 +34,9 @@ extension Shown {
   }
 
   var hasKeys: Bool { stage == "recording" || stage == "paused" }
+
+  /// Where a touch leads. `nil`: to where the app is.
+  var leads: URL? { answer.flatMap { address("meeting", $0.meeting) } }
 
   var clock: String {
     let s = Int(recorded)
@@ -138,8 +142,14 @@ struct Name: View {
     VStack(alignment: .leading, spacing: 2) {
       Text(shown.title).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.8).fixedSize(horizontal: false, vertical: true)
       HStack(spacing: 6) {
-        if shown.stage == "recording", !stale { Circle().fill(Color.live).frame(width: 7, height: 7) }
-        Text(stale ? shown.gone : shown.line).font(.system(size: 14)).foregroundStyle(.white.opacity(0.75)).lineLimit(stale ? 2 : 1)
+        if let answer = shown.answer, !stale {
+          // Anybody may read a locked screen: neither the question nor its answer.
+          Image(systemName: "sparkles").font(.system(size: 13)).foregroundStyle(Color.leaf)
+          Text(answer.ready).font(.system(size: 14, weight: .medium)).foregroundStyle(Color.leaf).lineLimit(1)
+        } else {
+          if shown.stage == "recording", !stale { Circle().fill(Color.live).frame(width: 7, height: 7) }
+          Text(stale ? shown.gone : shown.line).font(.system(size: 14)).foregroundStyle(.white.opacity(0.75)).lineLimit(stale ? 2 : 1)
+        }
       }
     }
   }
@@ -240,18 +250,60 @@ struct Below: View {
   }
 }
 
+/// An answer that has just come, under the camera. The recording goes on: its clock stays beside the camera.
+struct Answered: View {
+  let answer: Shown.Answer
+
+  var body: some View {
+    // As many words as there is room for, then the largest text.
+    ViewThatFits(in: .vertical) {
+      parts(3).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      parts(2).dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+      parts(2).dynamicTypeSize(...DynamicTypeSize.xLarge)
+      parts(2).dynamicTypeSize(...DynamicTypeSize.large)
+    }
+    .frame(maxHeight: 88)
+    .accessibilityElement(children: .combine)
+  }
+
+  private func parts(_ lines: Int) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(answer.question).font(.headline).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.85)
+      Text(answer.text).font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(lines).fixedSize(horizontal: false, vertical: true)
+      if let said = answer.said {
+        HStack(spacing: 5) {
+          Image(systemName: "clock")
+          Text(said).lineLimit(1)
+        }
+        .font(.footnote).foregroundStyle(Color.leaf)
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
 struct RecordingIsland: Widget {
   var body: some WidgetConfiguration {
     ActivityConfiguration(for: RecordingAttributes.self) { context in
       Whole(shown: context.state, stale: context.isStale)
         .activityBackgroundTint(Color(red: 0.06, green: 0.16, blue: 0.13).opacity(0.86))
         .activitySystemActionForegroundColor(.white)
+        .widgetURL(context.state.leads)
     } dynamicIsland: { context in
       let shown = context.state
       return DynamicIsland {
         // Each side of the camera, then all the width for the title.
         DynamicIslandExpandedRegion(.leading) {
-          Image("Leaf").resizable().frame(width: 32, height: 32).clipShape(.rect(cornerRadius: 8)).padding(.leading, 6)
+          Group {
+            if shown.answer == nil {
+              Image("Leaf").resizable()
+            } else {
+              Color.white.opacity(0.14).overlay { Image(systemName: "sparkles").font(.system(size: 17)).foregroundStyle(Color.leaf) }
+            }
+          }
+          .frame(width: 32, height: 32)
+          .clipShape(.rect(cornerRadius: 8))
+          .padding(.leading, 6)
         }
         DynamicIslandExpandedRegion(.trailing) {
           Group {
@@ -261,7 +313,10 @@ struct RecordingIsland: Widget {
           .padding(.trailing, 6)
         }
         DynamicIslandExpandedRegion(.bottom) {
-          Below(shown: shown, stale: context.isStale).padding(.horizontal, 6)
+          Group {
+            if let answer = shown.answer { Answered(answer: answer) } else { Below(shown: shown, stale: context.isStale) }
+          }
+          .padding(.horizontal, 6)
         }
       } compactLeading: {
         Image(systemName: shown.symbol).foregroundStyle(shown.tint)
@@ -270,7 +325,8 @@ struct RecordingIsland: Widget {
       } minimal: {
         if shown.stage == "writing" { Progress(shown: shown) } else { Image(systemName: shown.symbol).foregroundStyle(shown.tint) }
       }
-      .keylineTint(shown.tint)
+      .keylineTint(shown.answer == nil ? shown.tint : .leaf)
+      .widgetURL(shown.leads)
     }
     .supplementalActivityFamilies([.small])
   }

@@ -44,6 +44,8 @@ targets:
       - path: assets
         buildPhase: resources
         type: folder
+      # No sound at all: iOS wants one for what opens the island, and a meeting is being recorded.
+      - path: Sounds
       - path: LaunchScreen.storyboard
       # The buttons of the island and of the widgets, which the system runs in the app.
       - path: Intents

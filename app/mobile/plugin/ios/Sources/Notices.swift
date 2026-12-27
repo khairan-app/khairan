@@ -11,6 +11,13 @@ struct NoticeArgs: Decodable {
   var sound: Bool?
   /// Seconds the system waits before it shows it, even with the app gone. The next one about the meeting comes instead.
   var after: Double?
+  /// What the island shows of an answer.
+  var glimpse: GlimpseArgs?
+}
+
+struct GlimpseArgs: Decodable {
+  let text: String
+  var said: String?
 }
 
 struct MeetingArgs: Decodable {
@@ -57,9 +64,11 @@ final class Notices: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
-  func tell(_ what: NoticeArgs) async throws {
+  /// `seen`: the island has just said it. It is only left in the list, for who was not looking.
+  func tell(_ what: NoticeArgs, seen: Bool = false) async throws {
     let made = content(what.title, what.body, what.before ?? what.meeting, what.before != nil)
     if what.sound == true { made.sound = .default }
+    if seen { made.interruptionLevel = .passive }
     // By another name: iOS takes back at once the one it shows when another is left with it under the same.
     let later = "later \(what.meeting)"
     center.removePendingNotificationRequests(withIdentifiers: [later])

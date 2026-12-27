@@ -24,5 +24,20 @@ struct RecordingAttributes: ActivityAttributes {
     var stop: String
     /// Said when the app no longer answers.
     var gone: String
+    /// The one that has just come, for a moment.
+    var answer: Answer?
+
+    /// The answer to a question put from the phone or from the wrist.
+    struct Answer: Codable, Hashable {
+      var question: String
+      /// Its beginning. The island alone shows it, on a phone that is not locked.
+      var text: String
+      /// When what it rests on was said, and by whom.
+      var said: String?
+      /// All that a locked screen says of it.
+      var ready: String
+      /// What a touch opens.
+      var meeting: String
+    }
   }
 }
