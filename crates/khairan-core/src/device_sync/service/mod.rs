@@ -692,12 +692,12 @@ impl Service {
     fn farewell(&self, inner: &Arc<Inner>, most: Duration, last: Pass) {
         let (until, mut last) = (Instant::now() + most, Some(last));
         let falls_asleep = self.is_asleep();
-        let mut told = self.capture(inner, most).map(|_left| ());
         let mut tried = BTreeSet::new();
         loop {
+            // What is written meanwhile goes too: a page saves what was being typed as it is hidden.
+            let taken_in = self.capture(inner, until.saturating_duration_since(Instant::now()));
             // One that is at it already, whoever went, is gone to again for what came since.
-            told = told.and_then(|()| self.go(inner)).and_then(|()| self.go_ask(inner));
-            if let Err(e) = &told {
+            if let Err(e) = taken_in.and_then(|_left| self.go(inner)).and_then(|()| self.go_ask(inner)) {
                 tracing::warn!("device sync: what was written last is not told: {e:#}");
                 return;
             }

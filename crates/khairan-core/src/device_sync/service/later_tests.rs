@@ -234,9 +234,15 @@ fn what_is_written_while_an_exchange_ends_is_told_before_the_phone_sleeps() {
     thread::sleep(A_WHILE);
     drop(reads);
     until("the exchange is over", || service.now().turns.under_way().next().is_none());
+    // Nor is what the page saves meanwhile left for later: it hears that it is hidden after the phone falls asleep.
+    HAS.store(false, Ordering::SeqCst);
+    let reads = READS.lock().unwrap();
     drop(putting);
+    until("the computer has read it again", || HAS.load(Ordering::SeqCst));
+    phone.writes("Potager");
+    drop(reads);
     asleep.join().unwrap();
-    assert_eq!(computer.titles(), ["Cygne", "Verger"]);
+    assert_eq!(computer.titles(), ["Cygne", "Potager", "Verger"]);
 }
 
 #[test]

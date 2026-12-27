@@ -5146,8 +5146,9 @@ one device to the other: there is no server of Khairan's, and no account.
   a `khairan://` link opened elsewhere does nothing. A code links the phone to the devices of the one that
   shows it, and leaves those it had.
 - **Asleep**: when the app leaves the screen, it says what was just written in the seconds the system gives,
-  then closes its connections and stops listening, after a while when a question is not answered yet
-  ([below](#a-summary-or-an-answer-that-is-awaited)). Back on the screen it exchanges at once. A phone that
+  with what the page saves meanwhile, then closes its connections and stops listening, after a while when a question
+  is not answered yet ([below](#a-summary-or-an-answer-that-is-awaited)). A device that failed and was not told all
+  is gone to once more before that, whatever its wait. Back on the screen it exchanges at once. A phone that
   sleeps is out of reach for the others, never an error. An app left while it opens, or that iOS starts off the
   screen for a watch, is asleep from the start.
 - **First exchange**: cut by a lock, another app or the network, it goes on from the last page received. The
