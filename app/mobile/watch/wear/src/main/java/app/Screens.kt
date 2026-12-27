@@ -12,6 +12,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,6 +138,11 @@ class Hands(val app: Khairan, private val run: (suspend () -> Unit) -> Unit, pri
     fun home(then: Place? = null) {
         while (stack.size > 1) stack.removeAt(stack.lastIndex)
         then?.let { stack += it }
+    }
+
+    /** What [page] was about is over. Its user may be on another one already. */
+    fun close(page: Place) {
+        if (stack.last() == page) home()
     }
 
     /** Off the main thread, one at a time. */
@@ -334,7 +341,8 @@ fun Bent(button: (@Composable () -> Unit)?, rows: TransformingLazyColumnScope.()
     }
     button?.let {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(58.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black, Color.Black))))
-        Box(Modifier.align(Alignment.BottomCenter)) { it() }
+        // The finger that scrolls may start on it.
+        Box(Modifier.align(Alignment.BottomCenter).scrollable(state, Orientation.Vertical, reverseDirection = true)) { it() }
     }
 }
 
@@ -545,8 +553,9 @@ fun Heard(hands: Hands, seen: Seen, title: String, on: Boolean, cut: String? = n
     val (seconds, levels) = heard(hands.app) { said }
     Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = 62.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Line(title, color = Look.accent, weight = FontWeight.SemiBold)
-        Line(words.clock(if (on) seconds else 0.0), size = 38, weight = FontWeight.Light)
-        if (cut == null) Wave(if (on) levels else listOf(), Look.accent, words) else Line(cut, Modifier.padding(horizontal = 24.dp), Look.amber, 14, FontWeight.Medium, 2)
+        // As large as what is above and below leaves, with the largest text too.
+        Fitted(words.clock(if (on) seconds else 0.0), Modifier.weight(1f, fill = false), 38, FontWeight.Light, 1)
+        if (cut == null) Wave(if (on) levels else listOf(), Look.accent, words) else Line(cut, Modifier.padding(horizontal = 20.dp), Look.amber, 13, FontWeight.Medium, 2)
     }
     Box(Modifier.align(Alignment.BottomCenter)) { button() }
 }

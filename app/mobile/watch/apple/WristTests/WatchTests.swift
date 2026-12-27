@@ -423,6 +423,20 @@ private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> 
   }
 }
 
+@MainActor @Test func anAnswerIsNotDrawnWithTheWristDown() throws {
+  let scene = Scene()
+  let wrist = scene.wrist()
+  let model = try screens(wrist)
+  // The meeting is over: no minutes take its place.
+  var state = answered(5, asked: [one("a", "done", answer: "Thomas.")])
+  state.live = nil
+  wrist.told(state)
+  model.show("a")
+  #expect(model.run == nil && model.shown?.asked?.answer == "Thomas.")
+  #expect(try isDrawn(Reply(model: model, id: "a"), dim: false))
+  #expect(try !isDrawn(Reply(model: model, id: "a"), dim: true))
+}
+
 @MainActor @Test func aNoticeOpensTheAnswerPutFromThisWristOnly() async throws {
   let scene = Scene()
   let (wrist, desk) = (scene.wrist(), scene.desk)

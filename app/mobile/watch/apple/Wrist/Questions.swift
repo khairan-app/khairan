@@ -105,12 +105,21 @@ struct Reply: View {
   let model: Model
   let id: String
   @Environment(\.dynamicTypeSize) private var text
+  @Environment(\.isLuminanceReduced) private var dim
   private var large: Bool { text.isAccessibilitySize }
+  private var stands: Stands { model.shown?.stands ?? .leaves }
 
   var body: some View {
-    let (words, asked, stands) = (model.words, model.shown?.asked, model.shown?.stands ?? .leaves)
+    // An answer is for its user: with the wrist down and nothing recorded, the system's hour is all that is left.
+    Group { if dim { Color.clear } else { page } }
+      .task(id: stands == .leaves) { if stands == .leaves { await model.missing(id) } }
+      .top("")
+  }
+
+  private var page: some View {
+    let (words, asked) = (model.words, model.shown?.asked)
     let answered = asked?.state == "done"
-    Paper(spacing: 5) {
+    return Paper(spacing: 5) {
       if let put = asked?.text {
         // Its user knows it: what became of it is what large words leave the room to.
         Line(put, 14, .regular, .soft, lines: large ? answered ? 1 : 2 : 3)
@@ -129,8 +138,6 @@ struct Reply: View {
         Bottom(words: words["ok"], quiet: true) { model.home() }
       }
     }
-    .task(id: stands == .leaves) { if stands == .leaves { await model.missing(id) } }
-    .top("")
   }
 
   /// Its first line in large: the answer itself.

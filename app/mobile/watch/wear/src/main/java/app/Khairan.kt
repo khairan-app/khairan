@@ -104,7 +104,8 @@ class Khairan : Application() {
     /** The app is on the screen, the wrist up or down; or it no longer is, and an answer is left to the phone, which announces it. */
     fun looked(on: Boolean) {
         synchronized(this) { looked = on }
-        if (on) opens(question?.id)
+        // What came meanwhile is read now, and not felt: the phone said it.
+        if (on && question?.asked?.over != true) opens(question?.id)
     }
 
     /** Its answer is felt on the wrist, once. */

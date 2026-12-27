@@ -458,6 +458,10 @@ or account either. What is said above holds there. Besides:
 - **The sound of a meeting never leaves the phone**, which writes the text itself: with the engine of iOS on an iPhone, with a
   model inside the app on Android. Recorded by your watch, it goes from the watch to the phone beside it, by no server, and
   is erased from the watch once the phone has it.
+- **A question put from your watch**, about the meeting the phone records, follows the same rules, and none leaves before you
+  agreed on the phone. One that you say to the watch stays there until you touch “Send”, and is erased if you go back; the phone
+  writes its text and erases its sound, and only that text goes to the computer. The watch shows your last questions and the
+  beginning of their answers, nothing about a confidential meeting, and no answer while your wrist is down.
 - **What it downloads**: that model on Android and the file that tells the voices apart, from the `models-1` release, checked
   as on Linux; on an iPhone, iOS gets the model of your language from Apple. The phone app does not look for updates.
 - **Backups**: its data is left out of the backups of iCloud and Google, and Android copies none of it to a new phone. A linked
