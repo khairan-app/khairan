@@ -3,8 +3,11 @@
 use super::Db;
 use super::corrections::corrected_summary;
 use super::rows::b;
-use crate::model::{BriefMeeting, Project, ProjectFile, ProjectReport, ProjectSeries, ProjectSettings, ProjectStatus, ProjectSummary};
+use crate::model::{
+    BriefMeeting, CorrelationMode, Project, ProjectFile, ProjectReport, ProjectSeries, ProjectSettings, ProjectStatus, ProjectSummary,
+};
 use crate::now_iso;
+use crate::settings::TierChoices;
 use anyhow::{Context, Result, bail};
 use rusqlite::{OptionalExtension, Row, params};
 
@@ -67,6 +70,18 @@ impl SettingsJson {
             agent: s.agent.as_ref().map(serde_json::to_string).transpose()?,
         })
     }
+}
+
+/// What decides which agents read the meetings of a project; by default, those that are in none.
+#[derive(Debug, Default)]
+pub(crate) struct ProjectReading {
+    pub id: Option<i64>,
+    /// The agents it chooses for itself.
+    pub agent: Option<TierChoices>,
+    /// When its summaries are checked with the code, if it is for the project to say.
+    pub correlation: Option<CorrelationMode>,
+    /// It has a status, written again after each summary.
+    pub has_status: bool,
 }
 
 /// A project created with everything it needs (imported template).
@@ -265,6 +280,34 @@ impl Db {
             )
         })?;
         Ok(())
+    }
+
+    /// How the meetings of each project are read. Not of those that no agent reads: the confidential ones, and the ones whose
+    /// choice of agents cannot be decoded (it is never guessed).
+    pub(crate) fn project_readings(&self) -> Result<Vec<ProjectReading>> {
+        let rows: Vec<(ProjectReading, Option<String>)> = self.with(|c| {
+            c.prepare_cached(
+                "SELECT p.id, p.correlation, p.archived = 0 AND EXISTS (SELECT 1 FROM project_status s WHERE s.project_id = p.id), p.agent \
+                 FROM projects p WHERE p.confidential = 0 ORDER BY p.id",
+            )?
+            .query_map([], |r| {
+                let own = ProjectReading { id: r.get(0)?, correlation: r.get(1)?, has_status: r.get(2)?, agent: None };
+                Ok((own, r.get(3)?))
+            })?
+            .collect()
+        })?;
+        let read = |(own, agent): (ProjectReading, Option<String>)| match agent {
+            Some(json) => serde_json::from_str(&json).ok().map(|agent| ProjectReading { agent: Some(agent), ..own }),
+            None => Some(own),
+        };
+        Ok(rows.into_iter().filter_map(read).collect())
+    }
+
+    /// Whether a meeting of `project` (`None`: in no project) was to be checked with the code by itself, whatever the settings say
+    /// now. A confidential one is not.
+    pub(crate) fn checks_a_meeting(&self, project: Option<i64>) -> Result<bool> {
+        let by_itself = "SELECT EXISTS (SELECT 1 FROM live_meetings WHERE project_id IS ?1 AND confidential = 0 AND correlation = ?2)";
+        self.with(|c| c.prepare_cached(by_itself)?.query_row(params![project, CorrelationMode::Auto], |r| r.get(0)))
     }
 
     /// Transcript retention (days) of the projects that set one. Nothing else is read: settings that

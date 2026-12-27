@@ -135,8 +135,11 @@ fn devices(a: &Device, phone: &Device, id: &str) {
         {"of": a.uid(Kind::Project, 1), "since": "2026-12-01T08:30:00Z"},
         {"of": a.uid(Kind::Folder, 1), "since": "2026-12-02T08:30:00Z", "from": [phone.id.to_string()], "wrote": wrote},
     ]);
-    let own = "UPDATE sync_devices SET port=49321, addresses=?2, answers=?3, mirrors=?4 WHERE id=?1";
-    run(a, own, &[&a.id.to_string(), &json!(addresses).to_string(), &json!(answers).to_string(), &mirrors.to_string()]);
+    let codex = json!({"name": "Codex", "company": "OpenAI"});
+    let ai = json!({"report": [codex], "question": [codex, {"name": "OpenCode"}, {}]});
+    let own = "UPDATE sync_devices SET port=49321, addresses=?2, answers=?3, mirrors=?4, ai=?5 WHERE id=?1";
+    let said = [json!(addresses), json!(answers), mirrors, ai].map(|v| v.to_string());
+    run(a, own, &[&a.id.to_string(), &said[0], &said[1], &said[2], &said[3]]);
     let ask = json!([{"id": asks[0], "report": a.name(id), "to": a.id.to_string(), "at": "2026-12-01T10:00:00Z"}]);
     run(phone, "UPDATE sync_devices SET asks=?2 WHERE id=?1", &[&phone.id.to_string(), &ask.to_string()]);
 }

@@ -420,6 +420,9 @@ impl AgentAdapter for ClaudeCode {
     fn display_name(&self) -> &'static str {
         "Claude Code"
     }
+    fn company(&self) -> Option<&'static str> {
+        Some("Anthropic")
+    }
     fn support(&self) -> Support {
         Support::Supported
     }

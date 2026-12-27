@@ -65,7 +65,7 @@ pub(crate) use meetings::AgentSession;
 pub(crate) use merges::MergedMeeting;
 pub(crate) use people::{NameSeen, Role};
 pub(crate) use privacy::{FromTrash, TrashedRun, Withdrawn};
-pub(crate) use projects::{CarriedAction, ExportedReport, NewProject, TitledMeeting};
+pub(crate) use projects::{CarriedAction, ExportedReport, NewProject, ProjectReading, TitledMeeting};
 pub(crate) use recordings::{ImportedRecording, Origin};
 pub(crate) use reports::{CarriedDecision, ContinuedAction, NewSummary};
 pub use rows::utc_in;
@@ -151,6 +151,7 @@ pub(crate) const MIGRATIONS: &[&str] = &[
     include_str!("migrations/066_removed_action_sentences.sql"),
     include_str!("migrations/067_meeting_language.sql"),
     include_str!("migrations/068_phone_questions.sql"),
+    include_str!("migrations/069_device_ai.sql"),
 ];
 
 fn migrations() -> Migrations<'static> {

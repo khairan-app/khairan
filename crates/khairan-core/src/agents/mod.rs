@@ -206,6 +206,10 @@ pub(crate) struct RunResult {
 pub(crate) trait AgentAdapter: Send + Sync {
     fn id(&self) -> &'static str;
     fn display_name(&self) -> &'static str;
+    /// The company that offers this agent, and receives what it reads. Default: not known, it goes by the agent's own settings.
+    fn company(&self) -> Option<&'static str> {
+        None
+    }
     fn support(&self) -> Support;
     async fn detect(&self) -> Detection;
     /// The CLI version Khairan's options and output parsing were checked against, as
@@ -684,6 +688,25 @@ mod tests {
         assert!(start.elapsed() < Duration::from_millis(2_000), "6 × 0.5 s detections took {:?}", start.elapsed());
         let versions: Vec<_> = found.iter().map(|a| a.version.clone().unwrap_or_default()).collect();
         assert_eq!(versions, ["0.0", "1.0", "2.0", "3.0", "4.0", "5.0"]);
+    }
+
+    /// Whoever asks about a meeting from their phone reads which AI answers, and who receives what it reads, before they agree
+    /// (`docs/contracts.md` §10, The AIs of a computer). No company for the ones that send it where the user's own settings say, or
+    /// nowhere. A new adapter has to be placed here.
+    #[test]
+    fn each_agent_says_whose_it_is() {
+        let companies = ALL_IDS.map(|id| (id, adapter_for(id, "").unwrap().company()));
+        let expected = [
+            ("claude-code", Some("Anthropic")),
+            ("codex", Some("OpenAI")),
+            ("antigravity", Some("Google")),
+            ("grok", Some("SpaceXAI")),
+            ("gemini", Some("Google")),
+            ("opencode", None),
+            ("custom", None),
+            ("local", None),
+        ];
+        assert_eq!(companies, expected);
     }
 
     #[test]

@@ -11,6 +11,7 @@
 //!   threads of the exchanges and of the space never take it;
 //! - `now`, what is going on: held for a moment, never while the database or a disk is asked something.
 
+mod ais;
 mod answers;
 #[cfg(test)]
 mod answers_tests;

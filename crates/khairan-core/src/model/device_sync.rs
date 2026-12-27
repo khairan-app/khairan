@@ -134,6 +134,25 @@ pub struct DeviceSyncDevice {
     pub silent: bool,
 }
 
+/// The AIs of a computer that read what is asked of it from another device. None: what they read stays there.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceSyncAis {
+    /// The summary of a meeting, and what follows it by itself.
+    pub report: Vec<DeviceSyncAi>,
+    /// A question.
+    pub question: Vec<DeviceSyncAi>,
+}
+
+/// An AI, as the user knows it. Without a name: a command of their own, or one of a computer whose version does not tell.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceSyncAi {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// The company that offers it, and receives what it reads. `None`: not known, it goes by its own settings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub company: Option<String>,
+}
+
 /// The version of Khairan of another device, next to the one of this device: what they exchange, not their numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]

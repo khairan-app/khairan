@@ -85,6 +85,9 @@ impl AgentAdapter for Gemini {
     fn display_name(&self) -> &'static str {
         "Gemini CLI"
     }
+    fn company(&self) -> Option<&'static str> {
+        Some("Google")
+    }
     fn support(&self) -> Support {
         // On every system; on Windows also until a live refusal test there (#967).
         Support::Experimental

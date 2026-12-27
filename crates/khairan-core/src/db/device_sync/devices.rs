@@ -11,7 +11,7 @@ use serde_json::Value;
 /// The device `id`.
 pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot>> {
     t.prepare_cached(
-        "SELECT added_at, key, name, type, addresses, port, removed_at, mirrors, asks, answers, level FROM sync_devices WHERE id=?1",
+        "SELECT added_at, key, name, type, addresses, port, removed_at, mirrors, asks, answers, level, ai FROM sync_devices WHERE id=?1",
     )?
     .query_row([id], |r| {
         let added: String = r.get(0)?;
@@ -29,6 +29,8 @@ pub(super) fn read(t: &Connection, id: &str) -> rusqlite::Result<Option<Snapshot
         s.set("asks", list(&r.get::<_, String>(8)?));
         s.set("answers", list(&r.get::<_, String>(9)?));
         s.set("level", r.get::<_, Option<i64>>(10)?.map_or(Value::Null, Value::from));
+        let ai = r.get::<_, Option<String>>(11)?;
+        s.set("ai", ai.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default());
         Ok(s)
     })
     .optional()
@@ -58,7 +60,8 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
         "UPDATE sync_devices SET name=coalesce(?2, name), type=coalesce(?3, type), addresses=coalesce(?4, addresses), \
          port=CASE WHEN ?5 THEN ?6 ELSE port END, added_at=coalesce(?7, added_at), \
          removed_at=CASE WHEN ?8 THEN ?9 ELSE removed_at END, mirrors=coalesce(?10, mirrors), \
-         asks=coalesce(?11, asks), answers=coalesce(?12, answers), level=coalesce(?13, level) WHERE id=?1",
+         asks=coalesce(?11, asks), answers=coalesce(?12, answers), level=coalesce(?13, level), \
+         ai=CASE WHEN ?14 THEN ?15 ELSE ai END WHERE id=?1",
     )?
     .execute(params![
         known.uid,
@@ -74,6 +77,8 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values) -> Res
         json("asks"),
         json("answers"),
         values.number("level").flatten(),
+        values.has("ai"),
+        values.get("ai").filter(|ai| !ai.is_null()).map(Value::to_string),
     ])?;
     w.out.devices = true;
     Ok(())

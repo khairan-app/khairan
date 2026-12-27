@@ -20,10 +20,11 @@ const LATER: &str = "un mot de plus tard";
 
 /// Makes of each word of `v`, that `shape` lets through whatever it is, one of a later version. `words`: where they are.
 fn say_later(at: &str, shape: &Shape, v: &mut Value, words: &mut BTreeSet<String>) {
-    // Some have the length of a name.
+    // Some have the length of a name, and some names that of a word.
     let named = ["meeting app", "meeting summary.provider", "meeting summary.refs[].kind", "project template"].contains(&at);
+    let name = at == "device name" || at.starts_with("device ai.");
     match shape {
-        Shape::Line(MAX_WORD_CHARS) if at != "device name" => {}
+        Shape::Line(MAX_WORD_CHARS) if !name => {}
         _ if named => {}
         Shape::List(_, each) => {
             return v.as_array_mut().into_iter().flatten().for_each(|v| say_later(&format!("{at}[]"), each, v, words));
