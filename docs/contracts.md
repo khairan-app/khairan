@@ -5378,6 +5378,8 @@ elsewhere saying that nothing is sent stay true until it does.
 
 `server_id` is a UUID made with the server's database and kept in it: an emptied or reinstalled server has another one.
 The three endpoints must be on the configured origin, or the app refuses the server. `/server` holds no personal data.
+Before the browser opens, the app shows the host it is about to open: a false server can serve a page that looks like the
+company's own sign-in.
 
 Sign-in is OAuth for native apps (RFC 8252): the authorization code flow with PKCE (`S256`) and `state`, in the system
 browser, never a webview. The app listens on `http://127.0.0.1:<random port>/callback` for one answer, 5 minutes at most.
@@ -5472,6 +5474,9 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
   interface never calls them its author.
 - A person has **one entry per `share_id`**, in one project. Sharing it again replaces the file (**only the current
   version is kept**), with a later `exported_at`. The same bytes are `unchanged`. In another project: `conflict`; move it.
+- `exported_at` is read from the computer's clock. The server refuses one more than 5 minutes after its own
+  (`clock_ahead`; a file opened by hand has 24 hours, §5): kept, it would make every later correction `outdated`. The user
+  reads that this computer's clock is wrong. What the server itself shows or sorts by date uses its own clock.
 - Once who shared it has left, a project owner updates, withdraws and moves an entry as they would. `shared_by` still
   names them (or what the company replaces the name with); anyone else gets `not_yours`.
 - A move keeps the entry: its `id`, its file, its `etag` and who shared it. Nothing is uploaded, and no copy is lost on
@@ -5484,7 +5489,7 @@ The file is the [`.khairan` file](#khairan-files) as the app writes it: a zip, `
 
 Upload errors: `forbidden`, `not_found`, `conflict`, `outdated`, `limit_reached` (2,000 entries in a
 project), `too_large`, `invalid_file`, `unsupported_format`, `protected_file`, `confidential` (a confidential
-template), `excluded_title`, `transcript_forbidden`.
+template), `excluded_title`, `transcript_forbidden`, `clock_ahead`.
 
 ### Sync
 
@@ -5519,6 +5524,10 @@ are two copies, each with its « shared by », neither of which can change the o
 `share_id` changes none of them. A meeting already here by its `share_id` otherwise (the user's own, one imported or
 merged from a file passed on by other means) is never a copy: the sync neither changes nor deletes it, and fetches no
 entry of that `share_id`.
+
+**`same_as` is only a hint.** The app may show the entries it links as one meeting. It merges nothing on its word, neither
+two copies nor a copy into the user's own meeting: a merge is always the user's press. A false link therefore brings no
+text into a local meeting.
 
 The app then, in this order:
 
@@ -5558,7 +5567,7 @@ keeps its copies; and, as for any removal, an export made before is not undone (
 | 404 | `not_found` |
 | 409 | `conflict`, `outdated`, `limit_reached` |
 | 413 | `too_large` |
-| 422 | `invalid_file`, `unsupported_format`, `protected_file`, `confidential`, `excluded_title`, `transcript_forbidden` |
+| 422 | `invalid_file`, `unsupported_format`, `protected_file`, `confidential`, `excluded_title`, `transcript_forbidden`, `clock_ahead` |
 | 429 | `rate_limited`, with `Retry-After` |
 | 500, 503 | `server_error`, `unavailable` |
 
