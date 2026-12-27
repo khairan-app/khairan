@@ -10,8 +10,8 @@ use crate::outside::{Answerer, Asked, Stands};
 use crate::wrist::Inbox;
 use crate::wrist::tests::{ID, inbox, join, question, say, send};
 use jiff::{SignedDuration, Timestamp, ZonedDateTime};
-use std::thread;
 use std::time::Duration;
+use std::{slice, thread};
 
 const QUESTION: &str = "Quand est prévue la livraison ?";
 
@@ -44,7 +44,7 @@ fn a_question_said_to_the_watch_is_answered_on_the_wrist() {
     let said = core.questions_of_the_watch(&inbox, &join).unwrap().remove(0);
     core.put_question_of_the_watch(&inbox, &said.id, &format!(" {QUESTION}\n")).unwrap();
     let asked = Asked { text: Some(QUESTION.into()), ..Asked::new(ID, key(&m), Stands::Waits) };
-    assert_eq!(shown(core, &inbox), [asked.clone()]);
+    assert_eq!(shown(core, &inbox), slice::from_ref(&asked));
 
     let (_computer, mut agent) = Computer::back_with_an_agent(&dir);
     let run = run(&mut agent);
@@ -120,12 +120,24 @@ fn a_question_that_the_ai_could_not_answer_says_why_on_the_wrist() {
     let (computer, phone, mut agent) = linked();
     let ((core, m), (_dir, inbox)) = (of(&phone), inbox());
     core.ask_from_the_wrist(&inbox, ID, &key(&m), QUESTION).unwrap();
-    run(&mut agent).fail(AgentError::TimedOut { agent: "Claude".into() });
+    run(&mut agent).fail(AgentError::TimedOut { agent: "Claude" });
     let asked = becomes(core, &inbox, Stands::None);
     let name = phone.device(&computer.id()).unwrap().name;
     let why = asked.answer.unwrap();
     assert!(why.starts_with(&format!("« {name} » n'a pas pu répondre : ")) && why.ends_with('.'), "{why}");
     assert_eq!(asked.text.as_deref(), Some(QUESTION));
+}
+
+/// No watch of Khairan does it: a name is made for each question.
+#[test]
+fn a_question_is_not_shown_under_the_name_of_another() {
+    let (_computer, phone, mut agent) = linked();
+    let ((core, m), (_dir, inbox)) = (of(&phone), inbox());
+    let other = meeting(&core.inner.db, "Entretien de Noé", &["Noé demande à changer d’équipe."]);
+    let asked = core.device_sync_ask(&other, "Que demande Noé ?").unwrap();
+    run(&mut agent).answer("Changer d’équipe.");
+    core.ask_from_the_wrist(&inbox, &asked.id, &key(&m), QUESTION).unwrap();
+    assert!(shown(core, &inbox).is_empty());
 }
 
 #[test]
@@ -148,6 +160,8 @@ fn a_wrist_is_told_which_computer_answers_and_whether_it_is_there() {
         told().is_some()
     };
     assert_eq!([4, 5].map(says), [false, true], "an older version answers none");
+    core.device_sync_set_direct(false).unwrap();
+    assert_eq!(told(), None, "the sync is off");
 }
 
 #[test]

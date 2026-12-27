@@ -3,8 +3,10 @@
 //!
 //! The sound a watch sends is taken in even when the app is closed (`khairan_core::wrist`); what needs the core waits for it.
 
+use khairan_core::core::Core;
 use khairan_core::events::LiveState;
-use khairan_core::outside::{ForWrist, meeting_title};
+use khairan_core::i18n::tr;
+use khairan_core::outside::{Answerer, Asked, ForWrist, meeting_key, meeting_title};
 use khairan_core::wrist::Inbox;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -21,6 +23,8 @@ const STATE: &str = "state.json";
 const CHOICE: &str = "choice.json";
 /// What was asked already, with its answer.
 const ASKED: &str = "asked.json";
+/// There once the user agreed, on the phone, that an AI reads what is asked of it.
+const AGREED: &str = "agreed.json";
 /// Asks remembered: more than a watch keeps of those it could not say.
 const REMEMBERED: usize = 500;
 /// How far the clock of a recording may be from the truth before the watch is told again, in seconds.
@@ -73,6 +77,70 @@ pub(crate) enum Act {
     },
     /// The user no longer wants to start.
     Forget,
+    /// One of the questions the watch proposes, about the meeting `key` that the phone records.
+    Ask {
+        what: What,
+        key: String,
+    },
+    /// The wrist showed the answer to `question`: the phone does not announce it.
+    Read {
+        question: String,
+    },
+}
+
+/// The questions a watch proposes, among those of the phone's own page (`RecordingCover.svelte`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum What {
+    Five,
+    Open,
+}
+
+impl What {
+    fn question(self, lang: &str) -> String {
+        match self {
+            What::Five => tr(lang, "Résume les 5 dernières minutes.", "Sum up the last 5 minutes."),
+            What::Open => tr(lang, "Qu’est-ce qui reste à trancher ?", "What is still to decide?"),
+        }
+    }
+}
+
+/// Whether the user was told, on the phone, which AI reads what is asked and where that goes, and agreed (`aiAgreement.ts`). The
+/// App Store and Google Play ask for it: until then no question leaves, whatever a watch says.
+fn has_agreed(folder: &Path) -> bool {
+    folder.join(AGREED).is_file()
+}
+
+/// Puts a question that the watch proposes, under the name `id`. `false`: it goes to nobody.
+fn asks(core: &Core, folder: &Path, id: &str, what: What, key: &str) -> anyhow::Result<bool> {
+    let text = what.question(core.settings().lang());
+    Ok(has_agreed(folder) && core.ask_from_the_wrist(&Inbox::new(folder.into()), id, key, &text)?)
+}
+
+/// What the core has for a wrist now, by what the user wants on it.
+#[derive(Debug, Clone)]
+pub(crate) struct Given {
+    seen: ForWrist,
+    /// The recordings of the watch whose meeting is confidential.
+    secret: Vec<String>,
+    /// The computer whose AI answers what is asked about the recording under way.
+    answerer: Option<Answerer>,
+    agreed: bool,
+    /// The last questions put from the wrist.
+    asked: Vec<Asked>,
+}
+
+impl Given {
+    pub(crate) fn now(core: &Core, folder: &Path, choice: Choice, s: &LiveState, now: jiff::Timestamp) -> anyhow::Result<Given> {
+        let inbox = Inbox::new(folder.into());
+        Ok(Given {
+            seen: core.for_wrist(now, choice.meetings, choice.actions)?,
+            secret: inbox.secrets(),
+            answerer: if choice.meetings && s.meeting.is_some() { core.answerer()? } else { None },
+            agreed: has_agreed(folder),
+            asked: if choice.meetings { core.asked_from_the_wrist(&inbox, now)? } else { vec![] },
+        })
+    }
 }
 
 /// The recording of the phone as the wrist shows it.
@@ -81,18 +149,23 @@ fn live(s: &LiveState, lang: &str, now: i64) -> Option<Value> {
     let m = s.meeting.as_ref().filter(|_| matches!(s.state.as_str(), "listening" | "paused"))?;
     let recorded = s.recorded_s.unwrap_or(0.0) as i64;
     let title = if m.confidential { String::new() } else { meeting_title(m, lang) };
+    let key = (!m.confidential).then(|| meeting_key(&m.id));
     Some(json!({
-        "title": title, "secret": m.confidential, "paused": s.state == "paused", "aside": s.aside,
+        "key": key, "title": title, "secret": m.confidential, "paused": s.state == "paused", "aside": s.aside,
         "interrupted": s.interrupted.as_ref().map(|i| &i.reason), "recorded": recorded, "since": now - recorded,
     }))
 }
 
 /// All that a watch is told, but its number.
-pub(crate) fn state(seen: &ForWrist, choice: Choice, s: &LiveState, lang: &str, warn: bool, secret: &[String], now: i64) -> Value {
+pub(crate) fn state(given: &Given, choice: Choice, s: &LiveState, lang: &str, warn: bool, now: i64) -> Value {
+    let (seen, live) = (&given.seen, live(s, lang, now));
+    // Nothing is asked of an AI about what is confidential.
+    let may_ask = live.as_ref().is_some_and(|live| live["secret"] == false);
+    let ask = given.answerer.as_ref().filter(|_| may_ask).map(|a| json!({ "by": a.by, "near": a.near, "agreed": given.agreed }));
     json!({
-        "lang": lang, "mic": choice.mic, "warn": warn, "live": live(s, lang, now),
+        "lang": lang, "mic": choice.mic, "warn": warn, "live": live,
         "meetings": seen.meetings, "until": now + khairan_core::outside::DAYS * 24 * 3600, "calendar": seen.calendar,
-        "actions": seen.actions, "open": seen.open, "report": seen.report, "secret": secret,
+        "actions": seen.actions, "open": seen.open, "report": seen.report, "secret": given.secret, "ask": ask, "asked": given.asked,
     })
 }
 
@@ -225,8 +298,8 @@ pub(crate) trait Open {
     fn came(&self);
     /// What the wrist shows now.
     fn state(&self) -> Value;
-    /// Does what the phone's own buttons do. `false`: it could not, or the user has to touch the phone.
-    fn does(&self, act: &Act) -> bool;
+    /// Does what the phone's own buttons do, asked under the name `id`. `false`: it could not, or the user has to touch the phone.
+    fn does(&self, id: &str, act: &Act) -> bool;
 }
 
 #[derive(Deserialize)]
@@ -248,7 +321,7 @@ fn does(folder: &Path, id: &str, act: &Act, app: Option<&dyn Open>) -> bool {
         return *done;
     }
     let done = match (app, act) {
-        (Some(app), act) => app.does(act),
+        (Some(app), act) => app.does(id, act),
         (None, Act::Tick { action, done, at }) => crate::widgets::tick(&folder.with_file_name("widgets"), *action, *done, at).is_ok(),
         (None, _) => false,
     };
@@ -322,12 +395,15 @@ pub(crate) fn join(sound: &khairan_core::wrist::Sound, to: &Path) -> anyhow::Res
 
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{Act, CHOICE, Choice, Course, Open, STATE, answer, differs, face, file, folder, join, piece, state, to_send, write};
+    use super::{
+        AGREED, Act, CHOICE, Choice, Course, Given, Open, STATE, answer, asks, differs, face, file, folder, has_agreed, join, piece, state,
+        to_send, write,
+    };
     use khairan_audio_phone::Work;
     use khairan_core::core::Core;
     use khairan_core::events::CoreEvent;
     use khairan_core::i18n::tr;
-    use khairan_core::wrist::{Inbox, OnWatch};
+    use khairan_core::wrist::{Inbox, OnWatch, Said};
     use khairan_phone::{FromWrist, PhoneExt, Watch};
     use serde::Serialize;
     use serde_json::{Value, json};
@@ -352,7 +428,7 @@ pub(crate) mod phone {
         core: Core,
         folder: PathBuf,
         came: Notify,
-        /// A note may have come, or there is time for it now.
+        /// A note or a question may have come, or there is time for it now.
         said: Notify,
         changed: Notify,
         waiting: Mutex<Vec<OnWatch>>,
@@ -363,6 +439,10 @@ pub(crate) mod phone {
         choice: Mutex<Choice>,
         course: Mutex<Course>,
         told: Mutex<Value>,
+        /// The question whose text could not be written, once.
+        unwritten: Mutex<Option<String>>,
+        /// The questions whose answer the wrist showed.
+        read: Mutex<Vec<String>>,
     }
 
     static OPEN: OnceLock<Arc<Wrist>> = OnceLock::new();
@@ -395,7 +475,7 @@ pub(crate) mod phone {
             of(&self.told).clone()
         }
 
-        fn does(&self, act: &Act) -> bool {
+        fn does(&self, id: &str, act: &Act) -> bool {
             let done = match act {
                 Act::Mark { at } => self.mark(at),
                 Act::Pause => self.core.pause_meeting(true),
@@ -411,6 +491,12 @@ pub(crate) mod phone {
                     let _ = tauri::async_runtime::block_on(self.app.phone().take_back(START));
                     Ok(())
                 }
+                Act::Ask { what, key } => match asks(&self.core, &self.folder, id, *what, key) {
+                    Ok(true) => Ok(()),
+                    Ok(false) => return false,
+                    Err(e) => Err(e),
+                },
+                Act::Read { question } => self.is_read(question),
             };
             // The answer says how things stand, and the recorder answers by an event of its own.
             if matches!(act, Act::Pause | Act::Resume | Act::Aside { .. }) {
@@ -461,8 +547,67 @@ pub(crate) mod phone {
             }
         }
 
-        /// Writes the text of the notes that are here, one after the other. A meeting being recorded or written comes first: two
-        /// models at once would be too much for a phone.
+        /// The wrist showed the answer to `question`: it is not announced, or no longer.
+        fn is_read(&self, question: &str) -> anyhow::Result<()> {
+            of(&self.read).push(question.into());
+            if let Some(about) = self.core.db().get_request(question)?.and_then(|asked| asked.meeting_id) {
+                let _ = tauri::async_runtime::block_on(self.app.phone().take_back(&crate::asked::opens(question, &about)));
+            }
+            Ok(())
+        }
+
+        /// What was said, as text. `None`: nothing writes it here.
+        async fn text(&self, said: &Said) -> anyhow::Result<Option<String>> {
+            let Some(engine) = crate::recording::engine_of(&self.app) else { return Ok(None) };
+            engine.ready().await;
+            let s = self.core.settings();
+            let (tell, mut heard) = tokio::sync::mpsc::unbounded_channel();
+            let work = Work {
+                file: said.file.clone(),
+                from: 0.0,
+                to: Some(khairan_audio_phone::seconds(&said.file)),
+                language: said.language.clone(),
+                vocabulary: s.audio.vocabulary.clone(),
+                silence_ms: s.audio.silence_ms,
+            };
+            engine.write(work, tell).await?;
+            let mut text = vec![];
+            while let Some(said) = heard.recv().await {
+                text.push(said.text);
+            }
+            Ok(Some(text.join(" ")))
+        }
+
+        /// Writes the text of the questions that are here and puts them, while the meeting goes on: their user waits for the answer.
+        async fn write_questions(&self) -> anyhow::Result<()> {
+            let inbox = Inbox::new(self.folder.clone());
+            for said in self.core.questions_of_the_watch(&inbox, &join)? {
+                // The wrist says that its text is being written.
+                self.changed.notify_one();
+                let lang = self.core.settings().lang().to_string();
+                if has_agreed(&self.folder) {
+                    match self.text(&said).await {
+                        Ok(Some(text)) => self.core.put_question_of_the_watch(&inbox, &said.id, &text)?,
+                        Ok(None) => return Ok(()),
+                        // Tried once more, and then said: nobody waits longer than that for an answer.
+                        Err(e) if of(&self.unwritten).replace(said.id.clone()).as_ref() != Some(&said.id) => return Err(e),
+                        Err(e) => {
+                            tracing::warn!("a question said to the watch is left: {e:#}");
+                            let why = tr(&lang, "son texte n’a pas pu être écrit", "its text could not be written");
+                            self.core.leave_question_of_the_watch(&inbox, &said.id, &why)?;
+                        }
+                    }
+                } else {
+                    let why = tr(&lang, "posez votre première question sur le téléphone", "ask your first question on the phone");
+                    self.core.leave_question_of_the_watch(&inbox, &said.id, &why)?;
+                }
+                self.changed.notify_one();
+            }
+            Ok(())
+        }
+
+        /// Writes the text of the notes that are here, one after the other. A meeting being recorded or written comes first: a note
+        /// can wait.
         async fn write_notes(&self) -> anyhow::Result<()> {
             let inbox = Inbox::new(self.folder.clone());
             let (ready, all) = self.core.notes_of_the_watch(&inbox, &join)?;
@@ -472,24 +617,8 @@ pub(crate) mod phone {
                 if live.meeting.is_some() || live.writing.is_some() {
                     return Ok(());
                 }
-                let Some(engine) = crate::recording::engine_of(&self.app) else { return Ok(()) };
-                engine.ready().await;
-                let s = self.core.settings();
-                let (tell, mut heard) = tokio::sync::mpsc::unbounded_channel();
-                let work = Work {
-                    to: Some(khairan_audio_phone::seconds(&note.file)),
-                    file: note.file,
-                    from: 0.0,
-                    language: s.live_language(),
-                    vocabulary: s.audio.vocabulary.clone(),
-                    silence_ms: s.audio.silence_ms,
-                };
-                engine.write(work, tell).await?;
-                let mut text = vec![];
-                while let Some(said) = heard.recv().await {
-                    text.push(said.text);
-                }
-                self.core.write_note_of_the_watch(&inbox, &note.id, &text.join(" "))?;
+                let Some(text) = self.text(&note).await? else { return Ok(()) };
+                self.core.write_note_of_the_watch(&inbox, &note.id, &text)?;
                 self.count(all - i - 1);
             }
             Ok(())
@@ -503,17 +632,16 @@ pub(crate) mod phone {
 
         /// Whether there is something new for the watch.
         fn tell(&self) -> bool {
-            let (now, s, choice) = (jiff::Timestamp::now(), self.core.settings(), *of(&self.choice));
-            let seen = match self.core.for_wrist(now, choice.meetings, choice.actions) {
-                Ok(seen) => seen,
+            let (now, s, choice, live) = (jiff::Timestamp::now(), self.core.settings(), *of(&self.choice), self.core.live_state());
+            let given = match Given::now(&self.core, &self.folder, choice, &live, now) {
+                Ok(given) => given,
                 Err(e) => {
                     tracing::warn!("the watch keeps what it shows: {e:#}");
                     return false;
                 }
             };
-            let secret = Inbox::new(self.folder.clone()).secrets();
             let mut told = of(&self.told);
-            let mut new = state(&seen, choice, &self.core.live_state(), s.lang(), s.privacy.consent_reminder, &secret, now.as_second());
+            let mut new = state(&given, choice, &live, s.lang(), s.privacy.consent_reminder, now.as_second());
             if !differs(&told, &new) {
                 return false;
             }
@@ -573,6 +701,27 @@ pub(crate) mod phone {
         Ok(())
     }
 
+    /// The user was told on the phone what an AI reads of what is asked, and agreed: a watch may ask too.
+    #[tauri::command]
+    pub(crate) async fn agreed_to_ai(app: AppHandle) -> Result<(), String> {
+        let Some(wrist) = wrist(&app) else { return Ok(()) };
+        if !has_agreed(&wrist.folder) {
+            write(&wrist.folder, AGREED, &true).map_err(|e| e.to_string())?;
+            wrist.changed.notify_one();
+        }
+        Ok(())
+    }
+
+    /// Whether the question `id` came from the watch, which may show its answer by itself.
+    pub(crate) fn has_asked(app: &AppHandle, id: &str) -> bool {
+        wrist(app).is_some_and(|wrist| Inbox::new(wrist.folder.clone()).has_question(id))
+    }
+
+    /// Whether the watch showed the answer to the question `id`.
+    pub(crate) fn has_read(app: &AppHandle, id: &str) -> bool {
+        wrist(app).is_some_and(|wrist| of(&wrist.read).iter().any(|read| read == id))
+    }
+
     /// The user no longer waits for what is left on the watch.
     #[tauri::command]
     pub(crate) async fn without_watch(app: AppHandle, meeting: String) -> Result<(), String> {
@@ -607,6 +756,8 @@ pub(crate) mod phone {
             choice: Mutex::new(file(&folder, CHOICE).unwrap_or_default()),
             course: Mutex::default(),
             told: Mutex::new(file(&folder, STATE).unwrap_or_else(|| json!({}))),
+            unwritten: Mutex::default(),
+            read: Mutex::default(),
             folder: folder.clone(),
         });
         wrist.take_in();
@@ -632,6 +783,15 @@ pub(crate) mod phone {
                     }
                     Ok(CoreEvent::MeetingsChanged) | Err(RecvError::Lagged(_)) => heard.came.notify_one(),
                     Ok(CoreEvent::Report { .. } | CoreEvent::SettingsChanged(_)) => {}
+                    Ok(CoreEvent::Request(_)) => {
+                        heard.changed.notify_one();
+                        continue;
+                    }
+                    // Whether the computer is there: only while something may be asked of it.
+                    Ok(CoreEvent::DeviceSync(_)) if recording.as_ref().is_some_and(|(.., meeting)| meeting.is_some()) => {
+                        heard.changed.notify_one();
+                        continue;
+                    }
                     Ok(_) => continue,
                     Err(RecvError::Closed) => return,
                 }
@@ -650,13 +810,16 @@ pub(crate) mod phone {
                 came.changed.notify_one();
             }
         });
-        let notes = wrist.clone();
+        let words = wrist.clone();
         tauri::async_runtime::spawn(async move {
             loop {
-                if let Err(e) = notes.write_notes().await {
+                if let Err(e) = words.write_questions().await {
+                    tracing::warn!("a question said to the watch waits: {e:#}");
+                }
+                if let Err(e) = words.write_notes().await {
                     tracing::warn!("a note said to the watch waits: {e:#}");
                 }
-                let _ = tokio::time::timeout(AGAIN, notes.said.notified()).await;
+                let _ = tokio::time::timeout(AGAIN, words.said.notified()).await;
             }
         });
         tauri::async_runtime::spawn(async move {
@@ -793,7 +956,7 @@ mod tests {
             json!({ "lang": "fr" })
         }
 
-        fn does(&self, act: &Act) -> bool {
+        fn does(&self, _: &str, act: &Act) -> bool {
             self.1.borrow_mut().push(act.clone());
             *act != Act::Stop
         }
@@ -935,7 +1098,8 @@ mod tests {
     #[test]
     fn each_version_of_the_watch_is_told_what_it_reads() {
         let now = 1_798_203_900;
-        let mut seen = crate::testing::phone().for_wrist(jiff::Timestamp::from_second(now).unwrap(), true, true).unwrap();
+        let mut given = given(now);
+        let seen = &mut given.seen;
         let action = khairan_core::outside::ToDo { id: 4, text: "Prévenir le support".into(), due: Some("2026-12-26".into()) };
         let call = Some("Teams".to_string());
         let (title, place) = ("Point Cygne".to_string(), Some("Salle Pléiade".to_string()));
@@ -945,9 +1109,21 @@ mod tests {
         let (title, project) = ("Atelier Brindille".to_string(), Some("Brindille".to_string()));
         seen.report =
             Some(khairan_core::outside::LastReport { title, minutes: 42, project, brief: "Deux écrans.".into(), actions: vec![action] });
+        given.secret = vec![ID.into()];
+        given.answerer = Some(Answerer { by: "MacBook de Camille".into(), near: true });
+        given.asked = vec![Asked {
+            id: ID.into(),
+            key: "meeting:2026-12-25-1400-hublot".into(),
+            text: Some("Qu’est-ce qui reste à trancher ?".into()),
+            state: khairan_core::outside::Stands::Done,
+            answer: Some("Le nombre de sites.".into()),
+            more: false,
+            at: Some(1_400),
+            who: Some("Thomas".into()),
+        }];
         let interrupted = Some(khairan_core::events::Interruption { reason: "call".into(), at_s: 60.0 });
         let s = LiveState { interrupted, ..recording("paused", 60.0, false) };
-        let mut all = state(&seen, Choice::default(), &s, "fr", true, &[ID.into()], now);
+        let mut all = state(&given, Choice::default(), &s, "fr", true, now);
         all["rev"] = json!(7);
         let dir = tempfile::tempdir().unwrap();
         let app = Told::default();
@@ -1021,9 +1197,74 @@ mod tests {
         LiveState { state: state.into(), meeting: Some(meeting.unwrap()), recorded_s: Some(recorded), ..LiveState::default() }
     }
 
+    fn given(now: i64) -> Given {
+        let core = crate::testing::phone();
+        let nowhere = Path::new("nowhere");
+        Given::now(&core, nowhere, Choice::default(), &LiveState::default(), jiff::Timestamp::from_second(now).unwrap()).unwrap()
+    }
+
     fn shown(s: &LiveState, now: i64) -> Value {
-        let seen = crate::testing::phone().for_wrist(jiff::Timestamp::from_second(now).unwrap(), true, true).unwrap();
-        state(&seen, Choice::default(), s, "fr", true, &[], now)
+        state(&given(now), Choice::default(), s, "fr", true, now)
+    }
+
+    /// The meeting `Point Hublot` of [`recording`], on this phone.
+    fn hublot(core: &Core) -> String {
+        let m = recording("listening", 60.0, false).meeting.unwrap();
+        core.db().insert_meeting(&m).unwrap();
+        meeting_key(&m.id)
+    }
+
+    /// The App Store and Google Play ask that the user be told first which AI reads it and where that goes: the page does.
+    #[test]
+    fn no_question_of_a_watch_leaves_before_the_user_agreed_on_the_phone() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = crate::testing::phone();
+        let key = hublot(&core);
+        let put = || asks(&core, dir.path(), ID, What::Five, &key).unwrap();
+        let asked = || core.asked_from_the_wrist(&Inbox::new(dir.path().into()), jiff::Timestamp::now()).unwrap();
+        assert!(!put() && asked().is_empty(), "nobody was asked");
+        write(dir.path(), AGREED, &true).unwrap();
+        // This phone is linked to nobody.
+        assert!(!put());
+        assert_eq!(asked()[0].answer.as_deref(), Some("La synchronisation est arrêtée."));
+    }
+
+    #[test]
+    fn a_watch_proposes_the_questions_of_the_page_word_for_word() {
+        let pages = include_str!("../../ui/src/lib/i18n/en/mobile.ts");
+        for what in [What::Five, What::Open] {
+            let line = format!("'{}': '{}',", what.question("fr"), what.question("en"));
+            assert!(pages.contains(&line), "{line}");
+        }
+    }
+
+    #[test]
+    fn a_question_is_offered_only_about_a_recording_that_an_ai_may_read() {
+        let now = 1_798_203_900;
+        let given = Given { answerer: Some(Answerer { by: "MacBook de Camille".into(), near: false }), agreed: true, ..given(now) };
+        let ask = |given: &Given, s: &LiveState| state(given, Choice::default(), s, "fr", true, now);
+        let offered = ask(&given, &recording("listening", 60.0, false));
+        assert_eq!(offered["ask"], json!({ "by": "MacBook de Camille", "near": false, "agreed": true }));
+        assert_eq!(offered["live"]["key"], "meeting:2026-12-25-1400-hublot");
+        let secret = ask(&given, &recording("paused", 60.0, true));
+        assert_eq!((&secret["ask"], &secret["live"]["key"]), (&Value::Null, &Value::Null));
+        assert_eq!(ask(&given, &LiveState::default())["ask"], Value::Null, "nothing is recorded");
+        let nobody = Given { answerer: None, ..given };
+        assert_eq!(ask(&nobody, &recording("listening", 60.0, false))["ask"], Value::Null);
+    }
+
+    #[test]
+    fn what_was_asked_leaves_the_wrist_with_the_meetings() {
+        let dir = tempfile::tempdir().unwrap();
+        let core = crate::testing::phone();
+        let key = hublot(&core);
+        write(dir.path(), AGREED, &true).unwrap();
+        asks(&core, dir.path(), ID, What::Open, &key).unwrap();
+        let asked = |meetings| {
+            let choice = Choice { meetings, ..Choice::default() };
+            Given::now(&core, dir.path(), choice, &LiveState::default(), jiff::Timestamp::now()).unwrap().asked.len()
+        };
+        assert_eq!((asked(true), asked(false)), (1, 0));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! The questions of a watch, on a phone that is linked to nobody. What a computer makes of them is in
 //! `device_sync/service/wrist_tests.rs`. Made-up data only.
 
-use super::super::tests::{ID, inbox, join, question, say, send};
+use super::super::tests::{ID, head, inbox, join, question, say, send};
 use super::*;
 use crate::core::{CoreOptions, DeviceKind};
 use crate::db::Db;
@@ -60,6 +60,21 @@ fn a_question_that_goes_to_nobody_says_why() {
 }
 
 #[test]
+fn what_the_core_says_of_a_failure_is_in_the_language_of_the_phone() {
+    let ((core, m), (_dir, inbox)) = (phone(), inbox());
+    let mut s = core.settings();
+    s.profile.language = "en".into();
+    core.save_settings(s).unwrap();
+    let asked = json!({
+        "id": ID, "meeting_id": m, "created_at": "2026-12-25T14:24:00+01:00", "origin": "text", "intent": "search", "tier": "search",
+        "query": "Who tells Karim?", "status": "error", "error": "la synchronisation est arrêtée", "tools_used": [],
+    });
+    core.db().insert_request(&serde_json::from_value(asked).unwrap()).unwrap();
+    inbox.remember(Put { id: ID.into(), meeting: m.clone(), at: Timestamp::now().as_second(), lost: None }).unwrap();
+    assert_eq!(shown(&core, &inbox)[0].answer.as_deref(), Some("The sync is off."));
+}
+
+#[test]
 fn nothing_is_written_of_a_question_about_what_became_confidential() {
     let ((core, m), (_dir, inbox)) = (phone(), inbox());
     say(&inbox, &question(&m));
@@ -100,6 +115,22 @@ fn a_question_is_neither_a_meeting_nor_a_note() {
     assert_eq!(core.db().list_meetings(&crate::model::MeetingFilter::default()).unwrap().len(), 1);
     assert_eq!(core.notes_of_the_watch(&inbox, &join).unwrap(), (vec![], 0));
     assert_eq!(spoken(&core, &inbox).len(), 1);
+
+    let (_dir, inbox) = self::inbox();
+    let mut planned = head(1, 1, true);
+    planned["key"] = json!(key(&m));
+    say(&inbox, &planned);
+    assert!(core.put_question_of_the_watch(&inbox, ID, "Qui prévient Karim ?").is_err());
+}
+
+/// The app was stopped before it noted that the question had left: its sound is still there.
+#[test]
+fn a_question_is_on_the_wrist_once() {
+    let ((core, m), (_dir, inbox)) = (phone(), inbox());
+    say(&inbox, &question(&m));
+    send(&inbox, 0);
+    core.ask_from_the_wrist(&inbox, ID, &key(&m), "Qui prévient Karim ?").unwrap();
+    assert_eq!(shown(&core, &inbox), [Asked::new(ID, key(&m), Stands::Writes)]);
 }
 
 #[test]

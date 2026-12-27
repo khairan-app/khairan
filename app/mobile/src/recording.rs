@@ -15,7 +15,7 @@ use {khairan_core::live::InAppRecorder, std::sync::Arc};
 #[cfg(mobile)]
 pub(crate) fn recorder(app: &AppHandle, data: &Path) -> InAppRecorder {
     khairan_audio_phone::keep_in(data.join("models"));
-    // A start done again keeps the first one: the text of a note and of a meeting are never written by two.
+    // A start done again keeps the first one: one model for all that is written.
     let made = engine_of(app).unwrap_or_else(|| engine(app, data));
     app.manage(TheEngine(made.clone()));
     let app = app.clone();
@@ -25,7 +25,7 @@ pub(crate) fn recorder(app: &AppHandle, data: &Path) -> InAppRecorder {
 #[cfg(mobile)]
 struct TheEngine(Arc<dyn khairan_audio_phone::Engine>);
 
-/// What writes the text of the meetings: it writes that of the notes too, never both at once.
+/// What writes the text of the meetings: it writes what is said to the watch too, a question while a meeting is still being written.
 #[cfg(mobile)]
 pub(crate) fn engine_of(app: &AppHandle) -> Option<Arc<dyn khairan_audio_phone::Engine>> {
     app.try_state::<TheEngine>().map(|e| e.0.clone())

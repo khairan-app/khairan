@@ -29,6 +29,19 @@ const LASTS: SignedDuration = SignedDuration::from_hours(1);
 /// Longest text given, in characters: more than any widget shows.
 const CHARS: usize = 160;
 
+/// What a meeting is called where a touch opens it ([`Coming::key`]). Never for a confidential one: its id is made from its title.
+const MEETING_KEY: &str = "meeting:";
+
+#[must_use]
+pub fn meeting_key(id: &str) -> String {
+    format!("{MEETING_KEY}{id}")
+}
+
+/// The meeting that `key` names, if it names one of this phone.
+pub(crate) fn meeting_of(key: &str) -> Option<&str> {
+    key.strip_prefix(MEETING_KEY).filter(|id| !id.is_empty())
+}
+
 /// The name of a meeting.
 #[must_use]
 pub fn meeting_title(m: &Meeting, lang: &str) -> String {
@@ -318,7 +331,7 @@ impl Core {
             let Some(start) = seconds(&m.started_at) else { continue };
             let around = m.call_app.as_deref() == Some("room");
             let coming = Coming {
-                key: if m.confidential { secret_key(start) } else { format!("meeting:{}", m.id) },
+                key: if m.confidential { secret_key(start) } else { meeting_key(&m.id) },
                 start,
                 end: start + LASTS.as_secs(),
                 title: meeting_title(&m, settings.lang()),

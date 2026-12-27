@@ -35,6 +35,17 @@ pub(crate) fn awaits(asked: &[AskedReport]) -> bool {
     asked.iter().any(|one| one.state != AskedReportState::Failed)
 }
 
+/// What a touch of that notification opens. One for each question, also about the same meeting.
+pub(crate) fn opens(question: &str, meeting: &str) -> String {
+    format!("answer:{question}:{meeting}")
+}
+
+/// The question that a notification opens, when it is about one.
+#[cfg_attr(not(mobile), expect(dead_code, reason = "only a phone uses it"))]
+fn question_of(notice: &Notice) -> Option<&str> {
+    notice.meeting.strip_prefix("answer:")?.split(':').next()
+}
+
 /// The notification that the question `asked` is over. It says which one, and never what was answered. `None`: its user gave
 /// it up.
 fn answered(lang: &str, asked: &Request, meeting: &Meeting) -> Option<Notice> {
@@ -48,9 +59,7 @@ fn answered(lang: &str, asked: &Request, meeting: &Meeting) -> Option<Notice> {
         body.truncate(end);
         body.push('…');
     }
-    // One for each question, also about the same meeting.
-    let opens = format!("answer:{}:{}", asked.id, meeting.id);
-    Some(Notice { locked: title.clone(), title, body, meeting: opens, quiet: true, ..Notice::default() })
+    Some(Notice { locked: title.clone(), title, body, meeting: opens(&asked.id, &meeting.id), quiet: true, ..Notice::default() })
 }
 
 /// The questions put from this phone that were still awaited when they were last looked at.
@@ -103,7 +112,7 @@ fn patience(live: &str) -> Duration {
 
 #[cfg(mobile)]
 pub(crate) mod phone {
-    use super::{MINUTE, Questions, awaits, notice, patience};
+    use super::{MINUTE, Questions, awaits, notice, patience, question_of};
     use crate::commands::CallError;
     use khairan_core::core::{Core, DeviceKind};
     use khairan_core::events::CoreEvent;
@@ -118,6 +127,8 @@ pub(crate) mod phone {
     /// Longest a look waits for the computer: an iPhone gives about half a minute.
     const LOOK: Duration = Duration::from_secs(18);
     const STEP: Duration = Duration::from_millis(500);
+    /// What the watch that asked is left to show an answer by itself.
+    const WRIST: Duration = Duration::from_secs(2);
 
     /// Held by the look of a closed app (Android). The app that starts meanwhile, in the same process, waits for its end:
     /// two cores would otherwise sync the same data.
@@ -225,9 +236,7 @@ pub(crate) mod phone {
                 // On the screen, the page shows an answer.
                 let answers = wants.answers && !crate::life::awake(&app);
                 for what in told(&core, &mut questions, wants.ready, answers) {
-                    if let Err(e) = app.phone().notify(&what).await {
-                        tracing::warn!("what has come from the computer is not announced: {e}");
-                    }
+                    say(&app, &core, what).await;
                 }
                 let waiting = waiting(&core);
                 if waiting.is_some() && waiting != said {
@@ -250,6 +259,25 @@ pub(crate) mod phone {
                 }
             }
         });
+    }
+
+    async fn say(app: &AppHandle, core: &Core, what: Notice) {
+        // Without a recording, the system may freeze the app before the watch has shown anything.
+        let from_the_wrist = question_of(&what).filter(|id| core.live_state().meeting.is_some() && crate::wrist::phone::has_asked(app, id));
+        let Some(id) = from_the_wrist.map(String::from) else { return notify(app, &what).await };
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(WRIST).await;
+            if !crate::wrist::phone::has_read(&app, &id) {
+                notify(&app, &what).await;
+            }
+        });
+    }
+
+    async fn notify(app: &AppHandle, what: &Notice) {
+        if let Err(e) = app.phone().notify(what).await {
+            tracing::warn!("what has come from the computer is not announced: {e}");
+        }
     }
 
     /// The same look with the app closed (Android): the core is opened for the sync only, and closed again. No job runs,

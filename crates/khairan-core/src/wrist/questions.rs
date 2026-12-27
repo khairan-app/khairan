@@ -7,7 +7,8 @@
 use super::notes::{Said, is_over, said};
 use super::{Head, Inbox, Join, Known, SoundKind, alone, inbound, read, write};
 use crate::core::Core;
-use crate::outside::{Asked, Stands};
+use crate::outside::{Asked, Stands, meeting_of};
+use crate::report::text_language;
 use anyhow::{Context, Result};
 use jiff::{Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
@@ -38,6 +39,11 @@ struct Spoken {
     /// When its last word was said.
     at: ZonedDateTime,
     known: Known,
+}
+
+/// The meeting that a question is about.
+fn about(head: &Head) -> Option<&str> {
+    head.key.as_deref().and_then(meeting_of)
 }
 
 /// The clock of a watch may be ahead of the one of its phone: nothing is said tomorrow.
@@ -80,9 +86,9 @@ impl Inbox {
 
     fn spoken(&self, id: &str) -> Result<Spoken> {
         let kept = self.kept(id);
-        let head = kept.head.filter(|h| h.kind == SoundKind::Question && !kept.known.over);
+        let head = kept.head.filter(|h| h.kind == SoundKind::Question);
         let head = head.context("enregistrement de la montre illisible")?;
-        let meeting = head.key.as_deref().and_then(Asked::meeting_of).context("enregistrement de la montre illisible")?;
+        let meeting = about(&head).context("enregistrement de la montre illisible")?;
         Ok(Spoken { id: id.into(), meeting: meeting.into(), at: said_at(&head), known: kept.known })
     }
 }
@@ -100,12 +106,16 @@ impl Core {
                 is_over(inbox, &id, &inbox.kept(&id).known)?;
             }
         }
-        Ok(said(inbox, SoundKind::Question, join)?.0)
+        // The one of its meeting, which the phone is writing too.
+        let language = |head: &Head| {
+            let meeting = about(head).map(|meeting| self.inner.db.get_meeting(meeting)).transpose()?.flatten();
+            meeting.map_or_else(|| Ok(self.inner.settings().live_language()), |meeting| text_language(&self.inner, &meeting))
+        };
+        Ok(said(inbox, SoundKind::Question, language, join)?.0)
     }
 
     fn is_public(&self, head: &Head) -> Result<bool> {
-        let meeting = head.key.as_deref().and_then(Asked::meeting_of);
-        meeting.map_or(Ok(false), |meeting| self.inner.db.is_public_meeting(meeting))
+        about(head).map_or(Ok(false), |meeting| self.inner.db.is_public_meeting(meeting))
     }
 
     /// The text of one of them: it is put to the computer, and its sound is erased.
@@ -140,7 +150,7 @@ impl Core {
     ///
     /// Fails for something no watch of Khairan says, and when the disk does.
     pub fn ask_from_the_wrist(&self, inbox: &Inbox, id: &str, key: &str, text: &str) -> Result<bool> {
-        let meeting = Asked::meeting_of(key).filter(|_| inbound::valid_id(id)).context("réunion introuvable")?;
+        let meeting = meeting_of(key).filter(|_| inbound::valid_id(id)).context("réunion introuvable")?;
         self.put_from_the_wrist(inbox, id, meeting, text, &ZonedDateTime::now())
     }
 

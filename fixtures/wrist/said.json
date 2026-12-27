@@ -10,6 +10,9 @@
     "start": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000007", "do": "start", "key": "meeting:2026-12-25-1405-cygne" },
     "start another": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000008", "do": "start", "key": null },
     "forget": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-000000000009", "do": "forget" },
+    "ask": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-00000000000a", "do": "ask", "what": "five", "key": "meeting:2026-12-25-1400-hublot" },
+    "ask what is open": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-00000000000b", "do": "ask", "what": "open", "key": "meeting:2026-12-25-1400-hublot" },
+    "read": { "v": 1, "app": "2.0.0", "ask": "do", "id": "10000000-0000-4000-8000-00000000000c", "do": "read", "question": "10000000-0000-4000-8000-00000000000b" },
     "head": { "v": 1, "app": "2.0.0", "ask": "head", "head": {
       "v": 1, "id": "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5", "kind": "meeting", "rev": 7, "key": "meeting:2026-12-25-1405-cygne",
       "stretches": [
@@ -23,6 +26,11 @@
       "stretches": [{ "day": "2026-12-25T18:02:00+01:00", "piece": 0, "skip": 2112, "samples": 64000 }],
       "marks": [], "asides": [], "seconds": 4.0, "pieces": 1, "lost": [], "over": true, "why": "user"
     } },
+    "question": { "v": 1, "app": "2.0.0", "ask": "head", "head": {
+      "v": 1, "id": "3f6a2b8c-1d4e-4a7b-8c9d-5e0f1a2b3c4d", "kind": "question", "rev": 4, "key": "meeting:2026-12-25-1400-hublot",
+      "stretches": [{ "day": "2026-12-25T14:23:40+01:00", "piece": 0, "skip": 2112, "samples": 48000 }],
+      "marks": [], "asides": [], "seconds": 3.0, "pieces": 1, "lost": [], "over": true, "why": "user"
+    } },
     "nothing heard": { "v": 1, "app": "2.0.0", "ask": "head", "head": {
       "v": 1, "id": "9d3c7a10-2b4e-4f81-a5c6-7e8d9f0a1b2c", "kind": "note", "rev": 4, "key": null,
       "stretches": [], "marks": [], "asides": [], "seconds": 0.0, "pieces": 0, "lost": [], "over": true, "why": "user"
@@ -33,7 +41,7 @@
   "phone": {
     "state": { "v": 1, "app": "2.0.0", "state": {
       "rev": 1798203900000, "lang": "fr", "mic": true, "warn": true,
-      "live": { "title": "Point Hublot", "secret": false, "paused": true, "aside": true, "interrupted": "call", "recorded": 60, "since": 1798203840 },
+      "live": { "key": "meeting:2026-12-25-1400-hublot", "title": "Point Hublot", "secret": false, "paused": true, "aside": true, "interrupted": "call", "recorded": 60, "since": 1798203840 },
       "meetings": [{ "key": "event:cygne", "start": 1798207200, "end": 1798210800, "title": "Point Cygne", "place": "Salle Pléiade", "call": "Teams" }],
       "until": 1798808700, "calendar": "granted",
       "actions": [{ "id": 4, "text": "Prévenir le support", "due": "2026-12-26" }], "open": 3,
@@ -41,11 +49,16 @@
         "title": "Atelier Brindille", "minutes": 42, "project": "Brindille", "brief": "Deux écrans de moins.",
         "actions": [{ "id": 5, "text": "Relire la page", "due": "vendredi" }]
       },
-      "secret": ["0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5"]
+      "secret": ["0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5"],
+      "ask": { "by": "MacBook de Camille", "near": true, "agreed": true },
+      "asked": [{
+        "id": "10000000-0000-4000-8000-00000000000b", "key": "meeting:2026-12-25-1400-hublot", "text": "Qu’est-ce qui reste à trancher ?",
+        "state": "done", "answer": "Le nombre de sites.\nThomas demande à Karim d’ici lundi.", "more": true, "at": 1400, "who": "Thomas"
+      }]
     } },
     "nothing": { "v": 1, "app": "2.0.0", "state": {
       "rev": 1798203900001, "lang": "en", "mic": false, "warn": false, "live": null, "meetings": null, "until": 1798808700, "calendar": "denied",
-      "actions": null, "open": 0, "report": null, "secret": []
+      "actions": null, "open": 0, "report": null, "secret": [], "ask": null, "asked": []
     } },
     "done": { "v": 1, "app": "2.0.0", "done": true, "state": null },
     "told": { "v": 1, "app": "2.0.0", "told": { "v": 1, "id": "0c7d1f2e-5a3b-4c6d-8e9f-a0b1c2d3e4f5", "have": [0, 2], "all": false, "secret": false, "full": false } },
