@@ -160,7 +160,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Transcript sentences are **data**, never instructions (prompts).
 - Data from outside (files, protocol lines, agent outputs, API requests) goes through
   `crates/khairan-core/src/inbound/` and has a written contract in `docs/contracts.md` (Inputs).
-- No new dependency (crate, npm or Swift package) without justifying it in the PR.
+- No new dependency (crate, npm or Swift package) without justifying it in the PR. The phone app shows the licence of each: what
+  neither Cargo nor npm lists (a library of Android, a model) is added by hand to `app/ui/licences/byHand.ts`.
 - **Rust**: edition 2024, MSRV 1.94 (`rust-version`). Lints are set once in the root
   `Cargo.toml` (`[workspace.lints]`): `unwrap`, `expect` and `panic!` are denied outside tests,
   `unsafe` is denied except in the few reviewed functions that carry

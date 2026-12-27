@@ -33,13 +33,14 @@ export function pageName(page: Page | null, tab: Tab): string {
     case 'held':
       return t('Suppressions');
     case 'settings':
-      return t('Réglages');
+      return page.part ? partName(page.part) : t('Réglages');
   }
 }
 
 /** What a page is called beside another. */
-export function paneName(page: Page): string {
-  if (page.kind !== 'settings' || !page.part) return pageName(page, 'today');
+export const paneName = (page: Page): string => pageName(page, 'today');
+
+function partName(part: SettingsPart): string {
   const names: Record<SettingsPart, string> = {
     appearance: t('Apparence'),
     colours: t('Couleurs'),
@@ -51,6 +52,7 @@ export function paneName(page: Page): string {
     privacy: t('Confidentialité'),
     export: t('Exporter'),
     about: t('À propos'),
+    licences: t('Licences'),
   };
-  return names[page.part];
+  return names[part];
 }

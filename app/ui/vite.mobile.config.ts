@@ -1,11 +1,12 @@
 import { defineConfig } from 'vite';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { licences } from './licences/collect.ts';
 
 // The phone app's interface (`app/mobile`): one page, `mobile.html`, sharing `src/lib` with the
 // desktop's.
 export default defineConfig({
   base: './',
-  plugins: [svelte()],
+  plugins: [svelte(), licences('khairan-mobile')],
   clearScreen: false,
   // Not the desktop's public files: a phone needs none of them.
   publicDir: false,

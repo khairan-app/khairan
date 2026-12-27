@@ -28,6 +28,10 @@ export const awaitedNote = async (page: Page) => {
 };
 /** At the top of the day, or among the tabs. */
 const settings = async (page: Page) => page.locator('[data-go="settings"]').tap();
+const about = async (page: Page) => {
+  await settings(page);
+  await shown(page).locator('.cd').nth(3).locator('.rw').nth(1).tap();
+};
 const meeting = async (page: Page) => {
   await tab(page, 'meetings').tap();
   await shown(page).locator('.ln [data-meeting="daily-cygne"]').tap();
@@ -485,11 +489,22 @@ export const SCREENS: Screen[] = [
       await shown(p).locator('.cd').nth(3).locator('.rw').first().tap();
     },
   },
+  { name: 'about', go: (p) => about(p) },
   {
-    name: 'about',
+    name: 'licences',
     go: async (p) => {
-      await settings(p);
-      await shown(p).locator('.cd').nth(3).locator('.rw').nth(1).tap();
+      await about(p);
+      await shown(p).getByRole('button', { name: /^Licences/ }).tap();
+      await shown(p).getByRole('button', { name: /^ONNX Runtime/ }).waitFor();
+    },
+  },
+  {
+    name: 'licence',
+    go: async (p) => {
+      await about(p);
+      await shown(p).getByRole('button', { name: /^Licences/ }).tap();
+      await shown(p).getByRole('button', { name: /^3D-Speaker/ }).tap();
+      await sheet(p).waitFor();
     },
   },
   {

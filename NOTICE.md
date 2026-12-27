@@ -39,6 +39,12 @@ CC-BY-4.0 attribution: Parakeet TDT 0.6B v3 and Canary 180M Flash are © NVIDIA 
 used after ONNX conversion and int8 quantization by the sherpa-onnx project, without any other
 modification.
 
+### Phone app
+
+The app for iPhone and Android phones (in development, not published) downloads its models from the
+same release: Parakeet TDT 0.6B v3 and Silero VAD on Android, 3D-Speaker ERes2Net base on both. On an
+iPhone, the text is written by the model of the system.
+
 ## Main libraries
 
 | Component | License |
@@ -76,11 +82,16 @@ versions, not the licenses. To list the licenses:
 - UI: `npm query '*'` in `app/ui` prints every package with its `license` field;
 - Swift: the only package in `Package.resolved` is FluidAudio, listed above.
 
+The phone app shows them all, each with the text of its license: Settings → About and licences →
+Licences. The list is made as the app is built (`app/ui/licences/`).
+
 ## In the packages
 
 The macOS archive (`Khairan-X.Y.Z-macos-arm64.tar.gz`) carries `LICENSE` and this file at its
 top level and in `Khairan.app/Contents/Resources/`. The `.deb` installs them as
 `/usr/share/doc/khairan/copyright` and `/usr/share/doc/khairan/NOTICE.md`.
+
+The app of the Wear OS watches carries the licenses of its libraries in `assets/licences.txt`.
 
 ## AI agents
 

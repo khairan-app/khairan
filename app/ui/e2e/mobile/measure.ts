@@ -75,8 +75,9 @@ export const cutText = (page: Page) =>
       range.selectNodeContents(n);
       const r = range.getBoundingClientRect();
       for (const r of range.getClientRects()) if (r.width > 2 && shows(e, r)) lines.push({ e, r, layer: layerOf(e) });
-      // A word in two pieces is not read at once. A path or a name of a program is longer than any line.
-      for (const word of e.closest('code') ? [] : n.textContent.matchAll(/[\p{L}\p{N}]+/gu)) {
+      // A word in two pieces is not read at once. A path, a name of a program or an address is longer than any line.
+      for (const word of e.closest('code') ? [] : n.textContent.matchAll(/https?:\S+|[\p{L}\p{N}]+/gu)) {
+        if (/^https?:/.test(word[0])) continue;
         range.setStart(n, word.index);
         range.setEnd(n, word.index + word[0].length);
         if (new Set([...range.getClientRects()].filter((q) => q.width > 2).map((q) => Math.round(q.y))).size > 1) say(e, `« ${word[0]} » is in two pieces`);
