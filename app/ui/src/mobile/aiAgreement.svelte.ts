@@ -30,7 +30,7 @@ const among = (all: readonly DeviceSyncAi[], a: DeviceSyncAi) => all.some((b) =>
 export async function agree(use: keyof DeviceSyncDevice['ai'], confirm: string): Promise<boolean> {
   if (!sync.status) return false;
   const computers = (use === 'question' ? answerersOf : computersOf)(sync.status).filter((d) => d.ai[use].length);
-  const ais = computers.flatMap((d) => d.ai[use]).reduce<DeviceSyncAi[]>((all, a) => (among(all, a) ? all : [...all, a]), []);
+  const ais = computers.flatMap((d) => d.ai[use]);
   const others = ais.filter((a) => !among(agreed, a));
   if (!others.length) return true;
   if (!(await confirmDialog({ title: t('Faire lire cette réunion par une IA ?'), message: askWords(ais, computers), confirm }))) return false;

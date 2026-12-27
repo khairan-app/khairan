@@ -60,16 +60,20 @@ test('another AI is asked about when it is to read, and only then', async () => 
   linked({ report: [CLAUDE, GEMINI] });
   phone.answer = false;
   expect([await ask('report'), phone.said.length]).toEqual([false, 3]);
+  // Each of those that may read is named, the one they agreed to as well.
+  expect(phone.said[2]).toContain('Claude Code ou Gemini CLI lira');
   expect([await ask('report'), phone.said.length, page.agreedAis()]).toEqual([false, 4, [CODEX, CLAUDE]]);
 });
 
-test('one that a computer does not name is another one once it does', async () => {
+test('one that a computer does not name, or that is now of another company, is another one', async () => {
   linked({ report: [{}] });
   await ask();
   expect([await ask(), phone.said.length, page.agreedAis()]).toEqual([true, 1, [{}]]);
   linked({ report: [CLAUDE] });
   await ask();
-  expect(phone.said).toHaveLength(2);
+  linked({ report: [{ ...CLAUDE, company: 'Brindille' }] });
+  await ask();
+  expect(phone.said).toHaveLength(3);
 });
 
 test('nothing is asked when what is read stays on the computer', async () => {
@@ -184,5 +188,9 @@ describe('what the user reads', () => {
     expect(await said('report')).toContain('Sur « Ordinateur du bureau », Codex lira vos questions');
     linked({ report: [CLAUDE], answers: false }, { name: 'Ordinateur du bureau', report: [CODEX] });
     expect(await said('question')).toContain('Sur « Ordinateur du bureau », Codex lira vos questions');
+    expect(await said('report')).toContain('Sur l’un de vos ordinateurs, Claude Code ou Codex lira');
+    // Its own AI answers there, and another one writes its summaries.
+    linked({ report: [CODEX], question: [] });
+    expect([await said('question'), await said('report')]).toEqual([undefined, expect.stringContaining('Codex lira')]);
   });
 });
