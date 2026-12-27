@@ -319,6 +319,36 @@ test('photos added while the note changed elsewhere are not lost with the versio
   await textWith(page, () => call<Memo>(page, 'get_memo', { id }), /^Écrit sur l’ordinateur\n!\[/);
 });
 
+test('a line added on the computer while the note is written here: both stay, in the middle of the last word too', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  await tab(page, 'notes').tap();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  await shown(page).getByLabel('Titre de la note').fill('Jeudi 17 décembre 2026');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Relire le plan');
+  await saved(page);
+  const id = (await memoOf(page, 'Jeudi 17 décembre 2026'))!.id;
+  const body = async () => (await call<Memo>(page, 'get_memo', { id })).body;
+  const text = shown(page).locator('.cm-content');
+  // The keyboard of an Android phone composes each word: it is not typed yet.
+  const keyboard = await page.context().newCDPSession(page);
+  const compose = (word: string) => keyboard.send('Input.imeSetComposition', { text: word, selectionStart: word.length, selectionEnd: word.length });
+  await compose(' de');
+  await call(page, 'update_memo', { id, body: 'Relire le plan\n- **10:05** Commander les bouées' });
+  await expect(text).toContainText('Commander les bouées');
+  await compose(' demain');
+  await saved(page);
+  expect(await body()).toBe('Relire le plan demain\n- **10:05** Commander les bouées');
+  // Another one, before the page has heard of it.
+  await compose(' demain matin');
+  await keyboard.send('Input.insertText', { text: ' demain matin' });
+  await call(page, 'update_memo', { id, body: 'Relire le plan demain\n- **10:05** Commander les bouées\n- **10:06** Et les cordages' });
+  await saved(page);
+  expect(await body()).toBe('Relire le plan demain matin\n- **10:05** Commander les bouées\n- **10:06** Et les cordages');
+  await expect(text).toContainText('Et les cordages');
+  await expect(shown(page)).not.toContainText('Modifiée ailleurs');
+});
+
 test('what is typed while a photo is stored stays as it was typed', async ({ page }) => {
   await openNotes(page);
   await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();

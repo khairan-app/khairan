@@ -121,7 +121,9 @@ elsewhere shows at once in a field you are not editing, and in the field you are
 it or come back to the window; if you had already typed there, the note says "Changed elsewhere ·
 what you wrote is not saved", stops saving, keeps your text and offers "Keep my version" (written
 over the other one) or "Take the other version" (asks first: your text is then lost). Leaving the
-note then asks first. A change elsewhere of only its tags, project or confidentiality never asks.
+note then asks first. A change elsewhere of only its tags, project or confidentiality never asks. Nor
+does a line only added to the note elsewhere, such as a line of the note of the day while that note is
+open: it shows under what you are typing, and both are saved.
 
 In a very large note, formatting past about 20,000 characters of one paragraph shows as plain text,
 while references still show as chips.

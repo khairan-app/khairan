@@ -1,4 +1,5 @@
 // Notes outside meetings (#1081): what the list shows for a note.
+import { withAddedLines } from './addedLines';
 import { arrivals, withArrivals } from './arrivals';
 import { MEMO_CONFLICT, errorCode } from './errors';
 import { t } from './i18n.svelte';
@@ -197,6 +198,8 @@ export type MemoAutosaveIo = {
    * resolved ([`keepMine`], [`takeTheirs`]).
    */
   conflict?: (on: boolean) => void;
+  /** Shows `body`, the text being typed with the lines added elsewhere ([`withAddedLines`]). */
+  show?: (body: string) => void;
   /** Whether the note has attached files (#1095): leaving it with blank text never deletes it. */
   hasFiles?: () => boolean;
 };
@@ -210,8 +213,9 @@ export type MemoAutosaveIo = {
  *   revision last read or written, taken from a change made elsewhere only once its text is shown
  *   here too. A note whose text changed elsewhere since is not written over: the core refuses the
  *   write (`memo_conflict`), nothing more is saved, and the user chooses ([`keepMine`],
- *   [`takeTheirs`]). When only its tags, project or confidentiality changed, the write is made
- *   again on the revision stored now, without asking.
+ *   [`takeTheirs`]). When only its tags, project or confidentiality changed, or when lines were only
+ *   added to it ([`withAddedLines`]: a line of the note of the day), the write is made again on the
+ *   revision stored now, with those lines, without asking.
  *
  * - A new note (`creates`) is created at the first character that is not white space; the text
  *   typed meanwhile is written once the core has answered. After a failed creation, it is tried
@@ -511,6 +515,7 @@ export class MemoAutosave {
       if (value === this.saved[f]) continue;
       // The same change made here and there: nothing to show, nothing to write.
       if (local[f] === value) this.saved[f] = value;
+      else if (f === 'body' && (this.touched || focused.body) && this.takesLines(local.body, value, (body) => (set.body = body))) continue;
       else if (local[f] !== this.saved[f]) differs = true;
       else if (focused[f]) {
         this.later[f] = value;
@@ -530,6 +535,18 @@ export class MemoAutosave {
       }
     }
     return set;
+  }
+
+  /**
+   * Whether `body`, stored now, only adds lines to the text `mine` is typed from: both are given to `show`, and typing goes on
+   * from there. Not once the user was asked to choose.
+   */
+  private takesLines(mine: string, body: string, show: (both: string) => void): boolean {
+    const both = this.conflicting ? null : withAddedLines(mine, this.saved.body, body);
+    if (both === null) return false;
+    this.saved.body = body;
+    show(both);
+    return true;
   }
 
   /** Field `f` was left: the newer stored value to show, if one came while it had focus and it was not changed. */
@@ -627,9 +644,8 @@ export class MemoAutosave {
   }
 
   /** `attempt`: how many times this write was made again on a revision moved by a change of something else than the text. */
-  private async write(attempt = 0): Promise<void> {
+  private async write(attempt = 0, text = this.local()): Promise<void> {
     if (this.done || this.conflicting) return;
-    const text = this.local();
     // Emptied: nothing to write (leaving deletes it), unless the note stays for its attached
     // files: then its emptied text is saved, or the old one would come back.
     if (blankMemo(text) && !this.keepsBlank()) return this.succeeded();
@@ -675,30 +691,39 @@ export class MemoAutosave {
       this.succeeded();
     } catch (e) {
       if (errorCode(e) !== MEMO_CONFLICT) return this.failedWrite(e);
-      let rebased: boolean;
+      let rebased: MemoText | null;
       try {
-        rebased = attempt < MEMO_REBASES && (await this.rebase());
+        rebased = attempt < MEMO_REBASES ? await this.rebase() : null;
       } catch (err) {
         return this.failedWrite(err);
       }
-      if (rebased) return this.write(attempt + 1);
+      if (rebased) return this.write(attempt + 1, rebased);
       this.refused();
     }
   }
 
   /**
-   * After a refused write: whether only something else than the text changed since [`revision`]
-   * (the tags, the project, the confidentiality, from this editor or elsewhere; the addresses of what
-   * has come from another device). The stored title
-   * and body are then the ones the text shown is based on: their revision is taken, and the write
-   * can be made again without losing anything.
+   * After a refused write: the text to write again, without losing anything, when only something else
+   * than the text changed since [`revision`] (the tags, the project, the confidentiality, from this
+   * editor or elsewhere; the addresses of what has come from another device), or when lines were only
+   * added to it. The stored title and body are then the ones the text is based on: their revision is
+   * taken. `null` otherwise.
    */
-  private async rebase(): Promise<boolean> {
-    if (this.id === null) return false;
+  private async rebase(): Promise<MemoText | null> {
+    if (this.id === null) return null;
     const m = await this.io.get(this.id);
-    if (m.title !== this.saved.title || (m.body !== this.saved.body && !this.cameFor(m.body))) return false;
+    if (m.title !== this.saved.title) return null;
+    let text: MemoText | undefined;
+    if (m.body !== this.saved.body && !this.cameFor(m.body)) {
+      const local = this.local();
+      const show = (body: string) => {
+        text = { ...local, body };
+        this.io.show?.(body);
+      };
+      if (!this.takesLines(local.body, m.body, show)) return null;
+    }
     this.revision = m.revision;
-    return true;
+    return text ?? this.local();
   }
 
   /**

@@ -268,6 +268,51 @@ test('a change made elsewhere shows in the body being read, its caret left where
   await expect(page.locator('[data-memo-conflict]')).toHaveCount(0);
 });
 
+test('a line added elsewhere while the note is typed in: both stay, in the middle of a word too (#1459)', async ({ page }) => {
+  const DAY = '- **09:10** Relire le plan\n- **09:40** Appeler le port';
+  await page.goto('/#/notes');
+  await expect(page.locator('main').getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  const id = await page.evaluate((d) => (window as unknown as { __stenoMock: Mock }).__stenoMock.createMemo('Jeudi 17 décembre 2026', d), DAY);
+  await page.goto(`/#/notes/${id}`);
+  const body = page.locator('main').getByRole('textbox', { name: 'Texte de la note' });
+  const elsewhere = (from: string, line: string) =>
+    page.evaluate(
+      ([i, before, l]) => {
+        const mock = (window as unknown as { __stenoMock: Mock }).__stenoMock;
+        if (mock.memoBody(Number(i)) !== before) throw new Error(`saved already: ${mock.memoBody(Number(i))}`);
+        mock.editMemo(Number(i), { body: `${before}\n${l}` });
+      },
+      [String(id), from, line],
+    );
+  const stored = () => page.evaluate((i) => (window as unknown as { __stenoMock: Mock }).__stenoMock.memoBody(i), id);
+  await body.click();
+  await page.keyboard.press('ControlOrMeta+End');
+  // Between two keys, before the first one is saved.
+  await page.keyboard.type(' de');
+  await elsewhere(DAY, '- **10:05** Commander les bouées');
+  await page.keyboard.type('main');
+  const first = `${DAY} demain\n- **10:05** Commander les bouées`;
+  await expect.poll(stored).toBe(first);
+  // While a word is being composed, as a phone's keyboard does with each one.
+  const keyboard = await page.context().newCDPSession(page);
+  const compose = (text: string) => keyboard.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length });
+  await page.keyboard.type(' ');
+  await expect.poll(stored).toBe(first.replace('demain', 'demain '));
+  await compose('mat');
+  await elsewhere(first.replace('demain', 'demain '), '- **10:06** Et les cordages');
+  await expect(body).toContainText('Et les cordages');
+  await compose('matin');
+  await keyboard.send('Input.insertText', { text: 'matin' });
+  await page.keyboard.type(' !');
+  await expect.poll(stored).toBe(`${DAY} demain matin !\n- **10:05** Commander les bouées\n- **10:06** Et les cordages`);
+  await expect(page.locator('[data-memo-conflict]')).toHaveCount(0);
+  await expect(body).toBeFocused();
+  // Undoing takes back what was typed, not the lines added elsewhere.
+  for (let i = 0; i < 6; i++) await page.keyboard.press('ControlOrMeta+z');
+  await expect(body).toContainText('Et les cordages');
+  await expect(body).not.toContainText('matin');
+});
+
 test('find & replace, outline, word count, and axe on open tools (#1174)', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/#/notes');

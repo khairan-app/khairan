@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { indentMore, undo } from '@codemirror/commands';
 import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
 import type { EditorView } from '@codemirror/view';
-import { createNoteEditor, minimalChange, minimalChanges, replaceDoc } from '../editor/noteEditor';
+import { minimalChange } from '../minimalChange';
+import { createNoteEditor, minimalChanges, replaceDoc } from '../editor/noteEditor';
 import NoteEditor from '../components/NoteEditor.svelte';
 
 let view: EditorView | undefined;

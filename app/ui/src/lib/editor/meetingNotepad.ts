@@ -33,7 +33,7 @@ import { time, timeS } from '../format';
 import { t } from '../i18n.svelte';
 import { byStart } from '../noteOrder';
 import type { Note } from '../types';
-import { minimalChange } from './noteEditor';
+import { minimalChange } from '../minimalChange';
 
 export type NoteSnapshot = Pick<Note, 'ts' | 'at_s' | 'kind' | 'private' | 'source'>;
 
