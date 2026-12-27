@@ -297,6 +297,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   painted, so measure it visible. Windows are created on
   demand and destroyed once left hidden (`app/src-tauri/src/windows.rs`); never look one up with
   `get_webview_window` and assume it exists.
+- macOS's automatic correction shows its proposal in a bubble that holds the main thread until the next key or
+  click in the app (`-[NSCorrectionPanel _interceptEvents]`): no shortcut, no event to the page meanwhile. It is
+  turned off for the app (`correction.rs`); WebKit reads no `autocorrect` attribute on macOS.
 - Memory freed on macOS 26 mostly stays in the process's footprint: malloc keeps the pages and
   `malloc_zone_pressure_relief` gives nothing back. A job that loads a large model once in a while
   runs in a short-lived process instead (the sidecar's `khairan-audio --job`, `JobProcess.swift`).
