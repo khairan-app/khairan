@@ -335,7 +335,8 @@ fn a_code_lets_one_computer_in_whichever_way_it_comes_by() {
 #[test]
 fn two_computers_linked_directly_use_the_folder_given_with_the_code() {
     let (drive, a, b) = linked_both_ways();
-    assert_eq!((a.via(&b), b.via(&a)), (Some("wifi".into()), Some("wifi".into())));
+    // One of them may have read the space before it noted the end of their first exchange.
+    until("they talk directly", || [a.via(&b), b.via(&a)].iter().all(|via| via.as_deref() == Some("wifi")));
     until("both use it", || !drive.files_of(&b).is_empty() && b.space().last_at.is_some());
     // Without the direct way, the two go on.
     a.core.device_sync_set_direct(false).unwrap();

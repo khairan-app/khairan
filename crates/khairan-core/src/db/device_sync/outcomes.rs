@@ -4,7 +4,7 @@
 use super::apply::{Values, Work};
 use super::ids::{self, Part};
 use super::objects::{self, Known};
-use super::sentences::{cut, seen};
+use super::sentences::{Seen, cut};
 use super::snapshot::{self, Snapshot, flag, instant, line, object, text};
 use crate::db::corrections::{remove_action, restore_action};
 use crate::db::extracts::RANGE_SLACK_S;
@@ -355,9 +355,12 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, id: &str, values: &mut 
         write_summary(t, id, summary, rev)?;
     }
     let of_sentences = values.has(CHAPTERS) || !values.paths(|path| path.ends_with(COMES_FROM)).is_empty();
-    let seen = if of_sentences { seen(t, id)? } else { HashMap::new() };
+    let seen = if of_sentences { Seen::of(t, id)? } else { Seen::default() };
     if let Some(chapters) = values.get(CHAPTERS) {
         write_chapters(t, id, chapters, &seen)?;
+        if seen.are_renumbered(chapters) {
+            values.keep_ours(known, CHAPTERS);
+        }
     }
     for uid in named(t, known, id, values, &[ACTIONS, REMOVED])? {
         write_action(w, known, id, values, &uid, &seen, rev)?;
@@ -382,9 +385,9 @@ fn time(value: &Value, key: &str) -> Option<String> {
 }
 
 /// The rows of the sentences that `from` names, but those that are not here.
-fn rows(from: Option<&Value>, seen: &HashMap<Quoted, i64>) -> Vec<i64> {
+fn rows(from: Option<&Value>, seen: &Seen) -> Vec<i64> {
     let quoted = from.and_then(Value::as_array).into_iter().flatten().filter_map(Quoted::from_value);
-    quoted.filter_map(|quoted| seen.get(&quoted).copied()).collect()
+    quoted.filter_map(|quoted| seen.row(quoted)).collect()
 }
 
 /// The names of what `values` say something of in `groups`: in the order of the summary for what is not
@@ -457,10 +460,10 @@ fn write_summary(t: &Transaction<'_>, id: &str, summary: &Value, rev: i64) -> ru
     Ok(())
 }
 
-fn write_chapters(t: &Connection, id: &str, chapters: &Value, seen: &HashMap<Quoted, i64>) -> rusqlite::Result<()> {
+fn write_chapters(t: &Connection, id: &str, chapters: &Value, seen: &Seen) -> rusqlite::Result<()> {
     t.prepare_cached("DELETE FROM chapters WHERE meeting_id=?1")?.execute([id])?;
     for chapter in chapters.as_array().into_iter().flatten() {
-        let sentence = Quoted::from_value(chapter).and_then(|first| seen.get(&first));
+        let sentence = Quoted::from_value(chapter).and_then(|first| seen.row(first));
         if let (Some(sentence), Some(title)) = (sentence, word(chapter, "title")) {
             t.prepare_cached("INSERT INTO chapters (meeting_id, segment_id, title) VALUES (?1, ?2, ?3)")?
                 .execute(params![id, sentence, title])?;
@@ -496,7 +499,7 @@ fn write_action(
     id: &str,
     values: &mut Values,
     uid: &str,
-    seen: &HashMap<Quoted, i64>,
+    seen: &Seen,
     rev: i64,
 ) -> rusqlite::Result<()> {
     let t = w.t;
@@ -565,13 +568,16 @@ fn write_action(
         };
         t.prepare_cached(&sql)?.execute([row])?;
     }
-    if let Some(from) = values.get(&from) {
-        let sentences = rows(Some(from), seen);
+    if let Some(sources) = values.get(&from) {
+        let sentences = rows(Some(sources), seen);
         if listed {
             replace_item_sources(t, id, SourceTable::Actions, row, &sentences)?;
         } else {
             let sentences = Value::from(sentences).to_string();
             t.prepare_cached("UPDATE removed_actions SET segments=?2 WHERE id=?1")?.execute(params![row, sentences])?;
+        }
+        if seen.are_renumbered(sources) {
+            values.keep_ours(known, &from);
         }
     }
     if !listed {
@@ -612,14 +618,7 @@ fn is_withdrawn(w: &Work<'_>, uid: &str) -> Result<bool> {
 }
 
 /// Writes what `values` say of the decision named `uid`.
-fn write_decision(
-    w: &mut Work<'_>,
-    known: &mut Known,
-    id: &str,
-    values: &mut Values,
-    uid: &str,
-    seen: &HashMap<Quoted, i64>,
-) -> Result<()> {
+fn write_decision(w: &mut Work<'_>, known: &mut Known, id: &str, values: &mut Values, uid: &str, seen: &Seen) -> Result<()> {
     let t = w.t;
     let own = format!("{DECISIONS}{uid}");
     let [from, replaced] = [COMES_FROM, REPLACED].map(|part| format!("{own}{part}"));
@@ -673,8 +672,11 @@ fn write_decision(
             values.keep_ours(known, &replaced);
         }
     }
-    if let Some(from) = values.get(&from) {
-        replace_item_sources(t, id, SourceTable::Decisions, row, &rows(Some(from), seen))?;
+    if let Some(sources) = values.get(&from) {
+        replace_item_sources(t, id, SourceTable::Decisions, row, &rows(Some(sources), seen))?;
+        if seen.are_renumbered(sources) {
+            values.keep_ours(known, &from);
+        }
     }
     Ok(())
 }
@@ -682,13 +684,13 @@ fn write_decision(
 /// Writes the passages of `values`, once the meeting `known`, whose row is `id`, is public: a
 /// confidential one has none. One whose sentences are not here waits for them, but one that has none any
 /// more: hidden or deleted since, they left it empty.
-pub(super) fn write_extracts(w: &mut Work<'_>, known: &Known, id: &str, values: &Values) -> rusqlite::Result<()> {
+pub(super) fn write_extracts(w: &mut Work<'_>, known: &mut Known, id: &str, values: &mut Values) -> rusqlite::Result<()> {
     let t = w.t;
     if values.members(EXTRACTS).next().is_none() {
         return Ok(());
     }
-    let seen = seen(t, id)?;
-    let mut new = Vec::new();
+    let seen = Seen::of(t, id)?;
+    let (mut new, mut renumbered) = (Vec::new(), Vec::new());
     for (uid, extract) in values.members(EXTRACTS) {
         let here: Option<i64> = match ids::part_local(t, Part::Extract, uid)? {
             Some(row) => t
@@ -698,6 +700,9 @@ pub(super) fn write_extracts(w: &mut Work<'_>, known: &Known, id: &str, values: 
             None => None,
         };
         let sentences = rows(extract.get("from"), &seen);
+        if extract.get("from").is_some_and(|from| seen.are_renumbered(from)) {
+            renumbered.push(format!("{EXTRACTS}{uid}"));
+        }
         match here {
             Some(row) if extract.is_null() => {
                 t.prepare_cached("DELETE FROM extracts WHERE id=?1")?.execute([row])?;
@@ -720,6 +725,9 @@ pub(super) fn write_extracts(w: &mut Work<'_>, known: &Known, id: &str, values: 
         ids::name_part(t, Part::Extract, row, &known.uid, uid)?;
         w.has_come(Part::Extract, uid);
         write_extract(t, row, extract, &sentences)?;
+    }
+    for path in renumbered {
+        values.keep_ours(known, &path);
     }
     Ok(())
 }

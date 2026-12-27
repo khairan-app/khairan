@@ -876,6 +876,63 @@ fn what_quotes_a_sentence_never_shows_what_was_said_elsewhere_under_its_number()
     assert_eq!(quoted(c, third), right);
 }
 
+/// Two computers went on with the meeting, and one of them quotes what was said there. The other one, that was still
+/// listening, puts the two together: what is quoted has another number then, and it may be the only one left to say so.
+#[test]
+fn what_quotes_a_sentence_finds_it_under_the_number_it_has_here() {
+    let (a, b, id, there) = shared();
+    resume(&a, &id, &["Hublot part lundi."]);
+    run(&a, "UPDATE segments SET t0=t0+2, t1=t1+2 WHERE seq=4", &[]);
+    let it = sentence(&a, &id, 4);
+    summarize(&a, &id, "# Point", &["Partir lundi"], &["Camille: Partir"]);
+    for table in ["action_sources", "decision_sources", "chapters"] {
+        run(&a, &format!("UPDATE {table} SET segment_id=?1"), &[&it]);
+    }
+    ignore(a.create_extract(&id, &[it], Some("Le départ")).unwrap());
+    let of_decisions = "SELECT s.text FROM decision_sources x JOIN segments s ON s.id = x.segment_id";
+    let quoted = |d: &Device, id: &str| [quoted(d, id), column(d, of_decisions)].concat();
+    let right = ["Hublot part lundi."; 4];
+
+    listen_again(&b, &there);
+    say(&b, &there, "Tout est dit.");
+    b.read(&a);
+    b.end_meeting(&there, "2026-12-01T10:50:00+01:00").unwrap();
+    b.set_meeting_status(&there, "done").unwrap();
+    b.read(&a);
+    assert_eq!(transcript(&b, &there)[3..], ["4 Tout est dit.", "5 Hublot part lundi."]);
+    assert_eq!((quoted(&b, &there), b.waiting()), (right.map(String::from).to_vec(), Vec::new()));
+
+    // So does a third one, that hears of it from there alone; and where it was quoted, nothing changes.
+    let c = Device::of(Db::open_in_memory().unwrap(), 3, true);
+    c.read(&b);
+    assert_eq!((quoted(&c, &c.meeting_of(&b, &there)), c.waiting()), (right.map(String::from).to_vec(), Vec::new()));
+    sync(&a, &b);
+    alike(&a, &id, &b);
+    assert_eq!(quoted(&a, &id), right);
+}
+
+#[test]
+fn what_quotes_one_of_two_sentences_said_at_the_same_moment_never_shows_the_other() {
+    let (a, b, id, there) = shared();
+    resume(&a, &id, &["Hublot part lundi.", "Et Cygne mardi."]);
+    run(&a, "UPDATE segments SET ts='2026-12-01T09:42:00+01:00', t0=60, t1=62 WHERE seq > 3", &[]);
+    ignore(a.create_extract(&id, &[sentence(&a, &id, 4)], Some("Le départ")).unwrap());
+    listen_again(&b, &there);
+    say(&b, &there, "Tout est dit.");
+    b.read(&a);
+    b.end_meeting(&there, "2026-12-01T10:50:00+01:00").unwrap();
+    b.set_meeting_status(&there, "done").unwrap();
+    b.read(&a);
+    // Nothing says which of the two it is there, until the computer that has it says it again.
+    assert_eq!(transcript(&b, &there)[3..], ["4 Tout est dit.", "5 Et Cygne mardi.", "6 Hublot part lundi."]);
+    assert_eq!(passages(&b, &there), Vec::<String>::new());
+    sync(&a, &b);
+    alike(&a, &id, &b);
+    for (d, id) in [(&a, &id), (&b, &there)] {
+        assert_eq!(passages(d, id), ["Le départ: Hublot part lundi."]);
+    }
+}
+
 /// What quotes a sentence points to its row. Under its number, only a text without times is said otherwise: anything else is
 /// another sentence, even when whoever took the first one out does not say so.
 #[test]

@@ -9,7 +9,7 @@ use super::{Space, SpaceError, disk, names};
 use crate::db::Db;
 use crate::db::device_sync::random_tests::{Story, broken, check_the_end, have_meetings, use_apart};
 use crate::db::device_sync::testing::{capture, column, killed_after, unnoticed};
-use crate::db::device_sync::world::{World, name_of, refuse_some, words_of_object, words_of_value};
+use crate::db::device_sync::world::{World, name_of, notes_of, refuse_some, words_of_object, words_of_value};
 use crate::device_sync::exchange::LeftOut;
 use crate::device_sync::memory::Dice;
 use crate::device_sync::stamp::DeviceId;
@@ -162,7 +162,8 @@ struct Unaware {
     epoch: String,
     /// When the copy took the place of the database, in milliseconds.
     since: i64,
-    /// The words written there since the copy was made.
+    /// The words written there since the copy was made, and all those of a note it wrote in since: two notes of one day are
+    /// put together by whichever computer has both.
     lost: BTreeSet<String>,
 }
 
@@ -425,11 +426,16 @@ impl Game {
                 let told: Vec<Object> =
                     self.drive.there.keys().filter(|place| is_record(place)).flat_map(|place| self.record_at(place).objects).collect();
                 let since = jiff::Timestamp::now().as_millisecond();
+                let notes = notes_of(&self.w.devices[at]);
                 self.w.put_back(at, &copy, &told);
-                self.unaware[at] = self.are_unmarked.then(|| Unaware {
-                    epoch: self.w.devices[at].sync_place().unwrap().epoch,
-                    since,
-                    lost: self.written_on(at).difference(&known).cloned().collect(),
+                self.unaware[at] = self.are_unmarked.then(|| {
+                    let d = &self.w.devices[at];
+                    let (writer, then) = (column(d, "SELECT writer FROM sync_state").remove(0), notes_of(d));
+                    let last = |note: Option<&(BTreeMap<String, String>, _)>| note.and_then(|(writers, _)| writers.get(&writer)).cloned();
+                    let wrote_since = notes.iter().filter(|&(uid, note)| last(Some(note)) > last(then.get(uid)));
+                    let mut lost: BTreeSet<String> = wrote_since.flat_map(|(_, (_, words))| words.clone()).collect();
+                    lost.extend(self.written_on(at).difference(&known).cloned());
+                    Unaware { epoch: d.sync_place().unwrap().epoch, since, lost }
                 });
                 self.spaces[at] = None;
                 self.happened("put back");
