@@ -24,6 +24,8 @@
   let tag = $state('');
   let tags = $state.raw<TagCount[]>([]);
   let upcoming = $state.raw<Upcoming | null>(null);
+  /** What is to come goes above the list: drawn after it, it would push down the line that a finger is about to touch. */
+  let soonRead = $state(false);
   let allSoon = $state(false);
   let binned = $state(0);
 
@@ -42,7 +44,7 @@
     if (tag) f.tag = tag;
     untrack(() => void list.load(f));
   });
-  const readSoon = () => void api.upcoming(7).then((u) => (upcoming = u), () => {});
+  const readSoon = () => void api.upcoming(7).then((u) => (upcoming = u), () => {}).finally(() => (soonRead = true));
   function around() {
     readSoon();
     void api.listTags().then((l) => (tags = meetingTags(l)), () => {});
@@ -87,7 +89,7 @@
   {#if soon.length > SOON && !allSoon}<button type="button" class="bt gh wide more" onclick={() => (allSoon = true)}>{t('Voir les autres')}</button>{/if}
 {/if}
 
-{#if !list.loaded}
+{#if !list.loaded || !soonRead}
   <Late />
 {:else if !list.meetings.length}
   {#if !everything}
