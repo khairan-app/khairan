@@ -3,7 +3,7 @@
 use super::answer::{Short, short};
 use super::{Coming, ToDo, meeting_key, meeting_title, single_line};
 use crate::core::Core;
-use crate::model::{DeviceSyncDevice, DeviceSyncDeviceState, Request};
+use crate::model::{DeviceSyncAi, DeviceSyncDevice, DeviceSyncDeviceState, Request};
 use crate::text::normalize;
 use anyhow::Result;
 use jiff::Timestamp;
@@ -46,6 +46,10 @@ pub struct Answerer {
     pub by: String,
     /// It is within reach, as far as this phone knows: a question goes at once.
     pub near: bool,
+    /// The AIs that may read a question: its own, and those of the other computers that answer, one of which takes the question
+    /// over when this one is not reached. The user agrees to them on the phone: a watch is not told which.
+    #[serde(skip)]
+    pub reads: Vec<DeviceSyncAi>,
 }
 
 /// As the page of the phone has it (`isNear`, `syncWords.ts`).
@@ -60,7 +64,13 @@ impl Answerer {
         let order = |d: &DeviceSyncDevice| (!near(d), [Syncing, UpToDate, Unreachable, Never].iter().position(|s| *s == d.state));
         let mut all: Vec<_> = devices.into_iter().filter(|d| d.answers).collect();
         all.sort_by(|a, b| order(a).cmp(&order(b)).then_with(|| b.last_at.cmp(&a.last_at)));
-        all.first().map(|d| Answerer { near: near(d), by: single_line(&d.name, super::CHARS) })
+        let mut reads: Vec<DeviceSyncAi> = Vec::new();
+        for ai in all.iter().flat_map(|d| &d.ai.question) {
+            if !reads.contains(ai) {
+                reads.push(ai.clone());
+            }
+        }
+        all.first().map(|d| Answerer { near: near(d), by: single_line(&d.name, super::CHARS), reads })
     }
 }
 
@@ -222,7 +232,7 @@ mod tests {
     use super::*;
     use crate::core::{CoreOptions, DeviceKind};
     use crate::db::Db;
-    use crate::model::{DeviceSyncDeviceKind, DeviceSyncVersion, Meeting, NewAction, ProjectSettings};
+    use crate::model::{DeviceSyncAis, DeviceSyncDeviceKind, DeviceSyncVersion, Meeting, NewAction, ProjectSettings};
     use crate::planning::CalendarEvent;
 
     const REPORT: &str =
@@ -322,10 +332,11 @@ mod tests {
             error: None,
             version: DeviceSyncVersion::Same,
             answers: true,
+            ai: DeviceSyncAis::default(),
             silent: false,
         };
         let among = |devices: &[DeviceSyncDevice]| Answerer::among(devices.to_vec(), is_in_touch);
-        let is = |by: &str, near| Some(Answerer { by: by.into(), near });
+        let is = |by: &str, near| Some(Answerer { by: by.into(), near, reads: vec![] });
         let (bureau, portable) = (device("Bureau", UpToDate, "13:05"), device("Portable", Unreachable, "13:00"));
         assert_eq!(among(&[portable.clone(), bureau.clone()]), is("Bureau", true));
         let silent = DeviceSyncDevice { silent: true, ..bureau.clone() };
@@ -334,6 +345,31 @@ mod tests {
         let long_ago = device("Atelier", Unreachable, "09:00");
         assert_eq!(among(&[device("Neuf", Never, "13:06"), long_ago, portable]), is("Portable", false));
         assert_eq!(among(&[DeviceSyncDevice { answers: false, ..bureau }]), None);
+    }
+
+    /// The question of a watch goes to whichever of them is reached.
+    #[test]
+    fn the_ais_of_every_computer_that_answers_may_read_a_question() {
+        let ai = |name: &str| DeviceSyncAi { name: Some(name.into()), company: None };
+        let device = |name: &str, answers, question: &[&str]| DeviceSyncDevice {
+            id: name.into(),
+            name: name.into(),
+            kind: DeviceSyncDeviceKind::Computer,
+            state: DeviceSyncDeviceState::UpToDate,
+            via: None,
+            last_at: Some("2026-11-26T13:05:00Z".into()),
+            error: None,
+            version: DeviceSyncVersion::Same,
+            answers,
+            ai: DeviceSyncAis { report: vec![ai("Gemini CLI")], question: question.iter().map(|name| ai(name)).collect() },
+            silent: false,
+        };
+        let all = [device("Bureau", true, &["Codex", "OpenCode"]), device("Atelier", true, &["Grok Build", "Codex"])];
+        let reads = |all: &[DeviceSyncDevice]| Answerer::among(all.to_vec(), is_in_touch).map(|a| a.reads);
+        assert_eq!(reads(&all), Some(vec![ai("Codex"), ai("OpenCode"), ai("Grok Build")]));
+        assert_eq!(reads(&[all[1].clone(), device("Ancien", false, &["Claude Code"])]), Some(vec![ai("Grok Build"), ai("Codex")]));
+        let told = serde_json::to_string(&Answerer::among(all.into(), is_in_touch)).unwrap();
+        assert!(!told.contains("Codex"), "{told}");
     }
 
     #[test]

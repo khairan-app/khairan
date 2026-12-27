@@ -129,6 +129,8 @@ pub struct DeviceSyncDevice {
     pub version: DeviceSyncVersion,
     /// It is a computer whose version answers what is asked of its AI from another device, as far as is known.
     pub answers: bool,
+    /// Its AIs that read what is asked of it. A computer that has not said which has one without a name.
+    pub ai: DeviceSyncAis,
     /// It gave no answer when this device last went to it, whatever `state` says of when the two were last in step: a question
     /// would wait here.
     pub silent: bool,

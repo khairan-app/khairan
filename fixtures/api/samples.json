@@ -853,6 +853,13 @@
       "value": "100.101.102.103"
     }
   ],
+  "DeviceSyncAi": [
+    {
+      "company": "OpenAI",
+      "name": "Codex"
+    },
+    {}
+  ],
   "DeviceSyncCode": [
     {
       "code": "khairan://link#AbCdEf",
@@ -877,6 +884,10 @@
   ],
   "DeviceSyncDevice": [
     {
+      "ai": {
+        "question": [],
+        "report": []
+      },
       "answers": false,
       "error": null,
       "id": "0a1b2c3d",
@@ -889,6 +900,20 @@
       "via": "wifi"
     },
     {
+      "ai": {
+        "question": [
+          {
+            "name": "OpenCode"
+          },
+          {}
+        ],
+        "report": [
+          {
+            "company": "OpenAI",
+            "name": "Codex"
+          }
+        ]
+      },
       "answers": true,
       "error": null,
       "id": "0a1b2c3d",
@@ -901,6 +926,14 @@
       "via": "tailscale"
     },
     {
+      "ai": {
+        "question": [
+          {}
+        ],
+        "report": [
+          {}
+        ]
+      },
       "answers": true,
       "error": "L'autre appareil a rencontré une erreur.",
       "id": "0a1b2c3d",
@@ -913,6 +946,10 @@
       "via": "tailscale"
     },
     {
+      "ai": {
+        "question": [],
+        "report": []
+      },
       "answers": true,
       "error": null,
       "id": "0a1b2c3d",
@@ -962,6 +999,10 @@
       },
       "devices": [
         {
+          "ai": {
+            "question": [],
+            "report": []
+          },
           "answers": false,
           "error": null,
           "id": "0a1b2c3d",
@@ -974,6 +1015,20 @@
           "via": "wifi"
         },
         {
+          "ai": {
+            "question": [
+              {
+                "name": "OpenCode"
+              },
+              {}
+            ],
+            "report": [
+              {
+                "company": "OpenAI",
+                "name": "Codex"
+              }
+            ]
+          },
           "answers": true,
           "error": null,
           "id": "0a1b2c3d",
@@ -986,6 +1041,14 @@
           "via": "tailscale"
         },
         {
+          "ai": {
+            "question": [
+              {}
+            ],
+            "report": [
+              {}
+            ]
+          },
           "answers": true,
           "error": "L'autre appareil a rencontré une erreur.",
           "id": "0a1b2c3d",
@@ -998,6 +1061,10 @@
           "via": "tailscale"
         },
         {
+          "ai": {
+            "question": [],
+            "report": []
+          },
           "answers": true,
           "error": null,
           "id": "0a1b2c3d",
@@ -1251,6 +1318,10 @@
       },
       "devices": [
         {
+          "ai": {
+            "question": [],
+            "report": []
+          },
           "answers": false,
           "error": null,
           "id": "0a1b2c3d",
@@ -1263,6 +1334,20 @@
           "via": "wifi"
         },
         {
+          "ai": {
+            "question": [
+              {
+                "name": "OpenCode"
+              },
+              {}
+            ],
+            "report": [
+              {
+                "company": "OpenAI",
+                "name": "Codex"
+              }
+            ]
+          },
           "answers": true,
           "error": null,
           "id": "0a1b2c3d",
@@ -1275,6 +1360,14 @@
           "via": "tailscale"
         },
         {
+          "ai": {
+            "question": [
+              {}
+            ],
+            "report": [
+              {}
+            ]
+          },
           "answers": true,
           "error": "L'autre appareil a rencontré une erreur.",
           "id": "0a1b2c3d",
@@ -1287,6 +1380,10 @@
           "via": "tailscale"
         },
         {
+          "ai": {
+            "question": [],
+            "report": []
+          },
           "answers": true,
           "error": null,
           "id": "0a1b2c3d",

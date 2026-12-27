@@ -191,6 +191,24 @@ fn device_sync_address(kind: DeviceSyncAddressKind) -> DeviceSyncAddress {
     DeviceSyncAddress { kind, value: value.into() }
 }
 
+fn device_sync_ai(name: &str, company: Option<&str>) -> DeviceSyncAi {
+    DeviceSyncAi { name: some(name), company: company.and_then(some) }
+}
+
+fn device_sync_ais(state: DeviceSyncDeviceState) -> DeviceSyncAis {
+    use DeviceSyncDeviceState::{Never, Syncing, Unreachable, UpToDate};
+    match state {
+        // A phone, and a computer whose AI is the local one.
+        UpToDate | Never => DeviceSyncAis::default(),
+        Syncing => DeviceSyncAis {
+            report: vec![device_sync_ai("Codex", Some("OpenAI"))],
+            question: vec![device_sync_ai("OpenCode", None), DeviceSyncAi::default()],
+        },
+        // Its version does not say which.
+        Unreachable => DeviceSyncAis { report: vec![DeviceSyncAi::default()], question: vec![DeviceSyncAi::default()] },
+    }
+}
+
 fn device_sync_device(state: DeviceSyncDeviceState) -> DeviceSyncDevice {
     let phone = state == DeviceSyncDeviceState::UpToDate;
     let met = state != DeviceSyncDeviceState::Never;
@@ -208,6 +226,7 @@ fn device_sync_device(state: DeviceSyncDeviceState) -> DeviceSyncDevice {
             DeviceSyncDeviceState::Unreachable | DeviceSyncDeviceState::Never => DeviceSyncVersion::Same,
         },
         answers: !phone,
+        ai: device_sync_ais(state),
         silent: state == DeviceSyncDeviceState::Unreachable,
     }
 }
@@ -1583,6 +1602,7 @@ fn nested_samples() -> Value {
         ),
         "MemoSyncDeletions": variants!(MemoSyncDeletions: Trash, Restore),
         "DeviceSyncAddress": pair(device_sync_address(DeviceSyncAddressKind::Wifi), device_sync_address(DeviceSyncAddressKind::Tailscale)),
+        "DeviceSyncAi": pair(device_sync_ai("Codex", Some("OpenAI")), DeviceSyncAi::default()),
         "DeviceSyncDevice": device_sync_devices(),
         "DeviceSyncService": variants!(DeviceSyncService: Icloud, GoogleDrive, Onedrive, Dropbox, Nextcloud, Folder),
         "DeviceSyncSpaceChoice": [DeviceSyncSpaceChoice { service: DeviceSyncService::Dropbox, dir: "/home/demo/Dropbox".into() }],
