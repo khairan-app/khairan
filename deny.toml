@@ -25,6 +25,9 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant (unmaintained) comes from zbus 5.19 via tauri-plugin-notification, -opener and -single-instance" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names (unmaintained) comes from zbus 5.19 via tauri-plugin-notification, -opener and -single-instance" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive (unmaintained) comes from zbus 5.19 via tauri-plugin-notification, -opener and -single-instance" },
+    # Linux only: a program of the same user can cut Sténo off from the session bus (no more notifications, a second start
+    # that does not show the window). An entry covers every version: also update zbus 6 (notify-rust) to 6.9 or later.
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19 has no corrected 5.x and comes from tauri-plugin-notification, -opener and -single-instance" },
 ]
 
 [licenses]
