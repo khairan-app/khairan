@@ -250,7 +250,7 @@ export function feel(): void {
 
 /** What writes the text of the meetings (`app/mobile/src/speech.rs`). `total`: bytes still to come when it started, all files together. */
 export type SpeechState = {
-  state: 'unsupported' | 'missing' | 'fetching' | 'waiting' | 'installing' | 'failed' | 'ready';
+  state: 'unsupported' | 'missing' | 'fetching' | 'waiting' | 'retrying' | 'installing' | 'failed' | 'ready';
   done: number;
   total: number;
   any_network: boolean;

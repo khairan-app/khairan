@@ -21,10 +21,22 @@ pub(crate) enum Stands {
     Fetching,
     /// For a network it may use.
     Waiting,
+    /// The server did not answer, and is asked again later, by the system.
+    Retrying,
     /// Everything is here: checked, and put in its place.
     Installing,
     Failed,
     Ready,
+}
+
+impl Stands {
+    fn of(now: Fetching) -> Stands {
+        match now {
+            Fetching { waits: true, .. } => Stands::Waiting,
+            Fetching { retries: true, .. } => Stands::Retrying,
+            _ => Stands::Fetching,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -278,8 +290,7 @@ impl Speech {
         for asset in missing {
             let (speech, size) = (self.clone(), sizes(asset).0);
             let progress = move |now: Fetching| {
-                let state = if now.waits { Stands::Waiting } else { Stands::Fetching };
-                speech.tell(speech.at(state, before + now.done.min(size), total, None));
+                speech.tell(speech.at(Stands::of(now), before + now.done.min(size), total, None));
             };
             let fetched = self.ground.fetch(asset, self.choice().any_network, Box::new(progress)).await;
             let file = fetched.map_err(|e| failed("a model does not come", &e, Why::Network))?;
@@ -557,9 +568,9 @@ mod tests {
 
         async fn fetch(&self, asset: Asset, any_network: bool, progress: Progress) -> Result<PathBuf> {
             self.note(format!("fetch {}{}", name(asset), if any_network { " anywhere" } else { "" }));
-            progress(Fetching { done: 0, total: 0, waits: true });
+            progress(Fetching { done: 0, total: 0, waits: true, retries: false });
             let came = self.comes.lock().await.recv().await.context("no more")?;
-            progress(Fetching { done: 1_000, total: 0, waits: false });
+            progress(Fetching { done: 1_000, total: 0, waits: false, retries: false });
             came.map(PathBuf::from)
         }
 
@@ -654,6 +665,15 @@ mod tests {
         assert_eq!((again.done, again.total), (0, 39_593_762));
         speech.cancel().await;
         assert_eq!(speech.state().await.total, 39_593_762);
+    }
+
+    /// Android says both. An iPhone does not say `retries`.
+    #[test]
+    fn a_server_that_does_not_answer_is_not_a_network_that_is_missing() {
+        let said = |now: serde_json::Value| serde_json::to_value(Stands::of(serde_json::from_value(now).unwrap())).unwrap();
+        let of = |waits: bool, retries: bool| said(serde_json::json!({ "done": 0, "total": 0, "waits": waits, "retries": retries }));
+        assert_eq!([of(false, false), of(true, false), of(false, true)], ["fetching", "waiting", "retrying"]);
+        assert_eq!(said(serde_json::json!({ "done": 0, "total": 0, "waits": true })), "waiting");
     }
 
     /// Told where the text is needed, until the file is there: whatever is tried again meanwhile, and after a restart.

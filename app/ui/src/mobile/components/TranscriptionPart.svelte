@@ -60,6 +60,7 @@
       {#if now.state === 'ready'}{t('Prêt. Tout se fait sur ce téléphone.')}
       {:else if now.state === 'installing'}{t('Vérification et installation…')}
       {:else if now.state === 'waiting'}{now.any_network ? t('En attente du réseau. Le téléchargement reprendra tout seul.') : t('En attente du Wi-Fi. Le téléchargement reprendra tout seul.')}
+      {:else if now.state === 'retrying'}{t('Le serveur ne répond pas pour l’instant. Le téléchargement reprendra tout seul.')}
       {:else if now.state === 'fetching'}{t('Le téléchargement continue si vous quittez Khairan.')}
       {:else if now.state === 'failed'}{WHY[now.why ?? 'network']}
       {:else}{t('Pas encore sur ce téléphone.')}{/if}
@@ -67,7 +68,7 @@
     {#if now.writes && now.state !== 'ready'}<p>{t('En attendant, le texte est écrit sans distinguer les voix.')}</p>{/if}
     {#if now.state === 'missing' || now.state === 'failed'}
       <button type="button" class="bt pri" onclick={() => ask(fetchSpeech)}><Ico name="download" size={18} stroke={1.8} />{now.state === 'failed' ? t('Réessayer') : t('Télécharger')}</button>
-    {:else if now.state === 'fetching' || now.state === 'waiting'}
+    {:else if now.state !== 'installing' && now.state !== 'ready'}
       <button type="button" class="bt no" onclick={() => ask(cancelSpeech)}>{t('Annuler')}</button>
     {/if}
   </div>
