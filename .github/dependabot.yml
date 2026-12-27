@@ -44,6 +44,10 @@ updates:
       # newer types would describe APIs that are missing at runtime. Raise both together.
       - dependency-name: "@types/node"
         versions: [">=27"]
+      # Svelte 5.62 deprecates `class:`, `{@const}` and `use:`, which our pages use in 130 files, and
+      # `npm run check` refuses a warning. Remove once they have moved (#1563).
+      - dependency-name: svelte
+        versions: [">=5.62"]
     groups:
       npm-minor:
         update-types: [minor, patch]
