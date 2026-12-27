@@ -1474,3 +1474,43 @@ serveur »).
 
 D-009, D-028, D-029. Server repository: khairan-app/Steno-Server#3, #4, #5, #6, #7, #10, #13, #16, #17, #88. Decided by
 the maintainer.
+
+---
+
+## D-033 — On the company server, a project's owners may remove what others shared, archive the project and delete it
+
+- **Date**: 2026-12-27
+- **Status**: accepted
+- **Replaces**: in D-009, "at first, only the author changes what they shared", for removing only: an owner may remove
+  someone else's meeting, still never change it. D-028, point 9, stays as it is for people who left. In D-031, the
+  consequence saying that how the style is shared with the web application is still to decide.
+
+### Context
+
+Four questions were left before the server's web pages. A project's owner could not take out a meeting shared in the wrong
+place while its author was away; nothing said who may delete or archive a project, although deleting one removes every
+fetched copy; adding somebody by e-mail address trusted a claim that some identity providers let people choose
+themselves. The maintainer answered on 2026-12-27.
+
+### Decision
+
+1. An owner of a project may **remove** a meeting that someone else shared into it, never change it. The audit log says
+   who did it and whose meeting it was. Who shared it keeps their own meeting.
+2. The owners of a project may **delete** it, at once, or **archive** it: read and synced as before, nothing new taken,
+   and reopened when they want. An administrator may delete a project only when no owner with an open account is left.
+   Authors keep their originals.
+3. Somebody is added to a project **only among the people who already signed in once**. There is no invitation by
+   e-mail.
+4. The server's web application takes the app's style (colours, fonts, icons, Markdown rendering, accessibility checks) as
+   **a copy kept in the server's repository**, with the MIT notice, not as a published package.
+
+### Consequences
+
+- `docs/contracts.md` §13 says it in the pull request that adds this entry: `DELETE /meetings/{entry}` for any owner,
+  `archived` in `Project`, the errors `archived` and `not_shared`, and `If-Match: *`, so that an update never puts back what
+  an owner removed without its author knowing. The app does not call this API yet (#1042 to #1044).
+- Nothing is published from this repository for the web application, and nothing changes for users of the app.
+
+### Related
+
+D-009, D-028, D-031. Server repository: khairan-app/Steno-Server#24, #58, #112, #133. Decided by the maintainer.
