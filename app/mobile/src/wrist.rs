@@ -118,9 +118,9 @@ fn agree(folder: &Path, yes: bool) -> std::io::Result<bool> {
         return Ok(false);
     }
     if yes {
-        write(folder, AGREED, &true)?
+        write(folder, AGREED, &true)?;
     } else {
-        std::fs::remove_file(folder.join(AGREED))?
+        std::fs::remove_file(folder.join(AGREED))?;
     }
     Ok(true)
 }

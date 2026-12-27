@@ -190,7 +190,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Update docs in the same PR as the code (`contracts.md`, `docs/guide/`, `HANDOFF.md` when a
   feature's status changes). A visible change updates the page of its subject, in both languages;
   `README.md` and `README.fr.md` only when their short list of features, the installation or the
-  data table changes.
+  data table changes. What the phone app or a watch keeps, sends or asks access to is also in
+  `docs/privacy-policy.md` and `docs/privacy-policy.fr.md`, meant for the App Store and Google Play.
 - If you hit a non-obvious pitfall, add it below.
 
 ## Known pitfalls (macOS, Linux, audio, Tauri)

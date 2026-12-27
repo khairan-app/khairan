@@ -2,8 +2,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-// The two READMEs and the pages of docs/guide/ (#1330): the READMEs stay short, every relative
-// link and `#anchor` leads somewhere, and the two languages have the same pages and headings.
+// The two READMEs, the pages of docs/guide/ (#1330) and the privacy policy: the READMEs stay short, every
+// relative link and `#anchor` leads somewhere, and the two languages have the same pages and headings.
 
 const root = join(__dirname, '../../../../..');
 const read = (file: string) => readFileSync(join(root, file), 'utf8');
@@ -12,8 +12,9 @@ const guide = existsSync(join(root, 'docs/guide'))
       .filter((f) => f.endsWith('.md'))
       .map((f) => `docs/guide/${f}`)
   : [];
+const pages = [...guide, 'docs/privacy-policy.md', 'docs/privacy-policy.fr.md'];
 const readmes = ['README.md', 'README.fr.md'];
-const files = [...readmes, ...guide];
+const files = [...readmes, ...pages];
 const english = files.filter((f) => !f.endsWith('.fr.md'));
 const french = (file: string) => file.replace(/\.md$/, '.fr.md');
 
@@ -43,7 +44,7 @@ function links(file: string): string[] {
   return [...prose.matchAll(/\]\(([^)\s]+)\)|(?:href|src)="([^"]+)"/g)].map((m) => m[1] ?? m[2]).filter((t) => !/^[a-z]+:/i.test(t));
 }
 
-describe('READMEs and docs/guide', () => {
+describe('READMEs, docs/guide and the privacy policy', () => {
   it.each(files)('has no broken relative link or anchor: %s', (file) => {
     const broken = links(file).filter((target) => {
       const [path, anchor] = target.split('#');
@@ -67,7 +68,7 @@ describe('READMEs and docs/guide', () => {
 
   it('has every page in both languages', () => {
     expect(guide.length).toBeGreaterThan(0);
-    expect(guide.filter((f) => f.endsWith('.fr.md')).sort()).toEqual(english.filter((f) => f.startsWith('docs/')).map(french).sort());
+    expect(pages.filter((f) => f.endsWith('.fr.md')).sort()).toEqual(english.filter((f) => f.startsWith('docs/')).map(french).sort());
   });
 
   it.each(english)('has the same headings, level by level, in French: %s', (file) => {

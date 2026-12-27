@@ -43,7 +43,8 @@
   come back after more than a minute. Notifications and widgets then show no title and no text. A
   recording in progress goes on, and its buttons work without unlocking. It is a door, not an
   encryption. On an iPhone, iOS does the locking: touch and hold the Khairan icon, then tap "Require
-  Face ID" (or "Require Touch ID", or "Require Passcode").
+  Face ID" (or "Require Touch ID", or "Require Passcode"). What that app keeps, sends and asks access to
+  is in its [privacy policy](../privacy-policy.md).
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
   connectors, remembered voices, the trash, backups and logs, and rewrites the database so no deleted text is left in it.
   Settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
