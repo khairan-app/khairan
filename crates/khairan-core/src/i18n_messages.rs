@@ -495,6 +495,7 @@ static TABLE: &[(&str, &str)] = &[
     ("adresses essayées en vain ({})", "addresses tried in vain ({})"),
     ("l'autre appareil a mis trop de temps à répondre", "the other device took too long to answer"),
     ("l'autre appareil a fermé la connexion", "the other device closed the connection"),
+    ("l'autre appareil n'est plus dans le groupe", "the other device is no longer in the group"),
     ("l'autre appareil ne parle pas ce protocole", "the other device does not speak this protocol"),
     ("l'autre appareil n'a prouvé aucune clé", "the other device proved no key"),
     ("réponse inattendue à `{}` : `{}`", "unexpected answer to `{}`: `{}`"),

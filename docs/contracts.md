@@ -4763,6 +4763,8 @@ comes from the code that linked the two, or from the `device` objects.
   the group. A device reads another one on one connection at a time: a second one waits, then says `busy` in
   place of `bye` when it was not read. A device that could not save something it received goes on all the
   same: the other still has its turn.
+- **A device taken out of the group** is answered nothing more, even on a connection it already had: whoever answers looks at
+  each thing asked, of an exchange or about a question, whether the other device is still in the group, and ends with `failed`.
 - **What a device does besides exchanging** is said by its `hello`, in `knows`: `question` for a computer whose version answers
   [questions](#questions-asked-of-a-computer). The one that opened the connection then says `question`, `wait` or `over` in
   place of what it would ask in an exchange, as many times as it needs, and `bye`.

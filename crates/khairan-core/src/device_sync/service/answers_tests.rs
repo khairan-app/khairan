@@ -200,10 +200,15 @@ fn a_question_given_up_stops_the_agent() {
 #[test]
 fn a_device_taken_out_of_the_group_gets_no_answer() {
     let (computer, phone, mut agent) = linked();
-    goes(&phone, &computer).unwrap().put(asked(1, "Quand ?")).unwrap();
+    let mut asking = goes(&phone, &computer).unwrap();
+    asking.put(asked(1, "Quand ?")).unwrap();
     let run = run(&mut agent);
     computer.core.device_sync_remove_device(&phone.id()).unwrap();
     until("the agent is stopped", || run.abandoned());
+    // Whoever holds it may keep the connection it had.
+    assert!(asking.put(asked(2, "Et la suite ?")).is_err());
+    thread::sleep(A_WHILE);
+    assert_eq!(agent.pending(), 0);
 }
 
 /// What the phone has not heard of yet: the computer looks again, before and while its AI answers.

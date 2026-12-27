@@ -43,6 +43,9 @@ pub(crate) enum Source {
 /// What this device knows and holds, for the ways of exchanging. Every method reads or writes the
 /// database: none is called on an async thread.
 pub(crate) trait Engine: Send + Sync {
+    /// Whether `peer` is still in the group: it may be taken out of it on a connection it already has.
+    fn is_with(&self, peer: DeviceId) -> Result<bool>;
+
     /// `peer` says how far it read this device. Further than it was told, the database here is an older
     /// copy of what `peer` knew: everything is announced again, under another epoch.
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()>;

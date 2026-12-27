@@ -141,6 +141,10 @@ impl<H: Host> Stored<H> {
 }
 
 impl<H: Host> Engine for Stored<H> {
+    fn is_with(&self, peer: DeviceId) -> Result<bool> {
+        self.db()?.sync_is_with(peer)
+    }
+
     fn met(&self, peer: DeviceId, read: Option<&Place>) -> Result<()> {
         if self.db()?.sync_met(peer, read)? {
             tracing::warn!("sync: device {peer} knew a later state of this one, which was put back to an older copy");

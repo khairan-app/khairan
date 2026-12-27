@@ -79,6 +79,12 @@ impl Db {
             .collect()
     }
 
+    /// Whether the device `id` is in the group now.
+    pub(crate) fn sync_is_with(&self, id: DeviceId) -> Result<bool> {
+        let there = "SELECT EXISTS (SELECT 1 FROM sync_devices WHERE id=?1 AND removed_at IS NULL)";
+        self.with(|c| c.prepare_cached(there)?.query_row([id.to_string()], |r| r.get(0)))
+    }
+
     /// `d` is in the group from now on, or again: the other devices hear of it from this one.
     pub(crate) fn sync_welcome(&self, d: &Described<'_>) -> Result<()> {
         self.with_sync(|t, _| {
