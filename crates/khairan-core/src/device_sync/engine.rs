@@ -107,6 +107,9 @@ impl<H: Host> Stored<H> {
             if taken.news {
                 self.news.store(true, Ordering::SeqCst);
             }
+            if !taken.days.is_empty() {
+                self.host.applied(Applied { notes: taken.days.into_iter().collect(), ..Applied::default() });
+            }
             if !taken.left || start.elapsed() >= most {
                 return Ok(taken.left);
             }

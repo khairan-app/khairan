@@ -4,6 +4,7 @@
 use super::stamp::{Seen, SeenValues, Stamp};
 use super::state::{Kind, ObjectState, SECRET, Tombstone};
 use super::value::Digest;
+use crate::day_text::Ends;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use serde_json::Value;
@@ -87,13 +88,20 @@ pub(crate) struct FieldValue {
     /// Of `trashed`: what the object was thrown away with (see `Field::o`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub o: Option<SeenValues>,
+    /// Of the text of a note of the day: what it ends with (see `Field::a`). One that cannot be read counts as none.
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "readable")]
+    pub a: Option<Ends>,
+}
+
+fn readable<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Ends>, D::Error> {
+    Ok(serde_json::from_value(Value::deserialize(d)?).ok())
 }
 
 #[cfg(test)]
 impl FieldValue {
     /// The value `v` given at `s`, with nothing else to say of it.
     pub(crate) fn new(s: Stamp, v: Value) -> FieldValue {
-        FieldValue { s, v, b: None, o: None }
+        FieldValue { s, v, b: None, o: None, a: None }
     }
 }
 

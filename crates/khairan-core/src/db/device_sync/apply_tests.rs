@@ -366,7 +366,7 @@ fn a_note_thrown_away_is_thrown_away_everywhere_and_comes_back_everywhere() {
 }
 
 #[test]
-fn a_note_of_the_day_is_an_ordinary_note_on_the_other_computer() {
+fn a_note_of_the_day_is_the_note_of_the_day_on_the_other_computer() {
     const DAY: &str = "2026-12-15";
     let line = |d: &Device, line: &str| d.add_day_note_line(DAY, "Mardi 15 décembre 2026", line).unwrap().2.id;
     let of_the_day = |d: &Device| d.day_note(DAY).unwrap().map(|card| card.id);
@@ -374,22 +374,26 @@ fn a_note_of_the_day_is_an_ordinary_note_on_the_other_computer() {
     let n = line(&a, "- **09:10** Appeler Inès");
     sync(&a, &b);
     let there = b.same(&a, Kind::Note, n);
-    assert_eq!((text_of(&b, there), of_the_day(&b)), (text_of(&a, n), None));
-    // Each computer has its own, and a line goes to that one.
-    let own = line(&b, "- **10:00** Relire le plan");
-    line(&a, "- **11:00** Répondre à Thomas");
+    assert_eq!((text_of(&b, there), of_the_day(&b)), (text_of(&a, n), Some(there)));
+    // A line goes to it on either computer.
+    assert_eq!(line(&b, "- **10:00** Relire le plan"), there);
     sync(&a, &b);
-    assert_eq!((of_the_day(&a), of_the_day(&b)), (Some(n), Some(own)));
-    assert_eq!((titles(&a).len(), titles(&b).len()), (2, 2));
-    assert_eq!(text_of(&b, there).1, "- **09:10** Appeler Inès\n- **11:00** Répondre à Thomas");
-    // Thrown away there, one is begun again here: the first one comes back without its day.
+    assert_eq!((titles(&a).len(), titles(&b).len()), (1, 1));
+    assert_eq!(text_of(&a, n).1, "- **09:10** Appeler Inès\n- **10:00** Relire le plan");
+    // Thrown away there, another is begun here.
     ignore(b.trash_memo(there).unwrap());
     sync(&a, &b);
     assert_eq!(of_the_day(&a), None);
     let again = line(&a, "- **14:00** Préparer la réunion");
+    assert_ne!(again, n);
     ignore(b.restore_memo(there).unwrap());
     sync(&a, &b);
-    assert_eq!((titles(&a).len(), of_the_day(&a)), (3, Some(again)));
+    sync(&a, &b);
+    // Both claim the day: one keeps it, the same on the two computers.
+    let holder = |d: &Device| column(d, "SELECT uid FROM memos WHERE day IS NOT NULL AND deleted_at IS NULL");
+    assert_eq!((holder(&a).len(), holder(&a)), (1, holder(&b)));
+    assert_eq!((titles(&a).len(), titles(&b).len()), (2, 2));
+    assert_eq!(a.all(), b.all());
 }
 
 #[test]

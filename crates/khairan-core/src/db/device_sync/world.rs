@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// What users do without a lock; past that, they lock and unlock.
-const ACTS: u64 = 34;
+const ACTS: u64 = 40;
 const LOCKS: u64 = 6;
 
 /// What the database refuses to write now and then, in a troubled world.
@@ -451,7 +451,8 @@ impl World {
         let left = self.words_that_stay(told);
         self.given_up.extend(had.difference(&left).cloned());
         let by_hand = meetings::worded_by_hand(&self.dbs, told);
-        self.meetings.iter_mut().for_each(|m| m.put_back(&left, &by_hand));
+        let waiting = self.devices.iter().flat_map(words_that_wait).collect();
+        self.meetings.iter_mut().for_each(|m| m.put_back(&left, &waiting, &by_hand));
         self.give_up(hidden);
         let there: BTreeSet<String> = self.dbs.iter().flat_map(held).collect();
         self.private.retain(|word, _| there.contains(word));
@@ -503,7 +504,8 @@ impl World {
         match what {
             0..=17 => act.on_a_note(what),
             18..=23 => act.on_a_folder(what),
-            24..ACTS => act.on_a_project(what),
+            24..=33 => act.on_a_project(what),
+            34..ACTS => act.on_the_day(what - 34),
             _ => act.on_a_lock(what - ACTS),
         }
         let Act { said, gone, deleted, wrote, .. } = act;
@@ -623,6 +625,12 @@ pub(crate) fn name_of(db: &Db, kind: Kind, id: impl ToString) -> Option<String> 
         known.map_or_else(|| ids::kept_name(c, kind, &id), |k| Ok(Some(k.uid)))
     };
     db.with(name).unwrap()
+}
+
+/// The words that came to `d` for a meeting that is not finished there: they show once it is.
+fn words_that_wait(d: &Device) -> Vec<String> {
+    let waiting = d.with(|c| Ok(objects::select(c, "pending = 1", []).unwrap())).unwrap().into_iter().flat_map(|known| known.state.q);
+    waiting.flat_map(|told| told.f.into_values()).flat_map(|f| words_of_value(&f.v)).collect()
 }
 
 /// The words of the texts of the object named `uid` on the computer `d`, those of its history included.
@@ -827,6 +835,45 @@ impl<'a> Act<'a> {
             }
             _ => {}
         }
+    }
+
+    /// A few days, few times and a line that several computers type alike, so that their notes of the day meet.
+    fn on_the_day(&mut self, what: u64) {
+        let (d, word) = (self.d, self.word);
+        let day = ["2026-12-01", "2026-12-02", "2026-12-03"][usize::try_from(self.dice.below(3)).unwrap()];
+        if what <= 2 {
+            let at = ["09:00", "10:00"][usize::try_from(self.dice.below(2)).unwrap()];
+            let line = if self.dice.one_in(5) { "- **09:00** Café".to_string() } else { format!("- **{at}** {word}") };
+            // Refused when the note is in an archived project.
+            let Ok((_, _, card)) = d.add_day_note_line(day, &format!("Jour {day}"), &line) else { return };
+            let id = card.id;
+            self.wrote = line.ends_with(word);
+            self.does("adds to the day", Kind::Note, id);
+            return;
+        }
+        let Some(id) = d.day_note(day).unwrap().map(|card| card.id) else { return };
+        let was = text_of(d, id).1;
+        let mut lines: Vec<String> = was.lines().map(String::from).collect();
+        let items: Vec<usize> = (0..lines.len()).filter(|&i| crate::day_text::timed(&lines[i]).is_some()).collect();
+        let Some(i) = self.dice.pick(&items.iter().map(|&i| i64::try_from(i).unwrap()).collect::<Vec<_>>()) else { return };
+        let i = usize::try_from(i).unwrap();
+        match what {
+            3 => {
+                self.gone.extend(words_of(&lines[i]));
+                lines[i] = format!("- **09:30** {word}");
+                self.wrote = true;
+                self.does("corrects a line of the day", Kind::Note, id);
+            }
+            4 => {
+                lines[i] = lines[i].replacen("** ", "** [x] ", 1);
+                self.does("ticks a line of the day", Kind::Note, id);
+            }
+            _ => {
+                self.gone.extend(words_of(&lines.remove(i)));
+                self.does("deletes a line of the day", Kind::Note, id);
+            }
+        }
+        write(d, id, &lines.join("\n"));
     }
 
     fn on_a_folder(&mut self, what: u64) {

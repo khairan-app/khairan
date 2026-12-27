@@ -5,7 +5,7 @@ use super::folders::Spot;
 use super::ids::{self, Part};
 use super::objects::Known;
 use super::snapshot::{Snapshot, flag, instant, text};
-use super::{folders, links, mirrors, waits};
+use super::{days, folders, links, mirrors, waits};
 use crate::db::embeds::embedded_as;
 use crate::db::links::{MEMO_CONFIDENTIAL, Seeds, confidential_labels, reindex_links, reindex_memo, spread};
 use crate::db::memo_sync::give_file_back;
@@ -13,7 +13,7 @@ use crate::db::memo_versions::{body_edit, keep_replaced};
 use crate::db::memos::{write_body, write_summary};
 use crate::db::privacy::{Withdrawn, memo_has_text, memos_withdrawn, project_flags};
 use crate::db::shares::local_text;
-use crate::device_sync::state::{BODY, Kind, SECRET, TRASHED};
+use crate::device_sync::state::{BODY, DAY, Kind, SECRET, TRASHED};
 use crate::inbound::tags::MAX_MEETING_TAGS;
 use crate::model::MemoVersionReason;
 use anyhow::Result;
@@ -30,7 +30,7 @@ pub(super) fn read(t: &Connection, id: &str, uid: &str) -> rusqlite::Result<Opti
     let found = t
         .prepare_cached(&format!(
             "SELECT updated_at, title, source, created_at, pinned_at, deleted_at, {MEMO_CONFIDENTIAL}, project_id, folder_id, \
-             coalesce((SELECT b.body FROM memo_bodies b WHERE b.memo_id = memos.id), '') FROM memos WHERE id=?1"
+             coalesce((SELECT b.body FROM memo_bodies b WHERE b.memo_id = memos.id), ''), day FROM memos WHERE id=?1"
         ))?
         .query_row([id], |r| {
             let updated: String = r.get(0)?;
@@ -47,6 +47,7 @@ pub(super) fn read(t: &Connection, id: &str, uid: &str) -> rusqlite::Result<Opti
                 s.set_at(TRASHED, instant(&deleted), &deleted);
             }
             s.set(SECRET, flag(s.locked));
+            s.set(DAY, r.get::<_, Option<String>>(10)?.map_or(Value::Null, Value::String));
             Ok((s, (r.get::<_, Option<i64>>(7)?, r.get::<_, Option<i64>>(8)?), r.get::<_, String>(9)?))
         })
         .optional()?;
@@ -105,12 +106,13 @@ struct Before {
     secret: bool,
     /// An agent could have quoted it, were it public.
     had_text: bool,
+    day: Option<String>,
 }
 
 fn before(t: &Connection, id: i64) -> rusqlite::Result<Before> {
     let had_text = memo_has_text(t, id)?;
     t.prepare_cached(&format!(
-        "SELECT title, created_at, deleted_at, project_id, folder_id, confidential <> 0, {MEMO_CONFIDENTIAL} FROM memos WHERE id=?1"
+        "SELECT title, created_at, deleted_at, project_id, folder_id, confidential <> 0, {MEMO_CONFIDENTIAL}, day FROM memos WHERE id=?1"
     ))?
     .query_row([id], |r| {
         Ok(Before {
@@ -122,6 +124,7 @@ fn before(t: &Connection, id: i64) -> rusqlite::Result<Before> {
             flag: r.get(5)?,
             secret: r.get(6)?,
             had_text,
+            day: r.get(7)?,
         })
     })
 }
@@ -202,13 +205,23 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, keep: 
         write_summary(t, id, title, &body, &created)?;
     }
     let trashed = values.time(TRASHED).filter(|_| !values.stays_out).unwrap_or_else(|| was.trashed.clone());
+    let mut day = match values.get(DAY) {
+        Some(day) => day.as_str().map(String::from),
+        None => was.day.clone(),
+    };
+    if trashed.is_none()
+        && let Some(claimed) = day.as_deref()
+        && !days::take(w, known, id, claimed, secret)?
+    {
+        day = None;
+    }
     let (thrown_away, restored) = (trashed.is_some() && was.trashed.is_none(), trashed.is_none() && was.trashed.is_some());
     // As the user's own changes do (a pin raises none).
     let revised = edited || retagged || title != was.title || project != was.project || secret != was.flag || thrown_away || restored;
     t.prepare_cached(
         "UPDATE memos SET source=coalesce(?2, source), created_at=?3, updated_at=coalesce(?4, updated_at), \
          pinned_at=CASE WHEN ?5 THEN ?6 ELSE pinned_at END, deleted_at=?7, project_id=?8, folder_id=?9, confidential=?10, \
-         revision=revision+?11 WHERE id=?1",
+         revision=revision+?11, day=?12 WHERE id=?1",
     )?
     .execute(params![
         id,
@@ -222,6 +235,7 @@ pub(super) fn write(w: &mut Work<'_>, known: &mut Known, values: &Values, keep: 
         folder,
         secret,
         i64::from(revised && !new),
+        day,
     ])?;
     if thrown_away {
         for table in ["memo_rewrites", "memo_assists"] {

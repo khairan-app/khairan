@@ -10,7 +10,7 @@ use super::ids::{self, Part};
 use super::objects::{self, Counters, Known, Mode};
 use super::snapshot::{self, Snapshot};
 use super::waits::{self, Wait};
-use super::{derived, devices, folders, joining, links, meetings, notepad, notes, past, projects, tracking};
+use super::{days, derived, devices, folders, joining, links, meetings, notepad, notes, past, projects, tracking};
 use crate::db::Db;
 use crate::db::memo_versions::had_text;
 use crate::db::privacy::{TrashedRun, Withdrawn, make_confidential, notes_rev};
@@ -544,6 +544,9 @@ impl Work<'_> {
     /// name (a copied database, the same file imported on both), or, once the group is read for the first
     /// time, a project or a folder called the same.
     fn same_thing(&mut self, known: &mut Known, theirs: Option<&Object>) -> Result<Option<(String, Since)>> {
+        if known.kind == Kind::Note {
+            days::name_the_unnamed(self.t)?;
+        }
         let (id, since) = match ids::local_of(self.t, known.kind, &known.uid)? {
             Some(id) => (id, Since::Before),
             None if self.counters.mode == Mode::Matching => {
@@ -655,6 +658,7 @@ impl Work<'_> {
         if let Some(lost) = done.lost.iter().position(|lost| lost.path == BODY) {
             self.ask_the_history(met, o, &before, &mut done, lost)?;
         }
+        days::put_together(self.counters, met, o, &before, &mine, &mut done)?;
         if !done.lost.is_empty() {
             let theirs = o.f.iter().map(|(path, f)| (path.clone(), f.v.clone())).collect();
             let whose = |side| if side == Side::Mine { &mine } else { &theirs };
@@ -797,6 +801,7 @@ impl Work<'_> {
         }
         let was_here = known.here;
         values.add_waiting(&known.state);
+        days::keep_claim(self.t, &known, &mut values)?;
         values.stays_locked |= known.state.has_private();
         let thrown_away = self.goes_to_the_trash(&known, &values)?;
         // Whoever threw it away had not seen what was typed here under a lock, which only this device has.
@@ -1019,7 +1024,7 @@ impl Work<'_> {
 
 /// An object that is not here, as it was received: its values wait.
 fn waiting_object(known: &Known) -> Object {
-    let field = |f: &Field| FieldValue { s: f.s, v: f.v.clone().unwrap_or_default(), b: f.b.clone(), o: f.o.clone() };
+    let field = |f: &Field| FieldValue { s: f.s, v: f.v.clone().unwrap_or_default(), b: f.b.clone(), o: f.o.clone(), a: f.a.clone() };
     Object {
         k: known.kind,
         u: known.uid.clone(),

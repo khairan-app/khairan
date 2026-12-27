@@ -348,7 +348,7 @@ const TABLES_OF: [Tables<'_>; 3] = [
             ("memo_embeds", &["target", "made", "path", "size", "mtime_ns", "error"]),
             ("memo_files", &["text", "truncated"]),
             ("memo_tags", &[]),
-            ("memos", &["first_line", "excerpt", "title_key", "revision", "uid", "day"]),
+            ("memos", &["first_line", "excerpt", "title_key", "revision", "uid"]),
         ],
         &[
             "jobs",

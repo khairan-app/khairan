@@ -13,16 +13,17 @@ use super::links::valid_uid;
 use super::tags;
 use crate::context::{MAX_FILE_CHARS, MAX_PROJECT_CHARS};
 use crate::core::{MAX_BODY_BYTES, MAX_FOLDER_NAME_CHARS, MAX_PROJECT_NAME_CHARS};
+use crate::day_text::Ends;
 use crate::db::device_sync::Claim;
 use crate::device_sync::stamp::{DeviceId, is_centuries_away};
-use crate::device_sync::state::{BODY, CONTEXT, Kind, PLACE, SECRET, STATUS, TRASHED, UPDATED};
+use crate::device_sync::state::{BODY, CONTEXT, DAY, Kind, PLACE, SECRET, STATUS, TRASHED, UPDATED};
 use crate::device_sync::transcript::Print;
 use crate::device_sync::wire::{Object, Page};
 use crate::settings::MAX_TEMPLATE_ID;
 use crate::share::MAX_NAME;
 use serde_json::Value;
 use shape::Shape::{
-    self, Bytes, Device, Either, FileName, Flag, Instant, Key, Line, List, MediaType, Number, OneOf, Place, Tag, Text, Uid,
+    self, Bytes, Day, Device, Either, FileName, Flag, Instant, Key, Line, List, MediaType, Number, OneOf, Place, Tag, Text, Uid,
 };
 
 /// Characters of a device's name.
@@ -84,9 +85,24 @@ pub(crate) fn objects(objects: &[Object]) -> Vec<Object> {
             }
             fits
         });
+        for (path, field) in &mut o.f {
+            field.a = field.a.take().filter(|a| path == BODY && o.k == Kind::Note && ends_fit(a));
+        }
         kept.push(o);
     }
     kept
+}
+
+/// Items a text may be said to end with: a note of 1 MiB holds no more.
+const MAX_ITEMS: u64 = 100_000;
+
+/// Whether what a text is said to end with is of a size one could have.
+fn ends_fit(a: &Ends) -> bool {
+    let stamps = a.lines.iter().map(|(s, _)| *s).chain(a.since);
+    a.lines.len() <= crate::day_text::MOST_GROUPS
+        && a.lines.iter().all(|(_, n)| *n > 0)
+        && a.lines.iter().map(|(_, n)| u64::from(*n)).sum::<u64>() <= MAX_ITEMS
+        && stamps.into_iter().all(|s| !is_centuries_away(s.clock))
 }
 
 /// What the device `device` left in a folder that it took from another one (`memo_sync::claims`), read from the file it named
@@ -174,6 +190,7 @@ const NOTE: Values = &[
     (UPDATED, Instant),
     ("source", Line(MAX_WORD_CHARS)),
     ("pinned", Instant),
+    (DAY, Day),
     (TRASHED, Instant),
     (SECRET, Flag),
     ("tags/*", Tag(tags::MAX_TAG_CHARS)),
@@ -323,6 +340,29 @@ mod tests {
             assert!(!fits_at(kind, path, v.clone()), "{path}: {v}");
         }
         assert_eq!(kept(Kind::Note, UID, &[("title", json!(3)), ("body", json!("ok"))]), ["body"]);
+    }
+
+    /// What a text is said to end with is dropped, not the text, when no note of the day could end so.
+    #[test]
+    fn the_end_of_a_text_is_bounded() {
+        let s = Stamp { clock: 1, device: DeviceId::of_key(b"another") };
+        let far = Stamp { clock: u64::MAX, device: s.device };
+        let ends = |kind, path: &str, a: Ends| {
+            let f = BTreeMap::from([(path.to_string(), FieldValue { a: Some(a), ..FieldValue::new(s, json!("texte")) })]);
+            objects(&[Object { k: kind, u: UID.into(), all: true, d: None, f }]).remove(0).f.remove(path).unwrap().a.is_some()
+        };
+        let of = |since: Option<Stamp>, lines: Vec<(Stamp, u32)>| Ends { since, lines };
+        assert!(ends(Kind::Note, "body", of(Some(s), vec![(s, 2)])));
+        for a in [
+            of(Some(far), Vec::new()),
+            of(None, vec![(far, 1)]),
+            of(None, vec![(s, 0)]),
+            of(None, vec![(s, u32::MAX)]),
+            of(None, vec![(s, 1); crate::day_text::MOST_GROUPS + 1]),
+        ] {
+            assert!(!ends(Kind::Note, "body", a.clone()), "{:?}", (a.since, a.lines.len()));
+        }
+        assert!(!ends(Kind::Project, "context", of(None, vec![(s, 1)])));
     }
 
     #[test]

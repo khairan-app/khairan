@@ -153,6 +153,7 @@ fn written(shape: &Shape) -> Value {
         Shape::True => json!("true"),
         Shape::Number(from, to) => json!(["number", from, to]),
         Shape::Instant => json!("instant"),
+        Shape::Day => json!("day"),
         Shape::Uid => json!("uid"),
         Shape::Device => json!("device"),
         Shape::Key => json!("key"),
@@ -213,7 +214,11 @@ fn lacks(objects: &[Object]) -> Vec<String> {
         .map(|kind| format!("{} deleted", kind.as_str()))
         .collect();
     type With = fn(&FieldValue) -> bool;
-    let said_with: [(&str, With); 2] = [("what a text was written from", |f| f.b.is_some()), ("what was thrown away", |f| f.o.is_some())];
+    let said_with: [(&str, With); 3] = [
+        ("what a text was written from", |f| f.b.is_some()),
+        ("what a text of a note of the day ends with", |f| f.a.is_some()),
+        ("what was thrown away", |f| f.o.is_some()),
+    ];
     missing.extend(said_with.iter().filter(|(_, is)| !objects.iter().any(|o| o.f.values().any(is))).map(|(what, _)| (*what).to_string()));
     for kind in KINDS {
         for (path, shape) in crate::inbound::device_sync::values(kind) {

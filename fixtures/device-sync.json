@@ -1,5 +1,5 @@
 {
-  "level": 5,
+  "level": 6,
   "values": {
     "device added": "instant",
     "device addresses": ["list",16,{"kind":["one of",["wifi","tailscale","name"]],"value":["line",255]}],
@@ -46,6 +46,7 @@
     "meeting when": {"end?":"instant","start":"instant"},
     "note body": ["bytes",1572864],
     "note created": "instant",
+    "note day": "day",
     "note files/*": {"added?":"instant","as?":["list",1000,["line",2000]],"mime":"media type","name":"file name","sha256":"key","size":["number",0,20971520]},
     "note pinned": "instant",
     "note place": ["either",{"in":"uid","project":"uid"}],
@@ -81,7 +82,7 @@
     {"k":"meeting","u":"fa50b09a-98fe-8319-afe7-5ef7c7929d20","f":{"secret":{"s":"01a2ae9fb85e0000ec4916dd","v":true}}},
     {"k":"note","u":"2e193681-b280-8fcb-9f21-c3d1f426cdf4","f":{"secret":{"s":"01a2ae9fb85d0000ec4916dd","v":true}}},
     {"k":"note","u":"4cdd8647-3f25-8714-90e2-90a6261fd0ac","f":{"body":{"s":"01a2ae9fb82d0000ec4916dd","v":"Une ligne","b":{"ec4916dd":"01a2ae9fb82d0000"}},"created":{"s":"01a2ae9fb82d0000ec4916dd","v":"2026-12-25T19:13:52Z"},"source":{"s":"01a2ae9fb82d0000ec4916dd","v":"typed"},"title":{"s":"01a2ae9fb82d0000ec4916dd","v":"Vieille idée"},"trashed":{"s":"01a2ae9fb85d0000ec4916dd","v":"2026-12-25T19:13:52Z","o":{"body":{"ec4916dd":"01a2ae9fb82d0000"},"title":"01a2ae9fb82d0000ec4916dd"}},"updated":{"s":"01a2ae9fb82d0000ec4916dd","v":"2026-12-25T19:13:52Z"}}},
-    {"k":"note","u":"62766290-2686-8ff6-bbc9-3e5686ddd930","f":{"body":{"s":"01a2ae9fb8ad00009267d3db","v":"![](plan.png)\n\nVu avec Zoé.","b":{"9267d3db":"01a2ae9fb8ad0000","ec4916dd":"01a2ae9fb82d0000"}},"created":{"s":"01a2ae9fb82d0000ec4916dd","v":"2026-12-25T19:13:52Z"},"files/f7d1cfcc-8894-858c-b63f-5027fc07e35c":{"s":"01a2ae9fb82d0000ec4916dd","v":{"added":"2026-12-25T19:13:52Z","as":["plan.png"],"mime":"application/octet-stream","name":"plan.png","sha256":"159ed82d60fa56115d56613b3efce057b29262c918e0947329231920d53120de","size":16}},"pinned":{"s":"01a2ae9fb82d0000ec4916dd","v":"2026-12-25T19:13:52Z"},"place":{"s":"01a2ae9fb82d0000ec4916dd","v":{"in":"d7f2c021-69f3-862a-9fe1-cd579eb6d7ea"}},"source":{"s":"01a2ae9fb82d0000ec4916dd","v":"typed"},"tags/à relire":{"s":"01a2ae9fb82d0000ec4916dd","v":"À relire"},"title":{"s":"01a2ae9fb82d0000ec4916dd","v":"Relire le plan"},"updated":{"s":"01a2ae9fb82d0000ec4916dd","v":"2026-12-25T19:13:52Z"}}},
+    {"k":"note","u":"62766290-2686-8ff6-bbc9-3e5686ddd930","f":{"body":{"s":"01a2ae9fb8ad00009267d3db","v":"![](plan.png)\n\nVu avec Zoé.","b":{"9267d3db":"01a2ae9fb8ad0000","ec4916dd":"01a2ae9fb82d0000"},"a":{"since":"01a2ae9fb8ad00009267d3db","lines":[]}},"created":{"s":"01a2ae9fb82d0000ec4916dd","v":"2026-12-25T19:13:52Z"},"day":{"s":"01a2ae9fb82d0000ec4916dd","v":"2026-12-01"},"files/f7d1cfcc-8894-858c-b63f-5027fc07e35c":{"s":"01a2ae9fb82d0000ec4916dd","v":{"added":"2026-12-25T19:13:52Z","as":["plan.png"],"mime":"application/octet-stream","name":"plan.png","sha256":"159ed82d60fa56115d56613b3efce057b29262c918e0947329231920d53120de","size":16}},"pinned":{"s":"01a2ae9fb82d0000ec4916dd","v":"2026-12-25T19:13:52Z"},"place":{"s":"01a2ae9fb82d0000ec4916dd","v":{"in":"d7f2c021-69f3-862a-9fe1-cd579eb6d7ea"}},"source":{"s":"01a2ae9fb82d0000ec4916dd","v":"typed"},"tags/à relire":{"s":"01a2ae9fb82d0000ec4916dd","v":"À relire"},"title":{"s":"01a2ae9fb82d0000ec4916dd","v":"Relire le plan"},"updated":{"s":"01a2ae9fb82d0000ec4916dd","v":"2026-12-25T19:13:52Z"}}},
     {"k":"note","u":"64a26619-0b97-83b7-9574-ab153a9ec041","d":{"by":{"ec4916dd":"01a2ae9fb8650004"},"seen":{"body":{"ec4916dd":"01a2ae9fb82e0000"},"created":"01a2ae9fb82e0000ec4916dd","source":"01a2ae9fb82e0000ec4916dd","title":"01a2ae9fb82e0000ec4916dd","updated":"01a2ae9fb82e0000ec4916dd"}}},
     {"k":"note","u":"7314939f-cd7c-84b8-9f9e-33bedb146759","f":{"body":{"s":"01a2ae9fb82c0000ec4916dd","v":"Une ligne","b":{"ec4916dd":"01a2ae9fb82c0000"}},"created":{"s":"01a2ae9fb82c0000ec4916dd","v":"2026-12-25T19:13:52Z"},"place":{"s":"01a2ae9fb82c0000ec4916dd","v":{"project":"b44f2ce4-e93e-8983-8205-8a8451b90043"}},"source":{"s":"01a2ae9fb82c0000ec4916dd","v":"typed"},"title":{"s":"01a2ae9fb82c0000ec4916dd","v":"Suivi du marché"},"updated":{"s":"01a2ae9fb82c0000ec4916dd","v":"2026-12-25T19:13:52Z"}}},
     {"k":"project","u":"4458f601-0634-8419-bd20-17781b907f69","d":{"by":{"ec4916dd":"01a2ae9fb8650000"},"seen":{"context":{"ec4916dd":"01a2ae9fb82f0000"},"created":"01a2ae9fb82f0000ec4916dd","name":"01a2ae9fb82f0000ec4916dd"}}},

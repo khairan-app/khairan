@@ -1531,7 +1531,9 @@ impl Db {
     /// confidentiality, links, pin and attachments intact. Runs `links::spread` so confidentiality
     /// invariants stay airtight. Returns `None` if `id` does not exist or is not in the trash.
     pub(crate) fn restore_memo(&self, id: i64) -> Result<Option<Withdrawn>> {
-        self.tx(|t| {
+        self.try_tx(|t| {
+            // Another note may have its day, begun on another device.
+            crate::db::device_sync::leave_the_trash(t, id)?;
             let updated =
                 t.execute("UPDATE memos SET deleted_at=NULL, revision=revision+1 WHERE id=?1 AND deleted_at IS NOT NULL", [id])?;
             if updated == 0 {

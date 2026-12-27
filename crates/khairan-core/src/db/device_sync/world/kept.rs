@@ -6,7 +6,7 @@ use super::super::testing::{Device, column};
 use super::super::{notepad, objects};
 use super::{name_of, words_of};
 use crate::db::Db;
-use crate::device_sync::state::Kind;
+use crate::device_sync::state::{Kind, SECRET};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -116,11 +116,15 @@ impl Deeds {
     }
 
     /// The meetings that are there though whoever deleted them had seen all that was done to them. One that holds a line that
-    /// never left stays for it.
+    /// never left stays for it, and one that a user locked, with its project or not, where nobody had heard it was deleted.
     fn undone(&self, dbs: &[Db]) -> Vec<String> {
         let is_there = |db: &Db, uid: &str| {
-            let there = format!("SELECT local_id FROM sync_objects WHERE kind = 'meeting' AND here = 1 AND uid = '{uid}'");
-            column(db, &there).iter().any(|id| !db.with(|c| notepad::holds_a_line_back(c, id)).unwrap())
+            let known = db.with(|c| Ok(objects::by_uid(c, Kind::Meeting, uid).unwrap())).unwrap();
+            let Some((state, id)) = known.filter(|known| known.here).and_then(|known| Some((known.state, known.local_id?))) else {
+                return false;
+            };
+            let is_locked = state.is_not_to_come() && state.f.get(SECRET).is_some_and(|f| !f.s.only_follows());
+            !is_locked && !db.with(|c| notepad::holds_a_line_back(c, &id)).unwrap()
         };
         let had_seen_all = |end: &&Erased| self.on[&end.start].is_subset(&end.seen);
         let undone = self.erased.iter().filter(had_seen_all).filter(|end| dbs.iter().any(|db| is_there(db, &end.uid)));
@@ -358,11 +362,13 @@ impl Meetings {
         self.let_go.extend(with_it.collect::<Vec<_>>());
     }
 
-    /// A database was put back to an older copy: the words that are `left`, and those a user worded ([`worded_by_hand`]).
-    pub(super) fn put_back(&mut self, left: &BTreeSet<String>, by_hand: &BTreeSet<String>) {
-        // Where the text that replaced others is gone, one of those that are left is the last one again.
+    /// A database was put back to an older copy: the words that are `left`, those that are `waiting` on a computer until their
+    /// meeting is finished there, and those a user worded ([`worded_by_hand`]).
+    pub(super) fn put_back(&mut self, left: &BTreeSet<String>, waiting: &BTreeSet<String>, by_hand: &BTreeSet<String>) {
+        // Where the text that replaced others is gone, one of those that are left, or that wait, is the last one again.
         for (thing, words) in self.given.iter_mut().filter(|(_, words)| !words.is_subset(left)) {
-            words.extend(self.replaced.get(thing).into_iter().flatten().filter(|word| left.contains(*word)).cloned());
+            let replaced = self.replaced.get(thing).into_iter().flatten();
+            words.extend(replaced.filter(|word| left.contains(*word) || waiting.contains(*word)).cloned());
         }
         let is_lost = |thing: &str, words: &BTreeSet<String>| {
             words.is_disjoint(left) || (thing.starts_with("the wording of ") && words.is_disjoint(by_hand))

@@ -4,7 +4,7 @@
 use super::derived::following;
 use super::objects::{self, Counters, Known, Mode};
 use super::snapshot::{self, Snapshot};
-use super::{folders, ids, meetings, past};
+use super::{days, folders, ids, meetings, past};
 use crate::db::Db;
 use crate::device_sync::stamp::Stamp;
 use crate::device_sync::state::Kind;
@@ -19,12 +19,14 @@ const ORDER: [Kind; 5] = [Kind::Device, Kind::Project, Kind::Folder, Kind::Note,
 const AT_ONCE: i64 = 50;
 
 /// What [`Db::capture_changes`] did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Captured {
     /// The other devices are to hear of some of it.
     pub news: bool,
     /// Some is left to take in.
     pub left: bool,
+    /// The rows of the notes that were given a day, or gave one up.
+    pub days: Vec<i64>,
 }
 
 /// Something written here since the last time.
@@ -47,11 +49,13 @@ impl Db {
             loop {
                 let written = written(t, counters.mode)?;
                 if written.is_empty() {
-                    return Ok(Captured { news: counters.seq != before, left: false });
+                    // What changed may give a day to another note.
+                    let days = if read { days::choose(t, counters)? } else { Vec::new() };
+                    return Ok(Captured { news: counters.seq != before, left: false, days });
                 }
                 for w in written {
                     if read && start.elapsed() >= budget {
-                        return Ok(Captured { news: counters.seq != before, left: true });
+                        return Ok(Captured { news: counters.seq != before, left: true, days: Vec::new() });
                     }
                     match w {
                         Written::Gone(mut known) => {

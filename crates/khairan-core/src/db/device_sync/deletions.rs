@@ -114,6 +114,10 @@ impl Db {
         });
         also_left_out(&mut left_out, tried)?;
         also_left_out(&mut left_out, self.sync_meet_folders(lang, done))?;
+        let days = self.with_sync(|t, counters| super::days::choose(t, counters))?.context(OFF)?;
+        if !days.is_empty() {
+            done(Applied { notes: days.into_iter().collect(), ..Applied::default() });
+        }
         let ask = self
             .with_sync(|t, counters| {
                 let held = Held::read(t)?;
