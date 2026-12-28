@@ -63,16 +63,26 @@
   onDestroy(() => deletes.flush());
   const said = $derived((segments ?? []).filter((s) => !s.is_echo && !s.private && !deletes.hidden.has(s.id)));
   /** « Moi » first, the others as they come into the talk. */
-  const labels = $derived([...new Set(said.map((s) => s.speaker))].sort((a, b) => Number(b === 'Moi') - Number(a === 'Moi')));
+  const voices = $derived([...new Set(said.map((s) => s.speaker))].sort((a, b) => Number(b === 'Moi') - Number(a === 'Moi')));
+  /** The voices of each person: two that were given the same name are one. */
+  const people = $derived.by(() => {
+    const all = new Map<string, string[]>();
+    for (const l of voices) {
+      const name = speakerName(l, speakers);
+      all.set(name, [...(all.get(name) ?? []), l]);
+    }
+    return all;
+  });
+  const theirs = $derived(only && (people.get(speakerName(only, speakers)) ?? []));
   // Its last sentence removed, a speaker no longer filters: their chip is gone.
   $effect(() => {
-    if (only && !labels.includes(only)) only = '';
+    if (theirs && !theirs.length) only = '';
   });
   const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   /** Folded once: a search goes through hours of words at every key. */
   const folded = $derived(searching ? said.map((s) => fold(s.text)) : []);
   const wanted = $derived(fold(words.trim()));
-  const shown = $derived(said.filter((s, i) => (!only || s.speaker === only) && (!wanted || !searching || folded[i].includes(wanted))));
+  const shown = $derived(said.filter((s, i) => (!theirs || theirs.includes(s.speaker)) && (!wanted || !searching || folded[i].includes(wanted))));
   const titles = $derived(new Map(chapters.map((c) => [c.segment_id, c.title])));
   const marked = $derived(new Set(at));
 
@@ -143,16 +153,16 @@
       <label class="srch first"><Ico name="search" size={19} stroke={1.9} /><input type="search" bind:value={words} use:focus placeholder={t('Rechercher dans la transcription')} aria-label={t('Rechercher dans la transcription')} enterkeyhint="search" autocapitalize="off" autocomplete="off" /></label>
       {#if wanted}<p class="pp found" role="status">{tn(shown.length, '{n} phrase', '{n} phrases')}</p>{/if}
     {/if}
-    {#if labels.length > 1 || chapters.length}
+    {#if people.size > 1 || chapters.length}
       <div class="cps" class:first={!searching} role="group" aria-label={t('Intervenants et chapitres')}>
-        {#each labels as l (l)}
-          {@const name = speakerName(l, speakers)}
-          <button type="button" class="cp f tap who" class:on={only === l} aria-pressed={only === l} onclick={() => (only = only === l ? '' : l)}><i class="av" style:--c={speakerColor(l)} aria-hidden="true">{initial(name)}</i>{name}</button>
+        {#each people as [name, [l]] (name)}
+          {@const on = !!theirs && theirs.includes(l)}
+          <button type="button" class="cp f tap who" class:on aria-pressed={on} onclick={() => (only = on ? '' : l)}><i class="av" style:--c={speakerColor(l)} aria-hidden="true">{initial(name)}</i>{name}</button>
         {/each}
         {#if chapters.length}<button type="button" class="cp f tap" onclick={() => void toChapter()}><Ico name="bullets" size={16} stroke={1.8} />{t('Chapitres')}</button>{/if}
       </div>
     {/if}
-    {#if voiceless && labels.length < 2 && said.length}
+    {#if voiceless && voices.length < 2 && said.length}
       <div class="inf voices"><Ico name="users" size={19} /><p>{t('Les voix n’ont pas pu être distinguées dans cette réunion : tout est au même nom.')}</p></div>
     {/if}
     {#if segments === null}
@@ -165,15 +175,16 @@
       <div use:line={edit ? { onHold: hold } : {}} ontouchstartcapture={press} oncontextmenucapture={press}>
       {#each shown as s (s.id)}
         {@const name = speakerName(s.speaker, speakers)}
+        {@const colour = speakerColor(people.get(name)?.[0] ?? s.speaker)}
         {#if titles.has(s.id) && !(searching && wanted) && !only}<h3 class="ch">{titles.get(s.id)}</h3>{/if}
         {#if searching && wanted}
-          <button type="button" class="said" style:--c={speakerColor(s.speaker)} data-segment={s.id} onclick={() => void open(s.id)}>
+          <button type="button" class="said" style:--c={colour} data-segment={s.id} onclick={() => void open(s.id)}>
             <i class="av" aria-hidden="true">{initial(name)}</i><span><b>{name}</b> <time>{time(s.ts)}</time><span class="p" {lang}>{@html highlight(s.text, words)}</span></span>
           </button>
         {:else}
           {@const at = time(s.ts)}
           <!-- Held, or by its button: the same sheet. -->
-          <div class="said" class:editable={!!edit} class:hit={marked.has(s.id)} style:--c={speakerColor(s.speaker)} data-segment={s.id}>
+          <div class="said" class:editable={!!edit} class:hit={marked.has(s.id)} style:--c={colour} data-segment={s.id}>
             <i class="av" aria-hidden="true">{initial(name)}</i>
             <div>
               {#if edit}<button type="button" class="name tap" data-speaker aria-label={t('Renommer {name}', { name })} onclick={() => (naming = s.speaker)}><b>{name}</b></button>{:else}<b>{name}</b>{/if}
