@@ -108,6 +108,12 @@ agent skill; to type `khairan` in the Terminal, click **Make available** in Sett
 if `~/.local/bin` is not in your `PATH`). The speech models download at the first meeting, and
 the `.dmg` leaves a former `Steno.app` in place: Khairan offers to move it to the Trash (see above).
 
+**From Sténo 1.x with the `.dmg`**: it does not replace Sténo's command either
+(`~/.local/bin/steno`), which no longer finds your data. If your agent read your meetings with
+Sténo, click **Update** in Settings → AI agent, under "Khairan in your agent". If your scripts call
+`steno`, click **Make available** there, then run `ln -sf khairan ~/.local/bin/steno`, as the
+install script does.
+
 To build from source instead (contributors, Intel Macs, other Linux systems), follow the
 sections below.
 

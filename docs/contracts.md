@@ -4,7 +4,7 @@ This document fixes the interfaces between the four areas (audio sidecar, Rust c
 post-processing/CLI, Tauri app). Any change goes through an update of this file.
 
 Contents:
-- [Compatibility](#compatibility): what 1.0 keeps stable, and what stays internal
+- [Compatibility](#compatibility): what 2.x keeps stable, and what stays internal
 1. SQLite schema
 2. `khairan-audio` sidecar protocol (JSON lines)
 3. `AgentAdapter` trait
@@ -26,35 +26,41 @@ Contents:
 
 ## Compatibility
 
-What users, their scripts and other tools may rely on. From version 1.0 until 2.0, the
-**stable** interfaces below keep working across every 1.x version; everything else is
+What users, their scripts and other tools may rely on. From version 2.0 until 3.0, the
+**stable** interfaces below keep working across every 2.x version; everything else is
 **internal** and may change in any version, without notice.
 
-**How a stable interface evolves within 1.x**: only by additions (a field, an option, a command,
-a tool, a setting). Readers of Sténo's files ignore fields they do not know, so a file written
-by a later 1.x still opens in an earlier one as long as its format version is the same; scripts
-and tools reading Sténo's outputs should ignore unknown fields too. Nothing stable is renamed,
-removed or given another meaning before 2.0: what is to go is first marked deprecated in this
-document and in the release notes of a 1.x version, and keeps working until 2.0.
+**How a stable interface evolves within 2.x**: only by additions (a field, an option, a command,
+a tool, a setting). Readers of Khairan's files ignore fields they do not know, so a file written
+by a later 2.x still opens in an earlier one as long as its format version is the same; scripts
+and tools reading Khairan's outputs should ignore unknown fields too. Nothing stable is renamed,
+removed or given another meaning before 3.0: what is to go is first marked deprecated in this
+document and in the release notes of a 2.x version, and keeps working until 3.0.
+
+**From 1.x to 2.0**, one thing of the list below changed: the files made for another user are named
+`.khairan`, no longer `.steno` (with `khairan export --format steno` too), and the archive of a
+selection `khairan-….zip`. The rest works as in 1.x, under Sténo's names too.
 
 ### Stable
 
 | Interface | What stays stable | Where |
 |---|---|---|
-| `.khairan` files (meetings, projects, `.zip` archives of them, protected or not; `.steno` for files written before the rename, still read) | `manifest.json` with `"format": "steno"`, `"version": 1`, and the fields of each entry. A file written by any 1.x opens in every later 1.x. A file whose `version` is higher than the reader knows is refused with « this file was made by a newer version of Sténo », never read in part. | [`.khairan` files](#khairan-files) |
-| Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x imports in every later 1.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
+| `.khairan` files (meetings, projects, `.zip` archives of them, protected or not; `.steno` for files written before the rename, still read) | `manifest.json` with `"format": "steno"`, `"version": 1`, and the fields of each entry. A file written by any 1.x or 2.x opens in every later 2.x. A file whose `version` is higher than the reader knows is refused with « this file was made by a newer version of Khairan », never read in part. | [`.khairan` files](#khairan-files) |
+| Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x or 2.x imports in every later 2.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
 | MCP server (`khairan mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/khairan-cli/src/mcp.rs` |
-| `khairan` CLI (also run as `steno`, the link the installers keep for Sténo 1.x's scripts and MCP configurations) | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `khairan settings show`, the files `khairan export` writes, the one-line JSON of `khairan listen status` (`{"listening", "app_running"}`), the exit codes of `khairan listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `khairan mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
-| Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--capture`, `--show`, `--start`, `--stop`, `--if-running`) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
-| Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `khairan settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x imports in every later 1.x, and settings saved by any 1.x load in every later one, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
+| `khairan` CLI (also run as `steno`, the link the installers keep for Sténo 1.x's scripts and MCP configurations; the `.dmg` installs no command, see the [guide](guide/installation.md#prebuilt-release-apple-silicon-mac-debian--ubuntu-amd64)) | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `khairan settings show`, the files `khairan export` writes, the one-line JSON of `khairan listen status` (`{"listening", "app_running"}`), the exit codes of `khairan listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `khairan mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
+| Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--capture`, `--show`, `--start`, `--stop`, `--if-running`; also run as `steno-app` on Linux, the command the installers keep for the desktop shortcuts written for Sténo 1.x) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
+| Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `khairan settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x or 2.x imports in every later 2.x, and settings saved by any of them load in every later 2.x, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Company server API (`/api/v1`) | Paths, methods, request and answer fields with their types, and error codes: within `/api/v1`, only additions. A change that would break a released app or server is `/api/v2`, served beside `/api/v1`. Not stable: the errors' `message`. | [§13](#13-company-server) |
-| Data folder | An update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
-| Linked folder files (notes kept in step with a folder on disk) | One note per `.md` file named after its title, a note folder per sub-folder; the front matter first, `khairan_id` its first key (the note's identity), the keys Khairan owns (`khairan_id`, `title`, `created`, `updated`, `tags`) and their formats, every other front-matter line kept verbatim. A file written by any 1.x is read by every later 1.x as the same note. Not stable: the order of the owned keys after `khairan_id`, how a name is made safe, and when a file is written again. | [Linked folder files](#linked-folder-files) |
+| Data folder | The folder of any 1.x or 2.x opens in every later 2.x, and an update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
+| Linked folder files (notes kept in step with a folder on disk) | One note per `.md` file named after its title, a note folder per sub-folder; the front matter first, `khairan_id` its first key (the note's identity), the keys Khairan owns (`khairan_id`, `title`, `created`, `updated`, `tags`) and their formats, every other front-matter line kept verbatim. A file written by any 2.x (1.x had no linked folders) is read by every later 2.x as the same note. Not stable: the order of the owned keys after `khairan_id`, how a name is made safe, and when a file is written again. | [Linked folder files](#linked-folder-files) |
 | Markdown and note-vault exports (`khairan export`, automatic export) | File names (`<meeting id>.md`, `<YYYY-MM-DD> <title> [<short id>].md`) and the note-vault YAML header fields (`date`, `project`, `participants`, `tags`, `duration`, `steno_id`). Not stable: the body's headings and wording (they follow the interface language). | [§4](#4-settings), `privacy.auto_export_vault` |
 
 **Downgrades are not supported.** A database written by a newer version is refused at start
 (« schema version N, this version knows up to M ») and left unchanged: install the newer version
-again to use it. Files from a newer format version are refused as above.
+again to use it. Sténo 1.x no longer finds the database, which Khairan renamed
+([§1](#1-sqlite-schema)): it starts on a new, empty one, which Khairan ignores. Files from a newer
+format version are refused as above.
 
 ### Internal
 

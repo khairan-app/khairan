@@ -16,6 +16,7 @@ Dans les deux cas, vos réunions, notes et réglages sont conservés. Installé 
 ### Ce qui change dans vos habitudes
 
 - **Le passage est sans retour** : à son premier lancement, Khairan sauvegarde vos données puis les convertit, et Sténo ne les trouve plus. Sur Mac, Khairan propose de mettre l'ancienne app à la corbeille.
+- **Votre agent lisait vos réunions avec Sténo ?** Après une installation par le `.dmg`, ouvrez Réglages → Agent IA et cliquez sur « Mettre à jour », sous « Khairan dans votre agent » : l'ancienne commande `steno` ne trouve plus vos données.
 - **Votre mot d'appel reste le même** : dites toujours « OK Sténo », ou écrivez « Khairan » dans Réglages → Voix.
 - **Une note ou une réunion supprimée reste 30 jours dans la corbeille.** Pour l'effacer tout de suite, ouvrez la corbeille et choisissez « Supprimer définitivement ».
 - **Sur l'accueil, ce que vous écrivez s'ajoute à la note du jour.** Choisissez « Nouvelle note » pour créer une note à part, comme avant.
@@ -79,6 +80,7 @@ In both cases, your meetings, notes and settings are kept. Built from source (`m
 ### What changes in daily use
 
 - **There is no way back to Sténo**: at its first start, Khairan backs up your data, then converts it, and Sténo no longer finds it. On a Mac, Khairan offers to move the old app to the Trash.
+- **Did your agent read your meetings with Sténo?** After installing with the `.dmg`, open Settings → AI agent and click "Update", under "Khairan in your agent": the former `steno` command no longer finds your data.
 - **Your wake word stays the same**: keep saying "Hey Sténo", or type "Khairan" in Settings → Voice.
 - **A deleted note or meeting stays in the trash for 30 days.** To erase it at once, open the trash and choose "Delete permanently".
 - **On the home screen, what you write goes into today's note.** Choose "New note" to start a separate one, as before.

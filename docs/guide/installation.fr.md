@@ -113,6 +113,12 @@ ligne à ajouter au profil de votre shell si `~/.local/bin` n'est pas dans votre
 modèles de transcription se téléchargent à la première réunion, et le `.dmg` laisse en place un
 ancien `Steno.app` : Khairan propose de le mettre à la corbeille (voir plus haut).
 
+**Depuis Sténo 1.x avec le `.dmg`** : il ne remplace pas non plus la commande de Sténo
+(`~/.local/bin/steno`), qui ne trouve plus vos données. Si votre agent lisait vos réunions avec
+Sténo, cliquez sur **Mettre à jour** dans Réglages → Agent IA, sous « Khairan dans votre agent ». Si
+vos scripts appellent `steno`, cliquez au même endroit sur **Rendre disponible**, puis lancez
+`ln -sf khairan ~/.local/bin/steno`, comme le fait le script d'installation.
+
 Pour compiler depuis les sources (contributeurs, Mac Intel, autres systèmes Linux), suivez les
 sections ci-dessous.
 

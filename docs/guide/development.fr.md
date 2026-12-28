@@ -47,7 +47,7 @@ Les interfaces entre composants sont décrites dans [`docs/contracts.md`](../con
 les CLI d'agent dans [`docs/adapters.md`](../adapters.md), le plan initial dans
 [`PLAN.md`](../../PLAN.md), l'état du projet dans [`docs/HANDOFF.md`](../HANDOFF.md).
 
-Ce que Khairan 1.x garde stable pour vos scripts et vos outils (fichiers `.khairan`, outils du
+Ce que Khairan 2.x garde stable pour vos scripts et vos outils (fichiers `.khairan`, outils du
 serveur MCP, CLI `khairan`, réglages d'équipe, exports) et ce qui reste interne (backend HTTP,
 protocole du sidecar, schéma de la base) : [`docs/contracts.md`, Compatibility](../contracts.md#compatibility)
 (en anglais).
