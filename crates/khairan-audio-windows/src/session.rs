@@ -27,7 +27,7 @@ use khairan_protocol::ErrorCode;
 
 use crate::devices::{self, DeviceSnapshot};
 use crate::endpoints::{InputChoice, choose_input};
-use crate::fallback::{HEARD, KeptOutput, Observation, OutputWatch, SILENT, SilenceWatch, output_needed};
+use crate::fallback::{HEARD, KeptOutput, Observation, OutputWatch, RefusedCapture, SILENT, SilenceWatch, output_needed};
 use crate::messages;
 use crate::stream::{self, DataSink, Ended, Source, Stream};
 use crate::targets::{self, CaptureTarget, ProcEntry, RETRY_DELAY};
@@ -99,6 +99,8 @@ struct AppState {
     /// By root process id.
     captures: HashMap<u32, AppCapture>,
     retry_at: HashMap<u32, Instant>,
+    /// The targets whose capture could not be opened, by root process id.
+    refused: HashMap<u32, RefusedCapture>,
     keep: Option<OutputKeep>,
     keep_retry_at: Option<Instant>,
     /// `Some`: the whole output is captured instead of the apps, for the rest of the session.
@@ -112,6 +114,12 @@ impl AppState {
     fn label(&self) -> String {
         let names: Vec<&str> = self.apps.iter().map(|a| a.name.as_str()).collect();
         if names.is_empty() { "aucune app".into() } else { names.join(", ") }
+    }
+
+    /// What is known of each app's own capture, opened or refused, with the root process id.
+    fn watches(&self) -> impl Iterator<Item = (u32, &SilenceWatch)> {
+        let opened = self.captures.iter().map(|(pid, c)| (*pid, &c.watch));
+        opened.chain(self.refused.iter().map(|(pid, r)| (*pid, &r.watch)))
     }
 }
 
@@ -130,20 +138,42 @@ impl Meters {
         Some(Meters { sessions, outputs, default_output: devices::default_output_id(), table: targets::proc_table(procs) })
     }
 
-    /// The loudest session whose sound the capture `c` should hold.
-    fn loudest(&self, c: &AppCapture) -> Option<&devices::SessionMeter> {
-        self.sessions.iter().filter(|m| targets::in_tree(m.pid, c.target.pid, &self.table)).max_by(|a, b| a.peak.total_cmp(&b.peak))
+    /// The loudest session whose sound the capture of the tree that starts at `root` should hold.
+    fn loudest(&self, root: u32) -> Option<&devices::SessionMeter> {
+        self.sessions.iter().filter(|m| targets::in_tree(m.pid, root, &self.table)).max_by(|a, b| a.peak.total_cmp(&b.peak))
     }
 
-    /// Is a program other than the app of the capture `c` heard on this output?
-    fn others_heard(&self, c: &AppCapture, output: &str) -> bool {
+    /// Is a program other than the app that starts at `root` heard on this output?
+    fn others_heard(&self, root: u32, output: &str) -> bool {
         let mut heard = self.sessions.iter().filter(|m| m.device_id == output && m.peak >= HEARD);
-        heard.any(|m| targets::another_program(m.pid, c.target.pid, &self.table))
+        heard.any(|m| targets::another_program(m.pid, root, &self.table))
     }
 
-    /// The output that the app of an untrusted capture plays on.
-    fn output_of(&self, c: &AppCapture) -> Option<String> {
-        if c.watch.trusted() { None } else { self.loudest(c).map(|m| m.device_id.clone()) }
+    /// The output that the app that starts at `root` plays on, unless its capture is trusted.
+    fn untrusted_output(&self, (root, watch): (u32, &SilenceWatch)) -> Option<String> {
+        if watch.trusted() { None } else { self.loudest(root).map(|m| m.device_id.clone()) }
+    }
+
+    /// What is seen of the app that starts at `root`, whose capture delivered `captured`, and the output it plays on, when one
+    /// of its sessions says so. `kept`: the output whose sound is kept, and how long it played.
+    fn observe(
+        &self,
+        root: u32,
+        captured: Duration,
+        others_captured: bool,
+        kept: Option<(&String, Duration)>,
+    ) -> (Observation, Option<String>) {
+        let loudest = self.loudest(root);
+        let output = loudest.map(|m| m.device_id.clone());
+        let device = output.as_ref().or(self.default_output.as_ref());
+        let observation = Observation {
+            captured,
+            played: kept.filter(|(kept, _)| device == Some(kept)).map(|(_, played)| played),
+            session_peak: loudest.map(|m| m.peak),
+            device_peak: device.and_then(|d| self.outputs.get(d)).copied(),
+            others_heard: others_captured || device.is_some_and(|d| self.others_heard(root, d)),
+        };
+        (observation, output)
     }
 }
 
@@ -154,8 +184,10 @@ fn count_sound(sound: &AtomicU64, samples: &[f32]) {
     }
 }
 
-/// An app heard while its own capture stays silent.
+/// An app heard without its own capture.
 struct SilentCapture {
+    /// What this capture does, for the log.
+    why: &'static str,
     app: CaptureTarget,
     /// The output it plays on, when one of its sessions says so.
     output: Option<String>,
@@ -170,20 +202,24 @@ fn weigh_captures(a: &mut AppState, elapsed: Duration, meters: &Meters) -> Optio
     let captured: Vec<Duration> = a.captures.values().map(|c| taken(&c.sound)).collect();
     let kept = a.keep.as_ref().map(|k| (&k.device, taken(&k.sound)));
     let delivering = captured.iter().filter(|sound| !sound.is_zero()).count();
+    let given_up = |why, app: &CaptureTarget, output, watch: &SilenceWatch| SilentCapture {
+        why,
+        app: app.clone(),
+        output,
+        missed: watch.missed().unwrap_or_default(),
+    };
     for (c, captured) in a.captures.values_mut().zip(captured) {
-        let loudest = meters.loudest(c);
-        let output = loudest.map(|m| m.device_id.clone());
-        let device = output.as_ref().or(meters.default_output.as_ref());
         let others_captured = delivering > usize::from(!captured.is_zero());
-        let observation = Observation {
-            captured,
-            played: kept.filter(|(kept, _)| device == Some(kept)).map(|(_, played)| played),
-            session_peak: loudest.map(|m| m.peak),
-            device_peak: device.and_then(|d| meters.outputs.get(d)).copied(),
-            others_heard: others_captured || device.is_some_and(|d| meters.others_heard(c, d)),
-        };
+        let (observation, output) = meters.observe(c.target.pid, captured, others_captured, kept);
         if c.watch.observe(elapsed, observation) && silent.is_none() {
-            silent = Some(SilentCapture { app: c.target.clone(), output, missed: c.watch.missed().unwrap_or_default() });
+            silent = Some(given_up("stays silent while it plays", &c.target, output, &c.watch));
+        }
+    }
+    for app in &a.targets {
+        let Some(refused) = a.refused.get_mut(&app.pid) else { continue };
+        let (observation, output) = meters.observe(app.pid, Duration::ZERO, delivering > 0, kept);
+        if refused.observe(elapsed, observation) && silent.is_none() {
+            silent = Some(given_up("cannot be opened", app, output, &refused.watch));
         }
     }
     silent
@@ -383,10 +419,12 @@ impl Session {
             match self.open_app(&t) {
                 Ok(c) => {
                     log::info(&format!("capturing {} ({})", t.app_name, c.stream.label));
+                    a.refused.remove(&t.pid);
                     a.captures.insert(t.pid, c);
                 }
                 Err(e) => {
                     log::warn(&format!("capture of {} (process {}) failed: {e:#}", t.app_name, t.pid));
+                    a.refused.entry(t.pid).or_default().failed();
                     failed.push(format!("{e:#}"));
                 }
             }
@@ -396,6 +434,7 @@ impl Session {
         }
         let wanted: Vec<u32> = a.targets.iter().map(|t| t.pid).collect();
         a.retry_at.retain(|pid, _| wanted.contains(pid));
+        a.refused.retain(|pid, _| wanted.contains(pid));
         if a.waiting && !a.captures.is_empty() {
             a.waiting = false;
             log::info(&format!("{} found: capturing the participants' sound", a.label()));
@@ -403,8 +442,8 @@ impl Session {
     }
 
     /// Compares each app's capture with what Windows' meters say it plays; switches to the whole
-    /// output when a capture stays silent while its app is heard, then follows the app from one
-    /// output to the next (`fallback.rs`).
+    /// output when a capture stays silent, or cannot be opened, while its app is heard, then follows
+    /// the app from one output to the next (`fallback.rs`).
     pub(crate) fn watch_silence(&self, procs: &[ProcEntry], now: Instant) {
         if self.core.cfg.room {
             return;
@@ -417,7 +456,7 @@ impl Session {
             if a.output.as_ref().is_some_and(|out| out.app.is_none()) {
                 return;
             }
-            if a.output.is_none() && a.captures.is_empty() {
+            if a.output.is_none() && a.watches().next().is_none() {
                 self.keep_output(a, None, now);
                 return;
             }
@@ -427,17 +466,14 @@ impl Session {
                     return;
                 }
             } else if let Some(silent) = weigh_captures(a, elapsed, &meters) {
-                log::warn(&format!(
-                    "{}'s own capture stays silent while it plays: capturing the whole output instead",
-                    silent.app.app_name
-                ));
+                log::warn(&format!("{}'s own capture {}: capturing the whole output instead", silent.app.app_name, silent.why));
                 switched = Some(silent.app.app_name.clone());
                 self.switch_to_output(a, silent, &meters, now);
             } else {
-                let needed = output_needed(a.captures.values().map(|c| &c.watch));
-                let wanted = if needed { a.captures.values().find_map(|c| meters.output_of(c)).or(meters.default_output) } else { None };
+                let needed = output_needed(a.watches().map(|(_, watch)| watch));
+                let wanted = if needed { a.watches().find_map(|w| meters.untrusted_output(w)).or(meters.default_output) } else { None };
                 self.keep_output(a, wanted, now);
-                self.core.shared().doubt(a.captures.values().any(|c| c.watch.doubted()));
+                self.core.shared().doubt(a.watches().any(|(_, watch)| watch.doubted()));
                 return;
             }
         }
@@ -468,6 +504,7 @@ impl Session {
             self.core.shared().remove_stream(c.stream.id);
         }
         a.retry_at.clear();
+        a.refused.clear();
     }
 
     /// Transcribes what the kept output played in the last `missed`, then all that it plays from
@@ -644,7 +681,7 @@ impl Session {
         lock(&self.mic).stream = None;
         {
             let a = &mut *lock(&self.apps);
-            let missed = a.captures.values().filter_map(|c| c.watch.missed_at_stop()).max();
+            let missed = a.watches().filter_map(|(_, watch)| watch.missed_at_stop()).max();
             a.captures.clear();
             if let (Some(keep), Some(missed)) = (a.keep.take(), missed) {
                 self.hear_kept(&keep, missed, Instant::now());
