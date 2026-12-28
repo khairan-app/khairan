@@ -1556,6 +1556,30 @@ fn windows_installer_is_per_user_unsigned_and_bootstraps_webview2() {
     assert!(smoke.contains("DIR=\"$LOCAL/Programs/Khairan\"") && smoke.contains("the silent uninstall touched the data folder"), "{smoke}");
 }
 
+#[test]
+fn the_windows_installer_replaces_and_removes_its_programs_even_when_they_run() {
+    // Windows writes over no program that runs and deletes none: `khairan mcp`, which an agent keeps open, would stay in its
+    // old version. The hooks name every program the installer carries.
+    let hooks = include_str!("../../../../app/src-tauri/windows/installer-hooks.nsh");
+    let conf: serde_json::Value = serde_json::from_str(include_str!("../../../../app/src-tauri/tauri.conf.json")).unwrap();
+    let helpers = conf["bundle"]["externalBin"].as_array().unwrap().iter().map(|b| b.as_str().unwrap().rsplit('/').next().unwrap());
+    let programs: Vec<&str> = ["khairan-app", "khairan"].into_iter().chain(helpers).collect();
+    assert_eq!(programs.len(), 4, "{programs:?}");
+    let part = |name: &str| hooks.split(&format!("!macro {name}\n")).nth(1).and_then(|r| r.split("!macroend").next()).unwrap_or_default();
+    let (install, uninstall) = (part("NSIS_HOOK_PREINSTALL"), part("NSIS_HOOK_PREUNINSTALL"));
+    for program in programs {
+        assert!(install.contains(&format!("!insertmacro KHAIRAN_PUT_ASIDE \"{program}.exe\"\n")), "{program}: {install}");
+        assert!(uninstall.contains(&format!("!insertmacro KHAIRAN_REMOVE \"{program}.exe\"\n")), "{program}: {uninstall}");
+    }
+    // The app is closed first: someone who says no keeps an app whose programs are all in place. Not by Tauri's check, which
+    // gives up when something else has the app's file open, such as an antivirus.
+    for (part, next) in [(install, "KHAIRAN_PUT_ASIDE"), (uninstall, "KHAIRAN_REMOVE")] {
+        let closed = part.find("!insertmacro KHAIRAN_CLOSE_APP\n").expect("the app is closed first");
+        assert!(closed < part.find(next).unwrap(), "{part}");
+        assert!(!part.contains("!insertmacro CheckIfAppIsRunning"), "{part}");
+    }
+}
+
 /// Runs `Assert-Release` of `scripts/install.ps1` (dot-sourced) on `work`, trying the ssh-keygen
 /// programs `candidates`. Returns its success and its output; `None` without PowerShell.
 fn run_install_ps1(work: &Path, signers: &str, file: &str, candidates: &[PathBuf]) -> Option<(bool, String)> {
