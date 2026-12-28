@@ -11,10 +11,186 @@
 ; data folder was chosen by hand on the directory page, or passed with /D=.
 ; An update finds the previous folder in the registry and keeps it.
 
+;
+; Programs in use. Windows neither writes over a program that runs nor deletes it, and the template closes
+; khairan-app.exe only. The others may outlive it: an agent keeps `khairan.exe mcp` open for hours, and a helper ends a
+; moment after the app. Silent (an update, install.ps1), the install would skip the file and leave an old program beside
+; the new app; otherwise it would ask what to do of each.
+; An install puts them aside: Windows renames a program that runs, so the agent keeps its connection and the new program
+; takes the name. The next install, or the uninstall, deletes what was put aside.
+; An uninstall closes them.
+;
+; The app is closed here rather than by the template's own check (CheckIfAppIsRunning), which runs after these hooks. That
+; check has Windows close whatever has khairan-app.exe open, and Windows closes nobody, not even the app, when one of them
+; is not the user's to close: an antivirus, a backup or, on an ARM computer, the service that translates x64 programs
+; (XtaCache), during a program's first minutes. The template then gives up: a silent update stopped there without a word.
+; Here Windows is given our own processes only, and the app's file is put aside too, so that the check finds nobody.
+
+; Size of RM_PROCESS_INFO, which starts with the process (RM_UNIQUE_PROCESS).
+!define KHAIRAN_RM_PROCESS 668
+
+; How many processes of Khairan run the app of the install folder.
+Var KhairanRuns
+
+; ${Count} gets how many processes of Khairan have the file open. With ${Close} 1, they are asked to close, then made to.
+!macro KHAIRAN_PROCESSES Path Close Count
+  Push "${Close}"
+  Push "${Path}"
+  !insertmacro CallArtificialFunction KhairanProcesses
+  Pop ${Count}
+!macroend
+
+!macro KhairanProcesses
+  System::Store S
+  Pop $0
+  Pop $1
+  StrCpy $R0 0
+  ; Who has the file open. $2: the session, $3: how many, $4: the list.
+  System::Call 'RSTRTMGR::RmStartSession(*i .r2, i 0, w) i .r9'
+  ${If} $9 == 0
+    System::Call 'RSTRTMGR::RmRegisterResources(i r2, i 1, *w r0, i 0, p 0, i 0, p 0) i .r9'
+    System::Call 'RSTRTMGR::RmGetList(i r2, *i .r3, *i 0, p 0, *i 0) i .r9'
+    ; ERROR_MORE_DATA: somebody.
+    ${If} $9 = 234
+      ; A few more, for those that come meanwhile.
+      IntOp $3 $3 + 8
+      IntOp $9 $3 * ${KHAIRAN_RM_PROCESS}
+      System::Alloc $9
+      Pop $4
+      System::Call 'RSTRTMGR::RmGetList(i r2, *i 0, *i r3 r3, p r4, *i 0) i .r9'
+      ; Ours among them, by the name of their program. $5: a session for them alone, $6: one of the list.
+      System::Call 'RSTRTMGR::RmStartSession(*i .r5, i 0, w) i .r8'
+      ${If} $8 == 0
+        ${If} $9 = 0
+          StrCpy $6 $4
+          ${ForEach} $7 1 $3 + 1
+            StrCpy $R1 ""
+            System::Call '*$6(i .r8)'
+            ; PROCESS_QUERY_LIMITED_INFORMATION
+            System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r8) p .r8'
+            ${If} $8 P<> 0
+              System::Call 'kernel32::QueryFullProcessImageNameW(p r8, i 0, w .R1, *i ${NSIS_MAX_STRLEN}) i .r9'
+              System::Call 'kernel32::CloseHandle(p r8)'
+            ${EndIf}
+            ${GetFileName} "$R1" $R1
+            StrCpy $R1 $R1 7
+            ${If} $R1 == "khairan"
+              IntOp $R0 $R0 + 1
+              System::Call 'RSTRTMGR::RmRegisterResources(i r5, i 0, p 0, i 1, p r6, i 0, p 0) i .r9'
+            ${EndIf}
+            IntPtrOp $6 $6 + ${KHAIRAN_RM_PROCESS}
+          ${Next}
+          ${If} $1 = 1
+          ${AndIf} $R0 > 0
+            System::Call 'RSTRTMGR::RmShutdown(i r5, i ${RmForceShutdown}, p 0) i .r9'
+          ${EndIf}
+        ${EndIf}
+        System::Call 'RSTRTMGR::RmEndSession(i r5)'
+      ${EndIf}
+      System::Free $4
+    ${EndIf}
+    System::Call 'RSTRTMGR::RmEndSession(i r2)'
+  ${EndIf}
+  Push $R0
+  System::Store L
+!macroend
+
+; Closes the app if it runs. When someone is there to answer, asks first, in the template's words.
+!macro KHAIRAN_CLOSE_APP
+  !insertmacro KHAIRAN_PROCESSES "$INSTDIR\${MAINBINARYNAME}.exe" 0 $KhairanRuns
+  ${If} $KhairanRuns > 0
+    ${IfNot} ${Silent}
+    ${AndIf} $PassiveMode <> 1
+      nsis_tauri_utils::StrReplace "$(appRunningOkKill)" "{{product_name}}" "${PRODUCTNAME}"
+      Pop $0
+      ${If} ${Cmd} `MessageBox MB_OKCANCEL "$0" IDCANCEL`
+        nsis_tauri_utils::StrReplace "$(appRunning)" "{{product_name}}" "${PRODUCTNAME}"
+        Pop $0
+        Abort "$0"
+      ${EndIf}
+    ${EndIf}
+    !insertmacro KHAIRAN_PROCESSES "$INSTDIR\${MAINBINARYNAME}.exe" 1 $0
+    ${ForEach} $1 1 20 + 1
+      !insertmacro KHAIRAN_PROCESSES "$INSTDIR\${MAINBINARYNAME}.exe" 0 $KhairanRuns
+      ${If} $KhairanRuns = 0
+        ${ExitFor}
+      ${EndIf}
+      Sleep 250
+    ${Next}
+  ${EndIf}
+!macroend
+
+; "khairan.exe" becomes "khairan.exe.1.old", deleted at once unless something has it open. A file that Windows or an
+; antivirus still reads once its program has ended gets a few seconds.
+!macro KHAIRAN_PUT_ASIDE Name
+  ${If} ${FileExists} "$INSTDIR\${Name}"
+    StrCpy $0 1
+    ${While} ${FileExists} "$INSTDIR\${Name}.$0.old"
+      IntOp $0 $0 + 1
+    ${EndWhile}
+    ${ForEach} $1 1 20 + 1
+      ClearErrors
+      Rename "$INSTDIR\${Name}" "$INSTDIR\${Name}.$0.old"
+      ${IfNot} ${Errors}
+        ${ExitFor}
+      ${EndIf}
+      Sleep 250
+    ${Next}
+    Delete "$INSTDIR\${Name}.$0.old"
+  ${EndIf}
+!macroend
+
+; Closes the program, then deletes it, with the same few seconds.
+!macro KHAIRAN_REMOVE Name
+  !insertmacro KHAIRAN_PROCESSES "$INSTDIR\${Name}" 1 $0
+  ${ForEach} $1 1 20 + 1
+    Delete "$INSTDIR\${Name}"
+    ${IfNot} ${FileExists} "$INSTDIR\${Name}"
+      ${ExitFor}
+    ${EndIf}
+    Sleep 250
+  ${Next}
+!macroend
+
+; An app that still runs has more rights than the installer, and a file that is still there is held by something that
+; lets nobody move it. Nothing else is touched then: the template's check, next, says so and stops, and the old version
+; stays whole.
 !macro NSIS_HOOK_PREINSTALL
   ${If} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}"
   ${OrIf} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}\"
     StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${PRODUCTNAME}"
     SetOutPath $INSTDIR
   ${EndIf}
+
+  !insertmacro KHAIRAN_CLOSE_APP
+  ${If} $KhairanRuns = 0
+    Delete "$INSTDIR\khairan*.exe.*.old"
+    !insertmacro KHAIRAN_PUT_ASIDE "khairan-app.exe"
+    ${IfNot} ${FileExists} "$INSTDIR\khairan-app.exe"
+      !insertmacro KHAIRAN_PUT_ASIDE "khairan.exe"
+      !insertmacro KHAIRAN_PUT_ASIDE "khairan-audio.exe"
+      !insertmacro KHAIRAN_PUT_ASIDE "khairan-llm.exe"
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
+!macroend
+
+!macro NSIS_HOOK_PREUNINSTALL
+  !insertmacro KHAIRAN_CLOSE_APP
+  ${If} $KhairanRuns = 0
+    !insertmacro KHAIRAN_REMOVE "khairan-app.exe"
+    ${IfNot} ${FileExists} "$INSTDIR\khairan-app.exe"
+      !insertmacro KHAIRAN_REMOVE "khairan.exe"
+      !insertmacro KHAIRAN_REMOVE "khairan-audio.exe"
+      !insertmacro KHAIRAN_REMOVE "khairan-llm.exe"
+      ; What an update put aside, which may still run.
+      FindFirst $2 $3 "$INSTDIR\khairan*.exe.*.old"
+      ${While} $3 != ""
+        !insertmacro KHAIRAN_REMOVE "$3"
+        FindNext $2 $3
+      ${EndWhile}
+      FindClose $2
+    ${EndIf}
+  ${EndIf}
+  ClearErrors
 !macroend

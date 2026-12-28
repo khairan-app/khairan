@@ -280,8 +280,13 @@ AppIndicator icon, clicking on notifications.
   `scripts/install.ps1` (Windows PowerShell 5.1), which checks the signature with `ssh-keygen`
   (Windows' OpenSSH Client or Git for Windows; a tool must also refuse altered data, or it is not
   trusted) and refuses without one. The Release workflow's `windows` job is off until the
-  repository variable `WINDOWS_RELEASE` is turned on (`RELEASING.md`). Untested on a real machine:
-  the silent update replacing a running app and its sidecars.
+  repository variable `WINDOWS_RELEASE` is turned on (`RELEASING.md`). **Programs in use**: Windows writes over no
+  program that runs, and Tauri's template closes the app only. The same hooks put the others aside
+  (`khairan.exe` becomes `khairan.exe.1.old`, deleted by the next install), so `khairan mcp`, which an agent keeps
+  open, goes on in its old version while the new one takes its place; the uninstaller closes them. They also close the
+  app themselves, by naming its processes to Windows' restart manager. The template names its file, and Windows then
+  closes nobody when something that is not the user's has that file open (an antivirus; on an ARM computer, the service
+  that translates x64 programs, during a program's first minutes): the installer stopped there, without a word when silent.
 - **Notifications**: toasts need an AppUserModelID registered by a Start menu shortcut, which the
   NSIS installer creates with the bundle identifier (`app.khairan.app`, #971);
   `tauri-plugin-notification` gives toasts that id when the app does not run from `target\debug`

@@ -837,7 +837,21 @@ jobs:
           (cd app/ui && npm ci)
           cd app && ui/node_modules/.bin/tauri build --debug --bundles nsis \
             --config '{"bundle":{"resources":{"../../target/debug/khairan.exe":"khairan.exe","../ui/dist/third-party-licenses.txt":"third-party-licenses.txt"}}}' -- --locked
-      - name: Installer installs silently per user, again over itself, and uninstalls
+      # What an antivirus or a backup does during an update. Windows then closes nobody for an installer that names the
+      # app's file instead of its processes (installer-hooks.nsh).
+      - name: A service that reads the file it is given and refuses to stop
+        shell: powershell
+        run: |
+          Add-Type -ReferencedAssemblies System.ServiceProcess -OutputType ConsoleApplication -OutputAssembly "$env:RUNNER_TEMP\reader.exe" -TypeDefinition @'
+          using System.IO; using System.ServiceProcess;
+          class Reader : ServiceBase {
+            FileStream file;
+            protected override void OnStart(string[] args) { file = File.Open(args[0], FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+            static void Main() { Run(new Reader { ServiceName = "reader", CanStop = false }); }
+          }
+          '@
+          New-Service reader "$env:RUNNER_TEMP\reader.exe" -StartupType Manual
+      - name: Installer installs silently per user, again over the open app, and uninstalls
         env:
           # Git Bash would turn `/S` into a Windows path.
           MSYS_NO_PATHCONV: "1"
@@ -864,12 +878,7 @@ jobs:
             || { echo "::error::the install wrote into the data folder ($DATA)"; exit 1; }
           "$DIR/khairan-app.exe" --version
           "$DIR/khairan.exe" --help >/dev/null
-          # Installing again over it (an update) keeps the folder.
-          "./${SETUP[0]}" /S
-          test -f "$DIR/khairan-app.exe" && test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
-            || { echo "::error::a second install did not go to $DIR only"; exit 1; }
-          # Nothing of Khairan may still run here (`--version` above must exit): a running program
-          # keeps its file locked and the uninstaller would leave it.
+          # Nothing of Khairan may still run here: `--version` above must exit.
           # `/FO`, not `//FO`: MSYS_NO_PATHCONV passes the argument unchanged, and a failing
           # tasklist fails the step instead of looking like no process.
           for _ in $(seq 15); do
@@ -878,20 +887,50 @@ jobs:
             sleep 2
           done
           if grep -i '"khairan' <<<"$PROCS"; then
-            echo "::error::a Khairan process is still running before the uninstall"; exit 1
+            echo "::error::a Khairan process is still running after --version and --help"; exit 1
+          fi
+          # Installing again over it (an update) keeps the folder, closes the app and replaces the programs that run: an
+          # agent keeps `khairan mcp` open. The byte added to each file goes away with the old program.
+          SIZES=$(stat -c %s "$DIR/khairan-app.exe" "$DIR/khairan.exe")
+          for F in khairan-app.exe khairan.exe; do echo >>"$DIR/$F"; done
+          mkdir -p "$RUNNER_TEMP/agent"
+          KHAIRAN_HOME=$(cygpath -w "$RUNNER_TEMP/agent")
+          export KHAIRAN_HOME
+          "$DIR/khairan.exe" jobs
+          { sleep 900 | "$DIR/khairan.exe" mcp; } >/dev/null 2>&1 &
+          "$DIR/khairan-app.exe" >/dev/null 2>&1 &
+          sc.exe start reader "$(cygpath -w "$DIR/khairan-app.exe")"
+          # The app's windows, then all of them there.
+          sleep 10
+          sc.exe query reader | grep RUNNING || { echo "::error::the service does not read the app's file"; exit 1; }
+          for F in khairan-app.exe khairan.exe; do
+            tasklist /FO CSV /NH | grep -i "\"$F\"" || { echo "::error::$F does not run before the second install"; exit 1; }
+          done
+          "./${SETUP[0]}" /S
+          echo "Installed again into $DIR:"; ls -l "$DIR"
+          test -f "$DIR/khairan-app.exe" && test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
+            || { echo "::error::a second install did not go to $DIR only"; exit 1; }
+          test "$(stat -c %s "$DIR/khairan-app.exe" "$DIR/khairan.exe")" = "$SIZES" \
+            || { echo "::error::the second install left a program that was running in its old version"; exit 1; }
+          PROCS=$(tasklist /FO CSV /NH)
+          grep -i '"khairan.exe"' <<<"$PROCS" \
+            || { echo "::error::khairan mcp no longer runs after the second install"; exit 1; }
+          if grep -i '"khairan-app.exe"' <<<"$PROCS"; then
+            echo "::error::the old app still runs after the second install"; exit 1
           fi
           # A program that has just ended, or that Windows still scans after the install, keeps its file for a moment.
           for _ in $(seq 30); do { : >>"$DIR/khairan-app.exe"; } 2>/dev/null && break; sleep 1; done
           { : >>"$DIR/khairan-app.exe"; } || { echo "::error::$DIR/khairan-app.exe is still in use before the uninstall"; exit 1; }
-          # The uninstaller copies itself elsewhere and returns at once: wait for it.
+          # The uninstaller copies itself elsewhere and returns at once: wait for it. It closes `khairan mcp`, which
+          # still runs, and takes the whole folder away.
           "$DIR/uninstall.exe" /S
-          for _ in $(seq 60); do test -f "$DIR/khairan-app.exe" || break; sleep 2; done
-          if test -f "$DIR/khairan-app.exe"; then
+          for _ in $(seq 60); do test -e "$DIR" || break; sleep 2; done
+          if test -e "$DIR"; then
             echo "Left in $DIR:"; ls -la "$DIR"
             echo "Processes:"; tasklist /FO CSV /NH | grep -iE '"(khairan|un_|uninstall|au_)' || true
-            echo "::error::the silent uninstall left the app in place"; exit 1
+            echo "::error::the silent uninstall left files in place"; exit 1
           fi
-          echo "After the uninstall:"; ls -la "$DIR" 2>/dev/null || echo "$DIR removed"; find "$DATA"
+          echo "After the uninstall:"; find "$DATA"
           echo "$PLANTED" | sha256sum --check --strict \
             || { echo "::error::the silent uninstall touched the data folder ($DATA)"; exit 1; }
 
