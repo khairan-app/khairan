@@ -26,7 +26,7 @@ use khairan_protocol::ErrorCode;
 
 use crate::devices::{self, DeviceSnapshot};
 use crate::endpoints::{InputChoice, choose_input};
-use crate::fallback::{KeptOutput, Observation, OutputWatch, SilenceWatch, output_needed};
+use crate::fallback::{HEARD, KeptOutput, Observation, OutputWatch, SILENT, SilenceWatch, output_needed};
 use crate::messages;
 use crate::stream::{self, DataSink, Ended, Source, Stream};
 use crate::targets::{self, CaptureTarget, ProcEntry, RETRY_DELAY};
@@ -136,6 +136,12 @@ impl Meters {
         self.sessions.iter().filter(|m| targets::in_tree(m.pid, c.target.pid, &self.table)).max_by(|a, b| a.peak.total_cmp(&b.peak))
     }
 
+    /// Is a program other than the app of the capture `c` heard on this output?
+    fn others_heard(&self, c: &AppCapture, output: &str) -> bool {
+        let mut heard = self.sessions.iter().filter(|m| m.device_id == output && m.peak >= HEARD);
+        heard.any(|m| targets::another_program(m.pid, c.target.pid, &self.table))
+    }
+
     /// The output that the app of an untrusted capture plays on.
     fn output_of(&self, c: &AppCapture) -> Option<String> {
         if c.watch.trusted() { None } else { self.loudest(c).map(|m| m.device_id.clone()) }
@@ -154,13 +160,18 @@ struct SilentCapture {
 /// Adds one observation of each app's capture; the first one to give up on, if any.
 fn weigh_captures(a: &mut AppState, elapsed: Duration, meters: &Meters) -> Option<SilentCapture> {
     let mut silent = None;
-    for c in a.captures.values_mut() {
+    let captured: Vec<f32> = a.captures.values().map(|c| f32::from_bits(c.peak.swap(0, Ordering::Relaxed))).collect();
+    let delivering = captured.iter().filter(|peak| **peak >= SILENT).count();
+    for (c, captured_peak) in a.captures.values_mut().zip(captured) {
         let loudest = meters.loudest(c);
         let output = loudest.map(|m| m.device_id.clone());
+        let device = output.as_ref().or(meters.default_output.as_ref());
+        let others_captured = delivering > usize::from(captured_peak >= SILENT);
         let observation = Observation {
-            captured_peak: f32::from_bits(c.peak.swap(0, Ordering::Relaxed)),
+            captured_peak,
             session_peak: loudest.map(|m| m.peak),
-            device_peak: output.as_ref().or(meters.default_output.as_ref()).and_then(|d| meters.outputs.get(d)).copied(),
+            device_peak: device.and_then(|d| meters.outputs.get(d)).copied(),
+            others_heard: others_captured || device.is_some_and(|d| meters.others_heard(c, d)),
         };
         if c.watch.observe(elapsed, observation) && silent.is_none() {
             silent = Some(SilentCapture { app: c.target.clone(), output, missed: c.watch.missed().unwrap_or_default() });

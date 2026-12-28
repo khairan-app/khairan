@@ -970,14 +970,16 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   after 5 s. No app running at `start`: recoverable `tap_failed` (same message as on macOS),
   and the capture starts as soon as one appears. When an app's capture stays silent while
   Windows' own meters show the app playing (its audio session heard for 5 s, or only its
-  output device for 20 s when no session can be tied to it), the sidecar captures everything
+  output device for 20 s when no session can be tied to it and no other program is heard there),
+  the sidecar captures everything
   that output plays instead, for the rest of the session, and says so with `output_captured`
-  (other apps and notifications are then captured too). So it goes for the voice of
+  (other apps and notifications are then captured too). A sound that the capture does deliver (a
+  chime) takes back only as many seconds as it lasts. So it goes for the voice of
   a call in the Teams app: Windows files it under « Communications » and hands that to no process
-  loopback. Nothing is lost meanwhile: until an app's capture has delivered 10 s of sound, the last
-  minute of the output it plays on is kept in memory (never on the disk, forgotten when it is no longer
-  needed), and what the capture missed is transcribed at the switch, or when the listening ends
-  before it, after 2 s of the app heard. These `segment` lines come up to a minute late, with the
+  loopback. Nothing is lost meanwhile: until an app's capture has delivered 10 s of sound and misses
+  nothing, the last minute of the output it plays on is kept in memory (never on the disk, forgotten
+  when it is no longer needed), and what the capture missed is transcribed at the switch, or when the
+  listening ends before it, after 2 s of the app heard. These `segment` lines come up to a minute late, with the
   `t0` and `t1` of when they were said. The capture then follows the app to another output (a
   headset plugged in during the call). `KHAIRAN_TAP_MODE=global` captures the default output from the start.
 - **Microphone**: shared-mode WASAPI on the chosen endpoint, or the default one (followed when
