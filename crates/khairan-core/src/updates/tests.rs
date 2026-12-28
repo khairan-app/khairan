@@ -1069,7 +1069,7 @@ fn before_the_move_the_legacy_origin_is_kept() {
 
 #[test]
 fn lecture_de_la_derniere_version() {
-    let r = parse_release(r#"{"tag_name":"v0.2.0","html_url":"https://github.com/x/y/releases/tag/v0.2.0","body":"- Nouveautés","published_at":"2026-12-01T10:00:00Z"}"#)
+    let r = parse_release(r#"{"tag_name":"v0.2.0","html_url":"https://github.com/x/y/releases/tag/v0.2.0","body":"- Nouveautés","published_at":"2026-12-01T10:00:00Z","assets":[{"name":"Khairan-0.2.0-windows-x64-setup.exe"}]}"#)
         .unwrap()
         .unwrap();
     assert_eq!(r.tag_name, "v0.2.0");
@@ -1417,6 +1417,18 @@ async fn refused_install_does_not_stay_stuck() {
     core.shutdown();
 }
 
+/// Announced on Windows, a release without its installer could only fail to install.
+#[test]
+fn a_release_without_the_windows_installer_does_not_count_on_windows() {
+    let holding =
+        |files: &[&str]| Release { assets: files.iter().map(|name| Asset { name: name.to_string() }).collect(), ..release("v2.0.0") };
+    let others = ["SHA256SUMS", "Khairan-2.0.0-macos-arm64.tar.gz", "khairan_2.0.0_amd64.deb"];
+    assert!(!made_for(&holding(&others), true));
+    assert!(made_for(&holding(&others), false), "macOS and Linux do not ask for it");
+    assert!(!made_for(&holding(&["Khairan-1.9.0-windows-x64-setup.exe"]), true), "that of another version");
+    assert!(made_for(&holding(&["SHA256SUMS", "Khairan-2.0.0-windows-x64-setup.exe"]), true));
+}
+
 fn release(tag: &str) -> Release {
     Release {
         tag_name: tag.into(),
@@ -1425,6 +1437,7 @@ fn release(tag: &str) -> Release {
         published_at: Some("2026-11-30T09:00:00Z".into()),
         draft: false,
         prerelease: false,
+        assets: vec![],
     }
 }
 

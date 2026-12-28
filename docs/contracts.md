@@ -4236,7 +4236,8 @@ not decode gives no reference.
 The description of the latest release, read from GitHub's API when checking for updates
 (`crates/khairan-core/src/updates/mod.rs`): that of `GetSteno/Steno`, or of `NakileSolutions/Steno`
 (where versions up to 1.0.1 were published, `docs/decisions.md` D-010) while the former has none;
-only a strict `vX.Y.Z` tag is offered. What the interface is given (`UpdateStatus`): `url`, the
+only a strict `vX.Y.Z` tag is offered. On Windows, a release that does not hold
+`Khairan-X.Y.Z-windows-x64-setup.exe` counts as none. What the interface is given (`UpdateStatus`): `url`, the
 release page, only when it is an https link of at most 500 bytes that passes the link check and
 points to the releases of one of those two repositories
 (`https://github.com/<repository>/releases/…`), `null` otherwise; `notes`, the release's body as a

@@ -168,12 +168,27 @@ struct Release {
     draft: bool,
     #[serde(default)]
     prerelease: bool,
+    /// The files it holds.
+    #[serde(default)]
+    assets: Vec<Asset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Asset {
+    name: String,
 }
 
 /// Interprète la réponse de `GET /repos/{REPO}/releases/latest`.
 fn parse_release(json: &str) -> Result<Option<Release>> {
     let r: Release = serde_json::from_str(json).context("réponse GitHub illisible")?;
-    Ok((!r.draft && !r.prerelease).then_some(r))
+    Ok((!r.draft && !r.prerelease && made_for(&r, cfg!(windows))).then_some(r))
+}
+
+/// Whether `r` is published for this computer's system. Not every release has the Windows installer
+/// (`WINDOWS_RELEASE`, RELEASING.md): announced without it, an update could only fail.
+fn made_for(r: &Release, on_windows: bool) -> bool {
+    let installer = windows::installer_name(r.tag_name.strip_prefix('v').unwrap_or(&r.tag_name));
+    !on_windows || r.assets.iter().any(|a| a.name == installer)
 }
 
 /// Longest release page link kept, in bytes.
