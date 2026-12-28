@@ -47,6 +47,6 @@ Component interfaces are described in [`docs/contracts.md`](../contracts.md), ag
 [`docs/adapters.md`](../adapters.md), the original plan in [`PLAN.md`](../../PLAN.md), the project
 status in [`docs/HANDOFF.md`](../HANDOFF.md).
 
-What Khairan 1.x keeps stable for your scripts and tools (`.khairan` files, the MCP server's tools,
+What Khairan 2.x keeps stable for your scripts and tools (`.khairan` files, the MCP server's tools,
 the `khairan` CLI, team settings, exports) and what stays internal (the HTTP backend, the sidecar
 protocol, the database schema): [`docs/contracts.md`, Compatibility](../contracts.md#compatibility).

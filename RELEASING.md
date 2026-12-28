@@ -415,8 +415,8 @@ called when the package was built, and keeps that name:
   GitHub enforces differ from them; apply a file with
   `gh api -X PUT repos/khairan-app/khairan/rulesets/<id> --input .github/rulesets/<file>.json`.
 - Only the version pull request changes the version number.
-- From 1.0, the version number follows the stable interfaces listed in `docs/contracts.md`
-  (Compatibility): a 1.x version only adds to them; a change that breaks one waits for 2.0.
+- The version number follows the stable interfaces listed in `docs/contracts.md`
+  (Compatibility): a 2.x version only adds to them; a change that breaks one waits for 3.0.
   The release notes name what a version deprecates.
 - Tags are signed with the SSH release key. The real checks are the **Release** workflow
   (keys read from `main`, tagged commit on `main`) and the app (keys compiled in, tag on

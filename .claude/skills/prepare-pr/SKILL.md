@@ -47,7 +47,7 @@ description: Checks to run before opening or updating a pull request on Sténo �
      templates, `khairan mcp` tools, `khairan` CLI commands, options, exit codes and JSON outputs,
      `khairan-app` actions, team and saved settings, export file names and YAML header) → say so in
      the PR description, and keep compatibility: additions only, nothing renamed or removed (mark
-     it deprecated instead), files and settings from earlier 1.x versions still read;
+     it deprecated instead), files and settings of every version since 1.0 still read;
    - user-visible behavior changed → the page of its subject in `docs/guide/`, `<page>.md` and
      `<page>.fr.md`; `README.md` and `README.fr.md` only when their short list of features, the
      installation or the data table changes; interface changed → `docs/contracts.md`.
