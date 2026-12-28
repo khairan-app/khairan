@@ -22,11 +22,11 @@ pub fn system_capture_failed(cause: &str) -> String {
     format!("Capture du son du système impossible ({cause}). Nouvel essai en cours.")
 }
 
-/// `tap_failed` (recoverable): the app's own capture stays silent while it plays, so the whole
-/// output is captured instead (`fallback.rs`).
-pub fn fallback_to_output(app: &str) -> String {
+/// `output_captured`: the app's own capture stays silent while it plays, so the whole output is
+/// captured instead (`fallback.rs`), as in every Teams call.
+pub fn output_captured(app: &str) -> String {
     format!(
-        "Le son de {app} reste muet en capture directe : tout le son de la sortie audio est capté à la place, notifications et autres apps comprises."
+        "Windows ne laisse pas Khairan écouter {app} seul : tout ce que joue la même sortie audio est transcrit, notifications et autres apps comprises."
     )
 }
 
@@ -65,6 +65,6 @@ mod tests {
         assert_eq!(microphone_missing("{0.0.1.00000000}.{aa}"), "Micro « {0.0.1.00000000}.{aa} » introuvable : micro par défaut utilisé.");
         assert_eq!(microphone_failed("x"), "Démarrage du micro impossible (x). Nouvel essai toutes les 5 s.");
         assert_eq!(wake_test_microphone("x"), "Micro indisponible pour le test : x");
-        assert!(fallback_to_output("Teams").starts_with("Le son de Teams reste muet en capture directe"));
+        assert!(output_captured("Teams").starts_with("Windows ne laisse pas Khairan écouter Teams seul"));
     }
 }

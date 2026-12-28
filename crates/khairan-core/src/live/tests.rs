@@ -1183,6 +1183,18 @@ async fn a_sentence_keeps_a_later_error() {
     );
 }
 
+/// Windows, a Teams call: the user reads what else is transcribed, not the code of an error.
+#[tokio::test]
+async fn the_output_captured_instead_of_an_app_is_told_without_a_code() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    start_without_sidecar(&mut session).await;
+    let told = "Windows ne laisse pas Khairan écouter Teams seul : tout ce que joue la même sortie audio est transcrit, notifications et autres apps comprises.";
+    session.on_event(sidecar_error("output_captured", told, true)).await;
+    my_sentence(&mut session, "The synthetic call goes on").await;
+    assert_eq!(core.live_state().last_error.as_deref(), Some(told));
+}
+
 /// Issue #190: deleting the meeting being listened to, alone or with "Delete everything", is
 /// refused: listening never stops on its own (AGENTS.md rule 4), and a deleted meeting left
 /// recording would lose every new sentence and its audio. Once it has ended, it can be deleted.

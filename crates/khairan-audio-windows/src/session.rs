@@ -422,7 +422,7 @@ impl Session {
             }
         }
         if let Some(app) = switched {
-            self.core.report(ErrorCode::TapFailed, messages::fallback_to_output(&app), true);
+            self.core.report(ErrorCode::OutputCaptured, messages::output_captured(&app), true);
         }
         self.reconcile(now);
     }

@@ -636,7 +636,10 @@ as it happens, with a line break before and after it:
   once per capture session, as soon as it happens; capture and live transcription go on, and the
   end-of-meeting retranscription and diarization only cover what was written. The core shows a
   notification (« Audio de la réunion non enregistré ») that opens the live screen.
-- Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `device_changed`, `device_missing`,
+- Code `output_captured` (recoverable, Windows sidecar): the system does not hand over an app's own
+  sound, so all that its output plays is captured instead, other apps and notifications included.
+  Nothing failed: the core shows `message` in `LiveState.last_error` without the code, until the meeting ends.
+- Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `output_captured`, `device_changed`, `device_missing`,
   `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
   `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
   `file_damaged`, `file_protected`, `file_empty`, `file_failed`, `file_cancelled`.
@@ -969,8 +972,8 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   and the capture starts as soon as one appears. When an app's capture stays silent while
   Windows' own meters show the app playing (its audio session heard for 5 s, or only its
   output device for 20 s when no session can be tied to it), the sidecar captures everything
-  that output plays instead, for the rest of the session, and sends a recoverable `tap_failed`
-  that says so (other apps and notifications are then captured too). So it goes for the voice of
+  that output plays instead, for the rest of the session, and says so with `output_captured`
+  (other apps and notifications are then captured too). So it goes for the voice of
   a call in the Teams app: Windows files it under « Communications » and hands that to no process
   loopback. Nothing is lost meanwhile: until an app's capture has delivered 10 s of sound, the last
   minute of the output it plays on is kept in memory (never on the disk, forgotten when it is no longer
