@@ -5114,7 +5114,7 @@ system for something:
 | `open_url` | `url: string` | nothing; refused unless `https:`, `http:` or `mailto:` |
 | `open_app_settings` | none | nothing: the app's page in the system's settings |
 | `read_calendar` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"`; the events of the next 14 days go to the core and stay in memory |
-| `light_clock` | `on: boolean` | nothing: the clock and the icons at the top drawn light, over a page that is dark there |
+| `light_clock` | `on, buttons: boolean` | nothing: the clock and the icons at the top drawn light, over a page that is dark there; `buttons`: Android's own at the bottom too |
 | `hide_in_switcher` | `on: boolean` | nothing: what is on screen is left out of the list of open apps |
 | `lock_on` | none | Android: `boolean`, whether « Verrouiller Khairan » is on ([lock](#lock-android)) |
 | `set_lock` | `on: boolean` | Android: `"on" \| "off" \| "no_code"`, once the system's question is answered, unchanged when it is cancelled; `no_code`: a phone with no code cannot have the lock |

@@ -176,10 +176,10 @@ pub async fn set_appearance<R: Runtime>(app: AppHandle<R>, mode: Appearance) -> 
     app.phone().set_appearance(mode).await.map_err(|e| e.to_string().into())
 }
 
-/// The top of the screen is dark whatever the appearance (the first opening, the camera), or no longer is.
+/// The top of the screen is dark whatever the appearance (the first opening, the camera), or no longer is; `buttons`: its bottom too.
 #[tauri::command]
-pub async fn light_clock<R: Runtime>(app: AppHandle<R>, on: bool) -> Result<(), CallError> {
-    app.phone().light_clock(on).await.map_err(|e| e.to_string().into())
+pub async fn light_clock<R: Runtime>(app: AppHandle<R>, on: bool, buttons: bool) -> Result<(), CallError> {
+    app.phone().light_clock(on, buttons).await.map_err(|e| e.to_string().into())
 }
 
 #[tauri::command]

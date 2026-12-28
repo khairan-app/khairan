@@ -8,17 +8,22 @@ import androidx.core.view.WindowCompat
 
 object Appearance {
     private var isLight = false
+    private var buttonsAre = false
 
-    /** The clock and the icons at the top, light over a page that is dark there; otherwise as the theme wants them. */
-    fun lightClock(activity: Activity, on: Boolean) {
+    /** The clock and the icons at the top, light over a page that is dark there, and the system's own `buttons` at the bottom;
+     * otherwise as the theme wants them. */
+    fun lightClock(activity: Activity, on: Boolean, buttons: Boolean) {
         isLight = on
+        buttonsAre = buttons
         val night = activity.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-        WindowCompat.getInsetsController(activity.window, activity.window.decorView).isAppearanceLightStatusBars = !on && !night
+        val bars = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+        bars.isAppearanceLightStatusBars = !on && !night
+        bars.isAppearanceLightNavigationBars = !buttons && !night
     }
 
-    /** The activity gives the clock the theme's colour again at each change of the system (`MainActivity`). */
+    /** The activity gives them the theme's colour again at each change of the system (`MainActivity`). */
     fun afterChange(activity: Activity) {
-        if (isLight) activity.window.decorView.post { lightClock(activity, isLight) }
+        if (isLight) activity.window.decorView.post { lightClock(activity, isLight, buttonsAre) }
     }
 
     /** The manifest says that the activity takes such a change itself: the views are then told by nobody when it comes from here
@@ -32,6 +37,6 @@ object Appearance {
             },
         )
         activity.window.decorView.dispatchConfigurationChanged(activity.resources.configuration)
-        lightClock(activity, isLight)
+        lightClock(activity, isLight, buttonsAre)
     }
 }

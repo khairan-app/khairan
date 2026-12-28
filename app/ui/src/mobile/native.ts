@@ -92,10 +92,12 @@ export const shareAttachedFile = (id: number) => (isTauri ? call<void>('share_at
 /** Android: saves an attached file where the user says. `false`: they changed their mind. */
 export const saveAttachedFile = (id: number) => (isTauri ? call<boolean>('save_attached_file', { id }) : Promise.resolve(true));
 
-/** The clock at the top is drawn light, over a page that is dark there. In a browser: only noted, for the tests. */
-export async function lightClock(on: boolean): Promise<void> {
-  if (isTauri) await call('light_clock', { on });
-  else document.documentElement.toggleAttribute('data-light-clock', on);
+/** The clock at the top is drawn light, over a page that is dark there, and so are Android's buttons over one that is dark at the bottom.
+ * In a browser: only noted, for the tests. */
+export async function lightClock(on: boolean, buttons: boolean): Promise<void> {
+  if (isTauri) return call('light_clock', { on, buttons });
+  document.documentElement.toggleAttribute('data-light-clock', on);
+  document.documentElement.toggleAttribute('data-light-buttons', buttons);
 }
 
 /** What is on screen is left out of the system's list of open apps. In a browser: only noted, for the tests. */

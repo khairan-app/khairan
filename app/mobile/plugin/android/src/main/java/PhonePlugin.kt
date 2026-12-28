@@ -51,6 +51,12 @@ class SwitchArgs {
 }
 
 @InvokeArg
+class LightArgs {
+    var on: Boolean = false
+    var buttons: Boolean = false
+}
+
+@InvokeArg
 class ShareArgs {
     lateinit var title: String
     lateinit var text: String
@@ -522,9 +528,9 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
 
     @Command
     fun lightClock(invoke: Invoke) {
-        val on = invoke.parseArgs(SwitchArgs::class.java).on
+        val light = invoke.parseArgs(LightArgs::class.java)
         onScreen(invoke) {
-            Appearance.lightClock(activity, on)
+            Appearance.lightClock(activity, light.on, light.buttons)
             invoke.resolve()
         }
     }
