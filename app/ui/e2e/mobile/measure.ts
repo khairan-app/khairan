@@ -17,6 +17,20 @@ export const wrongStops = (page: Page) =>
     return [...empty, ...twice, ...nameless, ...document.querySelectorAll(':is(h1, h2, h3):has(button, a, input)')].filter(said).map((e) => e.outerHTML.replace(/<!--.*?-->/g, '').slice(0, 120));
   });
 
+/** Lines whose tick, switch or light is not at their end, where it is looked for: a large text puts it under their icon, or beside their
+ * words but too high or too low. Only a switch may be under the words. */
+export const strayEnds = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.rw')].flatMap((line) => {
+      const [words, end] = [line.querySelector('b'), line.lastElementChild!];
+      if (!words || end.textContent?.trim() || line.closest('[inert]') || !line.checkVisibility()) return [];
+      const [l, w, e] = [line, words, end.querySelector('svg') ?? end].map((x) => x.getBoundingClientRect());
+      const off = Math.round(e.y + e.height / 2 - (l.y + l.height / 2));
+      const why = e.left <= w.left ? 'under the icon' : Math.abs(off) > 2 && !end.matches('.sw') ? `${Math.abs(off)} points too ${off > 0 ? 'low' : 'high'}` : null;
+      return why ? [`« ${words.textContent} » ${end.tagName.toLowerCase()}.${end.getAttribute('class')}: ${why}`] : [];
+    }),
+  );
+
 /** Controls whose own touched area is under `size` points: what is drawn, what is added around it, less what a neighbour takes. */
 export const smallTargets = (page: Page, size: number) =>
   page.evaluate((size) => {

@@ -214,5 +214,5 @@
   .text b { color: var(--text); }
   .dot { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line-strong); }
   .said { margin-top: 13px; }
-  .ok { color: var(--accent-text); }
+  .ok { display: grid; color: var(--accent-text); }
 </style>

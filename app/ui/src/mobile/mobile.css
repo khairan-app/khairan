@@ -368,10 +368,12 @@ html[data-app='phone'] #app {
 .xl .rw.noic { grid-template-columns: minmax(0, 1fr); }
 .xl .rw > .v { grid-column: -2; justify-content: space-between; max-width: none; }
 .xl .rw > .v > span { text-align: left; }
-/* An arrow alone stays at the end of its line. */
-.xl .rw:has(> .v > .icon:only-child) { grid-template-columns: 30px minmax(0, 1fr) auto; }
-.xl .rw.noic:has(> .v > .icon:only-child) { grid-template-columns: minmax(0, 1fr) auto; }
+/* An arrow alone, the tick of what is chosen and a light stay at the end of their line. */
+.xl .rw:has(> .v > .icon:only-child, > .ok, > .icon, > .led) { grid-template-columns: 30px minmax(0, 1fr) auto; }
+.xl .rw.noic:has(> .v > .icon:only-child, > .ok) { grid-template-columns: minmax(0, 1fr) auto; }
 .xl .rw > .v:has(> .icon:only-child) { grid-column: auto; }
+/* A switch goes under the words, which need the whole line, and stays on its side. */
+.xl .rw > .sw { grid-column: -2; justify-self: end; }
 .sw { position: relative; display: block; width: 52px; height: 31px; border-radius: 99px; background: color-mix(in srgb, var(--text) 45%, var(--bg)); transition: background 160ms; }
 .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22); transition: transform 200ms var(--glide); }
 [aria-checked='true'] > .sw { background: var(--accent); }

@@ -59,5 +59,5 @@
   /* Several lines are read, not glanced at. */
   .msg.long { margin-bottom: 20px; text-align: start; }
   .rw b { white-space: pre-wrap; }
-  .ok { color: var(--accent-text); }
+  .ok { display: grid; color: var(--accent-text); }
 </style>
