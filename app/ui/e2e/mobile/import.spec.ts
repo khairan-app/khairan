@@ -20,6 +20,9 @@ for (const os of ['ios', 'android'] as Os[]) {
       const other = os === 'android' ? 'Depuis Notes d’Apple' : 'Depuis Samsung Notes';
       await expect(shown(page).getByText(os === 'android' ? 'Depuis Samsung Notes' : 'Depuis Notes d’Apple')).toBeVisible();
       await expect(shown(page).getByText(other)).toHaveCount(0);
+      // An iPhone asks between photos and files first, unless told that no photo will do.
+      const kinds = await shown(page).locator('[data-pick="notes"]').getAttribute('accept');
+      expect(kinds).toBe(os === 'ios' ? '.md,.markdown,.txt,.zip' : null);
       await give(page, text('Courses.txt', 'Du pain'));
       await expect(shown(page).getByText('1 nouvelle note', { exact: true })).toBeVisible();
       await bring(page);

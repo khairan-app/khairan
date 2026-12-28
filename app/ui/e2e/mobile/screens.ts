@@ -1,5 +1,5 @@
 // Every screen of the phone app, and how a finger gets there. The checks go through all of them.
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 import { answers, awaitFiles, call, CODE, longPress, recorder, setAis, setSync, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
 
 export type Screen = { name: string; phone?: Phone; /** Never seen on Android. */ iphone?: true; go: (page: Page) => Promise<void> };
@@ -89,6 +89,9 @@ const stopped = async (page: Page, here: Record<string, unknown>, live: Record<s
 /** A summary is asked for: which AI reads the meeting is said first. */
 const firstTime = async (page: Page) => {
   await stopped(page, { text: 'written' });
+  // That the computer has the text is known last. It is then said in bold, on two lines where one no longer holds it, and what is
+  // under it moves: a finger waits for it.
+  await expect(shown(page).locator('.steps .done')).toHaveCount(2);
   await shown(page).locator('.steps li').last().getByRole('button').tap();
   await sheet(page).waitFor();
 };

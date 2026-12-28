@@ -19,6 +19,14 @@ test('the appearance, the colours and the language are kept', async ({ page }) =
   expect(profile).toMatchObject({ theme: 'dark', language: 'en' });
 });
 
+// In French, one word says the text of a meeting and what writes it.
+test('in English, the settings name what writes the text of the meetings, as on the computer', async ({ page }) => {
+  await openPhone(page, { lang: 'en' });
+  await shown(page).getByRole('button', { name: 'Settings' }).tap();
+  await shown(page).getByRole('button', { name: /^Transcription/ }).tap();
+  await expect(shown(page).getByRole('heading', { name: 'Transcription', exact: true })).toBeVisible();
+});
+
 test('the calendar is asked for on a tap only', async ({ page }) => {
   await openPhone(page);
   await shown(page).getByRole('button', { name: 'Réglages' }).tap();

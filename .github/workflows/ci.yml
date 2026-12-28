@@ -698,7 +698,7 @@ jobs:
           components: clippy
       # Keeps the compiled dependencies and llama.cpp (built by khairan-llm's build script with
       # the runner's CMake, MSVC and LLVM). The speech build's own target folder
-      # (target/crt-static, below) is kept with it. The job takes about 25 minutes from a cold
+      # (target/crt-static, below) is kept with it. The job took 25 and 36 minutes without this
       # cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
