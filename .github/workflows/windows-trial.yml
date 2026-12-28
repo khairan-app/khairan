@@ -1,0 +1,109 @@
+# Throwaway, never merged: the package as it is given to people, used on Windows machines, its windows logged and pictured.
+name: Trial on Windows
+
+on:
+  push:
+    branches: [windows-trial]
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  # Runs of « Windows package to try »: the package to try, and the one people already have.
+  NEW: "52398620545"
+  OLD: "52355590096"
+
+jobs:
+  # As someone does: wizard, questions, quick capture, settings, a call transcribed and summarised, updated, removed.
+  use:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The screen of a laptop, everything drawn at this percentage.
+          - { os: windows-2025, part: -150, percent: 150, steps: all }
+          - { os: windows-11-arm, part: -125, percent: 125, steps: "connect,fits,wizard,a question from,goes away,quick capture,the icon,dragged,a file someone,settings,every page,diagnosis,seen,listening,a notification,stopped,word file,printed,other devices,quit from,update" }
+          - { os: windows-2025, part: -more, steps: "connect,fits,wizard,settings,the real,more:" }
+          - { os: windows-11-arm, part: -more, steps: "connect,fits,wizard,settings,the real,more:" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 100
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: LABSN/sound-ci-helpers@19599c3a177e6420c061a473b5aa63d1bc73c925
+        continue-on-error: true
+      # The package may still be on its way.
+      - shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          for ($i = 0; $i -lt 90; $i++) {
+            try { if ((Invoke-RestMethod -Headers $h "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:NEW/artifacts").artifacts | Where-Object name -eq 'khairan-windows') { "there after $i turns"; exit 0 } } catch { "$_" }
+            Start-Sleep 20
+          }
+          throw 'no package'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: khairan-windows
+          run-id: ${{ env.NEW }}
+          github-token: ${{ github.token }}
+          path: programs
+      - if: matrix.percent
+        name: The screen of a laptop
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File trial\windows\scale.ps1 -Percent ${{ matrix.percent }}
+      - name: Use it
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File trial\windows\use.ps1 -Programs "$PWD\programs" -Out "$PWD\out" -Steps "${{ matrix.steps }}"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: used-on-${{ matrix.os }}${{ matrix.part }}
+          path: out
+          retention-days: 5
+
+  # Installed, updated in every way and removed by an ordinary account.
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The package may still be on its way.
+      - shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $h = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          for ($i = 0; $i -lt 90; $i++) {
+            try { if ((Invoke-RestMethod -Headers $h "https://api.github.com/repos/$env:GITHUB_REPOSITORY/actions/runs/$env:NEW/artifacts").artifacts | Where-Object name -eq 'khairan-windows') { "there after $i turns"; exit 0 } } catch { "$_" }
+            Start-Sleep 20
+          }
+          throw 'no package'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: khairan-windows
+          run-id: ${{ env.NEW }}
+          github-token: ${{ github.token }}
+          path: new
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: khairan-windows
+          run-id: ${{ env.OLD }}
+          github-token: ${{ github.token }}
+          path: old
+      - name: Installed, updated and removed
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File trial\windows\ordinary.ps1 -New "$PWD\new" -Old "$PWD\old" -Out "$PWD\out"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installed-on-${{ matrix.os }}
+          path: out
+          retention-days: 5
