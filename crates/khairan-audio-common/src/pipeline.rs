@@ -43,12 +43,19 @@ pub struct Chunk {
     /// Silence was held back just before this buffer: the channel is behind the clock by that
     /// much, however short it is.
     pub(crate) after_silence: bool,
+    /// No sound: the sentence in progress is over, and the silence that says so was held back.
+    pub(crate) ends_sentence: bool,
 }
 
 impl Chunk {
     /// `samples`, arriving now.
     pub fn now(samples: Vec<f32>) -> Chunk {
-        Chunk { samples, at: Instant::now(), wall: jiff::Timestamp::now(), measure_level: true, after_silence: false }
+        Chunk { samples, at: Instant::now(), wall: jiff::Timestamp::now(), measure_level: true, after_silence: false, ends_sentence: false }
+    }
+
+    /// Ends the sentence in progress without moving the channel's clock.
+    pub(crate) fn end_of_sentence() -> Chunk {
+        Chunk { ends_sentence: true, ..Chunk::now(vec![]) }
     }
 }
 
@@ -196,7 +203,7 @@ impl PipelineFeed {
     /// Feeds a buffer at the moment it arrived, which may be a while ago. Buffers go in the order
     /// they arrived in.
     pub fn feed_chunk(&self, chunk: Chunk) {
-        if let (Some(tx), false) = (&self.tx, chunk.samples.is_empty()) {
+        if let (Some(tx), true) = (&self.tx, chunk.ends_sentence || !chunk.samples.is_empty()) {
             let _ = tx.send(chunk);
         }
     }
@@ -274,6 +281,12 @@ fn consume_chunks(
     };
 
     for chunk in rx.iter() {
+        if chunk.ends_sentence {
+            if let Some(u) = segmenter.skip(0) {
+                let _ = out.send(shifts.stamp(u));
+            }
+            continue;
+        }
         // 1. Trou dans le flux ?
         let elapsed = samples((chunk.at.duration_since(start).as_secs_f64() * rate).round());
         let wav_gap = elapsed.saturating_sub(segmenter.position + pending.len() + chunk.samples.len());
@@ -498,7 +511,15 @@ mod tests {
             for (offset, count) in [(0, 16_000), (16_000, 16_000), (64_000, 16_000), (80_000, 512)] {
                 let after = Duration::from_secs_f64((offset + count) as f64 / 16_000.0);
                 let wall = start_wall + jiff::SignedDuration::try_from(after).unwrap();
-                tx.send(Chunk { samples: vec![0.25; count], at: start + after, wall, measure_level: true, after_silence: false }).unwrap();
+                tx.send(Chunk {
+                    samples: vec![0.25; count],
+                    at: start + after,
+                    wall,
+                    measure_level: true,
+                    after_silence: false,
+                    ends_sentence: false,
+                })
+                .unwrap();
             }
             drop(tx);
             let (on_error, errors) = error_sink();
@@ -535,7 +556,15 @@ mod tests {
             for (offset, count, value) in [(0, initial, 0.25), (16_000, 512, 0.5), (32_000, 100, 0.25), (48_000, 512, 0.5)] {
                 let after = Duration::from_secs_f64((offset + count) as f64 / 16_000.0);
                 let wall = start_wall + jiff::SignedDuration::try_from(after).unwrap();
-                tx.send(Chunk { samples: vec![value; count], at: start + after, wall, measure_level: true, after_silence: false }).unwrap();
+                tx.send(Chunk {
+                    samples: vec![value; count],
+                    at: start + after,
+                    wall,
+                    measure_level: true,
+                    after_silence: false,
+                    ends_sentence: false,
+                })
+                .unwrap();
             }
             drop(tx);
             let elapsed = consume_chunks(
@@ -568,7 +597,15 @@ mod tests {
                 position += 1_600;
                 let at = Duration::from_secs_f64(position as f64 / 16_000.0);
                 let wall = start_wall + jiff::SignedDuration::from_secs_f64(at.as_secs_f64() + slept);
-                tx.send(Chunk { samples: vec![value; 1_600], at: start + at, wall, measure_level: true, after_silence: false }).unwrap();
+                tx.send(Chunk {
+                    samples: vec![value; 1_600],
+                    at: start + at,
+                    wall,
+                    measure_level: true,
+                    after_silence: false,
+                    ends_sentence: false,
+                })
+                .unwrap();
             }
         }
         drop(tx);
@@ -646,6 +683,47 @@ mod tests {
             assert!((said - expected).abs() < 0.04, "said at {said:.3} s instead of {expected} s");
         }
         assert!((elapsed as f64 / 16_000.0 - 11.0).abs() < 0.04, "{elapsed}");
+    }
+
+    /// The end of a sentence comes without the silence that made it (`Shared::hold_silence`): what was
+    /// said right after, and is only known later, still takes its own place.
+    #[test]
+    fn a_sentence_ends_without_its_silence() {
+        let (start, start_wall) = (Instant::now(), jiff::Timestamp::now());
+        let (feed, chunks) = PipelineFeed::for_test();
+        let sound = |end: f64, after_silence: bool| {
+            let wall = start_wall + jiff::SignedDuration::from_secs_f64(end);
+            feed.feed_chunk(Chunk { at: start + Duration::from_secs_f64(end), wall, after_silence, ..Chunk::now(vec![0.5; 16_000]) });
+        };
+        sound(1.0, false);
+        feed.feed_chunk(Chunk::end_of_sentence());
+        // Known a while later, and said right after the first one.
+        sound(2.0, true);
+        feed.feed_chunk(Chunk::end_of_sentence());
+        feed.feed_chunk(Chunk::end_of_sentence());
+        sound(5.0, true);
+        drop(feed);
+
+        let (tx, rx) = unbounded();
+        chunks().into_iter().for_each(|c| tx.send(c).unwrap());
+        drop(tx);
+        let (out, utterances) = unbounded();
+        let elapsed = consume_chunks(
+            (Channel::Them, start, start_wall),
+            SegmenterConfig::default(),
+            (None, &error_sink().0),
+            Arc::new(LevelMeter::default()),
+            rx,
+            out,
+            |_| 1.0,
+        );
+        let said: Vec<(f64, f64)> = utterances.try_iter().map(|u| (u.t0(), u.t1())).collect();
+        assert_eq!(said.len(), 3, "{said:?}");
+        for (said, expected) in said.iter().zip([(0.0, 1.0), (1.0, 2.0), (4.0, 5.0)]) {
+            // One VAD frame (32 ms) of tolerance.
+            assert!((said.0 - expected.0).abs() < 0.04 && (said.1 - expected.1).abs() < 0.04, "{said:?} instead of {expected:?}");
+        }
+        assert!((elapsed as f64 / 16_000.0 - 5.0).abs() < 0.04, "{elapsed}");
     }
 
     #[test]

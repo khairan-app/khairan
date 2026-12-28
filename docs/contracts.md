@@ -974,7 +974,8 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   the sidecar captures everything
   that output plays instead, for the rest of the session, and says so with `output_captured`
   (other apps and notifications are then captured too). A sound that the capture does deliver (a
-  chime) takes back only as many seconds as it lasts. So it goes for the voice of
+  chime) takes back only as many seconds as it lasts; when the app was heard without it just before, it
+  waits for the decision, so that what was said around it keeps its place. So it goes for the voice of
   a call in the Teams app: Windows files it under « Communications » and hands that to no process
   loopback. Nothing is lost meanwhile: until an app's capture has delivered a minute of sound and misses
   nothing, the last minute of the output it plays on is kept in memory (never on the disk, forgotten
