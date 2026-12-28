@@ -269,6 +269,40 @@ test('on paper, a long code line wraps and a table has borders', async ({ page }
   await expect(doc.locator('td').first()).toHaveCSS('border-top-style', 'solid');
 });
 
+test('on paper, a screenshot is whole on one sheet, a scrolled one stays readable, and paragraphs are apart', async ({ page }) => {
+  await recordClipboard(page);
+  const { body } = await note(page);
+  // As a phone takes them, and as it takes a whole web page.
+  const pictures = await page.evaluate(() =>
+    [2340, 6000].map((height) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1080;
+      canvas.height = height;
+      canvas.getContext('2d')!.fillRect(0, 0, 1080, height);
+      return canvas.toDataURL('image/png').split(',')[1];
+    }),
+  );
+  await body.press('ControlOrMeta+End');
+  await page.keyboard.type('\n\nUn paragraphe.\n\nUn autre.\n\n');
+  const files = pictures.map((data, i) => ({ name: ['ecran.png', 'page.png'][i], mimeType: 'image/png', buffer: Buffer.from(data, 'base64') }));
+  await page.locator('[data-memo-file-input]').setInputFiles(files);
+  await expect(body).toContainText(/ecran\.png[\s\S]*page\.png/);
+  await menu(page, 'Imprimer ou enregistrer en PDF…');
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __printed?: boolean }).__printed)).toBe(true);
+  await page.emulateMedia({ media: 'print' });
+  // The width of an A4 sheet between margins of 48 points.
+  await page.setViewportSize({ width: 665, height: 900 });
+  const doc = page.locator('#print-doc');
+  const box = async (name: string) => (await doc.getByRole('img', { name }).boundingBox())!;
+  const screen = await box('ecran.png');
+  // 22.5 cm: a Letter sheet, as WebKit lays it out, has 23 between those margins.
+  expect(screen.height).toBeCloseTo((22.5 / 2.54) * 96, 0);
+  expect(screen.width / screen.height).toBeCloseTo(1080 / 2340, 2);
+  expect((await box('page.png')).width).toBeCloseTo(665, 0);
+  const [one, other] = await Promise.all(['Un paragraphe.', 'Un autre.'].map(async (text) => (await doc.getByText(text, { exact: true }).boundingBox())!));
+  expect(other.y - (one.y + one.height)).toBeGreaterThan(5);
+});
+
 type Listened = Mock & {
   invokeNow(cmd: string, args: Record<string, unknown>): unknown;
   meetings: { meeting: { id: string; title: string; confidential: boolean } }[];

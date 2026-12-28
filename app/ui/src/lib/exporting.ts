@@ -4,6 +4,7 @@
 import { api, isTauri } from './api';
 import { offset } from './format';
 import { renderMarkdown } from './markdown';
+import { isMac } from './platform';
 import type { Chapter, Segment } from './types';
 import { downloadBase64, downloadText } from './ui.svelte';
 
@@ -127,6 +128,13 @@ export async function printDocument(html: string): Promise<void> {
   el.id = 'print-doc';
   el.className = 'print-doc md';
   el.innerHTML = html;
+  if (isTauri && isMac) {
+    // wry asks macOS to print without any margin. The other dialogs put theirs, and with this rule
+    // WebKitGTK would cut the bottom of every page.
+    const margins = document.createElement('style');
+    margins.textContent = '@page { margin: 48pt; }';
+    el.append(margins);
+  }
   document.body.appendChild(el);
   // A note's images (#1175): on paper only once loaded. One that fails prints as its name.
   await Promise.all([...el.querySelectorAll('img')].map((img) => img.decode?.().catch(() => {})));

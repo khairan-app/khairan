@@ -11,6 +11,8 @@ import { parseFileAddress, scanEmbedLine, scanLine, wikilinksAsText } from './re
 import type { MemoFile } from './types';
 
 export type ExportedNote = { title: string; body: string; files: readonly MemoFile[] };
+/** An attached image as paper shows it. `long`: over several sheets, the others being whole on one. */
+export type PaperImage = { src: string; long: boolean };
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ESCAPES[c]);
@@ -22,7 +24,7 @@ const INTERNAL_ATTRIBUTE = /\s[\w:-]+\s*=\s*(["'])steno:.*?\1/gi;
 const IMAGE_CLASS = 'note-image-';
 
 /** The body as sanitized elements; `images` gives the address of those to show (paper only). */
-function convert(body: string, files: readonly MemoFile[], images: ReadonlyMap<number, string>): HTMLElement {
+function convert(body: string, files: readonly MemoFile[], images: ReadonlyMap<number, PaperImage>): HTMLElement {
   const byId = new Map(files.map((f) => [f.id, f]));
   const byPath = new Map(files.flatMap((f) => f.embeds.map((path) => [path, f] as const)));
   const picture = (file: MemoFile | undefined, label: string) => {
@@ -109,8 +111,10 @@ function convert(body: string, files: readonly MemoFile[], images: ReadonlyMap<n
 
   for (const mark of root.querySelectorAll(`span[class^="${IMAGE_CLASS}"]`)) {
     const image = document.createElement('img');
+    const { src, long } = images.get(Number(mark.className.slice(IMAGE_CLASS.length)))!;
     image.alt = mark.textContent ?? '';
-    image.src = images.get(Number(mark.className.slice(IMAGE_CLASS.length)))!;
+    image.src = src;
+    if (long) image.className = 'long';
     mark.replaceWith(image);
   }
   return root;
@@ -119,7 +123,7 @@ function convert(body: string, files: readonly MemoFile[], images: ReadonlyMap<n
 const heading = (title: string) => (title.trim() ? `<h1>${escapeHtml(title.trim())}</h1>` : '');
 
 /** The note's HTML, title first. `images`: the attached images to show, for paper. */
-export function noteHtml(note: ExportedNote, images: ReadonlyMap<number, string> = new Map(), date?: string): string {
+export function noteHtml(note: ExportedNote, images: ReadonlyMap<number, PaperImage> = new Map(), date?: string): string {
   const dated = date ? `<p><em>${escapeHtml(date)}</em></p>` : '';
   return heading(note.title) + dated + convert(note.body, note.files, images).innerHTML;
 }
@@ -212,14 +216,26 @@ export function copyNote(note: ExportedNote, body: Promise<string>): Promise<boo
   );
 }
 
+/** No photo and no screen, but a scrolled one: whole on a sheet of paper, nobody could read it. */
+export const isLong = (width: number, height: number) => height > 3 * width;
+
+/** The image at `src`, for paper. Its shape is known once loaded, before it is decoded. */
+export const paperImage = (src: string): Promise<PaperImage> =>
+  new Promise((done) => {
+    const image = new Image();
+    // One that cannot be read is printed as its name.
+    image.onload = image.onerror = () => done({ src, long: isLong(image.naturalWidth, image.naturalHeight) });
+    image.src = src;
+  });
+
 /** Prints the note (or saves it as PDF), laid out as a meeting's summary, its images shown. */
 export async function printNote(note: ExportedNote, date: string): Promise<void> {
-  const images = new Map<number, string>();
+  const images = new Map<number, PaperImage>();
   for (const file of note.files) {
     if (!file.inline) continue;
     // An image that cannot be had is printed as its name.
     const url = await api.memoFileUrl(file.id, 'paper').catch(() => null);
-    if (url) images.set(file.id, url);
+    if (url) images.set(file.id, await paperImage(url));
   }
   await printDocument(noteHtml(note, images, date));
 }

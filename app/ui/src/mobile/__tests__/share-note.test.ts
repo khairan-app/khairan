@@ -1,6 +1,7 @@
 // A note shared as a PDF: its photos are asked for as they go on paper. A PDF holds a photo as it is, and
 // the photo would say where it was taken.
 import { afterEach, expect, it, vi } from 'vitest';
+import { imagesLoad } from '../../lib/__tests__/imagesLoad';
 import type { NoteOfMenu } from '../sheets.svelte';
 
 const phone = vi.hoisted(() => ({ papers: [] as string[], asked: [] as string[] }));
@@ -19,14 +20,25 @@ vi.mock('../../lib/api', () => ({
 vi.mock('../../lib/ui.svelte', () => ({ selectDialog: async () => 'pdf', confirmDialog: async () => true, toast: () => {}, toastError: (e: unknown) => Promise.reject(e) }));
 vi.mock('../native', () => ({ sharePdf: async (_: string, html: string) => void phone.papers.push(html), shareText: async () => 'shared' }));
 
+const src = `data:image/jpeg;base64,${btoa('image')}`;
 afterEach(() => vi.unstubAllGlobals());
 
 it('a note shared as a PDF asks for its photos as they go on paper', async () => {
+  imagesLoad({ [src]: [4000, 3000] });
   vi.stubGlobal('fetch', async (url: string) => (phone.asked.push(url), { blob: async () => new Blob(['image'], { type: 'image/jpeg' }) }));
   const { shareNote } = await import('../noteActions');
   await shareNote(note as unknown as NoteOfMenu);
   expect(phone.asked).toEqual(['stenofile://localhost/1?paper']);
   expect(phone.papers).toHaveLength(1);
   const paper = new DOMParser().parseFromString(phone.papers[0], 'text/html');
-  expect([...paper.images].map((i) => [i.alt, i.getAttribute('src')])).toEqual([['Le balcon', `data:image/jpeg;base64,${btoa('image')}`]]);
+  expect([...paper.images].map((i) => [i.alt, i.getAttribute('src')])).toEqual([['Le balcon', src]]);
+  expect(paper.querySelector('img.long')).toBeNull();
+});
+
+it('a scrolled screenshot is said to be long, for paper to keep it readable', async () => {
+  vi.stubGlobal('fetch', async () => ({ blob: async () => new Blob(['image'], { type: 'image/jpeg' }) }));
+  imagesLoad({ [src]: [1080, 9000] });
+  const { shareNote } = await import('../noteActions');
+  await shareNote(note as unknown as NoteOfMenu);
+  expect(new DOMParser().parseFromString(phone.papers.at(-1)!, 'text/html').querySelector('img.long')).not.toBeNull();
 });
