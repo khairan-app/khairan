@@ -74,7 +74,8 @@ plus de place, si la batterie se vide ou si le téléphone ferme Khairan, tout c
 transcription. Gardez le doigt sur une phrase pour la copier ou la corriger ; touchez le nom d'un
 intervenant pour le changer. Khairan a entendu deux voix là où il n'y a qu'une personne ? Donnez-leur le
 même nom : elles n'en font plus qu'une en haut de la transcription, où l'on choisit de qui lire les phrases.
-« Actions » liste ce qui reste à faire : une action s'y coche et s'y corrige.
+« Actions » liste ce qui reste à faire : une action s'y coche et s'y corrige. Un triangle signale celles qui
+sont en retard, dans l'app comme dans le widget « À faire ».
 
 Vous n'avez pas encore de réunion ? « Voir une réunion d’exemple », dans « Aujourd’hui », en ouvre une
 inventée.

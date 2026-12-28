@@ -537,7 +537,11 @@ struct ToDoTile: View {
         .frame(maxWidth: .infinity, alignment: .leading)
       if let due = due(line.action, seen) {
         let late = seen.isLate(line.action) && !line.done
-        Text(due).size(13, late ? .semibold : .regular).foregroundStyle(late ? look.late : look.soft).lineLimit(1).padding(.leading, 8).layoutPriority(1)
+        let said = late ? seen.glance.word("overdue", ["day": due]) : ""
+        // « lundi » is the last one or the next one: the colour alone would say which.
+        (late ? Text("\(Image(systemName: "exclamationmark.triangle")) \(due)") : Text(due)).size(13, late ? .semibold : .regular)
+          .foregroundStyle(late ? look.late : look.soft).lineLimit(1).padding(.leading, 8).layoutPriority(1)
+          .accessibilityLabel(said.isEmpty ? due : said)
       }
     }
     .padding(.trailing, 15)

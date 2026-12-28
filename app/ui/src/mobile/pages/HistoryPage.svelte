@@ -123,7 +123,7 @@
     {#if picked.same}
       <p class="pp">{t('Cette version est identique au texte actuel.')}</p>
     {:else}
-      <p class="pp">{t('En vert, ce que la restauration ramène. En rouge, ce qu’elle retire.')}</p>
+      <p class="pp">{t('En vert, ce que la restauration ramène. Barré en rouge, ce qu’elle retire.')}</p>
       <button type="button" class="bt pri wide" disabled={busy} onclick={() => void restore()}>{t('Restaurer cette version')}</button>
       <div class="diff">
         {#each picked.blocks as b, i (i)}

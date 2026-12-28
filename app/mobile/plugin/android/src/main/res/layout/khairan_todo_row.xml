@@ -29,11 +29,22 @@
         android:layout_marginStart="8dp"
         android:visibility="gone" />
 
+    <!-- « Monday » is the last one or the next one: the colour alone would say which. -->
+    <ImageView
+        android:id="@+id/mark"
+        android:layout_width="13dp"
+        android:layout_height="13dp"
+        android:layout_marginStart="8dp"
+        android:importantForAccessibility="no"
+        android:src="@drawable/khairan_overdue"
+        android:tint="@color/khairan_late"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/late"
         style="@style/KhairanWidget.Late"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="8dp"
+        android:layout_marginStart="3dp"
         android:visibility="gone" />
 </LinearLayout>

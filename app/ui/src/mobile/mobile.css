@@ -344,7 +344,9 @@ html[data-app='phone'] #app {
 [data-app='phone'] .act > .main { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; min-height: var(--touch); padding: 11px 14px 11px 0; -webkit-touch-callout: none; }
 .act b { display: block; font-weight: 500; font-size: 1.6rem; line-height: 1.32; overflow-wrap: anywhere; }
 .act small { display: block; margin-top: 2px; font-size: 1.35rem; line-height: 1.4; color: var(--text-2); }
-.act small em { font-style: normal; font-weight: 600; color: var(--live-text); }
+/* Late: « lundi » is the last one or the next one, and the colour alone would say which. */
+.act small em { font-style: normal; font-weight: 600; color: var(--live-text); white-space: nowrap; }
+.act small em .icon { width: 1em; height: 1em; margin-right: 0.22em; vertical-align: -0.1em; }
 .act.done b { color: var(--text-3); text-decoration: line-through; }
 
 /* ---------- Menus and settings ---------- */
