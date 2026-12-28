@@ -493,6 +493,14 @@
 
   /** The caret is kept clear of the bar above the keyboard, and of the way back. */
   const margins = EditorView.scrollMargins.of(() => ({ top: 110, bottom: writing ? 64 : 16 }));
+  /** A field the user touches is shown again by Android at each touch: in a note about as high as what the keyboard leaves, the
+   * whole page went up and came back. It lets be a field that took the focus without scrolling; `margins` shows the caret. */
+  const stays = EditorView.domEventHandlers({
+    mousedown(e, v) {
+      if (!v.hasFocus && e.target instanceof HTMLElement && e.target.isContentEditable) v.contentDOM.focus({ preventScroll: true });
+      return false;
+    },
+  });
   function moved() {
     if (view) here = blockHere(view.state);
   }
@@ -647,7 +655,7 @@
       {extracts}
       {files}
       {awaited}
-      extensions={[margins, places.extension, listsStayDrawn.of(true)]}
+      extensions={[margins, places.extension, listsStayDrawn.of(true), isAndroid ? stays : []]}
       onAttachFile={() => fileInput?.click()}
     />
   </div>

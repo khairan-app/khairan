@@ -249,6 +249,37 @@ test('a box is ticked by the left of its line, while the note is written too', a
   await expect(shown(page).locator('.cm-task-done')).toHaveText(/Badges/);
 });
 
+test('a touch in a note puts the caret there; Android is told not to scroll for it, which moved the whole page', async ({ page }) => {
+  for (const [os, told] of [['android', [{ preventScroll: true }]], ['ios', []]] as const) {
+    await openPhone(page, { os });
+    await tab(page, 'notes').tap();
+    await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+    const text = shown(page).locator('.cm-content');
+    await text.tap();
+    await page.keyboard.type('Accueil au 2e étage');
+    await text.blur();
+    const asked = await text.evaluateHandle((e) => {
+      const options: unknown[] = [];
+      e.focus = (o) => {
+        options.push(o);
+        HTMLElement.prototype.focus.call(e, o);
+      };
+      return options;
+    });
+    const at = await text.evaluate((e) => {
+      const word = document.createRange();
+      word.setStart(document.createTreeWalker(e, NodeFilter.SHOW_TEXT).nextNode()!, 'Accueil au 2e '.length);
+      const { left, top, height } = word.getBoundingClientRect();
+      return { x: left + 1, y: top + height / 2 };
+    });
+    await page.touchscreen.tap(at.x, at.y);
+    await expect(text).toBeFocused();
+    expect(await asked.jsonValue()).toEqual(told);
+    await page.keyboard.type('bel ');
+    await expect(text).toHaveText('Accueil au 2e bel étage');
+  }
+});
+
 /** One red pixel. */
 const PHOTO = { name: 'salle.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==', 'base64') };
 
