@@ -5168,7 +5168,6 @@ system for something:
 | `start_scan` | none | iPhone: `"granted" \| "denied" \| "unknown"`; the camera shows behind the page, and each QR code seen is sent as the event `phone://code` (its text) |
 | `stop_scan` | none | nothing |
 | `read_code` | `width: number, pixels: string` (grey levels, base64) | Android: the text of the QR code in a picture of the camera, or `null` |
-| `leave_app` | none | nothing: Android's back button with nothing left to go back to |
 | `share_log` | none | nothing: the share sheet on the end of the app's log (`khairan.log`, 2 MB at most), without the titles the ids of the meetings are made of, nor what a message quotes; answers without a core too |
 | `start_again` | none | nothing, once the core is open: the start done once more after it failed (no room left, a locked phone); fails with why it still is not |
 | `microphone`, `notifications` | `ask: boolean` (true only on the user's tap) | `"granted" \| "denied" \| "unknown"` |
@@ -5377,6 +5376,8 @@ for a note shared as a PDF), and the kept sound of a meeting from `stenoaudio://
 Android, with ranges), with the rules of the desktop app. The native side tells the page that the text size changed while it is open
 with a `textsizechange` event on `window`, that « Reduce Transparency » did with `transparencychange` (iPhone), and that the
 shape of the screen did with `shapechange`. Neither web view knows the fold by itself (WKWebView of iOS 27.2, Android WebView 145).
+Android's back, its button or its gesture, is the event `systemback`, which the page cancels when it had something to leave: otherwise
+the app goes behind the home screen, and stays open.
 
 On Android the page lies under the system's bars, and reads what they cover (`env(safe-area-inset-…)`) and what the keyboard leaves
 (`visualViewport`). Its engine, Android System WebView, says both in every case from its version 144, and never on Android 10: there the

@@ -123,13 +123,11 @@ export const openAppSettings = () => (isTauri ? call<void>('open_app_settings') 
 export const readCalendar = (ask: boolean) =>
   isTauri ? call<CalendarState>('read_calendar', { ask }) : Promise.resolve<CalendarState>(ask ? 'granted' : 'unknown');
 
-/** Android's back button or gesture: `handler` answers whether something was left. */
-export async function onSystemBack(handler: () => boolean): Promise<void> {
-  if (!isTauri) return;
-  const { onBackButtonPress } = await import('@tauri-apps/api/app');
-  await onBackButtonPress(() => {
-    if (!handler()) void call('leave_app').catch(() => {});
-  });
+/** Android's back button or gesture: `handler` answers whether something was left. Otherwise, the app is (`MainActivity.kt`). */
+export function onSystemBack(handler: () => boolean): () => void {
+  const asked = (e: Event) => void (handler() && e.preventDefault());
+  window.addEventListener('systemback', asked);
+  return () => window.removeEventListener('systemback', asked);
 }
 
 export type Allowed = 'granted' | 'denied' | 'unknown' | 'none';

@@ -128,15 +128,14 @@ private const val ASKS_FOR_THE_LOCAL_NETWORK = 37
 class PhonePlugin(private val first: Activity) : Plugin(first) {
     /** The one on the screen: a recording outlives the first (`MainActivity`). */
     private val activity: Activity get() = PluginManager.activity ?: first
+    private val page: WebView? get() = (activity as? Screen)?.page
     private var paper: Paper? = null
     private var life: Channel? = null
     private var opened: Channel? = null
-    private var page: WebView? = null
     private val files by lazy { FileFetch(activity.applicationContext) }
     private val microphone = Microphones.make(activity.applicationContext)
 
     override fun load(webView: WebView) {
-        page = webView
         // The photos taken from a note went through this folder (`file_paths.xml`): the note has its
         // own copy, nothing is left outside the app's data.
         activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
@@ -500,13 +499,6 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     /** The size of the system's text, 1 as the phone was sold. */
     @Command
     fun textScale(invoke: Invoke) = invoke.resolve(JSObject().put("scale", activity.resources.configuration.fontScale.toDouble()))
-
-    /** Back, where there is nothing left to leave: the app stays ready behind the home screen. */
-    @Command
-    fun leaveApp(invoke: Invoke) = onScreen(invoke) {
-        activity.moveTaskToBack(true)
-        invoke.resolve()
-    }
 
     @Command
     fun sharePdf(invoke: Invoke) {

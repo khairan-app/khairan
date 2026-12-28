@@ -354,7 +354,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Phone app, Android: swiped out of the recent apps, an activity is destroyed and Tauri ends the process with it.
   While `RecordingService` runs, `MainActivity` says that it comes back (`isChangingConfigurations`) and the next one takes
   its id (`__wryActivityId`, a name inside wry): try it again (record, swipe away, « Arrêter » from the notification,
-  open the app) after each update of Tauri or wry.
+  open the app, « Note » from a widget, « back ») after each update of Tauri or wry. A plugin of Tauri, ours too, is made once,
+  with the first activity and its page: ask it for the one on screen (`activity` and `page` of `PhonePlugin`).
 - Phone app, iPhone: a system delegate that answers through a function (`withCompletionHandler`) is not written in its
   `async` form when UIKit is behind it: it then answers from another thread and iOS ends the app
   (`plugin/ios/Sources/Notices.swift`).

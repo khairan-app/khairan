@@ -41,7 +41,6 @@ pub(crate) fn run() {
             commands::set_lock,
             commands::share_text,
             commands::share_pdf,
-            commands::leave_app,
             commands::share_log,
             start_again,
             commands::open_attached_file,
