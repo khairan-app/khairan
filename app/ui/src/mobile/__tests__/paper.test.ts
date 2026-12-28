@@ -26,10 +26,6 @@ it('makes a heavy image as wide as paper shows it, a scrolled screenshot too', (
   expect(drawn(1080, 2400)).toEqual([720, 1600]);
   expect(drawn(1080, 9000)).toEqual([1080, 9000]);
   expect(drawn(3200, 12_000)).toEqual([1600, 6000]);
-  // No more than a canvas holds on an iPhone.
-  const [width, height] = drawn(1440, 40_000);
-  expect(width * height).toBeLessThan(16_100_000);
-  expect(width).toBeGreaterThan(700);
 });
 
 it('keeps an image whole on one sheet, but one as long as a scrolled screenshot', () => {

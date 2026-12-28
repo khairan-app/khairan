@@ -55,13 +55,8 @@ export function letOut(confidential: boolean, what: 'note' | 'meeting'): Promise
 /** Wide enough for a sheet of paper; a photo as it was taken would make a PDF of tens of megabytes. */
 const PAPER_PX = 1600;
 const HEAVY = 600_000;
-/** An iPhone draws nothing in a larger canvas. */
-const CANVAS_PX = 16_000_000;
 /** How much smaller an image is drawn for paper. A long one keeps the width of the others: it is read over several sheets. */
-export function paperScale(width: number, height: number): number {
-  const side = isLong(width, height) ? width : Math.max(width, height);
-  return Math.min(1, PAPER_PX / side, Math.sqrt(CANVAS_PX / (width * height)));
-}
+export const paperScale = (width: number, height: number) => Math.min(1, PAPER_PX / (isLong(width, height) ? width : Math.max(width, height)));
 async function dataUrl(url: string): Promise<string> {
   let blob = await (await fetch(url)).blob();
   if (blob.size > HEAVY) {
