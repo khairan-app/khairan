@@ -10,7 +10,7 @@
 //! - `GET /api/audio/<id>`: the kept audio of a meeting (D-004), for the interface's player, with
 //!   `Range` support;
 //! - `GET /api/files/<id>`: a file attached to a note (#1095), images inline, anything else as a
-//!   download.
+//!   download; with `paper` in the query, a photo without what it says besides its picture.
 //!
 //! Listens on 127.0.0.1 only. The `/api/*` routes only accept requests from the page served
 //! here (see `check_request`): a third-party web page open in the browser can neither call
@@ -19,8 +19,9 @@
 //! gets 401. The token is printed with the interface's address at start.
 
 use anyhow::Result;
+use axum::body::Body;
 use axum::extract::rejection::BytesRejection;
-use axum::extract::{DefaultBodyLimit, Path, Request, State};
+use axum::extract::{DefaultBodyLimit, Path, RawQuery, Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::sse::{Event, KeepAlive, Sse};
@@ -30,6 +31,7 @@ use axum::{Json, Router};
 use futures_util::stream::Stream;
 use khairan_core::api::ApiError;
 use khairan_core::core::Core;
+use khairan_core::memo_files::{ServedFile, for_paper};
 use serde_json::{Value, json};
 use std::convert::Infallible;
 use std::path::PathBuf;
@@ -256,29 +258,39 @@ const FILE_CHUNK: usize = 256 * 1024;
 /// JPEG, GIF and WebP are served with their type, anything else as a download, every answer with
 /// `nosniff` and a sandboxing content security policy (`ServedFile::headers`): an HTML or SVG file
 /// never runs in the interface's origin. The file is streamed in chunks, read off the runtime and
-/// off the database connection. 404 for an unknown id.
-async fn file(State(core): State<Core>, Path(id): Path<String>) -> Response {
+/// off the database connection. Asked for paper (`paper` in the query), it is read whole: something
+/// may be left out of it (`ServedFile::read`). 404 for an unknown id.
+async fn file(State(core): State<Core>, Path(id): Path<String>, RawQuery(query): RawQuery) -> Response {
     let not_found = || (StatusCode::NOT_FOUND, Json(json!({ "error": "pièce jointe introuvable" }))).into_response();
     let failed = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({ "error": e }))).into_response();
     let Some(id) = id.parse::<i64>().ok().filter(|n| *n > 0 && !id.starts_with('0') && !id.starts_with('+')) else { return not_found() };
     let opened = tokio::task::spawn_blocking(move || -> Result<_> {
-        let Some(served) = core.memo_file_served(id)? else { return Ok(None) };
-        let reader = served.open()?;
-        Ok(Some((served, reader)))
+        core.memo_file_served(id)?.map(|served| as_asked(served, query.as_deref())).transpose()
     })
     .await;
-    let (served, reader) = match opened {
+    let (served, body) = match opened {
         Ok(Ok(Some(found))) => found,
         Ok(Ok(None)) => return not_found(),
         Ok(Err(e)) => return failed(format!("{e:#}")),
         Err(e) => return failed(e.to_string()),
     };
-    file_response(&served, reader)
+    file_response(&served, body)
 }
 
-/// The answer for an attached file: `reader` (its content, already opened) streamed in chunks of
-/// `FILE_CHUNK` bytes, each read on a blocking thread, with `served`'s headers.
-fn file_response(served: &khairan_core::memo_files::ServedFile, reader: std::io::Take<std::fs::File>) -> Response {
+/// An attached file and its content, as `query` asks for it.
+fn as_asked(mut served: ServedFile, query: Option<&str>) -> Result<(ServedFile, Body)> {
+    if !for_paper(query) {
+        let reader = served.open()?;
+        return Ok((served, in_chunks(reader)));
+    }
+    let whole = served.read(query)?;
+    served.size = whole.len() as u64;
+    Ok((served, Body::from(whole)))
+}
+
+/// `reader` (a file, already opened) streamed in chunks of `FILE_CHUNK` bytes, each read on a
+/// blocking thread.
+fn in_chunks(reader: std::io::Take<std::fs::File>) -> Body {
     let chunks = futures_util::stream::unfold(Some(reader), |reader| async move {
         let mut reader = reader?;
         let read = tokio::task::spawn_blocking(move || {
@@ -295,7 +307,12 @@ fn file_response(served: &khairan_core::memo_files::ServedFile, reader: std::io:
             Err(e) => Some((Err(std::io::Error::other(e)), None)),
         }
     });
-    let mut res = axum::body::Body::from_stream(chunks).into_response();
+    Body::from_stream(chunks)
+}
+
+/// The answer for an attached file: its content, with `served`'s headers.
+fn file_response(served: &ServedFile, body: Body) -> Response {
+    let mut res = body.into_response();
     let h = res.headers_mut();
     for (name, value) in served.headers() {
         if let Ok(v) = header::HeaderValue::from_str(&value) {
@@ -648,13 +665,13 @@ mod tests {
         let path = dir.path().join("stored");
         let content: Vec<u8> = (0..FILE_CHUNK * 2 + 17).map(|i| u8::try_from(i % 251).unwrap()).collect();
         std::fs::write(&path, &content).unwrap();
-        let served = khairan_core::memo_files::ServedFile {
+        let served = ServedFile {
             path: path.clone(),
             size: content.len() as u64,
             content_type: "application/octet-stream".into(),
             disposition: "attachment; filename=\"page.html\"".into(),
         };
-        let response = file_response(&served, served.open().unwrap());
+        let response = file_response(&served, in_chunks(served.open().unwrap()));
         assert_eq!(response.status(), StatusCode::OK);
         let h = response.headers().clone();
         assert_eq!(h["x-content-type-options"], "nosniff");
@@ -663,6 +680,29 @@ mod tests {
         assert_eq!(h["content-disposition"], "attachment; filename=\"page.html\"");
         let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         assert_eq!(body.as_ref(), content.as_slice());
+    }
+
+    /// What makes a PDF copies a photo as it is into it: the page asks for one that does not say where it was taken.
+    #[tokio::test]
+    async fn a_photo_asked_for_paper_says_nothing_of_the_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stored");
+        let photo = b"\xFF\xD8\xFF\xE1\0\x14Exif\0\0GPSLatitude!\xFF\xDA\0\x02\x12\xFF\xD9";
+        std::fs::write(&path, photo).unwrap();
+        for (query, expected) in [("token=abc", &photo[..]), ("token=abc&paper", b"\xFF\xD8\xFF\xDA\0\x02\x12\xFF\xD9")] {
+            let stored = ServedFile {
+                path: path.clone(),
+                size: photo.len() as u64,
+                content_type: "image/jpeg".into(),
+                disposition: "inline; filename=\"balcon.jpg\"".into(),
+            };
+            let (served, body) = as_asked(stored, Some(query)).unwrap();
+            let response = file_response(&served, body);
+            assert_eq!(response.headers()["content-length"], expected.len().to_string(), "{query}");
+            assert_eq!(response.headers()["content-type"], "image/jpeg");
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(body.as_ref(), expected, "{query}");
+        }
     }
 
     /// Starts `serve` on a free port with an in-memory core: its port, the sender that plays

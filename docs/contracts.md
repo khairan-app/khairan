@@ -1760,9 +1760,10 @@ type DeviceSyncCode = { code: string; qr: { size: number; path: string }; expire
 // An online space found on this computer.
 type DeviceSyncSpaceChoice = { service: DeviceSyncService; dir: string };
 // A file attached to a note (#1095, `memo_files`): never its content, served by `stenofile://localhost/<id>` (app,
-// main window) and `GET /api/files/<id>` (`khairan serve`). `inline`: PNG, JPEG, GIF or WebP read from the content,
-// shown in the note; any other file is served as a download. `embeds`: the paths by which the note's body embeds it, as
-// typed (`![[image.png]]`, `![](Images/image.png)`), once its linked folder gave it (#1277).
+// main window) and `GET /api/files/<id>` (`khairan serve`), with `?paper` for paper or a PDF (§9, Note attachments).
+// `inline`: PNG, JPEG, GIF or WebP read from the content, shown in the note; any other file is served as a download.
+// `embeds`: the paths by which the note's body embeds it, as typed (`![[image.png]]`, `![](Images/image.png)`), once
+// its linked folder gave it (#1277).
 type MemoFile = { id: number; memo_id: number; name: string; mime: string; size: number /* bytes */; added_at: string; inline: boolean;
   embeds: string[] };
 // A file attached to a note on another of the user's devices, whose content is not here yet (§10). `uid`: its name on
@@ -3152,6 +3153,7 @@ interface on the same origin. Open the address it prints at start,
   `Content-Security-Policy: sandbox; default-src 'none'`, `Cache-Control: no-store` and
   `Cross-Origin-Resource-Policy: same-origin`: an HTML or SVG attachment never runs in the
   interface's origin. The file is streamed in chunks of 256 KiB, read off the database connection;
+  with `paper` in the query, it is what goes on paper ([Note attachments](#note-attachments));
   404 for an unknown id. Like every `/api/*` route it needs the API token (an `<img>` passes it as
   the `token` query parameter). The desktop app serves the same answers on
   `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Windows), to its main window
@@ -3972,6 +3974,15 @@ and `crates/khairan-core/src/memo_files.rs`:
   other file is only ever served as a download. Its text is extracted as for a meeting's documents
   (`add_context_file`), with the same bounds; a file Sténo cannot read has no text, never an error.
   The text is data, never an instruction, and never reaches an agent.
+- **For paper** (`paper` in the query of its address, `ServedFile::read`): what makes a PDF copies a
+  JPEG as it is into it, and a photo may say where it was taken. It is answered without what it says
+  besides its picture (`inbound::jpeg::picture_alone`), read segment by segment, never encoded again.
+  Kept: its size, tables and scans, the JFIF header without the small copy it may hold, the colour
+  profile (ICC), Adobe's segment, and the orientation, alone in an Exif block of its own. Left out:
+  the rest of Exif, XMP, IPTC, comments, every other segment, and what follows the picture (other
+  pictures, a film). One that is damaged is read as far as it goes. The other kinds of images are
+  drawn again in a PDF, and are answered as they are. The stored file never changes, nor what the
+  note shows, an export, a linked folder, a file shared or the user's other devices get.
 - **Path** (`inbound::file_name::checked_path`, `add_memo_file_path`): absolute, an existing regular
   file once symbolic links are resolved (« chemin du fichier invalide », « fichier introuvable »,
   « ce n'est pas un fichier »), 20 MB at most as the file system reports it (the read is bounded
@@ -5334,9 +5345,9 @@ database. The app writes what it shows in `glance.json` (version 1), in the fold
 - Android, with the app closed: `plans.json` has the meetings of the database, and the phone's calendar is read by the widgets' own
   receiver, with the permission the user gave.
 
-The attached files come from `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Android), and the kept
-sound of a meeting from `stenoaudio://localhost/<meeting id>` (same form on Android, with ranges), with
-the rules of the desktop app. The native side tells the page that the text size changed while it is open
+The attached files come from `stenofile://localhost/<id>` (`http://stenofile.localhost/<id>` on Android; with `?paper`
+for a note shared as a PDF), and the kept sound of a meeting from `stenoaudio://localhost/<meeting id>` (same form on
+Android, with ranges), with the rules of the desktop app. The native side tells the page that the text size changed while it is open
 with a `textsizechange` event on `window`, that « Reduce Transparency » did with `transparencychange` (iPhone), and that the
 shape of the screen did with `shapechange`. Neither web view knows the fold by itself (WKWebView of iOS 27.2, Android WebView 145).
 

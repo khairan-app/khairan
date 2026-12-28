@@ -31,6 +31,9 @@
   Khairan's searches, your agent may read any public note while it answers: once a public note with
   text turns confidential or is deleted, a search still running is stopped, and the answers that may quote a
   note are no longer sent to an agent again nor returned by `khairan mcp` (you still see them).
+- **The photos of a note** are kept as the camera made them. A photo may hold where and when it was
+  taken. That goes with it to your other devices, into an export, into a Markdown folder, and when you
+  share the photo itself. A note printed or saved as a PDF does not hold it.
 - **Everything is stored locally**: database `~/Library/Application Support/Khairan/khairan.db` on
   macOS, `~/.local/share/Khairan/khairan.db` on Linux (mode 600). No Khairan server, no telemetry,
   no account. Every file and folder Khairan keeps, and the ones you can add to customise it:

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { httpBackend, httpErrorMessage, httpToken } from '../api';
+import { forPaper, httpBackend, httpErrorMessage, httpToken } from '../api';
 import { ApiError, PASSWORD_REQUIRED, apiError, errorCode } from '../errors';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -253,5 +253,15 @@ describe('apiError', () => {
     expect([tauri.message, errorCode(tauri)]).toEqual(['Ce fichier Khairan est protégé par un mot de passe.', PASSWORD_REQUIRED]);
     expect(errorCode(apiError({ message: 'Commande refusée.', code: null }))).toBeNull();
     expect(errorCode(new Error('sans code'))).toBeNull();
+  });
+});
+
+/** `khairan_core::memo_files::for_paper` reads the word: a photo then comes without the place where it was taken. */
+describe('the address of an attached file for paper', () => {
+  it('says so to each server, and leaves a file that is its own address', async () => {
+    expect(forPaper('stenofile://localhost/12')).toBe('stenofile://localhost/12?paper');
+    expect(forPaper(await httpBackend('', 'jeton-0123').memoFileUrl(12))).toBe('/api/files/12?token=jeton-0123&paper');
+    expect(forPaper(await httpBackend('', '').memoFileUrl(12))).toBe('/api/files/12?paper');
+    expect(forPaper('data:image/png;base64,AAAA')).toBe('data:image/png;base64,AAAA');
   });
 });

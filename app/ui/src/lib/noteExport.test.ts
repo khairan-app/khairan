@@ -1,7 +1,8 @@
 // A note as it leaves Khairan (#1175): formatted HTML and readable text, without any internal
 // address and without anything that runs or loads.
 import { describe, expect, it, vi } from 'vitest';
-import { copyNote, noteHtml, selectionHtml, noteText } from './noteExport';
+import { api } from './api';
+import { copyNote, noteHtml, printNote, selectionHtml, noteText } from './noteExport';
 import type { MemoFile } from './types';
 
 const file = (id: number, name: string, inline: boolean, embeds: string[] = []): MemoFile => ({ id, memo_id: 1, name, mime: inline ? 'image/png' : 'application/pdf', size: 10, inline, added_at: '', embeds });
@@ -206,5 +207,24 @@ describe('a note copied where `ClipboardItem` is missing', () => {
     document.execCommand = vi.fn(() => true);
     await expect(copyNote(note, Promise.reject(new Error('non')))).rejects.toThrow('non');
     expect(document.execCommand).not.toHaveBeenCalled();
+  });
+});
+
+describe('the paper of a note', () => {
+  it('asks for its images as they go on paper: a photo would say where it was taken in the PDF', async () => {
+    const asked = vi.spyOn(api, 'memoFileUrl').mockImplementation(async (id, use) => `stenofile://localhost/${id}${use ? `?${use}` : ''}`);
+    const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    try {
+      const files = [file(1, 'balcon.jpg', true), file(2, 'liste.pdf', false)];
+      await printNote({ title: 'Balcon', body: '![Le balcon](steno:file/1)\n\n[](steno:file/2)', files }, '26 novembre 2026');
+      expect(print).toHaveBeenCalledOnce();
+      expect([...document.querySelectorAll('#print-doc img')].map((i) => i.getAttribute('src'))).toEqual(['stenofile://localhost/1?paper']);
+      expect(asked.mock.calls).toEqual([[1, 'paper']]);
+    } finally {
+      asked.mockRestore();
+      print.mockRestore();
+      document.getElementById('print-doc')?.remove();
+      document.documentElement.classList.remove('printing');
+    }
   });
 });

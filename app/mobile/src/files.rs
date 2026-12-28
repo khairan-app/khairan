@@ -1,7 +1,8 @@
 //! `stenofile:` scheme: the files attached to notes, as the desktop app serves them
 //! (`app/src-tauri/src/file_stream.rs`).
 //! `stenofile://localhost/<attachment id>` (`http://stenofile.localhost/<id>` on Android) answers
-//! with the file the core stored, read off the main thread and off the database connection. Only
+//! with the file the core stored, read off the main thread and off the database connection; with
+//! `?paper`, a photo comes without what it says besides its picture (`ServedFile::read`). Only
 //! PNG, JPEG, GIF and WebP (recognised from their content) are served with their type, to be shown
 //! in the note; anything else as `application/octet-stream` with `Content-Disposition: attachment`.
 //! Every answer carries `X-Content-Type-Options: nosniff` and
@@ -11,6 +12,7 @@
 
 use crate::started::Started;
 use khairan_core::core::Core;
+use khairan_core::memo_files::ServedFile;
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
@@ -91,6 +93,19 @@ pub fn handle<R: Runtime>(ctx: UriSchemeContext<'_, R>, request: Request<Vec<u8>
     });
 }
 
+/// The answer that holds an attached file, as the request asks for it (`…/<id>?paper`: for paper).
+fn holding(file: &ServedFile, request: &Request<Vec<u8>>) -> anyhow::Result<Response<Vec<u8>>> {
+    let body = file.read(request.uri().query())?;
+    let mut b = Response::builder().status(StatusCode::OK);
+    for (name, value) in file.headers() {
+        // The length is the body's, as read.
+        if name != "content-length" {
+            b = b.header(name, value);
+        }
+    }
+    Ok(b.body(body).unwrap_or_default())
+}
+
 fn answer(core: &Core, request: &Request<Vec<u8>>, responder: UriSchemeResponder) {
     let Some(id) = file_id(request) else {
         responder.respond(empty(StatusCode::NOT_FOUND));
@@ -98,19 +113,12 @@ fn answer(core: &Core, request: &Request<Vec<u8>>, responder: UriSchemeResponder
     };
     // The page reads an image it shares or shrinks for a list: its own origin only.
     let origin = request.headers().get("origin").filter(|o| own_origin(o.as_bytes())).cloned();
-    let response = match core.memo_file_served(id).and_then(|f| f.map(|f| f.read().map(|body| (f, body))).transpose()) {
-        Ok(Some((file, body))) => {
-            let mut b = Response::builder().status(StatusCode::OK);
-            for (name, value) in file.headers() {
-                // The length is the body's, as read.
-                if name != "content-length" {
-                    b = b.header(name, value);
-                }
-            }
+    let response = match core.memo_file_served(id).and_then(|file| file.map(|file| holding(&file, request)).transpose()) {
+        Ok(Some(mut response)) => {
             if let Some(origin) = origin {
-                b = b.header("access-control-allow-origin", origin);
+                response.headers_mut().insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
             }
-            b.body(body).unwrap_or_default()
+            response
         }
         Ok(None) => empty(StatusCode::NOT_FOUND),
         Err(e) => {
@@ -157,6 +165,25 @@ mod tests {
             "stenofile://localhost/99999999999999999999",
         ] {
             assert_eq!(id(bad), None, "{bad}");
+        }
+    }
+
+    /// What makes a PDF copies a photo as it is into it: the page asks for one that does not say where it was taken.
+    #[test]
+    fn a_photo_asked_for_paper_says_nothing_of_the_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("stored");
+        let photo = b"\xFF\xD8\xFF\xE1\0\x14Exif\0\0GPSLatitude!\xFF\xDA\0\x02\x12\xFF\xD9";
+        std::fs::write(&path, photo).unwrap();
+        let file = ServedFile { path, size: photo.len() as u64, content_type: "image/jpeg".into(), disposition: "inline".into() };
+        let asked = |uri: &str| {
+            let request = Request::builder().uri(uri).body(Vec::new()).unwrap();
+            assert_eq!(file_id(&request), Some(12), "{uri}");
+            holding(&file, &request).unwrap().into_body()
+        };
+        assert_eq!(asked("stenofile://localhost/12"), photo);
+        for uri in ["stenofile://localhost/12?paper", "http://stenofile.localhost/12?paper"] {
+            assert_eq!(asked(uri), b"\xFF\xD8\xFF\xDA\0\x02\x12\xFF\xD9", "{uri}");
         }
     }
 }

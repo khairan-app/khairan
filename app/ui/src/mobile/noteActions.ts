@@ -114,7 +114,7 @@ export async function shareNote(m: NoteOfMenu): Promise<void> {
     }
     const images = new Map<number, string>();
     // An image that cannot be read is printed as its name.
-    for (const f of note.files) if (f.inline) await api.memoFileUrl(f.id).then(dataUrl).then((u) => images.set(f.id, u), () => {});
+    for (const f of note.files) if (f.inline) await api.memoFileUrl(f.id, 'paper').then(dataUrl).then((u) => images.set(f.id, u), () => {});
     const date = t('{date} à {time}', { date: shortDate(note.updated_at), time: time(note.updated_at) });
     await sharePdf(title, paper(i18n.lang, title, noteHtml(note, images, date)));
   } catch (e) {
