@@ -320,7 +320,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   the link fails on `_init_plugin_phone` (a debug build only warns).
 - Phone app, iPhone: a system sheet (share, PDF) is shown from a window of its own
   (`plugin/ios/Sources/ShareSheet.swift`). Shown from Tao's view controller, iOS 27 gives it the width of
-  a phone held sideways.
+  a phone held sideways. Left there empty, that window took every touch and the app seemed frozen: « Imprimer » closes the
+  sheet before its own page, then answers that nothing was done. Try it again (PDF, « Imprimer », close, touch a tab) after
+  each version of iOS.
 - Phone app, Android: the page is kept when the system changes its language, text size or colours
   (`configChanges`), so the page itself listens (`languagechange`, `textsizechange`). An emulator without
   the computer's graphics (`-gpu host`) draws long lists wrongly; the app is not at fault. `MainActivity`
