@@ -294,23 +294,20 @@ jobs:
           # The newest 26.x, not the one cached on the runner: security releases apply at once.
           node-version: 26
           check-latest: true
-      # The Makefile's targets (Git Bash), so that the build flags live in one place. `make
-      # sidecar` builds crates/khairan-audio-windows with +crt-static and an explicit `--target`
-      # (sherpa-onnx's Windows libraries use the static C runtime; the flag stays off the build
-      # scripts and the rest of the workspace) into binaries/khairan-audio-<triple>.exe; `make llm`
-      # builds the local AI helper for AVX2 CPUs (2013 and later) into
-      # binaries/khairan-llm-<triple>.exe.
+      # The Makefile's targets (Git Bash), so that the build flags live in one place: the three
+      # programs take the C runtime in (+crt-static, an explicit `--target`). `make sidecar` builds
+      # crates/khairan-audio-windows into binaries/khairan-audio-<triple>.exe; `make llm` the local
+      # AI helper for AVX2 CPUs (2013 and later) into binaries/khairan-llm-<triple>.exe; `make cli`
+      # writes target/<triple>/release/khairan.exe.
       - name: Build the audio sidecar, the local AI helper and the CLI
-        run: |
-          make sidecar llm PROFILE=release
-          cargo build --release -p khairan-cli --locked
+        run: make sidecar llm cli PROFILE=release
       - name: Build the installer
         run: |
           (cd app/ui && npm ci)
           # The CLI and the licenses of the libraries go next to the app. Only here, not in
           # tauri.windows.conf.json: a build of the app alone (CI, development) may have neither.
           cd app && ui/node_modules/.bin/tauri build --bundles nsis \
-            --config '{"bundle":{"resources":{"../../target/release/khairan.exe":"khairan.exe","../ui/dist/third-party-licenses.txt":"third-party-licenses.txt"}}}' -- --locked
+            --config '{"bundle":{"resources":{"../../target/x86_64-pc-windows-msvc/release/khairan.exe":"khairan.exe","../ui/dist/third-party-licenses.txt":"third-party-licenses.txt"}}}' -- --locked
       - name: Installer installs silently per user, its programs start, and it uninstalls
         id: pkg
         env:
@@ -342,6 +339,10 @@ jobs:
           grep -q '^sherpa-onnx ' "$DIR/third-party-licenses.txt" || { echo "::error::the licenses of the libraries are not in third-party-licenses.txt"; exit 1; }
           "$DIR/khairan-app.exe" --version && "$DIR/khairan-audio.exe" --version && "$DIR/khairan-llm.exe" --version
           "$DIR/khairan.exe" --help >/dev/null
+          # Its programs start on a computer that never had Microsoft's Visual C++ package (Makefile, PROGRAM_ENV).
+          if RUNTIME=$(grep -aoiE '(vcruntime|msvcp|concrt|vcomp)[a-z0-9_]*[.]dll' "$DIR"/*.exe); then
+            echo "::error::programs that need the Visual C++ package:" $RUNTIME; exit 1
+          fi
           # Installing again over it (an update) keeps the folder.
           "./$FILE" /S
           test -f "$DIR/khairan-app.exe" && test ! -e "$DATA/khairan-app.exe" \

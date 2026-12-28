@@ -49,6 +49,15 @@ $(error make install and make deb build the release profile: drop PROFILE=$(PROF
 endif
 endif
 CARGO_PROFILE := $(if $(filter release,$(PROFILE)),--release,)
+# The helpers and the CLI: how they are built, and where Cargo writes them. On Windows they take the C runtime in
+# (+crt-static), as Tauri does for the app: otherwise they need Microsoft's Visual C++ package (VCRUNTIME140.dll),
+# which a computer may not have, and none of them starts there. sherpa-onnx's library is made that way too, and
+# llama.cpp has switches of its own. `--target` keeps the flag off the build scripts and the rest of the workspace
+# (not in .cargo/config.toml).
+PROGRAM_ENV := $(if $(EXE),RUSTFLAGS="$$RUSTFLAGS -C target-feature=+crt-static",)
+PROGRAM_TARGET := $(if $(EXE),--target $(TRIPLE),)
+PROGRAMS := target/$(if $(EXE),$(TRIPLE)/,)$(PROFILE)
+LLM_FLAGS += $(if $(EXE),LLAMA_STATIC_CRT=1 CMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded,)
 
 # Linux sidecar: the sherpa-onnx library (ONNX Runtime included) is downloaded beforehand with
 # curl or wget, which follow the system network settings (proxy, certificate authorities).
@@ -143,20 +152,13 @@ ui: app/ui/node_modules
 	cd app/ui && npm run build
 
 # Audio sidecar: Swift on macOS, Rust on Linux (crates/khairan-audio-linux) and Windows
-# (crates/khairan-audio-windows, Git Bash). On Windows, sherpa-onnx's library is linked against
-# the static C runtime (/MT), so that binary alone is built with +crt-static; `--target` keeps
-# the flag off the build scripts and the rest of the workspace (not in .cargo/config.toml), and
-# sherpa-onnx's build script downloads its archive itself (or reads SHERPA_ONNX_ARCHIVE_DIR).
+# (crates/khairan-audio-windows, Git Bash). On Windows, sherpa-onnx's build script downloads its
+# archive itself (or reads SHERPA_ONNX_ARCHIVE_DIR).
 ifeq ($(UNAME),Linux)
 RUST_SIDECAR := khairan-audio-linux
-RUST_SIDECAR_BIN := khairan-audio-linux
 RUST_SIDECAR_ENV := SHERPA_ONNX_ARCHIVE_DIR=$(SHERPA_ARCHIVE_DIR)
-RUST_SIDECAR_DIR := target/$(PROFILE)
 else ifneq ($(EXE),)
-RUST_SIDECAR := khairan-audio-windows --target $(TRIPLE)
-RUST_SIDECAR_BIN := khairan-audio-windows
-RUST_SIDECAR_ENV := RUSTFLAGS="$$RUSTFLAGS -C target-feature=+crt-static"
-RUST_SIDECAR_DIR := target/$(TRIPLE)/$(PROFILE)
+RUST_SIDECAR := khairan-audio-windows
 endif
 ifeq ($(UNAME),Darwin)
 sidecar:
@@ -179,9 +181,9 @@ $(SHERPA_ARCHIVE):
 sidecar: $(SHERPA_ARCHIVE)
 endif
 sidecar:
-	$(RUST_SIDECAR_ENV) cargo build $(CARGO_PROFILE) -p $(RUST_SIDECAR) --locked
+	$(RUST_SIDECAR_ENV) $(PROGRAM_ENV) cargo build $(CARGO_PROFILE) -p $(RUST_SIDECAR) $(PROGRAM_TARGET) --locked
 	mkdir -p app/src-tauri/binaries
-	cp $(RUST_SIDECAR_DIR)/$(RUST_SIDECAR_BIN)$(EXE) $(SIDECAR)
+	cp $(PROGRAMS)/$(RUST_SIDECAR)$(EXE) $(SIDECAR)
 else
 sidecar: sidecar-placeholder
 endif
@@ -202,12 +204,12 @@ sidecar-placeholder:
 # Local AI helper, bundled with the app like the audio sidecar (no model: they are downloaded
 # on demand from Settings).
 llm:
-	$(LLM_FLAGS) cargo build $(CARGO_PROFILE) -p khairan-llm --locked
+	$(LLM_FLAGS) $(PROGRAM_ENV) cargo build $(CARGO_PROFILE) -p khairan-llm $(PROGRAM_TARGET) --locked
 	mkdir -p app/src-tauri/binaries
-	cp target/$(PROFILE)/khairan-llm-runner$(EXE) $(LLM)
+	cp $(PROGRAMS)/khairan-llm-runner$(EXE) $(LLM)
 
 cli:
-	cargo build --release -p khairan-cli --locked
+	$(PROGRAM_ENV) cargo build $(CARGO_PROFILE) -p khairan-cli $(PROGRAM_TARGET) --locked
 
 app: check-prereqs ui sidecar llm
 	cd app && ui/node_modules/.bin/tauri build $(if $(filter debug,$(PROFILE)),--debug,) $(if $(filter Darwin,$(UNAME)),--bundles app,--no-bundle) -- --locked
