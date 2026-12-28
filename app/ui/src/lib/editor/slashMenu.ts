@@ -4,6 +4,7 @@
 // and prevents the event, so app-level Escape handlers see `defaultPrevented`.
 import { startCompletion, type Completion, type CompletionContext, type CompletionResult } from '@codemirror/autocomplete';
 import type { EditorView } from '@codemirror/view';
+import { provisional } from '../composition';
 import { t } from '../i18n.svelte';
 import { actionEntries } from './actionMenu';
 import { noteAutocomplete } from './completion';
@@ -50,7 +51,7 @@ function apply(command: StateCommand) {
 
 export function makeSlashSource(extra?: { attachFile?: () => void; embedExtract?: boolean; insertTemplate?: () => void }) {
   return function slashSource(ctx: CompletionContext): CompletionResult | null {
-    if (ctx.view?.composing) return null;
+    if (provisional(ctx.view)) return null;
     const line = ctx.state.doc.lineAt(ctx.pos);
     // Only near the start of a line: a long line is never sliced on a keystroke.
     if (ctx.pos - line.from > SLASH_SCAN) return null;

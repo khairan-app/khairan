@@ -15,6 +15,12 @@ function ended(): void {
 
 if (typeof window !== 'undefined') window.addEventListener('compositionend', ended, true);
 
+/** Android's keyboards write every word as a composition, and may still correct it: it is text all the same. */
+const everyWord = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
+/** Whether an editor holds letters of an input method that are not yet those of the text (Japanese, Pinyin…): a menu would search them. */
+export const provisional = (view?: { composing: boolean }): boolean => !!view?.composing && !everyWord;
+
 /**
  * Whether the key belongs to an input method's composition rather than to the page: during one,
  * a key the input method handles (`keyCode` 229), or a key in the same task right after one ended.

@@ -493,6 +493,8 @@
 
   /** The caret is kept clear of the bar above the keyboard, and of the way back. */
   const margins = EditorView.scrollMargins.of(() => ({ top: 110, bottom: writing ? 64 : 16 }));
+  /** CodeMirror, made for code, asks the keyboard for neither. The system's spelling service stays without the text (`spellcheck`). */
+  const prose = EditorView.contentAttributes.of({ autocapitalize: 'sentences', autocorrect: 'on' });
   function moved() {
     if (view) here = blockHere(view.state);
   }
@@ -647,7 +649,7 @@
       {extracts}
       {files}
       {awaited}
-      extensions={[margins, places.extension, listsStayDrawn.of(true)]}
+      extensions={[margins, prose, places.extension, listsStayDrawn.of(true)]}
       onAttachFile={() => fileInput?.click()}
     />
   </div>

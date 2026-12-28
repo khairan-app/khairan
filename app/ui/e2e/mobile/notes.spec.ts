@@ -249,6 +249,15 @@ test('a box is ticked by the left of its line, while the note is written too', a
   await expect(shown(page).locator('.cm-task-done')).toHaveText(/Badges/);
 });
 
+test('in a note, the keyboard puts capitals and corrects, as it does everywhere else on a phone; the spelling service is not given the text', async ({ page }) => {
+  await openNotes(page);
+  await lineOf(page, NOTE).tap();
+  const text = shown(page).locator('.cm-content');
+  await expect(text).toHaveAttribute('autocapitalize', 'sentences');
+  await expect(text).toHaveAttribute('autocorrect', 'on');
+  await expect(text).toHaveAttribute('spellcheck', 'false');
+});
+
 test('the first touch in a note puts the caret under the finger, in a heading and in a word in bold too', async ({ page }) => {
   for (const os of ['android', 'ios'] as const) {
     await openPhone(page, { os });
