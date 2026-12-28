@@ -89,8 +89,9 @@ struct Heard: View {
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 0.125)) { _ in
+      let said = on ? model.wrist.said : 0
       VStack(spacing: 4) {
-        Line(model.words.clock(on ? model.wrist.said : 0), 40, .light, lines: 1).monospacedDigit().minimumScaleFactor(0.6)
+        Line(model.words.clock(said), 40, .light, lines: 1).monospacedDigit().minimumScaleFactor(0.6).accessibilityLabel(model.words.spoken(said))
         if let cut {
           Line(model.words.cut(cut), 14, .medium, .amber, lines: 2).multilineTextAlignment(.center).frame(minHeight: 34)
         } else {
@@ -148,10 +149,10 @@ struct Reply: View {
       if let first = lines.first { Line(first, first.count > 70 ? 16 : 20, .semibold) }
       if lines.count > 1 { Line(lines[1]) }
       if let at = asked.at {
-        let time = words.clock(Double(at))
+        let said = { (time: String) in asked.who.map { words.say("said_by", ["time": time, "name": $0]) } ?? words.say("said_at", ["time": time]) }
         HStack(spacing: 4) {
           Image(systemName: "clock").sized(12, .medium).accessibilityHidden(true)
-          Line(asked.who.map { words.say("said_by", ["time": time, "name": $0]) } ?? words.say("said_at", ["time": time]), 13, .medium, .green)
+          Line(said(words.clock(Double(at))), 13, .medium, .green).accessibilityLabel(said(words.spoken(Double(at))))
         }
         .foregroundStyle(Color.green)
       }

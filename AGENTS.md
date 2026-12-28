@@ -427,6 +427,12 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Watches, Wear OS: what a release build must keep for someone outside the app (`android_wear_capabilities`, read by Google's services) is
   written in `res/raw/keep_*.xml`: a `tools:keep` in `res/values` is not read. A debug build takes nothing out, so an emulator shows no
   difference: look for the name with `aapt2 dump resources` in the release APK.
+- Watches, Wear OS, a screen reader: one finger goes from one thing to the next, two scroll, and the pages of a pager are not turned: with
+  TalkBack on (`explored()`), those of a recording follow one another in a list. When a page takes the place of another, TalkBack may start
+  with what is nearest to the top, whatever the order given: it is told of the hour half a second later (`saidLast`). What changes on a page
+  that stays is the name of its pane (`tells`): a live region in a list is said again each time the list moves. TalkBack is in the emulator's
+  images and does not see `adb shell input`: send one finger through the console (`event mouse`), and two by writing to `/dev/input` from a
+  small program, since `sendevent` is too slow for a gesture.
 - Watches, Swift: a closure made on the main actor and called from a recording or sending thread ends the app: write it `@Sendable`.
   Kotlin: `OffsetDateTime.toString()` leaves out seconds that are zero, which the core refuses: use a formatter.
 

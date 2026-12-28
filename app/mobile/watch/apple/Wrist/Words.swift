@@ -42,6 +42,13 @@ struct Words: Sendable {
     return s < 3_600 ? "\(s / 60):\(two(s % 60))" : "\(s / 3_600):\(two(s / 60 % 60)):\(two(s % 60))"
   }
 
+  /// The same for a screen reader, which takes « 24:18 » for a time of the day: « 24 min 18 s », « 1 h 02 ».
+  func spoken(_ seconds: Double) -> String {
+    let s = Int(seconds)
+    if s >= 3_600 { return say("hours", ["h": s / 3_600, "m": two(s / 60 % 60)]) }
+    return [s < 60 ? nil : say("minutes", ["n": s / 60]), s >= 60 && s % 60 == 0 ? nil : "\(s % 60) s"].compactMap(\.self).joined(separator: " ")
+  }
+
   /// « 42 min », « 1 h 05 »: at least a minute.
   func long(_ seconds: Double) -> String {
     let minutes = max(1, Int((seconds / 60).rounded()))
