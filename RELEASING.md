@@ -389,7 +389,7 @@ Anyone can check a package, or the release's `install.sh`, against the signed ch
 before installing anything; `release-signers` comes from `main`):
 
 ```sh
-ssh-keygen -Y verify -f crates/khairan-core/release-signers -I contact@getsteno.app \
+ssh-keygen -Y verify -f crates/khairan-core/release-signers -I contact@khairan.app \
   -n steno-release -s SHA256SUMS.sig < SHA256SUMS
 shasum -a 256 -c --ignore-missing SHA256SUMS
 ```
