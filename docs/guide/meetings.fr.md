@@ -38,9 +38,9 @@ seul document, avec la transcription dans un panneau latéral.
 - **Île** (macOS) : pendant l'écoute, une petite île noire en haut au centre de l'écran, fondue dans
   l'encoche de la caméra (une pastille sous la barre de menus sur les écrans sans encoche), montre
   que Khairan écoute et depuis combien de temps. Au survol : les dernières phrases (un clic ouvre la
-  transcription en direct), Arrêter et Demander à Khairan. Masquée quand la fenêtre de Khairan est
-  au premier plan, jamais de texte en aparté ni en réunion confidentielle ; désactivable dans
-  Réglages → Audio & transcription.
+  transcription en direct), Arrêter et Demander à Khairan. Elle reste visible par-dessus une app en
+  plein écran. Masquée quand la fenêtre de Khairan est au premier plan, jamais de texte en aparté ni
+  en réunion confidentielle ; désactivable dans Réglages → Audio & transcription.
 - **Réunions en présentiel** : tout passe par le micro de l'ordinateur, les intervenants sont
   distingués en fin de réunion.
 - **Retranscription de fin de réunion** avec un modèle plus précis et la langue imposée (celle de

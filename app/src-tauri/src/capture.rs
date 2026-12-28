@@ -123,7 +123,7 @@ fn focus(app: &AppHandle) {
         *lock(&PREVIOUS) = Some(other);
     }
     if let Some(w) = app.get_webview_window(LABEL) {
-        let _ = w.set_focus();
+        crate::windows::give_focus(&w);
     }
 }
 
@@ -177,8 +177,7 @@ fn ready_now(app: &AppHandle) {
 fn present(app: &AppHandle, w: &WebviewWindow) {
     place(app, w);
     let _ = app.emit_to(LABEL, "steno://navigate", khairan_core::events::Navigate { route: "/capture".into() });
-    let _ = w.show();
-    let _ = w.set_focus();
+    crate::windows::show_with_focus(w);
     if let Some(asked) = lock(&REQUESTED).take() {
         tracing::info!("capture: shown after {} ms", asked.elapsed().as_millis());
     }

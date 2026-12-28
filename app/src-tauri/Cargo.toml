@@ -49,9 +49,10 @@ dirs.workspace = true
 # Quick capture (#1179): the app in front, activated again when the window closes (NSWorkspace,
 # NSRunningApplication; `libc` for its process id).
 # Moving Sténo 1.x's app to the Trash (NSFileManager, NSURL, NSError): same crate and version.
+# The island's panel (#1598: NSPanel, NSView, NSColor, NSGraphics): same crate and version.
 # macOS's automatic correction, turned off (NSUserDefaults): same crate and version.
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "objc2-core-foundation", "NSApplication", "NSImage", "NSResponder", "NSRunningApplication", "NSScreen", "NSWindow", "NSWorkspace"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "objc2-core-foundation", "NSApplication", "NSColor", "NSGraphics", "NSImage", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL", "NSUserDefaults", "NSUserNotification"] }
 
 [lints]

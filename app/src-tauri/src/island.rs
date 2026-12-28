@@ -16,6 +16,10 @@
 //! when the island first shows, and destroyed once it has stayed hidden a while (`windows.rs`).
 //! It is excluded from screen capture where macOS honours it; the transcript preview only shows
 //! on hover anyway.
+//!
+//! What is on the screen is not that window, always hidden, but a panel its page is moved to
+//! (`native::Panel`): Tauri makes no panels, and macOS shows an ordinary window over another app's
+//! full screen only while Khairan has no Dock icon, so not while the main window is open.
 
 use khairan_core::events::{DictationStatus, IslandState, LiveState, Notch};
 use std::sync::Mutex;
@@ -123,13 +127,13 @@ pub(crate) fn setup(app: &AppHandle) {
     });
 }
 
-/// Puts the quick capture window (`capture.rs`) above the menu bar, on the Space in front.
+/// Puts a window that takes the focus (`capture.rs`, `tray.rs`) above the menu bar, on the Space in front.
 #[cfg(target_os = "macos")]
 pub(crate) fn raise_in_front(window: &tauri::WebviewWindow) {
-    native::raise(window, native::SPACE_IN_FRONT);
+    native::raise(window);
 }
 
-/// Creates the hidden island window. Main thread only. The notch goes in the page's address: an
+/// Creates the island's window, which stays hidden, and its panel. Main thread only. The notch goes in the page's address: an
 /// event sent while the page is still loading would be lost. Not fatal: Khairan works without the
 /// island.
 fn create(app: &AppHandle, notch: Option<Notch>) -> Option<tauri::WebviewWindow> {
@@ -139,16 +143,10 @@ fn create(app: &AppHandle, notch: Option<Notch>) -> Option<tauri::WebviewWindow>
         .resizable(false)
         .decorations(false)
         .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .visible_on_all_workspaces(true)
-        .skip_taskbar(true)
         .visible(false)
         .focused(false)
         // A click on Stop works at once, without first focusing the window.
         .accept_first_mouse(true)
-        // Left out of screenshots and screen sharing where macOS honours it.
-        .content_protected(true)
         .build();
     let window = match built {
         Ok(w) => w,
@@ -157,9 +155,8 @@ fn create(app: &AppHandle, notch: Option<Notch>) -> Option<tauri::WebviewWindow>
             return None;
         }
     };
-    let _ = window.set_ignore_cursor_events(true);
     #[cfg(target_os = "macos")]
-    native::raise(&window, native::EVERY_SPACE);
+    native::move_page_to_panel(&window);
     Some(window)
 }
 
@@ -183,6 +180,19 @@ fn current_notch() -> Option<Notch> {
     *NOTCH.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether the island is on the screen. Its window is hidden all along.
+pub(crate) fn shown() -> bool {
+    SHOWN.load(Ordering::SeqCst)
+}
+
+/// The window is about to be destroyed. Main thread only.
+pub(crate) fn before_destroy(window: &tauri::WebviewWindow) {
+    #[cfg(target_os = "macos")]
+    native::move_page_back(window);
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
 /// Expands or collapses the island from the cursor position.
 fn follow_cursor(app: &AppHandle) {
     if !SHOWN.load(Ordering::SeqCst) {
@@ -195,13 +205,14 @@ fn follow_cursor(app: &AppHandle) {
     let expanded = EXPANDED.load(Ordering::SeqCst);
     let over = hovered((cursor.x, cursor.y), (position.x as f64, position.y as f64), scale, expanded, current_notch());
     if over != expanded {
-        set_expanded(app, &window, over);
+        set_expanded(app, over);
     }
 }
 
-fn set_expanded(app: &AppHandle, window: &tauri::WebviewWindow, expanded: bool) {
+fn set_expanded(app: &AppHandle, expanded: bool) {
     EXPANDED.store(expanded, Ordering::SeqCst);
-    let _ = window.set_ignore_cursor_events(!expanded);
+    #[cfg(target_os = "macos")]
+    let _ = app.run_on_main_thread(move || native::take_clicks(expanded));
     emit_state(app, expanded);
 }
 
@@ -237,11 +248,13 @@ pub(crate) fn refresh(app: &AppHandle, st: &LiveState) {
                 return;
             };
             place(&handle, &window);
-            let _ = window.show();
+            #[cfg(target_os = "macos")]
+            native::show_panel(&window);
         });
-    } else if let Some(window) = app.get_webview_window(LABEL) {
-        set_expanded(app, &window, false);
-        let _ = window.hide();
+    } else {
+        set_expanded(app, false);
+        #[cfg(target_os = "macos")]
+        let _ = app.run_on_main_thread(native::hide_panel);
     }
 }
 
@@ -273,12 +286,18 @@ fn place(app: &AppHandle, window: &tauri::WebviewWindow) {
     emit_state(app, EXPANDED.load(Ordering::SeqCst));
 }
 
-/// The two AppKit calls Tauri does not offer: the notch of the screen with the menu bar, and a
-/// window level above the menu bar.
+/// The AppKit calls Tauri does not offer: the notch of the screen with the menu bar, a window level
+/// above the menu bar, and the island's panel.
 #[cfg(target_os = "macos")]
 mod native {
-    use objc2_app_kit::{NSScreen, NSStatusWindowLevel, NSWindow, NSWindowCollectionBehavior};
-    use objc2_foundation::MainThreadMarker;
+    use objc2::rc::Retained;
+    use objc2::{MainThreadOnly, define_class, msg_send};
+    use objc2_app_kit::{
+        NSBackingStoreType, NSColor, NSPanel, NSScreen, NSStatusWindowLevel, NSView, NSWindow, NSWindowCollectionBehavior,
+        NSWindowSharingType, NSWindowStyleMask,
+    };
+    use objc2_foundation::{MainThreadMarker, NSRect, ns_string};
+    use std::cell::RefCell;
 
     /// Notch of the screen with the menu bar (the first of `NSScreen.screens`), in points; `None`
     /// on a screen without one, or off the main thread.
@@ -289,29 +308,154 @@ mod native {
         super::notch_from(screen.safeAreaInsets().top, width)
     }
 
-    /// On every Space, and over full-screen apps while Khairan has no Dock icon (its main window closed).
-    pub(super) const EVERY_SPACE: NSWindowCollectionBehavior =
-        NSWindowCollectionBehavior::CanJoinAllSpaces.union(NSWindowCollectionBehavior::Stationary);
-    /// On the Space in front each time the window is shown or gets the focus, a full-screen app's too.
-    /// With [`EVERY_SPACE`] and the main window open, macOS keeps the window on the main window's
-    /// Space: it would take the keys typed over a full-screen app and not be seen.
-    pub(super) const SPACE_IN_FRONT: NSWindowCollectionBehavior = NSWindowCollectionBehavior::MoveToActiveSpace;
-
-    /// Puts a window above the menu bar (status window level), on `spaces`.
+    /// Tauri's window, as AppKit knows it. `None` off the main thread.
     #[expect(unsafe_code, reason = "Tauri gives the NSWindow only as a raw pointer (`ns_window`)")]
-    pub(super) fn raise(window: &tauri::WebviewWindow, spaces: NSWindowCollectionBehavior) {
-        let Ok(ptr) = window.ns_window() else { return };
-        if ptr.is_null() || MainThreadMarker::new().is_none() {
-            return;
-        }
-        // SAFETY: `ns_window` returns the NSWindow that Tauri created for `window` and keeps
-        // alive while `window` exists (checked non-null above); the reference does not outlive
-        // this function, and AppKit is only called on the main thread (checked above).
-        let ns_window: &NSWindow = unsafe { &*ptr.cast::<NSWindow>() };
+    fn ns_window(window: &tauri::WebviewWindow) -> Option<(Retained<NSWindow>, MainThreadMarker)> {
+        let Some(mtm) = MainThreadMarker::new() else {
+            tracing::warn!("window `{}`: AppKit asked off the main thread, left as it is", window.label());
+            return None;
+        };
+        let ptr = window.ns_window().ok()?;
+        // SAFETY: `ns_window` returns the NSWindow that Tauri created for `window` and keeps alive
+        // while `window` exists, so the pointer is valid here (`retain` checks for null); it is only
+        // used on the main thread (checked above).
+        let ns_window = unsafe { Retained::retain(ptr.cast::<NSWindow>()) }?;
+        Some((ns_window, mtm))
+    }
+
+    /// Puts a window that takes the focus above the menu bar (status window level), on the Space in
+    /// front each time it is shown or gets the focus, a full-screen app's too. On every Space
+    /// (`CanJoinAllSpaces`) and with the main window open, macOS keeps an ordinary window on the main
+    /// window's Space: it would take the keys typed over a full-screen app and not be seen. Main
+    /// thread only.
+    pub(super) fn raise(window: &tauri::WebviewWindow) {
+        let Some((ns_window, _)) = ns_window(window) else { return };
         ns_window.setLevel(NSStatusWindowLevel);
         // The two choices exclude each other: AppKit raises an exception when both are set.
-        let others = ns_window.collectionBehavior().difference(EVERY_SPACE.union(SPACE_IN_FRONT));
-        ns_window.setCollectionBehavior(others | spaces | NSWindowCollectionBehavior::FullScreenAuxiliary);
+        let others = ns_window
+            .collectionBehavior()
+            .difference(NSWindowCollectionBehavior::CanJoinAllSpaces | NSWindowCollectionBehavior::Stationary);
+        ns_window.setCollectionBehavior(
+            others | NSWindowCollectionBehavior::MoveToActiveSpace | NSWindowCollectionBehavior::FullScreenAuxiliary,
+        );
+    }
+
+    define_class!(
+        /// A panel that does not activate its app: macOS shows it on every Space, over a full-screen
+        /// app too, whatever Khairan's other windows, and a click in one of its fields gives it the
+        /// keyboard without bringing Khairan to the front.
+        // SAFETY: NSPanel has no subclassing requirements, and this class does not implement `Drop`.
+        #[unsafe(super(NSPanel))]
+        #[thread_kind = MainThreadOnly]
+        #[name = "KhairanIslandPanel"]
+        struct Panel;
+
+        impl Panel {
+            /// Only expanded, for a click in one of its fields (AppKit's answer is always no without a
+            /// title bar). Collapsed, macOS would give it the keyboard when Khairan comes to the front
+            /// for a window on another screen.
+            #[unsafe(method(canBecomeKeyWindow))]
+            fn can_become_key_window(&self) -> bool {
+                !self.ignoresMouseEvents()
+            }
+        }
+    );
+
+    impl Panel {
+        #[expect(unsafe_code, reason = "a class defined with `define_class!` is initialised with `msg_send!`")]
+        fn new(mtm: MainThreadMarker, frame: NSRect) -> Retained<Self> {
+            let this = Self::alloc(mtm).set_ivars(());
+            // SAFETY: this is NSPanel's designated initialiser, which this class inherits unchanged,
+            // with its argument types; it returns the initialised object.
+            let panel: Retained<Self> = unsafe {
+                msg_send![
+                    super(this),
+                    initWithContentRect: frame,
+                    styleMask: NSWindowStyleMask::Borderless | NSWindowStyleMask::NonactivatingPanel,
+                    backing: NSBackingStoreType::Buffered,
+                    defer: false,
+                ]
+            };
+            // SAFETY: it is never closed, only ordered out and released.
+            unsafe { panel.setReleasedWhenClosed(false) };
+            panel.setTitle(ns_string!("Khairan"));
+            panel.setLevel(NSStatusWindowLevel);
+            panel.setCollectionBehavior(
+                NSWindowCollectionBehavior::CanJoinAllSpaces
+                    | NSWindowCollectionBehavior::Stationary
+                    | NSWindowCollectionBehavior::IgnoresCycle
+                    | NSWindowCollectionBehavior::FullScreenAuxiliary,
+            );
+            // A panel leaves the screen when its app is no longer in front, unless told otherwise.
+            panel.setHidesOnDeactivate(false);
+            panel.setOpaque(false);
+            panel.setBackgroundColor(Some(&NSColor::clearColor()));
+            panel.setHasShadow(false);
+            panel.setIgnoresMouseEvents(true);
+            // Left out of screenshots and screen sharing where macOS honours it.
+            panel.setSharingType(NSWindowSharingType::None);
+            panel
+        }
+    }
+
+    thread_local! {
+        /// The island's panel, while its window exists. Main thread only.
+        static PANEL: RefCell<Option<Retained<Panel>>> = const { RefCell::new(None) };
+    }
+
+    fn panel() -> Option<Retained<Panel>> {
+        PANEL.with_borrow(Clone::clone)
+    }
+
+    /// Moves the page of the island's window to a new panel. Main thread only.
+    pub(super) fn move_page_to_panel(window: &tauri::WebviewWindow) {
+        let Some((ns_window, mtm)) = ns_window(window) else { return };
+        let Some(page) = ns_window.contentView() else { return };
+        let panel = Panel::new(mtm, ns_window.frame());
+        ns_window.setContentView(Some(&NSView::new(mtm)));
+        panel.setContentView(Some(&page));
+        PANEL.set(Some(panel));
+    }
+
+    /// Gives the page back to the island's window, which is about to be destroyed with it. Main
+    /// thread only.
+    pub(super) fn move_page_back(window: &tauri::WebviewWindow) {
+        let Some(panel) = PANEL.take() else { return };
+        panel.orderOut(None);
+        if let (Some((ns_window, _)), Some(page)) = (ns_window(window), panel.contentView()) {
+            panel.setContentView(None);
+            ns_window.setContentView(Some(&page));
+        }
+    }
+
+    /// Shows the panel where the island's window was placed, without giving it the keyboard. Main
+    /// thread only.
+    pub(super) fn show_panel(window: &tauri::WebviewWindow) {
+        if let (Some((ns_window, _)), Some(panel)) = (ns_window(window), panel()) {
+            panel.setFrame_display(ns_window.frame(), true);
+            panel.orderFrontRegardless();
+        }
+    }
+
+    /// Main thread only.
+    pub(super) fn hide_panel() {
+        if let Some(panel) = panel() {
+            panel.orderOut(None);
+        }
+    }
+
+    /// Whether the panel gets the clicks and the keyboard, or lets them through. Main thread only.
+    pub(super) fn take_clicks(on: bool) {
+        let Some(panel) = panel() else { return };
+        panel.setIgnoresMouseEvents(!on);
+        // The pointer left while one was writing: its field is gone. Leaving the screen is what gives
+        // the keyboard back to the app in front.
+        if !on && panel.isKeyWindow() {
+            panel.orderOut(None);
+            if super::shown() {
+                panel.orderFrontRegardless();
+            }
+        }
     }
 }
 
