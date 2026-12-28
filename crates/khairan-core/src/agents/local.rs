@@ -105,30 +105,34 @@ pub(crate) async fn generate(
         anyhow::bail!("ce processeur ne peut pas faire tourner le modèle local (AVX2 requis)");
     }
     let model_path = local_model::model_path(m);
-    // Lower priority than the app and the audio sidecar.
-    #[cfg(windows)]
-    let mut cmd = {
-        /// `BELOW_NORMAL_PRIORITY_CLASS`, Windows' counterpart of `nice -n 10`.
-        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
-        let mut c = crate::paths::async_command(&helper);
-        c.creation_flags(BELOW_NORMAL_PRIORITY_CLASS);
-        c
-    };
-    #[cfg(not(windows))]
-    let mut cmd = match crate::paths::resolve_program("nice") {
-        Ok(nice) => {
-            let mut c = crate::paths::async_command(nice);
-            c.args(["-n", "10"]).arg(&helper);
-            c
-        }
-        Err(_) => crate::paths::async_command(&helper),
-    };
+    let mut cmd = helper_command(&helper);
     cmd.arg("generate").arg("--model").arg(&model_path).args(["--job", "-"]).current_dir(run_dir);
     // On an internal error, ggml would start `gdb` (looked up in the PATH) and print a backtrace,
     // fragments of the request included, to stderr, which the core keeps in its errors.
     cmd.env("GGML_NO_BACKTRACE", "1");
     let out = run_streaming(cmd, Some(job), timeout.max(MIN_TIMEOUT), cancel, |_| {}).await?;
     answer_of(out)
+}
+
+/// The helper, at a lower priority than the app and the audio sidecar.
+fn helper_command(helper: &Path) -> tokio::process::Command {
+    #[cfg(windows)]
+    {
+        /// `BELOW_NORMAL_PRIORITY_CLASS`, Windows' counterpart of `nice -n 10`.
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        let mut c = crate::paths::async_command(helper);
+        c.creation_flags(BELOW_NORMAL_PRIORITY_CLASS);
+        c
+    }
+    #[cfg(not(windows))]
+    match crate::paths::resolve_program("nice") {
+        Ok(nice) => {
+            let mut c = crate::paths::async_command(nice);
+            c.args(["-n", "10"]).arg(helper);
+            c
+        }
+        Err(_) => crate::paths::async_command(helper),
+    }
 }
 
 /// The helper's answer, or why there is none.
@@ -293,6 +297,15 @@ mod tests {
             crate::i18n_messages::localize("en", &err.to_string()),
             "note too long for the local AI: its rewrite would be cut off, nothing is proposed"
         );
+    }
+
+    /// Its priority is a creation flag too, and setting it replaces the ones set before.
+    #[cfg(windows)]
+    #[test]
+    fn the_local_ai_opens_no_terminal() {
+        assert!(!crate::paths::opens_a_terminal("agents::local::tests::the_local_ai_opens_no_terminal", |helper| {
+            helper_command(helper).into_std()
+        }));
     }
 
     #[tokio::test]
