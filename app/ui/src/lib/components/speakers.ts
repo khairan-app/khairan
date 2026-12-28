@@ -16,6 +16,8 @@ export function speakerName(label: string, speakers: Speaker[], t: typeof interf
   // Canaux par défaut : « Moi » (micro) et « Eux » (appel).
   if (label === 'Moi') return t('Moi');
   if (label === 'Eux') return t('Eux');
+  // Everyone around one microphone.
+  if (label === 'Salle') return t('Salle');
   // Intervenants reconnus à la voix : « Eux-3 » → « Intervenant 3 ».
   const n = /^Eux-(\d+)$/.exec(label);
   return n ? t('Intervenant {n}', { n: n[1] }) : label;

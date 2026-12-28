@@ -181,6 +181,8 @@ test('« Notes » gathers the days behind one line, and opens them by month, pag
   await expect(shown(page).getByRole('heading', { name: 'Notes du jour' })).toBeVisible();
   await expect(shown(page).getByRole('heading', { name: 'novembre 2026' })).toBeVisible();
   await expect(lines(page).first()).toContainText('Journal du 2026-11-25');
+  // Under its month: an hour alone would be of today.
+  await expect(lines(page).first().locator('time')).toHaveText('Hier');
   // The next pages come as the end of the list is near.
   await expect(async () => {
     await shown(page).evaluate((e) => e.scrollTo(0, e.scrollHeight));

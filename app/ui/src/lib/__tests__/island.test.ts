@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Meeting, Segment } from '../types';
 import { live } from '../live.svelte';
 import { capabilities } from '../capabilities.svelte';
+import { setLang } from '../i18n.svelte';
 import Island from '../../routes/Island.svelte';
 
 const bus = vi.hoisted(() => ({ handlers: new Map<string, (payload: unknown) => void>() }));
@@ -73,6 +74,7 @@ afterEach(async () => {
   bus.handlers.clear();
   live.s = { ...live.s, meeting: null, state: 'idle', aside: false };
   vi.unstubAllGlobals();
+  setLang('fr');
 });
 
 describe('island', () => {
@@ -97,6 +99,17 @@ describe('island', () => {
 
     await emit('steno://island', { expanded: false });
     expect(target.textContent).not.toContain('Synthetic second sentence');
+  });
+
+  it('names who spoke as the other pages do, in the language of the interface', async () => {
+    mocks.getTranscript.mockResolvedValue([seg(1, 'First', { speaker: 'Salle' }), seg(2, 'Second', { speaker: 'Eux-1' }), seg(3, 'Third', { speaker: 'Moi' })]);
+    const names = () => [...target.querySelectorAll('.who')].map((x) => x.textContent);
+    await render();
+    await emit('steno://island', { expanded: true });
+    expect(names()).toEqual(['Salle', 'Intervenant 1', 'Moi']);
+    setLang('en');
+    flushSync();
+    expect(names()).toEqual(['Room', 'Speaker 1', 'Me']);
   });
 
   it('says the call has ended while listening goes on, until the message is closed (#1291)', async () => {

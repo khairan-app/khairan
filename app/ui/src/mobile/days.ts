@@ -26,6 +26,8 @@ export function period(iso: string, now = today()): string {
 
 /** The hour where the group gives the day, the date otherwise. */
 export const whenIn = (iso: string, now = today()): string => (daysAgo(iso, now) < 2 ? time(iso) : shortDate(iso));
+/** Where the group does not give the day (the pinned notes, a month), an hour is of today. */
+export const whenAlone = (iso: string, now = today()): string => (daysAgo(iso, now) === 1 ? t('Hier') : whenIn(iso, now));
 
 /** The words the computer uses too, said again when the day changes. */
 const daily = (words: (iso: string) => string) => (iso: string): string => {

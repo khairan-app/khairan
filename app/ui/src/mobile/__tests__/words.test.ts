@@ -5,7 +5,7 @@ import type { Action, SearchHit } from '../../lib/types';
 import { ticked } from '../actionChanges';
 import { blockHere } from '../blockHere';
 import { callName } from '../calls';
-import { dayName, grouped, period, whenIn } from '../days';
+import { dayName, grouped, period, whenAlone, whenIn } from '../days';
 import { paper } from '../noteActions';
 import { actionsWith, passage, resultsOf } from '../results';
 import { boundedScale, detectOs } from '../system.svelte';
@@ -53,6 +53,10 @@ describe('the groups of a list', () => {
   it('gives the hour of a recent note, the date of another', () => {
     expect(whenIn(at(25), NOW)).toBe('10:12');
     expect(whenIn(at(12), NOW)).toMatch(/^12 nov/);
+  });
+  it('gives an hour only of today where the group does not say the day', () => {
+    expect([whenAlone(at(26), NOW), whenAlone(at(25), NOW)]).toEqual(['10:12', 'Hier']);
+    expect(whenAlone(at(24), NOW)).toMatch(/^24 nov/);
   });
   it('cuts a sorted list where the name changes', () => {
     expect(grouped([1, 1, 2, 1], String)).toEqual([

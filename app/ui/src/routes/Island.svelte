@@ -16,6 +16,7 @@
   import type { DictationStatus, Request, Segment } from '../lib/types';
   import Waveform from '../lib/components/Waveform.svelte';
   import Icon from '../lib/components/Icon.svelte';
+  import { speakerName } from '../lib/components/speakers';
   import { t } from '../lib/i18n.svelte';
   import { router } from '../lib/router.svelte';
   import { parseNotch } from '../lib/notch';
@@ -229,7 +230,7 @@
             <span class="note">{s.aside ? t('Aparté : rien de ce qui est dit n’est affiché.') : t('Réunion confidentielle : rien de ce qui est dit n’est affiché.')}</span>
           {:else if lines.length}
             {#each lines as seg (seg.id)}
-              <span class="line"><span class="who">{seg.speaker}</span> {seg.text}</span>
+              <span class="line"><span class="who">{speakerName(seg.speaker, [])}</span> {seg.text}</span>
             {/each}
           {:else}
             <span class="note">{t('Les dernières phrases s’afficheront ici.')}</span>

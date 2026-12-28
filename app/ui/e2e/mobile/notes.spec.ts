@@ -122,6 +122,16 @@ test('a line slid to the right pins the note', async ({ page }) => {
   await expect(shown(page)).not.toHaveAttribute('data-kind');
 });
 
+test('a pinned note says which day it was written, as its group does not', async ({ page }) => {
+  await openNotes(page);
+  const line = lineOf(page, 'Préparer mon point individuel');
+  // Under « Hier ».
+  await expect(line.locator('time')).toHaveText('18:30');
+  await slide(page, line, 'right');
+  await page.clock.runFor(1000);
+  await expect(line.locator('time')).toHaveText('Hier');
+});
+
 test('a long press opens the menu of the page, and selects no text', async ({ page }) => {
   await openNotes(page);
   await longPress(page, lineOf(page, NOTE));
