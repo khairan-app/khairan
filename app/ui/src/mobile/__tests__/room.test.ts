@@ -22,6 +22,21 @@ describe('how the screen is shared out', () => {
     expect(brief(951, 669, { right: 84 })).toBe('right two');
   });
 
+  it('open flat, an iPhone Duo has the list on the left and the wider page next to it, across the fold', () => {
+    const shape = { fold: { x: 475, y: 0, width: 0, height: 669, half: false }, taken: [{ x: 867, y: 0, width: 84, height: 124 }] };
+    const l = room(951, 669, { right: 84, shape });
+    expect(l).toMatchObject({ side: 'right', strip: true, rail: 84, from: 124, below: 0, two: true, gap: 0 });
+    expect(951 - l.rail - l.list).toBeGreaterThan(l.list * 1.5);
+  });
+
+  it('closed and held sideways, its camera is at the bottom of the strip, or at the top of one on the left', () => {
+    const shape = (x: number, y: number) => ({ fold: null, taken: [{ x: x + 17, y: y + 15, width: 37, height: 37 }, { x, y, width: 84, height: 82 }] });
+    expect(room(678, 466, { right: 84, shape: shape(594, 384) })).toMatchObject({ side: 'right', strip: true, rail: 84, from: 0, below: 82, two: true });
+    // No room there for the settings either.
+    expect(room(678, 466, { left: 84, shape: shape(0, 0) })).toMatchObject({ side: 'left', strip: true, rail: 84, from: 82, below: 0, settings: false });
+    expect(room(933, 704)).toMatchObject({ side: 'left', strip: false });
+  });
+
   it('the settings are under the tabs on the side when there is room for them, and at the top of the day otherwise', () => {
     const settings = (width: number, height: number, o?: Partial<Room>) => room(width, height, o).settings;
     expect(settings(933, 704)).toBe(true);

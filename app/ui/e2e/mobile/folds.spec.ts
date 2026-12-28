@@ -449,6 +449,48 @@ test('the settings are there once: at the top of the day, or under the tabs when
   await expect(shown(page).locator('h1')).toHaveText('Réglages');
 });
 
+for (const name of ['duoClosed', 'duoLeft', 'duoRight', 'duoOpen', 'duoBook'] as const)
+  test(`an iPhone Duo never hides a button behind its clock, its camera or another button: ${name}`, async ({ page }) => {
+    const { taken, ...room } = ROOMS[name];
+    await openPhone(page, { room: ROOMS[name] });
+    /** What is touched and in sight: the tabs, the microphone and the buttons at the top of the page. */
+    const buttons = () =>
+      page.locator('.rail button, .pane:not(.off) .pg:not([data-place=hidden]) .pg-top button, .pane:not(.off) .pg:not([data-place=hidden]) .srch').evaluateAll((all) =>
+        all.map((e) => ({ name: e.getAttribute('aria-label') ?? e.textContent!.trim(), box: e.getBoundingClientRect().toJSON() as DOMRect })).filter((b) => b.box.width > 0 && b.box.y >= 0),
+      );
+    const meet = (a: { x: number; y: number; width: number; height: number }, b: typeof a) => a.x + a.width > b.x + 1 && b.x + b.width > a.x + 1 && a.y + a.height > b.y + 1 && b.y + b.height > a.y + 1;
+    for (const where of ['today', 'notes', 'meetings', 'actions'] as const) {
+      await tab(page, where).tap();
+      if (where === 'notes') await notes(page, 'reprise sur erreur').tap();
+      if (where === 'meetings') await page.locator('.ln [data-meeting="daily-cygne"]').tap();
+      await page.clock.runFor(700);
+      const seen = await buttons();
+      expect(seen.length, where).toBeGreaterThan(4);
+      for (const [i, b] of seen.entries()) {
+        const { x, y, right, bottom } = b.box;
+        // Off the round corners of the screen, which have no margin where the strip is.
+        expect(x >= 0 && y >= 12 && right <= room.width && bottom <= room.height - 8, `${where}, ${b.name} in the screen: ${x},${y} ${right},${bottom}`).toBe(true);
+        for (const t of taken) expect(meet(b.box, t), `${where}, ${b.name} behind what the phone shows`).toBe(false);
+        for (const other of seen.slice(i + 1)) expect(meet(b.box, other.box), `${where}, ${b.name} over ${other.name}`).toBe(false);
+      }
+      if (where === 'notes' || where === 'meetings') await page.keyboard.press('Escape');
+    }
+  });
+
+test('while a keyboard is up, the strip of an iPhone Duo has the buttons of the page, and no tab over them', async ({ page }) => {
+  await openPhone(page, { room: ROOMS.duoOpen });
+  await openNote(page);
+  await shown(page).locator('.cm-content').tap();
+  await keyboard(page, 264);
+  await expect(page.locator('html.kb')).toHaveCount(1);
+  await expect(page.getByRole('navigation')).not.toBeVisible();
+  await shown(page).getByRole('button', { name: 'Actions de la note' }).tap();
+  await expect(sheet(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await keyboard(page, 0);
+  await expect(page.getByRole('navigation')).toBeVisible();
+});
+
 test('nothing starts, opens or is touched by unfolding', async ({ page }) => {
   await openPhone(page, { os: 'android', room: PHONE });
   for (const name of ['today', 'notes', 'meetings', 'actions'] as const) {

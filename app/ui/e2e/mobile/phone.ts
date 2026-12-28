@@ -29,8 +29,12 @@ export type Room = { width: number; height: number; safe: { t: number; b: number
 /** The sizes of the drawings 40 to 45, as measured on the simulator of the iPhone Duo and on the emulator. */
 export const ROOMS = {
   duoClosed: { width: 466, height: 678, safe: { t: 0, b: 34, l: 0, r: 84 }, taken: [{ x: 382, y: 0, width: 84, height: 174 }] },
-  duoOpen: { width: 951, height: 669, safe: { t: 20, b: 20, l: 0, r: 0 } },
-  duoTable: { width: 669, height: 951, safe: { t: 20, b: 20, l: 0, r: 0 }, fold: { x: 0, y: 466, width: 669, height: 20, half: true } },
+  /** Closed and held sideways, its camera on the left, then on the right. */
+  duoLeft: { width: 678, height: 466, safe: { t: 0, b: 34, l: 84, r: 0 }, taken: [{ x: 29, y: 29, width: 37, height: 37 }, { x: 0, y: 0, width: 84, height: 82 }] },
+  duoRight: { width: 678, height: 466, safe: { t: 0, b: 34, l: 0, r: 84 }, taken: [{ x: 611, y: 399, width: 37, height: 37 }, { x: 594, y: 384, width: 84, height: 82 }] },
+  duoOpen: { width: 951, height: 669, safe: { t: 0, b: 34, l: 0, r: 84 }, fold: { x: 475, y: 0, width: 0, height: 669, half: false }, taken: [{ x: 867, y: 0, width: 84, height: 124 }] },
+  duoTable: { width: 669, height: 951, safe: { t: 82, b: 34, l: 0, r: 0 }, fold: { x: 0, y: 455, width: 669, height: 40, half: true }, taken: [{ x: 525, y: 0, width: 144, height: 82 }] },
+  duoBook: { width: 951, height: 669, safe: { t: 0, b: 34, l: 0, r: 84 }, fold: { x: 455, y: 0, width: 40, height: 669, half: true }, taken: [{ x: 867, y: 0, width: 84, height: 124 }] },
   foldClosed: { width: 475, height: 751, safe: { t: 40, b: 24, l: 0, r: 0 } },
   foldOpen: { width: 933, height: 704, safe: { t: 36, b: 24, l: 0, r: 0 } },
   ultraOpen: { width: 859, height: 954, safe: { t: 36, b: 24, l: 0, r: 0 } },

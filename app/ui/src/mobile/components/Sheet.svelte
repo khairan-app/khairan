@@ -111,6 +111,7 @@
   .sheet.tall { height: calc(100% - var(--safe-t) - 9px); }
   /* As wide as a column at most; clear of the side where the phone has its clock. */
   :global(.side) .sheet { right: var(--rail-r); max-width: 640px; margin: 0 auto; }
+  :global(.strip) .sheet { left: var(--rail-l); }
   /* On a table, below the fold, and above it when the keyboard has the other half. */
   :global(.table) .sheet { max-height: calc(100% - var(--fold-bottom) - 9px); }
   :global(.table) .sheet.tall { height: calc(100% - var(--fold-bottom) - 9px); }

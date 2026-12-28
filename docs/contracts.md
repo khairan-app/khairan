@@ -5144,7 +5144,7 @@ system for something:
 | `set_appearance` | `mode: "system" \| "light" \| "dark"` | nothing: the bars, the keyboard and the system's sheets |
 | `text_scale` | none | `number`: the size of the system's text, 1 as the phone was sold |
 | `less_transparency` | none | iPhone: `boolean`: « Reduce Transparency » is on, which WebKit does not tell a page |
-| `screen_shape` | none | `{ fold, taken, keyboard }` in points of the page: `fold` is `null` or `{ x, y, width, height, half }`, where the screen bends and whether it is half open; `taken` the parts iOS keeps for its clock and its camera; `keyboard` is up |
+| `screen_shape` | none | `{ fold, taken, keyboard }` in points of the page: `fold` is `null` or `{ x, y, width, height, half }`, where the screen bends and whether it is half open (flat, an iPhone hides nothing there: its width is 0; half open, the margin iOS keeps on each side is counted); `taken` the parts iOS keeps for its clock and its camera; `keyboard` is up |
 | `show_keyboard` | none | nothing: the keyboard again, once the phone is folded in the middle of a word (Android) |
 | `share_text` | `title, text: string` | nothing: the share sheet |
 | `share_pdf` | `title, html: string` (a page made by the interface, images inside, and its margins on Android) | nothing: the share sheet with a PDF on iPhone, the print screen, which saves as PDF, on Android |
