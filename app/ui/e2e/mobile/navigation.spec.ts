@@ -162,7 +162,7 @@ test('the words of the lists follow the day, past midnight and when the app come
   await expect(line.locator('em')).toHaveText('vendredi');
 });
 
-test('a phone turned, a screen shared or zoomed is no keyboard: the tabs stay', async ({ page }) => {
+test('a phone turned or a screen shared is no keyboard: the tabs stay', async ({ page }) => {
   await openPhone(page, { os: 'android' });
   const tabs = page.getByRole('navigation');
   const half = 457;
@@ -173,12 +173,6 @@ test('a phone turned, a screen shared or zoomed is no keyboard: the tabs stay', 
     await expect(tabs).toBeVisible();
     await expect(page.locator('html')).not.toHaveClass(/\bkb\b/);
   }
-  const fingers = await page.context().newCDPSession(page);
-  await fingers.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2 });
-  expect(await page.evaluate(() => visualViewport!.scale)).toBe(2);
-  await page.clock.runFor(500);
-  await expect(page.locator('html')).not.toHaveClass(/\bkb\b/);
-  await fingers.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
 
   // In half a screen, the keyboard is still seen, and its end too.
   await page.setViewportSize({ width, height: half });
@@ -189,6 +183,14 @@ test('a phone turned, a screen shared or zoomed is no keyboard: the tabs stay', 
   await expect(page.locator('html')).toHaveClass(/\bkb\b/);
   await page.setViewportSize({ width, height: half });
   await expect(tabs).toBeVisible();
+});
+
+test('two fingers do not enlarge the page: its bars would be out of the screen', async ({ page }) => {
+  await openPhone(page);
+  const { width } = page.viewportSize()!;
+  const fingers = await page.context().newCDPSession(page);
+  await fingers.send('Input.synthesizePinchGesture', { x: 200, y: 400, scaleFactor: 1.6, gestureSourceType: 'touch' });
+  expect(await page.evaluate(() => [visualViewport!.scale, visualViewport!.width, innerWidth])).toEqual([1, width, width]);
 });
 
 test('once the keyboard is closed the page has the whole screen, even on an iPhone that still gives it less', async ({ page }) => {

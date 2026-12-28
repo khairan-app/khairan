@@ -3,8 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <!-- The page draws under the status bar and the home indicator (safe areas in `mobile.css`), and
-         the keyboard covers it: the screens follow the visible part (`viewport.svelte.ts`). -->
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+         the keyboard covers it: the screens follow the visible part (`system.svelte.ts`). It stays at its
+         size, as an app does: enlarged by two fingers, it had its bars out of the screen. The text has the
+         size chosen on the phone, and a photo opens in the phone's own viewer, which enlarges it. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
     <meta name="format-detection" content="telephone=no, date=no, address=no, email=no" />
     <title>Khairan</title>
