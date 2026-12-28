@@ -1,7 +1,7 @@
 // What a screen reader is told each time the screen changes: where the user is, and no more than that. `checks.spec.ts` looks at what
 // it finds on each screen.
 import { expect, test, type Page } from '@playwright/test';
-import { openPhone, ROOMS, sheet, shown, startsRecording, tab } from './phone';
+import { keyboard, openPhone, ROOMS, sheet, shown, startsRecording, tab } from './phone';
 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true });
 /** The sheets and the page of the recording take the time they do on a phone: what is under them cannot have the focus meanwhile. */
@@ -118,8 +118,11 @@ for (const [phone, touched] of [
     await page.getByRole('radio', { name: 'Un dossier' }).tap();
     const asked = page.getByRole('dialog', { name: 'Nouveau dossier' });
     await expect(asked.getByRole('textbox')).toBeFocused();
+    await keyboard(page, 300);
     await asked.getByRole('button', { name: 'Annuler' }).tap();
     await expect(asked).toHaveCount(0);
+    // The keyboard goes once the focus has left the field.
+    await keyboard(page, 0);
     // The title is said again.
     await expect(touched ? more : title).toBeFocused();
   });

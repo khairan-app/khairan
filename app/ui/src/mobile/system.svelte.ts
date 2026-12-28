@@ -118,8 +118,9 @@ function followKeyboard() {
     }
     screen.keyboard = writing && (believed !== null || tallest - view.height > KEYBOARD_PX);
     // Android's back button closes the keyboard and leaves the caret where it was: the writing is
-    // over all the same, and the tabs come back. An app sent to the background keeps its caret.
-    if (isAndroid && was && !screen.keyboard && document.visibilityState === 'visible') {
+    // over all the same, and the tabs come back. An app sent to the background keeps its caret, and
+    // a button that has the focus since keeps it.
+    if (isAndroid && was && writing && !screen.keyboard && document.visibilityState === 'visible') {
       cut = { back: keepFocus(), at: performance.now(), waits: false };
       (document.activeElement as HTMLElement | null)?.blur();
     }
