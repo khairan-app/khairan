@@ -249,7 +249,7 @@ html[data-app='phone'] #app {
 .android .srch { border-radius: 24px; min-height: max(48px, 3rem); padding: 4px 17px; }
 .android .srch.big { border-radius: 16px; min-height: max(56px, 3.5rem); }
 [data-app='phone'] .srch:focus-within:not(button) { background: var(--surface); box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px var(--accent-soft-2); }
-[data-app='phone'] :is(.srch input, .inp) { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; letter-spacing: inherit; }
+[data-app='phone'] :is(.srch input, .inp) { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; letter-spacing: inherit; text-overflow: ellipsis; }
 [data-app='phone'] :is(input, textarea)::placeholder { color: var(--text-3); opacity: 1; }
 [data-app='phone'] input[type='search'] { appearance: none; -webkit-appearance: none; }
 [data-app='phone'] input[type='search']::-webkit-search-cancel-button { display: none; }
