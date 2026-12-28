@@ -29,3 +29,29 @@ import Testing
   }
   return try drawn(page.environment(\.isLuminanceReduced, dim)) != drawn(Color.clear)
 }
+
+/// A watch: its screen, and what watchOS keeps above and under a page, in points.
+struct Size: CustomTestStringConvertible {
+  let testDescription: String
+  let (width, height, top, band): (Double, Double, Double, Double)
+
+  init(_ name: String, _ width: Double, _ height: Double, top: Double, band: Double) {
+    (testDescription, self.width, self.height, self.top, self.band) = (name, width, height, top, band)
+  }
+}
+
+/// How far from the bottom of the screen of a watch a page ends.
+@MainActor func left(under page: some View, on watch: Size, words: DynamicTypeSize) throws -> Double {
+  let shown = page.safeAreaPadding(.top, watch.top).safeAreaPadding(.bottom, watch.band).safeAreaPadding(.horizontal, 2)
+    .frame(width: watch.width, height: watch.height).background(Color.black).environment(\.colorScheme, .dark).environment(\.dynamicTypeSize, words)
+  // A page that scrolls is the system's own view, which `ImageRenderer` does not draw.
+  let view = NSHostingView(rootView: shown)
+  view.frame = CGRect(x: 0, y: 0, width: watch.width, height: watch.height)
+  view.layoutSubtreeIfNeeded()
+  let drawn = try #require(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+  view.cacheDisplay(in: view.bounds, to: drawn)
+  let last = (0..<drawn.pixelsHigh).last { row in
+    stride(from: 0, to: drawn.pixelsWide, by: 2).contains { (drawn.colorAt(x: $0, y: row)?.usingColorSpace(.deviceRGB)?.greenComponent ?? 0) > 0.1 }
+  }
+  return Double(drawn.pixelsHigh - 1 - (try #require(last))) / (Double(drawn.pixelsHigh) / watch.height)
+}

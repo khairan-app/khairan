@@ -216,7 +216,7 @@
       "today": "Today",
       "tomorrow": "Tomorrow",
       "yesterday": "yesterday",
-      "brief": "In short",
+      "brief": "In brief",
       "minutes": "{n} min",
       "project": "project {name}",
       "denied": "Khairan may not use the microphone. Allow it in the settings of the watch.",

@@ -61,7 +61,13 @@ struct Paper<Content: View, Button: View>: View {
 
   var body: some View {
     ScrollView { VStack(spacing: spacing) { content }.padding(.horizontal, 4).padding(.bottom, 4) }
-      .safeAreaInset(edge: .bottom, spacing: 2) { button.padding(.horizontal, 4).background { LinearGradient(colors: [.black.opacity(0.4), .black], startPoint: .top, endPoint: .center) } }
+      .safeAreaInset(edge: .bottom, spacing: 2) {
+        button.padding(.horizontal, 4)
+          .background { LinearGradient(colors: [.black.opacity(0.4), .black], startPoint: .top, endPoint: .center) }
+          // What waits lower is not seen between the button and the bottom of the screen.
+          .background(alignment: .bottom) { Color.black.frame(height: 60).offset(y: 60) }
+      }
+      .toTheBottom()
   }
 }
 
@@ -274,6 +280,7 @@ private struct Note: View {
       }
     }
     .padding(.horizontal, 4)
+    .toTheBottom()
     // Going back ends it: nothing said is ever thrown away by a gesture.
     .onDisappear { if model.note { model.finishNote() } }
     .top(words["note"])
