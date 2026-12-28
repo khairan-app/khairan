@@ -217,7 +217,7 @@
       const language = withSummary ? (translated ?? undefined) : undefined;
       const name = withSummary ? [baseName, language].filter(Boolean).join('-') : `${baseName}-transcription`;
       const where = await saveExport(m.id, format, name, language);
-      if (where) toast(t('Enregistré : {file}', { file: where.split('/').pop() ?? '' }));
+      if (where) toast(t('Enregistré : {file}', { file: where.split(/[\\/]/).pop() ?? '' }));
     } catch (e) {
       toastError(e);
     }
