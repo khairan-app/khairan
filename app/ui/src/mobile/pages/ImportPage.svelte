@@ -18,6 +18,9 @@
 
   let { entry, project = null, folder = null }: { entry: Entry; project?: number | null; folder?: number | null } = $props();
   let input = $state<HTMLInputElement>();
+  /** What the core reads. An iPhone told of it opens the files; else it asks first between photos and files. Android's own
+      chooser opens the files already, and could refuse a kind it does not know. */
+  const kinds = isAndroid ? undefined : '.md,.markdown,.txt,.zip';
   const step = $derived(importing.step);
 
   /** Where the notes go: where the list was, unless chosen otherwise. */
@@ -92,7 +95,7 @@
 
 <NavBar {entry} />
 <h1 class="t1 inner">{t('Importer des notes')}</h1>
-<input bind:this={input} type="file" multiple hidden onchange={picked} data-pick="notes" />
+<input bind:this={input} type="file" accept={kinds} multiple hidden onchange={picked} data-pick="notes" />
 
 {#if step.at === 'start'}
   <h2 class="st">{isAndroid ? t('Depuis Samsung Notes') : t('Depuis Notes d’Apple')}</h2>
