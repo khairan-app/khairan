@@ -275,7 +275,7 @@ test('while the core opens, the page says it is loading, then that it prepares t
     await route.continue();
   });
   await page.goto('/mobile.html?os=android');
-  const said = page.locator('.start [role="status"]');
+  const said = page.locator('.start [aria-live]');
   await page.clock.runFor(300);
   await expect(said).toHaveText('Chargement…');
   await page.clock.runFor(2000);

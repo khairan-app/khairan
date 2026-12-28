@@ -174,7 +174,7 @@ test('tags are set in their sheet, and filter the list', async ({ page }) => {
   await openNotes(page);
   await longPress(page, lineOf(page, NOTE));
   await sheet(page).getByRole('button', { name: /^Étiquettes/ }).tap();
-  await sheet(page).getByLabel('Ajouter une étiquette').fill('visite');
+  await sheet(page).getByRole('textbox', { name: 'Ajouter une étiquette' }).fill('visite');
   await page.keyboard.press('Enter');
   await expect(sheet(page).getByRole('button', { name: 'Retirer l’étiquette visite' })).toBeVisible();
   await expect.poll(async () => (await memoOf(page, NOTE))?.tags).toContain('visite');

@@ -183,6 +183,7 @@ html[data-app='phone'] #app {
 .led { flex: none; width: 8px; height: 8px; border: 2px solid var(--text-3); border-radius: 50%; }
 .led.on { border-color: var(--ok, var(--accent)); background: var(--ok, var(--accent)); }
 .st { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 21px var(--side) 9px !important; font-size: 1.5rem; line-height: 1.4; font-weight: 600; letter-spacing: -0.01em; color: var(--text-2); }
+.st h2 { font: inherit; }
 .st button { font-weight: 500; color: var(--accent-text); }
 /* Its area goes up: below is the list. */
 .st .tap::after { top: auto; bottom: -8px; transform: translateX(-50%); }

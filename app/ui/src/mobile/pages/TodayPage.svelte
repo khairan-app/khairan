@@ -267,14 +267,14 @@
   {/if}
   {#if actions.length}
     <section class="open">
-    <h2 class="st">{t('Actions ouvertes')}<button type="button" class="tap" onclick={() => void allActions()}>{t('Tout voir')}</button></h2>
+    <div class="st"><h2>{t('Actions ouvertes')}</h2><button type="button" class="tap" onclick={() => void allActions()}>{t('Tout voir')}</button></div>
     <div class="cd">{#each actions as a (a.id)}<ActionLine action={a} />{/each}</div>
     </section>
   {/if}
   </div>
 {/if}
 
-<p class="sr-only" role="status">{heard}</p>
+<p class="sr-only" aria-live="polite">{heard}</p>
 {#if adding}<DayLineSheet onadded={added} onclose={() => (adding = false)} />{/if}
 
 {#snippet nowLine()}

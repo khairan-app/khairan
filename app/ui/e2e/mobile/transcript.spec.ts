@@ -7,7 +7,7 @@ type Said = { id: number; speaker: string; text: string; original_text: string |
 type Detail = { speakers: { label: string; display_name: string | null }[] };
 
 const said = (page: Page) => call<Said[]>(page, 'get_transcript', { id: 'daily-cygne', includePrivate: false });
-const lines = (page: Page) => page.getByRole('dialog', { name: 'Transcription' }).locator('[data-segment]');
+const lines = (page: Page) => page.getByRole('region', { name: 'Transcription' }).locator('[data-segment]');
 const named = async (page: Page, label: string) =>
   (await call<Detail>(page, 'get_meeting', { id: 'daily-cygne' })).speakers.find((s) => s.label === label)?.display_name ?? null;
 
@@ -143,15 +143,18 @@ test('the same actions are reached without holding: by a button on each sentence
   await expect(page.locator(`[data-segment="${first.id}"]`)).toContainText('Au clavier.');
 });
 
-test('once a sentence is removed, the next one’s button has the focus', async ({ page }) => {
-  await opened(page);
-  const [first, second] = await said(page);
-  await page.locator(`[data-segment="${first.id}"] [data-more]`).focus();
-  await page.keyboard.press('Enter');
-  await sheet(page).getByRole('button', { name: 'Supprimer la phrase' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator(`[data-segment="${second.id}"] [data-more]`)).toBeFocused();
-});
+for (const motion of ['reduce', 'no-preference'] as const)
+  test(`once a sentence is removed, the next one’s button has the focus (motion: ${motion})`, async ({ page }) => {
+    await opened(page);
+    await page.emulateMedia({ reducedMotion: motion });
+    const [first, second] = await said(page);
+    await page.locator(`[data-segment="${first.id}"] [data-more]`).focus();
+    await page.keyboard.press('Enter');
+    await sheet(page).getByRole('button', { name: 'Supprimer la phrase' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(sheet(page)).toHaveCount(1);
+    await expect(page.locator(`[data-segment="${second.id}"] [data-more]`)).toBeFocused();
+  });
 
 test('the long press is the sentences’ alone: the search field keeps the system’s own', async ({ page }) => {
   await opened(page);

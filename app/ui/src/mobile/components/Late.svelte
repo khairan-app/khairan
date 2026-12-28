@@ -12,4 +12,4 @@
   });
 </script>
 
-<p class="pp" style="padding-top: 18px" role="status">{since === 'now' ? '' : since === 'long' && long ? long : t('Chargement…')}</p>
+<p class="pp" style="padding-top: 18px" aria-live="polite">{since === 'now' ? '' : since === 'long' && long ? long : t('Chargement…')}</p>

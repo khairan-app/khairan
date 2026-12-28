@@ -5,7 +5,7 @@
   import { fade } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { t } from '../../lib/i18n.svelte';
-  import { keepFocus } from '../focus';
+  import { keepFocus, toPage } from '../focus';
   import { openLayer, shownLayers } from '../nav.svelte';
   import Ico from './Ico.svelte';
 
@@ -20,7 +20,8 @@
   }: {
     title: string;
     onclose: () => void;
-    /** Takes most of the screen whatever it holds; otherwise as high as its content. */
+    /** Takes most of the screen whatever it holds; otherwise as high as its content. A place more than a question: Android's screen reader
+     * says all that a dialog holds when it opens, and again each time what covered it goes. */
     tall?: boolean;
     closeButton?: boolean;
     left?: Snippet;
@@ -38,17 +39,18 @@
     return { destroy: () => node.remove() };
   }
 
+  // Before anything here has it.
+  const giveBack = keepFocus();
   onMount(() => {
-    const back = keepFocus();
     const off = openLayer(() => untrack(() => onclose()));
     depth = shownLayers.count;
     void tick().then(() => {
-      if (!sheet?.contains(document.activeElement)) heading?.focus({ preventScroll: true });
+      if (!sheet?.contains(document.activeElement)) toPage(heading);
     });
     return () => {
       off();
       // Once what is below can be reached again, and unless another sheet has come instead.
-      void tick().then(() => back((was) => !was.closest('[inert]')));
+      void tick().then(() => giveBack((was) => !was.closest('[inert]')));
     };
   });
 
@@ -81,8 +83,8 @@
     bind:this={sheet}
     class="sheet"
     class:tall
-    role="dialog"
-    aria-modal="true"
+    role={tall ? 'region' : 'dialog'}
+    aria-modal={tall ? undefined : 'true'}
     aria-label={title}
     transition:rise
     style:transform={pulled ? `translateY(${pulled}px)` : undefined}
@@ -92,7 +94,7 @@
       <span class="grab"></span>
       <div class="sh">
         <span>{@render left?.()}</span>
-        <h2 bind:this={heading} tabindex="-1">{title}</h2>
+        <h2 bind:this={heading} data-told>{title}</h2>
         <span class="r">
           {@render right?.()}
           {#if closeButton}<button type="button" class="rb in tap" aria-label={t('Fermer')} onclick={onclose}><Ico name="x" size={19} stroke={1.8} /></button>{/if}

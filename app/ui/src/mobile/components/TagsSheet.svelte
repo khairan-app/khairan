@@ -31,7 +31,7 @@
 
 <Sheet title={t('Étiquettes')} onclose={() => (sheets.tags = null)} closeButton>
   <form onsubmit={(e) => { e.preventDefault(); add(draft); }}>
-    <span class="boxed"><input class="inp" bind:value={draft} maxlength={MAX_TAG_CHARS} placeholder={t('Ajouter une étiquette')} aria-label={t('Ajouter une étiquette')} enterkeyhint="done" autocapitalize="off" autocomplete="off" /></span>
+    <span class="boxed"><input class="inp" bind:value={draft} maxlength={MAX_TAG_CHARS} placeholder={t('Ajouter une étiquette')} enterkeyhint="done" autocapitalize="off" autocomplete="off" /></span>
   </form>
   {#if shown.length}
     <h3 class="st up">{t('Posées')}</h3>

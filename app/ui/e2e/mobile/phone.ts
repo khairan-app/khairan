@@ -174,7 +174,8 @@ export const shown = (page: Page) =>
 /** The list, when a page is next to it. */
 export const list = (page: Page) => page.locator(`.pane:not(.off) > [data-place='list']${there}`);
 export const tab = (page: Page, name: 'today' | 'notes' | 'meetings' | 'actions') => page.locator(`[data-go="${name}"]`);
-export const sheet = (page: Page) => page.getByRole('dialog').last();
+/** The sheet in front: a question, or a place where there is more to read. */
+export const sheet = (page: Page) => page.locator('.sheet').last();
 
 type Point = { x: number; y: number };
 /** One session for the whole page: the browser follows a finger inside a session only. */

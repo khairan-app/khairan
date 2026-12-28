@@ -8,7 +8,8 @@
   import { t } from '../../lib/i18n.svelte';
   import { SegmentDeletes } from '../../lib/segmentDeletes.svelte';
   import type { Chapter, MeetingDetail, Segment, Speaker } from '../../lib/types';
-  import { refocusList, selectDialog, toastError } from '../../lib/ui.svelte';
+  import { selectDialog, toastError } from '../../lib/ui.svelte';
+  import { moveOn, toField } from '../focus';
   import { line } from '../gestures';
   import { holdLine } from '../keepPlace';
   import { time, tn } from '../numbers';
@@ -155,7 +156,8 @@
     deletes.remove(id);
     await tick();
     // The button that had the focus went with its sentence: the next one's takes it.
-    await refocusList(box, '[data-more]', index);
+    const left = box?.querySelectorAll<HTMLElement>('[data-more]');
+    moveOn(left?.[Math.min(index, left.length - 1)]);
   }
 </script>
 
@@ -165,7 +167,7 @@
   {/snippet}
   <div bind:this={box}>
     {#if searching}
-      <label class="srch first"><Ico name="search" size={19} stroke={1.9} /><input type="search" bind:value={words} use:focus placeholder={t('Rechercher dans la transcription')} aria-label={t('Rechercher dans la transcription')} enterkeyhint="search" autocapitalize="off" autocomplete="off" /></label>
+      <div class="srch first" use:toField><Ico name="search" size={19} stroke={1.9} /><input type="search" bind:value={words} use:focus placeholder={t('Rechercher dans la transcription')} enterkeyhint="search" autocapitalize="off" autocomplete="off" /></div>
       {#if wanted}<p class="pp found" role="status">{tn(shown.length, '{n} phrase', '{n} phrases')}</p>{/if}
     {/if}
     {#if people.size > 1 || chapters.length}
