@@ -4,7 +4,7 @@
   import { api } from '../../lib/api';
   import type { MemoFilesUsage, RememberedVoice, Settings } from '../../lib/types';
   import { formatBytes, shortDate } from '../../lib/format';
-  import { confirmDialog, copyText, toast, toastError } from '../../lib/ui.svelte';
+  import { confirmDialog, copyText, toast, toastError, undoButton } from '../../lib/ui.svelte';
   import { navigate } from '../../lib/router.svelte';
   import { clearOpened } from '../../lib/opened.svelte';
   import { clearHomeDraft } from '../../lib/homeDraft.svelte';
@@ -95,7 +95,7 @@
   }
 
   const undoToast = (text: string, change: Parameters<typeof changeSettings>[0]) =>
-    toast(text, 'info', { action: { label: t('Annuler'), run: () => void changeSettings(change).catch(toastError) } });
+    toast(text, 'info', { action: undoButton(() => void changeSettings(change).catch(toastError)) });
 
   function defaultMessage() {
     const custom = settings.privacy.consent_message;

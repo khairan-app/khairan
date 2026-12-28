@@ -8,7 +8,7 @@
   import Icon from '../../lib/components/Icon.svelte';
   import { t, tk } from '../../lib/i18n.svelte';
   import { secondsDuration } from '../../lib/format';
-  import { toast, toastError } from '../../lib/ui.svelte';
+  import { toast, toastError, undoButton } from '../../lib/ui.svelte';
   import { changeSettings } from './autosave.svelte';
   import { isLinux, isWindows } from '../../lib/platform';
 
@@ -76,7 +76,7 @@
         s.report.templates.splice(Math.min(i, s.report.templates.length), 0, { ...removed });
         if (wasDefault && s.report.default_template === 'standard') s.report.default_template = removed.id;
       }).catch(toastError);
-    toast(t('Format supprimé.'), 'info', { action: { label: t('Annuler'), run: undo } });
+    toast(t('Format supprimé.'), 'info', { action: undoButton(undo) });
   }
 </script>
 

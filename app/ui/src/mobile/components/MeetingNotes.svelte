@@ -3,7 +3,7 @@
   import { api } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import type { Note } from '../../lib/types';
-  import { promptDialog, toast, toastError } from '../../lib/ui.svelte';
+  import { promptDialog, toast, toastError, undoButton } from '../../lib/ui.svelte';
   import { line } from '../gestures';
   import { second } from '../numbers';
   import Ico from './Ico.svelte';
@@ -23,7 +23,7 @@
     if (fixed) return;
     try {
       await api.deleteNote(n.id);
-      toast(isMark(n) ? t('Marque supprimée.') : t('Note supprimée.'), 'info', { duration: 10_000, action: { label: t('Annuler'), run: () => void api.restoreNote(meeting, n).catch(toastError) } });
+      toast(isMark(n) ? t('Marque supprimée.') : t('Note supprimée.'), 'info', { duration: 10_000, action: undoButton(() => void api.restoreNote(meeting, n).catch(toastError)) });
     } catch (e) {
       toastError(e);
     }

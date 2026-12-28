@@ -7,7 +7,7 @@
   import { t } from '../../lib/i18n.svelte';
   import { hasSource } from '../../lib/sources';
   import type { Action } from '../../lib/types';
-  import { promptDialog, selectDialog, toast, toastError } from '../../lib/ui.svelte';
+  import { promptDialog, selectDialog, toast, toastError, undoButton } from '../../lib/ui.svelte';
   import { announceActions } from '../actionChanges';
   import { daysUntil, dueChoices, dueDay } from '../due';
   import { fit } from '../fit';
@@ -105,7 +105,7 @@
       ondone('removed');
       announceActions(id);
       const undo = () => void api.restoreAction(id).then(() => announceActions(id), toastError);
-      toast(t('Action supprimée.'), 'info', { duration: 10_000, action: { label: t('Annuler'), run: undo } });
+      toast(t('Action supprimée.'), 'info', { duration: 10_000, action: undoButton(undo) });
     } catch (e) {
       toastError(e);
     }

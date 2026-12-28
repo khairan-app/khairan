@@ -5,7 +5,7 @@
 import { api } from './api';
 import { t } from './i18n.svelte';
 import type { Action } from './types';
-import { dismissToast, toast, toastError, toasts } from './ui.svelte';
+import { dismissToast, toast, toastError, toasts, undoButton } from './ui.svelte';
 
 /** Messages kept on screen at once: ticking down a list must not cover it. */
 const MAX_MESSAGES = 3;
@@ -41,7 +41,7 @@ export function actionChange(a: Pick<Action, 'id' | 'text'>, done: boolean, shor
     const text = chars.length > MAX_TEXT ? `${chars.slice(0, MAX_TEXT).join('').trimEnd()}…` : a.text;
     const said = short ?? (done ? t('Action marquée comme faite. « {text} »', { text }) : t('Action rouverte. « {text} »', { text }));
     const run = () => void undo(a.id, done ? 'open' : 'done');
-    messages.set(a.id, toast(said, 'info', { action: { label: t('Annuler'), run }, duration: DURATION_MS }));
+    messages.set(a.id, toast(said, 'info', { action: undoButton(run), duration: DURATION_MS }));
     const shown = toasts.list.filter((m) => [...messages.values()].includes(m.id));
     for (const old of shown.slice(0, -MAX_MESSAGES)) dismissToast(old.id);
   };
