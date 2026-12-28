@@ -116,3 +116,37 @@ export function keepPlaces(): { back: (inSight?: string) => void; stop: () => vo
     },
   };
 }
+
+/** Milliseconds. What a page shows comes little by little, and has its height only once it is drawn: it is in its place once it has
+ *  kept it this long. */
+const HOLDS = 400;
+const AT_MOST = 5000;
+/** Calls `put` until it has had nothing to move for a while, or the user moves the page: it answers whether it moved something.
+ *  The returned function leaves it there. */
+export function holdPlace(put: () => boolean): () => void {
+  let frame = 0;
+  const start = performance.now();
+  let moved = start;
+  const again = () => {
+    const now = performance.now();
+    if (put()) moved = now;
+    if (now - moved < HOLDS && now - start < AT_MOST) frame = requestAnimationFrame(again);
+    else stop();
+  };
+  const moves = ['pointerdown', 'wheel', 'keydown'] as const;
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    for (const move of moves) window.removeEventListener(move, stop, true);
+  };
+  for (const move of moves) window.addEventListener(move, stop, true);
+  again();
+  return stop;
+}
+/** Brings a line in sight, and holds it there. */
+export function holdLine(line: Element, block: ScrollLogicalPosition): () => void {
+  return holdPlace(() => {
+    const { top } = line.getBoundingClientRect();
+    line.scrollIntoView({ block });
+    return Math.abs(line.getBoundingClientRect().top - top) >= 1;
+  });
+}

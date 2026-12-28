@@ -10,6 +10,7 @@
   import type { Chapter, MeetingDetail, Segment, Speaker } from '../../lib/types';
   import { refocusList, selectDialog, toastError } from '../../lib/ui.svelte';
   import { line } from '../gestures';
+  import { holdLine } from '../keepPlace';
   import { time, tn } from '../numbers';
   import Empty from './Empty.svelte';
   import Ico from './Ico.svelte';
@@ -86,8 +87,16 @@
   const titles = $derived(new Map(chapters.map((c) => [c.segment_id, c.title])));
   const marked = $derived(new Set(at));
 
-  const smooth = () => (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth');
-  const show = (id: number, behavior: ScrollBehavior = 'auto') => box?.querySelector(`[data-segment="${id}"]`)?.scrollIntoView({ block: 'center', behavior });
+  /** Those above it have their own height only once they are drawn: it would be pushed away. */
+  let leave = () => {};
+  onDestroy(() => leave());
+  function show(id: number, block: 'center' | 'start' = 'center') {
+    leave();
+    const sentence = box?.querySelector(`[data-segment="${id}"]`);
+    if (!sentence) return;
+    const above = sentence.previousElementSibling;
+    leave = holdLine(block === 'start' && above?.matches('.ch') ? above : sentence, block);
+  }
 
   let turn = 0;
   async function load() {
@@ -115,7 +124,7 @@
     only = words = '';
     searching = false;
     await tick();
-    box?.querySelector(`[data-segment="${chosen}"]`)?.scrollIntoView({ block: 'start', behavior: smooth() });
+    show(Number(chosen), 'start');
   }
   /** From a sentence found to where it was said. */
   async function open(id: number) {
@@ -224,7 +233,7 @@
   .who .av { width: 24px; height: 24px; font-size: 12px; background-color: color-mix(in srgb, var(--k) 14%, var(--surface)); }
   .ch { margin: 15px 20px 3px !important; font-size: 1.7rem; line-height: 1.3; font-weight: 650; scroll-margin-top: 12px; }
   /* Hours of sentences: only those in view are laid out. */
-  .said { display: grid !important; grid-template-columns: 31px minmax(0, 1fr); gap: 11px; width: 100%; padding: 8px 20px !important; content-visibility: auto; contain-intrinsic-size: auto 76px; }
+  .said { display: grid !important; grid-template-columns: 31px minmax(0, 1fr); gap: 11px; width: 100%; padding: 8px 20px !important; content-visibility: auto; contain-intrinsic-size: auto 7.6rem; }
   .said .av { width: 31px; height: 31px; font-size: 13px; }
   .said b { font-size: 1.45rem; font-weight: 600; color: color-mix(in srgb, var(--c) 78%, var(--text)); }
   .said time { margin-left: 5px; font-size: 1.45rem; color: var(--text-3); }
