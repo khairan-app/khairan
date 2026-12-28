@@ -6,7 +6,9 @@
 #   - `steno.db` (`khairan.db` from v2.0.0): the sample daily (`steno simulate`, fake agent: transcript, report, decisions,
 #     actions), one action marked done, a note, a named speaker, a second meeting marked
 #     confidential, a project holding the daily (from v0.6.0), team settings changed from their
-#     defaults (`team-settings.toml`);
+#     defaults (`team-settings.toml`), notes outside meetings (from v1.2.0), and from v2.0.0 their
+#     folders, an image, an earlier text, the note of the day, a template, and the trash;
+#   - `files/` (from v2.0.0): the image attached to one of the notes, as the app keeps it;
 #   - `daily.steno` (`daily.khairan` from v2.0.0): the daily exported as a shared file with its
 #     transcript (from v0.9.0);
 #   - `device-sync.json` (from v2.0.0): what its devices say to the user's other devices, the fixture
@@ -59,6 +61,8 @@ for tag in "$@"; do
   echo "building steno ${tag}…" >&2
   cli_pkg="steno-cli"
   [ -d "$src/crates/khairan-cli" ] && cli_pkg="khairan-cli"
+  # Never the program of another tag, built in the same folder under the other name.
+  rm -f "$target/debug/steno" "$target/debug/khairan"
   (cd "$src" && CARGO_TARGET_DIR="$target" cargo build --quiet -p "$cli_pkg")
 
   home="$work/home-$tag"
@@ -74,6 +78,8 @@ for tag in "$@"; do
   }
   sql() { sqlite3 "$db" "$1"; }
   has_table() { [ "$(sql "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '$1'")" = 1 ]; }
+  # The id of what an API command has just made.
+  new_id() { python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])'; }
 
   run simulate "$src/fixtures/daily-45min.jsonl" --timeout 600 >/dev/null
   [ -f "$db" ] || db="$home/steno.db"
@@ -98,18 +104,39 @@ for tag in "$@"; do
   api add_note "{\"meetingId\":\"$daily\",\"text\":\"Relancer Paul sur la reprise des données.\"}" >/dev/null
   api rename_speaker "{\"meetingId\":\"$daily\",\"label\":\"Eux\",\"displayName\":\"Marie\"}" >/dev/null
   if has_table projects; then
-    project=$(api create_project '{"name":"Brindille"}' | python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])')
+    project=$(api create_project '{"name":"Brindille"}' | new_id)
     api set_meeting_project "{\"meetingId\":\"$daily\",\"projectId\":$project}" >/dev/null
   fi
   # Notes outside meetings, from the version that brought them (v1.2.0): one in the project,
   # tagged, citing the daily and a person; one citing the confidential meeting, which makes
   # it confidential.
   if has_table memos; then
-    memo_id() { python3 -c 'import json, sys; print(json.load(sys.stdin)["id"])'; }
     body="Suite du [Daily CYGNE](steno:meeting/$daily) : voir avec [Marie](steno:person/marie) pour la reprise.\n\n- [ ] Relire le verrou de créneau"
-    memo=$(api create_memo "{\"title\":\"Carnet Brindille\",\"body\":\"$body\",\"projectId\":$project}" | memo_id)
-    api set_memo_tags "{\"id\":$memo,\"tags\":[\"suivi\"]}" >/dev/null
+    notebook=$(api create_memo "{\"title\":\"Carnet Brindille\",\"body\":\"$body\",\"projectId\":$project}" | new_id)
+    api set_memo_tags "{\"id\":$notebook,\"tags\":[\"suivi\"]}" >/dev/null
     api create_memo "{\"title\":\"Budget à revoir\",\"body\":\"Chiffres du [point budget](steno:meeting/$other).\"}" >/dev/null
+  fi
+  # What v2.0.0 brought: a folder of notes inside another; in it, a pinned note that cites the
+  # notebook, with an image and an earlier text (`replacing`: kept at once); a template made from
+  # it; the note of the day; a note and a planned meeting in the trash; an action the user corrected.
+  if has_table memo_folders; then
+    folder=$(api create_memo_folder "{\"name\":\"Reprise\",\"projectId\":$project}" | new_id)
+    inner=$(api create_memo_folder "{\"name\":\"Ateliers\",\"parentId\":$folder}" | new_id)
+    memo=$(api create_memo "{\"title\":\"Atelier du lundi\",\"body\":\"Premier jet.\",\"folderId\":$inner}" | new_id)
+    dot="iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    image=$(api add_memo_file "{\"memoId\":$memo,\"name\":\"plan.png\",\"dataBase64\":\"$dot\"}" | new_id)
+    body="Suite du [Carnet Brindille](steno:note/$notebook).\n\n![plan.png](steno:file/$image)"
+    api update_memo "{\"id\":$memo,\"body\":\"$body\",\"replacing\":\"restore\"}" >/dev/null
+    api set_memo_pinned "{\"id\":$memo,\"pinned\":true}" >/dev/null
+    api save_note_template "{\"memoId\":$memo,\"name\":\"Atelier\"}" >/dev/null
+    api add_day_note_line '{"text":"Rappeler Marie pour la reprise."}' >/dev/null
+    memo=$(api create_memo '{"title":"Idée abandonnée","body":"Un atelier par semaine."}' | new_id)
+    api delete_memo "{\"id\":$memo}" >/dev/null
+    planned=$(api plan_meeting '{"title":"Point annulé","scheduledAt":"2026-12-01T10:00:00+01:00"}' | new_id)
+    api add_note "{\"meetingId\":\"$planned\",\"text\":\"Reporté à janvier.\"}" >/dev/null
+    api trash_meeting "{\"id\":\"$planned\"}" >/dev/null
+    action=$(sql "SELECT max(id) FROM actions WHERE meeting_id = '$daily'")
+    api update_action "{\"id\":$action,\"owner\":\"Paul\",\"due\":\"2026-12-04\"}" >/dev/null
   fi
   kill "$server"
   wait "$server" 2>/dev/null || true
@@ -124,6 +151,9 @@ for tag in "$@"; do
   fi
   # One file, without the write-ahead log, its free pages dropped, under the version's own name.
   sqlite3 "$db" "VACUUM INTO '$dest/$(basename "$db")'"
+  if [ -n "$(ls -A "$home/files" 2>/dev/null)" ]; then
+    cp -R "$home/files" "$dest/files"
+  fi
   if [ -f "$src/fixtures/device-sync.json" ]; then
     cp "$src/fixtures/device-sync.json" "$dest/device-sync.json"
   fi
