@@ -13,7 +13,7 @@ export type Page =
   | { kind: 'history'; id: number }
   /** « Notes du jour »: the days, gathered apart from the list of notes. */
   | { kind: 'days' }
-  | { kind: 'meeting'; id: string; segment?: number; /** The question whose answer is looked for. */ question?: string }
+  | { kind: 'meeting'; id: string; segment?: number; /** The question whose answer is looked for. */ question?: string; /** The sentence the transcript was at when the phone closed the app. */ read?: number }
   | { kind: 'example' }
   | { kind: 'search'; query?: string; of?: 'meeting' | 'memo' }
   | { kind: 'trash'; of: 'notes' | 'meetings' }
@@ -179,9 +179,10 @@ export function openLayer(close: () => void): () => void {
   };
 }
 export const layerOpen = () => layers.length > 0;
-/** All of them, the last opened first. */
+/** All of them, the last opened first, and the transcript that a page found again has yet to open (`comeBack.svelte.ts`). */
 export function closeLayers(): void {
   for (const layer of [...layers].reverse()) layer.close();
+  for (const { page } of nav.piles[nav.tab]) if (page.kind === 'meeting') delete page.read;
 }
 
 let asking = false;
@@ -321,6 +322,19 @@ function opened(section: string): string | undefined {
 
 export function startNavigation(): void {
   setNavigator({ go: goTo, opened });
+}
+
+/** The tab shown, the pages open in each, and the place there of the one last touched (`ROOT`: the tab's own). */
+export type Piles = { tab: Tab; piles: Record<Tab, Page[]>; last: Record<Tab, number> };
+/** As the app starts: what was open the time before (`comeBack.svelte.ts`). */
+export function reopen(was: Piles): void {
+  const piles = empty();
+  const at = { today: 0, notes: 0, meetings: 0, actions: 0 };
+  for (const tab of TABS) {
+    piles[tab] = was.piles[tab].map((page) => ({ key: ++keys, page }));
+    at[tab] = piles[tab][was.last[tab]]?.key ?? 0;
+  }
+  Object.assign(nav, { tab: was.tab, piles, at, instant: true });
 }
 
 /** Tests only: as when the app starts. */

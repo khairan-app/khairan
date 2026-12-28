@@ -142,6 +142,13 @@ export async function startsRecording(page: Page): Promise<string> {
   return (await call<{ meeting: { id: string } }>(page, 'live_state')).meeting.id;
 }
 
+/** The app goes out of sight, behind another one or the home screen, or is looked at again. */
+export const inSight = (page: Page, on: boolean) =>
+  page.evaluate((state) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, on ? 'visible' : 'hidden');
+
 /** What kept Khairan closed is over (`closed`). */
 export const opens = (page: Page) => page.evaluate(() => localStorage.setItem('khairan.test.opens', '1'));
 

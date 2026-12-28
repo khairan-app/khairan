@@ -26,6 +26,7 @@
     speakers,
     voiceless = false,
     at = [],
+    from = null,
     edit,
     lang,
     onclose,
@@ -39,6 +40,8 @@
     voiceless?: boolean;
     /** The sentences to open at. */
     at?: number[];
+    /** Or the one to open at without marking it. */
+    from?: number | null;
     /** Absent for a meeting that is only read (the example). */
     edit?: {
       /** Listened to: its sentences are not corrected. */
@@ -114,7 +117,10 @@
   onMount(() => {
     const off = onEvent('steno://transcript', ({ meeting_id }) => void (meeting_id === meeting && load()));
     void readChapters().then((c) => (chapters = c ?? []), () => {});
-    void load().then(tick).then(() => at.length && show(at[0]));
+    void load().then(tick).then(() => {
+      const first = at[0] ?? from;
+      if (first !== null) show(first);
+    });
     return off;
   });
 

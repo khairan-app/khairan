@@ -23,6 +23,15 @@ export function showPart(part: Part): void {
   if (part !== 'text') parts.beside = part;
 }
 
+/** The page of the recording, as it was when the phone closed the app's page (`comeBack.svelte.ts`). The meeting went on without it. */
+export type RecordingPage = { meeting: string } & typeof parts;
+let again: RecordingPage | null = null;
+export const shownPage = (): RecordingPage | undefined => (rec.open && meeting ? { meeting: meeting.id, ...parts } : undefined);
+/** Shows it once the core has answered, if that meeting still goes on. */
+export function showPage(page: RecordingPage): void {
+  again = page;
+}
+
 let state = $state.raw<LiveState | null>(null);
 let bars = $state.raw<number[]>([]);
 let open = $state(false);
@@ -58,6 +67,7 @@ export const rec = {
   },
   set open(on: boolean) {
     open = on;
+    again = null;
   },
   /** Something was asked, and is not done yet. */
   get asking(): boolean {
@@ -70,6 +80,11 @@ function follow(s: LiveState): void {
   if (s.meeting?.id !== state?.meeting?.id) bars = [];
   else if (s.state === 'listening' && s.recorded_s != null && s.recorded_s !== state?.recorded_s) bars = [...bars, barOf(s.levels.me)].slice(-BARS);
   state = s;
+  if (again && again.meeting === meeting?.id) {
+    Object.assign(parts, { one: again.one, beside: again.beside });
+    open = true;
+  }
+  again = null;
 }
 
 export function followRecording(): () => void {

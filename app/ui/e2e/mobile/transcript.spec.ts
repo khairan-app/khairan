@@ -1,7 +1,7 @@
 // The transcript of a meeting on the phone: its speakers are named there, and its sentences corrected,
 // put back or removed (#1447).
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { call, emit, longPress, openPhone, sheet, shown } from './phone';
+import { call, emit, inSight, longPress, openPhone, sheet, shown } from './phone';
 
 type Said = { id: number; speaker: string; text: string; original_text: string | null; is_echo: boolean };
 type Detail = { speakers: { label: string; display_name: string | null }[] };
@@ -202,3 +202,36 @@ for (const scale of [1, 2])
     await expect.poll(() => from(name, 'top')).toBeLessThan(20);
     expect(await from(name, 'top')).toBeGreaterThan(0);
   });
+
+test('closed by the phone while it was out of sight, the app opens the transcript again at what was read', async ({ page }) => {
+  await opened(page);
+  await lines(page).nth(11).evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const top = async () => (await lines(page).nth(11).boundingBox())!.y;
+  const read = await top();
+  await inSight(page, false);
+  await page.reload();
+  // Where it was, give or take a line.
+  await expect.poll(async () => Math.abs((await top()) - read)).toBeLessThan(60);
+  await expect(page.locator('.hit'), 'nothing was looked for').toHaveCount(0);
+  // It was closed when the app was left again: the meeting is found, without it.
+  await sheet(page).getByRole('button', { name: 'Fermer' }).tap();
+  await expect(sheet(page)).toHaveCount(0);
+  await inSight(page, false);
+  await page.reload();
+  await expect(shown(page)).toHaveAttribute('data-kind', 'meeting');
+  await shown(page).locator('[data-transcript]').waitFor();
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+test('closed by the phone with a transcript open, then started by a widget, the app shows what the widget opens', async ({ page }) => {
+  await opened(page);
+  await inSight(page, false);
+  await page.goto(`${page.url()}&open=new`);
+  await expect(shown(page)).toHaveAttribute('data-kind', 'note');
+  await expect(shown(page).locator('.cm-content')).toBeVisible();
+  await page.clock.runFor(2000);
+  await expect(sheet(page)).toHaveCount(0);
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await expect(shown(page)).toHaveAttribute('data-kind', 'meeting');
+  await expect(sheet(page)).toHaveCount(0);
+});

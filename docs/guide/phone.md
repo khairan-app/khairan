@@ -127,5 +127,8 @@ microphone.
   phone, and "Try again" starts over.
 - **Nothing comes from the computer**: check that it is on, that Khairan is open there, and that the phone is on
   the same Wi-Fi or on Tailscale. Then Settings → Sync → "Sync now".
+- **Khairan does not come back to where you were**: a phone short of memory closes the apps it no longer shows.
+  For an hour, Khairan opens again on the same page, at the same line; after that, on "Today". What you wrote is
+  kept in both cases.
 - **Anything else**: Settings → About → "Send the technical log". It contains neither your notes nor your
   meetings.
