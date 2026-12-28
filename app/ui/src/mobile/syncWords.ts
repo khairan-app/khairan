@@ -35,15 +35,14 @@ export const isAlone = (s: DeviceSyncStatus | null): boolean => !!s && !s.paused
 /** Linked, by a way that is on: what is written here goes to another device. */
 export const isOn = (s: DeviceSyncStatus | null): boolean => isLinked(s) && (s!.direct.on || !!s!.space);
 
-/** The computer what is written here goes to. */
-export const computerOf = (s: DeviceSyncStatus | null): DeviceSyncDevice | null =>
-  isOn(s) ? mainDevice(s!.devices.filter((d) => d.type !== 'phone')) : null;
+/** The computers what is written here goes to, and the one that speaks for them. */
+export const computersOf = (s: DeviceSyncStatus | null): DeviceSyncDevice[] => (isOn(s) ? s!.devices.filter((d) => d.type !== 'phone') : []);
+export const computerOf = (s: DeviceSyncStatus | null): DeviceSyncDevice | null => mainDevice(computersOf(s));
 
-/** The computer that answers the questions put here: not one whose version of Khairan does not know them, nor one that is gone while another is there. */
-export function answererOf(s: DeviceSyncStatus | null): DeviceSyncDevice | null {
-  const all = isOn(s) ? s!.devices.filter((d) => d.answers) : [];
-  return mainDevice(all.filter(canAnswer)) ?? mainDevice(all);
-}
+/** Those that may answer the questions put here: not one whose version of Khairan does not know them. */
+export const answerersOf = (s: DeviceSyncStatus | null): DeviceSyncDevice[] => computersOf(s).filter((d) => d.answers);
+/** The one that does: not one that is gone while another is there. */
+export const answererOf = (s: DeviceSyncStatus | null): DeviceSyncDevice | null => mainDevice(answerersOf(s).filter(canAnswer)) ?? mainDevice(answerersOf(s));
 export const isNear = (d: DeviceSyncDevice): boolean => d.state === 'syncing' || d.state === 'up_to_date';
 /** In step a moment ago is not enough: a question goes to it now. */
 export const canAnswer = (d: DeviceSyncDevice): boolean => isNear(d) && !d.silent;

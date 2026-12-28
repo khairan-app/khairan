@@ -3,7 +3,7 @@
 # Khairan privacy policy
 
 For the Khairan app on iPhone, Android phones, Apple Watch and Wear OS watches. Last changed on
-27 December 2026.
+28 December 2026.
 
 Khairan is a free app whose code is public. "We" means **Nakile Solutions**, which publishes it: its address is in the
 [legal notice](https://khairan.app/en/legal-notice/) of khairan.app. For Khairan on a computer, see
@@ -41,7 +41,7 @@ Khairan is a free app whose code is public. "We" means **Nakile Solutions**, whi
 |---|---|---|
 | You share, copy or export something | What you chose | To the app or the person you chose |
 | You link a computer | Your notes with their images and files, your projects, and the text of your finished meetings. Never a sound or a video, and nothing confidential | To your own devices, directly from one to the other, over your local network or your Tailscale network. It is encrypted on the way: no server can read it |
-| You ask for a summary or put a question | The text of the meeting, the notes you took in it and your question. To answer you, the AI may also read what it has access to on your computer, such as your past meetings | To your linked computer, then to the company behind the AI you chose there, for example Anthropic for Claude Code, OpenAI for Codex or Google for Gemini CLI. If that AI is a local one, nothing leaves your computer |
+| You ask for a summary or put a question | The text of the meeting, the notes you took in it and your questions. The AI may also read what you let it read on your computer, such as your other meetings and your notes | To your linked computer, then to the company behind the AI you chose there, for example Anthropic for Claude Code, OpenAI for Codex or Google for Gemini CLI. If that AI is a local one, nothing leaves your computer |
 | The phone needs what writes the text of your meetings | Nothing of yours. The site that gives the file sees your IP address, as any site does | To GitHub ([its policy](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)) and, on an iPhone, to Apple ([its policy](https://www.apple.com/legal/privacy/)) for the model of your language |
 
 Once on your computer, your notes and your meetings follow the settings of Khairan on that computer: its backups,
@@ -52,8 +52,12 @@ We sell nothing and pass nothing on: we have nothing.
 
 ## Your consent for AI
 
-Khairan asks for your consent before the first summary or the first question. Until you give it, your phone and
-your watch ask nothing of an AI.
+Before the first summary or the first question, Khairan tells you which AI will read, what it will read, and which
+company receives it, then asks for your consent. Until you give it, your phone and your watch ask nothing of that AI.
+Khairan asks you again when another AI may read, for example once you have chosen another one on your computer.
+
+If you set up an AI of your own on the computer, Khairan cannot always name it or its company, and says so. For a
+local AI, it asks you nothing: what it reads stays on your computer.
 
 You can withdraw it in Settings → Privacy → "Withdraw my consent for AI". The questions still waiting for their
 answer are given up, and so are the summaries that no computer has started. Khairan will ask you again next time.

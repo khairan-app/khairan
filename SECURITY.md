@@ -453,8 +453,9 @@ keeps, what leaves it, and what it asks access to. Besides:
   confidential.
 - **No AI agent runs on the phone.** A summary, or the answer to a question, is asked of a linked computer, whose own AI reads
   the text of the meeting and the notes taken in it and, for a question, whatever else it may read there, such as your past
-  meetings. Before the first one, the phone says so, and that this goes to the company behind that AI unless it is a local one:
-  nothing is asked without your agreement. You take it back in Settings → Privacy: the questions without an answer are given up,
+  meetings. Before the first one, the phone names that AI and the company that receives what it reads, as the computer says them, and
+  asks for your agreement; it asks again when another AI may read. A local AI sends nothing, and nothing is asked for it. You take it
+  back in Settings → Privacy: the questions without an answer are given up,
   and so are the summaries that no computer has started. Neither the question nor its answer goes to your other devices, and the notification
   that an answer has come says which question it is about, never the answer. On an iPhone that records, the Dynamic Island
   shows the beginning of the answer for a few seconds while you use another app: never on a locked phone, nor while its screen is

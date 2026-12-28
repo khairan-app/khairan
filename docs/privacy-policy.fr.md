@@ -3,7 +3,7 @@
 # Politique de confidentialité de Khairan
 
 Pour l'app Khairan sur iPhone, sur les téléphones Android, sur Apple Watch et sur les montres Wear OS. Dernière
-modification le 27 décembre 2026.
+modification le 28 décembre 2026.
 
 Khairan est une app gratuite dont le code est public. « Nous », c'est **Nakile Solutions**, qui la publie : ses coordonnées
 sont dans les [mentions légales](https://khairan.app/mentions-legales/) de khairan.app. Pour Khairan sur un ordinateur, voir
@@ -41,7 +41,7 @@ sont dans les [mentions légales](https://khairan.app/mentions-legales/) de khai
 |---|---|---|
 | Vous partagez, copiez ou exportez quelque chose | Ce que vous avez choisi | Vers l'app ou la personne que vous avez choisie |
 | Vous reliez un ordinateur | Vos notes avec leurs images et leurs fichiers, vos projets, et le texte de vos réunions terminées. Jamais un son ni une vidéo, et rien de confidentiel | Vers vos propres appareils, directement de l'un à l'autre, par votre réseau local ou votre réseau Tailscale. C'est chiffré en chemin : aucun serveur ne peut le lire |
-| Vous demandez un compte rendu ou posez une question | Le texte de la réunion, les notes que vous y avez prises et votre question. Pour vous répondre, l'IA peut aussi lire ce à quoi elle a accès sur votre ordinateur, comme vos réunions passées | Vers votre ordinateur relié, puis vers l'entreprise de l'IA que vous y avez choisie, par exemple Anthropic pour Claude Code, OpenAI pour Codex ou Google pour Gemini CLI. Si c'est une IA locale, rien ne quitte votre ordinateur |
+| Vous demandez un compte rendu ou posez une question | Le texte de la réunion, les notes que vous y avez prises et vos questions. L'IA peut aussi lire ce que vous lui laissez lire sur votre ordinateur, comme vos autres réunions et vos notes | Vers votre ordinateur relié, puis vers l'entreprise de l'IA que vous y avez choisie, par exemple Anthropic pour Claude Code, OpenAI pour Codex ou Google pour Gemini CLI. Si c'est une IA locale, rien ne quitte votre ordinateur |
 | Le téléphone a besoin de ce qui écrit le texte de vos réunions | Rien de vous. Le site qui donne le fichier voit votre adresse IP, comme tout site | Vers GitHub ([sa politique, en anglais](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)) et, sur iPhone, vers Apple ([sa politique](https://www.apple.com/legal/privacy/fr-ww/)) pour le modèle de votre langue |
 
 Une fois sur votre ordinateur, vos notes et vos réunions suivent les réglages de Khairan sur cet ordinateur : ses
@@ -52,8 +52,13 @@ Nous ne vendons rien et ne transmettons rien : nous n'avons rien.
 
 ## Votre accord pour l'IA
 
-Khairan vous demande votre accord avant le premier compte rendu ou la première question. Tant que vous ne l'avez pas
-donné, votre téléphone et votre montre ne demandent rien à une IA.
+Avant le premier compte rendu ou la première question, Khairan vous dit quelle IA va lire, ce qu'elle va lire et quelle
+entreprise le reçoit, puis vous demande votre accord. Tant que vous ne l'avez pas donné, votre téléphone et votre montre
+ne demandent rien à cette IA. Khairan vous le redemande quand une autre IA peut lire, par exemple si vous en avez choisi
+une autre sur votre ordinateur.
+
+Si vous avez installé vous-même une IA sur l'ordinateur, Khairan ne peut pas toujours la nommer, ni nommer son
+entreprise, et il vous le dit. Pour une IA locale, il ne vous demande rien : ce qu'elle lit reste sur votre ordinateur.
 
 Vous pouvez le retirer dans Réglages → Confidentialité → « Retirer mon accord pour l’IA ». Les questions qui attendent
 encore leur réponse sont abandonnées, comme les comptes rendus qu'aucun ordinateur n'a commencés. Khairan vous le

@@ -9,7 +9,6 @@ import { agree } from './aiAgreement.svelte';
 import { inSight } from './inSight.svelte';
 import { askQuestion, feel } from './native';
 import { rec } from './recording.svelte';
-import { sync } from './sync.svelte';
 import { showAnswer } from './touched';
 
 /** Characters of a question: the core refuses a longer one. */
@@ -82,9 +81,7 @@ export async function ask(meeting: string, question: string): Promise<boolean> {
   if (!text || asking) return false;
   asking = true;
   try {
-    const name = sync.answerer?.name;
-    const message = name && t('L’IA choisie sur « {name} » lira votre question, le texte de cette réunion, les notes que vous y avez prises et, si besoin, vos réunions passées. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.', { name });
-    if (!(await agree(message, t('Poser la question')))) return false;
+    if (!(await agree('question', t('Poser la question')))) return false;
     const at = ++turns;
     put(await askQuestion(meeting, text), at);
     return true;

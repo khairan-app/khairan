@@ -246,6 +246,9 @@ impl AgentAdapter for Codex {
     fn display_name(&self) -> &'static str {
         "Codex"
     }
+    fn company(&self) -> Option<&'static str> {
+        Some("OpenAI")
+    }
     fn support(&self) -> Support {
         // Supported in 1.0 (D-007): the maintainer ran it live (`docs/adapters.md`, `codex` 0.175.0).
         // Off on Windows, where it is reported not installed.

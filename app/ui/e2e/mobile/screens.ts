@@ -1,6 +1,6 @@
 // Every screen of the phone app, and how a finger gets there. The checks go through all of them.
 import type { Page } from '@playwright/test';
-import { answers, awaitFiles, call, CODE, longPress, recorder, setSync, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
+import { answers, awaitFiles, call, CODE, longPress, recorder, setAis, setSync, setWaiting, setWatch, sheet, showCode, shown, startsRecording, tab, type Phone } from './phone';
 
 export type Screen = { name: string; phone?: Phone; /** Never seen on Android. */ iphone?: true; go: (page: Page) => Promise<void> };
 
@@ -28,6 +28,10 @@ export const awaitedNote = async (page: Page) => {
 };
 /** At the top of the day, or among the tabs. */
 const settings = async (page: Page) => page.locator('[data-go="settings"]').tap();
+const privacy = async (page: Page) => {
+  await settings(page);
+  await shown(page).locator('.cd').nth(3).locator('.rw').first().tap();
+};
 const about = async (page: Page) => {
   await settings(page);
   await shown(page).locator('.cd').nth(3).locator('.rw').nth(1).tap();
@@ -47,6 +51,9 @@ const away = async (page: Page) => {
   await setWaiting(page, { notes: [4], meetings: ['daily-cygne'], actions: [1] });
   await page.clock.runFor(7000);
 };
+
+/** As many as a computer may name, or nearly. */
+const AIS = [{ name: 'Claude Code', company: 'Anthropic' }, { name: 'Codex', company: 'OpenAI' }, { name: 'Gemini CLI', company: 'Google' }, { name: 'Grok Build', company: 'SpaceXAI' }, { name: 'OpenCode' }, {}];
 
 const record = (page: Page) => page.locator('nav .rec').tap();
 /** What is said has no tab on a wide screen, which always shows it. */
@@ -78,6 +85,12 @@ const stopped = async (page: Page, here: Record<string, unknown>, live: Record<s
   // What is under the title moves when it comes: a finger waits for it.
   await shown(page).getByRole('heading', { name: 'Atelier Brindille' }).waitFor();
   return id;
+};
+/** A summary is asked for: which AI reads the meeting is said first. */
+const firstTime = async (page: Page) => {
+  await stopped(page, { text: 'written' });
+  await shown(page).locator('.steps li').last().getByRole('button').tap();
+  await sheet(page).waitFor();
 };
 const sound = async (page: Page) => {
   await settings(page);
@@ -280,15 +293,8 @@ export const SCREENS: Screen[] = [
   },
   { name: 'stopped-failed', go: async (p) => void (await stopped(p, { text: 'failed', error: 'ce téléphone n’a pas pu télécharger la langue de cette réunion : connectez-le à Internet, puis réessayez' })) },
   { name: 'stopped-cut', phone: { sync: 'linked' }, go: async (p) => void (await stopped(p, { text: 'written', cut_at_s: 1458, no_space: true })) },
-  {
-    name: 'ai-first-time',
-    phone: { sync: 'linked', asksForAi: true },
-    go: async (p) => {
-      await stopped(p, { text: 'written' });
-      await shown(p).locator('.steps li').last().getByRole('button').tap();
-      await sheet(p).waitFor();
-    },
-  },
+  { name: 'ai-first-time', phone: { sync: 'linked', agreed: [] }, go: firstTime },
+  { name: 'ai-many', phone: { sync: 'linked', agreed: [] }, go: async (p) => (await setAis(p, AIS), await firstTime(p)) },
   { name: 'stopped-listen', go: async (p) => {
       await stopped(p, {});
       await shown(p).getByRole('button', { name: /Écouter|Listen/ }).tap();
@@ -482,13 +488,8 @@ export const SCREENS: Screen[] = [
       await shown(p).locator('.cd').nth(1).locator('.rw').nth(1).tap();
     },
   },
-  {
-    name: 'privacy',
-    go: async (p) => {
-      await settings(p);
-      await shown(p).locator('.cd').nth(3).locator('.rw').first().tap();
-    },
-  },
+  { name: 'privacy', go: privacy },
+  { name: 'privacy-ai-many', phone: { agreed: AIS }, go: privacy },
   { name: 'about', go: (p) => about(p) },
   {
     name: 'licences',

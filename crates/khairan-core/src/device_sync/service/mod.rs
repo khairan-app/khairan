@@ -11,6 +11,9 @@
 //!   threads of the exchanges and of the space never take it;
 //! - `now`, what is going on: held for a moment, never while the database or a disk is asked something.
 
+mod ais;
+#[cfg(test)]
+mod ais_tests;
 mod answers;
 #[cfg(test)]
 mod answers_tests;
@@ -60,7 +63,7 @@ use crate::db::Db;
 use crate::db::device_sync::KeptFolders;
 use crate::db::device_sync::group::DeviceRow;
 use crate::db::device_sync::space::InSpace;
-use crate::model::{AskedReport, DeviceSyncCodeState, DeviceSyncPause, DeviceSyncStatus};
+use crate::model::{AskedReport, DeviceSyncAis, DeviceSyncCodeState, DeviceSyncPause, DeviceSyncStatus};
 use anyhow::{Error, Result, anyhow};
 use online::Online;
 use passes::Pass;
@@ -164,6 +167,8 @@ struct Now {
     error: Option<String>,
     /// This computer as the others were told of it: its name, and where it is reached.
     told: Option<(String, Vec<Address>)>,
+    /// Which of its AIs read what is asked of it: likewise.
+    ais: Option<DeviceSyncAis>,
     /// The devices that can be gone to.
     peers: BTreeMap<DeviceId, Peer>,
     turns: Turns,
@@ -231,6 +236,7 @@ impl Now {
             row.is_some_and(|d| d.name == *name && d.port == port && as_json(addresses).is_ok_and(|a| a == d.addresses))
         };
         self.told = self.told.take().filter(said);
+        self.ais = self.ais.take().filter(|ais| row.and_then(DeviceRow::ais).as_ref() == Some(ais));
     }
 
     /// Whether all that the others had to say at `since` is here, by one way or the other.
@@ -772,10 +778,11 @@ impl Service {
             return Err(e);
         }
         let moved = self.describe(inner)?;
+        let named = self.say_the_ais(inner)?;
         let asked = self.settle_asks(inner)?;
         let kept = self.settle_folders(inner)?;
         drop(acting);
-        let left = if written || moved || asked || kept { self.capture(inner, self.rhythm.capture)? } else { false };
+        let left = if written || moved || named || asked || kept { self.capture(inner, self.rhythm.capture)? } else { false };
         self.go(inner)?;
         self.go_ask(inner)?;
         self.answering.forget_the_old();

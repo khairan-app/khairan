@@ -1,6 +1,6 @@
 // Questions put from the phone to the AI of a linked computer, while recording and on the page of a meeting, on the fake backend.
 import { expect, test, type Page } from '@playwright/test';
-import { answers, call, openPhone, resize, ROOMS, setSync, sheet, shown, startsRecording, tab } from './phone';
+import { AI, answers, call, openPhone, resize, ROOMS, setAis, setSync, sheet, shown, startsRecording, tab } from './phone';
 import { olderComputer } from './screens';
 
 const cover = (page: Page) => page.locator('[data-recording]');
@@ -12,7 +12,7 @@ const put = async (page: Page, text: string) => {
   await field(page).press('Enter');
 };
 const computer = (state: 'up_to_date' | 'unreachable', silent = state === 'unreachable') => ({
-  devices: [{ id: 'portable', name: 'MacBook de Camille', type: 'computer', answers: true, silent, state, via: 'wifi', last_at: '2026-11-26T12:00:00Z', error: null, version: 'same' }],
+  devices: [{ id: 'portable', name: 'MacBook de Camille', type: 'computer', answers: true, silent, state, via: 'wifi', last_at: '2026-11-26T12:00:00Z', error: null, version: 'same', ai: { report: [AI], question: [AI] } }],
 });
 const daily = async (page: Page) => {
   await tab(page, 'meetings').tap();
@@ -51,14 +51,40 @@ test('the page of a confidential meeting has nowhere to ask', async ({ page }) =
   await expect(field(page)).toHaveCount(0);
 });
 
+test('another AI chosen on the computer is told of before it reads a question, and one that stays there is not', async ({ page }) => {
+  await openPhone(page, { sync: 'linked', agreed: [] });
+  await daily(page);
+  const said = page.getByRole('dialog', { name: 'Faire lire cette réunion par une IA ?' });
+  const goes = async (text: string) => {
+    await put(page, text);
+    await expect(question(page, text)).toBeVisible();
+    await expect(said).toHaveCount(0);
+  };
+  await setAis(page, []);
+  await goes('Combien de points ?');
+  await setAis(page, [AI, { name: 'Codex', company: 'OpenAI' }]);
+  await put(page, 'Qui reprend le dossier ?');
+  await expect(said).toContainText('Claude Code ou Codex lira vos questions');
+  await expect(said).toContainText('à l’entreprise qui propose cette IA : Anthropic ou OpenAI.');
+  await said.getByRole('button', { name: 'Poser la question' }).tap();
+  await expect(question(page, 'Qui reprend le dossier ?')).toBeVisible();
+  await setAis(page, [AI]);
+  await goes('Quand livre-t-on ?');
+  // A command of their own has no name.
+  await setAis(page, [{}]);
+  await put(page, 'Que reste-t-il ?');
+  await expect(said).toContainText('l’IA choisie lira vos questions');
+  await expect(said).toContainText('Ce qui est lu est envoyé à l’entreprise qui propose cette IA, sauf si c’est une IA locale.');
+});
+
 test('a question is put under what is said, once the user agreed, and its answer opens where it was said', async ({ page }) => {
-  await openPhone(page, { sync: 'linked', asksForAi: true });
+  await openPhone(page, { sync: 'linked', agreed: [] });
   const id = await startsRecording(page);
   await page.clock.runFor(12_000);
   await part(page, 'text').tap();
   await put(page, 'Combien de points ?');
   await expect(sheet(page)).toContainText('Faire lire cette réunion par une IA ?');
-  await expect(sheet(page)).toContainText('L’IA choisie sur « MacBook de Camille » lira votre question, le texte de cette réunion, les notes que vous y avez prises et, si besoin, vos réunions passées.');
+  await expect(sheet(page)).toContainText('Sur l’un de vos ordinateurs, Claude Code lira vos questions, le texte de cette réunion, vos notes et, si besoin, vos autres réunions');
   await sheet(page).getByRole('button', { name: 'Annuler' }).tap();
   // Nothing left, and nothing is lost.
   expect(await asked(page, id)).toEqual([]);

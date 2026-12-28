@@ -11,8 +11,8 @@ use crate::device_sync::space::{self, SpaceError};
 use crate::events::CoreEvent;
 use crate::i18n::tr;
 use crate::model::{
-    DeviceSyncAddress, DeviceSyncAddressKind, DeviceSyncDevice, DeviceSyncDeviceKind, DeviceSyncDeviceState, DeviceSyncDirect,
-    DeviceSyncHeld, DeviceSyncProgress, DeviceSyncSpace, DeviceSyncSpaceState, DeviceSyncStatus, DeviceSyncVersion,
+    DeviceSyncAddress, DeviceSyncAddressKind, DeviceSyncAi, DeviceSyncAis, DeviceSyncDevice, DeviceSyncDeviceKind, DeviceSyncDeviceState,
+    DeviceSyncDirect, DeviceSyncHeld, DeviceSyncProgress, DeviceSyncSpace, DeviceSyncSpaceState, DeviceSyncStatus, DeviceSyncVersion,
 };
 use anyhow::Result;
 use std::cmp::Ordering;
@@ -129,9 +129,17 @@ impl Service {
                 Some(Ordering::Equal) | None => DeviceSyncVersion::Same,
             },
             answers: d.answers(),
+            ai: ais(d),
             silent: state != DeviceSyncDeviceState::Syncing && now.turns.is_silent(d.id),
         }
     }
+}
+
+/// The AIs of the device `d` that read what is asked of it.
+fn ais(d: &DeviceRow) -> DeviceSyncAis {
+    // A computer whose version does not say which has one, that is not known.
+    let unknown = || DeviceSyncAis { report: vec![DeviceSyncAi::default()], question: vec![DeviceSyncAi::default()] };
+    if d.kind == "phone" { DeviceSyncAis::default() } else { d.ais().unwrap_or_else(unknown) }
 }
 
 /// What this computer is called on the other devices.

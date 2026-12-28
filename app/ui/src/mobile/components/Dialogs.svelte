@@ -6,6 +6,7 @@
   import Sheet from './Sheet.svelte';
 
   const d = $derived(dialogs.current);
+  const lines = $derived(d?.message?.split('\n') ?? []);
   let value = $state('');
   let seen: DialogReq | null = null;
   $effect.pre(() => {
@@ -26,7 +27,7 @@
 {#if d}
   {#key d}
     <Sheet title={d.title} onclose={() => done(null)}>
-      {#if d.message}<p class="pp msg">{d.message}</p>{/if}
+      {#if d.message}<div class="msg" class:long={lines.length > 1}>{#each lines as line, i (i)}<p class="pp">{line}</p>{/each}</div>{/if}
       {#if d.choices}
         <!-- One tap chooses: a list with a button below it would ask twice. -->
         <div class="cd" role="radiogroup" aria-label={d.choices.label}>
@@ -51,7 +52,9 @@
 {/if}
 
 <style>
-  .msg { margin: 0 0 14px; text-align: center; }
+  .msg { display: grid; gap: 9px; margin-bottom: 14px; text-align: center; }
+  /* Several lines are read, not glanced at. */
+  .msg.long { margin-bottom: 20px; text-align: start; }
   .rw b { white-space: pre-wrap; }
   .ok { color: var(--accent-text); }
 </style>

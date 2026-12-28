@@ -88,6 +88,9 @@ impl AgentAdapter for Antigravity {
     fn display_name(&self) -> &'static str {
         "Antigravity"
     }
+    fn company(&self) -> Option<&'static str> {
+        Some("Google")
+    }
     fn support(&self) -> Support {
         Support::Experimental
     }

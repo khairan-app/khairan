@@ -44,6 +44,8 @@ pub(crate) const MAX_PLACE_CHARS: usize = 1_000;
 pub(crate) const MAX_ASKS: usize = 100;
 /// Asks of the others a device answers at once.
 const MAX_ANSWERS: usize = 1_000;
+/// AIs of a computer, for each thing it is asked.
+const MAX_AIS: usize = 20;
 /// Characters of a note's title: what a conflict adds to one of the longest is let through.
 const MAX_TITLE_CHARS: usize = 600;
 /// Characters of a project's status.
@@ -155,7 +157,12 @@ const DEVICE: Values = &[
     // Summaries asked of a computer: nothing but which meeting.
     ("asks", List(MAX_ASKS, &Shape::Object(&[("id", Uid), ("report", Uid), ("to", Device), ("at", Instant)]))),
     ("answers", List(MAX_ANSWERS, &Shape::Object(&[("ask", Uid), ("state", OneOf(&["writing", "written", "failed"]))]))),
+    // The AIs that read what is asked of a computer.
+    ("ai", Shape::Object(&[("report", List(MAX_AIS, AI)), ("question", List(MAX_AIS, AI))])),
 ];
+
+/// An AI, as the user reads it on another device.
+const AI: &Shape = &Shape::Object(&[("name?", Line(MAX_WORD_CHARS)), ("company?", Line(MAX_WORD_CHARS))]);
 
 /// What a device keeps in a folder of Markdown files: since when, which devices it was taken from, and the copies of attachments
 /// it wrote there: of which note, where in the folder, and the SHA-256 of each.
@@ -525,6 +532,32 @@ mod tests {
         }
         for (path, one, most) in [("asks", ask, MAX_ASKS), ("answers", answer, MAX_ANSWERS)] {
             assert!(fits(path, json!(vec![one.clone(); most])) && !fits(path, json!(vec![one; most + 1])), "{path}");
+        }
+    }
+
+    /// The user agrees to what they read there: names, and nothing that is said besides.
+    #[test]
+    fn the_ais_of_a_computer_are_names_alone() {
+        const DEVICE: &str = "0000000a";
+        let fits = |v: Value| kept(Kind::Device, DEVICE, &[("ai", v)]) == ["ai"];
+        let named = json!({"name": "Codex", "company": "OpenAI"});
+        for all in
+            [json!([]), json!([named]), json!([{}, {"name": "OpenCode"}, {"company": "OpenAI"}]), json!(vec![named.clone(); MAX_AIS])]
+        {
+            assert!(fits(json!({"report": all, "question": []})) && fits(json!({"report": [], "question": all})), "{all}");
+        }
+        for v in [
+            json!([named]),
+            json!({"report": []}),
+            json!({"report": [], "question": [], "live": []}),
+            json!({"report": [], "question": vec![named.clone(); MAX_AIS + 1]}),
+            json!({"report": [{"name": ""}], "question": []}),
+            json!({"report": [{"name": Value::Null}], "question": []}),
+            json!({"report": [{"name": "Codex\nOpenAI"}], "question": []}),
+            json!({"report": [{"name": "C".repeat(MAX_WORD_CHARS + 1)}], "question": []}),
+            json!({"report": [{"name": "Codex", "key": "secret"}], "question": []}),
+        ] {
+            assert!(!fits(v.clone()), "{v}");
         }
     }
 

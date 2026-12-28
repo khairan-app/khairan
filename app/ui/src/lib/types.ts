@@ -268,6 +268,9 @@ export type MemoSyncDeletions = 'trash' | 'restore';
 /** An address the other devices can reach this computer at. */
 export type DeviceSyncAddress = { kind: 'wifi' | 'tailscale'; value: string };
 
+/** An AI as its user knows it, and the company that offers it. Without a name: a command of their own, or one the computer does not say. */
+export type DeviceSyncAi = { name?: string; company?: string };
+
 /** Another device of the user, linked to this computer. */
 export type DeviceSyncDevice = {
   id: string;
@@ -285,6 +288,8 @@ export type DeviceSyncDevice = {
   version: 'same' | 'older' | 'newer';
   /** A computer whose version answers what is asked of its AI from another device, as far as is known. */
   answers: boolean;
+  /** Its AIs that read what is asked of it: the `report` of a meeting, or a `question`. None: what they read stays on that computer. */
+  ai: { report: DeviceSyncAi[]; question: DeviceSyncAi[] };
   /** It gave no answer when this device last went to it, whatever `state` says of when the two were last in step. */
   silent: boolean;
 };

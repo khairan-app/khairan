@@ -112,6 +112,9 @@ impl AgentAdapter for Grok {
     fn display_name(&self) -> &'static str {
         "Grok Build"
     }
+    fn company(&self) -> Option<&'static str> {
+        Some("SpaceXAI")
+    }
     fn support(&self) -> Support {
         Support::Experimental
     }

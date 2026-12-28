@@ -10,7 +10,7 @@ const phone = vi.hoisted(() => ({
   asked: [] as string[],
   answers: (() => Promise.reject(new Error('unexpected'))) as (question: string) => Promise<unknown>,
   agrees: true,
-  agreement: [] as (string | undefined)[],
+  agreement: [] as string[],
   toasts: [] as { text: string; kind: string; see: () => void }[],
   errors: [] as unknown[],
   shown: [] as string[][],
@@ -19,7 +19,6 @@ const phone = vi.hoisted(() => ({
   rec: { open: false } as { open: boolean; meeting?: { id: string } },
   parts: { one: 'notes', beside: 'notes' },
   layout: { two: false },
-  sync: { answerer: { name: 'MacBook de Camille' } as { name: string } | null },
   visible: 'visible',
 }));
 vi.mock('../../lib/api', () => ({
@@ -37,11 +36,10 @@ vi.mock('../../lib/ui.svelte', () => ({
   toast: (text: string, kind: string, o: { action: { run: () => void } }) => phone.toasts.push({ text, kind, see: o.action.run }),
   toastError: (e: unknown) => phone.errors.push(e),
 }));
-vi.mock('../aiAgreement.svelte', () => ({ agree: (message: string | undefined) => (phone.agreement.push(message), Promise.resolve(phone.agrees)) }));
+vi.mock('../aiAgreement.svelte', () => ({ agree: (use: string) => (phone.agreement.push(use), Promise.resolve(phone.agrees)) }));
 vi.mock('../native', () => ({ askQuestion: (_: string, question: string) => (phone.asked.push(question), phone.answers(question)), feel: () => phone.felt++ }));
 vi.mock('../recording.svelte', () => ({ rec: phone.rec, parts: phone.parts }));
 vi.mock('../room.svelte', () => ({ layout: phone.layout }));
-vi.mock('../sync.svelte', () => ({ sync: phone.sync }));
 vi.mock('../touched', () => ({ showAnswer: (...of: string[]) => Promise.resolve(void phone.shown.push(of)) }));
 
 import { push, resetNavigation } from '../nav.svelte';
@@ -59,7 +57,6 @@ beforeEach(() => {
   delete phone.rec.meeting;
   Object.assign(phone.parts, { one: 'notes', beside: 'notes' });
   phone.layout.two = false;
-  phone.sync.answerer = { name: 'MacBook de Camille' };
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => phone.visible });
   resetNavigation();
   stop = followQuestions();
@@ -209,7 +206,7 @@ describe('an answer', () => {
 });
 
 describe('asking', () => {
-  it('puts the question once the user agreed to the AI of that computer', async () => {
+  it('puts the question once the user agreed to the AIs that may answer it', async () => {
     phone.answers = (text) => Promise.resolve(q(text, 'queued'));
     phone.agrees = false;
     expect(await ask(meeting, 'Combien ?')).toBe(false);
@@ -217,15 +214,8 @@ describe('asking', () => {
     phone.agrees = true;
     expect(await ask(meeting, '  Combien ?\n')).toBe(true);
     expect(phone.asked).toEqual(['Combien ?']);
-    expect(phone.agreement[1]).toMatch(/^L’IA choisie sur « MacBook de Camille » lira votre question/);
+    expect(phone.agreement).toEqual(['question', 'question']);
     expect(shows()).toEqual(['Combien ? queued']);
-  });
-
-  it('has no AI to speak of without a computer that answers', async () => {
-    phone.sync.answerer = null;
-    phone.agrees = false;
-    expect(await ask(meeting, 'Combien ?')).toBe(false);
-    expect(phone.agreement).toEqual([undefined]);
   });
 
   it('does not take the same touch twice, nor nothing', async () => {

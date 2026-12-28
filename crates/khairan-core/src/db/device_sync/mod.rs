@@ -19,6 +19,7 @@
 //! - [`group`]: the devices of the group, for what connects them;
 //! - [`waiting`]: what no other device was told of yet.
 
+mod ais;
 mod apply;
 mod asks;
 mod capture;
@@ -51,6 +52,8 @@ mod tracking;
 pub(crate) mod waiting;
 mod waits;
 
+#[cfg(test)]
+mod ais_tests;
 #[cfg(test)]
 mod apply_tests;
 #[cfg(test)]
@@ -148,7 +151,7 @@ use std::time::{Duration, Instant};
 /// the other devices are then read again from the start. Each device says the one of its version: what a version does for
 /// another device that asks it is not asked of one of a lower level, and the user reads which one to update (see
 /// [`asks::LEVEL`]).
-pub(crate) const FORMAT_LEVEL: i64 = 6;
+pub(crate) const FORMAT_LEVEL: i64 = 7;
 
 /// A transaction that kept the database this long is followed by a [`BREATH`].
 const LONG: Duration = Duration::from_millis(10);

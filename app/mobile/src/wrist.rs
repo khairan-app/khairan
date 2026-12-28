@@ -6,6 +6,7 @@
 use khairan_core::core::Core;
 use khairan_core::events::LiveState;
 use khairan_core::i18n::tr;
+use khairan_core::model::DeviceSyncAi;
 use khairan_core::outside::{Answerer, Asked, ForWrist, meeting_key, meeting_title};
 use khairan_core::wrist::Inbox;
 use serde::{Deserialize, Serialize};
@@ -23,7 +24,7 @@ const STATE: &str = "state.json";
 const CHOICE: &str = "choice.json";
 /// What was asked already, with its answer.
 const ASKED: &str = "asked.json";
-/// There once the user agreed, on the phone, that an AI reads what is asked of it.
+/// The AIs the user let read what they ask, on the phone.
 const AGREED: &str = "agreed.json";
 /// Asks remembered: more than a watch keeps of those it could not say.
 const REMEMBERED: usize = 500;
@@ -105,30 +106,37 @@ impl What {
     }
 }
 
-/// Whether the user was told, on the phone, which AI reads what is asked and where that goes, and agreed (`aiAgreement.ts`). The
-/// App Store and Google Play ask for it: until then no question leaves, whatever a watch says.
-fn has_agreed(folder: &Path) -> bool {
-    folder.join(AGREED).is_file()
+/// The AIs the user agreed to. An earlier version kept `true`, whichever it was: they are asked again.
+fn agreed(folder: &Path) -> Vec<DeviceSyncAi> {
+    file(folder, AGREED).unwrap_or_default()
 }
 
-/// Keeps whether they agree. Whether that changes something for a watch.
+/// Whether the user was told, on the phone, of each AI that may read what is asked and of the company that receives it, and agreed
+/// (`aiAgreement.svelte.ts`). The App Store and Google Play ask for it: until then no question leaves, whatever a watch says. Without a
+/// computer there is no AI, and the core says why nothing leaves.
+fn has_agreed(folder: &Path, answerer: Option<&Answerer>) -> bool {
+    let agreed = agreed(folder);
+    answerer.is_none_or(|a| a.reads.iter().all(|ai| agreed.contains(ai)))
+}
+
+/// Keeps the AIs they agree to. Whether that changes something for a watch.
 #[cfg_attr(not(any(mobile, test)), expect(dead_code, reason = "only a phone uses it"))]
-fn agree(folder: &Path, yes: bool) -> std::io::Result<bool> {
-    if yes == has_agreed(folder) {
+fn agree(folder: &Path, ais: &[DeviceSyncAi]) -> std::io::Result<bool> {
+    if ais == agreed(folder) {
         return Ok(false);
     }
-    if yes {
-        write(folder, AGREED, &true)?;
-    } else {
+    if ais.is_empty() {
         std::fs::remove_file(folder.join(AGREED))?;
+    } else {
+        write(folder, AGREED, &ais)?;
     }
     Ok(true)
 }
 
-/// Puts a question that the watch proposes, under the name `id`. `false`: it goes to nobody.
-fn asks(core: &Core, folder: &Path, id: &str, what: What, key: &str) -> anyhow::Result<bool> {
+/// Puts a question that the watch proposes, under the name `id`, to the computer that answers. `false`: it goes to nobody.
+fn asks(core: &Core, folder: &Path, answerer: Option<&Answerer>, id: &str, what: What, key: &str) -> anyhow::Result<bool> {
     let text = what.question(core.settings().lang());
-    Ok(has_agreed(folder) && core.ask_from_the_wrist(&Inbox::new(folder.into()), id, key, &text)?)
+    Ok(has_agreed(folder, answerer) && core.ask_from_the_wrist(&Inbox::new(folder.into()), id, key, &text)?)
 }
 
 /// What the core has for a wrist now, by what the user wants on it.
@@ -147,11 +155,12 @@ pub(crate) struct Given {
 impl Given {
     pub(crate) fn now(core: &Core, folder: &Path, choice: Choice, s: &LiveState, now: jiff::Timestamp) -> anyhow::Result<Given> {
         let inbox = Inbox::new(folder.into());
+        let answerer = if choice.meetings && s.meeting.is_some() { core.answerer()? } else { None };
         Ok(Given {
             seen: core.for_wrist(now, choice.meetings, choice.actions)?,
             secret: inbox.secrets(),
-            answerer: if choice.meetings && s.meeting.is_some() { core.answerer()? } else { None },
-            agreed: has_agreed(folder),
+            agreed: has_agreed(folder, answerer.as_ref()),
+            answerer,
             asked: if choice.meetings { core.asked_from_the_wrist(&inbox, now)? } else { vec![] },
         })
     }
@@ -433,14 +442,15 @@ pub(crate) fn join(sound: &khairan_core::wrist::Sound, to: &Path) -> anyhow::Res
 #[cfg(mobile)]
 pub(crate) mod phone {
     use super::{
-        Act, CHOICE, Choice, Course, Given, Open, STATE, agree, answer, asks, differs, face, file, folder, has_agreed, join, piece, state,
-        to_send, write,
+        Act, CHOICE, Choice, Course, Given, Open, STATE, What, agree, answer, asks, differs, face, file, folder, has_agreed, join, piece,
+        state, to_send, write,
     };
     use crate::commands::{CallError, with_core};
     use khairan_audio_phone::Work;
     use khairan_core::core::Core;
     use khairan_core::events::CoreEvent;
     use khairan_core::i18n::tr;
+    use khairan_core::model::DeviceSyncAi;
     use khairan_core::wrist::{Inbox, OnWatch, Said};
     use khairan_phone::{FromWrist, PhoneExt, Watch};
     use serde::Serialize;
@@ -533,7 +543,7 @@ pub(crate) mod phone {
                     let _ = tauri::async_runtime::block_on(self.app.phone().take_back(&[START]));
                     Ok(())
                 }
-                Act::Ask { what, key } => match asks(&self.core, &self.folder, id, *what, key) {
+                Act::Ask { what, key } => match self.asks(id, *what, key) {
                     Ok(true) => {
                         crate::asked::phone::leaves_from_the_pocket(&self.app, &self.core);
                         Ok(())
@@ -552,6 +562,14 @@ pub(crate) mod phone {
     }
 
     impl Wrist {
+        fn asks(&self, id: &str, what: What, key: &str) -> anyhow::Result<bool> {
+            asks(&self.core, &self.folder, self.core.answerer()?.as_ref(), id, what, key)
+        }
+
+        fn has_agreed(&self) -> anyhow::Result<bool> {
+            Ok(has_agreed(&self.folder, self.core.answerer()?.as_ref()))
+        }
+
         fn mark(&self, at: &str) -> anyhow::Result<()> {
             let at = khairan_protocol::parse_rfc3339(at).map(|at| at.timestamp().as_millisecond());
             let there = at.and_then(|at| of(&self.course).at(at).map(|(meeting, second, aside)| (meeting.to_string(), second, aside)));
@@ -630,11 +648,11 @@ pub(crate) mod phone {
                 // The wrist says that its text is being written.
                 self.changed.notify_one();
                 let lang = self.core.settings().lang().to_string();
-                let text = if has_agreed(&self.folder) { Some(self.text(&said).await) } else { None };
-                // The user may take it back while the text is being written.
-                match text.filter(|_| has_agreed(&self.folder)) {
+                let text = if self.has_agreed()? { Some(self.text(&said).await) } else { None };
+                // While the text is being written, the user may take it back, and a computer may turn to another AI.
+                match if self.has_agreed()? { text } else { None } {
                     None => {
-                        let why = tr(&lang, "posez votre première question sur le téléphone", "ask your first question on the phone");
+                        let why = tr(&lang, "posez d’abord une question sur le téléphone", "first ask a question on the phone");
                         self.core.leave_question_of_the_watch(&inbox, &said.id, &why)?;
                     }
                     Some(Ok(Some(text))) => {
@@ -750,16 +768,16 @@ pub(crate) mod phone {
         Ok(())
     }
 
-    /// The user was told on the phone which AI reads what is asked, and agreed: a watch may ask too. `yes` false: they take it back, and
+    /// The AIs the user let read what they ask, each named to them on the phone: a watch may ask them too. None: they take it back, and
     /// what was asked and is not done is given up.
     #[tauri::command]
-    pub(crate) async fn agree_to_ai(app: AppHandle, yes: bool) -> Result<(), CallError> {
+    pub(crate) async fn agree_to_ai(app: AppHandle, ais: Vec<DeviceSyncAi>) -> Result<(), CallError> {
         if let Some(wrist) = wrist(&app)
-            && agree(&wrist.folder, yes).map_err(|e| e.to_string())?
+            && agree(&wrist.folder, &ais).map_err(|e| e.to_string())?
         {
             wrist.changed.notify_one();
         }
-        if yes { Ok(()) } else { with_core(&app, Core::device_sync_take_back_all).await }
+        if ais.is_empty() { with_core(&app, Core::device_sync_take_back_all).await } else { Ok(()) }
     }
 
     /// Whether the question `id` came from the watch, which may show its answer by itself.
@@ -1187,7 +1205,7 @@ mod tests {
         seen.report =
             Some(khairan_core::outside::LastReport { title, minutes: 42, project, brief: "Deux écrans.".into(), actions: vec![action] });
         given.secret = vec![ID.into()];
-        given.answerer = Some(Answerer { by: "MacBook de Camille".into(), near: true });
+        given.answerer = Some(read_by(&[]));
         given.asked = vec![Asked {
             id: ID.into(),
             key: "meeting:2026-12-25-1400-hublot".into(),
@@ -1291,24 +1309,63 @@ mod tests {
         meeting_key(&m.id)
     }
 
-    /// The App Store and Google Play ask that the user be told first which AI reads it and where that goes: the page does.
+    fn ai(name: &str, company: &str) -> DeviceSyncAi {
+        DeviceSyncAi { name: Some(name.into()), company: Some(company.into()) }
+    }
+
+    fn read_by(reads: &[DeviceSyncAi]) -> Answerer {
+        Answerer { by: "MacBook de Camille".into(), near: true, reads: reads.to_vec() }
+    }
+
+    /// The App Store and Google Play ask that the user be told first which AI reads it and which company that goes to: the page does.
     #[test]
     fn no_question_of_a_watch_leaves_before_the_user_agreed_on_the_phone() {
         let dir = tempfile::tempdir().unwrap();
         let core = crate::testing::phone();
         let key = hublot(&core);
-        let put = || asks(&core, dir.path(), ID, What::Five, &key).unwrap();
-        let asked = || core.asked_from_the_wrist(&Inbox::new(dir.path().into()), jiff::Timestamp::now()).unwrap();
-        assert!(!put() && asked().is_empty(), "nobody was asked");
-        assert!(!agree(dir.path(), false).unwrap(), "there is nothing to take back");
-        assert!(agree(dir.path(), true).unwrap() && !agree(dir.path(), true).unwrap(), "the watch is told once");
-        // This phone is linked to nobody.
-        assert!(!put());
-        assert_eq!(asked()[0].answer.as_deref(), Some("La synchronisation est arrêtée."));
+        let inbox = Inbox::new(dir.path().into());
+        let mut n = 0;
+        // This phone is linked to nobody: a question that leaves is answered so.
+        let mut leaves = |answerer: Option<&Answerer>| {
+            n += 1;
+            let id = format!("11111111-2222-4333-8444-{n:012}");
+            assert!(!asks(&core, dir.path(), answerer, &id, What::Five, &key).unwrap());
+            let asked = core.asked_from_the_wrist(&inbox, jiff::Timestamp::now()).unwrap();
+            let answer = asked.into_iter().find(|asked| asked.id == id).map(|asked| asked.answer);
+            assert!(answer.is_none() || answer == Some(Some("La synchronisation est arrêtée.".into())), "{answer:?}");
+            answer.is_some()
+        };
+        let all = [ai("Claude Code", "Anthropic"), ai("Codex", "OpenAI"), DeviceSyncAi::default()];
+        let (claude, both, unnamed) = (&all[..1], &all[..2], &all[2..]);
+        assert!(!leaves(Some(&read_by(claude))));
+        assert!(!agree(dir.path(), &[]).unwrap(), "there is nothing to take back");
+        assert!(agree(dir.path(), claude).unwrap() && !agree(dir.path(), claude).unwrap(), "the watch is told once");
+        assert!(leaves(Some(&read_by(claude))));
 
-        assert!(agree(dir.path(), false).unwrap());
-        let other = "11111111-2222-4333-8444-555555555555";
-        assert!(!asks(&core, dir.path(), other, What::Open, &key).unwrap() && asked().len() == 1, "taken back: nobody was asked");
+        // Another AI may read it, or one the computer does not name.
+        assert!(!leaves(Some(&read_by(both))) && !leaves(Some(&read_by(unnamed))));
+        assert!(agree(dir.path(), &all).unwrap());
+        assert!(leaves(Some(&read_by(both))) && leaves(Some(&read_by(unnamed))));
+
+        assert!(agree(dir.path(), &[]).unwrap());
+        assert!(!leaves(Some(&read_by(claude))), "taken back");
+        // What is read stays on the computer, or there is none: the core says so.
+        assert!(leaves(Some(&read_by(&[]))) && leaves(None));
+    }
+
+    #[test]
+    fn an_agreement_that_named_no_ai_is_none() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), AGREED, &true).unwrap();
+        let claude = [ai("Claude Code", "Anthropic")];
+        assert!(!has_agreed(dir.path(), Some(&read_by(&claude))));
+        assert!(agree(dir.path(), &claude).unwrap() && has_agreed(dir.path(), Some(&read_by(&claude))));
+    }
+
+    #[test]
+    fn the_page_says_the_ais_as_the_core_does() {
+        let said: Vec<DeviceSyncAi> = serde_json::from_value(json!([{ "name": "Claude Code", "company": "Anthropic" }, {}])).unwrap();
+        assert_eq!(said, [ai("Claude Code", "Anthropic"), DeviceSyncAi::default()]);
     }
 
     #[test]
@@ -1323,7 +1380,7 @@ mod tests {
     #[test]
     fn a_question_is_offered_only_about_a_recording_that_an_ai_may_read() {
         let now = 1_798_203_900;
-        let given = Given { answerer: Some(Answerer { by: "MacBook de Camille".into(), near: false }), agreed: true, ..given(now) };
+        let given = Given { answerer: Some(Answerer { near: false, ..read_by(&[]) }), agreed: true, ..given(now) };
         let ask = |given: &Given, s: &LiveState| state(given, Choice::default(), s, "fr", true, now);
         let offered = ask(&given, &recording("listening", 60.0, false));
         assert_eq!(offered["ask"], json!({ "by": "MacBook de Camille", "near": false, "agreed": true }));
@@ -1340,8 +1397,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let core = crate::testing::phone();
         let key = hublot(&core);
-        write(dir.path(), AGREED, &true).unwrap();
-        asks(&core, dir.path(), ID, What::Open, &key).unwrap();
+        asks(&core, dir.path(), None, ID, What::Open, &key).unwrap();
         let asked = |meetings| {
             let choice = Choice { meetings, ..Choice::default() };
             Given::now(&core, dir.path(), choice, &LiveState::default(), jiff::Timestamp::now()).unwrap().asked.len()

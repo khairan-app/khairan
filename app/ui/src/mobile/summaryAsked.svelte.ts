@@ -42,9 +42,7 @@ export function summaryAsked(id: () => string, writing: () => boolean = () => fa
       return asking;
     },
     async ask(): Promise<void> {
-      const name = sync.computer?.name;
-      const message = name && t('L’IA choisie sur « {name} » lira le texte de cette réunion et les notes que vous y avez prises. Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé. Khairan ne vous le demandera qu’une fois.', { name });
-      if (!(await agree(message, t('Demander le compte rendu')))) return;
+      if (!(await agree('report', t('Demander le compte rendu')))) return;
       asking = true;
       try {
         await askReport(id());

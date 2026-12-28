@@ -295,8 +295,8 @@ test('a meeting recorded here never seems to come from another device, however l
   await expect(shown(page).getByRole('button', { name: 'Transcription', exact: true })).toBeVisible();
 });
 
-test('before the first report, the user is told that an AI reads the meeting, and asked: only once', async ({ page }) => {
-  await openPhone(page, { sync: 'linked', asksForAi: true });
+test('before the first report, the user is told which AI reads the meeting and who receives it, and asked: only once', async ({ page }) => {
+  await openPhone(page, { sync: 'linked', agreed: [] });
   const meetings = ['Atelier Brindille', 'Atelier Potager'];
   for (const title of meetings) await call(page, 'import_transcript', { path: '/tmp/atelier.vtt', title, startedAt: '2026-11-26T11:00:00+01:00' });
   await tab(page, 'meetings').tap();
@@ -306,8 +306,9 @@ test('before the first report, the user is told that an AI reads the meeting, an
   // Left without an answer, nothing goes, and the question comes back.
   for (const leave of ['Annuler', 'Escape']) {
     await ask().tap();
-    await expect(said).toContainText('L’IA choisie sur « MacBook de Camille » lira le texte de cette réunion et les notes que vous y avez prises.');
-    await expect(said).toContainText('Ils sont envoyés à l’entreprise qui propose cette IA, sauf si c’est une IA locale. Le son n’est jamais envoyé.');
+    await expect(said).toContainText('Sur l’un de vos ordinateurs, Claude Code lira vos questions, le texte de cette réunion, vos notes et, si besoin, vos autres réunions');
+    await expect(said).toContainText('Ce qui est lu est envoyé à l’entreprise qui propose cette IA : Anthropic.');
+    await expect(said).toContainText('Le son et ce qui est confidentiel ne partent jamais.');
     if (leave === 'Escape') await page.keyboard.press('Escape');
     else await said.getByRole('button', { name: leave }).tap();
     await expect(said).toHaveCount(0);

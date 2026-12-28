@@ -7,7 +7,7 @@ use crate::agents::AgentError;
 use crate::agents::fake::FakeAgent;
 use crate::core::Core;
 use crate::db::device_sync::meeting_testing::meeting;
-use crate::model::DeviceSyncDeviceState;
+use crate::model::{DeviceSyncAi, DeviceSyncDeviceState};
 use crate::outside::{Answerer, Asked, Stands};
 use crate::wrist::Inbox;
 use crate::wrist::tests::{ID, inbox, join, question, say, send};
@@ -148,13 +148,15 @@ fn a_wrist_is_told_which_computer_answers_and_whether_it_is_there() {
     let (computer, phone, _) = linked_to(Computer::phone_with(Rhythm { retry: [Duration::from_hours(1); 6], ..RHYTHM }));
     let told = || phone.core.answerer().unwrap();
     let by = phone.device(&computer.id()).unwrap().name;
-    until("the computer is there", || told() == Some(Answerer { by: by.clone(), near: true }));
+    // Of the agent that the test plays.
+    let reads = vec![DeviceSyncAi { name: Some("Fake".into()), company: None }];
+    until("the computer is there", || told() == Some(Answerer { by: by.clone(), near: true, reads: reads.clone() }));
     assert_eq!(computer.core.answerer().unwrap(), None, "a phone answers nothing");
     let (core, m) = of(&phone);
     let id = computer.id();
     computer.quits();
     core.device_sync_ask(&m, QUESTION).unwrap();
-    until("the question did not reach it", || told() == Some(Answerer { by: by.clone(), near: false }));
+    until("the question did not reach it", || told() == Some(Answerer { by: by.clone(), near: false, reads: reads.clone() }));
 
     core.device_sync_sleep(LONG);
     let says = |level: i64| {

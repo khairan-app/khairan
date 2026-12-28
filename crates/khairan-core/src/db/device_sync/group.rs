@@ -27,6 +27,8 @@ pub(crate) struct DeviceRow {
     pub removed: bool,
     /// The [`super::FORMAT_LEVEL`] of its version. `None`: it was linked a moment ago, and has not said it yet.
     pub level: Option<i64>,
+    /// JSON [`crate::model::DeviceSyncAis`].
+    pub ai: Option<String>,
     /// The way of the last exchange with it that went to its end, and when that was.
     pub via: Option<String>,
     pub last_at: Option<String>,
@@ -53,7 +55,7 @@ impl Db {
     pub(crate) fn sync_devices(&self) -> Result<Vec<DeviceRow>> {
         let rows: Vec<(String, DeviceRow)> = self.with(|c| {
             c.prepare_cached(&format!(
-                "SELECT d.id, d.key, d.name, d.type, d.addresses, d.port, d.removed_at IS NOT NULL, {LEVEL_OF}, p.via, p.last_at, p.error \
+                "SELECT d.id, d.key, d.name, d.type, d.addresses, d.port, d.removed_at IS NOT NULL, {LEVEL_OF}, d.ai, p.via, p.last_at, p.error \
                  FROM sync_devices d LEFT JOIN sync_peers p ON p.device = d.id ORDER BY unixepoch(d.added_at), d.id"
             ))?
             .query_map([], |r| {
@@ -66,9 +68,10 @@ impl Db {
                     port: r.get(5)?,
                     removed: r.get(6)?,
                     level: r.get(7)?,
-                    via: r.get(8)?,
-                    last_at: r.get(9)?,
-                    error: r.get(10)?,
+                    ai: r.get(8)?,
+                    via: r.get(9)?,
+                    last_at: r.get(10)?,
+                    error: r.get(11)?,
                 };
                 Ok((r.get(0)?, row))
             })?
