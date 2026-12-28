@@ -334,15 +334,14 @@ fn release_builds_cannot_write_to_the_release() {
     // What the packages are made of: Cargo.lock, nothing newer.
     let makefile = include_str!("../../../../Makefile");
     let builds: Vec<&str> = makefile.lines().filter(|l| l.contains("tauri build ") || l.contains("cargo build $(CARGO_PROFILE)")).collect();
-    assert_eq!(builds.len(), 4, "{builds:?}");
+    assert_eq!(builds.len(), 5, "{builds:?}");
     assert!(builds.iter().all(|l| l.contains("--locked")), "{builds:?}");
-    assert!(makefile.contains("cargo build --release -p khairan-cli --locked"), "make cli");
-    // The Windows job builds the sidecar and the local AI helper with make (checked above), and
-    // the CLI and the app itself: each of those builds is locked too.
+    // The Windows job builds the sidecar, the local AI helper and the CLI with make (checked
+    // above), and the app itself: that build is locked too.
     let windows = workflow_job(release, "windows").replace("\\\n", " ");
-    assert!(windows.contains("make sidecar llm PROFILE=release"), "{windows}");
+    assert!(windows.contains("make sidecar llm cli PROFILE=release"), "{windows}");
     let builds: Vec<&str> = windows.lines().filter(|l| l.contains("cargo build") || l.contains("tauri build")).collect();
-    assert_eq!(builds.len(), 2, "{builds:?}");
+    assert_eq!(builds.len(), 1, "{builds:?}");
     assert!(builds.iter().all(|l| l.contains("--locked")), "{builds:?}");
 }
 
