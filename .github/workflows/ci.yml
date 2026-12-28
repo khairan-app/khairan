@@ -26,16 +26,25 @@ concurrency:
 
 # Rust, Clippy and rustdoc warnings fail the build, and so do Cargo's own lints
 # (unused_dependencies, missing_lints_inheritance), which `-D warnings` does not reach.
+# No debug information: nobody debugs what runs here, and a failed test names its line without it.
+# The debug builds take less time, and less room in the cache (below).
 env:
   CARGO_BUILD_WARNINGS: deny
+  CARGO_PROFILE_DEV_DEBUG: "false"
 
 # Every job sets timeout-minutes, about twice its longest run from a cold cache: GitHub's default
 # is 6 hours, which a hung test, sound server or runner would hold (a core test checks it).
+#
+# GitHub keeps 10 GB of caches for the repository and drops the ones used least recently. So every
+# rust-cache step has `save-if` (a core test checks it): only main saves its compiled dependencies,
+# and pull requests read them. When each one saved its own, up to 2 GB for one job, main's were
+# dropped and the longest jobs started from nothing. `msrv` and `windows-installer` have no such
+# cache: without it, they still end before the others.
 jobs:
   linux:
     name: Tests (cœur, CLI, politique lecture seule, UI)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -48,6 +57,7 @@ jobs:
           # running its build script again, so a cache made under another workspace manifest
           # or Cargo configuration is never restored.
           key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # sherpa-onnx-sys unpacks its library under target/sherpa-onnx-prebuilt, and rust-cache
       # saves that folder without its files. The build script takes an existing lib/ folder for
       # an unpacked library: when a lockfile update makes it run again (a new version of one of
@@ -153,7 +163,7 @@ jobs:
   mobile:
     name: Tests (phone app's screens in the browser, part ${{ matrix.shard }} of 2)
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
@@ -197,6 +207,8 @@ jobs:
           toolchain: "1.100.1" # exact version, bumped on purpose: CONTRIBUTING.md
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # The newest 26.x, not the one cached on the runner: security releases apply at once.
@@ -259,7 +271,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: "1.94"
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # The newest 26.x, not the one cached on the runner: security releases apply at once.
@@ -294,6 +305,7 @@ jobs:
           # running its build script again, so a cache made under another workspace manifest
           # or Cargo configuration is never restored.
           key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # sherpa-onnx-sys unpacks its library under target/sherpa-onnx-prebuilt, and rust-cache
       # saves that folder without its files. The build script takes an existing lib/ folder for
       # an unpacked library: when a lockfile update makes it run again (a new version of one of
@@ -470,6 +482,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ios-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # As in the linux job: the cache keeps the folder of the speech library without its files.
       # The phone app takes them from there (app/mobile/build.rs) and sherpa-onnx-sys, which
       # unpacks them, comes back compiled: nothing would run it again. For the phone, it is
@@ -546,8 +559,6 @@ jobs:
       - name: Phone app (iPhone simulator build)
         if: needs.changes.outputs.phone_app == 'true'
         working-directory: app/mobile
-        env:
-          CARGO_PROFILE_DEV_DEBUG: "false" # a smaller app, sooner: nobody debugs it from here
         run: |
           sudo xcode-select -s /Applications/Xcode_26.3.app
           sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
@@ -574,8 +585,6 @@ jobs:
     if: needs.changes.outputs.phone == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      CARGO_PROFILE_DEV_DEBUG: "false" # a much smaller APK, sooner: nobody debugs it from here
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
@@ -585,6 +594,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # As in the macOS job: the files of the speech library are not in the cache, and the phone
       # app takes them from there.
       - name: Drop the sherpa-onnx folder the cache emptied
@@ -688,13 +698,14 @@ jobs:
           components: clippy
       # Keeps the compiled dependencies and llama.cpp (built by khairan-llm's build script with
       # the runner's CMake, MSVC and LLVM). The speech build's own target folder
-      # (target/crt-static, below) is kept with it. The job takes about 24 minutes from a cold
-      # cache, 10 from a warm one.
+      # (target/crt-static, below) is kept with it. The job takes about 25 minutes from a cold
+      # cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # `app-`: the job builds more than before (app, shared audio crate), which a cache hit
           # on the old key would never save.
           key: app-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # As in the linux job: rust-cache keeps target/sherpa-onnx-prebuilt's folders without their
       # files, which sherpa-onnx-sys's build script would take for an unpacked library.
       - name: Drop the sherpa-onnx folder the cache emptied
@@ -807,9 +818,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: "1.100.1" # exact version, bumped on purpose: CONTRIBUTING.md
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: installer-${{ hashFiles('Cargo.toml', '.cargo/config.toml') }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # The newest 26.x, not the one cached on the runner: security releases apply at once.
