@@ -75,6 +75,7 @@ struct Saying: View {
       Bottom(words: words["send"], icon: "arrow.up") { model.sendQuestion() }.disabled(model.busy)
     }
     .padding(.horizontal, 4)
+    .toTheBottom()
     .onDisappear { model.drop() }
     .top(words["question"])
   }

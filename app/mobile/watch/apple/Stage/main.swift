@@ -1,7 +1,7 @@
 // The screens of the Apple Watch on a Mac that cannot run its simulator, for developers only: `swift run WristStage <folder>`. They
 // are drawn by SwiftUI at the size of a watch, out of any screen, with a made-up sound and the iPhone's simulator. It shows neither the
-// system's own bars and gestures, nor what a watch does with its wrist down. One order a line: `size 162 197`, `face next 150 47`, `text large`, `do
-// record`, `shot name`, `wait 2`, `say`.
+// system's own bars and gestures, nor what a watch does with its wrist down. One order a line: `size 208 248 36` (the last number is what
+// watchOS keeps at the bottom of that watch), `face next 150 47`, `text large`, `do record`, `shot name`, `wait 2`, `say`.
 
 import AppKit
 import SwiftUI
@@ -30,7 +30,7 @@ private struct Stage: View {
         if look.controls, let run = model.run { During(model: model, run: run, controls: true) } else { WatchView(model: model) }
       }
       .padding(.horizontal, 3)
-      .padding(.bottom, look.size.height * 0.03)
+      .safeAreaPadding(.bottom, look.band)
       .frame(maxHeight: .infinity)
     }
     .foregroundStyle(Color.words)
@@ -47,6 +47,7 @@ private struct Stage: View {
 
 @MainActor @Observable private final class Look {
   var size = CGSize(width: 162, height: 197)
+  var band = 19.0
   var text = DynamicTypeSize.large
   var dim = false
   var controls = false
@@ -108,6 +109,7 @@ private struct Stage: View {
     switch (order, words.dropFirst().first ?? "") {
     case ("size", _):
       look.size = CGSize(width: Double(words[1])!, height: Double(words[2])!)
+      if words.count > 3 { look.band = Double(words[3])! }
       window.setContentSize(look.size)
     case ("text", let size): look.text = size == "largest" ? .accessibility2 : look.size.width > 190 ? .xLarge : .large
     case ("dim", let on): look.dim = on == "on"

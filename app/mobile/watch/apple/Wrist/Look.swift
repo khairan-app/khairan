@@ -39,11 +39,27 @@ private struct Sized: ViewModifier {
   }
 }
 
+/// watchOS keeps a band under a page, for the round corners: nearly as high as the button on the latest watches. The button needs less
+/// of it to be whole (measured on each watch, see the test), and is never closer to the bottom than to the sides.
+private struct ToTheBottom: ViewModifier {
+  func body(content: Content) -> some View {
+    GeometryReader { page in
+      // Without `minHeight`, a page that is too high while the band is still counted is given too little of it (SwiftUI, on a small watch).
+      content.frame(maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .bottom)
+        .padding(.bottom, max(6, page.safeAreaInsets.bottom - 23))
+        .ignoresSafeArea(.container, edges: .bottom)
+    }
+  }
+}
+
 extension View {
   func sized(_ size: Double, _ weight: Font.Weight = .regular) -> some View { modifier(Sized(size: size, weight: weight)) }
 
   /// In the middle of a page that does not scroll: large words give way before the buttons do, and never under their usual size.
   func fitted() -> some View { multilineTextAlignment(.center).minimumScaleFactor(0.67) }
+
+  /// A page whose button is at the bottom of the screen.
+  func toTheBottom() -> some View { modifier(ToTheBottom()) }
 
   /// The name of the page, beside the time.
   func top(_ title: String, _ color: Color = .green) -> some View {

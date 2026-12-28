@@ -387,6 +387,49 @@ private func until(isolation: isolated (any Actor)? = #isolation, _ what: () -> 
   return Model(wrist: wrist, json: json, choice: UserDefaults(suiteName: "wrist-tests-\(UUID().uuidString)")!, tap: felt, allowed: { true })
 }
 
+/// watchOS keeps a band under a page, nearly as high as the button on the latest watches: what is read would lose as much. The button goes
+/// down into it, as far as the round corners let it be whole: `corners`, in points. All of it was measured on each watch.
+@MainActor @Test(arguments: zip([
+  Size("SE 40 mm", 162, 197, top: 47.5, band: 19), Size("SE 44 mm", 184, 224, top: 55, band: 22), Size("Series 9 41 mm", 176, 215, top: 54, band: 26),
+  Size("Series 9 45 mm", 198, 242, top: 60, band: 27), Size("Series 11 42 mm", 187, 223, top: 56, band: 31), Size("Series 11 46 mm", 208, 248, top: 62, band: 36),
+  Size("Ultra 3", 211, 257, top: 66, band: 40),
+], [0.75, 2.25, 4, 5.5, 8, 12, 16.5]))
+func theButtonOfEachPageIsAtTheBottomOfTheScreen(watch: Size, corners: Double) async throws {
+  let scene = Scene()
+  let (wrist, desk) = (scene.wrist(), scene.desk)
+  let model = try screens(wrist)
+  var under: [String: Double] = [:]
+  func look(_ page: String) throws {
+    model.look()
+    under[page] = try left(under: WatchView(model: model), on: watch, words: .large)
+    under[page + ", large words"] = try left(under: WatchView(model: model), on: watch, words: .accessibility2)
+  }
+  desk.state = answered(5, asked: [one("a", "done", answer: "Thomas.")])
+  await wrist.pass()
+  model.show("a")
+  try look("an answer")
+  // The end of it is read by scrolling: what waits there is not seen under the button.
+  desk.state = answered(6, asked: [one("a", "done", answer: String(repeating: "Thomas sends the measures. ", count: 20))])
+  await wrist.pass()
+  try look("a long answer")
+  #expect(wrist.startQuestion() == .yes)
+  model.home(.question)
+  try look("a question")
+  wrist.dropQuestion()
+  model.home(.note)
+  try look("a note")
+  model.home()
+  #expect(wrist.start(atelier, untitled: "Réunion") == .yes)
+  try look("a recording")
+  wrist.battery(Wrist.batteryLow, charging: false)
+  try await until { model.low }
+  try look("a low battery")
+  model.readLow()
+  #expect(await wrist.pause(try #require(wrist.run)))
+  try look("a pause")
+  #expect(under.count == 14 && under.values.allSatisfy { $0 >= corners && $0 < max(corners, 6) + 1.5 }, "\(under)")
+}
+
 @MainActor @Test func anAnswerIsFeltOnceAndGoesWithItsMeeting() async throws {
   let scene = Scene()
   let (wrist, desk) = (scene.wrist(), scene.desk)

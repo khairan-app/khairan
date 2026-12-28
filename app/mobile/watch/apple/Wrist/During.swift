@@ -24,6 +24,7 @@ struct During: View {
         Bottom(words: model.words["ok"], quiet: true) { model.readLow() }
       }
       .padding(.horizontal, 6)
+      .toTheBottom()
     } else if run.paused != nil {
       Paused(model: model, run: run)
     } else {
@@ -82,6 +83,7 @@ private struct Recording: View {
       Bottom(words: words["mark"], icon: "flag") { model.mark(run) }.primary()
     }
     .padding(.horizontal, 6)
+    .toTheBottom()
     .top("● " + words["recording"], .liveWords)
   }
 
@@ -173,6 +175,7 @@ private struct Paused: View {
       .disabled(model.busy)
     }
     .padding(.horizontal, 6)
+    .toTheBottom()
     .top(words["paused"], .amber)
   }
 }
