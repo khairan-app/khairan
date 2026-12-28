@@ -96,6 +96,24 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 $r = $found.Current.BoundingRectangle
                 Say "$([int]$r.X),$([int]$r.Y),$([int]$r.Width),$([int]$r.Height)"
             }
+            # `press <words>`: a button with that name (a regular expression), in any window but ours and the task bar.
+            'press' {
+                $root = [System.Windows.Automation.AutomationElement]::RootElement
+                $button = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+                $found = $null; $seen = @()
+                foreach ($w in $root.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)) {
+                    if ($w.Current.ClassName -match '^(Tauri Window|Shell_TrayWnd|Progman|WorkerW)$') { continue }
+                    foreach ($e in $w.FindAll('Descendants', $button)) {
+                        $seen += "$($w.Current.ClassName) '$($w.Current.Name)': '$($e.Current.Name)'"
+                        if (-not $found -and $e.Current.Name -match $rest) { $found = $e }
+                    }
+                }
+                foreach ($l in $seen) { Say $l }
+                if (-not $found) { throw "no button $rest" }
+                $r = $found.Current.BoundingRectangle
+                Say "pressed '$($found.Current.Name)' at $([int]$r.X),$([int]$r.Y) $([int]$r.Width)x$([int]$r.Height)"
+                [Hands]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2, $false)
+            }
             'end' { foreach ($w in [Desk]::Visible()) { if ($w.Class -eq $rest) { [Hands]::Close($w.Handle) } } }
             'type' { [Hands]::Type($rest) }
             'click' { $p = [int[]]($rest -split '[ ,]+'); [Hands]::Click($p[0], $p[1], $false) }

@@ -24,6 +24,8 @@ jobs:
           - { os: windows-2025, part: -bar, steps: "connect,fits,wizard,title bar,later:" }
           - { os: windows-11-arm, part: -bar, steps: "connect,fits,wizard,title bar,later:" }
           - { os: windows-2022, part: -bar, steps: "connect,fits,wizard,title bar,later:" }
+          - { os: windows-2025, part: -wall, steps: "connect,firewall:" }
+          - { os: windows-11-arm, part: -wall, steps: "connect,firewall:" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:

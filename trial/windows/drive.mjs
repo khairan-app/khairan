@@ -1079,6 +1079,33 @@ await step('Later: turned off in the startup apps of Windows', async (id) => {
   return 'stays off, unticked in Settings, on again once ticked there';
 });
 
+// Only when asked: the firewall as on someone's computer, where Windows asks about a program that waits for others.
+if (only.includes('firewall:')) await step('Firewall: another device reaches this computer', async (id) => {
+  const ps = async (mode, address = '-') => (await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scripts, 'firewall.ps1'), '-Mode', mode, '-Address', address], 240000));
+  const say = (what, r) => console.log(`      ${what}: ${`${r.said}\n${r.errors}`.trim().replace(/\s*\r?\n\s*/g, ' // ')}`);
+  const name = (w) => `${w.program} [${w.cls}] ${w.title} ${w.rect}`;
+  say('as it is', await ps('told'));
+  say('as at home', await ps('home'));
+  const answers = [['refused', '^(Cancel|Annuler|Don.t allow|No)$'], ['allowed', '^(Allow access|Allow|Autoriser)$']];
+  for (const [what, press] of answers) {
+    say(`${what}: rules before`, await ps('forget'));
+    const before = (await windows()).map(name);
+    const status = await invoke('device_sync_set_direct', { on: true });
+    const address = `${status.direct.addresses[0]?.value}:${status.direct.port}`;
+    await sleep(7000);
+    await hand(`picture ${id}-${what}-asked`);
+    console.log(`      ${what}: ${address}; windows: ${(await windows()).map(name).filter((w) => !before.includes(w)).join(', ') || 'none new'}`);
+    say(`${what}: before the answer, from another machine`, await ps('outside', address));
+    console.log(`      ${what}: ${(await hand(`press ${press}`).catch((e) => [String(e.message)])).join(' // ')}`);
+    await sleep(3000);
+    await hand(`picture ${id}-${what}-answered`);
+    say(`${what}: rules after`, await ps('told'));
+    say(`${what}: from another machine`, await ps('outside', address));
+    await invoke('device_sync_set_direct', { on: false });
+    await sleep(1500);
+  }
+});
+
 if (only.includes('title bar')) await step('The title bar in the colour of the app', async (id) => {
   const FRAMES = { steno: ['#123c2f', '#0d1c17'], terracotta: ['#321e15', '#2a170e'], contrast: ['#000000', '#000000'], ocean: ['#0a2435', '#041e2e'] };
   const eleven = Number(process.env.BUILD) >= 22000;
