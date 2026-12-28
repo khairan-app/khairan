@@ -997,6 +997,8 @@ export type LiveState = {
   mic_muted: boolean;
   sidecar: 'running' | 'starting' | 'stopped' | 'missing' | 'error';
   last_error: string | null;
+  /** What else is transcribed, when the system does not hand over the sound of the call's app alone. Nothing failed. */
+  capture_notice?: string | null;
   pending_requests: number;
   /** Appel en cours dans une app de visio surveillée. N'entraîne jamais de démarrage automatique. */
   call: LiveCall;

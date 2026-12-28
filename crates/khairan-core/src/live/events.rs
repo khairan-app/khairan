@@ -154,8 +154,7 @@ impl Session {
                     return;
                 }
                 if code == "output_captured" {
-                    // Nothing failed: what else is transcribed, shown without its code.
-                    self.inner.set_live_state(|s| s.last_error = Some(message.clone()));
+                    self.inner.set_live_state(|s| s.capture_notice = Some(message.clone()));
                     return;
                 }
                 self.inner.set_live_state(|s| {
@@ -246,7 +245,11 @@ impl Session {
         self.no_more_rest("le sidecar audio s'est arrêté");
         self.on_dictation_sidecar_exit();
         self.fail_calendar_requests("le sidecar audio s'est arrêté");
-        self.inner.set_live_state(|s| s.sidecar = "error".into());
+        self.inner.set_live_state(|s| {
+            s.sidecar = "error".into();
+            // The next one listens to the app alone first.
+            s.capture_notice = None;
+        });
         self.restart_at = Some(Instant::now() + self.backoff);
         self.backoff = (self.backoff * 2).min(Duration::from_secs(60));
     }

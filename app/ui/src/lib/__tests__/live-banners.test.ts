@@ -111,4 +111,23 @@ describe('live banners', () => {
     await open();
     expect(target.textContent).toContain(SUGGESTION);
   });
+
+  // Windows, a Teams call: « Windows ne laisse pas Khairan écouter… » is no failure.
+  it('tells what else is transcribed apart from the failures', async () => {
+    const NOTICE = 'Tout ce que joue la même sortie audio est transcrit.';
+    const FAILURE = 'Synthetic failure';
+    live.s = { ...live.s, capture_notice: NOTICE };
+    await open();
+    const lines = () => [...target.querySelectorAll('header p')].map((p) => [p.textContent!.trim(), p.classList.contains('err')]);
+    expect(lines()).toContainEqual([NOTICE, false]);
+
+    live.s = { ...live.s, last_error: FAILURE };
+    flushSync();
+    expect(lines()).toContainEqual([NOTICE, false]);
+    expect(lines()).toContainEqual([FAILURE, true]);
+
+    live.s = { ...live.s, last_error: null, capture_notice: null };
+    flushSync();
+    expect(target.textContent).not.toContain(NOTICE);
+  });
 });

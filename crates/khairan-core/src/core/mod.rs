@@ -554,10 +554,12 @@ impl Inner {
         }
     }
 
-    /// État du direct publié : dernière erreur dans la langue des réglages.
+    /// The live state as published: what it tells the user, in the language of the settings.
     pub(crate) fn localized_live(&self, mut st: LiveState) -> LiveState {
-        if let Some(e) = &st.last_error {
-            st.last_error = Some(crate::i18n_messages::localize(self.lang(), e));
+        for told in [&mut st.last_error, &mut st.capture_notice] {
+            if let Some(m) = told.as_mut() {
+                *m = crate::i18n_messages::localize(self.lang(), m);
+            }
         }
         st
     }

@@ -1183,16 +1183,37 @@ async fn a_sentence_keeps_a_later_error() {
     );
 }
 
-/// Windows, a Teams call: the user reads what else is transcribed, not the code of an error.
+/// What the Windows sidecar sends in every Teams call.
+const OUTPUT_CAPTURED: &str = "Windows ne laisse pas Khairan écouter Teams seul : tout ce que joue la même sortie audio est transcrit, notifications et autres apps comprises.";
+
+/// Windows, a Teams call: what else is transcribed is told for the whole meeting, apart from the failures, and not in the
+/// next one, which may be in another app.
 #[tokio::test]
-async fn the_output_captured_instead_of_an_app_is_told_without_a_code() {
+async fn the_output_captured_instead_of_an_app_is_told_until_the_meeting_ends() {
     let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
     let mut session = Session::new(core.inner.clone(), false);
     start_without_sidecar(&mut session).await;
-    let told = "Windows ne laisse pas Khairan écouter Teams seul : tout ce que joue la même sortie audio est transcrit, notifications et autres apps comprises.";
-    session.on_event(sidecar_error("output_captured", told, true)).await;
+    session.on_event(sidecar_error("output_captured", OUTPUT_CAPTURED, true)).await;
     my_sentence(&mut session, "The synthetic call goes on").await;
-    assert_eq!(core.live_state().last_error.as_deref(), Some(told));
+    let live = core.live_state();
+    assert_eq!((live.capture_notice.as_deref(), live.last_error), (Some(OUTPUT_CAPTURED), None));
+    session.on_event(sidecar_error("tap_failed", "Capture du son du système impossible (x). Nouvel essai en cours.", true)).await;
+    assert_eq!(core.live_state().capture_notice.as_deref(), Some(OUTPUT_CAPTURED), "a failure does not take its place");
+
+    session.end_meeting().await.unwrap();
+    assert_eq!(core.live_state().capture_notice, None);
+}
+
+/// The sidecar that is started again listens to the app alone first, and says it again if it cannot.
+#[tokio::test]
+async fn the_output_is_no_longer_said_to_be_captured_once_the_sidecar_is_gone() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    start_without_sidecar(&mut session).await;
+    session.on_event(sidecar_error("output_captured", OUTPUT_CAPTURED, true)).await;
+    assert!(core.live_state().capture_notice.is_some());
+    session.on_sidecar_exit();
+    assert_eq!(core.live_state().capture_notice, None);
 }
 
 /// Issue #190: deleting the meeting being listened to, alone or with "Delete everything", is
