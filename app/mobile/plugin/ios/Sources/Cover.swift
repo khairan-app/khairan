@@ -54,7 +54,7 @@ final class Cover {
     window = nil
   }
 
-  private static var icon: UIImage? {
+  static var icon: UIImage? {
     let icons = Bundle.main.infoDictionary?["CFBundleIcons"] as? [String: Any]
     let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
     return (primary?["CFBundleIconFiles"] as? [String])?.last.flatMap { UIImage(named: $0) }
