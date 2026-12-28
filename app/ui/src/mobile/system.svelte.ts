@@ -87,8 +87,6 @@ function followKeyboard() {
     void showKeyboard();
   };
   const fit = () => {
-    // Zoomed by two fingers: it is the same page, of which less is seen.
-    if (Math.abs(view.scale - 1) > 0.01) return;
     const was = screen.keyboard;
     const writing = takesText(document.activeElement);
     const turned = width !== window.innerWidth;
