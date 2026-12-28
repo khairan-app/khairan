@@ -36,10 +36,12 @@
   note publique pendant qu'il répond : dès qu'une note publique non vide devient confidentielle ou
   est supprimée, une recherche en cours est arrêtée, et les réponses qui peuvent citer une note ne sont plus renvoyées
   à un agent ni rendues par `khairan mcp` (vous les voyez toujours).
-- **Les photos d'une note** sont gardées telles que l'appareil photo les a faites. Une photo peut dire où
-  et quand elle a été prise. Cela la suit sur vos autres appareils, dans un export, dans un dossier
-  Markdown, et quand vous partagez la photo elle-même. Une note imprimée ou enregistrée en PDF ne le dit
-  pas.
+- **Les photos d'une note** sont gardées sans le lieu où elles ont été prises : Khairan l'efface de la
+  copie mise dans la note quand vous ajoutez une photo, la partagez depuis une autre app ou l'importez. La
+  date et l'appareil restent écrits dans la photo. Ils la suivent sur vos autres appareils, dans un export,
+  dans un dossier Markdown, et quand vous partagez la photo elle-même. Une note imprimée ou enregistrée en
+  PDF ne les dit pas. Une photo qui vient d'un dossier Markdown relié reste telle quelle, lieu compris,
+  comme celles ajoutées avec la version 2.0.0 ou une version précédente.
 - **Tout est stocké localement** : base `~/Library/Application Support/Khairan/khairan.db` sur
   macOS, `~/.local/share/Khairan/khairan.db` sous Linux (droits 600). Pas de serveur Khairan, pas de télémétrie,
   pas de compte. Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour

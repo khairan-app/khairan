@@ -87,7 +87,8 @@ formatted text there and Markdown in a plain text field (past 100,000 characters
 a copy or a print of the whole note, a reference leaves as what it names is called now (as typed in
 a public note when it is confidential), an embedded extract with its sentences, an attached file as
 its file name, and images are shown on paper only. A photo goes there without what the camera wrote in
-its file, such as the place where it was taken.
+its file, such as the day it was taken (the place is already gone:
+[what a photo says](privacy.md)).
 
 Retention never deletes notes; "Delete everything" does. Your agent reads the non-confidential ones
 through `khairan mcp` (`list_notes`, `get_note`).

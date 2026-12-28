@@ -123,9 +123,8 @@ pub(crate) fn is_recording(name: &str, start: &[u8]) -> bool {
         ]
         .iter()
         .any(|magic| at(0, magic));
-    // MP4 and QuickTime. Images in the same container have their own brands.
-    let images = [&b"heic"[..], b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis", b"crx "];
-    let mp4 = at(4, b"ftyp") && !images.iter().any(|brand| at(8, brand)) || [&b"moov"[..], b"mdat", b"wide"].iter().any(|atom| at(4, atom));
+    // MP4 and QuickTime.
+    let mp4 = at(4, b"ftyp") && !is_boxed_image(start) || [&b"moov"[..], b"mdat", b"wide"].iter().any(|atom| at(4, atom));
     // An MP3 or AAC frame: eleven bits set, then a version and a layer that exist. `FF FE` starts a
     // UTF-16 text.
     let frame = matches!(start, [0xFF, second, ..] if matches!(second, 0xE2..=0xE7 | 0xF0..=0xFD));
@@ -134,6 +133,12 @@ pub(crate) fn is_recording(name: &str, start: &[u8]) -> bool {
     let every = |first: usize, size: usize| (0..3).all(|i| at(first + i * size, b"G"));
     let stream = every(0, 188) || every(4, 192) || extension == "ts" && at(0, b"G") && start.iter().take(16).any(|&b| b == 0);
     container || mp4 || frame || stream
+}
+
+/// Whether `start` is that of an image kept in the container of MP4 (HEIC, AVIF, a raw photo): they have their own brands.
+pub(super) fn is_boxed_image(start: &[u8]) -> bool {
+    let brands = [&b"heic"[..], b"heix", b"heim", b"heis", b"hevc", b"hevx", b"mif1", b"msf1", b"avif", b"avis", b"crx "];
+    start.get(4..8) == Some(b"ftyp") && start.get(8..12).is_some_and(|brand| brands.contains(&brand))
 }
 
 #[cfg(test)]

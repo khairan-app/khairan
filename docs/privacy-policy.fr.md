@@ -23,10 +23,10 @@ sont dans les [mentions légales](https://khairan.app/mentions-legales/) de khai
 
 - **Vos notes, vos projets, vos réunions et vos réglages** sont dans le dossier de l'app, fermé aux autres apps. Ils
   ne sont pas dans les sauvegardes d'iCloud ni de Google. Un ordinateur relié ou un export est votre autre copie.
-- **Les photos de vos notes** sont gardées telles que l'appareil photo les a faites : une photo peut dire où et quand
-  elle a été prise. Cela va où va la photo : sur un ordinateur relié, dans un export, ou avec la photo quand vous la
-  partagez seule. Le PDF d'une note ne le dit pas. Sur iPhone, vous pouvez enlever le lieu au moment de choisir la photo
-  (« Options »).
+- **Les photos de vos notes** sont gardées sans le lieu où elles ont été prises : Khairan l'efface de la copie mise
+  dans la note, et la photo de votre galerie ne change pas. La date et l'appareil restent écrits dans la photo, et vont
+  où elle va : sur un ordinateur relié, dans un export, ou avec la photo quand vous la partagez seule. Le PDF d'une note
+  ne les dit pas. Une photo ajoutée avec une version précédente peut encore dire le lieu.
 - **Le son.** Khairan n'enregistre que si vous le lancez, avec le micro de votre téléphone ou de votre montre. Le
   téléphone écrit lui-même le texte. Il efface ensuite le son, sauf si « Conserver l’audio » est activé dans les
   réglages.

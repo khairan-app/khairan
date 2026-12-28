@@ -2,6 +2,8 @@
 //! small copy of the whole picture; a phone adds other pictures or a film after it. None of it shows, and what makes a PDF copies a
 //! JPEG as it is into it: a note printed to a file would carry the place where its photo was taken, and nothing would say so.
 
+use std::ops::Range;
+
 /// Start of the file, end of the picture, start of the data of a scan.
 const SOI: u8 = 0xD8;
 const EOI: u8 = 0xD9;
@@ -62,6 +64,29 @@ pub(crate) fn picture_alone(jpeg: &[u8]) -> Vec<u8> {
         }
     }
     alone
+}
+
+/// Where `jpeg` says something besides its picture: in the segments made for that, and in all that follows the picture.
+pub(super) fn said(jpeg: &[u8]) -> Vec<Range<usize>> {
+    let mut said = Vec::new();
+    let mut at = 2;
+    while let Some((marker, after)) = next_marker(jpeg, at) {
+        at = after;
+        match marker {
+            EOI => break,
+            0x01 | 0xD0..=SOI => continue,
+            _ => {}
+        }
+        let Some(holds) = held(jpeg, after) else { break };
+        at = after + 2 + holds.len();
+        match marker {
+            0xE0..=0xEF | 0xFE => said.push(after + 2..at),
+            SOS => at = scan_end(jpeg, at),
+            _ => {}
+        }
+    }
+    said.push(at..jpeg.len());
+    said
 }
 
 /// The first marker from `at` on, and where it ends. Bytes that belong to nothing are passed over, as every program does.

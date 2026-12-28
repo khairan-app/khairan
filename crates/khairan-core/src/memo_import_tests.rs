@@ -145,6 +145,24 @@ fn obsidian_vault_imports_front_matter_links_attachments_and_preserves_dates() {
 }
 
 #[test]
+fn an_imported_photo_comes_without_the_place_where_it_was_taken() {
+    let photo = |place: &str| {
+        let said = format!("<x exif:GPSLatitude=\"{place}\"/>");
+        let length = u16::try_from(said.len() + 2).unwrap().to_be_bytes();
+        [&b"\xFF\xD8\xFF\xE1"[..], &length, said.as_bytes(), b"\xFF\xDA\0\x02\x12\x34\xFF\xD9"].concat()
+    };
+    let dir = tempfile::tempdir().unwrap();
+    write_file(dir.path(), "Balcon.md", b"Vue : ![[balcon.jpg]]");
+    write_file(dir.path(), "balcon.jpg", &photo("48,51.504N"));
+    let core = core_in_memory();
+    let path = dir.path().to_string_lossy().into_owned();
+    let outcome = core.import_memos(&MemoImportRequest { path, ..Default::default() }).unwrap();
+    let files = core.list_memo_files(outcome.created[0]).unwrap();
+    assert_eq!(files.len(), 1);
+    assert_eq!(core.memo_file_bytes(files[0].id).unwrap(), photo("          "));
+}
+
+#[test]
 fn decodes_utf8_bom_utf16_le_be_and_windows_1252_text_files() {
     let core = core_in_memory();
     let dir = TempDir::new().unwrap();

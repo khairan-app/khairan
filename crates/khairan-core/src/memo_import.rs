@@ -34,6 +34,7 @@ use crate::db::memos::ImportedMemo;
 use crate::events::{CoreEvent, MemosChanged};
 use crate::inbound::Refusal;
 use crate::inbound::links::{escape_label, file_references, references, rewrite_file_references, rewrite_references};
+use crate::inbound::photo_place::without_place;
 use crate::inbound::tags::checked_memo as checked_memo_tags;
 use crate::inbound::text::{Max, checked_block, checked_line};
 use crate::inbound::zip::{Archive, Limits as ZipLimits, NotZip};
@@ -1841,7 +1842,7 @@ impl Core {
                     let name = file_name_of(file_key);
                     let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
                     let kept = already.iter().find(|f| f.name == name && f.size == size).cloned();
-                    match kept.map_or_else(|| self.store_memo_file_quiet(memo_id, name, &bytes), Ok) {
+                    match kept.map_or_else(|| self.store_memo_file_quiet(memo_id, name, &without_place(&bytes)), Ok) {
                         Ok(f) => {
                             outcome.attachments += 1;
                             stored_files.insert(file_key.clone(), f.clone());

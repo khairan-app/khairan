@@ -28,6 +28,7 @@ pub(crate) mod jpeg;
 pub(crate) mod lines;
 pub(crate) mod links;
 pub(crate) mod list;
+pub(crate) mod photo_place;
 pub(crate) mod recording;
 mod recording_date;
 pub(crate) mod shared;

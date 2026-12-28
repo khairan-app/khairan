@@ -28,6 +28,7 @@ use crate::db::memo_files::NewMemoFile;
 use crate::device_sync::exchange::LeftOut;
 use crate::events::MemoChangeKind;
 use crate::inbound::file_name;
+use crate::inbound::photo_place::without_place;
 use crate::model::{AwaitedFile, MemoFile, MemoFilesUsage};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
@@ -457,8 +458,8 @@ fn write_archive(dest: &Path, markdown_name: &str, markdown: &str, files: &[(Str
 
 impl Core {
     /// Attaches a file (content in base64) to note `memo_id`: stored in `files/` under its SHA-256
-    /// (once per content), its text extracted as for a meeting's documents. Tells the lists
-    /// (`steno://memos`, [`MemoChangeKind::Meta`]).
+    /// (once per content), its text extracted as for a meeting's documents. A photo is stored without
+    /// the place where it was taken. Tells the lists (`steno://memos`, [`MemoChangeKind::Meta`]).
     ///
     /// # Errors
     ///
@@ -499,8 +500,9 @@ impl Core {
         Ok(())
     }
 
-    /// Stores `bytes` and writes their row without emitting `steno://memos`, for bulk note import
-    /// (#1096) which emits a single `MemosChanged::many()` at the end.
+    /// Stores `bytes` as they are and writes their row without emitting `steno://memos`: for a linked
+    /// folder, whose files stay the same on both sides, and for bulk note import (#1096), which emits
+    /// a single `MemosChanged::many()` at the end.
     pub(crate) fn store_memo_file_quiet(&self, memo_id: i64, name: &str, bytes: &[u8]) -> Result<MemoFile> {
         let name = file_name::checked(name)?;
         if bytes.len() > MAX_BYTES {
@@ -509,11 +511,11 @@ impl Core {
         self.store_memo_file_row(memo_id, &name, bytes)
     }
 
-    /// Stores `bytes` and writes their row. The file is hashed, its text extracted and the file
-    /// written without the database; only the rename happens in the row's transaction (a note
-    /// deleted meanwhile is refused there, and the temporary file removed).
+    /// Stores `bytes`, a photo without its place ([`without_place`]), and writes their row. The file is
+    /// hashed, its text extracted and the file written without the database; only the rename happens in
+    /// the row's transaction (a note deleted meanwhile is refused there, and the temporary file removed).
     fn store_memo_file(&self, memo_id: i64, name: &str, bytes: &[u8]) -> Result<MemoFile> {
-        let file = self.store_memo_file_row(memo_id, name, bytes)?;
+        let file = self.store_memo_file_row(memo_id, name, &without_place(bytes))?;
         self.emit_memo(memo_id, MemoChangeKind::Meta, None, false);
         Ok(file)
     }

@@ -97,7 +97,8 @@ Markdown). Dans la copie ou l'impression d'une note entière, une référence pa
 de ce qu'elle désigne (tel que tapé dans une note publique s'il est confidentiel), un extrait
 intégré avec ses phrases, un fichier joint sous son nom de fichier, et les images ne sont montrées
 que sur le papier. Une photo y va sans ce que l'appareil photo a écrit dans son fichier, comme
-l'endroit où elle a été prise.
+le jour où elle a été prise (le lieu, lui, n'y est déjà plus :
+[ce que dit une photo](privacy.fr.md)).
 
 La conservation ne supprime jamais les notes ; « Tout supprimer » si. Votre agent lit les notes non
 confidentielles par `khairan mcp` (`list_notes`, `get_note`).

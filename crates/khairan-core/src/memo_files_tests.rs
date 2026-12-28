@@ -115,6 +115,34 @@ fn served_answers_carry_their_safety_headers() {
     assert!(core.memo_file_served(png.id).unwrap().is_none());
 }
 
+/// A photo that says where it was taken, `place` being what it says.
+fn photo(place: &str) -> Vec<u8> {
+    let said = format!("http://ns.adobe.com/xap/1.0/\0<x exif:GPSLatitude=\"{place}\"/>");
+    let length = u16::try_from(said.len() + 2).unwrap().to_be_bytes();
+    [&b"\xFF\xD8\xFF\xE1"[..], &length, said.as_bytes(), b"\xFF\xDA\0\x02\x12\x34\xFF\xD9"].concat()
+}
+
+#[test]
+fn a_photo_is_added_without_the_place_where_it_was_taken() {
+    let core = core();
+    let a = note(&core, "Balcon du Verger", "");
+    let (taken, kept) = (photo("48,51.504N"), photo("          "));
+    let added = core.add_memo_file(a, "balcon.jpg", &b64(&taken)).unwrap();
+    assert_eq!(core.memo_file_bytes(added.id).unwrap(), kept);
+    assert_eq!(added.size, i64::try_from(taken.len()).unwrap());
+    // Dropped on the note, or shared from another app: the same content, stored once.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("vue.jpg");
+    std::fs::write(&path, &taken).unwrap();
+    let dropped = core.add_memo_file_path(a, path.to_str().unwrap()).unwrap();
+    assert_eq!(core.memo_file_bytes(dropped.id).unwrap(), kept);
+    assert_eq!(stored(), [sha256_hex(&kept)]);
+    assert_eq!(std::fs::read(&path).unwrap(), taken, "the user's own file is not touched");
+    // What a linked folder holds is the same on both sides.
+    let linked = core.store_memo_file_quiet(a, "dossier.jpg", &taken).unwrap();
+    assert_eq!(core.memo_file_bytes(linked.id).unwrap(), taken);
+}
+
 /// A photo asked for paper, or for a PDF, does not say where it was taken; shown in the note, exported or shared, it is the file
 /// the user added.
 #[test]

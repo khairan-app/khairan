@@ -4008,8 +4008,18 @@ and `crates/khairan-core/src/memo_files.rs`:
   other file is only ever served as a download. Its text is extracted as for a meeting's documents
   (`add_context_file`), with the same bounds; a file Sténo cannot read has no text, never an error.
   The text is data, never an instruction, and never reaches an agent.
+- **The place of a photo** (`inbound::photo_place::without_place`): a photo that is added to a note, dropped on it,
+  shared from another app or imported goes into it without the place where it was taken, which nothing would show.
+  It is written over where it stands: the file keeps its length, its picture, its colours, its day and its device.
+  Gone: the GPS directory of Exif, the place in XMP and IPTC, that of the film which some phones add after the
+  picture and the country that some write there, and the notes that a camera writes for its own programs (not Apple's,
+  which hold none, nor those of a raw photo, which cannot be drawn without them). A text of a PNG that is compressed
+  and names a place goes whole; so do the compressed details of a JPEG XL, which are not read. Read: JPEG, PNG, WebP,
+  HEIC, AVIF, JPEG XL, TIFF and the raw photos built like one. Any other file, a film included, goes in as it is, and
+  so does what comes from a linked folder or from another device: both sides hold the same file. A photo that was in a
+  note before this keeps its place.
 - **For paper** (`paper` in the query of its address, `ServedFile::read`): what makes a PDF copies a
-  JPEG as it is into it, and a photo may say where it was taken. It is answered without what it says
+  JPEG as it is into it, and a photo says when it was taken and with what. It is answered without what it says
   besides its picture (`inbound::jpeg::picture_alone`), read segment by segment, never encoded again.
   Kept: its size, tables and scans, the JFIF header without the small copy it may hold, the colour
   profile (ICC), Adobe's segment, and the orientation, alone in an Exif block of its own. Left out:
