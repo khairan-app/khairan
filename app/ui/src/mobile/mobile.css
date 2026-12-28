@@ -249,7 +249,7 @@ html[data-app='phone'] #app {
 .android .srch { border-radius: 24px; min-height: max(48px, 3rem); padding: 4px 17px; }
 .android .srch.big { border-radius: 16px; min-height: max(56px, 3.5rem); }
 [data-app='phone'] .srch:focus-within:not(button) { background: var(--surface); box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px var(--accent-soft-2); }
-[data-app='phone'] :is(.srch input, .inp) { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; letter-spacing: inherit; }
+[data-app='phone'] :is(.srch input, .inp) { flex: 1; width: 100%; min-width: 0; padding: 0; border: 0; outline: none; background: none; color: var(--text); font: inherit; letter-spacing: inherit; text-overflow: ellipsis; }
 [data-app='phone'] :is(input, textarea)::placeholder { color: var(--text-3); opacity: 1; }
 [data-app='phone'] input[type='search'] { appearance: none; -webkit-appearance: none; }
 [data-app='phone'] input[type='search']::-webkit-search-cancel-button { display: none; }
@@ -368,10 +368,12 @@ html[data-app='phone'] #app {
 .xl .rw.noic { grid-template-columns: minmax(0, 1fr); }
 .xl .rw > .v { grid-column: -2; justify-content: space-between; max-width: none; }
 .xl .rw > .v > span { text-align: left; }
-/* An arrow alone stays at the end of its line. */
-.xl .rw:has(> .v > .icon:only-child) { grid-template-columns: 30px minmax(0, 1fr) auto; }
-.xl .rw.noic:has(> .v > .icon:only-child) { grid-template-columns: minmax(0, 1fr) auto; }
+/* An arrow alone, the tick of what is chosen and a light stay at the end of their line. */
+.xl .rw:has(> .v > .icon:only-child, > .ok, > .icon, > .led) { grid-template-columns: 30px minmax(0, 1fr) auto; }
+.xl .rw.noic:has(> .v > .icon:only-child, > .ok) { grid-template-columns: minmax(0, 1fr) auto; }
 .xl .rw > .v:has(> .icon:only-child) { grid-column: auto; }
+/* A switch goes under the words, which need the whole line, and stays on its side. */
+.xl .rw > .sw { grid-column: -2; justify-self: end; }
 .sw { position: relative; display: block; width: 52px; height: 31px; border-radius: 99px; background: color-mix(in srgb, var(--text) 45%, var(--bg)); transition: background 160ms; }
 .sw::after { content: ''; position: absolute; left: 2px; top: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22); transition: transform 200ms var(--glide); }
 [aria-checked='true'] > .sw { background: var(--accent); }

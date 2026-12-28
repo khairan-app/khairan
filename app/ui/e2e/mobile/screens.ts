@@ -170,6 +170,7 @@ export const SCREENS: Screen[] = [
   { name: 'first-day', phone: { empty: true }, go: async () => {} },
   { name: 'could-not-open', phone: { closed: "vos notes et vos réunions ne s'ouvrent pas (Error code 14: unable to open database file)" }, go: async () => {} },
   { name: 'record', go: record },
+  { name: 'record-planned', phone: { at: '2026-11-26T16:20:00+01:00' }, go: record },
   { name: 'record-little-space', phone: { plays: { room: '900' } }, go: record },
   { name: 'record-no-space', phone: { plays: { room: '10' } }, go: record },
   { name: 'record-no-model', phone: { plays: { speech: 'missing' } }, go: record },
@@ -482,6 +483,14 @@ export const SCREENS: Screen[] = [
       await settings(p);
       await shown(p).getByRole('button', { name: /^(Montre|Watch)/ }).tap();
       await shown(p).getByRole('switch').first().waitFor();
+    },
+  },
+  {
+    name: 'appearance',
+    go: async (p) => {
+      await settings(p);
+      await shown(p).locator('.cd').nth(1).locator('.rw').first().tap();
+      await sheet(p).getByRole('radio', { checked: true }).waitFor();
     },
   },
   {

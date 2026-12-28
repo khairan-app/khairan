@@ -402,7 +402,7 @@ const mobile: Record<string, string> = {
   'Prendre des notes à la place': 'Take notes instead',
   'Une autre réunion': 'Another meeting',
   'Donnez-lui un nom, ou plus tard': 'Give it a name, now or later',
-  'Son nom, ou plus tard': 'Its name, now or later',
+  'Un nom, ou plus tard': 'A name, now or later',
   'Nom de la réunion': 'Name of the meeting',
   'Comme son projet, ou comme elle a été prévue': 'Like its project, or as it was planned',
   'Rien ne quitte ce téléphone': 'Nothing leaves this phone',
