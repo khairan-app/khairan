@@ -19,10 +19,18 @@ test('the first opening is shown once', async ({ page }) => {
   await openPhone(page, { first: true });
   await expect(shown(page).getByRole('heading', { name: 'Bienvenue dans Khairan' })).toBeVisible();
   await expect(page.getByRole('navigation')).toHaveCount(0);
+  // Dark from top to bottom, whatever the theme: so are the clock's line and the system's buttons.
   await expect(page.locator('html')).toHaveAttribute('data-light-clock');
+  await expect(page.locator('html')).toHaveAttribute('data-light-buttons');
+  await toLink(page);
+  await expect(page.locator('html')).toHaveAttribute('data-light-clock');
+  await expect(page.locator('html')).not.toHaveAttribute('data-light-buttons');
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await expect(page.locator('html')).toHaveAttribute('data-light-buttons');
   await shown(page).getByRole('button', { name: 'Utiliser ce téléphone seul' }).tap();
   await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
   await expect(page.locator('html')).not.toHaveAttribute('data-light-clock');
+  await expect(page.locator('html')).not.toHaveAttribute('data-light-buttons');
   await expect(shown(page).locator('.day')).toBeVisible();
   await expect(line(page)).toHaveCount(0);
   await page.reload();

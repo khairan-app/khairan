@@ -131,9 +131,10 @@
 
   /** The first opening, instead of « Aujourd’hui ». */
   const first = $derived(welcome.open && nav.tab === 'today');
-  const darkTop = $derived(first && !nav.piles.today.length ? true : topEntry()?.page.kind === 'link');
+  const dark = $derived(first && !nav.piles.today.length);
+  const darkTop = $derived(dark || topEntry()?.page.kind === 'link');
   $effect(() => {
-    void lightClock(darkTop).catch(() => {});
+    void lightClock(darkTop, dark).catch(() => {});
   });
   let pull = $state({ px: 0, ready: false, busy: false });
   async function pulled() {

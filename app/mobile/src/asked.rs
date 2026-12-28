@@ -448,13 +448,21 @@ pub(crate) mod phone {
         DeviceKind::Phone.says(core.settings().lang(), &format!("{e:#}")).into()
     }
 
+    /// The answer may come when another app is in front: the system asks the user, once, whether it may be told. The page does not
+    /// wait for it. A page stands still while Android asks: the sheet where the user has just agreed is given the time to leave.
+    fn may_tell(app: AppHandle) {
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            app.phone().notifications(true).await
+        });
+    }
+
     /// A question about the meeting `meeting`, for the AI of a linked computer.
     #[tauri::command]
     pub(crate) async fn ask_question(app: AppHandle, meeting: String, question: String) -> Result<Request, CallError> {
         let core = app.state::<crate::started::Started>().core().await?;
         let asked = core.device_sync_ask(&meeting, &question).map_err(|e| refused(&core, &e))?;
-        // The answer may come when another app is in front. The page does not wait for what the user answers here.
-        tauri::async_runtime::spawn(async move { app.phone().notifications(true).await });
+        may_tell(app);
         Ok(asked)
     }
 
@@ -473,8 +481,7 @@ pub(crate) mod phone {
     pub(crate) async fn ask_report(app: AppHandle, meeting: String) -> Result<(), CallError> {
         let core = app.state::<crate::started::Started>().core().await?;
         core.device_sync_ask_report(&meeting).map_err(|e| refused(&core, &e))?;
-        // The answer may come when another app is in front.
-        let _ = app.phone().notifications(true).await;
+        may_tell(app);
         Ok(())
     }
 

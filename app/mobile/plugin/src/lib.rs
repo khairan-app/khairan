@@ -371,9 +371,9 @@ impl<R: Runtime> Phone<R> {
     }
 
     /// While `on`, the clock and the icons at the top of the screen are drawn light, over a page that is dark there
-    /// whatever the appearance.
-    pub async fn light_clock(&self, on: bool) -> Result<(), Unavailable> {
-        self.tell("lightClock", serde_json::json!({ "on": on })).await
+    /// whatever the appearance. `buttons`: Android's own at the bottom too.
+    pub async fn light_clock(&self, on: bool, buttons: bool) -> Result<(), Unavailable> {
+        self.tell("lightClock", serde_json::json!({ "on": on, "buttons": buttons })).await
     }
 
     /// While `on`, the system's list of open apps shows nothing of the screen.
