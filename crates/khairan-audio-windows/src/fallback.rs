@@ -35,9 +35,9 @@ pub const STOP_EVIDENCE: Duration = Duration::from_secs(2);
 /// The meters are read once a second, and may fall between two words: the app may have been heard
 /// for this long before the first evidence.
 pub const BEFORE_EVIDENCE: Duration = Duration::from_secs(5);
-/// Sound a capture must have delivered to be trusted. Longer than a chime or a few rings: Windows
-/// hands these over even when it keeps the voice of the calls.
-pub const TRUSTED: Duration = Duration::from_secs(10);
+/// Sound a capture must have delivered to be trusted. Longer than a chime or the ring of someone
+/// slow to answer: Windows hands these over even when it keeps the voice of the calls.
+pub const TRUSTED: Duration = Duration::from_secs(60);
 /// How much of the output's sound is kept: the evidence is only gathered while somebody speaks, so
 /// the switch may come long after the first words.
 pub const KEPT: Duration = Duration::from_secs(60);
@@ -288,9 +288,9 @@ mod tests {
         assert_eq!(w.missed_at_stop(), None, "another app may be what is heard");
     }
 
-    /// Windows hands over the sounds of Teams itself (a chime, a few rings) and keeps its calls.
+    /// Windows hands over the sounds of Teams itself (a chime, the ring of someone slow to answer) and keeps its calls.
     #[test]
-    fn a_chime_does_not_make_a_capture_trusted() {
+    fn a_chime_or_a_long_ring_does_not_make_a_capture_trusted() {
         let mut w = SilenceWatch::default();
         for _ in 0..3 {
             w.observe(TICK, obs(0.2, Some(0.2), Some(0.2)));
@@ -300,12 +300,16 @@ mod tests {
             w.observe(TICK, obs(0.0, Some(0.2), Some(0.2)));
         }
         assert!(!w.trusted());
-        for _ in 0..7 {
+        for _ in 0..40 {
             w.observe(TICK, obs(0.2, Some(0.2), Some(0.2)));
         }
-        assert!(w.trusted(), "ten seconds of sound in all");
+        assert!(!w.trusted(), "it rings for long: the first words of who answers are still to come");
+        for _ in 0..17 {
+            w.observe(TICK, obs(0.2, Some(0.2), Some(0.2)));
+        }
+        assert!(w.trusted(), "a minute of sound in all");
         w.observe(TICK, obs(0.0, Some(0.2), Some(0.2)));
-        assert!(!w.trusted(), "it rang for long, then the call started");
+        assert!(!w.trusted(), "it misses something after all");
     }
 
     #[test]
@@ -318,12 +322,12 @@ mod tests {
             w.observe(TICK, obs(0.0, session.map(|_| 0.0), None));
             w
         };
-        let (idle, trusted, new) = (watch(0, None), watch(10, Some(0.2)), watch(0, Some(0.0)));
+        let (idle, trusted, new) = (watch(0, None), watch(60, Some(0.2)), watch(0, Some(0.0)));
         assert!(output_needed([&idle]), "the call has not started");
         assert!(output_needed([&idle, &new]));
         assert!(output_needed([&trusted, &new]), "a second app opens its sound");
         assert!(!output_needed([&trusted, &idle]), "an app that plays nothing asks for nothing");
-        assert!(output_needed([&watch(10, None)]), "the trusted app has ended its call: the next one may be another's");
+        assert!(output_needed([&watch(60, None)]), "the trusted app has ended its call: the next one may be another's");
     }
 
     #[test]

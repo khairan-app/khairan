@@ -977,7 +977,7 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   (other apps and notifications are then captured too). A sound that the capture does deliver (a
   chime) takes back only as many seconds as it lasts. So it goes for the voice of
   a call in the Teams app: Windows files it under « Communications » and hands that to no process
-  loopback. Nothing is lost meanwhile: until an app's capture has delivered 10 s of sound and misses
+  loopback. Nothing is lost meanwhile: until an app's capture has delivered a minute of sound and misses
   nothing, the last minute of the output it plays on is kept in memory (never on the disk, forgotten
   when it is no longer needed), and what the capture missed is transcribed at the switch, or when the
   listening ends before it, after 2 s of the app heard. These `segment` lines come up to a minute late, with the
