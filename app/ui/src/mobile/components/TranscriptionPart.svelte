@@ -35,7 +35,7 @@
   const ask = (what: () => Promise<void>) => void what().catch(toastError);
 </script>
 
-<h1 class="t1 inner">{t('Transcription')}</h1>
+<h1 class="t1 inner">{t('Transcription vocale')}</h1>
 {#if now?.state === 'unsupported'}
   <p class="pp">{t('Ce téléphone ne peut pas écrire le texte d’une réunion. Il n’est pas assez récent, et le son ne part jamais ailleurs. Tout le reste marche.')}</p>
 {:else if now?.state === 'ready' || now?.writes}

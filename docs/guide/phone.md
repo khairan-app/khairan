@@ -53,7 +53,7 @@ video call open in another app. When a call or another app takes the microphone,
 notification says so. It only goes on when you tap "Resume".
 
 **The phone writes the text itself**, without a network. It downloads what it needs once, over Wi-Fi only
-unless you decide otherwise (Settings → Transcript): about 530 MB on Android; on an iPhone, the model of your
+unless you decide otherwise (Settings → Transcription): about 530 MB on Android; on an iPhone, the model of your
 language, provided by Apple, and about 40 MB to tell voices apart. You can record before that: the text comes
 later. On Android the language is recognized by itself; on an iPhone, choose it before you start.
 

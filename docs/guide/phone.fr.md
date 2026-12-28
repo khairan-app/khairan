@@ -57,7 +57,7 @@ le micro, l'enregistrement se met en pause et une notification le dit. Il ne rep
 « Reprendre ».
 
 **Le téléphone écrit le texte lui-même**, sans réseau. Il télécharge une seule fois ce qu'il lui faut,
-en Wi-Fi seulement sauf si vous en décidez autrement (Réglages → Transcription) : environ 530 Mo sur
+en Wi-Fi seulement sauf si vous en décidez autrement (Réglages → Transcription vocale) : environ 530 Mo sur
 Android ; sur iPhone, le modèle de votre langue, fourni par Apple, et environ 40 Mo pour distinguer les
 voix. Vous pouvez enregistrer avant : le texte viendra après. Sur Android, la langue est reconnue toute
 seule ; sur iPhone, choisissez-la avant de démarrer.

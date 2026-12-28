@@ -47,7 +47,7 @@ function partName(part: SettingsPart): string {
     language: t('Langue'),
     calendar: t('Agenda'),
     mic: t('Micro'),
-    transcription: t('Transcription'),
+    transcription: t('Transcription vocale'),
     watch: t('Montre'),
     privacy: t('Confidentialité'),
     export: t('Exporter'),
