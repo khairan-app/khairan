@@ -537,6 +537,53 @@ test('a note deleted elsewhere while it is open comes back with its restoration,
   await expect(shown(page).locator('.cm-content')).toContainText('Relire. Encore.');
 });
 
+/** On Android: its camera, or the photos it has, are open. */
+const asksForPhoto = async (page: Page, how: 'Prendre une photo' | 'Choisir des photos') => {
+  await shown(page).locator('.cm-line').first().tap();
+  await page.getByRole('button', { name: 'Ajouter une photo' }).tap();
+  const asked = page.waitForEvent('filechooser');
+  await sheet(page).getByRole('radio', { name: how }).tap();
+  return asked;
+};
+/** The phone closes the app there, and gives it `PHOTO` once it is opened again. */
+const closedByTheCamera = async (page: Page) => {
+  await page.addInitScript((photo) => Object.assign(window, { playedPhoto: photo }), PHOTO.buffer.toString('base64'));
+  await inSight(page, false);
+  await page.reload();
+};
+
+for (const isNew of [false, true])
+  test(`Android closes the app while its camera is open: the photo is in ${isNew ? 'a new note' : 'the note, where it was asked for'}`, async ({ page }) => {
+    await openPhone(page, { os: 'android' });
+    await tab(page, 'notes').tap();
+    if (isNew) await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+    else await shown(page).getByText(NOTE).tap();
+    const [line, ...rest] = isNew ? [] : (await memoOf(page, NOTE))!.body.split('\n');
+    await asksForPhoto(page, 'Prendre une photo');
+    await closedByTheCamera(page);
+    await expect(shown(page).locator('.cm-file-block')).toContainText('photo-2026-11-26-1405.jpg');
+    await saved(page);
+    const { body } = (await memoOf(page, isNew ? 'photo-2026-11-26-1405' : NOTE))!;
+    expect(body.replace(/!\[photo-2026-11-26-1405\.jpg\]\([^)]+\)/, '(photo)')).toBe(isNew ? '(photo)\n' : [line, '(photo)', '', ...rest].join('\n'));
+  });
+
+for (const took of [true, false])
+  test(`a photo ${took ? 'that came' : 'the user did not take'} is not waited for once the phone has closed the app`, async ({ page }) => {
+    await openPhone(page, { os: 'android' });
+    await tab(page, 'notes').tap();
+    await shown(page).getByText(NOTE).tap();
+    const camera = await asksForPhoto(page, 'Prendre une photo');
+    if (took) {
+      await camera.setFiles(PHOTO);
+      await expect(shown(page).locator('.cm-file-block')).toBeVisible();
+    } else await shown(page).locator('[data-pick="camera"]').dispatchEvent('cancel');
+    await closedByTheCamera(page);
+    // The one chosen since is the only one there: the fake backend starts from nothing each time.
+    await (await asksForPhoto(page, 'Choisir des photos')).setFiles(PHOTO);
+    await expect(shown(page).locator('.cm-file-block', { hasText: PHOTO.name })).toBeVisible();
+    await expect(shown(page).locator('.cm-file-block')).toHaveCount(1);
+  });
+
 test('closed by the phone while it was out of sight, the app opens a long note again at the line that was read', async ({ page }) => {
   // Its paragraphs are of very different heights, that the page only guesses before it draws them.
   const body = Array.from({ length: 220 }, (_, i) => `${i % 9 ? '' : '## '}${i + 1}. ${'La navette du port revient avant la marée. '.repeat(1 + ((i * 7) % 11))}`).join('\n\n');

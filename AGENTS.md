@@ -366,6 +366,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   (`plugin/ios/Sources/Notices.swift`).
 - Phone app, trying it closed: opened again within the hour after it was closed out of sight, it is where it was left
   (`app/ui/src/mobile/comeBack.svelte.ts`). For a fresh start, end it while it is in sight (`am force-stop`, `simctl terminate`).
+- Phone app, Android: the camera is an app of its own. Short of memory, the system closes Khairan while it is open, and wry then loses the
+  photo: the note asks for it once it is back (`app/mobile/src/photo.rs`). Try it again after each version of wry: a note, « Prendre une
+  photo », `adb shell am kill app.khairan.mobile`, then the photo.
 - Phone app, trying a recording: a simulator's and an emulator's microphone are the computer's. Build with
   `--features made-up` and put `sound.wav` (16 kHz, mono, 16 bits), `script.json` and, if wanted, `speed` in `made-up/` of
   the app's data folder. `SpeechAnalyzer` does not run in the simulator.

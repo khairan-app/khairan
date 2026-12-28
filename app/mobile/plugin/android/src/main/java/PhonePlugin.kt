@@ -11,7 +11,6 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
-import android.os.Environment
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.util.Log
@@ -136,9 +135,6 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     private val microphone = Microphones.make(activity.applicationContext)
 
     override fun load(webView: WebView) {
-        // The photos taken from a note went through this folder (`file_paths.xml`): the note has its
-        // own copy, nothing is left outside the app's data.
-        activity.getExternalFilesDir(Environment.DIRECTORY_PICTURES)?.listFiles()?.forEach { it.delete() }
         Sharing.forget(activity)
         Lock.opened = {
             opens(activity.intent)

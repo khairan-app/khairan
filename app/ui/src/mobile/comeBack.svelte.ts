@@ -3,8 +3,10 @@
 // noted as the app goes out of sight. Never a word that was typed or looked for there.
 import { EditorView } from '@codemirror/view';
 import { holdPlace } from './keepPlace';
-import { nav, reopen, TABS, topEntry, type Page, type Piles } from './nav.svelte';
+import { photoLeft } from './native';
+import { nav, reopen, TABS, topEntry, type AwaitedPhoto, type Page, type Piles } from './nav.svelte';
 import { rec, shownPage, showPage, type RecordingPage } from './recording.svelte';
+import { isAndroid } from './system.svelte';
 
 const KEY = 'khairan.phone.left';
 /** Later than that, the day has gone on: « Aujourd’hui » says more. */
@@ -21,11 +23,21 @@ type Left = Piles & {
   recording?: RecordingPage;
 };
 
+/** The camera is open for the note of the page `key`. Android's is an app of its own, and takes the memory for which this one is closed. */
+let camera = $state.raw<{ key: number; photo: AwaitedPhoto } | null>(null);
+/** `at`: where the photo goes in the text of that note. `null`: it came, or the user took none. */
+export function awaitPhoto(key: number, at: number | null): void {
+  if (at !== null) camera = { key, photo: { at, since: Date.now() } };
+  else if (camera?.key === key) camera = null;
+}
+
 /** `null`: not opened again. It holds what was typed or chosen, or opens the camera. */
-function again(page: Page): Page | null {
+function again(page: Page, photo?: AwaitedPhoto): Page | null {
   switch (page.kind) {
     case 'note':
-      return page.id === null ? null : { kind: 'note', id: page.id };
+      // With no text yet, a new one is only found again for its photo.
+      if (page.id === null) return photo ? { kind: 'note', id: null, project: page.project, folder: page.folder, photo } : null;
+      return { kind: 'note', id: page.id, photo };
     case 'meeting':
       return { kind: 'meeting', id: page.id };
     case 'history':
@@ -76,7 +88,7 @@ function whereNow(at: number): Left {
     const [own, ...above] = tab === nav.tab ? drawn() : [];
     const down = [depth(own)];
     nav.piles[tab].forEach(({ key, page }, i) => {
-      const same = again(page);
+      const same = again(page, camera?.key === key ? camera.photo : undefined);
       if (same?.kind === 'meeting' && key === topEntry()?.key && !rec.open) same.read = sentence();
       if (same) {
         left.piles[tab].push(same);
@@ -103,6 +115,13 @@ let down: Depth[] = [];
 
 /** Before the pages are made. */
 export function comeBack(): void {
+  reopenLeft();
+  // A note that waits for a photo asks for it. Without one, none stays outside the app's data.
+  const waits = TABS.some((tab) => nav.piles[tab].some(({ page }) => page.kind === 'note' && page.photo));
+  if (isAndroid && !waits) void photoLeft(null).catch(() => {});
+}
+
+function reopenLeft(): void {
   try {
     const left = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Left | null;
     // Once: an app that fails on the page it opens there starts afresh the next time. Started by the system, out of sight (iPhone,

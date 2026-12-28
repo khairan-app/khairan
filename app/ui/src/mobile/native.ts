@@ -117,6 +117,14 @@ export async function setLock(on: boolean): Promise<'on' | 'off' | 'no_code'> {
   return on ? 'on' : 'off';
 }
 
+/** The photo Android's camera took since `since`, when the page that asked for it was no longer there to receive it. None stays in the
+ * folder it went through: with `null`, that is all this does. In a browser: what a test gives, `window.playedPhoto`. */
+export async function photoLeft(since: number | null): Promise<Blob | null> {
+  const played = () => Uint8Array.from(since ? atob((window as { playedPhoto?: string }).playedPhoto ?? '') : '', (c) => c.charCodeAt(0));
+  const bytes = isTauri ? new Uint8Array(await call<ArrayBuffer>('photo_left', { since })) : played();
+  return bytes.length ? new Blob([bytes], { type: 'image/jpeg' }) : null;
+}
+
 export const openAppSettings = () => (isTauri ? call<void>('open_app_settings') : Promise.resolve());
 
 /** Reads the phone's calendar into the core. `ask`: on the user's tap only, the system asks once. */

@@ -42,6 +42,18 @@ function takesText(el: Element | null): boolean {
 let cut: { back: () => void; at: number; waits: boolean } | null = null;
 const mayBeFolding = (c: { at: number; waits: boolean }) => c.waits || performance.now() - c.at < FOLDING_MS;
 
+/** Once the app is on the screen. */
+export const inFront = () =>
+  new Promise<void>((done) => {
+    const seen = () => {
+      if (document.visibilityState === 'hidden') return;
+      document.removeEventListener('visibilitychange', seen);
+      done();
+    };
+    document.addEventListener('visibilitychange', seen);
+    seen();
+  });
+
 /** For the `blur` of a field whose words are sent once it is left: runs `done`, unless it is only the app that is left, or the
  * keyboard taken away as the phone is folded, after which the writing goes on. */
 export function onceLeft(field: HTMLElement, done: () => void): void {
