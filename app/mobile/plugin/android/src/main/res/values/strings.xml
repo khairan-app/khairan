@@ -28,4 +28,9 @@
     <!-- The lock: the title of the system's question, and the button that asks again. -->
     <string name="khairan_unlock_khairan">Unlock Khairan</string>
     <string name="khairan_unlock">Unlock</string>
+    <!-- The part of Android that draws the pages is too old. %s: its name, as Android gives it. -->
+    <string name="khairan_engine">Update “%s”</string>
+    <string name="khairan_engine_about">Khairan shows its pages with this part of the phone, and yours is too old: some may look wrong or stay blank. Your notes are safe.</string>
+    <string name="khairan_engine_update">Update</string>
+    <string name="khairan_engine_later">Later</string>
 </resources>
