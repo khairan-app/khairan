@@ -173,6 +173,7 @@ test('captures', async ({ page, browser, timezoneId }) => {
   await go(page, '/settings?section=voice');
   // "Khairan" yields no rejected variant: wait for the generation answer instead.
   const generated = page.waitForResponse((r) => r.url().includes('/api/invoke/generate_variants'));
+  await page.locator('[data-advanced] > summary').click();
   await page.getByRole('button', { name: 'Générer les variantes' }).click();
   await generated;
   await page.waitForTimeout(300);
