@@ -1,5 +1,5 @@
 import { t } from './i18n.svelte';
-import { toast } from './ui.svelte';
+import { toast, undoButton } from './ui.svelte';
 import type { MemoDeletion } from './types';
 
 /**
@@ -11,5 +11,5 @@ export function announceMemoDeletion(outcome: MemoDeletion | null | undefined, u
     toast(t('Note vide supprimée.'));
     return;
   }
-  toast(t('Note déplacée dans la corbeille.'), 'info', { action: { label: t('Annuler'), run: undo } });
+  toast(t('Note déplacée dans la corbeille.'), 'info', { action: undoButton(undo) });
 }

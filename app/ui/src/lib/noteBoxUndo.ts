@@ -5,7 +5,7 @@
 import { api } from './api';
 import { MEMO_CONFLICT, apiError } from './errors';
 import { t } from './i18n.svelte';
-import { dismissToast, toast, toastError, toasts } from './ui.svelte';
+import { dismissToast, toast, toastError, toasts, undoButton } from './ui.svelte';
 
 const MAX_MESSAGES = 3;
 const DURATION_MS = 10_000;
@@ -43,7 +43,7 @@ export function boxChange(b: BoxRef, done: boolean): () => void {
     const text = chars.length > MAX_TEXT ? `${chars.slice(0, MAX_TEXT).join('').trimEnd()}…` : b.text;
     const said = done ? t('Case cochée. « {text} »', { text }) : t('Case décochée. « {text} »', { text });
     const run = () => void undo(b, !done);
-    messages.set(key, toast(said, 'info', { action: { label: t('Annuler'), run }, duration: DURATION_MS }));
+    messages.set(key, toast(said, 'info', { action: undoButton(run), duration: DURATION_MS }));
     const shown = toasts.list.filter((m) => [...messages.values()].includes(m.id));
     for (const old of shown.slice(0, -MAX_MESSAGES)) dismissToast(old.id);
   };

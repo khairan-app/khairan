@@ -60,6 +60,11 @@ describe('i18n', () => {
     expect(bad).toEqual([]);
   });
 
+  it('no message offers « Annuler » by hand: `undoButton` says "Undo" in English, where `t` says "Cancel"', () => {
+    const byHand = files(SRC).filter((f) => /\baction: \{\s*label: t\('Annuler'\)/.test(readFileSync(f, 'utf8')));
+    expect(byHand.map((f) => f.replace(SRC, ''))).toEqual([]);
+  });
+
   it('a French text has a single English translation across the dictionaries', () => {
     // `index.ts` merges the files with object spread: a key defined in two files with two
     // different values silently keeps the last one, and changes the other screen's text.

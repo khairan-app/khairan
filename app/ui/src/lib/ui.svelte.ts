@@ -2,10 +2,17 @@
 
 import { tick } from 'svelte';
 import { apiError } from './errors';
-import { t } from './i18n.svelte';
+import { i18n, t } from './i18n.svelte';
 
 /** A button in a toast (for example "Undo"); clicking it also closes the toast. */
 export type ToastAction = { label: string; run: () => void };
+/**
+ * The button of a message that takes back what was just done. French says « Annuler », as in a dialog; English
+ * says "Undo" here, since a dialog's "Cancel" gives up what is not done yet.
+ */
+export function undoButton(run: () => void): ToastAction {
+  return { label: i18n.lang === 'fr' ? t('Annuler') : t('Annuler ce qui vient d’être fait'), run };
+}
 export type Toast = { id: number; text: string; kind: 'info' | 'ok' | 'err'; action?: ToastAction };
 export const toasts = $state<{ list: Toast[] }>({ list: [] });
 let tid = 0;

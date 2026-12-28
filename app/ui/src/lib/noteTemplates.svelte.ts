@@ -7,7 +7,7 @@ import { longDate, time, isoDate } from './format';
 import { t } from './i18n.svelte';
 import { navigate } from './router.svelte';
 import type { NoteTemplate } from './types';
-import { confirmDialog, dismissToast, promptDialog, selectDialog, toast, toastError } from './ui.svelte';
+import { confirmDialog, dismissToast, promptDialog, selectDialog, toast, toastError, undoButton } from './ui.svelte';
 
 /** Time left to undo a deletion, as for a transcript sentence. */
 const UNDO_DELAY_MS = 6000;
@@ -145,13 +145,10 @@ export function deleteTemplate(template: NoteTemplate): void {
   hidden.add(id);
   const toastId = toast(t('Modèle « {name} » supprimé.', { name }), 'info', {
     duration: UNDO_DELAY_MS,
-    action: {
-      label: t('Annuler'),
-      run: () => {
-        pending.delete(id);
-        hidden.delete(id);
-      },
-    },
+    action: undoButton(() => {
+      pending.delete(id);
+      hidden.delete(id);
+    }),
     onClose: () => void commit(id),
   });
   pending.set(id, toastId);

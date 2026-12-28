@@ -10,7 +10,7 @@
   import { plainLine } from '../../lib/plainLine';
   import { openTranscript } from '../../lib/openTranscript.svelte';
   import { navigate } from '../../lib/router.svelte';
-  import { toast, toastError } from '../../lib/ui.svelte';
+  import { toast, toastError, undoButton } from '../../lib/ui.svelte';
   import { t, tn } from '../../lib/i18n.svelte';
   import Icon from '../../lib/components/Icon.svelte';
   import Menu, { type MenuItem } from '../../lib/components/Menu.svelte';
@@ -72,7 +72,7 @@
       const carried = await api.carryPoints(m.id, await target.id());
       if (!carried.length) return;
       toast(tn(carried.length, '{n} point reporté sur « {title} »', '{n} points reportés sur « {title} »', { title: target.title }), 'info', {
-        action: { label: t('Annuler'), run: () => void api.undoCarryPoints(carried).catch(toastError) },
+        action: undoButton(() => void api.undoCarryPoints(carried).catch(toastError)),
       });
     } catch (e) {
       toastError(e);

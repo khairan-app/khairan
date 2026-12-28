@@ -5,6 +5,9 @@ import { setLang } from '../i18n.svelte';
 import { defaultSettings } from '../mock-data';
 import { router } from '../router.svelte';
 import { projects } from '../projects.svelte';
+import { announceMemoDeletion } from '../memoDeletion';
+import { confirmDialog, dialogs, dismissToast, toasts } from '../ui.svelte';
+import Dialogs from '../components/Dialogs.svelte';
 import RequestCard from '../components/RequestCard.svelte';
 import UpdatesSection from '../../routes/settings/UpdatesSection.svelte';
 import AudioSection from '../../routes/settings/AudioSection.svelte';
@@ -83,6 +86,24 @@ describe('English labels of French homonyms', () => {
     component = mount(UpdatesSection, { target, props: { settings } });
     await settle();
     expect(text('.field-label')).toContainEqual(expect.stringMatching(/^Checking for updates/));
+  });
+
+  it('offers "Undo" in a message that takes back what was done, and "Cancel" in a dialog', async () => {
+    announceMemoDeletion({ trashed: true }, () => {});
+    expect(toasts.list.map((x) => x.action?.label)).toEqual(['Undo']);
+    dismissToast(toasts.list[0].id);
+    // jsdom has no modal dialogs.
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+      this.open = false;
+    };
+    component = mount(Dialogs, { target });
+    void confirmDialog({ title: 'Synthetic question', confirm: 'Synthetic yes' });
+    await settle();
+    expect(text('dialog[open] button')).toEqual(['Cancel', 'Synthetic yes']);
+    dialogs.current = null;
   });
 
   it('names the meeting’s transcript button "Transcript" and the audio settings group "Transcription"', async () => {

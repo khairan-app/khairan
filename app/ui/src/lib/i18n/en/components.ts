@@ -36,6 +36,8 @@ const en: Record<string, string> = {
   'Consignes du format': 'Format instructions',
   'Enregistré sur cet ordinateur et réutilisable pour les prochaines réunions (Réglages → Comptes rendus).': 'Saved on this computer and reusable for future meetings (Settings → Summaries).',
   'Annuler': 'Cancel',
+  // « Annuler » in a message (`undoButton`): this key is never shown in French.
+  'Annuler ce qui vient d’être fait': 'Undo',
   'Enregistrer et utiliser': 'Save and use',
   'Retirer {v}': 'Remove {v}',
   'Ajouter…': 'Add…',

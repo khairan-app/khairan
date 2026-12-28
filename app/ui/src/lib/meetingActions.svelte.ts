@@ -12,7 +12,7 @@ import { restoredMessage } from './meetingTrash';
 import { loadProjects, pickable, projects, projectsReady } from './projects.svelte';
 import { navigate, openedId } from './router.svelte';
 import type { Meeting } from './types';
-import { confirmDialog, promptDialog, selectDialog, toast, toastError } from './ui.svelte';
+import { confirmDialog, promptDialog, selectDialog, toast, toastError, undoButton } from './ui.svelte';
 
 /** The tags window, hosted by the shell: opened from the meetings list and from « Récents ». */
 export const meetingDialogs = $state<{ tagging: BulkTagRequest | null }>({ tagging: null });
@@ -185,7 +185,7 @@ export async function deleteMeeting(m: Pick<Meeting, 'id' | 'project_id'>): Prom
       : writing === 'correlate'
         ? t('Réunion déplacée dans la corbeille. Sa vérification avec le code et les outils, en cours, est abandonnée : « Annuler » la relance.')
         : t('Réunion déplacée dans la corbeille.');
-  toast(said, 'info', { action: { label: t('Annuler'), run: () => void undo() }, duration: 10_000 });
+  toast(said, 'info', { action: undoButton(() => void undo()), duration: 10_000 });
   return true;
 }
 
