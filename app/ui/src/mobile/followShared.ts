@@ -2,7 +2,7 @@
 // recording), files of notes open the import.
 import { tick } from 'svelte';
 import { t } from '../lib/i18n.svelte';
-import { toast, toastError } from '../lib/ui.svelte';
+import { dismissToast, toast, toastError } from '../lib/ui.svelte';
 import { closeLayers, onTop, push } from './nav.svelte';
 import { given } from './notesImport.svelte';
 import { tn } from './numbers';
@@ -28,13 +28,17 @@ function tell(failed: string[]): void {
   if (told.length < all.length) toast(t('{n} autres éléments n’ont pas été gardés.', { n: all.length - told.length }), 'err');
 }
 
+/** The message of the last note that came: the next one takes its place. */
+let arrived = 0;
+
 async function show({ notes, show, import: files, failed }: Taken): Promise<void> {
   tell(failed);
   const last = show ?? notes.at(-1);
   // The recording's screen is not left for a note.
   if (last !== undefined && (show === null || rec.open)) {
     const run = () => void open({ kind: 'note', id: last }).catch(toastError);
-    toast(tn(notes.length, 'Une note est arrivée.', '{n} notes sont arrivées.'), 'ok', { action: { label: t('Ouvrir'), run } });
+    dismissToast(arrived);
+    arrived = toast(tn(notes.length, 'Une note est arrivée.', '{n} notes sont arrivées.'), 'ok', { duration: 10_000, action: { label: t('Ouvrir'), run } });
   } else if (show !== null) await open({ kind: 'note', id: show });
   if (files) {
     void given();

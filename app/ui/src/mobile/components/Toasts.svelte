@@ -2,14 +2,23 @@
   // Short messages above the tabs, with « Annuler » after a deletion.
   import { fly } from 'svelte/transition';
   import { t } from '../../lib/i18n.svelte';
-  import { dismissToast, runToastAction, toasts } from '../../lib/ui.svelte';
+  import { dismissToast, pauseToast, resumeToast, runToastAction, toasts, type Toast } from '../../lib/ui.svelte';
   import Ico from './Ico.svelte';
   const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  /** One with a button leaves some time after a touch, and not before: with a screen reader, a button is reached long after its message was
+   * read, and the page is told nothing of what is read meanwhile. */
+  const untilTouched = (_: HTMLElement, { id, action }: Toast) => {
+    if (action) pauseToast(id, 'untouched');
+  };
+  const touched = () => toasts.list.forEach(({ id }) => resumeToast(id, 'untouched'));
 </script>
+
+<svelte:window onpointerdowncapture={touched} onkeydowncapture={touched} onclickcapture={touched} />
 
 <div class="toasts" aria-live="polite">
   {#each toasts.list as item (item.id)}
-    <div class="toast" role={item.kind === 'err' ? 'alert' : 'status'} transition:fly={{ y: 16, duration: reduced ? 0 : 180 }}>
+    <div class="toast" role={item.kind === 'err' ? 'alert' : 'status'} use:untilTouched={item} transition:fly={{ y: 16, duration: reduced ? 0 : 180 }}>
       <span class="tx"><Ico name={item.kind === 'err' ? 'warn' : item.kind === 'info' && !item.action ? 'info' : 'checkcircle'} size={20} />{item.text}</span>
       {#if item.action}<button type="button" class="tap do" onclick={() => runToastAction(item.id)}>{item.action.label}</button>{/if}
       <!-- One that stays until it is closed. -->

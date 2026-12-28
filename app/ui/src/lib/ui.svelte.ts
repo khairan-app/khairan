@@ -17,8 +17,8 @@ export type Toast = { id: number; text: string; kind: 'info' | 'ok' | 'err'; act
 export const toasts = $state<{ list: Toast[] }>({ list: [] });
 let tid = 0;
 
-/** Why a toast waits: the pointer is on it, or it holds the keyboard focus. */
-export type ToastHold = 'hover' | 'focus';
+/** Why a toast waits: the pointer is on it, it holds the keyboard focus, or nothing was touched since it came (a phone). */
+export type ToastHold = 'hover' | 'focus' | 'untouched';
 type ToastTimer = { delay: number | null; timer?: ReturnType<typeof setTimeout>; holds: Set<ToastHold>; onClose?: () => void };
 const timers = new Map<number, ToastTimer>();
 

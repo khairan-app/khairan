@@ -83,7 +83,7 @@
     const on = !reminded;
     try {
       reminded = await setReminders(on);
-      if (on && !reminded) toast(t('Khairan ne peut pas envoyer de notification. Autorisez-les dans les réglages du téléphone.'), 'info', { action: { label: t('Ouvrir'), run: () => void openAppSettings().catch(toastError) } });
+      if (on && !reminded) toast(t('Khairan ne peut pas envoyer de notification. Autorisez-les dans les réglages du téléphone.'), 'info', { duration: 10_000, action: { label: t('Ouvrir'), run: () => void openAppSettings().catch(toastError) } });
     } catch (e) {
       toastError(e);
     }
