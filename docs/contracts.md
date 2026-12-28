@@ -1365,13 +1365,15 @@ Structure (default values):
   `/` hints of Meetings and Search are hidden.
 - `profile.launch_at_login` (#406, personal): the desktop app starts at login, in the menu bar
   (status bar on Linux) without a window and without listening. The app applies it at start and
-  after `save_settings` / `import_settings`: the system entry (`~/Library/LaunchAgents/Khairan.plist`
-  on macOS, `~/.config/autostart/Khairan.desktop` on Linux, run with `--autostart`) is written
-  (rewritten at start with the app's current path) or removed. `null` until chosen: the
-  first-launch assistant asks on its first step (ticked by default), and its first save (Next or
-  Skip) applies the answer;
-  an install from before the setting keeps its entry as it is (present or removed by hand) and
-  the app saves what it found. `khairan serve` and the CLI never touch the entry.
+  after a `save_settings` / `import_settings` that changes it: the system entry
+  (`~/Library/LaunchAgents/Khairan.plist` on macOS, `~/.config/autostart/Khairan.desktop` on Linux,
+  the `Khairan` value of the user's own `Run` registry key on Windows, run with `--autostart`) is written
+  (rewritten at start with the app's current path) or removed. Turned off in the startup apps of
+  Windows, it counts as unticked: the app saves `false` at its next start and removes the entry.
+  `null` until chosen: the first-launch assistant asks on its first step (ticked by default), and
+  its first save (Next or Skip) applies the answer; an install from before the setting keeps its
+  entry as it is (present or removed by hand) and the app saves what it found. `khairan serve` and
+  the CLI never touch the entry.
 - `correlation.mode`: `off | on_demand | auto`.
 - `privacy.excluded_titles`: excluded meetings. A meeting whose title contains one of these words
   (case and accents ignored) is still listened to and transcribed, but **confidential**: nothing
