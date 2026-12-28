@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-feature android:name="android.hardware.type.watch" />
 
     <!-- Asked at the first « Démarrer ». -->
@@ -22,6 +22,15 @@
         <uses-library android:name="com.google.android.wearable" android:required="true" />
         <!-- Without Khairan on the phone, it still records and keeps. -->
         <meta-data android:name="com.google.android.wearable.standalone" android:value="false" />
+        <!-- A library of Android would ask Google Play services for a font of emoji each time the app starts, and they keep note
+             of it (https://developer.android.com/develop/ui/views/text-and-emoji/emoji2). The system's own is enough. -->
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" tools:node="remove" />
+        </provider>
 
         <activity
             android:name=".MainActivity"

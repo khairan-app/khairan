@@ -77,3 +77,13 @@ fn android_sends_google_nothing_of_how_its_web_view_is_used() {
     let off = r#"<meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />"#;
     assert!(APPS[0].1.contains(off));
 }
+
+/// A library of Android would ask Google Play services for a font of emoji each time one of the apps starts, and they keep note of it.
+/// The system has its own.
+#[test]
+fn starting_an_app_asks_google_for_no_font() {
+    let off = r#"<meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" tools:node="remove" />"#;
+    for (app, manifest) in [APPS[0], APPS[2]] {
+        assert!(manifest.contains(off), "{app}");
+    }
+}
