@@ -685,9 +685,10 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         }
         "transcribe_file" => {
             let request_id = f.string("request_id")?.filter(|s| !s.trim().is_empty()).ok_or_else(|| f.bad("request_id"))?;
-            let absolute = |k: &str| f.string(k)?.filter(|s| s.starts_with('/')).ok_or_else(|| f.bad(k));
-            let file = absolute("file")?;
-            let audio_dir = absolute("audio_dir")?;
+            // `C:\…`, `\\server\…` and `/…` on Windows, `/…` elsewhere.
+            let whole = |k: &str| f.string(k)?.filter(|s| std::path::Path::new(s).has_root()).ok_or_else(|| f.bad(k));
+            let file = whole("file")?;
+            let audio_dir = whole("audio_dir")?;
             let language =
                 f.string("language")?.map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty()).ok_or_else(|| f.bad("language"))?;
             let vocabulary = unique_trimmed(&f.strings("vocabulary")?.unwrap_or_default());
@@ -855,6 +856,31 @@ mod tests {
         let Command::Retranscribe { items, .. } = c else { panic!() };
         assert_eq!(items[0].id, 42);
         assert!(parse(r#"{"cmd":"retranscribe","meeting_id":"m","audio_dir":"/a","language":"fr","items":[{"id":1,"file":"autre.wav","t0":0,"t1":1}]}"#).is_err());
+    }
+
+    /// Whole paths, written as the system writes them.
+    #[test]
+    fn a_recording_and_its_folder_are_given_by_their_whole_path() {
+        let request = |file: &str, audio_dir: &str| {
+            parse(
+                &json!({"cmd": "transcribe_file", "request_id": "r1", "file": file, "audio_dir": audio_dir, "language": "fr"}).to_string(),
+            )
+        };
+        let (dir, files): (&str, &[&str]) = if cfg!(windows) {
+            (
+                r"C:\Users\Zoé Martin\AppData\Local\Khairan\cache\import-r1",
+                &[r"C:\Users\Zoé Martin\Documents\Réunion d'équipe.wav", r"\\nas\calls\weekly review.m4a", r"\\?\D:\calls\review.mp3"],
+            )
+        } else {
+            ("/home/zoe/.cache/Khairan/import-r1", &["/home/zoe/Documents/Réunion d'équipe.wav"])
+        };
+        for file in files {
+            let Ok(Command::TranscribeFile(r)) = request(file, dir) else { panic!("{file} is refused") };
+            assert_eq!((r.file.as_str(), r.audio_dir.as_str()), (*file, dir));
+        }
+        for part in ["", "review.wav", "calls/review.wav", r"calls\review.wav", "C:review.wav"] {
+            assert!(request(part, dir).is_err() && request(files[0], part).is_err(), "« {part} » is taken");
+        }
     }
 
     #[test]
