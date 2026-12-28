@@ -5,5 +5,8 @@
         <!-- What the list of open apps draws in place of a confidential page. -->
         <item name="android:colorBackground">@color/page</item>
         <item name="android:statusBarColor">@color/page</item>
+        <!-- What the system draws in the app: the handles of a selection, the buttons of a question. -->
+        <item name="colorPrimary">@color/khairan_accent</item>
+        <item name="colorSecondary">@color/khairan_accent</item>
     </style>
 </resources>
