@@ -32,7 +32,7 @@ it('a note shared as a PDF asks for its photos as they go on paper', async () =>
   expect(phone.papers).toHaveLength(1);
   const paper = new DOMParser().parseFromString(phone.papers[0], 'text/html');
   expect([...paper.images].map((i) => [i.alt, i.getAttribute('src')])).toEqual([['Le balcon', src]]);
-  expect(paper.querySelector('img.long')).toBeNull();
+  expect(paper.querySelector('.long')).toBeNull();
 });
 
 it('a scrolled screenshot is said to be long, for paper to keep it readable', async () => {
@@ -40,5 +40,5 @@ it('a scrolled screenshot is said to be long, for paper to keep it readable', as
   imagesLoad({ [src]: [1080, 9000] });
   const { shareNote } = await import('../noteActions');
   await shareNote(note as unknown as NoteOfMenu);
-  expect(new DOMParser().parseFromString(phone.papers.at(-1)!, 'text/html').querySelector('img.long')).not.toBeNull();
+  expect(new DOMParser().parseFromString(phone.papers.at(-1)!, 'text/html').querySelector('.long > img')).not.toBeNull();
 });

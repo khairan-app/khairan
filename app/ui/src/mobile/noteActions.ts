@@ -96,7 +96,7 @@ export function paper(lang: string, title: string, html: string): string {
   const escaped = title.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${escaped}</title><style>
 ${margins()}body{margin:0;color:#15211c;background:#fff;font:11pt/1.5 -apple-system,system-ui,Roboto,sans-serif}h1{font-size:20pt;line-height:1.2;margin:0 0 6pt}h2{font-size:14pt}h3{font-size:12pt}h1,h2,h3{break-after:avoid}
-img{max-width:100%;max-height:22.5cm;border-radius:6pt}img.long{max-height:none}table{border-collapse:collapse}td,th{border:.5pt solid #ccd5d0;padding:3pt 7pt;text-align:left}pre{white-space:pre-wrap;background:#f4f7f3;padding:7pt;border-radius:5pt}blockquote{margin:0;padding-left:10pt;border-left:2pt solid #ccd5d0;color:#495952}a{color:#104e3a}
+img{max-width:100%;max-height:22.5cm;border-radius:6pt}.long{display:block;position:relative;max-width:100%}.long img{position:absolute;inset:0;width:100%;height:100%;max-height:none}table{border-collapse:collapse}td,th{border:.5pt solid #ccd5d0;padding:3pt 7pt;text-align:left}pre{white-space:pre-wrap;background:#f4f7f3;padding:7pt;border-radius:5pt}blockquote{margin:0;padding-left:10pt;border-left:2pt solid #ccd5d0;color:#495952}a{color:#104e3a}
 </style></head><body>${html}</body></html>`;
 }
 

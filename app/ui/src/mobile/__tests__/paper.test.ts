@@ -33,5 +33,6 @@ it('makes a heavy image as wide as paper shows it, a scrolled screenshot too', (
 });
 
 it('keeps an image whole on one sheet, but one as long as a scrolled screenshot', () => {
-  expect(style()).toMatch(/img\{max-width:100%;max-height:22\.5cm;[^}]*\}img\.long\{max-height:none\}/);
+  expect(style()).toMatch(/img\{max-width:100%;max-height:22\.5cm;[^}]*\}/);
+  expect(style()).toMatch(/\.long\{display:block;position:relative;max-width:100%\}\.long img\{position:absolute;[^}]*max-height:none\}/);
 });

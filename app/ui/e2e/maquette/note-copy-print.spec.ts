@@ -298,7 +298,11 @@ test('on paper, a screenshot is whole on one sheet, a scrolled one stays readabl
   // 22.5 cm: a Letter sheet, as WebKit lays it out, has 23 between those margins.
   expect(screen.height).toBeCloseTo((22.5 / 2.54) * 96, 0);
   expect(screen.width / screen.height).toBeCloseTo(1080 / 2340, 2);
-  expect((await box('page.png')).width).toBeCloseTo(665, 0);
+  const scrolled = await box('page.png');
+  expect(scrolled.width).toBeCloseTo(665, 0);
+  expect(scrolled.height / scrolled.width).toBeCloseTo(6000 / 1080, 2);
+  // What follows it starts under it.
+  expect(await doc.locator('.long').evaluate((el) => el.getBoundingClientRect().height)).toBeCloseTo(scrolled.height, 0);
   const [one, other] = await Promise.all(['Un paragraphe.', 'Un autre.'].map(async (text) => (await doc.getByText(text, { exact: true }).boundingBox())!));
   expect(other.y - (one.y + one.height)).toBeGreaterThan(5);
 });

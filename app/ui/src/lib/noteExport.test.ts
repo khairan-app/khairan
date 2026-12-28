@@ -116,8 +116,8 @@ describe('the HTML of a note', () => {
     const body = '![Plan](steno:file/1)\n\n![](steno:file/2)\n\n![[Images/bac.png]]\n\n![Autre](steno:file/9)\n\n![Loin](https://example.org/x.png)';
     const note = { title: '', body, files };
     const images = new Map([
-      [1, { src: 'data:image/png;base64,AAAA', long: false }],
-      [3, { src: 'stenofile://localhost/3', long: false }],
+      [1, { src: 'data:image/png;base64,AAAA' }],
+      [3, { src: 'stenofile://localhost/3' }],
     ]);
     const el = dom(noteHtml(note, images));
     expect([...el.querySelectorAll('img')].map((i) => [i.getAttribute('src'), i.alt])).toEqual([
@@ -236,10 +236,12 @@ describe('the paper of a note', () => {
     try {
       const images = new Map<number, PaperImage>();
       for (const [i, name] of ['phone', 'scrolled', 'lost'].entries()) images.set(i + 1, await paperImage(`stenofile://localhost/${name}`));
-      expect([...images.values()].map((i) => i.long)).toEqual([false, true, false]);
+      expect([...images.values()].map((i) => i.long)).toEqual([undefined, [1080, 9000], undefined]);
       const files = [1, 2, 3].map((id) => file(id, `${id}.png`, true));
       const el = dom(noteHtml({ title: '', body: '![a](steno:file/1) ![b](steno:file/2) ![c](steno:file/3)', files }, images));
-      expect([...el.querySelectorAll('img')].map((i) => i.className)).toEqual(['', 'long', '']);
+      expect([...el.querySelectorAll('img')].map((i) => [i.alt, i.parentElement!.tagName])).toEqual([['a', 'P'], ['b', 'SPAN'], ['c', 'P']]);
+      // The box the sheets cut has the shape of the image, and no more than its width.
+      expect(el.querySelector('.long')!.getAttribute('style')).toBe('width: 1080px; aspect-ratio: 1080 / 9000');
     } finally {
       vi.unstubAllGlobals();
     }

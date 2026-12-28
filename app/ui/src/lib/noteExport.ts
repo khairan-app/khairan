@@ -11,8 +11,8 @@ import { parseFileAddress, scanEmbedLine, scanLine, wikilinksAsText } from './re
 import type { MemoFile } from './types';
 
 export type ExportedNote = { title: string; body: string; files: readonly MemoFile[] };
-/** An attached image as paper shows it. `long`: over several sheets, the others being whole on one. */
-export type PaperImage = { src: string; long: boolean };
+/** An attached image as paper shows it. `long`: the size of one that runs over several sheets, the others being whole on one. */
+export type PaperImage = { src: string; long?: [width: number, height: number] };
 
 const ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ESCAPES[c]);
@@ -114,8 +114,14 @@ function convert(body: string, files: readonly MemoFile[], images: ReadonlyMap<n
     const { src, long } = images.get(Number(mark.className.slice(IMAGE_CLASS.length)))!;
     image.alt = mark.textContent ?? '';
     image.src = src;
-    if (long) image.className = 'long';
-    mark.replaceWith(image);
+    if (long) {
+      // In a box of its shape, which sheets cut as they cut a text. Chromium starts the image itself on a new sheet, and ends on a blank one.
+      const box = document.createElement('span');
+      box.className = 'long';
+      box.setAttribute('style', `width: ${long[0]}px; aspect-ratio: ${long.join(' / ')}`);
+      mark.replaceWith(box);
+      box.append(image);
+    } else mark.replaceWith(image);
   }
   return root;
 }
@@ -224,7 +230,10 @@ export const paperImage = (src: string): Promise<PaperImage> =>
   new Promise((done) => {
     const image = new Image();
     // One that cannot be read is printed as its name.
-    image.onload = image.onerror = () => done({ src, long: isLong(image.naturalWidth, image.naturalHeight) });
+    image.onload = image.onerror = () => {
+      const { naturalWidth: width, naturalHeight: height } = image;
+      done(isLong(width, height) ? { src, long: [width, height] } : { src });
+    };
     image.src = src;
   });
 
