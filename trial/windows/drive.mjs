@@ -299,10 +299,12 @@ await step('The icon and its menu', async (id) => {
   const said = await hand('tray left');
   await sleep(1200);
   await hand(`picture ${id}-menu`);
+  const menu = (await hand('windows')).find((w) => /\|khairan-app\|#32768\|/.test(w));
   await hand('keys esc');
   await sleep(300);
   await hand('keys esc');
-  return said.join(' ');
+  if (!menu) throw new Error(`no menu: ${said.join(' ')}`);
+  return `${said.join(' ')}, its menu ${menu.split('|').at(-1)}`;
 });
 
 await step('A note dragged into a folder', async (id) => {
@@ -1056,13 +1058,13 @@ await step('Later: turned off in the startup apps of Windows', async (id) => {
 await step('Quit from the icon', async (id) => {
   const running = async () => { let said = ''; const p = spawn('tasklist', ['/FO', 'CSV', '/NH']); p.stdout.on('data', (d) => { said += d; }); await new Promise((r) => p.on('close', r)); return [...said.matchAll(/"(khairan[^"]*)"/gi)].map((m) => m[1]); };
   const before = await running();
-  await hand('tray left');
+  const said = await hand('tray left');
   await sleep(1200);
   await hand('keys up');
   await hand(`picture ${id}-menu`);
   await hand('keys enter');
   await until('still running', async () => !(await running()).length, 20000).catch(async (e) => { throw new Error(`${e.message}: ${(await running()).join(', ')}`); });
-  return `ended: ${before.join(', ')}`;
+  return `ended: ${before.join(', ')} (${said.join(' ')})`;
 });
 
 const failed = results.filter((r) => r.verdict === 'FAIL');

@@ -55,7 +55,7 @@ function Tray-Icon {
     foreach ($class in 'Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow') {
         $bar = $root.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, $class)))
         if (-not $bar) { continue }
-        foreach ($b in $bar.FindAll('Descendants', $button)) { if ($b.Current.Name -match '^Khairan\b' -and $b.Current.AutomationId -match 'NotifyItemIcon|^$|\d') { return $b } }
+        foreach ($b in $bar.FindAll('Descendants', $button)) { if ($b.Current.Name -match '^Khairan\b' -and $b.Current.Name -notmatch 'running window' -and $b.Current.AutomationId -match 'NotifyItemIcon|^$|\d') { return $b } }
     }
 }
 [Console]::InputEncoding = [System.Text.Encoding]::UTF8
@@ -136,7 +136,11 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 $icon = Tray-Icon
                 if (-not $icon) {
                     $root = [System.Windows.Automation.AutomationElement]::RootElement
-                    $chevron = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Show Hidden Icons')))
+                    # Windows 11, then Windows 10.
+                    foreach ($name in 'Show Hidden Icons', 'Notification Chevron') {
+                        $chevron = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $name)))
+                        if ($chevron) { break }
+                    }
                     if ($chevron) { $r = $chevron.Current.BoundingRectangle; [Hands]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2, $false); Start-Sleep -Milliseconds 1200; $icon = Tray-Icon }
                 }
                 if (-not $icon) { throw 'no icon of Khairan in the notification area' }
