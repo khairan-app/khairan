@@ -301,9 +301,11 @@ AppIndicator icon, clicking on notifications.
 - **Local AI helper** (`khairan-llm`): builds with MSVC (Visual Studio Build Tools with the C++
   workload, CMake, LLVM for libclang: `LIBCLANG_PATH`), and `make llm` under Git Bash passes the
   same `GGML_AVX2=ON …` variables, which llama-cpp-sys-2 hands to CMake and ggml turns into
-  `/arch:AVX2`. Without make: `GGML_AVX=ON GGML_AVX2=ON GGML_FMA=ON GGML_F16C=ON GGML_BMI2=ON
-  GGML_SSE42=ON cargo build --release -p khairan-llm --locked`, then copy
-  `target\release\khairan-llm-runner.exe` to `app\src-tauri\binaries\khairan-llm-<triple>.exe`.
+  `/arch:AVX2`. Without make: `make -n llm` prints the commands.
+- **C runtime**: every program of the installer holds it (`+crt-static` for the helpers and the CLI,
+  `PROGRAM_ENV` in the Makefile; Tauri's default for the app). One that needs `VCRUNTIME140.dll` does
+  not start on a computer without Microsoft's Visual C++ package, and GitHub's runners have it: both
+  jobs that build the installer look for that name in the programs.
 
 
 | Area | Status | Evidence |
