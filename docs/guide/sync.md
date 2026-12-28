@@ -62,7 +62,8 @@ To link a third computer, ask either of the two for a code.
 
 ## Linking a phone
 
-The app for iPhone and Android is in development.
+The app for iPhone and Android is in development: [Khairan on your phone and your watch](phone.md) says what
+it does.
 
 1. On the computer, in Settings → Sync, turn on "Directly between your devices", then "Link another
    device". A QR code appears, with the same code as text. It is good for 10 minutes, once.

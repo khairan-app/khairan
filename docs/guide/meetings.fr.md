@@ -184,6 +184,8 @@ n'est envoyé nulle part : vous transmettez vous-même le texte ou le fichier.
   ordinateur (AirDrop, câble, Quick Share…) et importez-le comme ci-dessus. Khairan propose la date et
   l'heure de l'enregistrement, pas celles de la copie, quand le fichier ou son nom les donne : vérifiez-les
   avant d'importer. Effacez ensuite l'enregistrement du téléphone si vous n'en avez plus besoin.
+  L'[application du téléphone](phone.fr.md) (en cours de développement) enregistre la réunion et en écrit le
+  texte elle-même.
 - **Import d'une transcription** faite par un autre outil : WebVTT (`.vtt`), SubRip (`.srt`), texte
   (`.txt`, une ligne `Nom : phrase` par réplique, horaires facultatifs) ou Markdown (`.md`, gardé
   comme notes de la réunion ; une section « Transcript » ou « Transcription » y est lue comme la
