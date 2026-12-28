@@ -249,7 +249,9 @@ AppIndicator icon, clicking on notifications.
   `popover` effect, and without the window shadow (on an undecorated window Windows draws a 1 px
   border around the transparent area), and so does the quick capture window. A window missing from that
   list never opens on Windows: a test of `windows.rs` compares both. The main window opens in the middle
-  of the screen and no larger than what the task bar leaves of it. The island is macOS only.
+  of the screen and no larger than what the task bar leaves of it, and the quick panel at the bottom
+  right, above the icons it opens from. A window is made in a turn of the event loop of its own
+  (`windows::in_its_own_turn`), never inside a call of WebView2. The island is macOS only.
 - **Interface** (#998): `platform.ts` detects Windows from the user agent (`Windows NT`, WebView2);
   screens branch on `isLinux` and `isWindows`, so a browser on another system (`other`) keeps the
   macOS texts. On Windows, Settings → "Micro et son" shows the microphone's privacy setting and the
