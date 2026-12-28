@@ -262,7 +262,8 @@ AppIndicator icon, clicking on notifications.
   calendar button is hidden (no calendar source yet); call apps are programs (`zoom.exe`); the
   end-of-meeting retranscription offers the Canary languages, as on Linux. A note or a folder dragged
   in the page follows the pointer (`pageDrag.ts`), since the window takes the system's drops for the
-  paths of dropped files and the page hears none. `?platform=windows`
+  paths of dropped files and the page hears none. What WebView2 keeps of a browser (F5, Ctrl+R, Ctrl+P, Ctrl+J, and
+  its menu but on a text field, a selection or a picture) does nothing in the app (`browserKeys.ts`). `?platform=windows`
   shows it in the mock (Playwright sets a macOS user agent so the other tests keep the Mac texts).
 - **Installer and updates** (#971, not published yet): a per-user NSIS installer
   (`tauri.windows.conf.json`: no administrator prompt, WebView2 download bootstrapper, downgrades
