@@ -16,6 +16,7 @@ import {
 } from '@codemirror/autocomplete';
 import { Prec, StateEffect, StateField, type EditorState, type Extension } from '@codemirror/state';
 import { ViewPlugin, keymap, showTooltip, type Command, type EditorView, type Tooltip, type TooltipView } from '@codemirror/view';
+import { provisional } from '../composition';
 import { t } from '../i18n.svelte';
 import { LINK_KINDS, formatAddress, titleLabel } from '../references';
 import type { LinkKind, LinkTarget } from '../types';
@@ -389,7 +390,7 @@ function referenceResult(
 /** The `[[` / `@` source: asks the host for targets of the current filter. */
 export function referenceSource(host: ReferenceHost): CompletionSource {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
-    if (ctx.view?.composing) return null;
+    if (provisional(ctx.view)) return null;
     const trigger = referenceTrigger(ctx.state, ctx.pos);
     if (!trigger) return null;
     const choice = choiceFor(ctx.state, trigger);
