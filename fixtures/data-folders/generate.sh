@@ -72,10 +72,9 @@ for tag in "$@"; do
   cli_bin="$target/debug/steno"
   [ -x "$target/debug/khairan" ] && cli_bin="$target/debug/khairan"
   # The version's own fake agents, a PATH without any real agent CLI, French.
-  run() {
-    env -i HOME="$home" PATH="$src/fixtures/fake-bin:/usr/bin:/bin" STENO_HOME="$home" \
-      STENO_SERVE_TOKEN="$token" LANGUAGE=fr LANG=C.UTF-8 RUST_LOG=warn "$cli_bin" "$@"
-  }
+  cli=(env -i HOME="$home" PATH="$src/fixtures/fake-bin:/usr/bin:/bin" STENO_HOME="$home"
+    STENO_SERVE_TOKEN="$token" LANGUAGE=fr LANG=C.UTF-8 RUST_LOG=warn "$cli_bin")
+  run() { "${cli[@]}" "$@"; }
   sql() { sqlite3 "$db" "$1"; }
   has_table() { [ "$(sql "SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = '$1'")" = 1 ]; }
   # The id of what an API command has just made.
@@ -89,9 +88,10 @@ for tag in "$@"; do
   other=$(sql "SELECT id FROM meetings WHERE title = 'Point budget Brindille'")
   [ -n "$daily" ] && [ -n "$other" ] || { echo "${tag}: the meetings were not recorded" >&2; exit 1; }
 
-  # What the app does through its API, on the version's own HTTP server.
+  # What the app does through its API, on the version's own HTTP server. Not started with `run`:
+  # `$!` would be the shell that waits for it, and `kill` would leave the server running for good.
   port=$((20000 + RANDOM % 20000))
-  run serve --port "$port" >"$work/serve-$tag.log" 2>&1 &
+  "${cli[@]}" serve --port "$port" >"$work/serve-$tag.log" 2>&1 &
   server=$!
   api() {
     curl -sS --fail-with-body -H "x-steno-token: $token" -H 'content-type: application/json' \
