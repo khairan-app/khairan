@@ -1708,6 +1708,9 @@ impl AppleSigning {
         std::fs::write(src.join("scripts/local-signing.sh"), b"#!/bin/sh\necho -\n").unwrap();
         std::fs::write(src.join("app/src-tauri/macos/Khairan.entitlements"), b"<plist/>").unwrap();
         std::fs::write(src.join(".gitignore"), "/target/\n/dist/\n").unwrap();
+        std::fs::create_dir_all(src.join("packaging/macos/dmg")).unwrap();
+        std::fs::write(src.join("packaging/macos/dmg/background.tiff"), b"picture").unwrap();
+        std::fs::write(src.join("packaging/macos/dmg/DS_Store"), b"window of the tag").unwrap();
         let key_cfg = format!("user.signingkey={}", key.display());
         let g = |args: &[&str]| {
             let identity = ["-c", "user.email=t@t", "-c", "user.name=t", "-c", "commit.gpgsign=false"];
@@ -1775,7 +1778,7 @@ printf '#!/bin/sh\necho "khairan 9.9.9"\n' > target/release/khairan; chmod 755 t
             "hdiutil",
             r#"echo "hdiutil $*" >> "$FAKE_LOG"; last=""; src=""
 for a in "$@"; do [ "$last" = -srcfolder ] && src="$a"; last="$a"; done
-[ -n "$src" ] && (cd "$src" && find . | sed 's/^/dmg: /' | sort >> "$FAKE_LOG")
+[ -n "$src" ] && (cd "$src" && find . | sed 's/^/dmg: /' | sort >> "$FAKE_LOG" && echo "dmg window: $(cat .DS_Store)" >> "$FAKE_LOG")
 echo dmg > "$last""#,
         );
         h
@@ -1852,11 +1855,38 @@ echo dmg > "$last""#,
     }
 }
 
+/// What the .dmg shows when it is opened, hidden files included.
+#[cfg(unix)]
+fn top_of_the_dmg(calls: &str) -> Vec<&str> {
+    let mut names: Vec<&str> = calls.lines().filter_map(|l| l.strip_prefix("dmg: ./")).filter(|p| !p.contains('/')).collect();
+    names.sort_unstable();
+    names
+}
+
+/// The window of the .dmg (`scripts/dmg-window.py`): the Finder finds its picture by the volume's name and the
+/// file's, and places the icons by theirs. Another name in `sign-release.sh`, and the window is a plain one.
+#[test]
+fn the_dmg_has_the_names_its_window_expects() {
+    let window: &[u8] = include_bytes!("../../../../packaging/macos/dmg/DS_Store");
+    let sign = include_str!("../../../../scripts/sign-release.sh");
+    let holds = |bytes: &[u8]| window.windows(bytes.len()).any(|w| w == bytes);
+    let utf16 = |name: &str| name.encode_utf16().flat_map(u16::to_be_bytes).collect::<Vec<u8>>();
+    assert!(window.starts_with(b"\0\0\0\x01Bud1"), "not a .DS_Store");
+    assert!(sign.contains("hdiutil create -volname Khairan -srcfolder ") && holds(b"/Volumes/Khairan"));
+    assert!(sign.contains("/dmg-stage/.background.tiff\"") && holds(b"Khairan:.background.tiff"));
+    assert!(sign.contains("/dmg-stage/.DS_Store\""));
+    for icon in ["Khairan.app", "Applications"] {
+        assert!(holds(&utf16(icon)), "{icon}");
+    }
+    assert!(!holds(b"pBBk"), "with this record, macOS 26.2 and later show no picture");
+}
+
 #[cfg(unix)]
 #[test]
 fn sign_release_signs_notarizes_and_builds_dmg() {
     let h = AppleSigning::new();
     let clone = h.clone("clone");
+    std::fs::write(clone.join("packaging/macos/dmg/DS_Store"), b"window of the working tree").unwrap();
     let (ok, text) = h.run(&clone, &["--apple-identity", "Developer ID Application: Test (TEAM123)"], &[]);
     assert!(ok, "{text}");
     assert!(h.published(), "{text}");
@@ -1900,7 +1930,9 @@ fn sign_release_signs_notarizes_and_builds_dmg() {
     assert!(!calls.contains("codesign --force --deep"), "never use --deep when Developer ID signing:\n{calls}");
     assert!(calls.contains("xcrun notarytool submit") && calls.contains("--keychain-profile test-prof --wait"), "{calls}");
     assert!(calls.contains("xcrun stapler staple") && calls.contains("xcrun stapler validate"), "{calls}");
-    assert!(calls.contains("hdiutil create -volname Khairan 9.9.9"), "{calls}");
+    assert!(calls.contains("hdiutil create -volname Khairan -srcfolder "), "the Finder finds the picture by the volume's name:\n{calls}");
+    assert_eq!(top_of_the_dmg(&calls), [".DS_Store", ".background.tiff", "Applications", "Khairan.app"], "{calls}");
+    assert!(calls.contains("dmg window: window of the tag\n"), "the window is the tag's, not the working tree's:\n{calls}");
     assert!(calls.contains("spctl --assess --type execute"), "{calls}");
     assert!(!calls.lines().any(|l| l.starts_with("make ")), "a release builds nothing:\n{calls}");
 }
@@ -2032,7 +2064,8 @@ fn sign_release_local_builds_a_notarized_dmg_of_the_working_tree() {
     assert!(calls.contains("--keychain-profile test-prof --wait"), "{calls}");
     assert!(calls.contains("xcrun stapler staple") && calls.contains("xcrun stapler validate"), "{calls}");
     assert!(calls.contains("spctl --assess --type execute"), "{calls}");
-    assert!(calls.contains(&format!("hdiutil create -volname Khairan 9.9.9 local {commit} ")), "{calls}");
+    assert!(calls.contains("hdiutil create -volname Khairan -srcfolder "), "{calls}");
+    assert_eq!(top_of_the_dmg(&calls), [".DS_Store", ".background.tiff", "Applications", "Khairan.app"], "{calls}");
     assert!(calls.lines().any(|l| l.starts_with("codesign --force --timestamp --sign") && l.ends_with(&dmg)), "{calls}");
 
     // Nothing of a release.

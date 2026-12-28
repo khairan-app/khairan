@@ -97,7 +97,8 @@ public API, every 6 hours) and offer to install it:
      `release.yml`; added from the standalone CLI when an older archive lacks it), notarizes and
      staples `Khairan.app`, verifies Gatekeeper (`spctl --assess`), repackages
      `Khairan-X.Y.Z-macos-arm64.tar.gz`, and builds, signs, notarizes and staples
-     `Khairan-X.Y.Z-macos-arm64.dmg` (`Khairan.app` only: its CLI is the one inside the app);
+     `Khairan-X.Y.Z-macos-arm64.dmg` (`Khairan.app` only: its CLI is the one inside the app), with
+     the window of `packaging/macos/dmg` taken from the tag ("The window of the .dmg" below);
    - the signature of `SHA256SUMS` (namespace `steno-release`) verifies against
      `release-signers`.
 
@@ -166,10 +167,31 @@ spctl --assess --type open --context context:primary-signature --verbose=2 dist/
 open dist/Khairan-*-local-*.dmg
 ```
 
-Drag `Khairan.app` to Applications and open it: macOS should only ask whether to open an app
-downloaded from the Internet, nothing about an unidentified developer. Installing it **replaces
+The window shows Khairan, an arrow and the Applications folder over a green picture ("The window of
+the .dmg" below). Drag `Khairan.app` to Applications and open it: macOS should only ask whether to
+open an app downloaded from the Internet, nothing about an unidentified developer. Installing it **replaces
 `/Applications/Khairan.app`** (quit Khairan first; your data stays). The next update, or `make
 install`, replaces it again.
+
+### The window of the .dmg
+
+What the Finder shows when the image is opened is in `packaging/macos/dmg/`:
+
+- `background.svg`, the drawing, to edit with any tool. It says where to drag the app in French and
+  in English: the Finder shows the same picture whatever the language of the Mac;
+- `background.tiff`, that drawing at both screen densities, and `DS_Store`, the size of the window
+  and the places of the two icons. `python3 scripts/dmg-window.py` makes both (it draws with the
+  Chromium of `app/ui`'s tests, or Google Chrome).
+
+After a change, open an image in the Finder and look at it, in light and in dark mode:
+`scripts/sign-release.sh --local --allow-dirty --app /Applications/Khairan.app` makes one without
+building the app again. Three things break it without a word:
+
+- the volume is named `Khairan`, whatever the version: the Finder finds the picture by that name;
+- `DS_Store` has no `pBBk` record, which the Finder and older tools write: with it, macOS 26.2 and
+  later show no picture;
+- the Finder writes the names under the icons in black over a picture, in dark mode too: the drawing
+  keeps a light ground there.
 
 ### The path from 1.2.1 (2.0.0 only)
 
