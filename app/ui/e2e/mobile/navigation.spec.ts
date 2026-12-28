@@ -173,6 +173,40 @@ test('a phone turned, a screen shared or zoomed is no keyboard: the tabs stay', 
   await expect(tabs).toBeVisible();
 });
 
+test('once the keyboard is closed the page has the whole screen, even on an iPhone that still gives it less', async ({ page }) => {
+  // iOS 26.0 does: 24 points short, and as many lower (https://bugs.webkit.org/show_bug.cgi?id=297779).
+  const gives = (height: number, top: number) =>
+    page.evaluate(
+      ([h, y]) => {
+        Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => h });
+        Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, get: () => y });
+        visualViewport!.dispatchEvent(new Event('resize'));
+      },
+      [height, top] as const,
+    );
+  const place = async () => {
+    const box = (await page.locator('#app').boundingBox())!;
+    return [box.y, box.height];
+  };
+  const leave = () => page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await openPhone(page);
+  const { height } = page.viewportSize()!;
+  await tab(page, 'notes').tap();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  const text = shown(page).locator('.cm-content');
+  await text.tap();
+  await gives(height - 336, 24);
+  expect(await place()).toEqual([24, height - 336]);
+  // It may also stay up from a field to the next, and nothing says so.
+  await leave();
+  await expect.poll(place).toEqual([0, height]);
+  await text.focus();
+  await expect.poll(place).toEqual([24, height - 336]);
+  await leave();
+  await gives(height - 24, 24);
+  expect(await place()).toEqual([0, height]);
+});
+
 test('while the core opens, the page says it is loading, then that it prepares the notes', async ({ page }) => {
   await page.clock.install();
   await page.addInitScript(() => localStorage.setItem('khairan.phone.welcomed', '1'));
