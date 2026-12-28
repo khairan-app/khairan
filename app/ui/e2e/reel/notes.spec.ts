@@ -316,29 +316,30 @@ test('notes: attachments load through /api/files, survive reload, appear in Sear
   }
 });
 
-/** A photo of 16 by 8 points that says `where` it was taken, as a camera writes it. */
-function photoTaken(where: string): Buffer {
+/** A photo of 16 by 8 points that says `where` it was taken and with `what`, as a camera and a program write them. */
+function photoTaken(where: string, what: string): Buffer {
   const picture = Buffer.from(
     '/9j/wAALCAAIABABAREA/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/9sAQwAJCQkJCQkQCQkQFhAQEBYeFhYWFh4mHh4eHh4mLiYmJiYmJi4uLi4uLi4uNzc3Nzc3QEBAQEBISEhISEhISEhI/90ABAAC/9oACAEBAAA/APDq+4q//9k=',
     'base64',
   );
-  const says = Buffer.concat([Buffer.from('Exif\0\0II*\0\x08\0\0\0\0\0\0\0\0\0', 'latin1'), Buffer.from(where)]);
+  const says = Buffer.from(`http://ns.adobe.com/xap/1.0/\0<x exif:GPSLatitude="${where}" tiff:Model="${what}"/>`);
   const length = Buffer.alloc(2);
   length.writeUInt16BE(says.length + 2);
   return Buffer.concat([picture.subarray(0, 2), Buffer.from([0xff, 0xe1]), length, says, picture.subarray(2)]);
 }
 
-test('notes: a note saved as a PDF does not say where its photo was taken', async ({ page }) => {
+test('notes: a photo no longer says where it was taken, and a PDF says nothing of it', async ({ page }) => {
   const invoke = async (cmd: string, data: Record<string, unknown> = {}) => {
     const r = await page.request.post(`/api/invoke/${cmd}`, { data });
     expect(r.ok(), `${cmd}: ${await r.text()}`).toBe(true);
     return r.json();
   };
   await invoke('complete_onboarding');
-  const place = 'Balcon du Verger, 48.8584 N 2.2945 E';
+  const [place, device] = ['48,51.504N', 'Appareil du Verger'];
+  const taken = photoTaken(place, device);
   const { id } = await invoke('create_memo', { title: 'Balcon', body: '' });
   try {
-    const photo = await invoke('add_memo_file', { memoId: id, name: 'balcon.jpg', dataBase64: photoTaken(place).toString('base64') });
+    const photo = await invoke('add_memo_file', { memoId: id, name: 'balcon.jpg', dataBase64: taken.toString('base64') });
     await invoke('update_memo', { id, body: `![Le balcon](steno:file/${photo.id})` });
     // The dialog is the browser's: the page stays as it is given to it.
     await page.addInitScript(() => (window.print = () => {}));
@@ -351,10 +352,10 @@ test('notes: a note saved as a PDF does not say where its photo was taken', asyn
     const pdf = await page.pdf();
     // The photo is in it byte for byte, with all that is left in it.
     expect(pdf.includes('/DCTDecode')).toBe(true);
-    expect(pdf.includes(place)).toBe(false);
-    // The note keeps it as the camera made it.
-    const kept = await page.request.get(`/api/files/${photo.id}`);
-    expect((await kept.body()).includes(place)).toBe(true);
+    expect(pdf.includes(place) || pdf.includes(device)).toBe(false);
+    // The note's own copy says the rest, and nothing in it moved.
+    const kept = await (await page.request.get(`/api/files/${photo.id}`)).body();
+    expect(kept.toString('latin1')).toBe(taken.toString('latin1').replace(place, ' '.repeat(place.length)));
   } finally {
     await page.request.post('/api/invoke/delete_memo', { data: { id } });
   }
