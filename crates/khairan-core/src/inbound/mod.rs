@@ -24,6 +24,7 @@ pub(crate) mod date;
 pub(crate) mod device_sync;
 pub(crate) mod file_name;
 pub(crate) mod granola;
+pub(crate) mod jpeg;
 pub(crate) mod lines;
 pub(crate) mod links;
 pub(crate) mod list;

@@ -108,11 +108,34 @@ fn served_answers_carry_their_safety_headers() {
         assert_eq!(h["content-security-policy"], "sandbox; default-src 'none'");
         assert_eq!(h["cache-control"], "no-store");
     }
-    assert_eq!(core.memo_file_served(png.id).unwrap().unwrap().read().unwrap(), PNG);
+    assert_eq!(core.memo_file_served(png.id).unwrap().unwrap().read(None).unwrap(), PNG);
     assert!(core.memo_file_served(9999).unwrap().is_none());
     // A file gone from the disk is not served (and nothing fails).
     std::fs::remove_file(crate::paths::files_dir().join(sha256_hex(PNG))).unwrap();
     assert!(core.memo_file_served(png.id).unwrap().is_none());
+}
+
+/// A photo asked for paper, or for a PDF, does not say where it was taken; shown in the note, exported or shared, it is the file
+/// the user added.
+#[test]
+fn a_photo_goes_to_paper_without_what_it_says() {
+    let core = core();
+    let a = note(&core, "Balcon du Verger", "");
+    let photo = b"\xFF\xD8\xFF\xE1\0\x14Exif\0\0GPSLatitude!\xFF\xDA\0\x02\x12\x34\xFF\xD9";
+    let taken = core.add_memo_file(a, "balcon.jpg", &b64(photo)).unwrap();
+    // A page that carries a photo is a file, not an image of the note.
+    let page = core.add_memo_file(a, "balcon.html", &b64(b"<img src=x>")).unwrap();
+    let plan = core.add_memo_file(a, "plan.png", &b64(PNG)).unwrap();
+    let read = |id, query| core.memo_file_served(id).unwrap().unwrap().read(query).unwrap();
+    for query in [Some("paper"), Some("token=abc&paper"), Some("paper&token=abc")] {
+        assert_eq!(read(taken.id, query), b"\xFF\xD8\xFF\xDA\0\x02\x12\x34\xFF\xD9", "{query:?}");
+        assert_eq!(read(page.id, query), b"<img src=x>");
+        assert_eq!(read(plan.id, query), PNG);
+    }
+    for query in [None, Some(""), Some("token=paper"), Some("papers"), Some("paper=no")] {
+        assert_eq!(read(taken.id, query), photo, "{query:?}");
+    }
+    assert_eq!(core.memo_file_bytes(taken.id).unwrap(), photo, "the stored file is left as it is");
 }
 
 #[test]
@@ -245,7 +268,7 @@ fn a_duplicate_keeps_its_attachments_after_the_original_is_deleted() {
     core.delete_memo(a).unwrap();
     core.permanently_delete_memo(a).unwrap();
     assert_eq!(stored().len(), 3);
-    assert_eq!(core.memo_file_served(new_png).unwrap().unwrap().read().unwrap(), PNG);
+    assert_eq!(core.memo_file_served(new_png).unwrap().unwrap().read(None).unwrap(), PNG);
     let markdown = crate::export::memo_markdown_with_files(core.db(), copy.id, "fr", None).unwrap();
     assert!(markdown.contains("Voir plan et le budget."), "{markdown}");
     assert!(markdown.contains("ailleurs (supprimé)"), "{markdown}");
@@ -535,7 +558,7 @@ fn a_large_file_never_holds_the_connection() {
     let done = Arc::new(AtomicBool::new(false));
     let reads = reader(done.clone());
     let started = Instant::now();
-    let read = served.read().unwrap();
+    let read = served.read(None).unwrap();
     let took = started.elapsed();
     done.store(true, Ordering::Relaxed);
     let slowest = reads.join().unwrap();

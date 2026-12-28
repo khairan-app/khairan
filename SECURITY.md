@@ -110,6 +110,10 @@ tag or the latest `main`.
     download, with `nosniff` and a sandboxing content security policy, so a web page or an SVG
     attached to a note never runs as a page with the app's commands. The app serves them to its
     main window only (`stenofile:` scheme); `khairan serve` behind its token (`GET /api/files/<id>`).
+  - **On paper or in a PDF**: a photo (JPEG) goes there without what it says besides its picture,
+    such as the place where it was taken, the day and the device. Elsewhere it stays as you added
+    it: in the note, an export, a linked folder, your other devices, and when you share the photo
+    itself.
   - **Opened in another app**: Khairan writes a temporary copy in a private folder of its cache
     (`~/Library/Caches/Khairan/opened` on macOS, `~/.cache/Khairan/opened` on Linux; mode 700, file
     mode 600, a confidential note's files included) under a cleaned name, and opens it with the

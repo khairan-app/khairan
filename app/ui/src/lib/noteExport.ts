@@ -218,7 +218,7 @@ export async function printNote(note: ExportedNote, date: string): Promise<void>
   for (const file of note.files) {
     if (!file.inline) continue;
     // An image that cannot be had is printed as its name.
-    const url = await api.memoFileUrl(file.id).catch(() => null);
+    const url = await api.memoFileUrl(file.id, 'paper').catch(() => null);
     if (url) images.set(file.id, url);
   }
   await printDocument(noteHtml(note, images, date));

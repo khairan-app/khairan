@@ -401,6 +401,10 @@ export async function fileBase64(file: Blob): Promise<string> {
   return btoa(bin);
 }
 
+/** The address of an attached file for paper: a photo then comes without what it says besides its picture, such as the place
+ *  where it was taken (`khairan_core::memo_files::for_paper`). The fake backend's addresses are the files themselves. */
+export const forPaper = (url: string): string => (url.startsWith('data:') ? url : `${url}${url.includes('?') ? '&' : '?'}paper`);
+
 export const api = {
   // Direct
   liveState: () => call<LiveState>('live_state').then(normalizeLiveState),
@@ -646,8 +650,11 @@ export const api = {
     }
     return call<MemoFile>('add_memo_file', { memoId, name: filename, dataBase64: await fileBase64(file) });
   },
-  /** Address an `<img>` reads an attached note file from (#1095). */
-  memoFileUrl: async (id: number) => (await backendPromise).memoFileUrl(id),
+  /** Address an `<img>` reads an attached note file from (#1095); `paper`: to be printed, or put in a PDF. */
+  memoFileUrl: async (id: number, use?: 'paper') => {
+    const url = await (await backendPromise).memoFileUrl(id);
+    return use ? forPaper(url) : url;
+  },
   /** Attaches a file dropped on the note, by its path (app only: null under `steno serve`). */
   addMemoFilePath: (memoId: number, path: string) => call<MemoFile | null>('add_memo_file_path', { memoId, path }),
   /** Deletes an attachment; its file goes at once when no other attachment has the same content. */

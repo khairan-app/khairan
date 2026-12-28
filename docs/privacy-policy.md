@@ -24,6 +24,9 @@ Khairan is a free app whose code is public. "We" means **Nakile Solutions**, whi
 - **Your notes, your projects, your meetings and your settings** are in the app's own folder, closed to the
   other apps. They are left out of the backups of iCloud and Google. A linked computer or an export is your
   other copy.
+- **The photos of your notes** are kept as the camera made them: a photo may hold where and when it was taken. That
+  goes where the photo goes: to a linked computer, into an export, or with the photo when you share it by itself. The
+  PDF of a note does not hold it. On an iPhone, you can leave the place out when you choose a photo ("Options").
 - **Sound.** Khairan records only when you start it, with the microphone of your phone or of your watch. The
   phone writes the text itself. It then erases the sound, unless "Keep the audio" is on in the settings.
 - **Voices.** To tell who speaks, the phone compares the voices of one meeting with one another. What it

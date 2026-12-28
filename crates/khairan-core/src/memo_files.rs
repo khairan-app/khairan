@@ -341,6 +341,12 @@ pub(crate) fn remove_all() -> Result<()> {
     }
 }
 
+/// Whether an attached file is asked for paper, or for a PDF: `paper` in the query of its address (`…/<id>?paper`).
+#[must_use]
+pub fn for_paper(query: Option<&str>) -> bool {
+    query.is_some_and(|query| query.split('&').any(|part| part == "paper"))
+}
+
 /// An attached file as the interface's file servers answer it (the app's `khairanfile:` scheme,
 /// `steno serve`'s `/api/files/<id>`): where it is, and the answer's headers. Its content is read
 /// by the server, off the database connection.
@@ -386,13 +392,16 @@ impl ServedFile {
         ]
     }
 
-    /// The whole file (the app's scheme answers with one body), 20 MB at most.
+    /// The whole file (the app's scheme answers with one body), 20 MB at most, as the `query` of its address asks for it: when it
+    /// is for paper ([`for_paper`]), a photo comes without what it says besides its picture, such as the place where it was taken.
+    /// What makes a PDF copies a photo (JPEG) as it is into it, and draws the other kinds of images again.
     ///
     /// # Errors
     ///
     /// A read error, and a file grown past [`MAX_BYTES`].
-    pub fn read(&self) -> Result<Vec<u8>> {
-        crate::inbound::bytes::read_bounded(File::open(&self.path)?, MAX_BYTES as u64)
+    pub fn read(&self, query: Option<&str>) -> Result<Vec<u8>> {
+        let bytes = crate::inbound::bytes::read_bounded(File::open(&self.path)?, MAX_BYTES as u64)?;
+        Ok(if for_paper(query) && self.content_type == "image/jpeg" { crate::inbound::jpeg::picture_alone(&bytes) } else { bytes })
     }
 
     /// The file opened for reading in chunks (`steno serve` streams it).
