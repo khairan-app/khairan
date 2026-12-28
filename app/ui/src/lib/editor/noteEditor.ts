@@ -5,7 +5,7 @@ import { EditorState, Transaction, type Extension } from '@codemirror/state';
 import { Decoration, EditorView, ViewPlugin, WidgetType, keymap, tooltips, type DecorationSet, type ViewUpdate } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { Language, LanguageSupport } from '@codemirror/language';
-import { markdownKeymap, pasteURLAsLink } from '@codemirror/lang-markdown';
+import { deleteMarkupBackward, insertNewlineContinueMarkupCommand, pasteURLAsLink } from '@codemirror/lang-markdown';
 import { indentListItem, outdentListItem, toggleTasks } from './format';
 import { codeBlockView } from './codeBlocks';
 import { livePreview } from './livePreview';
@@ -212,6 +212,9 @@ class NoteView extends EditorView {
   static EDIT_CONTEXT = false;
 }
 
+/** Enter in an empty item leaves the list, however short: by default, a list of one line would first be spread out. */
+const continueList = insertNewlineContinueMarkupCommand({ nonTightLists: false });
+
 export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): EditorView {
   const view: EditorView = new NoteView({
     parent,
@@ -222,7 +225,8 @@ export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): Edi
         new LanguageSupport(o.language ?? noteMarkdown, [pasteURLAsLink, parseToEnd]),
         history(),
         keymap.of([
-          ...markdownKeymap,
+          { key: 'Enter', run: continueList },
+          { key: 'Backspace', run: deleteMarkupBackward },
           // A list item nests by its marker's width; any other line by the indent unit.
           { key: 'Tab', run: indentListItem },
           { key: 'Tab', run: indentMore },

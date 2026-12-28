@@ -69,13 +69,13 @@ d’icônes (recherche, nouvelle note, sections, écoute) au lieu de la masquer.
 ») garde ce qui n'est pas une réunion : un titre, un texte Markdown enregistré au fil de la frappe
 (et quand vous quittez ou redémarrez Khairan) et mis en forme sur place (aperçu en direct), avec une
 barre de mise en forme (dans un panneau étroit, ses boutons les moins utilisés sont dans un menu « …
-»), ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des listes qui continuent avec Entrée et
-s'imbriquent avec Tab (un élément numéroté sous celui du dessus aussi ; Maj-Tab le ramène), ⌘↵
-(Ctrl+Entrée) pour cocher ou décocher la tâche de la ligne courante, et un menu `/` (pas dans le
-code ; son séparateur laisse une ligne vide sous une ligne de texte, qui deviendrait sinon un
-titre), vos étiquettes (la même liste que pour les réunions), un projet facultatif et un
-interrupteur « Confidentielle ». Une note d'un projet confidentiel est confidentielle, et le reste
-si le projet est supprimé, déplacé ou rendu public.
+»), ⌘B / ⌘I / ⌘K / ⌘E (Ctrl sous Linux et Windows), des listes qui continuent avec Entrée (une
+seconde Entrée en sort) et s'imbriquent avec Tab (un élément numéroté sous celui du dessus aussi ;
+Maj-Tab le ramène), ⌘↵ (Ctrl+Entrée) pour cocher ou décocher la tâche de la ligne courante, et un
+menu `/` (pas dans le code ; son séparateur laisse une ligne vide sous une ligne de texte, qui
+deviendrait sinon un titre), vos étiquettes (la même liste que pour les réunions), un projet
+facultatif et un interrupteur « Confidentielle ». Une note d'un projet confidentiel est
+confidentielle, et le reste si le projet est supprimé, déplacé ou rendu public.
 
 La recherche, ⌘K (par le titre ou le texte), le filtre par étiquette et les pages de projet les
 trouvent, et « Exporter en Markdown » en enregistre une dans un fichier. Le menu « ⋯ » d'une note la
