@@ -5351,6 +5351,12 @@ Android, with ranges), with the rules of the desktop app. The native side tells 
 with a `textsizechange` event on `window`, that « Reduce Transparency » did with `transparencychange` (iPhone), and that the
 shape of the screen did with `shapechange`. Neither web view knows the fold by itself (WKWebView of iOS 27.2, Android WebView 145).
 
+On Android the page lies under the system's bars, and reads what they cover (`env(safe-area-inset-…)`) and what the keyboard leaves
+(`visualViewport`). Its engine, Android System WebView, says both in every case from its version 144, and never on Android 10: there the
+native side puts the page between the bars and above the keyboard, and the page takes the keyboard for a smaller screen (`Engine.kt`,
+`Page.kt`). The page is made for the version 111 or later (`vite.mobile.config.ts`): with an older one, each time the app starts, it names the
+component to update and opens its page in the phone's store.
+
 ## 12. Watches
 
 Two small apps of their own, in development: SwiftUI on an Apple Watch (`app/mobile/watch/apple`), Compose on Wear OS

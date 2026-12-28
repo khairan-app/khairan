@@ -9,7 +9,9 @@ It is free, with no account. It works alone, or linked to your computer.
 
 ## What you need
 
-- **An iPhone** with iOS 26 or later, or **an Android phone** with Android 10 or later.
+- **An iPhone** with iOS 26 or later, or **an Android phone** with Android 10 or later. Android shows the
+  app with a component that Google Play keeps up to date, “Android System WebView” or Chrome: if yours is
+  too old, Khairan says so and opens its page in Google Play.
 - **To record a meeting**: a phone able to write its text itself, since the sound never leaves it. On
   Android, it needs at least 4 GB of memory. A phone that is not able to says so before recording, and
   everything else works.

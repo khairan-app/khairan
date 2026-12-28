@@ -82,7 +82,8 @@ A change of the app itself (`app/mobile/`, `khairan-audio-phone`, the UI's depen
 hand, also builds a debug APK, the Wear OS app and, on macOS, the iPhone app for the simulator (by
 hand: tick `macos`), unsigned and kept five days. CI does not build for a real iPhone, a release
 (but the Wear OS app's, to see what it keeps), or with `demo` or `made-up`, starts none of them, and does not run the plugin's Android tests (by hand:
-`cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest`). A
+`cd app/mobile/gen/android && ./gradlew :khairan-phone:testDebugUnitTest`). It looks for calls that the oldest Android or Wear OS we
+support does not have (`:khairan-phone:lintDebug :app:lintUniversalDebug :wear:lintDebug`): they compile, and end the app there. A
 Vitest file that times with `performance.now()` or `process.hrtime` is a speed test: it runs in
 the `speed` pass of `npm run test:unit`, after the other files and one file at a time
 (`vitest.config.ts`). On macOS, CI runs `swift build` and
@@ -337,6 +338,10 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   word to another without letting go of the first. Try what touches the editor with the keys drawn on the screen
   (`adb shell input text` goes past the keyboard), and with more than one keyboard: the emulator of Android 10 has Gboard 8,
   which does that, and recent ones do not.
+- Phone app, Android: the engine of the page (Android System WebView) has a version of its own, that Google Play brings up to date on a phone and
+  nobody does on an emulator: 91 on that of Android 10. Try an old Android with a recent engine: on a « Google APIs » image, install a
+  `SystemWebView.apk` of Chromium's public builds, then `adb shell cmd webviewupdate set-webview-implementation com.android.webview`. What the
+  page is told of the bars and of the keyboard depends on both versions (`Engine.kt`).
 - Phone app, the speech library: `sherpa-onnx-sys` downloads it into the target folder and `app/mobile/build.rs` copies it
   to `gen/apple/Externals/speech` and `gen/android/app/src/main/jniLibs` (both ignored by git). `gen/apple/project.yml` is the
   source of the Xcode project: run `xcodegen` in `gen/apple` after changing it, and commit both.
