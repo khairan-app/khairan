@@ -246,7 +246,8 @@ AppIndicator icon, clicking on notifications.
   replaces the whole `app.windows` list): the main window is opaque with the system title bar (the
   macOS transparency, `sidebar` effect and overlay title bar are gone; the interface paints its own
   background, as on Linux); the quick panel stays undecorated and transparent, without the
-  `popover` effect, and without the window shadow (on an undecorated window Windows draws a 1 px
+  `popover` effect (its page draws an opaque background: nothing blurs what is behind the window),
+  and without the window shadow (on an undecorated window Windows draws a 1 px
   border around the transparent area), and so does the quick capture window. A window missing from that
   list never opens on Windows: a test of `windows.rs` compares both. The main window opens in the middle
   of the screen and no larger than what the task bar leaves of it, and the quick panel at the bottom
