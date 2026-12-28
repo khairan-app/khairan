@@ -10,7 +10,7 @@ seul document, avec la transcription dans un panneau latéral.
 
 - **Écoute manuelle** : rien n'est enregistré sans votre action. Quand un appel commence dans une
   app de visio, Khairan le propose ; vous démarrez depuis la barre de menu, ⌃⌥S (Ctrl+Alt+S sous
-  Linux) ou la fenêtre. Arrêt en un clic, au raccourci ou à la voix (« *OK Khairan, arrête l'écoute*
+  Linux et Windows) ou la fenêtre. Arrêt en un clic, au raccourci ou à la voix (« *OK Khairan, arrête l'écoute*
   ») : l'écoute s'arrête aussitôt. Arrêt par erreur ? « Reprendre l'écoute », dans la fenêtre qui
   s'ouvre alors ou sur la page de la réunion, continue la même réunion, pendant 15 minutes après
   l'arrêt et tant qu'aucune autre n'a commencé. Quand l'appel d'où part une réunion se termine,
@@ -62,7 +62,7 @@ seul document, avec la transcription dans un panneau latéral.
 
 - **Préparation des réunions** : réunions à venir (prévues dans Khairan ou lues dans le calendrier :
   Calendrier de macOS ; sous Linux, GNOME Agenda / Evolution, comptes en ligne Google ou Microsoft
-  365, ou fichiers et adresses `.ics`), participants invités pour nommer les intervenants, et
+  365, ou fichiers et adresses `.ics` ; pas encore sous Windows), participants invités pour nommer les intervenants, et
   préparation guidée par l'IA (quelques questions, puis un contexte rédigé). Démarrer l'écoute à
   l'heure prévue reprend la réunion préparée.
 - **Atteindre l’enregistrement sans chercher l’application du téléphone** (en développement). Sur un
@@ -146,7 +146,7 @@ ses phrases, protégeable par un mot de passe ; le destinataire l'ouvre comme to
 réunion), se renomme ou se supprime.
 
 Quand l'audio de la réunion est conservé sur cet ordinateur, « Exporter l'audio… » enregistre aussi
-le passage en court fichier audio (`.m4a` sur macOS, `.ogg` sur Linux), seulement à votre demande et
+le passage en court fichier audio (`.m4a` sur macOS, `.ogg` sur Linux, `.wav` sur Windows), seulement à votre demande et
 là où vous le choisissez : les apartés n'y sont jamais, et il n'est jamais mis dans le fichier
 `.khairan`.
 
@@ -176,8 +176,9 @@ n'est envoyé nulle part : vous transmettez vous-même le texte ou le fichier.
   annulée. Pas pendant l'écoute d'une réunion : importez une fois l'écoute arrêtée. Démarrer
   l'écoute annule un import en cours (une réunion en direct ne se refait pas, un import si) :
   Khairan le signale, et vous le relancez après la réunion. Le fichier n'est ni copié ni modifié, et
-  aucun compte rendu n'est rédigé sans votre demande. Sous Linux, Opus et quelques autres codecs
-  demandent `ffmpeg` (`sudo apt install ffmpeg` ; le paquet ne l'installe pas). Sous macOS, le FLAC
+  aucun compte rendu n'est rédigé sans votre demande. Sous Linux et Windows, Opus et quelques
+  autres codecs demandent `ffmpeg` (`sudo apt install ffmpeg`, ou `winget install ffmpeg` ; Khairan ne
+  l'installe pas). Sous macOS, le FLAC
   dans Ogg et le WebM/Matroska ne sont pas pris en charge.
 - **Une réunion loin de votre ordinateur** : enregistrez-la avec le dictaphone de votre téléphone ou un
   enregistreur, après avoir prévenu les participants. Envoyez ensuite le fichier sur votre

@@ -35,7 +35,8 @@
   taken. That goes with it to your other devices, into an export, into a Markdown folder, and when you
   share the photo itself. A note printed or saved as a PDF does not hold it.
 - **Everything is stored locally**: database `~/Library/Application Support/Khairan/khairan.db` on
-  macOS, `~/.local/share/Khairan/khairan.db` on Linux (mode 600). No Khairan server, no telemetry,
+  macOS, `~/.local/share/Khairan/khairan.db` on Linux, `%LOCALAPPDATA%\Khairan\khairan.db` on Windows
+  (readable by your account only). No Khairan server, no telemetry,
   no account. Every file and folder Khairan keeps, and the ones you can add to customise it:
   [`docs/files.md`](../files.md).
 - **Your other devices** get your notes, projects and finished meetings only if you turn that on in

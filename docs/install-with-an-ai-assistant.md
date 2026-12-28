@@ -44,14 +44,16 @@ So the whole install is:
   exactly what will appear and which button to click.
 - **If you cannot run commands** (a plain chat), the person runs each command in the Terminal:
   - macOS: press ⌘ Space, type `Terminal`, press Enter;
-  - Ubuntu / Debian: press Ctrl Alt T (or search for "Terminal" in the applications).
+  - Ubuntu / Debian: press Ctrl Alt T (or search for "Terminal" in the applications);
+  - Windows: press the Windows key, type `PowerShell`, press Enter. The commands for Windows on this
+    page are for PowerShell, not for the older "Command Prompt".
 
-  They paste the command (⌘ V on macOS, Ctrl Shift V in a Linux terminal), press Enter, and copy
+  They paste the command (⌘ V on macOS, Ctrl Shift V in a Linux terminal, Ctrl V in PowerShell), press Enter, and copy
   back what is printed if something looks wrong. Tell them that nothing appears while they type
   a password: this is normal.
 - **Never** ask for a password, token, API key or sign-in code in the chat. Never suggest
-  disabling security features (Gatekeeper, the signature check of the installer, the company
-  antivirus or VPN). Do not change anything on the computer that these steps do not need.
+  disabling security features (Gatekeeper, Smart App Control, the signature check of the installer, the
+  company antivirus or VPN). Do not change anything on the computer that these steps do not need.
 - A **work computer** may forbid installing software or using these tools: if a step is
   refused by a company policy (a blocked site, "operation not permitted", an install that needs
   an administrator they are not), say so plainly and suggest asking their IT department, rather
@@ -68,12 +70,17 @@ uname -sm
   otherwise the person must update macOS first (System Settings → General → Software Update).
 - `Linux x86_64`: check it is Ubuntu 22.04 or later, or Debian 12 or later:
   `grep PRETTY_NAME /etc/os-release`.
+- On Windows `uname` does not exist. Run this instead:
+  `"$env:PROCESSOR_ARCHITECTURE $([Environment]::OSVersion.Version.Build)"`. It must print `AMD64` and a
+  number of at least 22000 (Windows 11). With `ARM64`, or Windows 10, there is no package: say so and
+  stop here. Khairan for Windows is in **beta**: tell the person, and what it does not have yet
+  ([Windows (beta)](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#windows-beta)).
 - `Darwin x86_64` (Intel Mac), `Linux aarch64`, or another Linux distribution: there is no
   ready-made package. Khairan has to be built from source, which is a developer task: point the
   person to ["Step by step, for scripts and AI agents"](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#step-by-step-for-scripts-and-ai-agents) and stop here unless
   they are comfortable with it.
 
-Also check about 3 GB of free disk space (`df -h ~`).
+Also check about 3 GB of free disk space (`df -h ~`; in PowerShell, `Get-PSDrive C`).
 
 ## Step 2: pick the agent
 
@@ -86,7 +93,8 @@ Ask which AI subscription the person **already pays for**, personally or through
 | Google AI (Gemini) | Gemini CLI | `gemini` |
 
 If they have both Claude and ChatGPT, prefer **Claude Code**: it is the agent Khairan supports
-best (it can also use the person's connectors, such as Jira or Slack, read-only). A free plan
+best (it can also use the person's connectors, such as Jira or Slack, read-only). On Windows, Codex is
+turned off in Khairan for now: with a ChatGPT plan only, offer the local AI below. A free plan
 is usually not enough for regular use. With a work account, the organisation may have to allow
 the CLI first: if signing in is refused in step 4, that is the likely reason.
 
@@ -102,12 +110,18 @@ First check whether it is already there (replace `claude` by `codex` or `gemini`
 command -v claude || ls ~/.local/bin/claude
 ```
 
-If a path is printed, skip to step 4.
+In PowerShell: `Get-Command claude`. If a path is printed, skip to step 4.
 
 ### Claude Code
 
 ```bash
 curl -fsSL https://claude.ai/install.sh | bash
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://claude.ai/install.ps1 | iex
 ```
 
 It installs `claude` in `~/.local/bin`. If the download is blocked (a company network) and
@@ -138,6 +152,11 @@ terminal's search path:
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zshrc
 # Ubuntu / Debian (bash)
 echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc
+```
+
+```powershell
+# Windows
+[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$env:USERPROFILE\.local\bin", 'User')
 ```
 
 Then open a new Terminal window and try `--version` again. (Khairan itself also looks in the usual
@@ -184,6 +203,13 @@ Do not go on to step 5 until the agent answers `OK`.
 curl -fsSL https://github.com/khairan-app/khairan/releases/latest/download/install.sh -o install.sh && sh install.sh
 ```
 
+On Windows, in PowerShell:
+
+```powershell
+irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
 This downloads the installer from GitHub (the shorter `https://khairan.app/install` gives the
 same installer, but a new website may be blocked by a company network). The installer
 downloads the latest release, **checks its signature**, and installs nothing if the check fails.
@@ -197,7 +223,10 @@ What the person will see:
   If `ssh-keygen is needed` appears: `sudo apt install openssh-client`, then run the install
   command again.
 
-Success ends with `✅ Khairan X.Y.Z is installed`. Any other ending: read the
+- **Windows**: nothing to accept. If `ssh-keygen (OpenSSH) is needed` appears: Settings › System ›
+  Optional features › Add a feature › « OpenSSH Client », then run the last command again.
+
+Success ends with `✅ Khairan X.Y.Z is installed` (Windows: `Khairan X.Y.Z is installed in …`). Any other ending: read the
 troubleshooting table of ["Step by step, for scripts and AI agents"](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#step-by-step-for-scripts-and-ai-agents) for the message shown.
 
 On a Mac, the person can also install the app without a command: download it from
@@ -212,6 +241,10 @@ Then check what is still missing:
 khairan doctor                                           # Linux
 ```
 
+```powershell
+& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" doctor   # Windows
+```
+
 It lists the agent found, the speech models and the permissions. Missing permissions are
 normal at this point: they are granted in the next step.
 
@@ -220,13 +253,16 @@ normal at this point: they are granted in the next step.
 - macOS: `open /Applications/Khairan.app` (or from Launchpad / the Applications folder). Khairan
   lives in the **menu bar**, at the top right of the screen: its window opens from there.
 - Linux: "Khairan" in the applications menu.
+- Windows: "Khairan" in the Start menu. It lives in the **notification area**, at the bottom right by
+  the clock, often behind the **^** arrow.
 
 The setup assistant opens. Guide the person through it:
 
 1. **Permissions** (macOS): microphone, then system audio recording (so Khairan hears the other
    people in a call), optionally accessibility. macOS shows its own dialogs or opens System
    Settings: they must switch Khairan on there themselves. If a switch was refused by mistake:
-   System Settings → Privacy & Security → the matching item → enable Khairan.
+   System Settings → Privacy & Security → the matching item → enable Khairan. On Windows, only the
+   microphone may be refused: Settings › Privacy & security › Microphone → let desktop apps use it.
 2. **Agent**: pick the one signed in at step 4 and test it. The test should succeed, since the
    same check passed in the Terminal.
 3. **Wake word**: keep it or change it, then finish. Below it, linking their code and tools

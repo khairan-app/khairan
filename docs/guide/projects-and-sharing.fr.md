@@ -98,7 +98,7 @@ avec leur vérification, noms des participants et, si demandé, la transcription
 option, « Protéger par un mot de passe » chiffre le fichier (8 caractères au moins ; il ne peut pas
 être récupéré : transmettez-le au destinataire par un autre moyen que le fichier).
 
-La personne qui le reçoit double-clique dessus (macOS et Linux, aussi quand Khairan est déjà lancé)
+La personne qui le reçoit double-clique dessus (aussi quand Khairan est déjà lancé)
 ou passe par Réunions → « Importer » → « Un fichier Khairan (.khairan, .zip)… » (et saisit le mot de
 passe d'un fichier protégé) : une fenêtre montre ce qu'il contient (titre, date, nom de l'expéditeur
 tel qu'il l'a saisi, nombres, transcription ou non) et propose une nouvelle réunion (projet,

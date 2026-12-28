@@ -24,7 +24,7 @@
 | S3 Agents | ✅ Claude Code · ✅ Codex (live run validated by the maintainer, 2026-12-11, D-007) | `claude` 2.1.345: options and `--effort` checked, `khairan doctor --live` passes; read-only policy tested end to end with a fake `claude` that actually calls the hook. `codex` 0.175.0: arguments accepted (resume argument order fixed, `--disable apps` added). `agy` 1.5.29: can write files (`docs/adapters.md`, D-008) | Codex: plugins that bring their own MCP servers, with `--disable apps` and `-c mcp_servers={}` |
 | S4 Workstation | ✅ passed on a Mac | `khairan doctor` shows the permission state reported by the sidecar and the steps to follow | Nothing |
 | S5 Footprint | ✅ passed on a Mac (after windows on demand) | Tauri app compiled and launched on Linux (Xvfb) with the real core | Measure again after a day of meetings; profile the WebKit growth and the core's peak; the sidecar's post-meeting jobs now run in a child process (see S5) |
-| S6 Windows (issue #946) | 🟡 conditional go: desk study + speech models measured on GitHub Windows runners | Nothing run on a Windows laptop | Teams desktop capture on a real Windows 11 machine, code-signing identity (see S6) |
+| S6 Windows (issue #946) | 🟡 conditional go: desk study + speech models measured on GitHub Windows runners | The installed app used from end to end on GitHub's machines, with a stand-in for Teams (`docs/HANDOFF.md`) | Teams desktop capture on a real Windows 11 machine, code-signing identity (see S6) |
 | S7 Voices (issue #1029) | ✅ measured on a Mac with public recordings, for macOS and Linux | Read English only, nobody talking over anybody | A real call, French (see S7) |
 | S8 Search by meaning (issue #1176) | 🟡 go with a small model: measured on GitHub runners and a made-up test set | Nothing shipped | The model on a real laptop, a real history, real transcripts (see S8) |
 | S9 Other languages (issue #1027) | ✅ go: one model for Japanese, Arabic and Hindi, measured on GitHub runners (Linux, and Core ML on a virtual Mac) | Read speech only, one sentence at a time; Chinese and Korean not measured | Speed and memory on a real Mac, a real meeting (see S9) |
@@ -321,7 +321,8 @@ controls.
 
 Question: what would a Windows version cost, and is anything blocking it? This is a desk study
 plus one measurement on GitHub-hosted Windows runners (10 December 2026). **Nothing has run on a
-Windows laptop, and no call has been captured on Windows.** It does not change the product.
+Windows laptop, and no call has been captured on Windows.** It does not change the product. (28 December 2026: the
+port was since written, and used on GitHub's machines, `docs/HANDOFF.md`; a real call is still to check.)
 
 ### Verdict: conditional go
 
@@ -461,11 +462,11 @@ refused (fail closed), with one real hole to close before shipping: an NTFS alte
 (`key.pem::$DATA`) would slip past an exclusion such as `*.pem`. The Windows path layer (drive
 letters, `\\?\` and MSYS paths, UNC and device names, case-insensitive roots, `:` refused after the
 drive) is the biggest item of this area. Done in #966: `policy/winpath.rs` and `docs/adapters.md`; its
-tests still have to run on a Windows CI job. Done in #967: the hook in exec form on Windows (Claude
+tests run in CI's `windows` job. Done in #967: the hook in exec form on Windows (Claude
 Code 2.1.295 or later required), `CLAUDE_CODE_USE_POWERSHELL_TOOL=0`, the Git Bash check in
 `khairan doctor`, and Codex off on Windows (`docs/adapters.md` gives each CLI's Windows status).
-Still to do: Windows fake CLIs so the acceptance tests run on Windows, and `khairan doctor --live` on a
-real Windows machine for each CLI.
+The acceptance tests run on Windows with the fake CLIs (CI's `windows` job). Still to do: `khairan doctor --live` with
+an account for each CLI.
 
 ### Installer, signing and updates
 
@@ -492,7 +493,7 @@ Sizes: S ≤ 3 days, M ≤ 2 weeks, L > 2 weeks.
 | Gate | Teams desktop capture on a real Windows 11 machine (per process, then the fallback) | S |
 | Gate | Code-signing identity (Artifact Signing or SignPath) | L (calendar) |
 | Capture | Move the system-independent modules out of `khairan-audio-linux` into a shared crate (done; the capture session and jobs in #961) | M |
-| Capture | `khairan-audio-windows`: per-process capture, mixing, Teams fallback (written, issue #961; not run on a real machine) | L |
+| Capture | `khairan-audio-windows`: per-process capture, mixing, Teams fallback (written, issue #961; run on GitHub's machines with stand-ins for Zoom and Teams) | L |
 | Capture | Microphone, device changes, WebRTC AEC on MSVC, headset detection (written in #961; AEC through `sonora`, a pure Rust port, in #989, on by default in the sidecar) | M |
 | Capture | Call detection and titles | M |
 | Capture | Permissions, call-app catalogue, contract and docs (done in #961) | S |

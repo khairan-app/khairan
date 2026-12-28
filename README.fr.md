@@ -7,9 +7,9 @@
 **Vos notes et vos réunions, au même endroit, sur votre ordinateur.**
 
 Khairan garde vos notes, transcrit vos réunions et en tire des comptes rendus sourcés ; tout reste
-sur votre Mac ou votre ordinateur Linux (Debian, Ubuntu). Il utilise l’agent IA que vous avez déjà
-(Claude Code, Codex, Gemini CLI, OpenCode…), avec votre abonnement, ou un modèle local qui
-fonctionne hors ligne. L’audio ne sort jamais de votre ordinateur, où il est transcrit, et
+sur votre ordinateur : un Mac, Linux (Debian, Ubuntu) ou, en bêta, Windows 11. Il utilise
+l’agent IA que vous avez déjà (Claude Code, Codex, Gemini CLI, OpenCode…), avec votre abonnement, ou
+un modèle local qui fonctionne hors ligne. L’audio ne sort jamais de votre ordinateur, où il est transcrit, et
 **Khairan ne publie jamais rien** : il lit, vous publiez.
 
 *Visite en une minute (sous-titres en français) :*
@@ -54,7 +54,8 @@ propose un message à coller dans le chat de l'appel. Détails dans
 [Pas à pas, pour les scripts et les agents IA](docs/guide/installation.fr.md#pas-à-pas-pour-les-scripts-et-les-agents-ia).
 
 - **macOS** 14.2 ou plus récent (la version précompilée vise Apple Silicon), ou **Linux** :
-  Ubuntu 22.04+, Debian 12+ (le `.deb` précompilé est pour amd64).
+  Ubuntu 22.04+, Debian 12+ (le `.deb` précompilé est pour amd64). **Windows 11**, en bêta
+  (x64) : [comment l'installer](docs/guide/installation.fr.md#windows-bêta).
 - Environ 2 Go d'espace disque pour les modèles audio.
 - Un CLI d'agent installé et connecté (`claude`, `codex`, `gemini`, `opencode`…) ou, pour rédiger
   les comptes rendus seulement, l'IA locale (un modèle à télécharger). Utiliser Claude ou ChatGPT
@@ -106,7 +107,7 @@ propose un message pour prévenir les participants. Il ne capte que l'audio, jam
 vidéo.
 
 **Quels modèles de transcription ?** Parakeet v3 et Canary, exécutés sur votre ordinateur
-(FluidAudio, avec la détection de voix Silero, sur macOS ; sherpa-onnx sur Linux). Ils sont
+(FluidAudio, avec la détection de voix Silero, sur macOS ; sherpa-onnx sur Linux et Windows). Ils sont
 téléchargés une fois, à l'installation.
 
 **Combien ça coûte ?** Khairan est gratuit (MIT). Les comptes rendus et les questions utilisent
@@ -114,12 +115,9 @@ l'abonnement de la CLI d'agent que vous avez déjà, ou l'IA locale, qui ne coû
 transmet pas les clés d'API de l'environnement à l'agent : il ne le fait jamais passer à la
 facturation à l'usage sans votre accord.
 
-**Windows ?** Pas encore pris en charge : le portage est en cours. Un sidecar audio Windows
-existe (`crates/khairan-audio-windows` : capture WASAPI de l'application d'appel et du micro, mêmes
-modèles de transcription, détection des appels et de leur titre, annulation d'écho) mais n'a
-pas encore tourné sur une vraie machine. Ce que demande le portage, avec des mesures des
-modèles de transcription sous Windows, est décrit dans
-[`docs/spikes.md`, S6](docs/spikes.md#s6--windows-issue-946) (en anglais).
+**Windows ?** En bêta, pour Windows 11 sur un ordinateur à processeur Intel ou AMD. Comment
+l'installer, ce que Windows affiche alors (l'installateur n'est pas signé avec un certificat payant)
+et ce qui lui manque encore : [Windows (bêta)](docs/guide/installation.fr.md#windows-bêta).
 
 ## Confidentialité
 

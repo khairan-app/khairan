@@ -10,7 +10,7 @@ the transcript in a side panel.
 
 - **Manual listening**: nothing is recorded without your action. When a call starts in a
   video-conferencing app, Khairan offers to listen; you start from the menu bar, ⌃⌥S (Ctrl+Alt+S on
-  Linux) or the window. Stop with one click, the shortcut, or your voice ("*Hey Khairan, stop
+  Linux and Windows) or the window. Stop with one click, the shortcut, or your voice ("*Hey Khairan, stop
   listening*"): listening ends at once. Stopped by mistake? "Resume listening", in the window that
   opens then or on the meeting's page, goes on with the same meeting, for 15 minutes after the stop
   and as long as no other one started. When the call a meeting started from ends, Khairan says so
@@ -58,7 +58,7 @@ the transcript in a side panel.
 
 - **Meeting preparation**: upcoming meetings (planned in Khairan or read from the calendar: macOS
   Calendar; on Linux, GNOME Calendar / Evolution, Google or Microsoft 365 online accounts, or `.ics`
-  files and URLs), invited participants to name the speakers, and AI-guided preparation (a few
+  files and URLs; not on Windows yet), invited participants to name the speakers, and AI-guided preparation (a few
   questions, then a written context). Starting to listen at the planned time picks up the prepared
   meeting.
 - **Reaching the recording without looking for the phone app** (in development). On an iPhone, say "Record
@@ -131,7 +131,7 @@ optionally protected by a password; the recipient opens it like any meeting file
 deleted.
 
 When the meeting's audio is kept on this computer, "Export the audio…" also saves the passage as a
-short audio file (`.m4a` on macOS, `.ogg` on Linux), only when you ask and where you choose: asides
+short audio file (`.m4a` on macOS, `.ogg` on Linux, `.wav` on Windows), only when you ask and where you choose: asides
 are never in it, and it is never put in the `.khairan` file.
 
 An extract points at its sentences rather than copying them: a retranscribed sentence or a renamed
@@ -159,8 +159,8 @@ pass the text or the file on yourself.
   to: import once listening has stopped. Starting to listen cancels an import in progress (a live
   meeting cannot be redone, an import can): Khairan says so, and you start it again after the
   meeting. The file is neither copied nor changed, and no summary is written until you ask. On
-  Linux, Opus and a few other codecs need `ffmpeg` (`sudo apt install ffmpeg`; the package does not
-  install it). On macOS, FLAC in Ogg and WebM/Matroska are not supported.
+  Linux and Windows, Opus and a few other codecs need `ffmpeg` (`sudo apt install ffmpeg`, or
+  `winget install ffmpeg`; Khairan does not install it). On macOS, FLAC in Ogg and WebM/Matroska are not supported.
 - **A meeting away from your computer**: record it with your phone's voice recorder or a dictation machine, once
   the participants know. Then send the file to your computer (AirDrop, a cable, Quick Share…) and import it as
   above. Khairan proposes the date and time of the recording, not those of the copy, when the file or its name

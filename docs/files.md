@@ -3,7 +3,7 @@
 Everything Sténo writes stays on your computer, in two folders of your own: the **data folder**
 and the **cache folder**. `KHAIRAN_HOME` moves both (the cache becomes `$KHAIRAN_HOME/cache`).
 
-| | macOS | Linux | Windows (not supported yet, #946) |
+| | macOS | Linux | Windows (beta) |
 |---|---|---|---|
 | Data folder | `~/Library/Application Support/Khairan/` | `~/.local/share/Khairan/` | `%LOCALAPPDATA%\Khairan\` |
 | Cache folder | `~/Library/Caches/Khairan/` | `~/.cache/Khairan/` | `%LOCALAPPDATA%\Khairan\cache\` |
@@ -29,7 +29,7 @@ is left as it is. They stay out of the roaming `%APPDATA%`.
 | `sync/identity.json` | The keys of this computer for the [sync between your devices](guide/sync.md): its own, and the one the group shares (mode 600). Written the first time you use it; not in the backups. Copied to another computer, it does not work there. | Only to leave the sync by force: this computer then has to be linked again. |
 | `voices/people.json`, `voices/waiting/<meeting id>.json` | [Remembered voices](guide/meetings.md) (off by default): the people whose voice you asked Sténo to remember, and the voices waiting for a name (7 days at most). Numbers, never sound. Not in the backups, never copied or sent anywhere. | Use Settings → Privacy: delete a person, or "Delete all data". The folder exists only when there is something to keep. |
 | `models/llm/` | Models of the local AI, downloaded from Settings → AI agent → Local AI. | Delete them from Settings. |
-| `models/` (Linux, Windows) | Speech models of the Linux audio sidecar, and of the future Windows one (`KHAIRAN_MODELS_DIR` to move them). | Yes; they are downloaded again at the next meeting (about 700 MB). |
+| `models/` (Linux, Windows) | Speech models of the Linux and Windows audio sidecars (`KHAIRAN_MODELS_DIR` to move them). | Yes; they are downloaded again at the next meeting (about 700 MB). |
 | `calendars.txt` (Linux) | Your `.ics` calendar files and addresses, one per line ([Installation, Linux specifics](guide/installation.md#linux-debian-ubuntu)). | Yes. |
 
 On macOS the speech models are kept by the audio sidecar in FluidAudio's own model cache, not in
