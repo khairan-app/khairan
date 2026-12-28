@@ -13,7 +13,9 @@
 //! The evidence takes a few seconds of voice. So the output's sound is kept in memory next to the
 //! apps' own captures until these are trusted ([`KeptOutput`]): the switch hands over what the
 //! app's capture missed, and the rest is forgotten. Then the capture goes where the app plays
-//! ([`OutputWatch`]).
+//! ([`OutputWatch`]). How long that output played also completes the meters, read once a second
+//! only: more than what the app's capture delivered is a voice under a chime, hardly anything is a
+//! sound that starts.
 
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
@@ -29,9 +31,14 @@ pub const SESSION_EVIDENCE: Duration = Duration::from_secs(5);
 /// Silent capture while only the output device plays (no session tied to the app), before
 /// falling back: longer, since another app (music, a video) may be what is heard.
 pub const DEVICE_EVIDENCE: Duration = Duration::from_secs(20);
-/// As [`SESSION_EVIDENCE`], when the listening ends before the switch: nothing else is lost by
-/// then, and a short call is not left empty.
-pub const STOP_EVIDENCE: Duration = Duration::from_secs(2);
+/// As [`SESSION_EVIDENCE`], when nothing more comes: the listening ends, or the app has been quiet
+/// for [`QUIET`]. A capture that works would have delivered the sound by then, and a few words
+/// before a silence are not lost.
+pub const LAST_EVIDENCE: Duration = Duration::from_secs(2);
+pub const QUIET: Duration = Duration::from_secs(10);
+/// An app's capture and its output's sound do not arrive together: less than this between them says
+/// nothing.
+pub const LATE: Duration = Duration::from_millis(100);
 /// The meters are read once a second, and may fall between two words: the app may have been heard
 /// for this long before the first evidence.
 pub const BEFORE_EVIDENCE: Duration = Duration::from_secs(5);
@@ -50,12 +57,28 @@ pub const MOVED_EVIDENCE: Duration = Duration::from_secs(3);
 pub struct Observation {
     /// How long the app's capture delivered sound.
     pub captured: Duration,
+    /// How long the output the app plays on played something, known while its sound is kept.
+    pub played: Option<Duration>,
     /// Loudest peak of the app's audio sessions, `None` when no session belongs to it.
     pub session_peak: Option<f32>,
     /// Loudest peak of the output device the app plays on (or the default one).
     pub device_peak: Option<f32>,
     /// Another program is heard on that output: this may be all that the device plays.
     pub others_heard: bool,
+}
+
+impl Observation {
+    /// How long the app, heard, played without its capture during these `elapsed`.
+    fn missed(&self, elapsed: Duration) -> Duration {
+        // Nobody else is heard there: all that the output plays is the app's.
+        let beside = self.played.filter(|_| !self.others_heard).map(|played| played.saturating_sub(self.captured));
+        match beside {
+            Some(beside) if beside <= LATE => Duration::ZERO,
+            _ if self.captured.is_zero() => elapsed,
+            // Without the output's sound, the capture may hold all that was heard.
+            beside => beside.unwrap_or_default(),
+        }
+    }
 }
 
 /// Evidence gathered for one captured app.
@@ -65,6 +88,8 @@ pub struct SilenceWatch {
     with_device: Duration,
     /// Time since the first evidence, quiet moments included.
     since: Duration,
+    /// How long nothing of the app has been heard nor captured.
+    quiet: Duration,
     /// How long the capture delivered sound, evidence or not.
     captured: Duration,
     /// The app has an active audio session.
@@ -73,27 +98,27 @@ pub struct SilenceWatch {
 
 impl SilenceWatch {
     /// Adds one observation lasting `elapsed`; true when the capture should fall back to the
-    /// output device. A sound captured takes back as much evidence as it lasts: a capture that works
-    /// makes up for a meter read too early, a chime does not hide the voices that are missed.
+    /// output device. A sound captured takes back as much evidence as it lasts, unless a voice was
+    /// missed next to it: a capture that works makes up for a meter read too early, a chime does not
+    /// hide the voices that are missed.
     pub fn observe(&mut self, elapsed: Duration, o: Observation) -> bool {
         self.playing = o.session_peak.is_some();
-        if !o.captured.is_zero() {
-            self.captured += o.captured;
+        self.captured += o.captured;
+        let heard = o.session_peak.is_some_and(|p| p >= HEARD);
+        let missed = if heard { o.missed(elapsed) } else { Duration::ZERO };
+        if !missed.is_zero() {
+            self.with_session += missed;
+        } else if !o.captured.is_zero() {
             self.with_session = self.with_session.saturating_sub(o.captured);
             self.with_device = self.with_device.saturating_sub(o.captured);
-        } else {
-            match o.session_peak {
-                Some(peak) if peak >= HEARD => self.with_session += elapsed,
-                // The app has a session, and it is quiet: nothing is missed.
-                Some(_) => {}
-                None if o.device_peak.is_some_and(|p| p >= HEARD) => {
-                    self.with_device = if o.others_heard { self.with_device.saturating_sub(elapsed) } else { self.with_device + elapsed };
-                }
-                None => {}
-            }
+        } else if o.session_peak.is_none() && o.device_peak.is_some_and(|p| p >= HEARD) {
+            self.with_device = if o.others_heard { self.with_device.saturating_sub(elapsed) } else { self.with_device + elapsed };
         }
+        // A session of the app that is quiet misses nothing.
+        self.quiet = if heard || !o.captured.is_zero() { Duration::ZERO } else { self.quiet + elapsed };
         self.since = if self.evidence().is_zero() { Duration::ZERO } else { self.since + elapsed };
-        self.with_session >= SESSION_EVIDENCE || self.with_device >= DEVICE_EVIDENCE
+        let enough = if self.quiet >= QUIET { LAST_EVIDENCE } else { SESSION_EVIDENCE };
+        self.with_session >= enough || self.with_device >= DEVICE_EVIDENCE
     }
 
     fn evidence(&self) -> Duration {
@@ -107,7 +132,7 @@ impl SilenceWatch {
 
     /// The same when the listening ends now, with less evidence.
     pub fn missed_at_stop(&self) -> Option<Duration> {
-        self.missed().filter(|_| self.with_session >= STOP_EVIDENCE)
+        self.missed().filter(|_| self.with_session >= LAST_EVIDENCE)
     }
 
     /// The app itself was heard without its capture: what this one delivers may be a chime over the
@@ -206,7 +231,13 @@ mod tests {
     const NONE: Duration = Duration::ZERO;
 
     fn obs(captured: Duration, session: Option<f32>, device: Option<f32>) -> Observation {
-        Observation { captured, session_peak: session, device_peak: device, others_heard: false }
+        Observation { captured, played: None, session_peak: session, device_peak: device, others_heard: false }
+    }
+
+    /// The app is heard, on an output whose sound is kept and that nobody else uses.
+    fn alone(captured: f64, played: f64) -> Observation {
+        let played = Some(Duration::from_secs_f64(played));
+        Observation { played, ..obs(Duration::from_secs_f64(captured), Some(0.2), Some(0.2)) }
     }
 
     #[test]
@@ -242,6 +273,68 @@ mod tests {
         assert_eq!(w.missed(), Some(TICK * 5 + BEFORE_EVIDENCE), "what was said before the chime is missed too");
         let voices = (1..).take_while(|_| !w.observe(TICK, obs(NONE, Some(0.2), None))).count();
         assert_eq!(voices, 4, "0.8 s of evidence was left");
+    }
+
+    /// Several people join while somebody talks: a chime of 1.05 s every 3 s, wherever the readings of the meters fall.
+    #[test]
+    fn chimes_one_after_the_other_do_not_hide_the_voice_under_them() {
+        for start in (0..30).map(|tenths| f64::from(tenths) / 10.0) {
+            let chimes = |from: f64| {
+                let heard = |chime: f64| (chime + 1.05).min(from + 1.0) - chime.max(from);
+                (0..10).map(|n| heard(start + 3.0 * f64::from(n)).max(0.0)).sum::<f64>()
+            };
+            let mut w = SilenceWatch::default();
+            let after = (0..30).find(|&s| w.observe(TICK, alone(chimes(f64::from(s)), 1.0))).map(|s| s + 1);
+            let after = after.unwrap_or_else(|| panic!("the first chime at {start} s: the voice is never heard"));
+            assert!(TICK * after < KEPT / 2, "the first chime at {start} s: {after} s");
+            assert!(w.missed() >= Some(TICK * after), "the first chime at {start} s: the first words are lost");
+        }
+    }
+
+    /// The meter hears a sound that starts, and the streams have hardly delivered it yet; or one of them is late.
+    #[test]
+    fn a_working_capture_gives_no_evidence_when_the_output_is_known() {
+        for streams in [[(0.0, 0.05), (0.3, 0.25)], [(0.7, 1.0), (1.3, 1.0)]] {
+            let mut w = SilenceWatch::default();
+            for _ in 0..600 {
+                for (captured, played) in streams {
+                    assert!(!w.observe(TICK, alone(captured, played)), "{streams:?}");
+                }
+                assert_eq!(w.missed(), None, "{streams:?}");
+            }
+        }
+    }
+
+    /// Somebody else is heard on the same output: how long it played says nothing of the app.
+    #[test]
+    fn the_output_shared_with_another_program_does_not_answer_for_the_app() {
+        let shared = |captured: f64| Observation { others_heard: true, ..alone(captured, 1.0) };
+        let mut w = SilenceWatch::default();
+        for _ in 0..600 {
+            assert!(!w.observe(TICK, shared(0.4)), "the app was captured, and music is the rest");
+        }
+        assert!((0..5).any(|_| w.observe(TICK, shared(0.0))), "the app itself is heard, without its capture");
+    }
+
+    /// « Hello? », then everybody waits for the others.
+    #[test]
+    fn a_few_words_are_enough_once_the_app_has_been_quiet_for_a_while() {
+        let quiet = obs(NONE, Some(0.0), Some(0.0));
+        let mut w = SilenceWatch::default();
+        w.observe(TICK, obs(NONE, Some(0.2), Some(0.2)));
+        for _ in 0..3_600 {
+            assert!(!w.observe(TICK, quiet), "one reading of a meter proves nothing");
+        }
+        w.observe(TICK, obs(NONE, Some(0.2), Some(0.2)));
+        let waited = (1..60).find(|_| w.observe(TICK, quiet));
+        assert_eq!(waited, Some(10), "a capture that works would have delivered them by then");
+
+        // The quiet moment starts again at each word.
+        let mut w = SilenceWatch::default();
+        for tick in 0..24 {
+            let heard = if tick % 8 == 0 { 0.2 } else { 0.0 };
+            assert!(!w.observe(TICK, obs(NONE, Some(heard), Some(heard))), "after {tick} s");
+        }
     }
 
     #[test]

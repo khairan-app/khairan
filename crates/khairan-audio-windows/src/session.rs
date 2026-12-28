@@ -86,6 +86,8 @@ struct OutputCapture {
 struct OutputKeep {
     stream: Stream,
     device: String,
+    /// As [`AppCapture::sound`].
+    sound: Arc<AtomicU64>,
     kept: Arc<Mutex<KeptOutput<Chunk>>>,
 }
 
@@ -145,6 +147,13 @@ impl Meters {
     }
 }
 
+/// Adds the samples of a buffer that carries sound.
+fn count_sound(sound: &AtomicU64, samples: &[f32]) {
+    if samples.iter().any(|s| s.abs() >= SILENT) {
+        sound.fetch_add(samples.len() as u64, Ordering::Relaxed);
+    }
+}
+
 /// An app heard while its own capture stays silent.
 struct SilentCapture {
     app: CaptureTarget,
@@ -157,8 +166,9 @@ struct SilentCapture {
 /// Adds one observation of each app's capture; the first one to give up on, if any.
 fn weigh_captures(a: &mut AppState, elapsed: Duration, meters: &Meters) -> Option<SilentCapture> {
     let mut silent = None;
-    let seconds = |samples: u64| Duration::from_secs_f64(samples as f64 / SAMPLE_RATE as f64);
-    let captured: Vec<Duration> = a.captures.values().map(|c| seconds(c.sound.swap(0, Ordering::Relaxed))).collect();
+    let taken = |sound: &AtomicU64| Duration::from_secs_f64(sound.swap(0, Ordering::Relaxed) as f64 / SAMPLE_RATE as f64);
+    let captured: Vec<Duration> = a.captures.values().map(|c| taken(&c.sound)).collect();
+    let kept = a.keep.as_ref().map(|k| (&k.device, taken(&k.sound)));
     let delivering = captured.iter().filter(|sound| !sound.is_zero()).count();
     for (c, captured) in a.captures.values_mut().zip(captured) {
         let loudest = meters.loudest(c);
@@ -167,6 +177,7 @@ fn weigh_captures(a: &mut AppState, elapsed: Duration, meters: &Meters) -> Optio
         let others_captured = delivering > usize::from(!captured.is_zero());
         let observation = Observation {
             captured,
+            played: kept.filter(|(kept, _)| device == Some(kept)).map(|(_, played)| played),
             session_peak: loudest.map(|m| m.peak),
             device_peak: device.and_then(|d| meters.outputs.get(d)).copied(),
             others_heard: others_captured || device.is_some_and(|d| meters.others_heard(c, d)),
@@ -315,9 +326,7 @@ impl Session {
     fn app_sink(&self, id: u64, sound: Arc<AtomicU64>) -> DataSink {
         let shared = self.core.shared().clone();
         Box::new(move |samples: Vec<f32>| {
-            if samples.iter().any(|s| s.abs() >= SILENT) {
-                sound.fetch_add(samples.len() as u64, Ordering::Relaxed);
-            }
+            count_sound(&sound, &samples);
             shared.on_app(id, samples);
         })
     }
@@ -486,10 +495,11 @@ impl Session {
             return;
         }
         let id = self.id();
-        let kept = Arc::new(Mutex::new(KeptOutput::default()));
+        let (kept, sound) = (Arc::new(Mutex::new(KeptOutput::default())), Arc::new(AtomicU64::new(0)));
         let sink = {
-            let (shared, kept) = (shared.clone(), kept.clone());
+            let (shared, kept, sound) = (shared.clone(), kept.clone(), sound.clone());
             Box::new(move |samples: Vec<f32>| {
+                count_sound(&sound, &samples);
                 // A paused listening keeps nothing.
                 if shared.paused() {
                     return;
@@ -505,7 +515,7 @@ impl Session {
             Ok(stream) => {
                 log::debug(&format!("keeping the sound of {} until the apps' own captures are trusted", stream.label));
                 shared.hold_silence(Some(Duration::from_millis(self.core.cfg.silence_ms.into())));
-                a.keep = Some(OutputKeep { stream, device, kept });
+                a.keep = Some(OutputKeep { stream, device, sound, kept });
             }
             // Only the first seconds of an app that Windows keeps to itself would be lost.
             Err(e) => {

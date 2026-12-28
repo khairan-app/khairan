@@ -11,8 +11,8 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
   Processes are scanned every second during a capture: an app started late is added, one that
   quit is dropped, a capture Windows ends is reopened after 5 s.
 - **Silence fallback**: if an app's own capture stays silent while Windows' audio meters show
-  the app playing (its audio session for 5 s, or only its output for 20 s when no session can be
-  tied to it and no other program is heard there), the sidecar captures everything that output plays
+  the app playing (its audio session for 5 s, 2 s once it has been quiet for 10 s, or only its output
+  for 20 s when no session can be tied to it and no other program is heard there), the sidecar captures everything that output plays
   instead, for the rest of the session, and tells the user (`output_captured`). Notifications and
   other apps are then captured too. Teams always ends there: Windows keeps the « Communications » streams, among them
   the voice of its calls, from process loopback. The last minute of the output is kept in memory

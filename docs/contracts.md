@@ -970,12 +970,13 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   started or restarted during the capture is added, and a capture that ends is opened again
   after 5 s. No app running at `start`: recoverable `tap_failed` (same message as on macOS),
   and the capture starts as soon as one appears. When an app's capture stays silent while
-  Windows' own meters show the app playing (its audio session heard for 5 s, or only its
-  output device for 20 s when no session can be tied to it and no other program is heard there),
-  the sidecar captures everything
+  Windows' own meters show the app playing (its audio session heard for 5 s, 2 s once it has been
+  quiet for 10 s, or only its output device for 20 s when no session can be tied to it and no other
+  program is heard there), the sidecar captures everything
   that output plays instead, for the rest of the session, and says so with `output_captured`
   (other apps and notifications are then captured too). A sound that the capture does deliver (a
-  chime) takes back only as many seconds as it lasts; when the app was heard without it just before, it
+  chime) takes back only as many seconds as it lasts, and none when the output played more meanwhile
+  (a voice under it) with no other program heard there; when the app was heard without it just before, it
   waits for the decision, so that what was said around it keeps its place. So it goes for the voice of
   a call in the Teams app: Windows files it under « Communications » and hands that to no process
   loopback. Nothing is lost meanwhile: until an app's capture has delivered a minute of sound and misses
