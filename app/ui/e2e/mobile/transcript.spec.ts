@@ -1,6 +1,6 @@
 // The transcript of a meeting on the phone: its speakers are named there, and its sentences corrected,
 // put back or removed (#1447).
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { call, emit, longPress, openPhone, sheet, shown } from './phone';
 
 type Said = { id: number; speaker: string; text: string; original_text: string | null; is_echo: boolean };
@@ -183,3 +183,22 @@ test('the example meeting is only read', async ({ page }) => {
   await expect(sheet(page).getByRole('button', { name: /^Actions de la phrase de/ })).toHaveCount(0);
   await expect(sheet(page).locator('[data-speaker]')).toHaveCount(0);
 });
+
+// Those above it have their height only once they are drawn: they pushed it away, out of the screen in a large text.
+for (const scale of [1, 2])
+  test(`in a text at ${scale * 100} %, the sentence looked for is in the middle, and a chapter shows its name`, async ({ page }) => {
+    await openPhone(page, { scale });
+    await shown(page).getByRole('button', { name: /^09:30\s+Daily CYGNE/ }).tap();
+    await shown(page).getByRole('button', { name: 'Voir dans la transcription' }).first().tap();
+    const text = page.locator('.in-sheet');
+    const from = async (line: Locator, at: 'middle' | 'top') => {
+      const [a, b] = [(await line.boundingBox())!, (await text.boundingBox())!];
+      return at === 'top' ? a.y - b.y : Math.abs(a.y + a.height / 2 - b.y - b.height / 2);
+    };
+    await expect.poll(() => from(text.locator('.hit').first(), 'middle')).toBeLessThan(3);
+    await sheet(page).getByRole('button', { name: 'Chapitres' }).tap();
+    await page.getByRole('dialog', { name: 'Chapitres' }).getByText('Résultats Datadog').tap();
+    const name = text.getByRole('heading', { name: 'Résultats Datadog' });
+    await expect.poll(() => from(name, 'top')).toBeLessThan(20);
+    expect(await from(name, 'top')).toBeGreaterThan(0);
+  });
