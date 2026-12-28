@@ -28,13 +28,13 @@ D-008).
 
 ## Common principles
 
-- **Windows** (not supported yet, #946): an agent CLI is looked up as `<name>.exe` in the whole
+- **Windows** (in beta, #946): an agent CLI is looked up as `<name>.exe` in the whole
   `PATH` first, so a native CLI wins over the `.cmd` shim npm installs; with only a shim, Rust
   refuses the arguments `cmd.exe` could misread and Sténo says to install the native CLI. Each
   agent runs in a Job Object that kills it and its descendants on timeout, cancellation or at
   the end of the run (Unix: its process group).
-- **Windows status per CLI** (#967; nothing has run yet on a real Windows machine, see
-  `docs/spikes.md`, S6):
+- **Windows status per CLI** (#967). Tried there so far: Claude Code 2.1.358, installed by its own script, found, started
+  and stopped, without an account (« Not logged in »); the fake CLIs, in CI. Not yet: a run with an account.
 
   | Adapter | On Windows |
   |---|---|

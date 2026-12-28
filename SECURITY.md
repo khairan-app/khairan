@@ -28,7 +28,11 @@ tag or the latest `main`.
 
 ### What stays on your computer
 
-- **Audio**: captured and transcribed locally (Neural Engine / GPU on a Mac, CPU on Linux).
+On Windows, the folders named below are in `%LOCALAPPDATA%\Khairan` (the caches in its `cache`
+folder). Where this page gives modes 700 and 600, that folder has an access list that names only you,
+the system and the administrators.
+
+- **Audio**: captured and transcribed locally (Neural Engine / GPU on a Mac, CPU on Linux and Windows).
   Never sent over the network. Temporary files (`~/Library/Caches/Khairan/<meeting>` on macOS,
   `~/.cache/Khairan/<meeting>` on Linux) are deleted once the meeting is processed (after the
   summary, written or failed, or as soon as a confidential meeting without a local summary
@@ -36,7 +40,7 @@ tag or the latest `main`.
   retention period (0 days by default).
 - **Kept meeting audio** (D-004, off by default, per meeting): when you ask Khairan to keep a
   meeting's audio to play it back, the two recordings are mixed into one compact file
-  (`audio/<meeting id>.m4a` on macOS, `.ogg` on Linux, next to the database, mode 600). Your
+  (`audio/<meeting id>.m4a` on macOS, `.ogg` on Linux, `.wav` on Windows, next to the database, mode 600). Your
   microphone is silent in it for the whole time an aside is on, and the private sentences are cut
   out; what the others said in the call meanwhile stays. Never for a confidential meeting or project (marking it confidential
   deletes the file), never in an export, a `.khairan` file, the MCP server, a prompt or the API
@@ -338,7 +342,7 @@ tag or the latest `main`.
     checksum. With the version Khairan builds with (0.18.5), the speaker identification model is
     fetched at a fixed repository commit and the others from the `main` branch, over HTTPS; a
     new download is checked for its size, not against a checksum;
-  - Linux: from a release of this repository that holds nothing else
+  - Linux and Windows: from a release of this repository that holds nothing else
     (`https://github.com/khairan-app/khairan/releases/download/models-1/…`, exact copies of files of
     the sherpa-onnx project; GitHub does not let them change), over HTTPS, with the usual
     proxy environment variables (`HTTPS_PROXY`…). The SHA-256 of each of the five downloads is
@@ -374,7 +378,9 @@ tag or the latest `main`.
     your password; from a terminal, `sudo`). On macOS the app is replaced in the folder it runs
     from: a release signed with Apple Developer ID (from 2.0.0) keeps its signature, an older one
     is signed on your Mac with the local identity (see [Signing](#signing)); then the speech models
-    are downloaded if they are missing. Versions published before 0.7.1 have no signed
+    are downloaded if they are missing. On Windows the app does these checks itself, without the
+    script (`crates/khairan-core/src/updates/windows.rs`), and runs the installer once you restart or
+    quit Khairan, after checking its SHA-256 again. Versions published before 0.7.1 have no signed
     `SHA256SUMS`: the script installs one only when you ask for it by hand (`sh install.sh
     0.6.0`; the app never offers an older version), after checking its GitHub artifact
     attestation with the GitHub CLI (`gh attestation verify`: built by `release.yml` from the
@@ -400,7 +406,7 @@ its own vendor, under its own configuration, and is not listed here):
 | Host | When |
 |---|---|
 | `api.github.com` | Update check (at startup, then every 6 hours, unless turned off); `install.sh` run without a version, to find the latest release |
-| `github.com` | Installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux audio models, and those of the phone app (the `models-1` release); `git fetch` of an update built from source |
+| `github.com` | Installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux and Windows audio models, and those of the phone app (the `models-1` release); `git fetch` of an update built from source |
 | `release-assets.githubusercontent.com` | Where `github.com` redirects release downloads (observed in December 2026; GitHub may change it) |
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
 | The `https` addresses in `calendars.txt` | Linux, only for the calendars you listed |
@@ -587,7 +593,9 @@ To offer the "system audio" permission in the setup assistant, Khairan uses a pr
 request or check this permission.
 
 On Linux there is no system permission: the microphone and the call app's audio go through
-your session's sound server (PipeWire or PulseAudio).
+your session's sound server (PipeWire or PulseAudio). On Windows, only the microphone has one, given
+to all desktop apps at once (Settings › Privacy & security › Microphone); the call app's audio is
+captured without a permission.
 
 ### Signing
 
@@ -605,6 +613,17 @@ your session's sound server (PipeWire or PulseAudio).
   keeps permissions across updates.
 - **Prebuilt Linux release**: the `.deb` carries no signature of its own; its integrity rests on
   the GitHub attestation and the signed `SHA256SUMS` checked before `apt-get` installs it.
+- **Prebuilt Windows release (beta)**: the installer and the programs carry **no Authenticode
+  signature** (`docs/decisions.md`, D-005), so Windows does not know who made them: SmartScreen warns
+  before a downloaded installer runs, and Smart App Control may refuse it. As for the other systems,
+  the installer is built on GitHub's runners from the signed tag and attested, and its integrity
+  rests on the signed `SHA256SUMS`: `scripts/install.ps1` checks the signature with `ssh-keygen` (which
+  must also refuse altered data, or it is not trusted), then the installer's SHA-256, before running
+  it; the app's own update does both in Rust, and checks the SHA-256 again just before running the
+  installer. An installer downloaded by hand is checked by nobody: compare
+  `Get-FileHash Khairan-X.Y.Z-windows-x64-setup.exe` with its line in `SHA256SUMS`, or use the script.
+  Khairan installs for one user, in a folder that this user's programs can write to
+  (`%LOCALAPPDATA%\Programs\Khairan`), as other per-user apps do.
 - **Older prebuilt macOS releases (< 2.0.0) and builds from source**: when the app is not signed
   with Apple Developer ID (for example `make install`), it is signed with the **hardened
   runtime** and a self-signed local certificate in your login keychain (`scripts/local-signing.sh`,

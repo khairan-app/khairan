@@ -47,7 +47,8 @@
   ne le respectent pas tous), et jamais pendant une réunion confidentielle. Plus de détails dans
   [Notes](notes.fr.md#dicter-là-où-est-le-curseur).
 - **Tout est stocké localement** : base `~/Library/Application Support/Khairan/khairan.db` sur
-  macOS, `~/.local/share/Khairan/khairan.db` sous Linux (droits 600). Pas de serveur Khairan, pas de télémétrie,
+  macOS, `~/.local/share/Khairan/khairan.db` sous Linux, `%LOCALAPPDATA%\Khairan\khairan.db` sous Windows
+  (lisible par votre compte seulement). Pas de serveur Khairan, pas de télémétrie,
   pas de compte. Tous les fichiers et dossiers que Khairan garde, et ceux que vous pouvez ajouter pour
   le personnaliser : [`docs/files.md`](../files.md) (en anglais).
 - **Vos autres appareils** ne reçoivent vos notes, vos projets et vos réunions finies que si vous

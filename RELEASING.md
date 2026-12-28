@@ -303,10 +303,10 @@ To turn it on, in this order:
    sidecar (`crates/khairan-audio-windows`) and the local AI helper with the Makefile's `make
    sidecar llm` (Git Bash). Try the job first from a pull request: with the variable on, the dry run
    builds, installs silently, starts and uninstalls the installer on a Windows runner.
-2. The pull request that publishes the first Windows package adds what D-005 asks: a Windows
-   paragraph in `SECURITY.md` → *Signing*, a Windows section in the installation part of
-   `README.md` and `README.fr.md` (what SmartScreen shows and how to go on, Smart App Control may
-   refuse it, `install.ps1`), and the preview label in the release notes.
+2. What D-005 asks is written: a Windows paragraph in `SECURITY.md` → *Signing*, and what SmartScreen
+   shows, how to go on, Smart App Control and `install.ps1` in `docs/guide/installation.md` (both READMEs
+   point there). The notes of the first release with a Windows package say so too, with the word **beta**
+   (D-036); then khairan.app offers it.
 3. Turn the variable on (repository administrators): Settings → Secrets and variables → Actions →
    Variables, or `gh variable set WINDOWS_RELEASE --body true -R khairan-app/khairan`.
 

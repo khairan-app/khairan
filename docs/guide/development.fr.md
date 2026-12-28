@@ -13,8 +13,8 @@ crates/khairan-audio-linux/
                      (flux de l'app de l'appel, micro), annulation d'écho WebRTC, VAD Silero,
                      ASR Parakeet v3 et Canary (sherpa-onnx), diarisation, calendrier EDS
 crates/khairan-audio-windows/
-                     sidecar Rust pour Windows (préversion, pas encore essayé sur une vraie
-                     machine) : capture WASAPI (processus de l'app de l'appel, micro), même chaîne
+                     sidecar Rust pour Windows (bêta) : capture WASAPI (processus de
+                     l'app de l'appel, micro), même chaîne
 crates/khairan-audio-common/
                      Rust : la partie de ces sidecars indépendante du système (protocole,
                      modèles, chaîne de traitement, filtres, annulation d'écho, WAV, import)
@@ -22,8 +22,8 @@ crates/khairan-aec/   Rust : cette annulation d'écho, en bibliothèque pour le 
 crates/khairan-core/  Rust : SQLite (WAL + FTS5), file de tâches, mot d'appel, anti-écho,
                      adaptateurs d'agent, politique lecture seule, compte rendu, contexte
 crates/khairan-protocol/
-                     Rust : types du protocole du sidecar, partagés par le cœur et le
-                     sidecar Linux
+                     Rust : types du protocole du sidecar, partagés par le cœur et les
+                     sidecars Linux et Windows
 crates/khairan-llm/   assistant de l'IA locale (`khairan-llm`, llama.cpp) : rédige les comptes
                      rendus hors ligne, bloc JSON contraint à son schéma
 crates/khairan-cli/   CLI `khairan` : ask, doctor, init, export, mcp, serve, replay, simulate

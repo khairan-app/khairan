@@ -88,7 +88,7 @@ links to code and tools, decisions, actions with their checks, participants' nam
 the transcript without asides). Optionally, "Protect with a password" encrypts the file (8
 characters at least; it cannot be recovered: give it to the recipient another way than the file).
 
-The recipient double-clicks it (macOS and Linux, also while Khairan is running) or uses Meetings →
+The recipient double-clicks it (also while Khairan is running) or uses Meetings →
 "Import" → "A Khairan file (.khairan, .zip)…" (and types the password of a protected file): a window
 shows what it holds (title, date, sender's name as they typed it, counts, transcript or not) and
 offers a new meeting (project, confidential or not) or "Merge with an existing meeting": your

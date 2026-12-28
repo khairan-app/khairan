@@ -222,7 +222,7 @@ Cutting the private sentences left in the sound what was said during an aside an
 ## D-005 — Windows is first distributed as an unsigned preview
 
 - **Date**: 2026-12-10
-- **Status**: accepted
+- **Status**: implemented (#971); the word "preview" replaced by D-036
 
 ### Context
 
@@ -265,7 +265,7 @@ Issues #946, #959, #971; `docs/spikes.md`, S6. Decided by the maintainer.
 ## D-006 — Sténo 1.0 supports macOS and Linux; Windows stays a preview and does not block 1.0
 
 - **Date**: 2026-12-11
-- **Status**: implemented (#1022)
+- **Status**: implemented (#1022); point 2 replaced by D-036
 
 ### Context
 
@@ -1656,6 +1656,41 @@ actions of a meeting name people in free text, which nothing links to the people
 
 D-009, D-028, D-031, D-033, D-034. Server repository: khairan-app/khairan-server#67, #69, #76, #77, #93, #102, #108, #115.
 Decided by the maintainer.
+
+---
+
+## D-036 — Windows is published as a beta, offered on the website like the Android app
+
+- **Date**: 2026-12-29
+- **Status**: accepted
+- **Replaces**: in D-005 and D-006 (point 2), the word "preview" for the Windows version. The rest of D-005 stays: no
+  Authenticode signature, and what the documentation and the release notes say of it.
+
+### Context
+
+The Windows port (#946) is written, and the installed app was used from end to end on GitHub's Windows machines
+(`docs/HANDOFF.md`, Windows port). Phone users already know the word "beta" from the Android app. The maintainer decided on
+2026-12-29: « Quand ça sera prêt, mets à jour le site en proposant un .exe ou téléchargement via un .zip ou autre et que
+c'est en bêta comme Android ».
+
+### Decision
+
+1. The first release that holds a Windows installer offers it as a **beta**: the same word in its notes, in both READMEs, in
+   `docs/guide/installation.md` and on khairan.app.
+2. khairan.app **offers it for download**, next to the Mac and Linux versions, with the same badge as the Android app.
+
+### Consequences
+
+- khairan.app gives the installer itself (`Khairan-X.Y.Z-windows-x64-setup.exe`), not an archive: one more thing to open, and
+  Windows asks the same. It says next to the button what Windows shows and how to go on (D-005, point 3).
+- The website changes once that release is published, not before.
+- The repository variable `WINDOWS_RELEASE` is turned on for that release (`RELEASING.md`, Windows package). A release then
+  waits for the Windows installer as for the other two packages.
+- Nothing changes for macOS and Linux users.
+
+### Related
+
+D-005, D-006; issues #946, #958, #959, #971. Decided by the maintainer.
 
 ---
 
