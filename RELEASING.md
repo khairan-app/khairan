@@ -242,35 +242,13 @@ binaries of 2.0.0 and later. `main` already carries the rename, so the bridge ha
      the app again with the Mac's local identity; the next update, run by 2.0.0's copy, puts the
      Developer ID one back (#1341, D-021). "Update to 1.2.1 first" (D-019) holds until 2.0.0 is
      published: these notes are read afterwards, when an older Sténo is no longer offered 1.2.1,
-     so they go by the version the reader has. Paste this at the top of the draft's notes, before
-     signing it:
+     so they go by the version the reader has. They are in
+     [`docs/release-notes-2.0.0.md`](docs/release-notes-2.0.0.md), in French and in English, with a
+     summary of what is new. Before signing the draft, put them in place of its generated notes (a
+     list of more than 300 pull requests, of which the app shows the first 20,000 characters):
 
-     ```markdown
-     ## Français
-
-     **Khairan est le nouveau nom de Sténo.** Que faire dépend de la version que vous avez.
-
-     **Vous avez Sténo 1.2.1** : mettez à jour depuis Réglages → Mises à jour. Sur Mac, macOS redemande ses autorisations (micro, son du système, calendrier), et **pourra les redemander encore une fois à la mise à jour suivante**. Pour éviter cette seconde fois, ne passez pas par Réglages → Mises à jour : quittez Sténo et installez Khairan avec le `.dmg` ou la commande ci-dessous.
-
-     **Vous avez une version plus ancienne** : elle ne sait pas installer la 2.0.0 toute seule. Quittez Sténo et installez Khairan avec le `.dmg` (Mac) ou la commande ci-dessous (Mac et Linux). Sur Mac, macOS redemande ses autorisations (micro, son du système, calendrier), une seule fois.
-
-     **La commande**, à lancer dans un terminal (Mac Apple Silicon, Debian / Ubuntu amd64) :
-     `curl -fsSL https://khairan.app/install -o install.sh && sh install.sh`
-
-     Dans les deux cas, vos réunions, notes et réglages sont conservés. Installé depuis les sources (`make install`) ? Quelle que soit votre version, mettez à jour directement vers la 2.0.0 ; sur Mac, macOS redemande ses autorisations.
-
-     ## English
-
-     **Khairan is Sténo's new name.** What to do depends on the version you have.
-
-     **You have Sténo 1.2.1**: update from Settings → Updates. On a Mac, macOS asks for its permissions again (microphone, system audio, calendar), and **may ask once more at the next update**. To avoid that second time, do not use Settings → Updates: quit Sténo and install Khairan with the `.dmg` or the command below.
-
-     **You have an older version**: it cannot install 2.0.0 by itself. Quit Sténo and install Khairan with the `.dmg` (Mac) or the command below (Mac and Linux). On a Mac, macOS asks for its permissions again (microphone, system audio, calendar), only once.
-
-     **The command**, to run in a terminal (Apple Silicon Mac, Debian / Ubuntu amd64):
-     `curl -fsSL https://khairan.app/install -o install.sh && sh install.sh`
-
-     In both cases, your meetings, notes and settings are kept. Built from source (`make install`)? Whatever your version, update straight to 2.0.0; on a Mac, macOS asks for its permissions again.
+     ```sh
+     gh release edit v2.0.0 -R khairan-app/khairan --notes-file docs/release-notes-2.0.0.md
      ```
 
      Then check the signature path ("The path from 1.2.1", above).
