@@ -216,6 +216,8 @@ html[data-app='phone'] #app {
 .table .pg[data-tab='today'][data-place='alone']:not([data-kind], .whole) { --w: var(--room); --safe-b: 0px; left: 0; bottom: auto; width: auto; height: min(100%, var(--fold-top)); padding-left: 0; padding-right: 0; }
 /* Written in, with the keyboard on the lower half: what is left between the two is for the bar alone. */
 .table.kb .pg[data-place='list'], .table.kb .swapped .pg[data-place='page'], .table.kb .rail { visibility: hidden; }
+/* A keyboard leaves room in the strip for the buttons of the page or for the tabs, not for both: a closed phone has no tabs then either. */
+.strip.kb .rail { visibility: hidden; }
 .table.kb .swapped .pg[data-place='list'] { visibility: visible; }
 /* The buttons of the page go to the side where the phone has its clock, above the tabs. */
 .side-right .pg:not([data-place='list']) .pg-top .rbs { position: fixed; z-index: 6; top: calc(max(var(--rail-from), 6px) + 10px); right: calc((var(--rail-r) - 48px) / 2); flex-direction: column; gap: 2px; padding: 2px; border: 1px solid var(--line); border-radius: 26px; background: var(--surface); box-shadow: var(--shadow-xs), 0 3px 12px rgba(20, 40, 32, 0.07); }

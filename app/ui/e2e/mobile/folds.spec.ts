@@ -477,6 +477,20 @@ for (const name of ['duoClosed', 'duoLeft', 'duoRight', 'duoOpen', 'duoBook'] as
     }
   });
 
+test('while a keyboard is up, the strip of an iPhone Duo has the buttons of the page, and no tab over them', async ({ page }) => {
+  await openPhone(page, { room: ROOMS.duoOpen });
+  await openNote(page);
+  await shown(page).locator('.cm-content').tap();
+  await keyboard(page, 264);
+  await expect(page.locator('html.kb')).toHaveCount(1);
+  await expect(page.getByRole('navigation')).not.toBeVisible();
+  await shown(page).getByRole('button', { name: 'Actions de la note' }).tap();
+  await expect(sheet(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await keyboard(page, 0);
+  await expect(page.getByRole('navigation')).toBeVisible();
+});
+
 test('nothing starts, opens or is touched by unfolding', async ({ page }) => {
   await openPhone(page, { os: 'android', room: PHONE });
   for (const name of ['today', 'notes', 'meetings', 'actions'] as const) {
