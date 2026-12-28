@@ -115,7 +115,8 @@ function convert(body: string, files: readonly MemoFile[], images: ReadonlyMap<n
     image.alt = mark.textContent ?? '';
     image.src = src;
     if (long) {
-      // In a box of its shape, which sheets cut as they cut a text. Chromium starts the image itself on a new sheet, and ends on a blank one.
+      // In a box of its shape, cut from sheet to sheet as a text is. Chromium would start the image itself on a new sheet, and add a
+      // blank one at the end.
       const box = document.createElement('span');
       box.className = 'long';
       box.setAttribute('style', `width: ${long[0]}px; aspect-ratio: ${long.join(' / ')}`);
@@ -222,7 +223,7 @@ export function copyNote(note: ExportedNote, body: Promise<string>): Promise<boo
   );
 }
 
-/** No photo and no screen, but a scrolled one: whole on a sheet of paper, nobody could read it. */
+/** Taller than any photo or any screen: a scrolled screenshot, which nobody could read whole on one sheet of paper. */
 export const isLong = (width: number, height: number) => height > 3 * width;
 
 /** The image at `src`, for paper. Its shape is known once loaded, before it is decoded. */
