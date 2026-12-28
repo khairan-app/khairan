@@ -41,9 +41,9 @@ pub(crate) struct Turn(());
 /// Runs `f`, which makes or shows a window, on the main thread.
 ///
 /// On Windows, in a turn of the event loop of its own, even when the caller is on the main thread: WebView2 cannot
-/// make a window inside one of its own calls (a synchronous command), nor inside the message by which a second
-/// launch hands its arguments over. The app would freeze, or no window come. Sent from another thread, `f` waits for
-/// its turn in the loop's queue.
+/// make a window inside one of its own calls (a synchronous command), and the app freezes for good. Seen on Windows
+/// Server 2025, from the quick panel, once the window it opens had been destroyed. Sent from another thread, `f`
+/// waits for its turn in the loop's queue.
 pub(crate) fn in_its_own_turn(app: &AppHandle, f: impl FnOnce(&AppHandle, &Turn) + Send + 'static) {
     let handle = app.clone();
     let send = move || {

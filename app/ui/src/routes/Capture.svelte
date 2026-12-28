@@ -255,6 +255,7 @@
     box-sizing: border-box;
   }
   :global(html.native-vibrancy) .capwin { height: 100vh; margin: 0; background: transparent; box-shadow: none; }
+  :global(html.transparent-panel) .capwin { background: var(--bg); }
   .seg-ctl { align-self: flex-start; flex: none; }
   .text { flex: 1; min-height: 0; resize: none; width: 100%; box-sizing: border-box; }
   .note { display: flex; gap: 6px; align-items: center; margin: 0; color: var(--text-2); line-height: 1.35; }

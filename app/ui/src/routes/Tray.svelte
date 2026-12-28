@@ -333,6 +333,12 @@
     backdrop-filter: none;
     box-shadow: none;
   }
+  /* In the app elsewhere than on a Mac, nothing blurs what is behind the window: it would be read through the panel. */
+  :global(html.transparent-panel) .tray {
+    background: var(--bg);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
   .th {
     display: flex;
     align-items: center;
