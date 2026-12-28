@@ -25,6 +25,9 @@ object Page {
 
     fun made(activity: Activity, page: WebView) {
         page.settings.textZoom = 100
+        // The page says by itself what has the focus. Android would give it to the first button too, each time the last gesture was not
+        // a touch (a key, a mouse), and sometimes after the page: the note asked for by a widget then lost its keyboard.
+        page.settings.setNeedInitialFocus(false)
         val engine = WebView.getCurrentWebViewPackage()
         apart = !knowsItsRoom(Build.VERSION.SDK_INT, engine?.versionName)
         if (apart) standApart(activity)
