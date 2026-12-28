@@ -115,8 +115,10 @@ function followKeyboard() {
     }
     if (turned && cut && document.visibilityState === 'visible') goOn();
     root.classList.toggle('kb', screen.keyboard);
-    root.style.setProperty('--view-h', `${view.height}px`);
-    root.style.setProperty('--view-top', `${view.offsetTop}px`);
+    // With nothing being written the page has the whole screen: iOS 26.0 goes on counting a part of the keyboard that is gone
+    // (https://bugs.webkit.org/show_bug.cgi?id=297779).
+    root.style.setProperty('--view-h', `${writing ? view.height : Math.max(window.innerHeight, view.height)}px`);
+    root.style.setProperty('--view-top', `${writing ? view.offsetTop : 0}px`);
   };
   view.addEventListener('resize', fit);
   view.addEventListener('scroll', fit);
@@ -128,8 +130,9 @@ function followKeyboard() {
     // The user went on with something else.
     document.addEventListener('pointerdown', () => (cut = null), true);
   }
-  // The size may have changed for another reason meanwhile: nothing else would say that no keyboard is left.
-  document.addEventListener('focusout', () => setTimeout(fit, CLOSING_MS));
+  // The size may have changed for another reason meanwhile: nothing else would say that no keyboard is left, or that one stayed up
+  // from a field to the next.
+  for (const moved of ['focusin', 'focusout']) document.addEventListener(moved, () => setTimeout(fit, CLOSING_MS));
   fit();
 }
 

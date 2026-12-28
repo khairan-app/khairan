@@ -34,7 +34,7 @@ const daily = (words: (iso: string) => string) => (iso: string): string => {
   void today();
   return words(iso);
 };
-export const nearDay = daily(relDay);
+export const nearDay = daily((iso) => (daysAgo(iso, today()) === 0 ? time(iso) : relDay(iso)));
 export const comingDay = daily(upcomingDay);
 
 /** Lines already sorted, cut where the name of their group changes. */
