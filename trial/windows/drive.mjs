@@ -46,7 +46,7 @@ async function until(what, f, ms = 15000) {
 let n = 0;
 async function step(name, f) {
   const id = String(++n).padStart(2, '0') + '-' + name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50);
-  if (only.length ? !only.some((o) => name.toLowerCase().includes(o)) : name.startsWith('More: ')) return;
+  if (only.length ? !only.some((o) => name.toLowerCase().includes(o)) : /^(More|Later): /.test(name)) return;
   await desktopFree().catch((e) => console.log(`      ${e.message}`));
   const t = Date.now();
   let verdict = 'PASS';
@@ -1021,6 +1021,36 @@ await step('More: nothing of a browser', async (id) => {
   told.push(`Ctrl+F: ${await page.getByPlaceholder('Rechercher dans la note…').count()} field`);
   must(!wrong.length, wrong.join(' | '));
   return told.join(', ');
+});
+
+await step('Later: turned off in the startup apps of Windows', async (id) => {
+  const reg = (...args) => new Promise((r) => { let said = ''; const p = spawn('reg', args); p.stdout.on('data', (d) => { said += d; }); p.on('close', (code) => r({ ok: code === 0, said })); });
+  const RUN = ['HKCU', 'HKLM'].map((h) => `${h}\\Software\\Microsoft\\Windows\\CurrentVersion\\Run`);
+  const APPROVED = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+  const there = async () => (await Promise.all(RUN.map((k) => reg('query', k, '/v', 'Khairan')))).some((r) => r.ok);
+  const allowed = async () => !/03000000/.test((await reg('query', APPROVED, '/v', 'Khairan')).said);
+  const saved = async () => (await invoke('get_settings')).profile.launch_at_login;
+  must(await there() && await saved() === true, `before: there ${await there()}, saved ${await saved()}`);
+  // As Windows writes it when its switch is turned off.
+  must((await reg('add', APPROVED, '/v', 'Khairan', '/t', 'REG_BINARY', '/d', '03000000803ACBC95F13DC01', '/f')).ok, 'not turned off');
+  const settings = await invoke('get_settings');
+  settings.profile.slash_search = !settings.profile.slash_search;
+  await invoke('save_settings', { settings });
+  await sleep(2500);
+  must(!(await allowed()), 'another setting saved turned it on again');
+  await startAgain();
+  await mainPage();
+  await sleep(2000);
+  must(!(await there()), 'written again at the next start');
+  must(await saved() === false, `still ticked: ${await saved()}`);
+  await go('/settings?section=profile');
+  const box = page.getByRole('switch', { name: 'Ouvrir Khairan à l’ouverture de session' });
+  must(!(await box.isChecked()), 'ticked in Settings');
+  await page.screenshot({ path: path.join(pictures, `${id}-page.png`) });
+  await box.click();
+  await until('not written once ticked again', there, 6000);
+  must(await allowed(), 'ticked again in Khairan, still turned off in Windows');
+  return 'stays off, unticked in Settings, on again once ticked there';
 });
 
 await step('Quit from the icon', async (id) => {
