@@ -26,6 +26,7 @@
   import type { AwaitedFile, LinkRef, Memo, MemoFile, MemosChanged, MemoVersionReason } from '../../lib/types';
   import { confirmDialog, selectDialog, toast, toastError } from '../../lib/ui.svelte';
   import { blockHere, type BlockHere } from '../blockHere';
+  import { caretTouched } from '../caret';
   import { awaitPhoto } from '../comeBack.svelte';
   import Empty from '../components/Empty.svelte';
   import FormatStrip from '../components/FormatStrip.svelte';
@@ -669,7 +670,7 @@
       {extracts}
       {files}
       {awaited}
-      extensions={[margins, prose, places.extension, listsStayDrawn.of(true)]}
+      extensions={[margins, prose, caretTouched, places.extension, listsStayDrawn.of(true)]}
       onAttachFile={() => fileInput?.click()}
     />
   </div>
