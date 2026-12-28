@@ -212,6 +212,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   to share. `creation_flags` replaces the flags already set: add `paths::NO_WINDOW` to yours (`agents/local.rs`).
 - Tauri: a synchronous command on the main thread without a tokio runtime panics and kills
   the app; run it on the async runtime.
+- Tauri on Windows: the window takes the system's drops (for the paths of dropped files), so a page hears `dragstart`,
+  then neither `dragover` nor `drop`. `app/ui/src/lib/pageDrag.ts` plays the drags whose data is of a type of ours
+  (`application/x-khairan-…`): give that prefix to a new one, or it works everywhere but there.
 - The core has one database connection: a read on the main thread freezes the app while a backup
   or a bulk deletion holds it. Menu handlers and window events queue such calls with
   `off_main::queue` (`app/src-tauri/src/off_main.rs`) and come back with `run_on_main_thread`.

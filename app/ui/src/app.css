@@ -1968,6 +1968,28 @@ input[type='checkbox'].switch:focus-visible { outline: 2px solid var(--focus); o
 }
 .scroll::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text-3) 50%, transparent); }
 
+/* The name of the note or folder held by a drag that the page plays (`pageDrag.ts`, Windows): full where it can go. */
+[data-page-drag] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 100;
+  max-width: 280px;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-ui);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0.65;
+}
+[data-page-drag='taken'] { opacity: 1; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }

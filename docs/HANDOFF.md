@@ -253,7 +253,9 @@ AppIndicator icon, clicking on notifications.
   macOS texts. On Windows, Settings → "Micro et son" shows the microphone's privacy setting and the
   apps' audio, whose buttons open `ms-settings:privacy-microphone` and `ms-settings:sound`; the
   calendar button is hidden (no calendar source yet); call apps are programs (`zoom.exe`); the
-  end-of-meeting retranscription offers the Canary languages, as on Linux. `?platform=windows`
+  end-of-meeting retranscription offers the Canary languages, as on Linux. A note or a folder dragged
+  in the page follows the pointer (`pageDrag.ts`), since the window takes the system's drops for the
+  paths of dropped files and the page hears none. `?platform=windows`
   shows it in the mock (Playwright sets a macOS user agent so the other tests keep the Mac texts).
 - **Installer and updates** (#971, not published yet): a per-user NSIS installer
   (`tauri.windows.conf.json`: no administrator prompt, WebView2 download bootstrapper, downgrades
