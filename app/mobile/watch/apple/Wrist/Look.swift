@@ -61,10 +61,10 @@ extension View {
   /// A page whose button is at the bottom of the screen.
   func toTheBottom() -> some View { modifier(ToTheBottom()) }
 
-  /// The name of the page, beside the time.
+  /// The name of the page, beside the time. The dot of a recording is not said.
   func top(_ title: String, _ color: Color = .green) -> some View {
     #if os(watchOS)
-      navigationTitle { Text(title).foregroundStyle(color) }
+      navigationTitle { Text(title).foregroundStyle(color).accessibilityLabel(String(title.trimmingPrefix("● "))) }
     #else
       preference(key: Top.self, value: Top.Value(title: title, color: color))
     #endif

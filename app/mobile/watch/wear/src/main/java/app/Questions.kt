@@ -106,56 +106,74 @@ fun Reply(hands: Hands, id: String, seen: Seen) {
     }
     val large = large()
     val answered = asked?.state == "done"
-    Bent(button) {
+    val told = told(seen, shown, large)
+    Bent(button, Modifier.tells(told)) {
         // Its user knows it: what became of it is what large words leave the room to.
         asked?.text?.let { item { Line(it, Modifier.padding(horizontal = 14.dp), Look.soft, 14, lines = if (large && answered) 1 else 2) } }
-        if (answered) answer(words, asked) else under(seen, shown, large)
+        if (answered) answer(words, asked, told) else under(seen, shown, large, told)
+    }
+}
+
+/** What became of it, in one sentence: of an answer, the first line. */
+private fun told(seen: Seen, shown: Shown, large: Boolean): String {
+    val (words, asked) = seen.words to shown.asked
+    return when (shown.stands) {
+        Stands.Leaves -> words["sending"]
+        Stands.Kept, Stands.Full -> words["question_kept"]
+        Stands.Away -> words["away"]
+        Stands.Writes -> words["question_writes"]
+        Stands.Waits -> words.say("computer_away", "name" to (seen.state.ask?.by ?: words["computer"]))
+        Stands.Searches -> words[if (large) "searching" else "searches"]
+        Stands.Over -> when (asked?.state) {
+            "done" -> asked.answer.orEmpty().substringBefore("\n")
+            "nothing" -> words["nothing_heard"]
+            else -> words["unanswered"]
+        }
     }
 }
 
 /** Its first line in large: the answer itself. */
-private fun TransformingLazyColumnScope.answer(words: Words, asked: Asked) {
-    val lines = asked.answer.orEmpty().split("\n", limit = 2)
-    item { Line(lines[0], Modifier.padding(horizontal = 6.dp), size = if (lines[0].length > 70) 16 else 20, weight = FontWeight.SemiBold) }
-    lines.getOrNull(1)?.let { item { Line(it, Modifier.padding(horizontal = 4.dp)) } }
+private fun TransformingLazyColumnScope.answer(words: Words, asked: Asked, told: String) {
+    item { Line(told, Modifier.padding(horizontal = 6.dp), size = if (told.length > 70) 16 else 20, weight = FontWeight.SemiBold) }
+    asked.answer.orEmpty().substringAfter("\n", "").ifEmpty { null }?.let { item { Line(it, Modifier.padding(horizontal = 4.dp)) } }
     asked.at?.let { at ->
-        val time = words.clock(at.toDouble())
-        item { Timed(asked.who?.let { words.say("said_by", "time" to time, "name" to it) } ?: words.say("said_at", "time" to time)) }
+        fun said(time: String) = asked.who?.let { words.say("said_by", "time" to time, "name" to it) } ?: words.say("said_at", "time" to time)
+        item { Timed(said(words.clock(at.toDouble())), said(words.spoken(at.toDouble()))) }
     }
     if (asked.more) item { Line(words["answer_more"], Modifier.padding(horizontal = 10.dp), Look.soft, 13) }
 }
 
 /** When it was said, after a small clock that stays beside its words on several lines. */
 @Composable
-private fun Timed(words: String) = Text(
+private fun Timed(words: String, spoken: String) = Text(
     buildAnnotatedString {
         appendInlineContent("clock", " ")
         append(" $words")
     },
-    color = Look.accent, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
+    Modifier.says(spoken), color = Look.accent, fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, textAlign = TextAlign.Center,
     inlineContent = mapOf("clock" to InlineTextContent(Placeholder(13.sp, 13.sp, PlaceholderVerticalAlign.TextCenter)) { Icon(Icons.clock, null, Modifier.fillMaxSize(), Look.accent) }),
 )
 
-private fun TransformingLazyColumnScope.under(seen: Seen, shown: Shown, large: Boolean) {
+private fun TransformingLazyColumnScope.under(seen: Seen, shown: Shown, large: Boolean, told: String) {
     val (words, asked) = seen.words to shown.asked
-    fun says(icon: ImageVector, what: String, more: String? = null) {
+    fun says(icon: ImageVector, more: String? = null) {
         // It leaves the room for the words.
         val under = asked?.text != null
         if (!large || !under && more == null) item { Seal(icon, if (under) 28.dp else 34.dp) }
-        item { Line(what, Modifier.padding(horizontal = 10.dp), weight = FontWeight.SemiBold) }
+        item { Line(told, Modifier.padding(horizontal = 10.dp), weight = FontWeight.SemiBold) }
         more?.let { item { Line(it, Modifier.padding(horizontal = 10.dp), Look.soft, 13) } }
     }
     when (shown.stands) {
         Stands.Leaves -> {
-            item { Journey(seen) }
-            item { Line(words["sending"], Modifier.padding(horizontal = 10.dp), weight = FontWeight.SemiBold) }
+            item { Journey() }
+            item { Line(told, Modifier.padding(horizontal = 10.dp), weight = FontWeight.SemiBold) }
         }
-        Stands.Kept -> says(Icons.watch, words["question_kept"], words["note_kept_more"])
-        Stands.Full -> says(Icons.watch, words["question_kept"], words["phone_full"])
-        Stands.Away -> says(Icons.phone, words["away"], words["answer_later"])
-        Stands.Writes -> says(Icons.wave, words["question_writes"])
-        Stands.Waits -> says(Icons.laptop, words.say("computer_away", "name" to (seen.state.ask?.by ?: words["computer"])), words["leaves_later"])
-        Stands.Searches -> says(Icons.ask, words[if (large) "searching" else "searches"])
-        Stands.Over -> if (asked?.state == "nothing") says(Icons.wave, words["nothing_heard"]) else says(Icons.alert, words["unanswered"], asked?.answer)
+        Stands.Kept -> says(Icons.watch, words["note_kept_more"])
+        Stands.Full -> says(Icons.watch, words["phone_full"])
+        Stands.Away -> says(Icons.phone, words["answer_later"])
+        Stands.Writes -> says(Icons.wave)
+        Stands.Waits -> says(Icons.laptop, words["leaves_later"])
+        Stands.Searches -> says(Icons.ask)
+        Stands.Over -> if (asked?.state == "nothing") says(Icons.wave) else says(Icons.alert, asked?.answer)
     }
 }

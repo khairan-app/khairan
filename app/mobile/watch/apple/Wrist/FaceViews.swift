@@ -50,7 +50,7 @@ private struct Clock: View {
   var body: some View {
     Group {
       if recording.paused {
-        Text(words.clock(Double(recording.recorded)))
+        Text(words.clock(Double(recording.recorded))).accessibilityLabel(words.spoken(Double(recording.recorded)))
       } else {
         Text(Date(timeIntervalSince1970: Double(recording.since)), style: .timer)
       }

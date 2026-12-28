@@ -1,6 +1,7 @@
 // The colours and the shapes of the watch: black, light words, one green (`app/ui/src/mobile`, in the dark).
 package app.khairan.wrist
 
+import android.view.accessibility.AccessibilityManager
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +11,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -19,6 +22,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.addPathNodes
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,6 +43,7 @@ import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.Text
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 
 object Look {
     val text = Color(0xFFF3F7F4)
@@ -86,6 +97,37 @@ object Icons {
     val alert = of("M12 5.5v8 M12 18.3v.1")
     val hand = of("M8 12.5V6.2a1.3 1.3 0 0 1 2.6 0V11 M10.6 11V4.8a1.3 1.3 0 0 1 2.6 0V11 M13.2 11V5.8a1.3 1.3 0 0 1 2.6 0V12 M15.8 9a1.3 1.3 0 0 1 2.6 0v5.5a6 6 0 0 1-6 6c-2.7 0-4-1-5.300-3.2L4.900 13.700a1.300 1.300 0 0 1 2.200-1.400L8 13.500")
 }
+
+/** Whether a screen reader takes the touches, and goes from one thing to the next. */
+@Composable
+fun explored(): Boolean {
+    val readers = LocalContext.current.getSystemService(AccessibilityManager::class.java)
+    return produceState(readers.isTouchExplorationEnabled) {
+        val told = AccessibilityManager.TouchExplorationStateChangeListener { value = it }
+        readers.addTouchExplorationStateChangeListener(told)
+        value = readers.isTouchExplorationEnabled
+        awaitDispose { readers.removeTouchExplorationStateChangeListener(told) }
+    }.value
+}
+
+/** What a screen reader says instead of what is written; with no words, it does not stop there. */
+fun Modifier.says(words: String = "") = clearAndSetSemantics { if (words.isNotEmpty()) contentDescription = words }
+
+/**
+ * A screen reader says it after the rest: a page starts with what it is for, not with the hour. When a page takes the place of another,
+ * the reader may take what is nearest to the top, whatever the order: it is told of the hour once it has found the page.
+ */
+@Composable
+fun Modifier.saidLast(): Modifier {
+    val there by produceState(false) {
+        delay(500)
+        value = true
+    }
+    return if (there) semantics { isTraversalGroup = true; traversalIndex = 1f } else says()
+}
+
+/** What a page tells: a screen reader says it when the page comes, and as soon as it changes. */
+fun Modifier.tells(words: String) = semantics { paneTitle = words }
 
 /** Not said by a screen reader: the words beside it say the same. */
 @Composable

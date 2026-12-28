@@ -36,6 +36,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -58,11 +59,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -300,7 +302,7 @@ fun Watch(app: Khairan, dim: Long?, opened: String?, seenIt: () -> Unit) {
         }
         // Some watches have a button for it.
         BackHandler(during || hands.stack.size > 1, leaves)
-        AppScaffold(timeText = { if (!during) Clock() }) {
+        AppScaffold(timeText = { if (!during) key(place) { Clock() } }) {
             SwipeToDismissBox(
                 onDismissed = leaves,
                 userSwipeEnabled = during || hands.stack.size > 1,
@@ -334,7 +336,7 @@ private fun Page(hands: Hands, place: Place, seen: Seen, now: Long) {
 
 /** A list that bends at its ends. Its button is always there: it never has to be looked for. */
 @Composable
-fun Bent(button: (@Composable () -> Unit)?, rows: TransformingLazyColumnScope.() -> Unit) = Box(Modifier.fillMaxSize()) {
+fun Bent(button: (@Composable () -> Unit)?, modifier: Modifier = Modifier, rows: TransformingLazyColumnScope.() -> Unit) = Box(modifier.fillMaxSize()) {
     val state = rememberTransformingLazyColumnState()
     ScreenScaffold(state, contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 30.dp, bottom = if (button == null) 34.dp else 56.dp)) {
         TransformingLazyColumn(Modifier.fillMaxSize(), state, contentPadding = it, verticalArrangement = Arrangement.spacedBy(4.dp), content = rows)
@@ -492,7 +494,7 @@ private fun Before(hands: Hands, place: Place.Before, seen: Seen) {
 private fun Microphones(hands: Hands, meeting: Coming?, seen: Seen) {
     val words = seen.words
     val own = own(hands, meeting, seen)
-    Bent(null) {
+    Bent(null, Modifier.tells(words["mic"])) {
         for (watch in listOf(true, false)) {
             item {
                 Button(
@@ -554,8 +556,9 @@ fun Heard(hands: Hands, seen: Seen, title: String, on: Boolean, cut: String? = n
     Column(Modifier.fillMaxSize().padding(top = 32.dp, bottom = 62.dp), Arrangement.Center, Alignment.CenterHorizontally) {
         Line(title, color = Look.accent, weight = FontWeight.SemiBold)
         // As large as what is above and below leaves, with the largest text too.
-        Fitted(words.clock(if (on) seconds else 0.0), Modifier.weight(1f, fill = false), 38, FontWeight.Light, 1)
-        if (cut == null) Wave(if (on) levels else listOf(), Look.accent, words) else Line(cut, Modifier.padding(horizontal = 20.dp), Look.amber, 13, FontWeight.Medium, 2)
+        val time = if (on) seconds else 0.0
+        Fitted(words.clock(time), Modifier.weight(1f, fill = false).says(words.spoken(time)), 38, FontWeight.Light, 1)
+        if (cut == null) Wave(if (on) levels else listOf(), Look.accent) else Line(cut, Modifier.padding(horizontal = 20.dp), Look.amber, 13, FontWeight.Medium, 2)
     }
     Box(Modifier.align(Alignment.BottomCenter)) { button() }
 }
@@ -590,7 +593,7 @@ private fun Sent(hands: Hands, place: Place.Sent, seen: Seen) {
 fun Notice(
     seen: Seen, icon: ImageVector?, title: String, more: String?, button: String, going: Boolean = false, touched: () -> Unit,
 ) = Bent({ Bottom(button, quiet = true, touched = touched) }) {
-    if (going) item { Journey(seen) }
+    if (going) item { Journey() }
     icon?.let { item { Seal(it) } }
     item { Line(title, Modifier.padding(horizontal = 10.dp), size = if (more == null && icon == null) 14 else 15, weight = if (more == null && icon == null) FontWeight.Normal else FontWeight.SemiBold) }
     more?.let { item { Line(it, Modifier.padding(horizontal = 8.dp), Look.soft, 13) } }
@@ -602,7 +605,7 @@ fun Seal(icon: ImageVector, size: Dp = 34.dp) =
 
 /** From the watch to the phone. */
 @Composable
-fun Journey(seen: Seen) = Row(Modifier.clearAndSetSemantics { contentDescription = seen.words["sending"] }, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+fun Journey() = Row(Modifier, Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
     Drawing(Icons.watch, Look.accent, 24.dp)
     Box(Modifier.size(38.dp, 4.dp).clip(CircleShape).background(Look.raised)) { Spacer(Modifier.size(24.dp, 4.dp).clip(CircleShape).background(Look.accent)) }
     Drawing(Icons.phone, Look.accent, 24.dp)
@@ -636,7 +639,8 @@ private fun Action(hands: Hands, action: ToDo, seen: Seen) {
         },
         Modifier.fillMaxWidth().semantics {
             role = Role.Checkbox
-            contentDescription = listOfNotNull(words[if (done) "take_back" else "tick"], action.text, due?.text).joinToString(", ")
+            toggleableState = ToggleableState(done)
+            onClick(words[if (done) "take_back" else "tick"], null)
         },
         colors = Look.quiet(),
         icon = {

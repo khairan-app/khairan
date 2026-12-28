@@ -14,6 +14,7 @@ struct During: View {
         Seal(icon: "flag", size: 64)
         Line(model.words["marked"], 17, .semibold)
         Line(model.words.say("marked_at", ["time": model.words.clock(marked)]), 14, .regular, .soft)
+          .accessibilityLabel(model.words.say("marked_at", ["time": model.words.spoken(marked)]))
       }
       .frame(maxWidth: .infinity, maxHeight: .infinity)
     } else if model.low {
@@ -68,6 +69,7 @@ private struct Recording: View {
         TimelineView(.periodic(from: .now, by: 0.125)) { _ in
           VStack(spacing: 4) {
             Line(words.clock(model.wrist.seconds), 42, .light, lines: 1).monospacedDigit().minimumScaleFactor(0.6)
+              .accessibilityLabel(words.spoken(model.wrist.seconds))
             if run.aside {
               Line(words["aside_on"], 13, .medium, .amber)
             } else if run.own {
@@ -163,6 +165,7 @@ private struct Paused: View {
       Line(cut.map(words.cut) ?? run.shown(words), 15, .semibold, lines: 3).fitted().layoutPriority(1)
       if cut != nil { Line(words["is_kept"], 13, .regular, .soft, lines: 1).fitted() }
       Line(words.clock(model.wrist.seconds), 32, .light, .amber, lines: 1).monospacedDigit().minimumScaleFactor(0.5)
+        .accessibilityLabel(words.spoken(model.wrist.seconds))
       Spacer(minLength: 0)
       HStack(spacing: 6) {
         Bottom(words: words["resume"]) { model.resume(run) }

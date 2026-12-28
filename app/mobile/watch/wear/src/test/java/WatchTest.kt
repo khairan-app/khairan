@@ -719,6 +719,7 @@ class WatchTest {
         assertEquals(listOf("1 question à envoyer", "2 questions à envoyer", "1 note à envoyer"), listOf(Waiting(questions = 1), Waiting(questions = 2), Waiting(notes = 1, questions = 1)).map(words::waiting))
         assertEquals(listOf("0:07", "24:18", "1:02:03"), listOf(7.9, 1458.0, 3723.0).map(words::clock))
         assertEquals(listOf("1 min", "42 min", "1 h 05"), listOf(3.0, 2520.0, 3900.0).map(words::long))
+        assertEquals(listOf("7 s", "8 min", "24 min 18 s", "1 h 02"), listOf(7.9, 480.0, 1458.0, 3723.0).map(words::spoken))
         val today = LocalDate.parse("2026-11-26")
         fun due(day: String?) = words.due(day, today)?.let { it.text to it.late }
         assertEquals(

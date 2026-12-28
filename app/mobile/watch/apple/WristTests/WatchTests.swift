@@ -859,6 +859,7 @@ private func made(_ of: Any) -> String {
   #expect(["long", "battery", "space"].map(words.cut) == ["Une minute au plus", "Batterie presque vide", "Plus de place sur la montre"])
   #expect([7.9, 1458, 3723].map(words.clock) == ["0:07", "24:18", "1:02:03"])
   #expect([3, 2520, 3900].map(words.long) == ["1 min", "42 min", "1 h 05"])
+  #expect([7.9, 480, 1458, 3723].map(words.spoken) == ["7 s", "8 min", "24 min 18 s", "1 h 02"])
   let due = [nil, "quand il pourra", "2026-11-23", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-12-08", "2026-11-02"].map {
     words.due($0, today: "2026-11-26")
   }

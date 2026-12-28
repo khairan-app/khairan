@@ -93,7 +93,8 @@ class RecordingService : Service() {
         val (run, words) = seen.run?.takeIf { it.own } to seen.words
         getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel("recording", getString(R.string.recording), NotificationManager.IMPORTANCE_LOW))
-        val title = if (run == null) words[seen.saying ?: "note"] else if (run.secret) words["secret_meeting"] else run.title.ifEmpty { words["meeting"] }
+        // The microphone opens: what it is for is not known yet.
+        val title = if (run == null) seen.saying?.let(words::get) ?: getString(R.string.app_name) else if (run.secret) words["secret_meeting"] else run.title.ifEmpty { words["meeting"] }
         // What still hears nothing: a recording in pause, or a question that waits for its user.
         val still = if (run?.paused != null) words["paused"] else seen.cut?.let(words::cut)
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)

@@ -35,6 +35,13 @@ class Words(json: String, val lang: String) {
         return if (s < 3_600) "%d:%02d".format(s / 60, s % 60) else "%d:%02d:%02d".format(s / 3_600, s / 60 % 60, s % 60)
     }
 
+    /** The same for a screen reader, which takes « 24:18 » for a time of the day: « 24 min 18 s », « 1 h 02 ». */
+    fun spoken(seconds: Double): String {
+        val s = seconds.toLong()
+        if (s >= 3_600) return say("hours", "h" to s / 3_600, "m" to "%02d".format(s / 60 % 60))
+        return listOfNotNull(say("minutes", "n" to s / 60).takeIf { s >= 60 }, "${s % 60} s".takeIf { s < 60 || s % 60 > 0 }).joinToString(" ")
+    }
+
     /** « 42 min », « 1 h 05 »: at least a minute. */
     fun long(seconds: Double): String {
         val minutes = maxOf(1L, Math.round(seconds / 60))
