@@ -118,6 +118,24 @@ final class AudioDevicesTests: XCTestCase {
         XCTAssertEqual(Catalog.sorted(devices).map(\.id), ["uid-a", "uid-b"])
     }
 
+    // MARK: Log
+
+    /// A screen asleep takes its sound output away and gives it back every few seconds, all night long.
+    func testADeviceThatComesAndGoesDoesNotFillTheLog() {
+        func list(_ outputs: String...) -> AudioDeviceList {
+            AudioDeviceList(inputs: [], outputs: outputs.map { AudioDeviceInfo(id: $0, name: $0, isDefault: false, transport: .other) })
+        }
+        var log = DeviceLog()
+        let start = Date(timeIntervalSinceReferenceDate: 0)
+        let night = (0 ..< 4800).map { turn in
+            log.writes(turn.isMultiple(of: 2) ? list("Speakers", "Screen") : list("Speakers"), at: start + Double(turn) * 6)
+        }
+        XCTAssertEqual(Array(night.prefix(4)), [true, true, false, false])
+        XCTAssertEqual(night.filter { $0 }.count, 96, "each of the two lists once in ten minutes, for eight hours")
+        // Something new is written at once, whatever came before.
+        XCTAssertTrue(log.writes(list("Speakers", "Headset"), at: start + 4800 * 6))
+    }
+
     // MARK: Signal sonore
 
     func testDetectToneShape() {
