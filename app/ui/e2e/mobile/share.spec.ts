@@ -152,6 +152,32 @@ test('while a sheet is open, the note is shown in its place', async ({ page }) =
   await expect(sheet(page)).toHaveCount(0);
 });
 
+// With a screen reader, a button is reached long after its message was read, and the page knows nothing of what is read meanwhile.
+test('the message stays until something is touched, then leaves', async ({ page }) => {
+  await openPhone(page, { empty: true });
+  await share(page, { text: 'Acheter des bulbes' });
+  const arrived = page.getByText('Une note est arrivée.', { exact: true });
+  await expect(arrived).toBeVisible();
+  await page.clock.runFor(120_000);
+  await expect(arrived).toBeVisible();
+  await tab(page, 'notes').tap();
+  await page.clock.runFor(8000);
+  await expect(arrived).toBeVisible();
+  await page.clock.runFor(4000);
+  await expect(arrived).toHaveCount(0);
+});
+
+test('of several notes that came one after the other, the last is offered', async ({ page }) => {
+  await openPhone(page, { empty: true });
+  for (const text of ['Acheter des bulbes', 'Semer en mars']) {
+    await share(page, { text });
+    await expect.poll(async () => (await notes(page)).length).toBe(text === 'Semer en mars' ? 2 : 1);
+  }
+  await page.getByRole('button', { name: 'Ouvrir', exact: true }).tap();
+  await expect(editor(page)).toContainText('Semer en mars');
+  await expect(page.locator('.toast')).toHaveCount(0);
+});
+
 test('during a recording, its screen stays and the note is offered', async ({ page }) => {
   await openPhone(page, { os: 'android', empty: true });
   await startsRecording(page);
