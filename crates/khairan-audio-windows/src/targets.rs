@@ -72,6 +72,14 @@ pub fn in_tree(pid: u32, root: u32, table: &HashMap<u32, ProcInfo>) -> bool {
     std::iter::successors(Some(pid), parent).take(16).any(|p| p == root)
 }
 
+/// Does the process `pid` belong to a program other than the one whose tree starts at `root`? Not when nobody can
+/// tell: a process that ended, or a WebView2 helper whose app did (Teams, Outlook and others all start them).
+pub fn another_program(pid: u32, root: u32, table: &HashMap<u32, ProcInfo>) -> bool {
+    let parent = |p: &&ProcInfo| p.ppid.and_then(|parent| table.get(&parent));
+    let first = std::iter::successors(table.get(&pid), parent).take(16).last();
+    !in_tree(pid, root, table) && first.is_some_and(|p| !p.names.iter().any(|n| n.eq_ignore_ascii_case("msedgewebview2.exe")))
+}
+
 /// Wait before opening again a capture that failed or ended: an app whose capture ends at once
 /// must not cause a tight reopen loop.
 pub const RETRY_DELAY: Duration = Duration::from_secs(5);
@@ -160,6 +168,27 @@ mod tests {
 
     /// Two instances of a browser, and a call in the second one: the first one's capture is silent
     /// because it has nothing to deliver.
+    #[test]
+    fn a_process_is_anothers_only_when_its_program_is_known() {
+        let procs = [
+            p(900, 1, "explorer.exe"),
+            p(1200, 900, "ms-teams.exe"),
+            p(1220, 1200, "msedgewebview2.exe"),
+            p(1300, 900, "spotify.exe"),
+            // Outlook's WebView2, then one whose app is gone.
+            p(1400, 900, "olk.exe"),
+            p(1410, 1400, "msedgewebview2.exe"),
+            p(1500, 1499, "msedgewebview2.exe"),
+            p(1510, 1500, "msedgewebview2.exe"),
+        ];
+        let table = proc_table(&procs);
+        let others = |pid| another_program(pid, 1200, &table);
+        assert!(others(1300) && others(1410));
+        assert!(!others(1200) && !others(1220), "the app itself and its helper");
+        assert!(!others(1500) && !others(1510), "it may be the app's");
+        assert!(!others(9999), "a process that ended");
+    }
+
     #[test]
     fn a_session_is_in_the_tree_of_its_own_instance() {
         let procs = [

@@ -12,12 +12,12 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
   quit is dropped, a capture Windows ends is reopened after 5 s.
 - **Silence fallback**: if an app's own capture stays silent while Windows' audio meters show
   the app playing (its audio session for 5 s, or only its output for 20 s when no session can be
-  tied to it), the sidecar captures everything that output plays instead, for the rest of the
-  session, and tells the user (`output_captured`). Notifications and other apps are then
-  captured too. Teams always ends there: Windows keeps the « Communications » streams, among them
+  tied to it and no other program is heard there), the sidecar captures everything that output plays
+  instead, for the rest of the session, and tells the user (`output_captured`). Notifications and
+  other apps are then captured too. Teams always ends there: Windows keeps the « Communications » streams, among them
   the voice of its calls, from process loopback. The last minute of the output is kept in memory
-  until an app's own capture has delivered 10 s of sound, so the call is transcribed from its first
-  words all the same. The capture then follows the app to another output.
+  until an app's own capture has delivered 10 s of sound and misses nothing, so the call is
+  transcribed from its first words all the same. The capture then follows the app to another output.
 - **Microphone**: shared-mode WASAPI on the chosen endpoint (or the default one, followed when it
   changes), reopened when it is unplugged or `set_input` changes it.
 - **Call detection**: every 2 s, the active audio sessions of the microphones give the processes
