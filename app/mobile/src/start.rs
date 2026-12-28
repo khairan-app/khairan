@@ -53,6 +53,7 @@ pub(crate) fn run() {
             commands::microphone,
             commands::notifications,
             crate::outside::phone::take_opened,
+            crate::photo::phone::photo_left,
             crate::ground::phone::fetch_files,
             crate::ground::phone::files_any_network,
             crate::shared::phone::take_shared,

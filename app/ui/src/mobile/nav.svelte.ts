@@ -8,8 +8,10 @@ import type { Action } from '../lib/types';
 export const TABS = ['today', 'notes', 'meetings', 'actions'] as const;
 export type Tab = (typeof TABS)[number];
 
+/** Where a photo goes in the text of its note, and when the camera was opened for it. */
+export type AwaitedPhoto = { at: number; since: number };
 export type Page =
-  | { kind: 'note'; id: number | null; project?: number | null; folder?: number | null; find?: string; start?: 'write' | 'list' | 'photo' }
+  | { kind: 'note'; id: number | null; project?: number | null; folder?: number | null; find?: string; start?: 'write' | 'list' | 'photo'; /** Asked for when the phone closed the app. */ photo?: AwaitedPhoto }
   | { kind: 'history'; id: number }
   /** « Notes du jour »: the days, gathered apart from the list of notes. */
   | { kind: 'days' }

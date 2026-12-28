@@ -20,6 +20,8 @@ mod life;
 #[cfg(any(mobile, test))]
 mod outside;
 #[cfg(any(mobile, test))]
+mod photo;
+#[cfg(any(mobile, test))]
 mod recording;
 #[cfg(any(mobile, test))]
 mod reminders;

@@ -26,6 +26,7 @@
   import type { AwaitedFile, LinkRef, Memo, MemoFile, MemosChanged, MemoVersionReason } from '../../lib/types';
   import { confirmDialog, selectDialog, toast, toastError } from '../../lib/ui.svelte';
   import { blockHere, type BlockHere } from '../blockHere';
+  import { awaitPhoto } from '../comeBack.svelte';
   import Empty from '../components/Empty.svelte';
   import FormatStrip from '../components/FormatStrip.svelte';
   import Ico from '../components/Ico.svelte';
@@ -34,13 +35,13 @@
   import { fileChange, Places, withFiles, type Place } from '../filePlace';
   import { fit } from '../fit';
   import { showFile } from '../files';
-  import { asTouched, fetchFiles } from '../native';
-  import { become, guardLeave, pop, push, type Entry, type Page } from '../nav.svelte';
+  import { asTouched, fetchFiles, photoLeft } from '../native';
+  import { become, guardLeave, pop, push, type AwaitedPhoto, type Entry, type Page } from '../nav.svelte';
   import { isSecretProject, secretPage } from '../secret.svelte';
   import { registerOpenNote, sheets } from '../sheets.svelte';
   import { sync } from '../sync.svelte';
   import { awaitedWords } from '../syncWords';
-  import { isAndroid, screen, setWriting } from '../system.svelte';
+  import { inFront, isAndroid, screen, setWriting } from '../system.svelte';
 
   let { entry, page }: { entry: Entry; page: Extract<Page, { kind: 'note' }> } = $props();
   const first = untrack(() => ({ ...page }));
@@ -443,12 +444,24 @@
     view.dispatch({ changes: change, ...(waited ? { selection: { anchor: change.from + change.insert.length }, scrollIntoView: true } : {}) });
     if (waited) view.focus();
   }
-  function picked(e: Event & { currentTarget: HTMLInputElement }) {
-    const now = new Date();
+  /** Android's camera names its photo with some thirty digits. */
+  function photoName(taken: Date): string {
     const two = (n: number) => String(n).padStart(2, '0');
-    // Android's camera names its photo with some thirty digits.
-    const taken = `photo-${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())}-${two(now.getHours())}${two(now.getMinutes())}.jpg`;
-    const chosen = [...(e.currentTarget.files ?? [])].map((f) => ({ blob: f, name: e.currentTarget === cameraInput ? taken : f.name }));
+    return `photo-${taken.getFullYear()}-${two(taken.getMonth() + 1)}-${two(taken.getDate())}-${two(taken.getHours())}${two(taken.getMinutes())}.jpg`;
+  }
+  function takePhoto() {
+    awaitPhoto(key, view?.state.selection.main.head ?? bodyText().length);
+    cameraInput?.click();
+  }
+  /** The phone closed the app while its camera was open: the photo goes where it was asked for. */
+  async function photoAfterAll({ at, since }: AwaitedPhoto) {
+    await inFront();
+    const photo = await photoLeft(since);
+    if (photo) await attach([{ blob: photo, name: photoName(new Date(since)) }], at, true);
+  }
+  function picked(e: Event & { currentTarget: HTMLInputElement }) {
+    const chosen = [...(e.currentTarget.files ?? [])].map((f) => ({ blob: f, name: e.currentTarget === cameraInput ? photoName(new Date()) : f.name }));
+    if (e.currentTarget === cameraInput) awaitPhoto(key, null);
     // A photo goes below the line being written: at the caret, it would cut a word in two.
     const below = e.currentTarget !== fileInput;
     e.currentTarget.value = '';
@@ -468,7 +481,8 @@
       { value: 'choose', label: t('Choisir des photos') },
     ];
     const how = await selectDialog({ title: t('Ajouter une photo'), label: t('Ajouter une photo'), options, value: '' });
-    if (how) (how === 'take' ? cameraInput : photoInput)?.click();
+    if (how === 'take') takePhoto();
+    else if (how) photoInput?.click();
   }
   const attachments: AttachmentHost = {
     fileUrl: (id) => api.memoFileUrl(id),
@@ -530,7 +544,7 @@
       if (first.id === null) {
         if (first.start === 'list' && view) setBlock('task')(view);
         // The camera and the keyboard come for a touch only: the one that opened this note was on a widget.
-        if (first.start) void asTouched(() => (first.start === 'photo' ? cameraInput?.click() : editor?.focus())).catch(toastError);
+        if (first.start) void asTouched(() => (first.start === 'photo' ? takePhoto() : editor?.focus())).catch(toastError);
         else editor?.focus();
       }
       else if (first.find && memo) {
@@ -543,6 +557,7 @@
           break;
         }
       }
+      if (first.photo && loaded) void photoAfterAll(first.photo).catch(toastError);
     });
     const shown = () => {
       // The system may stop the app without a word once it is hidden: what is typed is saved now.
@@ -567,6 +582,7 @@
   });
   onDestroy(() => {
     destroyed = true;
+    awaitPhoto(key, null);
     kept = editor;
     extractAudio.stop();
     // What is typed is saved now; the note is left once the files are in it.
@@ -655,7 +671,7 @@
   </div>
   <p class="adding" role="status" aria-live="polite">{#if adding.length}<span>{addingWords}</span>{/if}</p>
   <input bind:this={photoInput} type="file" accept="image/*" multiple hidden onchange={picked} data-pick="photo" />
-  <input bind:this={cameraInput} type="file" accept="image/*" capture="environment" hidden onchange={picked} data-pick="camera" />
+  <input bind:this={cameraInput} type="file" accept="image/*" capture="environment" hidden onchange={picked} oncancel={() => awaitPhoto(key, null)} data-pick="camera" />
   <input bind:this={fileInput} type="file" multiple hidden onchange={picked} data-pick="file" />
   {#if writing}
     <div use:strip>

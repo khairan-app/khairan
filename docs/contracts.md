@@ -5187,6 +5187,7 @@ system for something:
 | `files_any_network` | `on: boolean` | `DeviceSyncStatus` (§5): whether images and files come by any network, or only by one that costs nothing |
 | `reminders_on`, `set_reminders` | —, `on: boolean` | `boolean`: a notification a few minutes before a meeting of the phone's calendar, or planned, that is not a call ([reminders](#reminders)); `false` when notifications are refused |
 | `take_opened` | none | `{ open, id } \| null`: the notification, the widget, the shortcut or the tile touched last, once; the event `phone://opened` says that there is one. `start`, which records, only comes from the user's watch: asked for by a touch, it opens the app and nothing more, since any app of an Android phone can send what a touch sends |
+| `photo_left` | `since: number \| null` (milliseconds) | Android, whose camera is an app of its own: the bytes of the photo it took since then, for a note that opened it and was closed by the system meanwhile; none when there is none. Nothing stays in the folder the photo went through (`Pictures`, in `file_paths.xml`): with `null`, said at each start when no note waits for one, that is all this does |
 | `take_shared` | none | `{ notes: number[], show: number \| null, import: boolean, failed: string[] }`: takes what other apps shared ([Shares from other apps](#shares-from-other-apps)): the notes made, the one to show (Android), whether « Importer des notes » was given files (`import_preview` reads them), what was not kept. Nothing while the phone is locked (Android). The event `phone://shared` says that something may wait |
 | `watch` | none | `{ watch, meetings, actions, mic, ready, answers, waiting, notes, full, recorded }` ([§12](#12-watches)): `watch` is `{ name, app, near }`, or null when none is paired; `meetings`, `actions` and `mic` are what the user wants on their wrist, `ready` whether a report asked for is announced, on the phone and there, and `answers` whether the answer to a question is; `recorded` is the meetings a watch recorded lately; `full` says that this phone had no room for a sound and has none yet; `waiting` is `{ meeting, left_s, going_on }[]`, the meetings whose sound is not all here; `notes` how many wait for their sound or their text. The event `phone://watch` says that it changed |
 | `set_watch` | `choice: { meetings, actions, mic, ready, answers }` | nothing: the watch is told at once if it is beside the phone |
@@ -5378,6 +5379,10 @@ with a `textsizechange` event on `window`, that « Reduce Transparency » did wi
 shape of the screen did with `shapechange`. Neither web view knows the fold by itself (WKWebView of iOS 27.2, Android WebView 145).
 Android's back, its button or its gesture, is the event `systemback`, which the page cancels when it had something to leave: otherwise
 the app goes behind the home screen, and stays open.
+
+Which pages are open, and how far down they are, is noted as the app goes out of sight, for the hour that follows (`comeBack.svelte.ts`):
+in the page's own storage on an iPhone, and through `window.khairanLeft` on Android (`read()`, `keep(text)`; `Left.kt`), where the phone
+may end the app half a second later: what is given to `keep` is on the disk when it returns.
 
 On Android the page lies under the system's bars, and reads what they cover (`env(safe-area-inset-…)`) and what the keyboard leaves
 (`visualViewport`). Its engine, Android System WebView, says both in every case from its version 144, and never on Android 10: there the
