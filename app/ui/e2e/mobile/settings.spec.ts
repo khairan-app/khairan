@@ -36,8 +36,8 @@ test('the calendar is asked for on a tap only', async ({ page }) => {
   await expect(row).toContainText('Visible');
 });
 
-test('the reminder before a meeting is off until it is asked for, and the system may refuse it', async ({ page }) => {
-  for (const [notifications, kept] of [['granted', 'true'], ['denied', 'false']]) {
+for (const [notifications, kept] of [['granted', 'true'], ['denied', 'false']])
+  test(`the reminder before a meeting is off until it is asked for, and stays so when the system refuses it (${notifications})`, async ({ page }) => {
     await openPhone(page, { plays: { notifications } });
     await shown(page).getByRole('button', { name: 'Réglages' }).tap();
     const row = shown(page).getByRole('switch', { name: /Rappel avant une réunion/ });
@@ -45,8 +45,7 @@ test('the reminder before a meeting is off until it is asked for, and the system
     await row.tap();
     if (kept === 'false') await expect(page.getByText('Khairan ne peut pas envoyer de notification.')).toBeVisible();
     await expect(row).toHaveAttribute('aria-checked', kept);
-  }
-});
+  });
 
 test('the language of the phone, changed while the app is open, is followed at once', async ({ page }) => {
   await openPhone(page, { lang: 'auto' });

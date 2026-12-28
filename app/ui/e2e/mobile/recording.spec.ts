@@ -1,5 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
-import { call, comesFromAnother, openPhone, recorder, ROOMS, setSync, setWaiting, setWatch, sheet, shown, startsRecording, tab } from './phone';
+import { call, comesFromAnother, inSight, openPhone, recorder, ROOMS, setSync, setWaiting, setWatch, sheet, shown, startsRecording, tab } from './phone';
 
 const cover = '[data-recording]';
 type Live = { state: string; meeting: { id: string } | null };
@@ -18,6 +18,41 @@ test('only « Démarrer » records, and people are to be told each time', async 
   await startsRecording(page);
   await expect(page.locator(cover)).toContainText('Enregistrement');
   await expect(page.locator('html')).toHaveAttribute('data-felt', '1');
+});
+
+// The phone wants its memory back while Khairan records, out of sight: the page goes, and the recording goes on without it.
+test('the page of the recording is shown again when the phone had closed it, however long the meeting has gone on since', async ({ page }) => {
+  await openPhone(page, { at: '2026-11-26T16:20:00+01:00' });
+  await page.locator('nav .rec').tap();
+  await expect(sheet(page).getByRole('radio', { checked: true })).toContainText('16:30');
+  await sheet(page).locator('[data-start]').tap();
+  await page.getByRole('tab', { name: 'En direct' }).tap();
+  const { id } = (await call<Live>(page, 'live_state')).meeting!;
+  await inSight(page, false);
+  await page.clock.setSystemTime(new Date('2026-11-26T18:05:00+01:00'));
+  // The core goes on, not the fake one, which is made again with the page.
+  const goesOn = await page.addInitScript((planned) => {
+    Object.defineProperty(window, '__stenoMock', {
+      configurable: true,
+      set(mock: { invokeNow: (cmd: string, args: unknown) => void }) {
+        Object.defineProperty(window, '__stenoMock', { value: mock });
+        mock.invokeNow('plan_meeting', { title: 'Atelier Brindille', scheduledAt: '2026-11-26T16:30:00+01:00' });
+        mock.invokeNow('start_planned', { id: planned, inPerson: true });
+      },
+    });
+  }, id);
+  await page.reload();
+  await expect(page.locator(cover)).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'En direct' })).toHaveAttribute('aria-selected', 'true');
+  // It ended meanwhile: there is nothing to go back to, and the next recording does not open its page by itself.
+  await inSight(page, false);
+  await goesOn.dispose();
+  await page.reload();
+  await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+  await call(page, 'plan_meeting', { title: 'Atelier Brindille', scheduledAt: '2026-11-26T16:30:00+01:00' });
+  await call(page, 'start_planned', { id, inPerson: true });
+  await expect(page.getByRole('button', { name: 'Voir l’enregistrement en cours' })).toBeVisible();
+  await expect(page.locator(cover)).toHaveCount(0);
 });
 
 // What a shortcut of the phone opens (#1459): Siri and Shortcuts, the tile of the Quick Settings, a control.

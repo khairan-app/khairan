@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { call, drag, openPhone, opens, sheet, shown, tab } from './phone';
+import { call, drag, inSight, openPhone, opens, sheet, shown, tab } from './phone';
 
 test('each tab keeps its place, and its pages, while another is shown', async ({ page }) => {
   await openPhone(page);
@@ -35,6 +35,43 @@ test('coming back to a list finds it where it was left, with the focus on the li
   await expect(shown(page).getByRole('heading', { name: 'Réunions', exact: true })).toBeAttached();
   expect(await shown(page).evaluate((el) => el.scrollTop)).toBe(top);
   await expect(shown(page).locator(`.ln [data-meeting="${id}"]`)).toBeFocused();
+});
+
+// The system closes an app that is out of sight when it wants its memory back, and starts it from nothing once it is opened again.
+test('closed by the phone while it was out of sight, the app opens again where it was left, once', async ({ page }) => {
+  await openPhone(page);
+  await tab(page, 'meetings').tap();
+  await shown(page).getByText('Daily CYGNE').first().tap();
+  await expect(shown(page)).toHaveAttribute('data-kind', 'meeting');
+  const name = await shown(page).getByRole('heading', { level: 1 }).textContent();
+  await shown(page).evaluate((el) => el.scrollTo(0, 260));
+  await inSight(page, false);
+  await page.reload();
+  await expect(shown(page).getByRole('heading', { level: 1 })).toHaveText(name!);
+  await expect.poll(() => shown(page).evaluate((el) => el.scrollTop)).toBe(260);
+  await shown(page).getByRole('button', { name: 'Retour : Réunions' }).tap();
+  await expect(shown(page).getByRole('heading', { name: 'Réunions', exact: true })).toBeVisible();
+  // It failed while it was looked at: it does not go back to what may have made it fail.
+  await page.reload();
+  await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+});
+
+test('opened again more than an hour later, or after it was looked at since, the app starts from « Aujourd’hui »', async ({ page }) => {
+  await openPhone(page);
+  const leaves = async () => {
+    await tab(page, 'notes').tap();
+    await shown(page).getByText('Idées pour la reprise sur erreur').tap();
+    await expect(shown(page)).toHaveAttribute('data-kind', 'note');
+    await inSight(page, false);
+  };
+  await leaves();
+  await page.clock.setSystemTime(new Date('2026-11-26T15:10:00+01:00'));
+  await page.reload();
+  await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+  await leaves();
+  await inSight(page, true);
+  await page.reload();
+  await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
 });
 
 test('on iPhone, a swipe from the left edge goes back, and only from the edge', async ({ page }) => {

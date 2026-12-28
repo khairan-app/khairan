@@ -142,5 +142,8 @@ elle peut se servir de son micro.
 - **Rien n'arrive de l'ordinateur** : vérifiez qu'il est allumé, que Khairan y est ouvert, et que le
   téléphone est sur le même Wi-Fi ou sur Tailscale. Puis Réglages → Synchronisation → « Synchroniser
   maintenant ».
+- **Khairan ne revient pas là où vous en étiez** : un téléphone qui manque de mémoire ferme les applications
+  qu'il ne montre plus. Pendant une heure, Khairan se rouvre à la même page et à la même ligne ; après, sur
+  « Aujourd’hui ». Ce que vous avez écrit est gardé dans les deux cas.
 - **Autre chose** : Réglages → À propos → « Envoyer le journal technique ». Il ne contient ni vos notes ni
   vos réunions.

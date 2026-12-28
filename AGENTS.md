@@ -364,6 +364,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Phone app, iPhone: a system delegate that answers through a function (`withCompletionHandler`) is not written in its
   `async` form when UIKit is behind it: it then answers from another thread and iOS ends the app
   (`plugin/ios/Sources/Notices.swift`).
+- Phone app, trying it closed: opened again within the hour after it was closed out of sight, it is where it was left
+  (`app/ui/src/mobile/comeBack.svelte.ts`). For a fresh start, end it while it is in sight (`am force-stop`, `simctl terminate`).
 - Phone app, trying a recording: a simulator's and an emulator's microphone are the computer's. Build with
   `--features made-up` and put `sound.wav` (16 kHz, mono, 16 bits), `script.json` and, if wanted, `speed` in `made-up/` of
   the app's data folder. `SpeechAnalyzer` does not run in the simulator.

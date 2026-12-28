@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { call, keyboard, longPress, openPhone, sheet, shown, slide, tab } from './phone';
+import { call, inSight, keyboard, longPress, openPhone, sheet, shown, slide, tab } from './phone';
 
 type Memo = { id: number; title: string; body: string; tags: string[]; pinned_at?: string | null; confidential: boolean };
 const NOTE = 'Idées pour la reprise sur erreur';
@@ -535,4 +535,41 @@ test('a note deleted elsewhere while it is open comes back with its restoration,
   await saved(page);
   await expect(shown(page).getByRole('alert')).toContainText('Modifiée ailleurs');
   await expect(shown(page).locator('.cm-content')).toContainText('Relire. Encore.');
+});
+
+test('closed by the phone while it was out of sight, the app opens a long note again at the line that was read', async ({ page }) => {
+  // Its paragraphs are of very different heights, that the page only guesses before it draws them.
+  const body = Array.from({ length: 220 }, (_, i) => `${i % 9 ? '' : '## '}${i + 1}. ${'La navette du port revient avant la marée. '.repeat(1 + ((i * 7) % 11))}`).join('\n\n');
+  // The fake backend starts from nothing each time: the note is there at once.
+  await page.addInitScript((text) => {
+    Object.defineProperty(window, '__stenoMock', {
+      configurable: true,
+      set(mock: { invokeNow: (cmd: string, args: unknown) => void }) {
+        Object.defineProperty(window, '__stenoMock', { value: mock });
+        mock.invokeNow('create_memo', { title: 'Carnet du port', body: text, confidential: false });
+      },
+    });
+  }, body);
+  await openPhone(page);
+  await tab(page, 'notes').tap();
+  await shown(page).getByText('Carnet du port').tap();
+  await expect(shown(page).locator('.cm-line').first()).toBeVisible();
+  await shown(page).evaluate(async (el) => {
+    for (let y = 0; y <= 14_000; y += 350) {
+      el.scrollTop = y;
+      await new Promise((done) => requestAnimationFrame(done));
+    }
+  });
+  const read = () =>
+    shown(page).evaluate((el) => {
+      const top = el.getBoundingClientRect().top;
+      const line = [...el.querySelectorAll('.cm-line')].find((l) => l.textContent && l.getBoundingClientRect().bottom > top + 1);
+      return { text: line?.textContent.slice(0, 40), off: (line?.getBoundingClientRect().top ?? NaN) - top };
+    });
+  const before = await read();
+  await inSight(page, false);
+  await page.reload();
+  await expect(shown(page)).toHaveAttribute('data-kind', 'note');
+  await expect.poll(async () => (await read()).text).toBe(before.text);
+  expect(Math.abs((await read()).off - before.off)).toBeLessThan(3);
 });

@@ -36,6 +36,7 @@
     segments,
     chapters,
     openAt,
+    readAt,
     question,
     example = false,
     onnamed = () => {},
@@ -45,6 +46,8 @@
     chapters: () => Promise<Chapter[]>;
     /** Opens the transcript at this sentence as the page opens. */
     openAt?: number;
+    /** Opens it at this one too, which nothing marks: it was read there when the phone closed the app. */
+    readAt?: number;
     /** Goes to this question and its answer, once they are there. */
     question?: string;
     example?: boolean;
@@ -92,7 +95,9 @@
   const answering = $derived(sync.answerer && answererLine(sync.answerer, sync.looking));
 
   // svelte-ignore state_referenced_locally (as the page opens)
-  let transcript = $state<number[] | null>(openAt === undefined ? null : [openAt]);
+  let transcript = $state<number[] | null>(openAt !== undefined ? [openAt] : readAt !== undefined ? [] : null);
+  // svelte-ignore state_referenced_locally (as above)
+  let from = $state<number | null>(readAt ?? null);
   $effect(() => {
     if (openAt !== undefined) transcript = [openAt];
   });
@@ -205,7 +210,7 @@
 {/if}
 
 {#if transcript}
-  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} voiceless={!!here?.no_voices} at={transcript} edit={example ? undefined : { live, actions: detail.actions, onnamed }} {lang} onclose={() => (transcript = null)} />{/key}
+  {#key transcript}<Transcript meeting={m.id} read={segments} {chapters} speakers={detail.speakers} voiceless={!!here?.no_voices} at={transcript} {from} edit={example ? undefined : { live, actions: detail.actions, onnamed }} {lang} onclose={() => (transcript = from = null)} />{/key}
 {/if}
 
 <style>

@@ -26,6 +26,7 @@
   import Toasts from './components/Toasts.svelte';
   import PullSpin from './components/PullSpin.svelte';
   import { sayAgreed } from './aiAgreement.svelte';
+  import { comeBack, findPlaces, followLeaving } from './comeBack.svelte';
   import { keepFocus } from './focus';
   import { edgeBack } from './gestures';
   import { followSight } from './inSight.svelte';
@@ -54,6 +55,7 @@
   import { welcome } from './welcome.svelte';
 
   startNavigation();
+  if (!welcome.open) comeBack();
   let ready = $state(false);
   /** Why nothing could be opened. */
   let broken = $state<string | null>(null);
@@ -81,6 +83,7 @@
     const stopSpeech = followSpeech();
     const stopWatch = followWatch();
     const stopTouched = followTouched();
+    const stopLeaving = followLeaving();
     void refreshCalendar();
     const shown = () => document.visibilityState === 'visible' && void refreshCalendar();
     document.addEventListener('visibilitychange', shown);
@@ -98,6 +101,7 @@
       stopSpeech();
       stopWatch();
       stopTouched();
+      stopLeaving();
       document.removeEventListener('visibilitychange', shown);
       window.removeEventListener('languagechange', relearn);
     };
@@ -112,6 +116,11 @@
   // Said before the app had a use for it.
   $effect(() => {
     if (ready) sayAgreed();
+  });
+
+  // The pages found again are made by now.
+  $effect(() => {
+    if (ready) return untrack(findPlaces);
   });
 
   // What another app shared waits for this one to be open.
