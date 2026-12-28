@@ -24,6 +24,7 @@ beforeEach(() => {
 afterEach(() => {
   stop();
   vi.useRealTimers();
+  vi.unstubAllGlobals();
 });
 const turns = (state: 'visible' | 'hidden') => {
   sight = state;
@@ -160,6 +161,18 @@ it('with a list and a page side by side, finds the one last touched', async () =
   opensAgain();
   expect(topEntry()).toBeUndefined();
   expect(pages()).toEqual([{ kind: 'note', id: 3 }]);
+});
+
+it('on Android the app keeps it itself, for a phone that closes it at once', () => {
+  let kept = '';
+  vi.stubGlobal('khairanLeft', { read: () => kept, keep: (text: string) => void (kept = text) });
+  push({ kind: 'note', id: 3 });
+  turns('hidden');
+  expect(localStorage).toHaveLength(0);
+  opensAgain();
+  expect(pages()).toEqual([{ kind: 'note', id: 3 }]);
+  // Read once.
+  expect(kept).toBe('');
 });
 
 it.each([null, '', '{', '[]', '{"at":1}', 'null', `{"at":${START.getTime()},"tab":"notes"}`])('starts afresh when what was kept is « %s »', (kept) => {

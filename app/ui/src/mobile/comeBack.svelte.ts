@@ -102,10 +102,14 @@ function whereNow(at: number): Left {
   return left;
 }
 
+type Kept = { read(): string | null; keep(text: string): void };
+const byThePage: Kept = { read: () => localStorage.getItem(KEY), keep: (text) => localStorage.setItem(KEY, text) };
+/** Android's engine writes what a page keeps up to a second later, and the phone may have closed the app by then: there, the app writes
+ * it itself, at once (`Left.kt`). */
+const kept = () => (window as { khairanLeft?: Kept }).khairanLeft ?? byThePage;
 function keep(left: Left | null): void {
   try {
-    if (left) localStorage.setItem(KEY, JSON.stringify(left));
-    else localStorage.removeItem(KEY);
+    kept().keep(left ? JSON.stringify(left) : '');
   } catch {
     // Storage unavailable: the app opens on « Aujourd’hui ».
   }
@@ -123,7 +127,7 @@ export function comeBack(): void {
 
 function reopenLeft(): void {
   try {
-    const left = JSON.parse(localStorage.getItem(KEY) ?? 'null') as Left | null;
+    const left = JSON.parse(kept().read() || 'null') as Left | null;
     // Once: an app that fails on the page it opens there starts afresh the next time. Started by the system, out of sight (iPhone,
     // for the watch), it was not opened again yet.
     if (document.visibilityState !== 'hidden') keep(null);
