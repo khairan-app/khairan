@@ -6,11 +6,13 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.ViewGroup
 import android.webkit.WebView
+import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.lifecycle.Lifecycle
 import app.khairan.phone.Door
 import app.khairan.phone.Page
 import app.khairan.phone.RecordingService
+import app.khairan.phone.Screen
 import app.khairan.phone.Shares
 
 /**
@@ -18,8 +20,9 @@ import app.khairan.phone.Shares
  * its text is written, it goes on without a screen: Tauri is told that this one comes back, as after a change of the system,
  * and the next one takes its place (same id).
  */
-class MainActivity : TauriActivity() {
-  private var page: WebView? = null
+class MainActivity : TauriActivity(), Screen {
+  override var page: WebView? = null
+    private set
   private var pageless = false
   private var comesBack = false
 
@@ -31,6 +34,7 @@ class MainActivity : TauriActivity() {
     awaited?.let { intent.putExtra("__wryActivityId", it) }
     awaited = null
     super.onCreate(savedInstanceState)
+    onBackPressedDispatcher.addCallback(this) { back() }
     door = Door(this).also { it.created() }
     // A screen made again comes with the intent it had: what it shared is taken already.
     if (savedInstanceState == null) Shares.take(this, intent)
@@ -39,6 +43,19 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     page = webView
     Page.made(this, webView)
+  }
+
+  /**
+   * The button or the gesture. The page leaves what it shows (`onSystemBack` in `native.ts`); with nothing to leave, or without a
+   * page, the app stays ready behind the home screen. Tauri would ask on the first screen only, and end the app from the next ones.
+   */
+  private fun back() {
+    val page = page ?: return leave()
+    page.evaluateJavascript("window.dispatchEvent(new Event('systemback', { cancelable: true }))") { if (it != "false") leave() }
+  }
+
+  private fun leave() {
+    moveTaskToBack(true)
   }
 
   /**

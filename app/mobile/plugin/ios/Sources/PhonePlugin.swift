@@ -552,9 +552,6 @@ class PhonePlugin: Plugin {
   /// iOS keeps its keyboard while the phone is folded.
   @objc public func showKeyboard(_ invoke: Invoke) { invoke.resolve() }
 
-  /// iOS has no way to leave an app, and asks for none.
-  @objc public func leaveApp(_ invoke: Invoke) { invoke.resolve() }
-
   @objc public func sharePdf(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(PdfArgs.self)
     DispatchQueue.main.async {

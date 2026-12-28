@@ -217,12 +217,6 @@ pub async fn share_pdf<R: Runtime>(app: AppHandle<R>, title: String, html: Strin
     app.phone().share_pdf(&title, &html).await.map_err(|e| e.to_string().into())
 }
 
-/// Android's back, when the page has nothing left to leave.
-#[tauri::command]
-pub async fn leave_app<R: Runtime>(app: AppHandle<R>) -> Result<(), CallError> {
-    app.phone().leave_app().await.map_err(|e| e.to_string().into())
-}
-
 /// Runs `what` off the async threads: a file may be long to copy.
 pub(crate) async fn with_core<R: Runtime, T: Send + 'static>(
     app: &AppHandle<R>,

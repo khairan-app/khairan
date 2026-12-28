@@ -68,6 +68,24 @@ test('Android has its own way back: the edge is left to it', async ({ page }) =>
   await expect(shown(page)).toHaveAttribute('data-kind', 'note');
 });
 
+test('Android’s back closes the sheet, then the page, then goes to « Aujourd’hui », and only then leaves the app', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  /** Its button or its gesture, as `MainActivity.kt` tells them: whether the app is to be left. */
+  const back = () => page.evaluate(() => window.dispatchEvent(new Event('systemback', { cancelable: true })));
+  await tab(page, 'notes').tap();
+  await shown(page).getByText('Idées pour la reprise sur erreur').tap();
+  await shown(page).getByRole('button', { name: 'Actions de la note' }).tap();
+  await expect(sheet(page)).toBeVisible();
+  expect(await back()).toBe(false);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(shown(page)).toHaveAttribute('data-kind', 'note');
+  expect(await back()).toBe(false);
+  await expect(shown(page).getByRole('heading', { name: 'Notes', exact: true })).toBeVisible();
+  expect(await back()).toBe(false);
+  await expect(tab(page, 'today')).toHaveAttribute('aria-current', 'page');
+  expect(await back()).toBe(true);
+});
+
 test('a sheet takes the focus, keeps the rest out of reach, and gives the focus back', async ({ page }) => {
   await openPhone(page);
   await tab(page, 'notes').tap();

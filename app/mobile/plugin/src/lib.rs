@@ -431,11 +431,6 @@ impl<R: Runtime> Phone<R> {
         self.tell("sharePdf", serde_json::json!({ "title": title, "html": html })).await
     }
 
-    /// Puts the app behind the home screen (Android's back, when there is nothing left to leave).
-    pub async fn leave_app(&self) -> Result<(), Unavailable> {
-        self.tell("leaveApp", serde_json::json!({})).await
-    }
-
     /// Shows a file of the app with the system's viewer.
     pub async fn open_file(&self, path: &str) -> Result<(), Unavailable> {
         self.tell("openFile", serde_json::json!({ "path": path })).await
