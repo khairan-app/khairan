@@ -1076,7 +1076,7 @@ mod tests {
         let island = include_str!("island.rs");
         for (src, function) in [
             (tray, "fn menu_event("),
-            (tray, "fn show_main("),
+            (tray, "fn show_main_now("),
             (tray, "fn hide_main("),
             (tray, "fn show_panel_now("),
             (tray, "fn refresh_shortcut("),

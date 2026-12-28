@@ -566,16 +566,13 @@ pub(crate) fn refresh(app: &AppHandle, st: &LiveState) {
 /// Panneau rapide (demande, 5 dernières réponses), en haut à droite de l'écran.
 pub(crate) fn show_panel(app: &AppHandle) {
     // `--note` comes from the thread that hears a second launch.
-    let handle = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || show_panel_now(&handle)) {
-        tracing::warn!("quick request panel: {e}");
-    }
+    crate::windows::in_its_own_turn(app, show_panel_now);
 }
 
-fn show_panel_now(app: &AppHandle) {
+fn show_panel_now(app: &AppHandle, turn: &crate::windows::Turn) {
     // Before the panel activates Khairan: « Écrire une note » gives the focus back to that app.
     crate::capture::remember_before_panel();
-    let Some((w, created)) = crate::windows::get_or_create(app, "tray", None) else { return };
+    let Some((w, created)) = crate::windows::get_or_create(app, "tray", None, turn) else { return };
     // Over a full-screen app too.
     #[cfg(target_os = "macos")]
     if created {
@@ -600,12 +597,17 @@ fn panel_position(screen: crate::screens::Screen, width: f64) -> (f64, f64) {
 
 /// Affiche la fenêtre principale (et l'icône dans le Dock tant qu'elle est ouverte).
 pub(crate) fn show_main(app: &AppHandle, route: Option<&str>) {
+    let route = route.map(String::from);
+    crate::windows::in_its_own_turn(app, move |app, turn| show_main_now(app, route.as_deref(), turn));
+}
+
+fn show_main_now(app: &AppHandle, route: Option<&str>, turn: &crate::windows::Turn) {
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     // A window created now opens at `route`, or on the first-run wizard while it is not finished
     // (the window may have been destroyed during it); one already loaded is told to go there.
     let initial = route.or(if onboarded(app) { None } else { Some("/onboarding") });
-    if let Some((w, created)) = crate::windows::get_or_create(app, "main", initial) {
+    if let Some((w, created)) = crate::windows::get_or_create(app, "main", initial, turn) {
         let _ = w.show();
         let _ = w.unminimize();
         crate::windows::give_focus(&w);

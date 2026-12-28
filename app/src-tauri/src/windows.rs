@@ -35,11 +35,34 @@ pub(crate) fn set_unsaved_changes(on: bool) {
     MAIN_UNSAVED.store(on, Ordering::Relaxed);
 }
 
+/// Given to what runs in a turn of the event loop of its own ([`in_its_own_turn`]): making a window takes it.
+pub(crate) struct Turn(());
+
+/// Runs `f`, which makes or shows a window, on the main thread.
+///
+/// On Windows, in a turn of the event loop of its own, even when the caller is on the main thread: WebView2 cannot
+/// make a window inside one of its own calls (a synchronous command), nor inside the message by which a second
+/// launch hands its arguments over. The app would freeze, or no window come. Sent from another thread, `f` waits for
+/// its turn in the loop's queue.
+pub(crate) fn in_its_own_turn(app: &AppHandle, f: impl FnOnce(&AppHandle, &Turn) + Send + 'static) {
+    let handle = app.clone();
+    let send = move || {
+        if let Err(e) = handle.clone().run_on_main_thread(move || f(&handle, &Turn(()))) {
+            tracing::warn!("window: {e}");
+        }
+    };
+    if cfg!(windows) {
+        tauri::async_runtime::spawn(async move { send() });
+    } else {
+        send();
+    }
+}
+
 /// The window `label` declared in `tauri.conf.json`, created hidden when it does not exist.
 /// `route` (`/settings`, `/meetings/<id>?tab=report`…) replaces the declared URL's route when the
 /// window is created: an event sent to a page that is still loading would be lost. Returns the
 /// window and whether it was just created.
-pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>) -> Option<(WebviewWindow, bool)> {
+pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _turn: &Turn) -> Option<(WebviewWindow, bool)> {
     if let Some(w) = app.get_webview_window(label) {
         return Some((w, false));
     }
