@@ -448,6 +448,8 @@ impl Controller {
         }
         let app_ids = apps.iter().map(|a| a.id.clone()).collect::<Vec<_>>().join(", ");
         let session = Session::start(cfg, self.models.clone(), self.mic_muted, &self.devices, apps, targets, self.ended_tx.clone());
+        // A call under way: the output's sound is kept from the first moment.
+        session.watch_silence(&procs, Instant::now());
         self.session = Some(Arc::new(session));
         self.session_active.store(true, Ordering::SeqCst);
         self.next_scan = Instant::now() + SCAN_EVERY;

@@ -394,6 +394,7 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
         ErrorCode::MicDenied,
         ErrorCode::SystemAudioDenied,
         ErrorCode::TapFailed,
+        ErrorCode::OutputCaptured,
         ErrorCode::DeviceChanged,
         ErrorCode::DeviceMissing,
         ErrorCode::RecordingFailed,

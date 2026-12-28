@@ -544,6 +544,7 @@
           </button>
         {/if}
       </div>
+      {#if s.capture_notice}<p class="told small"><Icon name="info" size={13} />{s.capture_notice}</p>{/if}
       {#if s.last_error}<p class="err small"><Icon name="warn" size={13} />{s.last_error}</p>{/if}
     </header>
     <ContextDialog meetingId={meeting.id} mode="edit" bind:open={ctxOpen} />
@@ -739,7 +740,9 @@
   .chip.micgone :global(.icon) { color: var(--warn); }
   .pend { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; color: var(--accent-text); font-size: var(--fs-meta); font-weight: 500; white-space: nowrap; }
   .warn { color: var(--warn); }
-  .err { color: var(--err); display: flex; align-items: center; gap: 6px; }
+  .err, .told { display: flex; align-items: center; gap: 6px; }
+  .err { color: var(--err); }
+  .told { color: var(--text-2); }
   .loaderr { display: flex; align-items: center; gap: 10px; margin: 10px 12px 0; padding: 8px 10px 8px 12px; border-radius: 10px; background: var(--err-soft); color: var(--err); }
   .conf { gap: 8px; font-size: var(--fs-ui); color: var(--text-2); padding: 0 6px; height: 30px; }
   .conf :global(.icon) { color: var(--text-3); }

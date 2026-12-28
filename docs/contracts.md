@@ -636,7 +636,11 @@ as it happens, with a line break before and after it:
   once per capture session, as soon as it happens; capture and live transcription go on, and the
   end-of-meeting retranscription and diarization only cover what was written. The core shows a
   notification (« Audio de la réunion non enregistré ») that opens the live screen.
-- Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `device_changed`, `device_missing`,
+- Code `output_captured` (recoverable, Windows sidecar): the system does not hand over an app's own
+  sound, so all that its output plays is captured instead, other apps and notifications included.
+  Nothing failed: the core shows `message` in `LiveState.capture_notice`, without the code, until the meeting ends
+  or the sidecar does.
+- Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `output_captured`, `device_changed`, `device_missing`,
   `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
   `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
   `file_damaged`, `file_protected`, `file_empty`, `file_failed`, `file_cancelled`.
@@ -967,11 +971,21 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   started or restarted during the capture is added, and a capture that ends is opened again
   after 5 s. No app running at `start`: recoverable `tap_failed` (same message as on macOS),
   and the capture starts as soon as one appears. When an app's capture stays silent while
-  Windows' own meters show the app playing (its audio session heard for 5 s, or only its
-  output device for 20 s when no session can be tied to it), the sidecar captures everything
-  that output plays instead, for the rest of the session, and sends a recoverable `tap_failed`
-  that says so (other apps and notifications are then captured too).
-  `KHAIRAN_TAP_MODE=global` does this from the start.
+  Windows' own meters show the app playing (its audio session heard for 5 s, 2 s once it has been
+  quiet for 10 s, or only its output device for 20 s when no session can be tied to it and no other
+  program is heard there), the sidecar captures everything
+  that output plays instead, for the rest of the session, and says so with `output_captured`
+  (other apps and notifications are then captured too). A sound that the capture does deliver (a
+  chime) takes back only as many seconds as it lasts, and none when the output played more meanwhile
+  (a voice under it) with no other program heard there; when the app was heard without it just before, it
+  waits for the decision, so that what was said around it keeps its place. So it goes for the voice of
+  a call in the Teams app: Windows files it under « Communications » and hands that to no process
+  loopback. Nothing is lost meanwhile: until an app's capture has delivered a minute of sound and misses
+  nothing, the last minute of the output it plays on is kept in memory (never on the disk, forgotten
+  when it is no longer needed), and what the capture missed is transcribed at the switch, or when the
+  listening ends before it, after 2 s of the app heard. These `segment` lines come up to a minute late, with the
+  `t0` and `t1` of when they were said. The capture then follows the app to another output (a
+  headset plugged in during the call). `KHAIRAN_TAP_MODE=global` captures the default output from the start.
 - **Microphone**: shared-mode WASAPI on the chosen endpoint, or the default one (followed when
   it changes). A missing chosen microphone: `device_missing` and the default one, back to the
   chosen one when it is plugged in again; a failure: recoverable `device_changed`, retried
@@ -2030,6 +2044,8 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
   meeting: Meeting | null; levels: { me: number; them: number }; aside: boolean;
   mic_muted: boolean;       /* mic muted in Sténo (`set_mic_muted`): nothing you say is transcribed */
   sidecar: "running" | "starting" | "stopped" | "missing" | "error"; last_error: string | null;
+  capture_notice: string | null /* what else is transcribed when the system does not hand over the sound of the
+     call's app alone (`output_captured`, §2): nothing failed */;
   pending_requests: number;
   call: { active: boolean; app: string | null; app_name: string | null; title: string | null };
   /* the call the meeting started from has ended and listening goes on (#1291): the message is shown

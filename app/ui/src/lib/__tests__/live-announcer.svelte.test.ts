@@ -106,6 +106,26 @@ describe('LiveAnnouncer', () => {
     expect(alert()?.textContent).toBe('');
   });
 
+  // Windows, a Teams call: nothing failed, and it is not read as an error.
+  it('says politely what else is transcribed, without taking the place of the listening nor of an error', () => {
+    const NOTICE = 'Windows ne laisse pas Khairan écouter Microsoft Teams seul : tout ce que joue la même sortie audio est transcrit, notifications et autres apps comprises.';
+    live.ready = true;
+    live.s = state({ state: 'idle' });
+    app = mount(LiveAnnouncer, { target, props: {} });
+    flushSync();
+    const notice = () => target.querySelector('[role="status"][data-capture-notice]');
+    expect(notice()?.getAttribute('aria-live')).toBe('polite');
+    expect(notice()?.textContent).toBe('');
+
+    set({ state: 'listening', meeting: MEETING, sidecar: 'running', capture_notice: NOTICE });
+    expect(notice()?.textContent).toBe(NOTICE);
+    expect(status()?.textContent).toBe('Écoute démarrée.');
+    expect(alert()?.textContent).toBe('');
+
+    set({ state: 'idle', capture_notice: null });
+    expect(notice()?.textContent).toBe('');
+  });
+
   it('does not announce the state the window opens on', () => {
     live.s = state({ state: 'paused', meeting: MEETING, sidecar: 'running' });
     live.ready = true;

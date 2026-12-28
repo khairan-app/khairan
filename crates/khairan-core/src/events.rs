@@ -28,6 +28,9 @@ pub struct LiveState {
     pub mic_muted: bool,
     pub sidecar: String,
     pub last_error: Option<String>,
+    /// What else is transcribed, when the system does not hand over the sound of the call's app alone
+    /// (`output_captured`): nothing failed. Until the meeting ends.
+    pub capture_notice: Option<String>,
     pub pending_requests: i64,
     /// Appel détecté (l'écoute ne démarre jamais toute seule).
     pub call: CallState,
@@ -76,6 +79,7 @@ impl Default for LiveState {
             mic_muted: false,
             sidecar: "stopped".into(),
             last_error: None,
+            capture_notice: None,
             pending_requests: 0,
             call: CallState::default(),
             call_ended: false,

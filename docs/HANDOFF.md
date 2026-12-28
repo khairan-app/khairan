@@ -218,7 +218,9 @@ AppIndicator icon, clicking on notifications.
   run yet. WASAPI process loopback of each watched app's root processes (process tree included),
   shared-mode microphone, device lists and change notifications, microphone privacy setting, the
   shared transcription pipeline. Falls back to the whole output when an app's own capture stays
-  silent while it plays (`KHAIRAN_TAP_MODE=global` forces it). Echo cancellation: WebRTC AEC3
+  silent while it plays (`KHAIRAN_TAP_MODE=global` forces it), as it does for the voice of a Teams
+  call; the output's last minute is kept in memory until then, so that nothing is lost (`fallback.rs`,
+  tried with a stand-in for Teams, `docs/spikes.md` S6). Echo cancellation: WebRTC AEC3
   through `sonora`, a pure Rust port (the C++ build does not build with MSVC), off with a
   headset as on Linux. Call detection (the microphones' audio sessions → process → parent chain
   → watched app) and call titles (top-level windows, the shared heuristics) since #962, not run

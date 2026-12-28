@@ -1475,6 +1475,7 @@
         "title": null
       },
       "call_ended": false,
+      "capture_notice": null,
       "interrupted": null,
       "keep_audio": false,
       "last_error": null,
@@ -2118,6 +2119,7 @@
         "title": "Point Nova"
       },
       "call_ended": true,
+      "capture_notice": "tout ce que joue la même sortie audio est transcrit",
       "interrupted": {
         "at_s": 1458.0,
         "reason": "call"
@@ -2164,6 +2166,7 @@
         "title": null
       },
       "call_ended": false,
+      "capture_notice": null,
       "interrupted": null,
       "keep_audio": false,
       "last_error": null,

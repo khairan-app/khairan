@@ -621,6 +621,7 @@ impl Session {
             st.aside = false;
             st.call_ended = false;
             st.keep_audio = false;
+            st.capture_notice = None;
             st.recorded_s = None;
             st.interrupted = None;
             st.space_left_s = None;

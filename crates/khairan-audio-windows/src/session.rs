@@ -1,9 +1,9 @@
 //! Capture session on Windows, from `start` to `stop`: the microphone (« me » channel), the
 //! call apps' sound (« them » channel: one process loopback per watched app's root process,
-//! mixed), or the whole output when per-app capture stays silent (`fallback.rs`) or with
-//! `KHAIRAN_TAP_MODE=global`. Reopens what Windows ends (device unplugged, app restarted), follows
-//! `set_input` and a chosen microphone that comes back, and turns echo cancellation on or off
-//! with the default output.
+//! mixed), or the whole output when per-app capture stays silent (`fallback.rs`, which also keeps
+//! the output's sound aside until then) or with `KHAIRAN_TAP_MODE=global`. Reopens what Windows
+//! ends (device unplugged, app restarted), follows `set_input` and a chosen microphone that comes
+//! back, and turns echo cancellation on or off with the default output.
 //!
 //! The pipelines, files, levels, mixing and the aside, pause and mute switches are
 //! `khairan_audio_common::session`.
@@ -11,20 +11,23 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
 use khairan_audio_common::aec::{self, EchoCanceller3};
+use khairan_audio_common::calls::ProcInfo;
 use khairan_audio_common::log;
 use khairan_audio_common::models::SpeechModels;
+use khairan_audio_common::pipeline::Chunk;
 use khairan_audio_common::protocol::{Outgoing, WatchedApp};
+use khairan_audio_common::segmenter::SAMPLE_RATE;
 use khairan_audio_common::session::{SessionConfig, SessionCore, SessionOutput, lock};
 use khairan_protocol::ErrorCode;
 
 use crate::devices::{self, DeviceSnapshot};
 use crate::endpoints::{InputChoice, choose_input};
-use crate::fallback::{Observation, SilenceWatch};
+use crate::fallback::{HEARD, KeptOutput, Observation, OutputWatch, SILENT, SilenceWatch, output_needed};
 use crate::messages;
 use crate::stream::{self, DataSink, Ended, Source, Stream};
 use crate::targets::{self, CaptureTarget, ProcEntry, RETRY_DELAY};
@@ -61,9 +64,8 @@ struct MicState {
 struct AppCapture {
     target: CaptureTarget,
     stream: Stream,
-    /// Loudest sample since the last silence check, as `f32` bits (non-negative floats order
-    /// like their bits, so `fetch_max` works).
-    peak: Arc<AtomicU32>,
+    /// Samples of the buffers that carried sound since the last silence check.
+    sound: Arc<AtomicU64>,
     watch: SilenceWatch,
 }
 
@@ -74,6 +76,19 @@ struct OutputCapture {
     /// The output the call app was heard on (`None`: the default output).
     device: Option<String>,
     retry_at: Option<Instant>,
+    /// The call app whose own capture stays silent, followed from one output to the next (`None`:
+    /// `KHAIRAN_TAP_MODE=global`, which stays on the default output).
+    app: Option<CaptureTarget>,
+    watch: OutputWatch,
+}
+
+/// The sound of an output kept in memory next to the apps' own captures, until these are trusted.
+struct OutputKeep {
+    stream: Stream,
+    device: String,
+    /// As [`AppCapture::sound`].
+    sound: Arc<AtomicU64>,
+    kept: Arc<Mutex<KeptOutput<Chunk>>>,
 }
 
 #[derive(Default)]
@@ -84,6 +99,8 @@ struct AppState {
     /// By root process id.
     captures: HashMap<u32, AppCapture>,
     retry_at: HashMap<u32, Instant>,
+    keep: Option<OutputKeep>,
+    keep_retry_at: Option<Instant>,
     /// `Some`: the whole output is captured instead of the apps, for the rest of the session.
     output: Option<OutputCapture>,
     /// No app ran at `start`: logged once their sound is captured.
@@ -95,6 +112,97 @@ impl AppState {
     fn label(&self) -> String {
         let names: Vec<&str> = self.apps.iter().map(|a| a.name.as_str()).collect();
         if names.is_empty() { "aucune app".into() } else { names.join(", ") }
+    }
+}
+
+/// What Windows' meters say at one moment.
+struct Meters {
+    sessions: Vec<devices::SessionMeter>,
+    /// The outputs' own peaks, by endpoint id.
+    outputs: HashMap<String, f32>,
+    default_output: Option<String>,
+    table: HashMap<u32, ProcInfo>,
+}
+
+impl Meters {
+    fn read(procs: &[ProcEntry]) -> Option<Meters> {
+        let (sessions, outputs) = devices::meters().inspect_err(|e| log::debug(&format!("audio session meters: {e:#}"))).ok()?;
+        Some(Meters { sessions, outputs, default_output: devices::default_output_id(), table: targets::proc_table(procs) })
+    }
+
+    /// The loudest session whose sound the capture `c` should hold.
+    fn loudest(&self, c: &AppCapture) -> Option<&devices::SessionMeter> {
+        self.sessions.iter().filter(|m| targets::in_tree(m.pid, c.target.pid, &self.table)).max_by(|a, b| a.peak.total_cmp(&b.peak))
+    }
+
+    /// Is a program other than the app of the capture `c` heard on this output?
+    fn others_heard(&self, c: &AppCapture, output: &str) -> bool {
+        let mut heard = self.sessions.iter().filter(|m| m.device_id == output && m.peak >= HEARD);
+        heard.any(|m| targets::another_program(m.pid, c.target.pid, &self.table))
+    }
+
+    /// The output that the app of an untrusted capture plays on.
+    fn output_of(&self, c: &AppCapture) -> Option<String> {
+        if c.watch.trusted() { None } else { self.loudest(c).map(|m| m.device_id.clone()) }
+    }
+}
+
+/// Adds the samples of a buffer that carries sound.
+fn count_sound(sound: &AtomicU64, samples: &[f32]) {
+    if samples.iter().any(|s| s.abs() >= SILENT) {
+        sound.fetch_add(samples.len() as u64, Ordering::Relaxed);
+    }
+}
+
+/// An app heard while its own capture stays silent.
+struct SilentCapture {
+    app: CaptureTarget,
+    /// The output it plays on, when one of its sessions says so.
+    output: Option<String>,
+    /// How long ago the capture started to miss it.
+    missed: Duration,
+}
+
+/// Adds one observation of each app's capture; the first one to give up on, if any.
+fn weigh_captures(a: &mut AppState, elapsed: Duration, meters: &Meters) -> Option<SilentCapture> {
+    let mut silent = None;
+    let taken = |sound: &AtomicU64| Duration::from_secs_f64(sound.swap(0, Ordering::Relaxed) as f64 / SAMPLE_RATE as f64);
+    let captured: Vec<Duration> = a.captures.values().map(|c| taken(&c.sound)).collect();
+    let kept = a.keep.as_ref().map(|k| (&k.device, taken(&k.sound)));
+    let delivering = captured.iter().filter(|sound| !sound.is_zero()).count();
+    for (c, captured) in a.captures.values_mut().zip(captured) {
+        let loudest = meters.loudest(c);
+        let output = loudest.map(|m| m.device_id.clone());
+        let device = output.as_ref().or(meters.default_output.as_ref());
+        let others_captured = delivering > usize::from(!captured.is_zero());
+        let observation = Observation {
+            captured,
+            played: kept.filter(|(kept, _)| device == Some(kept)).map(|(_, played)| played),
+            session_peak: loudest.map(|m| m.peak),
+            device_peak: device.and_then(|d| meters.outputs.get(d)).copied(),
+            others_heard: others_captured || device.is_some_and(|d| meters.others_heard(c, d)),
+        };
+        if c.watch.observe(elapsed, observation) && silent.is_none() {
+            silent = Some(SilentCapture { app: c.target.clone(), output, missed: c.watch.missed().unwrap_or_default() });
+        }
+    }
+    silent
+}
+
+impl OutputCapture {
+    /// Leaves for the output that the app now plays on; true when it did, for `reconcile` to open.
+    fn follow_app(&mut self, elapsed: Duration, meters: &Meters, apps: &[WatchedApp]) -> bool {
+        let (Some(app), Some(current)) = (&self.app, self.device.as_ref().or(meters.default_output.as_ref())) else { return false };
+        let sessions: Vec<(&str, f32)> = meters
+            .sessions
+            .iter()
+            .filter(|m| targets::session_owner(m.pid, &meters.table, apps).is_some_and(|owner| owner.id == app.app_id))
+            .map(|m| (m.device_id.as_str(), m.peak))
+            .collect();
+        let Some(next) = self.watch.observe(elapsed, current, &sessions) else { return false };
+        log::info(&format!("{} plays on another output: following it", app.app_name));
+        (self.device, self.stream, self.retry_at) = (Some(next.to_string()), None, None);
+        true
     }
 }
 
@@ -215,20 +323,19 @@ impl Session {
 
     // MARK: Call apps
 
-    fn app_sink(&self, id: u64, peak: Arc<AtomicU32>) -> DataSink {
+    fn app_sink(&self, id: u64, sound: Arc<AtomicU64>) -> DataSink {
         let shared = self.core.shared().clone();
         Box::new(move |samples: Vec<f32>| {
-            let loudest = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-            peak.fetch_max(loudest.to_bits(), Ordering::Relaxed);
+            count_sound(&sound, &samples);
             shared.on_app(id, samples);
         })
     }
 
     fn open_app(&self, target: &CaptureTarget) -> anyhow::Result<AppCapture> {
         let id = self.id();
-        let peak = Arc::new(AtomicU32::new(0));
-        let stream = stream::open(id, Source::ProcessTree(target.pid), self.app_sink(id, peak.clone()), self.ended.clone())?;
-        Ok(AppCapture { target: target.clone(), stream, peak, watch: SilenceWatch::default() })
+        let sound = Arc::new(AtomicU64::new(0));
+        let stream = stream::open(id, Source::ProcessTree(target.pid), self.app_sink(id, sound.clone()), self.ended.clone())?;
+        Ok(AppCapture { target: target.clone(), stream, sound, watch: SilenceWatch::default() })
     }
 
     /// New capture targets (process scan, every second while listening).
@@ -296,57 +403,126 @@ impl Session {
     }
 
     /// Compares each app's capture with what Windows' meters say it plays; switches to the whole
-    /// output when a capture stays silent while its app is heard (`fallback.rs`).
+    /// output when a capture stays silent while its app is heard, then follows the app from one
+    /// output to the next (`fallback.rs`).
     pub(crate) fn watch_silence(&self, procs: &[ProcEntry], now: Instant) {
         if self.core.cfg.room {
             return;
         }
-        let switched = {
-            let mut a = lock(&self.apps);
+        let mut switched = None;
+        {
+            let a = &mut *lock(&self.apps);
             let elapsed = a.last_watch.map_or(Duration::ZERO, |t| now.saturating_duration_since(t));
             a.last_watch = Some(now);
-            if a.output.is_some() || a.captures.is_empty() {
+            if a.output.as_ref().is_some_and(|out| out.app.is_none()) {
                 return;
             }
-            let (sessions, device_peaks) = match devices::meters() {
-                Ok(m) => m,
-                Err(e) => {
-                    log::debug(&format!("audio session meters: {e:#}"));
+            if a.output.is_none() && a.captures.is_empty() {
+                self.keep_output(a, None, now);
+                return;
+            }
+            let Some(meters) = Meters::read(procs) else { return };
+            if let Some(out) = a.output.as_mut() {
+                if !out.follow_app(elapsed, &meters, &a.apps) {
                     return;
                 }
-            };
-            let table = targets::proc_table(procs);
-            let default_output = devices::default_output_id();
-            let AppState { apps, captures, .. } = &mut *a;
-            let mut fallback: Option<(String, Option<String>)> = None;
-            for c in captures.values_mut() {
-                let captured_peak = f32::from_bits(c.peak.swap(0, Ordering::Relaxed));
-                let mine: Vec<&devices::SessionMeter> = sessions
-                    .iter()
-                    .filter(|m| targets::session_owner(m.pid, &table, apps).is_some_and(|app| app.id == c.target.app_id))
-                    .collect();
-                let loudest = mine.iter().max_by(|x, y| x.peak.total_cmp(&y.peak));
-                let device = loudest.map(|m| m.device_id.clone());
-                let observation = Observation {
-                    captured_peak,
-                    session_peak: loudest.map(|m| m.peak),
-                    device_peak: device.as_ref().or(default_output.as_ref()).and_then(|d| device_peaks.get(d)).copied(),
-                };
-                if c.watch.observe(elapsed, observation) && fallback.is_none() {
-                    fallback = Some((c.target.app_name.clone(), device));
-                }
+            } else if let Some(silent) = weigh_captures(a, elapsed, &meters) {
+                log::warn(&format!(
+                    "{}'s own capture stays silent while it plays: capturing the whole output instead",
+                    silent.app.app_name
+                ));
+                switched = Some(silent.app.app_name.clone());
+                self.switch_to_output(a, silent, &meters, now);
+            } else {
+                let needed = output_needed(a.captures.values().map(|c| &c.watch));
+                let wanted = if needed { a.captures.values().find_map(|c| meters.output_of(c)).or(meters.default_output) } else { None };
+                self.keep_output(a, wanted, now);
+                self.core.shared().doubt(a.captures.values().any(|c| c.watch.doubted()));
+                return;
             }
-            let Some((app, device)) = fallback else { return };
-            log::warn(&format!("{app}'s own capture stays silent while it plays: capturing the whole output instead"));
-            for (_, c) in a.captures.drain() {
-                self.core.shared().remove_stream(c.stream.id);
-            }
-            a.retry_at.clear();
-            a.output = Some(OutputCapture { device, ..Default::default() });
-            app
-        };
-        self.core.report(ErrorCode::TapFailed, messages::fallback_to_output(&switched), true);
+        }
+        if let Some(app) = switched {
+            self.core.report(ErrorCode::OutputCaptured, messages::output_captured(&app), true);
+        }
         self.reconcile(now);
+    }
+
+    /// The whole output becomes the capture, from the moment the app's own one missed it.
+    fn switch_to_output(&self, a: &mut AppState, silent: SilentCapture, meters: &Meters, now: Instant) {
+        self.close_captures(a);
+        let mut out = OutputCapture { device: silent.output, app: Some(silent.app), ..Default::default() };
+        if let Some(keep) = a.keep.take()
+            && out.device.as_ref().or(meters.default_output.as_ref()) == Some(&keep.device)
+        {
+            self.hear_kept(&keep, silent.missed, now);
+            if out.device.is_some() {
+                out.stream = Some(keep.stream);
+            }
+        }
+        self.core.shared().hold_silence(None);
+        a.output = Some(out);
+    }
+
+    fn close_captures(&self, a: &mut AppState) {
+        for (_, c) in a.captures.drain() {
+            self.core.shared().remove_stream(c.stream.id);
+        }
+        a.retry_at.clear();
+    }
+
+    /// Transcribes what the kept output played in the last `missed`, then all that it plays from
+    /// now on: its stream waits for the lock, so nothing comes in between.
+    fn hear_kept(&self, keep: &OutputKeep, missed: Duration, now: Instant) {
+        let mut kept = lock(&keep.kept);
+        let missed = kept.go_live(now, missed);
+        self.core.shared().on_kept_sound(missed);
+    }
+
+    /// Keeps the sound of the output `wanted` next to the apps' own captures (`None`: no longer
+    /// needed).
+    fn keep_output(&self, a: &mut AppState, wanted: Option<String>, now: Instant) {
+        if a.keep.as_ref().map(|k| &k.device) == wanted.as_ref() {
+            return;
+        }
+        a.keep = None;
+        let shared = self.core.shared().clone();
+        shared.hold_silence(None);
+        let Some(device) = wanted else {
+            log::debug("the apps' own captures are enough: the output's sound is no longer kept");
+            return;
+        };
+        if a.keep_retry_at.is_some_and(|t| now < t) {
+            return;
+        }
+        let id = self.id();
+        let (kept, sound) = (Arc::new(Mutex::new(KeptOutput::default())), Arc::new(AtomicU64::new(0)));
+        let sink = {
+            let (shared, kept, sound) = (shared.clone(), kept.clone(), sound.clone());
+            Box::new(move |samples: Vec<f32>| {
+                count_sound(&sound, &samples);
+                // A paused listening keeps nothing.
+                if shared.paused() {
+                    return;
+                }
+                let chunk = Chunk::now(samples);
+                let live = lock(&kept).push(chunk.at, chunk);
+                if let Some(chunk) = live {
+                    shared.on_app(id, chunk.samples);
+                }
+            })
+        };
+        match stream::open(id, Source::Output(Some(device.clone())), sink, self.ended.clone()) {
+            Ok(stream) => {
+                log::debug(&format!("keeping the sound of {} until the apps' own captures are trusted", stream.label));
+                shared.hold_silence(Some(Duration::from_millis(self.core.cfg.silence_ms.into())));
+                a.keep = Some(OutputKeep { stream, device, sound, kept });
+            }
+            // Only the first seconds of an app that Windows keeps to itself would be lost.
+            Err(e) => {
+                log::info(&format!("the output's sound is not kept: {e:#}"));
+                a.keep_retry_at = Some(now + RETRY_DELAY);
+            }
+        }
     }
 
     // MARK: Windows events
@@ -364,6 +540,11 @@ impl Session {
             }
         }
         let mut a = lock(&self.apps);
+        if a.keep.as_ref().is_some_and(|k| k.stream.id == ended.id) {
+            log::debug(&format!("the kept output ended ({})", ended.error));
+            self.keep_output(&mut a, None, now);
+            a.keep_retry_at = Some(now + RETRY_DELAY);
+        }
         if let Some(out) = a.output.as_mut()
             && out.stream.as_ref().is_some_and(|s| s.id == ended.id)
         {
@@ -462,8 +643,12 @@ impl Session {
     pub(crate) fn stop(self) {
         lock(&self.mic).stream = None;
         {
-            let mut a = lock(&self.apps);
+            let a = &mut *lock(&self.apps);
+            let missed = a.captures.values().filter_map(|c| c.watch.missed_at_stop()).max();
             a.captures.clear();
+            if let (Some(keep), Some(missed)) = (a.keep.take(), missed) {
+                self.hear_kept(&keep, missed, Instant::now());
+            }
             a.output = None;
         }
         self.core.finish();

@@ -42,6 +42,9 @@ enum ErrorCode: String, Codable, Equatable {
     case micDenied = "mic_denied"
     case systemAudioDenied = "system_audio_denied"
     case tapFailed = "tap_failed"
+    /// All that an output plays is captured instead of an app's own sound. Sent by the Windows
+    /// sidecar only: macOS hands over each app's sound.
+    case outputCaptured = "output_captured"
     case deviceChanged = "device_changed"
     /// Micro demandé introuvable (ou débranché) : le micro par défaut est utilisé.
     case deviceMissing = "device_missing"

@@ -1246,8 +1246,8 @@ static TABLE: &[(&str, &str)] = &[
     ("Capture du son de {} impossible ({}). Nouvel essai en cours.", "Could not capture audio from {} ({}). Retrying."),
     // Windows sidecar: the app's own capture stays silent while it plays.
     (
-        "Le son de {} reste muet en capture directe : tout le son de la sortie audio est capté à la place, notifications et autres apps comprises.",
-        "Audio from {} stays silent when captured directly: everything the audio output plays is captured instead, notifications and other apps included.",
+        "Windows ne laisse pas Khairan écouter {} seul : tout ce que joue la même sortie audio est transcrit, notifications et autres apps comprises.",
+        "Windows does not let Khairan listen to {} alone: everything the same audio output plays is transcribed, notifications and other apps included.",
     ),
     ("Micro « {} » introuvable : micro par défaut utilisé.", "Microphone “{}” not found: using the default microphone."),
     ("Fichier audio introuvable : {}", "Audio file not found: {}"),
@@ -1687,9 +1687,9 @@ pub(crate) mod tests {
         assert_eq!(
             localize(
                 "en",
-                "Le son de Microsoft Teams reste muet en capture directe : tout le son de la sortie audio est capté à la place, notifications et autres apps comprises."
+                "Windows ne laisse pas Khairan écouter Microsoft Teams seul : tout ce que joue la même sortie audio est transcrit, notifications et autres apps comprises."
             ),
-            "Audio from Microsoft Teams stays silent when captured directly: everything the audio output plays is captured instead, notifications and other apps included."
+            "Windows does not let Khairan listen to Microsoft Teams alone: everything the same audio output plays is transcribed, notifications and other apps included."
         );
         for fr in [
             "Capture du son du système impossible (0x88890004). Nouvel essai en cours.",
