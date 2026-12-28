@@ -9,6 +9,7 @@ node_modules/
 *.db
 # Golden data folders of released versions (fixtures/data-folders/generate.sh).
 !/fixtures/data-folders/*/steno.db
+!/fixtures/data-folders/*/khairan.db
 *.db-wal
 *.db-shm
 /audio/KhairanAudio/.build/

@@ -125,7 +125,9 @@ public API, every 6 hours) and offer to install it:
    so a change that a phone or a computer left at this version would not understand fails CI too.
    Same for `wrist.json`, what this version's phone app and watch apps say to each other, once it has them: the
    tests of the three apps read it.
-   A folder is never regenerated: it stands for what that version's users have on disk.
+   A folder is never regenerated: it stands for what that version's users have on disk. So when a
+   version is the first to keep something for the user (notes in 1.2.0, their folders and the trash
+   in 2.0.0), add it to the scenario of `generate.sh` before writing its folder, and to `data_folders.rs`.
 
 ## Testing the .dmg before a release
 

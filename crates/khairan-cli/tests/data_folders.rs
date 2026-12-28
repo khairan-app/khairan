@@ -52,6 +52,20 @@ fn folders() -> Vec<(String, PathBuf)> {
     v.into_iter().map(|(_, name, p)| (name, p)).collect()
 }
 
+/// The database of a released version's folder: `steno.db` before the rename (Sténo 1.x).
+fn released_db(folder: &Path) -> PathBuf {
+    ["khairan.db", "steno.db"].into_iter().map(|f| folder.join(f)).find(|f| f.exists()).unwrap()
+}
+
+/// The folders whose database the current core converts, oldest first: the latest release has
+/// today's schema until a migration is added.
+fn older_folders() -> Vec<(String, PathBuf)> {
+    let latest = latest_schema();
+    let v: Vec<_> = folders().into_iter().filter(|(_, folder)| user_version(&released_db(folder)) < latest).collect();
+    assert!(!v.is_empty(), "no data folder with an older schema");
+    v
+}
+
 /// Schema version of the current core: one migration per file.
 fn latest_schema() -> i64 {
     let dir = root().join("crates/khairan-core/src/db/migrations");
@@ -154,10 +168,89 @@ impl Server {
         assert_eq!(code, 200, "{cmd}: {body}");
         serde_json::from_str(body).unwrap_or_else(|e| panic!("{cmd}: {e}: {body}"))
     }
+
+    /// The content of a file attached to a note, as a page asks for it.
+    fn file(&self, id: &Value) -> Vec<u8> {
+        let mut s = std::net::TcpStream::connect(("127.0.0.1", self.1)).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        write!(s, "GET /api/files/{id}?token={TOKEN} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n").unwrap();
+        let mut resp = Vec::new();
+        s.read_to_end(&mut resp).unwrap();
+        let head = resp.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+        assert!(resp.starts_with(b"HTTP/1.1 200"), "file {id}: {}", String::from_utf8_lossy(&resp[..head]));
+        resp.split_off(head + 4)
+    }
 }
 
 fn texts(v: &Value, field: &str) -> Vec<String> {
     v.as_array().unwrap().iter().map(|x| x[field].as_str().unwrap_or_default().to_string()).collect()
+}
+
+/// Twenty seconds after it starts, the core empties the trash of what is older than 30 days, and
+/// drops the earlier texts of notes older than 90: on a slow machine, while they are being read
+/// here. The copy is opened as if its version had been used today.
+fn as_used_today(db: &Path) {
+    let c = rusqlite::Connection::open(db).unwrap();
+    for (table, date) in [("meetings", "deleted_at"), ("memos", "deleted_at"), ("memo_versions", "saved_at")] {
+        let known: i64 = c.query_row("SELECT count(*) FROM pragma_table_info(?1) WHERE name = ?2", [table, date], |r| r.get(0)).unwrap();
+        if known == 1 {
+            c.execute(&format!("UPDATE {table} SET {date} = ?1 WHERE {date} IS NOT NULL"), [khairan_core::now_iso()]).unwrap();
+        }
+    }
+}
+
+/// What 2.0.0 brought: folders of notes, files, earlier texts, the note of the day, templates, the
+/// trash, corrected actions.
+fn check_what_2_0_0_brought(api: &Server, name: &str, folder: &Path, daily: &Value, notebook: &Value) {
+    // A folder in the project, and one inside it.
+    let tree = api.call("list_memo_folders", serde_json::json!({}));
+    let find = |title: &str| {
+        let all = tree["folders"].as_array().unwrap();
+        all.iter().find(|f| f["name"] == title).unwrap_or_else(|| panic!("{name}: no folder {title}: {tree}"))
+    };
+    let (outer, inner) = (find("Reprise"), find("Ateliers"));
+    assert_eq!((&outer["parent_id"], &outer["project_id"]), (&Value::Null, &daily["project_id"]), "{name}");
+    assert_eq!((&inner["parent_id"], &inner["project_id"]), (&outer["id"], &daily["project_id"]), "{name}");
+
+    // The pinned note of the inner folder: its text, the note it cites, its image, its earlier text.
+    let inside = api.call("list_memo_summaries", serde_json::json!({ "filter": { "folderId": inner["id"] } }));
+    assert_eq!(texts(&inside["memos"], "title"), ["Atelier du lundi"], "{name}: {inside}");
+    let note = &inside["memos"][0];
+    assert!(note["pinned_at"].is_string(), "{name}: {note}");
+    let files = api.call("list_memo_files", serde_json::json!({ "memoId": note["id"] }));
+    assert_eq!(texts(&files, "name"), ["plan.png"], "{name}");
+    let body = api.call("get_memo", serde_json::json!({ "id": note["id"] }))["body"].clone();
+    let image = &files[0]["id"];
+    assert_eq!(body, format!("Suite du [Carnet Brindille](steno:note/{notebook}).\n\n![plan.png](steno:file/{image})"), "{name}");
+    let kept: Vec<_> = std::fs::read_dir(folder.join("files")).unwrap().map(|f| std::fs::read(f.unwrap().path()).unwrap()).collect();
+    assert_eq!([api.file(image)], *kept, "{name}: the image");
+    let cited_in = api.call("list_backlinks", serde_json::json!({ "kind": "note", "target": notebook.to_string() }));
+    assert_eq!(texts(&cited_in["backlinks"], "title"), ["Atelier du lundi"], "{name}: {cited_in}");
+    let earlier = api.call("list_memo_versions", serde_json::json!({ "id": note["id"] }));
+    let text = api.call("get_memo_version", serde_json::json!({ "id": note["id"], "versionId": earlier[0]["id"] }));
+    assert_eq!(text["body"], "Premier jet.", "{name}");
+
+    let templates = texts(&api.call("list_note_templates", serde_json::json!({})), "name");
+    assert!(templates.contains(&"Atelier".to_string()), "{name}: {templates:?}");
+    let days = api.call("list_day_notes", serde_json::json!({}));
+    assert_eq!((days["total"].as_i64(), days["memos"][0]["day"].is_string()), (Some(1), true), "{name}: {days}");
+    let day = api.call("get_memo", serde_json::json!({ "id": days["memos"][0]["id"] }));
+    assert!(day["body"].as_str().unwrap().ends_with("Rappeler Marie pour la reprise."), "{name}: {day}");
+
+    // The trash: out of the lists, still there to be restored, the meeting with its notes.
+    let trashed = api.call("list_trashed_memos", serde_json::json!({}));
+    assert_eq!(texts(&trashed["memos"], "title"), ["Idée abandonnée"], "{name}: {trashed}");
+    let trashed = api.call("list_trashed_meetings", serde_json::json!({}));
+    assert_eq!(texts(&trashed["meetings"], "title"), ["Point annulé"], "{name}: {trashed}");
+    let back = &trashed["meetings"][0]["id"];
+    api.call("restore_meeting", serde_json::json!({ "id": back }));
+    let notes = api.call("get_meeting", serde_json::json!({ "id": back }))["notes"].clone();
+    assert_eq!(texts(&notes, "text"), ["Reporté à janvier."], "{name}");
+
+    // The action whose owner and date the user corrected.
+    let m = api.call("get_meeting", serde_json::json!({ "id": daily["id"] }));
+    let corrected = m["actions"].as_array().unwrap().iter().find(|a| a["status"] == "open").unwrap();
+    assert_eq!((&corrected["owner"], &corrected["due"]), (&"Paul".into(), &"2026-12-04".into()), "{name}: {corrected}");
 }
 
 /// Opens one released version's folder (a copy) with the current core and reads everything back.
@@ -165,9 +258,16 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
     let dir = tempfile::Builder::new().prefix("steno-data-folder-").tempdir().unwrap();
     let home = dir.path();
     // Released as `steno.db` before the rename (Sténo 1.x): the core renames it to `khairan.db`.
-    let released = ["khairan.db", "steno.db"].into_iter().map(|f| folder.join(f)).find(|f| f.exists()).unwrap();
+    let released = released_db(folder);
     let copy = home.join(released.file_name().unwrap());
     std::fs::copy(&released, &copy).unwrap();
+    as_used_today(&copy);
+    if let Ok(files) = std::fs::read_dir(folder.join("files")) {
+        std::fs::create_dir(home.join("files")).unwrap();
+        for f in files.map(Result::unwrap) {
+            std::fs::copy(f.path(), home.join("files").join(f.file_name())).unwrap();
+        }
+    }
     let old = user_version(&copy);
     assert!(old > 0 && old <= latest, "{name}: schema {old}");
 
@@ -292,6 +392,9 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
             // The note's tag, counted apart from the meetings'.
             let tags = api.call("list_tags", serde_json::json!({}));
             assert_eq!(tags, serde_json::json!([{ "tag": "suivi", "meetings": 0, "memos": 1 }]), "{name}");
+            if had_table("memo_folders") {
+                check_what_2_0_0_brought(&api, name, folder, &daily, &carnet["id"]);
+            }
         } else {
             assert_eq!(page["total"], 0, "{name}: {page}");
         }
@@ -368,7 +471,7 @@ const OLDER_APP_EN: &str = "Khairan is running in an older version. Quit it and 
 /// A copy of a released folder's database, with the heartbeat the app of `owner` wrote `at`.
 fn held_copy(folder: &Path, owner: u32, at: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::Builder::new().prefix("khairan-held-").tempdir().unwrap();
-    let released = ["khairan.db", "steno.db"].into_iter().map(|f| folder.join(f)).find(|f| f.exists()).unwrap();
+    let released = released_db(folder);
     let copy = dir.path().join(released.file_name().unwrap());
     std::fs::copy(&released, &copy).unwrap();
     rusqlite::Connection::open(&copy)
@@ -390,11 +493,9 @@ fn assert_untouched(what: &str, home: &Path, db: &Path, before: &[u8]) {
 /// command line converts nothing under it.
 #[test]
 fn the_command_line_leaves_the_database_of_a_running_older_app() {
-    let latest = latest_schema();
-    for (name, folder) in folders() {
+    for (name, folder) in older_folders() {
         let (dir, db) = held_copy(&folder, std::process::id(), &khairan_core::now_iso());
         let home = dir.path();
-        assert!(user_version(&db) < latest, "{name}: not an older schema");
         let before = std::fs::read(&db).unwrap();
         let out = steno(home).args(["meetings"]).output().unwrap();
         let err = String::from_utf8_lossy(&out.stderr);
@@ -412,7 +513,7 @@ fn the_command_line_leaves_the_database_of_a_running_older_app() {
 
 #[test]
 fn a_running_older_app_is_named_in_english_too() {
-    let (_, folder) = folders().pop().unwrap();
+    let (_, folder) = older_folders().pop().unwrap();
     let (dir, db) = held_copy(&folder, std::process::id(), &khairan_core::now_iso());
     let before = std::fs::read(&db).unwrap();
     let out = steno(dir.path()).env("LANGUAGE", "en").args(["jobs"]).output().unwrap();
@@ -430,7 +531,7 @@ fn a_running_older_app_is_named_in_english_too() {
 #[test]
 fn the_command_line_converts_the_database_no_app_holds() {
     let latest = latest_schema();
-    let (_, folder) = folders().pop().unwrap();
+    let (_, folder) = older_folders().pop().unwrap();
     let mut child = steno(&std::env::temp_dir()).arg("--version").stdout(Stdio::null()).spawn().unwrap();
     let dead = child.id();
     child.wait().unwrap();
