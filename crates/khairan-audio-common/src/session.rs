@@ -142,16 +142,26 @@ fn switch_aside(intervals: &mut Vec<(f64, Option<f64>)>, on: bool, now: f64) -> 
     Some(Outgoing::Aside { on, t: now })
 }
 
+/// Silence given after a sound whatever happens next, for the end of the last word.
+const LAST_WORD: Duration = Duration::from_millis(150);
+
 /// The « them » channel's input and what it was given.
 #[derive(Debug, Default)]
 struct Them {
     /// Closed at the end of the session.
     feed: Option<PipelineFeed>,
-    /// Digital silence is no longer fed once it has lasted this long ([`Shared::hold_silence`]).
+    /// `Some`: digital silence is held back, and ends a sentence once it has lasted this long
+    /// ([`Shared::hold_silence`]).
     hold_silence: Option<Duration>,
-    /// Silence was held back since the last buffer fed.
+    /// The sounds wait too ([`Shared::doubt`]).
+    doubted: bool,
+    /// What waits because of it, oldest first.
+    waiting: Vec<Chunk>,
+    /// The silence since the last sound: given with the next one if the sentence goes on.
+    pause: Vec<Chunk>,
+    /// Silence was held back since the last buffer given.
     held_back: bool,
-    /// When the last sound arrived, while silence may be held back.
+    /// When the last sound of the sentence in progress arrived (`None`: no sentence).
     sound_at: Option<Instant>,
     /// When the last buffer fed arrived.
     fed_at: Option<Instant>,
@@ -160,25 +170,57 @@ struct Them {
 impl Them {
     fn hold_silence(&mut self, sentence_over: Option<Duration>) {
         if self.hold_silence.is_none() {
-            // What was fed may have left a sentence open: the silence that ends it still goes through.
+            // What was fed may have left a sentence open: the silence that follows still ends it.
             self.sound_at = self.fed_at;
         }
         self.hold_silence = sentence_over;
+        if sentence_over.is_none() {
+            self.doubt(false);
+            self.give_pause();
+        }
+    }
+
+    fn doubt(&mut self, on: bool) {
+        self.doubted = on && self.hold_silence.is_some();
+        if !self.doubted {
+            for chunk in std::mem::take(&mut self.waiting) {
+                self.feed(chunk);
+            }
+        }
     }
 
     fn push(&mut self, chunk: Chunk) {
-        if let Some(sentence_over) = self.hold_silence {
-            if chunk.samples.iter().any(|s| s.abs() >= DIGITAL_SILENCE) {
-                self.sound_at = Some(chunk.at);
-            } else if self.sound_at.is_none_or(|t| chunk.at.saturating_duration_since(t) > sentence_over) {
-                self.held_back = true;
-                return;
-            }
+        let Some(sentence_over) = self.hold_silence else { return self.give(chunk) };
+        if chunk.samples.iter().any(|s| s.abs() >= DIGITAL_SILENCE) {
+            self.sound_at = Some(chunk.at);
+            self.give_pause();
+            return self.give(chunk);
         }
-        self.feed(chunk);
+        match self.sound_at.map(|t| chunk.at.saturating_duration_since(t)) {
+            Some(silence) if silence <= LAST_WORD => self.give(chunk),
+            Some(silence) if silence < sentence_over => self.pause.push(chunk),
+            Some(_) => {
+                self.pause.clear();
+                (self.sound_at, self.held_back) = (None, true);
+                self.give(Chunk { at: chunk.at, wall: chunk.wall, ..Chunk::end_of_sentence() });
+            }
+            None => self.held_back = true,
+        }
     }
 
     fn push_kept(&mut self, kept: Vec<Chunk>) {
+        // What waited is in what was kept, but for what is older.
+        let kept_from = kept.first().map(|c| c.at);
+        for chunk in std::mem::take(&mut self.waiting) {
+            if kept_from.is_none_or(|from| chunk.at < from) {
+                self.feed(chunk);
+            }
+        }
+        if kept.is_empty() {
+            return;
+        }
+        self.pause.clear();
+        self.held_back = true;
         let fed_at = self.fed_at;
         for mut chunk in kept {
             if let Some(fed_at) = fed_at {
@@ -186,17 +228,39 @@ impl Them {
                 chunk.samples.drain(..chunk.samples.len().saturating_sub(new));
             }
             if !chunk.samples.is_empty() {
-                self.feed(Chunk { measure_level: false, ..chunk });
+                let after_silence = std::mem::take(&mut self.held_back);
+                self.feed(Chunk { measure_level: false, after_silence, ..chunk });
             }
+        }
+        self.sound_at = self.fed_at;
+    }
+
+    fn give_pause(&mut self) {
+        for chunk in std::mem::take(&mut self.pause) {
+            self.give(chunk);
         }
     }
 
-    fn feed(&mut self, chunk: Chunk) {
-        self.fed_at = Some(chunk.at);
-        let after_silence = std::mem::take(&mut self.held_back);
-        if let Some(feed) = &self.feed {
-            feed.feed_chunk(Chunk { after_silence, ..chunk });
+    /// Feeds a buffer, or has it wait while the capture is doubted.
+    fn give(&mut self, mut chunk: Chunk) {
+        if !chunk.ends_sentence {
+            chunk.after_silence = std::mem::take(&mut self.held_back);
         }
+        if self.doubted { self.waiting.push(chunk) } else { self.feed(chunk) }
+    }
+
+    fn feed(&mut self, chunk: Chunk) {
+        if !chunk.ends_sentence {
+            self.fed_at = Some(chunk.at);
+        }
+        if let Some(feed) = &self.feed {
+            feed.feed_chunk(chunk);
+        }
+    }
+
+    fn close(&mut self) {
+        self.hold_silence(None);
+        self.feed = None;
     }
 }
 
@@ -291,13 +355,19 @@ impl Shared {
         lock(&self.them).push(Chunk::now(mixed));
     }
 
-    /// Holds back the digital silence of the call apps' streams once it has lasted `sentence_over`
-    /// (`None`: no longer), for a sidecar that is not sure yet that the system hands it their sound
-    /// and keeps another source aside: the « them » channel stays free for
-    /// [`Shared::on_kept_sound`]. Nothing is lost if the silence was real: the next sound still
-    /// takes its own place.
+    /// Holds back the digital silence of the call apps' streams (`None`: no longer), for a sidecar
+    /// that is not sure yet that the system hands it their sound and keeps another source aside: the
+    /// « them » channel stays free for [`Shared::on_kept_sound`]. A silence of `sentence_over` still
+    /// ends a sentence. Nothing is lost if it was real: the next sound still takes its own place.
     pub fn hold_silence(&self, sentence_over: Option<Duration>) {
         lock(&self.them).hold_silence(sentence_over);
+    }
+
+    /// While silence is held back: the call apps are heard and their streams stay silent, so a sound
+    /// that these hand over (a chime) waits too. It is dropped if [`Shared::on_kept_sound`] brings it
+    /// with the rest, and given once the doubt is over.
+    pub fn doubt(&self, on: bool) {
+        lock(&self.them).doubt(on);
     }
 
     /// The call apps' sound from a source kept aside until now, oldest first. What arrived since
@@ -582,7 +652,7 @@ impl SessionCore {
     /// loops, then the utterances in progress are transcribed (both channels in parallel).
     pub fn finish(mut self) {
         *lock(&self.shared.me_feed) = None;
-        lock(&self.shared.them).feed = None;
+        lock(&self.shared.them).close();
         self.levels_stop.store(true, Ordering::SeqCst);
         if let Some(h) = self.levels.take() {
             let _ = h.join();
@@ -706,51 +776,93 @@ mod tests {
         assert_eq!(them(), vec![vec![0.25; 160]]);
     }
 
-    /// One second of `value`, whose last sample arrives `at` seconds after `start`.
+    /// `seconds` of `value`, whose last sample arrives `at` seconds after `start`.
+    fn heard_for(start: Instant, at: f64, value: f32, seconds: f64) -> Chunk {
+        Chunk { at: start + Duration::from_secs_f64(at), ..Chunk::now(vec![value; samples(seconds * 16_000.0)]) }
+    }
+
     fn heard(start: Instant, at: f64, value: f32) -> Chunk {
-        Chunk { at: start + Duration::from_secs_f64(at), ..Chunk::now(vec![value; 16_000]) }
+        heard_for(start, at, value, 1.0)
     }
 
-    /// What a channel was given: when, how loud, and whether silence was held back just before.
-    fn given(chunks: Vec<Chunk>, start: Instant) -> Vec<(f64, f32, bool)> {
-        chunks.iter().map(|c| ((c.at - start).as_secs_f64(), c.samples[0], c.after_silence)).collect()
+    /// What a channel was given: when, how loud (`None`: the sentence is over), and whether silence was held back just
+    /// before.
+    fn given(chunks: &[Chunk], start: Instant) -> Vec<(f64, Option<f32>, bool)> {
+        chunks
+            .iter()
+            .map(|c| (((c.at - start).as_secs_f64() * 100.0).round() / 100.0, c.samples.first().copied(), c.after_silence))
+            .collect()
+    }
+
+    /// The call apps' channel while their captures are not trusted: a sentence is over after one second.
+    fn holding() -> (Them, impl Fn() -> Vec<Chunk>) {
+        let (feed, chunks) = PipelineFeed::for_test();
+        let mut them = Them { feed: Some(feed), ..Default::default() };
+        them.hold_silence(Some(Duration::from_secs(1)));
+        (them, chunks)
     }
 
     #[test]
-    fn silence_is_held_back_once_a_sentence_is_over() {
+    fn silence_is_held_back_and_still_ends_the_sentence() {
         let start = Instant::now();
-        let (feed, chunks) = PipelineFeed::for_test();
-        let mut them = Them { feed: Some(feed), ..Default::default() };
-        let mut hears = |at: f64, value: f32, hold: Option<Duration>| {
-            them.hold_silence(hold);
-            them.push(heard(start, at, value));
-        };
-        let hold = Some(Duration::from_millis(1_500));
-        // Nothing heard yet: nothing to conclude.
-        hears(1.0, 0.0, hold);
-        hears(2.0, 0.00005, hold);
-        hears(3.0, 0.3, hold);
-        // The silence that ends the sentence, then no more.
-        hears(4.0, 0.0, hold);
-        hears(5.0, 0.0, hold);
-        hears(6.0, 0.0, hold);
-        hears(7.0, 0.2, hold);
-        hears(9.0, 0.0, hold);
+        let (mut them, chunks) = holding();
+        // Nothing heard yet: no sentence to end.
+        them.push(heard(start, 1.0, 0.0));
+        them.push(heard(start, 2.0, 0.00005));
+        them.push(heard(start, 3.0, 0.3));
+        for at in [4.0, 5.0, 6.0] {
+            them.push(heard(start, at, 0.0));
+        }
+        them.push(heard(start, 7.0, 0.2));
+        them.push(heard(start, 9.0, 0.0));
         // Held back no longer, then again: a sentence said meanwhile ends too.
-        hears(12.0, 0.0, None);
-        hears(13.0, 0.4, None);
-        hears(14.0, 0.0, hold);
-        hears(15.0, 0.0, hold);
-        let expected = [(3.0, 0.3, true), (4.0, 0.0, false), (7.0, 0.2, true), (12.0, 0.0, true), (13.0, 0.4, false), (14.0, 0.0, false)];
-        assert_eq!(given(chunks(), start), expected);
+        them.hold_silence(None);
+        them.push(heard(start, 12.0, 0.0));
+        them.push(heard(start, 13.0, 0.4));
+        them.hold_silence(Some(Duration::from_secs(1)));
+        them.push(heard(start, 14.0, 0.0));
+        them.push(heard(start, 15.0, 0.0));
+        let expected = [
+            (3.0, Some(0.3), true),
+            (4.0, None, false),
+            (7.0, Some(0.2), true),
+            (9.0, None, false),
+            (12.0, Some(0.0), true),
+            (13.0, Some(0.4), false),
+            (14.0, None, false),
+        ];
+        assert_eq!(given(&chunks(), start), expected);
     }
 
     #[test]
-    fn a_sound_kept_aside_is_heard_after_what_the_channel_was_given() {
+    fn the_last_word_keeps_a_little_silence() {
         let start = Instant::now();
-        let (feed, chunks) = PipelineFeed::for_test();
-        let mut them = Them { feed: Some(feed), ..Default::default() };
-        them.hold_silence(Some(Duration::from_millis(1_500)));
+        let (mut them, chunks) = holding();
+        them.push(heard(start, 1.0, 0.3));
+        for tenth in 1..=12 {
+            them.push(heard_for(start, 1.0 + f64::from(tenth) / 10.0, 0.0, 0.1));
+        }
+        assert_eq!(given(&chunks(), start), [(1.0, Some(0.3), false), (1.1, Some(0.0), false), (2.0, None, false)]);
+    }
+
+    #[test]
+    fn a_pause_does_not_cut_the_sentence() {
+        let start = Instant::now();
+        let (mut them, chunks) = holding();
+        them.push(heard(start, 1.0, 0.3));
+        for tenth in 11..=17 {
+            them.push(heard_for(start, f64::from(tenth) / 10.0, 0.0, 0.1));
+        }
+        them.push(heard_for(start, 1.8, 0.3, 0.1));
+        let expected: Vec<_> =
+            (10..=18).map(|tenth| (f64::from(tenth) / 10.0, Some(if (11..18).contains(&tenth) { 0.0 } else { 0.3 }), false)).collect();
+        assert_eq!(given(&chunks(), start), expected);
+    }
+
+    #[test]
+    fn a_sound_kept_aside_follows_what_the_channel_was_given() {
+        let start = Instant::now();
+        let (mut them, chunks) = holding();
         // A chime handed over by the app's own capture, then nothing.
         them.push(heard(start, 1.0, 0.1));
         for at in 2..=8 {
@@ -761,13 +873,79 @@ mod tests {
         them.push(heard(start, 9.5, 0.5));
         let chunks = chunks();
         let live: Vec<bool> = chunks.iter().map(|c| c.measure_level).collect();
-        assert_eq!(live, [true, true, false, false, false, false, false, false, false, true], "an old sound does not move the meter");
+        assert_eq!(
+            live,
+            [true, true, false, false, false, false, false, false, false, false, true],
+            "an old sound does not move the meter"
+        );
         let lengths: Vec<usize> = chunks.iter().map(|c| c.samples.len()).collect();
-        assert_eq!(lengths[..4], [16_000, 16_000, 8_000, 16_000], "the half that the channel was not given");
-        let mut expected = vec![(1.0, 0.1, false), (2.0, 0.0, false)];
-        expected.extend((2..=8).map(|at| (f64::from(at) + 0.5, 0.4, at == 2)));
-        expected.push((9.5, 0.5, false));
-        assert_eq!(given(chunks, start), expected);
+        assert_eq!(lengths[..4], [16_000, 0, 8_000, 16_000], "the half that the channel was not given");
+        let mut expected = vec![(1.0, Some(0.1), false), (2.0, None, false), (1.5, Some(0.1), true)];
+        expected.extend((2..=8).map(|at| (f64::from(at) + 0.5, Some(0.4), false)));
+        expected.push((9.5, Some(0.5), false));
+        assert_eq!(given(&chunks, start), expected);
+    }
+
+    /// Somebody joins while others talk, before the capture was given up on: Windows hands over the chime, not the voices.
+    #[test]
+    fn a_sound_waits_while_the_capture_is_known_to_miss_something() {
+        let start = Instant::now();
+        let (mut them, chunks) = holding();
+        them.push(heard(start, 1.0, 0.0));
+        them.doubt(true);
+        them.push(heard(start, 2.0, 0.0));
+        them.push(heard(start, 3.0, 0.1));
+        them.push(heard(start, 4.0, 0.0));
+        assert_eq!(given(&chunks(), start), [], "the voices would have no place left before the chime");
+        // The output becomes the capture: it played the voices, and the chime.
+        them.push_kept((1..=4).map(|at| heard(start, f64::from(at), 0.4)).collect());
+        them.hold_silence(None);
+        them.push(heard(start, 5.0, 0.5));
+        let expected = [(1.0, true), (2.0, false), (3.0, false), (4.0, false)].map(|(at, after_silence)| (at, Some(0.4), after_silence));
+        let chunks = given(&chunks(), start);
+        assert_eq!(chunks[..4], expected, "the chime is not given twice");
+        assert_eq!(chunks[4..], [(5.0, Some(0.5), false)]);
+    }
+
+    #[test]
+    fn a_sound_that_waited_is_given_once_the_capture_works_after_all() {
+        let start = Instant::now();
+        let expected = [(1.0, Some(0.3), false), (2.0, None, false), (4.0, Some(0.2), true)];
+        let doubted = || {
+            let (mut them, chunks) = holding();
+            them.doubt(true);
+            them.push(heard(start, 1.0, 0.3));
+            them.push(heard(start, 2.0, 0.0));
+            them.push(heard(start, 3.0, 0.0));
+            them.push(heard(start, 4.0, 0.2));
+            assert!(chunks().is_empty());
+            (them, chunks)
+        };
+        let (mut them, chunks) = doubted();
+        them.doubt(false);
+        assert_eq!(given(&chunks(), start), expected);
+        // The output could not be kept, or no longer is.
+        let (mut them, chunks) = doubted();
+        them.push_kept(vec![]);
+        assert_eq!(given(&chunks(), start), expected);
+        let (mut them, chunks) = doubted();
+        them.hold_silence(None);
+        assert_eq!(given(&chunks(), start), expected);
+        // The listening stops.
+        let (mut them, chunks) = doubted();
+        them.close();
+        assert_eq!(given(&chunks(), start), expected);
+    }
+
+    #[test]
+    fn a_sound_older_than_what_was_kept_is_not_lost() {
+        let start = Instant::now();
+        let (mut them, chunks) = holding();
+        them.doubt(true);
+        them.push(heard(start, 1.0, 0.3));
+        them.push(heard(start, 90.0, 0.1));
+        them.push_kept(vec![heard(start, 89.0, 0.4), heard(start, 90.0, 0.4)]);
+        assert_eq!(given(&chunks(), start), [(1.0, Some(0.3), false), (89.0, Some(0.4), true), (90.0, Some(0.4), false)]);
     }
 
     #[test]

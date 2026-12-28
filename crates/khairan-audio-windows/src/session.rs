@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::Sender;
@@ -21,6 +21,7 @@ use khairan_audio_common::log;
 use khairan_audio_common::models::SpeechModels;
 use khairan_audio_common::pipeline::Chunk;
 use khairan_audio_common::protocol::{Outgoing, WatchedApp};
+use khairan_audio_common::segmenter::SAMPLE_RATE;
 use khairan_audio_common::session::{SessionConfig, SessionCore, SessionOutput, lock};
 use khairan_protocol::ErrorCode;
 
@@ -45,9 +46,6 @@ const AEC_UNAVAILABLE: &str = "echo cancellation unavailable in this build (buil
 
 const MIC_RETRY: Duration = Duration::from_secs(5);
 
-/// Silence that is surely the end of a sentence: the pipeline's own (`silence_ms`) and this much.
-const SENTENCE_MARGIN: Duration = Duration::from_millis(500);
-
 /// Stream ids, unique for the whole process: an `Ended` that arrives after its session cannot be
 /// mistaken for a stream of the next one. 0 is the wake word test's microphone outside a session.
 static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
@@ -66,9 +64,8 @@ struct MicState {
 struct AppCapture {
     target: CaptureTarget,
     stream: Stream,
-    /// Loudest sample since the last silence check, as `f32` bits (non-negative floats order
-    /// like their bits, so `fetch_max` works).
-    peak: Arc<AtomicU32>,
+    /// Samples of the buffers that carried sound since the last silence check.
+    sound: Arc<AtomicU64>,
     watch: SilenceWatch,
 }
 
@@ -160,15 +157,16 @@ struct SilentCapture {
 /// Adds one observation of each app's capture; the first one to give up on, if any.
 fn weigh_captures(a: &mut AppState, elapsed: Duration, meters: &Meters) -> Option<SilentCapture> {
     let mut silent = None;
-    let captured: Vec<f32> = a.captures.values().map(|c| f32::from_bits(c.peak.swap(0, Ordering::Relaxed))).collect();
-    let delivering = captured.iter().filter(|peak| **peak >= SILENT).count();
-    for (c, captured_peak) in a.captures.values_mut().zip(captured) {
+    let seconds = |samples: u64| Duration::from_secs_f64(samples as f64 / SAMPLE_RATE as f64);
+    let captured: Vec<Duration> = a.captures.values().map(|c| seconds(c.sound.swap(0, Ordering::Relaxed))).collect();
+    let delivering = captured.iter().filter(|sound| !sound.is_zero()).count();
+    for (c, captured) in a.captures.values_mut().zip(captured) {
         let loudest = meters.loudest(c);
         let output = loudest.map(|m| m.device_id.clone());
         let device = output.as_ref().or(meters.default_output.as_ref());
-        let others_captured = delivering > usize::from(captured_peak >= SILENT);
+        let others_captured = delivering > usize::from(!captured.is_zero());
         let observation = Observation {
-            captured_peak,
+            captured,
             session_peak: loudest.map(|m| m.peak),
             device_peak: device.and_then(|d| meters.outputs.get(d)).copied(),
             others_heard: others_captured || device.is_some_and(|d| meters.others_heard(c, d)),
@@ -314,20 +312,21 @@ impl Session {
 
     // MARK: Call apps
 
-    fn app_sink(&self, id: u64, peak: Arc<AtomicU32>) -> DataSink {
+    fn app_sink(&self, id: u64, sound: Arc<AtomicU64>) -> DataSink {
         let shared = self.core.shared().clone();
         Box::new(move |samples: Vec<f32>| {
-            let loudest = samples.iter().fold(0.0f32, |m, s| m.max(s.abs()));
-            peak.fetch_max(loudest.to_bits(), Ordering::Relaxed);
+            if samples.iter().any(|s| s.abs() >= SILENT) {
+                sound.fetch_add(samples.len() as u64, Ordering::Relaxed);
+            }
             shared.on_app(id, samples);
         })
     }
 
     fn open_app(&self, target: &CaptureTarget) -> anyhow::Result<AppCapture> {
         let id = self.id();
-        let peak = Arc::new(AtomicU32::new(0));
-        let stream = stream::open(id, Source::ProcessTree(target.pid), self.app_sink(id, peak.clone()), self.ended.clone())?;
-        Ok(AppCapture { target: target.clone(), stream, peak, watch: SilenceWatch::default() })
+        let sound = Arc::new(AtomicU64::new(0));
+        let stream = stream::open(id, Source::ProcessTree(target.pid), self.app_sink(id, sound.clone()), self.ended.clone())?;
+        Ok(AppCapture { target: target.clone(), stream, sound, watch: SilenceWatch::default() })
     }
 
     /// New capture targets (process scan, every second while listening).
@@ -429,6 +428,7 @@ impl Session {
                 let needed = output_needed(a.captures.values().map(|c| &c.watch));
                 let wanted = if needed { a.captures.values().find_map(|c| meters.output_of(c)).or(meters.default_output) } else { None };
                 self.keep_output(a, wanted, now);
+                self.core.shared().doubt(a.captures.values().any(|c| c.watch.doubted()));
                 return;
             }
         }
@@ -504,7 +504,7 @@ impl Session {
         match stream::open(id, Source::Output(Some(device.clone())), sink, self.ended.clone()) {
             Ok(stream) => {
                 log::debug(&format!("keeping the sound of {} until the apps' own captures are trusted", stream.label));
-                shared.hold_silence(Some(Duration::from_millis(self.core.cfg.silence_ms.into()) + SENTENCE_MARGIN));
+                shared.hold_silence(Some(Duration::from_millis(self.core.cfg.silence_ms.into())));
                 a.keep = Some(OutputKeep { stream, device, kept });
             }
             // Only the first seconds of an app that Windows keeps to itself would be lost.
