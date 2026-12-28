@@ -1,0 +1,139 @@
+# Throwaway, never merged: the installer as a release builds it, kept as a file of this run to try on a PC.
+name: Windows package to try
+
+on:
+  push:
+    branches: [windows-package]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    name: Windows installer (x64)
+    runs-on: windows-2025
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    outputs:
+      sha256: ${{ steps.pkg.outputs.sha256 }}
+    steps:
+      # Git for Windows checks text files out with CRLF line endings; the packaged files keep LF.
+      - name: Check out with LF line endings
+        run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.100.1" # exact version, bumped on purpose: CONTRIBUTING.md
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The newest 26.x, not the one cached on the runner: security releases apply at once.
+          node-version: 26
+          check-latest: true
+      # The Makefile's targets (Git Bash), so that the build flags live in one place: the three
+      # programs take the C runtime in (+crt-static, an explicit `--target`). `make sidecar` builds
+      # crates/khairan-audio-windows into binaries/khairan-audio-<triple>.exe; `make llm` the local
+      # AI helper for AVX2 CPUs (2013 and later) into binaries/khairan-llm-<triple>.exe; `make cli`
+      # writes target/<triple>/release/khairan.exe.
+      - name: Build the audio sidecar, the local AI helper and the CLI
+        run: make sidecar llm cli PROFILE=release
+      - name: Build the installer
+        run: |
+          (cd app/ui && npm ci)
+          # The CLI and the licenses of the libraries go next to the app. Only here, not in
+          # tauri.windows.conf.json: a build of the app alone (CI, development) may have neither.
+          cd app && ui/node_modules/.bin/tauri build --bundles nsis \
+            --config '{"bundle":{"resources":{"../../target/x86_64-pc-windows-msvc/release/khairan.exe":"khairan.exe","../ui/dist/third-party-licenses.txt":"third-party-licenses.txt"}}}' -- --locked
+      - name: Installer installs silently per user, its programs start, and it uninstalls
+        id: pkg
+        env:
+          # Git Bash would turn `/S` into a Windows path.
+          MSYS_NO_PATHCONV: "1"
+        run: |
+          VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          # Tauri names it after the product (Khairan_X.Y.Z_x64-setup.exe); the release asset is
+          # the name install.ps1 and the in-app update download.
+          FILE="dist/Khairan-$VERSION-windows-x64-setup.exe"
+          mkdir -p dist
+          SETUP=(target/release/bundle/nsis/*-setup.exe)
+          test "${#SETUP[@]}" = 1 && test -f "${SETUP[0]}" || { echo "::error::expected one NSIS installer, found: ${SETUP[*]}"; exit 1; }
+          cp "${SETUP[0]}" "$FILE"
+          LOCAL="$(cygpath -u "$LOCALAPPDATA")"
+          # Khairan's data folder (paths.rs) with a user's file in it: no install, update or
+          # uninstall may touch it (app/src-tauri/windows/installer-hooks.nsh).
+          DATA="$LOCAL/Khairan"
+          mkdir -p "$DATA/models"
+          echo "planted by the release smoke test" > "$DATA/models/keep-me.txt"
+          PLANTED=$(sha256sum "$DATA/models/keep-me.txt")
+          # As install.ps1 and the in-app update run it: silent, per user, no administrator.
+          "./$FILE" /S
+          DIR="$LOCAL/Programs/Khairan"
+          for F in khairan-app.exe khairan-audio.exe khairan-llm.exe khairan.exe uninstall.exe LICENSE NOTICE.md third-party-licenses.txt; do
+            test -f "$DIR/$F" || { echo "::error::$F is missing from the installed app ($DIR)"; exit 1; }
+            test ! -e "$DATA/$F" || { echo "::error::$F was installed into the data folder ($DATA)"; exit 1; }
+          done
+          grep -q '^sherpa-onnx ' "$DIR/third-party-licenses.txt" || { echo "::error::the licenses of the libraries are not in third-party-licenses.txt"; exit 1; }
+          "$DIR/khairan-app.exe" --version && "$DIR/khairan-audio.exe" --version && "$DIR/khairan-llm.exe" --version
+          "$DIR/khairan.exe" --help >/dev/null
+          # Its programs start on a computer that never had Microsoft's Visual C++ package (Makefile, PROGRAM_ENV).
+          if RUNTIME=$(grep -aoiE '(vcruntime|msvcp|concrt|vcomp)[a-z0-9_]*[.]dll' "$DIR"/*.exe); then
+            echo "::error::programs that need the Visual C++ package:" $RUNTIME; exit 1
+          fi
+          # Nothing of Khairan may still run here (each `--version` above must exit): a running
+          # program keeps its file locked and the uninstaller would leave it. `/FO`, not `//FO`:
+          # MSYS_NO_PATHCONV leaves it as it is. The list is read first, so that a failing
+          # tasklist fails the step instead of looking like no process.
+          for _ in $(seq 15); do
+            PROCS=$(tasklist /FO CSV /NH)
+            grep -qi '"khairan' <<<"$PROCS" || break
+            sleep 2
+          done
+          if grep -i '"khairan' <<<"$PROCS"; then
+            echo "::error::a Khairan process is still running after --version and --help"; exit 1
+          fi
+          # Installing again over it (an update) keeps the folder, and replaces a program that runs: an agent keeps
+          # `khairan mcp` open. The byte added to its file goes away with the old program.
+          SIZE=$(stat -c %s "$DIR/khairan.exe")
+          echo >>"$DIR/khairan.exe"
+          mkdir -p "$RUNNER_TEMP/agent"
+          AGENT=$(cygpath -w "$RUNNER_TEMP/agent")
+          KHAIRAN_HOME="$AGENT" "$DIR/khairan.exe" jobs
+          { sleep 900 | KHAIRAN_HOME="$AGENT" "$DIR/khairan.exe" mcp; } >/dev/null 2>&1 &
+          for _ in $(seq 15); do tasklist /FO CSV /NH | grep -qi '"khairan.exe"' && break; sleep 1; done
+          "./$FILE" /S
+          echo "Installed again into $DIR:"; ls -l "$DIR"
+          test -f "$DIR/khairan-app.exe" && test ! -e "$DATA/khairan-app.exe" \
+            || { echo "::error::a second install did not go to $DIR"; exit 1; }
+          test "$(stat -c %s "$DIR/khairan.exe")" = "$SIZE" \
+            || { echo "::error::the second install left khairan.exe, which was running, in its old version"; exit 1; }
+          tasklist /FO CSV /NH | grep -i '"khairan.exe"' \
+            || { echo "::error::khairan mcp no longer runs after the second install"; exit 1; }
+          # A program that has just ended, or that Windows still scans after the install, keeps its file for a moment.
+          for _ in $(seq 30); do { : >>"$DIR/khairan-app.exe"; } 2>/dev/null && break; sleep 1; done
+          { : >>"$DIR/khairan-app.exe"; } || { echo "::error::$DIR/khairan-app.exe is still in use before the uninstall"; exit 1; }
+          # The uninstaller copies itself elsewhere and returns at once: wait for it.
+          "$DIR/uninstall.exe" /S
+          for _ in $(seq 60); do test -e "$DIR" || break; sleep 2; done
+          if test -e "$DIR"; then
+            echo "Left in $DIR:"; ls -la "$DIR"
+            echo "Processes:"; tasklist /FO CSV /NH | grep -iE '"(khairan|un_|uninstall|au_)' || true
+            echo "::error::the silent uninstall left files in place"; exit 1
+          fi
+          echo "$PLANTED" | sha256sum --check --strict \
+            || { echo "::error::the silent uninstall touched the data folder ($DATA)"; exit 1; }
+          echo "file=$FILE" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$FILE" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Hand the package over to the next job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: khairan-windows
+          path: ${{ steps.pkg.outputs.file }}
+          if-no-files-found: error
+          # "Re-run all jobs" uploads the same name again.
+          overwrite: true
+          retention-days: 14
