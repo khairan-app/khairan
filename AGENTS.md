@@ -215,6 +215,11 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Tauri on Windows: the window takes the system's drops (for the paths of dropped files), so a page hears `dragstart`,
   then neither `dragover` nor `drop`. `app/ui/src/lib/pageDrag.ts` plays the drags whose data is of a type of ours
   (`application/x-khairan-…`): give that prefix to a new one, or it works everywhere but there.
+- Tauri on Windows: a window made inside a call of WebView2 (a synchronous command) freezes the app for good.
+  `windows::get_or_create` takes a `Turn`, which `windows::in_its_own_turn` gives. A window
+  added to `tauri.conf.json` is added to `tauri.windows.conf.json` too: Tauri replaces the whole list.
+- Tauri on Windows: a window just shown is said to lose the keyboard, then to have it again, within 10 ms, and `is_focused` answers
+  no while the page has it. Ask `windows::has_keyboard`, and hide what goes away with the user's attention with `windows::hide_when_left`.
 - The core has one database connection: a read on the main thread freezes the app while a backup
   or a bulk deletion holds it. Menu handlers and window events queue such calls with
   `off_main::queue` (`app/src-tauri/src/off_main.rs`) and come back with `run_on_main_thread`.

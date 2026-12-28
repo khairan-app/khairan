@@ -566,16 +566,13 @@ pub(crate) fn refresh(app: &AppHandle, st: &LiveState) {
 /// Panneau rapide (demande, 5 dernières réponses), en haut à droite de l'écran.
 pub(crate) fn show_panel(app: &AppHandle) {
     // `--note` comes from the thread that hears a second launch.
-    let handle = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || show_panel_now(&handle)) {
-        tracing::warn!("quick request panel: {e}");
-    }
+    crate::windows::in_its_own_turn(app, show_panel_now);
 }
 
-fn show_panel_now(app: &AppHandle) {
+fn show_panel_now(app: &AppHandle, turn: &crate::windows::Turn) {
     // Before the panel activates Khairan: « Écrire une note » gives the focus back to that app.
     crate::capture::remember_before_panel();
-    let Some((w, created)) = crate::windows::get_or_create(app, "tray", None) else { return };
+    let Some((w, created)) = crate::windows::get_or_create(app, "tray", None, turn) else { return };
     // Over a full-screen app too.
     #[cfg(target_os = "macos")]
     if created {
@@ -585,27 +582,40 @@ fn show_panel_now(app: &AppHandle) {
     let _ = created;
     // The screen under the pointer (the menu bar that was clicked), else the window's.
     if let Some(screen) = crate::screens::under_pointer(app, &w) {
-        // Its width in the interface's pixels, whatever the screen it was last on.
-        let width = w.outer_size().map_or(360.0, |s| f64::from(s.width) / w.scale_factor().unwrap_or(1.0));
-        crate::screens::place(&w, panel_position(screen, width));
+        // Its size in the interface's pixels, whatever the screen it was last on.
+        let scale = w.scale_factor().unwrap_or(1.0);
+        let size = w.outer_size().map_or((360.0, 540.0), |s| (f64::from(s.width) / scale, f64::from(s.height) / scale));
+        crate::screens::place(&w, panel_position(screen, size, cfg!(windows)));
     }
     crate::windows::show_with_focus(&w);
 }
 
-/// Top-right corner of the screen, below the menu bar, for a panel of that width in the
-/// interface's pixels. On a secondary screen the origin is not (0, 0).
-fn panel_position(screen: crate::screens::Screen, width: f64) -> (f64, f64) {
-    (screen.origin.0 + screen.size.0 - (width + 12.0) * screen.scale, screen.origin.1 + 30.0 * screen.scale)
+/// Where a panel of that size, in the interface's pixels, goes on a screen: by the icon it opens
+/// from. That is the top right, below the menu bar, or on Windows the bottom right, above the task
+/// bar (`at_bottom`). On a secondary screen the origin is not (0, 0).
+fn panel_position(screen: crate::screens::Screen, (width, height): (f64, f64), at_bottom: bool) -> (f64, f64) {
+    let x = screen.origin.0 + screen.size.0 - (width + 12.0) * screen.scale;
+    let y = if at_bottom {
+        (screen.origin.1 + screen.size.1 - (height + 12.0) * screen.scale).max(screen.origin.1)
+    } else {
+        screen.origin.1 + 30.0 * screen.scale
+    };
+    (x, y)
 }
 
 /// Affiche la fenêtre principale (et l'icône dans le Dock tant qu'elle est ouverte).
 pub(crate) fn show_main(app: &AppHandle, route: Option<&str>) {
+    let route = route.map(String::from);
+    crate::windows::in_its_own_turn(app, move |app, turn| show_main_now(app, route.as_deref(), turn));
+}
+
+fn show_main_now(app: &AppHandle, route: Option<&str>, turn: &crate::windows::Turn) {
     #[cfg(target_os = "macos")]
     let _ = app.set_activation_policy(tauri::ActivationPolicy::Regular);
     // A window created now opens at `route`, or on the first-run wizard while it is not finished
     // (the window may have been destroyed during it); one already loaded is told to go there.
     let initial = route.or(if onboarded(app) { None } else { Some("/onboarding") });
-    if let Some((w, created)) = crate::windows::get_or_create(app, "main", initial) {
+    if let Some((w, created)) = crate::windows::get_or_create(app, "main", initial, turn) {
         let _ = w.show();
         let _ = w.unminimize();
         crate::windows::give_focus(&w);
@@ -883,9 +893,23 @@ mod tests {
     fn panel_on_secondary_monitor() {
         use crate::screens::Screen;
         // Main screen 2880 px wide (×2), panel of 360 interface pixels.
-        assert_eq!(panel_position(Screen { origin: (0.0, 0.0), size: (2880.0, 1800.0), scale: 2.0 }, 360.0), (2136.0, 60.0));
+        let panel = (360.0, 540.0);
+        assert_eq!(panel_position(Screen { origin: (0.0, 0.0), size: (2880.0, 1800.0), scale: 2.0 }, panel, false), (2136.0, 60.0));
         // Secondary screen on the right (origin x = 2880), shifted upwards.
-        assert_eq!(panel_position(Screen { origin: (2880.0, -200.0), size: (1920.0, 1080.0), scale: 1.0 }, 360.0), (4428.0, -170.0));
+        assert_eq!(panel_position(Screen { origin: (2880.0, -200.0), size: (1920.0, 1080.0), scale: 1.0 }, panel, false), (4428.0, -170.0));
+    }
+
+    /// Windows keeps its icons at the bottom right: the panel opens above them, not across the screen.
+    #[test]
+    fn panel_above_the_task_bar() {
+        use crate::screens::Screen;
+        let panel = (360.0, 540.0);
+        // 1920×1080 at 125 %, without a task bar of 60 pixels.
+        assert_eq!(panel_position(Screen { origin: (0.0, 0.0), size: (1920.0, 1020.0), scale: 1.25 }, panel, true), (1455.0, 330.0));
+        // A screen on the left, lower than the main one.
+        assert_eq!(panel_position(Screen { origin: (-1920.0, 200.0), size: (1920.0, 1032.0), scale: 1.0 }, panel, true), (-372.0, 680.0));
+        // Too short for the panel: its top stays in sight.
+        assert_eq!(panel_position(Screen { origin: (0.0, 0.0), size: (1366.0, 696.0), scale: 1.5 }, panel, true), (808.0, 0.0));
     }
 
     /// Linux tray icons: only built where they are used, so macOS has no unused helpers.

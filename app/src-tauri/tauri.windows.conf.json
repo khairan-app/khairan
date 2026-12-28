@@ -11,6 +11,8 @@
         "height": 780,
         "minWidth": 860,
         "minHeight": 560,
+        "center": true,
+        "preventOverflow": true,
         "visible": false,
         "zoomHotkeysEnabled": true,
         "transparent": false
@@ -29,6 +31,23 @@
         "skipTaskbar": true,
         "visible": false,
         "focus": true,
+        "shadow": false
+      },
+      {
+        "label": "capture",
+        "create": false,
+        "title": "Khairan",
+        "url": "capture.html",
+        "width": 440,
+        "height": 320,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "contentProtected": true,
+        "visible": false,
+        "focus": false,
         "shadow": false
       }
     ]

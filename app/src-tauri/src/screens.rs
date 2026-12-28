@@ -8,7 +8,8 @@
 
 use tauri::{AppHandle, Monitor, WebviewWindow};
 
-/// A screen, in the unit windows are placed in: points on macOS, pixels elsewhere.
+/// A screen, in the unit windows are placed in: points on macOS, pixels elsewhere. On Windows,
+/// without its task bar, which stays in front of the windows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Screen {
     pub(crate) origin: (f64, f64),
@@ -49,9 +50,10 @@ fn pointed(app: &AppHandle) -> Option<Screen> {
 }
 
 fn screen(m: &Monitor) -> Screen {
+    let (origin, size) = if cfg!(windows) { (m.work_area().position, m.work_area().size) } else { (*m.position(), *m.size()) };
     let given = Screen {
-        origin: (f64::from(m.position().x), f64::from(m.position().y)),
-        size: (f64::from(m.size().width), f64::from(m.size().height)),
+        origin: (f64::from(origin.x), f64::from(origin.y)),
+        size: (f64::from(size.width), f64::from(size.height)),
         scale: m.scale_factor(),
     };
     if cfg!(target_os = "macos") { in_points(given) } else { given }

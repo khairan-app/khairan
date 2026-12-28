@@ -35,11 +35,34 @@ pub(crate) fn set_unsaved_changes(on: bool) {
     MAIN_UNSAVED.store(on, Ordering::Relaxed);
 }
 
+/// Given to what runs in a turn of the event loop of its own ([`in_its_own_turn`]): making a window takes it.
+pub(crate) struct Turn(());
+
+/// Runs `f`, which makes or shows a window, on the main thread.
+///
+/// On Windows, in a turn of the event loop of its own, even when the caller is on the main thread: WebView2 cannot
+/// make a window inside one of its own calls (a synchronous command), and the app freezes for good. Seen on Windows
+/// Server 2025, from the quick panel, once the window it opens had been destroyed. Sent from another thread, `f`
+/// waits for its turn in the loop's queue.
+pub(crate) fn in_its_own_turn(app: &AppHandle, f: impl FnOnce(&AppHandle, &Turn) + Send + 'static) {
+    let handle = app.clone();
+    let send = move || {
+        if let Err(e) = handle.clone().run_on_main_thread(move || f(&handle, &Turn(()))) {
+            tracing::warn!("window: {e}");
+        }
+    };
+    if cfg!(windows) {
+        tauri::async_runtime::spawn(async move { send() });
+    } else {
+        send();
+    }
+}
+
 /// The window `label` declared in `tauri.conf.json`, created hidden when it does not exist.
 /// `route` (`/settings`, `/meetings/<id>?tab=report`…) replaces the declared URL's route when the
 /// window is created: an event sent to a page that is still loading would be lost. Returns the
 /// window and whether it was just created.
-pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>) -> Option<(WebviewWindow, bool)> {
+pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _turn: &Turn) -> Option<(WebviewWindow, bool)> {
     if let Some(w) = app.get_webview_window(label) {
         return Some((w, false));
     }
@@ -66,6 +89,54 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>) -
             None
         }
     }
+}
+
+/// The window of Khairan that has the keyboard, as each says it ([`keyboard`]).
+static KEYBOARD: Mutex<Option<String>> = Mutex::new(None);
+/// On Windows, what a window lost and has again after this long, it never lost.
+const FOCUS_RETURNS: Duration = Duration::from_millis(150);
+
+/// A window has the keyboard (`got`), or no longer has it.
+pub(crate) fn keyboard(label: &str, got: bool) {
+    let mut has = KEYBOARD.lock().unwrap_or_else(|e| e.into_inner());
+    *has = moved(has.take(), label, got);
+}
+
+/// The window that has the keyboard, once `label` said that it has it, or lost it.
+fn moved(has: Option<String>, label: &str, got: bool) -> Option<String> {
+    if got { Some(label.to_owned()) } else { has.filter(|w| w != label) }
+}
+
+/// Whether the window has the keyboard. On Windows, `is_focused` answers no while its page has it.
+pub(crate) fn has_keyboard(w: &WebviewWindow) -> bool {
+    if cfg!(windows) {
+        KEYBOARD.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(w.label())
+    } else {
+        w.is_focused().unwrap_or(false)
+    }
+}
+
+/// The window `label` lost the keyboard: it is hidden, the user went elsewhere.
+///
+/// Windows says so of a window that has just been shown too: its page has the keyboard, then the window around it,
+/// then the page again. Hidden at once, it would never be seen.
+pub(crate) fn hide_when_left(app: &AppHandle, label: &'static str) {
+    let hide = move |app: &AppHandle| {
+        if let Some(w) = app.get_webview_window(label)
+            && !(cfg!(windows) && has_keyboard(&w))
+        {
+            let _ = w.hide();
+        }
+    };
+    if !cfg!(windows) {
+        return hide(app);
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(FOCUS_RETURNS).await;
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || hide(&handle));
+    });
 }
 
 /// The window that asked for the keyboard last, until a window of Khairan has it.
@@ -206,6 +277,31 @@ mod tests {
         assert!(ON_DEMAND.contains(&crate::capture::LABEL));
     }
 
+    /// Tauri replaces the whole `app.windows` list by the one of `tauri.windows.conf.json`: a window
+    /// missing there never opens on Windows, and what it says of a window is all that Windows reads.
+    #[test]
+    fn every_window_is_declared_for_windows_too() {
+        /// What only macOS draws or has.
+        const MACOS_ONLY: [&str; 7] =
+            ["transparent", "shadow", "windowEffects", "titleBarStyle", "hiddenTitle", "visibleOnAllWorkspaces", "acceptFirstMouse"];
+        let windows = |text: &str| -> Vec<serde_json::Value> {
+            let conf: serde_json::Value = serde_json::from_str(text).unwrap();
+            conf["app"]["windows"].as_array().unwrap().clone()
+        };
+        let on_windows = windows(include_str!("../tauri.windows.conf.json"));
+        for w in windows(include_str!("../tauri.conf.json")) {
+            let label = &w["label"];
+            let same = on_windows.iter().find(|o| o["label"] == *label).unwrap_or_else(|| panic!("{label} is not declared for Windows"));
+            for (key, value) in w.as_object().unwrap().iter().filter(|(k, _)| !MACOS_ONLY.contains(&k.as_str())) {
+                assert_eq!(&same[key], value, "{label}: {key}");
+            }
+        }
+        // A laptop's screen is often lower than the window (1280×720 at 150 %), and Windows would put its
+        // bottom, where the wizard's buttons are, behind the task bar. macOS never does.
+        let main = on_windows.iter().find(|w| w["label"] == "main").unwrap();
+        assert_eq!((&main["preventOverflow"], &main["center"]), (&true.into(), &true.into()));
+    }
+
     #[test]
     fn the_keyboard_goes_back_to_the_window_that_just_asked_for_it() {
         let t0 = Instant::now();
@@ -215,6 +311,22 @@ mod tests {
         assert_eq!(taken_from(asked(), "capture", soon), None, "it has it");
         assert_eq!(taken_from(asked(), "main", t0 + FOCUS_SETTLES), None, "the user went to the main window");
         assert_eq!(taken_from(None, "main", soon), None);
+    }
+
+    /// What Windows said when the quick panel was shown (Windows Server 2025, WebView2): its page, the window, its
+    /// page again, within 10 ms. The panel hid at the loss in the middle.
+    #[test]
+    fn a_window_just_shown_keeps_the_keyboard() {
+        let shown = [("tray", true), ("tray", false), ("tray", true)];
+        assert_eq!(keyboard_after(&shown).as_deref(), Some("tray"));
+        assert_eq!(keyboard_after(&shown[..2]), None, "for good, the user is elsewhere");
+        // The window that got it is told before or after the one that lost it.
+        assert_eq!(keyboard_after(&[("tray", true), ("main", true), ("tray", false)]).as_deref(), Some("main"));
+        assert_eq!(keyboard_after(&[("tray", true), ("tray", false), ("main", true)]).as_deref(), Some("main"));
+    }
+
+    fn keyboard_after(said: &[(&str, bool)]) -> Option<String> {
+        said.iter().fold(None, |has, (label, got)| moved(has, label, *got))
     }
 
     #[test]

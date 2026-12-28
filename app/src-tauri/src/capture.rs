@@ -14,6 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow};
 
+use crate::windows::{Turn, in_its_own_turn};
+
 pub(crate) const LABEL: &str = "capture";
 /// A page that never says it is ready is shown anyway after this long.
 const READY_TIMEOUT: Duration = Duration::from_secs(3);
@@ -75,25 +77,18 @@ fn own_pid() -> i32 {
     i32::try_from(std::process::id()).unwrap_or(-1)
 }
 
-fn on_main_thread(app: &AppHandle, f: impl FnOnce(&AppHandle) + Send + 'static) {
-    let handle = app.clone();
-    if let Err(e) = app.run_on_main_thread(move || f(&handle)) {
-        tracing::warn!("capture: {e}");
-    }
-}
-
 /// The shortcut or `--capture`: opens the window, gives it the focus back, or closes it.
 pub(crate) fn shortcut(app: &AppHandle) {
-    on_main_thread(app, |app| {
+    in_its_own_turn(app, |app, turn| {
         let w = app.get_webview_window(LABEL);
         let visible = w.as_ref().is_some_and(|w| w.is_visible().unwrap_or(false));
-        let focused = w.as_ref().is_some_and(|w| w.is_focused().unwrap_or(false));
+        let focused = w.as_ref().is_some_and(crate::windows::has_keyboard);
         match on_press(visible, focused) {
             Press::Open => {
                 // With the panel open, Khairan is in front: the app it was opened over.
                 let panel = app.get_webview_window("tray").is_some_and(|w| w.is_visible().unwrap_or(false));
                 let before_panel = panel.then(|| *lock(&BEFORE_PANEL)).flatten();
-                show(app, other_app(native::frontmost(), own_pid()).or(before_panel));
+                show(app, other_app(native::frontmost(), own_pid()).or(before_panel), turn);
             }
             Press::Focus => focus(app),
             Press::Close => close_now(app),
@@ -103,11 +98,11 @@ pub(crate) fn shortcut(app: &AppHandle) {
 
 /// The menu bar panel's or menu's « Écrire une note »: never closes.
 pub(crate) fn open(app: &AppHandle, from_panel: bool) {
-    on_main_thread(app, move |app| {
+    in_its_own_turn(app, move |app, turn| {
         let previous = if from_panel { *lock(&BEFORE_PANEL) } else { other_app(native::frontmost(), own_pid()) };
         match app.get_webview_window(LABEL) {
             Some(w) if w.is_visible().unwrap_or(false) => focus(app),
-            _ => show(app, previous),
+            _ => show(app, previous, turn),
         }
     });
 }
@@ -128,7 +123,7 @@ fn focus(app: &AppHandle) {
 }
 
 /// Shows the window, creating it first if needed, and remembers `previous`.
-fn show(app: &AppHandle, previous: Option<i32>) {
+fn show(app: &AppHandle, previous: Option<i32>, turn: &Turn) {
     // The first-run wizard first: the main window, which shows it.
     if !crate::tray::onboarded(app) {
         crate::tray::show_main(app, None);
@@ -136,7 +131,7 @@ fn show(app: &AppHandle, previous: Option<i32>) {
     }
     *lock(&PREVIOUS) = previous;
     let asked = Instant::now();
-    let Some((w, created)) = crate::windows::get_or_create(app, LABEL, None) else { return };
+    let Some((w, created)) = crate::windows::get_or_create(app, LABEL, None, turn) else { return };
     if created {
         READY.store(false, Ordering::SeqCst);
         // Above the other windows, over full-screen apps too.
@@ -150,7 +145,7 @@ fn show(app: &AppHandle, previous: Option<i32>) {
         let app = app.clone();
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(READY_TIMEOUT).await;
-            on_main_thread(&app, |app| {
+            in_its_own_turn(&app, |app, _| {
                 if !READY.load(Ordering::SeqCst) {
                     tracing::warn!("capture: the page did not say it was ready, shown anyway");
                     ready_now(app);
@@ -162,7 +157,7 @@ fn show(app: &AppHandle, previous: Option<i32>) {
 
 /// The page's field can receive keys.
 pub(crate) fn ready(app: &AppHandle) {
-    on_main_thread(app, ready_now);
+    in_its_own_turn(app, |app, _| ready_now(app));
 }
 
 fn ready_now(app: &AppHandle) {
@@ -197,7 +192,7 @@ fn place(app: &AppHandle, w: &WebviewWindow) {
 /// Escape, a save, closing the window: hides it and gives the focus back. The text not saved
 /// stays in the page's storage.
 pub(crate) fn close(app: &AppHandle) {
-    on_main_thread(app, close_now);
+    in_its_own_turn(app, |app, _| close_now(app));
 }
 
 fn close_now(app: &AppHandle) {
@@ -217,7 +212,7 @@ pub(crate) fn lost_focus(app: &AppHandle) {
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(BLUR_SETTLE).await;
-        on_main_thread(&app, |app| {
+        in_its_own_turn(&app, |app, _| {
             let visible = app.get_webview_window(LABEL).is_some_and(|w| w.is_visible().unwrap_or(false));
             if visible && let Some(other) = other_app(native::frontmost(), own_pid()) {
                 *lock(&PREVIOUS) = Some(other);
