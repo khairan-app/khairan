@@ -83,5 +83,9 @@ tempfile = "3"
 # Paused clock for the notes sync worker's debounce tests (a feature of the tokio already in the tree).
 tokio = { workspace = true, features = ["test-util"] }
 
+[target.'cfg(windows)'.dev-dependencies]
+# Whether a program that Khairan starts was given a terminal window.
+windows-sys = { version = "0.101", features = ["Win32_System_Console"] }
+
 [lints]
 workspace = true

@@ -434,19 +434,31 @@ pub fn resolve_program(bin: impl AsRef<OsStr>) -> Result<PathBuf, which::Error> 
     resolve_in(bin, &effective_path())
 }
 
+/// Windows: the creation flag of every program Khairan starts, so that none opens a terminal window.
+///
+/// The app has no console. Windows gives each console program it starts (the audio sidecar, an agent,
+/// curl) one of its own, in a window that comes in front of the user's work. With this flag the
+/// program gets its console without the window, and so do the programs it starts in turn, which share
+/// it (`DETACHED_PROCESS` would give it none: each of those would then open its own).
+///
+/// `creation_flags` replaces the flags set before: a command that needs another one sets both.
+#[cfg(windows)]
+pub(crate) const NO_WINDOW: u32 = windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
 /// `std::process::Command` for `program`, whose `PATH` is [`effective_path`]: a script it runs
-/// (`#!/usr/bin/env node`) finds its interpreter the same way Khairan found the script.
+/// (`#!/usr/bin/env node`) finds its interpreter the same way Khairan found the script. On Windows,
+/// it opens no terminal window.
 pub fn command(program: impl AsRef<OsStr>) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
     cmd.env("PATH", effective_path());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, NO_WINDOW);
     cmd
 }
 
 /// Tokio version of [`command`].
 pub(crate) fn async_command(program: impl AsRef<OsStr>) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(program);
-    cmd.env("PATH", effective_path());
-    cmd
+    command(program).into()
 }
 
 fn resolve_in(bin: impl AsRef<OsStr>, path: &OsStr) -> Result<PathBuf, which::Error> {
@@ -823,6 +835,44 @@ fn marked_path(out: &[u8]) -> Option<OsString> {
     Some(path.into())
 }
 
+/// Test support: whether a program that `start` gives, started by the installed app, gets a terminal
+/// window. The app has no console, so Windows gives each console program it starts one of its own.
+///
+/// `test`, the path of the test that asks, runs again in a process without a console (the app), which
+/// runs it once more through `start` (the program), whose exit code says what it was given.
+#[cfg(test)]
+#[cfg(windows)]
+pub(crate) fn opens_a_terminal(test: &str, start: impl Fn(&Path) -> std::process::Command) -> bool {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::DETACHED_PROCESS;
+    const ROLE: &str = "KHAIRAN_TEST_TERMINAL";
+    const WITHOUT: i32 = 40;
+    const WITH: i32 = 41;
+    let itself = std::env::current_exe().unwrap();
+    let run = |mut cmd: std::process::Command, role: &str| cmd.args([test, "--exact"]).env(ROLE, role).status().unwrap().code().unwrap();
+    match std::env::var(ROLE).as_deref() {
+        Ok("program") => std::process::exit(if has_a_terminal() { WITH } else { WITHOUT }),
+        Ok(_) => std::process::exit(run(start(&itself), "program")),
+        Err(_) => {}
+    }
+    let mut app = std::process::Command::new(&itself);
+    app.creation_flags(DETACHED_PROCESS);
+    match run(app, "app") {
+        WITH => true,
+        WITHOUT => false,
+        code => panic!("{test}: exit code {code}"),
+    }
+}
+
+/// Test support: whether this process has a console with a window.
+#[cfg(test)]
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "GetConsoleWindow is a Win32 call that std has no API for")]
+fn has_a_terminal() -> bool {
+    // SAFETY: the call takes nothing, and only says which window the console of this process has.
+    !unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() }.is_null()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1144,6 +1194,29 @@ mod tests {
         assert_eq!(command("true").get_envs().find(|(k, _)| *k == "PATH").and_then(|(_, v)| v), Some(effective_path().as_os_str()));
         let tokio_cmd = async_command("true");
         assert_eq!(tokio_cmd.as_std().get_envs().find(|(k, _)| *k == "PATH").and_then(|(_, v)| v), Some(effective_path().as_os_str()));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_the_app_starts_opens_no_terminal() {
+        assert!(!opens_a_terminal("paths::tests::a_program_the_app_starts_opens_no_terminal", |program| command(program)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_agent_or_the_audio_sidecar_opens_no_terminal() {
+        assert!(!opens_a_terminal("paths::tests::an_agent_or_the_audio_sidecar_opens_no_terminal", |program| {
+            async_command(program).into_std()
+        }));
+    }
+
+    /// What the tests above look for is seen when it is there.
+    #[cfg(windows)]
+    #[test]
+    fn a_program_started_without_care_opens_a_terminal() {
+        assert!(opens_a_terminal("paths::tests::a_program_started_without_care_opens_a_terminal", |program| {
+            std::process::Command::new(program)
+        }));
     }
 
     #[test]

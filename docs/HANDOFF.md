@@ -233,6 +233,11 @@ AppIndicator icon, clicking on notifications.
   the CLI's tests start them through copies of a small launcher named `claude.exe`, `agy.exe`…
   (`crates/khairan-cli/tests/support/`), so the acceptance tests run in CI's `windows` job;
   `make dev` and Playwright do not use it yet.
+- **No terminal window**: the installed app has no console, and Windows gives one, in a window in front of
+  the user's work, to each console program such an app starts: the audio sidecar at launch, then the agent at
+  each question. `paths::command` starts them all with `paths::NO_WINDOW`: their console has no window, and the
+  programs they start share it. Tests in `paths.rs` and `agents/local.rs` start a program as the app does and
+  ask it whether it got a window (CI's `windows` job).
 - **Opening a `.khairan` file from Explorer**: the installer's file association (`fileAssociations`
   in `tauri.conf.json`) runs `khairan-app.exe "%1"`. `opened.rs` reads a drive path (`C:\…`) as a
   path: `Url::parse` takes it for a URL of scheme `c`, which dropped every file opened this way.
