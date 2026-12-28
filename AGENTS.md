@@ -332,6 +332,11 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   the computer's graphics (`-gpu host`) draws long lists wrongly; the app is not at fault. `MainActivity`
   gives the status bar the theme's colours again at each of these changes: what a page asked for
   (`light_clock`) is put back by the plugin after it.
+- Phone app, Android: a note is written by the page's own editing (`NoteView`, `lib/editor/noteEditor.ts`), not through Chromium's
+  `EditContext`, which CodeMirror takes there when left to itself: Chromium gives it the wrong place when the keyboard goes from one
+  word to another without letting go of the first. Try what touches the editor with the keys drawn on the screen
+  (`adb shell input text` goes past the keyboard), and with more than one keyboard: the emulator of Android 10 has Gboard 8,
+  which does that, and recent ones do not.
 - Phone app, the speech library: `sherpa-onnx-sys` downloads it into the target folder and `app/mobile/build.rs` copies it
   to `gen/apple/Externals/speech` and `gen/android/app/src/main/jniLibs` (both ignored by git). `gen/apple/project.yml` is the
   source of the Xcode project: run `xcodegen` in `gen/apple` after changing it, and commit both.

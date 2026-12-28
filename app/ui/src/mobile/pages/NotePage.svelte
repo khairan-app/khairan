@@ -493,14 +493,6 @@
 
   /** The caret is kept clear of the bar above the keyboard, and of the way back. */
   const margins = EditorView.scrollMargins.of(() => ({ top: 110, bottom: writing ? 64 : 16 }));
-  /** A field the user touches is shown again by Android at each touch: in a note about as high as what the keyboard leaves, the
-   * whole page went up and came back. It lets be a field that took the focus without scrolling; `margins` shows the caret. */
-  const stays = EditorView.domEventHandlers({
-    mousedown(e, v) {
-      if (!v.hasFocus && e.target instanceof HTMLElement && e.target.isContentEditable) v.contentDOM.focus({ preventScroll: true });
-      return false;
-    },
-  });
   function moved() {
     if (view) here = blockHere(view.state);
   }
@@ -655,7 +647,7 @@
       {extracts}
       {files}
       {awaited}
-      extensions={[margins, places.extension, listsStayDrawn.of(true), isAndroid ? stays : []]}
+      extensions={[margins, places.extension, listsStayDrawn.of(true)]}
       onAttachFile={() => fileInput?.click()}
     />
   </div>
@@ -712,4 +704,7 @@
   .text :global(.cm-editor) { height: auto !important; background: none !important; }
   .text :global(.cm-scroller) { overflow: visible !important; line-height: 1.5 !important; }
   .text :global(.cm-content) { min-height: 46vh; padding-top: 10px !important; }
+  /* Android shows a field again at each touch, and brings whole into what the keyboard leaves one that could fit there: the page went up
+     and came back. Of a higher one it looks at the caret only. Nothing is laid out under the text: no line moves. */
+  :global(.android) .text :global(.cm-content:focus) { min-height: calc(var(--view-h, 100vh) + 1px); }
 </style>

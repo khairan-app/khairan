@@ -1,7 +1,7 @@
 // A phone that is folded, unfolded, turned, or whose screen is shared: nothing that is being done is lost, and the page is the
 // same one before and after.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { call, drag, letGo, list, openPhone, resize, ROOMS, sheet, shown, startsRecording, tab, type Room } from './phone';
+import { call, drag, keyboard, letGo, list, openPhone, resize, type Room, ROOMS, sheet, shown, startsRecording, tab } from './phone';
 
 const PHONE: Room = ROOMS.foldClosed;
 const OPEN: Room = ROOMS.foldOpen;
@@ -121,13 +121,6 @@ test.describe('a note being written', () => {
     expect(below.y).toBeGreaterThanOrEqual(fold.y + fold.height - 1);
   });
 });
-
-/** A keyboard as the phones show it: the page keeps its size, and less of it is seen. */
-const keyboard = (page: Page, height: number) =>
-  page.evaluate((h) => {
-    Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - h });
-    visualViewport!.dispatchEvent(new Event('resize'));
-  }, height);
 
 test('on a table, a keyboard leaves the page above the fold and its bar below, without a strip of the list', async ({ page }) => {
   await openPhone(page, { os: 'android', room: ROOMS.duoTable });
