@@ -52,6 +52,9 @@ export const nativeVibrancy: boolean =
  */
 export const transparentPanel: boolean = isTauri && !nativeVibrancy;
 
+/** The app on Windows: the system's title bar is above the page, which has no strip of its own to drag the window by. */
+export const titleBarAbove: boolean = isTauri && isWindows;
+
 /** API View Transitions disponible (WebKit récent, Chromium). */
 export const hasViewTransitions: boolean =
   typeof document !== 'undefined' && typeof (document as Document & { startViewTransition?: unknown }).startViewTransition === 'function';
@@ -59,6 +62,7 @@ export const hasViewTransitions: boolean =
 export function applyPlatformClasses(root: HTMLElement = document.documentElement): void {
   root.classList.toggle('native-vibrancy', nativeVibrancy);
   root.classList.toggle('transparent-panel', transparentPanel);
+  root.classList.toggle('title-bar-above', titleBarAbove);
   root.classList.toggle('vt', hasViewTransitions);
   root.dataset.platform = platform;
 }

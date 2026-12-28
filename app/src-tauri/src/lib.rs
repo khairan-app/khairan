@@ -1,8 +1,8 @@
 //! App de bureau Khairan (Tauri 2) : barre de menu, fenêtre principale, notifications,
 //! raccourcis globaux. Toute la logique est dans `khairan-core`.
 //!
-//! `unsafe` is denied (workspace lint), except in the few reviewed functions that call AppKit, each
-//! with its safety proof (`#[expect(unsafe_code)]`): `island::native`, `notify`, `app_icon`.
+//! `unsafe` is denied (workspace lint), except in the few reviewed functions that call AppKit or Windows, each
+//! with its safety proof (`#[expect(unsafe_code)]`): `island::native`, `notify`, `app_icon`, `title_bar`.
 
 mod actions;
 mod app_icon;
@@ -20,6 +20,8 @@ mod opened;
 mod quit;
 mod screens;
 mod shortcuts;
+#[cfg(any(windows, test))]
+mod title_bar;
 mod trash;
 mod tray;
 #[cfg(test)]
@@ -270,6 +272,8 @@ fn apply_native_settings(app: &tauri::AppHandle, core: &Core) {
     shortcuts::register_if_changed(app, core);
     let profile = core.settings().profile;
     apply_theme(app, &profile.theme);
+    #[cfg(windows)]
+    title_bar::follow(app, &profile.color_theme);
     app_icon::apply(app, profile.app_icon_shown());
 }
 
@@ -551,6 +555,8 @@ pub fn run() {
             if let WindowEvent::Focused(got) = ev {
                 windows::keyboard(win.label(), *got);
             }
+            #[cfg(windows)]
+            title_bar::on_window_event(win, ev);
         })
         .on_window_event(|win, ev| match ev {
             WindowEvent::CloseRequested { api, .. } => {

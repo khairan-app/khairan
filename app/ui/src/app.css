@@ -1348,6 +1348,11 @@
     --start-active-2: #2f40c0;
   }
 }
+/* Windows draws its title bar in the colour where the frame starts (`title_bar.rs`): the glow of the corner would show
+   where the bar ends. */
+:root.title-bar-above {
+  --side-glow: transparent;
+}
 /* End of the colour themes. */
 
 * {
