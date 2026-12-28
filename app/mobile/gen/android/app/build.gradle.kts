@@ -1,3 +1,4 @@
+import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -12,6 +13,11 @@ val own = appVersion(
     providers.environmentVariable("KHAIRAN_TEST_BUILD").orNull,
 )
 
+// The store's upload key, known only to the computer that publishes (`keystore.properties`, ignored by git). Without it,
+// as in CI, a release build stays unsigned.
+val upload = rootProject.file("keystore.properties").takeIf { it.exists() }
+    ?.let { file -> Properties().apply { file.inputStream().use(::load) } }
+
 android {
     compileSdk = 37
     namespace = "app.khairan.mobile"
@@ -23,6 +29,16 @@ android {
         versionCode = own.code
         versionName = own.name
     }
+    signingConfigs {
+        upload?.let { key ->
+            create("upload") {
+                storeFile = file(key.getProperty("storeFile"))
+                storePassword = key.getProperty("password")
+                keyAlias = key.getProperty("keyAlias")
+                keyPassword = key.getProperty("password")
+            }
+        }
+    }
     buildTypes {
         getByName("debug") {
             manifestPlaceholders["usesCleartextTraffic"] = "true"
@@ -31,6 +47,7 @@ android {
             isMinifyEnabled = false
         }
         getByName("release") {
+            signingConfig = signingConfigs.findByName("upload")
             optimization {
                enable = true
             }

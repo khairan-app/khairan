@@ -310,6 +310,28 @@ to anything else; installed Windows apps then see no update for that version (no
 download). Once Windows is published for good, make the installer mandatory in
 `sign-release.sh` (move it into `PACKAGES`).
 
+## Phone app on Google Play
+
+Nothing of this is in CI: the store's upload key stays with whoever publishes. A release build of the phone or Wear OS app is
+signed when `app/mobile/gen/android/keystore.properties` exists (ignored by git), and unsigned otherwise:
+
+```
+storeFile=/absolute/path/to/upload-key.jks
+keyAlias=upload
+password=…
+```
+
+Keep the key and its password outside the repository, with a copy elsewhere (Google can reset a lost upload key, which takes
+days). Then, from `app/mobile`, with the SDK, NDK and JDK set as for any Android build:
+
+```bash
+KHAIRAN_TEST_BUILD=1 ../ui/node_modules/.bin/tauri android build --aab --target aarch64 --ci   # a test build
+../ui/node_modules/.bin/tauri android build --aab --target aarch64 --ci                        # a release
+```
+
+Google Play never takes a version code twice: number each test build of a version higher than the one before (1 to 98); the
+release of that version ends in 99. The bundle is in `gen/android/app/build/outputs/bundle/universalRelease/`.
+
 ## Speech models
 
 The speech models of the Linux and Windows sidecars are the files of a release of their own,
