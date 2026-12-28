@@ -308,6 +308,21 @@ enum AudioDevices {
     }
 }
 
+/// Which lists of devices are written to the log. A screen asleep takes its sound output away and gives it
+/// back every few seconds, all night long: written each time, it left little room for anything else.
+struct DeviceLog {
+    /// The same list is written again only after this long.
+    static let again: TimeInterval = 600
+    private var written: [(list: AudioDeviceList, at: Date)] = []
+
+    mutating func writes(_ list: AudioDeviceList, at now: Date = Date()) -> Bool {
+        written.removeAll { now.timeIntervalSince($0.at) >= Self.again }
+        guard !written.contains(where: { $0.list == list }) else { return false }
+        written.append((list, now))
+        return true
+    }
+}
+
 // MARK: - Écouteurs
 
 /// Surveille la liste des périphériques et les périphériques par défaut ; appelle `onChange`
@@ -323,6 +338,7 @@ final class AudioDeviceWatcher {
     private var listeners: [HALPropertyListener] = []
     private var pending: DispatchWorkItem?
     private var lastSent: AudioDeviceList?
+    private var log = DeviceLog()
 
     func start() {
         queue.sync {
@@ -366,7 +382,7 @@ final class AudioDeviceWatcher {
             let list = AudioDevices.snapshot()
             guard list != self.lastSent else { return }
             self.lastSent = list
-            Log.info("périphériques : \(list.inputs.count) entrée(s), \(list.outputs.count) sortie(s)")
+            if self.log.writes(list) { Log.info("périphériques : \(list.inputs.count) entrée(s), \(list.outputs.count) sortie(s)") }
             self.onChange?(list)
         }
         pending = item
