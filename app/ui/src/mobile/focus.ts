@@ -6,10 +6,10 @@ function lost(): boolean {
 
 /** A page, a sheet, the page of the recording. */
 const PLACE = '[data-page], #layers > *';
-/** What had the focus last in each. */
+/** What had the focus last in each, but a field: the keyboard would come back with it. */
 const last = new WeakMap<Element, HTMLElement>();
 document.addEventListener('focusin', ({ target }) => {
-  const place = target instanceof HTMLElement && target.closest(PLACE);
+  const place = target instanceof HTMLElement && !target.matches('input, textarea, [contenteditable=true]') && target.closest(PLACE);
   if (place) last.set(place, target);
 });
 

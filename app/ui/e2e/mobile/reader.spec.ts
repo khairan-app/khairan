@@ -67,13 +67,46 @@ test('a question with a field is answered at once, and the focus goes back to wh
   await expect(name).toBeFocused();
 });
 
-// An iPhone gives no focus to a button that is touched: the title is said again.
+/** An iPhone gives no focus to a button that is touched, and takes it from what had it. */
+const asOnIPhone = (page: Page) =>
+  page.addInitScript(() =>
+    document.addEventListener('mousedown', (e) => {
+      if (!(e.target as Element).closest('button')) return;
+      e.preventDefault();
+      (document.activeElement as HTMLElement | null)?.blur();
+    }),
+  );
+
+test('on an iPhone, the keyboard that a touch has closed does not come back by itself', async ({ page }) => {
+  await asOnIPhone(page);
+  await openPhone(page);
+  await shown(page).getByRole('button', { name: 'Rechercher' }).tap();
+  const words = page.getByRole('searchbox', { name: 'Rechercher' });
+  await words.fill('huddle');
+  await shown(page).getByRole('button', { name: /Huddle #equipe-flotte/ }).first().tap();
+  await expect(words).toHaveCount(0);
+  await shown(page).getByRole('button', { name: /^Retour/ }).tap();
+  await expect(shown(page)).toHaveAttribute('data-kind', 'search');
+  await expect(shown(page)).toBeFocused();
+  await shown(page).getByRole('button', { name: 'Annuler' }).tap();
+  // The same in a note that is written, once its menu is closed.
+  await tab(page, 'notes').tap();
+  await shown(page).locator('.ln button').first().tap();
+  await shown(page).locator('.cm-line').first().tap();
+  await expect(shown(page).locator('.cm-content')).toBeFocused();
+  await shown(page).getByRole('button', { name: 'Actions de la note' }).tap();
+  await expect(sheet(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(shown(page)).toBeFocused();
+});
+
 for (const [phone, touched] of [
   ['Android', true],
   ['an iPhone', false],
 ] as const)
   test(`on ${phone}, a sheet that led to another has the place again once that one is closed`, async ({ page }) => {
-    if (!touched) await page.addInitScript(() => document.addEventListener('mousedown', (e) => (e.target as Element).closest('button') && e.preventDefault()));
+    if (!touched) await asOnIPhone(page);
     await openPhone(page, { os: touched ? 'android' : 'ios' });
     await tab(page, 'notes').tap();
     await shown(page).getByRole('button', { name: 'Dossiers' }).tap();
@@ -87,6 +120,7 @@ for (const [phone, touched] of [
     await expect(asked.getByRole('textbox')).toBeFocused();
     await asked.getByRole('button', { name: 'Annuler' }).tap();
     await expect(asked).toHaveCount(0);
+    // The title is said again.
     await expect(touched ? more : title).toBeFocused();
   });
 

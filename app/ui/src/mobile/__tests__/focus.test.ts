@@ -55,14 +55,17 @@ describe('the sheet in front', () => {
     expect(document.activeElement).toBe(el('line'));
   });
 
-  test('has it on its title when that has gone too', () => {
-    el('line').focus();
-    el('other').focus();
-    const back = keepFocus();
-    el('other').remove();
-    el('line').remove();
-    back();
-    expect(document.activeElement).toBe(el('title'));
+  test('has it on its title when that has gone too, or is a field: the keyboard would come with it', () => {
+    el('line').insertAdjacentHTML('afterend', '<textarea id="field"></textarea>');
+    for (const [was, gone] of [['line', 'line'], ['field', 'other']]) {
+      el(was).focus();
+      el('note').focus();
+      const back = keepFocus();
+      el('note').blur();
+      el(gone).remove();
+      back(() => false);
+      expect(document.activeElement, was).toBe(el('title'));
+    }
   });
 });
 
