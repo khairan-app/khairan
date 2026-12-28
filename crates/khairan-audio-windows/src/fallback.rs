@@ -8,8 +8,7 @@
 //! its audio sessions' peak meters, or, when no session can be tied to the app, the output
 //! device's meter, over a longer time since that one also counts every other app. Once the
 //! capture stayed silent while the app was heard for long enough, the session switches to the
-//! output device (`KHAIRAN_TAP_MODE=global` from the start) and says so with a recoverable
-//! `tap_failed`.
+//! output device (`KHAIRAN_TAP_MODE=global` from the start) and says so (`output_captured`).
 //!
 //! The evidence takes a few seconds of voice. So the output's sound is kept in memory next to the
 //! apps' own captures until these are trusted ([`KeptOutput`]): the switch hands over what the

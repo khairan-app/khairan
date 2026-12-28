@@ -202,6 +202,9 @@ pub enum ErrorCode {
     MicDenied,
     SystemAudioDenied,
     TapFailed,
+    /// The system does not hand over an app's own sound: all that its output plays is captured
+    /// instead, other apps included. Nothing failed, the user is told what else is heard.
+    OutputCaptured,
     DeviceChanged,
     /// The requested microphone is missing (or was unplugged): the default one is used.
     DeviceMissing,
@@ -241,6 +244,7 @@ impl ErrorCode {
             ErrorCode::MicDenied => "mic_denied",
             ErrorCode::SystemAudioDenied => "system_audio_denied",
             ErrorCode::TapFailed => "tap_failed",
+            ErrorCode::OutputCaptured => "output_captured",
             ErrorCode::DeviceChanged => "device_changed",
             ErrorCode::DeviceMissing => "device_missing",
             ErrorCode::RecordingFailed => "recording_failed",
@@ -278,6 +282,7 @@ mod tests {
             ErrorCode::MicDenied,
             ErrorCode::SystemAudioDenied,
             ErrorCode::TapFailed,
+            ErrorCode::OutputCaptured,
             ErrorCode::DeviceChanged,
             ErrorCode::DeviceMissing,
             ErrorCode::RecordingFailed,

@@ -153,6 +153,11 @@ impl Session {
                     self.model_notice = Some(message);
                     return;
                 }
+                if code == "output_captured" {
+                    // Nothing failed: what else is transcribed, shown without its code.
+                    self.inner.set_live_state(|s| s.last_error = Some(message.clone()));
+                    return;
+                }
                 self.inner.set_live_state(|s| {
                     s.last_error = Some(msg.clone());
                     if !recoverable {

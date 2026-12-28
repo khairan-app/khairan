@@ -402,6 +402,7 @@ fn expected_events() -> Vec<SidecarEvent> {
         error("mic_denied", "Accès au micro refusé.", false),
         error("system_audio_denied", "Accès à l'audio du système refusé.", false),
         error("tap_failed", "Capture de l'app impossible.", true),
+        error("output_captured", "Tout le son de la sortie audio est transcrit.", true),
         error("device_changed", "Le micro a changé.", true),
         error("device_missing", "Micro « usb-casque-42 » introuvable : micro par défaut utilisé.", true),
         error("recording_failed", "Enregistrement de la réunion impossible.", true),
@@ -472,10 +473,11 @@ fn the_core_reads_every_event_of_the_swift_sidecar() {
     assert_eq!(codes, known);
 }
 
-const ERROR_CODES: [ErrorCode; 19] = [
+const ERROR_CODES: [ErrorCode; 20] = [
     ErrorCode::MicDenied,
     ErrorCode::SystemAudioDenied,
     ErrorCode::TapFailed,
+    ErrorCode::OutputCaptured,
     ErrorCode::DeviceChanged,
     ErrorCode::DeviceMissing,
     ErrorCode::RecordingFailed,
@@ -503,6 +505,7 @@ fn error_codes_are_all_listed() {
             ErrorCode::MicDenied
             | ErrorCode::SystemAudioDenied
             | ErrorCode::TapFailed
+            | ErrorCode::OutputCaptured
             | ErrorCode::DeviceChanged
             | ErrorCode::DeviceMissing
             | ErrorCode::RecordingFailed
