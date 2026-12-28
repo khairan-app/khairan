@@ -27,7 +27,7 @@
   import PullSpin from './components/PullSpin.svelte';
   import { sayAgreed } from './aiAgreement.svelte';
   import { comeBack, findPlaces, followLeaving } from './comeBack.svelte';
-  import { keepFocus, toPage } from './focus';
+  import { isGivenBack, keepFocus, toPage } from './focus';
   import { edgeBack } from './gestures';
   import { followSight } from './inSight.svelte';
   import { hideInSwitcher, lightClock, onSystemBack, setAppearance, tellLanguage } from './native';
@@ -173,6 +173,9 @@
   /** Written in, above the fold: the keyboard has the other half. */
   const swapped = $derived(!!layout.table && screen.keyboard && nav.at[nav.tab] === (nav.piles[nav.tab][views[nav.tab].list ?? ROOT]?.key ?? 0));
 
+  /** A page that a keyboard or a screen reader goes to is as one that is touched. One the app gives the focus back to is not: another may
+   * have opened above it, which is not drawn yet. */
+  const reached = (key: number) => !isGivenBack() && touched(key);
   /** A keyboard plugged in: Escape goes back, and from a page beside its list to that list. F6 goes from one to the other. */
   function keys(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing) return;
@@ -237,7 +240,7 @@
         <div class="pane" class:off={nav.tab !== tab} inert={nav.tab !== tab}>
           {#if made[tab]}
             {@const at = place(v, ROOT)}
-            <div class="pg" class:whole={tab === 'today' && welcome.open} class:left={at === 'hidden'} class:still={nav.instant} class:xl={stacked(at)} inert={at === 'hidden'} role="region" aria-label={tab === 'today' && welcome.open ? 'Khairan' : tabName(tab)} data-page data-place={at} data-tab={tab} onpointerdowncapture={() => touched(0)} onfocusincapture={() => touched(0)} use:pullDown={{ enabled: () => sync.isOn && !pull.busy, pulled: (px, ready) => ((pull.px = px), (pull.ready = ready)), go: () => void pulled() }}>
+            <div class="pg" class:whole={tab === 'today' && welcome.open} class:left={at === 'hidden'} class:still={nav.instant} class:xl={stacked(at)} inert={at === 'hidden'} role="region" aria-label={tab === 'today' && welcome.open ? 'Khairan' : tabName(tab)} data-page data-place={at} data-tab={tab} onpointerdowncapture={() => touched(0)} onfocusincapture={() => reached(0)} use:pullDown={{ enabled: () => sync.isOn && !pull.busy, pulled: (px, ready) => ((pull.px = px), (pull.ready = ready)), go: () => void pulled() }}>
               {#if tab === 'today' && welcome.open}<WelcomePage />{:else if tab === 'today'}<TodayPage />{:else if tab === 'notes'}<NotesPage />{:else if tab === 'meetings'}<MeetingsPage />{:else}<ActionsPage />{/if}
             </div>
           {/if}
@@ -253,7 +256,7 @@
               role="region"
               aria-label={paneName(entry.page)}
               onpointerdowncapture={() => touched(entry.key)}
-              onfocusincapture={() => touched(entry.key)}
+              onfocusincapture={() => reached(entry.key)}
               data-page
               data-place={at}
               data-tab={tab}

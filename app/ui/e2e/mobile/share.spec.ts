@@ -1,7 +1,7 @@
 // « Partager » to Khairan from another app (#1459), on both systems. What the system gives is played in the browser
 // (`shared.ts`); what it becomes on a phone is checked by the tests of the core.
 import { expect, test, type Page } from '@playwright/test';
-import { call, openPhone, opens, shown, startsRecording, tab, type Os } from './phone';
+import { call, openPhone, opens, sheet, shown, startsRecording, tab, type Os } from './phone';
 
 type Thing = { name: string; type?: string; content?: string; tooBig?: boolean };
 type Play = { title?: string; text?: string; url?: string; files?: Thing[]; show?: boolean };
@@ -140,6 +140,16 @@ test('what is shared with an app that cannot open waits for it, and nothing is s
   await page.locator('.start').getByRole('button', { name: 'Réessayer' }).tap();
   await page.getByRole('button', { name: 'Ouvrir', exact: true }).tap();
   await expect(editor(page)).toContainText('Acheter des bulbes');
+});
+
+// The app gives the focus back to what had opened the sheet: this is not the user going back to that page.
+test('while a sheet is open, the note is shown in its place', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  await shown(page).getByRole('button', { name: 'Ajouter une ligne à la note du jour' }).tap();
+  await expect(sheet(page)).toBeVisible();
+  await share(page, { text: 'Acheter des bulbes', show: true });
+  await expect(editor(page)).toContainText('Acheter des bulbes');
+  await expect(sheet(page)).toHaveCount(0);
 });
 
 test('during a recording, its screen stays and the note is offered', async ({ page }) => {

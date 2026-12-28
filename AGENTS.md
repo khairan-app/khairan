@@ -385,6 +385,13 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   `KHAIRAN_HOME`, never the user's data. The iPhone simulator shares the Mac's network and has no camera
   (the code is pasted). The Android emulator goes out but nobody can call it: what the computer writes
   arrives at the phone's next turn, about a minute later, and not at once.
+- Phone app, what has the focus (the keyboard, and where a screen reader is): what is moved in the page loses it, and what is still
+  `inert` takes none, so it is taken and given back after `tick()`. `keepFocus()` is called as a component is made: in its `onMount`, a field
+  of its own has it already. A `role="dialog"` is read in full each time it is shown again: what is long (a page, a transcript) is a `region`
+  with a name. A `<label>` with no words in it takes from its field the name that its placeholder gives: use `toField` (`src/mobile/focus.ts`).
+- Phone app, trying a screen reader: TalkBack is in the « Google Play » images of the emulator. It does not see what `adb shell input` does:
+  send the finger through the emulator's console (`event mouse`, moved a little), and read what it says in its log, set to « VERBOSE » in its
+  own settings. `uiautomator dump` turns it off. The iPhone simulator has no VoiceOver.
 - Phone app, trying the widgets: a computer's clipboard is not yours. Start simulators and emulators without their window, which
   share it (`simctl boot`, `emulator -no-window`), and use `simctl pbcopy <device>`, never `pbcopy`. `am force-stop` also takes the
   touch from every widget of the app: to play an app that is closed, go home and `am kill`.

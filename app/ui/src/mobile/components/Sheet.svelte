@@ -39,8 +39,9 @@
     return { destroy: () => node.remove() };
   }
 
+  // Before anything here has it.
+  const giveBack = keepFocus();
   onMount(() => {
-    const back = keepFocus();
     const off = openLayer(() => untrack(() => onclose()));
     depth = shownLayers.count;
     void tick().then(() => {
@@ -49,7 +50,7 @@
     return () => {
       off();
       // Once what is below can be reached again, and unless another sheet has come instead.
-      void tick().then(() => back((was) => !was.closest('[inert]')));
+      void tick().then(() => giveBack((was) => !was.closest('[inert]')));
     };
   });
 

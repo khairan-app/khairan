@@ -4,13 +4,17 @@ import type { Page } from '@playwright/test';
 import { sharpEnough, type Ink } from './contrast';
 
 /** Where a screen reader stops with nothing to say, or says too much: an empty element that has a role of its own (one that only has
- * `aria-live` is no stop), a field whose placeholder is its name too, a button that is said as a part of a heading. */
+ * `aria-live` is no stop), a field without a name (a label with no words in it takes away the one that its placeholder gives), or whose
+ * placeholder is said after the same name, a button that is said as a part of a heading. */
 export const wrongStops = (page: Page) =>
   page.evaluate(() => {
     const said = (e: Element) => !e.closest('[inert], [hidden]') && e.checkVisibility();
     const empty = [...document.querySelectorAll('[role=status], [role=alert], [role=timer], [role=log]')].filter((e) => !e.textContent?.trim());
     const twice = [...document.querySelectorAll('[placeholder][aria-label]')].filter((e) => e.getAttribute('placeholder') === e.getAttribute('aria-label'));
-    return [...empty, ...twice, ...document.querySelectorAll(':is(h1, h2, h3):has(button, a, input)')].filter(said).map((e) => e.outerHTML.replace(/<!--.*?-->/g, '').slice(0, 120));
+    const nameless = [...document.querySelectorAll<HTMLInputElement>('input:not([type=file]), textarea')].filter(
+      (e) => !e.closest('[aria-hidden=true]') && !e.hasAttribute('aria-label') && (e.labels?.length ? ![...e.labels].some((l) => l.textContent?.trim()) : !e.placeholder),
+    );
+    return [...empty, ...twice, ...nameless, ...document.querySelectorAll(':is(h1, h2, h3):has(button, a, input)')].filter(said).map((e) => e.outerHTML.replace(/<!--.*?-->/g, '').slice(0, 120));
   });
 
 /** Controls whose own touched area is under `size` points: what is drawn, what is added around it, less what a neighbour takes. */
@@ -23,8 +27,8 @@ export const smallTargets = (page: Page, size: number) =>
       const r = el.getBoundingClientRect();
       const cx = r.x + r.width / 2;
       const cy = r.y + r.height / 2;
-      // A field is touched through its label.
-      const own = (e: Element | null) => !!e && (el.contains(e) || (el.matches('input, textarea') && !!e.closest('label, .boxed')?.contains(el)));
+      // A field is touched through its box.
+      const own = (e: Element | null) => !!e && (el.contains(e) || (el.matches('input, textarea') && !!e.closest('label, .boxed, .srch, .ask')?.contains(el)));
       if (cx < 0 || cx > innerWidth || !own(document.elementFromPoint(cx, cy))) continue;
       // Half out of what scrolls: a finger brings the rest.
       const scroller = el.closest('.strip, .pg, .in-sheet, [data-scroll], .open')?.getBoundingClientRect() ?? new DOMRect(0, 0, innerWidth, innerHeight);

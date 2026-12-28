@@ -1,6 +1,6 @@
 <script lang="ts">
   // The page of the meeting being recorded, above the whole app. Closed by the arrow or by back, the recording goes on.
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
@@ -8,7 +8,7 @@
   import type { Meeting, Note } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
   import { fit } from '../fit';
-  import { keepFocus, toPage } from '../focus';
+  import { keepFocus, toField, toPage } from '../focus';
   import { meetingTitle } from '../meetingActions';
   import { openLayer, shownLayers } from '../nav.svelte';
   import { second, secondInWords } from '../numbers';
@@ -93,6 +93,8 @@
   const left = $derived(rec.state?.space_left_s ?? null);
   /** The lowest of the layers. */
   const under = $derived(shownLayers.count > 1);
+  // Before the page has it.
+  const giveBack = keepFocus();
   let reached = false;
   $effect(() => {
     if (under || reached) return;
@@ -112,13 +114,13 @@
     if (d && my === seq) notes = d.notes;
   }
   onMount(() => {
-    const back = keepFocus();
     const off = openLayer(() => (rec.open = false));
     void readNotes();
     const offs = [off, onEvent('steno://notes', (e) => void (e.meeting_id === m.id && readNotes()))];
     return () => {
       offs.forEach((o) => o());
-      back();
+      // Once what is below can be reached again.
+      void tick().then(() => giveBack((was) => !was.closest('[inert]')));
       // An iPhone does not say that a field was left when it goes away with its page.
       void add();
     };
@@ -216,7 +218,7 @@
       <section class="mine" aria-label={t('Notes')} hidden={part !== 'notes'} data-scroll={split ? '' : undefined} onpointerdowncapture={() => showPart('notes')} onfocusincapture={() => showPart('notes')}>
         {#if split && !asking}<h2 class="st">{t('Notes')}</h2>{/if}
         {#if notes.length}<div class="cd"><MeetingNotes meeting={m.id} {notes} /></div>{/if}
-        <label class="boxed noted"><textarea class="inp" rows="1" bind:value={typed} use:fit={typed} placeholder={t('Noter quelque chose…')} enterkeyhint="done" onkeydown={key} onblur={(e) => onceLeft(e.currentTarget, () => void add())}></textarea></label>
+        <div class="boxed noted" use:toField><textarea class="inp" rows="1" bind:value={typed} use:fit={typed} placeholder={t('Noter quelque chose…')} enterkeyhint="done" onkeydown={key} onblur={(e) => onceLeft(e.currentTarget, () => void add())}></textarea></div>
         {#if !split}<div class="two">{@render quick()}</div>{/if}
       </section>
       {#if part === 'ask'}

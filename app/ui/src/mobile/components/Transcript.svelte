@@ -9,6 +9,7 @@
   import { SegmentDeletes } from '../../lib/segmentDeletes.svelte';
   import type { Chapter, MeetingDetail, Segment, Speaker } from '../../lib/types';
   import { refocusList, selectDialog, toastError } from '../../lib/ui.svelte';
+  import { toField } from '../focus';
   import { line } from '../gestures';
   import { holdLine } from '../keepPlace';
   import { time, tn } from '../numbers';
@@ -165,7 +166,7 @@
   {/snippet}
   <div bind:this={box}>
     {#if searching}
-      <label class="srch first"><Ico name="search" size={19} stroke={1.9} /><input type="search" bind:value={words} use:focus placeholder={t('Rechercher dans la transcription')} enterkeyhint="search" autocapitalize="off" autocomplete="off" /></label>
+      <div class="srch first" use:toField><Ico name="search" size={19} stroke={1.9} /><input type="search" bind:value={words} use:focus placeholder={t('Rechercher dans la transcription')} enterkeyhint="search" autocapitalize="off" autocomplete="off" /></div>
       {#if wanted}<p class="pp found" role="status">{tn(shown.length, '{n} phrase', '{n} phrases')}</p>{/if}
     {/if}
     {#if people.size > 1 || chapters.length}

@@ -1,6 +1,6 @@
 // The focus comes back to what had it, and the cursor to its place in the text.
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { keepFocus, toPage } from '../focus';
+import { isGivenBack, keepFocus, toPage } from '../focus';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 beforeEach(() => {
@@ -28,6 +28,19 @@ test('what something else has by now stays there', () => {
   el('other').focus();
   back();
   expect(document.activeElement).toBe(el('other'));
+});
+
+test('what is given back is told from what the user reaches', () => {
+  const given: boolean[] = [];
+  const heard = () => given.push(isGivenBack());
+  document.addEventListener('focusin', heard);
+  el('note').focus();
+  const back = keepFocus();
+  el('note').blur();
+  back();
+  el('other').focus();
+  document.removeEventListener('focusin', heard);
+  expect(given).toEqual([false, true, false]);
 });
 
 describe('the page shown', () => {

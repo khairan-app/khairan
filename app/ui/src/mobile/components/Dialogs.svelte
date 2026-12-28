@@ -1,5 +1,6 @@
 <script lang="ts">
   // The questions the shared code asks (`confirmDialog`, `promptDialog`, `selectDialog`…), as sheets.
+  import { tick } from 'svelte';
   import { dialogs, type DialogReq } from '../../lib/ui.svelte';
   import { t } from '../../lib/i18n.svelte';
   import Ico from './Ico.svelte';
@@ -18,10 +19,12 @@
     dialogs.current = null;
     asked?.resolve(v);
   }
-  const focus = (el: HTMLInputElement) => {
-    el.focus();
-    el.select();
-  };
+  // Once the sheet is where it goes: what is moved in the page loses the focus.
+  const focus = (el: HTMLInputElement) =>
+    void tick().then(() => {
+      el.focus();
+      el.select();
+    });
 </script>
 
 {#if d}

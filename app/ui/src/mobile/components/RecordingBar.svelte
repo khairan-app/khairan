@@ -2,7 +2,7 @@
   // « A recording goes on », above the tabs, wherever the user is in the app.
   import { t } from '../../lib/i18n.svelte';
   import { meetingTitle } from '../meetingActions';
-  import { second } from '../numbers';
+  import { second, secondInWords } from '../numbers';
   import { goOnRecording, markMoment, pauseRecording, rec } from '../recording.svelte';
   import Ico from './Ico.svelte';
   const m = $derived(rec.meeting);
@@ -12,7 +12,7 @@
   <section class="on-air glass thick" class:paused={rec.paused} aria-label={t('Enregistrement')}>
     <button type="button" class="to" onclick={() => (rec.open = true)}>
       <i></i>
-      <span><b>{meetingTitle(m)}</b><small>{rec.closing ? t('Fin de l’enregistrement…') : rec.paused ? t('En pause') : t('Enregistrement')} · {second(rec.seconds)}</small></span>
+      <span><b>{meetingTitle(m)}</b><small>{rec.closing ? t('Fin de l’enregistrement…') : rec.paused ? t('En pause') : t('Enregistrement')} · <span aria-hidden="true">{second(rec.seconds)}</span><span class="sr-only">{secondInWords(rec.seconds)}</span></small></span>
     </button>
     <button type="button" class="rd tap" aria-label={t('Marquer ce moment')} disabled={rec.asking} onclick={() => void markMoment()}><Ico name="flag" size={19} stroke={1.8} /></button>
     {#if rec.paused}

@@ -1,6 +1,6 @@
 <script lang="ts">
   // The search: in the meetings, the notes and the actions of this phone.
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { api } from '../../lib/api';
   import { highlight } from '../../lib/format';
   import { hitPath, SEARCH_LIMIT, searchCapped } from '../../lib/group';
@@ -13,6 +13,7 @@
   import Empty from '../components/Empty.svelte';
   import Ico from '../components/Ico.svelte';
   import { nearDay } from '../days';
+  import { toField } from '../focus';
   import { back, isBeside, type Entry, type Page } from '../nav.svelte';
   import { tn } from '../numbers';
   import { actionsWith, resultsOf, type Result } from '../results';
@@ -55,7 +56,8 @@
   }
   const readActions = () => void api.listActions({}).then((l) => (all = l), () => {});
   onMount(() => {
-    input?.focus();
+    // Once the page has kept what opened it.
+    void tick().then(() => input?.focus());
     readActions();
     if (query) void run();
     const off = onActions((id, how) => {
@@ -92,7 +94,7 @@
 {/snippet}
 
 <form class="pg-top bar" role="search" data-entry={entry.key} onsubmit={(e) => { e.preventDefault(); void run(); input?.blur(); }}>
-  <label class="srch"><Ico name="search" size={19} stroke={1.9} /><input bind:this={input} type="search" bind:value={query} oninput={soon} placeholder={t('Rechercher')} enterkeyhint="search" autocapitalize="off" autocomplete="off" /></label>
+  <div class="srch" use:toField><Ico name="search" size={19} stroke={1.9} /><input bind:this={input} type="search" bind:value={query} oninput={soon} placeholder={t('Rechercher')} enterkeyhint="search" autocapitalize="off" autocomplete="off" /></div>
   <button type="button" class="tap off" onclick={() => back()}>{t('Annuler')}</button>
 </form>
 {#if asked}

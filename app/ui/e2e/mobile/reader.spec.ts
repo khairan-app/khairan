@@ -34,6 +34,71 @@ test('once a recording has ended, the focus is on its meeting, then on what is u
   await expect(region(page, 'Aujourd’hui')).toBeFocused();
 });
 
+test('put aside, a recording gives the focus to the page, then back to the bar that opened it again', async ({ page }) => {
+  await openPhone(page);
+  await moving(page);
+  await startsRecording(page);
+  const aside = page.getByRole('button', { name: 'Réduire l’enregistrement' });
+  await aside.tap();
+  await expect(region(page, 'Aujourd’hui')).toBeFocused();
+  const bar = page.locator('.going button').first();
+  await expect(bar).toHaveAccessibleName(/Enregistrement · \d+\s+s$/);
+  await bar.focus();
+  await bar.tap();
+  await expect(region(page, 'Enregistrement en cours')).toBeFocused();
+  await aside.tap();
+  await expect(bar).toBeFocused();
+});
+
+test('a question with a field is answered at once, and the focus goes back to what asked it', async ({ page }) => {
+  await openPhone(page);
+  await moving(page);
+  await startsRecording(page);
+  await page.getByRole('button', { name: 'À propos de cette réunion' }).tap();
+  const name = sheet(page).getByRole('button', { name: /^Nom/ });
+  await name.focus();
+  await name.tap();
+  const asked = page.getByRole('dialog', { name: 'Nom de la réunion' });
+  await expect(asked.getByRole('textbox')).toBeFocused();
+  // The name it has goes with the first letter.
+  await page.keyboard.type('Point Cygne');
+  await expect(asked.getByRole('textbox')).toHaveValue('Point Cygne');
+  await asked.getByRole('button', { name: 'Annuler' }).tap();
+  await expect(name).toBeFocused();
+});
+
+test('a field has the name of its placeholder, and is reached from anywhere in its box', async ({ page }) => {
+  await openPhone(page, { sync: 'linked' });
+  /** At the left end of the box, outside the field. */
+  const reached = async (name: string, box: string) => {
+    const field = page.getByRole(/recherche/i.test(name) ? 'searchbox' : 'textbox', { name, exact: true });
+    await field.blur();
+    await page.locator(box).tap({ position: { x: 6, y: 10 } });
+    await expect(field).toBeFocused();
+  };
+  await shown(page).getByRole('button', { name: 'Rechercher' }).tap();
+  await reached('Rechercher', '.bar .srch');
+  await shown(page).getByRole('button', { name: 'Annuler' }).tap();
+  await tab(page, 'meetings').tap();
+  await shown(page).getByText('Daily CYGNE').first().tap();
+  await reached('Poser une question…', '.ask');
+  await shown(page).getByRole('button', { name: 'Transcription', exact: true }).tap();
+  await sheet(page).getByRole('button', { name: 'Rechercher dans la transcription' }).tap();
+  await reached('Rechercher dans la transcription', '.sheet .srch');
+  await sheet(page).getByRole('button', { name: 'Fermer' }).tap();
+  await startsRecording(page);
+  await reached('Noter quelque chose…', '.noted');
+});
+
+test('the search has the cursor at once, and gives the focus back to what opened it', async ({ page }) => {
+  await openPhone(page);
+  const opener = shown(page).getByRole('button', { name: 'Rechercher' });
+  await opener.tap();
+  await expect(page.getByRole('searchbox', { name: 'Rechercher' })).toBeFocused();
+  await shown(page).getByRole('button', { name: 'Annuler' }).tap();
+  await expect(opener).toBeFocused();
+});
+
 for (const [size, room] of [
   ['alone', undefined],
   ['beside its list', ROOMS.duoOpen],
