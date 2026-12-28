@@ -48,7 +48,9 @@ test('the page of the recording is shown again when the phone had closed it, how
   await inSight(page, false);
   await goesOn.dispose();
   await page.reload();
-  await expect(shown(page).getByRole('heading', { name: 'Aujourd’hui' })).toBeVisible();
+  await expect(shown(page).getByText('Daily CYGNE').first()).toBeVisible();
+  // The fake core has said that nothing is recorded: started before that, the next recording would be the one to go back to.
+  await page.clock.runFor(100);
   await call(page, 'plan_meeting', { title: 'Atelier Brindille', scheduledAt: '2026-11-26T16:30:00+01:00' });
   await call(page, 'start_planned', { id, inPerson: true });
   await expect(page.getByRole('button', { name: 'Voir l’enregistrement en cours' })).toBeVisible();
