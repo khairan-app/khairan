@@ -5380,6 +5380,10 @@ shape of the screen did with `shapechange`. Neither web view knows the fold by i
 Android's back, its button or its gesture, is the event `systemback`, which the page cancels when it had something to leave: otherwise
 the app goes behind the home screen, and stays open.
 
+Which pages are open, and how far down they are, is noted as the app goes out of sight, for the hour that follows (`comeBack.svelte.ts`):
+in the page's own storage on an iPhone, and through `window.khairanLeft` on Android (`read()`, `keep(text)`; `Left.kt`), where the phone
+may end the app half a second later: what is given to `keep` is on the disk when it returns.
+
 On Android the page lies under the system's bars, and reads what they cover (`env(safe-area-inset-…)`) and what the keyboard leaves
 (`visualViewport`). Its engine, Android System WebView, says both in every case from its version 144, and never on Android 10: there the
 native side puts the page between the bars and above the keyboard, and the page takes the keyboard for a smaller screen (`Engine.kt`,

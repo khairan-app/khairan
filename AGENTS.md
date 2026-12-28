@@ -366,6 +366,10 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   (`plugin/ios/Sources/Notices.swift`).
 - Phone app, trying it closed: opened again within the hour after it was closed out of sight, it is where it was left
   (`app/ui/src/mobile/comeBack.svelte.ts`). For a fresh start, end it while it is in sight (`am force-stop`, `simctl terminate`).
+- Phone app, Android: what a page puts in `localStorage` is on the disk up to a second later, and an app closed before that has lost it.
+  What must be there goes to the app itself (`Left.kt`, or a command). Try what leaves the screen (home, the camera, a recording) with
+  « Ne pas conserver les activités », turned on in the developer options (`settings put` is not enough): the app then ends half a second
+  after it was left.
 - Phone app, Android: the camera is an app of its own. Short of memory, the system closes Khairan while it is open, and wry then loses the
   photo: the note asks for it once it is back (`app/mobile/src/photo.rs`). Try it again after each version of wry: a note, « Prendre une
   photo », `adb shell am kill app.khairan.mobile`, then the photo.
