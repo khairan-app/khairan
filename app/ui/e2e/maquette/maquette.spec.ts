@@ -511,7 +511,7 @@ test.describe('écoute', () => {
     await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toBeVisible();
     await page.evaluate(() => (window as unknown as { __stenoMock: { say(t: string): boolean } }).__stenoMock.say('Khairan, arrête l’écoute.'));
     await expect(live.getByRole('button', { name: 'Arrêter l’écoute' })).toHaveCount(0);
-    await expect(live.locator('.sr-only[role="status"]:not([data-request-status])')).toHaveText('Écoute arrêtée.');
+    await expect(live.locator('.sr-only[role="status"]:not([data-request-status], [data-capture-notice])')).toHaveText('Écoute arrêtée.');
     await expect(page.getByRole('dialog')).toHaveCount(0);
   });
 
@@ -642,7 +642,7 @@ test.describe('écoute', () => {
     await open(page, '/live');
     const live = main(page);
     // Screen readers are told each change of the listening (#288): same region, new text.
-    const announcer = live.locator('.sr-only[role="status"]:not([data-request-status])');
+    const announcer = live.locator('.sr-only[role="status"]:not([data-request-status], [data-capture-notice])');
     await expect(announcer).toHaveText('');
     await live.getByRole('button', { name: /présentiel/ }).click();
     await expect(announcer).toHaveText('Écoute démarrée.');
