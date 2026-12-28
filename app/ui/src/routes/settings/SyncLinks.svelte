@@ -19,7 +19,7 @@
     await refocusList(root, `[data-open='${from}']`, 0);
   }
   function linked(device: DeviceSyncDevice | undefined) {
-    toast(device ? t('« {name} » est relié.', { name: device.name }) : t('L’autre ordinateur est relié.'));
+    toast(device ? t('« {name} » est relié.', { name: device.name }) : t('L’autre appareil est relié.'));
     void close('code');
   }
 </script>

@@ -14,7 +14,7 @@ vi.mock('../api', () => ({
 }));
 
 import {
-  addressRows, codeWays, deviceLine, heldLabel, onlyWay, PHONE_APP, progressLabel, secondsLeft, serviceName, spaceLine, spaceOptions,
+  addressRows, codeWays, deviceLine, heldLabel, onlyWay, progressLabel, secondsLeft, serviceName, spaceLine, spaceOptions,
   versionLine,
 } from '../deviceSync';
 import { cancelCode, deviceSync, newCode, putDeviceSync, useDeviceSync } from '../deviceSync.svelte';
@@ -31,10 +31,6 @@ const WIFI: DeviceSyncAddress = { kind: 'wifi', value: '192.168.1.24' };
 const TAILSCALE: DeviceSyncAddress = { kind: 'tailscale', value: '100.101.102.103' };
 
 afterEach(() => setLang('fr'));
-
-it('keeps the phone steps hidden: there is no phone app yet', () => {
-  expect(PHONE_APP).toBe(false);
-});
 
 describe('a device’s line', () => {
   beforeEach(() => {

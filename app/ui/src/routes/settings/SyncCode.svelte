@@ -4,7 +4,7 @@
   // and when the computer's addresses do, and it is cancelled when this goes away (hidden, page left).
   // Without an address, the other computer is let in through the online space.
   import { onDestroy, onMount, untrack } from 'svelte';
-  import { addressRows, codeWays, onlyWay, PHONE_APP, secondsLeft, type CodeWay } from '../../lib/deviceSync';
+  import { addressRows, codeWays, onlyWay, secondsLeft, type CodeWay } from '../../lib/deviceSync';
   import { cancelCode, newCode } from '../../lib/deviceSync.svelte';
   import { clockDuration } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
@@ -29,7 +29,7 @@
   const rows = $derived(addressRows(addresses));
   const ways = $derived(codeWays(addresses, unticked));
   /** A phone comes by an address only: it does not read the online space. */
-  const phone = $derived(PHONE_APP && rows.length > 0);
+  const phone = $derived(rows.length > 0);
   /** What the code must carry; `null`: nothing would lead to this computer. */
   const carried = $derived(rows.length || space ? rows.filter((r) => ways[r.kind]).map((r) => `${r.kind} ${r.value}`).join('\n') : null);
 
@@ -129,7 +129,7 @@
     {#if phone}
       <h4>{t('Sur un téléphone')}</h4>
       <ol>
-        <li>{t('Ouvrez Khairan, puis touchez « Relier à un ordinateur ».')}</li>
+        <li>{t('Ouvrez Khairan, puis touchez « Relier à un ordinateur ». Ce bouton est aussi dans Réglages › Synchronisation.')}</li>
         <li>{t('Scannez le QR code. S’il n’est pas lu, envoyez-vous le code et touchez « Coller un code ».')}</li>
       </ol>
       <h4>{t('Sur un autre ordinateur')}</h4>

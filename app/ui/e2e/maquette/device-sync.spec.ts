@@ -1,5 +1,5 @@
 // Settings › « Synchronisation » against the fake backend (`mock-device-sync.ts`: everything off, or the state
-// named by `?deviceSync=…`): another computer linked by a code copied here or pasted here, the devices
+// named by `?deviceSync=…`): another device linked by a code scanned or copied here, or pasted here, the devices
 // and the online space, what waits for the user, leaving; the page in English; axe and the size of
 // the targets on each state, in both themes. The folders on disk are in `notes-sync.spec.ts`.
 import AxeBuilder from '@axe-core/playwright';
@@ -33,7 +33,7 @@ function parts(page: Page) {
     /** Opens the code to copy, or the field to paste one. */
     give: direct.getByRole('button', { name: 'Relier un autre appareil', exact: true }),
     take: direct.getByRole('button', { name: 'Relier cet ordinateur à un autre', exact: true }),
-    code: direct.getByRole('group', { name: 'Relier un autre ordinateur' }),
+    code: direct.getByRole('group', { name: 'Relier un autre appareil' }),
     devices: direct.getByRole('list', { name: 'Appareils reliés' }).getByRole('listitem'),
   };
 }
@@ -101,9 +101,6 @@ test('another computer is linked by a code copied here, with the keyboard alone'
   await expect(code).toContainText('Sur l’autre ordinateur, ouvrez Réglages › Synchronisation et activez « En direct entre vos appareils ».');
   await expect(code).toContainText('Choisissez « Relier cet ordinateur à un autre », collez le code, puis « Relier ».');
   await expect(code).toContainText(/Valable 10 minutes, une seule fois\. Encore (10:00|9:5\d)\./);
-  // There is no phone app yet.
-  await expect(code.getByRole('img')).toHaveCount(0);
-  await expect(direct).not.toContainText(/téléphone/);
   const ways = code.getByRole('group', { name: 'L’autre appareil joindra celui-ci par' });
   const wifi = ways.getByRole('checkbox', { name: 'Wi-Fi 192.168.1.24' });
   const tailscale = ways.getByRole('checkbox', { name: 'Tailscale 100.101.102.103' });
@@ -139,6 +136,22 @@ test('another computer is linked by a code copied here, with the keyboard alone'
   await said(page, '« Ordinateur du bureau » est relié.');
   await expect(give).toBeFocused();
   await expect(devices).toHaveText([/Ordinateur du bureau\s*Jamais relié depuis son ajout/]);
+});
+
+test('a phone reads the code drawn here, and joins the list', async ({ page }) => {
+  const { direct, give, code, devices } = await open(page, 'on');
+  await give.click();
+  await expect(code.getByRole('img', { name: 'QR code à scanner avec le téléphone' })).toBeVisible();
+  // The phone's steps come first: the drawing is above them.
+  await expect(code.getByRole('heading', { level: 4 })).toHaveText(['Sur un téléphone', 'Sur un autre ordinateur']);
+  await expect(code.getByRole('list').first()).toContainText('Ouvrez Khairan, puis touchez « Relier à un ordinateur ». Ce bouton est aussi dans Réglages › Synchronisation.');
+  await expect(code.getByRole('list').first()).toContainText('Scannez le QR code. S’il n’est pas lu, envoyez-vous le code et touchez « Coller un code ».');
+  const phone = { ...OFFICE, id: 'telephone', name: 'iPhone de Camille', type: 'phone' };
+  await mock(page).set({ devices: [phone], code: { state: 'used', device: phone.id } });
+  await expect(code).toBeHidden();
+  await said(page, '« iPhone de Camille » est relié.');
+  await expect(devices).toHaveText([/iPhone de Camille/]);
+  await expect(direct).toContainText('Un téléphone se synchronise quand Khairan y est ouvert.');
 });
 
 test('the code stops working once hidden, or its page left', async ({ page }) => {
