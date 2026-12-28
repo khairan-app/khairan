@@ -9,7 +9,9 @@ Elle est gratuite et sans compte. Elle marche seule, ou reliée à votre ordinat
 
 ## Ce qu'il vous faut
 
-- **Un iPhone** avec iOS 26 ou plus, ou **un téléphone Android** avec Android 10 ou plus.
+- **Un iPhone** avec iOS 26 ou plus, ou **un téléphone Android** avec Android 10 ou plus. Android affiche
+  l'application avec un composant que Google Play met à jour, « Android System WebView » ou Chrome : si le
+  vôtre est trop ancien, Khairan le dit et ouvre sa page dans Google Play.
 - **Pour enregistrer une réunion** : un téléphone capable d'en écrire lui-même le texte, parce que le
   son ne le quitte jamais. Sur Android, il lui faut au moins 4 Go de mémoire. Un téléphone qui n'en est
   pas capable le dit avant d'enregistrer, et tout le reste marche.

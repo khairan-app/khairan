@@ -635,6 +635,8 @@ jobs:
           cd app/mobile
           ../ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 --ci
           gen/android/gradlew --console=plain -p gen/android :wear:assembleDebug :wear:assembleRelease
+          # A call that the oldest Android or Wear OS we support does not have compiles, and ends the app there.
+          gen/android/gradlew --console=plain -p gen/android :khairan-phone:lintDebug :app:lintUniversalDebug :wear:lintDebug
           # A release build alone takes out what nothing in the app names, such as the name by which the phone finds the watch.
           aapt2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
           "$aapt2" dump resources watch/wear/build/outputs/apk/release/wear-release-unsigned.apk | grep array/android_wear_capabilities

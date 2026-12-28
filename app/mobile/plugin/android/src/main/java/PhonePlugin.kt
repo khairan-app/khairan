@@ -343,7 +343,11 @@ class PhonePlugin(private val first: Activity) : Plugin(first) {
     }
 
     @PermissionCallback
-    fun afterNotificationsAnswer(invoke: Invoke) = answer(invoke, if (notificationState() == "granted") "granted" else "denied")
+    fun afterNotificationsAnswer(invoke: Invoke) {
+        val state = if (notificationState() == "granted") "granted" else "denied"
+        if (state == "granted") RecordingService.running?.showAgain()
+        answer(invoke, state)
+    }
 
     @Command
     fun notify(invoke: Invoke) {

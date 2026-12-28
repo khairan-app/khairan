@@ -39,6 +39,11 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+    // `lintDebug`, in CI: what is asked of a watch whose system does not have it yet.
+    lint {
+        checkOnly += setOf("NewApi", "InlinedApi")
+        warningsAsErrors = true
+    }
     buildFeatures {
         buildConfig = true
         compose = true

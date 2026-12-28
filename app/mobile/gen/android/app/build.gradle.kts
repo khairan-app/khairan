@@ -51,6 +51,15 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
+    // In CI, as for the plugin: what is asked of a system that does not have it yet.
+    lint {
+        checkOnly += setOf("NewApi", "InlinedApi")
+        warningsAsErrors = true
+    }
+    bundle {
+        // Google Play would leave out the language the phone is not in, which the user may have chosen in the app (`Lock.kt`).
+        language { enableSplit = false }
+    }
     buildFeatures {
         buildConfig = true
     }

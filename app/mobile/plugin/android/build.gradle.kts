@@ -18,6 +18,12 @@ android {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
     }
+
+    // `lintDebug`, in CI: what is asked of a system that does not have it yet ends the app there, and compiles all the same.
+    lint {
+        checkOnly += setOf("NewApi", "InlinedApi")
+        warningsAsErrors = true
+    }
 }
 
 kotlin {

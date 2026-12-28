@@ -11,7 +11,6 @@ import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
 import android.os.CancellationSignal
 import android.os.SystemClock
-import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -173,7 +172,6 @@ class Door(private val activity: ComponentActivity) {
         val decor = activity.window.decorView as ViewGroup
         cover?.let(decor::removeView)
         val locked = state.locked
-        val ground = TypedValue().also { activity.theme.resolveAttribute(android.R.attr.colorBackground, it, true) }
         val button = Button(activity).apply {
             text = word(R.string.khairan_unlock)
             isAllCaps = false
@@ -181,7 +179,7 @@ class Door(private val activity: ComponentActivity) {
             setOnClickListener { confirm {} }
         }
         cover = FrameLayout(activity).apply {
-            setBackgroundColor(if (ground.resourceId != 0) activity.getColor(ground.resourceId) else ground.data)
+            setBackgroundColor(Appearance.ground(activity))
             isClickable = true
             elevation = 100 * resources.displayMetrics.density
             addView(button, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))

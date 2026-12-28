@@ -24,4 +24,8 @@
     <string name="khairan_never">Ouvrez Khairan une fois</string>
     <string name="khairan_unlock_khairan">Déverrouiller Khairan</string>
     <string name="khairan_unlock">Déverrouiller</string>
+    <string name="khairan_engine">Mettez à jour «\u00A0%s\u00A0»</string>
+    <string name="khairan_engine_about">Khairan affiche ses pages avec ce composant du téléphone, et le vôtre est trop ancien\u00A0: certaines peuvent s’afficher mal ou rester vides. Vos notes ne risquent rien.</string>
+    <string name="khairan_engine_update">Mettre à jour</string>
+    <string name="khairan_engine_later">Plus tard</string>
 </resources>

@@ -79,6 +79,7 @@ internal object Outside {
 
 class RecordingService : Service() {
     private var kind = 0
+    private var shown: Notification? = null
     private val awake by lazy {
         getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "khairan:text").apply { setReferenceCounted(false) }
     }
@@ -116,6 +117,7 @@ class RecordingService : Service() {
         Ended.keep(this, what.ended)
         val wanted = type(what.stage)
         val notification = draw(what)
+        shown = notification
         if (kind != wanted) {
             kind = wanted
             startForeground(ONE, notification, wanted)
@@ -125,8 +127,15 @@ class RecordingService : Service() {
         if (what.stage == "writing") awake.acquire(AWAKE_MS) else awake.release()
     }
 
+    /** Android kept it aside until the user lets the app send notifications, which it asks once the recording goes on. It does not
+     * bring it back by itself. */
+    fun showAgain() {
+        shown?.let { getSystemService(NotificationManager::class.java).notify(ONE, it) }
+    }
+
     fun over() {
         Ended.keep(this, null)
+        shown = null
         running = null
         kind = 0
         awake.release()
