@@ -78,8 +78,8 @@ targets:
         NSSupportsLiveActivities: true
         # The rest of a long text, once the phone is put away. The calendar, for the widgets.
         BGTaskSchedulerPermittedIdentifiers: [app.khairan.mobile.text, app.khairan.mobile.calendar]
-        CFBundleShortVersionString: 1.2.0
-        CFBundleVersion: "1.2.0"
+        CFBundleShortVersionString: 2.0.0
+        CFBundleVersion: "2.0.0"
     entitlements:
       path: khairan-mobile_iOS/khairan-mobile_iOS.entitlements
       properties:
@@ -153,8 +153,8 @@ targets:
       properties:
         CFBundleDisplayName: Khairan
         CFBundleLocalizations: [fr, en]
-        CFBundleShortVersionString: 1.2.0
-        CFBundleVersion: "1.2.0"
+        CFBundleShortVersionString: 2.0.0
+        CFBundleVersion: "2.0.0"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.share-services
           NSExtensionPrincipalClass: ShareViewController
@@ -192,8 +192,8 @@ targets:
       properties:
         CFBundleDisplayName: Khairan
         CFBundleLocalizations: [fr, en]
-        CFBundleShortVersionString: 1.2.0
-        CFBundleVersion: "1.2.0"
+        CFBundleShortVersionString: 2.0.0
+        CFBundleVersion: "2.0.0"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:

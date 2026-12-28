@@ -4,15 +4,6 @@
 
 *English · [Français](README.fr.md)*
 
-<!-- until-2.0.0: the 2.0.0 release PR removes this block (RELEASING.md) -->
-> **Khairan 2.0.0 is not published yet.** This page describes it; the latest release is still
-> **Sténo 1.2.1**. The [install command](#installation) below installs that one: the app is called
-> Sténo (`Steno.app` on a Mac) and its command is `steno`, so run `steno doctor` where this page says
-> `khairan doctor`. It has no `.dmg`, and on a Mac it is not notarized: the installer signs it on
-> your computer. Read the
-> [README of Sténo 1.2.1](https://github.com/khairan-app/khairan/blob/v1.2.1/README.md).
-<!-- /until-2.0.0 -->
-
 **Your notes and your meetings in one place, on your own computer.**
 
 Khairan keeps your notes, transcribes your meetings and writes sourced summaries of them; everything
