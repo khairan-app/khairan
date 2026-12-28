@@ -176,7 +176,7 @@
 {/snippet}
 
 <div class="cover" class:split class:reading use:layer inert={under} transition:rise>
-  <div bind:this={page} class="page" role="region" aria-label={t('Enregistrement en cours')} data-scroll={split ? undefined : ''} data-recording style:--foot="{foot}px">
+  <div bind:this={page} class="page" role="region" aria-label={t('Enregistrement en cours')} data-scroll={split ? undefined : ''} data-recording data-told style:--foot="{foot}px">
     <div class="above">
       <div class="about" bind:clientHeight={head}>
         <div class="head">

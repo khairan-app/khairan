@@ -67,6 +67,29 @@ test('a question with a field is answered at once, and the focus goes back to wh
   await expect(name).toBeFocused();
 });
 
+// An iPhone gives no focus to a button that is touched: the title is said again.
+for (const [phone, touched] of [
+  ['Android', true],
+  ['an iPhone', false],
+] as const)
+  test(`on ${phone}, a sheet that led to another has the place again once that one is closed`, async ({ page }) => {
+    if (!touched) await page.addInitScript(() => document.addEventListener('mousedown', (e) => (e.target as Element).closest('button') && e.preventDefault()));
+    await openPhone(page, { os: touched ? 'android' : 'ios' });
+    await tab(page, 'notes').tap();
+    await shown(page).getByRole('button', { name: 'Dossiers' }).tap();
+    const folders = page.getByRole('region', { name: 'Dossiers' });
+    const title = folders.getByRole('heading', { name: 'Dossiers' });
+    await expect(title).toBeFocused();
+    const more = folders.getByRole('button', { name: 'Nouveau dossier ou projet' });
+    await more.tap();
+    await page.getByRole('radio', { name: 'Un dossier' }).tap();
+    const asked = page.getByRole('dialog', { name: 'Nouveau dossier' });
+    await expect(asked.getByRole('textbox')).toBeFocused();
+    await asked.getByRole('button', { name: 'Annuler' }).tap();
+    await expect(asked).toHaveCount(0);
+    await expect(touched ? more : title).toBeFocused();
+  });
+
 test('a field has the name of its placeholder, and is reached from anywhere in its box', async ({ page }) => {
   await openPhone(page, { sync: 'linked' });
   /** At the left end of the box, outside the field. */

@@ -8,8 +8,8 @@
   import { t } from '../../lib/i18n.svelte';
   import { SegmentDeletes } from '../../lib/segmentDeletes.svelte';
   import type { Chapter, MeetingDetail, Segment, Speaker } from '../../lib/types';
-  import { refocusList, selectDialog, toastError } from '../../lib/ui.svelte';
-  import { toField } from '../focus';
+  import { selectDialog, toastError } from '../../lib/ui.svelte';
+  import { moveOn, toField } from '../focus';
   import { line } from '../gestures';
   import { holdLine } from '../keepPlace';
   import { time, tn } from '../numbers';
@@ -156,7 +156,8 @@
     deletes.remove(id);
     await tick();
     // The button that had the focus went with its sentence: the next one's takes it.
-    await refocusList(box, '[data-more]', index);
+    const left = box?.querySelectorAll<HTMLElement>('[data-more]');
+    moveOn(left?.[Math.min(index, left.length - 1)]);
   }
 </script>
 

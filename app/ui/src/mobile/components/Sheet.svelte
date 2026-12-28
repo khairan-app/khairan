@@ -5,7 +5,7 @@
   import { fade } from 'svelte/transition';
   import { cubicOut } from 'svelte/easing';
   import { t } from '../../lib/i18n.svelte';
-  import { keepFocus } from '../focus';
+  import { keepFocus, toPage } from '../focus';
   import { openLayer, shownLayers } from '../nav.svelte';
   import Ico from './Ico.svelte';
 
@@ -45,7 +45,7 @@
     const off = openLayer(() => untrack(() => onclose()));
     depth = shownLayers.count;
     void tick().then(() => {
-      if (!sheet?.contains(document.activeElement)) heading?.focus({ preventScroll: true });
+      if (!sheet?.contains(document.activeElement)) toPage(heading);
     });
     return () => {
       off();
@@ -94,7 +94,7 @@
       <span class="grab"></span>
       <div class="sh">
         <span>{@render left?.()}</span>
-        <h2 bind:this={heading} tabindex="-1">{title}</h2>
+        <h2 bind:this={heading} data-told>{title}</h2>
         <span class="r">
           {@render right?.()}
           {#if closeButton}<button type="button" class="rb in tap" aria-label={t('Fermer')} onclick={onclose}><Ico name="x" size={19} stroke={1.8} /></button>{/if}

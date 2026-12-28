@@ -43,6 +43,29 @@ test('what is given back is told from what the user reaches', () => {
   expect(given).toEqual([false, true, false]);
 });
 
+describe('the sheet in front', () => {
+  beforeEach(() => document.body.insertAdjacentHTML('beforeend', '<div class="pane"><p data-page inert></p></div><div id="layers"><div><h2 data-told id="title"></h2><button id="line"></button></div></div>'));
+
+  test('has it where it was last, when the sheet that was open between the two has gone', () => {
+    el('line').focus();
+    el('other').focus();
+    const back = keepFocus();
+    el('other').remove();
+    back();
+    expect(document.activeElement).toBe(el('line'));
+  });
+
+  test('has it on its title when that has gone too', () => {
+    el('line').focus();
+    el('other').focus();
+    const back = keepFocus();
+    el('other').remove();
+    el('line').remove();
+    back();
+    expect(document.activeElement).toBe(el('title'));
+  });
+});
+
 describe('the page shown', () => {
   beforeEach(() =>
     document.body.insertAdjacentHTML('beforeend', '<div class="pane off"><p data-page></p></div><div class="pane"><p data-page inert></p><p data-page id="page"></p></div>'),
