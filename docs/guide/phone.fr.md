@@ -2,10 +2,11 @@
 
 # Khairan sur votre téléphone et votre montre
 
-L'application pour iPhone et Android est en cours de développement : elle n'est pas encore sur l'App
-Store ni sur Google Play. Cette page dit ce qu'elle fait.
+L'application Android est en bêta : [rejoignez le test](https://khairan.app/beta/) pour l'installer depuis
+Google Play. Celle pour iPhone est en cours de développement : elle n'est pas encore sur l'App Store.
+Cette page dit ce qu'elles font.
 
-Elle est gratuite et sans compte. Elle marche seule, ou reliée à votre ordinateur.
+L'application est gratuite et sans compte. Elle marche seule, ou reliée à votre ordinateur.
 
 ## Ce qu'il vous faut
 

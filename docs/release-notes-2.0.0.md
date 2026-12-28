@@ -28,7 +28,7 @@ Dans les deux cas, vos réunions, notes et réglages sont conservés. Installé 
 
 - Retrouvez vos notes, vos projets et vos réunions terminées sur tous vos ordinateurs, en direct (Wi-Fi ou Tailscale) ou par votre espace en ligne (iCloud Drive, Google Drive, OneDrive, Dropbox, Nextcloud). À activer dans Réglages → Synchronisation.
 - Les échanges sont chiffrés, sans compte ni serveur de Khairan. L'audio et ce qui est confidentiel ne partent jamais.
-- Les apps pour téléphone et montre ne sont pas encore publiées.
+- L'app pour téléphone Android est en bêta : [essayez-la](https://khairan.app/beta/). Celle pour iPhone n'est pas encore publiée.
 
 **Notes**
 
@@ -92,7 +92,7 @@ In both cases, your meetings, notes and settings are kept. Built from source (`m
 
 - Find your notes, projects and finished meetings on all your computers, directly (Wi-Fi or Tailscale) or through your online storage (iCloud Drive, Google Drive, OneDrive, Dropbox, Nextcloud). Turn it on in Settings → Sync.
 - Exchanges are encrypted, with no account and no Khairan server. Audio and anything confidential never leave.
-- The phone and watch apps are not out yet.
+- The Android phone app is in beta: [try it](https://khairan.app/en/beta/). The iPhone app is not out yet.
 
 **Notes**
 
