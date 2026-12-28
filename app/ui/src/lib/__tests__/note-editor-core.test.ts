@@ -1,8 +1,7 @@
 import { flushSync, mount, unmount } from 'svelte';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { indentMore, undo } from '@codemirror/commands';
-import { insertNewlineContinueMarkup } from '@codemirror/lang-markdown';
-import type { EditorView } from '@codemirror/view';
+import { runScopeHandlers, type EditorView } from '@codemirror/view';
 import { minimalChange } from '../minimalChange';
 import { createNoteEditor, minimalChanges, replaceDoc } from '../editor/noteEditor';
 import NoteEditor from '../components/NoteEditor.svelte';
@@ -28,6 +27,8 @@ afterEach(() => {
   view = undefined;
   document.body.innerHTML = '';
 });
+
+const enter = (v: EditorView) => runScopeHandlers(v, new KeyboardEvent('keydown', { key: 'Enter' }), 'editor');
 
 describe('note editor core', () => {
   it('onChange gets no text and getValue returns the document', () => {
@@ -61,15 +62,39 @@ describe('note editor core', () => {
   it('continues a bullet list on Enter', () => {
     const v = make('- un');
     v.dispatch({ selection: { anchor: 4 } });
-    insertNewlineContinueMarkup(v);
+    enter(v);
     expect(v.state.doc.toString()).toBe('- un\n- ');
   });
 
   it('continues a task list on Enter', () => {
     const v = make('- [ ] un');
     v.dispatch({ selection: { anchor: 8 } });
-    insertNewlineContinueMarkup(v);
+    enter(v);
     expect(v.state.doc.toString()).toBe('- [ ] un\n- [ ] ');
+  });
+
+  it.each([
+    ['a list of one line', '- un', '- un\n'],
+    ['a list of several', '- un\n- deux', '- un\n- deux\n'],
+    ['a task', '- [ ] un', '- [ ] un\n'],
+    ['a number', '1. un', '1. un\n'],
+    ['the only line under another', '- un\n  - deux', '- un\n  - deux\n- '],
+  ])('leaves the list on a second Enter: %s', (_, doc, left) => {
+    const v = make(doc);
+    v.dispatch({ selection: { anchor: doc.length } });
+    enter(v);
+    enter(v);
+    expect(v.state.doc.toString()).toBe(left);
+    expect(v.state.selection.main.head).toBe(left.length);
+  });
+
+  it('leaves the list in its middle, and the rest of it stays', () => {
+    const v = make('- un\n- deux\n- trois');
+    v.dispatch({ selection: { anchor: 4 } });
+    enter(v);
+    enter(v);
+    expect(v.state.doc.toString()).toBe('- un\n\n- deux\n- trois');
+    expect(v.state.selection.main.head).toBe(5);
   });
 
   it('indents a list item with Tab', () => {

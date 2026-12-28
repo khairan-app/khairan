@@ -63,11 +63,12 @@ Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or the button) leaves
 not a meeting: a title, a Markdown text saved as you type (and when you quit or restart Khairan) and
 shown formatted in place (live preview), with a formatting bar (in a narrow panel, its less used
 buttons wait in a "…" menu), ⌘B / ⌘I / ⌘K / ⌘E (Ctrl on Linux and Windows), lists that continue on
-Enter and nest with Tab (a numbered item under the one above it too; Shift-Tab brings it back), ⌘↵
-(Ctrl+Enter) to tick or untick the task of the current line, and a `/` menu (not in code; its
-divider leaves a blank line under a line of text, which would otherwise become a heading), your own
-tags (the same list as meetings), an optional project and a "Confidential" switch. A note in a
-confidential project is confidential, and stays so if the project is deleted, moved or made public.
+Enter (a second Enter leaves them) and nest with Tab (a numbered item under the one above it too;
+Shift-Tab brings it back), ⌘↵ (Ctrl+Enter) to tick or untick the task of the current line, and a `/`
+menu (not in code; its divider leaves a blank line under a line of text, which would otherwise
+become a heading), your own tags (the same list as meetings), an optional project and a
+"Confidential" switch. A note in a confidential project is confidential, and stays so if the project
+is deleted, moved or made public.
 
 Search, ⌘K (by title or text), the tag filter and project pages find them, and "Export as Markdown"
 saves one as a file. A note's "⋯" menu copies it formatted for a mail, Teams or Slack ("Copy the
