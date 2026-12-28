@@ -2,7 +2,7 @@
 //! whole copy of the interface, and a hidden window keeps it: after a day of meetings, the hidden
 //! main window and menu bar panel held over 500 MB (`docs/spikes.md`, S5).
 //!
-//! - The main window and the menu bar panel are declared in `tauri.conf.json` with
+//! - The main window, the menu bar panel and the quick capture window are declared in `tauri.conf.json` with
 //!   `"create": false` and created from that declaration the first time they are shown
 //!   ([`get_or_create`]). The island creates its own window when it first shows (`island.rs`).
 //! - A window that stays hidden for [`IDLE`] is destroyed ([`start_sweeping`]), and created again
@@ -23,7 +23,7 @@ pub(crate) const IDLE: Duration = Duration::from_secs(5 * 60);
 /// How often hidden windows are checked.
 const SWEEP: Duration = Duration::from_secs(30);
 /// The windows created on demand and destroyed when left hidden.
-const ON_DEMAND: [&str; 3] = ["main", "tray", crate::island::LABEL];
+const ON_DEMAND: [&str; 4] = ["main", "tray", crate::island::LABEL, crate::capture::LABEL];
 
 /// Since when each window of [`ON_DEMAND`] has been hidden, as last seen by the sweep.
 static HIDDEN_SINCE: Mutex<[Option<Instant>; ON_DEMAND.len()]> = Mutex::new([None; ON_DEMAND.len()]);
@@ -160,6 +160,11 @@ mod tests {
         assert!(!unused(false, false, true), "unsaved changes");
         assert!(!unused(true, false, false), "visible");
         assert!(!unused(false, true, false), "minimised");
+    }
+
+    #[test]
+    fn the_quick_capture_window_is_destroyed_when_left_hidden() {
+        assert!(ON_DEMAND.contains(&crate::capture::LABEL));
     }
 
     #[test]

@@ -1695,7 +1695,8 @@ fn log_event(ev: &CoreEvent, lang: &str) -> std::io::Result<()> {
         | CoreEvent::DeviceSync(_)
         // No window here.
         | CoreEvent::Hotkey { .. }
-        | CoreEvent::StopPrompt => Ok(()),
+        | CoreEvent::StopPrompt
+        | CoreEvent::DataDeleted => Ok(()),
     }
 }
 

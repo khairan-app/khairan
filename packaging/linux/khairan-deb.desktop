@@ -14,7 +14,7 @@ Keywords=notes;note;markdown;meeting;transcription;minutes;réunion;compte rendu
 StartupNotify=true
 StartupWMClass=khairan-app
 MimeType=application/x-khairan;application/x-steno;
-Actions=Toggle;Aside;Note;
+Actions=Toggle;Aside;Note;Capture;
 
 [Desktop Action Toggle]
 Name=Start or stop listening
@@ -30,3 +30,8 @@ Exec={{exec}} --aside
 Name=Quick request
 Name[fr]=Demande rapide
 Exec={{exec}} --note
+
+[Desktop Action Capture]
+Name=Quick capture
+Name[fr]=Capture rapide
+Exec={{exec}} --capture

@@ -1,0 +1,11 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "capture",
+  "description": "Quick capture window: follows the live state and settings events. It hides and shows nothing itself (the capture_window command does, in Rust). No external links, no events sent to the other windows (Sténo's own commands: only those listed in src/window_commands.rs). Checked by src/window_capabilities.rs.",
+  "windows": ["capture"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:webview:allow-internal-toggle-devtools"
+  ]
+}

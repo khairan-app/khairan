@@ -1311,6 +1311,9 @@
       "target": null
     }
   ],
+  "EventMap['steno://data-deleted']": [
+    null
+  ],
   "EventMap['steno://device-sync']": [
     {
       "code": {
@@ -1739,6 +1742,7 @@
         "island": true,
         "shortcuts": {
           "aside": "Ctrl+Alt+Space",
+          "capture": "Ctrl+Alt+C",
           "dictate": "Ctrl+Alt+D",
           "mark": "Ctrl+Alt+M",
           "new_note": "Ctrl+Alt+J",
@@ -5041,6 +5045,7 @@
         "island": true,
         "shortcuts": {
           "aside": "Ctrl+Alt+Space",
+          "capture": "Ctrl+Alt+C",
           "dictate": "Ctrl+Alt+D",
           "mark": "Ctrl+Alt+M",
           "new_note": "Ctrl+Alt+J",
@@ -5217,6 +5222,7 @@
         "island": true,
         "shortcuts": {
           "aside": "Ctrl+Alt+Space",
+          "capture": "Ctrl+Alt+C",
           "dictate": "Ctrl+Alt+D",
           "mark": "Ctrl+Alt+M",
           "new_note": "Ctrl+Alt+J",

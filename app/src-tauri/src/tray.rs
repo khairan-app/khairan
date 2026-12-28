@@ -1,7 +1,7 @@
 //! Icône de la barre d'état (macOS : en haut à droite, à côté de l'heure ; Linux : zone
 //! d'indicateurs, via libayatana-appindicator) et son menu natif : démarrer / arrêter l'écoute,
 //! réunion en présentiel, pause, aparté, micro coupé, réunion confidentielle, demande rapide,
-//! ouvrir l'app, réglages. Le menu suit l'état en direct (libellés mis à jour à chaque événement
+//! écrire une note, ouvrir l'app, réglages. Le menu suit l'état en direct (libellés mis à jour à chaque événement
 //! `Live`).
 //!
 //! Sous Linux, le clic sur l'icône n'est pas remonté à l'app (seul le menu s'ouvre) : tout ce
@@ -12,7 +12,7 @@ use khairan_core::events::LiveState;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Wry};
+use tauri::{AppHandle, Emitter, Manager, Wry};
 
 /// Éléments du menu dont le libellé ou l'état change.
 pub(crate) struct TrayItems {
@@ -35,6 +35,8 @@ pub(crate) struct TrayItems {
     /// What the static labels were last written for: language, and local AI only.
     labelled: std::sync::Mutex<Option<(&'static str, bool)>>,
     quick: MenuItem<Wry>,
+    /// « Écrire une note… »: the quick capture window (#1179).
+    write: MenuItem<Wry>,
     live: MenuItem<Wry>,
     open: MenuItem<Wry>,
     settings: MenuItem<Wry>,
@@ -57,6 +59,7 @@ struct StaticLabels {
     mute: String,
     answers: String,
     quick: String,
+    write: String,
     live: String,
     open: String,
     settings: String,
@@ -77,6 +80,7 @@ fn static_labels(lang: &str, local_only: bool) -> StaticLabels {
         } else {
             l(lang, "Demande rapide…", "Quick request…")
         },
+        write: l(lang, "Écrire une note…", "Write a note…"),
         live: l(lang, "Voir la transcription en direct", "Show live transcript"),
         open: l(lang, "Ouvrir Khairan", "Open Khairan"),
         settings: l(lang, "Réglages…", "Settings…"),
@@ -101,6 +105,7 @@ pub(crate) fn relabel(app: &AppHandle) {
     let _ = items.mute.set_text(t.mute);
     let _ = items.answers.set_text(t.answers);
     let _ = items.quick.set_text(t.quick);
+    let _ = items.write.set_text(t.write);
     let _ = items.live.set_text(t.live);
     let _ = items.open.set_text(t.open);
     let _ = items.settings.set_text(t.settings);
@@ -344,6 +349,7 @@ pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
     let mute = CheckMenuItem::with_id(app, "mute", t.mute, false, false, None::<&str>)?;
     let answers = Submenu::with_id(app, "answers", t.answers, true)?;
     let quick = MenuItem::with_id(app, "quick", t.quick, true, None::<&str>)?;
+    let write = MenuItem::with_id(app, "write", t.write, true, None::<&str>)?;
     let live = MenuItem::with_id(app, "live", t.live, true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open", t.open, true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", t.settings, true, None::<&str>)?;
@@ -363,6 +369,7 @@ pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
             &sep()?,
             &answers,
             &quick,
+            &write,
             &live,
             &open,
             &settings,
@@ -380,6 +387,7 @@ pub(crate) fn setup(app: &AppHandle) -> tauri::Result<()> {
         mute,
         answers,
         quick,
+        write,
         live,
         open,
         settings,
@@ -454,6 +462,7 @@ fn menu_event(app: &AppHandle, id: &str) {
             crate::off_main::queue(move || resync(&handle));
         }
         "quick" => show_panel(app),
+        "write" => crate::capture::open(app, false),
         id if id.starts_with("req:") => {
             let rid = id[4..].to_owned();
             crate::off_main::queue(move || {
@@ -556,24 +565,23 @@ pub(crate) fn refresh(app: &AppHandle, st: &LiveState) {
 
 /// Panneau rapide (demande, 5 dernières réponses), en haut à droite de l'écran.
 pub(crate) fn show_panel(app: &AppHandle) {
+    // Before the panel activates Khairan: « Écrire une note » gives the focus back to that app.
+    crate::capture::remember_before_panel();
     let Some((w, _)) = crate::windows::get_or_create(app, "tray", None) else { return };
-    let scale = w.scale_factor().unwrap_or(1.0);
-    let size = w.outer_size().unwrap_or_else(|_| tauri::LogicalSize::new(360.0, 540.0).to_physical(scale));
-    // Monitor under the pointer (the menu bar that was clicked), else the window's monitor.
-    let monitor =
-        w.cursor_position().ok().and_then(|p| w.monitor_from_point(p.x, p.y).ok().flatten()).or_else(|| w.current_monitor().ok().flatten());
-    let (origin_x, origin_y, monitor_w) =
-        monitor.map(|m| (m.position().x as f64, m.position().y as f64, m.size().width as f64)).unwrap_or((0.0, 0.0, 1440.0 * scale));
-    let (x, y) = panel_position(origin_x, origin_y, monitor_w, size.width as f64, scale);
-    let _ = w.set_position(PhysicalPosition::new(x, y));
+    // The screen under the pointer (the menu bar that was clicked), else the window's.
+    if let Some(screen) = crate::screens::under_pointer(app, &w) {
+        // Its width in the interface's pixels, whatever the screen it was last on.
+        let width = w.outer_size().map_or(360.0, |s| f64::from(s.width) / w.scale_factor().unwrap_or(1.0));
+        crate::screens::place(&w, panel_position(screen, width));
+    }
     let _ = w.show();
     let _ = w.set_focus();
 }
 
-/// Top-right corner of the monitor (origin `origin_x`, `origin_y`, physical pixels), below the
-/// menu bar. On a secondary monitor the origin is not (0, 0).
-fn panel_position(origin_x: f64, origin_y: f64, monitor_w: f64, panel_w: f64, scale: f64) -> (f64, f64) {
-    (origin_x + monitor_w - panel_w - 12.0 * scale, origin_y + 30.0 * scale)
+/// Top-right corner of the screen, below the menu bar, for a panel of that width in the
+/// interface's pixels. On a secondary screen the origin is not (0, 0).
+fn panel_position(screen: crate::screens::Screen, width: f64) -> (f64, f64) {
+    (screen.origin.0 + screen.size.0 - (width + 12.0) * screen.scale, screen.origin.1 + 30.0 * screen.scale)
 }
 
 /// Affiche la fenêtre principale (et l'icône dans le Dock tant qu'elle est ouverte).
@@ -603,7 +611,7 @@ pub(crate) fn remember_onboarded(done: bool) {
 
 /// Whether the wizard is over, for [`show_main`] on the main thread. The database is only read
 /// while it was not: during the first run.
-fn onboarded(app: &AppHandle) -> bool {
+pub(crate) fn onboarded(app: &AppHandle) -> bool {
     if ONBOARDED.load(Ordering::SeqCst) {
         return true;
     }
@@ -859,10 +867,11 @@ mod tests {
 
     #[test]
     fn panel_on_secondary_monitor() {
-        // Main monitor 2880 px wide (Retina, ×2), 720 px panel.
-        assert_eq!(panel_position(0.0, 0.0, 2880.0, 720.0, 2.0), (2136.0, 60.0));
-        // Secondary monitor on the right (origin x = 2880), shifted upwards.
-        assert_eq!(panel_position(2880.0, -200.0, 1920.0, 360.0, 1.0), (4428.0, -170.0));
+        use crate::screens::Screen;
+        // Main screen 2880 px wide (×2), panel of 360 interface pixels.
+        assert_eq!(panel_position(Screen { origin: (0.0, 0.0), size: (2880.0, 1800.0), scale: 2.0 }, 360.0), (2136.0, 60.0));
+        // Secondary screen on the right (origin x = 2880), shifted upwards.
+        assert_eq!(panel_position(Screen { origin: (2880.0, -200.0), size: (1920.0, 1080.0), scale: 1.0 }, 360.0), (4428.0, -170.0));
     }
 
     /// Linux tray icons: only built where they are used, so macOS has no unused helpers.

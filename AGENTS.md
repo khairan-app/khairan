@@ -298,6 +298,12 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   painted, so measure it visible. Windows are created on
   demand and destroyed once left hidden (`app/src-tauri/src/windows.rs`); never look one up with
   `get_webview_window` and assume it exists.
+- macOS, another app in full screen: while Khairan has a Dock icon (its main window is open), a window with
+  `CanJoinAllSpaces` stays on the main window's Space, even with `FullScreenAuxiliary` or `CanJoinAllApplications`: it
+  takes the keys and is not seen. `MoveToActiveSpace` shows it (`island.rs`, `SPACE_IN_FRONT`). An app behind cannot ask
+  whether the one in front is full screen: `currentSystemPresentationOptions` answers 0.
+- macOS, screens of different scales: tao gives the pointer in the primary screen's scale and each screen's corner in
+  its own, so comparing them picks the wrong one. Place a window with `screens.rs`.
 - macOS's automatic correction shows its proposal in a bubble that holds the main thread until the next key or
   click in the app (`-[NSCorrectionPanel _interceptEvents]`): no shortcut, no event to the page meanwhile. It is
   turned off for the app (`correction.rs`); WebKit reads no `autocorrect` attribute on macOS.

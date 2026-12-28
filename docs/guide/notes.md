@@ -39,6 +39,16 @@ it, and "Add a line", which takes one or several lines of text in a sheet. What 
 there if you close the sheet without adding it. In "Notes", "Daily notes" opens a page of the days, by
 month; there are no arrows from one day to the next.
 
+### Quick capture
+
+**Quick capture** (⌃⌥C, Ctrl+Alt+C on Linux and Windows; « Write a note » in the menu bar panel): a
+small window over the app you are in, with the same choice between "Today’s note" and "New note"
+(its project and "Confidential"). ⌘↩ (Ctrl+Enter) saves and closes it, Enter is a new line; on
+macOS the app you were in gets the focus back. Escape closes it and keeps the text, which is there
+again next time. It stays open while you copy from another app; on macOS, if you go to another Space
+or to a full-screen app, press ⌃⌥C again to bring it there. During a confidential meeting it starts
+on a new confidential note. It never listens and never calls an AI.
+
 ### Drafts, first start and sidebar
 
 What you type in the field stays there as a draft, on this computer only, even when the window
@@ -54,7 +64,7 @@ they hold something.
 Nothing starts by itself: the screen never listens or calls the AI, and asks for the calendar
 permission only if you click that card's button.
 
-Collapsing the sidebar (⌘\, Ctrl+\ on Linux and Windows, or the button) leaves a narrow icon rail
+Collapsing the sidebar (`⌘\`, `Ctrl+\` on Linux and Windows, or the button) leaves a narrow icon rail
 (search, new note, the sections, listening) instead of hiding it.
 
 ## Notes outside meetings

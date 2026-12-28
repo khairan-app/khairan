@@ -9,6 +9,7 @@
   import { clearOpened } from '../../lib/opened.svelte';
   import { clearHomeDraft } from '../../lib/homeDraft.svelte';
   import { clearHiddenSummaries } from '../../lib/summaryMissing';
+  import { forgetCaptureDraft } from '../../lib/draft';
   import Icon from '../../lib/components/Icon.svelte';
   import TagInput from '../../lib/components/TagInput.svelte';
   import NumberInput from '../../lib/components/NumberInput.svelte';
@@ -157,6 +158,7 @@
       clearHomeDraft();
       // The meetings hidden from the home screen, by their ids too.
       clearHiddenSummaries();
+      forgetCaptureDraft();
       toast(t('Toutes les données ont été supprimées.'));
       navigate('/meetings');
     } catch (e) {

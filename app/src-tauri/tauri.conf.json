@@ -56,6 +56,32 @@
           "state": "active",
           "radius": 12
         }
+      },
+      {
+        "label": "capture",
+        "create": false,
+        "title": "Khairan",
+        "url": "capture.html",
+        "width": 440,
+        "height": 320,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "visibleOnAllWorkspaces": true,
+        "skipTaskbar": true,
+        "contentProtected": true,
+        "acceptFirstMouse": true,
+        "visible": false,
+        "focus": false,
+        "shadow": true,
+        "windowEffects": {
+          "effects": [
+            "popover"
+          ],
+          "state": "active",
+          "radius": 12
+        }
       }
     ],
     "security": {
