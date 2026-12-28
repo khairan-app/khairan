@@ -44,6 +44,8 @@ if ($Mode -eq 'on') {
         Set-Content -LiteralPath $package.FullName -Stream Zone.Identifier -Value "[ZoneTransfer]`r`nZoneId=3"
         & $tool -Scan -ScanType 3 -File $package.FullName -DisableRemediation | Write-Host
         Write-Host "$(if ($LASTEXITCODE -eq 0) { 'PASS' } else { 'FAIL' })  the installer is not suspicious  (code $LASTEXITCODE)"
+        # Windows asks before it opens such a file, and nobody answers here.
+        Unblock-File -LiteralPath $package.FullName
     }
     exit 0
 }

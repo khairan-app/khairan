@@ -21,8 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The icon that Windows 10 puts away behind its chevron.
-          - { os: windows-2022, part: -tray, steps: "connect,fits,wizard,the icon,quit from" }
+          # The antivirus of an ordinary PC.
+          - { os: windows-2025, part: -defender, defender: true, steps: "connect,fits,wizard,a question from,quick capture,settings,every page,diagnosis,seen,listening,stopped,word file,quit from,update" }
+          - { os: windows-11-arm, part: -defender, defender: true, steps: "connect,fits,wizard,a question from,quick capture,settings,every page,diagnosis,seen,listening,stopped,word file,quit from,update" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:
