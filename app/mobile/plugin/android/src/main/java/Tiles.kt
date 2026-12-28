@@ -63,6 +63,7 @@ private class Look(theme: String?) {
     }
 
     fun tint(context: Context, views: RemoteViews, id: Int) = color(context, views, id, "setColorFilter", c.accent)
+    fun mark(context: Context, views: RemoteViews) = color(context, views, R.id.mark, "setColorFilter", c.late)
 
     fun card(views: RemoteViews) = back(views, android.R.id.background, c.card)
     fun pill(views: RemoteViews) = back(views, android.R.id.background, c.pill)
@@ -358,7 +359,7 @@ internal class Tile(private val context: Context, private val what: What, privat
             val late = seen.isLate(line.action) && !line.done
             val due = due(line.action, seen)?.let { Words(if (late) R.id.late else R.id.due, it, 13f, bold = late) }
             val text = Words(R.id.title, line.action.text, 15f, lines = 2)
-            val tall = size.height(text, width - 68 - (due?.let { size.width(it) + 9 } ?: 0f)) ?: return@rows null
+            val tall = size.height(text, width - 68 - (due?.let { size.width(it) + if (late) 25 else 9 } ?: 0f)) ?: return@rows null
             maxOf(48f, tall + 4) to { action(line, text, due, size) }
         }
         opens(android.R.id.background, "actions")
@@ -372,6 +373,11 @@ internal class Tile(private val context: Context, private val what: What, privat
         if (due != null) {
             setViewVisibility(due.id, View.VISIBLE)
             setTextViewText(due.id, due.text)
+        }
+        if (due?.id == R.id.late) {
+            setViewVisibility(R.id.mark, View.VISIBLE)
+            look.mark(context, this)
+            setContentDescription(R.id.late, word("overdue", "day" to due.text).ifEmpty { due.text })
         }
         size.set(this, listOfNotNull(text, due))
         look.paint(context, this, text = if (line.done) listOf() else listOf(R.id.title), soft = listOf(R.id.due) + if (line.done) listOf(R.id.title) else listOf(), late = listOf(R.id.late))

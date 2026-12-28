@@ -97,7 +97,7 @@ const mobile: Record<string, string> = {
   'Effacer cet exemple': 'Erase this example',
   'Aucune version précédente pour le moment.': 'No earlier version yet.',
   'Khairan en garde une au fil de vos modifications.': 'Khairan keeps one as you make changes.',
-  'En vert, ce que la restauration ramène. En rouge, ce qu’elle retire.': 'In green, what restoring brings back. In red, what it removes.',
+  'En vert, ce que la restauration ramène. Barré en rouge, ce qu’elle retire.': 'In green, what restoring brings back. Struck through in red, what it removes.',
   'Retiré :': 'Removed:',
   'Ramené :': 'Brought back:',
   'Actions de la réunion': 'Meeting actions',

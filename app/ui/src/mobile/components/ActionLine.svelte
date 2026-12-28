@@ -61,7 +61,7 @@
     <span>
       <b>{#if find}{@html highlight(action.text, find)}{:else}{action.text}{/if}</b>
       <small>
-        {#if show !== 'avatar'}{who}{:else if action.meeting_title}{action.meeting_title}{/if}{#if action.due}{show !== 'avatar' || action.meeting_title ? ' · ' : ''}{#if late}<span class="sr-only">{t('En retard :')} </span><em>{dueWord(action.due)}</em>{:else}{dueWord(action.due)}{/if}{/if}{#if show === 'all' && action.meeting_title}{' · '}{action.meeting_title}{/if}
+        {#if show !== 'avatar'}{who}{:else if action.meeting_title}{action.meeting_title}{/if}{#if action.due}{show !== 'avatar' || action.meeting_title ? ' · ' : ''}{#if late}<span class="sr-only">{t('En retard :')} </span><em><Ico name="warn" size={13} stroke={2.1} />{dueWord(action.due)}</em>{:else}{dueWord(action.due)}{/if}{/if}{#if show === 'all' && action.meeting_title}{' · '}{action.meeting_title}{/if}
       </small>
     </span>
     {#if show === 'avatar' && action.owner}<i class="av" style:--c={speakerColor(action.owner)} title={who}><span aria-hidden="true">{initial(who)}</span><span class="sr-only">{who}</span></i>{/if}

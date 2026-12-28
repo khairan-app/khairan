@@ -8,7 +8,8 @@ const action = (id: number, due: string | null, status: Action['status'] = 'open
 
 describe('due dates on the phone', () => {
   it('says the near days by their name', () => {
-    expect(dueWord('2027-01-18', today)).toBe('lundi');
+    expect(dueWord('2027-01-16', today)).toBe('samedi');
+    expect(dueWord('2027-01-18', today)).toBe('hier');
     expect(dueWord('2027-01-19', today)).toBe('aujourd’hui');
     expect(dueWord('2027-01-20', today)).toBe('demain');
     expect(dueWord('2027-01-22', today)).toBe('vendredi');

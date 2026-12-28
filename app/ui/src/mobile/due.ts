@@ -16,10 +16,11 @@ export function daysUntil(due: string | null, from = today()): number | null {
   return Number.isNaN(at) ? null : Math.round((at - midnight) / DAY_MS);
 }
 
-/** « lundi », « aujourd’hui », « 12 févr. », or the words as they were said. */
+/** « lundi », « hier », « aujourd’hui », « 12 févr. », or the words as they were said. */
 export function dueWord(due: string, from = today()): string {
   const days = daysUntil(due, from);
   if (days === null) return due;
+  if (days === -1) return t('hier');
   if (days === 0) return t('aujourd’hui');
   if (days === 1) return t('demain');
   if (Math.abs(days) < 7) return new Intl.DateTimeFormat(locale(), { weekday: 'long' }).format(calendarDate(due.slice(0, 10)));

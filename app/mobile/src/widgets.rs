@@ -98,6 +98,7 @@ fn words(lang: &str) -> BTreeMap<&'static str, String> {
         ("open_one", tr(lang, "1 ouverte", "1 open")),
         ("open_many", tr(lang, "{n} ouvertes", "{n} open")),
         ("late", tr(lang, "dont {n} en retard", "{n} overdue")),
+        ("overdue", tr(lang, "En retard, {day}", "Overdue, {day}")),
         ("nothing", tr(lang, "Rien à faire", "Nothing to do")),
         ("tick", tr(lang, "Marquer comme faite", "Mark as done")),
         ("take_back", tr(lang, "Marquer comme ouverte", "Mark as open")),
@@ -615,6 +616,19 @@ mod tests {
 
     fn only(part: Part) -> Next {
         Next::Write([part].into())
+    }
+
+    /// A word that is not in the file leaves an empty place on the widget.
+    #[test]
+    fn the_file_has_each_word_that_a_widget_asks_for() {
+        for tiles in [include_str!("../gen/apple/Island/Tiles.swift"), include_str!("../plugin/android/src/main/java/Tiles.kt")] {
+            let asked: BTreeSet<&str> = tiles.split("word(\"").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+            assert!(asked.len() > 15, "{asked:?}");
+            for lang in ["fr", "en"] {
+                let words = words(lang);
+                assert_eq!(asked.iter().filter(|key| !words.contains_key(*key)).collect::<Vec<_>>(), Vec::<&&str>::new(), "{lang}");
+            }
+        }
     }
 
     #[test]
