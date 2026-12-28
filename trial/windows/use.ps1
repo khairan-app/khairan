@@ -164,6 +164,7 @@ $sent = Join-Path ([Environment]::GetFolderPath('Desktop')) "Réunion d'essai.st
 Copy-Item (Join-Path $repo 'fixtures\data-folders\v1.2.0\daily.steno') $sent
 $env:SENT = $sent
 $env:STEPS = $Steps
+$env:BUILD = [Environment]::OSVersion.Version.Build
 Start-Process (Join-Path $dir 'khairan-app.exe')
 $ErrorActionPreference = 'Continue'
 node (Join-Path $drive 'drive.mjs') $PSScriptRoot $dir $Out $voices

@@ -45,6 +45,38 @@ public static class Desk {
         return found;
     }
 
+    // What a rectangle of the screen shows: its most frequent colour, the lightest and the darkest.
+    public static string Colours(int x, int y, int w, int h) {
+        var count = new Dictionary<int, int>();
+        using (var bmp = new Bitmap(w, h)) {
+            using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(x, y, 0, 0, bmp.Size);
+            for (int i = 0; i < w; i++) for (int j = 0; j < h; j++) { int c = bmp.GetPixel(i, j).ToArgb() & 0xffffff; int n; count.TryGetValue(c, out n); count[c] = n + 1; }
+        }
+        int most = 0, times = 0, light = 0, dark = 0xffffff;
+        foreach (var k in count) {
+            if (k.Value > times) { times = k.Value; most = k.Key; }
+            if (Sum(k.Key) > Sum(light)) light = k.Key;
+            if (Sum(k.Key) < Sum(dark)) dark = k.Key;
+        }
+        return string.Format("#{0:x6} #{1:x6} #{2:x6}", most, light, dark);
+    }
+    static int Sum(int c) { return (c >> 16) + ((c >> 8) & 255) + (c & 255); }
+
+    // The first moments of a window: pictures of a rectangle, taken first and written once they are all there.
+    public static string Burst(string path, int x, int y, int w, int h, int n) {
+        var all = new List<Bitmap>(); var at = new List<long>(); var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (int i = 0; i < n; i++) {
+            var bmp = new Bitmap(w, h); using (var g = Graphics.FromImage(bmp)) g.CopyFromScreen(x, y, 0, 0, bmp.Size);
+            all.Add(bmp); at.Add(clock.ElapsedMilliseconds); System.Threading.Thread.Sleep(30);
+        }
+        for (int i = 0; i < n; i++) { all[i].Save(path + "-" + i.ToString("00") + ".png", ImageFormat.Png); all[i].Dispose(); }
+        return string.Join(" ", at);
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, string l, uint flags, uint ms, out IntPtr r);
+    // What Windows tells every window when a setting changes, the policies of a company included.
+    public static void SettingChanged(string what) { IntPtr r; SendMessageTimeout(new IntPtr(0xffff), 0x1A, IntPtr.Zero, what, 2, 3000, out r); }
+
     public static void Picture(string path) {
         var b = System.Windows.Forms.SystemInformation.VirtualScreen;
         using (var bmp = new Bitmap(b.Width, b.Height)) {

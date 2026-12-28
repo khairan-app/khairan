@@ -1079,6 +1079,96 @@ await step('Later: turned off in the startup apps of Windows', async (id) => {
   return 'stays off, unticked in Settings, on again once ticked there';
 });
 
+if (only.includes('title bar')) await step('The title bar in the colour of the app', async (id) => {
+  const FRAMES = { steno: ['#123c2f', '#0d1c17'], terracotta: ['#321e15', '#2a170e'], contrast: ['#000000', '#000000'], ocean: ['#0a2435', '#041e2e'] };
+  const eleven = Number(process.env.BUILD) >= 22000;
+  const told = [];
+  /** The bar without its buttons, the buttons, and the first lines of the page below them. */
+  const look = async () => {
+    const main = await until('no main window', mainShown, 5000);
+    const [, w, , x, y] = main.rect.match(/(\d+)x(\d+) at (-?\d+),(-?\d+)/).map(Number);
+    const s = (v) => Math.round(v * scale);
+    const ask = async (dx, dy, dw, dh) => (await hand(`colours ${dx},${dy},${dw},${dh}`))[0].split(' ');
+    const [bar, lightest, darkest] = await ask(x + s(16), y + s(6), w - s(16 + 170), s(18));
+    const [, glyph] = await ask(x + w - s(8 + 138), y + s(6), s(130), s(18));
+    const [below] = await ask(x + s(16), y + s(33), w - s(40), s(3));
+    return { bar, plain: lightest === darkest, glyph, below, x, y, w, s };
+  };
+  const light = (c) => [1, 3, 5].every((i) => parseInt(c.slice(i, i + 2), 16) > 0xa0);
+  const dark = (c) => [1, 3, 5].every((i) => parseInt(c.slice(i, i + 2), 16) < 0x48);
+  const settings = await invoke('get_settings');
+  const before = { theme: settings.profile.theme, color_theme: settings.profile.color_theme };
+  const wrong = [];
+  for (const [theme, scheme] of [['steno', 'light'], ['steno', 'dark'], ['terracotta', 'light'], ['contrast', 'dark'], ['ocean', 'light'], [before.color_theme, before.theme]]) {
+    Object.assign(settings.profile, { theme: scheme, color_theme: theme });
+    await invoke('save_settings', { settings });
+    await sleep(1500);
+    await toFront();
+    await sleep(500);
+    const l = await look();
+    const want = FRAMES[theme]?.[scheme === 'dark' ? 1 : 0];
+    await hand(`picture ${id}-${theme}-${scheme}`);
+    told.push(`${theme} ${scheme}: bar ${l.bar}${l.plain ? '' : ' (something drawn on it)'}, buttons ${l.glyph}, page below ${l.below}, wanted ${want}`);
+    if (!(eleven ? l.bar === want : dark(l.bar)) || !light(l.glyph)) wrong.push(`${theme} ${scheme}`);
+  }
+  // Windows says that a setting changed, as a company's policies do several times a day.
+  await hand('setting-changed Policy');
+  await sleep(1200);
+  let l = await look();
+  await hand(`picture ${id}-setting-changed`);
+  told.push(`a setting of Windows changed: bar ${l.bar}, buttons ${l.glyph}`);
+  await hand('keys win+d');
+  await sleep(1200);
+  await hand('keys win+d');
+  await sleep(1200);
+  await toFront();
+  await sleep(500);
+  l = await look();
+  told.push(`back in front: bar ${l.bar}, buttons ${l.glyph}`);
+  if (!light(l.glyph) || !dark(l.bar)) wrong.push('back in front');
+  // The buttons are those of Windows.
+  const at = (n) => `${l.x + l.w - l.s(8 + 23 + 46 * n)},${l.y + l.s(15)}`;
+  await hand(`pointer ${at(1)}`);
+  await sleep(1800);
+  await hand(`picture ${id}-over-maximise`);
+  const was = (await mainShown()).rect;
+  await hand(`click ${at(1)}`);
+  await sleep(1200);
+  await hand(`picture ${id}-maximised`);
+  const big = (await mainShown()).rect;
+  must(big !== was, `not maximised: ${was}`);
+  const m = await look();
+  told.push(`maximised ${big}: bar ${m.bar}, buttons ${m.glyph}`);
+  await hand('keys win+down');
+  await sleep(1200);
+  l = await look();
+  await hand(`click ${at(2)}`);
+  await sleep(1500);
+  const small = (await ours()).find((o) => o.title === 'Khairan');
+  told.push(`minimised: ${small ? small.rect : 'no longer on the screen'}`);
+  launch();
+  await until('not back', mainShown, 8000);
+  await sleep(800);
+  console.log(told.map((t) => `      ${t}`).join('\n'));
+  must(!wrong.length, `wrong: ${wrong.join('; ')}`);
+  return `${told.length} looks, buttons of Windows`;
+});
+
+if (only.includes('title bar')) await step('The title bar from the first moment of the window', async (id) => {
+  await exec('taskkill', ['/F', '/T', '/IM', 'khairan-app.exe']);
+  await browser?.close().catch(() => {});
+  browser = undefined;
+  await sleep(2500);
+  launch();
+  await until('no window', async () => (await ours()).find((o) => o.title === 'Khairan'), 20000);
+  const [x, y, w, h] = (await hand('workarea'))[0].split(',').map(Number);
+  const times = await hand(`burst ${id}-moment|${x},${y},${w},${h},14`);
+  await sleep(3000);
+  browser = await until('no debugging port', () => chromium.connectOverCDP('http://127.0.0.1:9222'), 40000);
+  await mainPage();
+  return `pictures at ${times} ms`;
+});
+
 await step('Quit from the icon', async (id) => {
   const running = async () => { let said = ''; const p = spawn('tasklist', ['/FO', 'CSV', '/NH']); p.stdout.on('data', (d) => { said += d; }); await new Promise((r) => p.on('close', r)); return [...said.matchAll(/"(khairan[^"]*)"/gi)].map((m) => m[1]); };
   const before = await running();

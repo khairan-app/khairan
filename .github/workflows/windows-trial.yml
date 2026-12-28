@@ -11,7 +11,7 @@ permissions:
 
 env:
   # Runs of « Windows package to try »: the package to try, and the one people already have.
-  NEW: "52398620545"
+  NEW: "52410539477"
   OLD: "52355590096"
 
 jobs:
@@ -21,9 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The icon, clicked several times: every click opens its menu.
-          - { os: windows-2022, part: -tray, steps: "connect to,fits,wizard,the icon,again:,quit from" }
-          - { os: windows-2025, part: -tray, steps: "connect to,fits,wizard,the icon,again:,quit from" }
+          - { os: windows-2025, part: -bar, steps: "connect,fits,wizard,title bar,later:" }
+          - { os: windows-11-arm, part: -bar, steps: "connect,fits,wizard,title bar,later:" }
+          - { os: windows-2022, part: -bar, steps: "connect,fits,wizard,title bar,later:" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:
@@ -69,3 +69,4 @@ jobs:
           name: used-on-${{ matrix.os }}${{ matrix.part }}
           path: out
           retention-days: 5
+

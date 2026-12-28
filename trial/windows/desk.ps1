@@ -32,6 +32,7 @@ public static class Hands {
             SendInput(2, i, Marshal.SizeOf(typeof(INPUT))); Thread.Sleep(8);
         }
     }
+    public static void Move(int x, int y) { SetCursorPos(x - 3, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); Thread.Sleep(60); SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); }
     public static void Click(int x, int y, bool right) {
         SetCursorPos(x, y); Thread.Sleep(80);
         mouse_event(right ? 8u : 2u, 0, 0, 0, UIntPtr.Zero); mouse_event(right ? 16u : 4u, 0, 0, 0, UIntPtr.Zero);
@@ -67,6 +68,11 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
         switch ($verb) {
             'picture' { [Desk]::Picture((Join-Path $Out "$rest.png")) }
             'windows' { foreach ($w in [Desk]::Visible()) { Say ("{0}|{1}|{2}|{3}|{4}" -f $(if ($w.Front) { 'front' } else { '' }), (Program $w), $w.Class, $w.Title, $w.Rect) } }
+            'colours' { $p = [int[]]($rest -split '[ ,]+'); Say ([Desk]::Colours($p[0], $p[1], $p[2], $p[3])) }
+            # `burst <name>|<x>,<y>,<width>,<height>,<how many>`
+            'burst' { $name, $where = $rest -split '\|', 2; $p = [int[]]($where -split ','); Say ([Desk]::Burst((Join-Path $Out $name), $p[0], $p[1], $p[2], $p[3], $p[4])) }
+            'setting-changed' { [Desk]::SettingChanged($rest) }
+            'pointer' { $p = [int[]]($rest -split '[ ,]+'); [Hands]::Move($p[0], $p[1]) }
             'keys' { [Hands]::Keys([byte[]]@($rest -split '\+' | ForEach-Object { if ($names.ContainsKey($_)) { $names[$_] } else { [int][char]$_.ToUpper() } })) }
             'down' { [Hands]::Down([byte[]]@($rest -split '\+' | ForEach-Object { if ($names.ContainsKey($_)) { $names[$_] } else { [int][char]$_.ToUpper() } })) }
             'up' { [Hands]::Up([byte[]]@($rest -split '\+' | ForEach-Object { if ($names.ContainsKey($_)) { $names[$_] } else { [int][char]$_.ToUpper() } })) }
