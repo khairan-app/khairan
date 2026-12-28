@@ -64,8 +64,8 @@ Pour relier un troisième ordinateur, demandez un code à n'importe lequel des d
 
 ## Relier un téléphone
 
-L'application pour iPhone et Android est en cours de développement : [Khairan sur votre téléphone et votre
-montre](phone.fr.md) dit ce qu'elle fait.
+L'application Android est en bêta, celle pour iPhone en cours de développement : [Khairan sur votre
+téléphone et votre montre](phone.fr.md) dit ce qu'elles font et comment installer la bêta.
 
 1. Sur l'ordinateur, dans Réglages → Synchronisation, activez « En direct entre vos appareils », puis
    « Relier un autre appareil ». Un QR code s'affiche, avec le même code en texte. Il est valable

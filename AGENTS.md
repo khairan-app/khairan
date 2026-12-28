@@ -36,7 +36,7 @@ see *Language* below.
 | `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
 | `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend |
-| `app/mobile` | Rust + Swift + Kotlin | phone app for iOS and Android (in development, not published): the same core inside, the pages of `app/ui/src/mobile`; `plugin/` (`khairan-phone`) holds what is asked of the system in Swift and Kotlin, `gen/` the native projects, `watch/` the two apps of the watches (SwiftUI, Compose), without the core |
+| `app/mobile` | Rust + Swift + Kotlin | phone app for iOS and Android (Android in beta on Google Play, iOS not published): the same core inside, the pages of `app/ui/src/mobile`; `plugin/` (`khairan-phone`) holds what is asked of the system in Swift and Kotlin, `gen/` the native projects, `watch/` the two apps of the watches (SwiftUI, Compose), without the core |
 | `audio/KhairanAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
 | `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
 | `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
