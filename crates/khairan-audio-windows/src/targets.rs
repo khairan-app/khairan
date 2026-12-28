@@ -73,11 +73,14 @@ pub fn in_tree(pid: u32, root: u32, table: &HashMap<u32, ProcInfo>) -> bool {
 }
 
 /// Does the process `pid` belong to a program other than the one whose tree starts at `root`? Not when nobody can
-/// tell: a process that ended, or a WebView2 helper whose app did (Teams, Outlook and others all start them).
+/// tell: a process that ended, or a WebView2 helper whose app did (Teams, Outlook and others all start them). Not this
+/// process either: to keep what an output plays, it has a session there, as loud as all the others together.
 pub fn another_program(pid: u32, root: u32, table: &HashMap<u32, ProcInfo>) -> bool {
     let parent = |p: &&ProcInfo| p.ppid.and_then(|parent| table.get(&parent));
     let first = std::iter::successors(table.get(&pid), parent).take(16).last();
-    !in_tree(pid, root, table) && first.is_some_and(|p| !p.names.iter().any(|n| n.eq_ignore_ascii_case("msedgewebview2.exe")))
+    pid != std::process::id()
+        && !in_tree(pid, root, table)
+        && first.is_some_and(|p| !p.names.iter().any(|n| n.eq_ignore_ascii_case("msedgewebview2.exe")))
 }
 
 /// Wait before opening again a capture that failed or ended: an app whose capture ends at once
@@ -180,6 +183,7 @@ mod tests {
             p(1410, 1400, "msedgewebview2.exe"),
             p(1500, 1499, "msedgewebview2.exe"),
             p(1510, 1500, "msedgewebview2.exe"),
+            p(std::process::id(), 900, "khairan-audio.exe"),
         ];
         let table = proc_table(&procs);
         let others = |pid| another_program(pid, 1200, &table);
@@ -187,6 +191,7 @@ mod tests {
         assert!(!others(1200) && !others(1220), "the app itself and its helper");
         assert!(!others(1500) && !others(1510), "it may be the app's");
         assert!(!others(9999), "a process that ended");
+        assert!(!others(std::process::id()), "this one, that listens to what the output plays");
     }
 
     #[test]
