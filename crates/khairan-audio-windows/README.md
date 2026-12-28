@@ -16,7 +16,7 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
   instead, for the rest of the session, and tells the user (`output_captured`). Notifications and
   other apps are then captured too. Teams always ends there: Windows keeps the « Communications » streams, among them
   the voice of its calls, from process loopback. The last minute of the output is kept in memory
-  until an app's own capture has delivered 10 s of sound and misses nothing, so the call is
+  until an app's own capture has delivered a minute of sound and misses nothing, so the call is
   transcribed from its first words all the same. The capture then follows the app to another output.
 - **Microphone**: shared-mode WASAPI on the chosen endpoint (or the default one, followed when it
   changes), reopened when it is unplugged or `set_input` changes it.
