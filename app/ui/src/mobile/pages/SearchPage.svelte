@@ -92,7 +92,7 @@
 {/snippet}
 
 <form class="pg-top bar" role="search" data-entry={entry.key} onsubmit={(e) => { e.preventDefault(); void run(); input?.blur(); }}>
-  <label class="srch"><Ico name="search" size={19} stroke={1.9} /><input bind:this={input} type="search" bind:value={query} oninput={soon} placeholder={t('Rechercher')} aria-label={t('Rechercher')} enterkeyhint="search" autocapitalize="off" autocomplete="off" /></label>
+  <label class="srch"><Ico name="search" size={19} stroke={1.9} /><input bind:this={input} type="search" bind:value={query} oninput={soon} placeholder={t('Rechercher')} enterkeyhint="search" autocapitalize="off" autocomplete="off" /></label>
   <button type="button" class="tap off" onclick={() => back()}>{t('Annuler')}</button>
 </form>
 {#if asked}

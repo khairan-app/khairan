@@ -20,7 +20,8 @@
   }: {
     title: string;
     onclose: () => void;
-    /** Takes most of the screen whatever it holds; otherwise as high as its content. */
+    /** Takes most of the screen whatever it holds; otherwise as high as its content. A place more than a question: Android's screen reader
+     * says all that a dialog holds when it opens, and again each time what covered it goes. */
     tall?: boolean;
     closeButton?: boolean;
     left?: Snippet;
@@ -81,8 +82,8 @@
     bind:this={sheet}
     class="sheet"
     class:tall
-    role="dialog"
-    aria-modal="true"
+    role={tall ? 'region' : 'dialog'}
+    aria-modal={tall ? undefined : 'true'}
     aria-label={title}
     transition:rise
     style:transform={pulled ? `translateY(${pulled}px)` : undefined}

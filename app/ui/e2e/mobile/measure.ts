@@ -3,6 +3,16 @@
 import type { Page } from '@playwright/test';
 import { sharpEnough, type Ink } from './contrast';
 
+/** Where a screen reader stops with nothing to say, or says too much: an empty element that has a role of its own (one that only has
+ * `aria-live` is no stop), a field whose placeholder is its name too, a button that is said as a part of a heading. */
+export const wrongStops = (page: Page) =>
+  page.evaluate(() => {
+    const said = (e: Element) => !e.closest('[inert], [hidden]') && e.checkVisibility();
+    const empty = [...document.querySelectorAll('[role=status], [role=alert], [role=timer], [role=log]')].filter((e) => !e.textContent?.trim());
+    const twice = [...document.querySelectorAll('[placeholder][aria-label]')].filter((e) => e.getAttribute('placeholder') === e.getAttribute('aria-label'));
+    return [...empty, ...twice, ...document.querySelectorAll(':is(h1, h2, h3):has(button, a, input)')].filter(said).map((e) => e.outerHTML.replace(/<!--.*?-->/g, '').slice(0, 120));
+  });
+
 /** Controls whose own touched area is under `size` points: what is drawn, what is added around it, less what a neighbour takes. */
 export const smallTargets = (page: Page, size: number) =>
   page.evaluate((size) => {
@@ -61,7 +71,7 @@ export const cutText = (page: Page) =>
     };
     /** What the words go over the page with: a bar, a sheet, or a button that stays in sight while the page goes under it. */
     const layerOf = (e: Element) => {
-      for (let box: Element | null = e; box; box = box.parentElement) if (box.matches('nav, .pg-top, #strip, .sh, .toast, [role="dialog"], .pg') || getComputedStyle(box).position === 'sticky') return box;
+      for (let box: Element | null = e; box; box = box.parentElement) if (box.matches('nav, .pg-top, #strip, .sh, .toast, .sheet, .cover > .page, .pg') || getComputedStyle(box).position === 'sticky') return box;
       return null;
     };
     const say = (e: Element, why: string) => found.push(`${why}: « ${(e.textContent ?? '').trim().slice(0, 40)} » ${e.tagName.toLowerCase()}.${e.className}`);

@@ -658,7 +658,11 @@
         moved();
       }}
       onblur={() => left('body')}
-      onview={(v) => (view = v)}
+      onview={(v) => {
+        view = v;
+        // What CodeMirror lets the text scroll in, and is a stop for a screen reader, with nothing to say. Here the whole page scrolls.
+        v?.scrollDOM.removeAttribute('tabindex');
+      }}
       onselection={moved}
       {references}
       {attachments}
@@ -669,7 +673,7 @@
       onAttachFile={() => fileInput?.click()}
     />
   </div>
-  <p class="adding" role="status" aria-live="polite">{#if adding.length}<span>{addingWords}</span>{/if}</p>
+  <p class="adding" aria-live="polite">{#if adding.length}<span>{addingWords}</span>{/if}</p>
   <input bind:this={photoInput} type="file" accept="image/*" multiple hidden onchange={picked} data-pick="photo" />
   <input bind:this={cameraInput} type="file" accept="image/*" capture="environment" hidden onchange={picked} oncancel={() => awaitPhoto(key, null)} data-pick="camera" />
   <input bind:this={fileInput} type="file" multiple hidden onchange={picked} data-pick="file" />

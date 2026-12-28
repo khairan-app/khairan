@@ -1,8 +1,8 @@
 // Every screen, in light and dark, on both systems, with the system's text up to twice as large:
-// nothing too pale, nothing too small for a finger, nothing cut.
+// nothing too pale, nothing too small for a finger, nothing cut, nothing a screen reader stops at in vain.
 // `PHONE_SHOTS=<folder>` keeps a picture of each, to put beside the drawings.
 import { expect, test } from '@playwright/test';
-import { cutText, paleText, smallTargets } from './measure';
+import { cutText, paleText, smallTargets, wrongStops } from './measure';
 import { openPhone, ROOMS, type Phone } from './phone';
 import { SCREENS } from './screens';
 
@@ -44,6 +44,7 @@ for (const [way, phone] of Object.entries(WAYS)) {
         expect.soft(await smallTargets(page, phone.os === 'android' ? 48 : 44), 'too small for a finger').toEqual([]);
         expect.soft(await cutText(page), 'cut or off the screen').toEqual([]);
         expect.soft(await paleText(page), 'too pale').toEqual([]);
+        expect.soft(await wrongStops(page), 'badly said by a screen reader').toEqual([]);
         expect(errors).toEqual([]);
       });
     }

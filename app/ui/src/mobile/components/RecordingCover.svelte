@@ -8,10 +8,10 @@
   import type { Meeting, Note } from '../../lib/types';
   import { toastError } from '../../lib/ui.svelte';
   import { fit } from '../fit';
-  import { keepFocus } from '../focus';
+  import { keepFocus, toPage } from '../focus';
   import { meetingTitle } from '../meetingActions';
   import { openLayer, shownLayers } from '../nav.svelte';
-  import { second } from '../numbers';
+  import { second, secondInWords } from '../numbers';
   import { ask, isOpen, isUnseen, questionsOf, readMeeting, seen, sentenceAt } from '../questions.svelte';
   import { layout } from '../room.svelte';
   import { goOnRecording, markMoment, parts, pauseRecording, rec, showPart, stopRecording, type Part } from '../recording.svelte';
@@ -97,7 +97,7 @@
   $effect(() => {
     if (under || reached) return;
     reached = true;
-    page?.focus({ preventScroll: true });
+    toPage(page);
   });
   const project = $derived(projectName(projects.list, m.project_id));
 
@@ -174,7 +174,7 @@
 {/snippet}
 
 <div class="cover" class:split class:reading use:layer inert={under} transition:rise>
-  <div bind:this={page} class="page" role="dialog" aria-label={t('Enregistrement en cours')} tabindex="-1" data-scroll={split ? undefined : ''} data-recording style:--foot="{foot}px">
+  <div bind:this={page} class="page" role="region" aria-label={t('Enregistrement en cours')} data-scroll={split ? undefined : ''} data-recording style:--foot="{foot}px">
     <div class="above">
       <div class="about" bind:clientHeight={head}>
         <div class="head">
@@ -188,7 +188,7 @@
         </div>
         <h1 class="t1 inner">{meetingTitle(m)}</h1>
         {#if !screen.keyboard}
-          <p class="clock" class:paused={rec.paused} role="timer" aria-label={t('Durée enregistrée')}>{second(rec.seconds)}</p>
+          <p class="clock" class:paused={rec.paused} role="timer"><span aria-hidden="true">{second(rec.seconds)}</span><span class="sr-only">{t('Durée enregistrée')}, {secondInWords(rec.seconds)}</span></p>
           {#if !reading}<div class="wv"><Wave /></div>{/if}
           {#if why}
             <div class="inf warn" role="alert"><Ico name={cut?.reason === 'call' ? 'phone' : 'warn'} size={19} stroke={1.7} /><p><b>{why}</b> {t('Ce qui précède est gardé. L’enregistrement ne reprend que si vous le demandez.')}</p></div>
@@ -216,7 +216,7 @@
       <section class="mine" aria-label={t('Notes')} hidden={part !== 'notes'} data-scroll={split ? '' : undefined} onpointerdowncapture={() => showPart('notes')} onfocusincapture={() => showPart('notes')}>
         {#if split && !asking}<h2 class="st">{t('Notes')}</h2>{/if}
         {#if notes.length}<div class="cd"><MeetingNotes meeting={m.id} {notes} /></div>{/if}
-        <label class="boxed noted"><textarea class="inp" rows="1" bind:value={typed} use:fit={typed} placeholder={t('Noter quelque chose…')} aria-label={t('Noter quelque chose…')} enterkeyhint="done" onkeydown={key} onblur={(e) => onceLeft(e.currentTarget, () => void add())}></textarea></label>
+        <label class="boxed noted"><textarea class="inp" rows="1" bind:value={typed} use:fit={typed} placeholder={t('Noter quelque chose…')} enterkeyhint="done" onkeydown={key} onblur={(e) => onceLeft(e.currentTarget, () => void add())}></textarea></label>
         {#if !split}<div class="two">{@render quick()}</div>{/if}
       </section>
       {#if part === 'ask'}
@@ -236,7 +236,7 @@
       {/if}
     </div>
   </div>
-  <p class="sr-only" role="status">{asking && isUnseen(m.id) ? t('Réponse prête') : ''}</p>
+  <p class="sr-only" aria-live="polite">{asking && isUnseen(m.id) ? t('Réponse prête') : ''}</p>
   {#if !screen.keyboard}
     <div class="ends">
       {#if split || reading}{@render quick()}{/if}

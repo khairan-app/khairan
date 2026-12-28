@@ -1,5 +1,5 @@
 // Numbers and hours as the phone writes them: the thousands apart, and « 3:15 PM » where the day is cut in two.
-import { duration as sharedDuration, shortDuration, time as sharedTime } from '../lib/format';
+import { clockDuration, duration as sharedDuration, secondsDuration, shortDuration, time as sharedTime } from '../lib/format';
 import { locale, t, tn as sharedTn } from '../lib/i18n.svelte';
 
 /** « 1 300 », « 1,300 ». */
@@ -45,6 +45,9 @@ export function second(s: number): string {
   const [h, m, r] = [Math.floor(s / 3600), Math.floor(s / 60) % 60, Math.floor(s) % 60].map((n) => String(n).padStart(2, '0'));
   return h === '00' ? `${m}:${r}` : `${Number(h)}:${m}:${r}`;
 }
+
+/** The same for a screen reader, which would say « 08:12 » as a time of the day: « 8 min 12 s », « 1 h 02 ». */
+export const secondInWords = (s: number): string => (s < 3600 ? secondsDuration(Math.floor(s)) : clockDuration(s, false));
 
 /** Longer than « 09:30 »: the column of the hours is wider (`mobile.css`). */
 export const wideClock = (): boolean => time(new Date(2026, 0, 1, 12, 45).toISOString()).length > 5;

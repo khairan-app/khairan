@@ -1,6 +1,6 @@
 // The focus comes back to what had it, and the cursor to its place in the text.
-import { beforeEach, expect, test } from 'vitest';
-import { keepFocus } from '../focus';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { keepFocus, toPage } from '../focus';
 
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 beforeEach(() => {
@@ -15,19 +15,55 @@ test('a note takes its cursor back where it was', () => {
   const back = keepFocus();
   el('other').focus();
   document.getSelection()!.removeAllRanges();
+  el('other').remove();
   back();
   expect(document.activeElement).toBe(el('note'));
   expect(document.getSelection()!.anchorNode).toBe(el('note').firstChild);
   expect(document.getSelection()!.anchorOffset).toBe(8);
 });
 
-test('nothing is given to what has gone, nor when something else is above', () => {
+test('what something else has by now stays there', () => {
   el('note').focus();
   const back = keepFocus();
   el('other').focus();
-  back(() => false);
-  expect(document.activeElement).toBe(el('other'));
-  el('note').remove();
   back();
   expect(document.activeElement).toBe(el('other'));
+});
+
+describe('the page shown', () => {
+  beforeEach(() =>
+    document.body.insertAdjacentHTML('beforeend', '<div class="pane off"><p data-page></p></div><div class="pane"><p data-page inert></p><p data-page id="page"></p></div>'),
+  );
+  const page = () => el('page');
+
+  test('has it when what had it has gone, cannot have it, or had none', () => {
+    const none = keepFocus();
+    el('note').focus();
+    const back = keepFocus();
+    el('note').blur();
+    back(() => false);
+    expect(document.activeElement).toBe(page());
+    page().blur();
+    el('note').remove();
+    back();
+    expect(document.activeElement).toBe(page());
+    page().blur();
+    none();
+    expect(document.activeElement).toBe(page());
+  });
+
+  test('can have it for that time only', () => {
+    toPage(page());
+    expect(document.activeElement).toBe(page());
+    page().blur();
+    expect(page().hasAttribute('tabindex')).toBe(false);
+  });
+
+  test('that cannot have it is left as it was', () => {
+    page().hidden = true;
+    const refuse = vi.spyOn(page(), 'focus').mockImplementation(() => {});
+    toPage(page());
+    expect(refuse).toHaveBeenCalled();
+    expect(page().hasAttribute('tabindex')).toBe(false);
+  });
 });

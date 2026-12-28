@@ -2,7 +2,7 @@
   // The frame of the phone app: the four tabs with their piles of pages, the sheets above them, and
   // the questions and messages of the shared code. It alone knows how the screen is shared out (`room.svelte.ts`): a page is
   // the same one whether it has the whole screen or stands beside a list, and moves from one to the other without being made again.
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import { cubicOut } from 'svelte/easing';
   import { api, onEvent } from '../lib/api';
   import { i18n, t } from '../lib/i18n.svelte';
@@ -27,7 +27,7 @@
   import PullSpin from './components/PullSpin.svelte';
   import { sayAgreed } from './aiAgreement.svelte';
   import { comeBack, findPlaces, followLeaving } from './comeBack.svelte';
-  import { keepFocus } from './focus';
+  import { keepFocus, toPage } from './focus';
   import { edgeBack } from './gestures';
   import { followSight } from './inSight.svelte';
   import { hideInSwitcher, lightClock, onSystemBack, setAppearance, tellLanguage } from './native';
@@ -192,7 +192,8 @@
     e.preventDefault();
     const pane = document.querySelector<HTMLElement>(`.pane:not(.off) > [data-place="${inPage ? 'list' : 'page'}"]`);
     const line = inPage ? pane?.querySelector<HTMLElement>('[aria-current]') : null;
-    (line ?? pane)?.focus({ preventScroll: true });
+    if (line) line.focus({ preventScroll: true });
+    else if (pane) toPage(pane);
   }
 
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -204,15 +205,22 @@
       css: (x: number, u: number) => (isAndroid ? `opacity: ${x}; transform: translateX(${u * 72}px)` : `transform: translateX(${u * 100}%)`),
     };
   }
-  /** The reader is told where it is: the focus goes to the page, and back to what opened it. */
+  /** The reader is told where it is: the focus goes to the page once nothing covers it any more (the sheet that opened it, a recording that
+   * ends), and then back to what opened it. */
   function arrive(node: HTMLElement) {
     const giveBack = keepFocus();
-    queueMicrotask(() => {
-      if (!node.contains(document.activeElement)) node.focus({ preventScroll: true });
+    let told = false;
+    $effect(() => {
+      if (told || covered) return;
+      told = true;
+      queueMicrotask(() => {
+        if (!node.contains(document.activeElement)) toPage(node);
+      });
     });
     return {
       destroy() {
-        giveBack(() => !shownLayers.count);
+        // Once the page under it can be reached.
+        void tick().then(() => giveBack(() => !shownLayers.count));
       },
     };
   }
@@ -229,13 +237,12 @@
         <div class="pane" class:off={nav.tab !== tab} inert={nav.tab !== tab}>
           {#if made[tab]}
             {@const at = place(v, ROOT)}
-            <div class="pg" class:whole={tab === 'today' && welcome.open} class:left={at === 'hidden'} class:still={nav.instant} class:xl={stacked(at)} inert={at === 'hidden'} tabindex="-1" role={v.list === null ? undefined : 'region'} aria-label={v.list === null ? undefined : tabName(tab)} data-page data-place={at} data-tab={tab} onpointerdowncapture={() => touched(0)} onfocusincapture={() => touched(0)} use:pullDown={{ enabled: () => sync.isOn && !pull.busy, pulled: (px, ready) => ((pull.px = px), (pull.ready = ready)), go: () => void pulled() }}>
+            <div class="pg" class:whole={tab === 'today' && welcome.open} class:left={at === 'hidden'} class:still={nav.instant} class:xl={stacked(at)} inert={at === 'hidden'} role="region" aria-label={tab === 'today' && welcome.open ? 'Khairan' : tabName(tab)} data-page data-place={at} data-tab={tab} onpointerdowncapture={() => touched(0)} onfocusincapture={() => touched(0)} use:pullDown={{ enabled: () => sync.isOn && !pull.busy, pulled: (px, ready) => ((pull.px = px), (pull.ready = ready)), go: () => void pulled() }}>
               {#if tab === 'today' && welcome.open}<WelcomePage />{:else if tab === 'today'}<TodayPage />{:else if tab === 'notes'}<NotesPage />{:else if tab === 'meetings'}<MeetingsPage />{:else}<ActionsPage />{/if}
             </div>
           {/if}
           {#each pile as entry, i (entry.key)}
             {@const at = place(v, i)}
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex (the reader is brought to the page that has just opened) -->
             <div
               class="pg"
               class:whole={isWhole(entry.page)}
@@ -243,9 +250,8 @@
               class:still={nav.instant}
               class:xl={stacked(at)}
               inert={at === 'hidden'}
-              tabindex="-1"
-              role={v.list === null ? undefined : 'region'}
-              aria-label={v.list === null ? undefined : paneName(entry.page)}
+              role="region"
+              aria-label={paneName(entry.page)}
               onpointerdowncapture={() => touched(entry.key)}
               onfocusincapture={() => touched(entry.key)}
               data-page

@@ -37,7 +37,7 @@ export function pageName(page: Page | null, tab: Tab): string {
   }
 }
 
-/** What a page is called beside another. */
+/** What a screen reader calls a page. */
 export const paneName = (page: Page): string => pageName(page, 'today');
 
 function partName(part: SettingsPart): string {

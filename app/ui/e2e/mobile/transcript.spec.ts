@@ -7,7 +7,7 @@ type Said = { id: number; speaker: string; text: string; original_text: string |
 type Detail = { speakers: { label: string; display_name: string | null }[] };
 
 const said = (page: Page) => call<Said[]>(page, 'get_transcript', { id: 'daily-cygne', includePrivate: false });
-const lines = (page: Page) => page.getByRole('dialog', { name: 'Transcription' }).locator('[data-segment]');
+const lines = (page: Page) => page.getByRole('region', { name: 'Transcription' }).locator('[data-segment]');
 const named = async (page: Page, label: string) =>
   (await call<Detail>(page, 'get_meeting', { id: 'daily-cygne' })).speakers.find((s) => s.label === label)?.display_name ?? null;
 
