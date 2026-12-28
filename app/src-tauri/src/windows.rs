@@ -206,6 +206,31 @@ mod tests {
         assert!(ON_DEMAND.contains(&crate::capture::LABEL));
     }
 
+    /// Tauri replaces the whole `app.windows` list by the one of `tauri.windows.conf.json`: a window
+    /// missing there never opens on Windows, and what it says of a window is all that Windows reads.
+    #[test]
+    fn every_window_is_declared_for_windows_too() {
+        /// What only macOS draws or has.
+        const MACOS_ONLY: [&str; 7] =
+            ["transparent", "shadow", "windowEffects", "titleBarStyle", "hiddenTitle", "visibleOnAllWorkspaces", "acceptFirstMouse"];
+        let windows = |text: &str| -> Vec<serde_json::Value> {
+            let conf: serde_json::Value = serde_json::from_str(text).unwrap();
+            conf["app"]["windows"].as_array().unwrap().clone()
+        };
+        let on_windows = windows(include_str!("../tauri.windows.conf.json"));
+        for w in windows(include_str!("../tauri.conf.json")) {
+            let label = &w["label"];
+            let same = on_windows.iter().find(|o| o["label"] == *label).unwrap_or_else(|| panic!("{label} is not declared for Windows"));
+            for (key, value) in w.as_object().unwrap().iter().filter(|(k, _)| !MACOS_ONLY.contains(&k.as_str())) {
+                assert_eq!(&same[key], value, "{label}: {key}");
+            }
+        }
+        // A laptop's screen is often lower than the window (1280×720 at 150 %), and Windows would put its
+        // bottom, where the wizard's buttons are, behind the task bar. macOS never does.
+        let main = on_windows.iter().find(|w| w["label"] == "main").unwrap();
+        assert_eq!((&main["preventOverflow"], &main["center"]), (&true.into(), &true.into()));
+    }
+
     #[test]
     fn the_keyboard_goes_back_to_the_window_that_just_asked_for_it() {
         let t0 = Instant::now();
