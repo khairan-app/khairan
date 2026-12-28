@@ -638,7 +638,8 @@ as it happens, with a line break before and after it:
   notification (« Audio de la réunion non enregistré ») that opens the live screen.
 - Code `output_captured` (recoverable, Windows sidecar): the system does not hand over an app's own
   sound, so all that its output plays is captured instead, other apps and notifications included.
-  Nothing failed: the core shows `message` in `LiveState.last_error` without the code, until the meeting ends.
+  Nothing failed: the core shows `message` in `LiveState.capture_notice`, without the code, until the meeting ends
+  or the sidecar does.
 - Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `output_captured`, `device_changed`, `device_missing`,
   `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
   `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
@@ -2042,6 +2043,8 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
   meeting: Meeting | null; levels: { me: number; them: number }; aside: boolean;
   mic_muted: boolean;       /* mic muted in Sténo (`set_mic_muted`): nothing you say is transcribed */
   sidecar: "running" | "starting" | "stopped" | "missing" | "error"; last_error: string | null;
+  capture_notice: string | null /* what else is transcribed when the system does not hand over the sound of the
+     call's app alone (`output_captured`, §2): nothing failed */;
   pending_requests: number;
   call: { active: boolean; app: string | null; app_name: string | null; title: string | null };
   /* the call the meeting started from has ended and listening goes on (#1291): the message is shown

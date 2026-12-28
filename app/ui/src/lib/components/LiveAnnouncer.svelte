@@ -1,7 +1,7 @@
 <script lang="ts">
   // Tells screen readers when the listening changes without the user touching the window
-  // (voice command, shortcut, menu bar, audio failure) and reads out audio errors.
-  // Both regions are always in the page and only their text changes: screen readers miss
+  // (voice command, shortcut, menu bar, audio failure), and reads out what else is captured and audio errors.
+  // The regions are always in the page and only their text changes: screen readers miss
   // a live region inserted together with its content.
   import { live } from '../live.svelte';
   import { liveAnnouncement, type LiveSnapshot } from '../listening';
@@ -21,4 +21,5 @@
 </script>
 
 <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{message}</div>
+<div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{live.s.capture_notice ?? ''}</div>
 <div class="sr-only" role="alert">{live.s.last_error ?? ''}</div>

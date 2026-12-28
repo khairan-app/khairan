@@ -1819,6 +1819,7 @@ fn samples() -> Value {
         meeting: full.then(|| meeting(true)),
         levels: Levels { me: -20.0, them: -30.0 },
         last_error: full.then(|| "micro débranché".into()),
+        capture_notice: full.then(|| "tout ce que joue la même sortie audio est transcrit".into()),
         call: CallState {
             active: full,
             app: full.then(|| "teams".into()),
