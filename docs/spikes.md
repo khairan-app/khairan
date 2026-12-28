@@ -332,11 +332,13 @@ Two points must be settled **before** step 2 starts, because each one can stop i
    reported to return **silence** for the new Teams app (`ms-teams.exe`), in both include and
    exclude mode, while Slack, Zoom and Teams in a browser work
    ([Windows-classic-samples #414](https://github.com/microsoft/Windows-classic-samples/issues/414),
-   open, no answer from Microsoft). The likely cause is that Windows does not hand
-   "Communications" streams to process loopback. The fallback is capturing the whole output
-   device, which also records every other app's sound (notifications, music) into the "them"
-   channel. Check on a real Windows 11 machine during a Teams call: if the fallback is the only
-   way, decide whether that is acceptable for Teams, Sténo's main call app.
+   open, no answer from Microsoft). The cause, measured on 28 December 2026 on Windows 11 (26200, ARM64) and Windows
+   Server 2025 (26100, x64), with a stand-in for Teams that plays the same voice in each category: Windows does not
+   hand "Communications" streams to process loopback (−100 dBFS), and does hand over the others. Two people confirm it
+   in #414, one with the Teams app itself, whose rings and notifications are captured and whose calls are not. The
+   whole output device hears both: the sidecar captures it instead, which also records every other
+   app's sound (notifications, music) into the "them" channel. To check on a real Windows 11 machine during a Teams
+   call, and to decide whether that is acceptable for Teams, Sténo's main call app.
 2. **A code-signing identity** (decided on 10 December 2026, `docs/decisions.md` D-005: the
    Windows version is first published as an unsigned preview). An unsigned installer is warned
    about or blocked (SmartScreen, Defender, Smart App Control). Azure Artifact Signing (about $10 a month)

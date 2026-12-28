@@ -970,8 +970,14 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   Windows' own meters show the app playing (its audio session heard for 5 s, or only its
   output device for 20 s when no session can be tied to it), the sidecar captures everything
   that output plays instead, for the rest of the session, and sends a recoverable `tap_failed`
-  that says so (other apps and notifications are then captured too).
-  `KHAIRAN_TAP_MODE=global` does this from the start.
+  that says so (other apps and notifications are then captured too). So it goes for the voice of
+  a call in the Teams app: Windows files it under « Communications » and hands that to no process
+  loopback. Nothing is lost meanwhile: until an app's capture has delivered 10 s of sound, the last
+  minute of the output it plays on is kept in memory (never on the disk, forgotten when it is no longer
+  needed), and what the capture missed is transcribed at the switch, or when the listening ends
+  before it, after 2 s of the app heard. These `segment` lines come up to a minute late, with the
+  `t0` and `t1` of when they were said. The capture then follows the app to another output (a
+  headset plugged in during the call). `KHAIRAN_TAP_MODE=global` captures the default output from the start.
 - **Microphone**: shared-mode WASAPI on the chosen endpoint, or the default one (followed when
   it changes). A missing chosen microphone: `device_missing` and the default one, back to the
   chosen one when it is plugged in again; a failure: recoverable `device_changed`, retried
