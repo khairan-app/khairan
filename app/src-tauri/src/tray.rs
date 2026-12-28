@@ -565,17 +565,31 @@ pub(crate) fn refresh(app: &AppHandle, st: &LiveState) {
 
 /// Panneau rapide (demande, 5 dernières réponses), en haut à droite de l'écran.
 pub(crate) fn show_panel(app: &AppHandle) {
+    // `--note` comes from the thread that hears a second launch.
+    let handle = app.clone();
+    if let Err(e) = app.run_on_main_thread(move || show_panel_now(&handle)) {
+        tracing::warn!("quick request panel: {e}");
+    }
+}
+
+fn show_panel_now(app: &AppHandle) {
     // Before the panel activates Khairan: « Écrire une note » gives the focus back to that app.
     crate::capture::remember_before_panel();
-    let Some((w, _)) = crate::windows::get_or_create(app, "tray", None) else { return };
+    let Some((w, created)) = crate::windows::get_or_create(app, "tray", None) else { return };
+    // Over a full-screen app too.
+    #[cfg(target_os = "macos")]
+    if created {
+        crate::island::raise_in_front(&w);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = created;
     // The screen under the pointer (the menu bar that was clicked), else the window's.
     if let Some(screen) = crate::screens::under_pointer(app, &w) {
         // Its width in the interface's pixels, whatever the screen it was last on.
         let width = w.outer_size().map_or(360.0, |s| f64::from(s.width) / w.scale_factor().unwrap_or(1.0));
         crate::screens::place(&w, panel_position(screen, width));
     }
-    let _ = w.show();
-    let _ = w.set_focus();
+    crate::windows::show_with_focus(&w);
 }
 
 /// Top-right corner of the screen, below the menu bar, for a panel of that width in the
@@ -594,7 +608,7 @@ pub(crate) fn show_main(app: &AppHandle, route: Option<&str>) {
     if let Some((w, created)) = crate::windows::get_or_create(app, "main", initial) {
         let _ = w.show();
         let _ = w.unminimize();
-        let _ = w.set_focus();
+        crate::windows::give_focus(&w);
         if let (false, Some(r)) = (created, route) {
             let _ = app.emit_to("main", "steno://navigate", khairan_core::events::Navigate { route: r.into() });
         }

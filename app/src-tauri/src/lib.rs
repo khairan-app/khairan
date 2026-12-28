@@ -1,9 +1,8 @@
 //! App de bureau Khairan (Tauri 2) : barre de menu, fenêtre principale, notifications,
 //! raccourcis globaux. Toute la logique est dans `khairan-core`.
 //!
-//! `unsafe` is denied (workspace lint), except in `island::native::raise`, which turns the raw
-//! NSWindow pointer that Tauri hands out into a reference (`#[expect(unsafe_code)]`, with its
-//! safety proof).
+//! `unsafe` is denied (workspace lint), except in the few reviewed functions that call AppKit, each
+//! with its safety proof (`#[expect(unsafe_code)]`): `island::native`, `notify`, `app_icon`.
 
 mod actions;
 mod app_icon;
@@ -566,7 +565,13 @@ pub fn run() {
             // return to.
             WindowEvent::Focused(false) if win.label() == capture::LABEL => capture::lost_focus(win.app_handle()),
             // The island hides while the main window is in the foreground.
-            WindowEvent::Focused(focused) if win.label() == "main" => island::main_focused(win.app_handle(), *focused),
+            WindowEvent::Focused(focused) if win.label() == "main" => {
+                island::main_focused(win.app_handle(), *focused);
+                if *focused {
+                    windows::focused(win.app_handle(), "main");
+                }
+            }
+            WindowEvent::Focused(true) => windows::focused(win.app_handle(), win.label()),
             _ => {}
         })
         // Which window may call which command: `window_commands.rs`, checked before any command runs.
@@ -1073,7 +1078,7 @@ mod tests {
             (tray, "fn menu_event("),
             (tray, "fn show_main("),
             (tray, "fn hide_main("),
-            (tray, "fn show_panel("),
+            (tray, "fn show_panel_now("),
             (tray, "fn refresh_shortcut("),
             (island, "fn main_focused("),
             (quit, "fn request_quit("),

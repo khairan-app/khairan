@@ -68,6 +68,41 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>) -
     }
 }
 
+/// The window that asked for the keyboard last, until a window of Khairan has it.
+static WANTS_FOCUS: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+/// How long after a window was shown another one that gets the keyboard has it by mistake.
+const FOCUS_SETTLES: Duration = Duration::from_millis(500);
+
+/// Shows a window opened over another app and gives it the keyboard.
+pub(crate) fn show_with_focus(w: &WebviewWindow) {
+    let _ = w.show();
+    give_focus(w);
+}
+
+/// Gives the keyboard to a window on screen, from another app or not.
+pub(crate) fn give_focus(w: &WebviewWindow) {
+    *WANTS_FOCUS.lock().unwrap_or_else(|e| e.into_inner()) = Some((w.label().to_owned(), Instant::now()));
+    let _ = w.set_focus();
+}
+
+/// A window of Khairan has the keyboard. When macOS activates an app, it gives it to the main
+/// window if the one that asked is on another screen: it goes back to that one.
+pub(crate) fn focused(app: &AppHandle, label: &str) {
+    let wanted = WANTS_FOCUS.lock().unwrap_or_else(|e| e.into_inner()).take();
+    if cfg!(target_os = "macos")
+        && let Some(other) = taken_from(wanted, label, Instant::now())
+        && let Some(w) = app.get_webview_window(&other)
+        && w.is_visible().unwrap_or(false)
+    {
+        let _ = w.set_focus();
+    }
+}
+
+/// The window that asked for the keyboard just before `label` got it instead.
+fn taken_from(wanted: Option<(String, Instant)>, label: &str, now: Instant) -> Option<String> {
+    wanted.filter(|(w, asked)| w != label && now.duration_since(*asked) < FOCUS_SETTLES).map(|(w, _)| w)
+}
+
 /// The interface's page opened at `route` (hash routing, `app/ui/src/lib/router.svelte.ts`).
 fn page_with_route(route: &str) -> String {
     format!("index.html#{route}")
@@ -94,11 +129,15 @@ fn sweep(app: &AppHandle, now: Instant) {
             *since = None;
             continue;
         };
-        let visible = w.is_visible().unwrap_or(true);
+        let island = *label == crate::island::LABEL;
+        let visible = if island { crate::island::shown() } else { w.is_visible().unwrap_or(true) };
         let minimized = w.is_minimized().unwrap_or(false);
         let unsaved = *label == "main" && MAIN_UNSAVED.load(Ordering::Relaxed);
         if expired(since, unused(visible, minimized, unsaved), now) {
             tracing::info!("window `{label}` hidden for {} s: destroyed", IDLE.as_secs());
+            if island {
+                crate::island::before_destroy(&w);
+            }
             if let Err(e) = w.destroy() {
                 tracing::warn!("window `{label}`: {e}");
             }
@@ -165,6 +204,17 @@ mod tests {
     #[test]
     fn the_quick_capture_window_is_destroyed_when_left_hidden() {
         assert!(ON_DEMAND.contains(&crate::capture::LABEL));
+    }
+
+    #[test]
+    fn the_keyboard_goes_back_to_the_window_that_just_asked_for_it() {
+        let t0 = Instant::now();
+        let asked = || Some(("capture".to_owned(), t0));
+        let soon = t0 + Duration::from_millis(20);
+        assert_eq!(taken_from(asked(), "main", soon).as_deref(), Some("capture"));
+        assert_eq!(taken_from(asked(), "capture", soon), None, "it has it");
+        assert_eq!(taken_from(asked(), "main", t0 + FOCUS_SETTLES), None, "the user went to the main window");
+        assert_eq!(taken_from(None, "main", soon), None);
     }
 
     #[test]

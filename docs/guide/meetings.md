@@ -35,8 +35,9 @@ the transcript in a side panel.
 - **Island** (macOS): while listening, a small black island at the top centre of the screen, merged
   with the camera notch (a pill below the menu bar on screens without one), shows that Khairan is
   listening and for how long. On hover: the latest sentences (a click opens the live transcript),
-  Stop and Ask Khairan. Hidden while the Khairan window is in front, never any text during an aside
-  or a confidential meeting; it can be turned off in Settings → Audio & transcription.
+  Stop and Ask Khairan. It stays in sight over a full-screen app. Hidden while the Khairan window is
+  in front, never any text during an aside or a confidential meeting; it can be turned off in
+  Settings → Audio & transcription.
 - **In-person meetings**: everything goes through the computer's microphone; speakers are told apart
   at the end of the meeting.
 - **End-of-meeting re-transcription** with a more accurate model and a fixed language (the interface

@@ -1333,7 +1333,8 @@ Structure (default values):
   and the elapsed time; on hover, the
   last three public sentences (a click opens the live transcript in the main window), Stop and,
   unless the AI is local only or the meeting confidential, a field to ask about the live meeting. No text during an aside or for a
-  confidential meeting. Hidden while the main window is in the foreground. The window is
+  confidential meeting. Hidden while the main window is in the foreground. It shows on every Space, over
+  another app's full screen too, and takes the keyboard only from a click in one of its fields. The window is
   excluded from screen capture where macOS honours it (`content_protected`).
 - `profile.slash_search` (#271, personal, default `true`): the `/` key, pressed alone outside a
   text field, focuses the screen's search field, or opens Search when the screen has none. It

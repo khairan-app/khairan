@@ -301,8 +301,12 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   `get_webview_window` and assume it exists.
 - macOS, another app in full screen: while Khairan has a Dock icon (its main window is open), a window with
   `CanJoinAllSpaces` stays on the main window's Space, even with `FullScreenAuxiliary` or `CanJoinAllApplications`: it
-  takes the keys and is not seen. `MoveToActiveSpace` shows it (`island.rs`, `SPACE_IN_FRONT`). An app behind cannot ask
+  takes the keys and is not seen. `MoveToActiveSpace` shows one that takes the focus (`raise_in_front`); with several screens,
+  it may move it to another one. A window that must not take the focus is an `NSPanel` that does not activate its app, as the
+  island (`island.rs`): Tauri makes none, so its page is moved to one, and Tauri's window stays hidden. An app behind cannot ask
   whether the one in front is full screen: `currentSystemPresentationOptions` answers 0.
+- macOS, several screens: when Khairan comes to the front, macOS gives the keyboard to its main window rather than to the
+  window that asked for it on another screen. Show one with `windows::show_with_focus`, not `show` then `set_focus`.
 - macOS, screens of different scales: tao gives the pointer in the primary screen's scale and each screen's corner in
   its own, so comparing them picks the wrong one. Place a window with `screens.rs`.
 - macOS's automatic correction shows its proposal in a bubble that holds the main thread until the next key or
