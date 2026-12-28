@@ -87,7 +87,8 @@ nor quit: quit it first, then click **Check again**.
 
 **macOS, manual install — `.dmg`**: download **`Khairan-X.Y.Z-macos-arm64.dmg`** from the
 [latest release](https://github.com/khairan-app/khairan/releases/latest) (signed with Apple
-Developer ID and notarized by Apple), open it and drag **Khairan.app** into **Applications**.
+Developer ID and notarized by Apple), open it and drag **Khairan** onto **Applications**, as the
+window shows. Then open Khairan from Applications, not from that window, and eject the disk image.
 The `khairan` CLI is inside the app (`Khairan.app/Contents/MacOS/khairan`), which uses it for the
 agent skill; to type `khairan` in the Terminal, click **Make available** in Settings → AI agent
 (it creates the link `~/.local/bin/khairan`, and tells you the line to add to your shell profile

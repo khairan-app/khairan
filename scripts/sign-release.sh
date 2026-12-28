@@ -24,7 +24,8 @@
 #      (Khairan.app/Contents/MacOS/khairan, added from the standalone one when the archive
 #      predates it) included, notarizes and staples Khairan.app, repackages
 #      Khairan-X.Y.Z-macos-arm64.tar.gz, and builds, signs, notarizes and staples
-#      Khairan-X.Y.Z-macos-arm64.dmg (Khairan.app only: the CLI is the one inside it);
+#      Khairan-X.Y.Z-macos-arm64.dmg (Khairan.app only: the CLI is the one inside it), whose window
+#      (packaging/macos/dmg, from the tag) shows where to drag it;
 #   5. SHA256SUMS lists the packages (including the .dmg when built) and install.sh (and
 #      install.ps1 with the Windows installer), taken from the signed tag (not from main or the
 #      working tree), signed with `ssh-keygen -Y sign -n steno-release`; the signature is checked
@@ -149,15 +150,20 @@ sign_and_notarize_macos() {
   say "Khairan.app notarized and stapled."
 }
 
-# build_notarized_dmg DIR DMG VOLUME: the drag-and-drop .dmg of DIR's Khairan.app (with LICENSE
-# and NOTICE.md), signed, notarized and stapled.
+# What the Finder shows of the .dmg, made by scripts/dmg-window.py.
+DMG_WINDOW=packaging/macos/dmg
+
+# build_notarized_dmg DIR DMG WINDOW: the drag-and-drop .dmg of DIR's Khairan.app, signed, notarized
+# and stapled. WINDOW holds the files of $DMG_WINDOW. The license and the notices are inside the app.
 build_notarized_dmg() {
   say "Building and notarizing $(basename "$2")…"
   mkdir -p "$TMP/dmg-stage"
   cp -R "$1/Khairan.app" "$TMP/dmg-stage/"
   ln -s /Applications "$TMP/dmg-stage/Applications"
-  cp "$1/LICENSE" "$1/NOTICE.md" "$TMP/dmg-stage/"
-  hdiutil create -volname "$3" -srcfolder "$TMP/dmg-stage" -ov -format UDZO "$2" >/dev/null
+  cp "$3/background.tiff" "$TMP/dmg-stage/.background.tiff"
+  cp "$3/DS_Store" "$TMP/dmg-stage/.DS_Store"
+  # The Finder finds the picture by the name of the volume: the same for every version.
+  hdiutil create -volname Khairan -srcfolder "$TMP/dmg-stage" -ov -format UDZO "$2" >/dev/null
   codesign --force --timestamp --sign "$APPLE_ID" "$2"
   xcrun notarytool submit "$2" --keychain-profile "$NOTARY_PROFILE" --wait \
     || fail "Apple notarization of $(basename "$2") failed."
@@ -266,7 +272,7 @@ local_dmg() {
     "$PKG/Khairan.app/Contents/MacOS/$bin" --version >/dev/null \
       || fail "Khairan.app/Contents/MacOS/$bin does not start once signed with Developer ID."
   done
-  build_notarized_dmg "$PKG" "$TMP/$DMG" "Khairan $VERSION local $COMMIT"
+  build_notarized_dmg "$PKG" "$TMP/$DMG" "$DMG_WINDOW"
   mkdir -p "$OUT"
   mv "$TMP/$DMG" "$OUT/$DMG"
 
@@ -426,14 +432,18 @@ fi
 
 # 4. macOS Apple Developer ID signing, notarization, and .dmg packaging (Option A).
 if [ "$DO_APPLE" = 1 ]; then
-  mkdir -p "$TMP/macos"
+  mkdir -p "$TMP/macos" "$TMP/dmg-window"
+  # Of this version, like install.sh below: from the tag verified above.
+  for f in background.tiff DS_Store; do
+    git show "refs/tags/$TAG:$DMG_WINDOW/$f" > "$TMP/dmg-window/$f" || fail "$TAG has no $DMG_WINDOW/$f."
+  done
   tar -xzf "$TMP/$MACOS_TAR" -C "$TMP/macos"
   sign_and_notarize_macos "$TMP/macos"
   # Repackage the .tar.gz with the Developer-ID-signed, notarized and stapled binaries.
   # shellcheck disable=SC2086 # a list of names without spaces
   tar -C "$TMP/macos" -czf "$TMP/$MACOS_TAR" $MACOS_ARCHIVE_FILES
   # Build drag-and-drop .dmg, sign it, notarize it, and staple it.
-  build_notarized_dmg "$TMP/macos" "$TMP/$MACOS_DMG" "Khairan $VERSION"
+  build_notarized_dmg "$TMP/macos" "$TMP/$MACOS_DMG" "$TMP/dmg-window"
 fi
 
 # 5. Compute SHA256SUMS and sign with the SSH release key.
