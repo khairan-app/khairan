@@ -21,5 +21,5 @@
 </script>
 
 <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{message}</div>
-<div class="sr-only" role="status" aria-live="polite" aria-atomic="true">{live.s.capture_notice ?? ''}</div>
+<div class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-capture-notice>{live.s.capture_notice ?? ''}</div>
 <div class="sr-only" role="alert">{live.s.last_error ?? ''}</div>

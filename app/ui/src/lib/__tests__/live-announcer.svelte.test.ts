@@ -113,7 +113,7 @@ describe('LiveAnnouncer', () => {
     live.s = state({ state: 'idle' });
     app = mount(LiveAnnouncer, { target, props: {} });
     flushSync();
-    const notice = () => target.querySelectorAll('[role="status"]')[1];
+    const notice = () => target.querySelector('[role="status"][data-capture-notice]');
     expect(notice()?.getAttribute('aria-live')).toBe('polite');
     expect(notice()?.textContent).toBe('');
 
