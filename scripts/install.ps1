@@ -29,7 +29,7 @@ $ProgressPreference = 'SilentlyContinue'
 
 $Repo = 'khairan-app/khairan'
 # Release keys: the key lines of crates/khairan-core/release-signers (a test keeps them identical).
-$ReleaseSigners = 'contact@getsteno.app namespaces="git,steno-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMAIevH2R7H67cal0qhf8Mq2mCukK9br0G6TkfNgHbws'
+$ReleaseSigners = 'contact@khairan.app namespaces="git,steno-release" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMAIevH2R7H67cal0qhf8Mq2mCukK9br0G6TkfNgHbws'
 $Namespace = 'steno-release'
 
 function Stop-Install([string]$Message) {
