@@ -21,9 +21,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # The antivirus of an ordinary PC.
-          - { os: windows-2025, part: -defender, defender: true, steps: "connect,fits,wizard,a question from,quick capture,settings,every page,diagnosis,seen,listening,stopped,word file,quit from,update" }
-          - { os: windows-11-arm, part: -defender, defender: true, steps: "connect,fits,wizard,a question from,quick capture,settings,every page,diagnosis,seen,listening,stopped,word file,quit from,update" }
+          # The icon, clicked several times: every click opens its menu.
+          - { os: windows-2022, part: -tray, steps: "connect to,fits,wizard,the icon,again:,quit from" }
+          - { os: windows-2025, part: -tray, steps: "connect to,fits,wizard,the icon,again:,quit from" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:

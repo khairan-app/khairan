@@ -132,6 +132,17 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 }
             }
             'workarea' { $a = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea; Say "$($a.X),$($a.Y),$($a.Width),$($a.Height)" }
+            # Every icon by the clock and behind the chevron, with its place.
+            'icons' {
+                $root = [System.Windows.Automation.AutomationElement]::RootElement
+                $button = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+                foreach ($class in 'Shell_TrayWnd', 'TopLevelWindowForOverflowXamlIsland', 'NotifyIconOverflowWindow') {
+                    $bar = $root.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ClassNameProperty, $class)))
+                    if (-not $bar) { continue }
+                    foreach ($b in $bar.FindAll('Descendants', $button)) { $r = $b.Current.BoundingRectangle; Say "$class '$($b.Current.Name)' id '$($b.Current.AutomationId)' at $([int]$r.X),$([int]$r.Y) $([int]$r.Width)x$([int]$r.Height), hidden $($b.Current.IsOffscreen)" }
+                }
+                $p = [System.Windows.Forms.Cursor]::Position; Say "pointer at $($p.X),$($p.Y)"
+            }
             'tray' {
                 $icon = Tray-Icon
                 if (-not $icon) {

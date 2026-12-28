@@ -307,6 +307,30 @@ await step('The icon and its menu', async (id) => {
   return `${said.join(' ')}, its menu ${menu.split('|').at(-1)}`;
 });
 
+// Only when asked: each click opens the menu, not only the first one.
+if (only.includes('again:')) await step('Again: the icon clicked several times', async (id) => {
+  const told = [];
+  for (let i = 0; i < 6; i++) {
+    console.log(`      --- click ${i + 1}`);
+    for (const l of await hand('icons')) console.log(`      ${l}`);
+    const said = await hand(`tray ${i % 2 ? 'right' : 'left'}`);
+    await sleep(1200);
+    await hand(`picture ${id}-${i + 1}`);
+    const shown = await hand('windows');
+    const menu = shown.find((w) => /\|khairan-app\|#32768\|/.test(w));
+    console.log(`      ${said.join(' ')} -> ${menu ?? 'no menu'}`);
+    for (const l of shown) console.log(`        ${l}`);
+    told.push(menu ? 'menu' : 'NO MENU');
+    await hand('keys esc');
+    await sleep(300);
+    // Every other time, the place behind the chevron is closed too.
+    if (i % 4 < 2) await hand('keys esc');
+    await sleep(900);
+  }
+  if (told.includes('NO MENU')) throw new Error(told.join(', '));
+  return told.join(', ');
+});
+
 await step('A note dragged into a folder', async (id) => {
   await invoke('create_memo_folder', { name: 'Dossier essai' });
   const memo = await invoke('create_memo', { title: 'Note to drag', body: 'Made-up.' });
@@ -1060,6 +1084,8 @@ await step('Quit from the icon', async (id) => {
   const before = await running();
   const said = await hand('tray left');
   await sleep(1200);
+  await hand(`picture ${id}-before`);
+  if (!(await hand('windows')).some((w) => /\|khairan-app\|#32768\|/.test(w))) throw new Error(`no menu: ${said.join(' ')}`);
   await hand('keys up');
   await hand(`picture ${id}-menu`);
   await hand('keys enter');
