@@ -91,6 +91,54 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
     }
 }
 
+/// The window of Khairan that has the keyboard, as each says it ([`keyboard`]).
+static KEYBOARD: Mutex<Option<String>> = Mutex::new(None);
+/// On Windows, what a window lost and has again after this long, it never lost.
+const FOCUS_RETURNS: Duration = Duration::from_millis(150);
+
+/// A window has the keyboard (`got`), or no longer has it.
+pub(crate) fn keyboard(label: &str, got: bool) {
+    let mut has = KEYBOARD.lock().unwrap_or_else(|e| e.into_inner());
+    *has = moved(has.take(), label, got);
+}
+
+/// The window that has the keyboard, once `label` said that it has it, or lost it.
+fn moved(has: Option<String>, label: &str, got: bool) -> Option<String> {
+    if got { Some(label.to_owned()) } else { has.filter(|w| w != label) }
+}
+
+/// Whether the window has the keyboard. On Windows, `is_focused` answers no while its page has it.
+pub(crate) fn has_keyboard(w: &WebviewWindow) -> bool {
+    if cfg!(windows) {
+        KEYBOARD.lock().unwrap_or_else(|e| e.into_inner()).as_deref() == Some(w.label())
+    } else {
+        w.is_focused().unwrap_or(false)
+    }
+}
+
+/// The window `label` lost the keyboard: it is hidden, the user went elsewhere.
+///
+/// Windows says so of a window that has just been shown too: its page has the keyboard, then the window around it,
+/// then the page again. Hidden at once, it would never be seen.
+pub(crate) fn hide_when_left(app: &AppHandle, label: &'static str) {
+    let hide = move |app: &AppHandle| {
+        if let Some(w) = app.get_webview_window(label)
+            && !(cfg!(windows) && has_keyboard(&w))
+        {
+            let _ = w.hide();
+        }
+    };
+    if !cfg!(windows) {
+        return hide(app);
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(FOCUS_RETURNS).await;
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || hide(&handle));
+    });
+}
+
 /// The window that asked for the keyboard last, until a window of Khairan has it.
 static WANTS_FOCUS: Mutex<Option<(String, Instant)>> = Mutex::new(None);
 /// How long after a window was shown another one that gets the keyboard has it by mistake.
@@ -263,6 +311,22 @@ mod tests {
         assert_eq!(taken_from(asked(), "capture", soon), None, "it has it");
         assert_eq!(taken_from(asked(), "main", t0 + FOCUS_SETTLES), None, "the user went to the main window");
         assert_eq!(taken_from(None, "main", soon), None);
+    }
+
+    /// What Windows said when the quick panel was shown (Windows Server 2025, WebView2): its page, the window, its
+    /// page again, within 10 ms. The panel hid at the loss in the middle.
+    #[test]
+    fn a_window_just_shown_keeps_the_keyboard() {
+        let shown = [("tray", true), ("tray", false), ("tray", true)];
+        assert_eq!(keyboard_after(&shown).as_deref(), Some("tray"));
+        assert_eq!(keyboard_after(&shown[..2]), None, "for good, the user is elsewhere");
+        // The window that got it is told before or after the one that lost it.
+        assert_eq!(keyboard_after(&[("tray", true), ("main", true), ("tray", false)]).as_deref(), Some("main"));
+        assert_eq!(keyboard_after(&[("tray", true), ("tray", false), ("main", true)]).as_deref(), Some("main"));
+    }
+
+    fn keyboard_after(said: &[(&str, bool)]) -> Option<String> {
+        said.iter().fold(None, |has, (label, got)| moved(has, label, *got))
     }
 
     #[test]

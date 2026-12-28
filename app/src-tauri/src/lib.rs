@@ -546,6 +546,12 @@ pub fn run() {
                 quit::request_quit(app);
             }
         })
+        // Before the listener below, which relies on it.
+        .on_window_event(|win, ev| {
+            if let WindowEvent::Focused(got) = ev {
+                windows::keyboard(win.label(), *got);
+            }
+        })
         .on_window_event(|win, ev| match ev {
             WindowEvent::CloseRequested { api, .. } => {
                 // Fermer la fenêtre ne quitte pas l'app : elle vit dans la barre de menu.
@@ -558,9 +564,7 @@ pub fn run() {
                     let _ = win.hide();
                 }
             }
-            WindowEvent::Focused(false) if win.label() == "tray" => {
-                let _ = win.hide();
-            }
+            WindowEvent::Focused(false) if win.label() == "tray" => windows::hide_when_left(win.app_handle(), "tray"),
             // Stays open (something may be copied from the app behind), which is then the app to
             // return to.
             WindowEvent::Focused(false) if win.label() == capture::LABEL => capture::lost_focus(win.app_handle()),

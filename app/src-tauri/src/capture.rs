@@ -82,7 +82,7 @@ pub(crate) fn shortcut(app: &AppHandle) {
     in_its_own_turn(app, |app, turn| {
         let w = app.get_webview_window(LABEL);
         let visible = w.as_ref().is_some_and(|w| w.is_visible().unwrap_or(false));
-        let focused = w.as_ref().is_some_and(|w| w.is_focused().unwrap_or(false));
+        let focused = w.as_ref().is_some_and(crate::windows::has_keyboard);
         match on_press(visible, focused) {
             Press::Open => {
                 // With the panel open, Khairan is in front: the app it was opened over.
