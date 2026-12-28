@@ -2,7 +2,8 @@
 // address and without anything that runs or loads.
 import { describe, expect, it, vi } from 'vitest';
 import { api } from './api';
-import { copyNote, noteHtml, printNote, selectionHtml, noteText } from './noteExport';
+import { copyNote, noteHtml, noteText, paperImage, printNote, selectionHtml, type PaperImage } from './noteExport';
+import { imagesLoad } from './__tests__/imagesLoad';
 import type { MemoFile } from './types';
 
 const file = (id: number, name: string, inline: boolean, embeds: string[] = []): MemoFile => ({ id, memo_id: 1, name, mime: inline ? 'image/png' : 'application/pdf', size: 10, inline, added_at: '', embeds });
@@ -115,8 +116,8 @@ describe('the HTML of a note', () => {
     const body = '![Plan](steno:file/1)\n\n![](steno:file/2)\n\n![[Images/bac.png]]\n\n![Autre](steno:file/9)\n\n![Loin](https://example.org/x.png)';
     const note = { title: '', body, files };
     const images = new Map([
-      [1, 'data:image/png;base64,AAAA'],
-      [3, 'stenofile://localhost/3'],
+      [1, { src: 'data:image/png;base64,AAAA' }],
+      [3, { src: 'stenofile://localhost/3' }],
     ]);
     const el = dom(noteHtml(note, images));
     expect([...el.querySelectorAll('img')].map((i) => [i.getAttribute('src'), i.alt])).toEqual([
@@ -214,6 +215,7 @@ describe('the paper of a note', () => {
   it('asks for its images as they go on paper: a photo would say where it was taken in the PDF', async () => {
     const asked = vi.spyOn(api, 'memoFileUrl').mockImplementation(async (id, use) => `stenofile://localhost/${id}${use ? `?${use}` : ''}`);
     const print = vi.spyOn(window, 'print').mockImplementation(() => {});
+    imagesLoad({ '1?paper': [4000, 3000] });
     try {
       const files = [file(1, 'balcon.jpg', true), file(2, 'liste.pdf', false)];
       await printNote({ title: 'Balcon', body: '![Le balcon](steno:file/1)\n\n[](steno:file/2)', files }, '26 novembre 2026');
@@ -221,10 +223,27 @@ describe('the paper of a note', () => {
       expect([...document.querySelectorAll('#print-doc img')].map((i) => i.getAttribute('src'))).toEqual(['stenofile://localhost/1?paper']);
       expect(asked.mock.calls).toEqual([[1, 'paper']]);
     } finally {
+      vi.unstubAllGlobals();
       asked.mockRestore();
       print.mockRestore();
       document.getElementById('print-doc')?.remove();
       document.documentElement.classList.remove('printing');
+    }
+  });
+
+  it('says which image is as long as a scrolled screenshot: whole on one sheet, nobody could read it', async () => {
+    imagesLoad({ phone: [1080, 2400], scrolled: [1080, 9000], lost: null });
+    try {
+      const images = new Map<number, PaperImage>();
+      for (const [i, name] of ['phone', 'scrolled', 'lost'].entries()) images.set(i + 1, await paperImage(`stenofile://localhost/${name}`));
+      expect([...images.values()].map((i) => i.long)).toEqual([undefined, [1080, 9000], undefined]);
+      const files = [1, 2, 3].map((id) => file(id, `${id}.png`, true));
+      const el = dom(noteHtml({ title: '', body: '![a](steno:file/1) ![b](steno:file/2) ![c](steno:file/3)', files }, images));
+      expect([...el.querySelectorAll('img')].map((i) => [i.alt, i.parentElement!.tagName])).toEqual([['a', 'P'], ['b', 'SPAN'], ['c', 'P']]);
+      // The box the sheets cut has the shape of the image, and no more than its width.
+      expect(el.querySelector('.long')!.getAttribute('style')).toBe('width: 1080px; aspect-ratio: 1080 / 9000');
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

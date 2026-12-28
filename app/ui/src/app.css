@@ -1985,11 +1985,15 @@ input[type='checkbox'].switch:focus-visible { outline: 2px solid var(--focus); o
   }
   html.printing .print-doc h1 { font-size: 18pt; margin: 0 0 4pt; }
   html.printing .print-doc h2 { font-size: 13pt; margin: 14pt 0 4pt; }
+  html.printing .print-doc p { margin: 0 0 5pt; }
   html.printing .print-doc a { color: #111; }
-  /* A note's code, tables and images (#1175): nothing runs off the page. */
+  /* A note's code, tables and images (#1175): nothing runs off the page, and an image is whole on one sheet, A4 or Letter
+     (`printDocument` gives the margins), but one as long as a scrolled screenshot (`paperImage`). */
   html.printing .print-doc pre { white-space: pre-wrap; overflow-wrap: anywhere; }
   html.printing .print-doc table { border-collapse: collapse; }
   html.printing .print-doc th, html.printing .print-doc td { border: 1px solid #999; padding: 3pt 6pt; vertical-align: top; }
-  html.printing .print-doc img { max-width: 100%; break-inside: avoid; }
+  html.printing .print-doc img { max-width: 100%; max-height: 22.5cm; break-inside: avoid; }
+  html.printing .print-doc .long { display: block; position: relative; max-width: 100%; }
+  html.printing .print-doc .long img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: none; }
   html.printing .print-doc li.task { list-style: none; }
 }

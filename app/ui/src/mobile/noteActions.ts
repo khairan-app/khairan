@@ -5,13 +5,14 @@ import { i18n, t } from '../lib/i18n.svelte';
 import { copyRich } from '../lib/exporting';
 import { announceMemoDeletion } from '../lib/memoDeletion';
 import { memoListLabel } from '../lib/memos';
-import { noteHtml, noteText } from '../lib/noteExport';
+import { isLong, noteHtml, noteText, paperImage, type PaperImage } from '../lib/noteExport';
 import type { MemoFile } from '../lib/types';
 import { confirmDialog, selectDialog, toast, toastError } from '../lib/ui.svelte';
 import { shareText, sharePdf } from './native';
 import { nav, pop, push } from './nav.svelte';
 import { time } from './numbers';
 import { openNote, type NoteOfMenu } from './sheets.svelte';
+import { isAndroid } from './system.svelte';
 
 /** What was typed in the note, if it is open, is saved first; `false`: it could not be, and it was said. */
 export const settled = async (id: number): Promise<boolean> => (await openNote(id)?.save()) ?? true;
@@ -54,11 +55,13 @@ export function letOut(confidential: boolean, what: 'note' | 'meeting'): Promise
 /** Wide enough for a sheet of paper; a photo as it was taken would make a PDF of tens of megabytes. */
 const PAPER_PX = 1600;
 const HEAVY = 600_000;
+/** How much smaller an image is drawn for paper. A long one keeps the width of the others: it is read over several sheets. */
+export const paperScale = (width: number, height: number) => Math.min(1, PAPER_PX / (isLong(width, height) ? width : Math.max(width, height)));
 async function dataUrl(url: string): Promise<string> {
   let blob = await (await fetch(url)).blob();
   if (blob.size > HEAVY) {
     const whole = await createImageBitmap(blob);
-    const k = Math.min(1, PAPER_PX / Math.max(whole.width, whole.height));
+    const k = paperScale(whole.width, whole.height);
     const canvas = document.createElement('canvas');
     canvas.width = Math.round(whole.width * k);
     canvas.height = Math.round(whole.height * k);
@@ -80,12 +83,15 @@ async function dataUrl(url: string): Promise<string> {
   });
 }
 
-/** A page for paper: it holds its images and asks for nothing outside. */
+/** Android prints without margins. The iPhone's are the app's own (`PdfMaker.swift`). */
+const margins = () => (isAndroid ? '@page{margin:48pt}' : '');
+
+/** A page for paper: it holds its images and asks for nothing outside. An image is whole on one sheet, but a long one (`paperImage`). */
 export function paper(lang: string, title: string, html: string): string {
   const escaped = title.replace(/&/g, '&amp;').replace(/</g, '&lt;');
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'"><title>${escaped}</title><style>
-body{margin:0;color:#15211c;background:#fff;font:11pt/1.5 -apple-system,system-ui,Roboto,sans-serif}h1{font-size:20pt;line-height:1.2;margin:0 0 6pt}h2{font-size:14pt}h3{font-size:12pt}h1,h2,h3{break-after:avoid}
-img{max-width:100%;border-radius:6pt}table{border-collapse:collapse}td,th{border:.5pt solid #ccd5d0;padding:3pt 7pt;text-align:left}pre{white-space:pre-wrap;background:#f4f7f3;padding:7pt;border-radius:5pt}blockquote{margin:0;padding-left:10pt;border-left:2pt solid #ccd5d0;color:#495952}a{color:#104e3a}
+${margins()}body{margin:0;color:#15211c;background:#fff;font:11pt/1.5 -apple-system,system-ui,Roboto,sans-serif}h1{font-size:20pt;line-height:1.2;margin:0 0 6pt}h2{font-size:14pt}h3{font-size:12pt}h1,h2,h3{break-after:avoid}
+img{max-width:100%;max-height:22.5cm;border-radius:6pt}.long{display:block;position:relative;max-width:100%}.long img{position:absolute;inset:0;width:100%;height:100%;max-height:none}table{border-collapse:collapse}td,th{border:.5pt solid #ccd5d0;padding:3pt 7pt;text-align:left}pre{white-space:pre-wrap;background:#f4f7f3;padding:7pt;border-radius:5pt}blockquote{margin:0;padding-left:10pt;border-left:2pt solid #ccd5d0;color:#495952}a{color:#104e3a}
 </style></head><body>${html}</body></html>`;
 }
 
@@ -112,9 +118,9 @@ export async function shareNote(m: NoteOfMenu): Promise<void> {
       if ((await shareText(title, noteText(note))) === 'copied') toast(t('Note copiée.'), 'ok');
       return;
     }
-    const images = new Map<number, string>();
+    const images = new Map<number, PaperImage>();
     // An image that cannot be read is printed as its name.
-    for (const f of note.files) if (f.inline) await api.memoFileUrl(f.id, 'paper').then(dataUrl).then((u) => images.set(f.id, u), () => {});
+    for (const f of note.files) if (f.inline) await api.memoFileUrl(f.id, 'paper').then(dataUrl).then(paperImage).then((image) => images.set(f.id, image), () => {});
     const date = t('{date} à {time}', { date: shortDate(note.updated_at), time: time(note.updated_at) });
     await sharePdf(title, paper(i18n.lang, title, noteHtml(note, images, date)));
   } catch (e) {
