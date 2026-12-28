@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { call, longPress, openPhone, sheet, shown, slide, tab } from './phone';
+import { call, keyboard, longPress, openPhone, sheet, shown, slide, tab } from './phone';
 
 type Memo = { id: number; title: string; body: string; tags: string[]; pinned_at?: string | null; confidential: boolean };
 const NOTE = 'Idées pour la reprise sur erreur';
@@ -247,6 +247,73 @@ test('a box is ticked by the left of its line, while the note is written too', a
   await page.touchscreen.tap(8, at.y + at.height / 2);
   await expect(box).toBeChecked();
   await expect(shown(page).locator('.cm-task-done')).toHaveText(/Badges/);
+});
+
+test('the first touch in a note puts the caret under the finger, in a heading and in a word in bold too', async ({ page }) => {
+  for (const os of ['android', 'ios'] as const) {
+    await openPhone(page, { os });
+    await tab(page, 'notes').tap();
+    for (const [title, body, before, after, written] of [
+      ['Zinc', 'Accueil au 2e étage', 'Accueil au 2e ', 'étage', 'Accueil au 2e bel étage'],
+      ['Cobalt', '## Points du jour', 'Points ', 'du jour', '## Points bel du jour'],
+      ['Nickel', 'Un mot **fort** ici', 'fo', 'rt', 'Un mot **fobel rt** ici'],
+    ]) {
+      await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+      await shown(page).getByLabel('Titre de la note').fill(title);
+      await page.keyboard.press('Enter');
+      await page.keyboard.type(body);
+      await saved(page);
+      await shown(page).getByRole('button', { name: 'Retour : Notes' }).tap();
+      await lineOf(page, title).tap();
+      const text = shown(page).locator('.cm-content');
+      await expect(text).toContainText(before + after);
+      // The signs of this line show as soon as it is written in: they move what is under the finger.
+      await expect(text).not.toContainText(/##|\*\*/);
+      const at = await text.evaluate((e, [before, after]) => {
+        const texts = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        while (texts.nextNode()) {
+          const node = texts.currentNode as Text;
+          const from = node.data.indexOf(before + after);
+          if (from < 0) continue;
+          const letter = document.createRange();
+          letter.setStart(node, from + before.length);
+          letter.setEnd(node, from + before.length + 1);
+          const { left, top, height } = letter.getBoundingClientRect();
+          return { x: left + 1, y: top + height / 2 };
+        }
+        throw new Error(`${before}${after} is not on the page`);
+      }, [before, after]);
+      await page.touchscreen.tap(at.x, at.y);
+      await expect(text).toBeFocused();
+      await page.keyboard.type('bel ');
+      await saved(page);
+      expect((await memoOf(page, title))?.body).toBe(written);
+      await shown(page).getByRole('button', { name: 'Retour : Notes' }).tap();
+    }
+  }
+});
+
+test('on Android, a short note being written is higher than what the keyboard leaves, or each touch would move the whole page', async ({ page }) => {
+  await openPhone(page, { os: 'android' });
+  await tab(page, 'notes').tap();
+  await shown(page).getByRole('button', { name: 'Nouvelle note' }).tap();
+  const text = shown(page).locator('.cm-content');
+  const box = () => text.evaluate((e) => ({ top: e.getBoundingClientRect().top, high: e.clientHeight, left: visualViewport!.height }));
+  // A new note is ready to be written in.
+  await text.blur();
+  const read = await box();
+  expect(read.high).toBeLessThan(read.left);
+  await text.tap();
+  // Before the keyboard shows too: Android looks at the field as soon as it does.
+  for (const height of [0, 340]) {
+    await keyboard(page, height);
+    const written = await box();
+    expect(written.high).toBeGreaterThan(written.left);
+    expect(written.top).toBe(read.top);
+  }
+  await text.blur();
+  await keyboard(page, 0);
+  expect(await box()).toEqual(read);
 });
 
 /** One red pixel. */

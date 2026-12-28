@@ -202,8 +202,18 @@ function notePlaceholder(text: string): Extension {
 // Set while `replaceDoc` runs, so the change it makes is not reported.
 const silent = new WeakSet<EditorView>();
 
+/**
+ * On Android, CodeMirror would write through Chromium's `EditContext`. Android lets a keyboard hold a word, then take another
+ * one without letting go of the first (`setComposingRegion`); Chromium (159, and its source of December 2026) then tells
+ * the page that the second replaces the first, and goes on writing in the place of the first. With such a keyboard, a touch
+ * on a word was enough to write it over the first word of the note. The page's own editing has no such defect.
+ */
+class NoteView extends EditorView {
+  static EDIT_CONTEXT = false;
+}
+
 export function createNoteEditor(parent: HTMLElement, o: NoteEditorOptions): EditorView {
-  const view: EditorView = new EditorView({
+  const view: EditorView = new NoteView({
     parent,
     state: EditorState.create({
       doc: o.doc,

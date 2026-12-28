@@ -51,6 +51,13 @@ export async function resize(page: Page, room: Room): Promise<void> {
   });
 }
 
+/** A keyboard as the phones show it: the page keeps its size, and less of it is seen. */
+export const keyboard = (page: Page, height: number): Promise<void> =>
+  page.evaluate((h) => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, get: () => innerHeight - h });
+    visualViewport!.dispatchEvent(new Event('resize'));
+  }, height);
+
 export type Phone = { os?: Os; /** Points across and down, when not the usual ones. */ size?: { width: number; height: number }; room?: Room; scale?: number; lang?: 'fr' | 'en' | 'auto'; at?: string; dark?: boolean; empty?: boolean; /** Its first opening. */ first?: boolean; /** The AIs the user agreed to: the one of the fake backend's computers, unless said. */ agreed?: Ai[]; /** Why Khairan cannot open, until `opens` is asked for and the page loaded again. */ closed?: string; /** The sync as it is then (`SCENES` in `mock-device-sync.ts`). */ sync?: string; camera?: 'denied' | 'none'; /** What the phone itself plays (`native.ts`): `mic`, `room`, `speech`… */ plays?: Record<string, string> };
 
 type Ai = { name?: string; company?: string };
