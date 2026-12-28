@@ -71,8 +71,9 @@ plus de place, si la batterie se vide ou si le téléphone ferme Khairan, tout c
 
 « Réunions » rassemble celles de tous vos appareils reliés : compte rendu, décisions, actions, notes et
 transcription. Gardez le doigt sur une phrase pour la copier ou la corriger ; touchez le nom d'un
-intervenant pour le changer. « Actions » liste ce qui reste à faire : une action s'y coche et s'y
-corrige.
+intervenant pour le changer. Khairan a entendu deux voix là où il n'y a qu'une personne ? Donnez-leur le
+même nom : elles n'en font plus qu'une en haut de la transcription, où l'on choisit de qui lire les phrases.
+« Actions » liste ce qui reste à faire : une action s'y coche et s'y corrige.
 
 Vous n'avez pas encore de réunion ? « Voir une réunion d’exemple », dans « Aujourd’hui », en ouvre une
 inventée.

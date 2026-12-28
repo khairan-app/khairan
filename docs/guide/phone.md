@@ -65,8 +65,9 @@ left, if the battery runs out or if the phone closes Khairan, everything before 
 ## Reading a meeting
 
 "Meetings" gathers those of all your linked devices: summary, decisions, actions, notes and transcript. Touch
-and hold a sentence to copy or correct it; tap the name of a speaker to change it. "Actions" lists what is
-left to do: tick or correct an action there.
+and hold a sentence to copy or correct it; tap the name of a speaker to change it. Khairan heard two voices
+where there is one person? Give them the same name: they become one at the top of the transcript, where you
+choose whose sentences to read. "Actions" lists what is left to do: tick or correct an action there.
 
 No meeting yet? "See an example meeting", in "Today", opens a made-up one.
 

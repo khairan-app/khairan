@@ -3,7 +3,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { call, emit, longPress, openPhone, sheet, shown } from './phone';
 
-type Said = { id: number; speaker: string; text: string; original_text: string | null };
+type Said = { id: number; speaker: string; text: string; original_text: string | null; is_echo: boolean };
 type Detail = { speakers: { label: string; display_name: string | null }[] };
 
 const said = (page: Page) => call<Said[]>(page, 'get_transcript', { id: 'daily-cygne', includePrivate: false });
@@ -53,6 +53,33 @@ test('a name offered is taken with one touch, and an empty one gives the label b
   // Nothing of the remembered voices on a phone.
   await speaker.tap();
   await expect(sheet(page)).not.toContainText('voix');
+});
+
+test('two voices given the same name are one person among those to choose from', async ({ page }) => {
+  await opened(page);
+  // An echo is not shown.
+  const all = (await said(page)).filter((s) => !s.is_echo);
+  const voices = [...new Set(all.map((s) => s.speaker))];
+  const [one, two] = voices.filter((l) => l !== 'Moi');
+  const chips = page.getByRole('group', { name: 'Intervenants et chapitres' }).locator('.who');
+  await expect(chips).toHaveCount(voices.length);
+  for (const label of [one, two]) {
+    await page.locator(`[data-segment="${all.find((s) => s.speaker === label)!.id}"] [data-speaker]`).tap();
+    await sheet(page).getByRole('textbox').fill('Camille');
+    await sheet(page).getByRole('button', { name: 'Enregistrer' }).tap();
+    await expect.poll(() => named(page, label)).toBe('Camille');
+  }
+  const camille = chips.filter({ hasText: 'Camille' });
+  await expect(camille).toHaveCount(1);
+  await expect(chips).toHaveCount(voices.length - 1);
+  // One person, one colour.
+  const colours = await lines(page).filter({ has: page.locator('[data-speaker]', { hasText: 'Camille' }) }).evaluateAll((all) => all.map((l) => (l as HTMLElement).style.getPropertyValue('--c')));
+  expect(new Set(colours).size).toBe(1);
+  await camille.tap();
+  await expect(camille).toHaveAttribute('aria-pressed', 'true');
+  await expect(lines(page)).toHaveCount(all.filter((s) => [one, two].includes(s.speaker)).length);
+  await camille.tap();
+  await expect(lines(page)).toHaveCount(all.length);
 });
 
 test('names of other meetings come as one types, the most recently met first', async ({ page }) => {
