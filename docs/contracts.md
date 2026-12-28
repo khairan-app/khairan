@@ -845,10 +845,11 @@ listening, and starting to listen — whatever started it: window, menu bar, sho
 meeting, resume, CLI — cancels the import running, as `cancel_recording_import` does, without
 delaying the capture (§5).
 
-- `file` (absolute path) is only read, never copied or changed. `audio_dir` (absolute path) is a
-  private folder the core creates in its cache and removes when the import ends, whatever the
-  outcome; the sidecar writes the decoded audio there, as a 16 kHz mono WAV named `decoded.wav`
-  (`DECODED_FILE` in `khairan-protocol`), and deletes it when the request ends.
+- `file` (absolute path, as the system writes it: `/…`, `C:\…`, `\\server\…`) is only read, never
+  copied or changed. `audio_dir` (absolute path) is a private folder the core creates in its cache
+  and removes when the import ends, whatever the outcome; the sidecar writes the decoded audio
+  there, as a 16 kHz mono WAV named `decoded.wav` (`DECODED_FILE` in `khairan-protocol`), and deletes
+  it when the request ends.
 - `language` (ISO code, required): the language of the recording, fixed. The core sends the
   project's language when it sets one, else `audio.final_transcription` (`auto` = the interface
   language), else the interface language. `vocabulary`: words to correct towards, as in `start`.
@@ -872,14 +873,14 @@ delaying the capture (§5).
   `file_empty` (no audio track, or less than half a second of sound), `file_failed` (anything else:
   file missing, model unavailable, disk full; also a `transcribe_file` while another one runs: one
   at a time), `file_cancelled` (after `cancel_file`, and as the answer to a `cancel_file` whose
-  request is not running).
+  request is not running). A request refused as a whole (`bad_command`) ends the import too.
 - `cancel_file`: stops the request at the next sentence or decoding block; the sidecar removes
   `decoded.wav` and answers `file_cancelled`. The core waits 10 s at most for it, then stops the
   process.
 - macOS: AVFoundation decodes the file (WAV, AIFF, CAF, MP3, AAC/ALAC in M4A, MP4, MOV, FLAC,
   Ogg Opus or Vorbis; FLAC in Ogg and WebM/Matroska are `file_unsupported`); the sentences are
-  transcribed by Canary 1B v2 at `language`, else by Parakeet with the language hint. Linux:
-  Symphonia decodes WAV, AIFF, CAF, MP3, AAC and ALAC in MP4/M4A/MOV, FLAC, and Vorbis in Ogg or
+  transcribed by Canary 1B v2 at `language`, else by Parakeet with the language hint. Linux and
+  Windows: Symphonia decodes WAV, AIFF, CAF, MP3, AAC and ALAC in MP4/M4A/MOV, FLAC, and Vorbis in Ogg or
   Matroska/WebM; anything else (Opus above all, other video codecs' audio) is handed to `ffmpeg`
   when the core found one, and is `file_unsupported` otherwise. The sidecar never looks `ffmpeg`
   up: the core resolves it (`paths::resolve_program`) and passes its absolute path in the

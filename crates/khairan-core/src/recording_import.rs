@@ -213,7 +213,8 @@ pub(crate) struct Progress {
     pub sentences: usize,
 }
 
-/// Follows the sidecar's answer to the `transcribe_file` of `id` until `file_done` or an error.
+/// Follows the sidecar's answer to the `transcribe_file` of `id` until `file_done` or an error, a request it refuses
+/// (`bad_command`) included.
 /// When `cancel` fires, sends `cancel_file` and waits `grace` at most for its answer.
 /// Events of other kinds (the sidecar's own start: `ready`, `permissions`…) are ignored.
 pub(crate) async fn follow(
@@ -271,7 +272,7 @@ pub(crate) async fn follow(
                 transcript.voiceprints = voiceprints;
                 return Ok(transcript);
             }
-            SidecarEvent::Error { code, message, .. } if code.starts_with("file_") => {
+            SidecarEvent::Error { code, message, .. } if code.starts_with("file_") || code == "bad_command" => {
                 tracing::warn!("recording import: {code} ({message})");
                 return Err(if cancelled || code == "file_cancelled" { Failure::Cancelled } else { Failure::Sidecar(code) });
             }
@@ -730,6 +731,17 @@ mod tests {
         drop(tx);
         // The sidecar dying is said too.
         assert!(matches!(follow(&mut rx, "r1", |_| {}, &CancellationToken::new(), CANCEL_GRACE, |_| {}).await, Err(Failure::Stopped)));
+    }
+
+    /// The sidecar is started for the import alone: a command it refuses is the import's, which would never end otherwise.
+    #[tokio::test]
+    async fn a_request_the_sidecar_refuses_ends_the_import() {
+        let (tx, mut rx) = channel();
+        tx.send(SidecarEvent::Error { code: "bad_command".into(), message: "x".into(), recoverable: true }).unwrap();
+        let (never, mut progress) = (CancellationToken::new(), |_: &Progress| {});
+        let followed = follow(&mut rx, "r1", |_| {}, &never, CANCEL_GRACE, &mut progress);
+        let r = tokio::time::timeout(Duration::from_secs(2), followed).await.expect("the import goes on for ever");
+        assert_eq!(r.unwrap_err().message("en"), "Transcribing the file failed.");
     }
 
     #[tokio::test]
