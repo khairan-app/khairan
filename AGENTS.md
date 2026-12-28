@@ -207,6 +207,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   `khairan_core::paths::command` (or `.env("PATH", khairan_core::paths::effective_path())`): the
   process PATH first, then the login shell's (asked once, lazily, and not when started from a
   terminal), then the usual install directories. Never `which::which` or a bare `Command::new("tool")`.
+  On Windows, the same function keeps the program from opening a terminal in front of the user: the app has none
+  to share. `creation_flags` replaces the flags already set: add `paths::NO_WINDOW` to yours (`agents/local.rs`).
 - Tauri: a synchronous command on the main thread without a tokio runtime panics and kills
   the app; run it on the async runtime.
 - The core has one database connection: a read on the main thread freezes the app while a backup
