@@ -474,7 +474,9 @@ keeps, what leaves it, and what it asks access to. Besides:
 - **What it downloads**: that model on Android and the file that tells the voices apart, from the `models-1` release, checked
   as on Linux; on an iPhone, iOS gets the model of your language from Apple. The phone app does not look for updates.
 - **No measure of how it is used**: on Android, Khairan turns off the usage statistics that the system's WebView would send to
-  Google for the users who share their diagnostics.
+  Google for the users who share their diagnostics. Neither the phone app nor the watch app asks Google Play services for a font,
+  which a library of Android does each time an app starts unless it is told not to. The WebView asks them for its own ones when it
+  starts, whatever the app and its pages (Chromium, `FontUniqueNameLookupAndroid::Init`), and an app cannot turn that off.
 - **Backups**: its data is left out of the backups of iCloud and Google, and Android copies none of it to a new phone. A linked
   computer is the other copy.
 

@@ -130,7 +130,9 @@ Apple et Google disent à ceux qui font une app combien de fois elle a été ins
 sur son utilisation et ses plantages, venus des personnes qui ont accepté de partager leurs diagnostics dans les réglages
 de leur téléphone. Ces chiffres viennent d'Apple et de Google : Khairan n'a aucun code pour cela. Sur Android, Khairan
 désactive aussi les statistiques d'utilisation que le composant du système qui affiche ses pages (WebView) enverrait à
-Google.
+Google. Quand il démarre, ce composant demande tout de même ses propres polices de caractères aux services Google du
+téléphone, comme dans toutes les applications dont il affiche les pages : une application ne peut pas l'en empêcher, et
+rien de ce que vous écrivez n'est dans cette demande.
 
 ## Les changements de cette page
 

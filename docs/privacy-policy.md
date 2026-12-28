@@ -124,7 +124,9 @@ with it, is your responsibility.
 Apple and Google tell the makers of an app how many times it was installed. They also give them figures on its use
 and its crashes, from the people who agreed to share their diagnostics in the settings of their phone. These figures
 come from Apple and Google: Khairan has no code for that. On Android, Khairan also turns off the usage statistics
-that the system component showing its pages (WebView) would send to Google.
+that the system component showing its pages (WebView) would send to Google. When it starts, that component still asks
+the phone's Google services for its own fonts, as in every app whose pages it shows: an app cannot turn that off, and
+nothing you write is in that request.
 
 ## Changes to this page
 

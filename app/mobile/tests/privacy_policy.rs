@@ -79,11 +79,12 @@ fn android_sends_google_nothing_of_how_its_web_view_is_used() {
 }
 
 /// A library of Android would ask Google Play services for a font of emoji each time one of the apps starts, and they keep note of it.
-/// The system has its own.
+/// The system has its own. What the WebView asks for by itself is in the page, since no app can turn it off.
 #[test]
-fn starting_an_app_asks_google_for_no_font() {
+fn neither_app_asks_google_for_a_font_itself() {
     let off = r#"<meta-data android:name="androidx.emoji2.text.EmojiCompatInitializer" tools:node="remove" />"#;
     for (app, manifest) in [APPS[0], APPS[2]] {
         assert!(manifest.contains(off), "{app}");
     }
+    assert!(PAGES[0].contains("that component still asks") && PAGES[1].contains("ce composant demande tout de même"));
 }

@@ -31,7 +31,8 @@
              diagnostics. `docs/privacy-policy.md` says that it does not. -->
         <meta-data android:name="android.webkit.WebView.MetricsOptOut" android:value="true" />
         <!-- A library of Android would ask Google Play services for a font of emoji each time the app starts, and they keep note
-             of it (https://developer.android.com/develop/ui/views/text-and-emoji/emoji2). The system's own is enough. -->
+             of it (https://developer.android.com/develop/ui/views/text-and-emoji/emoji2). The system's own is enough. The WebView
+             asks for its own fonts all the same, in every app: `docs/privacy-policy.md` says so. -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
