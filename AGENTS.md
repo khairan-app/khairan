@@ -334,6 +334,10 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   a phone held sideways. Left there empty, that window took every touch and the app seemed frozen: « Imprimer » closes the
   sheet before its own page, then answers that nothing was done. Try it again (PDF, « Imprimer », close, touch a tab) after
   each version of iOS.
+- Phone app, iPhone Duo: `simctl` neither opens nor turns the simulated one. Xcode's Device Hub does (`Contents/Applications/DeviceHub.app`: « Open »,
+  « Partially Open », « Closed », « Rotate Right »), and `simctl io <device> screenshot --display=3 <file>` takes the inner screen, 1 the outer one.
+  `tao` gives the window its controller before the window has a scene: on the inner screen, iOS then gives the page the margins of bars across
+  the top while it draws its clock on the right. `ScreenShape.settle` gives the controller again: look at the open phone after each version of tao.
 - Phone app, Android: the page is kept when the system changes its language, text size or colours
   (`configChanges`), so the page itself listens (`languagechange`, `textsizechange`). An emulator without
   the computer's graphics (`-gpu host`) draws long lists wrongly; the app is not at fault. `MainActivity`

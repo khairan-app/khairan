@@ -154,7 +154,7 @@
   .view::before { content: ''; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(0, 0, 0, 0.55), transparent 40%, transparent 75%, rgba(0, 0, 0, 0.3)); }
   video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
   .on video { opacity: 1; }
-  .bk { z-index: 3; display: flex !important; align-items: center; align-self: flex-start; gap: 3px; margin: calc(var(--safe-t) + 11px) 0 0 14px !important; font-size: 1.7rem !important; }
+  .bk { z-index: 3; display: flex !important; align-items: center; align-self: flex-start; gap: 3px; margin: calc(var(--safe-t) + 11px) 0 0 calc(var(--safe-l) + 14px) !important; font-size: 1.7rem !important; }
   .aim { z-index: 2; display: grid; flex: 1; place-content: center; justify-items: center; gap: 14px; padding: 14px 30px 60px; text-align: center; font-size: 1.6rem; line-height: 1.45; }
   .aim svg { width: min(262px, 100%); }
   /* Over the end of the camera: its round corners show it. */

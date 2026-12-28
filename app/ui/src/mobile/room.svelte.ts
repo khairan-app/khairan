@@ -11,7 +11,7 @@ import { screen } from './system.svelte';
 export const WIDE = 600;
 /** The column of the tabs, with their names. */
 const RAIL = 88;
-/** A margin this wide is a strip the phone keeps for its clock and its camera: the tabs go under them. */
+/** A margin this wide is a strip the phone keeps for its clock and its camera: the tabs go there too, clear of them. */
 const STRIP = 56;
 /** A page and a list are never narrower than this many characters: with a large text, one page rather than two narrow ones. */
 const PAGE_CHARS = 28;
@@ -38,9 +38,12 @@ export type Room = { width: number; height: number; /** Of the system's text, 1 
 export type Layout = {
   /** Where the tabs and the microphone are. `none`: at the bottom. */
   side: 'none' | 'left' | 'right';
-  /** Their width, and where they may start. */
+  /** On a side that the phone keeps for its clock and its camera, and not on one the page gives them. */
+  strip: boolean;
+  /** Their width, where they may start, and what they leave at the bottom: held sideways, a phone has its camera there. */
   rail: number;
   from: number;
+  below: number;
   /** The settings are among them, not at the top of « Aujourd’hui ». */
   settings: boolean;
   /** A list and a page. `list`: its width; `gap`: the fold between the two. */
@@ -60,15 +63,18 @@ export function layoutOf(r: Room): Layout {
   const side: Layout['side'] = strip ?? (wide ? 'left' : 'none');
   const rail = strip ? r[strip] : wide ? RAIL + r.left : 0;
   const inRail = (b: { x: number; width: number }) => (side === 'right' ? b.x + b.width > r.width - rail : b.x < rail);
-  const from = side === 'none' ? 0 : Math.max(0, ...taken.filter(inRail).map((b) => b.y + b.height));
+  const held = side === 'none' ? [] : taken.filter(inRail);
+  const high = (b: { y: number; height: number }) => b.y + b.height / 2 < r.height / 2;
+  const from = Math.max(0, ...held.filter(high).map((b) => b.y + b.height));
+  const below = Math.max(0, ...held.filter((b) => !high(b)).map((b) => r.height - b.y));
 
   const page = PAGE_CHARS * PAGE_CHAR * r.scale + MARGINS;
   const least = LIST_CHARS * LIST_CHAR * r.scale + MARGINS;
   const room = r.width - rail - (side === 'left' ? r.right : r.left);
   const table = fold?.half && fold.width > fold.height && fold.y >= HALF && r.height - fold.y - fold.height >= HALF ? { top: fold.y, bottom: fold.y + fold.height } : null;
   const all = isStacked(room, r.scale);
-  const settings = side === 'left' && r.height - (table?.bottom ?? 0) > SETTINGS;
-  const alone: Layout = { side, rail, from, settings, two: false, list: 0, gap: 0, table, stacked: { all, list: all, page: all } };
+  const settings = side === 'left' && !strip && r.height - (table?.bottom ?? 0) > SETTINGS;
+  const alone: Layout = { side, strip: strip !== null, rail, from, below, settings, two: false, list: 0, gap: 0, table, stacked: { all, list: all, page: all } };
   if (table) return { ...alone, two: room >= page };
   if (!wide || room < least + page) return alone;
   const split = (list: number, gap: number): Layout => ({ ...alone, two: true, list, gap, stacked: { all, list: isStacked(list, r.scale), page: isStacked(room - list - gap, r.scale) } });
@@ -84,7 +90,7 @@ export function layoutOf(r: Room): Layout {
 /** In the list that comes beside the page that had the screen, the line of that page. */
 const OPENED = '.pane:not(.off) > [data-place="list"] [aria-current="true"]';
 
-export const layout = $state<Layout>({ side: 'none', rail: 0, from: 0, settings: false, two: false, list: 0, gap: 0, table: null, stacked: { all: false, list: false, page: false } });
+export const layout = $state<Layout>({ side: 'none', strip: false, rail: 0, from: 0, below: 0, settings: false, two: false, list: 0, gap: 0, table: null, stacked: { all: false, list: false, page: false } });
 
 let shape: Shape = { fold: null, taken: [] };
 /** As large as the page, inside the margins of the system, which only the style sheet knows. */
@@ -108,11 +114,12 @@ function measure(): void {
   px('--rail-l', next.side === 'left' ? next.rail : 0);
   px('--rail-r', next.side === 'right' ? next.rail : 0);
   px('--rail-from', next.from);
+  px('--rail-below', next.below);
   px('--list-w', next.list);
   px('--gap', next.gap);
   px('--fold-top', next.table?.top ?? 0);
   px('--fold-bottom', next.table?.bottom ?? 0);
-  for (const [name, on] of Object.entries({ side: next.side !== 'none', 'side-right': next.side === 'right', two: next.two, table: !!next.table, xl: next.stacked.all })) root.classList.toggle(name, on);
+  for (const [name, on] of Object.entries({ side: next.side !== 'none', 'side-right': next.side === 'right', strip: next.strip, two: next.two, table: !!next.table, xl: next.stacked.all })) root.classList.toggle(name, on);
   setTwo(next.two);
 }
 

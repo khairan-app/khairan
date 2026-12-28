@@ -27,6 +27,8 @@ struct Shape: Encodable, Equatable {
 final class ScreenShape: UIView {
   private var shape = Shape()
   private weak var page: WKWebView?
+  /// The window whose controller was given to it again.
+  private weak var settled: UIWindow?
   /// Less than this is the bar of a keyboard that is plugged in.
   private static let keyboardHeight = 120.0
 
@@ -64,7 +66,8 @@ final class ScreenShape: UIView {
     #if compiler(>=6.4)
       if #available(iOS 27.1, *) {
         let fold = reservedRegions(kind: .division, options: .includeInactive).first
-        now.fold = fold.map { FoldBox($0.frame, half: $0.isActive) }
+        // Around the fold itself, iOS keeps a margin for the fingers. Flat, nothing of it is hidden and nobody feels it.
+        now.fold = fold.map { FoldBox($0.isActive ? $0.frame : $0.frame.inset(by: $0.margins), half: $0.isActive) }
         now.taken = reservedRegions(kind: .occlusion).map { ShapeBox($0.frame) }
       }
     #endif
@@ -79,11 +82,25 @@ final class ScreenShape: UIView {
   }
 
   private func holdable() {
-    guard let screen = window?.windowScene?.screen.bounds.size, let page = window?.rootViewController else { return }
+    guard let window, let screen = window.windowScene?.screen.bounds.size, let page = window.rootViewController else { return }
+    if Self.turns(screen) { settle(window) }
     let mask: UIInterfaceOrientationMask = Self.turns(screen) ? .all : .portrait
     // The controller is the one of `tao`, which has a setter for it.
     guard page.supportedInterfaceOrientations != mask, page.responds(to: NSSelectorFromString("setSupportedInterfaceOrientations:")) else { return }
     page.setValue(mask.rawValue, forKey: "supportedInterfaceOrientations")
     page.setNeedsUpdateOfSupportedInterfaceOrientations()
+  }
+
+  /// `tao` gives the window its controller before the window has a scene. The inner screen of an iPhone Duo then has, for as long as the app
+  /// lives, the margins of bars across the top, while iOS draws the clock and the network on the right, over the buttons of the page. Given
+  /// again once the window is in its scene, the controller has the margins of what is drawn. Once, when the app starts: nobody writes yet.
+  private func settle(_ window: UIWindow) {
+    guard #available(iOS 27.1, *), settled !== window else { return }
+    settled = window
+    DispatchQueue.main.async {
+      guard let page = window.rootViewController else { return }
+      window.rootViewController = nil
+      window.rootViewController = page
+    }
   }
 }

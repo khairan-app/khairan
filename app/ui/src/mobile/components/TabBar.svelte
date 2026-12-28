@@ -1,6 +1,7 @@
 <script lang="ts">
   // The four tabs, and the microphone in the middle. They keep their size with a large text. On an iPhone they float over the page.
-  // On a wide screen they stand on its left, the microphone at the top; or on the right, under the clock, when that is where the phone has it.
+  // On a wide screen they stand on its left, the microphone at the top; or in the strip the phone keeps on a side for its clock and its
+  // camera, without their names and the microphone at the bottom.
   import { t } from '../../lib/i18n.svelte';
   import { nav, push, switchTab, type Tab } from '../nav.svelte';
   import { tabName } from '../pageName';
@@ -40,16 +41,16 @@
 {/snippet}
 
 {#if side !== 'none'}
-  <nav class="rail {side}" aria-label={t('Navigation principale')}>
+  <nav class="rail {side}" class:strip={layout.strip} aria-label={t('Navigation principale')}>
     <div class="col">
-      {#if side === 'left'}{@render mic()}{/if}
+      {#if !layout.strip}{@render mic()}{/if}
       <div class="four">
         {@render tab('today')}
         {@render tab('notes')}
         {@render tab('meetings')}
         {@render tab('actions')}
       </div>
-      {#if side === 'right'}{@render mic()}{/if}
+      {#if layout.strip}{@render mic()}{/if}
       {#if layout.settings}
         <button type="button" class="end" class:on={settings} data-go="settings" aria-current={settings ? 'page' : undefined} onclick={() => void openSettings()}><i><Ico name="settings" size={24} stroke={settings ? 1.9 : 1.6} /></i><span>{t('Réglages')}</span></button>
       {/if}
@@ -90,38 +91,45 @@
   :global(.android) .rec i { margin-top: 5px; border-radius: 19px; }
 
   .rail { position: absolute; z-index: 30; top: 0; bottom: 0; color: var(--text-3); container-type: size; }
-  .rail.left { left: 0; width: var(--rail-l); background: var(--bg-2); color: var(--text-2); }
-  .rail.right { right: 0; width: var(--rail-r); top: var(--rail-from); pointer-events: none; }
+  .rail.left { left: 0; width: var(--rail-l); }
+  .rail.right { right: 0; width: var(--rail-r); }
+  .rail:not(.strip) { background: var(--bg-2); color: var(--text-2); }
+  .rail.strip { top: var(--rail-from); bottom: var(--rail-below); pointer-events: none; }
   :global(.table) .rail { top: var(--fold-bottom); }
   .col { display: flex; flex-direction: column; align-items: center; height: 100%; padding: calc(var(--safe-t) + 14px) 0 calc(var(--safe-b) + 10px); padding-left: var(--safe-l); }
   :global(.table) .col { padding-top: 14px; }
-  .right .col { justify-content: flex-end; gap: 12px; padding: 0 0 calc(var(--safe-b) - 8px); }
-  .right .col > * { pointer-events: auto; }
+  .strip .col { justify-content: flex-end; gap: 12px; padding: 0 0 max(8px, var(--safe-b) - 8px - var(--rail-below)); }
+  .strip .col > * { pointer-events: auto; }
   .rail button { display: grid !important; justify-items: center; align-content: center; gap: 4px; width: 100%; min-height: 60px; font-size: 12px !important; line-height: 1.3 !important; font-weight: 500 !important; letter-spacing: 0 !important; text-align: center !important; }
   .rail i { display: grid; place-items: center; }
   .rail .on { color: var(--accent-text) !important; font-weight: 600 !important; }
-  .left .four { width: 100%; margin-top: 18px; }
-  .left button:not(.rec) i { width: 58px; height: 32px; border-radius: 16px; }
-  .left .on i { background: var(--accent-soft-2); }
-  .left .end { margin-top: auto; }
+  .rail:not(.strip) .four { width: 100%; margin-top: 18px; }
+  .rail:not(.strip) button:not(.rec) i { width: 58px; height: 32px; border-radius: 16px; }
+  .rail .on i { background: var(--accent-soft-2); }
+  .rail .end { margin-top: auto; }
   .rail .rec { min-height: 56px; }
   .rail .rec i { margin: 0; border-radius: 19px; }
-  .right .rec { width: 56px; }
-  .right .rec i { border-radius: 50%; }
-  .right .four { display: grid; width: 50px; padding: 2px; border: 1px solid var(--line); border-radius: 26px; background: var(--surface); box-shadow: var(--shadow-xs), 0 3px 12px rgba(20, 40, 32, 0.07); }
-  .right .four button { min-height: 48px; }
-  .right .four i { width: 44px; height: 44px; border-radius: 50%; }
-  .right .four .on i { background: var(--accent-soft-2); }
+  .strip .rec { width: 56px; }
+  .strip .rec i { border-radius: 50%; }
+  .strip .four { display: grid; width: 50px; padding: 2px; border: 1px solid var(--line); border-radius: 26px; background: var(--surface); box-shadow: var(--shadow-xs), 0 3px 12px rgba(20, 40, 32, 0.07); }
+  .strip .four button { min-height: 48px; }
+  .strip .four i { width: 44px; height: 44px; border-radius: 50%; }
   /* Their names go where there is no room, and come back; a reader always has them. */
-  .right .four span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .strip .four span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   @container (max-height: 470px) {
-    .left .four { margin-top: 8px; }
-    .left button { min-height: 48px; }
-    .left button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .rail:not(.strip) .four { margin-top: 8px; }
+    .rail:not(.strip) button { min-height: 48px; }
+    .rail:not(.strip) button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  }
+  /* A closed phone held sideways: the buttons of the page are in the strip too. */
+  @container (max-height: 400px) {
+    .strip .col { gap: 8px; }
+    .strip .four button { min-height: 44px; }
+    .strip .four i { height: 40px; }
   }
   /* A keyboard has taken the room, of the settings first. */
   @container (max-height: 380px) {
-    .left .end { display: none !important; }
+    .rail .end { display: none !important; }
   }
   @container (max-height: 270px) {
     .col { visibility: hidden; }
