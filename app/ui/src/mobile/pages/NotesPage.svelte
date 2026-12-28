@@ -12,7 +12,7 @@
   import Ico from '../components/Ico.svelte';
   import Late from '../components/Late.svelte';
   import NoteLine from '../components/NoteLine.svelte';
-  import { grouped, period, whenIn } from '../days';
+  import { grouped, period, whenAlone, whenIn } from '../days';
   import { push } from '../nav.svelte';
   import { writeNote } from '../noteActions';
   import { DayList, NoteList, placeFilter } from '../noteList.svelte';
@@ -119,7 +119,7 @@
 {:else}
   {#if list.pinned.length}
     <h2 class="st up">{list.pinned.length > 1 ? t('Épinglées') : t('Épinglée')}</h2>
-    <ul class="plain lst">{#each list.pinned as note (note.id)}<NoteLine {note} when={whenIn(note.updated_at)} />{/each}</ul>
+    <ul class="plain lst">{#each list.pinned as note (note.id)}<NoteLine {note} when={whenAlone(note.updated_at)} />{/each}</ul>
   {/if}
   {#if days.total}
     <div class="cd days" data-day-group>

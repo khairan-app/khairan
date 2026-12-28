@@ -9,7 +9,7 @@
   import Late from '../components/Late.svelte';
   import NavBar from '../components/NavBar.svelte';
   import NoteLine from '../components/NoteLine.svelte';
-  import { grouped, whenIn } from '../days';
+  import { grouped, whenAlone } from '../days';
   import type { Entry } from '../nav.svelte';
   import { DayList, placeFilter } from '../noteList.svelte';
   import { nearEnd } from '../seen';
@@ -40,7 +40,7 @@
 {:else}
   {#each months as g (g.name)}
     <h2 class="st up">{g.name}</h2>
-    <ul class="plain lst">{#each g.items as note (note.id)}<NoteLine {note} when={whenIn(note.updated_at)} />{/each}</ul>
+    <ul class="plain lst">{#each g.items as note (note.id)}<NoteLine {note} when={whenAlone(note.updated_at)} />{/each}</ul>
   {/each}
   <!-- Made again after each page, so that an end still in sight brings the next one. -->
   {#if list.more}{#key list.notes.length}<div use:nearEnd={() => list.next()} style="height: 1px"></div>{/key}{/if}

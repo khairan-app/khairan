@@ -3,6 +3,7 @@ const en: Record<string, string> = {
   '{label} : {db} dB': '{label}: {db} dB',
   'Moi': 'Me',
   'Eux': 'Them',
+  'Salle': 'Room',
   'Intervenant {n}': 'Speaker {n}',
   'Tableur': 'Spreadsheet',
   'Document': 'Document',
