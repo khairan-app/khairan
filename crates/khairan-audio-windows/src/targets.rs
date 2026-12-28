@@ -65,6 +65,13 @@ pub fn session_owner<'a>(pid: u32, table: &HashMap<u32, ProcInfo>, apps: &'a [Wa
     owner_by_ancestry(pid, table, apps)
 }
 
+/// Is the process `pid` in the tree that starts at `root`: does the capture of `root` hold its sound?
+pub fn in_tree(pid: u32, root: u32, table: &HashMap<u32, ProcInfo>) -> bool {
+    let parent = |pid: &u32| table.get(pid).and_then(|p| p.ppid);
+    // A reused id may close a loop: 16 levels at most, as for the owner of a session.
+    std::iter::successors(Some(pid), parent).take(16).any(|p| p == root)
+}
+
 /// Wait before opening again a capture that failed or ended: an app whose capture ends at once
 /// must not cause a tight reopen loop.
 pub const RETRY_DELAY: Duration = Duration::from_secs(5);
@@ -149,6 +156,25 @@ mod tests {
         assert_eq!(session_owner(1200, &table, &apps).map(|a| a.id.as_str()), Some("teams"));
         assert_eq!(session_owner(1500, &table, &apps), None);
         assert_eq!(session_owner(9999, &table, &apps), None, "a process that ended");
+    }
+
+    /// Two instances of a browser, and a call in the second one: the first one's capture is silent
+    /// because it has nothing to deliver.
+    #[test]
+    fn a_session_is_in_the_tree_of_its_own_instance() {
+        let procs = [
+            p(3000, 900, "chrome.exe"),
+            p(3001, 3000, "chrome.exe"),
+            p(3100, 901, "chrome.exe"),
+            p(3101, 3100, "chrome.exe"),
+            p(3102, 3101, "chrome.exe"),
+            p(4000, 4000, "teams.exe"),
+        ];
+        let table = proc_table(&procs);
+        assert!(in_tree(3102, 3100, &table) && in_tree(3100, 3100, &table));
+        assert!(!in_tree(3102, 3000, &table));
+        assert!(!in_tree(4000, 3000, &table), "a process whose parent is itself");
+        assert!(!in_tree(9999, 3000, &table), "a process that ended");
     }
 
     fn target(app: &str, pid: u32) -> CaptureTarget {

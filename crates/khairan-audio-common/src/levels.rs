@@ -5,6 +5,10 @@ use std::sync::Mutex;
 /// Plancher utilisé quand il n'y a pas de signal.
 pub const FLOOR_DB: f64 = -100.0;
 
+/// Peak (linear, 0 to 1) below which a sound is digital silence, or dither: about −80 dBFS, far
+/// below any voice.
+pub const DIGITAL_SILENCE: f32 = 1e-4;
+
 pub fn rms(samples: &[f32]) -> f64 {
     if samples.is_empty() {
         return 0.0;
