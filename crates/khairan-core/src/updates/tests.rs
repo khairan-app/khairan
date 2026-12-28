@@ -715,6 +715,19 @@ fn every_workflow_job_has_a_timeout() {
     }
 }
 
+#[test]
+fn only_main_saves_compiled_dependencies() {
+    // GitHub keeps 10 GB of caches for the repository and drops the ones used least recently. Each pull request saved its
+    // own, up to 2 GB for one job: main's were dropped, and the longest jobs, started from nothing, met their time limit.
+    let ci = include_str!("../../../../.github/workflows/ci.yml");
+    let steps: Vec<&str> = ci.split("\n      - ").filter(|step| step.starts_with("uses: Swatinem/rust-cache@")).collect();
+    assert!(!steps.is_empty(), "no Rust cache");
+    for step in steps {
+        let limited = step.lines().any(|line| line == "          save-if: ${{ github.ref == 'refs/heads/main' }}");
+        assert!(limited, "every run saves this cache:\n{step}");
+    }
+}
+
 /// The body of a workflow job: from its two-space-indented key to the next job.
 fn workflow_job<'a>(workflow: &'a str, job: &str) -> &'a str {
     let start = workflow.find(&format!("\n  {job}:\n")).unwrap_or_else(|| panic!("no job {job}")) + 1;
