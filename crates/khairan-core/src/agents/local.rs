@@ -121,7 +121,7 @@ fn helper_command(helper: &Path) -> tokio::process::Command {
         /// `BELOW_NORMAL_PRIORITY_CLASS`, Windows' counterpart of `nice -n 10`.
         const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
         let mut c = crate::paths::async_command(helper);
-        c.creation_flags(BELOW_NORMAL_PRIORITY_CLASS);
+        c.creation_flags(crate::paths::NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
         c
     }
     #[cfg(not(windows))]

@@ -434,19 +434,31 @@ pub fn resolve_program(bin: impl AsRef<OsStr>) -> Result<PathBuf, which::Error> 
     resolve_in(bin, &effective_path())
 }
 
+/// Windows: the creation flag of every program Khairan starts, so that none opens a terminal window.
+///
+/// The app has no console. Windows gives each console program it starts (the audio sidecar, an agent,
+/// curl) one of its own, in a window that comes in front of the user's work. With this flag the
+/// program gets its console without the window, and so do the programs it starts in turn, which share
+/// it (`DETACHED_PROCESS` would give it none: each of those would then open its own).
+///
+/// `creation_flags` replaces the flags set before: a command that needs another one sets both.
+#[cfg(windows)]
+pub(crate) const NO_WINDOW: u32 = windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
 /// `std::process::Command` for `program`, whose `PATH` is [`effective_path`]: a script it runs
-/// (`#!/usr/bin/env node`) finds its interpreter the same way Khairan found the script.
+/// (`#!/usr/bin/env node`) finds its interpreter the same way Khairan found the script. On Windows,
+/// it opens no terminal window.
 pub fn command(program: impl AsRef<OsStr>) -> std::process::Command {
     let mut cmd = std::process::Command::new(program);
     cmd.env("PATH", effective_path());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut cmd, NO_WINDOW);
     cmd
 }
 
 /// Tokio version of [`command`].
 pub(crate) fn async_command(program: impl AsRef<OsStr>) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(program);
-    cmd.env("PATH", effective_path());
-    cmd
+    command(program).into()
 }
 
 fn resolve_in(bin: impl AsRef<OsStr>, path: &OsStr) -> Result<PathBuf, which::Error> {
