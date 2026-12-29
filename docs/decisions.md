@@ -1721,7 +1721,8 @@ clipboard, clipboard managers).
 People who used Khairan in a call, on the loudspeakers of a MacBook Neo, were heard from very far away by the others. While a
 program has Apple's voice processing on, macOS hands the built-in microphone to every other program as the raw channels of
 its array, 25 to 30 dB lower. Mozilla measured it on M2 to M5 Macs, with macOS 14 to 27, and found no setting of
-Apple's that avoids it (bugs 1896938, 2054983 and 2074016). Khairan turned it on in every call. The maintainer asked for the
+Apple's that avoids it (bugs 1896938, 2054983 and 2074016). Khairan turned it on in every call: the log of one of these Macs
+shows it on, on the built-in microphone, in all of its 15 captures. The maintainer asked for the
 fix in 2.1.0. Those who reported it cannot try a version first.
 
 ### Decision
