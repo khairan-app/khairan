@@ -1256,6 +1256,10 @@ static TABLE: &[(&str, &str)] = &[
         "Windows does not let Khairan listen to {} alone: everything the same audio output plays is transcribed, notifications and other apps included.",
     ),
     ("Micro « {} » introuvable : micro par défaut utilisé.", "Microphone “{}” not found: using the default microphone."),
+    (
+        "Le micro choisi n'est pas branché : micro par défaut utilisé.",
+        "The chosen microphone is not plugged in: using the default microphone.",
+    ),
     ("Fichier audio introuvable : {}", "Audio file not found: {}"),
     (
         "L'audio de la réunion n'est pas enregistré ({}) : la transcription en direct continue.",
@@ -1268,6 +1272,7 @@ static TABLE: &[(&str, &str)] = &[
     ("aucun dossier audio", "no audio folder"),
     ("limite de 4 Gio du format WAV atteinte", "4 GiB WAV size limit reached"),
     ("aucun micro disponible", "no microphone available"),
+    ("aucune sortie audio disponible", "no audio output available"),
     ("redémarrage du micro impossible : {}", "could not restart the microphone: {}"),
     ("accès à l'audio système refusé (OSStatus {} « {} »)", "system audio access denied (OSStatus {} “{}”)"),
     ("{} a échoué (OSStatus {} « {} »)", "{} failed (OSStatus {} “{}”)"),
@@ -1697,10 +1702,19 @@ pub(crate) mod tests {
             ),
             "Windows does not let Khairan listen to Microsoft Teams alone: everything the same audio output plays is transcribed, notifications and other apps included."
         );
+        assert_eq!(
+            localize("en", "Démarrage du micro impossible (aucun micro disponible). Nouvel essai toutes les 5 s."),
+            "Could not start the microphone (no microphone available). Retrying every 5 s."
+        );
+        assert_eq!(
+            localize("en", "Capture du son du système impossible (aucune sortie audio disponible). Nouvel essai en cours."),
+            "Could not capture the system audio (no audio output available). Retrying."
+        );
         for fr in [
             "Capture du son du système impossible (0x88890004). Nouvel essai en cours.",
             "Démarrage du micro impossible (device in use). Nouvel essai toutes les 5 s.",
-            "Micro « {0.0.1.00000000}.{a1b2} » introuvable : micro par défaut utilisé.",
+            "Micro « Casque USB » introuvable : micro par défaut utilisé.",
+            "Le micro choisi n'est pas branché : micro par défaut utilisé.",
             "Micro indisponible pour le test : device in use",
             "Aucun processus audio de Microsoft Teams : l'app n'est pas lancée ou n'a pas encore ouvert l'audio. Le micro est capté ; le son des participants le sera dès que Microsoft Teams apparaîtra.",
             "Aucune app de visio n'est surveillée : seul le micro est capté, pas le son des participants.",

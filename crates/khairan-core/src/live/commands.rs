@@ -86,6 +86,7 @@ impl Session {
                 let wanted = self.inner.settings().audio.input_device;
                 if wanted != self.input_device {
                     self.input_device = wanted.clone();
+                    self.no_longer_missing();
                     self.send(SidecarCommand::SetInput { device: wanted });
                 }
                 // Une app désactivée ne compte plus comme appel en cours.
