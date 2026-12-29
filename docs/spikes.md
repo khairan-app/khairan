@@ -406,6 +406,13 @@ against the script.
   the echo goes; it hears it 5 to 21 ms *before* the whole output's capture does (a Teams call), and the echo
   stayed, about −30 dBFS, for all or part of the call. The canceller only removes a sound it was given first, so
   the microphone now waits 60 ms before it: with the same recordings, nothing is left in either case (−100 dBFS).
+  In a Teams call, the canceller was also given the silence of the app's own capture until the switch to the whole
+  output: the first 10 to 11 seconds stayed whole. It is now given what the output plays from the start of the capture.
+  The canceller pairs the two sounds as they come. Measured on made-up voices: what is played, late once by 40 ms or more
+  (its thread waited for its turn), brings the echo back for up to 3.5 s; a pause that the output does not hand over, for half a
+  second. A longer wait of the microphone only moves the limit. It now waits for what is late and no longer (`in_step.rs`):
+  with six delays a minute, of up to 200 ms, the echo was back for 9 to 15 % of the time, and is not back once. The capture
+  threads also take the turn that Windows keeps for sound (MMCSS, « Pro Audio »).
 - **Call detection**: active capture sessions (`IAudioSessionManager2`) → process ids → parent
   chain → watched app, replacing `/proc` and PulseAudio. **Titles**: `EnumWindows` +
   `GetWindowTextW`, no permission needed; the new Teams title format and its

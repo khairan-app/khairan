@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -285,6 +285,8 @@ pub struct Shared {
     /// read under the lock; a buffer racing with `collector_start` may be missed.
     collecting: AtomicBool,
     aec: Mutex<Option<EchoCanceller3>>,
+    /// How many [`OutputHeard`] live. `Relaxed`: a buffer of an app that comes as one is made may still reach the canceller.
+    outputs_heard: AtomicUsize,
     mixer: Mutex<Mixer>,
     /// Entrées des canaux, fermées à l'arrêt (les rappels du serveur son peuvent survivre un instant).
     me_feed: Mutex<Option<PipelineFeed>>,
@@ -343,16 +345,20 @@ impl Shared {
         if mixed.is_empty() {
             return;
         }
-        {
-            let mut aec = lock(&self.aec);
-            if let Some(aec) = aec.as_mut() {
-                aec.render(&mixed);
-            }
+        if self.outputs_heard.load(Ordering::Relaxed) == 0 {
+            self.played(&mixed);
         }
         if self.paused.load(Ordering::Relaxed) {
             mixed.fill(0.0);
         }
         lock(&self.them).push(Chunk::now(mixed));
+    }
+
+    /// What the loudspeakers play, for the echo canceller: one continuous sound.
+    fn played(&self, samples: &[f32]) {
+        if let Some(aec) = lock(&self.aec).as_mut() {
+            aec.render(samples);
+        }
     }
 
     /// Holds back the digital silence of the call apps' streams (`None`: no longer), for a sidecar
@@ -433,6 +439,29 @@ impl Shared {
     pub fn cancel_dictation(&self) {
         self.dictating.store(false, Ordering::SeqCst);
         *lock(&self.dictation_buf) = None;
+    }
+}
+
+/// The output that the call apps play on, heard for the echo canceller: while one lives, it takes the place of the apps' own
+/// captures there, which may miss what is said.
+#[expect(missing_debug_implementations, reason = "holds the shared state, which has no Debug")]
+pub struct OutputHeard(Arc<Shared>);
+
+impl OutputHeard {
+    pub fn new(shared: Arc<Shared>) -> OutputHeard {
+        shared.outputs_heard.fetch_add(1, Ordering::Relaxed);
+        OutputHeard(shared)
+    }
+
+    /// A buffer of what the output plays (sound server callback).
+    pub fn hear(&self, samples: &[f32]) {
+        self.0.played(samples);
+    }
+}
+
+impl Drop for OutputHeard {
+    fn drop(&mut self) {
+        self.0.outputs_heard.fetch_sub(1, Ordering::Relaxed);
     }
 }
 
@@ -569,6 +598,7 @@ impl SessionCore {
             meter: meter.clone(),
             collecting: AtomicBool::new(false),
             aec: Mutex::new(aec),
+            outputs_heard: AtomicUsize::new(0),
             mixer: Mutex::new(Mixer::default()),
             me_feed: Mutex::new(Some(me.sender())),
             them: Mutex::new(Them { feed: Some(them.sender()), ..Default::default() }),
@@ -743,6 +773,7 @@ mod tests {
             meter: Arc::new(LevelMeter::default()),
             collecting: AtomicBool::new(false),
             aec: Mutex::new(None),
+            outputs_heard: AtomicUsize::new(0),
             mixer: Mutex::default(),
             me_feed: Mutex::new(Some(me)),
             them: Mutex::new(Them { feed: Some(them), ..Default::default() }),
@@ -1025,6 +1056,32 @@ mod tests {
         assert_eq!(me(), vec![vec![0.0; 320]]);
         assert_eq!(s.finish_dictation(), vec![0.25; 320], "a muted meeting still lets the dictation hear the voice");
         assert!(s.muted.load(Ordering::Relaxed), "mute flag is never touched by dictation");
+    }
+
+    /// The others' voice, missed by their app's own capture, is taken out of the microphone thanks to the output that plays it;
+    /// the silence of that capture does not come in between. Without the output, the app is heard again.
+    #[cfg(all(feature = "aec", any(target_os = "linux", windows)))]
+    #[test]
+    fn the_echo_canceller_hears_the_output_rather_than_an_app() {
+        let (s, me, _) = shared(false);
+        let s = Arc::new(s);
+        let left = |hear: &dyn Fn(&[f32])| {
+            s.set_aec(EchoCanceller3::new());
+            crate::aec::tests::left_when(320, |played, mic| {
+                hear(played);
+                s.on_mic(mic);
+                me().concat()
+            })
+        };
+        let output = OutputHeard::new(s.clone());
+        let missed_by_the_app = left(&|played| {
+            output.hear(played);
+            s.on_app(1, vec![0.0; played.len()]);
+        });
+        assert!(missed_by_the_app < 0.001, "{missed_by_the_app} of it is left");
+        drop(output);
+        let given_by_the_app = left(&|played| s.on_app(1, played.to_vec()));
+        assert!(given_by_the_app < 0.001, "{given_by_the_app} of it is left");
     }
 
     /// The echo canceller holds the microphone's last instants back: a dictation ends with the word that was being said.

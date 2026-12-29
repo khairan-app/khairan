@@ -180,20 +180,33 @@ pub fn output_needed<'a>(watches: impl IntoIterator<Item = &'a SilenceWatch>) ->
 #[derive(Debug)]
 pub struct KeptOutput<T> {
     buffers: VecDeque<(Instant, T)>,
+    /// The apps' own captures are enough: only the echo canceller hears the output.
+    unneeded: bool,
     live: bool,
 }
 
 impl<T> Default for KeptOutput<T> {
     fn default() -> Self {
-        KeptOutput { buffers: VecDeque::new(), live: false }
+        KeptOutput { buffers: VecDeque::new(), unneeded: false, live: false }
     }
 }
 
 impl<T> KeptOutput<T> {
-    /// Keeps a buffer, or gives it back once the output is the capture itself.
+    /// Keeps what comes from now on, or forgets what it holds and keeps nothing more.
+    pub fn keep(&mut self, on: bool) {
+        self.unneeded = !on;
+        if !on {
+            self.buffers.clear();
+        }
+    }
+
+    /// Keeps a buffer when it is to, or gives it back once the output is the capture itself.
     pub fn push(&mut self, at: Instant, buffer: T) -> Option<T> {
         if self.live {
             return Some(buffer);
+        }
+        if self.unneeded {
+            return None;
         }
         while self.buffers.front().is_some_and(|(t, _)| at.saturating_duration_since(*t) > KEPT) {
             self.buffers.pop_front();
@@ -514,6 +527,23 @@ mod tests {
         assert_eq!(kept.go_live(at(90), Duration::from_secs(3)), [87, 88, 89, 90]);
         assert_eq!(kept.push(at(91), 91), Some(91), "from then on it is the capture itself");
         assert!(kept.go_live(at(92), KEPT).is_empty(), "handed over once");
+    }
+
+    #[test]
+    fn an_output_that_only_the_echo_canceller_needs_is_not_kept() {
+        let start = Instant::now();
+        let at = |s: u64| start + Duration::from_secs(s);
+        let mut kept = KeptOutput::default();
+        kept.push(at(0), 0);
+        kept.keep(false);
+        assert_eq!(kept.push(at(1), 1), None);
+        assert!(kept.buffers.is_empty(), "forgotten at once");
+        // A second app opens its sound.
+        kept.keep(true);
+        kept.push(at(2), 2);
+        assert_eq!(kept.go_live(at(2), KEPT), [2]);
+        kept.keep(false);
+        assert_eq!(kept.push(at(3), 3), Some(3), "the capture itself stays it");
     }
 
     #[test]

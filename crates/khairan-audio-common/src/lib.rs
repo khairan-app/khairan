@@ -44,6 +44,8 @@ pub mod filejob;
 pub mod filters;
 pub mod hotkeys;
 pub mod ical;
+#[cfg(any(test, all(feature = "aec", windows)))]
+mod in_step;
 pub mod levels;
 pub mod log;
 pub mod media;
