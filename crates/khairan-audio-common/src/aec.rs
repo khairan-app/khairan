@@ -62,6 +62,11 @@ mod imp {
             self.capture.drain(..off);
             out
         }
+
+        /// Microphone: what came in and has not come out yet, untouched.
+        pub fn waiting(&self) -> &[f32] {
+            &self.capture
+        }
     }
 }
 
@@ -74,6 +79,10 @@ mod imp {
     use sonora::{AudioProcessing, Config, StreamConfig};
 
     const RATE: u32 = 16_000;
+    /// The microphone waits this long before the canceller, which only removes a sound it was given first. Windows hands over
+    /// what an output plays after the engine mixed it: up to 21 ms after a virtual cable had brought it to the microphone, and
+    /// the whole echo stayed. The rest is for threads that are late. An echo is looked for up to half a second away.
+    const HELD_BACK: usize = RATE as usize * 60 / 1000;
 
     #[derive(Debug)]
     pub struct EchoCanceller3 {
@@ -98,7 +107,7 @@ mod imp {
                 .render_config(stream)
                 .build();
             let frame = stream.num_frames();
-            Some(EchoCanceller3 { processor, frame, render: vec![], capture: vec![], scratch: vec![0.0; frame] })
+            Some(EchoCanceller3 { processor, frame, render: vec![], capture: vec![0.0; HELD_BACK], scratch: vec![0.0; frame] })
         }
 
         /// Played sound (reference).
@@ -112,12 +121,12 @@ mod imp {
             self.render.drain(..off);
         }
 
-        /// Microphone: returns the processed samples (in whole 10 ms frames).
+        /// Microphone: returns the processed samples (in whole 10 ms frames), `HELD_BACK` late.
         pub fn capture(&mut self, samples: &[f32]) -> Vec<f32> {
             self.capture.extend_from_slice(samples);
-            let mut out = Vec::with_capacity(self.capture.len());
+            let mut out = Vec::with_capacity(samples.len() + self.frame);
             let mut off = 0;
-            while self.capture.len() - off >= self.frame {
+            while self.capture.len() - off >= HELD_BACK + self.frame {
                 let input = &self.capture[off..off + self.frame];
                 if self.processor.process_capture_f32(&[input], &mut [self.scratch.as_mut_slice()]).is_ok() {
                     out.extend_from_slice(&self.scratch);
@@ -128,6 +137,11 @@ mod imp {
             }
             self.capture.drain(..off);
             out
+        }
+
+        /// Microphone: what came in and has not come out yet, untouched.
+        pub fn waiting(&self) -> &[f32] {
+            &self.capture
         }
     }
 }
@@ -144,6 +158,9 @@ mod imp {
         pub fn render(&mut self, _: &[f32]) {}
         pub fn capture(&mut self, s: &[f32]) -> Vec<f32> {
             s.to_vec()
+        }
+        pub fn waiting(&self) -> &[f32] {
+            &[]
         }
     }
 }
@@ -166,30 +183,68 @@ pub fn wanted(headphones_output: Option<bool>) -> bool {
 
 #[cfg(all(test, feature = "aec", any(target_os = "linux", windows)))]
 mod tests {
-    #[test]
-    fn retire_l_echo() {
-        let mut aec = super::EchoCanceller3::new().unwrap();
-        // Référence : bruit pseudo-aléatoire ; micro : la même chose atténuée et retardée de 20 ms.
+    use super::EchoCanceller3;
+    use std::f32::consts::{PI, TAU};
+
+    /// A made-up voice: syllables whose pitch glides, each with its loudness and its length. Steady sounds would prove nothing:
+    /// the noise suppression takes a noise away by itself, and the canceller cannot tell when a note was played.
+    fn voice(samples: usize) -> Vec<f32> {
         let mut x: u32 = 1;
-        let mut noise = || {
+        let mut below_a_thousand = || {
             x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            ((x >> 8) as f32 / (1u32 << 24) as f32 - 0.5) * 0.5
+            (x >> 8) % 1_000
         };
-        let reference: Vec<f32> = (0..16_000 * 6).map(|_| noise()).collect();
-        let delay = 320;
-        let mut energy_in = 0.0f64;
-        let mut energy_out = 0.0f64;
-        for (i, chunk) in reference.chunks(320).enumerate() {
+        let mut out = vec![];
+        while out.len() < samples {
+            let length = 1_600 + 3 * below_a_thousand() as usize;
+            let mut between = |low: f32, high: f32| low + (high - low) * below_a_thousand() as f32 / 1_000.0;
+            let (pitch, glide, loud) = (between(100.0, 220.0), between(-0.3, 0.3), between(0.05, 0.2));
+            let mut phase = 0.0;
+            out.extend((0..length).map(|i| {
+                let along = i as f32 / length as f32;
+                phase += TAU * pitch * (1.0 + glide * along) / 16_000.0;
+                let harmonics: f32 = (1..20).map(|k| (phase * k as f32).sin() / k as f32).sum();
+                loud * harmonics * (PI * along).sin()
+            }));
+            out.resize(out.len() + 800, 0.0);
+        }
+        out
+    }
+
+    /// What is left of the echo of a voice, in energy, once the canceller has had four seconds to settle. The microphone hears
+    /// it at half its strength, `after` samples after the canceller was given it (negative: before).
+    fn left_of_an_echo(mut aec: EchoCanceller3, after: isize) -> f64 {
+        let played = voice(16_000 * 10);
+        let heard = |k: usize| k.checked_add_signed(-after).and_then(|k| played.get(k)).map_or(0.0, |s| s * 0.5);
+        let energy = |samples: &[f32]| samples.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>();
+        let (mut before, mut left) = (0.0, 0.0);
+        for (i, chunk) in played.chunks(320).enumerate() {
             aec.render(chunk);
             let start = i * 320;
-            let mic: Vec<f32> = (start..start + chunk.len()).map(|k| if k >= delay { reference[k - delay] * 0.5 } else { 0.0 }).collect();
+            let mic: Vec<f32> = (start..start + chunk.len()).map(heard).collect();
             let out = aec.capture(&mic);
             if start > 16_000 * 4 {
-                energy_in += mic.iter().map(|s| (*s as f64).powi(2)).sum::<f64>();
-                energy_out += out.iter().map(|s| (*s as f64).powi(2)).sum::<f64>();
+                before += energy(&mic);
+                left += energy(&out);
             }
         }
-        // Au moins 10 dB d'atténuation une fois convergé.
-        assert!(energy_out < energy_in / 10.0, "entrée {energy_in}, sortie {energy_out}");
+        left / before
+    }
+
+    #[test]
+    fn an_echo_is_removed() {
+        // 20 ms after, as from loudspeakers.
+        let left = left_of_an_echo(EchoCanceller3::new().unwrap(), 320);
+        assert!(left < 0.001, "{left} of it is left");
+    }
+
+    /// Windows may hand over what an output plays after the microphone has heard it.
+    #[cfg(windows)]
+    #[test]
+    fn an_echo_that_comes_before_its_sound_is_removed() {
+        for ms in [10, 20] {
+            let left = left_of_an_echo(EchoCanceller3::new().unwrap(), -16 * ms);
+            assert!(left < 0.001, "{ms} ms before: {left} of it is left");
+        }
     }
 }

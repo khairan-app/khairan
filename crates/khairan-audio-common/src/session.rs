@@ -422,7 +422,12 @@ impl Shared {
 
     pub fn finish_dictation(&self) -> Vec<f32> {
         self.dictating.store(false, Ordering::SeqCst);
-        lock(&self.dictation_buf).take().unwrap_or_default()
+        let mut dictated = lock(&self.dictation_buf).take().unwrap_or_default();
+        // The end of the last word is still in the echo canceller.
+        if let Some(aec) = lock(&self.aec).as_ref() {
+            crate::dictation::push_bounded(&mut dictated, aec.waiting());
+        }
+        dictated
     }
 
     pub fn cancel_dictation(&self) {
@@ -1020,5 +1025,17 @@ mod tests {
         assert_eq!(me(), vec![vec![0.0; 320]]);
         assert_eq!(s.finish_dictation(), vec![0.25; 320], "a muted meeting still lets the dictation hear the voice");
         assert!(s.muted.load(Ordering::Relaxed), "mute flag is never touched by dictation");
+    }
+
+    /// The echo canceller holds the microphone's last instants back: a dictation ends with the word that was being said.
+    #[cfg(all(feature = "aec", any(target_os = "linux", windows)))]
+    #[test]
+    fn a_dictation_ends_with_what_the_echo_canceller_still_holds() {
+        let (s, ..) = shared(false);
+        s.set_aec(EchoCanceller3::new());
+        s.start_dictation();
+        s.on_mic(vec![0.0; 3_200]);
+        s.on_mic(vec![0.25; 50]);
+        assert!(s.finish_dictation().ends_with(&[0.25; 50]));
     }
 }

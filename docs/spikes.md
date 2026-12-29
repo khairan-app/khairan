@@ -401,6 +401,11 @@ against the script.
   depends on the driver and only takes a whole output device as reference. Risk: the
   `webrtc-audio-processing` crate does not build its bundled copy with MSVC yet (fix open, not
   merged). Outcome: on Windows `aec.rs` uses `sonora`, a pure Rust port of the same WebRTC code.
+  Measured in December 2026 with a virtual cable from the output to the microphone (Windows Server 2025,
+  Windows 11 on Arm): the microphone hears an app 23 to 43 ms after the app's own capture hands its sound over, and
+  the echo goes; it hears it 5 to 21 ms *before* the whole output's capture does (a Teams call), and the echo
+  stayed, about −30 dBFS, for all or part of the call. The canceller only removes a sound it was given first, so
+  the microphone now waits 60 ms before it: with the same recordings, nothing is left in either case (−100 dBFS).
 - **Call detection**: active capture sessions (`IAudioSessionManager2`) → process ids → parent
   chain → watched app, replacing `/proc` and PulseAudio. **Titles**: `EnumWindows` +
   `GetWindowTextW`, no permission needed; the new Teams title format and its
