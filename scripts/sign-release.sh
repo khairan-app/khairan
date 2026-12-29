@@ -527,7 +527,7 @@ fi
 if [ "$WINDOWS" = 1 ]; then
   say "install.sh, install.ps1, SHA256SUMS and SHA256SUMS.sig are on the draft."
 else
-  say "install.sh, SHA256SUMS and SHA256SUMS.sig are on the draft."
+  say "install.sh, SHA256SUMS and SHA256SUMS.sig are on the draft, without a Windows installer (RELEASING.md, \"Windows package\")."
 fi
 if [ "$YES" != 1 ]; then
   printf 'Publish Khairan %s now? The release becomes immutable. [y/N] ' "$VERSION"

@@ -72,15 +72,18 @@ uname -sm
   `grep PRETTY_NAME /etc/os-release`.
 - On Windows `uname` does not exist. Run this instead:
   `"$env:PROCESSOR_ARCHITECTURE $([Environment]::OSVersion.Version.Build)"`. It must print `AMD64` and a
-  number of at least 22000 (Windows 11). With `ARM64`, or Windows 10, there is no package: say so and
-  stop here. Khairan for Windows is in **beta**: tell the person, and what it does not have yet
+  number of at least 22000 (Windows 11). With Windows 10, there is no package: say so and stop here.
+  With `ARM64`, there is none of its own, and the script of step 5 refuses it: the package for `AMD64`
+  runs there, more slowly, once the person has downloaded and opened it themselves, as the page below says.
+  Khairan for Windows is in **beta**: tell the person, and what it does not have yet
   ([Windows (beta)](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#windows-beta)).
 - `Darwin x86_64` (Intel Mac), `Linux aarch64`, or another Linux distribution: there is no
   ready-made package. Khairan has to be built from source, which is a developer task: point the
   person to ["Step by step, for scripts and AI agents"](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#step-by-step-for-scripts-and-ai-agents) and stop here unless
   they are comfortable with it.
 
-Also check about 3 GB of free disk space (`df -h ~`; in PowerShell, `Get-PSDrive C`).
+Also check about 3 GB of free disk space (`df -h ~`; in PowerShell,
+`(Get-Item $env:LOCALAPPDATA).PSDrive`).
 
 ## Step 2: pick the agent
 

@@ -68,7 +68,7 @@ public API, every 6 hours) and offer to install it:
    When the version has notes of its own (`docs/release-notes-X.Y.Z.md`, merged with its pull request),
    put them in place of the generated ones as soon as the draft is ready:
    ```sh
-   gh release edit v2.1.0 -R khairan-app/khairan --notes-file docs/release-notes-2.1.0.md
+   gh release edit vX.Y.Z -R khairan-app/khairan --notes-file docs/release-notes-X.Y.Z.md
    ```
 4. **Sign, notarize, build the `.dmg`, and publish**, on your Mac, from an up-to-date clone
    (needs `gh` signed in, `git`, `ssh-keygen`, your **Developer ID Application** certificate in
@@ -316,7 +316,9 @@ see no update for that version (no installer to download).
 
 For a release that holds it:
 
-- **Before the tag**, try the package on a real Windows 11 computer, with a real call: those tried on GitHub's
+- **Before the tag**, `gh variable get WINDOWS_RELEASE -R khairan-app/khairan` answers `true`. Otherwise no job
+  fails: the release goes on without the installer, and `sign-release.sh` says so before it asks whether to publish.
+- **Before the tag** too, try the package on a real Windows 11 computer, with a real call: those tried on GitHub's
   machines are stand-ins (#958). A pull request that touches `release.yml` builds it (dry run: installed
   silently, started, installed again and removed on a Windows runner) and keeps it for a week (artifact
   `steno-windows`).
