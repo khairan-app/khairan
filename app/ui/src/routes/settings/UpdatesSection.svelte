@@ -44,7 +44,11 @@
   const restart = () => run(() => api.restartApp());
 </script>
 
-<p class="intro muted">{t('Khairan vérifie sur GitHub si une nouvelle version est publiée (aucune donnée n’est envoyée). Compilé sur cet ordinateur, il se met à jour depuis vos sources (récupération de la version, puis')} <code>make install</code>{t(') ; sinon, il installe la version précompilée après avoir vérifié son origine. Vos données ne sont pas touchées.')}</p>
+<p class="intro muted">
+  {t('Khairan vérifie sur GitHub si une nouvelle version est publiée (aucune donnée n’est envoyée).')}
+  {#if s?.source_dir}{t('Compilé sur cet ordinateur, il se met à jour depuis vos sources : il récupère la version, puis lance')} <code>make install</code>.{:else}{t('Il vérifie son origine avant de l’installer.')}{/if}
+  {t('Vos données ne sont pas touchées.')}
+</p>
 
 <div class="card upd" aria-live="polite">
   {#if !s}
