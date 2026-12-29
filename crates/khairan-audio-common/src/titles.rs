@@ -116,11 +116,8 @@ fn foreground_first(windows: &[WindowCandidate]) -> Vec<&WindowCandidate> {
 
 // MARK: Teams
 
-const TEAMS_GENERIC: &[&str] = &[
-    "microsoft teams",
-    "teams",
-    "microsoft teams (work or school)",
-    "microsoft teams (travail ou scolaire)",
+/// What the main window shows, and its notifications: the title begins with it, and no meeting is named after it.
+const TEAMS_TABS: &[&str] = &[
     "chat",
     "conversation",
     "conversations",
@@ -149,18 +146,18 @@ const TEAMS_GENERIC: &[&str] = &[
     "nouveau message",
     "new message",
     "notification",
-    "",
     "microsoft teams notification",
     "partage d'ecran",
     "screen sharing",
-    "teams for linux",
     "meet",
     "reunions",
     "clavardage",
     "copilot",
     // A window of one pixel that nobody sees.
     "teams nrc",
-    // A meeting that was given no name.
+];
+/// What stands for the name of a meeting that was given none.
+const TEAMS_UNNAMED: &[&str] = &[
     "meeting",
     "reunion",
     "(no title)",
@@ -253,14 +250,26 @@ fn teams_meeting(raw: &str) -> Option<(String, bool)> {
         *all = strip_teams_dash_suffix(all);
     }
     let known = |list: &[&str], part: &str| list.contains(&fold(part).as_str());
+    let names_app = |part: &&str| names_teams(&fold(part));
     let surely = known(TEAMS_AROUND, parts.first()?);
     let start = usize::from(surely);
-    // A name may hold bars too. Without the app after it, nothing tells where it ends.
-    let app = parts.iter().position(|p| names_teams(&fold(p)));
-    let account = parts.iter().rposition(|p| is_address(p));
-    let end = app.into_iter().chain(account.filter(|a| *a > 0).map(|a| a - 1)).min().unwrap_or(start + 1);
+    // A name may hold bars too, and between them the app's name or an address: its end is looked for from the end of the title.
+    // Without what Teams adds, nothing tells where it is.
+    let app = parts.iter().rposition(names_app);
+    let account = match app {
+        Some(app) => app.checked_sub(1).filter(|before| is_address(parts[*before])),
+        None => parts.iter().rposition(|p| is_address(p)),
+    };
+    let mut end = account.filter(|account| *account > 0).map(|account| account - 1).or(app).unwrap_or(start + 1);
+    while end > start && parts.get(end - 1).is_some_and(names_app) {
+        end -= 1;
+    }
     let name = parts.get(start..end).filter(|name| !name.is_empty())?;
-    (!known(TEAMS_GENERIC, name[0])).then(|| (name.join(" | "), surely))
+    if !surely && known(TEAMS_TABS, name[0]) {
+        return None;
+    }
+    let name = name.join(" | ");
+    (!known(TEAMS_UNNAMED, &name)).then_some((name, surely))
 }
 
 /// « robin@acme.example », and not a name that has an « @ » in it.
@@ -505,6 +514,8 @@ mod tests {
                 name(&[("Weekly sync | …", false), ("Meeting compact view | Budget 2027 | …", false), main]).as_deref(),
                 Some("Budget 2027")
             );
+            // Only the main window has tabs.
+            assert_eq!(name(&[("Meeting compact view | Copilot | …", false), main]).as_deref(), Some("Copilot"), "{end}");
             // Neither a tab, nor whom one writes to there, nor what stands for a name, nor the organisation, nor a window that
             // nobody sees.
             for title in [
@@ -539,6 +550,11 @@ mod tests {
                 "Budget - other teams",
                 "Migration - Teams",
                 "Plan | Teams for Linux rollout | Budget",
+                "Meeting | Budget",
+                "Réunion | Budget",
+                "Teams | Budget",
+                "Plan | Teams | Budget",
+                "Budget | robin@acme.example | Q3",
             ] {
                 for before in ["", "Meeting compact view | "] {
                     assert_eq!(name(&[(&format!("{before}{title} | …"), false), main]).as_deref(), Some(title), "{before}…, {end}");
@@ -551,6 +567,7 @@ mod tests {
             ("Budget 2027 - Teams for Linux", "Budget 2027"),
             ("Budget - other teams", "Budget - other teams"),
             ("Meeting compact view | Migration - Teams", "Migration - Teams"),
+            ("Budget | Q3 | Acme | robin@acme.example | Pinned on top", "Budget | Q3"),
         ] {
             assert_eq!(teams_title(&[w(title, false, false)]).as_deref(), Some(name), "{title}");
         }
