@@ -387,7 +387,7 @@ test-ui: ui
 # Playwright is called directly, as in CI: `npm run test:e2e` would build the UI and the CLI again.
 test-e2e: ui
 	cargo build -p khairan-cli
-	cd app/ui && npm run build:mobile && npx playwright test --project=maquette --project=reel --project=mobile
+	cd app/ui && npm run build:mobile && npm run build:demo && npx playwright test --project=maquette --project=reel --project=mobile --project=demo
 
 # UI + real core in a browser (simulated sidecar, fake agent):
 # open the address it prints: http://127.0.0.1:4180/?backend=http&token=…

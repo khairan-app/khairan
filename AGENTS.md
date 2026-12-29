@@ -35,7 +35,7 @@ see *Language* below.
 | `crates/khairan-protocol` | Rust | wire types of the sidecar protocol (`docs/contracts.md` §2), shared by the core and the Rust sidecars |
 | `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
-| `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend |
+| `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend; `src/demo` and `demo/` are the website's demo (khairan.app/demo), built apart, which nothing of the app imports |
 | `app/mobile` | Rust + Swift + Kotlin | phone app for iOS and Android (Android in beta on Google Play, iOS not published): the same core inside, the pages of `app/ui/src/mobile`; `plugin/` (`khairan-phone`) holds what is asked of the system in Swift and Kotlin, `gen/` the native projects, `watch/` the two apps of the watches (SwiftUI, Compose), without the core |
 | `audio/KhairanAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
 | `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
@@ -56,6 +56,7 @@ cargo test --workspace            # Rust (needs `make sidecar-placeholder` and `
 cargo test -p khairan-core <filter> # one core test
 cd app/ui && npm run check && npm run test:unit   # types (warnings are errors) + Vitest (speed tests last)
 cd app/ui && npm run test:e2e     # Playwright (mock UI + real core via khairan serve)
+cd app/ui && npm run test:e2e:demo     # Playwright: the website's demo, as the site serves it
 cd app/ui && npm run test:e2e:mobile   # Playwright: the phone app's screens, on the fake backend
 cargo test -p khairan-mobile -p khairan-phone --features khairan-mobile/demo   # the phone app's Rust side
 cd app/mobile && swift test       # Mac: the widgets' rules, downloads and languages of the iPhone app, without a phone
@@ -75,7 +76,7 @@ Run at least the tests for the area you touched before handing back. CI (Ubuntu)
 `npm run check`, Vitest, `cargo test --workspace` (including the Linux sidecar), the perf
 test, the Playwright `reel` project, and builds and installs the `.deb`. The `maquette` project
 (mock UI) runs in jobs of its own, in parts side by side (`--shard`), without Rust or apt, and so
-does the `mobile` project (the phone app's screens, folding phones included). On Linux it also runs the Kotlin
+do the `mobile` project (the phone app's screens, folding phones included) and the `demo` one (the website's demo). On Linux it also runs the Kotlin
 tests that need nothing of Android (`kotlin-tests`).
 
 The phone app: a change of what it is compiled from (core, protocol, its audio crates, `app/mobile/`,
@@ -155,7 +156,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - **API**: a command lives in four places that must stay in sync (contract, `api.rs`, Tauri's
   `commands/` and `lib.rs`, `app/ui/src/lib/api.ts` + `mock.ts`). See the `api-command` skill. The
   phone app refuses a command that is not in `ALLOWED` (`app/mobile/src/commands.rs`): list there
-  what one of its screens calls (`src/mobile/__tests__/allowed.test.ts` fails otherwise).
+  what one of its screens calls (`src/mobile/__tests__/allowed.test.ts` fails otherwise). The website's demo refuses, in one sentence, a
+  command that `app/ui/src/demo/backend.ts` does not list: put it in `WORKS` when the fake backend answers it as the app would, else among the refused ones.
 - **SQLite**: new numbered migration in `crates/khairan-core/src/db/migrations/`; never edit a
   migration that has been merged. **Settings**: saved values survive default changes; keep
   reading the old format. See the `migration` skill.

@@ -16,6 +16,12 @@ afterEach(() => {
 });
 
 describe('toast timing', () => {
+  it('tells what the demo does not have, without calling it a failure', () => {
+    toastError({ message: 'Synthetic sentence', code: 'unavailable' });
+    toastError({ message: 'Synthetic failure', code: 'other' });
+    expect(toasts.list.map((x) => [x.text, x.kind])).toEqual([['Synthetic sentence', 'info'], ['Synthetic failure', 'err']]);
+  });
+
   it('keeps an error until it is dismissed', () => {
     toastError(new Error('Synthetic microphone refusal'));
     const id = toasts.list[0].id;

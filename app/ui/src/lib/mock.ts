@@ -30,7 +30,7 @@ import { backlinkSnippet } from './backlinks';
 import type { PersonRole } from './people';
 import {
   LIVE_SCRIPT, TEAMS_TITLE, defaultSettings, iso, nextIds, seedAgents, seedAudioDevices, seedConnectors,
-  seedHistoryRequests, seedLocalModels, seedOlderRequests, seedMeetings, seedMemos, seedModels, seedRepos, type MeetingStore, MOCK_BUILTIN_TEMPLATES,
+  seedHistoryRequests, seedLocalModels, seedOlderRequests, seedMeetings, seedMemos, seedModels, seedRepos, type MeetingStore, type MockWorld, MOCK_BUILTIN_TEMPLATES,
 } from './mock-data';
 import { detectWake, fold } from './wake';
 import { MAX_TAG_CHARS, cleanTag, sortTags, tagKey } from './tags';
@@ -144,7 +144,8 @@ const BANNED_VARIANTS: Record<string, string> = {
 /** `steno://memos` when several notes changed at once (a project change): the lists read again. */
 const MANY_MEMOS: MemosChanged = { id: null, change: 'meta', memo: null, write_id: null, links_changed: false };
 
-export function createMockBackend(): Backend {
+/** `world`: its data instead of the tests', with no call going on, no folder synced and no kept sound. */
+export function createMockBackend(world?: MockWorld): Backend {
   const listeners = new Map<string, Set<(p: unknown) => void>>();
   /** A bulk note command (#1242) runs the single-note handlers, then tells the lists once. */
   let quietMemos = false;
@@ -159,15 +160,15 @@ export function createMockBackend(): Backend {
     });
   };
 
-  let meetings: MeetingStore[] = seedMeetings();
+  let meetings: MeetingStore[] = world?.meetings ?? seedMeetings();
   // The meetings' trash (#1258): out of `meetings`, so nothing else of the mock sees them.
   let trashedMeetings: { store: MeetingStore; deleted_at: string }[] = [];
   // --- Projets (fictifs) : CYGNE regroupe le daily, Brindille la revue d'architecture ---
   const PROJECT_DOC_LIMIT = 100_000;
-  let nextProjectId = 3;
+  let nextProjectId = world ? Math.max(0, ...world.projects.map((p) => p.id)) + 1 : 3;
   let nextProjectFileId = 1;
   const seedDay = (days: number) => iso(new Date(Date.now() - days * 86_400_000));
-  let projects: ProjectDetail[] = [
+  let projects: ProjectDetail[] = world?.projects ?? [
     {
       id: 1, name: 'CYGNE', template: 'daily', archived: false, created_at: seedDay(40), updated_at: seedDay(3),
       context: 'Plateforme de réservation CYGNE (service ms-booking). Mise en production prévue fin janvier ; surveiller le verrou de créneau et les erreurs 409.',
@@ -180,7 +181,7 @@ export function createMockBackend(): Backend {
       files: [], doc_chars: 0, doc_limit: PROJECT_DOC_LIMIT,
     },
   ];
-  for (const m of meetings) {
+  if (!world) for (const m of meetings) {
     if (m.meeting.id === 'daily-cygne') {
       m.meeting.project_id = 1;
       // An earlier decision of the project that this daily replaced (shown struck through).
@@ -192,7 +193,7 @@ export function createMockBackend(): Backend {
     if (m.meeting.id === 'revue-archi-brindille') m.meeting.project_id = 2;
   }
   // Calendar series: the CYGNE daily is a recurring event; series linked to projects.
-  const meetingSeries = new Map<string, { series: string; title: string }>([['daily-cygne', { series: 'daily-cygne-series', title: 'Daily CYGNE' }]]);
+  const meetingSeries = new Map<string, { series: string; title: string }>(world ? [] : [['daily-cygne', { series: 'daily-cygne-series', title: 'Daily CYGNE' }]]);
   const seriesLinks = new Map<string, { project: number; title: string }>();
   const findProject = (id: unknown) => {
     const p = projects.find((x) => x.id === Number(id));
@@ -351,7 +352,7 @@ export function createMockBackend(): Backend {
     };
   };
   // Historique sans projet : deux points hebdo de la même série, suggérés comme projet.
-  for (const [days, label] of [[13, '06/11'], [20, '30/10']] as const) {
+  if (!world) for (const [days, label] of [[13, '06/11'], [20, '30/10']] as const) {
     const start = new Date(Date.now() - days * 86_400_000);
     start.setHours(14, 0, 0, 0);
     meetings.push({
@@ -372,8 +373,8 @@ export function createMockBackend(): Backend {
   const projectOfMeeting = (meetingId: string) => meetings.find((m) => m.meeting.id === meetingId)?.meeting.project_id ?? null;
   // `?pastRequests=<n>` (#1298): n older questions, the odd ones asked from project 1.
   const extraRequests = typeof location !== 'undefined' ? Number(new URLSearchParams(location.search).get('pastRequests') ?? 0) : 0;
-  let historyRequests: Request[] = [...seedHistoryRequests(), ...seedOlderRequests(extraRequests)];
-  let settings: Settings = loadSettings();
+  let historyRequests: Request[] = world?.history ?? [...seedHistoryRequests(), ...seedOlderRequests(extraRequests)];
+  let settings: Settings = world?.settings ?? loadSettings();
   let connectors = seedConnectors();
   let repos = seedRepos();
   // As in the core, a removed repository's id is never given again.
@@ -533,7 +534,7 @@ export function createMockBackend(): Backend {
     sidecar: 'running',
     last_error: null,
     pending_requests: 0,
-    call: { active: true, app: 'teams', app_name: 'Microsoft Teams', title: TEAMS_TITLE },
+    call: world ? { active: false, app: null, app_name: null, title: null } : { active: true, app: 'teams', app_name: 'Microsoft Teams', title: TEAMS_TITLE },
     call_ended: false,
     keep_audio: false,
   };
@@ -601,7 +602,7 @@ export function createMockBackend(): Backend {
     if (a.state !== 'off') a.no_audio = (m?.segments ?? []).filter((x) => mergedSegments.has(x.id)).map((x) => x.id);
     return a;
   };
-  {
+  if (!world) {
     // One meeting of the demo keeps its audio.
     const demo = meetings.find((m) => m.meeting.status === 'done' && !m.meeting.confidential && m.segments.length > 3);
     if (demo) keepAudioOf(demo);
@@ -1288,7 +1289,7 @@ export function createMockBackend(): Backend {
     return contexts.get(id)!;
   };
   const templatesList = (): ReportTemplate[] => [
-    ...MOCK_BUILTIN_TEMPLATES.map((t) => ({ ...t, instructions: '', builtin: true })),
+    ...(world?.templates ?? MOCK_BUILTIN_TEMPLATES).map((t) => ({ ...t, instructions: '', builtin: true })),
     ...(settings.report?.templates ?? []).map((t) => ({ id: t.id, name: t.name, description: t.instructions.slice(0, 90), instructions: t.instructions, builtin: false })),
   ];
   const KINDS: Record<string, string> = { pdf: 'pdf', xlsx: 'tableur', xls: 'tableur', ods: 'tableur', csv: 'csv', docx: 'document', doc: 'document', rtf: 'document', md: 'texte', txt: 'texte', json: 'texte' };
@@ -1300,11 +1301,14 @@ export function createMockBackend(): Backend {
   // --- People (#1035): a person's page, from the guests, the named speakers and the action owners ---
   // Seeded guests: « Sophie Bernard » of the calendar is the « Sophie » who speaks, two spellings
   // to merge by hand.
-  participants.set('revue-archi-brindille', [
-    { name: 'Sophie Bernard', email: 'sophie@brindille.example', source: 'calendar' },
-    { name: 'Marie', email: null, source: 'calendar' },
-  ]);
-  participants.set('daily-cygne', [{ name: 'Marie', email: null, source: 'calendar' }]);
+  const guests: MockWorld['participants'] = world?.participants ?? [
+    ['revue-archi-brindille', [
+      { name: 'Sophie Bernard', email: 'sophie@brindille.example', source: 'calendar' },
+      { name: 'Marie', email: null, source: 'calendar' },
+    ]],
+    ['daily-cygne', [{ name: 'Marie', email: null, source: 'calendar' }]],
+  ];
+  for (const [id, list] of guests) participants.set(id, list);
   const personMerges = new Map<string, string>();
   /** As the core's `text::normalize`: lowercase, no accents, punctuation as spaces. */
   const personKey = (s: string) =>
@@ -1393,7 +1397,7 @@ export function createMockBackend(): Backend {
     d.setHours(h, m, 0, 0);
     return d;
   };
-  const calendarEvents = (): Omit<UpcomingEvent, 'meeting_id'>[] => [
+  const calendarEvents = (): Omit<UpcomingEvent, 'meeting_id'>[] => world?.events ?? [
     {
       id: 'evt-point-equipe', title: 'Point d’équipe', start: iso(at(0, 16, 30)), end: iso(at(0, 17)), all_day: false,
       location: 'Salle Phare', url: null, notes: null, calendar: 'Travail',
@@ -1847,10 +1851,10 @@ export function createMockBackend(): Backend {
     };
   };
   // --- Notes outside meetings (#1081), with the core's checks and messages ---
-  let memos: Memo[] = seedMemos();
+  let memos: Memo[] = world?.memos ?? seedMemos();
   /** Trashed notes kept 30 days (#1169): stored separately so active lists, search and `[[` ignore them. */
   let trashedMemos: { memo: Memo; deleted_at: string }[] = [];
-  let nextMemoId = memos.length + 1;
+  let nextMemoId = Math.max(0, ...memos.map((m) => m.id)) + 1;
   const MEMO_MAX_TITLE = 500;
   const MEMO_MAX_BODY_BYTES = 1_048_576;
   /** Rust's `char::is_whitespace` (Unicode White_Space), what `split_whitespace` splits on. */
@@ -1903,9 +1907,9 @@ export function createMockBackend(): Backend {
 
   // --- Note folders (#1221), with the core's checks and messages (`db::memo_folders`) ---
   type MockFolder = Omit<MemoFolder, 'notes' | 'total'>;
-  let memoFolders: MockFolder[] = [];
+  let memoFolders: MockFolder[] = world?.folders ?? [];
   // --- Links with a folder on disk (#1245): one made-up vault linked to the project « CYGNE » ---
-  let memoSyncLinks: MemoSyncLink[] = [
+  let memoSyncLinks: MemoSyncLink[] = world ? [] : [
     {
       id: 1, project_id: 1, folder_id: null, dir: '/home/demo/Coffre', state: 'active', last_sync_at: seedDay(0),
       last_error: null, files: 4, conflicts: 0, withheld: 0, pending_deletions: 0, kept_by: null, waiting: false, file_errors: [], git: true, pending_wikilinks: null,
@@ -1929,7 +1933,7 @@ export function createMockBackend(): Backend {
   // Made at its first use: this function can run while the imports of this file are still loading (a test that starts by it).
   let syncState: ReturnType<typeof mockDeviceSync> | undefined;
   const deviceSync = () => (syncState ??= mockDeviceSync((status) => emit('steno://device-sync', status)));
-  let nextFolderId = 1;
+  let nextFolderId = Math.max(0, ...memoFolders.map((f) => f.id)) + 1;
   const MAX_FOLDER_DEPTH = 24;
   const MAX_FOLDER_NAME = 200;
   const findFolder = (id: unknown) => {
@@ -2710,6 +2714,7 @@ export function createMockBackend(): Backend {
     create: (a) => handlers.create_memo(a) as Memo,
     update: (a) => handlers.update_memo(a),
   });
+  for (const [id, day] of world?.dayNotes ?? []) dayNotes.set(id, day);
   const noteBoxes = mockNoteBoxes({
     memos: () => memos,
     confidential: (m) => m.confidential || projectConfidential(m.project_id),

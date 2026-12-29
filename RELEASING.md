@@ -116,6 +116,8 @@ public API, every 6 hours) and offer to install it:
    for its daily run: `gh workflow run update.yml --repo khairan-app/homebrew-tap`. It accepts only a
    `SHA256SUMS` signed by the key in its own `release-signers`: when the release key changes, change it
    there too.
+   The demo on khairan.app is the interface of the last release: build it from the tag
+   (`cd app/ui && npm ci && npm run build:demo`) and give the content of `app/ui/dist-demo` to the website, as it is.
 6. **Keep this version's data folder**, in a small pull request once the release is published:
    ```sh
    fixtures/data-folders/generate.sh v2.0.0

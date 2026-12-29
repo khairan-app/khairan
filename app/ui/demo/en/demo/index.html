@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- Nothing leaves this page once it is loaded: no request to anyone, the website included. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'none'; form-action 'none'; base-uri 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Try Khairan in your browser</title>
+    <meta name="description" content="The real interface of Khairan, with made-up notes and meetings: read a summary, go back from a decision to the sentences that made it, write a note. Nothing is kept or sent." />
+    <link rel="canonical" href="https://khairan.app/en/demo/" />
+    <link rel="alternate" hreflang="fr" href="https://khairan.app/demo/" />
+    <link rel="alternate" hreflang="en" href="https://khairan.app/en/demo/" />
+    <link rel="alternate" hreflang="x-default" href="https://khairan.app/demo/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Try Khairan in your browser" />
+    <meta property="og:description" content="The real interface of Khairan, with made-up notes and meetings: read a summary, go back from a decision to the sentences that made it, write a note. Nothing is kept or sent." />
+    <meta property="og:url" content="https://khairan.app/en/demo/" />
+    <meta property="og:image" content="https://khairan.app/og-en.png" />
+    <link rel="icon" type="image/svg+xml" href="../../../public/favicon.svg" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>This demo needs JavaScript.</noscript>
+    <script type="module" src="../../../src/demo/main.ts"></script>
+  </body>
+</html>
