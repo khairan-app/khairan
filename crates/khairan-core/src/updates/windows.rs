@@ -12,7 +12,7 @@
 //! Only then is the installer kept, in Khairan's own data folder, as the *staged* update. It runs
 //! (`/S`, silent; `/R` also starts the new version) when the user quits or restarts Khairan: the
 //! NSIS installer cannot replace the files of a running app. Its hash is checked again just
-//! before it starts. The installer carries no Authenticode signature (`docs/decisions.md`,
+//! before it starts. The version that it installed removes it. The installer carries no Authenticode signature (`docs/decisions.md`,
 //! D-005): nothing here checks one, and nothing skips the checks above.
 
 use super::*;
@@ -101,10 +101,23 @@ pub(super) struct Staged {
 /// The staged update of this process, if any.
 static STAGED: Mutex<Option<Staged>> = Mutex::new(None);
 
-/// Folder where the installer of `version` is downloaded and kept: inside Khairan's data folder,
-/// which only this user can read or write (`paths`).
+/// Folder where the installers are downloaded and kept, one folder per version: inside Khairan's data
+/// folder, which only this user can read or write (`paths`).
+fn staging_root() -> PathBuf {
+    crate::paths::home().join("updates")
+}
+
+/// Folder of the installer of `version`, in [`staging_root`].
 fn staging_dir(version: &str) -> PathBuf {
-    crate::paths::home().join("updates").join(version)
+    staging_root().join(version)
+}
+
+/// Removes every installer kept. The caller says that none of them waits to run ([`STAGED`]).
+pub(super) fn remove_installers() -> std::io::Result<()> {
+    match std::fs::remove_dir_all(staging_root()) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Downloads `url` to `dest` with curl, HTTPS only (redirects included), at most `max` bytes.
