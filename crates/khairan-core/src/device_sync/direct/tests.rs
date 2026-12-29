@@ -574,8 +574,16 @@ fn a_listener_that_stops_ends_its_connections_and_frees_its_port() {
     assert!(frame::read(&mut link, MAX_FRAME).unwrap().is_none());
     // Stopped on purpose: no failure is told.
     assert!(events.recv_timeout(LONG).is_err_and(|e| e == mpsc::RecvTimeoutError::Disconnected));
-    assert!(TcpStream::connect(("127.0.0.1", to.port)).is_err());
-    let again = a.listen_on(TcpListener::bind(("127.0.0.1", to.port)).unwrap(), LIMITS);
+    // A program that another test is starting holds a copy of every socket for an instant: the port is not free at once.
+    let stopped = Instant::now();
+    let freed = loop {
+        match TcpListener::bind(("127.0.0.1", to.port)) {
+            Ok(listener) => break listener,
+            Err(e) => assert!(stopped.elapsed() < LONG, "the port is not free: {e}"),
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    let again = a.listen_on(freed, LIMITS);
     b.exchange(&a.at(again.port()), &mut |_| {}).unwrap();
 }
 

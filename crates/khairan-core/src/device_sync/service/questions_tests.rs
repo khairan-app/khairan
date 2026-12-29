@@ -60,6 +60,17 @@ fn told(events: &mut Receiver<CoreEvent>) -> Vec<String> {
     states.collect()
 }
 
+/// The same once the question is answered: told a moment after it is written.
+#[track_caller]
+fn told_until_done(events: &mut Receiver<CoreEvent>) -> Vec<String> {
+    let mut states = Vec::new();
+    until("the screens are told", || {
+        states.extend(told(events));
+        states.last().is_some_and(|s| s == "done")
+    });
+    states
+}
+
 /// A meeting that both have: the name it has on the phone, and on the computer.
 fn of_both(computer: &Computer, phone: &Computer) -> (String, String) {
     let (_, there) = shared(computer, phone);
@@ -87,13 +98,7 @@ fn a_question_is_answered_by_the_computer_and_read_on_the_phone() {
     run.answer("TL;DR: Lundi.\n\nSophie l'a dit.");
     let r = becomes(&phone, &id, "done");
     assert_eq!((r.summary.as_deref(), r.answer_md.as_deref(), r.error), (Some("Lundi."), Some("TL;DR: Lundi.\n\nSophie l'a dit."), None));
-    // Told a moment after it is written.
-    let mut states = Vec::new();
-    until("the screens are told", || {
-        states.extend(told(&mut events));
-        states.last().is_some_and(|s| s == "done")
-    });
-    assert_eq!(states, ["queued", "running", "done"]);
+    assert_eq!(told_until_done(&mut events), ["queued", "running", "done"]);
     is_settled(&phone, &computer, &id);
     assert_eq!((count(&computer, "requests"), agent.pending()), (0, 0));
 }
@@ -614,7 +619,7 @@ fn a_question_about_a_meeting_the_computer_listens_to_goes_with_it() {
     becomes(&phone, &first, "running");
     of_first.answer("TL;DR: Lundi.");
     assert_eq!(becomes(&phone, &first, "done").asked_about.as_deref(), Some(there.uid.as_str()));
-    assert_eq!(told(&mut events), ["queued", "running", "done"]);
+    assert_eq!(told_until_done(&mut events), ["queued", "running", "done"]);
     is_settled(&phone, &computer, &first);
     put_ago(&phone.core.inner.db, &first, 60);
 
@@ -735,8 +740,8 @@ fn a_question_about_a_meeting_that_is_gone_is_refused_in_words() {
     until("the phone hears the computer", || phone.core.inner.device_sync.now().follows.is_heard(device(&computer)));
     speaks(&phone, "en");
     let (there, id) = elsewhere(&computer, "Point client Hublot");
-    is_over(&computer, &id);
-    computer.core.delete_meeting(&id).unwrap();
+    // In one go: once it is over, it goes to the phone, and the question would be about the phone's own.
+    computer.core.inner.db.with(|c| c.execute("DELETE FROM meetings WHERE id=?1", [&id])).unwrap();
     let asked = ask_elsewhere(&phone, &there, QUESTION);
     let r = becomes(&phone, &asked, "refused");
     assert_eq!((r.error.as_deref(), agent.pending()), (Some("this meeting is no longer on the computer"), 0));

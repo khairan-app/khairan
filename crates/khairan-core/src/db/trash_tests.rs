@@ -110,10 +110,15 @@ const SOURCES: [&str; 3] = ["crates/khairan-core/src", "crates/khairan-cli/src",
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
+        let entry = entry.unwrap();
+        // By its own name: the folder of the clone may be called so too.
+        if entry.file_name().to_string_lossy().contains("test") {
+            continue;
+        }
+        let path = entry.path();
         if path.is_dir() {
             rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") && !path.to_string_lossy().contains("test") {
+        } else if path.extension().is_some_and(|e| e == "rs") {
             out.push(path);
         }
     }
