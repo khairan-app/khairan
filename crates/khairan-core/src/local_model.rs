@@ -568,6 +568,7 @@ pub(crate) fn curl_args(m: &CatalogModel, part: &Path) -> Vec<std::ffi::OsString
             .map(Into::into)
             .collect();
     v.push(m.size.to_string().into());
+    v.extend(crate::paths::CURL_OPTIONS.iter().map(Into::into));
     v.extend(["-C".into(), "-".into(), "-o".into(), part.as_os_str().to_owned(), m.url.clone().into()]);
     v
 }
@@ -840,6 +841,7 @@ mod tests {
             assert!(args.windows(2).any(|p| p[0] == w[0] && p[1] == w[1]), "{w:?} in {args:?}");
         }
         assert!(args.contains(&"--globoff".to_string()));
+        assert!(crate::paths::CURL_OPTIONS.iter().all(|o| args.iter().any(|a| a == o)), "{args:?}");
         assert_eq!(args.last(), Some(&models[0].url));
     }
 

@@ -1428,6 +1428,31 @@ fn a_release_without_the_windows_installer_does_not_count_on_windows() {
     assert!(made_for(&holding(&["SHA256SUMS", "Khairan-2.0.0-windows-x64-setup.exe"]), true));
 }
 
+#[test]
+fn a_check_that_cannot_reach_github_says_why() {
+    // curl writes 000 for a status that never came.
+    let e = read_latest(b"\n000", b"curl: (6) Could not resolve host: api.github.com\n").unwrap_err();
+    assert_eq!(e.to_string(), "GitHub injoignable : curl: (6) Could not resolve host: api.github.com");
+    assert_eq!(read_latest(b"{}\n503", b"").unwrap_err().to_string(), "GitHub a répondu 503");
+    assert!(read_latest(b"{}\n404", b"").unwrap().is_none(), "no release published");
+}
+
+/// Windows' own curl refuses a site whose certificate does not say where to ask whether it was revoked: that of many
+/// companies' networks, which put theirs in place of the site's.
+#[test]
+fn every_download_has_the_options_that_the_curl_of_the_system_needs() {
+    assert_eq!(crate::paths::CURL_OPTIONS.contains(&"--ssl-revoke-best-effort"), cfg!(windows));
+    let latest = latest_args("https://api.github.com/repos/made/up");
+    let installer = windows::download_args("https://github.com/made/up.exe", Path::new("up.exe"), 10);
+    for option in crate::paths::CURL_OPTIONS {
+        assert!(latest.contains(option), "{latest:?}");
+        assert!(installer.iter().any(|a| a == option), "{installer:?}");
+    }
+    // One that this computer's does not know would end every download.
+    let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
+    assert!(curl.args(crate::paths::CURL_OPTIONS).arg("--version").output().unwrap().status.success());
+}
+
 fn release(tag: &str) -> Release {
     Release {
         tag_name: tag.into(),

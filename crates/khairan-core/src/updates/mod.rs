@@ -235,18 +235,28 @@ fn fetch_latest() -> Result<Option<Release>> {
 fn fetch_latest_of(repo: &str) -> Result<Option<Release>> {
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let curl = crate::paths::resolve_program("curl");
-    let out = crate::paths::command(curl.context("curl introuvable")?)
-        .args(["-sS", "-L", "--proto-redir", "=https", "--max-redirs", "3", "--max-time", "20", "-w", "\n%{http_code}"])
-        .args(["-H", "Accept: application/vnd.github+json", "-H", "User-Agent: khairan-updater"])
-        .arg(&url)
-        .output()
-        .context("curl introuvable")?;
-    let text = String::from_utf8_lossy(&out.stdout).to_string();
-    let (body, code) = text.rsplit_once('\n').unwrap_or((text.as_str(), ""));
+    let out = crate::paths::command(curl.context("curl introuvable")?).args(latest_args(&url)).output().context("curl introuvable")?;
+    read_latest(&out.stdout, &out.stderr)
+}
+
+/// curl arguments of [`fetch_latest_of`]: the answer of GitHub, then its status on a line of its own.
+fn latest_args(url: &str) -> Vec<&str> {
+    let mut args = vec!["-sS", "-L", "--proto-redir", "=https", "--max-redirs", "3", "--max-time", "20", "-w", "\n%{http_code}"];
+    args.extend(["-H", "Accept: application/vnd.github+json", "-H", "User-Agent: khairan-updater"]);
+    args.extend(crate::paths::CURL_OPTIONS);
+    args.push(url);
+    args
+}
+
+/// What [`latest_args`] brought: the release, or why there is none to read.
+fn read_latest(stdout: &[u8], stderr: &[u8]) -> Result<Option<Release>> {
+    let text = String::from_utf8_lossy(stdout);
+    let (body, code) = text.rsplit_once('\n').unwrap_or((&text, ""));
     match code.trim() {
         "200" => parse_release(body),
         "404" => Ok(None),
-        "" => bail!("GitHub injoignable : {}", String::from_utf8_lossy(&out.stderr).trim()),
+        // 000: no answer came.
+        "" | "000" => bail!("GitHub injoignable : {}", String::from_utf8_lossy(stderr).trim()),
         c => bail!("GitHub a répondu {c}"),
     }
 }

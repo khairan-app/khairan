@@ -445,6 +445,15 @@ pub fn resolve_program(bin: impl AsRef<OsStr>) -> Result<PathBuf, which::Error> 
 #[cfg(windows)]
 pub(crate) const NO_WINDOW: u32 = windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
 
+/// What the `curl` of this system is given for every download.
+///
+/// That of Windows asks whether the certificate of a site was revoked, and refuses the site when the certificate does not
+/// say where to ask. The network of many companies looks into the connections and puts certificates of its own in place
+/// of the sites', which say nothing of it: no new version was found there, and the model of the local AI did not come.
+/// With this option, it asks where it can. A certificate that was revoked is still refused, and so is one that the
+/// computer does not trust.
+pub(crate) const CURL_OPTIONS: &[&str] = if cfg!(windows) { &["--ssl-revoke-best-effort"] } else { &[] };
+
 /// `std::process::Command` for `program`, whose `PATH` is [`effective_path`]: a script it runs
 /// (`#!/usr/bin/env node`) finds its interpreter the same way Khairan found the script. On Windows,
 /// it opens no terminal window.
