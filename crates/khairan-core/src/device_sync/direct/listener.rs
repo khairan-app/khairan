@@ -79,7 +79,8 @@ impl Listener {
         Self::on(socket, identity, engine, peers, code, events, Limits::default())
     }
 
-    /// [`Listener::start`], for this computer alone.
+    /// [`Listener::start`], for this computer alone. A program that another test is starting holds a copy of every socket for an
+    /// instant: the port it had is waited for, or those that know it would not find it.
     #[cfg(test)]
     pub(crate) fn start_here(
         port: Option<u16>,
@@ -90,7 +91,14 @@ impl Listener {
         events: Events,
     ) -> Result<Listener> {
         let at = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port));
-        let socket = at(port.unwrap_or(0)).or_else(|_| at(0))?;
+        let started = Instant::now();
+        let socket = loop {
+            match at(port.unwrap_or(0)) {
+                Ok(socket) => break socket,
+                Err(_) if started.elapsed() < Duration::from_secs(5) => thread::sleep(Duration::from_millis(5)),
+                Err(_) => break at(0)?,
+            }
+        };
         Self::on(socket, identity, engine, peers, code, events, Limits::default())
     }
 
