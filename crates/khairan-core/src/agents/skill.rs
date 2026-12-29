@@ -1037,9 +1037,11 @@ esac"#
     }
 
     /// The start of a compiled macOS program, as the CLI is.
+    #[cfg(unix)]
     const PROGRAM: &[u8] = &[0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1];
 
     /// A home whose `~/.local/bin/khairan` is a copy, and the CLI inside the app.
+    #[cfg(unix)]
     fn copied_cli(content: &[u8]) -> (tempfile::TempDir, PathBuf, PathBuf) {
         let d = tempfile::tempdir().unwrap();
         let app = d.path().join("Khairan.app/Contents/MacOS");
