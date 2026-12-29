@@ -227,6 +227,8 @@ after the end on two processor cores, and 50 on an ARM processor, where Windows 
 both, moved from one to the other, the second screen unplugged and plugged in again. Two computers of the same person: linked, a note
 and its picture, a meeting, both writing the same note at once, by the direct way then through a shared folder. The same, files attached, the speech
 models installed and a linked folder of notes with a program that holds each new file for 0.4 s, as an antivirus or an online drive may (#1668).
+A meeting in a room: Windows kept awake while Khairan listens and at no other time (`powercfg /requests`, #1669), and the lid closed then opened,
+played by stopping Khairan's programs and the agent for 75 s: the meeting and the answer go on where they were (#1671).
 **Still to check, on someone's own computer** (#958): a real call in each app, a Bluetooth headset, an agent signed in.
 - **Audio sidecar** (`crates/khairan-audio-windows`, #961, `docs/contracts.md` §2): WASAPI process loopback of each
   watched app's root processes (process tree included), shared-mode microphone, device lists and change notifications, microphone privacy setting, the

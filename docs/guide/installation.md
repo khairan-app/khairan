@@ -284,7 +284,9 @@ paid certificate for Windows, so Windows does not know who made the installer:
 - your browser may ask whether to keep the file: keep it;
 - Windows then shows **Windows protected your PC**: click **More info**, then **Run anyway**;
 - **Smart App Control**, on some recent computers (Windows Security → App & browser control), may
-  refuse the installer without offering to go on. Khairan cannot be installed while it is on.
+  refuse the installer without offering to go on. Khairan cannot be installed while it is on;
+- a computer managed by a company may refuse any app that its IT department has not approved: ask
+  them.
 
 A Windows "in S mode" only opens apps from the Microsoft Store: Khairan cannot be installed there.
 Leaving that mode is free, but
@@ -314,6 +316,11 @@ other sounds on the loudspeakers.
 **A call in a browser** (Google Meet…). Tick **Browser (Google Meet…)** in Settings → Audio &
 transcription → Video call apps: it is off at first, because Khairan then transcribes everything the
 browser plays, other tabs included.
+
+**A meeting in person, on a laptop.** While it listens, Khairan keeps Windows from going to sleep. On
+battery, it also keeps the screen on, or the computer would go to sleep all the same; plugged in, the
+screen may go off. Keep the computer open: closing the lid usually puts it to sleep, and the recording
+goes on when you open it again.
 
 **Where things are.** The app and its command line are in `%LOCALAPPDATA%\Programs\Khairan`; your
 notes, meetings, settings and speech models in `%LOCALAPPDATA%\Khairan`. The command line is not in

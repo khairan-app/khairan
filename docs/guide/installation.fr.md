@@ -298,7 +298,9 @@ Khairan n'a pas de certificat payant pour Windows, qui ne sait donc pas qui a fa
   complémentaires**, puis sur **Exécuter quand même** ;
 - le **Contrôle intelligent des applications**, sur certains ordinateurs récents (Sécurité Windows →
   Contrôle des applications et du navigateur), peut refuser l'installateur sans proposer de
-  continuer. Khairan ne peut pas être installé tant qu'il est activé.
+  continuer. Khairan ne peut pas être installé tant qu'il est activé ;
+- un ordinateur géré par une entreprise peut refuser toute app que son service informatique n'a pas
+  approuvée : demandez-lui.
 
 Un Windows « en mode S » n'ouvre que les applications du Microsoft Store : Khairan ne peut pas y être
 installé. Quitter ce mode est gratuit, mais
@@ -330,6 +332,11 @@ casque dans Teams et gardez les autres sons sur les haut-parleurs.
 **Un appel dans un navigateur** (Google Meet…). Cochez **Navigateur (Google Meet…)** dans Réglages →
 Audio & transcription → Apps de visio : l'entrée est désactivée au départ, car Khairan transcrit alors
 tout ce que joue le navigateur, autres onglets compris.
+
+**Une réunion en présentiel, sur un portable.** Pendant qu'il écoute, Khairan empêche Windows de se
+mettre en veille. Sur batterie, il garde aussi l'écran allumé, sans quoi l'ordinateur s'endormirait
+quand même ; branché, l'écran peut s'éteindre. Laissez l'ordinateur ouvert : fermer le capot le met
+d'ordinaire en veille, et l'enregistrement reprend quand vous le rouvrez.
 
 **Où sont les choses.** L'app et sa ligne de commande sont dans `%LOCALAPPDATA%\Programs\Khairan` ;
 vos notes, vos réunions, vos réglages et les modèles de transcription dans `%LOCALAPPDATA%\Khairan`.
