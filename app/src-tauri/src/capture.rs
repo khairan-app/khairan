@@ -180,13 +180,12 @@ fn present(app: &AppHandle, w: &WebviewWindow) {
 
 /// On the screen under the pointer. Not remembered: computed at each opening.
 fn place(app: &AppHandle, w: &WebviewWindow) {
-    let declared = app.config().app.windows.iter().find(|w| w.label == LABEL);
-    let (Some(screen), Some(declared)) = (crate::screens::under_pointer(app, w), declared) else {
+    let (Some(screen), Some(size)) = (crate::screens::under_pointer(app, w), crate::windows::declared_size(app, LABEL)) else {
         let _ = w.center();
         return;
     };
-    let size = (declared.width * screen.scale, declared.height * screen.scale);
-    crate::screens::place(w, position(screen.origin, screen.size, size));
+    let at = position(screen.origin, screen.size, (size.0 * screen.scale, size.1 * screen.scale));
+    crate::screens::place(w, screen, size, at);
 }
 
 /// Escape, a save, closing the window: hides it and gives the focus back. The text not saved
