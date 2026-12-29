@@ -7,22 +7,30 @@ use crate::i18n::tr;
 const NO_SOUND: f64 = -100.0;
 
 /// What the sidecar said of the microphone, until it is over.
-pub(super) enum MicTrouble {
-    /// None could be opened: until one is heard. What it heard just before may come after the message: `silent` once
-    /// nothing comes any more.
-    Unheard { told: String, silent: bool },
-    /// The chosen one is not plugged in, and the default one takes its place: until it is back.
-    Replaced { told: String },
+#[derive(Default)]
+pub(super) struct MicTrouble {
+    /// None could be opened: until one is heard.
+    unheard: Option<Unheard>,
+    /// The chosen one is not plugged in, and the default one takes its place: until it is back. The sidecar says it once, so it
+    /// is kept while `unheard` is shown in its place.
+    missing: Option<String>,
+}
+
+struct Unheard {
+    told: String,
+    /// What the microphone heard just before may come after the message: true once nothing comes any more.
+    silent: bool,
 }
 
 impl MicTrouble {
-    fn told(code: &str, message: &str) -> Option<MicTrouble> {
-        let told = message.to_string();
+    /// Whether it is about the microphone.
+    fn tell(&mut self, code: &str, message: &str) -> bool {
         match code {
-            "device_changed" => Some(MicTrouble::Unheard { told, silent: false }),
-            "device_missing" => Some(MicTrouble::Replaced { told }),
-            _ => None,
+            "device_changed" => self.unheard = Some(Unheard { told: message.into(), silent: false }),
+            "device_missing" => self.missing = Some(message.into()),
+            _ => return false,
         }
+        true
     }
 }
 
@@ -185,9 +193,7 @@ impl Session {
                     return;
                 }
                 // What is wrong with the microphone is for the user to put right: told without the code, until it is over.
-                let trouble = MicTrouble::told(&code, &message);
-                let shown = if trouble.is_some() { message.clone() } else { msg };
-                self.mic_trouble = trouble.or(self.mic_trouble.take());
+                let shown = if self.mic_trouble.tell(&code, &message) { message.clone() } else { msg };
                 self.sidecar_failure = Some(shown.clone());
                 self.inner.set_live_state(|s| {
                     s.last_error = Some(shown);
@@ -304,18 +310,28 @@ impl Session {
 
     /// A capture starts: what the sidecar said of the one before is over, and it says again what still fails.
     pub(super) fn clear_sidecar_failure(&mut self) {
-        self.mic_trouble = None;
+        self.mic_trouble = MicTrouble::default();
         let failure = self.sidecar_failure.take();
         self.no_longer_shown(failure);
     }
 
     /// The microphone that could not be opened is heard again: a sound that follows a silence.
     fn on_microphone_level(&mut self, me: f64) {
-        let Some(MicTrouble::Unheard { silent, .. }) = &mut self.mic_trouble else { return };
+        let Some(unheard) = &mut self.mic_trouble.unheard else { return };
         if me <= NO_SOUND {
-            *silent = true;
-        } else if *silent {
-            self.microphone_works();
+            unheard.silent = true;
+        } else if unheard.silent {
+            let told = self.mic_trouble.unheard.take().map(|u| u.told);
+            // It may be the default one: the chosen one is then still missing.
+            let missing = self.mic_trouble.missing.clone();
+            if self.sidecar_failure == told {
+                self.sidecar_failure = missing.clone();
+            }
+            self.inner.set_live_state(|s| {
+                if s.last_error == told {
+                    s.last_error = missing;
+                }
+            });
         }
     }
 
@@ -328,13 +344,7 @@ impl Session {
 
     /// The chosen microphone is back, or another one is chosen: the sidecar says so if that one is missing too.
     pub(super) fn no_longer_missing(&mut self) {
-        if matches!(self.mic_trouble, Some(MicTrouble::Replaced { .. })) {
-            self.microphone_works();
-        }
-    }
-
-    fn microphone_works(&mut self) {
-        let told = self.mic_trouble.take().map(|(MicTrouble::Unheard { told, .. } | MicTrouble::Replaced { told })| told);
+        let told = self.mic_trouble.missing.take();
         self.no_longer_shown(told);
     }
 

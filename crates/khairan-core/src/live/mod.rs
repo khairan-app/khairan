@@ -277,8 +277,8 @@ struct Session {
     capture_failure: Option<String>,
     /// Failure that the sidecar last told, shown in `last_error` until another capture starts.
     sidecar_failure: Option<String>,
-    /// What it last said of the microphone, shown there too, until the microphone works again.
-    mic_trouble: Option<events::MicTrouble>,
+    /// What it said of the microphone, shown there too, until the microphone works again.
+    mic_trouble: events::MicTrouble,
     /// Ids of the double-press shortcuts last sent to the sidecar: it is trusted for these only.
     hotkey_ids: BTreeSet<String>,
     /// The double-press shortcuts last sent to the sidecar (`None` before the first time).
@@ -373,7 +373,7 @@ impl Session {
             model_notice: None,
             capture_failure: None,
             sidecar_failure: None,
-            mic_trouble: None,
+            mic_trouble: Default::default(),
             hotkey_ids: BTreeSet::new(),
             sent_hotkeys: None,
             sent_watch: None,
