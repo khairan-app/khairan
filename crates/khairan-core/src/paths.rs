@@ -671,7 +671,7 @@ fn expand_env_refs(value: &str, var: impl Fn(&str) -> Option<OsString>) -> OsStr
 
 /// The `PATH` that Windows gives a new session, and other values, read from the registry.
 #[cfg(windows)]
-pub(crate) mod registry {
+pub mod registry {
     use std::ffi::{OsStr, OsString};
     use std::os::windows::ffi::{OsStrExt, OsStringExt};
     use windows_sys::Win32::Foundation::{ERROR_MORE_DATA, ERROR_SUCCESS};
@@ -690,8 +690,9 @@ pub(crate) mod registry {
     }
 
     /// A string value under `HKEY_LOCAL_MACHINE` (`machine`) or `HKEY_CURRENT_USER`, `None` when
-    /// missing or unreadable (Windows build, WebView2 version for `steno doctor`).
-    pub(crate) fn read_string(machine: bool, key: &str, name: &str) -> Option<String> {
+    /// missing or unreadable (Windows build, WebView2 version for `steno doctor`; the app's entry
+    /// at login).
+    pub fn read_string(machine: bool, key: &str, name: &str) -> Option<String> {
         let root = if machine { HKEY_LOCAL_MACHINE } else { HKEY_CURRENT_USER };
         string_value(root, key, name).map(|v| v.to_string_lossy().into_owned())
     }
