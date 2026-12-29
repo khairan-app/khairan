@@ -31,12 +31,11 @@ impl Session {
                     tracing::error!("segment non enregistré : {e:#}");
                 }
                 // A sentence means the live model is ready: its download notice is over.
-                if let Some(notice) = self.model_notice.take() {
-                    self.inner.set_live_state(|s| {
-                        if s.last_error.as_ref() == Some(&notice) {
-                            s.last_error = None;
-                        }
-                    });
+                let notice = self.model_notice.take();
+                self.no_longer_shown(notice);
+                // Listening may start before the call is open: the others are heard now.
+                if channel == "them" {
+                    self.others_heard();
                 }
             }
             SidecarEvent::Devices { inputs, outputs } => {
@@ -155,15 +154,12 @@ impl Session {
                     return;
                 }
                 if code == "output_captured" {
-                    self.inner.set_live_state(|s| {
-                        s.capture_notice = Some(message.clone());
-                        // The app that could not be captured is heard from now on.
-                        if s.last_error.as_ref().is_some_and(|e| e.starts_with("tap_failed")) {
-                            s.last_error = None;
-                        }
-                    });
+                    self.inner.set_live_state(|s| s.capture_notice = Some(message.clone()));
+                    // The app that could not be captured is heard from now on.
+                    self.others_heard();
                     return;
                 }
+                self.sidecar_failure = Some(msg.clone());
                 self.inner.set_live_state(|s| {
                     s.last_error = Some(msg.clone());
                     if !recoverable {
@@ -273,13 +269,30 @@ impl Session {
 
     /// The reported failure is over: a sentence was saved, or the meeting ended.
     pub(super) fn clear_capture_failure(&mut self) {
-        if let Some(failure) = self.capture_failure.take() {
-            self.inner.set_live_state(|s| {
-                if s.last_error.as_ref() == Some(&failure) {
-                    s.last_error = None;
-                }
-            });
-        }
+        let failure = self.capture_failure.take();
+        self.no_longer_shown(failure);
+    }
+
+    /// A capture starts: what the sidecar said of the one before is over, and it says again what still fails.
+    pub(super) fn clear_sidecar_failure(&mut self) {
+        let failure = self.sidecar_failure.take();
+        self.no_longer_shown(failure);
+    }
+
+    /// The call app that could not be captured (`tap_failed`) is heard now.
+    fn others_heard(&self) {
+        let told = self.inner.live_state.lock().unwrap_or_else(|e| e.into_inner()).last_error.clone();
+        self.no_longer_shown(told.filter(|e| e.starts_with("tap_failed")));
+    }
+
+    /// Takes `told` out of `last_error`, unless something else was told since.
+    fn no_longer_shown(&self, told: Option<String>) {
+        let Some(told) = told else { return };
+        self.inner.set_live_state(|s| {
+            if s.last_error.as_ref() == Some(&told) {
+                s.last_error = None;
+            }
+        });
     }
 
     /// Appel détecté ou terminé dans une app de visio. **Jamais** de démarrage ni d'arrêt

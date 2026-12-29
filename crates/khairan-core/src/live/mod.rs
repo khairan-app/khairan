@@ -275,6 +275,8 @@ struct Session {
     /// Failure of the capture the user was told about (the sidecar stopped, a sentence was not
     /// saved), shown in `last_error` until a sentence is saved again.
     capture_failure: Option<String>,
+    /// Failure that the sidecar last told, shown in `last_error` until another capture starts.
+    sidecar_failure: Option<String>,
     /// Ids of the double-press shortcuts last sent to the sidecar: it is trusted for these only.
     hotkey_ids: BTreeSet<String>,
     /// The double-press shortcuts last sent to the sidecar (`None` before the first time).
@@ -368,6 +370,7 @@ impl Session {
             left: None,
             model_notice: None,
             capture_failure: None,
+            sidecar_failure: None,
             hotkey_ids: BTreeSet::new(),
             sent_hotkeys: None,
             sent_watch: None,

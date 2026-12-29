@@ -466,6 +466,7 @@ impl Session {
             Begin::Resume { t_max, speaker_offset, .. } => (*t_max, *speaker_offset),
         };
         self.clear_capture_failure();
+        self.clear_sidecar_failure();
         self.left = None;
         self.meeting = Some(m.clone());
         self.capturing = true;
