@@ -94,9 +94,10 @@ Ask which AI subscription the person **already pays for**, personally or through
 
 If they have both Claude and ChatGPT, prefer **Claude Code**: it is the agent Khairan supports
 best (it can also use the person's connectors, such as Jira or Slack, read-only). On Windows, Codex is
-turned off in Khairan for now: with a ChatGPT plan only, offer the local AI below. A free plan
-is usually not enough for regular use. With a work account, the organisation may have to allow
-the CLI first: if signing in is refused in step 4, that is the likely reason.
+turned off in Khairan for now: with a ChatGPT plan only, offer the local AI below and skip to
+step 5, as without a subscription. A free plan is usually not enough for regular use. With a work
+account, the organisation may have to allow the CLI first: if signing in is refused in step 4, that
+is the likely reason.
 
 No subscription at all? Khairan can still transcribe, and it can write summaries with a **local
 AI model** that runs offline on the computer (Settings → AI agent → Local AI, in Khairan, after
@@ -242,7 +243,7 @@ khairan doctor                                           # Linux
 ```
 
 ```powershell
-& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" doctor   # Windows
+& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" doctor   # Windows (or the folder that the installer named)
 ```
 
 It lists the agent found, the speech models and the permissions. Missing permissions are
@@ -264,7 +265,8 @@ The setup assistant opens. Guide the person through it:
    System Settings → Privacy & Security → the matching item → enable Khairan. On Windows, only the
    microphone may be refused: Settings › Privacy & security › Microphone → let desktop apps use it.
 2. **Agent**: pick the one signed in at step 4 and test it. The test should succeed, since the
-   same check passed in the Terminal.
+   same check passed in the Terminal. Without an agent, this page offers the local AI for the
+   summaries, or to go on without AI.
 3. **Wake word**: keep it or change it, then finish. Below it, linking their code and tools
    (repositories, connectors, check against the code) is optional: skip it unless they write code.
 

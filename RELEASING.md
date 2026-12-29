@@ -117,10 +117,11 @@ public API, every 6 hours) and offer to install it:
    `SHA256SUMS.sig`, asks for confirmation (`--yes` to skip) and publishes. Installers refuse a
    release without a valid `SHA256SUMS.sig`.
 5. **Check** the published release: `Khairan-X.Y.Z-macos-arm64.dmg`,
-   `Khairan-X.Y.Z-macos-arm64.tar.gz`, `khairan_X.Y.Z_amd64.deb`,
-   `Khairan-X.Y.Z-windows-x64-setup.exe`, `install.sh`, `install.ps1` and
-   `SHA256SUMS` / `SHA256SUMS.sig` are there, and the notes read well. The notes are shown in Settings → Updates; edit them on GitHub if
-   needed (the text can change, the files and the tag cannot).
+   `Khairan-X.Y.Z-macos-arm64.tar.gz`, `khairan_X.Y.Z_amd64.deb`, `install.sh` and
+   `SHA256SUMS` / `SHA256SUMS.sig` are there, as well as
+   `Khairan-X.Y.Z-windows-x64-setup.exe` and `install.ps1` when the release has it, and the notes
+   read well. The notes are shown in Settings → Updates; edit them on GitHub if needed (the text can
+   change, the files and the tag cannot).
    Then have the [Homebrew tap](https://github.com/khairan-app/homebrew-tap) take it, rather than wait
    for its daily run: `gh workflow run update.yml --repo khairan-app/homebrew-tap`. It accepts only a
    `SHA256SUMS` signed by the key in its own `release-signers`: when the release key changes, change it

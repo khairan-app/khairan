@@ -634,7 +634,7 @@ as it happens, with a line break before and after it:
   `transport` = `builtin | usb | bluetooth | virtual | aggregate | other`. Sent after `ready`,
   on every plug / unplug, and in answer to `{"cmd":"devices"}`.
 - `level`: at most 4 times a second, in dBFS; −100 when nothing comes from the channel (no microphone,
-  or muted).
+  or muted, except during a dictation, whose own level it gives).
 - Code `device_missing` (recoverable): the requested microphone is missing; the sidecar uses
   the default microphone and says so in `message`.
 - Code `recording_failed` (recoverable): with `start.keep_audio`, the meeting audio is not
