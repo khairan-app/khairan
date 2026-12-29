@@ -1086,9 +1086,11 @@ if (only.includes('firewall:')) await step('Firewall: another device reaches thi
   const name = (w) => `${w.program} [${w.cls}] ${w.title} ${w.rect}`;
   say('as it is', await ps('told'));
   say('as at home', await ps('home'));
-  const answers = [['refused', '^(Cancel|Annuler|Don.t allow|No)$'], ['allowed', '^(Allow access|Allow|Autoriser)$']];
-  for (const [what, press] of answers) {
+  // The question of Windows is no ordinary window: the mouse answers it where it is, in the middle of a screen of 1024x768.
+  const answers = [['refused', '609,527'], ['allowed', '414,527']];
+  for (const [what, at] of answers) {
     say(`${what}: rules before`, await ps('forget'));
+    if (what === 'allowed') { await startAgain(); await mainPage(); await sleep(2000); }
     const before = (await windows()).map(name);
     const status = await invoke('device_sync_set_direct', { on: true });
     const address = `${status.direct.addresses[0]?.value}:${status.direct.port}`;
@@ -1096,7 +1098,7 @@ if (only.includes('firewall:')) await step('Firewall: another device reaches thi
     await hand(`picture ${id}-${what}-asked`);
     console.log(`      ${what}: ${address}; windows: ${(await windows()).map(name).filter((w) => !before.includes(w)).join(', ') || 'none new'}`);
     say(`${what}: before the answer, from another machine`, await ps('outside', address));
-    console.log(`      ${what}: ${(await hand(`press ${press}`).catch((e) => [String(e.message)])).join(' // ')}`);
+    await hand(`click ${at}`);
     await sleep(3000);
     await hand(`picture ${id}-${what}-answered`);
     say(`${what}: rules after`, await ps('told'));
@@ -1126,15 +1128,16 @@ if (only.includes('altgr:')) await step('AltGr: what is typed is no shortcut', a
     const now = await state();
     console.log(`      typed « ${typed} »; ${now}; ours: ${await shown()}`);
     if (typed !== 'śńć') wrong.push(`typed « ${typed} »`);
-    if (now !== 'idle') { wrong.push(`listening: ${now}`); await sleep(4000); await invoke('stop_listening').catch((e) => console.log(`      ${e.message}`)); await until('still listening', async () => await state() === 'idle', 60000).catch((e) => console.log(`      ${e.message}`)); }
+    if (now !== 'idle') { wrong.push(`listening: ${now}`); await sleep(4000); await invoke('stop_meeting').catch((e) => console.log(`      ${e.message}`)); await until('still listening', async () => await state() === 'idle', 60000).catch((e) => console.log(`      ${e.message}`)); }
     // The same keys with the other Alt key are the shortcut.
     await hand('click 480,260');
     const front = (await windows()).find((w) => w.front);
+    const count = (await ours()).length;
     await hand('keys ctrl+alt+n');
     await sleep(1800);
     await hand(`picture ${id}-shortcut`);
     console.log(`      ctrl+alt+n: ours ${await shown()}; typed « ${await read(file)} » (in front before: ${front?.title})`);
-    if (!/demande|request|note/i.test(await shown())) wrong.push(`the shortcut did nothing: ${await shown()}`);
+    if ((await ours()).length <= count) wrong.push(`the shortcut did nothing: ${await shown()}`);
     if (await read(file) !== typed) wrong.push('the shortcut typed something');
     await hand('keys esc');
   } finally {

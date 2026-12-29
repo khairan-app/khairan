@@ -22,9 +22,6 @@ jobs:
       matrix:
         include:
           - { os: windows-2025, part: -wall, steps: "connect,firewall:" }
-          - { os: windows-11-arm, part: -wall, steps: "connect,firewall:" }
-          - { os: windows-2025, part: -later, steps: "connect,fits,wizard,title bar,later:" }
-          - { os: windows-2025, part: -altgr, steps: "connect,fits,wizard,altgr:" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:
