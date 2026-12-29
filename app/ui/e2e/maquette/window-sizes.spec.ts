@@ -200,6 +200,8 @@ for (const size of [DEFAULT, MINIMUM]) {
   test(`an update that failed at ${size.width}×${size.height}: the path of its log is there once, and stays in the card`, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto('/#/settings?section=updates');
+    // The fake backend is a file of its own, which may come after the page.
+    await page.waitForFunction(() => '__stenoMock' in window);
     const log = 'C:\\Users\\prenom.nomdefamille.DOMAINE\\AppData\\Local\\Khairan\\logs\\update.log';
     const card = page.locator('.card.upd');
     // A cause that the core knows, whose message gives the path, then one that it does not know.
