@@ -39,7 +39,9 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
   `khairan-audio-common` runs it through `sonora`, a pure Rust port of WebRTC's audio processing
   (`aec` feature, on by default), because the C++ build of `webrtc-audio-processing` does not
   build with MSVC. The microphone waits 60 ms before it (`HELD_BACK`): the whole output's sound may
-  arrive after its echo.
+  arrive after its echo. It waits up to 250 ms more for a sound that comes late, and a pause of the output is told as
+  silence (`in_step.rs`): the canceller loses the echo for seconds when the two sounds are not side by side.
+- **Capture threads** take the turn that Windows keeps for sound (MMCSS), so that a busy computer does not make them late.
 - **Double-press shortcuts** (`Alt+Alt`, the `hotkeys` command): a low-level keyboard hook
   (`WH_KEYBOARD_LL`), installed only while at least one double-press shortcut is set and removed
   with the last one. It never swallows a key (`CallNextHookEx`) and sends only the shortcut's id,

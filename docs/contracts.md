@@ -1039,7 +1039,8 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   own capture lacks the voice of a call in Teams, and so did the canceller. When that output cannot be opened, it takes the
   apps' own captures. The microphone waits 60 ms before it: Windows may hand over what an output plays after the
   microphone has heard it, and the echo then stayed whole. The `me` channel is 60 ms late for it, in the segments and in
-  `me.wav`.
+  `me.wav`. When what is played comes late (a busy computer), the microphone waits for it, 250 ms at most: past that, nothing
+  is played, and the canceller is told of silence, since an output that plays nothing hands nothing over.
 - **`play`**: the cue on the given output (`device` id, or the default one).
 - No signal handling: the core stops the sidecar with `shutdown` or by closing stdin.
 

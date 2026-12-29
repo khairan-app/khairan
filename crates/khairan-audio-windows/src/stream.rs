@@ -18,6 +18,9 @@ use std::time::Duration;
 use anyhow::{Context, anyhow};
 use crossbeam_channel::Sender;
 use wasapi::{AudioCaptureClient, AudioClient, DeviceEnumerator, Direction, Handle, SampleType, StreamMode, WaveFormat};
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::System::Threading::{AvRevertMmThreadCharacteristics, AvSetMmThreadCharacteristicsW};
+use windows::core::w;
 
 use crate::convert::{Converter, SampleFormat, TARGET_RATE};
 
@@ -95,6 +98,35 @@ struct Opened {
     label: String,
 }
 
+/// The turn that Windows gives to threads that handle sound (MMCSS), before those of any app, until dropped. On a busy
+/// computer, a thread that waits for the usual one brings its sound late, or loses some once `BUFFER_HNS` is full.
+struct SoundPriority(HANDLE);
+
+impl SoundPriority {
+    /// For the calling thread. `None` when Windows refuses: the capture goes on at the usual priority.
+    #[expect(unsafe_code, reason = "MMCSS has no safe wrapper in `wasapi` or the windows crate")]
+    fn take() -> Option<SoundPriority> {
+        let mut task = 0;
+        // SAFETY: the task's name is a constant with its final zero, and `&mut task` points to a writable u32 owned by this
+        // frame, as the API requires (0: a new task).
+        match unsafe { AvSetMmThreadCharacteristicsW(w!("Pro Audio"), &mut task) } {
+            Ok(handle) => Some(SoundPriority(handle)),
+            Err(e) => {
+                khairan_audio_common::log::warn(&format!("capture thread at the usual priority: {e}"));
+                None
+            }
+        }
+    }
+}
+
+impl Drop for SoundPriority {
+    #[expect(unsafe_code, reason = "MMCSS has no safe wrapper in `wasapi` or the windows crate")]
+    fn drop(&mut self) {
+        // SAFETY: the handle that `take` was given, for this thread (`HANDLE` is not `Send`), given back once.
+        let _ = unsafe { AvRevertMmThreadCharacteristics(self.0) };
+    }
+}
+
 fn run(id: u64, source: &Source, mut sink: DataSink, stop: &AtomicBool, ready: &Sender<Result<String, String>>, ended: &Sender<Ended>) {
     // Each capture thread joins the process's multithreaded apartment.
     let _ = wasapi::initialize_mta();
@@ -110,6 +142,7 @@ fn run(id: u64, source: &Source, mut sink: DataSink, stop: &AtomicBool, ready: &
         return;
     }
     let _ = ready.send(Ok(s.label.clone()));
+    let _priority = SoundPriority::take();
     let mut bytes: VecDeque<u8> = VecDeque::new();
     let mut packet = Vec::new();
     while !stop.load(Ordering::SeqCst) {
