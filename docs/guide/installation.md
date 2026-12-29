@@ -16,8 +16,8 @@
 - About 2 GB of disk space for the audio models.
 - Optional local AI for the summaries: 2 to 8 GB more for the model you download, and 8 to
   18 GB of memory depending on the model. An Apple Silicon Mac writes a summary in a few
-  minutes; on Linux it runs on the processor (one with AVX2, 2013 or later) and takes longer
-  (`khairan doctor` gives an estimate).
+  minutes; on Linux and Windows it runs on the processor (one with AVX2, 2013 or later) and takes
+  longer (`khairan doctor` gives an estimate).
 
 **macOS**: macOS 14.2 or later. The prebuilt release is for Apple Silicon; an Intel Mac builds
 from source (untested).
@@ -26,6 +26,9 @@ from source (untested).
 by default on recent Ubuntu and Debian) or PulseAudio. A recent 4-core processor is enough:
 transcription runs on the CPU (about ten times faster than real time). The prebuilt `.deb` is
 for amd64 and runs on every version listed (glibc 2.35 or later); arm64 builds from source.
+
+**Windows** (beta): Windows 11 on a computer with an Intel or AMD processor (x64). See
+[Windows (beta)](#windows-beta), which replaces the sections about the prebuilt release.
 
 **Prebuilt release only**: `curl` and `ssh-keygen` (OpenSSH, to verify the download), both
 present on macOS, Debian and Ubuntu; if `ssh-keygen` is missing: `sudo apt install openssh-client`.
@@ -129,6 +132,8 @@ sections below.
 
 Exact commands, with a check after each step. Every failure message says what is missing and
 how to install it.
+
+On Windows, the two commands of [Windows (beta)](#windows-beta) do all of it.
 
 1. **Prerequisites** (prebuilt release):
    ```bash
@@ -251,6 +256,89 @@ Linux specifics:
   recommends `catdoc`, which `apt` installs by default; otherwise run `sudo apt install catdoc`.
   `.docx`, `.odt`, PDF and spreadsheets work out of the box.
 
+## Windows (beta)
+
+Khairan for Windows is in **beta**: it is younger than the Mac and Linux versions, and has run on far
+fewer computers. What it does not have yet is listed below; tell what goes wrong in
+[the issues](https://github.com/khairan-app/khairan/issues).
+
+**With the script, recommended.** Open PowerShell (Start menu, type `PowerShell`), then:
+
+```powershell
+irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 -OutFile install.ps1
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+It downloads the installer, checks it against the release's signed `SHA256SUMS`, installs Khairan
+for your account only (no administrator needed), then downloads the speech models (about 700 MB,
+once). If the check fails, nothing is installed. The check uses `ssh-keygen`, which Windows 11 has
+(the « OpenSSH Client » optional feature) and which also comes with Git for Windows. The script is
+[`scripts/install.ps1`](../../scripts/install.ps1), listed in the signed `SHA256SUMS` too: read it
+before running it if you like. A given version: add `-Version X.Y.Z`. Then open Khairan from the
+Start menu.
+
+**By hand.** Download **`Khairan-X.Y.Z-windows-x64-setup.exe`** from the
+[latest release](https://github.com/khairan-app/khairan/releases/latest) and open it. Khairan has no
+paid certificate for Windows, so Windows does not know who made the installer:
+
+- your browser may ask whether to keep the file: keep it;
+- Windows then shows **Windows protected your PC**: click **More info**, then **Run anyway**;
+- **Smart App Control**, on some recent computers (Windows Security → App & browser control), may
+  refuse the installer without offering to go on. Khairan cannot be installed while it is on;
+- a computer managed by a company may refuse any app that its IT department has not approved: ask
+  them.
+
+A Windows "in S mode" only opens apps from the Microsoft Store: Khairan cannot be installed there.
+Leaving that mode is free, but
+[for good](https://support.microsoft.com/en-us/windows/windows-10-and-windows-11-in-s-mode-faq-851057d6-1ee9-b9e5-c30b-93baebeebc85).
+
+The speech models are then downloaded at the first meeting, which says so and transcribes once they
+are ready.
+
+**First launch.** The assistant is the same as on a Mac, with a single permission: Windows only asks
+that desktop apps may use the microphone (Settings › Privacy & security › Microphone). Khairan then
+stays in the notification area, by the clock, even with its window closed. Windows often hides new
+icons behind the **^** arrow: drag Khairan's out of there to keep it in sight.
+
+**AI agent.** Claude Code 2.1.295 or later is supported. To install it, in PowerShell:
+`irm https://claude.ai/install.ps1 | iex`, then run `claude` once to sign in. With
+[Git for Windows](https://git-scm.com/download/win), it can also run the read-only commands Khairan
+allows; without it, it still reads and searches your files. Codex and the custom command are turned
+off on Windows, where Khairan cannot guarantee yet that they only read
+([`docs/adapters.md`](../adapters.md)). The local AI works as elsewhere.
+
+**A call in the Teams app.** Windows does not let another app listen to such a call alone, so Khairan
+transcribes everything that the same audio output plays: notifications, music and other apps
+included. It says so when that starts. What it hears that way is part of the meeting's text, so your
+AI agent reads it for the summary. To keep the rest out, choose a headset in Teams and leave the
+other sounds on the loudspeakers. Then choose its microphone in Khairan too (Settings → Audio &
+transcription → Microphone): without that, your voice comes from Windows' default microphone.
+
+**A call in a browser** (Google Meet…). Tick **Browser (Google Meet…)** in Settings → Audio &
+transcription → Video call apps: it is off at first, because Khairan then transcribes everything the
+browser plays, other tabs included.
+
+**A meeting in person, on a laptop.** While it listens, Khairan keeps Windows from going to sleep. On
+battery, it also keeps the screen on, or the computer would go to sleep all the same; plugged in, the
+screen may go off. Keep the computer open: closing the lid usually puts it to sleep, and the recording
+goes on when you open it again.
+
+**Where things are.** The app and its command line are in `%LOCALAPPDATA%\Programs\Khairan`; your
+notes, meetings, settings and speech models in `%LOCALAPPDATA%\Khairan`. The command line is not in
+the `PATH`: in PowerShell, `& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" doctor` says what is
+missing.
+
+**Not there yet:**
+- your calendar: meetings to come are not listed, and a meeting takes the title of its call window or
+  a dated one;
+- an end-of-meeting re-transcription in other languages than French, English, Spanish and German, as
+  on Linux;
+- compact files for the meetings whose sound you choose to keep: about 115 MB an hour;
+- the import of Opus recordings without `ffmpeg`, and of old Word `.doc` files (save them as `.docx`);
+- "Dictate here", which writes what you say into the app in front: on a Mac only for now;
+- a package of its own for computers with an ARM processor: this one runs there, more slowly (a call is
+  transcribed as it goes, and the summary may take as long to come as the call lasted).
+
 ## After installation
 
 **Updates**: Khairan checks GitHub for a new published version and shows it in the sidebar.
@@ -260,10 +348,12 @@ Linux specifics:
   meeting starting during the build is not slowed down;
 - if you installed the prebuilt release, it downloads the new one, verifies its signature
   and installs it. On a Mac the app keeps its Apple Developer ID signature and notarization, so
-  its permissions too; on Linux, `pkexec` asks for your password.
+  its permissions too; on Linux, `pkexec` asks for your password. On Windows, the new version is put
+  in place when you restart or quit Khairan.
 
 Installation can be automatic (outside meetings). By hand: `git pull && make install`,
-`sh install.sh`, or `khairan update --install`.
+`sh install.sh`, or `khairan update --install`; on Windows, run the installation script again, or open
+the installer of the new version, which takes the place of the old one.
 
 **Switching from a build from source to the prebuilt release**: when your sources cannot be
 updated (local changes, another branch, a missing build tool), Settings → Updates offers to
@@ -276,10 +366,10 @@ menu does not show Khairan twice.
 
 **Starting at login**: the first-launch assistant asks whether Khairan opens at login (ticked by
 default); change it at any time in Settings → Profile → At login. Khairan then starts in the menu
-bar (status bar on Linux), without a window, and does not listen until you start listening. The
+bar (status bar on Linux, notification area on Windows), without a window, and does not listen until you start listening. The
 system entry is `~/Library/LaunchAgents/Khairan.plist` on macOS and
-`~/.config/autostart/Khairan.desktop` on Linux; the `Steno` entry of a 1.x version is replaced by
-it at the first start.
+`~/.config/autostart/Khairan.desktop` on Linux (on Windows, Khairan is in Settings › Apps › Startup);
+the `Steno` entry of a 1.x version is replaced by it at the first start.
 
 **Uninstalling**: first untick Settings → Profile → At login, which removes that entry (removing
 the app leaves it behind). If you added Khairan to your agent (`khairan skill install`, or Settings),
@@ -288,7 +378,8 @@ run `khairan skill uninstall`: it removes the skill from `~/.claude/skills/khair
 which would otherwise keep starting a server that is gone (OpenCode: remove it from its
 configuration by hand); the `steno` skill and server of a Sténo 1.x install go too. Then quit Khairan and remove it: on macOS, `/Applications/Khairan.app` and
 `~/.local/bin/khairan` and `~/.local/bin/steno` (with Homebrew, `brew uninstall --cask khairan`
-removes the app; the other two are there only if Khairan updated itself); on Linux, `sudo apt remove khairan` for the
+removes the app; the other two are there only if Khairan updated itself); on Windows, Settings › Apps ›
+Installed apps › Khairan › Uninstall; on Linux, `sudo apt remove khairan` for the
 prebuilt package, or for a build from source `~/.local/lib/khairan`, `~/.local/bin/khairan`,
 `~/.local/bin/steno`, `~/.local/bin/khairan-app`, `~/.local/share/applications/khairan.desktop`,
 `~/.local/share/mime/packages/khairan.xml` and the `khairan.png` icons in `~/.local/share/icons/hicolor/*/apps/`. From a clone of the sources,
@@ -296,7 +387,7 @@ prebuilt package, or for a build from source `~/.local/lib/khairan`, `~/.local/b
 delete the login entry by hand: `rm ~/Library/LaunchAgents/Khairan.plist` (macOS) or
 `rm ~/.config/autostart/Khairan.desktop` (Linux), `Steno.*` for a 1.x version. Your meetings, settings and speech models stay in
 `~/Library/Application Support/Khairan/` and `~/.local/share/Khairan/` (macOS) or
-`~/.local/share/Khairan/` (Linux), or the `Steno/` folders a 1.x install created: delete them too to erase everything, with the cache
+`~/.local/share/Khairan/` (Linux) or `%LOCALAPPDATA%\Khairan` (Windows), or the `Steno/` folders a 1.x install created: delete them too to erase everything, with the cache
 (`~/Library/Caches/Khairan` on macOS, `~/.cache/Khairan` on Linux). On macOS, the "Khairan Local
 Signing" identity stays in the login keychain (Keychain Access: delete it), and the permissions
 you granted stay listed until `tccutil reset All app.khairan.app`.
@@ -304,8 +395,8 @@ you granted stay listed until `tccutil reset All app.khairan.app`.
 **If Khairan cannot start** (its database cannot be opened: disk full, or a database written by a
 newer version after going back to an older one), it says why in a message, then quits. In the
 latter case your data is intact: install the newer version again rather than deleting `khairan.db`. The
-details are in `khairan.log`, in `~/Library/Application Support/Khairan/logs/` on macOS and
-`~/.local/share/Khairan/logs/` on Linux.
+details are in `khairan.log`, in `~/Library/Application Support/Khairan/logs/` on macOS,
+`~/.local/share/Khairan/logs/` on Linux and `%LOCALAPPDATA%\Khairan\logs\` on Windows.
 
 **Logs**: `khairan.log` (the app) and `update.log` (updates) are in that `logs/` folder. They stay
 bounded: when a file is over 10 MB, it is renamed to `khairan.log.1` (or `update.log.1`), replacing

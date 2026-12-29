@@ -87,8 +87,8 @@ compatibility as above (`prepare-pr` skill).
 ## 1. SQLite schema
 
 File: `~/Library/Application Support/Khairan/khairan.db` on macOS,
-`~/.local/share/Khairan/khairan.db` on Linux, `%LOCALAPPDATA%\Khairan\khairan.db` on Windows (not
-supported yet, #946) (environment variable `KHAIRAN_HOME` to change the folder, used by the tests).
+`~/.local/share/Khairan/khairan.db` on Linux, `%LOCALAPPDATA%\Khairan\khairan.db` on Windows
+(environment variable `KHAIRAN_HOME` to change the folder, used by the tests).
 A data folder Sténo 1.x created keeps its `Steno` name, and its `steno.db` is renamed `khairan.db`
 (WAL files first, put back if the database itself cannot be renamed) when the app or a CLI command
 that writes opens it; until then `steno.db` is the database, read-only commands included.
@@ -634,7 +634,7 @@ as it happens, with a line break before and after it:
   `transport` = `builtin | usb | bluetooth | virtual | aggregate | other`. Sent after `ready`,
   on every plug / unplug, and in answer to `{"cmd":"devices"}`.
 - `level`: at most 4 times a second, in dBFS; −100 when nothing comes from the channel (no microphone,
-  or muted).
+  or muted, except during a dictation, whose own level it gives).
 - Code `device_missing` (recoverable): the requested microphone is missing; the sidecar uses
   the default microphone and says so in `message`.
 - Code `recording_failed` (recoverable): with `start.keep_audio`, the meeting audio is not

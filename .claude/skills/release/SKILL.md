@@ -13,8 +13,9 @@ prepares the PR and stops there, unless the maintainer explicitly asks for more.
    sidecar, lockfiles; the script works on macOS and Linux). It stops, naming the file, if one copy
    did not take the new number. Check the diff: only version numbers and lockfiles.
    For 2.0.0, also remove the `until-2.0.0` blocks (`RELEASING.md`, step 1, lists the files).
-   For 2.0.0, `docs/release-notes-2.0.0.md` replaces the draft's generated notes (`RELEASING.md`,
-   "Bridge releases (1.2.x)", step 3): correct it if what it says changes before the tag.
+   Notes written for the version (`docs/release-notes-X.Y.Z.md`, in French and in English, as those of
+   2.0.0 and 2.1.0) replace the draft's generated ones (`RELEASING.md`, step 3): correct them if what they
+   say changes before the tag.
 3. Signed commit "Version X.Y.Z", then a PR listing the user-visible changes since the
    previous version (`git log --oneline vPREVIOUS..`). The maintainer merges, then tries the
    signed `.dmg` on their Mac before tagging: `scripts/sign-release.sh --local` (`RELEASING.md`,

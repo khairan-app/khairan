@@ -7,8 +7,8 @@ name: Release
 #     "Khairan Local Signing" identity (scripts/local-signing.sh), so macOS keeps its permissions;
 #   - khairan_X.Y.Z_amd64.deb: the Debian / Ubuntu package, built on the oldest supported system
 #     (Ubuntu 22.04): it runs on systems with the same glibc or a newer one, not an older one;
-#   - Khairan-X.Y.Z-windows-x64-setup.exe: the Windows installer, only when the repository variable
-#     WINDOWS_RELEASE is "true" (off for now: see the `windows` job and RELEASING.md).
+#   - Khairan-X.Y.Z-windows-x64-setup.exe: the Windows installer (in beta), only when the repository
+#     variable WINDOWS_RELEASE is "true" (see the `windows` job and RELEASING.md).
 # Each file gets a GitHub artifact attestation (build provenance), attached as
 # <file>.sigstore.json.
 # The jobs that build run third-party code (dependencies and their build scripts) with a
@@ -257,12 +257,9 @@ jobs:
   # Windows installer (issue #971): Khairan-X.Y.Z-windows-x64-setup.exe, a per-user NSIS installer
   # (app/src-tauri/tauri.windows.conf.json) with the audio sidecar, the local AI helper and the
   # `khairan` CLI.
-  # OFF BY DEFAULT: it runs only when the repository variable WINDOWS_RELEASE is "true"
-  # (RELEASING.md, "Windows package"). Keep it off until capture has been checked on a real
-  # Windows 11 machine (#958) and until the pull request that publishes the first Windows package
-  # adds the Windows docs (SECURITY.md, README.md, README.fr.md) and the preview label of the
-  # release notes (docs/decisions.md, D-005). When it is on, `attach` and `draft-complete` require
-  # its package like the other two.
+  # It runs only when the repository variable WINDOWS_RELEASE is "true" (RELEASING.md, "Windows
+  # package"): published as a beta (docs/decisions.md, D-036), so a release can still go on without it.
+  # When it is on, `attach` and `draft-complete` require its package like the other two.
   # The installer carries no Authenticode signature (D-005: no signCommand). Like the other
   # packages, it is attested here and listed in the SHA256SUMS the maintainer signs; install.ps1
   # and the in-app update refuse it unless both check out.

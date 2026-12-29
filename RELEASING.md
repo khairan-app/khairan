@@ -49,10 +49,10 @@ public API, every 6 hours) and offer to install it:
      later (`main` publishes no 1.x release, `docs/decisions.md`, D-019), and matches the
      version in `Cargo.toml`;
    - creates a **draft** release titled `Khairan X.Y.Z` with notes generated from the pull requests;
-   - builds both packages, in jobs that can only read the repository;
-   - once both are built, a separate job (no checkout, no build) checks that each package is the
+   - builds the packages, in jobs that can only read the repository;
+   - once they are built, a separate job (no checkout, no build) checks that each package is the
      one its build job produced, attests it (GitHub artifact attestation,
-     `<file>.sigstore.json`) and attaches both to the draft:
+     `<file>.sigstore.json`) and attaches them to the draft:
      - `Khairan-X.Y.Z-macos-arm64.tar.gz`: `Khairan.app` (with the Swift sidecar, the local AI
        helper and the licenses of the libraries), the `khairan` CLI, `Khairan.entitlements`,
        `LICENSE` and `NOTICE.md`, initially ad hoc signed by the runner;
@@ -62,7 +62,14 @@ public API, every 6 hours) and offer to install it:
        (`tauri.conf.json`, kept equal to `MIN_GLIBC` in `scripts/install.sh` by a test), then
        installs and smoke-tests the package on the runner and in bare Ubuntu 22.04 / 24.04
        and Debian 12 / 13 containers;
-   - checks that all four files are on the draft. It never publishes.
+     - `Khairan-X.Y.Z-windows-x64-setup.exe`: the Windows installer ("Windows package" below);
+   - checks that each package and its attestation are on the draft. It never publishes.
+
+   When the version has notes of its own (`docs/release-notes-X.Y.Z.md`, merged with its pull request),
+   put them in place of the generated ones as soon as the draft is ready:
+   ```sh
+   gh release edit vX.Y.Z -R khairan-app/khairan --notes-file docs/release-notes-X.Y.Z.md
+   ```
 4. **Sign, notarize, build the `.dmg`, and publish**, on your Mac, from an up-to-date clone
    (needs `gh` signed in, `git`, `ssh-keygen`, your **Developer ID Application** certificate in
    the login keychain, and a `notarytool` keychain profile — default `khairan-notary`):
@@ -103,15 +110,18 @@ public API, every 6 hours) and offer to install it:
      `release-signers`.
 
    `SHA256SUMS` lists `Khairan-X.Y.Z-macos-arm64.dmg`, `Khairan-X.Y.Z-macos-arm64.tar.gz`,
-   `khairan_X.Y.Z_amd64.deb` and `install.sh`, the installer as it is in the signed tag.
+   `khairan_X.Y.Z_amd64.deb` and `install.sh`, the installer as it is in the signed tag; with the
+   Windows package, also `Khairan-X.Y.Z-windows-x64-setup.exe` and `install.ps1`.
    Before asking, the script shows the keys that installer trusts: only yours should be there.
-   It then uploads the signed `.dmg` and `.tar.gz`, `install.sh`, `SHA256SUMS` and
+   It then uploads the signed `.dmg` and `.tar.gz`, `install.sh` (and `install.ps1`), `SHA256SUMS` and
    `SHA256SUMS.sig`, asks for confirmation (`--yes` to skip) and publishes. Installers refuse a
    release without a valid `SHA256SUMS.sig`.
 5. **Check** the published release: `Khairan-X.Y.Z-macos-arm64.dmg`,
    `Khairan-X.Y.Z-macos-arm64.tar.gz`, `khairan_X.Y.Z_amd64.deb`, `install.sh` and
-   `SHA256SUMS` / `SHA256SUMS.sig` are there, and the notes read well. The notes are shown in Settings → Updates; edit them on GitHub if
-   needed (the text can change, the files and the tag cannot).
+   `SHA256SUMS` / `SHA256SUMS.sig` are there, as well as
+   `Khairan-X.Y.Z-windows-x64-setup.exe` and `install.ps1` when the release has it, and the notes
+   read well. The notes are shown in Settings → Updates; edit them on GitHub if needed (the text can
+   change, the files and the tag cannot).
    Then have the [Homebrew tap](https://github.com/khairan-app/homebrew-tap) take it, rather than wait
    for its daily run: `gh workflow run update.yml --repo khairan-app/homebrew-tap`. It accepts only a
    `SHA256SUMS` signed by the key in its own `release-signers`: when the release key changes, change it
@@ -286,37 +296,38 @@ binaries of 2.0.0 and later. `main` already carries the rename, so the bridge ha
   A 1.x fix published after 2.0.0 (it would take a new decision, D-021) must not become the
   repository's "Latest" release (what the apps' update check reads): publish it with `gh release edit v1.2.Y --draft=false --latest=false`.
 
-## Windows package (off for now)
+## Windows package
 
-The workflow can also build `Khairan-X.Y.Z-windows-x64-setup.exe`, a per-user NSIS installer
-(`app/src-tauri/tauri.windows.conf.json`; issue #971) that installs into
-`%LOCALAPPDATA%\Programs\Khairan`, outside Sténo's data folder (`app/src-tauri/windows/installer-hooks.nsh`). Its `windows` job is **off**: it runs only
-when the repository variable `WINDOWS_RELEASE` is `true`. Releases go on without it meanwhile,
-exactly as described above. The installer carries **no Authenticode signature**
-(`docs/decisions.md`, D-005): like the other packages, it is attested and listed in the signed
-`SHA256SUMS`, and `scripts/install.ps1` and the in-app update refuse it unless the signature and
-the hash check out.
+From 2.1.0, the workflow also builds `Khairan-X.Y.Z-windows-x64-setup.exe`, published as a **beta**
+(`docs/decisions.md`, D-036): a per-user NSIS installer (`app/src-tauri/tauri.windows.conf.json`; issue #971)
+that installs into `%LOCALAPPDATA%\Programs\Khairan`, outside Sténo's data folder
+(`app/src-tauri/windows/installer-hooks.nsh`). It carries **no Authenticode signature** (D-005): like the other
+packages, it is attested and listed in the signed `SHA256SUMS`, and `scripts/install.ps1` and the in-app update
+refuse it unless the signature and the hash check out.
 
-To turn it on, in this order:
+Its `windows` job runs only when the repository variable `WINDOWS_RELEASE` is `true` (repository
+administrators: Settings → Secrets and variables → Actions → Variables, or
+`gh variable set WINDOWS_RELEASE --body true -R khairan-app/khairan`). `attach` and `draft-complete` then
+require the Windows installer and its attestation like the other two packages, and `scripts/sign-release.sh`
+signs it with the rest: when the draft holds it, `SHA256SUMS` also lists it and the tag's `install.ps1`
+(attached to the release), and the script checks that `install.ps1` trusts the signing key. To stop
+publishing it, set the variable to anything else: releases go on without it, and installed Windows apps then
+see no update for that version (no installer to download).
 
-1. Capture has been checked on a real Windows 11 machine (#958). The job builds the audio
-   sidecar (`crates/khairan-audio-windows`) and the local AI helper with the Makefile's `make
-   sidecar llm` (Git Bash). Try the job first from a pull request: with the variable on, the dry run
-   builds, installs silently, starts and uninstalls the installer on a Windows runner.
-2. The pull request that publishes the first Windows package adds what D-005 asks: a Windows
-   paragraph in `SECURITY.md` → *Signing*, a Windows section in the installation part of
-   `README.md` and `README.fr.md` (what SmartScreen shows and how to go on, Smart App Control may
-   refuse it, `install.ps1`), and the preview label in the release notes.
-3. Turn the variable on (repository administrators): Settings → Secrets and variables → Actions →
-   Variables, or `gh variable set WINDOWS_RELEASE --body true -R khairan-app/khairan`.
+For a release that holds it:
 
-From then on, `attach` and `draft-complete` require the Windows installer and its attestation
-like the other two packages, and `scripts/sign-release.sh` signs it with the rest: when the draft
-holds it, `SHA256SUMS` also lists it and the tag's `install.ps1` (attached to the release), and the
-script checks that `install.ps1` trusts the signing key. To stop publishing it, set the variable
-to anything else; installed Windows apps then see no update for that version (no installer to
-download). Once Windows is published for good, make the installer mandatory in
-`sign-release.sh` (move it into `PACKAGES`).
+- **Before the tag**, `gh variable get WINDOWS_RELEASE -R khairan-app/khairan` answers `true`. Otherwise no job
+  fails: the release goes on without the installer, and `sign-release.sh` says so before it asks whether to publish.
+- **Before the tag** too, try the package on a real Windows 11 computer, with a real call: those tried on GitHub's
+  machines are stand-ins (#958). A pull request that touches `release.yml` builds it (dry run: installed
+  silently, started, installed again and removed on a Windows runner) and keeps it for a week (artifact
+  `steno-windows`).
+- **The notes** of the first one say what D-005 asks: that the installer is not signed, what SmartScreen
+  shows and how to go on, and that Smart App Control may refuse it. The word is **beta**, as in
+  `docs/guide/installation.md` and `SECURITY.md` → *Signing*.
+- **khairan.app** offers the installer once the release is published, not before.
+
+Once Windows is out of beta, make the installer mandatory in `sign-release.sh` (move it into `PACKAGES`).
 
 ## Phone app on Google Play
 
@@ -472,6 +483,6 @@ called when the package was built, and keeps that name:
   try a risky change first, point them to the packages its pull request's CI builds (the
   unsigned `.deb` artifact, kept a week; `scripts/install.sh` does not install it), then
   release `X.Y.Z` once they are happy.
-- Prebuilt packages exist for Apple Silicon Macs and Debian / Ubuntu amd64 only (Windows x64:
-  not published yet, see "Windows package" above). Other
-  machines (Intel Macs, arm64 Linux, other distributions) build from source.
+- Prebuilt packages exist for Apple Silicon Macs, Debian / Ubuntu amd64 and Windows x64 (in beta,
+  "Windows package" above) only. Other machines (Intel Macs, arm64 Linux, other distributions, Windows on
+  ARM) build from source.

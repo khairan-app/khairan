@@ -40,8 +40,9 @@
   be kept by clipboard managers (which may not all respect that), and never during a confidential
   meeting. More in [Notes](notes.md#dictating-where-the-cursor-is).
 - **Everything is stored locally**: database `~/Library/Application Support/Khairan/khairan.db` on
-  macOS, `~/.local/share/Khairan/khairan.db` on Linux (mode 600). No Khairan server, no telemetry,
-  no account. Every file and folder Khairan keeps, and the ones you can add to customise it:
+  macOS, `~/.local/share/Khairan/khairan.db` on Linux, `%LOCALAPPDATA%\Khairan\khairan.db` on Windows
+  (readable by your account only; on Windows, by the administrators of the computer too, as the rest of your files).
+  No Khairan server, no telemetry, no account. Every file and folder Khairan keeps, and the ones you can add to customise it:
   [`docs/files.md`](../files.md).
 - **Your other devices** get your notes, projects and finished meetings only if you turn that on in
   Settings → Sync: directly from one device to the other, or through your own online storage, encrypted

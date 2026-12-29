@@ -10,7 +10,7 @@ import Foundation
 // MARK: - Constantes
 
 enum SidecarInfo {
-    static let version = "2.0.0"
+    static let version = "2.1.0"
 }
 
 // MARK: - Types partagés

@@ -527,6 +527,8 @@ fn releases_carry_their_signed_installer() {
     // The keys shown to the maintainer are the installer's, and nothing else of it.
     let shown = text.split("trusts:\n").nth(1).unwrap().split("install.sh, SHA256SUMS").next().unwrap();
     assert!(shown.lines().count() == 1 && shown.contains("ssh-ed25519"), "{shown}");
+    // Told before the question: a published release takes no other file.
+    assert!(text.contains("are on the draft, without a Windows installer"), "{text}");
 }
 
 #[cfg(unix)]
@@ -553,6 +555,7 @@ fn a_windows_installer_on_the_draft_is_signed_with_its_install_script() {
     assert_eq!(listed, expected);
     let ps1 = std::fs::read_to_string(uploaded.join("install.ps1")).unwrap();
     assert!(ps1.contains("function Assert-Release"), "the install.ps1 of the tag");
+    assert!(!text.contains("without a Windows installer"), "{text}");
     // An install.ps1 that could not verify the release stops everything.
     let d = tempfile::tempdir().unwrap();
     let (ok, text, uploaded, _) = run_sign_release(d.path(), true, Some(false));
