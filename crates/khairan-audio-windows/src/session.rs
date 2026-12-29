@@ -1,9 +1,10 @@
 //! Capture session on Windows, from `start` to `stop`: the microphone (« me » channel), the
 //! call apps' sound (« them » channel: one process loopback per watched app's root process,
 //! mixed), or the whole output when per-app capture stays silent (`fallback.rs`, which also keeps
-//! the output's sound aside until then) or with `KHAIRAN_TAP_MODE=global`. Reopens what Windows
-//! ends (device unplugged, app restarted), follows `set_input` and a chosen microphone that comes
-//! back, and turns echo cancellation on or off with the default output.
+//! the output's sound aside until then) or with `KHAIRAN_TAP_MODE=global`. The echo canceller hears
+//! that output from the start. Reopens what Windows ends (device unplugged, app restarted), follows
+//! `set_input` and a chosen microphone that comes back, and turns echo cancellation on or off with
+//! the default output.
 //!
 //! The pipelines, files, levels, mixing and the aside, pause and mute switches are
 //! `khairan_audio_common::session`.
@@ -22,7 +23,7 @@ use khairan_audio_common::models::SpeechModels;
 use khairan_audio_common::pipeline::Chunk;
 use khairan_audio_common::protocol::{Outgoing, WatchedApp};
 use khairan_audio_common::segmenter::SAMPLE_RATE;
-use khairan_audio_common::session::{SessionConfig, SessionCore, SessionOutput, lock};
+use khairan_audio_common::session::{OutputHeard, SessionConfig, SessionCore, SessionOutput, lock};
 use khairan_protocol::ErrorCode;
 
 use crate::devices::{self, DeviceSnapshot};
@@ -82,10 +83,12 @@ struct OutputCapture {
     watch: OutputWatch,
 }
 
-/// The sound of an output kept in memory next to the apps' own captures, until these are trusted.
+/// An output heard next to the apps' own captures: by the echo canceller, and kept in memory until these are trusted.
 struct OutputKeep {
     stream: Stream,
     device: String,
+    /// Its sound is kept: one of the apps' own captures is not trusted yet.
+    needed: bool,
     /// As [`AppCapture::sound`].
     sound: Arc<AtomicU64>,
     kept: Arc<Mutex<KeptOutput<Chunk>>>,
@@ -143,15 +146,15 @@ impl Meters {
         self.sessions.iter().filter(|m| targets::in_tree(m.pid, root, &self.table)).max_by(|a, b| a.peak.total_cmp(&b.peak))
     }
 
+    /// The output that one of the apps that start at `roots` plays on.
+    fn output_played(&self, roots: impl IntoIterator<Item = u32>) -> Option<String> {
+        roots.into_iter().find_map(|root| self.loudest(root)).map(|m| m.device_id.clone())
+    }
+
     /// Is a program other than the app that starts at `root` heard on this output?
     fn others_heard(&self, root: u32, output: &str) -> bool {
         let mut heard = self.sessions.iter().filter(|m| m.device_id == output && m.peak >= HEARD);
         heard.any(|m| targets::another_program(m.pid, root, &self.table))
-    }
-
-    /// The output that the app that starts at `root` plays on, unless its capture is trusted.
-    fn untrusted_output(&self, (root, watch): (u32, &SilenceWatch)) -> Option<String> {
-        if watch.trusted() { None } else { self.loudest(root).map(|m| m.device_id.clone()) }
     }
 
     /// What is seen of the app that starts at `root`, whose capture delivered `captured`, and the output it plays on, when one
@@ -200,7 +203,9 @@ fn weigh_captures(a: &mut AppState, elapsed: Duration, meters: &Meters) -> Optio
     let mut silent = None;
     let taken = |sound: &AtomicU64| Duration::from_secs_f64(sound.swap(0, Ordering::Relaxed) as f64 / SAMPLE_RATE as f64);
     let captured: Vec<Duration> = a.captures.values().map(|c| taken(&c.sound)).collect();
-    let kept = a.keep.as_ref().map(|k| (&k.device, taken(&k.sound)));
+    // Taken at each turn, needed or not: all that the output played meanwhile would count in a later one.
+    let played = a.keep.as_ref().map(|k| (k, taken(&k.sound)));
+    let kept = played.filter(|(k, _)| k.needed).map(|(k, played)| (&k.device, played));
     let delivering = captured.iter().filter(|sound| !sound.is_zero()).count();
     let given_up = |why, app: &CaptureTarget, output, watch: &SilenceWatch| SilentCapture {
         why,
@@ -457,7 +462,7 @@ impl Session {
                 return;
             }
             if a.output.is_none() && a.watches().next().is_none() {
-                self.keep_output(a, None, now);
+                self.hear_output(a, None, false, now);
                 return;
             }
             let Some(meters) = Meters::read(procs) else { return };
@@ -471,8 +476,13 @@ impl Session {
                 self.switch_to_output(a, silent, &meters, now);
             } else {
                 let needed = output_needed(a.watches().map(|(_, watch)| watch));
-                let wanted = if needed { a.watches().find_map(|w| meters.untrusted_output(w)).or(meters.default_output) } else { None };
-                self.keep_output(a, wanted, now);
+                let wanted = if needed || self.core.shared().has_aec() {
+                    let to_hear = a.watches().filter(|(_, watch)| !needed || !watch.trusted());
+                    meters.output_played(to_hear.map(|(root, _)| root)).or(meters.default_output)
+                } else {
+                    None
+                };
+                self.hear_output(a, wanted, needed, now);
                 self.core.shared().doubt(a.watches().any(|(_, watch)| watch.doubted()));
                 return;
             }
@@ -515,15 +525,27 @@ impl Session {
         self.core.shared().on_kept_sound(missed);
     }
 
-    /// Keeps the sound of the output `wanted` next to the apps' own captures (`None`: no longer
-    /// needed).
-    fn keep_output(&self, a: &mut AppState, wanted: Option<String>, now: Instant) {
+    /// The silence of the apps' own captures is held back while the output's sound is kept.
+    fn hold_silence(&self, on: bool) {
+        self.core.shared().hold_silence(on.then(|| Duration::from_millis(self.core.cfg.silence_ms.into())));
+    }
+
+    /// Hears the output `wanted` next to the apps' own captures (`None`: no longer). The echo canceller takes what the
+    /// loudspeakers play from it: the apps' own captures may miss it. `needed`: its sound is also kept, for as long as one of
+    /// these is not trusted.
+    fn hear_output(&self, a: &mut AppState, wanted: Option<String>, needed: bool, now: Instant) {
         if a.keep.as_ref().map(|k| &k.device) == wanted.as_ref() {
+            if let Some(keep) = a.keep.as_mut().filter(|k| k.needed != needed) {
+                log::debug(if needed { "the output's sound is kept again" } else { "the output is heard for its echo only" });
+                keep.needed = needed;
+                lock(&keep.kept).keep(needed);
+                self.hold_silence(needed);
+            }
             return;
         }
         a.keep = None;
         let shared = self.core.shared().clone();
-        shared.hold_silence(None);
+        self.hold_silence(false);
         let Some(device) = wanted else {
             log::debug("the apps' own captures are enough: the output's sound is no longer kept");
             return;
@@ -532,10 +554,14 @@ impl Session {
             return;
         }
         let id = self.id();
-        let (kept, sound) = (Arc::new(Mutex::new(KeptOutput::default())), Arc::new(AtomicU64::new(0)));
+        let (mut keeping, sound) = (KeptOutput::default(), Arc::new(AtomicU64::new(0)));
+        keeping.keep(needed);
+        let kept = Arc::new(Mutex::new(keeping));
         let sink = {
-            let (shared, kept, sound) = (shared.clone(), kept.clone(), sound.clone());
+            let echo = OutputHeard::new(shared.clone());
+            let (kept, sound) = (kept.clone(), sound.clone());
             Box::new(move |samples: Vec<f32>| {
+                echo.hear(&samples);
                 count_sound(&sound, &samples);
                 // A paused listening keeps nothing.
                 if shared.paused() {
@@ -550,9 +576,10 @@ impl Session {
         };
         match stream::open(id, Source::Output(Some(device.clone())), sink, self.ended.clone()) {
             Ok(stream) => {
-                log::debug(&format!("keeping the sound of {} until the apps' own captures are trusted", stream.label));
-                shared.hold_silence(Some(Duration::from_millis(self.core.cfg.silence_ms.into())));
-                a.keep = Some(OutputKeep { stream, device, sound, kept });
+                let until = if needed { ", kept until the apps' own captures are trusted" } else { " for its echo only" };
+                log::debug(&format!("hearing {}{until}", stream.label));
+                self.hold_silence(needed);
+                a.keep = Some(OutputKeep { stream, device, needed, sound, kept });
             }
             // Only the first seconds of an app that Windows keeps to itself would be lost.
             Err(e) => {
@@ -579,7 +606,7 @@ impl Session {
         let mut a = lock(&self.apps);
         if a.keep.as_ref().is_some_and(|k| k.stream.id == ended.id) {
             log::debug(&format!("the kept output ended ({})", ended.error));
-            self.keep_output(&mut a, None, now);
+            self.hear_output(&mut a, None, false, now);
             a.keep_retry_at = Some(now + RETRY_DELAY);
         }
         if let Some(out) = a.output.as_mut()

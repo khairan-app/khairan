@@ -182,7 +182,7 @@ pub fn wanted(headphones_output: Option<bool>) -> bool {
 }
 
 #[cfg(all(test, feature = "aec", any(target_os = "linux", windows)))]
-mod tests {
+pub(crate) mod tests {
     use super::EchoCanceller3;
     use std::f32::consts::{PI, TAU};
 
@@ -214,17 +214,25 @@ mod tests {
     /// What is left of the echo of a voice, in energy, once the canceller has had four seconds to settle. The microphone hears
     /// it at half its strength, `after` samples after the canceller was given it (negative: before).
     fn left_of_an_echo(mut aec: EchoCanceller3, after: isize) -> f64 {
+        left_when(after, |played, mic| {
+            aec.render(played);
+            aec.capture(&mic)
+        })
+    }
+
+    /// The same, `turn` being given 20 ms of what is played, then of what the microphone hears, and answering what comes out.
+    pub(crate) fn left_when(after: isize, mut turn: impl FnMut(&[f32], Vec<f32>) -> Vec<f32>) -> f64 {
         let played = voice(16_000 * 10);
         let heard = |k: usize| k.checked_add_signed(-after).and_then(|k| played.get(k)).map_or(0.0, |s| s * 0.5);
         let energy = |samples: &[f32]| samples.iter().map(|s| f64::from(*s).powi(2)).sum::<f64>();
         let (mut before, mut left) = (0.0, 0.0);
         for (i, chunk) in played.chunks(320).enumerate() {
-            aec.render(chunk);
             let start = i * 320;
             let mic: Vec<f32> = (start..start + chunk.len()).map(heard).collect();
-            let out = aec.capture(&mic);
+            let given = energy(&mic);
+            let out = turn(chunk, mic);
             if start > 16_000 * 4 {
-                before += energy(&mic);
+                before += given;
                 left += energy(&out);
             }
         }

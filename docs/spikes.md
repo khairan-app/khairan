@@ -406,6 +406,8 @@ against the script.
   the echo goes; it hears it 5 to 21 ms *before* the whole output's capture does (a Teams call), and the echo
   stayed, about −30 dBFS, for all or part of the call. The canceller only removes a sound it was given first, so
   the microphone now waits 60 ms before it: with the same recordings, nothing is left in either case (−100 dBFS).
+  In a Teams call, the canceller was also given the silence of the app's own capture until the switch to the whole
+  output: the first 10 to 11 seconds stayed whole. It is now given what the output plays from the start of the capture.
 - **Call detection**: active capture sessions (`IAudioSessionManager2`) → process ids → parent
   chain → watched app, replacing `/proc` and PulseAudio. **Titles**: `EnumWindows` +
   `GetWindowTextW`, no permission needed; the new Teams title format and its

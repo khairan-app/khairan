@@ -33,8 +33,9 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
 - **Devices**: `devices` is sent again on every device change (WASAPI notifications).
 - **Permissions**: the microphone from the privacy settings in the registry;
   `request_permission` opens Settings › Privacy & security › Microphone.
-- **Echo cancellation**: WebRTC AEC3 on the microphone, with the call apps' sound as reference,
-  as on Linux: on with loudspeakers, off with a headset (`KHAIRAN_AEC=0|1` forces it). On Windows
+- **Echo cancellation**: WebRTC AEC3 on the microphone, on with loudspeakers and off with a headset as on
+  Linux (`KHAIRAN_AEC=0|1` forces it). Its reference is all that the output of the call plays, heard for it during the
+  whole capture: the apps' own captures, which may miss a voice, only replace it when that output cannot be opened. On Windows
   `khairan-audio-common` runs it through `sonora`, a pure Rust port of WebRTC's audio processing
   (`aec` feature, on by default), because the C++ build of `webrtc-audio-processing` does not
   build with MSVC. The microphone waits 60 ms before it (`HELD_BACK`): the whole output's sound may
