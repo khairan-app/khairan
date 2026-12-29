@@ -48,6 +48,8 @@
   .rows { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: var(--fs-meta); }
   .rows li { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
   .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c); flex: none; }
+  /* A contrast theme of Windows would take the colours of the voices away. */
+  .bar, .dot { forced-color-adjust: none; }
   .name { font-weight: 600; color: color-mix(in srgb, var(--c) 80%, var(--text)); overflow-wrap: anywhere; }
   .pct { color: var(--text); }
 </style>
