@@ -1221,6 +1221,42 @@ async fn an_app_that_could_not_be_captured_is_no_failure_once_the_output_is() {
     assert!(core.live_state().last_error.is_some(), "another failure is still one");
 }
 
+/// What the sidecars send at `start` when no call app plays anything yet.
+const NO_APP_YET: &str = "Aucun processus audio de Zoom : l'app n'est pas lancée ou n'a pas encore ouvert l'audio. Le micro est capté ; le son des participants le sera dès que Zoom apparaîtra.";
+
+/// Listening started before the call was open: the warning goes away once the others are heard, and only then.
+#[tokio::test]
+async fn an_app_that_was_not_open_is_no_failure_once_the_others_are_heard() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    start_without_sidecar(&mut session).await;
+    session.on_event(sidecar_error("tap_failed", NO_APP_YET, true)).await;
+    my_sentence(&mut session, "Nobody is in the synthetic call yet").await;
+    assert!(core.live_state().last_error.is_some(), "only the user was heard");
+    sentence_at(&mut session, "them", 4.0, "Good morning, the synthetic call can begin", false).await;
+    assert_eq!(core.live_state().last_error, None);
+
+    session.on_event(sidecar_error("recording_failed", "Audio de la réunion non enregistré (x).", true)).await;
+    sentence_at(&mut session, "them", 8.0, "The synthetic call goes on", false).await;
+    assert!(core.live_state().last_error.is_some(), "another failure is still one");
+}
+
+/// What failed in a meeting says nothing of the next one, whose capture tells its own failures.
+#[tokio::test]
+async fn a_meeting_that_starts_shows_no_failure_of_the_one_before() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    for (code, message) in [("tap_failed", NO_APP_YET), ("recording_failed", "Audio de la réunion non enregistré (x).")] {
+        start_without_sidecar(&mut session).await;
+        assert_eq!(core.live_state().last_error, None, "before {code}");
+        session.on_event(sidecar_error(code, message, true)).await;
+        assert!(core.live_state().last_error.is_some());
+        session.end_meeting().await.unwrap();
+    }
+    start_without_sidecar(&mut session).await;
+    assert_eq!(core.live_state().last_error, None);
+}
+
 /// The sidecar that is started again listens to the app alone first, and says it again if it cannot.
 #[tokio::test]
 async fn the_output_is_no_longer_said_to_be_captured_once_the_sidecar_is_gone() {

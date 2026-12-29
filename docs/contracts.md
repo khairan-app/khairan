@@ -644,6 +644,9 @@ as it happens, with a line break before and after it:
   sound, so all that its output plays is captured instead, other apps and notifications included.
   Nothing failed: the core shows `message` in `LiveState.capture_notice`, without the code, until the meeting ends
   or the sidecar does, and no longer shows an earlier `tap_failed` in `last_error`: that app is heard from now on.
+- A failure of the capture (`tap_failed`, `device_changed`, `recording_failed`…) is shown in `LiveState.last_error`, after its
+  code, until another capture starts: the sidecar then says again what still fails. A `tap_failed` leaves it as soon as a
+  sentence of the others comes, since the call app may not be open yet at `start`.
 - Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `output_captured`, `device_changed`, `device_missing`,
   `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
   `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
