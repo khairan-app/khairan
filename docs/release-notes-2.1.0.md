@@ -1,0 +1,75 @@
+*English below.*
+
+## Français
+
+**Khairan arrive sous Windows 11, en bêta.** Sur Mac et sous Linux, presque rien ne change (plus bas).
+
+### Windows (bêta)
+
+Vos notes, vos réunions et les recherches de votre agent, comme sur Mac et Linux. Cette version est plus récente que les deux autres et a tourné sur bien moins d'ordinateurs : dites-nous ce qui ne va pas dans [les tickets](https://github.com/khairan-app/khairan/issues) ou à contact@khairan.app.
+
+**Pour l'installer** (Windows 11, processeur Intel ou AMD 64 bits), téléchargez `Khairan-2.1.0-windows-x64-setup.exe` ci-dessous ou sur [khairan.app](https://khairan.app), puis ouvrez-le. Khairan n'a pas de certificat payant pour Windows, qui vous prévient donc :
+
+- votre navigateur peut demander s'il faut conserver le fichier : conservez-le ;
+- Windows affiche « Windows a protégé votre ordinateur » : cliquez sur **Informations complémentaires**, puis sur **Exécuter quand même** ;
+- si le **Contrôle intelligent des applications** de Windows est activé, il refuse Khairan.
+
+Ou, dans PowerShell, laissez le script vérifier la signature de l'installateur avant de l'ouvrir. Windows n'affiche alors pas ce message :
+
+```powershell
+irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+**Bon à savoir :**
+
+- Les recherches et les comptes rendus passent par Claude Code : Khairan n'utilise pas encore Codex sous Windows. Pour les comptes rendus seuls, une IA locale peut suffire.
+- Pendant un appel dans l'app Teams, Khairan transcrit tout ce que joue la même sortie audio, notifications et musique comprises, et votre agent lit ce texte. Avec un casque choisi dans Teams, les autres sons restent sur les haut-parleurs, hors de la transcription.
+- Il manque encore votre calendrier, et [quelques autres choses](https://github.com/khairan-app/khairan/blob/v2.1.0/docs/guide/installation.fr.md#windows-bêta).
+
+### Mac et Linux
+
+- **Mac** : si vous êtes passé de Sténo 1.2.1 à Khairan 2.0.0 par Réglages → Mises à jour, macOS peut redemander ses autorisations (micro, son du système, calendrier) après cette mise à jour, comme annoncé avec la 2.0.0. Ce sera la dernière fois.
+- **Linux** : on ne lit plus la fenêtre de derrière à travers la capture rapide et le petit panneau.
+
+### Téléphone relié
+
+La prochaine version de l'app de téléphone montrera la réunion que votre ordinateur écoute, et vous pourrez y poser une question à son sujet. L'ordinateur n'en dit au téléphone que le titre, le projet, l'application de l'appel, depuis quand il écoute et s'il est en pause : jamais ce qui s'y dit, et rien d'une réunion confidentielle. D'ici là, rien ne change.
+
+[Le guide](https://github.com/khairan-app/khairan/blob/v2.1.0/README.fr.md) · [Toutes les modifications](https://github.com/khairan-app/khairan/compare/v2.0.0...v2.1.0)
+
+## English
+
+**Khairan comes to Windows 11, in beta.** On Mac and Linux, almost nothing changes (below).
+
+### Windows (beta)
+
+Your notes, your meetings and your agent's searches, as on Mac and Linux. This version is younger than the other two and has run on far fewer computers: tell us what goes wrong in [the issues](https://github.com/khairan-app/khairan/issues) or at contact@khairan.app.
+
+**To install it** (Windows 11, 64-bit Intel or AMD processor), download `Khairan-2.1.0-windows-x64-setup.exe` below or from [khairan.app](https://khairan.app), then open it. Khairan has no paid certificate for Windows, so Windows warns you:
+
+- your browser may ask whether to keep the file: keep it;
+- Windows shows "Windows protected your PC": click **More info**, then **Run anyway**;
+- if Windows' **Smart App Control** is on, it refuses Khairan.
+
+Or, in PowerShell, let the script check the installer's signature before opening it. Windows then does not show that message:
+
+```powershell
+irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+**Good to know:**
+
+- Searches and summaries go through Claude Code: Khairan does not use Codex on Windows yet. For summaries alone, a local AI can do.
+- During a call in the Teams app, Khairan transcribes everything that the same audio output plays, notifications and music included, and your agent reads that text. With a headset chosen in Teams, the other sounds stay on the loudspeakers, out of the transcript.
+- Your calendar is not there yet, nor are [a few other things](https://github.com/khairan-app/khairan/blob/v2.1.0/docs/guide/installation.md#windows-beta).
+
+### Mac and Linux
+
+- **Mac**: if you went from Sténo 1.2.1 to Khairan 2.0.0 through Settings → Updates, macOS may ask for its permissions again (microphone, system audio, calendar) after this update, as announced with 2.0.0. It will be the last time.
+- **Linux**: the window behind is no longer read through quick capture and the small panel.
+
+### A linked phone
+
+The next version of the phone app will show the meeting your computer listens to, and you will be able to ask a question about it there. The computer only tells the phone its title, its project, the app of the call, since when it listens and whether it is paused: never what is said, and nothing of a confidential meeting. Until then, nothing changes.
+
+[The guide](https://github.com/khairan-app/khairan/blob/v2.1.0/README.md) · [All changes](https://github.com/khairan-app/khairan/compare/v2.0.0...v2.1.0)

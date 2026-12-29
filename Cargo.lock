@@ -2723,14 +2723,14 @@ dependencies = [
 
 [[package]]
 name = "khairan-aec"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "khairan-audio-common",
 ]
 
 [[package]]
 name = "khairan-app"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "auto-launch",
@@ -2757,7 +2757,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-audio-common"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "bzip2 0.5.2",
@@ -2781,7 +2781,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-audio-linux"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -2800,7 +2800,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-audio-phone"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2816,7 +2816,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-audio-windows"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
@@ -2831,7 +2831,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-cli"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-core"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2901,7 +2901,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-llm"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "llama-cpp-2",
@@ -2911,7 +2911,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-mobile"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2939,7 +2939,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-phone"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "khairan-protocol",
  "serde",
@@ -2950,7 +2950,7 @@ dependencies = [
 
 [[package]]
 name = "khairan-protocol"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "jiff",
  "serde",
