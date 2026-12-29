@@ -1007,7 +1007,9 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   `system_audio_denied` are never sent.
 - **Echo cancellation**: WebRTC AEC3 on the microphone, through `sonora` (a pure Rust port of
   WebRTC's audio processing; `webrtc-audio-processing`'s C++ build does not build with MSVC).
-  Same rule as Linux: on with loudspeakers, off with a headset, `KHAIRAN_AEC=0|1` forces it.
+  Same rule as Linux: on with loudspeakers, off with a headset, `KHAIRAN_AEC=0|1` forces it. While it is on, the
+  microphone waits 60 ms before it: Windows may hand over what an output plays after the microphone has heard it, and
+  the echo then stayed whole. The `me` channel is 60 ms late for it, in the segments and in `me.wav`.
 - **`play`**: the cue on the given output (`device` id, or the default one).
 - No signal handling: the core stops the sidecar with `shutdown` or by closing stdin.
 

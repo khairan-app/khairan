@@ -37,7 +37,8 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
   as on Linux: on with loudspeakers, off with a headset (`KHAIRAN_AEC=0|1` forces it). On Windows
   `khairan-audio-common` runs it through `sonora`, a pure Rust port of WebRTC's audio processing
   (`aec` feature, on by default), because the C++ build of `webrtc-audio-processing` does not
-  build with MSVC.
+  build with MSVC. The microphone waits 60 ms before it (`HELD_BACK`): the whole output's sound may
+  arrive after its echo.
 - **Double-press shortcuts** (`Alt+Alt`, the `hotkeys` command): a low-level keyboard hook
   (`WH_KEYBOARD_LL`), installed only while at least one double-press shortcut is set and removed
   with the last one. It never swallows a key (`CallNextHookEx`) and sends only the shortcut's id,
