@@ -343,6 +343,9 @@ endif
 AEC_LIB := audio/KhairanAudio/lib/libkhairan_aec.a
 AEC_OBJECT := target/release/khairan_aec_alone.o
 AEC_FUNCTIONS := new free render capture waiting
+ifeq ($(UNAME),Darwin)
+sidecar test-swift: echo-canceller
+endif
 echo-canceller:
 	cargo build --release -p khairan-aec --locked
 	@mkdir -p $(dir $(AEC_LIB))
@@ -359,7 +362,7 @@ echo-canceller:
 # newest that day (#254). After a deliberate dependency change, run
 # `cd audio/KhairanAudio && swift package resolve` and commit Package.resolved.
 ifeq ($(UNAME),Darwin)
-sidecar test-swift: swift-resolved echo-canceller
+sidecar test-swift: swift-resolved
 endif
 swift-resolved:
 	cd audio/KhairanAudio && swift package --force-resolved-versions resolve

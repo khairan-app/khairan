@@ -512,9 +512,11 @@ jobs:
       # tests pass. `swift test` builds the debug configuration, which `make app PROFILE=debug`
       # then reuses; the release profile (thin LTO, one codegen unit) is built by release.yml
       # only, which uses no Rust or Swift cache.
+      - name: Sidecar's echo cancellation (Rust)
+        run: make echo-canceller
       - name: Sidecar
-        # Its echo cancellation is a Rust library, which the link needs.
-        run: make echo-canceller && cd audio/KhairanAudio && swift build && swift test
+        working-directory: audio/KhairanAudio
+        run: swift build && swift test
       # What the phone and watch apps do without either: the widgets' rules, downloads, languages, what a watch records and
       # sends. Written for the SDK of version 26, which is not the runner's default Xcode.
       - name: Phone and watch apps (Swift)
