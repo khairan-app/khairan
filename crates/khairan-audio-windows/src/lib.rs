@@ -21,6 +21,8 @@ pub mod targets;
 mod hotkeys;
 
 #[cfg(windows)]
+mod awake;
+#[cfg(windows)]
 mod controller;
 #[cfg(windows)]
 mod devices;

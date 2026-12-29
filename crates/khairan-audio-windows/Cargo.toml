@@ -41,10 +41,11 @@ crossbeam-channel = "0.5"
 # a whole device. Its `windows` dependency is the version already in the tree (Tauri).
 wasapi = "0.28"
 # The few calls `wasapi` does not wrap: endpoint form factor and bus (`devices.rs`), the
-# process list (`processes.rs`), the call apps' window titles (`window_titles.rs`) and the
-# low-level keyboard hook (`hotkeys.rs`: `Win32_UI_Input_KeyboardAndMouse` for the keyboard state
-# of the keys whose key-up the hook missed, `Win32_System_Threading` for the hook thread's id, to
-# end its message loop). Same version as `wasapi` and Tauri use.
+# process list (`processes.rs`), the call apps' window titles (`window_titles.rs`), what keeps the
+# computer awake while listening (`awake.rs`: `Win32_System_Power`) and the low-level keyboard hook
+# (`hotkeys.rs`: `Win32_UI_Input_KeyboardAndMouse` for the keyboard state of the keys whose key-up
+# the hook missed, `Win32_System_Threading` for the hook thread's id, to end its message loop).
+# Same version as `wasapi` and Tauri use.
 windows = { version = "0.62", features = [
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
@@ -52,6 +53,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Power",
     "Win32_System_Threading",
     "Win32_System_Variant",
     "Win32_UI_Input_KeyboardAndMouse",

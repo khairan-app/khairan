@@ -26,6 +26,7 @@ use khairan_audio_common::segmenter::SAMPLE_RATE;
 use khairan_audio_common::session::{OutputHeard, SessionConfig, SessionCore, SessionOutput, lock};
 use khairan_protocol::ErrorCode;
 
+use crate::awake::Awake;
 use crate::devices::{self, DeviceSnapshot};
 use crate::endpoints::{InputChoice, choose_input};
 use crate::fallback::{HEARD, KeptOutput, Observation, OutputWatch, RefusedCapture, SILENT, SilenceWatch, output_needed};
@@ -252,6 +253,8 @@ pub(crate) struct Session {
     ended: Sender<Ended>,
     mic: Mutex<MicState>,
     apps: Mutex<AppState>,
+    /// `None` while paused: nothing is listened to, so a computer left alone may lock itself and go to sleep.
+    awake: Mutex<Option<Awake>>,
 }
 
 impl Session {
@@ -273,6 +276,7 @@ impl Session {
             ended,
             mic: Mutex::new(MicState { wanted, ..Default::default() }),
             apps: Mutex::new(AppState { apps, targets, ..Default::default() }),
+            awake: Mutex::new(Awake::hold()),
         };
         s.open_mic(devices);
         if room {
@@ -591,6 +595,13 @@ impl Session {
 
     // MARK: Windows events
 
+    /// The computer was plugged in or unplugged: looked at with the processes, every second.
+    pub(crate) fn follow_power(&self) {
+        if let Some(awake) = lock(&self.awake).as_mut() {
+            awake.follow_power();
+        }
+    }
+
     /// A stream Windows ended (device unplugged, process gone): reopened later.
     pub(crate) fn stream_ended(&self, ended: &Ended) {
         let now = Instant::now();
@@ -667,6 +678,7 @@ impl Session {
 
     pub(crate) fn set_paused(&self, on: bool) {
         self.core.set_paused(on);
+        *lock(&self.awake) = if on { None } else { Awake::hold() };
     }
 
     pub(crate) fn set_muted(&self, on: bool) {
