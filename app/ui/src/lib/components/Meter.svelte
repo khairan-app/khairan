@@ -36,4 +36,8 @@
   }
   .b.on { background: var(--accent); transform: scaleY(1); }
   .b.on.hot { background: var(--warn); }
+  @media (forced-colors: active) {
+    .b { border: 1px solid GrayText; }
+    .b.on, .b.on.hot { border-color: Highlight; background: Highlight; }
+  }
 </style>

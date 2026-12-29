@@ -1999,6 +1999,27 @@ input[type='checkbox'].switch:focus-visible { outline: 2px solid var(--focus); o
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
 
+/* A contrast theme of Windows draws every background in one colour and takes the shadows away: what only they tell is drawn again,
+   in the colours of that theme. */
+@media (forced-colors: active) {
+  input[type='checkbox'].switch { border: 1px solid ButtonText; }
+  input[type='checkbox'].switch::before { top: 1px; left: 1px; background: ButtonText; }
+  input[type='checkbox'].switch:checked { border-color: Highlight; background: Highlight; }
+  input[type='checkbox'].switch:checked::before { background: HighlightText; }
+  /* Its white tick would be lost on a light theme. */
+  input[type='checkbox'].tick { appearance: auto; }
+  :is([aria-current]:not([aria-current='false']), [aria-selected='true'], [aria-pressed='true'], [role='radio'][aria-checked='true']):not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+  .dot { background: GrayText; }
+  .dot.paused { background: CanvasText; }
+  .dot:is(.live, .processing), .dot.live::after { background: Highlight !important; }
+  /* The square that stops the listening, all that the folded sidebar shows of its button. */
+  .sq, .stopsq { background: ButtonText !important; }
+  dialog, .toast, div.tray, .capwin { outline: 1px solid CanvasText; }
+}
+
 /* Impression / PDF : seul le document préparé (`#print-doc`) est imprimé. */
 .print-doc { display: none; }
 @media print {
