@@ -75,7 +75,7 @@
       {/if}
       <button class="btn" onclick={check} disabled={busy || s.state === 'checking' || s.state === 'installing'}>{t('Vérifier')}</button>
     </div>
-    {#if s.message}<p class="small msg" class:err={s.state === 'error'}><Icon name={s.state === 'error' ? 'warn' : 'info'} size={13} />{s.message}{#if s.state === 'error' && s.log_path}{' — '}{t('journal :')} <code>{s.log_path}</code>{/if}</p>{/if}
+    {#if s.message}<p class="small msg" class:err={s.state === 'error'}><Icon name={s.state === 'error' ? 'warn' : 'info'} size={13} /><span>{s.message}{#if s.state === 'error' && s.log_path && !s.message.includes(s.log_path)}{' — '}{t('journal :')} <code>{s.log_path}</code>{/if}</span></p>{/if}
     {#if s.available && s.notes}
       <div class="notes"><Markdown source={s.notes} /></div>
     {/if}
@@ -98,6 +98,7 @@
   .ver { font-size: var(--fs-body); }
   .msg { display: flex; gap: 6px; align-items: flex-start; color: var(--text-2); }
   .msg.err { color: var(--err); }
+  .msg > span { min-width: 0; overflow-wrap: anywhere; }
   .notes { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); max-height: 260px; overflow: auto; }
   .badge { display: inline-flex; gap: 6px; align-items: center; }
   .spin { width: 12px; height: 12px; border: 1.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }

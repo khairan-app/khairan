@@ -5889,6 +5889,11 @@ export function createMockBackend(): Backend {
       Object.assign(l, patch);
       emit('steno://memo-sync', clone(l));
     },
+    /** Test helper: the update of the app takes this state, and says so. */
+    setUpdate(patch: Partial<UpdateStatus>): void {
+      Object.assign(updateStatus, patch);
+      emitUpdate();
+    },
     /** Test helper: the sync between the user's devices takes this state, and says so. */
     setDeviceSync(patch: Partial<DeviceSyncStatus>): void {
       deviceSync().set(patch);

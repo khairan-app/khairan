@@ -179,6 +179,23 @@ for (const size of [DEFAULT, MINIMUM]) {
   });
 }
 
+// The path of a file on Windows has nothing that a line can be cut at, and a company's account makes it long.
+for (const size of [DEFAULT, MINIMUM]) {
+  test(`an update that failed at ${size.width}×${size.height}: the path of its log is there once, and stays in the card`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/settings?section=updates');
+    const log = 'C:\\Users\\prenom.nomdefamille.DOMAINE\\AppData\\Local\\Khairan\\logs\\update.log';
+    const card = page.locator('.card.upd');
+    // A cause that the core knows, whose message gives the path, then one that it does not know.
+    for (const message of [`Installation en échec : téléchargement impossible. Vérifiez la connexion à Internet, puis réessayez (journal : ${log})`, 'Installation en échec : une raison inattendue']) {
+      await page.evaluate(([m, l]) => (window as unknown as { __stenoMock: { setUpdate(p: object): void } }).__stenoMock.setUpdate({ state: 'error', message: m, log_path: l }), [message, log]);
+      await expect(card).toContainText(message);
+      expect(await card.evaluate((el) => el.scrollWidth - el.clientWidth), message).toBe(0);
+      expect((await card.innerText()).split(log).length - 1, message).toBe(1);
+    }
+  });
+}
+
 // #1251: the project title is never drawn under its buttons, with a long name too. What is checked
 // is where the title's text is drawn (its line boxes), which can run past the title's own box.
 const LONG_PROJECT = 'Refonte du moteur de réservation et des créneaux partagés';

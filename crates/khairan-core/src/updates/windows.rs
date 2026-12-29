@@ -165,6 +165,11 @@ fn read_small(path: &Path) -> Result<Vec<u8>> {
 /// `SHA256SUMS.sig`, verifies them ([`verify_download`], against [`RELEASE_SIGNERS`]) and stages
 /// the installer. Nothing is staged, and the downloaded files are removed, when a check fails.
 pub(super) fn stage(version: &str, log: &Path) -> Result<()> {
+    stage_from(&format!("https://github.com/{REPO}/releases/download/v{version}"), version, log)
+}
+
+/// [`stage`], for the files of the release at the address `base`.
+fn stage_from(base: &str, version: &str, log: &Path) -> Result<()> {
     use std::io::Write;
     if !valid_version(version) {
         bail!("numéro de version invalide : {version}");
@@ -178,15 +183,18 @@ pub(super) fn stage(version: &str, log: &Path) -> Result<()> {
     }
     std::fs::create_dir_all(&dir)?;
     let file = installer_name(version);
-    let base = format!("https://github.com/{REPO}/releases/download/v{version}");
-    let result = (|| -> Result<[u8; 32]> {
-        download(&format!("{base}/SHA256SUMS"), &dir.join("SHA256SUMS"), MAX_SMALL_FILE, &mut f)?;
-        download(&format!("{base}/SHA256SUMS.sig"), &dir.join("SHA256SUMS.sig"), MAX_SMALL_FILE, &mut f)?;
-        download(&format!("{base}/{file}"), &dir.join(&file), MAX_INSTALLER, &mut f)?;
+    let files = [("SHA256SUMS", MAX_SMALL_FILE), ("SHA256SUMS.sig", MAX_SMALL_FILE), (file.as_str(), MAX_INSTALLER)];
+    let downloaded = files.into_iter().try_for_each(|(name, max)| download(&format!("{base}/{name}"), &dir.join(name), max, &mut f));
+    let verify = || -> Result<[u8; 32]> {
         let sums = read_small(&dir.join("SHA256SUMS"))?;
         let sig = read_small(&dir.join("SHA256SUMS.sig"))?;
         verify_download(RELEASE_SIGNERS, &sums, &sig, &file, &dir.join(&file))
-    })();
+    };
+    // The user reads what `explain` makes of these words: a download that fails says nothing against the release.
+    let result = match downloaded {
+        Ok(()) => verify().map_err(|e| ("verification failed", e)),
+        Err(e) => Err(("failed to download", e)),
+    };
     match result {
         Ok(sha256) => {
             writeln!(f, "verified: SHA256SUMS signed by a release key, {file} matches it")?;
@@ -194,8 +202,8 @@ pub(super) fn stage(version: &str, log: &Path) -> Result<()> {
             writeln!(f, "=== staged: runs when Khairan quits or restarts ===")?;
             Ok(())
         }
-        Err(e) => {
-            writeln!(f, "verification failed: {e:#}. Nothing was installed.")?;
+        Err((what, e)) => {
+            writeln!(f, "{what}: {e:#}. Nothing was installed.")?;
             let _ = std::fs::remove_dir_all(&dir);
             Err(e)
         }
@@ -371,6 +379,17 @@ mod tests {
         std::fs::remove_file(&installer).unwrap();
         *staged.lock().unwrap() = Some(Staged { path: installer, sha256 });
         assert!(take_checked(&staged).is_err(), "a missing installer");
+    }
+
+    #[test]
+    fn a_download_that_fails_is_told_as_one() {
+        let d = tempfile::tempdir().unwrap();
+        let log = d.path().join("update.log");
+        // Nobody answers there.
+        assert!(stage_from("https://127.0.0.1:9", "9.9.9", &log).is_err());
+        let told = explain::explain_failure(&std::fs::read_to_string(&log).unwrap(), &log).unwrap();
+        assert!(told.contains("téléchargement impossible. Vérifiez la connexion"), "{told}");
+        assert!(!staging_dir("9.9.9").exists());
     }
 
     #[test]
