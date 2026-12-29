@@ -1,9 +1,9 @@
 # `khairan` command line
 
-The `khairan` CLI is installed with the app (`~/.local/bin/khairan` on macOS and for a build from
-source on Linux, in the `PATH` with the `.deb`), with a `steno` link to it (`~/.local/bin/steno`,
-`/usr/bin/steno`) for scripts and MCP configurations written for Sténo 1.x. It works on the same database as the app, whether
-the app is running or not. `khairan --help` and `khairan <command> --help` give the same list, with
+The `khairan` CLI is installed with the app (`~/.local/bin/khairan` on macOS, a link to the one inside
+the app, and for a build from source on Linux, in the `PATH` with the `.deb`), with a `steno` link to
+it (`~/.local/bin/steno`, `/usr/bin/steno`) for scripts and MCP configurations written for Sténo 1.x.
+It works on the same database as the app, whether the app is running or not. `khairan --help` and `khairan <command> --help` give the same list, with
 each option's help.
 
 Definitions: `crates/khairan-cli/src/main.rs` (`enum Cmd`). Keep this page in step with it.

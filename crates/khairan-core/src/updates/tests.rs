@@ -2318,7 +2318,6 @@ fn macos_packages_bundle_the_cli_inside_the_app() {
     let makefile = include_str!("../../../../Makefile");
     let copy = pos(makefile, "cp target/release/khairan \"$(APP_DIR)/Khairan.app/Contents/MacOS/khairan\"");
     assert!(copy < pos(makefile, "codesign --force --deep"), "copied before the app is signed");
-    assert!(makefile.contains("cp target/release/khairan $(BIN_DIR)/khairan"));
 
     let conf: serde_json::Value = serde_json::from_str(include_str!("../../../../app/src-tauri/tauri.conf.json")).unwrap();
     assert_eq!(conf["bundle"]["externalBin"], serde_json::json!(["binaries/khairan-audio", "binaries/khairan-llm"]));
@@ -2333,6 +2332,59 @@ fn shell_function<'a>(script: &'a str, name: &str) -> &'a str {
     let start = script.find(&format!("\n{name}() {{\n")).unwrap_or_else(|| panic!("no {name}()"));
     let end = script[start..].find("\n}\n").map(|i| start + i + 3).unwrap_or_else(|| panic!("{name}() is not closed"));
     &script[start..end]
+}
+
+/// macOS: the `khairan` command is the CLI inside the app, so an update of the app by the .dmg or
+/// Homebrew updates it too (#1661). An archive from before 2.0.0 has none there: its own is copied.
+#[cfg(unix)]
+#[test]
+fn the_installed_command_is_the_cli_inside_the_app() {
+    let d = tempfile::tempdir().unwrap();
+    let (app, bin) = (d.path().join("My apps/Khairan.app"), d.path().join("bin"));
+    let bundled = app.join("Contents/MacOS/khairan");
+    std::fs::create_dir_all(bundled.parent().unwrap()).unwrap();
+    std::fs::create_dir_all(&bin).unwrap();
+    let standalone = d.path().join("standalone");
+    std::fs::write(&standalone, "standalone").unwrap();
+    let command = bin.join("khairan");
+    let script = format!("set -eu\n{}\ninstall_cli \"$@\"\n", shell_function(INSTALL_SCRIPT, "install_cli"));
+    let run = || {
+        let out = Command::new("sh").args(["-c", &script, "sh"]).args([&app, &standalone, &bin]).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    };
+
+    // No CLI in the app: a copy.
+    run();
+    assert!(std::fs::symlink_metadata(&command).unwrap().is_file());
+    assert_eq!(std::fs::read_to_string(&command).unwrap(), "standalone");
+
+    // One in the app: the link takes the place of the copy, and stays the same the next time.
+    std::fs::copy(&standalone, &bundled).unwrap();
+    std::fs::write(&bundled, "bundled").unwrap();
+    std::fs::set_permissions(&bundled, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    for _ in 0..2 {
+        run();
+        assert_eq!(std::fs::read_link(&command).unwrap(), bundled);
+    }
+
+    // Back to a version without one: a copy again, never written through the link.
+    let elsewhere = d.path().join("elsewhere");
+    std::fs::rename(&bundled, &elsewhere).unwrap();
+    std::fs::remove_file(&command).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &command).unwrap();
+    run();
+    assert!(std::fs::symlink_metadata(&command).unwrap().is_file());
+    assert_eq!(std::fs::read_to_string(&elsewhere).unwrap(), "bundled");
+
+    let pos = |text: &str, needle: &str| text.find(needle).unwrap_or_else(|| panic!("missing: {needle}"));
+    assert!(pos(INSTALL_SCRIPT, r#"mv "$NEW" "$APP_DIR/Khairan.app""#) < pos(INSTALL_SCRIPT, "\ninstall_cli "));
+    // `make install` too: a plain `cp` over the link would write into the app it has just signed.
+    let makefile = include_str!("../../../../Makefile");
+    let link = pos(makefile, r#"/Khairan.app/Contents/MacOS/khairan" "$(BIN_DIR)/khairan""#);
+    let copy = pos(makefile, "cp target/release/khairan $(BIN_DIR)/khairan");
+    assert!(pos(makefile, "Signed with $$ID") < link && link < copy);
+    let mac = makefile[..link].rfind("ifeq ($(UNAME),Darwin)\n").unwrap();
+    assert!(!makefile[mac..link].contains("\nelse\n") && makefile[link..copy].contains("\nelse\n"), "the copy is for Linux alone");
 }
 
 /// Installing Khairan.app removes Sténo 1.x's app next to it, and only that one: install.sh and

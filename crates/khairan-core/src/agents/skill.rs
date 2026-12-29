@@ -531,6 +531,61 @@ fn link_cli_in(home: &Path, target: &Path, terminal_path: Option<&std::ffi::OsSt
     Ok(CliLink { state: state.into(), link: link.display().to_string(), target: target.display().to_string(), path_line, profile })
 }
 
+/// macOS, when the app starts: the copy of the CLI that install scripts put in
+/// `~/.local/bin/khairan` before 2.1.0 becomes the link [`link_cli`] makes. A copy keeps its version
+/// when the .dmg or Homebrew updates the app, while the terminal and the agents go on running it
+/// (#1661). Returns the version it had, `None` when there was nothing to replace.
+pub async fn replace_copied_cli() -> Result<Option<String>> {
+    // An app tried on a data folder of its own leaves the user's command alone.
+    if !cfg!(target_os = "macos") || crate::paths::data_folder_is_given() {
+        return Ok(None);
+    }
+    let Some(home) = dirs::home_dir() else { return Ok(None) };
+    let bundled = current_exe_dir().filter(|d| in_app_bundle(d)).as_deref().and_then(bundled_cli);
+    let Some(target) = bundled.filter(|t| !runs_from_a_temporary_place(t)) else { return Ok(None) };
+    let version_of = async |cli: &Path| super::detect_binary(&cli.display().to_string()).await.version;
+    Ok(replace_copied_cli_in(&home, &target, env!("CARGO_PKG_VERSION"), version_of).await?)
+}
+
+/// `own` is the version of the CLI at `target`; `version_of` is what a program answers to
+/// `--version`.
+async fn replace_copied_cli_in(
+    home: &Path,
+    target: &Path,
+    own: &str,
+    version_of: impl AsyncFn(&Path) -> Option<String>,
+) -> std::io::Result<Option<String>> {
+    let dir = home.join(".local").join("bin");
+    let command = dir.join(NAME);
+    if !std::fs::symlink_metadata(&command).is_ok_and(|m| m.is_file()) || !is_macos_program(&command) {
+        return Ok(None);
+    }
+    let said = version_of(&command).await.unwrap_or_default();
+    let version = [NAME, LEGACY_NAME].iter().find_map(|name| said.strip_prefix(name)?.strip_prefix(' '));
+    let Some(version) = version.filter(|v| crate::updates::valid_version(v) && !crate::updates::newer(v, own)) else {
+        return Ok(None);
+    };
+    // Renamed over the copy: the command is there at every moment.
+    let new = dir.join(".khairan.new");
+    if let Err(e) = std::fs::remove_file(&new)
+        && e.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(e);
+    }
+    symlink(target, &new)?;
+    std::fs::rename(&new, &command)?;
+    Ok(Some(version.to_string()))
+}
+
+/// Whether the file is a compiled macOS program (Mach-O, for one processor or several), and not a
+/// script, which may be the user's own around the CLI.
+fn is_macos_program(path: &Path) -> bool {
+    use std::io::Read;
+    let mut start = [0; 4];
+    std::fs::File::open(path).and_then(|mut f| f.read_exact(&mut start)).is_ok()
+        && matches!(start, [0xcf, 0xfa, 0xed, 0xfe] | [0xca, 0xfe, 0xba, 0xbe])
+}
+
 /// The profile file of the login shell `shell` (macOS: zsh when unknown) and the line that adds
 /// `~/.local/bin` to its `PATH`.
 fn path_advice(shell: &std::ffi::OsStr) -> (&'static str, &'static str) {
@@ -979,6 +1034,79 @@ esac"#
         std::os::unix::fs::symlink(&other, &link).unwrap();
         assert_eq!(link_cli_in(&home, &target, None, std::ffi::OsStr::new("")).unwrap().state, "conflict");
         assert_eq!(std::fs::read_link(&link).unwrap(), other);
+    }
+
+    /// The start of a compiled macOS program, as the CLI is.
+    #[cfg(unix)]
+    const PROGRAM: &[u8] = &[0xcf, 0xfa, 0xed, 0xfe, 0x0c, 0, 0, 1];
+
+    /// A home whose `~/.local/bin/khairan` is a copy, and the CLI inside the app.
+    #[cfg(unix)]
+    fn copied_cli(content: &[u8]) -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let d = tempfile::tempdir().unwrap();
+        let app = d.path().join("Khairan.app/Contents/MacOS");
+        std::fs::create_dir_all(&app).unwrap();
+        let target = app.join("khairan");
+        std::fs::write(&target, PROGRAM).unwrap();
+        let bin = d.path().join(".local/bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        let command = bin.join("khairan");
+        std::fs::write(&command, content).unwrap();
+        (d, target, command)
+    }
+
+    /// The copy an install script left at an older version (#1661), or at this one, becomes the link
+    /// to the app's CLI: the next update of the app, whatever makes it, is the command's too.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_copy_of_the_cli_becomes_the_link_to_the_app() {
+        for said in ["khairan 2.0.0", "khairan 2.1.0", "steno 1.2.1"] {
+            let (d, target, command) = copied_cli(PROGRAM);
+            std::os::unix::fs::symlink("khairan", d.path().join(".local/bin/steno")).unwrap();
+            let was = replace_copied_cli_in(d.path(), &target, "2.1.0", async |_: &Path| Some(said.to_string())).await.unwrap();
+            assert_eq!(was.as_deref(), said.split_once(' ').map(|(_, v)| v), "{said}");
+            assert_eq!(std::fs::read_link(&command).unwrap(), target, "{said}");
+            // Sténo 1.x's name follows, and nothing else is left in the folder.
+            assert_eq!(d.path().join(".local/bin/steno").canonicalize().unwrap(), target.canonicalize().unwrap());
+            assert_eq!(std::fs::read_dir(d.path().join(".local/bin")).unwrap().count(), 2, "{said}");
+        }
+    }
+
+    /// Whatever is not an older copy of the CLI stays as it is: a newer one, another program, one
+    /// that does not answer.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn another_command_named_khairan_is_never_replaced() {
+        for said in [Some("khairan 2.2.0"), Some("khairan 10.0.0"), Some("caravan 1.0.0"), Some("khairan"), Some("khairan next"), None] {
+            let (d, target, command) = copied_cli(PROGRAM);
+            let was = replace_copied_cli_in(d.path(), &target, "2.1.0", async |_: &Path| said.map(String::from)).await.unwrap();
+            assert_eq!(was, None, "{said:?}");
+            assert!(std::fs::symlink_metadata(&command).unwrap().is_file(), "{said:?}");
+            assert_eq!(std::fs::read(&command).unwrap(), PROGRAM, "{said:?}");
+        }
+    }
+
+    /// A script of the user around the CLI answers with the CLI's version, and a link is someone's
+    /// choice: neither is even started.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_script_or_a_link_named_khairan_is_not_started() {
+        let asked = async |_: &Path| -> Option<String> { panic!("started") };
+        let (d, target, command) = copied_cli(b"#!/bin/sh\nexec /opt/khairan \"$@\"\n");
+        assert_eq!(replace_copied_cli_in(d.path(), &target, "2.1.0", asked).await.unwrap(), None);
+        assert!(std::fs::read(&command).unwrap().starts_with(b"#!/bin/sh"));
+
+        let other = d.path().join("other");
+        std::fs::write(&other, PROGRAM).unwrap();
+        std::fs::remove_file(&command).unwrap();
+        std::os::unix::fs::symlink(&other, &command).unwrap();
+        assert_eq!(replace_copied_cli_in(d.path(), &target, "2.1.0", asked).await.unwrap(), None);
+        assert_eq!(std::fs::read_link(&command).unwrap(), other);
+
+        // No command: none is made (that is the user's click, `link_cli`).
+        std::fs::remove_file(&command).unwrap();
+        assert_eq!(replace_copied_cli_in(d.path(), &target, "2.1.0", asked).await.unwrap(), None);
+        assert!(!command.exists());
     }
 
     #[test]

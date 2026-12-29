@@ -79,6 +79,11 @@ quit Sténo, then delete `Steno.app` or run the script again. Your data is kept:
 becomes a link to `khairan`, so agents that still run `steno mcp` keep working until you install
 the skill again (Settings → AI agent). `make install` does the same.
 
+On macOS, `~/.local/bin/khairan` is a link to the command inside the app: it always has the app's
+version, whether you update Khairan from the app, with this script or with a new `.dmg`. Up to
+2.0.0 the script put a copy there, which a new `.dmg` left at the old version: Khairan replaces it
+with the link when it starts.
+
 Whenever `Steno.app` is still there (in `/Applications`, `~/Applications` or next to
 Khairan.app), Khairan's **Today** screen offers to move it to the Trash: **Move Sténo to the
 Trash** (on your click only, recoverable from the Trash, its login item removed too), **Later**

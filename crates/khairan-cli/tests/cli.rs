@@ -824,6 +824,29 @@ fn newer_database_is_explained_in_the_user_language() {
     let _ = std::fs::remove_dir_all(&h);
 }
 
+/// `khairan mcp` only reads, but does not know what a newer Khairan put in the database, or what it
+/// now keeps to itself: it says so instead of answering an agent (#1661).
+#[test]
+fn mcp_refuses_a_database_written_by_a_newer_version() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = dir.path();
+    assert!(steno(h).arg("jobs").output().unwrap().status.success());
+    let db = h.join("khairan.db");
+    let calls: [&[&str]; 2] = [&["mcp"], &["mcp", "call", "list_meetings"]];
+    for args in calls {
+        let out = steno(h).args(args).stdin(Stdio::null()).output().unwrap();
+        assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    }
+    rusqlite::Connection::open(&db).unwrap().pragma_update(None, "user_version", 99).unwrap();
+    for args in calls {
+        let out = steno(h).args(args).stdin(Stdio::null()).output().unwrap();
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {err}");
+        assert!(out.stdout.is_empty(), "{args:?}: {}", String::from_utf8_lossy(&out.stdout));
+        assert!(err.contains("schéma 99") || err.contains("schema version 99"), "{args:?}: {err}");
+    }
+}
+
 #[test]
 fn export_transcript_formats_without_asides() {
     let h = &home();
