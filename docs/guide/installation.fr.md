@@ -323,6 +323,10 @@ comprises. Il le dit quand cela commence. Ce qu'il entend ainsi fait partie du t
 votre agent IA le lit pour rédiger le compte rendu. Pour laisser le reste de côté, choisissez un
 casque dans Teams et gardez les autres sons sur les haut-parleurs.
 
+**Un appel dans un navigateur** (Google Meet…). Cochez **Navigateur (Google Meet…)** dans Réglages →
+Audio & transcription → Apps de visio : l'entrée est désactivée au départ, car Khairan transcrit alors
+tout ce que joue le navigateur, autres onglets compris.
+
 **Où sont les choses.** L'app et sa ligne de commande sont dans `%LOCALAPPDATA%\Programs\Khairan` ;
 vos notes, vos réunions, vos réglages et les modèles de transcription dans `%LOCALAPPDATA%\Khairan`.
 La ligne de commande n'est pas dans le `PATH` : dans PowerShell,
@@ -337,6 +341,8 @@ La ligne de commande n'est pas dans le `PATH` : dans PowerShell,
   heure ;
 - l'import des enregistrements Opus sans `ffmpeg`, et des anciens fichiers Word `.doc`
   (enregistrez-les en `.docx`) ;
+- « Dicter ici », qui écrit ce que vous dites dans l'app au premier plan : sur Mac seulement pour
+  l'instant ;
 - un paquet pour les ordinateurs à processeur ARM.
 
 ## Après l'installation

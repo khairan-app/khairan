@@ -307,6 +307,10 @@ included. It says so when that starts. What it hears that way is part of the mee
 AI agent reads it for the summary. To keep the rest out, choose a headset in Teams and leave the
 other sounds on the loudspeakers.
 
+**A call in a browser** (Google Meet…). Tick **Browser (Google Meet…)** in Settings → Audio &
+transcription → Video call apps: it is off at first, because Khairan then transcribes everything the
+browser plays, other tabs included.
+
 **Where things are.** The app and its command line are in `%LOCALAPPDATA%\Programs\Khairan`; your
 notes, meetings, settings and speech models in `%LOCALAPPDATA%\Khairan`. The command line is not in
 the `PATH`: in PowerShell, `& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" doctor` says what is
@@ -319,6 +323,7 @@ missing.
   on Linux;
 - compact files for the meetings whose sound you choose to keep: about 115 MB an hour;
 - the import of Opus recordings without `ffmpeg`, and of old Word `.doc` files (save them as `.docx`);
+- "Dictate here", which writes what you say into the app in front: on a Mac only for now;
 - a package for computers with an ARM processor.
 
 ## After installation

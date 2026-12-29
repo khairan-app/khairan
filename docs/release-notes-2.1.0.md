@@ -2,7 +2,7 @@
 
 ## Français
 
-**Khairan arrive sous Windows 11, en bêta.** Sur Mac et sous Linux, presque rien ne change (plus bas).
+**Khairan arrive sous Windows 11, en bêta.** Sur Mac, vous pouvez dicter dans l'app au premier plan. Sous Linux, presque rien ne change (plus bas).
 
 ### Windows (bêta)
 
@@ -28,6 +28,7 @@ irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 
 
 ### Mac et Linux
 
+- **Mac** : « Dicter ici » écrit ce que vous dictez là où est votre curseur : un courriel, une messagerie, un document. Choisissez son raccourci dans Réglages → Audio & transcription, maintenez-le, parlez, relâchez. La transcription se fait sur votre Mac, et rien n'est tapé dans un champ de mot de passe. macOS demande l'autorisation Accessibilité. [Le détail](https://github.com/khairan-app/khairan/blob/v2.1.0/docs/guide/notes.fr.md#dicter-là-où-est-le-curseur)
 - **Mac** : si vous êtes passé de Sténo 1.2.1 à Khairan 2.0.0 par Réglages → Mises à jour, macOS peut redemander ses autorisations (micro, son du système, calendrier) après cette mise à jour, comme annoncé avec la 2.0.0. Ce sera la dernière fois.
 - **Linux** : on ne lit plus la fenêtre de derrière à travers la capture rapide et le petit panneau.
 
@@ -39,7 +40,7 @@ La prochaine version de l'app de téléphone montrera la réunion que votre ordi
 
 ## English
 
-**Khairan comes to Windows 11, in beta.** On Mac and Linux, almost nothing changes (below).
+**Khairan comes to Windows 11, in beta.** On Mac, you can dictate into the app in front. On Linux, almost nothing changes (below).
 
 ### Windows (beta)
 
@@ -65,6 +66,7 @@ irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 
 
 ### Mac and Linux
 
+- **Mac**: "Dictate here" writes what you dictate where your cursor is: a mail, a chat, a document. Pick its shortcut in Settings → Audio & transcription, hold it, speak, release. The transcription is done on your Mac, and nothing is typed into a password field. macOS asks for the Accessibility permission. [More](https://github.com/khairan-app/khairan/blob/v2.1.0/docs/guide/notes.md#dictating-where-the-cursor-is)
 - **Mac**: if you went from Sténo 1.2.1 to Khairan 2.0.0 through Settings → Updates, macOS may ask for its permissions again (microphone, system audio, calendar) after this update, as announced with 2.0.0. It will be the last time.
 - **Linux**: the window behind is no longer read through quick capture and the small panel.
 
