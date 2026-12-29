@@ -43,6 +43,7 @@ cargo test --workspace             # Rust (needs `make sidecar-placeholder` and 
 cd app/ui && npm run check && npm run test:unit
 cd app/ui && npm run test:e2e      # Playwright (first time: npx playwright install chromium)
 cd app/ui && npm run test:e2e:mobile # the phone app's screens
+cd app/ui && npm run test:e2e:demo # the website's demo
 make test-swift                    # macOS sidecar, macOS only
 ```
 

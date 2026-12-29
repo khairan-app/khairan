@@ -11,5 +11,5 @@
     "verbatimModuleSyntax": true,
     "types": ["node"]
   },
-  "include": ["e2e/**/*.ts", "licences/**/*.ts", "playwright.config.ts", "vite.mobile.config.ts", "vitest.config.ts"]
+  "include": ["e2e/**/*.ts", "licences/**/*.ts", "playwright.config.ts", "vite.mobile.config.ts", "vite.demo.config.ts", "vitest.config.ts"]
 }

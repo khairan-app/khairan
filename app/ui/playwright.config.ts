@@ -1,6 +1,7 @@
 // Tests de bout en bout.
 //  - « maquette » : `vite preview` + faux backend en mémoire (mock.ts) ;
 //  - « mobile »   : the phone app's interface, at the size of a phone, on the same fake backend;
+//  - « demo »     : the website's demo (`npm run build:demo`), as the site serves it;
 //  - « reel »     : `steno serve` (cœur réel, base neuve, faux CLI `claude`, simulateur audio) ;
 //  - « captures » : comme « reel », produit les captures de docs/screenshots (hors `npm test`).
 import { chromium, defineConfig, devices } from '@playwright/test';
@@ -113,6 +114,15 @@ if (wanted.has('mobile')) {
     timeout: 60_000,
   });
 }
+if (wanted.has('demo')) {
+  // The website's demo (`npm run build:demo`), which replaces the backend itself.
+  servers.push({
+    command: `npx vite preview --config vite.demo.config.ts --port ${PORTS.demo} --strictPort --host 127.0.0.1 --bypass-lock`,
+    url: `http://127.0.0.1:${PORTS.demo}/demo/`,
+    reuseExistingServer: false,
+    timeout: 60_000,
+  });
+}
 if (wanted.has('reel')) {
   servers.push(stenoServer('reel', path.join(ROOT, 'fixtures/daily-45min.jsonl'), 40));
   servers.push(stenoServer('voix', path.join(UI, 'e2e/fixtures/arret-voix.jsonl'), 10));
@@ -178,6 +188,12 @@ export default defineConfig({
       testDir: './e2e/mobile',
       fullyParallel: true,
       use: { ...phone, baseURL: `http://127.0.0.1:${PORTS.mobile}` },
+    },
+    {
+      name: 'demo',
+      testDir: './e2e/demo',
+      fullyParallel: true,
+      use: { ...desktop, baseURL: `http://127.0.0.1:${PORTS.demo}` },
     },
     {
       name: 'reel',

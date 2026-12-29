@@ -2,7 +2,7 @@
 
 import type {
   Action, AgentInfo, AudioDevices, Connector, Decision, Draft, ItemSource, Meeting, ModelInfo, Note, Repo, Report, ReportRef,
-  LocalModelEntry, Memo, Request, Segment, Settings, Speaker,
+  LocalModelEntry, Memo, MemoFolder, Participant, ProjectDetail, Request, Segment, Settings, Speaker, UpcomingEvent,
 } from './types';
 import { DEFAULT_CONSENT_MESSAGE, defaultCallApps } from './listening';
 
@@ -23,6 +23,21 @@ export type MeetingStore = {
   suggestions?: { id: number; title: string; segment_ids: number[] }[];
   /** The user's tags (#1034). */
   tags?: string[];
+};
+
+/** What the fake backend starts with instead of the data below: the website's demo (`src/demo/world.ts`). */
+export type MockWorld = {
+  meetings: MeetingStore[];
+  projects: ProjectDetail[];
+  folders: Omit<MemoFolder, 'notes' | 'total'>[];
+  memos: Memo[];
+  /** The notes of a day, each with its day (`YYYY-MM-DD`). */
+  dayNotes: [memo: number, day: string][];
+  history: Request[];
+  settings: Settings;
+  events: Omit<UpcomingEvent, 'meeting_id'>[];
+  participants: [meeting: string, Participant[]][];
+  templates: { id: string; name: string; description: string }[];
 };
 
 // ---------- Dates ----------
