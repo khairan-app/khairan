@@ -78,6 +78,17 @@ pub(crate) fn snapshot() -> anyhow::Result<DeviceSnapshot> {
     Ok(out)
 }
 
+/// The name of the device `id`, plugged in or not (`None`: Windows does not know it).
+pub(crate) fn name(id: &str) -> Option<String> {
+    let name = DeviceEnumerator::new().and_then(|e| e.get_device(id)).and_then(|d| d.get_friendlyname()).ok()?;
+    Some(name).filter(|n| !n.trim().is_empty())
+}
+
+/// No device of this kind is plugged in (`false` when Windows does not say).
+pub(crate) fn none(direction: Direction) -> bool {
+    DeviceEnumerator::new().and_then(|e| e.get_device_collection(direction)).and_then(|c| c.get_nbr_devices()).is_ok_and(|n| n == 0)
+}
+
 /// Something changed in the device lists (plugged, unplugged, enabled, new default).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DevicesChanged;

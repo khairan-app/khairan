@@ -30,10 +30,17 @@ pub fn output_captured(app: &str) -> String {
     )
 }
 
-/// `device_missing`: the chosen microphone is not plugged in.
-pub fn microphone_missing(id: &str) -> String {
-    format!("Micro « {id} » introuvable : micro par défaut utilisé.")
+/// `device_missing`: the chosen microphone is not plugged in. `None`: Windows does not know its name.
+pub fn microphone_missing(name: Option<&str>) -> String {
+    match name {
+        Some(name) => format!("Micro « {name} » introuvable : micro par défaut utilisé."),
+        None => "Le micro choisi n'est pas branché : micro par défaut utilisé.".into(),
+    }
 }
+
+/// Why a device could not be opened, when none is plugged in: Windows says « Element not found ».
+pub const NO_MICROPHONE: &str = "aucun micro disponible";
+pub const NO_OUTPUT: &str = "aucune sortie audio disponible";
 
 /// `device_changed`: the microphone could not be opened, retried every 5 s.
 pub fn microphone_failed(cause: &str) -> String {
@@ -62,8 +69,17 @@ mod tests {
             "Capture du son de Teams, Slack impossible (0x88890004). Nouvel essai en cours."
         );
         assert_eq!(system_capture_failed("x"), "Capture du son du système impossible (x). Nouvel essai en cours.");
-        assert_eq!(microphone_missing("{0.0.1.00000000}.{aa}"), "Micro « {0.0.1.00000000}.{aa} » introuvable : micro par défaut utilisé.");
+        assert_eq!(
+            system_capture_failed(NO_OUTPUT),
+            "Capture du son du système impossible (aucune sortie audio disponible). Nouvel essai en cours."
+        );
+        assert_eq!(microphone_missing(Some("Casque USB")), "Micro « Casque USB » introuvable : micro par défaut utilisé.");
+        assert_eq!(microphone_missing(None), "Le micro choisi n'est pas branché : micro par défaut utilisé.");
         assert_eq!(microphone_failed("x"), "Démarrage du micro impossible (x). Nouvel essai toutes les 5 s.");
+        assert_eq!(
+            microphone_failed(NO_MICROPHONE),
+            "Démarrage du micro impossible (aucun micro disponible). Nouvel essai toutes les 5 s."
+        );
         assert_eq!(wake_test_microphone("x"), "Micro indisponible pour le test : x");
         assert!(output_captured("Teams").starts_with("Windows ne laisse pas Khairan écouter Teams seul"));
     }

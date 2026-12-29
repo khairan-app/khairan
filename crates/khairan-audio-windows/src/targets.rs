@@ -87,6 +87,22 @@ pub fn another_program(pid: u32, root: u32, table: &HashMap<u32, ProcInfo>) -> b
 /// must not cause a tight reopen loop.
 pub const RETRY_DELAY: Duration = Duration::from_secs(5);
 
+/// The tries at opening a capture, [`RETRY_DELAY`] apart at least: one that ends after it lasted (a headset unplugged in the
+/// middle of a call) is opened again at once, and one that ends as soon as it opens is not.
+#[derive(Debug, Default)]
+pub struct Tries(Option<Instant>);
+
+impl Tries {
+    /// Is it time to try? Yes counts as a try.
+    pub fn due(&mut self, now: Instant) -> bool {
+        let due = self.0.is_none_or(|last| now >= last + RETRY_DELAY);
+        if due {
+            self.0 = Some(now);
+        }
+        due
+    }
+}
+
 /// What to change so that the open captures match the targets.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Plan {
@@ -229,5 +245,20 @@ mod tests {
         assert_eq!(p, Plan { close: vec![], open: vec![target("slack", 20)] });
         // Nothing to capture: everything open is closed.
         assert_eq!(plan(&[10], &[], &HashMap::new(), now).close, [10]);
+    }
+
+    /// The headset is unplugged in the middle of a call: what the others say meanwhile is lost.
+    #[test]
+    fn a_capture_that_lasted_is_opened_again_at_once() {
+        let start = Instant::now();
+        let mut tries = Tries::default();
+        assert!(tries.due(start));
+        let unplugged = start + Duration::from_secs(600);
+        assert!(tries.due(unplugged));
+        // One that ends as soon as it opens, or cannot be opened.
+        assert!(!tries.due(unplugged + Duration::from_secs(1)));
+        assert!(!tries.due(unplugged + RETRY_DELAY - Duration::from_millis(1)));
+        assert!(tries.due(unplugged + RETRY_DELAY));
+        assert!(!tries.due(unplugged + RETRY_DELAY + Duration::from_secs(1)));
     }
 }

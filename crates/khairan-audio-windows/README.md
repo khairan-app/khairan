@@ -17,7 +17,9 @@ type-checked, not yet run on a real machine (issue #958 checks Teams capture the
   other apps are then captured too. Teams always ends there: Windows keeps the « Communications » streams, among them
   the voice of its calls, from process loopback. The last minute of the output is kept in memory
   until an app's own capture has delivered a minute of sound and misses nothing, so the call is
-  transcribed from its first words all the same. The capture then follows the app to another output.
+  transcribed from its first words all the same. The capture then follows the app to another output, and takes the
+  default one within a second when its own goes away (a headset unplugged during the call), or 5 s after the last try
+  when it had just been opened.
   The same goes for an app whose own capture Windows refuses to open twice in a row.
 - **Microphone**: shared-mode WASAPI on the chosen endpoint (or the default one, followed when it
   changes), reopened when it is unplugged or `set_input` changes it.

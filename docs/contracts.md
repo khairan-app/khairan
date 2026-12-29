@@ -633,6 +633,8 @@ as it happens, with a line break before and after it:
   (stable from one plug-in to the next), `default` = the system's default device,
   `transport` = `builtin | usb | bluetooth | virtual | aggregate | other`. Sent after `ready`,
   on every plug / unplug, and in answer to `{"cmd":"devices"}`.
+- `level`: at most 4 times a second, in dBFS; −100 when nothing comes from the channel (no microphone,
+  or muted).
 - Code `device_missing` (recoverable): the requested microphone is missing; the sidecar uses
   the default microphone and says so in `message`.
 - Code `recording_failed` (recoverable): with `start.keep_audio`, the meeting audio is not
@@ -647,7 +649,10 @@ as it happens, with a line break before and after it:
   or the sidecar does, and no longer shows an earlier `tap_failed` in `last_error`: that app is heard from now on.
 - A failure of the capture (`tap_failed`, `device_changed`, `recording_failed`…) is shown in `LiveState.last_error`, after its
   code, until another capture starts: the sidecar then says again what still fails. A `tap_failed` leaves it as soon as a
-  sentence of the others comes, since the call app may not be open yet at `start`.
+  sentence of the others comes, since the call app may not be open yet at `start`. What is said of the microphone, which the
+  user can put right, is shown without its code and no longer than it lasts: `device_changed` until the microphone is heard
+  again (a `level` above −100 after one at −100), `device_missing` until `devices` lists the chosen one, or
+  another one is chosen.
 - Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `output_captured`, `device_changed`, `device_missing`,
   `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
   `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
@@ -1021,11 +1026,13 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   when it is no longer needed), and what the capture missed is transcribed at the switch, or when the
   listening ends before it, after 2 s of the app heard. These `segment` lines come up to a minute late, with the
   `t0` and `t1` of when they were said. The capture then follows the app to another output (a
-  headset plugged in during the call). `KHAIRAN_TAP_MODE=global` captures the default output from the start.
+  headset plugged in during the call); when its output goes away (the headset is unplugged), the default one
+  is captured within a second (tries are 5 s apart at least, for an output that ends as soon as it opens).
+  `KHAIRAN_TAP_MODE=global` captures the default output from the start.
 - **Microphone**: shared-mode WASAPI on the chosen endpoint, or the default one (followed when
-  it changes). A missing chosen microphone: `device_missing` and the default one, back to the
+  it changes). A missing chosen microphone: `device_missing`, with its name, and the default one, back to the
   chosen one when it is plugged in again; a failure: recoverable `device_changed`, retried
-  every 5 s.
+  every 5 s, which says so when no microphone is plugged in.
 - **Device ids**: Windows endpoint ids (`{0.0.1.00000000}.{…}`). `transport` from the endpoint's
   bus (`BTH…` → `bluetooth`, `USB`, software and remote endpoints → `virtual`, HDMI and S/PDIF
   → `other`, the rest `builtin`). `devices` is sent again when a device is added, removed,

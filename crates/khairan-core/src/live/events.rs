@@ -3,6 +3,29 @@
 use super::*;
 use crate::i18n::tr;
 
+/// The level that the sidecars give to a channel from which nothing comes, in dBFS.
+const NO_SOUND: f64 = -100.0;
+
+/// What the sidecar said of the microphone, until it is over.
+pub(super) enum MicTrouble {
+    /// None could be opened: until one is heard. What it heard just before may come after the message: `silent` once
+    /// nothing comes any more.
+    Unheard { told: String, silent: bool },
+    /// The chosen one is not plugged in, and the default one takes its place: until it is back.
+    Replaced { told: String },
+}
+
+impl MicTrouble {
+    fn told(code: &str, message: &str) -> Option<MicTrouble> {
+        let told = message.to_string();
+        match code {
+            "device_changed" => Some(MicTrouble::Unheard { told, silent: false }),
+            "device_missing" => Some(MicTrouble::Replaced { told }),
+            _ => None,
+        }
+    }
+}
+
 impl Session {
     pub(super) async fn on_event(&mut self, ev: SidecarEvent) {
         match ev {
@@ -39,10 +62,12 @@ impl Session {
                 }
             }
             SidecarEvent::Devices { inputs, outputs } => {
+                self.on_microphones(&inputs);
                 *self.inner.audio_devices.lock().unwrap_or_else(|e| e.into_inner()) = crate::sidecar::AudioDevices { inputs, outputs };
             }
             SidecarEvent::Aside { on, t } => self.on_aside(on, t),
             SidecarEvent::Level { me, them } => {
+                self.on_microphone_level(me);
                 self.levels = Levels { me, them };
                 if self.last_level_emit.elapsed() >= Duration::from_millis(250) {
                     self.last_level_emit = Instant::now();
@@ -159,9 +184,13 @@ impl Session {
                     self.others_heard();
                     return;
                 }
-                self.sidecar_failure = Some(msg.clone());
+                // What is wrong with the microphone is for the user to put right: told without the code, until it is over.
+                let trouble = MicTrouble::told(&code, &message);
+                let shown = if trouble.is_some() { message.clone() } else { msg };
+                self.mic_trouble = trouble.or(self.mic_trouble.take());
+                self.sidecar_failure = Some(shown.clone());
                 self.inner.set_live_state(|s| {
-                    s.last_error = Some(msg.clone());
+                    s.last_error = Some(shown);
                     if !recoverable {
                         s.sidecar = "error".into();
                     }
@@ -275,8 +304,38 @@ impl Session {
 
     /// A capture starts: what the sidecar said of the one before is over, and it says again what still fails.
     pub(super) fn clear_sidecar_failure(&mut self) {
+        self.mic_trouble = None;
         let failure = self.sidecar_failure.take();
         self.no_longer_shown(failure);
+    }
+
+    /// The microphone that could not be opened is heard again: a sound that follows a silence.
+    fn on_microphone_level(&mut self, me: f64) {
+        let Some(MicTrouble::Unheard { silent, .. }) = &mut self.mic_trouble else { return };
+        if me <= NO_SOUND {
+            *silent = true;
+        } else if *silent {
+            self.microphone_works();
+        }
+    }
+
+    /// The microphones now plugged in: the chosen one may be back.
+    fn on_microphones(&mut self, plugged_in: &[crate::sidecar::AudioDevice]) {
+        if plugged_in.iter().any(|d| Some(&d.id) == self.input_device.as_ref()) {
+            self.no_longer_missing();
+        }
+    }
+
+    /// The chosen microphone is back, or another one is chosen: the sidecar says so if that one is missing too.
+    pub(super) fn no_longer_missing(&mut self) {
+        if matches!(self.mic_trouble, Some(MicTrouble::Replaced { .. })) {
+            self.microphone_works();
+        }
+    }
+
+    fn microphone_works(&mut self) {
+        let told = self.mic_trouble.take().map(|(MicTrouble::Unheard { told, .. } | MicTrouble::Replaced { told })| told);
+        self.no_longer_shown(told);
     }
 
     /// The call app that could not be captured (`tap_failed`) is heard now.

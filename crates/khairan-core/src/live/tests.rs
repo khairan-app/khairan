@@ -1257,6 +1257,102 @@ async fn a_meeting_that_starts_shows_no_failure_of_the_one_before() {
     assert_eq!(core.live_state().last_error, None);
 }
 
+/// What the sidecars say of a microphone that was unplugged, when no other takes its place.
+const NO_MICROPHONE: &str = "Démarrage du micro impossible (aucun micro disponible). Nouvel essai toutes les 5 s.";
+
+fn level_of_the_microphone(me: f64) -> SidecarEvent {
+    SidecarEvent::Level { me, them: -30.0 }
+}
+
+/// The only microphone is unplugged in the middle of a call, then plugged in again: the user reads it, without an internal
+/// code, as long as nothing comes from it, and no longer.
+#[tokio::test]
+async fn a_microphone_that_cannot_be_opened_is_told_until_it_is_heard_again() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    start_without_sidecar(&mut session).await;
+    session.on_event(level_of_the_microphone(-45.0)).await;
+    session.on_event(sidecar_error("device_changed", NO_MICROPHONE, true)).await;
+    let told = || core.live_state().last_error;
+    assert_eq!(told().as_deref(), Some(NO_MICROPHONE));
+
+    // What it heard just before it was unplugged comes after the message.
+    session.on_event(level_of_the_microphone(-45.0)).await;
+    my_sentence(&mut session, "The synthetic call can go on without me").await;
+    assert_eq!(told().as_deref(), Some(NO_MICROPHONE), "nothing was heard from it since");
+    session.on_event(level_of_the_microphone(-100.0)).await;
+    sentence_at(&mut session, "them", 4.0, "The synthetic others go on", false).await;
+    assert_eq!(told().as_deref(), Some(NO_MICROPHONE), "only the others are heard");
+    session.on_event(level_of_the_microphone(-60.0)).await;
+    assert_eq!(told(), None);
+
+    session.on_event(sidecar_error("recording_failed", "Audio de la réunion non enregistré (x).", true)).await;
+    session.on_event(level_of_the_microphone(-100.0)).await;
+    session.on_event(level_of_the_microphone(-60.0)).await;
+    assert!(told().is_some(), "another failure is still one");
+}
+
+/// The chosen microphone is unplugged and the default one takes its place: told until the chosen one is back.
+#[tokio::test]
+async fn a_chosen_microphone_is_said_to_be_missing_until_it_is_back() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.input_device = Some("usb-casque-42".into());
+    start_without_sidecar(&mut session).await;
+    let told = || core.live_state().last_error;
+    let missing = "Micro « Casque USB » introuvable : micro par défaut utilisé.";
+    session.on_event(sidecar_error("device_missing", missing, true)).await;
+    assert_eq!(told().as_deref(), Some(missing));
+
+    let plugged_in = |ids: &[&str]| {
+        let device = |id: &&str| crate::sidecar::AudioDevice {
+            id: (*id).into(),
+            name: format!("Micro {id}"),
+            default: false,
+            transport: "usb".into(),
+        };
+        SidecarEvent::Devices { inputs: ids.iter().map(device).collect(), outputs: vec![] }
+    };
+    session.on_event(plugged_in(&["micro-integre"])).await;
+    session.on_event(level_of_the_microphone(-100.0)).await;
+    session.on_event(level_of_the_microphone(-60.0)).await;
+    assert_eq!(told().as_deref(), Some(missing), "it is the default one that is heard");
+    session.on_event(plugged_in(&["micro-integre", "usb-casque-42"])).await;
+    assert_eq!(told(), None);
+}
+
+/// The missing microphone is given up in the settings: nothing is said of it any more.
+#[tokio::test]
+async fn a_chosen_microphone_is_no_longer_said_to_be_missing_once_another_is_chosen() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut s = core.settings();
+    s.audio.input_device = Some("usb-casque-42".into());
+    core.save_settings(s).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.input_device = Some("usb-casque-42".into());
+    start_without_sidecar(&mut session).await;
+    let told = || core.live_state().last_error;
+    let missing = "Micro « Casque USB » introuvable : micro par défaut utilisé.";
+    session.on_event(sidecar_error("device_missing", missing, true)).await;
+    let mut s = core.settings();
+    s.audio.silence_ms += 100;
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    assert_eq!(told().as_deref(), Some(missing), "another setting was saved");
+    let mut s = core.settings();
+    s.audio.input_device = None;
+    core.save_settings(s).unwrap();
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    assert_eq!(told(), None);
+
+    // What was said since stays.
+    session.input_device = Some("usb-casque-42".into());
+    session.on_event(sidecar_error("device_missing", missing, true)).await;
+    session.on_event(sidecar_error("recording_failed", "Audio de la réunion non enregistré (x).", true)).await;
+    session.on_cmd(LiveCmd::SettingsChanged).await;
+    assert!(told().is_some(), "another failure is still one");
+}
+
 /// The sidecar that is started again listens to the app alone first, and says it again if it cannot.
 #[tokio::test]
 async fn the_output_is_no_longer_said_to_be_captured_once_the_sidecar_is_gone() {

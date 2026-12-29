@@ -25,6 +25,7 @@ use khairan_audio_common::protocol::{Outgoing, WatchedApp};
 use khairan_audio_common::segmenter::SAMPLE_RATE;
 use khairan_audio_common::session::{OutputHeard, SessionConfig, SessionCore, SessionOutput, lock};
 use khairan_protocol::{ErrorCode, clock};
+use wasapi::Direction;
 
 use crate::awake::Awake;
 use crate::devices::{self, DeviceSnapshot};
@@ -32,7 +33,7 @@ use crate::endpoints::{InputChoice, choose_input};
 use crate::fallback::{HEARD, KeptOutput, Observation, OutputWatch, RefusedCapture, SILENT, SilenceWatch, output_needed};
 use crate::messages;
 use crate::stream::{self, DataSink, Ended, Source, Stream};
-use crate::targets::{self, CaptureTarget, ProcEntry, RETRY_DELAY};
+use crate::targets::{self, CaptureTarget, ProcEntry, RETRY_DELAY, Tries};
 
 /// `KHAIRAN_TAP_MODE=global`: everything the default output plays, from the start, instead of
 /// the call apps (the other sidecars' plan B; here also the automatic fallback).
@@ -77,7 +78,7 @@ struct OutputCapture {
     stream: Option<Stream>,
     /// The output the call app was heard on (`None`: the default output).
     device: Option<String>,
-    retry_at: Option<Instant>,
+    tries: Tries,
     /// The call app whose own capture stays silent, followed from one output to the next (`None`:
     /// `KHAIRAN_TAP_MODE=global`, which stays on the default output).
     app: Option<CaptureTarget>,
@@ -243,7 +244,7 @@ impl OutputCapture {
             .collect();
         let Some(next) = self.watch.observe(elapsed, current, &sessions) else { return false };
         log::info(&format!("{} plays on another output: following it", app.app_name));
-        (self.device, self.stream, self.retry_at) = (Some(next.to_string()), None, None);
+        (self.device, self.stream, self.tries) = (Some(next.to_string()), None, Tries::default());
         true
     }
 }
@@ -324,7 +325,7 @@ impl Session {
                 if !m.fallback {
                     log::send(&Outgoing::Error {
                         code: ErrorCode::DeviceMissing,
-                        message: messages::microphone_missing(&id),
+                        message: messages::microphone_missing(devices::name(&id).as_deref()),
                         recoverable: true,
                     });
                 }
@@ -341,7 +342,8 @@ impl Session {
             }
             Err(e) => {
                 m.retry_at = Some(clock::now() + MIC_RETRY);
-                self.core.report(ErrorCode::DeviceChanged, messages::microphone_failed(&format!("{e:#}")), true);
+                let cause = if devices::none(Direction::Capture) { messages::NO_MICROPHONE.into() } else { format!("{e:#}") };
+                self.core.report(ErrorCode::DeviceChanged, messages::microphone_failed(&cause), true);
             }
         }
     }
@@ -396,10 +398,9 @@ impl Session {
         }
         let mut a = lock(&self.apps);
         if let Some(out) = a.output.as_mut() {
-            if out.stream.is_some() || out.retry_at.is_some_and(|t| now < t) {
+            if out.stream.is_some() || !out.tries.due(now) {
                 return;
             }
-            out.retry_at = Some(now + RETRY_DELAY);
             let id = self.id();
             match stream::open(id, Source::Output(out.device.clone()), self.app_sink(id, Arc::default()), self.ended.clone()) {
                 Ok(s) => {
@@ -409,7 +410,8 @@ impl Session {
                 Err(e) => {
                     // The output the app played on may be gone: the default one next time.
                     out.device = None;
-                    self.core.report(ErrorCode::TapFailed, messages::system_capture_failed(&format!("{e:#}")), true);
+                    let cause = if devices::none(Direction::Render) { messages::NO_OUTPUT.into() } else { format!("{e:#}") };
+                    self.core.report(ErrorCode::TapFailed, messages::system_capture_failed(&cause), true);
                 }
             }
             return;
@@ -626,7 +628,6 @@ impl Session {
             log::info(&format!("output capture ended ({}): reopening", ended.error));
             out.stream = None;
             out.device = None;
-            out.retry_at = Some(now + RETRY_DELAY);
         }
         let gone: Option<u32> = a.captures.iter().find(|(_, c)| c.stream.id == ended.id).map(|(pid, _)| *pid);
         if let Some(pid) = gone
