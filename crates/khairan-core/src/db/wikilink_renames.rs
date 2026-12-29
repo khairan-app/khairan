@@ -127,14 +127,15 @@ impl Db {
     }
 
     /// Those of the notes `ids` saved less than `since` ago: someone may be typing in them. A date
-    /// still to come (a file's, or a clock put back) says nothing of the kind.
+    /// still to come (a file's, or a clock put back) says nothing of the kind, but for the next second: the clock of SQLite may
+    /// be a moment behind the one that dated them. None when `since` is nothing.
     pub(crate) fn memos_saved_within(&self, ids: &[i64], since: Duration) -> Result<Vec<i64>> {
         let json = serde_json::to_string(ids)?;
         let secs = i64::try_from(since.as_secs()).unwrap_or(i64::MAX);
         self.with(|c| {
             c.prepare_cached(
-                "SELECT id FROM memos WHERE id IN (SELECT value FROM json_each(?1)) \
-                 AND unixepoch(updated_at) > unixepoch('now') - ?2 AND unixepoch(updated_at) <= unixepoch('now')",
+                "SELECT id FROM memos WHERE ?2 > 0 AND id IN (SELECT value FROM json_each(?1)) \
+                 AND unixepoch(updated_at) > unixepoch('now') - ?2 AND unixepoch(updated_at) <= unixepoch('now') + 1",
             )?
             .query_map(params![json, secs], |r| r.get(0))?
             .collect()
