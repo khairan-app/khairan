@@ -13,6 +13,8 @@
 //! `lib.rs`).
 
 use crate::actions::Action;
+#[cfg(windows)]
+use crate::alt_gr::typed_instead;
 use khairan_core::core::Core;
 use khairan_core::i18n::tr;
 use khairan_core::permissions::AppShortcuts;
@@ -359,6 +361,27 @@ pub(crate) fn on_hotkey(app: &AppHandle, core: &Core, id: &str, pressed: bool) {
     }
 }
 
+/// AltGr is Ctrl+Alt on Windows only.
+#[cfg(not(windows))]
+fn typed_instead(_: &tauri_plugin_global_shortcut::Shortcut) -> bool {
+    false
+}
+
+/// Whether the last press of a shortcut's keys typed a character with AltGr (`alt_gr.rs`, Windows). The release of
+/// these keys is then not the shortcut's either: it would end an aside started by voice.
+#[derive(Default)]
+struct Typing(AtomicBool);
+
+impl Typing {
+    /// The keys, pressed or released, are the shortcut's. `typed` tells whether a press typed a character.
+    fn is_shortcut(&self, pressed: bool, typed: impl FnOnce() -> bool) -> bool {
+        if pressed {
+            self.0.store(typed(), Ordering::SeqCst);
+        }
+        !self.0.load(Ordering::SeqCst)
+    }
+}
+
 /// Tries every shortcut the plugin handles with `try_one` and returns those it refused: a value
 /// that breaks the rules is refused without being tried, a double press belongs to the sidecar
 /// and an empty field is off.
@@ -497,7 +520,13 @@ fn register(app: &AppHandle, core: &Core, sc: &Shortcuts) {
     let now_refused = try_all(sc, |which, text| {
         let c = core.clone();
         let accel = normalize(text);
-        let r = gs.on_shortcut(accel.as_str(), move |app, _s, ev| act(app, &c, which, ev.state() == ShortcutState::Pressed));
+        let typing = Typing::default();
+        let r = gs.on_shortcut(accel.as_str(), move |app, shortcut, ev| {
+            let pressed = ev.state() == ShortcutState::Pressed;
+            if typing.is_shortcut(pressed, || typed_instead(shortcut)) {
+                act(app, &c, which, pressed);
+            }
+        });
         r.map_err(|e| e.to_string())
     });
     let wayland = khairan_core::permissions::session_type().as_deref() == Some("wayland");
@@ -544,6 +573,15 @@ mod tests {
         assert!(needs_registration(Some(&current), &aside));
         let note = Shortcuts { quick_note: "Ctrl+Alt+J".into(), ..current.clone() };
         assert!(needs_registration(Some(&current), &note));
+    }
+
+    #[test]
+    fn a_character_typed_with_altgr_is_neither_the_press_nor_the_release_of_a_shortcut() {
+        let typing = Typing::default();
+        let press = |typed: bool| (typing.is_shortcut(true, || typed), typing.is_shortcut(false, || unreachable!("told by the press")));
+        assert_eq!(press(false), (true, true));
+        assert_eq!(press(true), (false, false));
+        assert_eq!(press(false), (true, true), "the next press is another one");
     }
 
     #[test]

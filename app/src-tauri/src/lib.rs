@@ -2,9 +2,11 @@
 //! raccourcis globaux. Toute la logique est dans `khairan-core`.
 //!
 //! `unsafe` is denied (workspace lint), except in the few reviewed functions that call AppKit or Windows, each
-//! with its safety proof (`#[expect(unsafe_code)]`): `island::native`, `notify`, `app_icon`, `title_bar`.
+//! with its safety proof (`#[expect(unsafe_code)]`): `island::native`, `notify`, `app_icon`, `title_bar`, `alt_gr`.
 
 mod actions;
+#[cfg(windows)]
+mod alt_gr;
 mod app_icon;
 mod audio_stream;
 mod autostart;
