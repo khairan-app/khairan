@@ -730,11 +730,13 @@ pub fn auto_export_as(db: &Db, id: &str, dir: &Path, lang: &str, style: &AutoExp
     };
     let tmp = dir.join(format!(".{id}.md.tmp"));
     std::fs::write(&tmp, md)?;
-    if confidential()? {
+    let put = crate::paths::rename_if(&tmp, &p, || matches!(confidential(), Ok(false)));
+    if !matches!(put, Ok(true)) {
         let _ = std::fs::remove_file(&tmp);
+    }
+    if !put? {
         return Ok(None);
     }
-    std::fs::rename(&tmp, &p)?;
     if style.vault {
         remove_plain_export(dir, id);
     }

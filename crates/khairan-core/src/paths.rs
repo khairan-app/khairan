@@ -914,9 +914,145 @@ fn has_a_terminal() -> bool {
     !unsafe { windows_sys::Win32::System::Console::GetConsoleWindow() }.is_null()
 }
 
+/// How long another program may look at a file that was just written ([`rename`]).
+const LOOKED_AT: Duration = Duration::from_secs(3);
+
+/// Puts the file `from`, just written, at `to`, in place of what is there: [`std::fs::rename`]. On
+/// Windows, an antivirus, a backup or the client of an online drive may be looking at it, and nobody
+/// renames a file that another program holds: tried again for [`LOOKED_AT`].
+///
+/// # Errors
+///
+/// [`std::fs::rename`]'s, at the last try.
+pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
+    rename_within(from, to, LOOKED_AT)
+}
+
+/// [`rename`], tried for `patience`: a large file is looked at for longer.
+///
+/// # Errors
+///
+/// [`rename`]'s.
+pub(crate) fn rename_within(from: &Path, to: &Path, patience: Duration) -> std::io::Result<()> {
+    try_to_rename(from, to, patience, || true).map(|_| ())
+}
+
+/// [`rename`] when something must be true at that moment (nobody wrote at `to`, the note may still be
+/// written): `allowed` is asked before each try, since the program that holds a file may be the one
+/// that writes in it. Whether it was renamed.
+///
+/// # Errors
+///
+/// [`rename`]'s.
+pub(crate) fn rename_if(from: &Path, to: &Path, allowed: impl Fn() -> bool) -> std::io::Result<bool> {
+    try_to_rename(from, to, LOOKED_AT, allowed)
+}
+
+fn try_to_rename(from: &Path, to: &Path, patience: Duration, allowed: impl Fn() -> bool) -> std::io::Result<bool> {
+    let start = std::time::Instant::now();
+    let mut pause = Duration::from_millis(10);
+    while allowed() {
+        match std::fs::rename(from, to) {
+            Err(e) if may_be_held(&e) && start.elapsed() < patience => std::thread::sleep(pause),
+            done => return done.map(|()| true),
+        }
+        pause = (pause * 2).min(Duration::from_millis(200));
+    }
+    Ok(false)
+}
+
+/// Whether Windows may have refused because of another program that holds the file
+/// (`ERROR_SHARING_VIOLATION`), or the one it takes the place of (`ERROR_ACCESS_DENIED`, which also
+/// says that the user may not write there).
+fn may_be_held(e: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
+}
+
+/// Holds the file `path` for `time`, as an antivirus, a backup or the client of an online drive may do
+/// on Windows: the others may read and write it, and neither rename nor remove it.
+#[cfg(test)]
+#[cfg(windows)]
+pub(crate) fn hold(path: &Path, time: Duration) -> std::thread::JoinHandle<()> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const TO_READ_AND_WRITE: u32 = 1 | 2;
+    let held = std::fs::OpenOptions::new().read(true).share_mode(TO_READ_AND_WRITE).open(path).unwrap();
+    std::thread::spawn(move || {
+        std::thread::sleep(time);
+        drop(held);
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_file_takes_the_place_of_another_and_one_that_is_not_there_is_told_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (new, place) = (dir.path().join("new"), dir.path().join("place"));
+        std::fs::write(&new, "new").unwrap();
+        std::fs::write(&place, "old").unwrap();
+        rename(&new, &place).unwrap();
+        assert_eq!(std::fs::read_to_string(&place).unwrap(), "new");
+        let start = std::time::Instant::now();
+        assert_eq!(rename(&new, &place).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        assert!(start.elapsed() < LOOKED_AT / 2);
+    }
+
+    #[test]
+    fn a_file_is_not_renamed_when_it_is_not_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (new, place) = (dir.path().join("new"), dir.path().join("place"));
+        std::fs::write(&new, "new").unwrap();
+        assert!(!rename_if(&new, &place, || false).unwrap());
+        assert!(new.exists() && !place.exists());
+        assert!(rename_if(&new, &place, || !place.exists()).unwrap());
+        assert!(!new.exists() && place.exists());
+    }
+
+    /// Asked once, before the first try, it would be written over.
+    #[cfg(windows)]
+    #[test]
+    fn what_came_there_while_a_file_was_held_is_not_written_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let (new, place) = (dir.path().join("new"), dir.path().join("place"));
+        std::fs::write(&new, "new").unwrap();
+        let holder = hold(&new, Duration::from_millis(400));
+        let theirs = std::thread::spawn({
+            let place = place.clone();
+            move || {
+                std::thread::sleep(Duration::from_millis(100));
+                std::fs::write(place, "theirs").unwrap();
+            }
+        });
+        assert!(!rename_if(&new, &place, || !place.exists()).unwrap());
+        theirs.join().unwrap();
+        holder.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&place).unwrap(), "theirs");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_that_another_program_holds_is_renamed_once_it_lets_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let (new, place) = (dir.path().join("new"), dir.path().join("place"));
+        // The one just written, then the one it takes the place of.
+        for held in [&new, &place] {
+            std::fs::write(&new, "new").unwrap();
+            std::fs::write(&place, "old").unwrap();
+            let holder = hold(held, Duration::from_millis(400));
+            rename(&new, &place).unwrap();
+            holder.join().unwrap();
+            assert_eq!(std::fs::read_to_string(&place).unwrap(), "new");
+            assert!(!new.exists());
+        }
+        // One that is not let go of: the refusal, after the patience asked for.
+        std::fs::write(&new, "newer").unwrap();
+        let holder = hold(&new, Duration::from_secs(2));
+        assert_eq!(rename_within(&new, &place, Duration::from_millis(100)).unwrap_err().raw_os_error(), Some(32));
+        holder.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&place).unwrap(), "new");
+    }
 
     #[test]
     fn the_folder_the_app_gave_comes_before_the_one_of_the_environment() {

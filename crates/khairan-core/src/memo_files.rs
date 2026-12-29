@@ -210,13 +210,16 @@ fn write_temp(dir: &Path, sha: &str, bytes: &[u8]) -> Result<PathBuf> {
 }
 
 /// Puts the temporary file `temp` in place as the stored file `stored` of `size` bytes: renamed,
-/// or removed when that content is already stored.
+/// or removed when that content is already stored. One that another program holds (an antivirus, on
+/// Windows) then goes with the cleanup ([`sweep`]).
 fn place(temp: &Path, stored: &Path, size: u64) -> Result<()> {
     if std::fs::metadata(stored).is_ok_and(|m| m.is_file() && m.len() == size) {
-        std::fs::remove_file(temp)?;
+        if let Err(e) = std::fs::remove_file(temp) {
+            tracing::warn!("temporary copy of an attached file not deleted: {e}");
+        }
         return Ok(());
     }
-    std::fs::rename(temp, stored).context("impossible d'enregistrer la pièce jointe")?;
+    crate::paths::rename(temp, stored).context("impossible d'enregistrer la pièce jointe")?;
     Ok(())
 }
 
@@ -446,7 +449,7 @@ fn write_archive(dest: &Path, markdown_name: &str, markdown: &str, files: &[(Str
         zip.finish()?.flush()?;
         Ok(())
     })();
-    match written.and_then(|()| Ok(std::fs::rename(&temp, dest)?)) {
+    match written.and_then(|()| Ok(crate::paths::rename(&temp, dest)?)) {
         Ok(()) => Ok(()),
         Err(e) => {
             let _ = std::fs::remove_file(&temp);

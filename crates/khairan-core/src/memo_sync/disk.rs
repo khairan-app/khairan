@@ -363,6 +363,9 @@ impl std::fmt::Display for WriteRefused {
 
 impl std::error::Error for WriteRefused {}
 
+/// Why nothing is written for a note that became confidential.
+const CONFIDENTIAL: &str = "note confidentielle : fichier non écrit";
+
 /// The refusal of a [`write_atomic`], if that is why it failed.
 pub(crate) fn refused(e: &anyhow::Error) -> Option<WriteRefused> {
     e.downcast_ref::<WriteRefused>().copied()
@@ -372,7 +375,7 @@ pub(crate) fn refused(e: &anyhow::Error) -> Option<WriteRefused> {
 /// system refuses when the name is taken (in any case or Unicode form the folder's file system
 /// treats as the same), then the temporary name removed. A file system without hard links falls
 /// back to a check then a rename.
-fn put_new(tmp: &Path, path: &Path) -> Result<()> {
+fn put_new(tmp: &Path, path: &Path, still_public: impl Fn() -> bool) -> Result<()> {
     match std::fs::hard_link(tmp, path) {
         Ok(()) => {
             // A failure leaves a second name of the same file, removed at the next pass.
@@ -380,13 +383,22 @@ fn put_new(tmp: &Path, path: &Path) -> Result<()> {
             Ok(())
         }
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(WriteRefused::Taken.into()),
-        Err(_) => {
-            if std::fs::symlink_metadata(path).is_ok() {
-                return Err(WriteRefused::Taken.into());
-            }
-            std::fs::rename(tmp, path).with_context(|| format!("impossible d'écrire {}", path.display()))
-        }
+        Err(_) => put_over(tmp, path, still_public, || std::fs::symlink_metadata(path).is_err(), WriteRefused::Taken),
     }
+}
+
+/// Renames the written temporary file `tmp` to `path`, while `as_expected()` (else `refusal`) and
+/// `still_public()`: both asked right before, and again before each try when another program holds
+/// one of the two files on Windows, which may be the user's editor saving the note.
+fn put_over(tmp: &Path, path: &Path, still_public: impl Fn() -> bool, as_expected: impl Fn() -> bool, refusal: WriteRefused) -> Result<()> {
+    let put = crate::paths::rename_if(tmp, path, || still_public() && as_expected());
+    if put.with_context(|| format!("impossible d'écrire {}", path.display()))? {
+        return Ok(());
+    }
+    if !still_public() {
+        bail!(CONFIDENTIAL);
+    }
+    Err(refusal.into())
 }
 
 /// Writes `text` to the file `rel` of `root` atomically: a hidden temporary file next to it, then
@@ -449,7 +461,7 @@ pub(crate) struct Staged {
 /// flushed. Returns it with its handle, still open for writing (Windows flushes only such a one).
 fn stage_file(root: &Path, rel: &str, bytes: &[u8], still_public: &impl Fn() -> bool) -> Result<(Staged, std::fs::File)> {
     if !still_public() {
-        bail!("note confidentielle : fichier non écrit");
+        bail!(CONFIDENTIAL);
     }
     let path = confined_parent(root, rel)?;
     let name = path.file_name().and_then(|n| n.to_str()).context("chemin du fichier invalide")?;
@@ -544,22 +556,20 @@ fn put_staged(staged: &Staged, expect: Expect<'_>, present: bool, still_public: 
     let Staged { rel, path, tmp } = staged;
     let put = (|| -> Result<()> {
         if !still_public() {
-            bail!("note confidentielle : fichier non écrit");
+            bail!(CONFIDENTIAL);
         }
         match expect {
             Expect::Sha(sha) => match std::fs::symlink_metadata(path) {
                 Err(_) if present => Err(WriteRefused::Changed.into()),
-                Err(_) => put_new(tmp, path),
+                Err(_) => put_new(tmp, path, &still_public),
                 Ok(m) if !m.is_file() => Err(WriteRefused::Taken.into()),
                 Ok(_) => {
-                    let now = crate::inbound::bytes::read_bounded_file(path, MAX_RAW_NOTE_BYTES);
-                    if !now.is_ok_and(|b| sha256_hex(&b) == sha) {
-                        return Err(WriteRefused::Changed.into());
-                    }
-                    std::fs::rename(tmp, path).with_context(|| format!("impossible d'écrire {}", path.display()))
+                    let unchanged =
+                        || crate::inbound::bytes::read_bounded_file(path, MAX_RAW_NOTE_BYTES).is_ok_and(|b| sha256_hex(&b) == sha);
+                    put_over(tmp, path, &still_public, unchanged, WriteRefused::Changed)
                 }
             },
-            Expect::New => put_new(tmp, path),
+            Expect::New => put_new(tmp, path, &still_public),
         }
     })();
     if let Err(e) = put {
@@ -633,10 +643,10 @@ fn same_file(a: &Path, b: &Path) -> bool {
 pub(crate) fn move_file(root: &Path, from: &str, to: &str) -> Result<DiskStat> {
     let src = root.join(confined(from)?);
     let dest = confined_parent(root, to)?;
-    if std::fs::symlink_metadata(&dest).is_ok() && !same_file(&src, &dest) {
+    let free = || std::fs::symlink_metadata(&dest).is_err() || same_file(&src, &dest);
+    if !crate::paths::rename_if(&src, &dest, free).with_context(|| format!("impossible de renommer {}", src.display()))? {
         bail!("un fichier porte déjà ce nom");
     }
-    std::fs::rename(&src, &dest).with_context(|| format!("impossible de renommer {}", src.display()))?;
     stat_of(to, &dest)
 }
 
@@ -662,7 +672,7 @@ pub(crate) fn remove_file(root: &Path, rel: &str, to_trash: bool) -> Result<()> 
             .map(|it| it.filter_map(|e| e.ok()?.file_name().to_str().map(str::to_lowercase)).collect())
             .unwrap_or_default();
         let dest = trash.join(crate::inbound::file_name::distinct(&name, &mut taken));
-        if std::fs::rename(&path, &dest).is_ok() {
+        if crate::paths::rename(&path, &dest).is_ok() {
             return Ok(());
         }
     }
@@ -706,6 +716,62 @@ mod tests {
         let p = root.join(rel);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, text).unwrap();
+    }
+
+    /// An antivirus looks at the text just written, then a backup at the file it takes the place of.
+    #[cfg(windows)]
+    #[test]
+    fn a_file_another_program_holds_follows_its_note_once_it_lets_go() {
+        let d = tmp();
+        put(d.path(), "Budget.md", "1 200");
+        for text in ["1 500", "1 700"] {
+            let was = sha256_hex(&read_raw(d.path(), "Budget.md").unwrap());
+            let staged = stage(d.path(), "Budget.md", text, || true).unwrap();
+            let held = if text == "1 500" { &staged.tmp } else { &staged.path };
+            let holder = crate::paths::hold(held, std::time::Duration::from_millis(400));
+            commit_staged(&staged, &was, || true).unwrap();
+            holder.join().unwrap();
+            assert_eq!(read_raw(d.path(), "Budget.md").unwrap(), text.as_bytes());
+            assert!(!staged.tmp.exists());
+        }
+    }
+
+    /// What holds the file may be the user's editor, saving it.
+    #[cfg(windows)]
+    #[test]
+    fn what_a_program_writes_in_the_file_it_holds_is_not_written_over() {
+        use std::io::Write;
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = tmp();
+        put(d.path(), "Budget.md", "1 200");
+        let staged = stage(d.path(), "Budget.md", "1 500", || true).unwrap();
+        let mut editor = std::fs::OpenOptions::new().write(true).share_mode(1 | 2).open(&staged.path).unwrap();
+        let editor = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            editor.write_all(b"1 900").unwrap();
+        });
+        let e = commit_staged(&staged, &sha256_hex(b"1 200"), || true).unwrap_err();
+        editor.join().unwrap();
+        assert_eq!(refused(&e), Some(WriteRefused::Changed), "{e:#}");
+        assert_eq!(read_raw(d.path(), "Budget.md").unwrap(), b"1 900");
+        assert!(!staged.tmp.exists());
+    }
+
+    /// Asked once, before the first try, the text would be written after all.
+    #[cfg(windows)]
+    #[test]
+    fn a_note_that_becomes_confidential_while_its_file_is_held_is_not_written() {
+        let d = tmp();
+        put(d.path(), "Budget.md", "1 200");
+        let staged = stage(d.path(), "Budget.md", "1 500", || true).unwrap();
+        let holder = crate::paths::hold(&staged.path, std::time::Duration::from_millis(400));
+        let start = std::time::Instant::now();
+        let public = || start.elapsed() < std::time::Duration::from_millis(100);
+        let e = commit_staged(&staged, &sha256_hex(b"1 200"), public).unwrap_err();
+        holder.join().unwrap();
+        assert_eq!((refused(&e), e.to_string().as_str()), (None, CONFIDENTIAL));
+        assert_eq!(read_raw(d.path(), "Budget.md").unwrap(), b"1 200");
+        assert!(!staged.tmp.exists());
     }
 
     fn paths(v: &DiskView) -> Vec<&str> {

@@ -29,6 +29,10 @@ pub const AGENT_ID: &str = "local";
 /// Catalogue format understood by this version.
 const CATALOG_VERSION: u32 = 1;
 
+/// How long an antivirus may look at a model that was just downloaded, which weighs gigabytes, before
+/// it can be put in its place ([`crate::paths::rename_within`]).
+const LOOKED_AT: Duration = Duration::from_secs(60);
+
 const BUILTIN_CATALOG: &str = include_str!("../../../agent/local-models.json");
 
 /// Quality measured by the evaluation of `docs/local-model.md` on the synthetic daily meeting.
@@ -618,7 +622,8 @@ async fn download(inner: &Inner, m: &CatalogModel, curl: &Path, cancel: &Cancell
         let _ = std::fs::remove_file(&part);
         bail!("fichier du modèle local corrompu (somme de contrôle différente) : téléchargez-le à nouveau");
     }
-    std::fs::rename(&part, model_path(m))?;
+    let place = model_path(m);
+    tokio::task::spawn_blocking(move || crate::paths::rename_within(&part, &place, LOOKED_AT)).await??;
     write_marker(m)?;
     tracing::info!("local model {} downloaded and checked", m.id);
     Ok(())

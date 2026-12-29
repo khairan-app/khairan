@@ -218,7 +218,7 @@ impl Identity {
             .map_or(Ok(()), paths::create_private_dir)
             .and_then(|()| paths::write_private(&aside, &text))
             .and_then(|()| std::fs::OpenOptions::new().write(true).open(&aside)?.sync_all())
-            .and_then(|()| std::fs::rename(&aside, &self.path));
+            .and_then(|()| paths::rename(&aside, &self.path));
         if written.is_err() {
             let _ = std::fs::remove_file(&aside);
         }

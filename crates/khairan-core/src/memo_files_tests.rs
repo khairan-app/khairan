@@ -34,6 +34,23 @@ fn stored() -> Vec<String> {
     names
 }
 
+/// An antivirus may be looking at what was just written: a file is attached all the same, whether its
+/// content is new or stored already.
+#[cfg(windows)]
+#[test]
+fn a_file_another_program_holds_is_attached_all_the_same() {
+    let dir = tempfile::tempdir().unwrap();
+    let stored = dir.path().join("stored");
+    for name in ["tmp-1", "tmp-2"] {
+        let temp = dir.path().join(name);
+        std::fs::write(&temp, PNG).unwrap();
+        let holder = crate::paths::hold(&temp, Duration::from_millis(400));
+        place(&temp, &stored, PNG.len() as u64).unwrap();
+        holder.join().unwrap();
+        assert_eq!(std::fs::read(&stored).unwrap(), PNG, "{name}");
+    }
+}
+
 #[test]
 fn the_same_content_is_stored_once_owner_only() {
     let core = core();

@@ -68,7 +68,7 @@ fn write(path: &Path, value: &impl serde::Serialize) -> Result<()> {
     let mut temporary = path.as_os_str().to_owned();
     temporary.push(format!(".{}.tmp", std::process::id()));
     let temporary = PathBuf::from(temporary);
-    let written = crate::paths::write_private(&temporary, &data).and_then(|()| std::fs::rename(&temporary, path));
+    let written = crate::paths::write_private(&temporary, &data).and_then(|()| crate::paths::rename(&temporary, path));
     if written.is_err() {
         remove(&temporary);
     }

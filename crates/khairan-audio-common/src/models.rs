@@ -341,15 +341,34 @@ fn unpack(reader: impl std::io::Read, url: &str, sha256: &str, dir: &Path, targe
         if target.exists() {
             std::fs::remove_dir_all(target)?;
         }
-        std::fs::rename(&extracted, target)?;
+        put_in_place(&extracted, target)?;
     } else {
         let file = tmp.0.join("download");
         let mut out = std::fs::File::create(&file)?;
         std::io::copy(&mut reader, &mut out).map_err(|e| read_error(e, label))?;
         check_sha256(&reader.hex_digest(), sha256, label)?;
-        std::fs::rename(&file, target)?;
+        put_in_place(&file, target)?;
     }
     Ok(())
+}
+
+/// How long an antivirus may look at a model that was just written, which weighs hundreds of megabytes.
+const LOOKED_AT: Duration = Duration::from_secs(60);
+
+/// Puts the file or the folder `from`, just written, at `to`: [`std::fs::rename`]. On Windows, nobody
+/// renames a file that another program holds, nor the folder it is in, and an antivirus may be looking
+/// at it: tried again for [`LOOKED_AT`], as `khairan_core::paths::rename` does.
+fn put_in_place(from: &Path, to: &Path) -> std::io::Result<()> {
+    let start = std::time::Instant::now();
+    let mut pause = Duration::from_millis(10);
+    loop {
+        match std::fs::rename(from, to) {
+            // `ERROR_ACCESS_DENIED`, `ERROR_SHARING_VIOLATION`.
+            Err(e) if cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32)) && start.elapsed() < LOOKED_AT => std::thread::sleep(pause),
+            done => return done,
+        }
+        pause = (pause * 2).min(Duration::from_millis(500));
+    }
 }
 
 /// Refuses a download whose SHA-256 (`got`) is not the pinned one.
@@ -1135,6 +1154,31 @@ mod tests {
         header.set_cksum();
         builder.append_data(&mut header, format!("{folder}/tokens.txt"), &vec![b'a'; size][..]).unwrap();
         builder.into_inner().unwrap().finish().unwrap()
+    }
+
+    /// Without waiting for it, the whole model would be downloaded again, for nothing.
+    #[cfg(windows)]
+    #[test]
+    fn a_model_an_antivirus_is_looking_at_is_put_in_place_once_it_is_done() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const TO_READ_AND_WRITE: u32 = 1 | 2;
+        let dir = tempfile::tempdir().unwrap();
+        let (extracted, target) = (dir.path().join("extracted"), dir.path().join("modele"));
+        std::fs::create_dir(&extracted).unwrap();
+        std::fs::write(extracted.join("tokens.txt"), b"a").unwrap();
+        // The file in its folder, then the file alone.
+        for (from, to, file) in [(&extracted, &target, "tokens.txt"), (&target.join("tokens.txt"), &dir.path().join("alone"), "")] {
+            let looked_at = if file.is_empty() { from.clone() } else { from.join(file) };
+            let held = std::fs::OpenOptions::new().read(true).share_mode(TO_READ_AND_WRITE).open(looked_at).unwrap();
+            let holder = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(400));
+                drop(held);
+            });
+            put_in_place(from, to).unwrap();
+            holder.join().unwrap();
+            assert!(!from.exists() && to.exists());
+        }
+        assert_eq!(std::fs::read(dir.path().join("alone")).unwrap(), b"a");
     }
 
     /// A file the phone's system has downloaded is refused like any other when it is not the one expected.
