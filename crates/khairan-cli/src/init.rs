@@ -237,7 +237,7 @@ pub(crate) async fn run(core: &Core) -> Result<()> {
             outln!("{}", tr("   ❌ dossier introuvable", "   ❌ folder not found"))?;
             continue;
         }
-        let abs = path.canonicalize()?;
+        let abs = khairan_core::paths::real_path(&path)?;
         let label = abs.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
         let label = ask(&tr("   Libellé", "   Label"), &label, lang).await?;
         core.db().add_repo(&abs.display().to_string(), &label)?;

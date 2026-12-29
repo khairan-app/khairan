@@ -211,6 +211,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   terminal), then the usual install directories. Never `which::which` or a bare `Command::new("tool")`.
   On Windows, the same function keeps the program from opening a terminal in front of the user: the app has none
   to share. `creation_flags` replaces the flags already set: add `paths::NO_WINDOW` to yours (`agents/local.rs`).
+- Windows: `canonicalize` answers `\\?\C:\Code`, which nobody writes and which Git Bash, where the agent runs its commands, reads
+  as another path. One that is shown, kept or given to the agent comes from `khairan_core::paths::real_path`.
 - Windows' own `curl` refuses a site whose certificate does not say where to ask whether it was revoked, as those that the
   network of a company puts in place of the sites': give `paths::CURL_OPTIONS` to every `curl` of the core.
 - Tauri: a synchronous command on the main thread without a tokio runtime panics and kills

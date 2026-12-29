@@ -421,6 +421,31 @@ pub fn effective_path() -> OsString {
     merge_paths(&[&current, login_shell_path()], &standard_dirs())
 }
 
+/// The real path of `path`, links followed, as people and other programs write it: for a path that is shown, or given to
+/// the agent.
+///
+/// On Windows, [`Path::canonicalize`] answers `\\?\C:\Code`. Nobody writes a path so, and Git Bash, where the agent runs its
+/// commands, reads it as another one.
+///
+/// # Errors
+///
+/// Those of [`Path::canonicalize`]: nothing is there, or it cannot be read.
+pub fn real_path(path: &Path) -> std::io::Result<PathBuf> {
+    let real = path.canonicalize()?;
+    // Some names only mean what they say in the long form: Windows drops a final dot, and `aux` is a device.
+    let written = real.to_str().and_then(without_prefix).filter(|p| p.canonicalize().is_ok_and(|again| again == real));
+    Ok(written.unwrap_or(real))
+}
+
+/// `C:\Code` for `\\?\C:\Code`, `\\server\code` for `\\?\UNC\server\code`, `None` for anything else.
+fn without_prefix(real: &str) -> Option<PathBuf> {
+    let path = real.strip_prefix(r"\\?\")?;
+    if let Some(share) = path.strip_prefix(r"UNC\") {
+        return Some(format!(r"\\{share}").into());
+    }
+    path.get(1..)?.starts_with(r":\").then(|| path.into())
+}
+
 /// File name of the program `name` on this system: `name.exe` on Windows, `name` elsewhere. For
 /// the programs installed with Khairan and looked up by path (the audio sidecar, `khairan-llm`);
 /// [`resolve_program`] adds the suffix by itself.
@@ -893,6 +918,38 @@ mod tests {
         assert_eq!(given_folder(Some(&app), Some(env.clone())), Some(app));
         assert_eq!(given_folder(None, Some(env.clone())), Some(env));
         assert_eq!(given_folder(None, None), None);
+    }
+
+    #[test]
+    fn a_real_path_of_windows_is_written_as_people_write_it() {
+        let written = |real| without_prefix(real).map(|p| p.to_string_lossy().into_owned());
+        assert_eq!(written(r"\\?\C:\Code\nova").as_deref(), Some(r"C:\Code\nova"));
+        assert_eq!(written(r"\\?\C:\").as_deref(), Some(r"C:\"));
+        assert_eq!(written(r"\\?\UNC\serveur\code").as_deref(), Some(r"\\serveur\code"));
+        for other in [r"C:\Code", r"\\serveur\code", r"\\?\Volume{0f7d}\Code", r"\\?\", "/home/demo/code"] {
+            assert_eq!(written(other), None, "{other}");
+        }
+    }
+
+    #[test]
+    fn a_real_path_leads_to_the_same_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().join("Équipe produit");
+        std::fs::create_dir(&folder).unwrap();
+        let real = real_path(&folder.join("..").join("Équipe produit")).unwrap();
+        assert_eq!(real.canonicalize().unwrap(), folder.canonicalize().unwrap());
+        assert!(!real.to_string_lossy().contains('?'), "{}", real.display());
+        assert!(real_path(&d.path().join("absent")).is_err());
+    }
+
+    /// Windows drops a final dot, unless the path says to take the name as it is.
+    #[cfg(windows)]
+    #[test]
+    fn a_name_that_windows_would_change_keeps_the_form_that_means_it() {
+        let d = tempfile::tempdir().unwrap();
+        let folder = d.path().canonicalize().unwrap().join("nova.");
+        std::fs::create_dir(&folder).unwrap();
+        assert_eq!(real_path(&folder).unwrap(), folder);
     }
 
     #[test]

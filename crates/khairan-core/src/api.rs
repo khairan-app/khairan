@@ -1222,7 +1222,7 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
             if !p.is_dir() {
                 return Err(ApiError::InvalidArgument(format!("dossier introuvable : {path}")));
             }
-            let abs = p.canonicalize().map_err(|x| x.to_string())?;
+            let abs = crate::paths::real_path(p).map_err(|x| x.to_string())?;
             let path = abs.display().to_string();
             // An explicit label renames a folder already listed; without one, its label stays (#479).
             let repo = match a.opt::<String>("label")?.filter(|l| !l.trim().is_empty()) {
@@ -1577,6 +1577,7 @@ mod tests {
         let path = web.display().to_string();
         let mut first = dispatch(&core, "add_repo", json!({ "path": path })).await.unwrap();
         assert_eq!(first["label"], "web");
+        assert!(!first["path"].as_str().unwrap().contains('?'), "the path is shown, and given to the agent: {}", first["path"]);
         first["label"] = "Mon front".into();
         dispatch(&core, "update_repo", json!({ "repo": first })).await.unwrap();
         for args in [json!({ "path": path }), json!({ "path": path, "label": "  " })] {
