@@ -25,9 +25,13 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "zvariant (unmaintained) comes from zbus 5.19 via tauri-plugin-notification, -opener and -single-instance" },
     { id = "RUSTSEC-2026-0371", reason = "zbus_names (unmaintained) comes from zbus 5.19 via tauri-plugin-notification, -opener and -single-instance" },
     { id = "RUSTSEC-2026-0372", reason = "zvariant_derive (unmaintained) comes from zbus 5.19 via tauri-plugin-notification, -opener and -single-instance" },
-    # Linux only: a program of the same user can cut Sténo off from the session bus (no more notifications, a second start
-    # that does not show the window). An entry covers every version: also update zbus 6 (notify-rust) to 6.9 or later.
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19 has no corrected 5.x and comes from tauri-plugin-notification, -opener and -single-instance" },
+    # Linux only, over the session bus: with one message, a program of the same user can cut Khairan off from that bus (no more
+    # notifications, a second start that does not show the window) or make it take up to 3 GiB of memory. The corrected versions
+    # date from 26 to 29 December 2026: from 5 January 2027, when the cooldown lets them in (.cargo/config.toml), update zbus 5,
+    # zbus 6 and zvariant, and take these three entries out (#1553).
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.0 (tauri-plugin-notification, -opener and -single-instance) and 6.5.0 (notify-rust): corrected in 5.19.1 and 6.9.0" },
+    { id = "RUSTSEC-2026-0740", reason = "zbus, the same two versions: corrected in 5.19.2 and 6.10.0" },
+    { id = "RUSTSEC-2026-0741", reason = "zvariant 5.15.1, which comes with zbus 5.19.0: corrected in 5.15.2, which comes with 5.19.2" },
 ]
 
 [licenses]
