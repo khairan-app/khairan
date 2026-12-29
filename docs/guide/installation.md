@@ -286,6 +286,10 @@ paid certificate for Windows, so Windows does not know who made the installer:
 - **Smart App Control**, on some recent computers (Windows Security → App & browser control), may
   refuse the installer without offering to go on. Khairan cannot be installed while it is on.
 
+A Windows "in S mode" only opens apps from the Microsoft Store: Khairan cannot be installed there.
+Leaving that mode is free, but
+[for good](https://support.microsoft.com/en-us/windows/windows-10-and-windows-11-in-s-mode-faq-851057d6-1ee9-b9e5-c30b-93baebeebc85).
+
 The speech models are then downloaded at the first meeting, which says so and transcribes once they
 are ready.
 

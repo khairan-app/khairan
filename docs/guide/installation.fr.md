@@ -300,6 +300,10 @@ Khairan n'a pas de certificat payant pour Windows, qui ne sait donc pas qui a fa
   Contrôle des applications et du navigateur), peut refuser l'installateur sans proposer de
   continuer. Khairan ne peut pas être installé tant qu'il est activé.
 
+Un Windows « en mode S » n'ouvre que les applications du Microsoft Store : Khairan ne peut pas y être
+installé. Quitter ce mode est gratuit, mais
+[définitif](https://support.microsoft.com/fr-fr/windows/windows-10-and-windows-11-in-s-mode-faq-851057d6-1ee9-b9e5-c30b-93baebeebc85).
+
 Les modèles de transcription sont alors téléchargés à la première réunion, qui le signale et
 transcrit dès qu'ils sont prêts.
 
