@@ -24,9 +24,9 @@ test('by mouse: the box is not ticked, a click on it keeps the field, Enter save
   await expect(box(page)).not.toBeChecked();
   await panel(page).getByText('Se souvenir de sa voix sur cet ordinateur').click();
   await expect(box(page)).toBeChecked();
-  await expect(nameField(page, 'Eux-1')).toBeVisible();
-  await nameField(page, 'Eux-1').fill('Nadia Roux');
-  await nameField(page, 'Eux-1').press('Enter');
+  await expect(nameField(page, 'Intervenant 1')).toBeVisible();
+  await nameField(page, 'Intervenant 1').fill('Nadia Roux');
+  await nameField(page, 'Intervenant 1').press('Enter');
   await speaker(page, 'Nadia Roux').click();
   await expect(panel(page).getByText('Sa voix est déjà mémorisée.', { exact: true })).toBeVisible();
   await expect(box(page)).toHaveCount(0);
@@ -36,8 +36,8 @@ test('by keyboard: Tab reaches the box without saving, Enter saves both', async 
   await open(page);
   await speaker(page, 'Marie').focus();
   await page.keyboard.press('Enter');
-  await expect(nameField(page, 'Eux-1')).toBeFocused();
-  await nameField(page, 'Eux-1').fill('Nadia Roux');
+  await expect(nameField(page, 'Intervenant 1')).toBeFocused();
+  await nameField(page, 'Intervenant 1').fill('Nadia Roux');
   await page.keyboard.press('Tab');
   await expect(box(page)).toBeFocused();
   await page.keyboard.press('Space');
@@ -51,7 +51,7 @@ test('by keyboard: Tab reaches the box without saving, Enter saves both', async 
 test('the name is saved when the focus leaves the field and its box, without the box', async ({ page }) => {
   await open(page);
   await speaker(page, 'Marie').click();
-  await nameField(page, 'Eux-1').fill('Nadia Roux');
+  await nameField(page, 'Intervenant 1').fill('Nadia Roux');
   await panel(page).locator('li.seg').first().click();
   await expect(speaker(page, 'Nadia Roux')).toBeVisible();
   await speaker(page, 'Nadia Roux').click();
@@ -65,14 +65,14 @@ test('no box for « Moi », for a name already remembered, nor with the switch o
   await expect(box(page)).toHaveCount(0);
   await panel(page).getByRole('textbox').press('Escape');
   await speaker(page, 'Marie').click();
-  await nameField(page, 'Eux-1').fill('lea martin');
+  await nameField(page, 'Intervenant 1').fill('lea martin');
   await expect(panel(page).getByText('Sa voix est déjà mémorisée.', { exact: true })).toBeVisible();
   await expect(box(page)).toHaveCount(0);
-  await nameField(page, 'Eux-1').press('Escape');
+  await nameField(page, 'Intervenant 1').press('Escape');
 
   await open(page, '?x');
   await speaker(page, 'Marie').click();
-  await expect(nameField(page, 'Eux-1')).toBeVisible();
+  await expect(nameField(page, 'Intervenant 1')).toBeVisible();
   await expect(box(page)).toHaveCount(0);
   await expect(yes(page)).toHaveCount(0);
 });

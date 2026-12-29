@@ -118,7 +118,6 @@ const sp = rule(transcriptCss, '.sp');
 const chip = rule(transcriptCss, '.toolbar .sp');
 const chipHover = rule(transcriptCss, '.sp:hover');
 const mini = rule(transcriptCss, '.avatar.mini');
-const orig = rule(transcriptCss, '.orig');
 
 const colour = (body: string, fallback?: string) => {
   const value = decl(body, 'color') ?? fallback;
@@ -137,9 +136,9 @@ for (const [theme, t] of themes) {
 
     for (const speaker of speakers) {
       const vars = { ...t, c: `var(--${speaker})` };
-      const ratio = (fg: string, bg: Rgb, opacity = 1) => {
+      const ratio = (fg: string, bg: Rgb) => {
         const [r, g, b, a] = paint(fg, vars);
-        return contrast(over([r, g, b, a * opacity], bg), bg);
+        return contrast(over([r, g, b, a], bg), bg);
       };
 
       it(`--${speaker}: live speaker name reaches 4.5:1 on the surface`, () => {
@@ -158,14 +157,6 @@ for (const [theme, t] of themes) {
         for (const body of [sp, chip, chipHover]) {
           const bg = over(paint(decl(body, 'background') ?? 'transparent', vars), surface);
           expect(ratio(name, bg)).toBeGreaterThanOrEqual(4.5);
-        }
-      });
-
-      it(`--${speaker}: original label of a renamed speaker reaches 4.5:1 on its chip`, () => {
-        const opacity = Number(decl(orig, 'opacity') ?? 1);
-        for (const body of [sp, chip, chipHover]) {
-          const bg = over(paint(decl(body, 'background') ?? 'transparent', vars), surface);
-          expect(ratio(colour(orig, colour(sp)), bg, opacity)).toBeGreaterThanOrEqual(4.5);
         }
       });
     }

@@ -550,8 +550,8 @@
         class="sp-input"
         bind:value={editValue}
         onkeydown={editKey}
-        placeholder={label}
-        aria-label={t('Nom affiché pour {label}', { label })}
+        placeholder={speakerName(label, [])}
+        aria-label={t('Nom affiché pour {label}', { label: speakerName(label, []) })}
         style="--c: {speakerColor(label)}"
       />
       {#if choice === 'box'}
@@ -572,11 +572,10 @@
       id="sp-btn-{key}"
       onclick={() => startEdit(label, key)}
       aria-label={t('Renommer {name}', { name: speakerName(label, detail.speakers) })}
-      title={label === 'Moi' ? t('Moi') : t('{label} — cliquer pour renommer', { label })}
+      title={label === 'Moi' ? t('Moi') : t('{label} — cliquer pour renommer', { label: speakerName(label, []) })}
     >
       {#if key.startsWith('bar-')}<span class="avatar mini" aria-hidden="true">{initial(speakerName(label, detail.speakers))}</span>{/if}
       {speakerName(label, detail.speakers)}
-      {#if detail.speakers.find((s) => s.label === label)?.display_name}<span class="orig">{label}</span>{/if}
     </button>
   {/if}
 {/snippet}
@@ -786,7 +785,6 @@
   .sp:hover { background: color-mix(in srgb, var(--c) 16%, transparent); }
   .who .sp { margin-left: -8px; height: 20px; }
   .avatar.mini { width: 18px; height: 18px; font-size: var(--fs-micro); --c: inherit; }
-  .orig { font-weight: 500; color: var(--text-2); font-size: var(--fs-micro); }
   .sp-input {
     height: 24px;
     width: 130px;
