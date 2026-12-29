@@ -289,6 +289,7 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   during `cargo test --workspace`) to `target/<profile>/khairan-audio` and would overwrite it.
   The Windows sidecar (`khairan-audio-windows` crate) builds `khairan-audio-windows.exe`, built by `make sidecar` for
   `--target <triple>` with `+crt-static` (so `target/<triple>/<profile>/`).
+  Same for the CLI (`make cli`), which must start without Microsoft's Visual C++ package too.
   Same for the local AI helper (`khairan-llm` crate): Cargo binary `khairan-llm-runner`, copied by `make llm` to
   `binaries/khairan-llm-<triple>`, installed as `khairan-llm`; `target/<profile>/khairan-llm` is the
   placeholder, so the core looks for `khairan-llm-runner` first.

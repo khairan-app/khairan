@@ -830,13 +830,13 @@ jobs:
       - name: Sidecar placeholders and the CLI
         run: |
           make sidecar-placeholder
-          cargo build -p khairan-cli --locked
+          make cli PROFILE=debug
       # As in release.yml, in the debug profile: the CLI and the licenses of the libraries go next to the app.
       - name: Build the installer
         run: |
           (cd app/ui && npm ci)
           cd app && ui/node_modules/.bin/tauri build --debug --bundles nsis \
-            --config '{"bundle":{"resources":{"../../target/debug/khairan.exe":"khairan.exe","../ui/dist/third-party-licenses.txt":"third-party-licenses.txt"}}}' -- --locked
+            --config '{"bundle":{"resources":{"../../target/x86_64-pc-windows-msvc/debug/khairan.exe":"khairan.exe","../ui/dist/third-party-licenses.txt":"third-party-licenses.txt"}}}' -- --locked
       # What an antivirus or a backup does during an update. Windows then closes nobody for an installer that names the
       # app's file instead of its processes (installer-hooks.nsh).
       - name: A service that reads the file it is given and refuses to stop
@@ -878,6 +878,10 @@ jobs:
             || { echo "::error::the install wrote into the data folder ($DATA)"; exit 1; }
           "$DIR/khairan-app.exe" --version
           "$DIR/khairan.exe" --help >/dev/null
+          # Its programs start on a computer that never had Microsoft's Visual C++ package (Makefile, PROGRAM_ENV).
+          if RUNTIME=$(grep -aoiE '(vcruntime|msvcp|concrt|vcomp)[a-z0-9_]*[.]dll' "$DIR"/*.exe); then
+            echo "::error::programs that need the Visual C++ package:" $RUNTIME; exit 1
+          fi
           # Nothing of Khairan may still run here: `--version` above must exit.
           # `/FO`, not `//FO`: MSYS_NO_PATHCONV passes the argument unchanged, and a failing
           # tasklist fails the step instead of looking like no process.
