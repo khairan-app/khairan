@@ -31,7 +31,7 @@ fn note(core: &Core, title: &str, project: i64) -> i64 {
 /// A new empty folder on disk (canonical), kept as long as the returned guard.
 fn folder(name: &str) -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
-    let root = std::fs::canonicalize(dir.path()).unwrap().join(name);
+    let root = crate::paths::real_path(dir.path()).unwrap().join(name);
     std::fs::create_dir_all(&root).unwrap();
     (dir, root)
 }

@@ -1490,7 +1490,7 @@ fn init_asks_again_for_an_unknown_agent_and_expands_the_home_folder() {
     assert!(out.contains("Codex : cet agent peut lire les fichiers de votre ordinateur"), "{out}");
     let db = rusqlite::Connection::open(h.join("khairan.db")).unwrap();
     let path: String = db.query_row("SELECT path FROM repos", [], |r| r.get(0)).unwrap();
-    assert_eq!(PathBuf::from(path), home.join("code/booking").canonicalize().unwrap());
+    assert_eq!(PathBuf::from(path), khairan_core::paths::real_path(&home.join("code/booking")).unwrap());
     let _ = std::fs::remove_dir_all(&base);
 }
 
