@@ -107,19 +107,26 @@ fn staging_dir(version: &str) -> PathBuf {
     crate::paths::home().join("updates").join(version)
 }
 
+/// curl arguments of [`download`].
+pub(super) fn download_args(url: &str, dest: &Path, max: u64) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> =
+        ["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "--max-time", "1800", "--max-filesize"]
+            .iter()
+            .map(Into::into)
+            .collect();
+    args.extend([max.to_string().into(), "-H".into(), "User-Agent: khairan-updater".into(), "-o".into(), dest.into()]);
+    args.extend(crate::paths::CURL_OPTIONS.iter().map(Into::into));
+    args.push(url.into());
+    args
+}
+
 /// Downloads `url` to `dest` with curl, HTTPS only (redirects included), at most `max` bytes.
 fn download(url: &str, dest: &Path, max: u64, log: &mut std::fs::File) -> Result<()> {
     use std::io::Write;
     writeln!(log, "downloading {url}")?;
     let curl = crate::paths::resolve_program("curl").ok().context("curl introuvable")?;
-    let out = crate::paths::command(curl)
-        .args(["-fsSL", "--proto", "=https", "--proto-redir", "=https", "--retry", "3", "--max-time", "1800"])
-        .args(["--max-filesize", &max.to_string(), "-H", "User-Agent: khairan-updater", "-o"])
-        .arg(dest)
-        .arg(url)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .context("curl introuvable")?;
+    let mut curl = crate::paths::command(curl);
+    let out = curl.args(download_args(url, dest, max)).stdin(std::process::Stdio::null()).output().context("curl introuvable")?;
     log.write_all(&out.stderr)?;
     if !out.status.success() {
         bail!("téléchargement impossible : {url}");
