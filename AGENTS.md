@@ -124,8 +124,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
    sent, and only to the agent the user picked; the user's own linked devices, and nobody else, also
    get the notes with their images and files, the projects and the finished meetings, encrypted, never
    anything confidential (D-023); a question the user puts from their phone takes the text of its meeting to the linked
-   computer that answers it, even while the meeting goes on. A voiceprint of a remembered voice never leaves the computer
-   (D-027). A confidential meeting or project makes **no AI
+   computer that answers it, even while the meeting goes on. Of the meeting a computer listens to, a linked phone is told
+   the title, the project, the app of the call, since when and whether it is paused, and never a word that is said (D-032).
+   A voiceprint of a remembered voice never leaves the computer (D-027). A confidential meeting or project makes **no AI
    call that leaves the computer** (only the local model may summarize it, translate its summary or its
    transcript, or rewrite a confidential note on request: `docs/decisions.md`, D-001, D-016, D-024,
    D-026).

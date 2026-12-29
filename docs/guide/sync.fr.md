@@ -32,7 +32,9 @@ La suite de cette page parle des deux premiers chemins, qui relient vos appareil
   confidentielle une note que vos autres appareils ont déjà, ils l'apprennent et elle le devient aussi
   chez eux, sans que rien d'autre ne parte ;
 - les apartés et les lignes privées du bloc-notes d'une réunion ;
-- une réunion en cours ou seulement prévue, tant qu'elle n'est pas finie.
+- une réunion en cours ou seulement prévue, tant qu'elle n'est pas finie. De celle que votre ordinateur
+  écoute, [un téléphone relié](phone.fr.md) montre le titre, le projet, l'application de l'appel et depuis
+  quand, jamais ce qui s'y dit.
 
 Restent aussi sur l'ordinateur où ils sont : vos réglages, vos modèles de note, vos formats de compte
 rendu, les versions précédentes d'un compte rendu et ses traductions.

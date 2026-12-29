@@ -1479,10 +1479,11 @@ the maintainer.
 
 ## D-032 — A linked phone shows which meeting the computer listens to
 
-- **Date**: 2026-12-27
-- **Status**: proposed (to be confirmed by the maintainer)
-- **Replaces**: in point 4 of D-023, "a meeting that is not finished, but for the question of point 10": the few words of
-  point 1 below leave the computer too, for a phone.
+- **Date**: 2026-12-29
+- **Status**: implemented (#1543)
+- **Replaces**: in point 4 of D-023, "a meeting that is not finished, but for the question of point 10"; in rule 3 of
+  `AGENTS.md`, that of the meetings only the finished ones reach another device. The few words of point 1 below leave the
+  computer too, for a phone.
 
 ### Context
 
@@ -1507,16 +1508,15 @@ same thing of these few words.
 
 ### Consequences
 
-- `docs/contracts.md` (§1, §5, §9, §10 and §11), `SECURITY.md` and `docs/HANDOFF.md` say so in the pull request that adds
-  this entry, with the feature. Rule 3 of `AGENTS.md`, which names the finished meetings only, says it too once this is confirmed.
+- Rule 3 of `AGENTS.md`, `docs/contracts.md` (§1, §5, §9, §10 and §11), `SECURITY.md`, the guide, the privacy policy of the
+  phone app and `docs/HANDOFF.md` say so in the pull request that adds this entry, with the feature.
 - Points 1, 2, 4 and 5 each have a test.
-- If it is refused, that screen goes: the phone hears of the meeting once it is over, as before.
 - The drawings have a tab with what is being said on the computer. It would take the transcript out of the computer while the
   meeting goes on: it is not built, and needs a decision of its own.
 
 ### Related
 
-#1180 (phone app); D-023, D-025.
+#1180 (phone app); D-023, D-025. Decided by the maintainer.
 
 ---
 
