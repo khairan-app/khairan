@@ -23,12 +23,15 @@ pub(crate) fn under_pointer(app: &AppHandle, w: &WebviewWindow) -> Option<Screen
     pointed(app).or_else(|| w.current_monitor().ok().flatten().map(|m| screen(&m)))
 }
 
-/// Puts a window of that size, in the interface's pixels, on the screen, its top-left corner at `at`.
-pub(crate) fn place(w: &WebviewWindow, screen: Screen, size: (f64, f64), at: (f64, f64)) {
+/// Shows a window of that size, in the interface's pixels, on the screen, its top-left corner at `at`, and gives it the
+/// keyboard.
+pub(crate) fn show(w: &WebviewWindow, screen: Screen, size: (f64, f64), at: (f64, f64)) {
+    let show = || crate::windows::show_with_focus(w);
     if cfg!(windows) {
-        settle(w, screen, size, at);
+        shown(w, screen, size, at, show);
     } else {
         w.go(at);
+        show();
     }
 }
 
@@ -50,6 +53,14 @@ impl Placed for WebviewWindow {
             self.set_position(tauri::PhysicalPosition::new(x, y))
         };
     }
+}
+
+/// A window that was hidden while a screen was plugged in is taken to the main screen by Windows 11 the first time it is
+/// shown, wherever it was just put (any app's window). Put back once it is shown, it stays.
+fn shown(w: &impl Placed, screen: Screen, size: (f64, f64), at: (f64, f64), show: impl FnOnce()) {
+    settle(w, screen, size, at);
+    show();
+    settle(w, screen, size, at);
 }
 
 /// Windows draws a window at the scale of the screen that holds most of it, and resizes it by as
@@ -120,15 +131,35 @@ mod tests {
         at: Cell<(f64, f64)>,
         size: Cell<(f64, f64)>,
         scale: Cell<f64>,
+        /// Hidden while a screen was plugged in.
+        missed: Cell<bool>,
     }
 
     impl OnWindows {
-        fn follow(&self) {
+        /// The first time that Windows 11 shows a window that missed a screen being plugged in, it takes it to the main screen,
+        /// as far in it as it was in the other.
+        fn show(&self) {
+            if self.missed.replace(false) {
+                let ((x, y), on, main) = (self.at.get(), self.holds(), self.screens[0]);
+                self.at.set((
+                    main.origin.0 + (x - on.origin.0) * main.size.0 / on.size.0,
+                    main.origin.1 + (y - on.origin.1) * main.size.1 / on.size.1,
+                ));
+                self.follow();
+            }
+        }
+
+        /// The screen that holds most of it.
+        fn holds(&self) -> Screen {
             let ((x, y), (w, h)) = (self.at.get(), self.size.get());
             let shared = |start: f64, length: f64, from: f64, over: f64| ((start + length).min(from + over) - start.max(from)).max(0.0);
             let held = |s: &Screen| shared(x, w, s.origin.0, s.size.0) * shared(y, h, s.origin.1, s.size.1);
-            let most = self.screens.iter().max_by(|a, b| held(a).total_cmp(&held(b))).expect("a screen");
-            let by = most.scale / self.scale.replace(most.scale);
+            *self.screens.iter().max_by(|a, b| held(a).total_cmp(&held(b))).expect("a screen")
+        }
+
+        fn follow(&self) {
+            let (scale, (w, h)) = (self.holds().scale, self.size.get());
+            let by = scale / self.scale.replace(scale);
             self.size.set((w * by, h * by));
         }
     }
@@ -150,7 +181,13 @@ mod tests {
     const LARGE: Screen = Screen { origin: (1920.0, 0.0), size: (3840.0, 2064.0), scale: 2.0 };
 
     fn window(at: (f64, f64), size: (f64, f64), scale: f64) -> OnWindows {
-        OnWindows { screens: vec![DESK, LARGE], at: Cell::new(at), size: Cell::new(size), scale: Cell::new(scale) }
+        OnWindows {
+            screens: vec![DESK, LARGE],
+            at: Cell::new(at),
+            size: Cell::new(size),
+            scale: Cell::new(scale),
+            missed: Cell::new(false),
+        }
     }
 
     /// The quick panel, by the clock of the first screen after the second: at its old size, more of
@@ -170,6 +207,15 @@ mod tests {
         let capture = window((300.0, 100.0), (367.0, 267.0), 1.0);
         settle(&capture, DESK, (440.0, 320.0), (740.0, 249.0));
         assert_eq!((capture.at.get(), capture.size.get()), ((740.0, 249.0), (440.0, 320.0)));
+    }
+
+    /// The first quick capture after the laptop is back at the desk.
+    #[test]
+    fn on_windows_a_window_shows_on_the_screen_that_was_just_plugged_in() {
+        let capture = window((300.0, 100.0), (440.0, 320.0), 1.0);
+        capture.missed.set(true);
+        shown(&capture, LARGE, (440.0, 320.0), (3400.0, 498.0), || capture.show());
+        assert_eq!((capture.at.get(), capture.size.get(), capture.scale.get()), ((3400.0, 498.0), (880.0, 640.0), 2.0));
     }
 
     #[test]

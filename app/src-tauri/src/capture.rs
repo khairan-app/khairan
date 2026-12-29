@@ -168,24 +168,23 @@ fn ready_now(app: &AppHandle) {
     }
 }
 
-/// Places the window, tells its page it is shown, and shows it.
+/// Tells the page it is shown, and shows the window.
 fn present(app: &AppHandle, w: &WebviewWindow) {
-    place(app, w);
     let _ = app.emit_to(LABEL, "steno://navigate", khairan_core::events::Navigate { route: "/capture".into() });
-    crate::windows::show_with_focus(w);
+    show_placed(app, w);
     if let Some(asked) = lock(&REQUESTED).take() {
         tracing::info!("capture: shown after {} ms", asked.elapsed().as_millis());
     }
 }
 
 /// On the screen under the pointer. Not remembered: computed at each opening.
-fn place(app: &AppHandle, w: &WebviewWindow) {
+fn show_placed(app: &AppHandle, w: &WebviewWindow) {
     let (Some(screen), Some(size)) = (crate::screens::under_pointer(app, w), crate::windows::declared_size(app, LABEL)) else {
         let _ = w.center();
-        return;
+        return crate::windows::show_with_focus(w);
     };
     let at = position(screen.origin, screen.size, (size.0 * screen.scale, size.1 * screen.scale));
-    crate::screens::place(w, screen, size, at);
+    crate::screens::show(w, screen, size, at);
 }
 
 /// Escape, a save, closing the window: hides it and gives the focus back. The text not saved
