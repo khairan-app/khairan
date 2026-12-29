@@ -109,20 +109,11 @@ fn flush(file: &File) -> io::Result<()> {
 }
 
 /// Puts the file written `aside` in its place, where nothing may be. On Windows, the client of the drive may
-/// be looking at it.
+/// be looking at it ([`crate::paths::rename_if`]).
 fn settle(aside: &Path, path: &Path) -> io::Result<()> {
     before_change();
-    if fs::symlink_metadata(path).is_ok() {
-        return Err(ErrorKind::AlreadyExists.into());
-    }
-    let mut tries = if cfg!(windows) { 5 } else { 1 };
-    loop {
-        tries -= 1;
-        match fs::rename(aside, path) {
-            Err(e) if tries > 0 && e.kind() == ErrorKind::PermissionDenied => std::thread::sleep(Duration::from_millis(100)),
-            done => return done,
-        }
-    }
+    let free = || fs::symlink_metadata(path).is_err();
+    if crate::paths::rename_if(aside, path, free)? { Ok(()) } else { Err(ErrorKind::AlreadyExists.into()) }
 }
 
 /// Why nothing could be written under `root`.
@@ -259,6 +250,19 @@ mod tests {
         // Larger than what is read.
         assert_eq!(read(&folder.join("x.kdat"), 5), None);
         assert_eq!(read(&folder.join("y.kdat"), 5), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_the_client_of_the_drive_holds_is_put_in_its_place_once_it_lets_go() {
+        let dir = tempfile::tempdir().unwrap();
+        let (aside, path) = (dir.path().join("~$0011223344556677.tmp"), dir.path().join("x.kdat"));
+        fs::write(&aside, b"sealed").unwrap();
+        let holder = crate::paths::hold(&aside, Duration::from_millis(400));
+        settle(&aside, &path).unwrap();
+        holder.join().unwrap();
+        assert_eq!(read(&path, 100).unwrap(), b"sealed");
+        assert!(!is_there(&aside));
     }
 
     #[test]

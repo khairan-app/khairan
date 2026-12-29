@@ -200,7 +200,7 @@ fn write_backup(inner: &Inner, dest: &Path) -> Result<()> {
     let tmp = dest.with_extension("db.tmp");
     let written = inner.db.backup_to(&tmp).and_then(|()| {
         restrict_to_owner(&tmp);
-        Ok(std::fs::rename(&tmp, dest)?)
+        Ok(crate::paths::rename(&tmp, dest)?)
     });
     if written.is_err() {
         // A partial copy (full disk) would keep taking the space.

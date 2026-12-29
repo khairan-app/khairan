@@ -414,7 +414,7 @@ fn encode_meeting(inner: &Inner, meeting_id: &str) -> Result<bool> {
         let _ = std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600));
     }
     let bytes = std::fs::metadata(&tmp)?.len();
-    std::fs::rename(&tmp, audio.join(&name))?;
+    crate::paths::rename(&tmp, &audio.join(&name))?;
     let duration = f64::from(samples) / RATE;
     if !inner.db.set_meeting_audio_file(meeting_id, &name, FORMAT.1, bytes, duration, &cuts)? {
         // Turned off, deleted or made confidential while it was being encoded.

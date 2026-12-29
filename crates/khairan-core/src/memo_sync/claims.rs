@@ -66,7 +66,7 @@ pub(super) fn leave(root: &Path, claim: &Claim) -> Result<()> {
     let written = (|| {
         use std::io::Write;
         std::fs::File::create_new(&aside)?.write_all(&text)?;
-        std::fs::rename(&aside, &path)
+        crate::paths::rename(&aside, &path)
     })();
     if written.is_err() {
         let _ = std::fs::remove_file(&aside);
