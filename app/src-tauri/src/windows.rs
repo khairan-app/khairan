@@ -93,6 +93,11 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
     }
 }
 
+/// The size of the window `label` in the interface's pixels, as `tauri.conf.json` declares it.
+pub(crate) fn declared_size(app: &AppHandle, label: &str) -> Option<(f64, f64)> {
+    app.config().app.windows.iter().find(|w| w.label == label).map(|w| (w.width, w.height))
+}
+
 /// The window of Khairan that has the keyboard, as each says it ([`keyboard`]).
 static KEYBOARD: Mutex<Option<String>> = Mutex::new(None);
 /// On Windows, what a window lost and has again after this long, it never lost.

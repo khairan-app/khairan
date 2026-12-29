@@ -581,13 +581,10 @@ fn show_panel_now(app: &AppHandle, turn: &crate::windows::Turn) {
     #[cfg(not(target_os = "macos"))]
     let _ = created;
     // The screen under the pointer (the menu bar that was clicked), else the window's.
-    if let Some(screen) = crate::screens::under_pointer(app, &w) {
-        // Its size in the interface's pixels, whatever the screen it was last on.
-        let scale = w.scale_factor().unwrap_or(1.0);
-        let size = w.outer_size().map_or((360.0, 540.0), |s| (f64::from(s.width) / scale, f64::from(s.height) / scale));
-        crate::screens::place(&w, panel_position(screen, size, cfg!(windows)));
+    match (crate::screens::under_pointer(app, &w), crate::windows::declared_size(app, "tray")) {
+        (Some(screen), Some(size)) => crate::screens::show(&w, screen, size, panel_position(screen, size, cfg!(windows))),
+        _ => crate::windows::show_with_focus(&w),
     }
-    crate::windows::show_with_focus(&w);
 }
 
 /// Where a panel of that size, in the interface's pixels, goes on a screen: by the icon it opens
