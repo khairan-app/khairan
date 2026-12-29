@@ -2,12 +2,13 @@
 # It reads AGENTS.md by default. Review instructions are in .coderabbit/instructions/.
 version: 3
 language: en-US
+inheritance: true # what this file leaves out comes from the settings of the web app
 
 reviews:
   behavior:
     profile: chill # "assertive" also reports nitpicks
     auto_approvals:
-      enabled: false # comments only: it neither approves nor blocks
+      enabled: false # never approves; main still needs its threads resolved
   auto_review:
     enabled: true
     drafts: false

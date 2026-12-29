@@ -91,7 +91,8 @@ is a separate decision (`rust-version` and the MSRV job together).
   first review of the diff. It only reads the text of the issue or pull request (never runs its
   code) and decides nothing: the maintainer does.
 - CodeRabbit (`.coderabbit.yaml`), a third-party service, may review pull requests: it reads
-  their code to comment on it, and neither approves nor blocks them.
+  their code to comment on it, and never approves them. Like any review thread, its comments are
+  to be resolved before merging.
 
 ## Security
 
