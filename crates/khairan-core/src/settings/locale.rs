@@ -27,6 +27,10 @@ pub(crate) fn system_lang() -> &'static str {
     if let Some(given) = *GIVEN_LANG.read().unwrap_or_else(|e| e.into_inner()) {
         return given;
     }
+    // The unit tests read French texts, whatever the language of the machine that runs them.
+    if cfg!(test) {
+        return "fr";
+    }
     L.get_or_init(|| {
         #[cfg(target_os = "macos")]
         {

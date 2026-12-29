@@ -414,20 +414,24 @@ mod tests {
             &|n| "[".repeat(n / 2) + &"]".repeat(n / 2) + "(x)",
         ];
         for (k, shape) in shapes.iter().enumerate() {
-            // The best of 3 runs: a busy machine can stall one.
-            let per_char = |n: usize| {
-                let line = shape(n);
-                (0..3)
-                    .map(|_| {
-                        let t = std::time::Instant::now();
-                        let _ = read_line(&line);
-                        t.elapsed().as_secs_f64() / line.len().max(1) as f64
-                    })
-                    .fold(f64::MAX, f64::min)
+            let per_char = |line: &str| {
+                let t = std::time::Instant::now();
+                let _ = read_line(line);
+                t.elapsed().as_secs_f64() / line.len().max(1) as f64
             };
             // 8 times the length: a quadratic read takes 8 times longer per character, and fails
-            // here within seconds rather than at 1 MiB.
-            let (small, big) = (per_char(8 * 1024), per_char(64 * 1024));
+            // here within seconds rather than at 1 MiB. The best of 3 runs, then of as many as the long
+            // line needs, for 5 s: a busy machine stalls most of them, never all.
+            let (short, long) = (shape(8 * 1024), shape(64 * 1024));
+            let (mut small, mut big) = (f64::MAX, f64::MAX);
+            let started = std::time::Instant::now();
+            for run in 1.. {
+                small = small.min(per_char(&short));
+                big = big.min(per_char(&long));
+                if run >= 3 && (big < 4.0 * small.max(2e-8) || started.elapsed().as_secs() >= 5) {
+                    break;
+                }
+            }
             assert!(big < 4.0 * small.max(2e-8), "shape {k}: {small:e} s/char at 8 KiB, {big:e} at 64 KiB");
             let t = std::time::Instant::now();
             let _ = read_line(&shape(1024 * 1024));

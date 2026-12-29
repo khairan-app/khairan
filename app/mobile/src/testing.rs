@@ -13,6 +13,8 @@ pub(crate) fn folder() -> &'static Path {
         let folder = tempfile::Builder::new().prefix("khairan-mobile-tests-").tempdir().unwrap().keep();
         assert!(khairan_core::paths::use_app_folders(folder.join("data"), folder.join("work")), "a core was made before");
         assert_eq!(khairan_core::paths::db_path(), folder.join("data/khairan.db"));
+        // The texts that the tests read are the French ones, whatever the language of the machine.
+        khairan_core::settings::use_system_language("fr");
         folder
     })
 }
