@@ -42,6 +42,13 @@ actor Controller {
     private var activeDictation: ActiveDictation?
     /// Id of a dictation currently waiting for `microphone.request()` before recording starts.
     private var pendingDictationId: String?
+    /// The last dictation started for the cursor, and what its release found in front.
+    private var cursorDictationId: String?
+    private var releaseTarget: (id: String, target: InsertionTarget?)?
+    /// The insertion running, at most one.
+    private var insertion: (id: String, cancel: CancelFlag, task: Task<Void, Never>)?
+    private let makeInserter: @MainActor () -> TextInserter
+    private var inserter: TextInserter?
     /// Cancellable timer that unloads the live recognizer after `dictationIdleDelay` of idle time.
     private var dictationIdleUnload: Task<Void, Never>?
     /// Program and arguments that run a post-meeting job (`diarize`, `retranscribe`,
@@ -75,7 +82,8 @@ actor Controller {
              try LiveDictationStream(inputDevice: device, output: output)
          },
          dictationIdleDelay: TimeInterval = DictationLimits.idleUnloadSeconds,
-         jobProgram: (URL, [String])? = nil)
+         jobProgram: (URL, [String])? = nil,
+         makeInserter: @escaping @MainActor () -> TextInserter = { TextInserter.mac() })
     {
         self.output = output
         self.models = SpeechModels(backend: backend)
@@ -84,6 +92,7 @@ actor Controller {
         self.makeDictationStream = makeDictationStream
         self.dictationIdleDelay = dictationIdleDelay
         self.jobProgram = jobProgram
+        self.makeInserter = makeInserter
     }
 
     /// Démarrage : `ready`, `permissions`, `devices`, surveillance des apps et des
@@ -207,11 +216,15 @@ actor Controller {
             // En tâche séparée : la boucle de commandes reste disponible pendant l'enregistrement.
             Task { await self.runWakeTest(seconds: seconds, language: language) }
 
-        case let .dictateStart(id, language, vocabulary):
-            await startDictation(id: id, language: language, vocabulary: vocabulary)
+        case let .insertText(id, text, mode):
+            await insertText(id: id, text: text, mode: mode)
+
+        case let .dictateStart(id, language, vocabulary, insert):
+            await startDictation(id: id, language: language, vocabulary: vocabulary, insert: insert)
 
         case let .dictateStop(id):
             stopDictation(id: id)
+            await rememberRelease(id: id)
 
         case let .dictateCancel(id):
             cancelDictation(id: id)
@@ -368,11 +381,13 @@ actor Controller {
 
     // MARK: Dictation
 
-    private func startDictation(id: String, language: String?, vocabulary: [String]) async {
+    private func startDictation(id: String, language: String?, vocabulary: [String], insert: Bool) async {
         guard activeDictation == nil, pendingDictationId == nil else {
             output.send(.error(code: .dictateFailed, message: "Une dictée est déjà en cours.", recoverable: true))
             return
         }
+        cursorDictationId = insert ? id : nil
+        releaseTarget = nil
         cancelDictationIdleUnload()
         await models.retryIfFailed()
         await models.preload()
@@ -479,7 +494,49 @@ actor Controller {
         Task { await self.finishDictationTranscription(id: id, samples: samples, language: language, vocabulary: vocabulary, cancel: cancel) }
     }
 
+    /// `dictate_stop` of a dictation for the cursor: what is in front now is what its text is
+    /// meant for. A capture that ends a dictation by itself is no release: nothing is kept.
+    private func rememberRelease(id: String) async {
+        guard cursorDictationId == id else { return }
+        cursorDictationId = nil
+        releaseTarget = (id, await textInserter().target())
+    }
+
+    private func textInserter() async -> TextInserter {
+        if let inserter { return inserter }
+        let made = await makeInserter()
+        let kept = inserter ?? made
+        inserter = kept
+        return kept
+    }
+
+    /// Puts the text of dictation `id` where its release found the cursor, once, and answers
+    /// with the outcome. Apart from the command loop, so that `dictate_cancel` can stop it.
+    private func insertText(id: String, text: String, mode: InsertMode?) async {
+        guard let release = releaseTarget, release.id == id, insertion == nil, let mode else {
+            output.send(.inserted(id: id, outcome: .failed))
+            Log.warn("dictation \(id) not inserted: nothing expects it")
+            return
+        }
+        releaseTarget = nil
+        let inserter = await textInserter()
+        let cancel = CancelFlag()
+        let task = Task {
+            let outcome = await inserter.insert(text, mode: mode, target: release.target, cancel: cancel)
+            self.inserted(id: id, outcome: outcome, count: text.count)
+        }
+        insertion = (id, cancel, task)
+    }
+
+    private func inserted(id: String, outcome: InsertOutcome, count: Int) {
+        insertion = nil
+        output.send(.inserted(id: id, outcome: outcome))
+        Log.info("dictation \(id) inserted: \(outcome.rawValue) (\(count) chars)")
+    }
+
     private func cancelDictation(id: String) {
+        if insertion?.id == id { insertion?.cancel.cancel() }
+        if releaseTarget?.id == id { releaseTarget = nil }
         if pendingDictationId == id {
             pendingDictationId = nil
             scheduleDictationIdleUnloadIfIdle()
@@ -877,6 +934,11 @@ actor Controller {
         feedback.stop()
         cancelDictationIdleUnload()
         pendingDictationId = nil
+        // A paste stopped here still puts the clipboard back.
+        if let insertion {
+            insertion.cancel.cancel()
+            await runWithTimeout(seconds: 2) { await insertion.task.value }
+        }
         if let active = activeDictation {
             activeDictation = nil
             switch active.source {

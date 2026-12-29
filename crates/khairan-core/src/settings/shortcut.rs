@@ -113,6 +113,7 @@ pub const SHORTCUT_IDS: &[(&str, bool)] = &[
     ("dictate", true),
     ("new_note", false),
     ("capture", false),
+    ("dictate_here", true),
 ];
 
 /// The French label of a shortcut, as the settings screen shows it (`i18n_messages` has the
@@ -126,6 +127,7 @@ pub fn shortcut_label(id: &str) -> &'static str {
         "dictate" => "Dicter une note (maintenir)",
         "new_note" => "Nouvelle note",
         "capture" => "Capture rapide",
+        "dictate_here" => "Dicter ici (maintenir)",
         other => unreachable!("shortcut {other} has no label"),
     }
 }
@@ -188,6 +190,7 @@ impl Shortcuts {
             "dictate" => Some(&self.dictate),
             "new_note" => Some(&self.new_note),
             "capture" => Some(&self.capture),
+            "dictate_here" => Some(&self.dictate_here),
             _ => None,
         }
     }
@@ -253,9 +256,13 @@ mod tests {
             dictate: "Ctrl+Alt+D".into(),
             new_note: "Ctrl+Alt+J".into(),
             capture: "Ctrl+Alt+C".into(),
+            dictate_here: "Cmd+Cmd".into(),
         };
         let b = |id: &str, keys: &str, hold| khairan_protocol::HotkeyBinding { id: id.into(), keys: keys.into(), hold };
-        assert_eq!(sidecar_bindings(&sc), vec![b("toggle", "Shift+Shift", false), b("aside", "Alt+Alt", true)]);
+        assert_eq!(
+            sidecar_bindings(&sc),
+            vec![b("toggle", "Shift+Shift", false), b("aside", "Alt+Alt", true), b("dictate_here", "Cmd+Cmd", true)]
+        );
     }
 
     #[test]

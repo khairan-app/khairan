@@ -89,6 +89,9 @@ pub(crate) fn checked(ev: SidecarEvent) -> SidecarEvent {
             SidecarEvent::Dictation { id: single_line(&id, MAX_NAME_CHARS), state }
         }
         SidecarEvent::Dictation { .. } => SidecarEvent::Unknown,
+        SidecarEvent::Inserted { id, outcome } => {
+            SidecarEvent::Inserted { id: single_line(&id, MAX_NAME_CHARS), outcome: single_line(&outcome, MAX_NAME_CHARS) }
+        }
         SidecarEvent::DictationDone { id, text } => SidecarEvent::DictationDone {
             id: single_line(&id, MAX_NAME_CHARS),
             text: inbound::text::clean_dictation(&text, crate::core::MEMO_MAX_BODY_BYTES),

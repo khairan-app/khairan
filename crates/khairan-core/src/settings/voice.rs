@@ -86,6 +86,9 @@ pub struct Shortcuts {
     /// "Quick capture" (#1179): a small window to write a note from any app. Absent from older
     /// saved settings: default unless it collides with an already saved shortcut.
     pub capture: String,
+    /// "Type here (hold)" (#1085): the dictated text goes where the cursor is. Off until the user
+    /// picks one.
+    pub dictate_here: String,
 }
 
 impl Default for Shortcuts {
@@ -98,6 +101,7 @@ impl Default for Shortcuts {
             dictate: "Ctrl+Alt+D".into(),
             new_note: "Ctrl+Alt+J".into(),
             capture: "Ctrl+Alt+C".into(),
+            dictate_here: String::new(),
         }
     }
 }

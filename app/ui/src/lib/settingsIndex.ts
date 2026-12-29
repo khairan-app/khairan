@@ -109,7 +109,9 @@ const AUDIO: Entry[] = [
   { id: 'vocabulary', name: tk('Vocabulaire'), desc: [tk('Noms de services, d’équipe, produits : aide la transcription.')], words: tk('mots noms propres orthographe') },
   { id: 'island', name: tk('Afficher l’île'), under: tk('Île pendant l’écoute'), words: tk('île pendant l’écoute encoche notch fenêtre flottante'), when: mac },
   { id: 'shortcuts', name: tk('Raccourcis globaux'), words: tk('clavier touches hotkey') },
-  ...SHORTCUT_IDS.map((s): Entry => ({ id: `shortcut-${s.id}`, name: s.label, under: tk('Raccourcis globaux'), words: tk('raccourci clavier touches'), at: `[data-setting="shortcut-${s.id}"]` })),
+  ...SHORTCUT_IDS.map((s): Entry => ({ id: `shortcut-${s.id}`, name: s.label, under: tk('Raccourcis globaux'), words: tk('raccourci clavier touches'), at: `[data-setting="shortcut-${s.id}"]`, ...(s.id === 'dictate_here' ? { when: mac } : {}) })),
+  { id: 'dictation-insertion', name: tk('Insertion du texte'), under: tk('Raccourcis globaux'), words: tk('dicter ici taper coller curseur presse-papiers'), at: '[data-setting="dictation-insertion"]', or: 'shortcut-dictate_here', when: mac },
+  { id: 'dictation-copy', name: tk('Garder aussi une copie dans les notes'), under: tk('Raccourcis globaux'), words: tk('dicter ici dictée note conserver'), at: '[data-setting="dictation-copy"]', or: 'shortcut-dictate_here', when: mac },
   { id: 'silence', name: tk('Fin de phrase'), desc: [tk('Silence qui termine une phrase.')], words: tk('silence pause coupure millisecondes'), advanced: true },
   { id: 'call-add', name: tk('Ajouter une app'), under: tk('Apps de visio'), words: tk('visio identifiant bundle programme flatpak technique'), advanced: true },
 ];

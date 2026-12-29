@@ -20,12 +20,15 @@
     value,
     onchange,
     validate = () => null,
+    types = false,
   }: {
     label: string;
     value: string;
     onchange: (text: string) => void;
     /** A message that refuses a recorded text (a shortcut already used), or null. */
     validate?: (text: string) => string | null;
+    /** What the shortcut does types in other apps: macOS asks for Accessibility, whatever the keys. */
+    types?: boolean;
   } = $props();
 
   let listening = $state(false);
@@ -36,7 +39,8 @@
   let button = $state<HTMLButtonElement>();
 
   const double = $derived(onSidecar(value));
-  const needsAccessibility = $derived(isMac && double && !!perms && perms.accessibility !== 'granted');
+  const asks = $derived(isMac && (double || (types && !!value.trim())));
+  const needsAccessibility = $derived(asks && !!perms && perms.accessibility !== 'granted');
   // On Windows a lone Alt tap opens the focused app's menu bar, and a lone Win tap opens Start.
   const windowsNote = $derived.by(() => {
     const c = checkShortcut(value);
@@ -50,7 +54,7 @@
 
   // The permission is read again when the window gets the focus back (after granting it).
   $effect(() => {
-    if (!isMac || !double) return;
+    if (!asks) return;
     const read = () => api.getPermissions().then((p) => (perms = p)).catch(() => {});
     read();
     window.addEventListener('focus', read);

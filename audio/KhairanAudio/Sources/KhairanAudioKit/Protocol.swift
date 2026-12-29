@@ -225,6 +225,8 @@ enum OutgoingMessage: Equatable {
     case wakeTest(text: String)
     case dictation(id: String, state: DictationPhase)
     case dictationDone(id: String, text: String)
+    /// How an `insert_text` ended: every one is answered. Never the text.
+    case inserted(id: String, outcome: InsertOutcome)
     case diarization(meetingId: String, turns: [DiarizationTurn], voiceprints: [Voiceprint] = [])
     /// Événements du calendrier (réponse à `calendar_events`).
     case calendar(events: [CalendarEvent])
@@ -244,6 +246,7 @@ extension OutgoingMessage: Encodable {
     private enum Keys: String, CodingKey {
         case type
         case id
+        case outcome
         case version, asr
         case microphone
         case systemAudio = "system_audio"
@@ -336,6 +339,11 @@ extension OutgoingMessage: Encodable {
             try c.encode("dictation_done", forKey: .type)
             try c.encode(id, forKey: .id)
             try c.encode(text, forKey: .text)
+
+        case let .inserted(id, outcome):
+            try c.encode("inserted", forKey: .type)
+            try c.encode(id, forKey: .id)
+            try c.encode(outcome.rawValue, forKey: .outcome)
 
         case let .diarization(meetingId, turns, voiceprints):
             try c.encode("diarization", forKey: .type)
@@ -481,12 +489,16 @@ enum Command: Equatable {
     /// `language`: spoken language hint for the test outside a capture (ISO code, lowercased);
     /// nil = field absent. During a capture, the language of `start` applies.
     case wakeTest(seconds: Double, language: String? = nil)
-    /// Start a voice dictation (memory-only audio, never written to disk).
-    case dictateStart(id: String, language: String? = nil, vocabulary: [String] = [])
+    /// Start a voice dictation (memory-only audio, never written to disk). `insert`: its text
+    /// is meant for the app in front at its stop, which is remembered for `insert_text`.
+    case dictateStart(id: String, language: String? = nil, vocabulary: [String] = [], insert: Bool = false)
     /// End recording of dictation `id` and transcribe it.
     case dictateStop(id: String)
     /// Cancel dictation `id` without emitting `dictation_done`.
     case dictateCancel(id: String)
+    /// Puts the text of dictation `id` where the cursor is. Always answered with `inserted`;
+    /// `mode` nil: a mode this sidecar does not know.
+    case insertText(id: String, text: String, mode: InsertMode?)
     /// `file` : fichier de `audioDir` à analyser (`them.wav` par défaut, `me.wav` en présentiel).
     case diarize(meetingId: String, audioDir: String, file: String = "them.wav", voiceprints: Bool = false)
     /// Retranscription de fin de réunion, langue imposée (`fr`…).
@@ -658,8 +670,17 @@ enum CommandParser {
                 return .success(.dictateStart(
                     id: id,
                     language: language?.isEmpty == false ? language : nil,
-                    vocabulary: uniqueTrimmed(p.vocabulary ?? [])
+                    vocabulary: uniqueTrimmed(p.vocabulary ?? []),
+                    insert: p.insert ?? false
                 ))
+
+            case "insert_text":
+                // Answered whatever it holds: a text or a mode that cannot be used fails there.
+                let p = try decoder.decode(InsertTextPayload.self, from: data)
+                guard let id = p.id?.trimmingCharacters(in: .whitespacesAndNewlines), !id.isEmpty else {
+                    return .failure(.invalidField(command: cmd, field: "id"))
+                }
+                return .success(.insertText(id: id, text: p.text ?? "", mode: p.mode.flatMap(InsertMode.init(rawValue:))))
 
             case "dictate_stop":
                 let p = try decoder.decode(DictateIdPayload.self, from: data)
@@ -907,6 +928,13 @@ enum CommandParser {
         let id: String?
         let language: String?
         let vocabulary: [String]?
+        let insert: Bool?
+    }
+
+    private struct InsertTextPayload: Decodable {
+        let id: String?
+        let text: String?
+        let mode: String?
     }
 
     private struct DictateIdPayload: Decodable {

@@ -211,6 +211,11 @@ pub(crate) fn run(file: &Path, speed: f64, exit_at_end: bool) -> Result<()> {
                     finish_dictation(active_id);
                 }
             }
+            // A replay has no app to type into: the core keeps the text as a note.
+            "insert_text" => {
+                let id = c.get("id").and_then(|x| x.as_str()).unwrap_or("");
+                emit(&json!({"type": "inserted", "id": id, "outcome": "unsupported"}));
+            }
             "dictate_cancel" => {
                 let id = c.get("id").and_then(|x| x.as_str()).unwrap_or("").trim();
                 if dictating.as_deref() == Some(id) {

@@ -5,24 +5,60 @@
 //! When that editor closes before the text comes, it hands the dictation over and the core appends
 //! the text to the note itself; a transcription that never ends is cancelled after
 //! [`TRANSCRIBE_DEADLINE`].
+//!
+//! « Dicter ici » (#1085) is a dictation whose text goes where the cursor is, in the app in front:
+//! the core asks the sidecar to insert it (`insert_text`) and waits for `inserted`. What could not
+//! be inserted becomes a dictated note, except in front of a password field. Its text is in no
+//! event, no log and no window.
 
 use super::*;
 use crate::db::memos::MemoChange;
 use crate::events::{DictationStatus, MemosChanged};
+use khairan_protocol::{INSERT_TEXT_MAX_BYTES, InsertMode, InsertOutcome};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ActivePhase {
     Recording,
     Transcribing,
+    /// The sidecar was asked to insert the text ([`ActiveDictation::inserting`]).
+    Inserting,
+}
+
+/// Where the text of a dictation goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Destination {
+    NewNote,
+    /// A note open in an editor.
+    Note(i64),
+    /// Where the cursor is, in the app in front.
+    Cursor,
+}
+
+impl Destination {
+    fn memo_id(self) -> Option<i64> {
+        match self {
+            Destination::Note(id) => Some(id),
+            Destination::NewNote | Destination::Cursor => None,
+        }
+    }
+}
+
+/// A text the sidecar is inserting, kept until it says how that went.
+pub(super) struct Inserting {
+    text: String,
+    deadline: Instant,
 }
 
 pub(super) struct ActiveDictation {
     pub(super) id: String,
-    pub(super) memo_id: Option<i64>,
+    pub(super) destination: Destination,
     pub(super) hold: bool,
     pub(super) meeting_id: Option<String>,
     pub(super) started_at: Instant,
     pub(super) phase: ActivePhase,
+    /// The meeting was confidential while the words were said.
+    pub(super) confidential_meeting: bool,
+    pub(super) inserting: Option<Inserting>,
     /// When the transcription started (the deadline counts from there).
     pub(super) transcribing_since: Option<Instant>,
     /// The editor of the target note closed (`hand_over_dictation`): the core appends the text to
@@ -47,6 +83,10 @@ pub(super) const TRANSCRIBE_DEADLINE: Duration = Duration::from_secs(15 * 60);
 
 /// Error shown when [`TRANSCRIBE_DEADLINE`] passes (translated in `i18n_messages`).
 const TRANSCRIBE_TIMED_OUT: &str = "La transcription de la dictée n'a pas abouti à temps : dictée annulée.";
+
+/// How long the sidecar gets to answer `insert_text`, plus one second per thousand characters. It
+/// waits up to 2 s for the shortcut's keys to be let go before it types.
+const INSERT_DEADLINE: Duration = Duration::from_secs(15);
 
 /// Preview length for the "Dictated note" notification body (characters).
 const NOTIFY_PREVIEW_CHARS: usize = 120;
@@ -101,6 +141,16 @@ impl Session {
     }
 
     pub(super) fn start_dictation(&mut self, memo_id: Option<i64>, hold: bool) -> Result<DictationStatus> {
+        self.begin_dictation(memo_id.map_or(Destination::NewNote, Destination::Note), hold)
+    }
+
+    /// Starts a dictation whose text goes where the cursor is, in the app in front at its end.
+    pub(super) fn start_dictation_here(&mut self, hold: bool) -> Result<DictationStatus> {
+        self.begin_dictation(Destination::Cursor, hold)
+    }
+
+    fn begin_dictation(&mut self, destination: Destination, hold: bool) -> Result<DictationStatus> {
+        let memo_id = destination.memo_id();
         if self.meeting.as_ref().is_some_and(Meeting::in_person) {
             bail!("Dictée indisponible pendant une réunion en personne");
         }
@@ -125,19 +175,23 @@ impl Session {
         };
         let vocabulary = s.audio.vocabulary.clone();
         let meeting_id = self.meeting.as_ref().map(|m| m.id.clone());
+        let confidential_meeting = self.dictation_confidential_now(meeting_id.as_deref(), None);
         let confidential = self.dictation_confidential_now(meeting_id.as_deref(), memo_id);
 
         let _ = self.play_cue("dictate");
-        self.send(SidecarCommand::DictateStart { id: id.clone(), language, vocabulary });
+        let insert = destination == Destination::Cursor;
+        self.send(SidecarCommand::DictateStart { id: id.clone(), language, vocabulary, insert });
 
         self.dictation_undelivered = None;
         self.dictation = Some(ActiveDictation {
             id: id.clone(),
-            memo_id,
+            destination,
             hold,
             meeting_id,
             started_at: Instant::now(),
             phase: ActivePhase::Recording,
+            confidential_meeting,
+            inserting: None,
             transcribing_since: None,
             handed_over: false,
         });
@@ -171,7 +225,7 @@ impl Session {
             self.inner.set_dictation_state(DictationStatus::default());
             return Ok(());
         }
-        let (id, memo_id, meeting_id) = (d.id.clone(), d.memo_id, d.meeting_id.clone());
+        let (id, memo_id, meeting_id) = (d.id.clone(), d.destination.memo_id(), d.meeting_id.clone());
         if let Some(active) = self.dictation.as_mut() {
             active.phase = ActivePhase::Transcribing;
             active.transcribing_since = Some(Instant::now());
@@ -207,7 +261,7 @@ impl Session {
     /// is written once. Without a target note, the core saves the text anyway: nothing to do.
     pub(super) fn hand_over_dictation(&mut self, id: &str) -> Result<()> {
         if let Some(d) = self.dictation.as_mut().filter(|d| d.id == id) {
-            if d.memo_id.is_none() {
+            if d.destination.memo_id().is_none() {
                 return Ok(());
             }
             d.handed_over = true;
@@ -299,14 +353,20 @@ impl Session {
             self.send(SidecarCommand::DictateCancel { id });
             self.on_dictation_error(TRANSCRIBE_TIMED_OUT);
         }
+        let unanswered = self.dictation.as_ref().filter(|d| d.inserting.as_ref().is_some_and(|i| now >= i.deadline)).map(|d| d.id.clone());
+        if let Some(id) = unanswered {
+            tracing::warn!("dictation {id}: no answer to the insertion");
+            self.send(SidecarCommand::DictateCancel { id: id.clone() });
+            self.on_inserted(&id, InsertOutcome::Failed.as_str());
+        }
     }
 
     pub(super) fn on_dictation_phase(&mut self, id: &str, state: &str) {
         let Some(d) = self.dictation.as_mut() else { return };
-        if d.id != id {
+        if d.id != id || d.phase == ActivePhase::Inserting {
             return;
         }
-        let (memo_id, meeting_id) = (d.memo_id, d.meeting_id.clone());
+        let (memo_id, meeting_id) = (d.destination.memo_id(), d.meeting_id.clone());
         match state {
             "recording" if d.phase != ActivePhase::Recording => {
                 d.phase = ActivePhase::Recording;
@@ -346,53 +406,41 @@ impl Session {
     }
 
     pub(super) fn on_dictation_done(&mut self, id: String, raw_text: String) {
-        if !self.dictation.as_ref().is_some_and(|d| d.id == id) {
+        if !self.dictation.as_ref().is_some_and(|d| d.id == id && d.inserting.is_none()) {
             return;
         }
         let Some(d) = self.dictation.take() else { return };
+        let target = d.destination.memo_id();
         let cleaned = crate::inbound::text::clean_dictation(&raw_text, crate::core::MEMO_MAX_BODY_BYTES);
         if cleaned.is_empty() {
             self.inner.set_dictation_state(DictationStatus {
                 id: Some(id),
                 state: "empty".into(),
-                memo_id: d.memo_id,
+                memo_id: target,
                 text: None,
                 confidential: false,
                 error: None,
                 level: None,
             });
-            if d.memo_id.is_none() || d.handed_over {
-                self.inner.emit(CoreEvent::Notify {
-                    title: self.inner.tr("Rien entendu", "Nothing heard"),
-                    body: self.inner.tr("Aucune note enregistrée.", "No note saved."),
-                    route: None,
-                });
+            if target.is_none() || d.handed_over {
+                let body = if d.destination == Destination::Cursor {
+                    self.inner.tr("Rien n’a été tapé.", "Nothing was typed.")
+                } else {
+                    self.inner.tr("Aucune note enregistrée.", "No note saved.")
+                };
+                self.inner.emit(CoreEvent::Notify { title: self.inner.tr("Rien entendu", "Nothing heard"), body, route: None });
             }
+            return;
+        }
+        if d.destination == Destination::Cursor {
+            self.insert_at_cursor(d, cleaned);
             return;
         }
 
         // Re-check the meeting's latest project and confidentiality right at save time (#1083).
-        let (meeting_project, meeting_conf) = match d.meeting_id.as_deref() {
-            Some(mid) => match self.inner.db.get_meeting(mid) {
-                Ok(Some(m)) => (m.project_id, m.confidential),
-                Ok(None) => (None, false),
-                Err(e) => {
-                    tracing::warn!("cannot read meeting {mid} when saving dictation: {e:#}");
-                    (None, true)
-                }
-            },
-            None => (None, false),
-        };
+        let (meeting_project, meeting_conf) = self.meeting_of_dictation(d.meeting_id.as_deref());
 
-        let record_for_live_meeting = |memo_id: i64| {
-            if let Some(ref mid) = d.meeting_id
-                && self.meeting.as_ref().is_some_and(|m| &m.id == mid)
-            {
-                self.inner.live_dictated_memos.lock().unwrap_or_else(|e| e.into_inner()).entry(mid.clone()).or_default().push(memo_id);
-            }
-        };
-
-        if let Some(target_id) = d.memo_id {
+        if let Some(target_id) = target {
             let mut is_conf = meeting_conf;
             match self.inner.db.memo(target_id) {
                 Ok(Some(memo)) => {
@@ -409,7 +457,7 @@ impl Session {
                             Err(e) => tracing::warn!("cannot flag target note {target_id} confidential after dictation: {e:#}"),
                         }
                     }
-                    record_for_live_meeting(target_id);
+                    self.record_dictated_memo(d.meeting_id.as_deref(), target_id);
                 }
                 Ok(None) => {}
                 Err(e) => {
@@ -436,7 +484,7 @@ impl Session {
 
         match self.inner.insert_dictated_memo(&cleaned, meeting_project, meeting_conf) {
             Ok(memo) => {
-                record_for_live_meeting(memo.id);
+                self.record_dictated_memo(d.meeting_id.as_deref(), memo.id);
                 let confidential = memo.confidential;
                 self.inner.set_dictation_state(DictationStatus {
                     id: Some(id),
@@ -474,35 +522,203 @@ impl Session {
         }
     }
 
+    /// A note written while its meeting is listened to is one of the meeting's.
+    fn record_dictated_memo(&self, meeting_id: Option<&str>, memo_id: i64) {
+        if let Some(mid) = meeting_id
+            && self.meeting.as_ref().is_some_and(|m| m.id == mid)
+        {
+            self.inner.live_dictated_memos.lock().unwrap_or_else(|e| e.into_inner()).entry(mid.into()).or_default().push(memo_id);
+        }
+    }
+
+    /// The meeting of the dictation, or the one listened to now, is confidential, or was while the
+    /// words were said: they stay off the clipboard, which may leave the computer. A meeting that
+    /// cannot be read counts as confidential.
+    fn clipboard_forbidden(&self, d: &ActiveDictation) -> bool {
+        d.confidential_meeting
+            || [d.meeting_id.as_deref(), self.meeting.as_ref().map(|m| m.id.as_str())].into_iter().flatten().any(|id| {
+                match self.inner.db.get_meeting(id) {
+                    Ok(Some(m)) => m.confidential,
+                    Ok(None) => true,
+                    Err(e) => {
+                        tracing::warn!("cannot read meeting {id} before pasting a dictation: {e:#}");
+                        true
+                    }
+                }
+            })
+    }
+
+    /// Asks the sidecar to put `text` where the cursor is. `d` stays the active dictation until
+    /// `inserted`.
+    fn insert_at_cursor(&mut self, mut d: ActiveDictation, text: String) {
+        if text.len() > INSERT_TEXT_MAX_BYTES {
+            self.end_insertion(&d, &text, InsertOutcome::Failed);
+            return;
+        }
+        let mode = match self.inner.settings().audio.dictation_insertion {
+            InsertMode::Paste if !self.clipboard_forbidden(&d) => InsertMode::Paste,
+            InsertMode::Paste | InsertMode::Type => InsertMode::Type,
+        };
+        if !self.send(SidecarCommand::InsertText { id: d.id.clone(), text: text.clone(), mode }) {
+            self.end_insertion(&d, &text, InsertOutcome::Failed);
+            return;
+        }
+        let deadline = Instant::now() + INSERT_DEADLINE + Duration::from_millis(text.chars().count() as u64);
+        d.phase = ActivePhase::Inserting;
+        d.inserting = Some(Inserting { text, deadline });
+        self.dictation = Some(d);
+    }
+
+    /// The sidecar's answer to `insert_text`; an outcome this version does not know is a failure.
+    pub(super) fn on_inserted(&mut self, id: &str, outcome: &str) {
+        if !self.dictation.as_ref().is_some_and(|d| d.id == id && d.inserting.is_some()) {
+            return;
+        }
+        let Some(mut d) = self.dictation.take() else { return };
+        let Some(Inserting { text, .. }) = d.inserting.take() else { return };
+        self.end_insertion(&d, &text, InsertOutcome::parse(outcome).unwrap_or(InsertOutcome::Failed));
+    }
+
+    fn end_insertion(&mut self, d: &ActiveDictation, text: &str, outcome: InsertOutcome) {
+        tracing::info!("dictation {} insertion: {} ({} characters)", d.id, outcome.as_str(), text.chars().count());
+        let why = match outcome {
+            InsertOutcome::Done => None,
+            // It may be a password: neither typed nor kept.
+            InsertOutcome::Protected => {
+                self.cursor_dictation_done(d, None);
+                self.inner.emit(CoreEvent::Notify {
+                    title: self.inner.tr("Rien n’a été tapé", "Nothing was typed"),
+                    body: self.inner.tr(
+                        "Un champ protégé, comme un mot de passe, était devant : le texte n’est ni tapé ni gardé.",
+                        "A protected field, such as a password, was in front: the text is neither typed nor kept.",
+                    ),
+                    route: None,
+                });
+                return;
+            }
+            InsertOutcome::Moved => Some((
+                "Vous avez changé d’app avant la fin : le texte est dans une note.",
+                "You switched apps before the end: the text is in a note.",
+            )),
+            InsertOutcome::Denied => Some((
+                "Autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Accessibilité. Le texte est dans une note.",
+                "Allow Khairan in System Settings › Privacy & Security › Accessibility. The text is in a note.",
+            )),
+            InsertOutcome::Partial => Some((
+                "La saisie s’est interrompue : le texte entier est dans une note.",
+                "Typing stopped halfway: the whole text is in a note.",
+            )),
+            InsertOutcome::Failed => {
+                Some(("Le texte n’a pas pu être inséré : il est dans une note.", "The text could not be inserted: it is in a note."))
+            }
+            InsertOutcome::Unsupported => Some((
+                "L’insertion n’est pas encore possible sur ce système : le texte est dans une note.",
+                "Inserting text is not possible on this system yet: the text is in a note.",
+            )),
+        };
+        if why.is_none() && !self.inner.settings().audio.dictation_keep_copy {
+            self.cursor_dictation_done(d, None);
+            return;
+        }
+        let (project, meeting_conf) = self.meeting_of_dictation(d.meeting_id.as_deref());
+        match self.inner.insert_dictated_memo(text, project, meeting_conf || d.confidential_meeting) {
+            Ok(memo) => {
+                self.record_dictated_memo(d.meeting_id.as_deref(), memo.id);
+                self.cursor_dictation_done(d, Some(memo.confidential));
+                if let Some((fr, en)) = why {
+                    self.inner.emit(CoreEvent::Notify {
+                        title: self.inner.tr("Dictée gardée dans une note", "Dictation kept in a note"),
+                        body: self.inner.tr(fr, en),
+                        route: Some(format!("/notes/{}", memo.id)),
+                    });
+                }
+            }
+            Err(e) => {
+                tracing::warn!("dictated note could not be saved: {e:#}");
+                self.inner.set_dictation_state(DictationStatus {
+                    id: Some(d.id.clone()),
+                    state: "error".into(),
+                    memo_id: None,
+                    text: None,
+                    confidential: meeting_conf,
+                    error: Some(format!("{e:#}")),
+                    level: None,
+                });
+                self.inner.emit(CoreEvent::Notify {
+                    title: self.inner.tr("Dictée non gardée", "Dictation not kept"),
+                    body: self.inner.tr("La note n’a pas pu être enregistrée.", "The note could not be saved."),
+                    route: None,
+                });
+            }
+        }
+    }
+
+    /// The state of a finished dictation for the cursor: its phase and nothing of its text.
+    fn cursor_dictation_done(&mut self, d: &ActiveDictation, confidential: Option<bool>) {
+        self.inner.set_dictation_state(DictationStatus {
+            id: Some(d.id.clone()),
+            state: "done".into(),
+            memo_id: None,
+            text: None,
+            confidential: confidential.unwrap_or(d.confidential_meeting),
+            error: None,
+            level: None,
+        });
+    }
+
+    /// Project and confidentiality of the dictation's meeting, as they are now: a meeting that
+    /// cannot be read counts as confidential.
+    fn meeting_of_dictation(&self, meeting_id: Option<&str>) -> (Option<i64>, bool) {
+        match meeting_id.map(|mid| (mid, self.inner.db.get_meeting(mid))) {
+            Some((_, Ok(Some(m)))) => (m.project_id, m.confidential),
+            Some((_, Ok(None))) | None => (None, false),
+            Some((mid, Err(e))) => {
+                tracing::warn!("cannot read meeting {mid} when saving dictation: {e:#}");
+                (None, true)
+            }
+        }
+    }
+
     pub(super) fn on_dictation_error(&mut self, message: &str) {
+        // While the text is being inserted, `inserted` (or its deadline) says how it ends.
+        if self.dictation.as_ref().is_some_and(|d| d.inserting.is_some()) {
+            return;
+        }
         let Some(d) = self.dictation.take() else { return };
+        let target = d.destination.memo_id();
         self.inner.set_dictation_state(DictationStatus {
             id: Some(d.id),
             state: "error".into(),
-            memo_id: d.memo_id,
+            memo_id: target,
             text: None,
             confidential: false,
             error: Some(message.to_string()),
             level: None,
         });
         // No editor shows it (none was involved, or it closed): a notification does.
-        if d.memo_id.is_none() || d.handed_over {
+        if target.is_none() || d.handed_over {
             let route = message.to_lowercase().contains("micro").then(|| "/settings?section=audio".to_string());
             let lang = self.inner.settings().lang();
-            self.inner.emit(CoreEvent::Notify {
-                title: self.inner.tr("Impossible de dicter une note", "Could not dictate a note"),
-                body: crate::i18n_messages::localize(lang, message),
-                route,
-            });
+            let title = if d.destination == Destination::Cursor {
+                self.inner.tr("Impossible de dicter", "Could not dictate")
+            } else {
+                self.inner.tr("Impossible de dicter une note", "Could not dictate a note")
+            };
+            self.inner.emit(CoreEvent::Notify { title, body: crate::i18n_messages::localize(lang, message), route });
         }
     }
 
     pub(super) fn on_dictation_sidecar_exit(&mut self) {
+        // A text already transcribed is not lost with the sidecar that was inserting it.
+        if let Some(id) = self.dictation.as_ref().filter(|d| d.inserting.is_some()).map(|d| d.id.clone()) {
+            self.on_inserted(&id, InsertOutcome::Failed.as_str());
+            return;
+        }
         let Some(d) = self.dictation.take() else { return };
         self.inner.set_dictation_state(DictationStatus {
             id: Some(d.id),
             state: "error".into(),
-            memo_id: d.memo_id,
+            memo_id: d.destination.memo_id(),
             text: None,
             confidential: false,
             error: Some("le sidecar audio s'est arrêté".into()),

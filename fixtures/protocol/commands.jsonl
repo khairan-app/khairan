@@ -18,8 +18,11 @@
 {"cmd":"wake_test","seconds":8}
 {"cmd":"dictate_start","id":"d-1","language":"fr","vocabulary":["Hublot"]}
 {"cmd":"dictate_start","id":"d-2","vocabulary":[]}
+{"cmd":"dictate_start","id":"d-3","language":"fr","vocabulary":[],"insert":true}
 {"cmd":"dictate_stop","id":"d-1"}
 {"cmd":"dictate_cancel","id":"d-2"}
+{"cmd":"insert_text","id":"d-3","text":"Relire le devis Hublot demain matin.","mode":"type"}
+{"cmd":"insert_text","id":"d-4","text":"Point « Cygne » à 9 h 👍","mode":"paste"}
 {"cmd":"diarize","meeting_id":"2026-11-26-daily","audio_dir":"/tmp/steno/2026-11-26-daily"}
 {"cmd":"diarize","meeting_id":"2026-11-27-atelier","audio_dir":"/tmp/steno/2026-11-27-atelier","file":"me.wav"}
 {"cmd":"diarize","meeting_id":"2026-11-28-point","audio_dir":"/tmp/steno/2026-11-28-point","voiceprints":true}

@@ -119,6 +119,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
    repositories) must be explicitly requested and tested. The app itself may send a meeting or a
    project to a server hosted by the user's company, on the user's action only (D-009), and exchange
    notes, projects and meetings between the user's own devices once the user linked them (D-023).
+   Writing the user's own dictation where their cursor is, in the app in front (« Dicter ici »), is
+   their action, not Sténo publishing: no agent takes part (D-037).
 3. **Audio never leaves the computer**; no telemetry, no server operated by the Sténo project (a
    company may host its own: `docs/decisions.md`, D-009; audio never goes there). Only text is
    sent, and only to the agent the user picked; the user's own linked devices, and nobody else, also
@@ -129,7 +131,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
    A voiceprint of a remembered voice never leaves the computer (D-027). A confidential meeting or project makes **no AI
    call that leaves the computer** (only the local model may summarize it, translate its summary or its
    transcript, or rewrite a confidential note on request: `docs/decisions.md`, D-001, D-016, D-024,
-   D-026).
+   D-026). « Dicter ici » types its text; it pastes it only when the user chose so, and never
+   during a confidential meeting, since a clipboard may leave the computer (D-037).
 4. **Listening never starts or stops on its own** (the end of a call does not stop it).
 5. **The core is the only writer to the database.** Every write goes through `khairan-core`;
    no other code writes SQL. The `khairan` CLI embeds the same core: `ask` and `jobs --run` queue

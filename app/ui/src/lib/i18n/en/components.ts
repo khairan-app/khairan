@@ -163,6 +163,7 @@ const en: Record<string, string> = {
   // Linux : serveur son, raccourcis du bureau.
   'Aparté (activer / désactiver)': 'Aside (turn on / off)',
   'Dicter une note (maintenir)': 'Dictate a note (hold)',
+  'Dicter ici (maintenir)': 'Dictate here (hold)',
   'Dicter une note (démarrer / arrêter)': 'Dictate a note (start / stop)',
   'Afficher Khairan': 'Show Khairan',
   'Commande copiée.': 'Command copied.',

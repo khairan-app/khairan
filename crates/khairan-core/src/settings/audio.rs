@@ -255,6 +255,11 @@ pub struct AudioSettings {
     /// notch on Macs that have one): state and elapsed time, and on hover the last sentences,
     /// Stop and Ask. Personal (not in team exports).
     pub island: bool,
+    /// « Dicter ici » (#1085): type the text, or paste it for the apps that refuse typing (never
+    /// during a confidential meeting). Personal: not in team exports.
+    pub dictation_insertion: khairan_protocol::InsertMode,
+    /// « Dicter ici »: also keep the text in the notes. Personal.
+    pub dictation_keep_copy: bool,
 }
 
 impl AudioSettings {
@@ -276,6 +281,8 @@ impl Default for AudioSettings {
             shortcuts: Shortcuts::default(),
             final_transcription: FINAL_TRANSCRIPTION_AUTO.into(),
             island: true,
+            dictation_insertion: khairan_protocol::InsertMode::Type,
+            dictation_keep_copy: false,
         }
     }
 }

@@ -2882,6 +2882,7 @@ dependencies = [
  "tokio-util",
  "toml",
  "tracing",
+ "tracing-subscriber",
  "unicode-normalization",
  "uuid",
  "weezl 0.2.1",

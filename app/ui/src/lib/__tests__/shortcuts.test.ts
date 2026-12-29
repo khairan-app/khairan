@@ -39,12 +39,13 @@ describe('shortcut rules', () => {
   });
 
   it('finds the shortcut that already holds a value', () => {
-    const all = { toggle: 'Ctrl+Alt+S', aside: 'Alt+Alt', quick_note: '', mark: 'Ctrl+Alt+M', dictate: 'Ctrl+Alt+D', new_note: 'Ctrl+Alt+J', capture: 'Ctrl+Alt+C' };
+    const all = { toggle: 'Ctrl+Alt+S', aside: 'Alt+Alt', quick_note: '', mark: 'Ctrl+Alt+M', dictate: 'Ctrl+Alt+D', dictate_here: 'Cmd+Cmd', new_note: 'Ctrl+Alt+J', capture: 'Ctrl+Alt+C' };
     expect(shortcutTakenBy('alt+ctrl+s', 'mark', all)).toBe('toggle');
     expect(shortcutTakenBy('Alt+Alt', 'toggle', all)).toBe('aside');
     expect(shortcutTakenBy('Alt+Alt', 'aside', all)).toBeNull();
     expect(shortcutTakenBy('', 'mark', all)).toBeNull();
     expect(shortcutTakenBy('ctrl+alt+d', 'mark', all)).toBe('dictate');
+    expect(shortcutTakenBy('Cmd+Cmd', 'mark', all)).toBe('dictate_here');
   });
 });
 

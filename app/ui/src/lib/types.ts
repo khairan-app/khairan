@@ -1249,7 +1249,11 @@ export type Settings = {
     call_apps: CallApp[];
     silence_ms: number;
     vocabulary: string[];
-    shortcuts: { toggle: string; aside: string; quick_note: string; mark: string; dictate: string; new_note: string; capture: string };
+    shortcuts: { toggle: string; aside: string; quick_note: string; mark: string; dictate: string; dictate_here: string; new_note: string; capture: string };
+    /** « Dicter ici » (macOS): how its text goes where the cursor is; `paste` is never used in a confidential meeting. */
+    dictation_insertion: 'type' | 'paste';
+    /** « Dicter ici » also keeps the text as a dictated note; off by default. */
+    dictation_keep_copy: boolean;
     /** Retranscription de fin de réunion, langue imposée (`fr`…) ; `off` = transcription du direct. `auto` (default): the interface language. */
     final_transcription?: string;
     /** macOS: island at the top centre of the screen while listening (the core fills it in: on by default). */

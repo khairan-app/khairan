@@ -1656,3 +1656,53 @@ actions of a meeting name people in free text, which nothing links to the people
 
 D-009, D-028, D-031, D-033, D-034. Server repository: khairan-app/khairan-server#67, #69, #76, #77, #93, #102, #108, #115.
 Decided by the maintainer.
+
+---
+
+## D-037 — « Dicter ici » types the user's dictation into the app in front
+
+- **Date**: 2026-12-28 (design approved on 2026-12-17, insertion decided on 2026-12-28)
+- **Status**: implemented (#1620)
+- **Replaces**: "It only observes: it never swallows a key" as a description of the whole audio
+  sidecar (`docs/contracts.md` §2): that stays true of its watching of shortcuts, and it now also
+  types when the core asks. The « Insertion » paragraph of the design approved on 2026-12-17 in
+  #1085 (pasting by default). Rules 2 and 3 of `AGENTS.md` are refined, not weakened.
+
+### Context
+
+Dictation (#1083) only writes into Khairan's own notes. #1085 asks for a second shortcut that puts
+the dictated text where the cursor is, in whatever app is in front. Writing into another app
+touches two rules: Sténo never publishes anything (rule 2), and what is said may not leave the
+computer (rule 3), which a clipboard can do (macOS's universal clipboard, Windows's cloud
+clipboard, clipboard managers).
+
+### Decision
+
+1. Writing the user's own dictation into the app they chose is the user's action, not Khairan
+   publishing something. No agent takes part.
+2. A separate shortcut, « Dicter ici », off until the user picks one: hold, speak, release. The
+   transcription is local.
+3. The text is typed (synthesised keys). It is pasted through the clipboard only when the user
+   chose so, and never during a confidential meeting.
+4. It never holds a line break nor a tab.
+5. Nothing is typed into a protected field (password, secure keyboard entry), and the text is then
+   not kept either.
+6. It goes only to the app that was in front when the shortcut was released.
+7. Nothing else dictated is lost: a text that could not be inserted becomes a dictated note, and a
+   notification says why.
+8. « Garder aussi une copie dans les notes » is off by default.
+9. During a meeting, the rules of a dictated note apply: silence in the meeting's microphone audio,
+   refused in person.
+
+### Consequences
+
+- First the core, the settings, the protocol, the interface and macOS; Linux and Windows in a later
+  pull request, their sidecars answering « unsupported » meanwhile.
+- `AGENTS.md` rules 2 and 3, `SECURITY.md`, `docs/contracts.md`, `docs/HANDOFF.md` and the guide in
+  both languages change in the same pull request.
+- The macOS Accessibility permission now also serves to type.
+- Not merged before a trial on a real Mac.
+
+### Related
+
+#1085, #1083. Decided by the maintainer.

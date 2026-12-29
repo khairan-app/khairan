@@ -19,6 +19,8 @@ pub(crate) enum Action {
     Confidential(bool),
     /// Start or stop voice dictation (#1083).
     Dictate,
+    /// Start or stop a dictation into the app in front (#1085).
+    DictateHere,
 }
 
 /// Title of the notification shown when `action` fails, in the settings language.
@@ -32,12 +34,17 @@ pub(crate) fn failure_title(lang: &str, action: Action) -> String {
         Action::Confidential(true) => tr(lang, "Impossible de rendre la réunion confidentielle", "Could not make the meeting confidential"),
         Action::Confidential(false) => tr(lang, "La réunion reste confidentielle", "The meeting stays confidential"),
         Action::Dictate => tr(lang, "Impossible de dicter une note", "Could not dictate a note"),
+        Action::DictateHere => tr(lang, "Impossible de dicter", "Could not dictate"),
     }
 }
 
 /// Screen opened when the user clicks the failure notification.
 pub(crate) fn failure_route(action: Action, raw_error: &str) -> Option<&'static str> {
-    if action == Action::Dictate && raw_error.to_lowercase().contains("micro") { Some("/settings?section=audio") } else { Some("/live") }
+    if matches!(action, Action::Dictate | Action::DictateHere) && raw_error.to_lowercase().contains("micro") {
+        Some("/settings?section=audio")
+    } else {
+        Some("/live")
+    }
 }
 
 /// After an action from the menu, a shortcut or a desktop action: tells the user when it failed
@@ -80,6 +87,7 @@ mod tests {
             Action::Confidential(true),
             Action::Confidential(false),
             Action::Dictate,
+            Action::DictateHere,
         ];
         for lang in ["fr", "en"] {
             let titles: std::collections::HashSet<_> = all.iter().map(|a| failure_title(lang, *a)).collect();

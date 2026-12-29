@@ -5,7 +5,7 @@
 // sidecar). An empty text is a shortcut that is off.
 
 import { tk } from './i18n.svelte';
-import { isLinux, isWindows } from './platform';
+import { isLinux, isMac, isWindows } from './platform';
 
 /**
  * The refusal text, as in the core (`ShortcutError::message`): the keys as the system names them
@@ -24,11 +24,15 @@ export const SHORTCUT_IDS = [
   { id: 'quick_note', label: tk('Demande rapide') },
   { id: 'mark', label: tk('Marquer ce moment') },
   { id: 'dictate', label: tk('Dicter une note (maintenir)') },
+  { id: 'dictate_here', label: tk('Dicter ici (maintenir)') },
   { id: 'new_note', label: tk('Nouvelle note') },
   { id: 'capture', label: tk('Capture rapide') },
 ] as const;
 
 export type ShortcutId = (typeof SHORTCUT_IDS)[number]['id'];
+
+/** Those this system offers: only the macOS sidecar can write where the cursor is. */
+export const offeredShortcuts = () => SHORTCUT_IDS.filter((s) => s.id !== 'dictate_here' || isMac);
 export type ShortcutKind = 'off' | 'keys' | 'double';
 export type ShortcutCheck = { kind: ShortcutKind; canonical: string } | { error: true };
 

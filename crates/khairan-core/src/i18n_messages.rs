@@ -31,6 +31,7 @@ static TABLE: &[(&str, &str)] = &[
     ("Ce raccourci est déjà utilisé par « Dicter une note (maintenir) »", "This shortcut is already used by “Dictate a note (hold)”"),
     ("Ce raccourci est déjà utilisé par « Nouvelle note »", "This shortcut is already used by “New note”"),
     ("Ce raccourci est déjà utilisé par « Capture rapide »", "This shortcut is already used by “Quick capture”"),
+    ("Ce raccourci est déjà utilisé par « Dicter ici (maintenir) »", "This shortcut is already used by “Dictate here (hold)”"),
     ("Ce raccourci est déjà utilisé par « {} »", "This shortcut is already used by “{}”"),
     ("Dictée indisponible pendant une réunion en personne", "Dictation is unavailable during an in-person meeting"),
     ("une dictée est déjà en cours", "a dictation is already in progress"),

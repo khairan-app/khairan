@@ -76,6 +76,7 @@ impl Session {
             }
             SidecarEvent::Dictation { id, state } => self.on_dictation_phase(&id, &state),
             SidecarEvent::DictationDone { id, text } => self.on_dictation_done(id, text),
+            SidecarEvent::Inserted { id, outcome } => self.on_inserted(&id, &outcome),
             SidecarEvent::Diarization { meeting_id, turns, mut voiceprints } => {
                 let key = if self.diarize_waiters.contains_key(&meeting_id) {
                     Some(meeting_id)

@@ -49,7 +49,7 @@ selection `khairan-….zip`. The rest works as in 1.x, under Sténo's names too.
 | Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x or 2.x imports in every later 2.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
 | MCP server (`khairan mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/khairan-cli/src/mcp.rs` |
 | `khairan` CLI (also run as `steno`, the link the installers keep for Sténo 1.x's scripts and MCP configurations; the `.dmg` installs no command, see the [guide](guide/installation.md#prebuilt-release-apple-silicon-mac-debian--ubuntu-amd64)) | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `khairan settings show`, the files `khairan export` writes, the one-line JSON of `khairan listen status` (`{"listening", "app_running"}`), the exit codes of `khairan listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `khairan mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
-| Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--new-note`, `--capture`, `--show`, `--start`, `--stop`, `--if-running`; also run as `steno-app` on Linux, the command the installers keep for the desktop shortcuts written for Sténo 1.x) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
+| Desktop app actions (`khairan-app --toggle`, `--aside`, `--note`, `--mark`, `--dictate`, `--dictate-here`, `--new-note`, `--capture`, `--show`, `--start`, `--stop`, `--if-running`; also run as `steno-app` on Linux, the command the installers keep for the desktop shortcuts written for Sténo 1.x) | The options, used by desktop shortcuts and `khairan listen`, and the exit code 3 of `--if-running`. | [§8](#8-desktop-app-command-line-actions) |
 | Team settings (TOML, [`docs/team-settings.example.toml`](team-settings.example.toml), `khairan settings export` / `import`) and saved settings | Sections and keys: a file exported by any 1.x or 2.x imports in every later 2.x, and settings saved by any of them load in every later 2.x, a value whose default changed keeping the value the user saved. Unknown keys are ignored; a file with a higher `steno_format` is refused with a message, nothing changed. | [§4](#4-settings) |
 | Company server API (`/api/v1`) | Paths, methods, request and answer fields with their types, and error codes: within `/api/v1`, only additions. A change that would break a released app or server is `/api/v2`, served beside `/api/v1`. Not stable: the errors' `message`. | [§13](#13-company-server) |
 | Data folder | The folder of any 1.x or 2.x opens in every later 2.x, and an update never loses data: the database is updated in place by the core's migrations, after a backup (`backups/avant-migration-v<N>-<time>.db`). | [`docs/files.md`](files.md), [§1](#1-sqlite-schema) |
@@ -562,6 +562,7 @@ it. How the core reads the sidecar's lines and log
 {"type":"wake_test","text":"steno cherche quelque chose"}
 {"type":"dictation","id":"d-1","state":"recording"}
 {"type":"dictation_done","id":"d-1","text":"Relire le devis Hublot demain matin."}
+{"type":"inserted","id":"d-3","outcome":"done"}   // answers insert_text; see below
 {"type":"diarization","meeting_id":"…","turns":[{"t0":12.0,"t1":18.5,"speaker":"S1"}]}
 {"type":"retranscription","meeting_id":"…","items":[{"id":42,"text":"Ce deuxième sujet…"}]}
 {"type":"calendar","events":[{"id":"…","title":"Revue Nova","start":"…","end":"…","all_day":false,"location":"Salle Héron","url":"https://visio.exemple.fr/nova","notes":"Ordre du jour…","calendar":"Travail","series":"…","attendees":[{"name":"Inès","email":"ines@exemple.fr","status":"accepted","organizer":false,"me":false}]}]}
@@ -590,8 +591,8 @@ it. How the core reads the sidecar's lines and log
 - `hotkey`: a global shortcut the sidecar watches (see `hotkeys`) went down (`state`
   `"pressed"`) or up (`"released"`). `id` is the shortcut's id (`aside`, `toggle`…). The
   sidecar always sends the pair, `pressed` then `released`, even for a shortcut that is not a
-  hold one (its two events go together; the app acts on `pressed`). It only observes: it never
-  swallows a key, and it sends nothing but this id, never a key code or typed text; its log
+  hold one (its two events go together; the app acts on `pressed`). The watching only observes: it
+  never swallows a key (and leaves aside the keys the sidecar types itself for `insert_text`), and it sends nothing but this id, never a key code or typed text; its log
   holds nothing more than `hotkey <id> pressed`.
   The core keeps an event only for an id it sent in the last `hotkeys` command, and turns it into
   the internal `CoreEvent::Hotkey` (never sent to the UI), which the app answers with the same
@@ -686,6 +687,8 @@ as it happens, with a line break before and after it:
 {"cmd":"dictate_start","id":"d-1","language":"fr","vocabulary":["Hublot"]}
 {"cmd":"dictate_stop","id":"d-1"}
 {"cmd":"dictate_cancel","id":"d-1"}
+{"cmd":"dictate_start","id":"d-3","language":"fr","vocabulary":[],"insert":true}   // « Dicter ici »
+{"cmd":"insert_text","id":"d-3","text":"Relire le devis Hublot demain matin.","mode":"type"}   // or "paste"
 {"cmd":"diarize","meeting_id":"…","audio_dir":"/…/Caches/Khairan/<meeting_id>"}
 {"cmd":"diarize","meeting_id":"…","audio_dir":"…","file":"me.wav"}   // in person: the microphone (default: them.wav)
 {"cmd":"retranscribe","meeting_id":"…","audio_dir":"…","language":"fr","vocabulary":["Atlas"],
@@ -753,6 +756,30 @@ as it happens, with a line break before and after it:
   into <= 25 s utterances, transcribes them with the live recognizer + `language` hint +
   `vocabulary` correction, and emits `dictation_done { id, text }`. `dictate_cancel` aborts
   silently without emitting `dictation_done`. Failures emit `error` with `code: "dictate_failed"`.
+- `dictate_start.insert` / `insert_text` / `inserted` (#1085, D-037): « Dicter ici ». `insert`
+  (absent = `false`) says that the text will be put where the cursor is: at the `dictate_stop` of
+  that dictation the sidecar remembers the app in front, and whether a protected field has the
+  keyboard. `insert_text { id, text, mode }` then puts `text` there, by typing it (`mode: "type"`)
+  or through the clipboard (`"paste"`); the core never asks for `paste` while the meeting is
+  confidential. The sidecar **answers every `insert_text` with one `inserted { id, outcome }`**:
+  `done`; `protected` (a password field or secure keyboard entry: nothing typed); `moved` (another
+  app is in front: nothing typed); `denied` (no Accessibility permission); `partial` (stopped after
+  a part was typed); `failed` (no release remembered for this `id`, a text with a control character
+  or a line separator, or over 65,536 bytes, an unknown `mode`, modifiers still held after 2 s, a
+  paste no app read); `unsupported` (this sidecar cannot). `dictate_cancel` of that `id` also stops
+  an insertion in progress. The text never goes to a log; the sidecar's log holds the outcome and a
+  count. The Linux and Windows sidecars and the replay answer `unsupported`.
+  The core turns line breaks and tabs into spaces before asking. A dictation for the cursor writes
+  nothing to the database unless `audio.dictation_keep_copy`; after `moved`, `denied`, `partial`,
+  `failed`, `unsupported` or no answer (15 s plus 1 ms per character) its text becomes a dictated
+  note, and after `protected` it is not kept.
+  On macOS the keys are posted to the process of the release (`CGEventPostToPid`), in pieces of
+  at most 20 UTF-16 units that never cut a character, with no modifier; the front app and secure
+  input are read again before each piece. A paste keeps the clipboard (every item and type, up to
+  64 MB; above, unreadable or refused by macOS, the text is typed), writes the text for this Mac only with the
+  `org.nspasteboard.TransientType` and `ConcealedType` markers, presses ⌘ and the key that gives
+  « v » in the user's layout, and puts the clipboard back once the text was read, unless something
+  else was copied meanwhile.
 - `wake_test.seconds`: recording length, clamped to 1–30 s by both sidecars (default 8); the
   core never asks for more.
 - `wake_test.language`: ISO code hinted to the recognizer for the test, so that it transcribes
@@ -1268,9 +1295,11 @@ Structure (default values):
     ],
     "silence_ms": 1000,
     "vocabulary": [],
-    "shortcuts": { "toggle": "Ctrl+Alt+S", "aside": "Ctrl+Alt+Space", "quick_note": "Ctrl+Alt+N", "mark": "Ctrl+Alt+M", "dictate": "Ctrl+Alt+D", "new_note": "Ctrl+Alt+J", "capture": "Ctrl+Alt+C" }, // mark: "mark this moment"; dictate: "dictate a note (hold)"; new_note: "new note" (absent from older files: default unless it collides with an existing saved shortcut); capture: "quick capture", the small note window (#1179), same rule
+    "shortcuts": { "toggle": "Ctrl+Alt+S", "aside": "Ctrl+Alt+Space", "quick_note": "Ctrl+Alt+N", "mark": "Ctrl+Alt+M", "dictate": "Ctrl+Alt+D", "new_note": "Ctrl+Alt+J", "capture": "Ctrl+Alt+C", "dictate_here": "" }, // mark: "mark this moment"; dictate: "dictate a note (hold)"; new_note: "new note" (absent from older files: default unless it collides with an existing saved shortcut); capture: "quick capture", the small note window (#1179), same rule; dictate_here: "Dictate here" (hold, #1085), off until the user picks one
     "final_transcription": "auto", // end-of-meeting retranscription language: "auto" (interface language), an ISO code ("fr"…) or "off"
-    "island": true                // macOS: island at the top centre of the screen while listening
+    "island": true,               // macOS: island at the top centre of the screen while listening
+    "dictation_insertion": "type", // « Dicter ici »: "type" (synthesised keys) or "paste" (clipboard, never for a confidential meeting)
+    "dictation_keep_copy": false  // « Dicter ici »: also keep the text as a dictated note
   },
   "correlation": { "mode": "on_demand", "budget": 30, "exclude_words": ["1:1", "RH", "entretien", "perso"] },
   "privacy": { "audio_retention_days": 0, "transcript_retention_days": null,
@@ -1443,7 +1472,8 @@ Structure (default values):
   detaching it (`delete_project` without its meetings) queues its export again, so the file is
   rewritten under its new name. Switching `auto_export_vault` or `auto_export_wikilinks` (same
   folder) queues the export of every summarized, non-confidential meeting in the new format.
-- `audio.shortcuts` (`toggle`, `aside`, `quick_note`, `mark`, `dictate`, `new_note`, `capture`): each is empty (off) or one of two forms.
+- `audio.dictation_insertion` (`"type"`, the default, or `"paste"`) and `audio.dictation_keep_copy` (`false`): how « Dicter ici » (`audio.shortcuts.dictate_here`, #1085) puts the text where the cursor is, and whether a dictated note keeps a copy of it. `type` synthesises keys: the text never goes through the clipboard. `paste`, for the apps that refuse typing, goes through the clipboard, which may leave the computer: the core never asks for it while the dictation's meeting or the one listened to is confidential, or was when the words were said (a meeting that cannot be read counts as confidential). A value the app does not know reads as `type`.
+- `audio.shortcuts` (`toggle`, `aside`, `quick_note`, `mark`, `dictate`, `new_note`, `capture`, `dictate_here`): each is empty (off) or one of two forms.
   - One or two different modifiers (`Ctrl`, `Alt`/`Option`, `Shift`, `Cmd`/`Command`/`Super`) and exactly one other key: `Ctrl+Alt+D`, `Cmd+Shift+Space`. Names are case-insensitive; the canonical order is Ctrl, Alt, Shift, Cmd, then the key. Fn is not accepted with a key. On Windows, where AltGr is Ctrl+Alt, a combination of Ctrl and Alt pressed with AltGr types the character that the user's keyboard writes with it, if any, and is not the shortcut (`alt_gr.rs`).
   - The same modifier twice, a double press (second press within 400 ms): `Alt+Alt`, `Fn+Fn` (macOS only). The audio sidecar watches it; the global shortcut plugin cannot.
   - Everything else is refused (a key alone, modifiers only, three modifiers, two regular keys). `save_settings` refuses a shortcut that changed and is invalid, or equal (once canonical) to another shortcut's, with the message « Un raccourci doit combiner… » (naming the keys as the system does: ⌃ ⌥ ⇧ ⌘ on macOS, Ctrl, Alt, Maj and Super on Linux, Win instead of Super on Windows) or « Ce raccourci est déjà utilisé par « <label> » ». An unchanged invalid value saved by an older version passes, and `import_settings` and loading never refuse: the app reports it when registering the shortcuts and leaves it unregistered. The rules are `settings/shortcut.rs`, copied in the UI and kept identical by `fixtures/shortcuts/rules.json`.
@@ -1452,7 +1482,8 @@ Structure (default values):
   The fields that belong to the user or to their computer are left out of the export and
   ignored on import (an older export that still has them never overwrites the importer's own
   values): `profile.name`, `profile.role`, `profile.theme`, `profile.color_theme`, `profile.app_icon`, `profile.launch_at_login`, `profile.slash_search`, `audio.input_device`,
-  `audio.input_device_name`, `audio.shortcuts`, `audio.island`, `voice.feedback_device`,
+  `audio.input_device_name`, `audio.shortcuts`, `audio.island`, `audio.dictation_insertion`,
+  `audio.dictation_keep_copy`, `voice.feedback_device`,
   `privacy.auto_export_dir`, `privacy.auto_export_vault`, `privacy.auto_export_wikilinks`,
   `privacy.confidential_local_summary`, `privacy.keep_meeting_audio`, `privacy.remember_voices`,
   `agent.custom_command`,
@@ -3257,7 +3288,8 @@ exactly the dispatcher's commands, no more, no less.
 `khairan-app --toggle` (start / stop listening), `--aside` (aside, as a toggle; toggles during a
 meeting only, no effect otherwise), `--note` (quick request), `--mark` ("mark this moment" in the meeting
 being listened to, with a short notification), `--dictate` (voice dictation as a toggle: first call starts
-dictation without hold guard, second call stops it; no-op while transcribing), `--new-note` (open the main
+dictation without hold guard, second call stops it; no-op while transcribing), `--dictate-here`
+(the same toggle for « Dicter ici », whose text goes where the cursor is; macOS), `--new-note` (open the main
 window on a new empty note), `--capture` (the quick capture window, §5: opens or focuses it,
 closes it when it has the focus), `--show` (open the window), `--start [--title=<title>] [--project=<id>]` (starts listening only if
 nothing is being listened to, otherwise no effect; the title is one line of at most 200 characters
@@ -3885,6 +3917,7 @@ kinds). Unknown fields and event types are ignored. Then, per event:
   or is out of these bounds is dropped, without a log line; the turns and the other voiceprints are
   kept.
 - `dictation`: `state` is `recording` or `transcribing`, otherwise the event is dropped; `id` on a single line, at most 64 characters.
+- `inserted`: `id` on a single line, at most 64 characters; an `outcome` outside the list is read as `failed`.
 - `dictation_done`: `id` on a single line, at most 64 characters; `text` has control characters removed, whitespace normalized, and is bounded to 1 MiB (1,048,576 bytes, `clean_dictation`).
 - `call` and `teams_call`: `title` is a [call-window title](#call-window-titles); `app` on a single
   line, at most 64 characters.

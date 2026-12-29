@@ -1593,3 +1593,61 @@ fn capture_shortcut_default_gives_way_to_a_saved_one() {
     assert_eq!(load(r#"{"shortcuts":{"capture":"Ctrl+Alt+K"}}"#).capture, "Ctrl+Alt+K");
     assert_eq!(load(r#"{"shortcuts":{"capture":""}}"#).capture, "");
 }
+
+/// « Dicter ici » (#1085): off for settings saved before it existed, typed, nothing kept, and
+/// held like the other dictation.
+#[test]
+fn older_saved_settings_get_dictate_here_off() {
+    let db = Db::open_in_memory().unwrap();
+    db.set_setting("audio", r#"{"silence_ms":900,"shortcuts":{"toggle":"Ctrl+Alt+S","dictate":"Alt+Alt"}}"#).unwrap();
+    let s = Settings::load(&db).unwrap();
+    assert_eq!(s.audio.shortcuts.dictate_here, "");
+    assert_eq!(s.audio.shortcuts.dictate, "Alt+Alt");
+    assert_eq!(s.audio.dictation_insertion, khairan_protocol::InsertMode::Type);
+    assert!(!s.audio.dictation_keep_copy);
+    assert!(SHORTCUT_IDS.contains(&("dictate_here", true)));
+    assert_eq!(shortcut_label("dictate_here"), "Dicter ici (maintenir)");
+
+    // A way of inserting from a newer version: typed, and the rest is read.
+    db.set_setting("audio", r#"{"dictation_insertion":"beam","dictation_keep_copy":true}"#).unwrap();
+    let s = Settings::load(&db).unwrap();
+    assert_eq!(s.audio.dictation_insertion, khairan_protocol::InsertMode::Type);
+    assert!(s.audio.dictation_keep_copy);
+}
+
+/// Whether dictated text may go through the clipboard is the user's alone: a team file neither
+/// carries it nor changes it, and the shortcut stays theirs.
+#[test]
+fn a_team_file_does_not_touch_dictate_here() {
+    let mut mine = Settings::default();
+    mine.audio.shortcuts.dictate_here = "Cmd+Cmd".into();
+    mine.audio.dictation_insertion = khairan_protocol::InsertMode::Paste;
+    mine.audio.dictation_keep_copy = true;
+    let exported = mine.to_team_toml().unwrap();
+    for key in ["dictate_here", "dictation_insertion", "dictation_keep_copy"] {
+        assert!(!exported.contains(key), "{key} is exported:\n{exported}");
+    }
+    let file = "[audio]\nsilence_ms = 1200\ndictation_insertion = \"paste\"\ndictation_keep_copy = true\n[audio.shortcuts]\ndictate_here = \"Alt+Alt\"\n";
+    let merged = Settings::default().merge_team_toml(file).unwrap();
+    assert_eq!(merged.audio.silence_ms, 1200);
+    assert_eq!(merged.audio.dictation_insertion, khairan_protocol::InsertMode::Type);
+    assert!(!merged.audio.dictation_keep_copy);
+    assert_eq!(merged.audio.shortcuts.dictate_here, "");
+}
+
+#[test]
+fn dictate_here_is_not_the_combination_of_another_shortcut() {
+    let core = crate::core::Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut s = core.settings();
+    s.audio.shortcuts.dictate_here = s.audio.shortcuts.dictate.clone();
+    let err = core.save_settings(s).unwrap_err().to_string();
+    assert_eq!(err, "Ce raccourci est déjà utilisé par « Dicter une note (maintenir) »");
+    let mut s = core.settings();
+    s.audio.shortcuts.dictate_here = "Alt+Alt".into();
+    core.save_settings(s).unwrap();
+    let mut s = core.settings();
+    s.audio.shortcuts.aside = "Alt+Alt".into();
+    let err = core.save_settings(s).unwrap_err().to_string();
+    assert_eq!(err, "Ce raccourci est déjà utilisé par « Dicter ici (maintenir) »");
+    assert_eq!(crate::i18n_messages::localize("en", &err), "This shortcut is already used by “Dictate here (hold)”");
+}

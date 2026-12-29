@@ -2,6 +2,7 @@
 // CGEvent tap, and feeds `HotkeyMatcher`.
 //
 // - The tap is listen-only: the callback returns the event unchanged, so no key is swallowed.
+//   The keys that `TextInsertion` types carry a mark and are left aside.
 // - It needs the Accessibility permission (no entitlement). Without it `CGEvent.tapCreate`
 //   returns nil: the monitor logs it and tries again on the next `hotkeys` or `permissions`
 //   command. `tapCreate` is only called when the process is Accessibility-trusted: a listen-only
@@ -155,7 +156,9 @@ final class HotkeyMonitor {
         source = nil
     }
 
-    fileprivate func handle(type: CGEventType, event: CGEvent) {
+    func handle(type: CGEventType, event: CGEvent) {
+        // The keys « Dicter ici » types are not the user's: they make no shortcut.
+        if event.getIntegerValueField(.eventSourceUserData) == SyntheticKeys.mark { return }
         switch type {
         case .tapDisabledByTimeout, .tapDisabledByUserInput:
             // Held keys may have been missed: end any hold before listening again.

@@ -40,6 +40,7 @@ final class WireFixtureTests: XCTestCase {
         case .dictateStart: return "dictate_start"
         case .dictateStop: return "dictate_stop"
         case .dictateCancel: return "dictate_cancel"
+        case .insertText: return "insert_text"
         case .diarize: return "diarize"
         case .retranscribe: return "retranscribe"
         case .transcribeFile: return "transcribe_file"
@@ -100,8 +101,11 @@ final class WireFixtureTests: XCTestCase {
             .wakeTest(seconds: 8),
             .dictateStart(id: "d-1", language: "fr", vocabulary: ["Hublot"]),
             .dictateStart(id: "d-2", language: nil, vocabulary: []),
+            .dictateStart(id: "d-3", language: "fr", vocabulary: [], insert: true),
             .dictateStop(id: "d-1"),
             .dictateCancel(id: "d-2"),
+            .insertText(id: "d-3", text: "Relire le devis Hublot demain matin.", mode: .type),
+            .insertText(id: "d-4", text: "Point « Cygne » à 9 h 👍", mode: .paste),
             .diarize(meetingId: "2026-11-26-daily", audioDir: "/tmp/steno/2026-11-26-daily", file: "them.wav"),
             .diarize(meetingId: "2026-11-27-atelier", audioDir: "/tmp/steno/2026-11-27-atelier", file: "me.wav"),
             .diarize(meetingId: "2026-11-28-point", audioDir: "/tmp/steno/2026-11-28-point", voiceprints: true),
@@ -135,7 +139,7 @@ final class WireFixtureTests: XCTestCase {
         }
         let all: Set<String> = [
             "watch", "hotkeys", "start", "set_input", "devices", "play", "stop", "aside", "mute", "pause", "resume",
-            "wake_test", "dictate_start", "dictate_stop", "dictate_cancel", "diarize", "retranscribe", "transcribe_file",
+            "wake_test", "dictate_start", "dictate_stop", "dictate_cancel", "insert_text", "diarize", "retranscribe", "transcribe_file",
             "cancel_file", "permissions", "calendar_events", "request_permission", "shutdown",
         ]
         XCTAssertEqual(Set(expected.map(commandName)), all, "every command is in commands.jsonl")
@@ -158,6 +162,7 @@ final class WireFixtureTests: XCTestCase {
         case .wakeTest: return "wake_test"
         case .dictation: return "dictation"
         case .dictationDone: return "dictation_done"
+        case .inserted: return "inserted"
         case .diarization: return "diarization"
         case .calendar: return "calendar"
         case .retranscription: return "retranscription"
@@ -226,6 +231,13 @@ final class WireFixtureTests: XCTestCase {
             .dictation(id: "d-1", state: .transcribing),
             .dictationDone(id: "d-1", text: "Relire le devis Hublot demain matin."),
             .dictationDone(id: "d-2", text: ""),
+            .inserted(id: "d-3", outcome: .done),
+            .inserted(id: "d-3", outcome: .protected),
+            .inserted(id: "d-3", outcome: .moved),
+            .inserted(id: "d-3", outcome: .denied),
+            .inserted(id: "d-3", outcome: .partial),
+            .inserted(id: "d-3", outcome: .failed),
+            .inserted(id: "d-3", outcome: .unsupported),
             .diarization(meetingId: "2026-11-26-daily", turns: [
                 DiarizationTurn(t0: 0, t1: 12.5, speaker: "S1"),
                 DiarizationTurn(t0: 12.5, t1: 30.25, speaker: "S2"),
@@ -304,7 +316,7 @@ final class WireFixtureTests: XCTestCase {
 
         let types: Set<String> = [
             "ready", "permissions", "call", "segment", "hotkey", "aside", "level", "devices", "state", "wake_test",
-            "dictation", "dictation_done", "diarization", "calendar", "retranscription", "file_progress",
+            "dictation", "dictation_done", "inserted", "diarization", "calendar", "retranscription", "file_progress",
             "file_segment", "file_done", "error",
         ]
         XCTAssertEqual(Set(sent.map(messageType)), types, "every message type is in events.jsonl")

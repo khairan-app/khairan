@@ -8,6 +8,8 @@ mod call_end_tests;
 mod commands;
 mod dictation;
 #[cfg(test)]
+mod dictation_here_tests;
+#[cfg(test)]
 mod dictation_tests;
 mod events;
 mod post_meeting;
@@ -132,6 +134,10 @@ pub(crate) enum LiveCmd {
     },
     DictateStart {
         memo_id: Option<i64>,
+        hold: bool,
+        reply: oneshot::Sender<Result<crate::events::DictationStatus>>,
+    },
+    DictateHere {
         hold: bool,
         reply: oneshot::Sender<Result<crate::events::DictationStatus>>,
     },
