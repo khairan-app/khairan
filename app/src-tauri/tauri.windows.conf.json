@@ -68,6 +68,9 @@
       },
       "nsis": {
         "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "windows/sidebar.bmp",
         "installerHooks": "windows/installer-hooks.nsh",
         "languages": [
           "English",

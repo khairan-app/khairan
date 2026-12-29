@@ -1579,6 +1579,25 @@ fn the_windows_installer_replaces_and_removes_its_programs_even_when_they_run() 
     }
 }
 
+#[test]
+fn the_windows_installer_shows_khairan_and_not_the_pictures_of_nsis() {
+    // The icon is that of the file in the browser and the Explorer too, where nothing else says whose program it is.
+    let conf: serde_json::Value = serde_json::from_str(include_str!("../../../../app/src-tauri/tauri.windows.conf.json")).unwrap();
+    let nsis = &conf["bundle"]["windows"]["nsis"];
+    let app: serde_json::Value = serde_json::from_str(include_str!("../../../../app/src-tauri/tauri.conf.json")).unwrap();
+    assert!(app["bundle"]["icon"].as_array().unwrap().contains(&nsis["installerIcon"]), "the app's own icon: {nsis}");
+    assert_eq!(nsis["uninstallerIcon"], nsis["installerIcon"]);
+    // NSIS stretches the picture to its place, 164 x 314 on a screen at 100 %, and leaves the place empty, without a word,
+    // when it cannot read the file: it wants plain pixels, 24 bits each, as every version of Windows does.
+    let side = nsis["sidebarImage"].as_str().expect("a picture beside the first and the last page");
+    let bmp = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src-tauri").join(side)).unwrap();
+    let number = |at: usize| u32::from_le_bytes(bmp[at..at + 4].try_into().unwrap());
+    assert_eq!(&bmp[..2], b"BM", "{side}");
+    assert_eq!((number(14), bmp[28], number(30)), (40, 24, 0), "{side}: a plain header, 24 bits, not compressed");
+    let (width, height) = (number(18), number(22));
+    assert_eq!(width * 314, height * 164, "{side}: {width} x {height} would be drawn out of shape");
+}
+
 /// Runs `Assert-Release` of `scripts/install.ps1` (dot-sourced) on `work`, trying the ssh-keygen
 /// programs `candidates`. Returns its success and its output; `None` without PowerShell.
 fn run_install_ps1(work: &Path, signers: &str, file: &str, candidates: &[PathBuf]) -> Option<(bool, String)> {
