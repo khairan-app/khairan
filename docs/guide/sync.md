@@ -87,6 +87,12 @@ Exchanges are encrypted from one device to the other, and each checks that the o
 macOS asks once whether Khairan may access the local network: without your agreement, the two computers
 do not see each other.
 
+The firewall of Windows also asks whether to allow Khairan, when you turn on "Directly between your
+devices". Without your agreement, your other devices do not find this computer, and a phone cannot link
+to it. To change your mind: Windows Security → Firewall & network protection → Allow an app through
+firewall, then "Change settings", and tick "Private" and "Public" for Khairan. Windows wants an
+administrator account for that.
+
 ## Through your online storage
 
 "Choose…" offers the online storage found on this computer, or any folder you like. Khairan creates a

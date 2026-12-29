@@ -619,6 +619,8 @@ const en: Record<string, string> = {
   'Cet ordinateur n’est relié à aucun réseau. Connectez-le au Wi-Fi ou à Tailscale.': 'This computer is not on any network. Connect it to Wi-Fi or Tailscale.',
   'Code copié : collez-le dans Khairan sur l’autre appareil.': 'Code copied: paste it into Khairan on the other device.',
   'Le code n’a pas pu être copié.': 'The code could not be copied.',
+  'Si Windows demande s’il faut autoriser Khairan sur le réseau, acceptez : sinon, vos autres appareils ne trouveront pas cet ordinateur. Pour changer d’avis : Sécurité Windows › Pare-feu et protection du réseau › Autoriser une application via le pare-feu.':
+    'If Windows asks whether to allow Khairan on the network, accept: otherwise your other devices will not find this computer. To change your mind: Windows Security › Firewall & network protection › Allow an app through firewall.',
   'Sur un téléphone': 'On a phone',
   'QR code à scanner avec le téléphone': 'QR code to scan with the phone',
   'Ouvrez Khairan, puis touchez « Relier à un ordinateur ». Ce bouton est aussi dans Réglages › Synchronisation.':
