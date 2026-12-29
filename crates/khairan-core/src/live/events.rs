@@ -154,7 +154,13 @@ impl Session {
                     return;
                 }
                 if code == "output_captured" {
-                    self.inner.set_live_state(|s| s.capture_notice = Some(message.clone()));
+                    self.inner.set_live_state(|s| {
+                        s.capture_notice = Some(message.clone());
+                        // The app that could not be captured is heard from now on.
+                        if s.last_error.as_ref().is_some_and(|e| e.starts_with("tap_failed")) {
+                            s.last_error = None;
+                        }
+                    });
                     return;
                 }
                 self.inner.set_live_state(|s| {

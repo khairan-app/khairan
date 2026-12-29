@@ -639,7 +639,7 @@ as it happens, with a line break before and after it:
 - Code `output_captured` (recoverable, Windows sidecar): the system does not hand over an app's own
   sound, so all that its output plays is captured instead, other apps and notifications included.
   Nothing failed: the core shows `message` in `LiveState.capture_notice`, without the code, until the meeting ends
-  or the sidecar does.
+  or the sidecar does, and no longer shows an earlier `tap_failed` in `last_error`: that app is heard from now on.
 - Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `output_captured`, `device_changed`, `device_missing`,
   `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
   `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
@@ -970,7 +970,9 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   (all watched apps when empty), mixed; the processes are looked at every second, so an app
   started or restarted during the capture is added, and a capture that ends is opened again
   after 5 s. No app running at `start`: recoverable `tap_failed` (same message as on macOS),
-  and the capture starts as soon as one appears. When an app's capture stays silent while
+  and the capture starts as soon as one appears. A capture that Windows refuses to open is
+  `tap_failed` too, tried again every 5 s; after two failures in a row, once the app is heard, the
+  sidecar captures the whole output as below. When an app's capture stays silent while
   Windows' own meters show the app playing (its audio session heard for 5 s, 2 s once it has been
   quiet for 10 s, or only its output device for 20 s when no session can be tied to it and no other
   program is heard there), the sidecar captures everything

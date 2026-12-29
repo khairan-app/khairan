@@ -48,6 +48,8 @@ pub const TRUSTED: Duration = Duration::from_secs(60);
 /// How much of the output's sound is kept: the evidence is only gathered while somebody speaks, so
 /// the switch may come long after the first words.
 pub const KEPT: Duration = Duration::from_secs(60);
+/// Failures in a row to open an app's own capture before it is given up on: one may be the app that starts.
+pub const REFUSED: u32 = 2;
 /// The app heard on another output only, before the capture goes there although the app still has a
 /// session on the first one.
 pub const MOVED_EVIDENCE: Duration = Duration::from_secs(3);
@@ -145,6 +147,25 @@ impl SilenceWatch {
     /// app plays.
     pub fn trusted(&self) -> bool {
         self.captured >= TRUSTED && self.evidence().is_zero()
+    }
+}
+
+/// An app whose own capture Windows refuses to open: it delivers nothing, and the refusals are evidence too.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct RefusedCapture {
+    failures: u32,
+    pub watch: SilenceWatch,
+}
+
+impl RefusedCapture {
+    /// It could not be opened, once more.
+    pub fn failed(&mut self) {
+        self.failures += 1;
+    }
+
+    /// As [`SilenceWatch::observe`], but the app need only have been heard once it was refused [`REFUSED`] times.
+    pub fn observe(&mut self, elapsed: Duration, o: Observation) -> bool {
+        self.watch.observe(elapsed, o) || (self.failures >= REFUSED && self.watch.doubted())
     }
 }
 
@@ -407,6 +428,36 @@ mod tests {
             w.observe(TICK, obs(NONE, None, Some(0.3)));
         }
         assert_eq!(w.missed_at_stop(), None, "another app may be what is heard");
+    }
+
+    /// An old version of Windows, or a security program, refuses to open the app's own capture.
+    #[test]
+    fn a_refused_capture_is_given_up_on_as_soon_as_the_app_was_heard() {
+        let (heard, quiet) = (obs(NONE, Some(0.2), Some(0.2)), obs(NONE, Some(0.0), Some(0.0)));
+        let refused = |times: u32| {
+            let mut c = RefusedCapture::default();
+            (0..times).for_each(|_| c.failed());
+            c
+        };
+        // A few words before the second failure, and nobody speaks when it comes.
+        let mut c = refused(1);
+        assert!(!c.observe(TICK, heard), "it may be the app that starts");
+        assert!(!c.observe(TICK, quiet));
+        c.failed();
+        assert!(c.observe(TICK, quiet));
+        assert_eq!(c.watch.missed(), Some(TICK * 3 + BEFORE_EVIDENCE), "these words are not lost");
+
+        let mut c = refused(2);
+        for _ in 0..600 {
+            assert!(!c.observe(TICK, quiet), "nobody speaks: nothing is lost yet");
+        }
+        assert!(c.observe(TICK, heard));
+        assert_eq!(c.watch.missed(), Some(TICK + BEFORE_EVIDENCE), "nor are the first ones here");
+
+        // No session can be tied to the app: what is heard may be another program's.
+        let mut c = refused(2);
+        let waited = (1..60).find(|_| c.observe(TICK, obs(NONE, None, Some(0.3))));
+        assert_eq!(waited, Some(20), "as for a silent capture");
     }
 
     /// Windows hands over the sounds of Teams itself (a chime, the ring of someone slow to answer) and keeps its calls.
