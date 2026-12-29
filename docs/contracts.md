@@ -3971,7 +3971,15 @@ refused (the user deletes the sentence instead).
 
 The title of a call app's window, sent by the sidecar in `call` and `teams_call` (`null` when it is
 unknown): on a single line, at most 200 characters (cut beyond, ending with `…`); a title empty once
-cleaned is unknown. It is then shown in the live state and in the notification of a detected call,
+cleaned is unknown. A window of Teams gives the meeting's own name, on every system: what comes before
+« Microsoft Teams », or before the organisation and the account that Teams adds for a user who has
+several (« Weekly sync | Acme | robin@acme.example | Microsoft Teams »). What Teams writes in front of
+it, in English or in French, is left out: where one joins (« Meeting join | … »), on the small window
+that stays in view (« Meeting compact view | … »), on what is taken out of the meeting (« Shared
+content | … ») and when messages wait (« (3) … »). A tab of the main window is no name (« Calendar »,
+« Chat | Robin Lake »), nor what stands for the one of a meeting that has none (« (No title) »).
+
+It is then shown in the live state and in the notification of a detected call,
 replaces the title of the meeting of that call unless the user typed one
 (`title_source = "call_window"`), and makes that meeting confidential when it holds an excluded word
 (Settings → Privacy). Checked in `crates/khairan-core/src/sidecar.rs`.

@@ -415,9 +415,13 @@ against the script.
   threads also take the turn that Windows keeps for sound (MMCSS, « Pro Audio »).
 - **Call detection**: active capture sessions (`IAudioSessionManager2`) → process ids → parent
   chain → watched app, replacing `/proc` and PulseAudio. **Titles**: `EnumWindows` +
-  `GetWindowTextW`, no permission needed; the new Teams title format and its
-  `ms-teams_modulehost.exe` call process are not verified; WebView2 processes are shared between
-  apps.
+  `GetWindowTextW`, no permission needed; WebView2 processes are shared between apps. Those of the new Teams were read in the code
+  and the language files that its web app loads (December 2026): « (unread) tab | name | organisation | account | Microsoft
+  Teams | pinned ». The tab is on the main window alone (« Calendrier », « Réunions », « Conversation | person »), the
+  organisation and the account are there for a user who has several, and the windows that go with a meeting begin with other
+  words: `calling-locale-<language>.js` has them beside `{{meetingTitle}}` and `{{callMonitorTitle}}`; we know those in English
+  and in French. A window of one pixel is called « Teams NRC ». Not read in a real call of ours, and its
+  `ms-teams_modulehost.exe` call process was only played by a program of ours (#958).
 - **Protocol** (`docs/contracts.md` §2): no new command or event. To generalise: `WatchApp.bundles`
   holds executable names (a `windows_call_apps()` catalogue; today Windows would get the macOS
   bundle ids), `devices.id` is a Windows endpoint id, `permissions.microphone` comes from the

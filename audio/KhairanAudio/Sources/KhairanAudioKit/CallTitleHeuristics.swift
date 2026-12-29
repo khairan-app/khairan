@@ -204,6 +204,20 @@ enum TeamsTitleHeuristics {
         "applications", "apps", "aide", "help", "parametres", "settings", "notifications",
         "communautes", "communities", "reseau", "network", "nouveau message", "new message",
         "notification", "", "microsoft teams notification", "partage d'ecran", "screen sharing",
+        "meet", "reunions", "clavardage", "copilot",
+        // A window of one pixel that nobody sees.
+        "teams nrc",
+        // A meeting that was given no name.
+        "meeting", "reunion", "(no title)", "(sans titre)", "meet now", "reunion instantanee", "new meeting", "nouvelle reunion",
+        "microsoft teams meeting", "reunion microsoft teams",
+    ]
+
+    /// What Teams writes before the name of a meeting on the windows that go with its own: where one joins it, the small one
+    /// that stays in view, and what is taken out of it. From Teams' own language files (December 2026), in English and in French.
+    static let aroundAMeeting: Set<String> = [
+        "meeting join", "rejoindre la reunion",
+        "meeting compact view", "affichage compact de reunion", "affichage compact de la reunion",
+        "shared content", "contenu partage", "captions", "sous-titres", "interpreters", "interpretes", "rtt",
     ]
 
     /// Mots qui signalent une réunion.
@@ -217,29 +231,45 @@ enum TeamsTitleHeuristics {
     static func pickMeetingTitle(_ windows: [WindowCandidate]) -> String? {
         var best: (title: String, score: Int)?
         for window in windows {
-            guard let cleaned = clean(window.title) else { continue }
-            let folded = fold(cleaned)
-            guard !genericTitles.contains(folded) else { continue }
-            var score = 1
-            if meetingHints.contains(where: { folded.contains(fold($0)) }) { score += 3 }
+            guard let (name, surely) = meeting(window.title) else { continue }
+            let folded = fold(name)
+            var score = surely ? 5 : meetingHints.contains(where: { folded.contains(fold($0)) }) ? 4 : 1
             // Le nouveau Teams ouvre la réunion dans une fenêtre séparée, non principale.
             if !window.isMain { score += 1 }
-            if score > (best?.score ?? 0) { best = (cleaned, score) }
+            if score > (best?.score ?? 0) { best = (name, score) }
         }
         return best?.title
     }
 
-    /// Retire le suffixe « | Microsoft Teams » et les parties génériques.
-    static func clean(_ raw: String) -> String? {
-        let separators = CharacterSet(charactersIn: "|")
-        let parts = raw.components(separatedBy: separators)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .map(stripDashSuffix)
-            .filter { !$0.isEmpty }
-            .filter { !fold($0).contains("microsoft teams") && fold($0) != "teams" }
-            .filter { !genericTitles.contains(fold($0)) }
+    /// The meeting that a window of Teams may be about, and whether it surely is a meeting's. Its name comes first, then the
+    /// organisation and the account of a user who has several, then the app: « Weekly sync | Acme | robin@acme.example |
+    /// Microsoft Teams ». The main window begins with the tab it shows instead (« Chat | Robin Lake | … »): what follows a tab
+    /// names no meeting.
+    static func meeting(_ raw: String) -> (name: String, surely: Bool)? {
+        var parts = TitleText.stripDecorations(raw).components(separatedBy: "|")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
         guard let first = parts.first else { return nil }
-        return first
+        // The app may come after a dash instead. Beside a bar, a dash is the name's own.
+        if parts.count == 1 { parts[0] = stripDashSuffix(first) }
+        let surely = aroundAMeeting.contains(fold(parts[0]))
+        let start = surely ? 1 : 0
+        // A name may hold bars too. Without the app after it, nothing tells where it ends.
+        let app = parts.firstIndex { namesTeams(fold($0)) }
+        let account = parts.lastIndex(where: isAddress)
+        let ends = [app, account.flatMap { $0 > 0 ? $0 - 1 : nil }].compactMap { $0 }
+        let end = min(ends.min() ?? start + 1, parts.count)
+        guard start < end, !genericTitles.contains(fold(parts[start])) else { return nil }
+        return (parts[start..<end].joined(separator: " | "), surely)
+    }
+
+    /// « robin@acme.example », and not a name that has an « @ » in it.
+    private static func isAddress(_ part: String) -> Bool {
+        guard let at = part.firstIndex(of: "@"), at > part.startIndex, !part.contains(" ") else { return false }
+        return part[at...].contains(".")
+    }
+
+    private static func namesTeams(_ part: String) -> Bool {
+        part == "teams" || part == "microsoft teams" || part.hasPrefix("microsoft teams (")
     }
 
     /// « Daily – Microsoft Teams » → « Daily ».
@@ -247,7 +277,7 @@ enum TeamsTitleHeuristics {
         for sep in [" - ", " – ", " — "] {
             if let range = s.range(of: sep, options: .backwards) {
                 let tail = s[range.upperBound...]
-                if fold(String(tail)).contains("teams") {
+                if namesTeams(fold(String(tail))) {
                     return String(s[..<range.lowerBound]).trimmingCharacters(in: .whitespaces)
                 }
             }
