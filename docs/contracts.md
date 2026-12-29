@@ -652,7 +652,8 @@ as it happens, with a line break before and after it:
   sentence of the others comes, since the call app may not be open yet at `start`. What is said of the microphone, which the
   user can put right, is shown without its code and no longer than it lasts: `device_changed` until the microphone is heard
   again (a `level` above −100 after one at −100), `device_missing` until `devices` lists the chosen one, or
-  another one is chosen.
+  another one is chosen. The sidecar says `device_missing` once: when a later `device_changed` took its place, it is shown
+  again as soon as the default microphone is heard.
 - Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `output_captured`, `device_changed`, `device_missing`,
   `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
   `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,

@@ -1292,6 +1292,12 @@ async fn a_microphone_that_cannot_be_opened_is_told_until_it_is_heard_again() {
     assert!(told().is_some(), "another failure is still one");
 }
 
+fn plugged_in(ids: &[&str]) -> SidecarEvent {
+    let device =
+        |id: &&str| crate::sidecar::AudioDevice { id: (*id).into(), name: format!("Micro {id}"), default: false, transport: "usb".into() };
+    SidecarEvent::Devices { inputs: ids.iter().map(device).collect(), outputs: vec![] }
+}
+
 /// The chosen microphone is unplugged and the default one takes its place: told until the chosen one is back.
 #[tokio::test]
 async fn a_chosen_microphone_is_said_to_be_missing_until_it_is_back() {
@@ -1304,20 +1310,50 @@ async fn a_chosen_microphone_is_said_to_be_missing_until_it_is_back() {
     session.on_event(sidecar_error("device_missing", missing, true)).await;
     assert_eq!(told().as_deref(), Some(missing));
 
-    let plugged_in = |ids: &[&str]| {
-        let device = |id: &&str| crate::sidecar::AudioDevice {
-            id: (*id).into(),
-            name: format!("Micro {id}"),
-            default: false,
-            transport: "usb".into(),
-        };
-        SidecarEvent::Devices { inputs: ids.iter().map(device).collect(), outputs: vec![] }
-    };
     session.on_event(plugged_in(&["micro-integre"])).await;
     session.on_event(level_of_the_microphone(-100.0)).await;
     session.on_event(level_of_the_microphone(-60.0)).await;
     assert_eq!(told().as_deref(), Some(missing), "it is the default one that is heard");
     session.on_event(plugged_in(&["micro-integre", "usb-casque-42"])).await;
+    assert_eq!(told(), None);
+}
+
+/// The chosen microphone is unplugged, and no other is there: once one is, the user speaks in the default one, and still
+/// reads that the chosen one is missing, which the sidecar does not say twice.
+#[tokio::test]
+async fn a_chosen_microphone_is_still_said_to_be_missing_once_the_default_one_is_heard() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.input_device = Some("usb-casque-42".into());
+    start_without_sidecar(&mut session).await;
+    let told = || core.live_state().last_error;
+    let missing = "Micro « Casque USB » introuvable : micro par défaut utilisé.";
+    session.on_event(sidecar_error("device_missing", missing, true)).await;
+    session.on_event(sidecar_error("device_changed", NO_MICROPHONE, true)).await;
+    assert_eq!(told().as_deref(), Some(NO_MICROPHONE));
+    session.on_event(level_of_the_microphone(-100.0)).await;
+    session.on_event(plugged_in(&["micro-integre"])).await;
+    session.on_event(level_of_the_microphone(-60.0)).await;
+    assert_eq!(told().as_deref(), Some(missing));
+    session.on_event(plugged_in(&["micro-integre", "usb-casque-42"])).await;
+    assert_eq!(told(), None);
+
+    // The chosen one is the first to come back.
+    session.on_event(sidecar_error("device_missing", missing, true)).await;
+    session.on_event(sidecar_error("device_changed", NO_MICROPHONE, true)).await;
+    session.on_event(level_of_the_microphone(-100.0)).await;
+    session.on_event(plugged_in(&["usb-casque-42"])).await;
+    assert_eq!(told().as_deref(), Some(NO_MICROPHONE), "nothing is heard from it yet");
+    session.on_event(level_of_the_microphone(-60.0)).await;
+    assert_eq!(told(), None);
+
+    // The next capture says again what still fails.
+    session.on_event(sidecar_error("device_missing", missing, true)).await;
+    session.on_event(sidecar_error("device_changed", NO_MICROPHONE, true)).await;
+    session.on_event(level_of_the_microphone(-100.0)).await;
+    session.on_event(level_of_the_microphone(-60.0)).await;
+    assert_eq!(told().as_deref(), Some(missing));
+    session.clear_sidecar_failure();
     assert_eq!(told(), None);
 }
 
