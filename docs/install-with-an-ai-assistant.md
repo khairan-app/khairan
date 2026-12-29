@@ -83,7 +83,8 @@ uname -sm
   they are comfortable with it.
 
 Also check about 3 GB of free disk space (`df -h ~`; in PowerShell,
-`(Get-Item $env:LOCALAPPDATA).PSDrive`).
+`(Get-Item $env:LOCALAPPDATA).PSDrive`). The local AI of step 2 takes 3 to 10 GB more, depending on the
+model: Khairan shows the size of each, and refuses a download that would leave less than 1 GB free.
 
 ## Step 2: pick the agent
 
