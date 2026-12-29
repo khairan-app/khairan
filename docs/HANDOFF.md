@@ -291,6 +291,10 @@ AppIndicator icon, clicking on notifications.
   app themselves, by naming its processes to Windows' restart manager. The template names its file, and Windows then
   closes nobody when something that is not the user's has that file open (an antivirus; on an ARM computer, the service
   that translates x64 programs, during a program's first minutes): the installer stopped there, without a word when silent.
+  **Over an older version**, Tauri's window would advise to uninstall it first, then ask for a folder: the hooks skip both
+  pages, and the window goes from its welcome to the install. The first one stays for the same version (repair, uninstall)
+  and for a newer one. Without a window (`/S`), they leave the shortcuts as they are and write down the language, which the
+  uninstaller would otherwise ask for.
   **Its look**: the app's icon, which the downloaded file has too, and a picture beside the first and the last page:
   `app/src-tauri/windows/sidebar.svg` is the drawing, `scripts/windows-installer-picture.py` makes the bitmap that NSIS reads.
 - **Notifications**: toasts need an AppUserModelID registered by a Start menu shortcut, which the
