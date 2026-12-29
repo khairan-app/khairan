@@ -228,6 +228,8 @@ AppIndicator icon, clicking on notifications.
   on a real machine either. `make sidecar` under Git Bash builds it with `+crt-static`;
   `khairan-audio --spike-record 30 <folder>`, `--list-audio-processes`, `--list-calls` and `--list-devices` check
   capture on a real machine (#958).
+  While it listens, and not while paused, it asks Windows not to go to sleep, and on battery to keep the screen on, or a
+  laptop would go to sleep all the same (`awake.rs`; `powercfg /requests`, as an administrator, shows it).
 - **App build** (#968): `make sidecar-placeholder` writes `binaries/khairan-audio-<triple>.exe` and
   `khairan-llm-<triple>.exe` under Git Bash (or create two empty files with those names): tauri-build
   only copies them, Windows will not start them. Run the app with `KHAIRAN_SIDECAR` set to the fake

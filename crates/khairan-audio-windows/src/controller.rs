@@ -238,6 +238,7 @@ impl Controller {
         }
         if now >= self.next_scan {
             self.next_scan = now + SCAN_EVERY;
+            s.follow_power();
             let procs = match crate::processes::snapshot() {
                 Ok(p) => p,
                 Err(e) => {
