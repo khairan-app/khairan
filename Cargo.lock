@@ -2722,6 +2722,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "khairan-aec"
+version = "2.0.0"
+dependencies = [
+ "khairan-audio-common",
+]
+
+[[package]]
 name = "khairan-app"
 version = "2.0.0"
 dependencies = [

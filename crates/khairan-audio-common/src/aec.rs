@@ -1,4 +1,4 @@
-//! Annulation d'écho sur le micro (WebRTC AEC3), l'équivalent du voice processing de macOS :
+//! Annulation d'écho sur le micro (WebRTC AEC3), sur les trois systèmes (macOS : `khairan-aec`) :
 //! le son de l'app d'appel (canal « them ») sert de référence, retirée du micro quand le son
 //! sort par des haut-parleurs. Trames de 10 ms à 16 kHz.
 //!
@@ -70,10 +70,10 @@ mod imp {
     }
 }
 
-// Windows: same processing (AEC3, high-pass filter, moderate noise suppression) through `sonora`,
-// a pure Rust port of WebRTC's audio processing. The bundled C++ build of
-// `webrtc-audio-processing` does not work with MSVC.
-#[cfg(all(feature = "aec", windows))]
+// Windows and macOS: same processing (AEC3, high-pass filter, moderate noise suppression) through
+// `sonora`, a pure Rust port of WebRTC's audio processing. The bundled C++ build of
+// `webrtc-audio-processing` does not work with MSVC, and would ask for meson on a Mac.
+#[cfg(all(feature = "aec", any(windows, target_os = "macos")))]
 mod imp {
     use sonora::config::{EchoCanceller, HighPassFilter, NoiseSuppression, NoiseSuppressionLevel};
     use sonora::{AudioProcessing, Config, StreamConfig};
@@ -84,6 +84,7 @@ mod imp {
     /// The microphone waits this long before the canceller, which only removes a sound it was given first. Windows hands over
     /// what an output plays after the engine mixed it: up to 21 ms after a virtual cable had brought it to the microphone, and
     /// the whole echo stayed. The rest is for threads that are late. An echo is looked for up to half a second away.
+    /// On macOS, the call's sound and the microphone each come through a queue emptied every 20 ms, in any order.
     const HELD_BACK: usize = RATE as usize * 60 / 1000;
 
     #[derive(Debug)]
@@ -172,8 +173,8 @@ mod imp {
     }
 }
 
-// Without the feature, or on another system (macOS: the Swift sidecar cancels echo there).
-#[cfg(not(all(feature = "aec", any(target_os = "linux", windows))))]
+// Without the feature, or on another system (a phone).
+#[cfg(not(all(feature = "aec", any(target_os = "linux", windows, target_os = "macos"))))]
 mod imp {
     #[derive(Debug)]
     pub struct EchoCanceller3;
@@ -207,7 +208,7 @@ pub fn wanted(headphones_output: Option<bool>) -> bool {
     forced_by_env().unwrap_or(!headphones_output.unwrap_or(false))
 }
 
-#[cfg(all(test, feature = "aec", any(target_os = "linux", windows)))]
+#[cfg(all(test, feature = "aec", any(target_os = "linux", windows, target_os = "macos")))]
 pub(crate) mod tests {
     use super::EchoCanceller3;
     use std::f32::consts::{PI, TAU};
@@ -275,8 +276,8 @@ pub(crate) mod tests {
         assert!(left < 0.001, "{left} of it is left");
     }
 
-    /// Windows may hand over what an output plays after the microphone has heard it.
-    #[cfg(windows)]
+    /// Windows may hand over what an output plays after the microphone has heard it, and so may the queues of macOS.
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn an_echo_that_comes_before_its_sound_is_removed() {
         for ms in [10, 20] {
@@ -286,7 +287,7 @@ pub(crate) mod tests {
     }
 
     /// The thread that brings what is played may have to wait for its turn: it then brings it all at once.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn an_echo_whose_sound_came_late_is_removed() {
         for ms in [40, 100, 200] {
@@ -305,7 +306,7 @@ pub(crate) mod tests {
     }
 
     /// An output hands nothing over while no app plays on it.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn an_echo_that_comes_after_a_pause_is_removed() {
         for ms in [100, 200, 1_500] {
@@ -326,7 +327,7 @@ pub(crate) mod tests {
     }
 
     /// The same for the microphone: what is played is not late then.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn an_echo_heard_by_a_microphone_that_is_late_is_removed() {
         for ms in [40, 100, 200] {
@@ -343,7 +344,7 @@ pub(crate) mod tests {
     }
 
     /// Nothing may be played for a whole meeting: the microphone waits for it once, for a moment, and loses nothing.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn a_microphone_goes_on_when_nothing_is_played() {
         let mut aec = EchoCanceller3::new().unwrap();

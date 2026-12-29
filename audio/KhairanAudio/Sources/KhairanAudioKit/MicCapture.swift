@@ -1,18 +1,10 @@
-// Capture du micro (canal « me ») avec AVAudioEngine et voice processing (annulation d'écho).
+// Microphone capture (`me` channel), straight from the HAL (`HALInputCapture`): never through AVAudioEngine and Apple's voice
+// processing, which takes the microphone away from the call app (`EchoCanceller.swift`).
 //
-// Robustesse :
-// - AVAudioEngineConfigurationChange (casque branché/débranché, AirPods, changement de
-//   fréquence) et changement du micro par défaut → moteur recréé, objectif < 5 s ;
-// - micro choisi (`start.input_device`, `set_input`) : réglé sur l'unité du nœud d'entrée ;
-//   s'il est absent ou débranché, repli sur le micro par défaut (`onDeviceMissing`), puis
-//   reprise dès qu'il réapparaît dans la liste des périphériques ;
-// - si le voice processing empêche le démarrage (casque Bluetooth en appel, certains
-//   agrégats), repli sur une capture directe par le HAL (`HALInputCapture`), qui ne touche
-//   pas à la sortie audio. Le voice processing n'est alors plus retenté pendant la capture :
-//   chaque essai reconfigure la sortie et perturbe le son de l'app de visio.
+// - Default microphone changed, headset plugged in or out, sleep: the capture is started again, in less than 5 s.
+// - Chosen microphone (`start.input_device`, `set_input`) absent or unplugged: the default one takes over
+//   (`onDeviceMissing`), until the chosen one is in the list of devices again.
 
-import AudioToolbox
-import AVFoundation
 import CoreAudio
 import Foundation
 
@@ -42,20 +34,13 @@ final class MicCapture {
     var onDeviceMissing: ((String) -> Void)?
 
     private let onSamples: SampleHandler
-    private let wantsVoiceProcessing: Bool
     private let queue = DispatchQueue(label: "khairan.audio.mic.control")
-    private var engine: AVAudioEngine?
-    /// Capture directe (sans voice processing).
-    private var hal: HALInputCapture?
-    /// Le voice processing a échoué : on ne le retente plus pendant cette capture.
-    private var voiceProcessingFailed = false
-    private var configObserver: NSObjectProtocol?
+    private var capture: HALInputCapture?
     private var defaultInputListener: HALPropertyListener?
     private var devicesListener: HALPropertyListener?
     private var pendingRestart: DispatchWorkItem?
     private var restartAttempts = 0
     private var wantsRunning = false
-    private(set) var voiceProcessingActive = false
 
     // Choix du micro (tout sur `queue`).
     /// UID demandé (`start.input_device` / `set_input`) ; nil = micro par défaut du système.
@@ -73,11 +58,10 @@ final class MicCapture {
     private let startEngineForTesting: (() throws -> Void)?
 
     /// `inputDevice` : UID du micro à utiliser (nil = micro par défaut, en suivant ses changements).
-    init(voiceProcessing: Bool = true, inputDevice: String? = nil,
+    init(inputDevice: String? = nil,
          startEngineForTesting: (() throws -> Void)? = nil,
          onSamples: @escaping SampleHandler)
     {
-        self.wantsVoiceProcessing = voiceProcessing
         self.requestedUID = Self.normalized(inputDevice)
         self.startEngineForTesting = startEngineForTesting
         self.onSamples = onSamples
@@ -142,7 +126,7 @@ final class MicCapture {
             guard let self else { return }
             let wanted = Self.normalized(uid)
             let label = wanted.map { "« \($0) »" } ?? "micro par défaut"
-            if wanted == self.requestedUID, !self.usingFallback, self.engine != nil || self.hal != nil {
+            if wanted == self.requestedUID, !self.usingFallback, self.capture != nil {
                 Log.info("micro : \(label) déjà utilisé")
                 return
             }
@@ -150,9 +134,6 @@ final class MicCapture {
             self.usingFallback = false
             self.missingReported = false
             self.restartAttempts = 0
-            // A voice processing failure belongs to the previous microphone (AirPods in
-            // hands-free mode, for example): give echo cancellation a new chance with this one.
-            self.voiceProcessingFailed = false
             self.scheduleRestart(reason: "changement de micro (\(label))", delay: 0.05)
         }
     }
@@ -201,7 +182,7 @@ final class MicCapture {
         }
     }
 
-    // MARK: Moteur
+    // MARK: Capture
 
     /// À appeler sur `queue`.
     private func startEngine() throws {
@@ -210,131 +191,16 @@ final class MicCapture {
             try startEngineForTesting()
             return
         }
-        let device = resolveDevice()
-        if wantsVoiceProcessing && !voiceProcessingFailed {
-            do {
-                try buildAndStart(voiceProcessing: true, device: device)
-                return
-            } catch {
-                voiceProcessingFailed = true
-                Log.warn("micro avec voice processing impossible (\(error)) : capture directe sans annulation d'écho pour la suite")
-                teardownEngine()
-            }
-        }
-        try startDirect(device: device)
-    }
-
-    /// Capture directe du micro (HAL), sans voice processing ni sortie audio.
-    private func startDirect(device: AudioDeviceID?) throws {
-        guard let id = device ?? AudioDevices.defaultInputDeviceID() else { throw MicError.noInputDevice }
-        let capture = HALInputCapture(device: id, onSamples: onSamples)
+        guard let device = resolveDevice() ?? AudioDevices.defaultInputDeviceID() else { throw MicError.noInputDevice }
+        let capture = HALInputCapture(device: device, onSamples: onSamples)
         try capture.start()
-        hal = capture
-        voiceProcessingActive = false
-        Log.info("micro démarré (capture directe) : \(AudioDevices.describe(id)), \(Int(capture.rate)) Hz, \(capture.channelCount) canaux, AEC inactif")
-    }
-
-    /// `device` nil = micro par défaut du système (rien n'est réglé sur le nœud d'entrée).
-    private func buildAndStart(voiceProcessing: Bool, device: AudioDeviceID?) throws {
-        // AVAudioEngine reports some failures as Objective-C exceptions (a Bluetooth headset
-        // switching between A2DP and HFP while the graph is built, for example): every engine
-        // call goes through `ObjCException.catching`, so they become errors handled like the
-        // others (fallback to the direct HAL capture) instead of aborting the sidecar.
-        let engine = AVAudioEngine()
-        let input = try ObjCException.catching { engine.inputNode }
-        // Voice processing drives input AND output, so the graph needs its output. Build it
-        // (main mixer → output node) BEFORE enabling voice processing: built afterwards, the
-        // output node is configured from the voice processing unit's output format and its
-        // initialization fails with -10875 (kAudioUnitErr_FailedInitialization), seen on macOS 26
-        // during a Teams call on the built-in speakers. That failure left the microphone
-        // without echo cancellation, so the call played on the speakers was transcribed as "me".
-        if voiceProcessing {
-            try ObjCException.catching { _ = engine.mainMixerNode }
-        }
-
-        // Ordre retenu : périphérique réglé AVANT le voice processing, puis relu après son
-        // activation (qui remplace l'unité d'E/S par VoiceProcessingIO) et réglé de nouveau s'il
-        // a été perdu. À VÉRIFIER (spike S1) : lequel des deux réglages est réellement pris en
-        // compte (le journal indique si le second a été nécessaire).
-        if let device {
-            try AudioDevices.setCurrentDevice(device, on: input)
-        }
-
-        if voiceProcessing {
-            try ObjCException.catching {
-                // AEC : retire de la piste micro le son joué par les haut-parleurs.
-                try input.setVoiceProcessingEnabled(true)
-                // Ne pas baisser le volume des autres apps (Teams, Slack…) pendant la capture.
-                // À VÉRIFIER (spike S1) : effet réel du réglage sur le son de l'app de visio.
-                input.voiceProcessingOtherAudioDuckingConfiguration =
-                    AVAudioVoiceProcessingOtherAudioDuckingConfiguration(enableAdvancedDucking: false,
-                                                                         duckingLevel: .min)
-            }
-            if let device, AudioDevices.currentDevice(of: input) != device {
-                Log.info("micro : périphérique perdu à l'activation du voice processing, nouveau réglage")
-                try AudioDevices.setCurrentDevice(device, on: input)
-            }
-        }
-        voiceProcessingActive = voiceProcessing
-
-        // Le voice processing pilote entrée ET sortie : le graphe doit contenir la sortie.
-        let format = try ObjCException.catching { () -> AVAudioFormat in
-            _ = engine.mainMixerNode
-            return input.outputFormat(forBus: 0)
-        }
-        guard format.sampleRate > 0, format.channelCount > 0 else { throw MicError.noInputDevice }
-
-        let onSamples = self.onSamples
-        do {
-            try ObjCException.catching {
-                // The format can change between `outputFormat` and here (Bluetooth profile
-                // switch): `installTap` then raises an Objective-C exception.
-                input.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in
-                    // Avec le voice processing, le canal 0 porte la voix traitée.
-                    let mono = AudioBufferUtils.monoSamples(from: buffer, mix: .firstChannel)
-                    if !mono.isEmpty { onSamples(mono, buffer.format.sampleRate) }
-                }
-                engine.prepare()
-                try engine.start()
-            }
-        } catch {
-            try? ObjCException.catching { input.removeTap(onBus: 0) }
-            throw error
-        }
-        self.engine = engine
-
-        configObserver = NotificationCenter.default.addObserver(
-            forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil
-        ) { [weak self] _ in
-            self?.scheduleRestart(reason: "configuration audio modifiée", delay: 0.3)
-        }
-
-        let actual = AudioDevices.currentDevice(of: input)
-        if let device, let actual, actual != device {
-            Log.warn("micro : \(AudioDevices.describe(device)) demandé mais \(AudioDevices.describe(actual)) ouvert")
-        }
-        let which = actual.map { AudioDevices.describe($0) } ?? (device == nil ? "micro par défaut" : "?")
-        Log.info("micro démarré : \(which), \(Int(format.sampleRate)) Hz, \(format.channelCount) canaux, AEC \(voiceProcessing ? "actif" : "inactif")")
+        self.capture = capture
+        Log.info("micro démarré : \(AudioDevices.describe(device)), \(Int(capture.rate)) Hz, \(capture.channelCount) canaux")
     }
 
     private func teardownEngine() {
-        hal?.stop()
-        hal = nil
-        if let configObserver {
-            NotificationCenter.default.removeObserver(configObserver)
-        }
-        configObserver = nil
-        if let engine {
-            do {
-                try ObjCException.catching {
-                    engine.inputNode.removeTap(onBus: 0)
-                    engine.stop()
-                }
-            } catch {
-                Log.warn("microphone: stopping the engine failed (\(error))")
-            }
-        }
-        engine = nil
+        capture?.stop()
+        capture = nil
     }
 
     // MARK: Redémarrage
@@ -385,13 +251,11 @@ final class MicCapture {
 enum MicRecorder {
     /// Enregistre `seconds` secondes de micro, rééchantillonnées en 16 kHz mono.
     /// `inputDevice` : UID du micro (nil = micro par défaut ; repli silencieux s'il est absent).
-    /// Without voice processing: nothing is playing outside a meeting, and voice processing would
-    /// switch every Bluetooth headset of the Mac to its low-quality hands-free profile.
     static func record(seconds: Double, inputDevice: String? = nil) async throws -> [Float] {
         let resampler = Resampler()
         let lock = NSLock()
         var collected: [Float] = []
-        let mic = MicCapture(voiceProcessing: false, inputDevice: inputDevice) { samples, rate in
+        let mic = MicCapture(inputDevice: inputDevice) { samples, rate in
             let out = resampler.process(samples, sampleRate: rate)
             lock.lock()
             collected += out

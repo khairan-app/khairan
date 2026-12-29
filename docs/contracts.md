@@ -673,7 +673,7 @@ as it happens, with a line break before and after it:
 {"cmd":"watch","apps":[{"id":"teams","name":"Microsoft Teams","bundles":["com.microsoft.teams2","com.microsoft.teams"]},{"id":"slack","name":"Slack","bundles":["com.tinyspeck.slackmacgap"]}]}
 {"cmd":"hotkeys","keys":[{"id":"aside","keys":"Alt+Alt","hold":true}]}
 {"cmd":"start","vocabulary":["Sténo","Atlas"],"silence_ms":1000,"keep_audio":false,"audio_dir":"/…/Caches/Khairan/<meeting_id>","apps":["slack"],"input_device":null}
-{"cmd":"start",…,"apps":[],"room":true}   // in person: microphone only, no tap and no voice processing
+{"cmd":"start",…,"apps":[],"room":true}   // in person: microphone only, no tap and no echo cancellation
 {"cmd":"start",…,"language":"en"}          // spoken language hint for live transcription (see below)
 {"cmd":"set_input","device":"BuiltInMicrophoneDevice"}
 {"cmd":"devices"}

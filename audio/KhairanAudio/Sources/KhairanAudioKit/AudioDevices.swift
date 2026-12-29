@@ -72,7 +72,7 @@ enum AudioDeviceCatalog {
     static let khairanTapName = "Khairan-Tap"
 
     /// Agrégats privés à ne jamais proposer : celui du tap de Khairan, et ceux qu'AVAudioEngine
-    /// crée dans notre processus (entrée et sortie par défaut séparées, voice processing).
+    /// crée dans un processus (entrée et sortie par défaut séparées, voice processing).
     /// À VÉRIFIER (spike S1, `--list-devices` pendant une capture) : préfixes réels des agrégats
     /// créés par AVAudioEngine (`CADefaultDeviceAggregate-…`, `VPAUAggregateAudioDevice-…`).
     static let privateAggregateUIDPrefixes = [
@@ -131,6 +131,17 @@ enum AudioDeviceCatalog {
             // PCI, FireWire, HDMI, DisplayPort, AirPlay, AVB, Thunderbolt, Continuity, inconnu.
             return .other
         }
+    }
+
+    /// Whether an output is worn on the ears, from the terminal types of its streams
+    /// (`kAudioStreamPropertyTerminalType`: Core Audio's codes, or USB's numbers for the built-in and USB devices) and its
+    /// data source (`hdpn`: the jack of a Mac). nil when nothing tells, as on the sound of a screen.
+    static func isHeadphones(terminalTypes: [UInt32], dataSource: UInt32?) -> Bool? {
+        let headphones: Set<UInt32> = [fourCC("hdph"), 0x0302, 0x0303, 0x0401, 0x0402]
+        let speakers: Set<UInt32> = [fourCC("spkr"), fourCC("lfes"), 0x0301, 0x0304, 0x0305, 0x0306, 0x0307, 0x0403, 0x0404, 0x0405]
+        if dataSource == fourCC("hdpn") || terminalTypes.contains(where: headphones.contains) { return true }
+        if dataSource == fourCC("ispk") || terminalTypes.contains(where: speakers.contains) { return false }
+        return nil
     }
 
     /// Vrai si le périphérique est un agrégat privé (tap de Khairan ou agrégat interne).
@@ -238,6 +249,18 @@ enum AudioDevices {
         findDevice(uid: uid) { $0.outputChannels > 0 }
     }
 
+    /// Whether this output is headphones or a headset; nil when macOS does not tell.
+    static func isHeadphones(_ device: AudioDeviceID) -> Bool? {
+        func values(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector, _ scope: AudioObjectPropertyScope) -> [UInt32] {
+            (try? HAL.readArray(object, selector, scope: scope, placeholder: UInt32(0))) ?? []
+        }
+        let streams = values(device, kAudioDevicePropertyStreams, kAudioObjectPropertyScopeOutput)
+        return AudioDeviceCatalog.isHeadphones(
+            terminalTypes: streams.flatMap { values($0, kAudioStreamPropertyTerminalType, kAudioObjectPropertyScopeGlobal) },
+            dataSource: values(device, kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput).first
+        )
+    }
+
     /// Nom et UID lisibles pour les journaux.
     static func describe(_ device: AudioDeviceID) -> String {
         let name = HAL.readString(device, kAudioObjectPropertyName) ?? "?"
@@ -260,10 +283,9 @@ enum AudioDevices {
 
     // MARK: Nœuds AVAudioEngine
 
-    /// Règle le périphérique d'un nœud d'entrée ou de sortie (`kAudioOutputUnitProperty_CurrentDevice`
-    /// sur l'`AudioUnit` du nœud). À appeler avant `prepare()` / `start()`.
-    /// À VÉRIFIER (spike S1) : effet sur `inputNode` avec et sans voice processing, et sur
-    /// `outputNode` d'un moteur sans entrée.
+    /// Règle le périphérique d'un nœud (`kAudioOutputUnitProperty_CurrentDevice` sur son
+    /// `AudioUnit`). À appeler avant `prepare()` / `start()`.
+    /// À VÉRIFIER (spike S1) : effet sur l'`outputNode` d'un moteur sans entrée.
     static func setCurrentDevice(_ device: AudioDeviceID, on node: AVAudioIONode) throws {
         guard let unit = node.audioUnit else {
             throw CoreAudioError(status: OSStatus(kAudioHardwareUnspecifiedError), operation: "AudioUnit du nœud")
@@ -274,17 +296,6 @@ enum AudioDevices {
         guard status == noErr else {
             throw CoreAudioError(status: status, operation: "sélection du périphérique \(device)")
         }
-    }
-
-    /// Périphérique actuellement réglé sur le nœud (nil si illisible).
-    static func currentDevice(of node: AVAudioIONode) -> AudioDeviceID? {
-        guard let unit = node.audioUnit else { return nil }
-        var id = HAL.unknownObject
-        var size = UInt32(MemoryLayout<AudioDeviceID>.size)
-        let status = AudioUnitGetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0,
-                                          &id, &size)
-        guard status == noErr, id != HAL.unknownObject else { return nil }
-        return id
     }
 
     // MARK: Interne

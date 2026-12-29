@@ -77,7 +77,7 @@ PKG_CONFIG_LIBS := webkit2gtk-4.1 gtk+-3.0 ayatana-appindicator3-0.1 librsvg-2.0
 LIBCLANG_GLOBS ?= /usr/lib/libclang*.so* /usr/lib/*/libclang*.so* /usr/lib/llvm-*/lib/libclang*.so* \
   /usr/lib64/libclang*.so* /usr/local/lib/libclang*.so*
 
-.PHONY: deps deb test-swift swift-resolved all install uninstall check-prereqs check-no-package ui sidecar sidecar-placeholder llm cli app models test test-rust test-ui test-e2e serve dev simulate fixtures clean mcp-config
+.PHONY: deps deb test-swift swift-resolved echo-canceller all install uninstall check-prereqs check-no-package ui sidecar sidecar-placeholder llm cli app models test test-rust test-ui test-e2e serve dev simulate fixtures clean mcp-config
 
 all: app cli
 
@@ -334,12 +334,22 @@ else
 	@echo "(Swift tests: macOS only)"
 endif
 
+# macOS: the echo cancellation of the Linux and Windows sidecars (Rust, crates/khairan-aec), linked into the Swift one.
+# Always the release profile: ten times slower without optimizations. SwiftPM does not follow this library: when it
+# changed, touching the target that links it links the sidecar again.
+AEC_LIB := audio/KhairanAudio/lib/libkhairan_aec.a
+echo-canceller:
+	cargo build --release -p khairan-aec --locked
+	@mkdir -p $(dir $(AEC_LIB))
+	@cmp -s target/release/libkhairan_aec.a $(AEC_LIB) || { \
+	  cp target/release/libkhairan_aec.a $(AEC_LIB) && touch audio/KhairanAudio/Sources/KhairanAEC/KhairanAEC.c; }
+
 # Package.swift accepts a range of FluidAudio versions and Package.resolved pins the exact one:
 # fail when they disagree instead of letting SwiftPM resolve again and build whatever tag is
 # newest that day (#254). After a deliberate dependency change, run
 # `cd audio/KhairanAudio && swift package resolve` and commit Package.resolved.
 ifeq ($(UNAME),Darwin)
-sidecar test-swift: swift-resolved
+sidecar test-swift: swift-resolved echo-canceller
 endif
 swift-resolved:
 	cd audio/KhairanAudio && swift package --force-resolved-versions resolve

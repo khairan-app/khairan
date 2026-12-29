@@ -1,8 +1,5 @@
-// Capture directe d'un micro par le HAL Core Audio (IOProc sur le périphérique d'entrée),
-// sans AVAudioEngine. Contrairement au moteur, elle ne touche jamais à la sortie audio :
-// pas d'échec « IsFormatSampleRateAndChannelCountValid(outputHWFormat) » quand la sortie
-// change (casque Bluetooth qui bascule en mode appel, écrans, haut-parleurs), et aucune
-// perturbation du son de l'app de visio. Utilisée quand le voice processing est indisponible.
+// Microphone capture straight from the HAL (IOProc on the input device), without AVAudioEngine: it leaves the output and the
+// other apps' microphone as they are, whatever the call app does (`MicCapture`).
 
 import AudioToolbox
 import CoreAudio

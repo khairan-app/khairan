@@ -33,7 +33,7 @@ final class CaptureSession {
         var audioDir: URL?
         /// UID du micro (nil = micro par défaut du système, en suivant ses changements).
         var inputDevice: String? = nil
-        /// Réunion en présentiel : micro seul, sans tap ni voice processing (rien n'est joué,
+        /// Réunion en présentiel : micro seul, sans tap ni annulation d'écho (rien n'est joué,
         /// et le traitement de la voix atténuerait les personnes éloignées du micro).
         var room: Bool = false
         /// Spoken language hint for the recognizer (ISO code; nil = not sent by the core).
@@ -93,6 +93,8 @@ final class CaptureSession {
     private var dictating = false
     private var dictationBuffer: BoundedSampleBuffer?
     private var micCollectors: [UUID: ([Float]) -> Void] = [:]
+    /// nil with headphones and in a room meeting (under `lock`; the canceller has its own).
+    private var echoCanceller: EchoCanceller?
 
     init(config: Config, output: Output, permissions: PermissionsTracker, models: SpeechModels,
          tapMode: TapMode = .fromEnvironment)
@@ -176,6 +178,9 @@ final class CaptureSession {
         themPipeline.start()
         levels.start()
 
+        // Before the microphone and the tap: both go through it.
+        updateEchoCanceller()
+
         // Micro (canal « me »).
         if micPermission != .unknown {
             startMic(permission: micPermission, inputDevice: config.inputDevice)
@@ -198,6 +203,7 @@ final class CaptureSession {
             }
             for selector in [kAudioHardwarePropertyDefaultSystemOutputDevice, kAudioHardwarePropertyDefaultOutputDevice] {
                 if let l = HALPropertyListener(selector: selector, queue: tapQueue, handler: { [weak self] in
+                    self?.updateEchoCanceller()
                     self?.tapQueue.async { self?.reconcileTap(force: true, reason: "sortie audio par défaut modifiée") }
                 }) {
                     outputDeviceListeners.append(l)
@@ -234,7 +240,7 @@ final class CaptureSession {
         if micPermission == .denied {
             reportError(.micDenied, "Accès au micro refusé : autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Micro.", recoverable: false)
         } else {
-            let mic = MicCapture(voiceProcessing: !config.room, inputDevice: inputDevice) { [weak self] samples, rate in
+            let mic = MicCapture(inputDevice: inputDevice) { [weak self] samples, rate in
                 self?.handleMicSamples(samples, sampleRate: rate)
             }
             mic.onDeviceMissing = { [weak self] uid in
@@ -359,8 +365,35 @@ final class CaptureSession {
 
     // MARK: Audio
 
+    /// Echo cancellation follows the default output, the one the call is heard on: on with loudspeakers, off with headphones.
+    private func updateEchoCanceller() {
+        guard !config.room else { return }
+        let headphones = AudioDevices.defaultOutputDeviceID().flatMap(AudioDevices.isHeadphones)
+        setEchoCancellation(EchoCanceller.wanted(headphones: headphones))
+    }
+
+    /// Also a test hook: echo cancellation whatever the outputs of the machine.
+    func setEchoCancellation(_ on: Bool) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard on != (echoCanceller != nil) else { return }
+        echoCanceller = on ? EchoCanceller() : nil
+        if on, echoCanceller == nil {
+            Log.warn("echo cancellation unavailable: on loudspeakers, the microphone also hears the participants")
+        } else {
+            Log.info("echo cancellation \(on ? "on (loudspeakers)" : "off (headphones)")")
+        }
+    }
+
+    private var currentEchoCanceller: EchoCanceller? {
+        lock.lock()
+        defer { lock.unlock() }
+        return echoCanceller
+    }
+
     private func handleMicSamples(_ samples: [Float], sampleRate: Double) {
-        let out = meResampler.process(samples, sampleRate: sampleRate)
+        let heard = meResampler.process(samples, sampleRate: sampleRate)
+        let out = currentEchoCanceller?.capture(heard) ?? heard
         guard !out.isEmpty else { return }
         lock.lock()
         let isDictating = dictating
@@ -398,6 +431,11 @@ final class CaptureSession {
         meter.take()
     }
 
+    /// Test hook to inject the call's sound without a tap.
+    func feedTapSamplesForTesting(_ samples: [Float], sampleRate: Double = AudioFormat.sampleRate) {
+        handleTapSamples(samples, sampleRate: sampleRate)
+    }
+
     // MARK: Dictation
 
     /// Diverts `me` microphone samples into an in-memory dictation buffer while keeping `me.wav`
@@ -415,7 +453,10 @@ final class CaptureSession {
         dictating = false
         let buf = dictationBuffer
         dictationBuffer = nil
+        let canceller = echoCanceller
         lock.unlock()
+        // The end of the last word is still in the echo canceller.
+        if let canceller { buf?.append(canceller.waiting) }
         return buf?.samples ?? []
     }
 
@@ -435,6 +476,7 @@ final class CaptureSession {
             permissions.setSystemAudio(.granted)
             Log.info("audio système reçu : permission accordée")
         }
+        currentEchoCanceller?.render(out)
         lock.lock()
         let isPaused = paused
         lock.unlock()

@@ -7,8 +7,7 @@ final class MicCaptureTests: XCTestCase {
     private struct SimulatedFailure: Error {}
 
     func testFailedStartStillFollowsDeviceChanges() {
-        let mic = MicCapture(voiceProcessing: false,
-                             startEngineForTesting: { throw SimulatedFailure() },
+        let mic = MicCapture(startEngineForTesting: { throw SimulatedFailure() },
                              onSamples: { _, _ in })
         XCTAssertFalse(mic.followsDeviceChanges)
 
@@ -27,8 +26,7 @@ final class MicCaptureTests: XCTestCase {
     func testRetryAfterFailedStartKeepsFollowingDeviceChanges() {
         // Only touched on the capture's queue (start and restarts).
         var calls = 0
-        let mic = MicCapture(voiceProcessing: false,
-                             startEngineForTesting: {
+        let mic = MicCapture(startEngineForTesting: {
                                  calls += 1
                                  if calls == 1 { throw SimulatedFailure() }
                              },

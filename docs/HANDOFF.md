@@ -50,6 +50,7 @@ Product rules added after the initial plan (applied everywhere):
 | `crates/khairan-audio-linux` | Rust sidecar for Linux, same protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 window titles, EDS / .ics calendar sources, the protocol controller |
 | `crates/khairan-audio-phone` | Rust lib: the recorder inside the phone app (`docs/contracts.md` §2): follows the sound file the system's code writes, has its text written (`SpeechAnalyzer`, or Parakeet on Android) and tells the speakers |
 | `crates/khairan-audio-common` | Rust lib: the system-independent code of the audio sidecars (protocol handling, sherpa-onnx models (Parakeet, Canary, Silero, pyannote), live pipeline, filters, WebRTC AEC, WAV, recording import, iCalendar expansion, call and title heuristics), used by `khairan-audio-linux` and `khairan-audio-windows` |
+| `crates/khairan-aec` | Rust static library: the echo cancellation of `khairan-audio-common` behind a C interface, linked into the Swift sidecar (`make echo-canceller`) |
 | `crates/khairan-llm` | Rust bin `khairan-llm` (Cargo: `khairan-llm-runner`): local AI helper, llama.cpp via `llama-cpp-2`, summaries only, JSON block constrained by a grammar |
 | `agent/` | `INSTRUCTIONS.md`, playbooks (`playbooks/`), `policy.toml`, the `khairan` skill installed in the user's agent (`skills/khairan/`), local model catalogue `local-models.json` |
 | `fixtures/` | synthetic 45-min daily, expected results, fake agent CLIs and local AI helper (`fake-bin/`: `agy`, `claude`, `codex`, `grok`, `khairan-llm`) |
@@ -366,7 +367,7 @@ AppIndicator icon, clicking on notifications.
 | Search performance (500 meetings, 150,000 sentences) | ✅ 16 to 75 ms | `cargo test -p khairan-core --release --test perf -- --ignored --test-threads=1` |
 | Tauri app (commands, events, status bar, shortcuts) | 🟡 compiled and launched on Linux; native macOS menu never seen | command conformance test; manual run under Xvfb |
 | UI (every screen in the plan) | ✅ | Vitest + Playwright (mock and real), screenshots `docs/screenshots/` |
-| Swift sidecar | 🟡 builds on a Mac, unit tests green, also in CI's `macos` job; real capture tried by hand only | `cd audio/KhairanAudio && swift test` |
+| Swift sidecar | 🟡 builds on a Mac, unit tests green, also in CI's `macos` job; real capture tried by hand only | `make test-swift` |
 | Projects, step 1 (issue #116): grouping by hand, Projects tab, base context and format, filters, project at start | ✅ | tests `db::tests::projects_*`, `core::projects::tests`, `prompts::tests::report_with_project_context`, Playwright `projets` (mock and real) |
 | Projects: privacy of what is derived from meetings (status, carried actions, runs in flight), atomic transitions and merges, policy reads that fail closed (issue #151) | ✅ | `core::privacy_tests`, `core::run_scope::tests`, `db::tests::no_swallowed_database_read`, `mcp::tests::confidential_replacements_and_counters_left_out` |
 | Projects, step 21: calendar series linked to a project (sidecars give `series`; occurrences join the project when planned or linked at the start of listening) | ✅ | `core::projects::tests::calendar_series_join_their_project`, sidecar tests (`calendar::tests::mise_en_forme`, `ical`, Swift `CalendarTests`), Playwright `rattacher la série du calendrier` (mock) |
@@ -433,7 +434,7 @@ the commands rather than relying on numbers here.
 | `cd app/ui && npm run test:e2e` | Playwright: `maquette` project (UI + fake backend) and `reel` project (UI → `khairan serve` → core → fake `claude` → SQLite) |
 | `cd app/ui && npm run test:e2e:mobile` | Playwright, `mobile` project: the phone app's screens at the size of an iPhone and of an Android phone, on the fake backend; touch areas, contrast, names, text at 150 % and 200 % |
 | `make test` | all of the above |
-| `swift test` (in `audio/KhairanAudio`) | protocol, vocabulary correction, spelled-out letters, segmenter, hallucination filter, calendar, utilities (macOS only; CI's `macos` job, when macOS code changes) |
+| `make test-swift` | echo cancellation, protocol, vocabulary correction, spelled-out letters, segmenter, hallucination filter, calendar, utilities (macOS only; CI's `macos` job, when macOS code changes) |
 
 Test tools:
 - `fixtures/daily-45min.jsonl` (regenerable with `fixtures/generate.py`) with `fixtures/expected.json`;
@@ -511,7 +512,6 @@ adapter right before they start (`confidential_meeting_summary_is_local_only`,
 - **Claude Code**: verify `--effort` on the installed version.
 - **Codex**: verify that `-c model_reasoning_effort=…` is accepted by `codex exec`.
 - **Devices**:
-  - microphone selected with echo cancellation (`kAudioOutputUnitProperty_CurrentDevice` on `inputNode`);
   - switching microphone while listening;
   - AirPods connected then disconnected (`device_missing` fallback);
   - signal played on the selected output;

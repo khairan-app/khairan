@@ -135,7 +135,8 @@ const systemOf = (target: string): System =>
 export function programsFor(target: string): string[] {
   const system = systemOf(target);
   if (system === 'android' || system === 'ios') return ['khairan-mobile'];
-  return ['khairan-app', 'khairan-cli', 'khairan-llm', ...(system === 'macos' ? [] : [`khairan-audio-${system}`])];
+  // The sidecar of a Mac is in Swift (`swiftPackages`), but for its echo cancellation.
+  return ['khairan-app', 'khairan-cli', 'khairan-llm', system === 'macos' ? 'khairan-aec' : `khairan-audio-${system}`];
 }
 
 /** What the app holds, built for `target`, and its page, made of `modules`. Without a target, for a browser: no crate, and what is

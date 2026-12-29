@@ -59,14 +59,19 @@ enum Spikes {
             target = .processes(processes)
         }
 
-        let micCapture = MicCapture(voiceProcessing: true) { samples, rate in
-            let out = meResampler.process(samples, sampleRate: rate)
+        // As in a meeting: `KHAIRAN_AEC=0` records what the microphone hears.
+        let headphones = AudioDevices.defaultOutputDeviceID().flatMap(AudioDevices.isHeadphones)
+        let canceller = EchoCanceller.wanted(headphones: headphones) ? EchoCanceller() : nil
+        let micCapture = MicCapture { samples, rate in
+            let heard = meResampler.process(samples, sampleRate: rate)
+            let out = canceller?.capture(heard) ?? heard
             meter.add(out, channel: .me)
             peak.update(out, channel: .me)
             writeQueue.async { try? meWriter.append(out) }
         }
         let tap = ProcessTap(target: target) { samples, rate in
             let out = themResampler.process(samples, sampleRate: rate)
+            canceller?.render(out)
             meter.add(out, channel: .them)
             peak.update(out, channel: .them)
             writeQueue.async { try? themWriter.append(out) }
@@ -74,7 +79,7 @@ enum Spikes {
 
         do {
             try micCapture.start()
-            print("Micro : démarré (AEC \(micCapture.voiceProcessingActive ? "actif" : "inactif"))")
+            print("Micro : démarré (annulation d'écho \(canceller == nil ? "inactive" : "active"))")
         } catch {
             print("Micro : ÉCHEC — \(error)")
         }

@@ -6,8 +6,8 @@
 
 ```
 audio/KhairanAudio/   sidecar Swift : capture Core Audio (process tap de l'app de l'appel,
-                     micro HAL), VAD Silero, ASR Parakeet v3 et Canary (FluidAudio),
-                     diarisation → JSON lines
+                     micro HAL), annulation d'écho WebRTC, VAD Silero, ASR Parakeet v3 et
+                     Canary (FluidAudio), diarisation → JSON lines
 crates/khairan-audio-linux/
                      sidecar Rust pour Linux, même protocole : capture PulseAudio / PipeWire
                      (flux de l'app de l'appel, micro), annulation d'écho WebRTC, VAD Silero,
@@ -18,6 +18,7 @@ crates/khairan-audio-windows/
 crates/khairan-audio-common/
                      Rust : la partie de ces sidecars indépendante du système (protocole,
                      modèles, chaîne de traitement, filtres, annulation d'écho, WAV, import)
+crates/khairan-aec/   Rust : cette annulation d'écho, en bibliothèque pour le sidecar Swift
 crates/khairan-core/  Rust : SQLite (WAL + FTS5), file de tâches, mot d'appel, anti-écho,
                      adaptateurs d'agent, politique lecture seule, compte rendu, contexte
 crates/khairan-protocol/
