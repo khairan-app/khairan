@@ -385,6 +385,7 @@ End of stdin stops the sidecar.
 | `Sources/KhairanAudioRT/` | C / Objective-C: lock-free sample ring written from the IO thread, `@try/@catch` wrapper for AVAudioEngine |
 | `MicCapture.swift` | microphone selection, fallback and resumption, restart on device change |
 | `HALInputCapture.swift` | microphone capture through the HAL (IOProc on the input device, no AVAudioEngine, never touches the output) |
+| `ArrayMakeUp.swift` | the built-in microphone's level while another program has Apple's voice processing on |
 | `EchoCanceller.swift` | echo cancellation: the Rust library, and when it is wanted |
 | `Sources/KhairanAEC/`, `lib/` | the C header of that library, and the library itself (built, not in git) |
 | `AudioDevices.swift` | devices: HAL reading, transport classification, filtering, sorting, headphones or loudspeakers (pure functions), debounced listeners, setting the device of an AVAudioEngine node |
@@ -436,7 +437,8 @@ Notable choices:
 - **Never Apple's voice processing** (`setVoiceProcessingEnabled`, VoiceProcessingIO), D-038: while one program has it on,
   macOS hands the built-in microphone to every other one as the raw channels of its array, 25 to 30 dB lower
   (measured by Mozilla on M2 to M5 Macs, <https://bugzilla.mozilla.org/show_bug.cgi?id=1896938>). Up to 2.0.0, the others in a call heard whoever used Khairan
-  from far away. The direct capture changes nothing for the call app.
+  from far away. The direct capture changes nothing for the call app. When another program turns it on (FaceTime, Safari,
+  Firefox), Khairan is one of those that get the raw channels: it gives them their level back (`ArrayMakeUp`).
 - Echo cancellation gets the tap's sound (`them`) before the microphone hears it: the microphone waits 60 ms, since each
   comes through a queue emptied every 20 ms. The `me` channel is 60 ms late for it. When the tap's sound comes late (a busy
   computer), the microphone waits for it, 250 ms at most (`in_step.rs`). It follows the default output, off with

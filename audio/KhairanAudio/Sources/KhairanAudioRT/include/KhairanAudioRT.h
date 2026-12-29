@@ -34,6 +34,9 @@ void khairan_ring_destroy(khairan_ring *ring);
 uint32_t khairan_ring_write_mono(khairan_ring *ring, const AudioBufferList *list,
                                int32_t first_buffer, uint32_t buffer_count);
 
+/// Channels averaged by the last `khairan_ring_write_mono` (0 before the first). Any thread.
+uint32_t khairan_ring_channels(khairan_ring *ring);
+
 /// Producer side (real-time safe): appends `count` mono samples.
 uint32_t khairan_ring_write(khairan_ring *ring, const float *samples, uint32_t count);
 

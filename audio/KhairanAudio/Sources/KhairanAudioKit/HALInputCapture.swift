@@ -51,10 +51,17 @@ final class HALInputCapture {
         }
         let tracker = SampleRateTracker(rate: sampleRate, label: "microphone")
         let onSamples = onSamples
-        bridge.start { samples, dropped in
+        let builtIn = AudioDeviceCatalog.classify(transportType: AudioDevices.rawDevice(device).transportType) == .builtin
+        var makeUp: ArrayMakeUp?
+        bridge.start { samples, channels, dropped in
             if dropped > 0 { Log.warn("microphone: \(dropped) frames dropped (processing too slow)") }
             let rate = tracker.add(frames: samples.count)
-            if !samples.isEmpty { onSamples(samples, rate) }
+            guard !samples.isEmpty else { return }
+            if builtIn, (channels > 1) != (makeUp != nil) {
+                makeUp = channels > 1 ? ArrayMakeUp() : nil
+                Log.info("microphone: \(channels) channel(s)\(channels > 1 ? ", another app has Apple's voice processing on: level given back" : "")")
+            }
+            onSamples(makeUp?.apply(to: samples, sampleRate: rate) ?? samples, rate)
         }
         status = AudioDeviceStart(device, proc)
         guard status == noErr else {

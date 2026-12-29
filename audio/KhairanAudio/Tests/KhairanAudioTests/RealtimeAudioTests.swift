@@ -88,7 +88,7 @@ final class SampleRingTests: XCTestCase {
         let received = SampleBuffer()
         let delivered = expectation(description: "samples delivered")
         delivered.assertForOverFulfill = false
-        bridge.start { samples, _ in
+        bridge.start { samples, _, _ in
             received.append(samples)
             if received.samples.count >= 4 { delivered.fulfill() }
         }

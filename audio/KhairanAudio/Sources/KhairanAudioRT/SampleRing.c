@@ -17,6 +17,7 @@ struct khairan_ring {
     _Atomic uint32_t head;
     _Atomic uint32_t tail;
     _Atomic uint64_t dropped;
+    _Atomic uint32_t channels;
 };
 
 khairan_ring *khairan_ring_create(uint32_t min_capacity) {
@@ -34,6 +35,7 @@ khairan_ring *khairan_ring_create(uint32_t min_capacity) {
     atomic_init(&ring->head, 0);
     atomic_init(&ring->tail, 0);
     atomic_init(&ring->dropped, 0);
+    atomic_init(&ring->channels, 0);
     return ring;
 }
 
@@ -82,6 +84,7 @@ uint32_t khairan_ring_write_mono(khairan_ring *ring, const AudioBufferList *list
     }
     if (total_channels == 0 || frames == UINT32_MAX) return 0;
     float scale = 1.0f / (float)total_channels;
+    atomic_store_explicit(&ring->channels, total_channels, memory_order_relaxed);
 
     uint32_t head = atomic_load_explicit(&ring->head, memory_order_relaxed);
     uint32_t space = ring_free_space(ring, head);
@@ -99,6 +102,10 @@ uint32_t khairan_ring_write_mono(khairan_ring *ring, const AudioBufferList *list
     atomic_store_explicit(&ring->head, head + n, memory_order_release);
     if (n < frames) atomic_fetch_add_explicit(&ring->dropped, frames - n, memory_order_relaxed);
     return n;
+}
+
+uint32_t khairan_ring_channels(khairan_ring *ring) {
+    return atomic_load_explicit(&ring->channels, memory_order_relaxed);
 }
 
 uint32_t khairan_ring_available(khairan_ring *ring) {
