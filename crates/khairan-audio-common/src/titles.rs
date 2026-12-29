@@ -126,7 +126,11 @@ const TEAMS_TABS: &[&str] = &[
     "calendrier",
     "calendar",
     "equipes",
+    "equipes et canaux",
+    // The tab of the channels, called as the app in English.
+    "teams",
     "teams and channels",
+    "teams et canaux",
     "appels",
     "calls",
     "fichiers",
@@ -261,7 +265,8 @@ fn teams_meeting(raw: &str) -> Option<(String, bool)> {
         None => parts.iter().rposition(|p| is_address(p)),
     };
     let mut end = account.filter(|account| *account > 0).map(|account| account - 1).or(app).unwrap_or(start + 1);
-    while end > start && parts.get(end - 1).is_some_and(names_app) {
+    // The app may be named twice, in full: « Teams » alone is the meeting's own.
+    while end > start && parts.get(end - 1).is_some_and(|part| names_teams_in_full(&fold(part))) {
         end -= 1;
     }
     let name = parts.get(start..end).filter(|name| !name.is_empty())?;
@@ -278,7 +283,11 @@ fn is_address(part: &str) -> bool {
 }
 
 fn names_teams(part: &str) -> bool {
-    ["teams", "microsoft teams", "teams for linux"].contains(&part) || part.starts_with("microsoft teams (")
+    part == "teams" || names_teams_in_full(part)
+}
+
+fn names_teams_in_full(part: &str) -> bool {
+    ["microsoft teams", "teams for linux"].contains(&part) || part.starts_with("microsoft teams (")
 }
 
 /// « Weekly sync – Microsoft Teams » → « Weekly sync ».
@@ -507,15 +516,20 @@ mod tests {
             ] {
                 assert_eq!(name(&[(title, false), main]).as_deref(), Some("Budget 2027"), "{title}, {end}");
             }
-            // The tab from which it was joined.
-            assert_eq!(name(&[("Budget 2027 | …", false), ("Réunions | …", true)]).as_deref(), Some("Budget 2027"), "{end}");
+            // The tab from which it was joined, and the one of the channels, called as the app in English.
+            for tab in ["Réunions | …", "Teams | Weekly sync | …", "Équipes | Point hebdo | …"] {
+                assert_eq!(name(&[("Budget 2027 | …", false), (tab, true)]).as_deref(), Some("Budget 2027"), "{tab}, {end}");
+            }
             // A chat in a window of its own, in front, that has a meeting's name: the small window is surely a meeting's.
             assert_eq!(
                 name(&[("Weekly sync | …", false), ("Meeting compact view | Budget 2027 | …", false), main]).as_deref(),
                 Some("Budget 2027")
             );
             // Only the main window has tabs.
-            assert_eq!(name(&[("Meeting compact view | Copilot | …", false), main]).as_deref(), Some("Copilot"), "{end}");
+            for title in ["Copilot", "Teams | Budget"] {
+                let small = format!("Meeting compact view | {title} | …");
+                assert_eq!(name(&[(&small, false), main]).as_deref(), Some(title), "{title}, {end}");
+            }
             // Neither a tab, nor whom one writes to there, nor what stands for a name, nor the organisation, nor a window that
             // nobody sees.
             for title in [
@@ -523,6 +537,9 @@ mod tests {
                 "Calendrier | …",
                 "Meet | …",
                 "Réunions | …",
+                "Teams | …",
+                "Teams | Weekly sync | …",
+                "Teams et canaux | Point hebdo | …",
                 "Chat | Robin Lake | …",
                 "(3) Conversation | Robin Lake | …",
                 "Meeting join | …",
@@ -552,7 +569,7 @@ mod tests {
                 "Plan | Teams for Linux rollout | Budget",
                 "Meeting | Budget",
                 "Réunion | Budget",
-                "Teams | Budget",
+                "Budget | Teams",
                 "Plan | Teams | Budget",
                 "Budget | robin@acme.example | Q3",
             ] {

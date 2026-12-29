@@ -199,7 +199,9 @@ enum TeamsTitleHeuristics {
     /// What the main window shows, and its notifications: the title begins with it, and no meeting is named after it.
     static let tabs: Set<String> = [
         "chat", "conversation", "conversations", "activite", "activity", "calendrier", "calendar",
-        "equipes", "teams and channels", "appels", "calls", "fichiers", "files", "onedrive",
+        // The tab of the channels, called as the app in English.
+        "equipes", "equipes et canaux", "teams", "teams and channels", "teams et canaux",
+        "appels", "calls", "fichiers", "files", "onedrive",
         "applications", "apps", "aide", "help", "parametres", "settings", "notifications",
         "communautes", "communities", "reseau", "network", "nouveau message", "new message",
         "notification", "microsoft teams notification", "partage d'ecran", "screen sharing",
@@ -261,7 +263,8 @@ enum TeamsTitleHeuristics {
         var account = parts.lastIndex(where: isAddress)
         if let app { account = app > 0 && isAddress(parts[app - 1]) ? app - 1 : nil }
         var end = account.flatMap { $0 > 0 ? $0 - 1 : nil } ?? app ?? min(start + 1, parts.count)
-        while end > start, namesTeams(fold(parts[end - 1])) { end -= 1 }
+        // The app may be named twice, in full: « Teams » alone is the meeting's own.
+        while end > start, namesTeamsInFull(fold(parts[end - 1])) { end -= 1 }
         guard start < end, surely || !tabs.contains(fold(parts[start])) else { return nil }
         let name = parts[start..<end].joined(separator: " | ")
         return unnamed.contains(fold(name)) ? nil : (name, surely)
@@ -274,7 +277,11 @@ enum TeamsTitleHeuristics {
     }
 
     private static func namesTeams(_ part: String) -> Bool {
-        part == "teams" || part == "microsoft teams" || part.hasPrefix("microsoft teams (")
+        part == "teams" || namesTeamsInFull(part)
+    }
+
+    private static func namesTeamsInFull(_ part: String) -> Bool {
+        part == "microsoft teams" || part.hasPrefix("microsoft teams (")
     }
 
     /// « Daily – Microsoft Teams » → « Daily ».
