@@ -1085,7 +1085,7 @@ mod tests {
     }
 
     /// The echo canceller holds the microphone's last instants back: a dictation ends with the word that was being said.
-    #[cfg(all(feature = "aec", any(target_os = "linux", windows)))]
+    #[cfg(all(feature = "aec", any(target_os = "linux", windows, target_os = "macos")))]
     #[test]
     fn a_dictation_ends_with_what_the_echo_canceller_still_holds() {
         let (s, ..) = shared(false);

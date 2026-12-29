@@ -77,7 +77,7 @@ PKG_CONFIG_LIBS := webkit2gtk-4.1 gtk+-3.0 ayatana-appindicator3-0.1 librsvg-2.0
 LIBCLANG_GLOBS ?= /usr/lib/libclang*.so* /usr/lib/*/libclang*.so* /usr/lib/llvm-*/lib/libclang*.so* \
   /usr/lib64/libclang*.so* /usr/local/lib/libclang*.so*
 
-.PHONY: deps deb test-swift swift-resolved all install uninstall check-prereqs check-no-package ui sidecar sidecar-placeholder llm cli app models test test-rust test-ui test-e2e serve dev simulate fixtures clean mcp-config
+.PHONY: deps deb test-swift swift-resolved echo-canceller all install uninstall check-prereqs check-no-package ui sidecar sidecar-placeholder llm cli app models test test-rust test-ui test-e2e serve dev simulate fixtures clean mcp-config
 
 all: app cli
 
@@ -338,6 +338,29 @@ ifeq ($(UNAME),Darwin)
 else
 	@echo "(Swift tests: macOS only)"
 endif
+
+# macOS: the echo cancellation of the Linux and Windows sidecars (Rust, crates/khairan-aec), linked into the Swift one.
+# Always the release profile: ten times slower without optimizations. The library is made one object that shows its own
+# functions only (those of KhairanAEC.h) and Rust's exception routine, as a weak definition: FluidAudio brings a Rust library
+# too, the linker refuses two such routines under one name, and macOS takes three at most in a program (C++, Objective-C and
+# one more) under different ones (#1658). SwiftPM does not follow this library: when it changed, touching the target that
+# links it links the sidecar again.
+AEC_LIB := audio/KhairanAudio/lib/libkhairan_aec.a
+AEC_OBJECT := target/release/khairan_aec_alone.o
+AEC_FUNCTIONS := new free render capture waiting
+ifeq ($(UNAME),Darwin)
+sidecar test-swift: echo-canceller
+endif
+echo-canceller:
+	cargo build --release -p khairan-aec --locked
+	@mkdir -p $(dir $(AEC_LIB))
+	xcrun clang -r -nostdlib -mmacosx-version-min=14.2 $(foreach f,$(AEC_FUNCTIONS),-Wl,-u,_khairan_aec_$(f)) \
+	  -Wl,-exported_symbol,'_khairan_aec_*' -Wl,-exported_symbol,_rust_eh_personality \
+	  -o $(AEC_OBJECT) target/release/libkhairan_aec.a
+	python3 scripts/weaken-symbol.py $(AEC_OBJECT) _rust_eh_personality
+	xcrun libtool -static -D -o $(AEC_OBJECT:.o=.a) $(AEC_OBJECT)
+	@cmp -s $(AEC_OBJECT:.o=.a) $(AEC_LIB) || { \
+	  cp $(AEC_OBJECT:.o=.a) $(AEC_LIB) && touch audio/KhairanAudio/Sources/KhairanAEC/KhairanAEC.c; }
 
 # Package.swift accepts a range of FluidAudio versions and Package.resolved pins the exact one:
 # fail when they disagree instead of letting SwiftPM resolve again and build whatever tag is

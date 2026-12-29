@@ -31,11 +31,22 @@ let package = Package(
             name: "KhairanAudioRT",
             path: "Sources/KhairanAudioRT"
         ),
+        // Echo cancellation shared with the other sidecars, in Rust (`crates/khairan-aec`). `make echo-canceller` puts its
+        // library in `lib/` (`make sidecar` and `make test-swift` do it first): without it, the link fails.
+        .target(
+            name: "KhairanAEC",
+            path: "Sources/KhairanAEC",
+            linkerSettings: [
+                .unsafeFlags(["-L\(Context.packageDirectory)/lib"]),
+                .linkedLibrary("khairan_aec"),
+            ]
+        ),
         // Toute la logique (testable) vit dans la bibliothèque.
         .target(
             name: "KhairanAudioKit",
             dependencies: [
                 "KhairanAudioRT",
+                "KhairanAEC",
                 .product(name: "FluidAudio", package: "FluidAudio"),
             ],
             path: "Sources/KhairanAudioKit"

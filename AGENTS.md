@@ -42,6 +42,7 @@ see *Language* below.
 | `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (not run on a real machine yet) |
 | `crates/khairan-audio-phone` | Rust | the recorder inside the phone app, same protocol through channels: the sound goes to the disk first, the text and the speakers are written from it (`docs/contracts.md` §2) |
 | `crates/khairan-audio-common` | Rust | system-independent sidecar code used by the Linux and Windows sidecars: protocol handling, capture session and jobs, sherpa-onnx models, segmenter, filters, WebRTC AEC, WAV, file import, call and title heuristics |
+| `crates/khairan-aec` | Rust | the echo cancellation of `khairan-audio-common` behind a C interface, linked into the macOS sidecar (`make echo-canceller`) |
 | `crates/khairan-llm` | Rust | local AI helper `khairan-llm` (llama.cpp): writes summaries offline, nothing else |
 | `packaging/linux` | | desktop entries for `make install` and the `.deb` |
 | `packaging/macos` | | the window of the `.dmg` (picture, places of the icons), made by `scripts/dmg-window.py` (`RELEASING.md`); the picture of the Windows installer is in `app/src-tauri/windows`, made by `scripts/windows-installer-picture.py` |
@@ -61,7 +62,7 @@ cd app/mobile && swift test       # Mac: the widgets' rules, downloads and langu
 cd app/mobile && gen/android/gradlew -p kotlin-tests test   # what the Android widgets draw and a Wear OS watch records and sends (JDK only)
 cd app/mobile && ../ui/node_modules/.bin/tauri ios build --debug --target aarch64-sim --ci      # iPhone simulator (Mac, Xcode)
 cd app/mobile && ../ui/node_modules/.bin/tauri android build --debug --apk --target aarch64 --ci # Android (SDK, NDK, JDK)
-cd audio/KhairanAudio && swift test # macOS sidecar (macOS only)
+make test-swift                   # macOS sidecar (macOS only); `swift build` alone needs `make echo-canceller` once
 CARGO_BUILD_WARNINGS=deny cargo clippy --workspace --all-targets -- -D warnings   # lints (as CI)
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps                         # rustdoc (as CI)
 cargo deny check                  # advisories, licenses, sources (deny.toml)
@@ -243,8 +244,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   events…) needs its entitlement there, or macOS refuses it without showing a prompt; a library
   loaded at run time must be a system one. `tauri dev` is not signed this way.
 - Bluetooth headsets in a call: output drops to 16 kHz while the tap reports 48 kHz.
-- Echo cancellation (voice processing): error -10875 on some Macs; never retry after a
-  failure (it breaks the call app's audio).
+- macOS, Apple's voice processing (`setVoiceProcessingEnabled`, VoiceProcessingIO): never turn it on, even for a moment
+  (D-038). While a program has it on, every other app gets the built-in microphone 25 to 30 dB lower: whoever is in a call is
+  heard from far away. Echo is cancelled by our own code, on the three systems (`crates/khairan-aec` for the Mac).
 - Canary: loaded on the GPU (on the ANE, loading hangs for over 30 minutes).
 - Diarization: wait for the sidecar to have fully stopped, or the WAV is read empty.
 - Core Audio IOProc blocks run synchronously on the HAL IO thread even when given a dispatch

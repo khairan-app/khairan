@@ -76,8 +76,8 @@ protocol DictationStream: AnyObject, Sendable {
     func cancel()
 }
 
-/// Live microphone stream for a dictation outside a meeting: captures with `voiceProcessing:
-/// false` (no call audio to cancel), resamples to 16 kHz mono into a `BoundedSampleBuffer`, and
+/// Live microphone stream for a dictation outside a meeting: captures the microphone as it is
+/// (no call audio to cancel), resamples to 16 kHz mono into a `BoundedSampleBuffer`, and
 /// publishes `level { me, them: -100 }` every 250 ms while recording.
 @available(macOS 14.2, *)
 final class LiveDictationStream: DictationStream, @unchecked Sendable {
@@ -92,7 +92,7 @@ final class LiveDictationStream: DictationStream, @unchecked Sendable {
     init(inputDevice: String?, output: Output, maxSamples: Int = DictationLimits.maxSamples) throws {
         self.buffer = BoundedSampleBuffer(maxSamples: maxSamples)
         self.levels = LevelEmitter(meter: meter, output: output)
-        let mic = MicCapture(voiceProcessing: false, inputDevice: inputDevice) { [weak self] samples, rate in
+        let mic = MicCapture(inputDevice: inputDevice) { [weak self] samples, rate in
             self?.handleSamples(samples, sampleRate: rate)
         }
         try mic.start()

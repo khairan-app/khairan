@@ -2,12 +2,12 @@
 
 Swift binary launched by the Khairan core. It only turns audio into text:
 
-- **microphone** capture (`me` channel) with `AVAudioEngine` and voice processing (echo cancellation);
-  when voice processing cannot start (Bluetooth headset in a call, some aggregates), direct
-  capture through the HAL, without echo cancellation, for the rest of the capture;
+- **microphone** capture (`me` channel) straight from the HAL, never through Apple's voice processing (below);
+- **echo cancellation** on loudspeakers: the others' voices are taken out of the microphone, with the call's sound as
+  reference (WebRTC AEC3, the Rust code of the Linux and Windows sidecars, `crates/khairan-aec`);
 - capture of **video-call app audio** (`them` channel) through a Core Audio *process tap* on the
   whole process tree of the captured apps: Teams, Slack, Zoom, browser… (macOS 14.2+); for an
-  **in-person meeting** (`start.room`), the microphone alone, without tap or voice processing;
+  **in-person meeting** (`start.room`), the microphone alone, without tap or echo cancellation;
 - resampling to 16 kHz mono, **VAD** (Silero via FluidAudio, energy-based fallback), splitting into
   utterances (ending after `silence_ms` of silence or 25 s), **Parakeet TDT v3 transcription**
   on the Neural Engine, a filter for the short phrases the model invents on noise
@@ -44,11 +44,13 @@ from Hugging Face, via FluidAudio).
 
 - macOS 14.2 or later, Apple Silicon;
 - Xcode 16 (Swift 5.10 / 6.0) or later;
+- Rust, for the echo cancellation;
 - network access on first launch (FluidAudio dependency and models).
 
 ## Build
 
 ```sh
+make echo-canceller               # at the root: the Rust library, into audio/KhairanAudio/lib (made by `make sidecar` and `make test-swift` too)
 cd audio/KhairanAudio
 swift build -c release            # binary: .build/release/khairan-audio
 swift test                        # hardware-free tests (protocol, vocabulary, segmenter…)
@@ -63,6 +65,7 @@ Useful environment variables:
 | Variable | Effect |
 |---|---|
 | `KHAIRAN_TAP_MODE=global` | plan B: tap on all of the Mac's audio except Khairan (if an app outputs audio through an unidentified process) |
+| `KHAIRAN_AEC=0`, `=1` | echo cancellation never, or always; otherwise unless the default output is headphones |
 | `KHAIRAN_VAD=energy` | energy-based VAD instead of Silero |
 | `KHAIRAN_PRELOAD_MODELS=1` | loads the live transcription models at startup instead of at the first `start` |
 | `KHAIRAN_CANARY_UNITS=ane` | loads Canary on the Neural Engine instead of the GPU (not advised: loading there took over 30 minutes) |
@@ -130,15 +133,12 @@ Code: `AudioDevices.swift` (enumeration, filtering, sorting, listeners), `Feedba
   300 ms debounce and only if the message changes (creating the tap aggregate modifies the HAL
   list without changing `devices`).
 - **Microphone selection**: `start.input_device` (`null` = system default microphone, following its
-  changes; field absent = last remembered choice, otherwise the default microphone). The chosen
-  microphone is set on the AVAudioEngine input node's unit (`kAudioOutputUnitProperty_CurrentDevice`)
-  **before** voice processing is enabled, then read back afterwards: if it was lost, it is set
-  again (the log says so). If the UID cannot be found, or if the microphone is unplugged during
+  changes; field absent = last remembered choice, otherwise the default microphone). If the UID cannot be found, or if the microphone is unplugged during
   capture, the default microphone takes over and the sidecar emits, once per absence,
   `{"type":"error","code":"device_missing","message":"Micro « <uid> » introuvable : micro par défaut utilisé.","recoverable":true}`.
   As soon as the microphone reappears in the device list, it is used again.
 - **`set_input`**: `{"cmd":"set_input","device":"<uid>"|null}` switches microphone during capture,
-  restarting only the microphone engine (the tap keeps running). The `t0/t1` clock continues; the
+  restarting only the microphone (the tap keeps running). The `t0/t1` clock continues; the
   short gap is filled as for a device change (silence in `me.wav`, segmenter clock advanced) and
   the resampler follows the new microphone's sample rate. Outside capture, the choice is
   remembered for the next `start` (including for `wake_test` outside a meeting). `device`
@@ -279,8 +279,7 @@ the fallback when AirPods are connected then disconnected.
    … » » ("microphone started") after `set_input` without the tap restarting; when the AirPods are
    put away, one `error` `device_missing` (only once) and capture continuing on the default
    microphone; when they come back, « micro « … » de nouveau disponible : repris » ("available
-   again: resumed"). The log says whether the second device setting (after voice processing is
-   enabled) was needed.
+   again: resumed").
 3. Open `/tmp/s1-ter/me.wav`: speech from all four periods is present, the microphone-switch
    gaps last less than a second and `me.wav` stays aligned with `them.wav` (same
    duration within ±0.5 s); `me` segments have continuous `t0/t1`.
@@ -289,9 +288,9 @@ the fallback when AirPods are connected then disconnected.
    the remembered microphone is used (log « capture démarrée (micro « … »…) » ("capture started")).
 5. `play` cue: short, discreet, heard on the requested output (AirPods) or the default one; it
    must **not** be heard by the other participant of a Teams call, nor appear in
-   `them.wav`. Also check that it is not attenuated by the microphone's voice processing.
-6. During a call with the AirPods as microphone and output: AEC still active (`AEC actif` in the
-   log) and call audio not lowered.
+   `them.wav`.
+6. During a call with the AirPods as microphone and output: « echo cancellation off (headphones) » in the log, then
+   « on (loudspeakers) » once they are put away, and call audio not lowered.
 
 ### S1-bis — Slack, Zoom (and Meet): to redo
 
@@ -384,9 +383,12 @@ End of stdin stops the sidecar.
 | `ProcessTap.swift` | Core Audio process tap + private aggregate (around the default output) + IOProc |
 | `RealtimeAudio.swift` | real-time path: IOProc → lock-free ring → processing queue (`RealtimeSampleBridge`), sample rate tracking, Objective-C exception catching |
 | `Sources/KhairanAudioRT/` | C / Objective-C: lock-free sample ring written from the IO thread, `@try/@catch` wrapper for AVAudioEngine |
-| `MicCapture.swift` | `AVAudioEngine` microphone with AEC, microphone selection, fallback and resumption, restart on device change |
-| `HALInputCapture.swift` | direct microphone capture through the HAL (IOProc on the input device, no AVAudioEngine, never touches the output), used when voice processing cannot start |
-| `AudioDevices.swift` | devices: HAL reading, transport classification, filtering, sorting (pure functions), debounced listeners, setting the device of an AVAudioEngine node |
+| `MicCapture.swift` | microphone selection, fallback and resumption, restart on device change |
+| `HALInputCapture.swift` | microphone capture through the HAL (IOProc on the input device, no AVAudioEngine, never touches the output) |
+| `ArrayMakeUp.swift` | the built-in microphone's level while another program has Apple's voice processing on |
+| `EchoCanceller.swift` | echo cancellation: the Rust library, and when it is wanted |
+| `Sources/KhairanAEC/`, `lib/` | the C header of that library, and the library itself (built, not in git) |
+| `AudioDevices.swift` | devices: HAL reading, transport classification, filtering, sorting, headphones or loudspeakers (pure functions), debounced listeners, setting the device of an AVAudioEngine node |
 | `FeedbackPlayer.swift` | `play` sound cue: (pure) synthesis and separate playback engine |
 | `Resampler.swift` | mono mixdown, `AVAudioConverter` to 16 kHz |
 | `Segmenter.swift` | VAD protocol, energy VAD, utterance segmenter |
@@ -430,10 +432,18 @@ Notable choices:
   while the call is on AirPods. Only the tap's buffers are mixed (the last ones in the aggregate's
   input; a sub-device with a microphone comes first).
 - AVAudioEngine raises Objective-C exceptions (AirPods switching between A2DP and HFP while the
-  graph is built): every engine call goes through `ObjCException.catching`, so they fall back to the
-  direct capture instead of aborting the sidecar. `set_input` gives voice processing a new chance;
-  the wake word test outside a meeting records without voice processing (no switch of Bluetooth
-  headsets to the hands-free profile).
+  graph is built): every engine call (the sound cue) goes through `ObjCException.catching`, so they do not abort the
+  sidecar.
+- **Never Apple's voice processing** (`setVoiceProcessingEnabled`, VoiceProcessingIO), D-038: while one program has it on,
+  macOS hands the built-in microphone to every other one as the raw channels of its array, 25 to 30 dB lower
+  (measured by Mozilla on M2 to M5 Macs, <https://bugzilla.mozilla.org/show_bug.cgi?id=1896938>). Up to 2.0.0, the others in a call heard whoever used Khairan
+  from far away. The direct capture changes nothing for the call app. When another program turns it on (FaceTime, Safari,
+  Firefox), Khairan is one of those that get the raw channels: it gives them their level back (`ArrayMakeUp`).
+- Echo cancellation gets the tap's sound (`them`) before the microphone hears it: the microphone waits 60 ms, since each
+  comes through a queue emptied every 20 ms. The `me` channel is 60 ms late for it. When the tap's sound comes late (a busy
+  computer), the microphone waits for it, 250 ms at most (`in_step.rs`). It follows the default output, off with
+  headphones (`kAudioStreamPropertyTerminalType`, the jack's data source), where it would lower the voice for nothing. What
+  gets through is still compared with the others' sentences by the core (`echo.rs`).
 - `start` asks TCC whether system audio access is denied and emits `system_audio_denied`: in that
   case macOS creates the tap without error and only delivers silence.
 - A `me` utterance is `private` if the aside was active at any point during the utterance.
@@ -486,11 +496,8 @@ uncertain, in order of priority (the settled ones say so):
 5. **System audio denial**: OSStatus code returned (assumed `'nope'` or `'!hog'`), or tap
    created normally but silent (then the state stays `unknown`; `granted` as soon as non-zero
    audio arrives).
-6. **Voice processing**: channel 0 = processed voice; the
-   `voiceProcessingOtherAudioDuckingConfiguration` setting (Teams audio must not be lowered); whether
-   `mainMixerNode` is needed; fallback without AEC if startup fails.
-7. **Reconfiguration loop**: check that creating the tap's private aggregate does not trigger
-   `AVAudioEngineConfigurationChange` on the microphone engine (restart loop).
+6. ~~Voice processing~~: no longer used (D-038).
+7. ~~Reconfiguration loop of the microphone's AVAudioEngine~~: there is none any more.
 8. **Real window titles** (`CallTitleHeuristics`): new Teams in French; Slack huddle window
    (exact title, does it exist when the huddle is collapsed?); Zoom in French
    (« Réunion Zoom »?); Meet tab (« Meet – <événement> », exact separator); `AXMain`
@@ -513,14 +520,10 @@ uncertain, in order of priority (the settled ones say so):
 15. **Detection false positives**: a watched browser using the microphone outside Meet
     triggers a `call`; Slack may open the microphone outside a huddle (microphone test in the
     preferences).
-16. **Chosen microphone and voice processing** (S1-ter): is `kAudioOutputUnitProperty_CurrentDevice` on
-    the `inputNode`'s `AudioUnit`, set before `setVoiceProcessingEnabled(true)`, kept, or is the
-    second setting (after) needed? With VoiceProcessingIO, does the property really target the
-    input (and not the output)? Does voice processing accept a microphone other than the default
-    one (otherwise: fallback without AEC, visible in the log)?
+16. **Bluetooth loudspeakers**: does macOS tell them from headphones (`--list-devices` does not say; the log's « echo
+    cancellation on / off » does)? Bluetooth earphones are told as `hdph`.
 17. **Sound cue output**: `kAudioOutputUnitProperty_CurrentDevice` on the `outputNode` of an
-    engine with no input, set before the mixer is connected; mono centered on both channels;
-    cue not attenuated by the microphone voice processing's "ducking".
+    engine with no input, set before the mixer is connected; mono centered on both channels.
 18. **Private aggregates visible** in our process's `kAudioHardwarePropertyDevices`: actual
     prefixes (`khairan-tap-`, `CADefaultDeviceAggregate`, `VPAUAggregateAudioDevice`); failing that, read
     the `private` key of `kAudioAggregateDevicePropertyComposition`.

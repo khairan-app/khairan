@@ -23,9 +23,8 @@ download = ["speech", "dep:dirs", "dep:ureq"]
 # Echo cancellation (WebRTC AEC3) on the microphone, with the call app's sound as reference.
 # Without it, `aec::EchoCanceller3::new` returns `None`. Linux: WebRTC's C++ code
 # (`webrtc-audio-processing`). Windows: `sonora`, a pure Rust port of the same code, because the
-# bundled C++ build does not work with MSVC (tonarino/webrtc-audio-processing#34). Elsewhere
-# (macOS, where the Swift sidecar serves) it builds nothing: `khairan-audio-windows` turns it on by
-# default and is built on every system, which must not need WebRTC's C++ build (meson) there.
+# bundled C++ build does not work with MSVC (tonarino/webrtc-audio-processing#34). macOS: `sonora`
+# too, for the Swift sidecar (`crates/khairan-aec`), without WebRTC's C++ build (meson).
 aec = ["dep:webrtc-audio-processing", "dep:sonora"]
 # Helpers for the tests of the sidecars that use this crate (`pipeline::PipelineFeed::for_test`).
 test-support = []
@@ -55,11 +54,13 @@ tar = { version = "0.4", optional = true }
 # `aec`
 webrtc-audio-processing = { version = "2.1", features = ["bundled"], optional = true }
 
-[target.'cfg(windows)'.dependencies]
-# `aec` on Windows: pure Rust port of WebRTC's audio processing (AEC3, noise suppression, high-pass
-# filter), BSD-3-Clause like WebRTC, no C++ build. Its dependencies (tracing, bytemuck,
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+# `aec` on Windows and macOS: pure Rust port of WebRTC's audio processing (AEC3, noise suppression,
+# high-pass filter), BSD-3-Clause like WebRTC, no C++ build. Its dependencies (tracing, bytemuck,
 # derive_more, cpufeatures) are already in the tree; its `unsafe` is SIMD intrinsics.
 sonora = { version = "0.3", optional = true }
+
+[target.'cfg(windows)'.dependencies]
 # `speech`. Already in the tree (khairan-core, tokio…): the Win32 calls std has no API for (whether
 # the process that left a partial model download still runs, the number of physical cores).
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_System_SystemInformation", "Win32_System_Threading"], optional = true }

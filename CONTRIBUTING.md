@@ -43,7 +43,7 @@ cargo test --workspace             # Rust (needs `make sidecar-placeholder` and 
 cd app/ui && npm run check && npm run test:unit
 cd app/ui && npm run test:e2e      # Playwright (first time: npx playwright install chromium)
 cd app/ui && npm run test:e2e:mobile # the phone app's screens
-cd audio/KhairanAudio && swift test  # macOS sidecar, macOS only
+make test-swift                    # macOS sidecar, macOS only
 ```
 
 Run at least the tests for the area you touched. Never disable a test to get green CI.

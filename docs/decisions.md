@@ -1706,3 +1706,39 @@ clipboard, clipboard managers).
 ### Related
 
 #1085, #1083. Decided by the maintainer.
+
+---
+
+## D-038 — On a Mac, the microphone is captured without Apple's voice processing
+
+- **Date**: 2026-12-29
+- **Status**: proposed
+- **Replaces**: in `PLAN.md` §2 and §4.2, the microphone captured by `AVAudioEngine` "with voice processing", hence its
+  echo cancellation.
+
+### Context
+
+People who used Khairan in a call, on the loudspeakers of a MacBook Neo, were heard from very far away by the others. While a
+program has Apple's voice processing on, macOS hands the built-in microphone to every other program as the raw channels of
+its array, 25 to 30 dB lower. Mozilla measured it on M2 to M5 Macs, with macOS 14 to 27, and found no setting of
+Apple's that avoids it (bugs 1896938, 2054983 and 2074016). Khairan turned it on in every call: the log of one of these Macs
+shows it on, on the built-in microphone, in all of its 15 captures. The maintainer asked for the
+fix in 2.1.0. Those who reported it cannot try a version first.
+
+### Decision
+
+1. Khairan **never turns Apple's voice processing on**: what the call app gets from the microphone is the same with
+   and without Khairan.
+2. On loudspeakers, the others' voices are taken out of the user's microphone by **the echo cancellation of the Linux and Windows
+   versions** (WebRTC AEC3), with the call's sound as reference. It is off with headphones and in a room meeting.
+
+### Consequences
+
+- The macOS sidecar links a Rust library (`crates/khairan-aec`): building it from source takes Rust and
+  `make echo-canceller`, which `make sidecar` and `make test-swift` call.
+- `AGENTS.md`, `NOTICE.md`, the sidecar's README and `docs/HANDOFF.md` say so in the pull request that adds this entry.
+- The release notes of 2.1.0 say that the others no longer hear the user from far away.
+
+### Related
+
+#131 (the echo on loudspeakers).

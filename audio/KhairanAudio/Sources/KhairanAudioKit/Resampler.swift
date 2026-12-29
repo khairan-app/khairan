@@ -11,9 +11,8 @@ enum AudioFormat {
 // MARK: - Mixage mono
 
 enum MonoMix {
-    /// Premier canal seulement (micro avec voice processing : le canal 0 est la voix traitée).
     case firstChannel
-    /// Moyenne de tous les canaux (tap stéréo).
+    /// Moyenne de tous les canaux.
     case average
 }
 

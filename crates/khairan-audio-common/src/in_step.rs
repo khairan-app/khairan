@@ -1,5 +1,5 @@
 //! Keeps what is played and what the microphone hears side by side for the echo canceller, when two threads bring them
-//! (Windows). The canceller pairs the two sounds as they come: 30 ms of what is played that come too late once, or a pause that
+//! (Windows, macOS). The canceller pairs the two sounds as they come: 30 ms of what is played that come too late once, or a pause that
 //! an output does not hand over, and the echo is back for seconds, until it has found again how far apart they are. So the
 //! microphone waits for a sound that is late, and a pause is told as silence.
 //!

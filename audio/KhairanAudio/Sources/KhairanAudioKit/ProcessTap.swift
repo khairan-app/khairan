@@ -190,7 +190,7 @@ final class ProcessTap {
         // Processing on the bridge's queue. The closure captures neither `self` nor the bridge.
         let tracker = SampleRateTracker(rate: format?.sampleRate ?? 48_000, label: "tap")
         let onSamples = onSamples
-        bridge.start { samples, dropped in
+        bridge.start { samples, _, dropped in
             if dropped > 0 { Log.warn("tap: \(dropped) frames dropped (processing too slow)") }
             let rate = tracker.add(frames: samples.count)
             if !samples.isEmpty { onSamples(samples, rate) }

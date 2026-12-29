@@ -90,9 +90,9 @@ final class SampleRateTracker {
 /// queue: the block is real-time safe and runs directly on the IO thread), `start` the drain,
 /// and call `stop` after `AudioDeviceStop` / `AudioDeviceDestroyIOProcID`.
 final class RealtimeSampleBridge {
-    /// Delivered on the bridge's queue: mono Float32 samples and the number of frames dropped
-    /// because the ring was full since the previous call.
-    typealias Handler = (_ samples: [Float], _ dropped: UInt64) -> Void
+    /// Delivered on the bridge's queue: mono Float32 samples, how many channels the IOProc averages (they change under a
+    /// running capture: `ArrayMakeUp`) and the number of frames dropped because the ring was full since the previous call.
+    typealias Handler = (_ samples: [Float], _ channels: Int, _ dropped: UInt64) -> Void
 
     /// Drain period. 20 ms keeps the added latency negligible compared with the VAD frames.
     static let drainInterval: TimeInterval = 0.02
@@ -164,6 +164,6 @@ final class RealtimeSampleBridge {
             return Int(khairan_ring_read(ring, base, UInt32(available)))
         }
         if read < available { samples.removeLast(available - read) }
-        handler(samples, dropped)
+        handler(samples, Int(khairan_ring_channels(ring)), dropped)
     }
 }

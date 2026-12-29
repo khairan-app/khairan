@@ -41,9 +41,10 @@ enum HAL {
     }
 
     static func readArray<T>(_ object: AudioObjectID, _ selector: AudioObjectPropertySelector,
+                             scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal,
                              placeholder: T) throws -> [T]
     {
-        var addr = address(selector)
+        var addr = address(selector, scope: scope)
         var size: UInt32 = 0
         var status = AudioObjectGetPropertyDataSize(object, &addr, 0, nil, &size)
         guard status == noErr else { throw CoreAudioError(status: status, operation: "taille '\(fourCC(OSStatus(bitPattern: selector)))'") }
