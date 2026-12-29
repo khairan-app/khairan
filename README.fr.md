@@ -67,6 +67,9 @@ Sur macOS comme sur Linux, la même commande installe Khairan et la CLI `khairan
 curl -fsSL https://khairan.app/install -o install.sh && sh install.sh
 ```
 
+Sur un Mac Apple Silicon, [Homebrew](https://brew.sh/fr/) convient aussi :
+`brew install --cask khairan-app/tap/khairan`.
+
 Lancez ensuite Khairan, puis `khairan doctor`. Le `.dmg`, la compilation depuis les sources, les
 mises à jour et la désinstallation : [Installation complète](docs/guide/installation.fr.md).
 

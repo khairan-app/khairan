@@ -89,6 +89,22 @@ la connexion retirée aussi), **Plus tard** (redemande au prochain lancement) ou
 demander**. Tant que Sténo est ouvert, il n'est ni déplacé ni quitté : quittez-le d'abord, puis
 cliquez sur **Vérifier à nouveau**.
 
+**macOS, avec [Homebrew](https://brew.sh/fr/)** :
+
+```bash
+brew install --cask khairan-app/tap/khairan
+```
+
+Il installe le `.dmg` décrit plus bas, et la commande `khairan`, qui est celle de l'app. Les modèles
+de transcription se téléchargent à la première réunion ; pour les avoir tout de suite :
+`/Applications/Khairan.app/Contents/MacOS/khairan-audio --prefetch-models`. Si Khairan est déjà
+installé dans la même version, ajoutez `--adopt` pour le confier à Homebrew sans rien y changer. Les
+mises à jour proposées par Khairan marchent toujours (elles mettent aussi la commande dans
+`~/.local/bin`), et `brew upgrade` les installe aussi : quittez d'abord Khairan, car Homebrew ne le
+fait jamais à votre place (une réunion est peut-être en cours). La recette est dans
+[`khairan-app/homebrew-tap`](https://github.com/khairan-app/homebrew-tap) ; elle prend une nouvelle
+version dans la journée qui suit sa publication.
+
 **macOS, installation manuelle — `.dmg`** : téléchargez **`Khairan-X.Y.Z-macos-arm64.dmg`** depuis
 la [dernière release](https://github.com/khairan-app/khairan/releases/latest) (signé avec un
 certificat Apple Developer ID et notarisé par Apple), ouvrez-le et glissez **Khairan** sur
@@ -282,7 +298,9 @@ entrée (supprimer l'app la laisse en place). Si vous avez ajouté Khairan à vo
 Codex et Gemini CLI, qui sinon continueraient de lancer un serveur disparu (OpenCode : retirez-le
 de sa configuration à la main) ; le skill et le serveur `steno` d'une installation de Sténo 1.x
 partent aussi. Quittez ensuite Khairan et supprimez-le : sur Mac,
-`/Applications/Khairan.app`, `~/.local/bin/khairan` et `~/.local/bin/steno` ; sous Linux,
+`/Applications/Khairan.app`, `~/.local/bin/khairan` et `~/.local/bin/steno` (avec Homebrew,
+`brew uninstall --cask khairan` supprime l'app ; les deux autres n'existent que si Khairan s'est mis à
+jour lui-même) ; sous Linux,
 `sudo apt remove khairan` pour le paquet précompilé, ou pour une version compilée
 `~/.local/lib/khairan`, `~/.local/bin/khairan`, `~/.local/bin/steno`, `~/.local/bin/khairan-app`,
 `~/.local/share/applications/khairan.desktop`, `~/.local/share/mime/packages/khairan.xml` et les
