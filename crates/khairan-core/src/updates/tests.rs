@@ -1509,6 +1509,37 @@ async fn check_without_install_offers_the_new_version() {
 
 // ------------------------------------------------------------------ Windows (issue #971)
 
+/// Once it ran, the installer of an update is of no use: the version that it installed removes it soon after it starts.
+/// One that this process downloads, or that waits for it to quit, is kept; so are all of them while another Khairan is the
+/// one that runs, since what waits is known to its process alone.
+#[tokio::test(start_paused = true)]
+async fn the_installer_of_a_past_update_is_removed() {
+    let core = crate::core::Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let inner = core.inner.clone();
+    // Nothing is asked of GitHub.
+    let mut settings = core.settings();
+    settings.updates.check = false;
+    core.save_settings(settings).unwrap();
+    let folder = crate::paths::home().join("updates");
+    let past = folder.join("9.9.8").join(windows::installer_name("9.9.8"));
+    std::fs::create_dir_all(past.parent().unwrap()).unwrap();
+    std::fs::write(&past, b"installer").unwrap();
+
+    spawn(inner.clone());
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert!(past.exists(), "another Khairan runs");
+    inner.owns_heartbeat.store(true, Ordering::SeqCst);
+    for state in ["installing", "installed"] {
+        inner.update.lock().unwrap().state = state.into();
+        tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+        assert!(past.exists(), "{state}");
+    }
+    inner.update.lock().unwrap().state = "idle".into();
+    tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+    assert!(!folder.exists());
+    core.shutdown();
+}
+
 /// The Windows first-install script (`scripts/install.ps1`).
 const INSTALL_PS1: &str = include_str!("../../../../scripts/install.ps1");
 

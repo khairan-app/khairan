@@ -38,6 +38,7 @@ use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 /// Public repository whose releases are followed.
@@ -418,6 +419,20 @@ fn auto_install_due(st: &UpdateStatus) -> bool {
     st.available && st.can_install && st.state == "idle"
 }
 
+/// Removes the installers that past updates left in the data folder (only Windows has any): of no use once they ran, or
+/// once the app that downloaded one has ended without starting it. Not while this process has an update of its own, nor
+/// while another Khairan is the one that runs: what waits is known to its process alone.
+fn remove_past_installers(inner: &Inner) {
+    // Kept locked: an install asked for meanwhile starts once this is done, and finds its folder free.
+    let update = inner.update.lock().unwrap_or_else(|e| e.into_inner());
+    if kept_by_check(&update.state) || !inner.owns_heartbeat.load(Ordering::SeqCst) {
+        return;
+    }
+    if let Err(e) = windows::remove_installers() {
+        tracing::warn!("installers of past updates not removed, tried again at the next check: {e}");
+    }
+}
+
 /// Vérification au démarrage puis toutes les 6 h ; installation automatique si demandée,
 /// hors réunion.
 pub(crate) fn spawn(inner: Arc<Inner>) {
@@ -428,6 +443,7 @@ pub(crate) fn spawn(inner: Arc<Inner>) {
             _ = inner.shutdown.cancelled() => return,
         }
         loop {
+            remove_past_installers(&inner);
             let s = inner.settings().updates;
             if s.check
                 && let Ok(st) = check(&inner).await
