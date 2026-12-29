@@ -52,6 +52,7 @@ pub mod settings;
 pub mod share;
 pub mod sidecar;
 pub(crate) mod text;
+pub(crate) mod time_limit;
 pub mod transcript_batch;
 pub mod transcript_import;
 pub(crate) mod translate;

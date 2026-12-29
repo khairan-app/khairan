@@ -22,7 +22,7 @@ use crate::protocol::{Outgoing, SegmentPayload};
 use crate::resample::samples;
 use crate::segmenter::SAMPLE_RATE;
 use crate::wav::WavWriter;
-use khairan_protocol::{Channel, ErrorCode, iso8601};
+use khairan_protocol::{Channel, ErrorCode, clock, iso8601};
 
 #[derive(Debug, Clone)]
 pub struct SessionConfig {
@@ -531,7 +531,7 @@ impl SessionCore {
     /// Starts both channels. `aec` is the echo canceller chosen by the sidecar (`None` in a room
     /// meeting, with headphones or without the `aec` feature).
     pub fn start(cfg: SessionConfig, models: SpeechModels, muted: bool, aec: Option<EchoCanceller3>) -> SessionCore {
-        let start_instant = Instant::now();
+        let start_instant = clock::now();
         let start_wall = jiff::ZonedDateTime::now();
         let meter = Arc::new(LevelMeter::default());
         let errors = Arc::new(RateLimiter::new(30));
@@ -637,7 +637,7 @@ impl SessionCore {
     // MARK: Aparté, pause, micro coupé
 
     fn now(&self) -> f64 {
-        self.start_instant.elapsed().as_secs_f64()
+        clock::now().saturating_duration_since(self.start_instant).as_secs_f64()
     }
 
     pub fn set_aside(&self, on: bool) {

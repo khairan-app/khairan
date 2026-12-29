@@ -230,6 +230,9 @@ AppIndicator icon, clicking on notifications.
   capture on a real machine (#958).
   While it listens, and not while paused, it asks Windows not to go to sleep, and on battery to keep the screen on, or a
   laptop would go to sleep all the same (`awake.rs`; `powercfg /requests`, as an administrator, shows it).
+  A sleep that the user asks for (the lid closed) stops it, and the meeting goes on once the computer wakes up. Windows'
+  `Instant` counts that time: the meeting, and the time given to an agent or to the end of a meeting, are measured with
+  `khairan_protocol::clock`, which leaves it out as on macOS and Linux.
 - **App build** (#968): `make sidecar-placeholder` writes `binaries/khairan-audio-<triple>.exe` and
   `khairan-llm-<triple>.exe` under Git Bash (or create two empty files with those names): tauri-build
   only copies them, Windows will not start them. Run the app with `KHAIRAN_SIDECAR` set to the fake

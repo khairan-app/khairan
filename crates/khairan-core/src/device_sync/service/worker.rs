@@ -6,6 +6,7 @@ use super::Service;
 use super::passes::Pass;
 use crate::core::Inner;
 use crate::events::CoreEvent;
+use khairan_protocol::clock;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, SystemTime};
@@ -19,12 +20,12 @@ const NAP: Duration = Duration::from_secs(30);
 #[derive(Debug)]
 pub(super) struct Clocks {
     pub(super) wall: SystemTime,
-    ticks: Instant,
+    ticks: std::time::Instant,
 }
 
 impl Clocks {
     pub(super) fn new() -> Clocks {
-        Clocks { wall: SystemTime::now(), ticks: Instant::now() }
+        Clocks { wall: SystemTime::now(), ticks: clock::now() }
     }
 
     /// Whether it slept since the last time this was asked.

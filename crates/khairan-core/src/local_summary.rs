@@ -24,6 +24,7 @@ use crate::model::{Meeting, Note, Request, Tier};
 use crate::prompts::{ReportContext, fenced, sanitize_inline};
 use crate::report::{ActionJson, ItemRef, ReportJson, split_json};
 use anyhow::Result;
+use khairan_protocol::clock;
 use serde::Deserialize;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -82,7 +83,8 @@ impl ConfidentialSummaryOff {
 }
 
 /// Before each step: stops when a meeting is being listened to, when the summary has taken too
-/// long, or, for a confidential meeting (`local_only`), when its local summary was turned off.
+/// long since `started` ([`clock::now`]), or, for a confidential meeting (`local_only`), when its
+/// local summary was turned off.
 fn gate(inner: &Inner, started: Instant, local_only: bool) -> Result<()> {
     if local_only && !inner.confidential_local_summary() {
         return Err(ConfidentialSummaryOff.into());
@@ -90,7 +92,7 @@ fn gate(inner: &Inner, started: Instant, local_only: bool) -> Result<()> {
     if inner.db.live_meeting()?.is_some() {
         return Err(ListeningStarted.into());
     }
-    if started.elapsed() > MAX_TOTAL {
+    if clock::now().saturating_duration_since(started) > MAX_TOTAL {
         anyhow::bail!("compte rendu local trop long à rédiger : plus de 6 h");
     }
     Ok(())
@@ -365,7 +367,7 @@ pub(crate) async fn write(inner: &Inner, m: &Material<'_>) -> Result<RunResult> 
     let points = crate::points::of(m.notes, m.meeting).len().min(crate::points::MAX_POINTS);
     let summary = JsonOutput { schema: crate::report::summary_schema_for(points), only: false };
     let budget = n_ctx.saturating_sub(RESERVED_TOKENS) * CHARS_PER_TOKEN;
-    let started = Instant::now();
+    let started = clock::now();
     let mut prompt = report(m.transcript);
     let mut evidence = m.transcript.to_string();
     let mut first = if prompt.len() <= budget { Some(run(inner, m, prompt.clone(), summary.clone(), started).await) } else { None };
@@ -831,10 +833,10 @@ mod tests {
     #[test]
     fn steps_stop_while_listening_or_past_the_time_limit() {
         let core = crate::core::Core::new(crate::Db::open_in_memory().unwrap(), Default::default()).unwrap();
-        assert!(gate(&core.inner, Instant::now(), false).is_ok());
+        assert!(gate(&core.inner, clock::now(), false).is_ok());
         // A confidential meeting's step, with the local summary off (here: no model at all).
-        assert!(ConfidentialSummaryOff::find(&gate(&core.inner, Instant::now(), true).unwrap_err()));
-        if let Some(long_ago) = Instant::now().checked_sub(MAX_TOTAL + Duration::from_secs(1)) {
+        assert!(ConfidentialSummaryOff::find(&gate(&core.inner, clock::now(), true).unwrap_err()));
+        if let Some(long_ago) = clock::now().checked_sub(MAX_TOTAL + Duration::from_secs(1)) {
             let err = gate(&core.inner, long_ago, false).unwrap_err().to_string();
             assert_eq!(err, "compte rendu local trop long à rédiger : plus de 6 h");
         }
@@ -854,7 +856,7 @@ mod tests {
                 project_id: None,
             })
             .unwrap();
-        assert!(ListeningStarted::find(&gate(&core.inner, Instant::now(), false).unwrap_err()));
+        assert!(ListeningStarted::find(&gate(&core.inner, clock::now(), false).unwrap_err()));
     }
 
     /// A speaker label is no owner, even though every line of its speaker carries it: the action
@@ -1061,7 +1063,7 @@ mod tests {
                     local_only: false,
                 };
                 let part = (0..40).map(|i| format!("[00:{i:02}] Eux : phrase {i}")).collect::<Vec<_>>().join("\n");
-                part_notes(&inner, &m, 1, 1, &part, Instant::now()).await.map(|n| n.len())
+                part_notes(&inner, &m, 1, 1, &part, clock::now()).await.map(|n| n.len())
             })
         };
         let task = notes_of(meeting.clone());

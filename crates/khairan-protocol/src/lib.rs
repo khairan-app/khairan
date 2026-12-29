@@ -1,6 +1,7 @@
 //! Wire types of the JSON-lines protocol between the core and the audio sidecars
 //! (`docs/contracts.md` §2), shared by `steno-core` (the client) and `khairan-audio-linux`
-//! (a sidecar). The Swift sidecar (`audio/KhairanAudio`) implements the same contract.
+//! (a sidecar). The Swift sidecar (`audio/KhairanAudio`) implements the same contract. With them, the
+//! clock that both sides measure time with ([`clock`]).
 //!
 //! - One JSON object per line, UTF-8, ended by `"\n"`.
 //! - Core → sidecar: [`SidecarCommand`] (`"cmd"` field).
@@ -14,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod clock;
 mod command;
 mod event;
 mod types;
