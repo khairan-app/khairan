@@ -17,11 +17,16 @@ name: Repository assistant
 #     (Workload Identity Federation). The federation rule, set in the Claude Console, accepts only
 #     this file's `draft` job, on main, in the `assistant` environment (see the PR that added it).
 #   - Two jobs. `draft` may get that token and holds a read-only GitHub token; `post` holds the
-#     token that may comment, and runs only the standard library: no third-party code sees it.
+#     token that may comment, and runs only the standard library and GitHub's own actions.
+#   - The comment is signed by the project's GitHub App (« Khairan Assistant », no webhook, no
+#     server; Issues and Pull requests: read and write), not by github-actions: `post` trades the
+#     App's private key for a token of this repository, revoked when the job ends.
 #   - `pull_request_target` runs this file from main with access to secrets. The pull request's
 #     code is never checked out nor run: its diff is read as text through the API. Untrusted
 #     text never reaches a `run:` line through `${{ }}`: the script reads the event file.
-#   - The `assistant` environment is open to the main branch only; its variables hold the
+#   - The `assistant` environment is open to the main branch only. It holds the App's
+#     ASSISTANT_APP_CLIENT_ID (variable) and
+#     ASSISTANT_APP_PRIVATE_KEY (secret), and the variables of the
 #     federation IDs (ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID, and when the
 #     rule needs them ANTHROPIC_SERVICE_ACCOUNT_ID and ANTHROPIC_WORKSPACE_ID), which are not
 #     secrets. The workspace has a monthly spend limit.
@@ -133,10 +138,9 @@ jobs:
     if: needs.draft.outputs.comment != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    environment: assistant # for the App's key
     permissions:
       contents: read
-      issues: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,10 +148,18 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/assistant
           sparse-checkout-cone-mode: false
+      - name: Token of the Khairan Assistant App
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.ASSISTANT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.ASSISTANT_APP_PRIVATE_KEY }}
+          permission-issues: write
+          permission-pull-requests: write
       - name: Check and post
         run: python3 .github/assistant/assistant.py post
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
           COMMENT_B64: ${{ needs.draft.outputs.comment }}
           ASSISTANT_TASK: ${{ needs.draft.outputs.task }}
           DISPATCH_NUMBER: ${{ inputs.number }}
