@@ -29,8 +29,67 @@ final class TeamsTitleTests: XCTestCase {
     }
 
     func testDashSuffixIsStripped() {
-        XCTAssertEqual(TeamsTitleHeuristics.clean("Point projet – Microsoft Teams"), "Point projet")
-        XCTAssertEqual(TeamsTitleHeuristics.clean("Point projet | Microsoft Teams (travail ou scolaire)"), "Point projet")
+        XCTAssertEqual(TeamsTitleHeuristics.meeting("Point projet – Microsoft Teams")?.name, "Point projet")
+        XCTAssertEqual(TeamsTitleHeuristics.meeting("Point projet | Microsoft Teams (travail ou scolaire)")?.name, "Point projet")
+        // Part of the name, not the app.
+        XCTAssertEqual(TeamsTitleHeuristics.meeting("Budget - other teams")?.name, "Budget - other teams")
+        XCTAssertEqual(TeamsTitleHeuristics.meeting("Meeting compact view | Migration - Teams")?.name, "Migration - Teams")
+    }
+
+    /// What Teams writes on its windows: the meeting's name, then the organisation and the account of a user who has several, then
+    /// its own name. Another part comes first on those that go with the meeting's own.
+    func testAMeetingGoesByItsOwnName() {
+        for end in ["Microsoft Teams", "Acme | robin@acme.example | Microsoft Teams"] {
+            func name(_ titles: [(String, Bool)]) -> String? {
+                TeamsTitleHeuristics.pickMeetingTitle(titles.map {
+                    WindowCandidate(title: $0.0.replacingOccurrences(of: "…", with: end), isMain: $0.1)
+                })
+            }
+            let main = ("Chat | Robin Lake | …", true)
+            for title in [
+                "Budget 2027 | …",
+                "(3) Budget 2027 | …",
+                "Budget 2027 | Microsoft Teams | …",
+                "Budget 2027 | … | Pinned on top",
+                " | Budget 2027 | …",
+                "Meeting join | Budget 2027 | …",
+                "Meeting compact view | Budget 2027 | …",
+                "Meeting compact view | Budget 2027",
+                "Shared content | Budget 2027 | …",
+                "Captions | Budget 2027 | …",
+                "Rejoindre la réunion | Budget 2027 | …",
+                "Affichage compact de réunion | Budget 2027 | …",
+                "Contenu partagé | Budget 2027 | …",
+                "Sous-titres | Budget 2027 | …",
+            ] {
+                XCTAssertEqual(name([(title, false), main]), "Budget 2027", "\(title), \(end)")
+            }
+            // The tab from which it was joined.
+            XCTAssertEqual(name([("Budget 2027 | …", false), ("Réunions | …", true)]), "Budget 2027", end)
+            // A chat in a window of its own, in front, that has a meeting's name: the small window is surely a meeting's.
+            XCTAssertEqual(name([("Weekly sync | …", false), ("Meeting compact view | Budget 2027 | …", false), main]), "Budget 2027")
+            // Neither a tab, nor whom one writes to there, nor what stands for a name, nor the organisation, nor a window that
+            // nobody sees.
+            for title in [
+                "Calendar | …", "Calendrier | …", "Meet | …", "Réunions | …", "Chat | Robin Lake | …",
+                "(3) Conversation | Robin Lake | …",
+                "Meeting join | …", "Meeting join | (No title) | …", "Rejoindre la réunion | (Sans titre) | …",
+                "Microsoft Teams meeting | …", "Réunion instantanée | …", " | …", "…", "Teams NRC",
+                // For a moment, until Teams has read the organisation's name: this one may be the meeting's or the organisation's.
+                "Budget 2027 | robin@acme.example | Microsoft Teams",
+            ] {
+                XCTAssertNil(name([(title, false), ("Calendar | …", true)]), "\(title), \(end)")
+            }
+            for title in [
+                "Budget | Q3 | Paris", "Captions for everyone", "Join the budget meeting", "Microsoft Teams training",
+                "Réunion avec Robin Lake", "Standup @ Berlin office", "standup@berlin", "Budget | standup@berlin",
+                "Budget - other teams", "Migration - Teams", "Plan | Teams for Linux rollout | Budget",
+            ] {
+                for before in ["", "Meeting compact view | "] {
+                    XCTAssertEqual(name([("\(before)\(title) | …", false), main]), title, "\(before)…, \(end)")
+                }
+            }
+        }
     }
 
     func testTeamsBundleMatching() {

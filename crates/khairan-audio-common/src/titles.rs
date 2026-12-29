@@ -154,6 +154,39 @@ const TEAMS_GENERIC: &[&str] = &[
     "partage d'ecran",
     "screen sharing",
     "teams for linux",
+    "meet",
+    "reunions",
+    "clavardage",
+    "copilot",
+    // A window of one pixel that nobody sees.
+    "teams nrc",
+    // A meeting that was given no name.
+    "meeting",
+    "reunion",
+    "(no title)",
+    "(sans titre)",
+    "meet now",
+    "reunion instantanee",
+    "new meeting",
+    "nouvelle reunion",
+    "microsoft teams meeting",
+    "reunion microsoft teams",
+];
+/// What Teams writes before the name of a meeting on the windows that go with its own: where one joins it, the small one that
+/// stays in view, and what is taken out of it. From Teams' own language files (December 2026), in English and in French.
+const TEAMS_AROUND: &[&str] = &[
+    "meeting join",
+    "rejoindre la reunion",
+    "meeting compact view",
+    "affichage compact de reunion",
+    "affichage compact de la reunion",
+    "shared content",
+    "contenu partage",
+    "captions",
+    "sous-titres",
+    "interpreters",
+    "interpretes",
+    "rtt",
 ];
 const TEAMS_HINTS: &[&str] = &[
     "reunion",
@@ -190,43 +223,59 @@ const TEAMS_HINTS: &[&str] = &[
 pub fn teams_title(windows: &[WindowCandidate]) -> Option<String> {
     let mut best: Option<(String, i32)> = None;
     for w in windows {
-        let Some(cleaned) = teams_clean(&w.title) else { continue };
-        let folded = fold(&cleaned);
-        if TEAMS_GENERIC.contains(&folded.as_str()) {
-            continue;
-        }
-        let mut score = 1;
-        if TEAMS_HINTS.iter().any(|h| folded.contains(&fold(h))) {
-            score += 3;
-        }
+        let Some((name, surely)) = teams_meeting(&w.title) else { continue };
+        let folded = fold(&name);
+        let mut score = if surely {
+            5
+        } else if TEAMS_HINTS.iter().any(|h| folded.contains(&fold(h))) {
+            4
+        } else {
+            1
+        };
         if !w.is_main {
             score += 1;
         }
         if score > best.as_ref().map(|b| b.1).unwrap_or(0) {
-            best = Some((cleaned, score));
+            best = Some((name, score));
         }
     }
     best.map(|b| b.0)
 }
 
-fn teams_clean(raw: &str) -> Option<String> {
-    raw.split('|')
-        .map(str::trim)
-        .map(strip_teams_dash_suffix)
-        .filter(|p| !p.is_empty())
-        .filter(|p| !fold(p).contains("microsoft teams") && fold(p) != "teams" && !fold(p).contains("teams for linux"))
-        .find(|p| !TEAMS_GENERIC.contains(&fold(p).as_str()))
+/// The meeting that a window of Teams may be about, and whether it surely is a meeting's. Its name comes first, then the
+/// organisation and the account of a user who has several, then the app: « Weekly sync | Acme | robin@acme.example | Microsoft
+/// Teams ». The main window begins with the tab it shows instead (« Chat | Robin Lake | … »): what follows a tab names no meeting.
+fn teams_meeting(raw: &str) -> Option<(String, bool)> {
+    let title = strip_decorations(raw);
+    let mut parts: Vec<&str> = title.split('|').map(str::trim).filter(|p| !p.is_empty()).collect();
+    // The app may come after a dash instead. Beside a bar, a dash is the name's own.
+    if let [all] = parts.as_mut_slice() {
+        *all = strip_teams_dash_suffix(all);
+    }
+    let known = |list: &[&str], part: &str| list.contains(&fold(part).as_str());
+    let surely = known(TEAMS_AROUND, parts.first()?);
+    let start = usize::from(surely);
+    // A name may hold bars too. Without the app after it, nothing tells where it ends.
+    let app = parts.iter().position(|p| names_teams(&fold(p)));
+    let account = parts.iter().rposition(|p| is_address(p));
+    let end = app.into_iter().chain(account.filter(|a| *a > 0).map(|a| a - 1)).min().unwrap_or(start + 1);
+    let name = parts.get(start..end).filter(|name| !name.is_empty())?;
+    (!known(TEAMS_GENERIC, name[0])).then(|| (name.join(" | "), surely))
 }
 
-fn strip_teams_dash_suffix(s: &str) -> String {
-    for sep in [" - ", " – ", " — "] {
-        if let Some(i) = s.rfind(sep)
-            && fold(&s[i + sep.len()..]).contains("teams")
-        {
-            return s[..i].trim().to_string();
-        }
-    }
-    s.to_string()
+/// « robin@acme.example », and not a name that has an « @ » in it.
+fn is_address(part: &str) -> bool {
+    !part.contains(' ') && part.split_once('@').is_some_and(|(who, domain)| !who.is_empty() && domain.contains('.'))
+}
+
+fn names_teams(part: &str) -> bool {
+    ["teams", "microsoft teams", "teams for linux"].contains(&part) || part.starts_with("microsoft teams (")
+}
+
+/// « Weekly sync – Microsoft Teams » → « Weekly sync ».
+fn strip_teams_dash_suffix(s: &str) -> &str {
+    let mut cuts = [" - ", " – ", " — "].into_iter().filter_map(|dash| s.rsplit_once(dash));
+    cuts.find(|(_, end)| names_teams(&fold(end))).map_or(s, |(name, _)| name.trim())
 }
 
 // MARK: Slack
@@ -420,6 +469,91 @@ mod tests {
         assert_eq!(kind(&app("zoom", &["zoom"])), Kind::Zoom);
         assert_eq!(kind(&app("browser", &["chrome"])), Kind::Browser);
         assert_eq!(kind(&app("discord", &["discord"])), Kind::Other);
+    }
+
+    /// What Teams writes on its windows: the meeting's name, then the organisation and the account of a user who has several, then
+    /// its own name. Another part comes first on those that go with the meeting's own.
+    #[test]
+    fn a_teams_meeting_goes_by_its_own_name() {
+        for end in ["Microsoft Teams", "Acme | robin@acme.example | Microsoft Teams"] {
+            let name = |titles: &[(&str, bool)]| {
+                teams_title(&titles.iter().map(|(t, main)| w(&t.replace("…", end), *main, false)).collect::<Vec<_>>())
+            };
+            let main = ("Chat | Robin Lake | …", true);
+            for title in [
+                "Budget 2027 | …",
+                "(3) Budget 2027 | …",
+                "Budget 2027 | Microsoft Teams | …",
+                "Budget 2027 | … | Pinned on top",
+                " | Budget 2027 | …",
+                "Meeting join | Budget 2027 | …",
+                "Meeting compact view | Budget 2027 | …",
+                "Meeting compact view | Budget 2027",
+                "Shared content | Budget 2027 | …",
+                "Captions | Budget 2027 | …",
+                "Rejoindre la réunion | Budget 2027 | …",
+                "Affichage compact de réunion | Budget 2027 | …",
+                "Contenu partagé | Budget 2027 | …",
+                "Sous-titres | Budget 2027 | …",
+            ] {
+                assert_eq!(name(&[(title, false), main]).as_deref(), Some("Budget 2027"), "{title}, {end}");
+            }
+            // The tab from which it was joined.
+            assert_eq!(name(&[("Budget 2027 | …", false), ("Réunions | …", true)]).as_deref(), Some("Budget 2027"), "{end}");
+            // A chat in a window of its own, in front, that has a meeting's name: the small window is surely a meeting's.
+            assert_eq!(
+                name(&[("Weekly sync | …", false), ("Meeting compact view | Budget 2027 | …", false), main]).as_deref(),
+                Some("Budget 2027")
+            );
+            // Neither a tab, nor whom one writes to there, nor what stands for a name, nor the organisation, nor a window that
+            // nobody sees.
+            for title in [
+                "Calendar | …",
+                "Calendrier | …",
+                "Meet | …",
+                "Réunions | …",
+                "Chat | Robin Lake | …",
+                "(3) Conversation | Robin Lake | …",
+                "Meeting join | …",
+                "Meeting join | (No title) | …",
+                "Rejoindre la réunion | (Sans titre) | …",
+                "Microsoft Teams meeting | …",
+                "Réunion instantanée | …",
+                " | …",
+                "…",
+                "Teams NRC",
+                // For a moment, until Teams has read the organisation's name: this one may be the meeting's or the organisation's.
+                "Budget 2027 | robin@acme.example | Microsoft Teams",
+            ] {
+                assert_eq!(name(&[(title, false), ("Calendar | …", true)]), None, "{title}, {end}");
+            }
+            for title in [
+                "Budget | Q3 | Paris",
+                "Captions for everyone",
+                "Join the budget meeting",
+                "Microsoft Teams training",
+                "Réunion avec Robin Lake",
+                "Standup @ Berlin office",
+                "standup@berlin",
+                "Budget | standup@berlin",
+                "Budget - other teams",
+                "Migration - Teams",
+                "Plan | Teams for Linux rollout | Budget",
+            ] {
+                for before in ["", "Meeting compact view | "] {
+                    assert_eq!(name(&[(&format!("{before}{title} | …"), false), main]).as_deref(), Some(title), "{before}…, {end}");
+                }
+            }
+        }
+        // The app after a dash, or not at all.
+        for (title, name) in [
+            ("Budget 2027 – Microsoft Teams", "Budget 2027"),
+            ("Budget 2027 - Teams for Linux", "Budget 2027"),
+            ("Budget - other teams", "Budget - other teams"),
+            ("Meeting compact view | Migration - Teams", "Migration - Teams"),
+        ] {
+            assert_eq!(teams_title(&[w(title, false, false)]).as_deref(), Some(name), "{title}");
+        }
     }
 
     #[test]

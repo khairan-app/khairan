@@ -96,8 +96,9 @@ watched (`com.microsoft.teams2`, `com.microsoft.teams`). An empty list stops wat
   State is **tracked per app**: each change emits `{"type":"call","active":…,"app":"<id>","title":…}`
   (several calls can be active at once). The old `teams_call` message is no longer emitted.
   Removing an app that is in a call from a `watch` emits its call end.
-- **Title** (accessibility, `CallTitleHeuristics`): Teams, separate meeting window (original
-  heuristic); Slack, huddle window (« Huddle… », « Appel… » with the channel), otherwise `null`;
+- **Title** (accessibility, `CallTitleHeuristics`): Teams, separate meeting window, by the meeting's
+  own name (`docs/contracts.md`, "Call-window titles"); Slack, huddle window (« Huddle… »,
+  « Appel… » with the channel), otherwise `null`;
   Zoom, « Zoom Meeting » / « Réunion Zoom » window (topic if it appears in the title); browsers,
   active « Meet – … » tab (« Google Meet » if only the meeting code is visible); other apps,
   title of the frontmost window, unless it is generic (app name, empty). The title is frozen as
