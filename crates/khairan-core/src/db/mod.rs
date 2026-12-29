@@ -266,6 +266,20 @@ pub fn no_room(e: &anyhow::Error) -> bool {
     })
 }
 
+/// The schema of the database at `path` and the latest one this version knows. Fails when a newer
+/// version wrote it.
+fn known_schema(conn: &Connection, path: &Path) -> Result<(i64, i64)> {
+    let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    let known = i64::try_from(MIGRATIONS.len())?;
+    if current > known {
+        anyhow::bail!(
+            "la base de données {} a été écrite par une version plus récente de Khairan (schéma {current}, cette version connaît jusqu'au {known}) : vos données sont intactes ; réinstallez la version plus récente pour les retrouver",
+            path.display(),
+        );
+    }
+    Ok((current, known))
+}
+
 /// A database at `path` as the version of the app that knew `version` migrations left it.
 #[cfg(test)]
 pub(crate) fn write_older_database(path: &Path, version: usize) {
@@ -297,15 +311,7 @@ impl Db {
         }
         let migs = migrations();
         if existed {
-            let current: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-            let known = i64::try_from(MIGRATIONS.len())?;
-            if current > known {
-                anyhow::bail!(
-                    "la base de données {} a été écrite par une version plus récente de Khairan (schéma {current}, cette version connaît jusqu'au {}) : vos données sont intactes ; réinstallez la version plus récente pour les retrouver",
-                    path.display(),
-                    MIGRATIONS.len()
-                );
-            }
+            let (current, known) = known_schema(&conn, path)?;
             if current > 0 && current < known && device.keeps_copies() {
                 // Sauvegarde juste avant une migration.
                 let backup = crate::paths::backups_dir().join(format!(
@@ -341,7 +347,17 @@ impl Db {
         Ok(db)
     }
 
-    /// Opens an existing database read-only, with no migration and no write (MCP server).
+    /// [`Db::open_read_only`] for what gives the content to someone else (MCP server): refused, as
+    /// [`Db::open`] does, when a newer version wrote it. This one does not know what it keeps to
+    /// itself there.
+    pub fn open_read_only_known(path: &Path) -> Result<Db> {
+        let db = Db::open_read_only(path)?;
+        known_schema(&db.conn.lock().unwrap_or_else(|e| e.into_inner()), path)?;
+        Ok(db)
+    }
+
+    /// Opens an existing database read-only, with no migration and no write, whatever version wrote
+    /// it (the language of a message, whether the app runs).
     pub fn open_read_only(path: &Path) -> Result<Db> {
         use rusqlite::OpenFlags;
         let conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX)

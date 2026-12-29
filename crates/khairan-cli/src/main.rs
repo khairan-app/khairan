@@ -1182,7 +1182,7 @@ async fn run() -> Result<ExitCode> {
             if !path.exists() {
                 bail!("base Khairan introuvable ({}) : lancez Khairan une première fois", path.display());
             }
-            let db = Db::open_read_only(&path)?;
+            let db = Db::open_read_only_known(&path)?;
             match action {
                 None => mcp::serve(db)?,
                 Some(McpCmd::Call { tool, args }) => match mcp::call_once(&db, &tool, args.as_deref()) {

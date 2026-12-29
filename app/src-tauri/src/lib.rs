@@ -455,6 +455,14 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
     app.manage(AppState { core: core.clone() });
     let c = core.clone();
     tauri::async_runtime::spawn(async move { c.start_background() });
+    #[cfg(target_os = "macos")]
+    tauri::async_runtime::spawn(async {
+        match khairan_core::agents::skill::replace_copied_cli().await {
+            Ok(Some(was)) => tracing::info!("~/.local/bin/khairan was a copy of version {was}: it is now a link to the app's own"),
+            Ok(None) => {}
+            Err(e) => tracing::warn!("~/.local/bin/khairan is an older copy of the app's own, and could not be replaced: {e:#}"),
+        }
+    });
     notify::init(app.handle());
     forward_events(app.handle().clone(), core.clone());
     let tray = tray::setup(app.handle());

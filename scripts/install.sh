@@ -96,6 +96,17 @@ remove_steno_app() {
   printf '%s\n' "Removed Sténo 1.x (${OLD_APP}): Khairan replaces it, and your data is kept."
 }
 
+# install_cli APP CLI DIR (macOS): makes DIR/khairan the CLI inside APP, so that it follows the app
+# however it is updated next (this script, the .dmg, Homebrew). Releases before 2.0.0 have none
+# there: theirs, CLI, is copied.
+install_cli() {
+  if [ -f "${1}/Contents/MacOS/khairan" ]; then
+    ln -sfn "${1}/Contents/MacOS/khairan" "${3}/khairan"
+  else
+    install -m 755 "$2" "${3}/khairan"
+  fi
+}
+
 # Version: argument, otherwise the latest published release.
 VERSION=${1:-}
 if [ -z "$VERSION" ]; then
@@ -283,7 +294,7 @@ else
 fi
 rm -rf "$APP_DIR/Khairan.app"
 mv "$NEW" "$APP_DIR/Khairan.app"
-install -m 755 "$CLI_SRC" "$BIN_DIR/khairan"
+install_cli "$(cd "$APP_DIR" && pwd)/Khairan.app" "$CLI_SRC" "$BIN_DIR"
 # Sténo 1.x's name: agents whose MCP server was declared as `steno mcp` keep working until the
 # skill is installed again (Settings, or `khairan skill install`).
 ln -sf khairan "$BIN_DIR/steno"

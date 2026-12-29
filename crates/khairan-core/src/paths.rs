@@ -18,6 +18,12 @@ fn env_home_from(khairan: Option<&str>, steno: Option<&str>) -> Option<PathBuf> 
     khairan.filter(|h| !h.is_empty()).or_else(|| steno.filter(|h| !h.is_empty())).map(PathBuf::from)
 }
 
+/// Whether the data is somewhere else than in the user's usual folder: tests, development, a trial of
+/// the app, a phone.
+pub(crate) fn data_folder_is_given() -> bool {
+    env_home().is_some() || APP_FOLDERS.get().is_some()
+}
+
 /// The folders the app gave ([`use_app_folders`]).
 static APP_FOLDERS: OnceLock<AppFolders> = OnceLock::new();
 
@@ -279,7 +285,7 @@ fn models_dir_from(models: Option<&str>, steno_home: Option<&str>, data: Option<
 pub fn migrate_legacy() -> std::io::Result<()> {
     // Unit tests never move the user's own folders (see `user_dir`).
     // The former name never shipped on Windows: a `Scribe` folder there belongs to another app.
-    if cfg!(test) || cfg!(windows) || env_home().is_some() || APP_FOLDERS.get().is_some() {
+    if cfg!(test) || cfg!(windows) || data_folder_is_given() {
         return Ok(());
     }
     for (base, new) in [(data_parent(), home()), (dirs::cache_dir(), cache_dir())] {

@@ -238,7 +238,7 @@ ifeq ($(UNAME),Darwin)
 	rm -rf "$(APP_DIR)/Khairan.app"
 	cp -R target/release/bundle/macos/Khairan.app "$(APP_DIR)/"
 	# The CLI inside the app too, as in the .dmg (signed with the app below): the app finds it
-	# next to itself. ~/.local/bin/khairan, installed below, stays the terminal's.
+	# next to itself, and ~/.local/bin/khairan, made below, is a link to it.
 	cp target/release/khairan "$(APP_DIR)/Khairan.app/Contents/MacOS/khairan"
 	# Sign with the local "Khairan Local Signing" identity (created once in the keychain,
 	# see scripts/local-signing.sh): the app keeps the same identity across versions and
@@ -282,7 +282,12 @@ else
 	-command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t $(DATA_DIR)/icons/hicolor
 endif
 	mkdir -p $(BIN_DIR)
+ifeq ($(UNAME),Darwin)
+	# The CLI inside the app: an update of the app by the .dmg or Homebrew is then the command's too.
+	ln -sfn "$$(cd "$(APP_DIR)" && pwd)/Khairan.app/Contents/MacOS/khairan" "$(BIN_DIR)/khairan"
+else
 	cp target/release/khairan $(BIN_DIR)/khairan
+endif
 	# Sténo 1.x's name: agents whose MCP server was declared as `steno mcp` keep working.
 	ln -sf khairan $(BIN_DIR)/steno
 	@echo ""

@@ -82,6 +82,11 @@ données sont gardées : Khairan les lit. `~/.local/bin/steno` devient un lien v
 `steno mcp` continuent de fonctionner jusqu'à ce que vous réinstalliez le skill (Réglages → Agent
 IA). `make install` fait de même.
 
+Sur macOS, `~/.local/bin/khairan` est un lien vers la commande qui est dans l'app : elle a toujours la
+version de l'app, que vous mettiez Khairan à jour depuis l'app, avec ce script ou avec un nouveau
+`.dmg`. Jusqu'à la 2.0.0, le script y mettait une copie, qu'un nouveau `.dmg` laissait à l'ancienne
+version : Khairan la remplace par le lien quand il démarre.
+
 Tant que `Steno.app` est encore là (dans `/Applications`, `~/Applications` ou à côté de
 Khairan.app), l'écran **Aujourd'hui** de Khairan propose de le mettre à la corbeille : **Mettre
 Sténo à la corbeille** (seulement sur votre clic, récupérable dans la corbeille, son ouverture à
