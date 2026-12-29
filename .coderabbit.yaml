@@ -1,0 +1,30 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Pull request reviews by CodeRabbit (coderabbit.ai). It reads AGENTS.md by default.
+language: en-US
+
+reviews:
+  profile: chill # "assertive" also reports nitpicks
+  request_changes_workflow: false # comments only: it neither approves nor blocks
+  high_level_summary: false # leaves the pull request's description as its author wrote it
+  poem: false
+  in_progress_fortune: false
+  auto_review:
+    enabled: true
+    drafts: false
+  # No commits or pull requests written by CodeRabbit.
+  finishing_touches:
+    docstrings:
+      enabled: false
+    unit_tests:
+      enabled: false
+  path_instructions:
+    - path: "**"
+      instructions: >-
+        Follow AGENTS.md, above all "Non-negotiable rules". Flag any real company, person or
+        project name, personal path or secret: the repository is public.
+
+# Issues are left to the maintainer and the repository assistant.
+issue_enrichment:
+  planning:
+    auto_planning:
+      enabled: false

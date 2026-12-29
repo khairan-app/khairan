@@ -90,6 +90,8 @@ is a separate decision (`rust-version` and the MSRV job together).
   response on a new issue or pull request: what a bug report is missing, possible duplicates, a
   first review of the diff. It only reads the text of the issue or pull request (never runs its
   code) and decides nothing: the maintainer does.
+- CodeRabbit (`.coderabbit.yaml`), a third-party service, may review pull requests: it reads
+  their code to comment on it, and neither approves nor blocks them.
 
 ## Security
 
