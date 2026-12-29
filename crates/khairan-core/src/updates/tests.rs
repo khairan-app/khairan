@@ -910,6 +910,8 @@ fn comparaison_des_versions() {
     assert!(!newer("0.3.0-rc1", "0.2.2"), "a published pre-release is never offered");
     assert!(newer("0.2.0", "0.2.0-rc1"), "final version after the installed pre-release");
     assert!(!newer("0.1.9", "0.2.0-rc1"));
+    assert!(!newer("2.0.0", "2.1.0-essai1"), "the trial build is not taken back to 2.0.0");
+    assert!(newer("2.1.0", "2.1.0-essai1"), "the trial build takes 2.1.0");
 }
 
 #[test]

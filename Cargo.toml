@@ -4,7 +4,7 @@ members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli
 default-members = ["crates/khairan-protocol", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-audio-phone", "crates/khairan-llm", "app/src-tauri"]
 
 [workspace.package]
-version = "2.0.0"
+version = "2.1.0-essai1"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"

@@ -234,7 +234,7 @@ final class CaptureSession {
         if micPermission == .denied {
             reportError(.micDenied, "Accès au micro refusé : autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Micro.", recoverable: false)
         } else {
-            let mic = MicCapture(voiceProcessing: !config.room, inputDevice: inputDevice) { [weak self] samples, rate in
+            let mic = MicCapture(voiceProcessing: false, inputDevice: inputDevice) { [weak self] samples, rate in
                 self?.handleMicSamples(samples, sampleRate: rate)
             }
             mic.onDeviceMissing = { [weak self] uid in
