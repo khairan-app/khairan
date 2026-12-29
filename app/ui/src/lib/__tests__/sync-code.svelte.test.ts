@@ -1,5 +1,6 @@
 // Settings › « Synchronisation »: when the code that links another device is asked for, replaced and
-// cancelled, its drawing for a phone, what the deletion guard holds, one by one, and what each answer sends.
+// cancelled, its drawing for a phone, what is said of the firewall on Windows, what the deletion guard
+// holds, one by one, and what each answer sends.
 import { flushSync, mount, tick, unmount } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceSyncAddress, DeviceSyncCodeState, DeviceSyncDevice, DeviceSyncHeldItem, DeviceSyncStatus } from '../types';
@@ -10,6 +11,13 @@ const mocks = vi.hoisted(() => ({
   deviceSyncCancelCode: vi.fn(),
   deviceSyncAnswerDeletions: vi.fn(),
   deviceSyncHeldItems: vi.fn(),
+}));
+const system = vi.hoisted(() => ({ isWindows: false }));
+vi.mock('../platform', async (orig) => ({
+  ...(await orig<typeof import('../platform')>()),
+  get isWindows() {
+    return system.isWindows;
+  },
 }));
 vi.mock('../api', () => ({
   isTauri: false,
@@ -37,6 +45,7 @@ beforeEach(() => {
   target = document.createElement('div');
   document.body.appendChild(target);
   codes = 0;
+  system.isWindows = false;
   toasts.list = [];
   dialogs.current = null;
   for (const f of [...Object.values(mocks), written, onlinked, onclose]) f.mockReset();
@@ -257,6 +266,33 @@ describe('the phone’s part', () => {
     expect(target.querySelector('h3')?.textContent).toBe('Relier un autre ordinateur');
     expect(target.querySelector('svg[role="img"]')).toBeNull();
     expect(target.textContent).not.toMatch(/téléphone/);
+  });
+});
+
+// Windows closes a computer to the others until the user lets Khairan through: they call it, a phone is never called.
+describe('the firewall of Windows', () => {
+  const said = 'Si Windows demande s’il faut autoriser Khairan sur le réseau, acceptez';
+
+  it('is told of with the code that a device comes back with', async () => {
+    system.isWindows = true;
+    await open();
+    expect(target.textContent).toContain(said);
+    expect(target.textContent).toContain('Sécurité Windows › Pare-feu et protection du réseau › Autoriser une application via le pare-feu');
+  });
+
+  it('is not when nobody comes by the network', async () => {
+    system.isWindows = true;
+    const props = await open([], { space: true });
+    expect(target.textContent).not.toContain('pare-feu');
+    props.space = false;
+    await settle();
+    expect(target.textContent).toContain('Cet ordinateur n’est relié à aucun réseau.');
+    expect(target.textContent).not.toContain('pare-feu');
+  });
+
+  it('is not on another system', async () => {
+    await open();
+    expect(target.textContent).not.toContain('Windows');
   });
 });
 

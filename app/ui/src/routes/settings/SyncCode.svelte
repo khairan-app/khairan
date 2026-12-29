@@ -8,6 +8,7 @@
   import { cancelCode, newCode } from '../../lib/deviceSync.svelte';
   import { clockDuration } from '../../lib/format';
   import { t } from '../../lib/i18n.svelte';
+  import { isWindows } from '../../lib/platform';
   import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncCodeState, DeviceSyncDevice } from '../../lib/types';
   import { copyText, toast } from '../../lib/ui.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -126,6 +127,11 @@
         {/if}
       </div>
     </div>
+    <!-- Its firewall asks when Khairan starts to listen, just before this opens. Refused, nobody reaches this computer,
+         and nothing else says why: a phone is never called, it calls. -->
+    {#if isWindows && phone}
+      <p class="note">{t('Si Windows demande s’il faut autoriser Khairan sur le réseau, acceptez : sinon, vos autres appareils ne trouveront pas cet ordinateur. Pour changer d’avis : Sécurité Windows › Pare-feu et protection du réseau › Autoriser une application via le pare-feu.')}</p>
+    {/if}
     {#if phone}
       <h4>{t('Sur un téléphone')}</h4>
       <ol>

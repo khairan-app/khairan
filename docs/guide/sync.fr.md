@@ -91,6 +91,12 @@ Les échanges sont chiffrés d'un appareil à l'autre, et chacun vérifie que l'
 vôtres. macOS demande une fois si Khairan peut accéder au réseau local : sans votre accord, les deux
 ordinateurs ne se voient pas.
 
+Le pare-feu de Windows demande lui aussi s'il faut autoriser Khairan, quand vous activez « En direct
+entre vos appareils ». Sans votre accord, vos autres appareils ne trouvent pas cet ordinateur, et un
+téléphone ne peut pas s'y relier. Pour changer d'avis : Sécurité Windows → Pare-feu et protection du
+réseau → Autoriser une application via le pare-feu, puis « Modifier les paramètres » et cochez
+« Privé » et « Public » pour Khairan. Windows demande pour cela un compte administrateur.
+
 ## Par votre espace en ligne
 
 « Choisir… » propose les espaces en ligne trouvés sur cet ordinateur, ou le dossier de votre choix.
