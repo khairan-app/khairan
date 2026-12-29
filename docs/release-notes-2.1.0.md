@@ -32,6 +32,8 @@ irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 
 - **Mac** : « Dicter ici » écrit ce que vous dictez là où est votre curseur : un courriel, une messagerie, un document. Choisissez son raccourci dans Réglages → Audio & transcription, maintenez-le, parlez, relâchez. La transcription se fait sur votre Mac, et rien n'est tapé dans un champ de mot de passe. macOS demande l'autorisation Accessibilité. [Le détail](https://github.com/khairan-app/khairan/blob/v2.1.0/docs/guide/notes.fr.md#dicter-là-où-est-le-curseur)
 - **Mac** : la commande `khairan`, que votre agent utilise, suit désormais la version de l'app, même mise à jour par le `.dmg` ou par Homebrew.
 - **Mac** : si vous êtes passé de Sténo 1.2.1 à Khairan 2.0.0 par Réglages → Mises à jour, macOS peut redemander ses autorisations (micro, son du système, calendrier) après cette mise à jour, comme annoncé avec la 2.0.0. Ce sera la dernière fois.
+- **Mac et Linux** : pendant une réunion, l'avertissement en rouge sur un micro débranché, ou sur une app d'appel pas encore ouverte, disparaît dès que tout remarche. Il restait jusqu'à la fin.
+- **Mac et Linux** : dans une transcription, un intervenant que vous avez renommé s'affiche avec son seul nom, sans « Eux-1 » à côté. Dans une fenêtre étroite, les boutons sous une action vérifiée par votre agent tiennent de nouveau dans leur cadre.
 - **Linux** : on ne lit plus la fenêtre de derrière à travers la capture rapide et le petit panneau.
 
 ### Téléphone relié
@@ -72,6 +74,8 @@ irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 
 - **Mac**: "Dictate here" writes what you dictate where your cursor is: a mail, a chat, a document. Pick its shortcut in Settings → Audio & transcription, hold it, speak, release. The transcription is done on your Mac, and nothing is typed into a password field. macOS asks for the Accessibility permission. [More](https://github.com/khairan-app/khairan/blob/v2.1.0/docs/guide/notes.md#dictating-where-the-cursor-is)
 - **Mac**: the `khairan` command, which your agent uses, now always has the app's version, also after an update by the `.dmg` or by Homebrew.
 - **Mac**: if you went from Sténo 1.2.1 to Khairan 2.0.0 through Settings → Updates, macOS may ask for its permissions again (microphone, system audio, calendar) after this update, as announced with 2.0.0. It will be the last time.
+- **Mac and Linux**: during a meeting, the red warning about an unplugged microphone, or about a call app that is not open yet, goes away as soon as everything works again. It used to stay until the end.
+- **Mac and Linux**: in a transcript, a speaker you renamed is shown by their name alone, without "Eux-1" beside it. In a narrow window, the buttons under an action checked by your agent fit in their frame again.
 - **Linux**: the window behind is no longer read through quick capture and the small panel.
 
 ### A linked phone
