@@ -142,6 +142,24 @@ fn a_citing_note_being_typed_in_waits() {
     assert_eq!((v.body(journal).as_str(), v.waiting()), ("[[Plan]] et", 0));
 }
 
+/// On Windows, the clock of SQLite moves by steps of 16 ms and the one that dates the notes does not: a note saved just now may
+/// be dated of the second to come.
+#[test]
+fn a_citing_note_typed_in_at_this_very_moment_waits_too() {
+    let v = vault(&[("Budget.md", "a\n"), ("Journal.md", "[[Budget]]\n")]);
+    let (budget, journal) = (v.id("Budget.md"), v.id("Journal.md"));
+    v.retitle(budget, "Plan");
+    v.sql("UPDATE memo_wikilink_renames SET renamed_at = '2026-01-05T09:00:00+01:00'");
+    let just_now = "UPDATE memos SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+1 second')";
+    v.sql(just_now);
+    v.core.settle_renames(Duration::from_secs(60));
+    assert_eq!((v.body(journal).as_str(), v.waiting()), ("[[Budget]]\n", 1));
+    // Nothing waits when all of it is to be written now.
+    v.sql(just_now);
+    v.settle();
+    assert_eq!((v.body(journal).as_str(), v.waiting()), ("[[Plan]]\n", 0));
+}
+
 #[test]
 fn a_note_that_takes_its_name_back_changes_nothing() {
     let v = vault(&[("Budget.md", "a\n"), ("Journal.md", "[[Budget]]\n")]);
