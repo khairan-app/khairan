@@ -81,6 +81,8 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
             // A new page has nothing to save, whatever a previous one said last.
             if label == "main" {
                 set_unsaved_changes(false);
+                #[cfg(windows)]
+                crate::title_bar::dress(&w);
             }
             Some((w, true))
         }

@@ -247,7 +247,8 @@ AppIndicator icon, clicking on notifications.
 - **Windows** (`app/src-tauri/tauri.windows.conf.json`, merged over `tauri.conf.json`; Tauri
   replaces the whole `app.windows` list): the main window is opaque with the system title bar (the
   macOS transparency, `sidebar` effect and overlay title bar are gone; the interface paints its own
-  background, as on Linux); the quick panel stays undecorated and transparent, without the
+  background, as on Linux), which `title_bar.rs` gives the colour where the app's frame starts in the colour
+  theme, light or dark, and no icon nor name (Windows 10 takes no colour: it is asked for its dark bar); the quick panel stays undecorated and transparent, without the
   `popover` effect (its page draws an opaque background: nothing blurs what is behind the window),
   and without the window shadow (on an undecorated window Windows draws a 1 px
   border around the transparent area), and so does the quick capture window. A window missing from that

@@ -55,5 +55,9 @@ objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "libc", "objc2-core-foundation", "NSApplication", "NSColor", "NSGraphics", "NSImage", "NSPanel", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSError", "NSFileManager", "NSGeometry", "NSString", "NSURL", "NSUserDefaults", "NSUserNotification"] }
 
+[target.'cfg(windows)'.dependencies]
+# The colour of the title bar (`title_bar.rs`), which Tauri does not offer: same crate and version as khairan-core.
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Controls"] }
+
 [lints]
 workspace = true

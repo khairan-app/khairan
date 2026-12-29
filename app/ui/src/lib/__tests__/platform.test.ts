@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { detectPlatform, isLinux, isMac, isWindows, platform } from '../platform';
 
 describe('plateforme', () => {
@@ -22,5 +22,31 @@ describe('plateforme', () => {
     expect(isMac).toBe(true);
     expect(isLinux).toBe(false);
     expect(isWindows).toBe(false);
+  });
+});
+
+describe('the title bar of Windows', () => {
+  const WEBVIEW2 = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0';
+  const WKWEBVIEW = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+
+  /** Whether the page is told that the bar is above it, in the app or in a browser. */
+  async function barAbove(userAgent: string, app: boolean) {
+    vi.resetModules();
+    vi.stubGlobal('navigator', { userAgent, platform: '' });
+    if (app) vi.stubGlobal('__TAURI_INTERNALS__', {});
+    const root = document.createElement('html');
+    (await import('../platform')).applyPlatformClasses(root);
+    return root.classList.contains('title-bar-above');
+  }
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  it('is above the page in the app on Windows, and nowhere else', async () => {
+    expect(await barAbove(WEBVIEW2, true)).toBe(true);
+    vi.unstubAllGlobals();
+    expect(await barAbove(WEBVIEW2, false)).toBe(false);
+    expect(await barAbove(WKWEBVIEW, true)).toBe(false);
   });
 });

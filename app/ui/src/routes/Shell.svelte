@@ -527,6 +527,7 @@
   /* macOS: clear of the window buttons, which keep their size in screen pixels while the page
      zooms (⌘− / ⌘+), so these offsets are divided by the page zoom (`lib/pageZoom.ts`). */
   :global(html.native-vibrancy) .shell { --rail-top: calc(30px / var(--page-zoom, 1)); --titlebar: calc(22px / var(--page-zoom, 1)); }
+  :global(html.title-bar-above) .shell { --titlebar: 0px; }
   /* Grain imperceptible sur la grande surface sombre. */
   .shell::before {
     content: '';
