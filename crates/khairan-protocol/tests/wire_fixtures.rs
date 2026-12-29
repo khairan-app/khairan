@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use khairan_protocol::{
-    AudioDevice, CalendarAttendee, CalendarEvent, ErrorCode, HotkeyBinding, RetranscribeItem, RetranscribedItem, SidecarCommand,
-    SidecarEvent, Turn, Voiceprint, WatchApp,
+    AudioDevice, CalendarAttendee, CalendarEvent, ErrorCode, HotkeyBinding, InsertMode, InsertOutcome, RetranscribeItem, RetranscribedItem,
+    SidecarCommand, SidecarEvent, Turn, Voiceprint, WatchApp,
 };
 
 fn fixture(name: &str) -> PathBuf {
@@ -42,6 +42,7 @@ fn command_name(c: &SidecarCommand) -> &'static str {
         SidecarCommand::DictateStart { .. } => "dictate_start",
         SidecarCommand::DictateStop { .. } => "dictate_stop",
         SidecarCommand::DictateCancel { .. } => "dictate_cancel",
+        SidecarCommand::InsertText { .. } => "insert_text",
         SidecarCommand::Diarize { .. } => "diarize",
         SidecarCommand::Retranscribe { .. } => "retranscribe",
         SidecarCommand::TranscribeFile { .. } => "transcribe_file",
@@ -56,7 +57,7 @@ fn command_name(c: &SidecarCommand) -> &'static str {
     }
 }
 
-const ALL_COMMANDS: [&str; 23] = [
+const ALL_COMMANDS: [&str; 24] = [
     "watch",
     "hotkeys",
     "start",
@@ -72,6 +73,7 @@ const ALL_COMMANDS: [&str; 23] = [
     "dictate_start",
     "dictate_stop",
     "dictate_cancel",
+    "insert_text",
     "diarize",
     "retranscribe",
     "transcribe_file",
@@ -145,10 +147,13 @@ fn commands() -> Vec<SidecarCommand> {
         SidecarCommand::Resume,
         // Built from its JSON so that a new optional field does not break this list.
         serde_json::from_str(r#"{"cmd":"wake_test","seconds":8}"#).unwrap(),
-        SidecarCommand::DictateStart { id: s("d-1"), language: s("fr"), vocabulary: vec![s("Hublot")] },
-        SidecarCommand::DictateStart { id: s("d-2"), language: String::new(), vocabulary: vec![] },
+        SidecarCommand::DictateStart { id: s("d-1"), language: s("fr"), vocabulary: vec![s("Hublot")], insert: false },
+        SidecarCommand::DictateStart { id: s("d-2"), language: String::new(), vocabulary: vec![], insert: false },
+        SidecarCommand::DictateStart { id: s("d-3"), language: s("fr"), vocabulary: vec![], insert: true },
         SidecarCommand::DictateStop { id: s("d-1") },
         SidecarCommand::DictateCancel { id: s("d-2") },
+        SidecarCommand::InsertText { id: s("d-3"), text: s("Relire le devis Hublot demain matin."), mode: InsertMode::Type },
+        SidecarCommand::InsertText { id: s("d-4"), text: s("Point « Cygne » à 9 h 👍"), mode: InsertMode::Paste },
         SidecarCommand::Diarize { meeting_id: s("2026-11-26-daily"), audio_dir: s("/tmp/steno/2026-11-26-daily"), file: None, voiceprints: false },
         SidecarCommand::Diarize {
             meeting_id: s("2026-11-27-atelier"),
@@ -249,6 +254,7 @@ fn event_name(e: &SidecarEvent) -> Option<&'static str> {
         SidecarEvent::WakeTest { .. } => "wake_test",
         SidecarEvent::Dictation { .. } => "dictation",
         SidecarEvent::DictationDone { .. } => "dictation_done",
+        SidecarEvent::Inserted { .. } => "inserted",
         SidecarEvent::Diarization { .. } => "diarization",
         SidecarEvent::Calendar { .. } => "calendar",
         SidecarEvent::Retranscription { .. } => "retranscription",
@@ -325,6 +331,13 @@ fn expected_events() -> Vec<SidecarEvent> {
         SidecarEvent::Dictation { id: s("d-1"), state: s("transcribing") },
         SidecarEvent::DictationDone { id: s("d-1"), text: s("Relire le devis Hublot demain matin.") },
         SidecarEvent::DictationDone { id: s("d-2"), text: String::new() },
+        SidecarEvent::Inserted { id: s("d-3"), outcome: s("done") },
+        SidecarEvent::Inserted { id: s("d-3"), outcome: s("protected") },
+        SidecarEvent::Inserted { id: s("d-3"), outcome: s("moved") },
+        SidecarEvent::Inserted { id: s("d-3"), outcome: s("denied") },
+        SidecarEvent::Inserted { id: s("d-3"), outcome: s("partial") },
+        SidecarEvent::Inserted { id: s("d-3"), outcome: s("failed") },
+        SidecarEvent::Inserted { id: s("d-3"), outcome: s("unsupported") },
         SidecarEvent::Diarization {
             meeting_id: s("2026-11-26-daily"),
             turns: vec![Turn { t0: 0.0, t1: 12.5, speaker: s("S1") }, Turn { t0: 12.5, t1: 30.25, speaker: s("S2") }],
@@ -449,6 +462,7 @@ fn the_core_reads_every_event_of_the_swift_sidecar() {
         "wake_test",
         "dictation",
         "dictation_done",
+        "inserted",
         "diarization",
         "calendar",
         "retranscription",
@@ -460,6 +474,16 @@ fn the_core_reads_every_event_of_the_swift_sidecar() {
     .into_iter()
     .collect();
     assert_eq!(named, all);
+
+    // Every outcome of an insertion, and only those.
+    let outcomes: Vec<&str> = parsed
+        .iter()
+        .filter_map(|e| match e {
+            SidecarEvent::Inserted { outcome, .. } => Some(outcome.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(outcomes, InsertOutcome::ALL.map(InsertOutcome::as_str));
 
     // Every error code the core knows, and only those.
     let codes: BTreeSet<String> = parsed

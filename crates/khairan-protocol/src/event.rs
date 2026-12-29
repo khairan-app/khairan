@@ -131,6 +131,13 @@ pub enum SidecarEvent {
         #[serde(default)]
         text: String,
     },
+    /// Answer to `insert_text`: `outcome` is the name of an [`crate::InsertOutcome`] (#1085).
+    Inserted {
+        #[serde(default)]
+        id: String,
+        #[serde(default)]
+        outcome: String,
+    },
     Diarization {
         #[serde(default)]
         meeting_id: String,

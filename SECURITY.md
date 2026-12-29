@@ -261,6 +261,12 @@ tag or the latest `main`.
   summary, nor in the export, nor in `khairan mcp`, nor in the menu bar's recent requests; they
   do not resume the meeting's agent session, are never replayed to a public request, a note
   dictated in an aside stays private, and an aside's notifications show no text.
+- **« Dicter ici »** (off until you pick its shortcut, macOS): what you dictate is typed into the
+  app that was in front when you released the shortcut, and into no other; never into a password
+  field, never with a line break or a tab. You may have it pasted through the clipboard instead,
+  marked for this Mac only and put back afterwards; never during a confidential meeting. Its text
+  goes to no agent, no log and no other window of Khairan ([`docs/decisions.md`](docs/decisions.md),
+  D-037).
 - **Switching to confidential mid-meeting**: the meeting's pending jobs (summary, correlation,
   export, requests) are cancelled, running agent runs are stopped, and automatic export never
   writes a confidential meeting.
@@ -573,7 +579,7 @@ capture where macOS honours it.
 |---|---|
 | Microphone | Transcribe your voice and detect the wake word |
 | System audio ("Screen & System Audio Recording") | Hear the other participants, only in the call app |
-| Accessibility (optional) | Read the title of the current call |
+| Accessibility (optional) | Read the title of the current call, watch a double-press shortcut, and type the text of « Dicter ici » into the app in front |
 | Calendars (optional) | Read your upcoming meetings and their invitees (read-only, nothing is modified); invitee names are sent to the agent for the summary |
 
 To offer the "system audio" permission in the setup assistant, Khairan uses a private macOS API

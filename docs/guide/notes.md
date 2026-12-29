@@ -49,6 +49,26 @@ again next time. It stays open while you copy from another app; on macOS, if you
 or to a full-screen app, press ⌃⌥C again to bring it there. During a confidential meeting it starts
 on a new confidential note. It never listens and never calls an AI.
 
+### Dictating where the cursor is
+
+On a Mac only for now, « Dictate here » writes what you say into the app in front: a mail, a chat, a
+document. It is off until you pick its shortcut in Settings → Audio & transcription (for instance ⌥
+twice, keeping the key down). Hold it, speak, release: the text is transcribed on your computer and
+typed where the cursor is. It is not the « Dictate here » button of a note, which writes into that
+note.
+
+- The text is typed, on one line: never a return nor a tab, so that nothing is sent or run.
+- If an app refuses typed keys, choose « Paste the text »: your clipboard is put back afterwards.
+  During a confidential meeting the text is typed all the same. macOS may ask you to let Khairan
+  read the clipboard, which it needs to put it back; if you refuse, the text is typed.
+- Nothing is typed into a password field, and that text is not kept. Some apps are protected all
+  the time, for instance a terminal with « Secure Keyboard Entry » turned on: there too, nothing is
+  typed and the text is not kept.
+- If the app in front changed after you released the keys, or the text could not be inserted, it is
+  kept as a dictated note and a notification says why.
+- It is not kept in your notes otherwise, unless you turn on « Also keep a copy in the notes ».
+- macOS must allow Khairan under Accessibility; the settings offer to open that screen.
+
 ### Drafts, first start and sidebar
 
 What you type in the field stays there as a draft, on this computer only, even when the window

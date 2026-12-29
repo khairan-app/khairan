@@ -10,16 +10,16 @@
   import { t, tk } from '../../lib/i18n.svelte';
   import { isLinux, isMac, isWindows } from '../../lib/platform';
   import ShortcutRecorder from '../../lib/components/ShortcutRecorder.svelte';
-  import { SHORTCUT_IDS, shortcutTakenBy, type ShortcutId } from '../../lib/shortcuts';
+  import { offeredShortcuts, SHORTCUT_IDS, shortcutTakenBy, type ShortcutId } from '../../lib/shortcuts';
   import FieldError from './FieldError.svelte';
   import DesktopShortcuts from '../../lib/components/DesktopShortcuts.svelte';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
-  const SHORTCUTS = SHORTCUT_IDS;
+  const SHORTCUTS = offeredShortcuts();
   /** Refuses a recorded value that another shortcut already holds (the core checks it again on saving). */
   function taken(id: ShortcutId, text: string): string | null {
     const other = shortcutTakenBy(text, id, settings.audio.shortcuts);
-    const label = SHORTCUTS.find((s) => s.id === other)?.label;
+    const label = SHORTCUT_IDS.find((s) => s.id === other)?.label;
     return label ? t('Ce raccourci est déjà utilisé par « {label} »', { label: t(label) }) : null;
   }
   const FINAL_LANGUAGES = [['auto', tk('Automatique (langue de l’interface)')], ['off', tk('Désactivée (garder le direct)')], ...transcriptionLanguages(isLinux || isWindows)] as const;
@@ -47,8 +47,23 @@
 {/if}
 <SettingsRow label={t('Raccourcis globaux')} hint={isLinux ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la barre d’état ou voix.') : isWindows ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la zone de notification ou voix.') : t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (⌃⌥S), ou deux fois sur le même modificateur (⌥ ⌥). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.')}>
     {#each SHORTCUTS as sc (sc.id)}
-      <div class="sc" data-setting="shortcut-{sc.id}"><span>{t(sc.label)}</span><ShortcutRecorder label={t(sc.label)} value={settings.audio.shortcuts[sc.id]} validate={(text) => taken(sc.id, text)} onchange={(text) => (settings.audio.shortcuts[sc.id] = text)} /></div>
+      <div class="sc" data-setting="shortcut-{sc.id}"><span>{t(sc.label)}</span><ShortcutRecorder label={t(sc.label)} value={settings.audio.shortcuts[sc.id]} validate={(text) => taken(sc.id, text)} types={sc.id === 'dictate_here'} onchange={(text) => (settings.audio.shortcuts[sc.id] = text)} /></div>
       <FieldError path="audio.shortcuts.{sc.id}" />
+      {#if sc.id === 'dictate_here'}
+        <p class="faint small here">{t('Écrit votre dictée là où se trouve le curseur, dans l’app au premier plan. Par exemple : appuyez deux fois sur ⌥ et gardez la touche enfoncée.')}</p>
+        {#if settings.audio.shortcuts.dictate_here.trim()}
+          <div class="here opts">
+            <div role="radiogroup" aria-label={t('Insertion du texte')} class="choice" data-setting="dictation-insertion">
+              <label class="check"><input type="radio" name="dictation-insertion" value="type" bind:group={settings.audio.dictation_insertion} /><span>{t('Taper le texte')}</span></label>
+              <label class="check"><input type="radio" name="dictation-insertion" value="paste" bind:group={settings.audio.dictation_insertion} /><span>{t('Coller le texte')}</span></label>
+            </div>
+            <p class="faint small">{t('Collez quand une app refuse la frappe. Jamais pendant une réunion confidentielle : le texte y est toujours tapé.')}</p>
+            <label class="check" data-setting="dictation-copy"><input type="checkbox" bind:checked={settings.audio.dictation_keep_copy} /><span>{t('Garder aussi une copie dans les notes')}</span></label>
+            <FieldError path="audio.dictation_insertion" />
+            <FieldError path="audio.dictation_keep_copy" />
+          </div>
+        {/if}
+      {/if}
     {/each}
     <DesktopShortcuts shortcuts={settings.audio.shortcuts} />
 </SettingsRow>
@@ -67,5 +82,11 @@
   .group-title { margin: 28px 0 -12px 4px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
   input[type='range'] { width: 280px; accent-color: var(--accent); }
   .val { min-width: 64px; height: 24px; display: inline-grid; place-items: center; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-weight: 500; }
+  /* The permission notice wraps, so the recorder stays on the line of its label. */
+  .sc :global(.rec .hint) { max-width: 300px; text-align: right; }
+  .here { margin: 0; }
+  .opts { display: flex; flex-direction: column; gap: 6px; padding-left: 12px; border-left: 2px solid var(--surface-2); color: var(--text-2); }
+  .opts p { margin: 0; }
+  .choice { display: flex; flex-wrap: wrap; gap: 6px 18px; }
   .sc { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 4px 12px; color: var(--text-2); }
 </style>

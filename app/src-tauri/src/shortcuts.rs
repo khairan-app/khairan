@@ -4,7 +4,7 @@
 //! Sous Wayland, les raccourcis globaux d'une app ne fonctionnent pas (le greffon passe par
 //! X11). Les mêmes actions existent donc en ligne de commande, transmises à l'instance déjà
 //! lancée (`tauri-plugin-single-instance`) : `khairan-app --toggle`, `--aside` (bascule l'aparté),
-//! `--note`, `--mark`, `--capture`, `--show`. L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
+//! `--note`, `--mark`, `--capture`, `--show` (`--dictate-here`, macOS, #1085). L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
 //! Paramètres › Clavier › Raccourcis personnalisés). L'état des raccourcis globaux et la
 //! commande à lier sont notés dans `runtime.app_shortcuts` (lus par `doctor` et l'interface).
 //!
@@ -41,6 +41,8 @@ pub(crate) enum CliAction {
     Mark,
     /// Toggle voice dictation (start / stop, for desktop shortcuts without key release).
     Dictate,
+    /// Toggle a dictation whose text goes where the cursor is (« Dicter ici », #1085).
+    DictateHere,
     /// Open the main window on a new empty note.
     NewNote,
     /// Open, focus or close the quick capture window (#1179).
@@ -61,6 +63,7 @@ pub(crate) fn cli_action(args: &[String]) -> Option<CliAction> {
         "--note" | "--quick-note" => Some(CliAction::Note),
         "--mark" => Some(CliAction::Mark),
         "--dictate" => Some(CliAction::Dictate),
+        "--dictate-here" => Some(CliAction::DictateHere),
         "--new-note" => Some(CliAction::NewNote),
         "--capture" => Some(CliAction::Capture),
         "--show" => Some(CliAction::Show),
@@ -166,9 +169,10 @@ fn log_label(action: &CliAction) -> String {
     }
 }
 
-/// Starts or stops voice dictation (`--dictate`, toggle for Wayland/desktop shortcuts without
-/// a key-release event). A failure is notified.
-pub(crate) fn toggle_dictation(app: &AppHandle, core: &Core) {
+/// Starts or stops voice dictation (`--dictate`, `--dictate-here`: toggle for Wayland/desktop
+/// shortcuts without a key-release event). `which` says where the text of a new one goes. A failure
+/// is notified.
+pub(crate) fn toggle_dictation(app: &AppHandle, core: &Core, which: Which) {
     let state = core.dictation_state().state;
     if state == "transcribing" {
         return;
@@ -176,13 +180,25 @@ pub(crate) fn toggle_dictation(app: &AppHandle, core: &Core) {
     let (app, c) = (app.clone(), core.clone());
     tauri::async_runtime::spawn(async move {
         let r = if state == "recording" {
-            DICTATE_HELD.store(false, Ordering::SeqCst);
+            *held() = None;
             c.stop_dictation().await
         } else {
-            c.start_dictation(None, false).await.map(|_| ())
+            start_dictation(&c, which, false).await
         };
-        crate::actions::finish(&app, Action::Dictate, r);
+        crate::actions::finish(&app, dictation_action(which), r);
     });
+}
+
+async fn start_dictation(core: &Core, which: Which, hold: bool) -> anyhow::Result<()> {
+    match which {
+        Which::DictateHere => core.start_dictation_here(hold).await,
+        _ => core.start_dictation(None, hold).await,
+    }
+    .map(|_| ())
+}
+
+fn dictation_action(which: Which) -> Action {
+    if which == Which::DictateHere { Action::DictateHere } else { Action::Dictate }
 }
 
 /// Exécute une action demandée en ligne de commande.
@@ -195,7 +211,8 @@ pub(crate) fn run_action(app: &AppHandle, core: &Core, action: CliAction) {
         CliAction::Aside => core.toggle_aside(),
         CliAction::Note => crate::tray::show_panel(app),
         CliAction::Mark => mark_moment(app, core),
-        CliAction::Dictate => toggle_dictation(app, core),
+        CliAction::Dictate => toggle_dictation(app, core, Which::Dictate),
+        CliAction::DictateHere => toggle_dictation(app, core, Which::DictateHere),
         CliAction::NewNote => crate::tray::show_main(app, Some("/notes/new")),
         CliAction::Capture => crate::capture::shortcut(app),
         CliAction::Show => crate::tray::show_main(app, None),
@@ -247,6 +264,7 @@ pub(crate) enum Which {
     Dictate,
     NewNote,
     Capture,
+    DictateHere,
 }
 
 impl Which {
@@ -260,6 +278,7 @@ impl Which {
             "dictate" => Some(Which::Dictate),
             "new_note" => Some(Which::NewNote),
             "capture" => Some(Which::Capture),
+            "dictate_here" => Some(Which::DictateHere),
             _ => None,
         }
     }
@@ -274,6 +293,7 @@ impl Which {
             Which::Dictate => tr(lang, "Dicter une note (maintenir)", "Dictate a note (hold)"),
             Which::NewNote => tr(lang, "Nouvelle note", "New note"),
             Which::Capture => tr(lang, "Capture rapide", "Quick capture"),
+            Which::DictateHere => tr(lang, "Dicter ici (maintenir)", "Dictate here (hold)"),
         }
     }
 }
@@ -299,15 +319,33 @@ pub(crate) fn toggle_registered() -> bool {
     !refused().iter().any(|r| r.which == Which::Toggle)
 }
 
-/// True while a push-to-talk dictation shortcut is being held down. Used to ignore OS key
+/// The push-to-talk dictation shortcut being held down, if any. Used to ignore OS key
 /// auto-repeat on press and to cleanly stop an active hold if shortcuts are re-registered before
 /// the key-up arrives (#1083).
-static DICTATE_HELD: AtomicBool = AtomicBool::new(false);
+static DICTATE_HELD: Mutex<Option<Which>> = Mutex::new(None);
+
+fn held() -> std::sync::MutexGuard<'static, Option<Which>> {
+    DICTATE_HELD.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// `which` goes down: true when it starts a dictation (nothing else is held).
+fn press(held: &mut Option<Which>, which: Which) -> bool {
+    let free = held.is_none();
+    if free {
+        *held = Some(which);
+    }
+    free
+}
+
+/// `which` goes up: true when it ends the dictation it started.
+fn release(held: &mut Option<Which>, which: Which) -> bool {
+    held.take_if(|h| *h == which).is_some()
+}
 
 /// Stops any active push-to-talk dictation hold (called before `unregister_all`, which would
 /// otherwise drop the upcoming key-release event).
 fn release_held_dictation(core: &Core) {
-    if DICTATE_HELD.swap(false, Ordering::SeqCst) {
+    if held().take().is_some() {
         let c = core.clone();
         tauri::async_runtime::spawn(async move {
             let _ = c.stop_dictation().await;
@@ -320,26 +358,26 @@ fn release_held_dictation(core: &Core) {
 fn act(app: &AppHandle, core: &Core, which: Which, pressed: bool) {
     match which {
         Which::Aside => core.set_aside(pressed),
-        Which::Dictate if pressed => {
-            if DICTATE_HELD.swap(true, Ordering::SeqCst) {
+        Which::Dictate | Which::DictateHere if pressed => {
+            if !press(&mut held(), which) {
                 return;
             }
             let (app, c) = (app.clone(), core.clone());
             tauri::async_runtime::spawn(async move {
-                let r = c.start_dictation(None, true).await.map(|_| ());
+                let r = start_dictation(&c, which, true).await;
                 if r.is_err() {
-                    DICTATE_HELD.store(false, Ordering::SeqCst);
+                    release(&mut held(), which);
                 }
-                crate::actions::finish(&app, Action::Dictate, r);
+                crate::actions::finish(&app, dictation_action(which), r);
             });
         }
-        Which::Dictate => {
-            if !DICTATE_HELD.swap(false, Ordering::SeqCst) {
+        Which::Dictate | Which::DictateHere => {
+            if !release(&mut held(), which) {
                 return;
             }
             let (app, c) = (app.clone(), core.clone());
             tauri::async_runtime::spawn(async move {
-                crate::actions::finish(&app, Action::Dictate, c.stop_dictation().await);
+                crate::actions::finish(&app, dictation_action(which), c.stop_dictation().await);
             });
         }
         _ if !pressed => {}
@@ -395,6 +433,7 @@ fn try_all(sc: &Shortcuts, mut try_one: impl FnMut(Which, &str) -> Result<(), St
         (Which::Dictate, &sc.dictate),
         (Which::NewNote, &sc.new_note),
         (Which::Capture, &sc.capture),
+        (Which::DictateHere, &sc.dictate_here),
     ] {
         match parse_shortcut(text) {
             Ok(ShortcutKind::Off) => continue,
@@ -607,6 +646,7 @@ mod tests {
             dictate: String::new(),
             new_note: String::new(),
             capture: String::new(),
+            dictate_here: String::new(),
         }
     }
 
@@ -622,6 +662,7 @@ mod tests {
                 dictate: String::new(),
                 new_note: String::new(),
                 capture: String::new(),
+                dictate_here: String::new(),
             };
             let refused = try_all(&sc, |which, _| {
                 tried.push(which);
@@ -642,9 +683,24 @@ mod tests {
             dictate: String::new(),
             new_note: String::new(),
             capture: String::new(),
+            dictate_here: String::new(),
         };
         let refused = try_all(&sc, |_, _| panic!("a double press is not for the plugin"));
         assert!(refused.is_empty());
+    }
+
+    /// One push-to-talk at a time: the release of the shortcut that did not start the dictation
+    /// does not end it, and a key repeat starts nothing.
+    #[test]
+    fn a_release_ends_only_the_dictation_of_its_own_shortcut() {
+        let mut held = None;
+        assert!(press(&mut held, Which::Dictate));
+        assert!(!press(&mut held, Which::Dictate), "key repeat");
+        assert!(!press(&mut held, Which::DictateHere));
+        assert!(!release(&mut held, Which::DictateHere));
+        assert!(release(&mut held, Which::Dictate));
+        assert!(!release(&mut held, Which::Dictate));
+        assert!(press(&mut held, Which::DictateHere));
     }
 
     #[test]
@@ -654,6 +710,7 @@ mod tests {
         assert_eq!(Which::from_id("dictate"), Some(Which::Dictate));
         assert_eq!(Which::from_id("new_note"), Some(Which::NewNote));
         assert_eq!(Which::from_id("capture"), Some(Which::Capture));
+        assert_eq!(Which::from_id("dictate_here"), Some(Which::DictateHere));
         assert_eq!(Which::from_id("unknown"), None);
     }
 
@@ -743,8 +800,11 @@ mod tests {
             out
         };
         let defaults = tried(&Shortcuts::default());
-        assert_eq!(defaults.len(), ids.len());
-        assert!(defaults.contains(&Which::Capture));
+        // « Dicter ici » (#1085) is off until the user picks a combination.
+        assert_eq!(defaults.len(), ids.len() - 1);
+        assert!(defaults.contains(&Which::Capture) && !defaults.contains(&Which::DictateHere));
+        let here = Shortcuts { dictate_here: "Ctrl+Alt+H".into(), ..Shortcuts::default() };
+        assert!(tried(&here).contains(&Which::DictateHere));
         let off = Shortcuts { capture: String::new(), ..Shortcuts::default() };
         assert!(!tried(&off).contains(&Which::Capture));
     }
@@ -788,6 +848,7 @@ mod tests {
         assert_eq!(a(&["khairan-app", "--note"]), Some(CliAction::Note));
         assert_eq!(a(&["khairan-app", "--mark"]), Some(CliAction::Mark));
         assert_eq!(a(&["khairan-app", "--dictate"]), Some(CliAction::Dictate));
+        assert_eq!(a(&["khairan-app", "--dictate-here"]), Some(CliAction::DictateHere));
         assert_eq!(a(&["khairan-app", "--new-note"]), Some(CliAction::NewNote));
         assert_eq!(a(&["khairan-app", "--capture"]), Some(CliAction::Capture));
         assert_eq!(a(&["khairan-app", "--show"]), Some(CliAction::Show));

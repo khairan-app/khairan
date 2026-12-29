@@ -11,8 +11,8 @@
 
 use crate::hotkeys::HotkeyBinding;
 use khairan_protocol::{
-    AUDIO_FILES, AudioDevices, CalendarEvent, CaptureState, Channel, DictationPhase, ErrorCode, PERMISSION_KINDS, PermissionValue,
-    RetranscribeItem, RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, Voiceprint, WAKE_TEST_SECONDS, round,
+    AUDIO_FILES, AudioDevices, CalendarEvent, CaptureState, Channel, DictationPhase, ErrorCode, InsertOutcome, PERMISSION_KINDS,
+    PermissionValue, RetranscribeItem, RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, Voiceprint, WAKE_TEST_SECONDS, round,
 };
 use serde_json::{Map, Value, json};
 
@@ -211,6 +211,10 @@ pub enum Outgoing {
         id: String,
         text: String,
     },
+    Inserted {
+        id: String,
+        outcome: InsertOutcome,
+    },
     Diarization {
         meeting_id: String,
         turns: Vec<Turn>,
@@ -297,6 +301,7 @@ impl Outgoing {
             Outgoing::WakeTest { text } => json!({"type": "wake_test", "text": text}),
             Outgoing::Dictation { id, state } => json!({"type": "dictation", "id": id, "state": state}),
             Outgoing::DictationDone { id, text } => json!({"type": "dictation_done", "id": id, "text": text}),
+            Outgoing::Inserted { id, outcome } => json!({"type": "inserted", "id": id, "outcome": outcome.as_str()}),
             Outgoing::Diarization { meeting_id, turns, voiceprints } => {
                 with_voiceprints(json!({"type": "diarization", "meeting_id": meeting_id, "turns": turns}), voiceprints)
             }
@@ -395,6 +400,11 @@ pub enum Command {
         id: String,
     },
     DictateCancel {
+        id: String,
+    },
+    /// The text of dictation `id` for the app in front: not done on this system yet, so only its
+    /// id is kept.
+    InsertText {
         id: String,
     },
     Diarize {
@@ -658,6 +668,10 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         "dictate_cancel" => {
             let id = f.string("id")?.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).ok_or_else(|| f.bad("id"))?;
             Ok(Command::DictateCancel { id })
+        }
+        "insert_text" => {
+            let id = f.string("id")?.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).ok_or_else(|| f.bad("id"))?;
+            Ok(Command::InsertText { id })
         }
         "diarize" => {
             let meeting_id = f.string("meeting_id")?.filter(|s| !s.is_empty()).ok_or_else(|| f.bad("meeting_id"))?;

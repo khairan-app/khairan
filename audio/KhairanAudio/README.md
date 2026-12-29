@@ -31,6 +31,9 @@ Swift binary launched by the Khairan core. It only turns audio into text:
 - **double-press shortcuts** (`Alt+Alt`, the `hotkeys` command): a listen-only event tap, created
   only while at least one double-press shortcut is set and the Accessibility permission is
   granted. It never swallows a key and sends only the shortcut's id, never a key.
+- **typing a dictation where the cursor is** (`insert_text`, « Dicter ici »): synthesised keys posted
+  to the app that was in front at the release, or a paste through the clipboard when the core asks
+  (`TextInsertion.swift`; its tests post nothing). Needs the Accessibility permission.
 
 It talks to the core in **JSON lines** over stdin/stdout, as specified in `docs/contracts.md` §2,
 which lists every command and message (this README does not repeat it).

@@ -354,6 +354,16 @@ impl Core {
         rx.await.context("session en direct arrêtée")?
     }
 
+    /// Starts a dictation whose text goes where the cursor is, in the app in front when it stops
+    /// (« Dicter ici », #1085). `hold` as for [`Core::start_dictation`].
+    pub async fn start_dictation_here(&self, hold: bool) -> Result<crate::events::DictationStatus> {
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::DictateHere { hold, reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
+        }
+        rx.await.context("session en direct arrêtée")?
+    }
+
     /// Stops the active voice dictation and starts transcription (or cancels it silently when a
     /// held shortcut was released in under 400 ms).
     pub async fn stop_dictation(&self) -> Result<()> {

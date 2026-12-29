@@ -26,6 +26,9 @@ pub(super) const PERSONAL_FIELDS: &[(&str, &str)] = &[
     ("audio", "shortcuts"),
     // How the island shows on this computer's screen.
     ("audio", "island"),
+    // Whether dictated text may go through this computer's clipboard, and whether it is kept.
+    ("audio", "dictation_insertion"),
+    ("audio", "dictation_keep_copy"),
     ("privacy", "auto_export_dir"),
     // How the user's own export folder is written: goes with the folder.
     ("privacy", "auto_export_vault"),

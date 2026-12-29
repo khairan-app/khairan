@@ -80,6 +80,8 @@ windows-sys = { version = "0.101", features = [
 
 [dev-dependencies]
 tempfile = "3"
+# Reads back what a test logs (a dictated text is never in the log).
+tracing-subscriber = { workspace = true }
 # Paused clock for the notes sync worker's debounce tests (a feature of the tokio already in the tree).
 tokio = { workspace = true, features = ["test-util"] }
 

@@ -176,6 +176,69 @@ impl DictationPhase {
     }
 }
 
+/// How `insert_text` puts the text where the cursor is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InsertMode {
+    /// Synthesised keys: the text never goes through the clipboard.
+    Type,
+    /// Through the clipboard, for the apps that refuse typing: a clipboard may leave the computer,
+    /// so never for a confidential meeting.
+    Paste,
+}
+
+/// How an `insert_text` ended, as the `inserted` event says it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InsertOutcome {
+    /// The whole text was put in the app.
+    Done,
+    /// A password field was in front: nothing typed.
+    Protected,
+    /// Another app was in front than at the end of the dictation: nothing typed.
+    Moved,
+    /// The permission to type into other apps is missing: nothing typed.
+    Denied,
+    /// Stopped in the middle: part of the text is in the app.
+    Partial,
+    /// Nothing typed, for any other reason.
+    Failed,
+    /// This sidecar cannot insert text on this system.
+    Unsupported,
+}
+
+impl InsertOutcome {
+    /// Every outcome.
+    pub const ALL: [InsertOutcome; 7] = [
+        InsertOutcome::Done,
+        InsertOutcome::Protected,
+        InsertOutcome::Moved,
+        InsertOutcome::Denied,
+        InsertOutcome::Partial,
+        InsertOutcome::Failed,
+        InsertOutcome::Unsupported,
+    ];
+
+    /// Wire name of the outcome.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            InsertOutcome::Done => "done",
+            InsertOutcome::Protected => "protected",
+            InsertOutcome::Moved => "moved",
+            InsertOutcome::Denied => "denied",
+            InsertOutcome::Partial => "partial",
+            InsertOutcome::Failed => "failed",
+            InsertOutcome::Unsupported => "unsupported",
+        }
+    }
+
+    /// The outcome with this wire name.
+    #[must_use]
+    pub fn parse(name: &str) -> Option<InsertOutcome> {
+        Self::ALL.into_iter().find(|o| o.as_str() == name)
+    }
+}
+
 /// Audio channel of a segment: the user's microphone (`me`) or the call app (`them`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "lowercase")]

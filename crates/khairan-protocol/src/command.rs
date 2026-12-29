@@ -1,6 +1,6 @@
 //! Core → sidecar messages.
 
-use crate::types::{HotkeyBinding, RetranscribeItem, WatchApp};
+use crate::types::{HotkeyBinding, InsertMode, RetranscribeItem, WatchApp};
 use serde::{Deserialize, Serialize};
 
 /// Command sent by the core (`"cmd"` field). Device fields are `null` for the system default.
@@ -77,14 +77,27 @@ pub enum SidecarCommand {
         language: String,
         #[serde(default)]
         vocabulary: Vec<String>,
+        /// The text will be inserted where the cursor is (#1085): at `dictate_stop`, the sidecar
+        /// remembers the app in front.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        insert: bool,
     },
     /// Stops recording dictation `id` and transcribes the collected speech (#1083).
     DictateStop {
         id: String,
     },
-    /// Cancels dictation `id` and drops its audio without transcribing (#1083).
+    /// Cancels dictation `id` and drops its audio without transcribing (#1083); stops an
+    /// `insert_text` of it that is still typing.
     DictateCancel {
         id: String,
+    },
+    /// Puts the text of dictation `id` where the cursor is, in the app that was in front at its
+    /// `dictate_stop` and in no other (#1085). `text` holds no control character (no line break, no
+    /// tab) and at most [`crate::INSERT_TEXT_MAX_BYTES`]. Always answered by one `inserted`.
+    InsertText {
+        id: String,
+        text: String,
+        mode: InsertMode,
     },
     Diarize {
         meeting_id: String,
@@ -203,7 +216,7 @@ mod tests {
         assert_eq!(serde_json::to_string(&c).unwrap(), r#"{"cmd":"cancel_file","request_id":"r1"}"#);
         let dropped = SidecarCommand::DropRest { meeting_id: "m1".into() };
         assert_eq!(serde_json::to_string(&dropped).unwrap(), r#"{"cmd":"drop_rest","meeting_id":"m1"}"#);
-        let ds = SidecarCommand::DictateStart { id: "d-1".into(), language: "fr".into(), vocabulary: vec!["Hublot".into()] };
+        let ds = SidecarCommand::DictateStart { id: "d-1".into(), language: "fr".into(), vocabulary: vec!["Hublot".into()], insert: false };
         assert_eq!(serde_json::to_string(&ds).unwrap(), r#"{"cmd":"dictate_start","id":"d-1","language":"fr","vocabulary":["Hublot"]}"#);
         assert_eq!(
             serde_json::to_string(&SidecarCommand::DictateStop { id: "d-1".into() }).unwrap(),

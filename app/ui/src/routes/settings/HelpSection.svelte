@@ -34,7 +34,7 @@
   import { isLinux, isMac, isWindows, modKey, platform } from '../../lib/platform';
   import { href } from '../../lib/router.svelte';
   import { MAIN_SECTIONS } from '../../lib/sections';
-  import { SHORTCUT_IDS } from '../../lib/shortcuts';
+  import { offeredShortcuts } from '../../lib/shortcuts';
   import type { DoctorItem, Settings } from '../../lib/types';
   import { version } from '../../../package.json';
 
@@ -196,7 +196,7 @@
 <div class="card box">
   <h3>{t('Raccourcis globaux')}</h3>
   <dl>
-    {#each SHORTCUT_IDS as s (s.id)}
+    {#each offeredShortcuts() as s (s.id)}
       {@const keys = formatShortcut(settings.audio.shortcuts[s.id])}
       <div class="sc" data-shortcut><dt>{t(s.label)}</dt><dd>{#if keys}<kbd>{keys}</kbd>{:else}<span class="faint">{t('Désactivé')}</span>{/if}</dd></div>
     {/each}

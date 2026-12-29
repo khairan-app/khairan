@@ -42,6 +42,7 @@ beforeAll(async () => {
   s.privacy.auto_export_dir = '/home/demo/export';
   s.privacy.auto_export_vault = true;
   s.privacy.transcript_retention_days = 90;
+  s.audio.shortcuts.dictate_here = 'Alt+Alt';
   await api.saveSettings(s);
 });
 

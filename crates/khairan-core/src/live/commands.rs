@@ -115,6 +115,9 @@ impl Session {
             LiveCmd::DictateStart { memo_id, hold, reply } => {
                 let _ = reply.send(self.start_dictation(memo_id, hold));
             }
+            LiveCmd::DictateHere { hold, reply } => {
+                let _ = reply.send(self.start_dictation_here(hold));
+            }
             LiveCmd::DictateStop { reply } => {
                 let _ = reply.send(self.stop_dictation(false));
             }

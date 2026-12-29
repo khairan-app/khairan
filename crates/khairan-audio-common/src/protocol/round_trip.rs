@@ -5,11 +5,12 @@
 use super::*;
 use crate::hotkeys::Mod;
 use khairan_protocol::{
-    AudioDevice, CalendarAttendee, HotkeyBinding as WireBinding, SidecarCommand, SidecarEvent, Turn, Voiceprint, WatchApp,
+    AudioDevice, CalendarAttendee, HotkeyBinding as WireBinding, InsertMode, InsertOutcome, SidecarCommand, SidecarEvent, Turn, Voiceprint,
+    WatchApp,
 };
 
 /// Number of `SidecarCommand` variants: `command_index` stops compiling when one is added.
-const COMMAND_VARIANTS: usize = 23;
+const COMMAND_VARIANTS: usize = 24;
 
 fn command_index(c: &SidecarCommand) -> usize {
     match c {
@@ -36,6 +37,7 @@ fn command_index(c: &SidecarCommand) -> usize {
         SidecarCommand::DictateStart { .. } => 20,
         SidecarCommand::DictateStop { .. } => 21,
         SidecarCommand::DictateCancel { .. } => 22,
+        SidecarCommand::InsertText { .. } => 23,
         SidecarCommand::TranscribeRest { .. } | SidecarCommand::DropRest { .. } => {
             unreachable!("only the recorder inside the phone app gets it")
         }
@@ -43,7 +45,7 @@ fn command_index(c: &SidecarCommand) -> usize {
 }
 
 /// Number of `Outgoing` variants: `outgoing_index` stops compiling when one is added.
-const OUTGOING_VARIANTS: usize = 19;
+const OUTGOING_VARIANTS: usize = 20;
 
 fn outgoing_index(o: &Outgoing) -> usize {
     match o {
@@ -66,6 +68,7 @@ fn outgoing_index(o: &Outgoing) -> usize {
         Outgoing::Dictation { .. } => 16,
         Outgoing::DictationDone { .. } => 17,
         Outgoing::Aside { .. } => 18,
+        Outgoing::Inserted { .. } => 19,
     }
 }
 
@@ -225,15 +228,24 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
         (SidecarCommand::Hotkeys { keys: vec![] }, Command::Hotkeys(vec![])),
         (SidecarCommand::CancelFile { request_id: "import-1".into() }, Command::CancelFile { request_id: "import-1".into() }),
         (
-            SidecarCommand::DictateStart { id: "d-1".into(), language: "fr".into(), vocabulary: strings(&["Hublot", " Hublot "]) },
+            SidecarCommand::DictateStart {
+                id: "d-1".into(),
+                language: "fr".into(),
+                vocabulary: strings(&["Hublot", " Hublot "]),
+                insert: true,
+            },
             Command::DictateStart { id: "d-1".into(), language: Some("fr".into()), vocabulary: strings(&["Hublot"]) },
         ),
         (
-            SidecarCommand::DictateStart { id: "d-2".into(), language: String::new(), vocabulary: vec![] },
+            SidecarCommand::DictateStart { id: "d-2".into(), language: String::new(), vocabulary: vec![], insert: false },
             Command::DictateStart { id: "d-2".into(), language: None, vocabulary: vec![] },
         ),
         (SidecarCommand::DictateStop { id: "d-1".into() }, Command::DictateStop { id: "d-1".into() }),
         (SidecarCommand::DictateCancel { id: "d-2".into() }, Command::DictateCancel { id: "d-2".into() }),
+        (
+            SidecarCommand::InsertText { id: "d-1".into(), text: "Relire le devis Hublot.".into(), mode: InsertMode::Paste },
+            Command::InsertText { id: "d-1".into() },
+        ),
     ];
     // Every duration the core may ask for is recorded as is: the core clamps to the same bounds.
     for seconds in [WAKE_TEST_SECONDS.0, 8, WAKE_TEST_SECONDS.1] {
@@ -347,6 +359,10 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
         (
             Outgoing::DictationDone { id: "d-1".into(), text: "Relire le devis Hublot.".into() },
             SidecarEvent::DictationDone { id: "d-1".into(), text: "Relire le devis Hublot.".into() },
+        ),
+        (
+            Outgoing::Inserted { id: "d-1".into(), outcome: InsertOutcome::Unsupported },
+            SidecarEvent::Inserted { id: "d-1".into(), outcome: "unsupported".into() },
         ),
         (
             Outgoing::Diarization { meeting_id: "m1".into(), turns: turns.clone(), voiceprints: vec![] },

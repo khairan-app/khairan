@@ -815,7 +815,7 @@ test.describe('réglages', () => {
     await expect(page.getByText('⌥ ⌥', { exact: true })).toBeVisible();
     // Clear turns the shortcut off.
     await page.getByRole('button', { name: 'Effacer : Aparté (maintenir)', exact: true }).click();
-    await expect(page.getByText('Désactivé', { exact: true })).toBeVisible();
+    await expect(page.locator('[data-setting="shortcut-aside"]').getByText('Désactivé', { exact: true })).toBeVisible();
   });
 
   test('apps de visio : désactiver, ajouter, supprimer, avertissement navigateur', async ({ page }) => {

@@ -55,6 +55,30 @@ pendant que vous copiez depuis une autre application ; sous macOS, si vous chang
 une application en plein écran, refaites ⌃⌥C pour l'y amener. Pendant une réunion confidentielle, elle
 s'ouvre sur une nouvelle note confidentielle. Elle n'écoute jamais et n'appelle jamais l'IA.
 
+### Dicter là où est le curseur
+
+Sur Mac seulement pour l’instant, « Dicter ici » écrit ce que vous dites dans l’app au premier
+plan : un courriel, une messagerie, un document. Le raccourci est désactivé tant que vous n’en
+choisissez pas un dans Réglages → Audio & transcription (par exemple ⌥ deux fois, en gardant la
+touche enfoncée). Maintenez-le, parlez, relâchez : le texte est transcrit sur votre ordinateur et
+tapé là où est le curseur. Ce n’est pas le bouton « Dicter ici » d’une note, qui écrit dans cette
+note.
+
+- Le texte est tapé, sur une seule ligne : jamais de retour ni de tabulation, pour que rien ne
+  parte ni ne s’exécute.
+- Si une app refuse la frappe, choisissez « Coller le texte » : votre presse-papiers est remis
+  ensuite. Pendant une réunion confidentielle, le texte est tapé quand même. macOS peut vous
+  demander de laisser Khairan lire le presse-papiers, ce qu’il faut pour le remettre ; si vous
+  refusez, le texte est tapé.
+- Rien n’est tapé dans un champ de mot de passe, et ce texte n’est pas gardé. Certaines apps sont
+  protégées en permanence, par exemple un terminal dont la « saisie clavier sécurisée » est activée :
+  là non plus, rien n’est tapé et le texte n’est pas gardé.
+- Si l’app au premier plan a changé après que vous avez relâché les touches, ou si le texte n’a pas
+  pu être inséré, il est gardé dans une note dictée et une notification dit pourquoi.
+- Sinon il n’est pas gardé dans vos notes, sauf si vous activez « Garder aussi une copie dans les
+  notes ».
+- macOS doit autoriser Khairan dans Accessibilité ; les réglages proposent d’ouvrir cet écran.
+
 ### Brouillons, premiers pas et barre latérale
 
 Ce que vous tapez dans le champ y reste en brouillon, sur cet ordinateur seulement, même si la

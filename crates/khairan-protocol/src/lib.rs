@@ -22,7 +22,7 @@ pub use command::SidecarCommand;
 pub use event::SidecarEvent;
 pub use types::{
     AudioDevice, AudioDevices, CalendarAttendee, CalendarEvent, CaptureState, Channel, DictationPhase, ErrorCode, HotkeyBinding,
-    PermissionValue, RetranscribeItem, RetranscribedItem, Turn, Voiceprint, WatchApp, bundle_match_length,
+    InsertMode, InsertOutcome, PermissionValue, RetranscribeItem, RetranscribedItem, Turn, Voiceprint, WatchApp, bundle_match_length,
 };
 
 /// Sounds a `play` command accepts.
@@ -67,6 +67,10 @@ pub const DICTATE_MIN_MS: u64 = 400;
 /// Idle delay before a sidecar frees the live recognizer after a dictation outside a capture, in
 /// seconds (5 minutes, #1083).
 pub const DICTATE_IDLE_UNLOAD_SECONDS: u64 = 300;
+
+/// Longest text one `insert_text` carries, in bytes of UTF-8: several times what
+/// [`DICTATE_MAX_SECONDS`] of speech gives, and few enough to be typed in under a minute.
+pub const INSERT_TEXT_MAX_BYTES: usize = 65_536;
 
 /// Rounds `value` to `decimals` decimal places; a non-finite value becomes `0.0` (JSON has no
 /// infinity or NaN).

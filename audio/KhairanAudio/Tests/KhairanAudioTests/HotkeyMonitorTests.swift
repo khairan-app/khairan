@@ -60,3 +60,29 @@ extension HotkeyMonitorTests {
         wait(for: [flushed], timeout: 2)
     }
 }
+
+extension HotkeyMonitorTests {
+    /// The events « Dicter ici » types with are made here, never posted.
+    func testOurOwnKeysAreNotTakenForAShortcut() throws {
+        var pressed: [String] = []
+        let monitor = HotkeyMonitor(isTrusted: { false }, isSecureInput: { false }, send: { message in
+            if case let .hotkey(id, true) = message { pressed.append(id) }
+        })
+        monitor.update([HotkeyBinding(id: "x", modifier: .shift, hold: false)])
+        let flushed = expectation(description: "main queue flushed")
+        DispatchQueue.main.async { flushed.fulfill() }
+        wait(for: [flushed], timeout: 2)
+
+        func shift(down: Bool, ours: Bool) throws {
+            let event = try XCTUnwrap(CGEvent(keyboardEventSource: nil, virtualKey: 56, keyDown: down))
+            event.type = .flagsChanged
+            event.flags = down ? .maskShift : []
+            if ours { event.setIntegerValueField(.eventSourceUserData, value: SyntheticKeys.mark) }
+            monitor.handle(type: .flagsChanged, event: event)
+        }
+        for ours in [true, false] {
+            for down in [true, false, true, false] { try shift(down: down, ours: ours) }
+            XCTAssertEqual(pressed, ours ? [] : ["x"], "ours: \(ours)")
+        }
+    }
+}
