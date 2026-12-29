@@ -85,6 +85,22 @@ Trash** (on your click only, recoverable from the Trash, its login item removed 
 (asks again at the next launch) or **Don't ask again**. While Sténo is open it is never moved
 nor quit: quit it first, then click **Check again**.
 
+**macOS, with [Homebrew](https://brew.sh)**:
+
+```bash
+brew install --cask khairan-app/tap/khairan
+```
+
+It installs the `.dmg` described below, and the `khairan` command, which is the one inside the app.
+The speech models download at the first meeting; to have them now:
+`/Applications/Khairan.app/Contents/MacOS/khairan-audio --prefetch-models`. If Khairan is already
+installed in the same version, add `--adopt` to hand it over to Homebrew without changing it.
+Updates offered by Khairan keep working (they also put a copy of the command in `~/.local/bin`), and
+`brew upgrade` installs them too: quit Khairan first, since Homebrew never does it for you (a
+meeting may be going on). The recipe is in
+[`khairan-app/homebrew-tap`](https://github.com/khairan-app/homebrew-tap); it takes a new version
+within a day of its release.
+
 **macOS, manual install — `.dmg`**: download **`Khairan-X.Y.Z-macos-arm64.dmg`** from the
 [latest release](https://github.com/khairan-app/khairan/releases/latest) (signed with Apple
 Developer ID and notarized by Apple), open it and drag **Khairan** onto **Applications**, as the
@@ -266,7 +282,8 @@ run `khairan skill uninstall`: it removes the skill from `~/.claude/skills/khair
 `~/.agents/skills/khairan`, and the `khairan` MCP server from Claude Code, Codex and Gemini CLI,
 which would otherwise keep starting a server that is gone (OpenCode: remove it from its
 configuration by hand); the `steno` skill and server of a Sténo 1.x install go too. Then quit Khairan and remove it: on macOS, `/Applications/Khairan.app` and
-`~/.local/bin/khairan` and `~/.local/bin/steno`; on Linux, `sudo apt remove khairan` for the
+`~/.local/bin/khairan` and `~/.local/bin/steno` (with Homebrew, `brew uninstall --cask khairan`
+removes the app; the other two are there only if Khairan updated itself); on Linux, `sudo apt remove khairan` for the
 prebuilt package, or for a build from source `~/.local/lib/khairan`, `~/.local/bin/khairan`,
 `~/.local/bin/steno`, `~/.local/bin/khairan-app`, `~/.local/share/applications/khairan.desktop`,
 `~/.local/share/mime/packages/khairan.xml` and the `khairan.png` icons in `~/.local/share/icons/hicolor/*/apps/`. From a clone of the sources,

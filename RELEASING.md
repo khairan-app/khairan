@@ -112,6 +112,10 @@ public API, every 6 hours) and offer to install it:
    `Khairan-X.Y.Z-macos-arm64.tar.gz`, `khairan_X.Y.Z_amd64.deb`, `install.sh` and
    `SHA256SUMS` / `SHA256SUMS.sig` are there, and the notes read well. The notes are shown in Settings → Updates; edit them on GitHub if
    needed (the text can change, the files and the tag cannot).
+   Then have the [Homebrew tap](https://github.com/khairan-app/homebrew-tap) take it, rather than wait
+   for its daily run: `gh workflow run update.yml --repo khairan-app/homebrew-tap`. It accepts only a
+   `SHA256SUMS` signed by the key in its own `release-signers`: when the release key changes, change it
+   there too.
 6. **Keep this version's data folder**, in a small pull request once the release is published:
    ```sh
    fixtures/data-folders/generate.sh v2.0.0
