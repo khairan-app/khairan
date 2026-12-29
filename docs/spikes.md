@@ -421,8 +421,9 @@ against the script.
   Teams | pinned ». The tab is on the main window alone (« Calendrier », « Réunions », « Conversation | person »), the
   organisation and the account are there for a user who has several, and the windows that go with a meeting begin with other
   words: `calling-locale-<language>.js` has them beside `{{meetingTitle}}` and `{{callMonitorTitle}}`; we know those in English
-  and in French. A window of one pixel is called « Teams NRC ». Not read in a real call of ours, and its
-  `ms-teams_modulehost.exe` call process was only played by a program of ours (#958).
+  and in French. A window of one pixel is called « Teams NRC ». Not read in a real call of ours (#958). Its call process,
+  `ms-teams_modulehost.exe`, was played by a stand-in started by one named `ms-teams.exe`, before the call and during it
+  (December 2026): the call is seen and the others' voices are kept.
 - **Protocol** (`docs/contracts.md` §2): no new command or event. To generalise: `WatchApp.bundles`
   holds executable names (a `windows_call_apps()` catalogue; today Windows would get the macOS
   bundle ids), `devices.id` is a Windows endpoint id, `permissions.microphone` comes from the
