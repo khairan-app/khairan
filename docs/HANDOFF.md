@@ -224,7 +224,9 @@ carries a Teams call, `ms-teams_modulehost.exe`, included) and made-up ones in E
 fake one, but for Claude Code started without an account. Three calls of 40 minutes: 473 to 475 of their 478 sentences in the
 transcript, the recorder at 1.3 GB and the app at 25 to 60 MB from the first minute to the last, the summary 17 and 19 minutes
 after the end on two processor cores, and 50 on an ARM processor, where Windows translates the package. Two screens of different scales, the second one a virtual one: each window whole on
-both, moved from one to the other, the second screen unplugged and plugged in again.
+both, moved from one to the other, the second screen unplugged and plugged in again. Two computers of the same person: linked, a note
+and its picture, a meeting, both writing the same note at once, by the direct way then through a shared folder. The same, files attached, the speech
+models installed and a linked folder of notes with a program that holds each new file for 0.4 s, as an antivirus or an online drive may (#1668).
 **Still to check, on someone's own computer** (#958): a real call in each app, a Bluetooth headset, an agent signed in.
 - **Audio sidecar** (`crates/khairan-audio-windows`, #961, `docs/contracts.md` §2): WASAPI process loopback of each
   watched app's root processes (process tree included), shared-mode microphone, device lists and change notifications, microphone privacy setting, the
