@@ -1,0 +1,17 @@
+# Pull request reviews by CodeRabbit (coderabbit.ai), in its version 3 format.
+# It reads AGENTS.md by default. Review instructions are in .coderabbit/instructions/.
+version: 3
+language: en-US
+inheritance: true # what this file leaves out comes from the settings of the web app
+
+reviews:
+  behavior:
+    profile: chill # "assertive" also reports nitpicks
+    auto_approvals:
+      enabled: false # never approves; main still needs its threads resolved
+  auto_review:
+    enabled: true
+    drafts: false
+  output:
+    summary:
+      placement: "off" # leaves the pull request's description as its author wrote it
