@@ -294,8 +294,10 @@ const en: Record<string, string> = {
   'Réflexion': 'Reasoning',
   'Défaut': 'Default',
   'Non réglable pour cet agent.': 'Not adjustable for this agent.',
-  'Khairan vérifie sur GitHub si une nouvelle version est publiée (aucune donnée n’est envoyée). Compilé sur cet ordinateur, il se met à jour depuis vos sources (récupération de la version, puis': 'Khairan checks GitHub for new releases (no data is sent). Built on this computer, it updates from your sources (the release is fetched, then',
-  ') ; sinon, il installe la version précompilée après avoir vérifié son origine. Vos données ne sont pas touchées.': 'runs); otherwise it installs the prebuilt release after checking where it comes from. Your data is not touched.',
+  'Khairan vérifie sur GitHub si une nouvelle version est publiée (aucune donnée n’est envoyée).': 'Khairan checks GitHub for new releases (no data is sent).',
+  'Compilé sur cet ordinateur, il se met à jour depuis vos sources : il récupère la version, puis lance': 'Built on this computer, it updates from your sources: it fetches the release, then runs',
+  'Il vérifie son origine avant de l’installer.': 'It checks where a release comes from before installing it.',
+  'Vos données ne sont pas touchées.': 'Your data is not touched.',
   'Installer la version précompilée ?': 'Install the prebuilt version?',
   'Vos sources ne peuvent pas être mises à jour. Khairan peut installer à la place la version précompilée {v}, après avoir vérifié son origine. Elle remplace la version que vous avez compilée, et les mises à jour suivantes passeront aussi par la version précompilée. Vos réunions et vos réglages sont conservés.':
     'Your sources cannot be updated. Khairan can install the prebuilt version {v} instead, after checking where it comes from. It replaces the version you built, and later updates will also use the prebuilt release. Your meetings and settings are kept.',
