@@ -604,7 +604,7 @@ pub(crate) fn is_by_the_space(db: &Db, dir: &Path) -> Result<bool> {
 
 /// `path` with its links followed, as far as it is there.
 fn real(path: &Path) -> PathBuf {
-    match (path.canonicalize(), path.parent(), path.file_name()) {
+    match (crate::paths::real_path(path), path.parent(), path.file_name()) {
         (Ok(real), ..) => real,
         (Err(_), Some(parent), Some(name)) => real(parent).join(name),
         _ => path.to_path_buf(),

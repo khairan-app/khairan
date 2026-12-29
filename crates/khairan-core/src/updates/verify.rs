@@ -5,7 +5,7 @@ use super::*;
 /// Dossier des sources : `KHAIRAN_SOURCE_DIR`, sinon le clone dans lequel ce binaire a été compilé.
 pub(crate) fn source_dir() -> Option<PathBuf> {
     let dir = crate::paths::env_var("SOURCE_DIR").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
-    let dir = dir.canonicalize().ok()?;
+    let dir = crate::paths::real_path(&dir).ok()?;
     (dir.join(".git").exists() && dir.join("Makefile").exists()).then_some(dir)
 }
 

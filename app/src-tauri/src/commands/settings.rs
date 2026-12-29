@@ -96,7 +96,7 @@ pub(crate) fn add_repo(window: tauri::WebviewWindow, st: State<'_, AppState>, pa
     if !p.is_dir() {
         return Err(e(format!("dossier introuvable : {path}")));
     }
-    let abs = p.canonicalize().map_err(e)?;
+    let abs = khairan_core::paths::real_path(p).map_err(e)?;
     let path = abs.display().to_string();
     // An explicit label renames a folder already listed; without one, its label stays (#479).
     match label.filter(|l| !l.trim().is_empty()) {

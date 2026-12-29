@@ -1305,6 +1305,11 @@ fn windows_paths_against_the_disk() {
     );
     // A working folder on a network share is refused before it is looked up.
     refused(&p, Path::new(r"\\localhost\C$"), &["rg x"]);
+    // The agent is told of a folder by the path that Khairan keeps, and writes it between quotes. Git Bash reads that of
+    // `canonicalize`, `"\\?\C:\Code"`, as `\?\C:\Code`.
+    let kept = crate::paths::real_path(&canonical).unwrap();
+    accepted(&p, &repo, &[&format!("cat \"{}\\src\\a.rs\"", kept.display())]);
+    refused(&p, &repo, &[&format!("cat \"{}\\src\\a.rs\"", canonical.display())]);
 }
 
 /// D-012: a tool whose name says it runs a query runs, although the query's text is not read

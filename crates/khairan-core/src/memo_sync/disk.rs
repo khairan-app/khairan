@@ -674,7 +674,7 @@ pub(crate) fn in_git(dir: &Path) -> bool {
     dir.ancestors().any(|a| std::fs::symlink_metadata(a.join(".git")).is_ok())
 }
 
-/// The folder a user gave to link, as an absolute canonical path: refused when it is not absolute,
+/// The folder a user gave to link, by its real path ([`crate::paths::real_path`]): refused when it is not absolute,
 /// is missing or not a folder, and when it is Khairan's data folder, inside it or holds it.
 pub(crate) fn canonical_dir(raw: &str) -> Result<PathBuf> {
     let raw = raw.trim();
@@ -682,12 +682,12 @@ pub(crate) fn canonical_dir(raw: &str) -> Result<PathBuf> {
     if raw.is_empty() || !given.is_absolute() {
         bail!("le chemin du dossier doit être absolu");
     }
-    let dir = std::fs::canonicalize(given).with_context(|| format!("dossier introuvable : {raw}"))?;
+    let dir = crate::paths::real_path(given).with_context(|| format!("dossier introuvable : {raw}"))?;
     if !dir.is_dir() {
         bail!("ce chemin n'est pas un dossier : {raw}");
     }
     let home = crate::paths::home();
-    let home = std::fs::canonicalize(&home).unwrap_or(home);
+    let home = crate::paths::real_path(&home).unwrap_or(home);
     if dir.starts_with(&home) || home.starts_with(&dir) {
         bail!("le dossier de données de Khairan ne peut pas être synchronisé");
     }
@@ -938,7 +938,8 @@ mod tests {
             assert_eq!(canonical_dir(&parent.to_string_lossy()).unwrap_err().to_string(), msg);
         }
         let d = tmp();
-        assert!(canonical_dir(&d.path().to_string_lossy()).is_ok());
+        let linked = canonical_dir(&d.path().to_string_lossy()).unwrap();
+        assert!(!linked.to_string_lossy().contains('?'), "shown as it is written: {}", linked.display());
         assert!(canonical_dir("relatif/dossier").is_err());
         assert!(canonical_dir(&d.path().join("absent").to_string_lossy()).is_err());
     }

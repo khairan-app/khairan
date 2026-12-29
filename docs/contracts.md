@@ -2447,7 +2447,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `refresh_connectors` | — | `Connector[]` |
 | `update_connector` | `id: number, useLive: boolean, useCorrelation: boolean` | `Connector` (unknown id: "connector not found") |
 | `list_repos` | — | `Repo[]` |
-| `add_repo` | `path, label?` | `Repo`. `path` must be a folder; it is stored canonicalized. A folder already listed answers its existing entry (same `id`), unchanged: its label stays unless a non-blank `label` is passed, which renames it. A new entry without `label` is named after its folder. |
+| `add_repo` | `path, label?` | `Repo`. `path` must be a folder; its real path is stored, as people write it (`C:\Code` on Windows, never `\\?\C:\Code`: it is shown, and given to the agent). A folder already listed answers its existing entry (same `id`), unchanged: its label stays unless a non-blank `label` is passed, which renames it. A new entry without `label` is named after its folder. |
 | `update_repo` | `repo: Repo` | `Repo` (unknown id: "repository not found"; refused when `path` is another listed repository's folder) |
 | `remove_repo` | `id: number` | `null`. Also removes the id from every project's `repo_ids`, in the same transaction: a project that kept only this repository then reads none (`[]`, not `null`). Ids are never given again (`AUTOINCREMENT`). |
 | `pick_folder` | — | `string \| null` |
