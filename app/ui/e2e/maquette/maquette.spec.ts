@@ -369,17 +369,20 @@ test.describe('réunions', () => {
     const detail = page.getByRole('region', { name: 'Détail de la réunion' });
     // Sans nom donné, « Eux-2 » s'affiche « Intervenant 2 ».
     await detail.locator('.toolbar').getByRole('button', { name: 'Renommer Intervenant 2', exact: true }).click();
-    const input = detail.getByLabel('Nom affiché pour Eux-2');
+    const input = detail.getByLabel('Nom affiché pour Intervenant 2');
     await input.fill('Paul');
     await input.press('Enter');
     // Focus goes back to the renamed speaker's button, not to the top of the page.
     const renamed = detail.locator('.toolbar').getByRole('button', { name: 'Renommer Paul', exact: true });
     await expect(renamed).toBeFocused();
-    await expect(renamed).toContainText('Eux-2');
+    // The name alone: which voice it was is in the tooltip, in the words of the interface.
+    await expect(renamed).toHaveText(/^\s*P\s*Paul\s*$/);
+    await expect(renamed).toHaveAttribute('title', 'Intervenant 2 — cliquer pour renommer');
+    await expect(page.locator('#transcript-panel')).not.toContainText(/Eux-\d/);
     await expect(detail.locator('.seg .who').getByRole('button', { name: 'Renommer Paul', exact: true }).first()).toBeVisible();
     // Escape cancels and also gives focus back.
     await renamed.click();
-    await detail.getByLabel('Nom affiché pour Eux-2').press('Escape');
+    await detail.getByLabel('Nom affiché pour Intervenant 2').press('Escape');
     await expect(renamed).toBeFocused();
     // Conservé au rechargement du détail.
     await page.getByRole('region', { name: 'Liste des réunions' }).getByRole('link', { name: /Revue d'architecture/ }).click();

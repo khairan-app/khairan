@@ -27,7 +27,7 @@ const SCREENS: [string, string][] = [
 /** Known violations, `screen theme rule` → why it is still there. */
 const KNOWN: Record<string, string> = {
   // The speaker buttons are named "Renommer <name>", but they also show the speaker's avatar
-  // initial and, once renamed, the original label ("Eux-1"), which the name leaves out (WCAG 2.5.3).
+  // initial, which the name leaves out (WCAG 2.5.3).
   'transcript light label-content-name-mismatch': 'speaker buttons: visible label not in the name',
   'transcript dark label-content-name-mismatch': 'speaker buttons: visible label not in the name',
   // Faint hint text (`.faint`, `--text-3`) on the tinted background of a selected choice card
