@@ -61,6 +61,22 @@ test('project at 860×560: the mouse reaches every tab (#1248)', async ({ page }
 });
 
 for (const size of [DEFAULT, MINIMUM]) {
+  test(`project's actions at ${size.width}×${size.height}: every button of the agent's check is in its card`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await page.goto('/#/projects/1?tab=actions');
+    await main(page).getByRole('button', { name: 'Vérifier avec l’agent' }).click();
+    const check = main(page).getByRole('group', { name: 'Vérification de l’agent' }).filter({ has: page.getByRole('button', { name: 'Marquer faite' }) }).first();
+    await check.scrollIntoViewIfNeeded();
+    const card = await box(check);
+    for (const button of await check.getByRole('button').all()) {
+      const b = await box(button);
+      expect(b.x, await button.innerText()).toBeGreaterThanOrEqual(card.x);
+      expect(b.x + b.width, await button.innerText()).toBeLessThanOrEqual(card.x + card.width);
+    }
+  });
+}
+
+for (const size of [DEFAULT, MINIMUM]) {
   test(`summary at ${size.width}×${size.height}: the « Exporter » menu shows whole in its panel (#1249)`, async ({ page }) => {
     await page.setViewportSize(size);
     await page.goto('/#/meetings');
