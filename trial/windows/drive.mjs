@@ -1070,7 +1070,7 @@ await step('Later: turned off in the startup apps of Windows', async (id) => {
   must(!(await there()), 'written again at the next start');
   must(await saved() === false, `still ticked: ${await saved()}`);
   await go('/settings?section=profile');
-  const box = page.getByRole('switch', { name: 'Ouvrir Khairan à l’ouverture de session' });
+  const box = page.getByRole('switch', { name: /Ouvrir Khairan à l.ouverture de session|Open Khairan at login/ });
   must(!(await box.isChecked()), 'ticked in Settings');
   await page.screenshot({ path: path.join(pictures, `${id}-page.png`) });
   await box.click();
@@ -1081,7 +1081,7 @@ await step('Later: turned off in the startup apps of Windows', async (id) => {
 
 // Only when asked: the firewall as on someone's computer, where Windows asks about a program that waits for others.
 if (only.includes('firewall:')) await step('Firewall: another device reaches this computer', async (id) => {
-  const ps = async (mode, address = '-') => (await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scripts, 'firewall.ps1'), '-Mode', mode, '-Address', address], 240000));
+  const ps = async (mode, address = 'none') => (await run('powershell', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(scripts, 'firewall.ps1'), '-Mode', mode, '-Address', address], 240000));
   const say = (what, r) => console.log(`      ${what}: ${`${r.said}\n${r.errors}`.trim().replace(/\s*\r?\n\s*/g, ' // ')}`);
   const name = (w) => `${w.program} [${w.cls}] ${w.title} ${w.rect}`;
   say('as it is', await ps('told'));
@@ -1106,6 +1106,59 @@ if (only.includes('firewall:')) await step('Firewall: another device reaches thi
   }
 });
 
+// Only when asked: someone who writes Polish, where AltGr and S, N or C are letters.
+if (only.includes('altgr:')) await step('AltGr: what is typed is no shortcut', async (id) => {
+  const file = path.join(pictures, '..', 'typed.txt');
+  const read = async (f) => { try { return fs.readFileSync(f, 'utf8').trim(); } catch { return ''; } };
+  const state = async () => { const l = await invoke('live_state'); return l.state; };
+  const shown = async () => (await ours()).map((o) => o.title).join(', ');
+  const wrong = [];
+  const others = spawn('powershell', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', path.join(scripts, 'typing.ps1'), '-File', file], { stdio: 'inherit' });
+  try {
+    await until('no text field', async () => (await windows()).some((w) => w.title === 'Typing'), 30000);
+    await sleep(1500);
+    await hand('click 480,260');
+    console.log(`      the field: keyboard ${await read(`${file}.keyboard`)}; ours before: ${await shown()}; ${await state()}`);
+    for (const key of ['s', 'n', 'c']) { console.log(`      altgr+${key}: ${(await hand(`altgr ${key}`)).join(' ')}`); await sleep(900); }
+    await sleep(1500);
+    await hand(`picture ${id}-typed`);
+    const typed = await read(file);
+    const now = await state();
+    console.log(`      typed « ${typed} »; ${now}; ours: ${await shown()}`);
+    if (typed !== 'śńć') wrong.push(`typed « ${typed} »`);
+    if (now !== 'idle') { wrong.push(`listening: ${now}`); await sleep(4000); await invoke('stop_listening').catch((e) => console.log(`      ${e.message}`)); await until('still listening', async () => await state() === 'idle', 60000).catch((e) => console.log(`      ${e.message}`)); }
+    // The same keys with the other Alt key are the shortcut.
+    await hand('click 480,260');
+    const front = (await windows()).find((w) => w.front);
+    await hand('keys ctrl+alt+n');
+    await sleep(1800);
+    await hand(`picture ${id}-shortcut`);
+    console.log(`      ctrl+alt+n: ours ${await shown()}; typed « ${await read(file)} » (in front before: ${front?.title})`);
+    if (!/demande|request|note/i.test(await shown())) wrong.push(`the shortcut did nothing: ${await shown()}`);
+    if (await read(file) !== typed) wrong.push('the shortcut typed something');
+    await hand('keys esc');
+  } finally {
+    others.kill();
+  }
+  // In a note of Khairan, whose page belongs to another program.
+  console.log(`      ${(await hand('keyboard 00000415')).join(' ')}`);
+  await startAgain();
+  await mainPage();
+  await go('/notes/new');
+  await toFront();
+  const text = page.locator('.cm-content').last();
+  await text.click();
+  for (const key of ['s', 'n', 'c']) { await hand(`altgr ${key}`); await sleep(900); }
+  await sleep(1200);
+  await hand(`picture ${id}-note`);
+  const note = (await text.innerText()).trim();
+  console.log(`      in a note: « ${note} »; ${await state()}`);
+  if (!note.includes('śńć')) wrong.push(`in a note « ${note} »`);
+  if (await state() !== 'idle') wrong.push('listening from a note');
+  must(!wrong.length, wrong.join('; '));
+  return 'typed in another program and in a note, and still a shortcut with the left Alt key';
+});
+
 if (only.includes('title bar')) await step('The title bar in the colour of the app', async (id) => {
   const FRAMES = { steno: ['#123c2f', '#0d1c17'], terracotta: ['#321e15', '#2a170e'], contrast: ['#000000', '#000000'], ocean: ['#0a2435', '#041e2e'] };
   const eleven = Number(process.env.BUILD) >= 22000;
@@ -1125,6 +1178,8 @@ if (only.includes('title bar')) await step('The title bar in the colour of the a
   const dark = (c) => [1, 3, 5].every((i) => parseInt(c.slice(i, i + 2), 16) < 0x48);
   const settings = await invoke('get_settings');
   const before = { theme: settings.profile.theme, color_theme: settings.profile.color_theme };
+  // Playwright holds the page in light: let it follow the app.
+  await page.emulateMedia({ colorScheme: null });
   const wrong = [];
   for (const [theme, scheme] of [['steno', 'light'], ['steno', 'dark'], ['terracotta', 'light'], ['contrast', 'dark'], ['ocean', 'light'], [before.color_theme, before.theme]]) {
     Object.assign(settings.profile, { theme: scheme, color_theme: theme });

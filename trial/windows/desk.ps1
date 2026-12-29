@@ -32,6 +32,29 @@ public static class Hands {
             SendInput(2, i, Marshal.SizeOf(typeof(INPUT))); Thread.Sleep(8);
         }
     }
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll")] static extern uint MapVirtualKeyW(uint code, uint type);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr LoadKeyboardLayoutW(string id, uint flags);
+    [DllImport("user32.dll")] static extern bool SystemParametersInfoW(uint what, uint p, ref IntPtr v, uint how);
+    static void Key(ushort scan, uint flags) {
+        var i = new INPUT[1];
+        i[0].type = 1; i[0].ki.scan = scan; i[0].ki.flags = 8 | flags;
+        SendInput(1, i, Marshal.SizeOf(typeof(INPUT))); Thread.Sleep(45);
+    }
+    // As a keyboard sends them: the key on the right of the space bar, then the letter, by their places.
+    public static string AltGr(char letter) {
+        ushort scan = (ushort)MapVirtualKeyW(letter, 0);
+        Key(0x38, 1);
+        string held = string.Format("ctrl {0}, left alt {1}, right alt {2}", GetAsyncKeyState(0xA2) < 0, GetAsyncKeyState(0xA4) < 0, GetAsyncKeyState(0xA5) < 0);
+        Key(scan, 0); Key(scan, 2); Key(0x38, 3);
+        return held;
+    }
+    // What starts from now on has this keyboard.
+    public static string Keyboard(string id) {
+        IntPtr k = LoadKeyboardLayoutW(id, 1);
+        bool done = SystemParametersInfoW(0x5A, 0, ref k, 2);
+        return string.Format("keyboard {0:X}, the default: {1}", k.ToInt64(), done);
+    }
     public static void Move(int x, int y) { SetCursorPos(x - 3, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); Thread.Sleep(60); SetCursorPos(x, y); mouse_event(1, 1, 0, 0, UIntPtr.Zero); }
     public static void Click(int x, int y, bool right) {
         SetCursorPos(x, y); Thread.Sleep(80);
@@ -114,6 +137,8 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 Say "pressed '$($found.Current.Name)' at $([int]$r.X),$([int]$r.Y) $([int]$r.Width)x$([int]$r.Height)"
                 [Hands]::Click($r.X + $r.Width / 2, $r.Y + $r.Height / 2, $false)
             }
+            'altgr' { Say ([Hands]::AltGr([char]$rest.ToUpper())) }
+            'keyboard' { Say ([Hands]::Keyboard($rest)) }
             'end' { foreach ($w in [Desk]::Visible()) { if ($w.Class -eq $rest) { [Hands]::Close($w.Handle) } } }
             'type' { [Hands]::Type($rest) }
             'click' { $p = [int[]]($rest -split '[ ,]+'); [Hands]::Click($p[0], $p[1], $false) }
