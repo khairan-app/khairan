@@ -1,8 +1,8 @@
 # khairan-audio for Windows
 
 Sténo's audio sidecar on Windows 11 (build 20348 or later, for per-process capture): the same JSON lines protocol as the
-macOS and Linux sidecars (`docs/contracts.md` §2, Windows section). **Preview**: written and
-type-checked, not yet run on a real machine (issue #958 checks Teams capture there).
+macOS and Linux sidecars (`docs/contracts.md` §2, Windows section). **Beta** (D-036): tried on GitHub's Windows
+machines with stand-ins for Zoom, Slack and Teams, not yet in a real call (issue #958).
 
 ## What it does
 

@@ -215,9 +215,9 @@ AppIndicator icon, clicking on notifications.
 **Windows port (in beta, D-036, issue #946, `docs/spikes.md` S6)**: in December 2026 the installed app was
 used from end to end on GitHub's machines (Windows 11 26200 on ARM64, Windows Server 2025 on x64), with its real mouse,
 keyboard and notifications: wizard, questions, notes, quick capture, a call transcribed, summed up, exported and printed,
-a file opened from Explorer, an update over the open app, the removal. The same with Microsoft Defender on, which found nothing
-to say about it. The calls were stand-ins for Zoom, Slack and Teams and the agent a fake one, but for Claude Code started
-without an account. **Still to check, on someone's own computer** (#958): a
+a file opened from Explorer, an update over the open app, the removal. On Windows Server 2025, the same with Microsoft
+Defender on, which found nothing to say about it. The calls were stand-ins for Zoom, Slack and Teams and the agent a fake one,
+but for Claude Code started without an account. **Still to check, on someone's own computer** (#958): a
 real call in each app, a Bluetooth headset, several screens, an agent signed in.
 - **Audio sidecar** (`crates/khairan-audio-windows`, #961, `docs/contracts.md` §2): WASAPI process loopback of each
   watched app's root processes (process tree included), shared-mode microphone, device lists and change notifications, microphone privacy setting, the
@@ -286,8 +286,8 @@ real call in each app, a Bluetooth headset, several screens, an agent signed in.
   checked again just before. `khairan update --install` points to the app instead. First install:
   `scripts/install.ps1` (Windows PowerShell 5.1), which checks the signature with `ssh-keygen`
   (Windows' OpenSSH Client or Git for Windows; a tool must also refuse altered data, or it is not
-  trusted) and refuses without one. The Release workflow's `windows` job is off until the
-  repository variable `WINDOWS_RELEASE` is turned on (`RELEASING.md`). **Programs in use**: Windows writes over no
+  trusted) and refuses without one. The Release workflow's `windows` job runs when the
+  repository variable `WINDOWS_RELEASE` is on (`RELEASING.md`). **Programs in use**: Windows writes over no
   program that runs, and Tauri's template closes the app only. The same hooks put the others aside
   (`khairan.exe` becomes `khairan.exe.1.old`, deleted by the next install), so `khairan mcp`, which an agent keeps
   open, goes on in its old version while the new one takes its place; the uninstaller closes them. They also close the
