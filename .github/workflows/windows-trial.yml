@@ -11,7 +11,7 @@ permissions:
 
 env:
   # Runs of « Windows package to try »: the package to try, and the one people already have.
-  NEW: "52410539477"
+  NEW: "52419928936"
   OLD: "52355590096"
 
 jobs:
@@ -21,7 +21,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2025, part: -wall, steps: "connect,firewall:" }
+          # The ninth package: the startup apps, AltGr, and both on the other processor.
+          - { os: windows-2025, part: -altgr, steps: "connect,fits,wizard,altgr:" }
+          - { os: windows-2025, part: -later, steps: "connect,fits,wizard,title bar,later:" }
+          - { os: windows-11-arm, part: -both, steps: "connect,fits,wizard,later:,altgr:" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 100
     steps:
