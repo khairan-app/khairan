@@ -5,8 +5,11 @@
 //!
 //! [`direct`]: super::direct
 
+use super::listening::{Listening, Told};
 use super::stamp::DeviceId;
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// What a device that answers questions says it knows, in its `hello`.
 pub(crate) const KNOWN: &str = "question";
@@ -34,24 +37,45 @@ pub(crate) struct About {
     /// Its name in the group, once it has one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub uid: Option<String>,
+    /// It is a meeting of the computer itself, that did not reach the phone ([`listening`]): nothing else is said of it, but
+    /// `ago`, and the computer reads what it has.
+    ///
+    /// [`listening`]: super::listening
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub yours: bool,
+    /// How long ago the question was put, in seconds: the computer finds where the meeting was.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub ago: u32,
     /// The project it is in, as the group names it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub project: Option<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub started_at: String,
     /// It goes on: more is said while the question is answered.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub live: bool,
     /// Where the question was put, in seconds, when more was said since: it waited for the computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<u32>,
     /// What was said, as a prompt has it, a line for each sentence (`prompts::format_sentences`).
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub transcript: String,
     /// The start of it was left out.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
     /// The user's own notes, likewise (`prompts::notes_lines`).
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub notes: String,
     /// Its summary, in Markdown.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub report: String,
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref, reason = "what serde calls takes a reference")]
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// A question answered before, and its answer.
@@ -85,7 +109,7 @@ pub(crate) enum State {
     Running,
 }
 
-/// What a computer does of the questions of the other devices. Each call holds the connection it came by.
+/// What a computer answers the phones of the user, besides what they exchange. Each call holds the connection it came by.
 pub(crate) trait Answers: Send + Sync {
     /// `from` puts `question`. One that is here already does not start again.
     fn asked(&self, from: DeviceId, question: Question) -> Answer;
@@ -95,6 +119,10 @@ pub(crate) trait Answers: Send + Sync {
 
     /// `from` has the answer to its question `id`, or wants none any more.
     fn over(&self, from: DeviceId, id: &str);
+
+    /// What this computer listens to, for `from`, that asks after the meetings `about`: at once when it was `told` nothing yet,
+    /// then as soon as that changes, or after a while. An error ends the connection.
+    fn listening(&self, from: DeviceId, about: &BTreeSet<String>, told: &mut Told) -> Result<Listening>;
 }
 
 #[cfg(test)]

@@ -32,7 +32,9 @@ The rest of this page is about the first two ways, which link your devices toget
   that your other devices already have, they are told so and it becomes confidential there too, and
   nothing else leaves;
 - asides and the private lines of a meeting's notepad;
-- a meeting under way, or only planned, until it is finished.
+- a meeting under way, or only planned, until it is finished. Of the one your computer listens to,
+  [a linked phone](phone.md) shows the title, the project, the app of the call and since when, never what
+  is said.
 
 These also stay on the computer they are on: your settings, your note templates, your summary formats,
 the earlier versions of a summary and its translations.

@@ -35,6 +35,9 @@ Khairan is a free app whose code is public. "We" means **Nakile Solutions**, whi
   you of a meeting and to name it. Khairan writes nothing in it. When you record one of these meetings, its
   title, its guests (names and email addresses) and the text of the invitation are kept with it, and go where
   it goes.
+- **The meeting your computer listens to.** While the app is open, a linked computer tells it the title of that meeting,
+  its project, the app of the call, since when it listens and whether it is paused: nothing of what is said there, and
+  nothing of a confidential meeting. Your phone keeps it only if you put a question about that meeting.
 - **A technical log**, to understand a failure. It leaves your phone only if you send it (Settings → About).
   The copy you send holds neither your notes, nor your meetings, nor their titles.
 
@@ -44,7 +47,7 @@ Khairan is a free app whose code is public. "We" means **Nakile Solutions**, whi
 |---|---|---|
 | You share, copy or export something | What you chose | To the app or the person you chose |
 | You link a computer | Your notes with their images and files, your projects, and the text of your finished meetings. Never a sound or a video, and nothing confidential | To your own devices, directly from one to the other, over your local network or your Tailscale network. It is encrypted on the way: no server can read it |
-| You ask for a summary or put a question | The text of the meeting, the notes you took in it and your questions. The AI may also read what you let it read on your computer, such as your other meetings and your notes | To your linked computer, then to the company behind the AI you chose there, for example Anthropic for Claude Code, OpenAI for Codex or Google for Gemini CLI. If that AI is a local one, nothing leaves your computer |
+| You ask for a summary or put a question | The text of the meeting, the notes you took in it and your questions. When your computer is the one that listens to the meeting, only your question. The AI may also read what you let it read on your computer, such as your other meetings and your notes | To your linked computer, then to the company behind the AI you chose there, for example Anthropic for Claude Code, OpenAI for Codex or Google for Gemini CLI. If that AI is a local one, nothing leaves your computer |
 | The phone needs what writes the text of your meetings | Nothing of yours. The site that gives the file sees your IP address, as any site does | To GitHub ([its policy](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)) and, on an iPhone, to Apple ([its policy](https://www.apple.com/legal/privacy/)) for the model of your language |
 
 Once on your computer, your notes and your meetings follow the settings of Khairan on that computer: its backups,

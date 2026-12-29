@@ -46,8 +46,9 @@
   le personnaliser : [`docs/files.md`](../files.md) (en anglais).
 - **Vos autres appareils** ne reçoivent vos notes, vos projets et vos réunions finies que si vous
   l'activez dans Réglages → Synchronisation : directement d'un appareil à l'autre, ou par votre propre
-  espace en ligne, chiffrés dans les deux cas. L'audio, les apartés et ce qui est confidentiel ne partent
-  jamais : [Synchroniser vos appareils](sync.fr.md).
+  espace en ligne, chiffrés dans les deux cas. Pendant que votre ordinateur écoute une réunion, un
+  téléphone relié en montre aussi le titre, jamais ce qui s'y dit. L'audio, les apartés et ce qui est
+  confidentiel ne partent jamais : [Synchroniser vos appareils](sync.fr.md).
 - **Verrouiller l'application du téléphone** (en cours de développement). Sur Android : Réglages →
   Confidentialité → « Verrouiller Khairan », désactivé par défaut. Votre visage, votre empreinte ou le
   code du téléphone est demandé à l'ouverture, puis au retour après plus d'une minute. Les

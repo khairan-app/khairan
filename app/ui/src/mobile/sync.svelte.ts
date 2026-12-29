@@ -95,11 +95,19 @@ function isNew(s: DeviceSyncStatus): boolean {
   return s.devices.some((d) => d.state !== 'syncing' && !!d.last_at && Date.parse(d.last_at) >= askedAt!);
 }
 
+const followers = new Set<(s: DeviceSyncStatus) => void>();
+/** `f` is told of each new state as soon as it is the one shown. */
+export function onSync(f: (s: DeviceSyncStatus) => void): () => void {
+  followers.add(f);
+  return () => void followers.delete(f);
+}
+
 let silent: Silent = new Map();
 /** The state as an event or a command has just given it: the newest one wins. */
 export function putSync(s: DeviceSyncStatus): DeviceSyncStatus {
   status = { ...lessSilent(s, silent), progress: first.shown(s.progress, isFirst(s)) };
   unread = false;
+  for (const f of followers) f(s);
   // Taken out meanwhile: nobody is looked for any more.
   if (looking && (isNew(s) || !isLinked(s))) over(true);
   readWaiting();

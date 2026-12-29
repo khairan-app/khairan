@@ -6,14 +6,15 @@
   import type { Request } from '../../lib/types';
   import { unbreakable } from '../../lib/unbreakable';
   import { beginning, readAnswer, sourceWords } from '../answer';
+  import { whoAnswers } from '../listening.svelte';
   import { time } from '../numbers';
   import { ask, cancel, isOpen } from '../questions.svelte';
-  import { sync } from '../sync.svelte';
   import Ico from './Ico.svelte';
 
-  let { q, meeting, again, onsource }: { q: Request; meeting: string; /** It may be asked again. */ again: boolean; onsource: (at: number) => void } = $props();
+  let { q, meeting, again, onsource }: { q: Request; meeting: string; /** It may be asked again. */ again: boolean; /** Goes where that was said, when the text is on this phone. */ onsource?: (at: number) => void } = $props();
   const answer = $derived(q.status === 'done' ? readAnswer(q.answer_md ?? q.summary ?? '') : null);
   const first = $derived(answer && beginning(answer.text));
+  const away = $derived(whoAnswers(meeting).away);
   let whole = $state(false);
 </script>
 
@@ -21,7 +22,7 @@
   <h3>{unbreakable(q.query)}</h3>
   {#if isOpen(q)}
     <button type="button" class="x tap" aria-label={t('Annuler la question')} onclick={() => void cancel(q)}><Ico name="x" size={18} stroke={2} /></button>
-    {#if !sync.answererAway}<p class="busy"><i></i><span>{t('Khairan cherche dans vos réunions…')}</span></p>
+    {#if !away}<p class="busy"><i></i><span>{t('Khairan cherche dans vos réunions…')}</span></p>
     {:else if q.status === 'queued'}<p class="cp wait"><Ico name="clock" size={15} stroke={1.8} />{t('Posée à {time}, pas encore partie', { time: time(q.created_at) })}</p>
     {:else}<p class="dim">{t('Votre ordinateur a votre question. La réponse arrivera dès qu’il sera à portée.')}</p>{/if}
   {:else if answer && first}
@@ -29,7 +30,10 @@
     {#if first.more && !whole}<button type="button" class="on tap" onclick={() => (whole = true)}>{t('Lire la suite')}</button>{/if}
     {#if answer.sources.length}
       <div class="from">
-        {#each answer.sources as s (`${s.at} ${s.name}`)}<button type="button" class="cp tap" onclick={() => onsource(s.at)}><Ico name="clock" size={15} stroke={1.8} /><span>{sourceWords(s)}</span></button>{/each}
+        {#each answer.sources as s (`${s.at} ${s.name}`)}
+          {#if onsource}<button type="button" class="cp tap" onclick={() => onsource(s.at)}><Ico name="clock" size={15} stroke={1.8} /><span>{sourceWords(s)}</span></button>
+          {:else}<span class="cp"><Ico name="clock" size={15} stroke={1.8} /><span>{sourceWords(s)}</span></span>{/if}
+        {/each}
       </div>
     {/if}
   {:else}

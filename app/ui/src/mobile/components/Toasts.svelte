@@ -33,5 +33,6 @@
   :global(.kb) .toasts { bottom: 60px; }
   .toast { display: flex; align-items: center; justify-content: space-between; gap: 14px; min-height: 50px; padding: 8px 17px; border-radius: 15px; background: #1d2b25; color: #eef5f0; font-size: 1.55rem; box-shadow: 0 8px 26px rgba(0, 0, 0, 0.25); pointer-events: auto; }
   .tx { display: flex; flex: 1; align-items: center; gap: 9px; min-width: 0; overflow-wrap: anywhere; }
-  .do { flex: none; font-weight: 600 !important; color: #8dd6b8 !important; }
+  /* As wide as a finger: the cross beside it takes the rest. */
+  .do { flex: none; min-width: var(--touch); font-weight: 600 !important; text-align: right !important; color: #8dd6b8 !important; }
 </style>

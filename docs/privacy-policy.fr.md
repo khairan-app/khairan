@@ -36,6 +36,9 @@ sont dans les [mentions légales](https://khairan.app/mentions-legales/) de khai
   journée, vous rappeler une réunion et lui donner son nom. Khairan n'y écrit rien. Quand vous enregistrez une de ces
   réunions, son titre, ses invités (noms et adresses e-mail) et le texte de l'invitation sont gardés avec elle, et vont
   où elle va.
+- **La réunion que votre ordinateur écoute.** Tant que l'app est ouverte, un ordinateur relié lui dit le titre de cette
+  réunion, son projet, l'app de l'appel, depuis quand il l'écoute et s'il est en pause : rien de ce qui s'y dit, et rien
+  d'une réunion confidentielle. Votre téléphone ne le garde que si vous posez une question sur cette réunion.
 - **Un journal technique**, pour comprendre une panne. Il ne quitte votre téléphone que si vous l'envoyez (Réglages →
   À propos). La copie que vous envoyez ne contient ni vos notes, ni vos réunions, ni leurs titres.
 
@@ -45,7 +48,7 @@ sont dans les [mentions légales](https://khairan.app/mentions-legales/) de khai
 |---|---|---|
 | Vous partagez, copiez ou exportez quelque chose | Ce que vous avez choisi | Vers l'app ou la personne que vous avez choisie |
 | Vous reliez un ordinateur | Vos notes avec leurs images et leurs fichiers, vos projets, et le texte de vos réunions terminées. Jamais un son ni une vidéo, et rien de confidentiel | Vers vos propres appareils, directement de l'un à l'autre, par votre réseau local ou votre réseau Tailscale. C'est chiffré en chemin : aucun serveur ne peut le lire |
-| Vous demandez un compte rendu ou posez une question | Le texte de la réunion, les notes que vous y avez prises et vos questions. L'IA peut aussi lire ce que vous lui laissez lire sur votre ordinateur, comme vos autres réunions et vos notes | Vers votre ordinateur relié, puis vers l'entreprise de l'IA que vous y avez choisie, par exemple Anthropic pour Claude Code, OpenAI pour Codex ou Google pour Gemini CLI. Si c'est une IA locale, rien ne quitte votre ordinateur |
+| Vous demandez un compte rendu ou posez une question | Le texte de la réunion, les notes que vous y avez prises et vos questions. Si c'est votre ordinateur qui écoute la réunion, seulement votre question. L'IA peut aussi lire ce que vous lui laissez lire sur votre ordinateur, comme vos autres réunions et vos notes | Vers votre ordinateur relié, puis vers l'entreprise de l'IA que vous y avez choisie, par exemple Anthropic pour Claude Code, OpenAI pour Codex ou Google pour Gemini CLI. Si c'est une IA locale, rien ne quitte votre ordinateur |
 | Le téléphone a besoin de ce qui écrit le texte de vos réunions | Rien de vous. Le site qui donne le fichier voit votre adresse IP, comme tout site | Vers GitHub ([sa politique, en anglais](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement)) et, sur iPhone, vers Apple ([sa politique](https://www.apple.com/legal/privacy/fr-ww/)) pour le modèle de votre langue |
 
 Une fois sur votre ordinateur, vos notes et vos réunions suivent les réglages de Khairan sur cet ordinateur : ses

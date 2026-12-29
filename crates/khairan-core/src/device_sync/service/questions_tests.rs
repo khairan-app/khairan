@@ -2,15 +2,16 @@
 //! test.
 
 use super::answers_tests::{count, device, goes, linked, linked_to, run, shared, speaks};
-use super::questions::{asked, leaves};
+use super::questions::{LOST, asked, leaves};
 use super::tests::{A_WHILE, Computer, LONG, RHYTHM, until};
 use super::turns::Rhythm;
 use crate::agents::AgentError;
 use crate::agents::fake::FakeAgent;
 use crate::core::MemoInput;
-use crate::db::device_sync::meeting_testing::{meeting, summarize};
+use crate::db::device_sync::Elsewhere;
+use crate::db::device_sync::meeting_testing::{live, meeting, summarize};
 use crate::db::{Db, NewNote, NewSegment};
-use crate::device_sync::questions::State;
+use crate::device_sync::questions::{About, State};
 use crate::events::CoreEvent;
 use crate::inbound::device_sync::questions::MAX_SAID_CHARS;
 use crate::model::{DeviceSyncDeviceState, MeetingFilter, Request, RequestScope};
@@ -488,7 +489,7 @@ fn what_goes_with_a_question_is_what_an_ai_may_read() {
     db.with(|c| c.execute("UPDATE requests SET created_at='2099-01-01T10:00:00+01:00' WHERE id=?1", [&later.id])).unwrap();
     answered(db, &later.id, "Personne.");
 
-    let question = asked(db, "fr", &id).unwrap().unwrap();
+    let question = asked(db, "fr", &id, None).unwrap().unwrap();
     let about = &question.meeting;
     assert_eq!((question.text.as_str(), question.lang.as_str(), question.id.as_str()), (QUESTION, "fr", id.as_str()));
     assert_eq!((about.uid.clone(), about.project.clone()), names(db, &m, project));
@@ -504,21 +505,21 @@ fn what_goes_with_a_question_is_what_an_ai_may_read() {
     // An aside or an echo since: the computer does not hear that anything was said.
     say_since(db, &m, "Encore entre nous.", true, false);
     say_since(db, &m, "Encore l'écho.", false, true);
-    assert_eq!(asked(db, "fr", &id).unwrap().unwrap().meeting.at, None);
+    assert_eq!(asked(db, "fr", &id, None).unwrap().unwrap().meeting.at, None);
 
     // A note withdrawn since: the answers may quote it, and so may what was just read.
     let note = core.create_memo(MemoInput { title: Some("Hublot".into()), ..Default::default() }).unwrap();
     let read = db.notes_rev().unwrap();
     db.with(|c| c.execute("UPDATE requests SET notes_rev=?2 WHERE id=?1", params![earlier.id, read])).unwrap();
-    let (question, to) = (asked(db, "fr", &id).unwrap().unwrap(), device(&computer));
+    let (question, to) = (asked(db, "fr", &id, None).unwrap().unwrap(), device(&computer));
     assert_eq!(question.before.len(), 1);
     core.update_memo(note.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
     assert!(leaves(db, question, to, read).unwrap().is_none());
-    let question = asked(db, "fr", &id).unwrap().unwrap();
+    let question = asked(db, "fr", &id, None).unwrap().unwrap();
     assert!(question.before.is_empty());
     assert_eq!(leaves(db, question, to, db.notes_rev().unwrap()).unwrap().map(|q| q.id), Some(id.clone()));
     core.trash_meeting(&m).unwrap();
-    assert!(asked(db, "fr", &id).unwrap().is_none());
+    assert!(asked(db, "fr", &id, None).unwrap().is_none());
 }
 
 /// What the group calls the meeting and the project.
@@ -536,7 +537,7 @@ fn each_sentence_goes_with_its_own_time() {
     let m = meeting(db, "Atelier Brindille", &[]);
     say_in_a_row(db, &m, &["On commence.", "L'export d'abord.", "Thomas vérifie les droits."]);
     let id = db.sync_ask(&m, QUESTION).unwrap().id;
-    let about = asked(db, "fr", &id).unwrap().unwrap().meeting;
+    let about = asked(db, "fr", &id, None).unwrap().unwrap().meeting;
     assert_eq!(
         about.transcript,
         "[00:00] Salle : On commence.\n[00:03] Salle : L'export d'abord.\n[00:06] Salle : Thomas vérifie les droits."
@@ -556,7 +557,7 @@ fn a_meeting_too_long_to_go_whole_keeps_its_end() {
     }
     say(db, &m, "On se revoit lundi.", false, false);
     let id = db.sync_ask(&m, QUESTION).unwrap().id;
-    let about = asked(db, "fr", &id).unwrap().unwrap().meeting;
+    let about = asked(db, "fr", &id, None).unwrap().unwrap().meeting;
     let chars = about.transcript.chars().count();
     assert!(about.cut && chars <= MAX_SAID_CHARS && chars > MAX_SAID_CHARS / 2, "{chars}");
     assert!(about.transcript.starts_with('[') && about.transcript.ends_with("On se revoit lundi."));
@@ -574,6 +575,172 @@ fn a_question_about_a_meeting_of_the_computer_goes_by_what_it_is_there() {
     // The lock comes to the phone, that gives the question up, or the computer says why before.
     until("the question is over", || ["cancelled", "error"].contains(&request(&phone, &id).status.as_str()));
     assert_eq!(request(&phone, &id).answer_md, None);
+}
+
+/// The meeting that `computer` listens to, as the phone is told of it, and its number there.
+fn elsewhere(computer: &Computer, title: &str) -> (Elsewhere, String) {
+    let db = &computer.core.inner.db;
+    let id = live(db, Some(title));
+    let said = db.sync_listening(Some(&id), &[].into()).unwrap().meeting.unwrap();
+    let started_at = crate::db::utc_in(-i64::from(said.seconds));
+    let of = device(computer);
+    (Elsewhere { uid: said.uid, device: of, title: said.title, project: said.project, app: said.app, started_at }, id)
+}
+
+/// The question `id` was put `ago` seconds ago.
+fn put_ago(db: &Db, id: &str, ago: i64) {
+    db.with(|c| c.execute("UPDATE requests SET created_at=?2 WHERE id=?1", params![id, crate::db::utc_in(-ago)])).unwrap();
+}
+
+fn ask_elsewhere(phone: &Computer, there: &Elsewhere, text: &str) -> String {
+    phone.core.ask_a_computer(|db| db.sync_ask_elsewhere(there, text)).unwrap().id
+}
+
+/// The computer is done with the meeting `id`: it goes to the others.
+fn is_over(computer: &Computer, id: &str) {
+    computer.core.inner.db.with(|c| c.execute("UPDATE meetings SET status='done' WHERE id=?1", [id])).unwrap();
+    computer.core.inner.emit(CoreEvent::MeetingsChanged);
+}
+
+#[test]
+fn a_question_about_a_meeting_the_computer_listens_to_goes_with_it() {
+    let (computer, phone, mut agent) = linked();
+    let (there, id) = elsewhere(&computer, "Point client Hublot");
+    say(&computer.core.inner.db, &id, "La livraison est prévue lundi.", false, false);
+    let mut events = phone.core.subscribe();
+    let first = ask_elsewhere(&phone, &there, QUESTION);
+    let of_first = run(&mut agent);
+    assert!(of_first.req.prompt.contains("[00:00] Moi : La livraison est prévue lundi."), "{}", of_first.req.prompt);
+    becomes(&phone, &first, "running");
+    of_first.answer("TL;DR: Lundi.");
+    assert_eq!(becomes(&phone, &first, "done").asked_about.as_deref(), Some(there.uid.as_str()));
+    assert_eq!(told(&mut events), ["queued", "running", "done"]);
+    is_settled(&phone, &computer, &first);
+    put_ago(&phone.core.inner.db, &first, 60);
+
+    // The computer keeps nothing of the first one: it goes with the next. The meeting comes while that one is answered.
+    let next = ask_elsewhere(&phone, &there, "Et le reste ?");
+    let of_next = run(&mut agent);
+    assert!(of_next.req.prompt.contains(&format!("- Question : {QUESTION}\n  Réponse : TL;DR: Lundi.")), "{}", of_next.req.prompt);
+    is_over(&computer, &id);
+    until("the meeting is on the phone", || count(&phone, "live_meetings") == 1);
+    of_next.answer("TL;DR: Mardi.");
+    let done = becomes(&phone, &next, "done");
+    let here = phone.core.inner.db.list_meetings(&MeetingFilter::default()).unwrap().remove(0).meeting.id;
+    assert_eq!((done.meeting_id.as_deref(), done.asked_about), (Some(here.as_str()), None));
+    let of_the_meeting = phone.core.inner.db.requests(&here).unwrap();
+    let answers: Vec<_> = of_the_meeting.iter().filter_map(|r| r.summary.as_deref()).collect();
+    assert_eq!((answers, agent.pending()), (vec!["Lundi.", "Mardi."], 0));
+    is_settled(&phone, &computer, &next);
+}
+
+/// Another one knows nothing of the meeting.
+#[test]
+fn only_the_computer_that_has_the_meeting_is_asked_about_it() {
+    let (a, phone, _agent) = linked();
+    let b = Computer::new();
+    let mut of_b = FakeAgent::install(&b.core);
+    b.joins(&a);
+    until("the phone knows both", || phone.is_in_step_with(&b));
+    let (there, id) = elsewhere(&a, "Point client Hublot");
+    let dir = a.quits();
+    let asked = ask_elsewhere(&phone, &there, QUESTION);
+    until("its computer is gone to again and again", || phone.core.inner.device_sync.now().questions.failures(there.device) > LOST);
+    assert_eq!((request(&phone, &asked).status.as_str(), of_b.pending()), ("queued", 0));
+    let (a, mut of_a) = Computer::back_with_an_agent(&dir);
+    run(&mut of_a).answer("Lundi.");
+    becomes(&phone, &asked, "done");
+    // Once the meeting is here, any computer has it, or hears what the phone has of it.
+    say(&a.core.inner.db, &id, "La livraison est prévue lundi.", false, false);
+    is_over(&a, &id);
+    until("the meeting is on the phone", || count(&phone, "live_meetings") == 1);
+    a.quits();
+    let next = ask_elsewhere(&phone, &there, "Et le reste ?");
+    let of_next = run(&mut of_b);
+    assert!(of_next.req.prompt.contains("La livraison est prévue lundi."), "{}", of_next.req.prompt);
+    of_next.answer("Mardi.");
+    becomes(&phone, &next, "done");
+}
+
+#[test]
+fn what_goes_with_a_question_about_a_meeting_elsewhere_is_its_name_and_when_it_was_put() {
+    let (computer, phone, _) = linked();
+    let (there, _) = elsewhere(&computer, "Point client Hublot");
+    phone.core.device_sync_sleep(LONG);
+    let db = &phone.core.inner.db;
+    let before = db.sync_ask_elsewhere(&there, "Qui prévient Karim ?").unwrap();
+    answered(db, &before.id, "TL;DR: Vous.");
+    put_ago(db, &before.id, 180);
+    let id = db.sync_ask_elsewhere(&there, QUESTION).unwrap().id;
+    let put = |ago: i64| {
+        put_ago(db, &id, ago);
+        asked(db, "fr", &id, None).unwrap().unwrap()
+    };
+    let question = put(120);
+    assert!((120..180).contains(&question.meeting.ago), "{}", question.meeting.ago);
+    let only = About { uid: Some(there.uid.clone()), yours: true, ago: question.meeting.ago, ..About::default() };
+    assert!(question.meeting == only);
+    assert_eq!((question.text.as_str(), question.before.len()), (QUESTION, 1));
+    // The clock of the phone was moved since.
+    assert_eq!(put(-600).meeting.ago, 0);
+    // A note withdrawn since: the answer may quote it.
+    let note = phone.core.create_memo(MemoInput { title: Some("Hublot".into()), ..Default::default() }).unwrap();
+    let read = db.notes_rev().unwrap();
+    db.with(|c| c.execute("UPDATE requests SET notes_rev=?2 WHERE id=?1", params![before.id, read])).unwrap();
+    assert_eq!(put(120).before.len(), 1);
+    phone.core.update_memo(note.id, MemoInput { confidential: Some(true), ..Default::default() }).unwrap();
+    assert!(put(120).before.is_empty());
+}
+
+/// The user stopped it, it came here, and the computer listens to it again.
+#[test]
+fn what_the_computer_listens_to_again_is_not_told_from_here() {
+    let (_computer, phone, _) = linked();
+    let db = &phone.core.inner.db;
+    let m = meeting(db, "Point Hublot", &["On commence."]);
+    until("the group knows it", || db.sync_told_names(&m, None).unwrap().0.is_some());
+    phone.core.device_sync_sleep(LONG);
+    let uid = db.sync_told_names(&m, None).unwrap().0.unwrap();
+    let before = db.sync_ask(&m, "Qui prévient Karim ?").unwrap();
+    answered(db, &before.id, "TL;DR: Vous.");
+    put_ago(db, &before.id, 180);
+    let id = db.sync_ask(&m, QUESTION).unwrap().id;
+    let goes = |listened: Option<&str>| asked(db, "fr", &id, listened).unwrap().unwrap();
+    let question = goes(Some(&uid));
+    assert!(question.meeting == About { uid: Some(uid), yours: true, ago: question.meeting.ago, ..About::default() });
+    assert_eq!(question.before.len(), 1);
+    // To another meeting, or to none.
+    for listened in [Some("0b9d7c1a-52e6-4a0c-9f2b-000000000001"), None] {
+        let about = goes(listened).meeting;
+        assert_eq!((about.yours, about.transcript.as_str()), (false, "[00:00] Intervenant 1 : On commence."));
+    }
+}
+
+#[test]
+fn what_was_asked_about_a_meeting_goes_with_its_computer() {
+    let (computer, phone, mut agent) = linked();
+    let (there, _) = elsewhere(&computer, "Point client Hublot");
+    let asked = ask_elsewhere(&phone, &there, QUESTION);
+    let run = run(&mut agent);
+    becomes(&phone, &asked, "running");
+    phone.core.device_sync_remove_device(&computer.id()).unwrap();
+    until("nothing is left of it", || count(&phone, "requests") + count(&phone, "meetings_elsewhere") == 0);
+    until("the agent is stopped", || run.abandoned());
+}
+
+/// The phone may not have heard of it yet: it asked what the computer listens to before.
+#[test]
+fn a_question_about_a_meeting_that_is_gone_is_refused_in_words() {
+    let (computer, phone, mut agent) = linked();
+    until("the phone hears the computer", || phone.core.inner.device_sync.now().follows.is_heard(device(&computer)));
+    speaks(&phone, "en");
+    let (there, id) = elsewhere(&computer, "Point client Hublot");
+    is_over(&computer, &id);
+    computer.core.delete_meeting(&id).unwrap();
+    let asked = ask_elsewhere(&phone, &there, QUESTION);
+    let r = becomes(&phone, &asked, "refused");
+    assert_eq!((r.error.as_deref(), agent.pending()), (Some("this meeting is no longer on the computer"), 0));
+    is_settled(&phone, &computer, &asked);
 }
 
 /// Only this device's own AI answers what is asked without the sync.

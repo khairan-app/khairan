@@ -8,15 +8,20 @@ use crate::now_iso;
 use anyhow::Result;
 use rusqlite::{OptionalExtension, params};
 
-/// `requests.notes_rev` (migration 039), or `NULL` in a database `steno mcp` opened read-only
-/// before the app migrated it: no answer there was written with the notes' revision.
-fn notes_rev_col(c: &rusqlite::Connection) -> rusqlite::Result<&'static str> {
+/// The column `name` of `requests`, or `NULL` in a database `khairan mcp` opened read-only before the app migrated it: no
+/// request there has anything in it.
+fn col(c: &rusqlite::Connection, name: &'static str) -> rusqlite::Result<&'static str> {
     if !c.is_readonly(rusqlite::MAIN_DB)? {
-        return Ok("r.notes_rev");
+        return Ok(name);
     }
-    let has: bool =
-        c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('requests') WHERE name = 'notes_rev')", [], |r| r.get(0))?;
-    Ok(if has { "r.notes_rev" } else { "NULL" })
+    let has: bool = c.query_row("SELECT EXISTS (SELECT 1 FROM pragma_table_info('requests') WHERE name = ?1)", [name], |r| r.get(0))?;
+    Ok(if has { name } else { "NULL" })
+}
+
+/// What [`request_row`] reads.
+pub(super) fn read_cols(c: &rusqlite::Connection) -> rusqlite::Result<String> {
+    // Migration 070.
+    Ok(format!("{REQUEST_COLS}, {}", col(c, "asked_about")?))
 }
 
 /// Writes `r`, a new request.
@@ -53,7 +58,7 @@ impl Db {
     }
 
     pub fn get_request(&self, id: &str) -> Result<Option<Request>> {
-        self.with(|c| c.query_row(&format!("SELECT {REQUEST_COLS} FROM live_requests WHERE id=?1"), [id], request_row).optional())
+        self.with(|c| c.query_row(&format!("SELECT {} FROM live_requests WHERE id=?1", read_cols(c)?), [id], request_row).optional())
     }
 
     /// Marks a request as running. False if it is no longer queued or running (cancelled in
@@ -140,19 +145,31 @@ impl Db {
     /// the answers that may quote what its project withdrew since, nor those that may quote a note
     /// turned confidential or deleted since (`notes_rev`, for a run that could read notes).
     pub fn replayable_requests(&self, meeting_id: &str) -> Result<Vec<Request>> {
+        // The meeting may have changed project since.
+        self.replayable("meeting_id", meeting_id, "p.id = (SELECT project_id FROM live_meetings WHERE id = ?1)")
+    }
+
+    /// [`Db::replayable_requests`] about a meeting that is not here: `uid` is what the user's devices call it.
+    pub(crate) fn replayable_elsewhere(&self, uid: &str) -> Result<Vec<Request>> {
+        self.replayable("asked_about", uid, "1")
+    }
+
+    /// The requests whose `about` is `id`, as [`Db::replayable_requests`]. `same`: what else is to be true of the project `p`
+    /// whose meetings contributed to an answer.
+    fn replayable(&self, about: &str, id: &str, same: &str) -> Result<Vec<Request>> {
         let stale: Vec<String> = self.with(|c| {
             let notes_rev = super::privacy::notes_rev(c)?;
-            let answer_rev = notes_rev_col(c)?;
+            // Migration 039.
+            let answer_rev = col(c, "notes_rev")?;
             let mut st = c.prepare(&format!(
-                "SELECT r.id FROM live_requests r JOIN live_meetings m ON m.id = r.meeting_id \
-                 WHERE r.meeting_id=?1 AND ((r.context_project IS NOT NULL AND NOT EXISTS (SELECT 1 FROM projects p \
-                   WHERE p.id = r.context_project AND p.id = m.project_id AND p.source_rev = r.context_rev)) \
+                "SELECT id FROM live_requests WHERE {about}=?1 AND ((context_project IS NOT NULL AND NOT EXISTS (SELECT 1 FROM projects p \
+                   WHERE p.id = context_project AND p.source_rev = context_rev AND {same})) \
                    OR ({answer_rev} IS NOT NULL AND {answer_rev} <> ?2))"
             ))?;
-            let rows = st.query_map(params![meeting_id, notes_rev], |r| r.get(0))?;
+            let rows = st.query_map(params![id, notes_rev], |r| r.get(0))?;
             rows.collect()
         })?;
-        let mut list = self.requests(meeting_id)?;
+        let mut list = self.requests_about(about, id)?;
         for r in list.iter_mut().filter(|r| stale.contains(&r.id)) {
             r.summary = None;
             r.answer_md = None;
@@ -161,9 +178,20 @@ impl Db {
     }
 
     pub fn requests(&self, meeting_id: &str) -> Result<Vec<Request>> {
+        self.requests_about("meeting_id", meeting_id)
+    }
+
+    /// What was asked about a meeting that is not here: `uid` is what the user's devices call it.
+    pub(crate) fn requests_elsewhere(&self, uid: &str) -> Result<Vec<Request>> {
+        self.requests_about("asked_about", uid)
+    }
+
+    /// The requests whose `about` is `id`, the oldest one first.
+    fn requests_about(&self, about: &str, id: &str) -> Result<Vec<Request>> {
         self.with(|c| {
-            let mut st = c.prepare(&format!("SELECT {REQUEST_COLS} FROM live_requests WHERE meeting_id=?1 ORDER BY created_at, id"))?;
-            let rows = st.query_map([meeting_id], request_row)?;
+            let cols = read_cols(c)?;
+            let mut st = c.prepare(&format!("SELECT {cols} FROM live_requests WHERE {about}=?1 ORDER BY created_at, id"))?;
+            let rows = st.query_map([id], request_row)?;
             rows.collect()
         })
     }
@@ -173,8 +201,9 @@ impl Db {
     /// questions and those of its meetings. `before`: only those after that request in the list.
     pub(crate) fn recent_requests(&self, limit: i64, project_id: Option<i64>, before: Option<&str>) -> Result<Vec<Request>> {
         self.with(|c| {
+            let cols = read_cols(c)?;
             let mut st = c.prepare(&format!(
-                "SELECT {REQUEST_COLS} FROM live_requests WHERE origin <> 'hotkey' \
+                "SELECT {cols} FROM live_requests WHERE origin <> 'hotkey' \
                  AND (meeting_id IS NULL OR meeting_id NOT IN (SELECT id FROM live_meetings WHERE confidential = 1)) \
                  AND (project_id IS NULL OR project_id NOT IN (SELECT id FROM projects WHERE confidential = 1)) \
                  AND (?2 IS NULL OR project_id = ?2 OR meeting_id IN (SELECT id FROM live_meetings WHERE project_id = ?2)) \
@@ -189,9 +218,10 @@ impl Db {
     /// Dernière demande en attente ou en cours (pour « annule »).
     pub(crate) fn last_active_request(&self, meeting_id: Option<&str>) -> Result<Option<Request>> {
         self.with(|c| {
+            let cols = read_cols(c)?;
             c.query_row(
                 &format!(
-                    "SELECT {REQUEST_COLS} FROM live_requests WHERE status IN ('queued','running') \
+                    "SELECT {cols} FROM live_requests WHERE status IN ('queued','running') \
                      AND (?1 IS NULL OR meeting_id=?1) AND intent <> 'cancel' \
                      ORDER BY created_at DESC, rowid DESC LIMIT 1"
                 ),

@@ -12,7 +12,7 @@ use super::notes::{TAGS, write_tags};
 use super::objects::Known;
 use super::projects::{DOCS, read_docs, write_doc};
 use super::snapshot::{Snapshot, flag, instant, line, object, text};
-use super::{derived, notepad, outcomes, sentences};
+use super::{derived, elsewhere, notepad, outcomes, sentences};
 use crate::context::MAX_CONTEXT_CHARS;
 use crate::db::domain::kind_list;
 use crate::db::meetings::new_meeting_id;
@@ -228,6 +228,7 @@ fn make(t: &Connection, known: &mut Known, values: &Values) -> Result<Option<Str
         CorrelationMode::OnDemand
     ])?;
     ids::keep_name(t, Kind::Meeting, &id, &known.uid)?;
+    elsewhere::arrived(t, &known.uid, &id)?;
     known.arrived(id.clone());
     Ok(Some(id))
 }

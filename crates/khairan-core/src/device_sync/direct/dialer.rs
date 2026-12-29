@@ -9,9 +9,10 @@ use super::tls::{self, Dialed, Expected};
 use super::{Address, DirectError, Joined, Limits, MAX_ADDRESSES, Newcomer, Peer, short};
 use crate::device_sync::exchange::{Engine, Progress};
 use crate::device_sync::identity::Identity;
-use crate::device_sync::questions::{Answer, KNOWN, Question};
+use crate::device_sync::listening::{self, Listening};
+use crate::device_sync::questions::{self, Answer, Question};
 use crate::device_sync::stamp::DeviceId;
-use crate::inbound::device_sync::questions as checked;
+use crate::inbound::device_sync as checked;
 use anyhow::{Error, Result};
 use rustls::AlertDescription;
 use std::collections::HashSet;
@@ -68,13 +69,26 @@ pub(super) fn ask_within(
     engine: &Arc<dyn Engine>,
     cut: Arc<AtomicBool>,
 ) -> Result<Option<Asking>> {
+    Ok(go_for(questions::KNOWN, limits, identity, peer, engine, cut)?.map(|link| Asking { link }))
+}
+
+/// A connection with `peer`, where it says what `known` stands for. `None`: it does not know that. Once `cut` is so, what is
+/// waited for ends at once.
+fn go_for(
+    known: &str,
+    limits: Limits,
+    identity: &Identity,
+    peer: &Peer,
+    engine: &Arc<dyn Engine>,
+    cut: Arc<AtomicBool>,
+) -> Result<Option<Dialed>> {
     let (mut link, _, _) = dial(limits, identity, Expected::Key(peer.key), peer.port, &peer.addresses)?;
     link.sock.cut_by(cut);
     let is_near = link.sock.is_near();
     let mut session = Session { link: &mut link, me: identity.id(), peer: peer.id, engine: &**engine, is_near, patience: limits.patience };
     let knows = session.greet()?;
-    if knows.iter().any(|known| known == KNOWN) {
-        return Ok(Some(Asking { link }));
+    if knows.iter().any(|it| it == known) {
+        return Ok(Some(link));
     }
     frame::send(&mut link, &Message::Bye)?;
     Ok(None)
@@ -102,8 +116,44 @@ impl Asking {
     fn said(&mut self, what: &Message, id: &str) -> Result<Answer> {
         frame::send(&mut self.link, what)?;
         match receive(&mut self.link)? {
-            Frame::Message(Message::Answer(answer)) if answer.id == id => Ok(checked::answer(answer)),
+            Frame::Message(Message::Answer(answer)) if answer.id == id => Ok(checked::questions::answer(answer)),
             other => Err(no_answer(what.name(), &other)),
+        }
+    }
+}
+
+/// A connection with a computer that says what it listens to, until it is dropped.
+pub(crate) struct Following {
+    link: Dialed,
+}
+
+/// Goes to `peer` to follow what it listens to. `None`: it does not say. Once `cut` is so, what is waited for ends at once.
+///
+/// # Errors
+///
+/// As [`exchange`].
+pub(crate) fn follow(identity: &Identity, peer: &Peer, engine: &Arc<dyn Engine>, cut: Arc<AtomicBool>) -> Result<Option<Following>> {
+    follow_within(Limits::default(), identity, peer, engine, cut)
+}
+
+pub(super) fn follow_within(
+    limits: Limits,
+    identity: &Identity,
+    peer: &Peer,
+    engine: &Arc<dyn Engine>,
+    cut: Arc<AtomicBool>,
+) -> Result<Option<Following>> {
+    Ok(go_for(listening::KNOWN, limits, identity, peer, engine, cut)?.map(|link| Following { link }))
+}
+
+impl Following {
+    /// What the other device listens to: at once the first time, then as soon as that changes, or after a while. It says too
+    /// which of the meetings `about` will not come.
+    pub(crate) fn next(&mut self, about: Vec<String>) -> Result<Listening> {
+        frame::send(&mut self.link, &Message::Follow { about })?;
+        match receive(&mut self.link)? {
+            Frame::Message(Message::Listening(listening)) => Ok(checked::listening::listening(listening)),
+            other => Err(no_answer("follow", &other)),
         }
     }
 }

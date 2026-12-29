@@ -483,6 +483,10 @@ pub struct Request {
     /// Question about this project's meetings only (`ask_history` with `projectId`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_id: Option<i64>,
+    /// Question about a meeting that a linked computer listens to, or that is over there and not here yet: what the user's
+    /// devices call it. `meeting_id` takes its place once it is here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_about: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

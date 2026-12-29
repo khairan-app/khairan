@@ -1,22 +1,29 @@
 //! A computer that answers the questions the user puts from their phone (D-023, point 10): its AI runs them as if they had
-//! been asked there, with its connectors and its rules, from what the phone sent of the meeting. Nothing of them shows
-//! there, nor is written there: no notification, and no line of the log says what was asked or answered.
+//! been asked there, with its connectors and its rules, from what the phone sent of the meeting, or from what is here of one
+//! that this computer listens to. Nothing of them shows there, nor is written there: no notification, and no line of the log
+//! says what was asked or answered.
 
 use super::Service;
+use super::questions::about;
 use crate::agents::{SessionMode, ToolAccess};
 use crate::core::{AgentCall, Inner, LocalOnly, is_publish_request, never_publishes};
 use crate::db::Db;
+use crate::db::device_sync::OFF;
 use crate::db::device_sync::group::DeviceRow;
 use crate::device_sync::answers::Taken;
 use crate::device_sync::host::CoreHost;
+use crate::device_sync::listening::{Listening, Told};
 use crate::device_sync::questions::{Answer, Answers, Question, State};
 use crate::device_sync::stamp::DeviceId;
 use crate::i18n::tr;
 use crate::i18n_messages::localize;
 use crate::inbound::device_sync::questions as checked;
 use crate::jobs::{PANIC_ERROR, failure, project_block};
-use crate::model::{JobKind, Tier};
-use anyhow::Result;
+use crate::model::{JobKind, Meeting, Tier};
+use anyhow::{Context, Result};
+use jiff::{SignedDuration, Timestamp};
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::runtime::Handle;
@@ -54,6 +61,11 @@ impl Answers for CoreHost {
             inner.device_sync.answering.over(from, id);
         }
     }
+
+    fn listening(&self, from: DeviceId, about: &BTreeSet<String>, told: &mut Told) -> Result<Listening> {
+        let inner = self.core().context(OFF)?;
+        inner.device_sync.listening(&inner, from, about, told)
+    }
 }
 
 fn said(id: &str, state: State, text: String) -> Answer {
@@ -73,7 +85,9 @@ impl Service {
 
     /// Only the devices of the group ask anything.
     pub(super) fn answers_to(&self, rows: &[DeviceRow]) {
-        self.answering.keep(&rows.iter().filter(|d| !d.removed).map(|d| d.id).collect());
+        let group = rows.iter().filter(|d| !d.removed).map(|d| d.id).collect();
+        self.answering.keep(&group);
+        self.followers.keep(&group);
     }
 
     /// `from` puts `question` to the AI of this computer.
@@ -93,12 +107,14 @@ impl Service {
             }
         };
         let (inner, asked) = (inner.clone(), id.clone());
+        // By the clock of this computer, and before it waits for its turn.
+        let put_at = Timestamp::now().checked_sub(SignedDuration::from_secs(question.meeting.ago.into())).ok();
         let tasks = inner.tasks.clone();
         tasks.spawn_on(
             async move {
                 let (i, lang) = (inner.clone(), language(&question));
                 // On its own: when it panics, that is told.
-                let run = async move { i.shutdown.run_until_cancelled(answer(&i, &question, &stop)).await };
+                let run = async move { i.shutdown.run_until_cancelled(answer(&i, &question, put_at, &stop)).await };
                 let (state, text) = match inner.tasks.spawn(run).await {
                     Ok(Some(answer)) => answer,
                     Err(e) if e.is_panic() => {
@@ -117,8 +133,8 @@ impl Service {
     }
 }
 
-/// Answers `question` when its turn comes. Once `stop` is cancelled, nobody hears of it.
-async fn answer(inner: &Inner, question: &Question, stop: &CancellationToken) -> (State, String) {
+/// Answers `question`, put at `put_at`, when its turn comes. Once `stop` is cancelled, nobody hears of it.
+async fn answer(inner: &Inner, question: &Question, put_at: Option<Timestamp>, stop: &CancellationToken) -> (State, String) {
     let _turn = tokio::select! {
         turn = inner.device_sync.at_once.acquire() => turn,
         () = stop.cancelled() => return (State::Unknown, String::new()),
@@ -126,7 +142,7 @@ async fn answer(inner: &Inner, question: &Question, stop: &CancellationToken) ->
     let (lang, since) = (language(question), Instant::now());
     let answered = async {
         // Looked at now, not when it came: what it is about may have turned confidential while it waited.
-        let call = match prepare(inner, question)? {
+        let call = match prepare(inner, question, put_at)? {
             Prepared::Call(call) => call,
             Prepared::Refused(why) => return Ok((State::Refused, why)),
         };
@@ -142,8 +158,9 @@ async fn answer(inner: &Inner, question: &Question, stop: &CancellationToken) ->
     answered.await.unwrap_or_else(|e| (State::Failed, failure(lang, &e)))
 }
 
-/// What `question` becomes: it goes by the rules of this computer, whatever the device that puts it knows of them.
-fn prepare(inner: &Inner, question: &Question) -> Result<Prepared> {
+/// What `question`, put at `put_at`, becomes: it goes by the rules of this computer, whatever the device that puts it knows of
+/// them.
+fn prepare(inner: &Inner, question: &Question, put_at: Option<Timestamp>) -> Result<Prepared> {
     let lang = language(question);
     let refused = |why: &str| Ok(Prepared::Refused(localize(lang, why)));
     if question.text.trim().is_empty() {
@@ -152,8 +169,11 @@ fn prepare(inner: &Inner, question: &Question) -> Result<Prepared> {
     if let Err(e) = checked::fits(&question.text) {
         return refused(&e.to_string());
     }
-    let (project, sources) = match readable(&inner.db, question)? {
+    // Before anything the user's notes may have a part in is read: one withdrawn since drops the answer.
+    let notes_rev = inner.db.notes_rev()?;
+    let (project, meeting) = match readable(&inner.db, question)? {
         Readable::Yes { project, meeting } => (project, meeting),
+        Readable::NotHere => return refused("cette réunion n'est plus sur l'ordinateur"),
         Readable::ConfidentialMeeting => return refused("réunion confidentielle : aucun appel IA"),
         Readable::ConfidentialProject => return refused("projet confidentiel : aucun appel IA"),
     };
@@ -165,9 +185,15 @@ fn prepare(inner: &Inner, question: &Question) -> Result<Prepared> {
     }
     // Before what the project's meetings contributed to it is read: a change since drops the answer.
     let project_rev = project.map(|p| inner.db.project_source_rev(p)).transpose()?.flatten();
+    let question = match &meeting {
+        Some(m) if question.meeting.yours => {
+            Cow::Owned(checked::measured(Question { meeting: about(&inner.db, lang, m, put_at)?, ..question.clone() }))
+        }
+        _ => Cow::Borrowed(question),
+    };
     let there = inner.sources_for_project(true, project)?;
     let now = jiff::ZonedDateTime::now().strftime("%H:%M").to_string();
-    let mut prompt = crate::prompts::phone_question(question, &there, &now);
+    let mut prompt = crate::prompts::phone_question(&question, &there, &now);
     if let Some(p) = project.map(|p| inner.db.get_project(p)).transpose()?.flatten()
         && let Some(block) = project_block(inner, &p)?
     {
@@ -176,7 +202,8 @@ fn prepare(inner: &Inner, question: &Question) -> Result<Prepared> {
     Ok(Prepared::Call(Box::new(AgentCall {
         project,
         project_rev,
-        sources,
+        sources: meeting.into_iter().map(|m| m.id).collect(),
+        notes_rev: Some(notes_rev),
         job: Some(JobKind::Request),
         tools: ToolAccess::ReadOnly { connectors: there.connectors.clone() },
         session: SessionMode::None,
@@ -195,10 +222,12 @@ enum Readable {
     /// With the project it is asked in, and its meeting when an AI is to stop once that one turns confidential here.
     Yes {
         project: Option<i64>,
-        meeting: Vec<String>,
+        meeting: Option<Box<Meeting>>,
     },
     ConfidentialMeeting,
     ConfidentialProject,
+    /// It is a meeting of this computer, that was deleted since.
+    NotHere,
 }
 
 /// The meeting and the project of `question`, as this computer has them too: what turned confidential here may not have
@@ -217,7 +246,11 @@ fn readable(db: &Db, question: &Question) -> Result<Readable> {
             return Ok(Readable::ConfidentialProject);
         }
     }
-    let project = here.or(told);
-    let meeting = meeting.filter(|m| m.project_id == project).map(|m| m.id).into_iter().collect();
-    Ok(Readable::Yes { project, meeting })
+    if !about.yours {
+        let project = here.or(told);
+        return Ok(Readable::Yes { project, meeting: meeting.filter(|m| m.project_id == project).map(Box::new) });
+    }
+    // Not in the trash either.
+    let meeting = meeting.map(|m| db.get_meeting(&m.id)).transpose()?.flatten();
+    Ok(meeting.map_or(Readable::NotHere, |m| Readable::Yes { project: m.project_id, meeting: Some(Box::new(m)) }))
 }

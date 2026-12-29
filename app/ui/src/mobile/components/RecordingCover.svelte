@@ -1,7 +1,6 @@
 <script lang="ts">
   // The page of the meeting being recorded, above the whole app. Closed by the arrow or by back, the recording goes on.
   import { onMount, tick, untrack } from 'svelte';
-  import { cubicOut } from 'svelte/easing';
   import { api, onEvent } from '../../lib/api';
   import { t } from '../../lib/i18n.svelte';
   import { projectName, projects } from '../../lib/projects.svelte';
@@ -9,10 +8,11 @@
   import { toastError } from '../../lib/ui.svelte';
   import { fit } from '../fit';
   import { keepFocus, toField, toPage } from '../focus';
+  import { layer, rise } from '../layer';
   import { meetingTitle } from '../meetingActions';
   import { openLayer, shownLayers } from '../nav.svelte';
   import { second, secondInWords } from '../numbers';
-  import { ask, isOpen, isUnseen, questionsOf, readMeeting, seen, sentenceAt } from '../questions.svelte';
+  import { newsOf, questionsOf, readMeeting, seen, sentenceAt } from '../questions.svelte';
   import { layout } from '../room.svelte';
   import { goOnRecording, markMoment, parts, pauseRecording, rec, showPart, stopRecording, type Part } from '../recording.svelte';
   import { isSecretProject } from '../secret.svelte';
@@ -26,6 +26,7 @@
   import LiveText from './LiveText.svelte';
   import MeetingNotes from './MeetingNotes.svelte';
   import RecordingSheet from './RecordingSheet.svelte';
+  import Suggested from './Suggested.svelte';
   import Transcript from './Transcript.svelte';
   import Wave from './Wave.svelte';
 
@@ -52,17 +53,10 @@
   const answering = $derived(part === 'ask' && sync.answerer ? answererLine(sync.answerer, sync.looking) : null);
   let head = $state(0);
   let foot = $state(0);
+  const news = $derived(newsOf(m.id));
   $effect(() => {
-    if (part === 'ask' && isUnseen(m.id)) seen(m.id);
+    if (part === 'ask' && news) seen(m.id);
   });
-  /** Worth asking once the meeting has gone on for a while. */
-  const LONG_ENOUGH_S = 300;
-  const suggested = $derived([
-    { name: t('Résumer les 5 dernières minutes'), question: t('Résume les 5 dernières minutes.') },
-    { name: t('Ce qui reste à trancher'), question: t('Qu’est-ce qui reste à trancher ?') },
-    { name: t('Ce qui me concerne'), question: t('Qu’est-ce qui me concerne ? Ce qu’on m’a demandé, et ce que j’ai dit que je ferais.') },
-  ]);
-  const isAsked = (question: string) => questionsOf(m.id).some((q) => q.query === question && isOpen(q));
   /** Where a source of an answer is in the transcript. */
   let source = $state.raw<{ at: number[]; lang: string | undefined } | null>(null);
   async function openSource(at: number) {
@@ -103,10 +97,6 @@
   });
   const project = $derived(projectName(projects.list, m.project_id));
 
-  function layer(node: HTMLElement) {
-    document.getElementById('layers')?.append(node);
-    return { destroy: () => node.remove() };
-  }
   let seq = 0;
   async function readNotes() {
     const my = ++seq;
@@ -151,8 +141,6 @@
     await add();
     await stopRecording();
   }
-  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const rise = (node: HTMLElement) => ({ duration: reduced ? 0 : 300, easing: cubicOut, css: (_: number, u: number) => `transform: translateY(${u * node.offsetHeight}px)` });
   const why = $derived(
     cut &&
       {
@@ -170,12 +158,12 @@
 {#snippet tabs()}
   <div class="parts" role="tablist">
     {#each PARTS as p (p.id)}
-      <button type="button" role="tab" data-part={p.id} aria-selected={part === p.id} onclick={() => showPart(p.id)}>{p.name}{#if p.id === 'ask' && isUnseen(m.id)}<i class="new"></i><span class="sr-only">{t('Réponse prête')}</span>{/if}</button>
+      <button type="button" role="tab" data-part={p.id} aria-selected={part === p.id} onclick={() => showPart(p.id)}>{p.name}{#if p.id === 'ask' && news}<i class="new"></i><span class="sr-only">{news.text}</span>{/if}</button>
     {/each}
   </div>
 {/snippet}
 
-<div class="cover" class:split class:reading use:layer inert={under} transition:rise>
+<div class="cover" class:split class:reading use:layer inert={under} transition:rise={{ duration: 300 }}>
   <div bind:this={page} class="page" role="region" aria-label={t('Enregistrement en cours')} data-scroll={split ? undefined : ''} data-recording data-told style:--foot="{foot}px">
     <div class="above">
       <div class="about" bind:clientHeight={head}>
@@ -228,17 +216,13 @@
       {#if asking}
         <!-- Under what is said, only the field is about a question: that part stays. -->
         <div class="foot" hidden={!field} bind:clientHeight={foot} onfocusincapture={() => (split ? showPart('ask') : (parts.beside = 'ask'))}>
-          {#if part === 'ask' && !sync.answererAway && !screen.keyboard && rec.seconds >= LONG_ENOUGH_S}
-            <div class="cps" class:less={questionsOf(m.id).length > 0} role="group" aria-label={t('Questions proposées')}>
-              {#each suggested as s (s.name)}<button type="button" class="cp acc tap" disabled={isAsked(s.question)} onclick={() => void ask(m.id, s.question)}>{s.name}</button>{/each}
-            </div>
-          {/if}
+          {#if part === 'ask' && !sync.answererAway && !screen.keyboard}<Suggested meeting={m.id} seconds={rec.seconds} />{/if}
           <div class="put"><AskField meeting={m.id} placeholder={sync.answererAway ? t('Préparer une question…') : part === 'ask' ? t('Votre question…') : t('Demander à Khairan…')} onasked={() => showPart('ask')} /></div>
         </div>
       {/if}
     </div>
   </div>
-  <p class="sr-only" aria-live="polite">{asking && isUnseen(m.id) ? t('Réponse prête') : ''}</p>
+  <p class="sr-only" aria-live="polite">{asking && news ? news.text : ''}</p>
   {#if !screen.keyboard}
     <div class="ends">
       {#if split || reading}{@render quick()}{/if}
@@ -315,13 +299,7 @@
   .reading :is(.live, .asks) { flex: 1 0 clamp(3em, 100cqh - var(--safe-t) - var(--touch) - 84px - var(--foot), 11em); height: 0; border-top: 1px solid var(--line-strong); padding-top: 12px; }
   .right { display: contents; }
   .foot { flex: none; padding: 6px 0 10px; background: var(--bg); }
-  .foot .cps { margin: 0 0 5px; }
-  .foot .cp { min-height: 34px; padding: 3px 14px; font-size: 1.45rem; }
   .put { padding: 0 var(--side); }
-  /* Where there is little room, it goes to the answers. */
-  @container (height < 42rem) {
-    .foot .less { display: none; }
-  }
   .who { align-items: baseline; }
   .who > :last-child { min-width: 0; overflow-wrap: anywhere; }
   .split .page { display: grid; grid-template: auto minmax(0, 1fr) / 1.12fr 1fr; padding: 0; overflow: hidden; }

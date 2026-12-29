@@ -15,7 +15,7 @@ import type {
   NotePoint,
   PointState,
   Action, ActionFilter, DictationStatus, DoctorItem, EventMap, EventName, LiveState, Meeting, MeetingAudio, MeetingDetail,
-  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, AwaitedFile, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncStatus, DeviceSyncHeldItem, DeviceSyncWaiting, Note, Repo, Request, SearchHit, Segment, Settings,
+  MeetingFilter, MeetingSummary, Memo, MemoAssist, MemoAssistAction, AssistLinkSuggestion, AwaitedFile, MemoFile, MemoFilesUsage, MemoDeletion, MemoFilter, MemoFolder, MemoFolderTree, MemoSyncLink, MemoPage, NoteBoxFilter, MemoSummary, MemoTrashPage, MeetingDeletion, MeetingTrashPage, MeetingsRestoration, MemoVersion, MemoVersionReason, MemoVersionText, MemosChanged, MemosDeletion, MemosMove, DeviceSyncElsewhere, DeviceSyncStatus, DeviceSyncHeldItem, DeviceSyncWaiting, Note, Repo, Request, SearchHit, Segment, Settings,
   PermissionKind, PermissionValue, VariantCheck, WakeCheck, WakeDetect,
   ContextFile, MeetingContext, ReportTemplate, SkillStatus, CliLink, OldApp, UpdateStatus, Participant, UpcomingEvent,
   ProjectDetail, ProjectFile, ProjectReport, ProjectSuggestion, ProjectSummary, RecordedHere, LocalDownload, LocalModelStatus,
@@ -623,7 +623,7 @@ export function createMockBackend(): Backend {
   };
 
   function allRequests(): Request[] {
-    return [...meetings.flatMap((m) => m.requests), ...historyRequests];
+    return [...meetings.flatMap((m) => m.requests), ...historyRequests, ...askedElsewhere];
   }
 
   // --- Simulation de la réunion en direct ---
@@ -653,32 +653,43 @@ export function createMockBackend(): Backend {
   }
   /** Phone: the questions put from there, with what happens to each next. */
   const answering = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Those about a meeting that a computer has: they wait here for it. */
+  let askedElsewhere: Request[] = [];
+  type Answers = [about: RegExp, answer: string][];
   /** Made up, for a question about the talk of `LIVE_SCRIPT`. */
-  const ANSWERS: [about: RegExp, answer: string][] = [
+  const ANSWERS: Answers = [
     [/^(résume|sum up)/i, 'La validation des numéros de cadre (APP-1260) est estimée à trois points. Les doublons de comptes (APP-1262) demandent d’abord une analyse.'],
     [/trancher|to decide/i, 'L’estimation d’APP-1262 : le groupe attend l’analyse des doublons de comptes.'],
     [/concerne|concerns/i, 'L’analyse des doublons de comptes (APP-1262) : vous avez proposé de la faire cette semaine, et elle vous a été confiée.'],
+    [/./, 'Trois points, à condition de réutiliser la table de référence des modèles de vélos.'],
   ];
-  /** As the core on a phone: the question leaves once a computer that answers is in touch, and its AI ends with where that was said. */
-  function askComputer(store: MeetingStore, question: string): Request {
+  /** The same for the call of the scene `listening`. */
+  const ANSWERS_THERE: Answers = [
+    [/^(résume|sum up)/i, 'Le client commence par trois sites et veut une date ferme pour les badges. Karim lui envoie la grille des prix vendredi.'],
+    [/trancher|to decide/i, 'La date de départ : début février si les badges sont prêts, sinon début mars.'],
+    [/concerne|concerns/i, 'Le contrat type : vous avez dit que vous l’enverriez à Karim avant vendredi.'],
+    [/./, '1 200 € par site et par an, avec les trois premiers mois offerts.'],
+  ];
+  /**
+   * As the core on a phone: the question leaves once a computer that answers is in touch, or the one that has the meeting (`by`), and
+   * its AI ends with where that was said (`sources`).
+   */
+  function askComputer(question: string, of: Pick<Request, 'meeting_id' | 'asked_about'>, kept: Request[], answer: { from: Answers; sources: () => string[]; by?: string }): Request {
     const req: Request = {
-      id: `req-${++reqSeq}`, meeting_id: store.meeting.id, created_at: iso(new Date()), origin: 'text', intent: 'search', query: question,
+      id: `req-${++reqSeq}`, ...of, created_at: iso(new Date()), origin: 'text', intent: 'search', query: question,
       context_seconds: null, tier: 'search', status: 'queued', started_at: null, finished_at: null, error: null, summary: null, answer_md: null, tools_used: [],
     };
-    store.requests.push(req);
+    kept.push(req);
     const say = (patch: Partial<Request>) => emit('steno://request', Object.assign(req, patch));
     const answers = () => {
       if (req.status !== 'running') return;
-      const summary = ANSWERS.find(([about]) => about.test(question))?.[1] ?? 'Trois points, à condition de réutiliser la table de référence des modèles de vélos.';
-      const clock = (s: number) => [...(s >= 3600 ? [Math.floor(s / 3600)] : []), Math.floor(s / 60) % 60, Math.floor(s) % 60].map((n) => String(n).padStart(2, '0')).join(':');
-      // Everyone has the same name until the voices are told apart.
-      const name = (label: string) => (store.meeting.status === 'live' ? 'Salle' : (store.speakers.find((x) => x.label === label)?.display_name ?? label));
-      const from = saidOf(store).slice(-2).map((s) => `[${clock(s.t0 ?? 0)}] ${name(s.speaker)}`);
+      const summary = answer.from.find(([about]) => about.test(question))![1];
+      const from = answer.sources();
       say({ status: 'done', finished_at: iso(new Date()), summary, answer_md: `TL;DR: ${summary}${from.length ? `\n\nSources : ${from.join(' ; ')}` : ''}` });
     };
     const leaves = () => {
       if (req.status !== 'queued') return;
-      if (!deviceSync().status().devices.some((d) => d.answers && !d.silent && ['up_to_date', 'syncing'].includes(d.state))) return void answering.set(req.id, setTimeout(leaves, 500));
+      if (!deviceSync().status().devices.some((d) => (!answer.by || d.id === answer.by) && d.answers && !d.silent && ['up_to_date', 'syncing'].includes(d.state))) return void answering.set(req.id, setTimeout(leaves, 500));
       say({ status: 'running', started_at: iso(new Date()) });
       answering.set(req.id, setTimeout(answers, 2500));
     };
@@ -686,6 +697,21 @@ export function createMockBackend(): Backend {
     say({});
     return clone(req);
   }
+  /** Where the last sentences of a meeting of this phone were said, as an answer ends with it. */
+  function lastSaid(store: MeetingStore): string[] {
+    const clock = (s: number) => [...(s >= 3600 ? [Math.floor(s / 3600)] : []), Math.floor(s / 60) % 60, Math.floor(s) % 60].map((n) => String(n).padStart(2, '0')).join(':');
+    // Everyone has the same name until the voices are told apart.
+    const name = (label: string) => (store.meeting.status === 'live' ? 'Salle' : (store.speakers.find((x) => x.label === label)?.display_name ?? label));
+    return saidOf(store).slice(-2).map((s) => `[${clock(s.t0 ?? 0)}] ${name(s.speaker)}`);
+  }
+  /** As the core: how many questions wait for the meeting. */
+  const countElsewhere = (meeting: string) => deviceSync().elsewhere(meeting, { asked: askedElsewhere.filter((r) => r.asked_about === meeting && r.status !== 'cancelled').length });
+  const asksOf = (text: string) => {
+    const question = text.trim();
+    if (!question) throw 'La demande est vide.';
+    if (question.length > 2000) throw 'Question trop longue (2000 caractères au plus).';
+    return question;
+  };
   /** As the core on a phone: the rest of the text, then who speaks, then the meeting is done, without a summary. */
   const writeHere = (store: MeetingStore) => {
     const id = store.meeting.id;
@@ -3752,6 +3778,7 @@ export function createMockBackend(): Backend {
         r.finished_at = iso(new Date());
         emit('steno://request', r);
         emitLive();
+        if (r.asked_about) countElsewhere(r.asked_about);
       }
       return null;
     },
@@ -5683,6 +5710,7 @@ export function createMockBackend(): Backend {
       dayNotes.clear();
       extracts = [];
       historyRequests = [];
+      askedElsewhere = [];
       repos = [];
       connectors = [];
       shareIds.clear();
@@ -5928,11 +5956,40 @@ export function createMockBackend(): Backend {
     /** Phone: a question about a meeting, for the AI of the computer. */
     askQuestion(meeting: string, question: string): Request {
       const store = find(meeting);
-      const text = question.trim();
-      if (!text) throw 'La demande est vide.';
-      if (text.length > 2000) throw 'Question trop longue (2000 caractères au plus).';
+      const text = asksOf(question);
       if (store.meeting.confidential) throw 'Réunion confidentielle : aucun appel IA.';
-      return askComputer(store, text);
+      return askComputer(text, { meeting_id: store.meeting.id }, store.requests, { from: ANSWERS, sources: () => lastSaid(store) });
+    },
+    /** Phone: a question about a meeting that a computer has, by what the devices call it. */
+    askElsewhere(meeting: string, question: string): Request {
+      const there = deviceSync().status().elsewhere.find((m) => m.meeting === meeting);
+      if (!there) throw 'Réunion introuvable.';
+      if (there.here) return mockApi.askQuestion(there.here, question);
+      const req = askComputer(asksOf(question), { meeting_id: null, asked_about: meeting }, askedElsewhere, { from: ANSWERS_THERE, sources: () => ['[10:52] Karim', '[11:36] Sophie'], by: there.device });
+      countElsewhere(meeting);
+      return req;
+    },
+    askedElsewhere(meeting: string): Request[] {
+      const here = deviceSync().status().elsewhere.find((m) => m.meeting === meeting)?.here;
+      return clone(here ? find(here).requests : askedElsewhere.filter((r) => r.asked_about === meeting));
+    },
+    /** Test helper: what becomes of a meeting that a computer listens to. `'here'`: it comes, with what was asked about it; `null`: it never will. */
+    elsewhere(meeting: string, next: Partial<DeviceSyncElsewhere> | 'here' | null): void {
+      const mine = askedElsewhere.filter((r) => r.asked_about === meeting);
+      if (next === null || next === 'here') askedElsewhere = askedElsewhere.filter((r) => !mine.includes(r));
+      if (next !== 'here') return deviceSync().elsewhere(meeting, next);
+      const there = deviceSync().status().elsewhere.find((m) => m.meeting === meeting)!;
+      const id = `${meeting}-ici`;
+      for (const r of mine) Object.assign(r, { meeting_id: id, asked_about: undefined });
+      meetings.unshift({
+        meeting: {
+          id, title: there.title, title_source: 'call_window', started_at: there.started_at, ended_at: iso(new Date()), status: 'done', confidential: false,
+          agent_provider: 'claude-code', correlation: 'on_demand', call_app: there.call_app, project_id: there.project_id,
+        },
+        segments: [], speakers: [], notes: [], requests: mine, reports: [], refs: [], decisions: [], actions: [], drafts: [],
+      });
+      deviceSync().elsewhere(meeting, { state: 'over', asked: 0, here: id });
+      emit('steno://meetings', null);
     },
     /** Test helper: what becomes of the last question put, or of the question `id`, and no more. */
     answerQuestion(patch: Partial<Request>, id?: string): void {

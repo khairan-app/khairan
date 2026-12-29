@@ -20,6 +20,7 @@
   import HeldCard from '../components/HeldCard.svelte';
   import FirstSteps from '../components/FirstSteps.svelte';
   import Ico from '../components/Ico.svelte';
+  import ListeningCards from '../components/ListeningCards.svelte';
   import PlanLine from '../components/PlanLine.svelte';
   import { line } from '../gestures';
   import { meetingTitle } from '../meetingActions';
@@ -211,6 +212,7 @@
   {@const w = waitingWords(sync.waiting)}
   <div class="inf"><Ico name="up" size={20} stroke={1.9} /><p>{w.before}{#if w.what}<b>{w.what}</b>{/if}{w.after}</p></div>
 {/if}
+<ListeningCards />
 <button type="button" class="srch big" onclick={() => writeNote()}>{t('Écrire une note…')}</button>
 
 {#if loaded && dayNoteRead}

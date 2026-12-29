@@ -40,7 +40,8 @@
   [`docs/files.md`](../files.md).
 - **Your other devices** get your notes, projects and finished meetings only if you turn that on in
   Settings → Sync: directly from one device to the other, or through your own online storage, encrypted
-  either way. Audio, asides and anything confidential never leave: [Sync your devices](sync.md).
+  either way. While your computer listens to a meeting, a linked phone also shows its title, never what is
+  said there. Audio, asides and anything confidential never leave: [Sync your devices](sync.md).
 - **Locking the phone app** (in development). On Android: Settings → Privacy → "Lock Khairan", off by
   default. Your face, your fingerprint or the phone's code is asked when the app opens, then when you
   come back after more than a minute. Notifications and widgets then show no title and no text. A

@@ -216,6 +216,22 @@ test('how long a recording has lasted is said in words', async ({ page }) => {
   await expect(clock).toContainText(/Durée enregistrée, 1\s+min \d+\s+s$/);
 });
 
+test('a meeting that a computer listens to: its screen says its name, and for how long, then the focus goes back to its card', async ({ page }) => {
+  await openPhone(page, { sync: 'listening' });
+  await moving(page);
+  const card = region(page, 'Point client Hublot');
+  await expect(card).toContainText(/12\s+min \d+\s+s/);
+  const ask = card.getByRole('button', { name: 'Demander' });
+  await ask.focus();
+  await ask.tap();
+  const screen = page.locator('[data-listening]');
+  await expect(screen).toHaveRole('region');
+  await expect(screen).toBeFocused();
+  await expect(screen.locator('.clock')).toContainText(/Écoute depuis 12\s+min \d+\s+s$/);
+  await screen.getByRole('button', { name: 'Fermer' }).tap();
+  await expect(ask).toBeFocused();
+});
+
 test('the text of a note is reached at once, without an empty stop before it', async ({ page }) => {
   await openPhone(page);
   await tab(page, 'notes').tap();

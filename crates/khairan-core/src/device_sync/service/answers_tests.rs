@@ -3,9 +3,11 @@
 use super::tests::{A_WHILE, Computer, LONG, RHYTHM, until};
 use crate::agents::fake::{Behaviour, FakeAgent, FakeRun};
 use crate::agents::{AgentError, SessionMode, ToolAccess};
-use crate::db::device_sync::meeting_testing::meeting;
-use crate::device_sync::direct::{self, Asking};
+use crate::db::device_sync::meeting_testing::{live, meeting};
+use crate::db::{Db, NewNote, NewSegment};
+use crate::device_sync::direct::{self, Asking, Peer};
 use crate::device_sync::exchange::Engine;
+use crate::device_sync::identity::Identity;
 use crate::device_sync::questions::{About, Answer, Before, Question, State};
 use crate::device_sync::stamp::DeviceId;
 use crate::events::CoreEvent;
@@ -15,6 +17,7 @@ use crate::settings::{TierChoice, TierChoices};
 use std::future::Future;
 use std::sync::Arc;
 use std::thread;
+use std::time::Duration;
 
 /// A computer whose AI is played by the test, and a phone linked to it.
 pub(super) fn linked() -> (Computer, Computer, FakeAgent) {
@@ -35,14 +38,16 @@ pub(super) fn speaks(c: &Computer, lang: &str) {
     c.core.save_settings(s).unwrap();
 }
 
+/// What it takes to go from `from` to `to`.
+pub(super) fn way(from: &Computer, to: &Computer) -> (Arc<Identity>, Peer, Arc<dyn Engine>) {
+    let now = from.core.inner.device_sync.now();
+    let open = now.open.as_ref().unwrap();
+    (open.identity.clone(), now.peers[&device(to)].clone(), open.engine.clone())
+}
+
 /// A connection from `from` to put questions to `to`. `None`: it answers none.
 pub(super) fn goes(from: &Computer, to: &Computer) -> Option<Asking> {
-    let (identity, engine, peer) = {
-        let now = from.core.inner.device_sync.now();
-        let open = now.open.as_ref().unwrap();
-        (open.identity.clone(), open.engine.clone(), now.peers[&device(to)].clone())
-    };
-    let engine: Arc<dyn Engine> = engine;
+    let (identity, peer, engine) = way(from, to);
     direct::ask(&identity, &peer, &engine, Arc::default()).unwrap()
 }
 
@@ -317,6 +322,159 @@ fn a_question_that_names_a_publication_is_answered() {
         assert_eq!(asking.put(asked(n, text)).unwrap().state, State::Running, "{text}");
         run(&mut agent).answer("Sophie.");
         assert_eq!(over(&mut asking, &asked(n, "").id, |a| a.wait(&asked(n, "").id).unwrap()), (State::Done, "Sophie.".into()));
+    }
+}
+
+/// A question put `ago` seconds ago about a meeting of the computer, that is not on the phone.
+fn of_the_computer(n: u32, uid: &str, ago: u32) -> Question {
+    let meeting = About { uid: Some(uid.into()), yours: true, ago, ..About::default() };
+    Question { meeting, ..asked(n, "Quand est prévue la livraison ?") }
+}
+
+/// The meeting that the computer listens to, and what the group calls it.
+fn listened(computer: &Computer, title: &str) -> (String, String) {
+    let db = &computer.core.inner.db;
+    let id = live(db, Some(title));
+    let uid = db.sync_listening(Some(&id), &[].into()).unwrap().meeting.unwrap().uid;
+    (id, uid)
+}
+
+/// Said `ago` seconds ago in the meeting `id`, `at` its start.
+fn say(db: &Db, id: &str, (at, ago): (f64, i64), text: &str, (private, is_echo): (bool, bool)) {
+    let sentence = NewSegment {
+        meeting_id: id.into(),
+        ts: crate::db::utc_in(-ago),
+        t0: Some(at),
+        t1: Some(at + 4.0),
+        channel: "them".into(),
+        speaker: "Eux-1".into(),
+        text: text.into(),
+        private,
+        is_echo,
+    };
+    db.insert_segment(&sentence).unwrap();
+}
+
+#[test]
+fn a_question_about_what_this_computer_listens_to_is_answered_from_what_it_has() {
+    let (computer, phone, mut agent) = linked();
+    let (id, uid) = listened(&computer, "Point client Hublot");
+    let db = &computer.core.inner.db;
+    say(db, &id, (30.0, 90), "La livraison est prévue lundi.", (false, false));
+    say(db, &id, (50.0, 70), "Un mot entre nous.", (true, false));
+    say(db, &id, (60.0, 60), "La livraison, dit l'écho.", (false, true));
+    for (text, private) in [("Prévenir Karim", false), ("Rien que pour moi", true)] {
+        let line = NewNote { meeting_id: &id, text, source: "user", kind: "text", at_s: Some(32.0), private, ts: None };
+        db.insert_note(&line).unwrap();
+    }
+    // What the phone says of it, if it says anything, is not looked at.
+    let mut question = of_the_computer(1, &uid, 0);
+    (question.meeting.title, question.meeting.transcript) = ("Atelier".into(), "[00:01] Sophie : Autre chose.".into());
+    question.before = vec![Before { question: "Qui prévient Karim ?".into(), answer: "Sophie.".into() }];
+    let mut asking = goes(&phone, &computer).unwrap();
+    asking.put(question).unwrap();
+    let first = run(&mut agent);
+    let prompt = &first.req.prompt;
+    for told in [
+        "Réunion : Point client Hublot, commencée le ",
+        "Elle continue.",
+        "**Question : Quand est prévue la livraison ?**",
+        "[00:30] Intervenant 1 : La livraison est prévue lundi.",
+        "Prévenir Karim",
+        "- Question : Qui prévient Karim ?\n  Réponse : Sophie.",
+    ] {
+        assert!(prompt.contains(told), "{told:?} is not in:\n{prompt}");
+    }
+    for secret in ["entre nous", "dit l'écho", "Rien que pour moi", "Atelier", "Autre chose", "a été posée à ["] {
+        assert!(!prompt.contains(secret), "{secret:?} is in:\n{prompt}");
+    }
+    first.answer("TL;DR: Lundi.");
+    let first = of_the_computer(1, "", 0).id;
+    assert_eq!(over(&mut asking, &first, |a| a.wait(&first).unwrap()), (State::Done, "TL;DR: Lundi.".into()));
+    // Nothing of it shows on this computer.
+    assert_eq!((count(&computer, "requests"), count(&computer, "jobs")), (0, 0));
+
+    // More was said since it was put: by the clock of this computer.
+    say(db, &id, (90.0, 20), "Finalement mardi.", (false, false));
+    goes(&phone, &computer).unwrap().put(of_the_computer(2, &uid, 40)).unwrap();
+    let prompt = run(&mut agent).req.prompt.clone();
+    assert!(prompt.contains("[01:30] Intervenant 1 : Finalement mardi.") && prompt.contains("a été posée à [00:34]"), "{prompt}");
+}
+
+/// It is looked at when the question comes, not when its turn does.
+#[test]
+fn a_question_that_waits_for_its_turn_keeps_its_place() {
+    let (computer, phone, mut agent) = linked();
+    let (id, uid) = listened(&computer, "Point client Hublot");
+    let db = &computer.core.inner.db;
+    say(db, &id, (30.0, 90), "La livraison est prévue lundi.", (false, false));
+    let mut asking = goes(&phone, &computer).unwrap();
+    for n in 1..=3 {
+        asking.put(of_the_computer(n, &uid, 0)).unwrap();
+    }
+    let (first, _second) = (run(&mut agent), run(&mut agent));
+    // To the second: what is said in the same one is not after it.
+    thread::sleep(Duration::from_millis(1_100));
+    say(db, &id, (110.0, 0), "Finalement mardi.", (false, false));
+    first.answer("Lundi.");
+    let prompt = run(&mut agent).req.prompt.clone();
+    assert!(prompt.contains("Finalement mardi.") && prompt.contains("a été posée à [00:34]"), "{prompt}");
+}
+
+#[test]
+fn a_meeting_of_this_computer_is_answered_about_while_it_may_be_read() {
+    let (computer, phone, mut agent) = linked();
+    let (id, uid) = listened(&computer, "Atelier Cygne");
+    let mut asking = goes(&phone, &computer).unwrap();
+    asking.put(of_the_computer(1, &uid, 0)).unwrap();
+    let first = run(&mut agent);
+    computer.core.set_confidential(&id, true).unwrap();
+    until("the agent is stopped", || first.abandoned());
+    let ask = |n, uid: &str| put(&phone, &computer, of_the_computer(n, uid, 0));
+    let refused = |why: &str| (State::Refused, why.to_string());
+    assert_eq!(ask(2, &uid), refused("réunion confidentielle : aucun appel IA"));
+
+    let secret = computer.core.create_project("Verger").unwrap().project.id;
+    let (id, uid) = listened(&computer, "Atelier Verger");
+    computer.core.set_meeting_project(&id, Some(secret)).unwrap();
+    computer.core.set_project_settings(secret, &ProjectSettings { confidential: true, ..Default::default() }).unwrap();
+    assert_eq!(ask(3, &uid), refused("réunion confidentielle : aucun appel IA"));
+
+    // Over, then in the trash, then gone.
+    let (id, uid) = listened(&computer, "Atelier Hublot");
+    computer.core.inner.db.with(|c| c.execute("UPDATE meetings SET status='done' WHERE id=?1", [&id])).unwrap();
+    let gone = refused("cette réunion n'est plus sur l'ordinateur");
+    computer.core.trash_meeting(&id).unwrap();
+    assert_eq!(ask(4, &uid), gone);
+    computer.core.delete_meeting(&id).unwrap();
+    assert_eq!((ask(5, &uid), ask(6, "00000000-0000-4000-8000-00000000abcd")), (gone.clone(), gone));
+    assert_eq!(agent.pending(), 0);
+}
+
+/// The phone may think that it is in another one.
+#[test]
+fn a_meeting_of_this_computer_is_in_the_project_it_has_here() {
+    let (computer, phone, mut agent) = linked();
+    let [cygne, verger] = ["Cygne", "Verger"].map(|name| computer.core.create_project(name).unwrap().project.id);
+    until("the projects are on the phone", || count(&phone, "projects") == 2);
+    let (id, uid_of_it) = listened(&computer, "Atelier");
+    computer.core.inner.db.add_action(&id, None, "Prévenir le port", None).unwrap();
+    let verger = uid(&computer, "project", &verger.to_string());
+    for (n, project) in [(1, None), (2, Some(cygne))] {
+        computer.core.set_meeting_project(&id, project).unwrap();
+        let mut question = of_the_computer(n, &uid_of_it, 0);
+        question.meeting.project = Some(verger.clone());
+        goes(&phone, &computer).unwrap().put(question).unwrap();
+        let run = run(&mut agent);
+        assert_eq!(run.req.prompt.contains("## Projet « Cygne » de la réunion"), project.is_some(), "{}", run.req.prompt);
+        assert!(!run.req.prompt.contains("Verger"), "{}", run.req.prompt);
+        // Its lock stops the agent, project or not.
+        if project.is_none() {
+            run.answer("Le port est prévenu.");
+        } else {
+            computer.core.set_confidential(&id, true).unwrap();
+            until("the agent is stopped", || run.abandoned());
+        }
     }
 }
 

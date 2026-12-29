@@ -1036,7 +1036,7 @@ had a 30-day trash since D-018.
 ## D-023 — A person's own devices may exchange their notes and meetings
 
 - **Date**: 2026-12-23; what concerns the phone app (points 4, 6 and 10), 2026-12-24
-- **Status**: implemented for the computers (#1371, #1372, #1375, #1392, #1425, #1427); point 10 in the phone app (#1539, #1540, #1552)
+- **Status**: implemented for the computers (#1371, #1372, #1375, #1392, #1425, #1427); point 10 in the phone app (#1539, #1540, #1543, #1552)
 - **Replaces**: in rule 3 of `AGENTS.md`, "Only text is sent, and only to the agent the user picked";
   in rule 2, the reading that forbids the app itself to send anything but to a company server
   (D-009). Once it can be turned on, and only for users who do: "Only **text** … is sent, and only to
@@ -1474,6 +1474,49 @@ serveur »).
 
 D-009, D-028, D-029. Server repository: khairan-app/Steno-Server#3, #4, #5, #6, #7, #10, #13, #16, #17, #88. Decided by
 the maintainer.
+
+---
+
+## D-032 — A linked phone shows which meeting the computer listens to
+
+- **Date**: 2026-12-29
+- **Status**: implemented (#1543)
+- **Replaces**: in point 4 of D-023, "a meeting that is not finished, but for the question of point 10"; in rule 3 of
+  `AGENTS.md`, that of the meetings only the finished ones reach another device. The few words of point 1 below leave the
+  computer too, for a phone.
+
+### Context
+
+Point 10 of D-023 lets the user put a question from their phone during a meeting. When the computer is the one that listens,
+the phone knows nothing of that meeting: to offer the question, it has to know that there is one. The request was « En pleine
+réunion si l'ordinateur est connecté ça serait bien de pouvoir poser des questions sur le téléphone » (2026-12-24), and the
+approved drawings of the phone app show that meeting on the phone, with its title, its project, the app of the call and how long
+it has lasted (screens 31 and 32). Point 4, written the same day, lets nothing but the question leave. The two do not say the
+same thing of these few words.
+
+### Decision
+
+1. While the phone app is open, a linked computer says which meeting it listens to: **its title, its project, the app of the
+   call, since when, and whether it is paused**. Nothing else: not a word that is said, nor who is there, nor a note.
+2. **Nothing is said of a confidential meeting**, or of one of a confidential project, nor that there is one, nor of an aside.
+3. By the direct link only, from one of the user's devices to another, never through the folder of a cloud drive.
+4. A question about that meeting carries nothing of it but the questions put before and their answers: that computer answers
+   from what it has. They stay on the phone, and join the meeting when it comes there, once over.
+5. When the meeting is made confidential or deleted on the computer, or when one of the two leaves the group, what the phone
+   shows of it goes, with the questions and their answers.
+6. The phone starts, pauses and stops nothing on the computer.
+
+### Consequences
+
+- Rule 3 of `AGENTS.md`, `docs/contracts.md` (§1, §5, §9, §10 and §11), `SECURITY.md`, the guide, the privacy policy of the
+  phone app and `docs/HANDOFF.md` say so in the pull request that adds this entry, with the feature.
+- Points 1, 2, 4 and 5 each have a test.
+- The drawings have a tab with what is being said on the computer. It would take the transcript out of the computer while the
+  meeting goes on: it is not built, and needs a decision of its own.
+
+### Related
+
+#1180 (phone app); D-023, D-025. Decided by the maintainer.
 
 ---
 

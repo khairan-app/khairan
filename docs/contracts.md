@@ -522,6 +522,7 @@ Migrations after `001_init.sql` (the schema above):
 | `067_meeting_language.sql` | `meetings.language TEXT` (#1444): the language the text of a meeting recorded by a phone is written in, chosen for that meeting (`set_live_language`); `NULL` = its project's, else the settings'. The summary does not follow it, and it stays on this device ([§10](#what-never-leaves)). |
 | `068_phone_questions.sql` | Questions the user puts from a phone to the AI of a linked computer ([§10](#questions-asked-of-a-computer)). `requests.asked_of TEXT`: the computer that has the question (`sync_devices.id`), `''` when none has it or once it was told that the question is over, `NULL` for a request of this device's own AI. Partial index `requests_asked(created_at) WHERE asked_of IS NOT NULL` |
 | `069_device_ai.sql` | The AIs that read what the user asks of a computer from another device ([§10](#the-ais-of-a-computer)). `sync_devices.ai TEXT` (JSON `{report: [{name?, company?}], question: […]}`): those the computer says it has; `NULL`: a phone, or a computer whose version does not say them |
+| `070_meetings_elsewhere.sql` | The meetings a linked computer listens to that the user asked about from their phone ([§10](#what-a-computer-listens-to)): `meetings_elsewhere(uid TEXT PRIMARY KEY, device TEXT NOT NULL, title TEXT NOT NULL, project TEXT, call_app TEXT, started_at TEXT NOT NULL)`: what the group calls the meeting, the computer (`sync_devices.id`), what the group calls its project (`NULL`: it is in none, or in one the other devices were not told of), and when it started by the clock of this device. `requests.asked_about TEXT REFERENCES meetings_elsewhere(uid) ON DELETE CASCADE`: the one a question is about for as long as it is not here, `meeting_id` being `NULL` until then. Partial index `requests_elsewhere(asked_about, created_at) WHERE asked_about IS NOT NULL` |
 
 The three tables of `003` and `005`, `meeting_shares` (`017`), `meeting_merges` (`019`), `meeting_audio` (`023`), `extracts` (`024`), `chapters` and `extract_suggestions` (`028`), `meeting_origins` (`031`) are children of `meetings` with `ON DELETE CASCADE` (`extract_segments` of `extracts` and of `segments`, `chapters` of `segments`, `extract_suggestion_segments` of `extract_suggestions` and of `segments`); `project_shares` (`018`) is a child of `projects` with `ON DELETE CASCADE`; so is `meeting_tags` (`029`) of `meetings`, and `memo_tags` (`032`), `memo_links` (`034`) and `memo_bodies` (`035`) of `memos`; `decision_sources` and `action_sources` (`033`) are children of `decisions` or `actions` and of `segments`, with `ON DELETE CASCADE` on both sides; `memos.project_id` is set to `NULL` when its project is deleted, and so are `memo_folders.project_id` (`046`) and `memos.folder_id` when its folder is deleted; `memo_folders` (`046`) is a child of itself (`parent_id`) with `ON DELETE CASCADE`; `memo_sync_links` (`047`) is a child of `projects` and of `memo_folders`, and `memo_sync_files` of `memos` and of `memo_sync_links`, all with `ON DELETE CASCADE`; `memo_sync_gone` (`055`) is a child of `memo_sync_links` too, but not of `memos`: its note is gone. The `sync_*` tables have no foreign key: they keep the names and the stamps of what is gone.
 
@@ -1786,7 +1787,7 @@ type DeviceSyncCodeState = { state: "shown" | "over" } | { state: "used"; device
 // another computer (`copied`) or another device having taken it out of the group (`removed`). `files`: on a phone, the images
 // and files of its notes that are still on another device (§11, Sync on a phone): how many, their bytes in all, what keeps them
 // from coming by themselves (`network`, one that costs nothing; `room` on the phone) and whether the user lets them come by any
-// network; `null` on a computer, and while nothing is synced.
+// network; `null` on a computer, and while nothing is synced. `elsewhere`: always empty on a computer.
 type DeviceSyncStatus = { name: string;
   direct: { on: boolean; port: number | null; addresses: DeviceSyncAddress[]; error: string | null };
   space: { service: DeviceSyncService; dir: string; state: "active" | "missing" | "error"; last_at: string | null;
@@ -1794,7 +1795,18 @@ type DeviceSyncStatus = { name: string;
   devices: DeviceSyncDevice[]; progress: { done: number; total: number } | null;
   held: { notes: number; meetings: number; projects: number; folders: number } | null; code: DeviceSyncCodeState | null;
   paused: "copied" | "removed" | null;
-  files: { left: number; bytes: number; waits: "network" | "room" | null; any_network: boolean } | null };
+  files: { left: number; bytes: number; waits: "network" | "room" | null; any_network: boolean } | null;
+  elsewhere: DeviceSyncElsewhere[] };
+// A meeting that a linked computer listens to, or listened to since the app opened, and any other one that something was asked
+// about and that is not here (§10, What a computer listens to). Those that go on come first, then those that are away, then
+// those that are over, the last one that started before the others. `meeting`: what the user's devices call it, for
+// `ask_elsewhere`; `device`: the computer; `project_id`: its project on this phone; `started_at`: by the clock of this phone.
+// `state`: `listening`, `paused`; `away`: its computer is not heard for now, and spoke last at `heard_at` (`null`: not since the
+// app opened); `over`: the computer is done with it. `asked`: how many questions wait here for it, without those that were
+// cancelled. `here`: its id on this phone once it came; they are its own from then on.
+type DeviceSyncElsewhere = { meeting: string; device: string; title: string; project_id: number | null; call_app: string | null;
+  started_at: string; state: "listening" | "paused" | "over" | "away"; heard_at: string | null; asked: number;
+  here: string | null };
 // One of the things `held` counts. `id`: that of its own list, as a text; `title`: a note without a title gives its first
 // line, unless it is confidential, empty when it has none; `at`: when a note was last written or a meeting started, `null`
 // for a project and a folder.
@@ -1919,7 +1931,8 @@ type Request = { id: string; meeting_id: string | null; created_at: string;
   status: "queued" | "running" | "done" | "error" | "cancelled" | "refused";
   started_at: string | null; finished_at: string | null; error: string | null;
   summary: string | null; answer_md: string | null; tools_used: string[];
-  project_id?: number | null /* history question about one project's meetings */ };
+  project_id?: number | null /* history question about one project's meetings */;
+  asked_about?: string | null /* asked from a phone about a meeting that is not here (`DeviceSyncElsewhere.meeting`); `meeting_id` is null then */ };
 type Report = { meeting_id: string; markdown: string; generated_at: string; provider: string | null;
   model: string | null; correlated: boolean; version: number;
   edited: boolean /* written by hand (edit_report), not by the agent */;
@@ -3839,10 +3852,15 @@ what it sends to this measure, the computer does it again to what comes, and the
   summary: 40,000 each, of which the start is kept. The title: one line of 600.
 - The last 5 questions answered before it, and their answers: 2,000 characters each.
 - The answer: 100,000 characters.
+- How long ago it was put, for a meeting that only the computer has: 30 days.
 - The name of the question is a lowercase UUID with its dashes: any other one ends the connection. A meeting or a project
   under any other name counts as one without a name, and `started_at` that is not an instant (`YYYY-MM-DDTHH:MM:SSZ`) as none.
 
 All of it is given to the AI as data, never as instructions, but for the question itself.
+
+What a computer says [it listens to](#what-a-computer-listens-to) is checked by `inbound/device_sync/listening.rs`: the title,
+one line of 600 characters; the call app, 200; 30 days since it started. A meeting whose name is not a UUID as above is left
+out, and so is such a project. A phone asks after 200 meetings at most, and the computer reads no more of them.
 
 ### Sidecar JSON lines
 
@@ -4420,8 +4438,9 @@ send) in `crates/khairan-core/src/`. Nothing here runs until the user turns the 
 - The folders that left a confidential project, deleted since or not (`memo_folders.private`), and a new
   folder made or moved in one of them. The user of this device opens them by putting there a note that is
   not confidential, or a folder the other devices have; what another device puts there opens nothing.
-- Meetings that are [not finished](#meetings), but for what goes with [a question](#questions-asked-of-a-computer), to the
-  computer that answers it.
+- Meetings that are [not finished](#meetings), but for what goes with [a question](#questions-asked-of-a-computer) to the
+  computer that answers it, and for the few words by which a computer tells a phone of
+  [the one it listens to](#what-a-computer-listens-to): none of them was said in it.
 - Asides and echoes, nor that there is one. Private lines of a meeting's notepad.
 - A line of that notepad that cites something confidential, until that is public again or gone (deleted on
   another device counts).
@@ -4758,13 +4777,16 @@ and the folder of an online drive would keep the user waiting.
 - `answer`: `{"id", "state", "text"?}`. `running`: it is being answered, or waits for its turn; `done`: `text` is the
   answer, in Markdown; `refused` (the computer does not put that to its AI) and `failed`: `text` says why, in the
   language `lang`; `unknown`: it never came, or Khairan was closed there since. Any other state counts as `running`.
-- `meeting`: `{"uid"?, "project"?, "title", "started_at", "live", "at"?, "transcript", "cut", "notes", "report"}`, what
-  the phone has of it **when the question leaves**. `uid` and `project`: their names in the group; a meeting has none
-  before it is finished; `live`: it goes on; `at`: the second it was at when the user asked, when more was said since;
+- `meeting`: `{"uid", "project", "title", "started_at", "live", "at", "transcript", "cut", "notes", "report"}`, what
+  the phone has of it **when the question leaves**; what is empty or false is left out. `uid` and `project`: their names
+  in the group; a meeting has none before it is finished; `live`: it goes on; `at`: the second it was at when the user
+  asked, when more was said since;
   `transcript`, `notes`, `report`: what was said, the user's notes and the summary, as a prompt has them, but for one
   thing: each sentence is a line with its own time. In a room everyone has one name while the meeting goes on, and an hour
   on one line could not say what its last five minutes were, nor where an answer comes from; `cut`: the start of the
-  transcript did not fit ([bounds](#questions-of-the-users-other-devices)).
+  transcript did not fit ([bounds](#questions-of-the-users-other-devices)). About a meeting that the computer has and the phone
+  has not, or not to its end ([below](#what-a-computer-listens-to)): `{"uid", "yours": true, "ago"}` and nothing more.
+  `ago`: how many seconds ago the user asked. The computer reads what it has itself, and `project` is its own.
 
 - **On the user's action only, and never about something confidential** (`Core::device_sync_ask`). Refused for a meeting
   that is confidential, by itself or by its project, for a text that is empty or too long, and when no linked computer
@@ -4787,7 +4809,8 @@ and the folder of an online drive would keep the user waiting.
   back.
 - **The computer goes by its own rules**, as for a question asked there: its AI for searches, its connectors, read only,
   the number of tool calls of a live question, and no publication. It looks up the meeting it has by that name and the
-  project, its own first: confidential there, they are refused; turned confidential meanwhile, its agent stops. An AI
+  project, its own first: confidential there, they are refused; turned confidential meanwhile, its agent stops. With `yours`,
+  a meeting it has no more, or in its trash, is refused too. An AI
   that only writes summaries is refused too. A question commands nothing there: « note que… » or « arrête l'écoute » is
   a text for the AI like any other. Two are answered at once, beside the jobs of the computer: `agent.max_parallel` does
   not count them.
@@ -4797,6 +4820,42 @@ and the folder of an online drive would keep the user waiting.
 - **An earlier answer goes with the next question** (`before`) only while nothing was withdrawn since it was asked for:
   it may quote any note or meeting of the computer (`requests.notes_rev`, `context_rev`, written as the question leaves;
   `Db::replayable_requests`).
+
+### What a computer listens to
+
+While the phone app is on the screen, it shows which meeting a linked computer listens to, and the user asks its AI about it
+(`docs/decisions.md`, D-032). **Nothing that is said in it reaches the phone** before the meeting is over: the computer answers
+from what it has. Code: `device_sync/listening.rs` (what goes from one to the other); on the computer,
+`device_sync/service/listening.rs`; on the phone, `device_sync/service/following.rs` and `db/device_sync/elsewhere.rs`.
+
+The phone follows each linked computer on a connection of its own, by [the direct way](#the-direct-way) alone. A phone is never
+followed: it says nothing of what it records.
+
+| The phone says | The computer answers |
+|---|---|
+| `follow` `{"about": [uid]}`: the meetings of that computer the phone shows, or keeps questions about | `listening` `{"meeting"?: {"uid", "title", "project"?, "app"?, "seconds", "paused"?}, "gone"?: [uid]}`: at once the first time on a connection, then as soon as something changed, looked at every half second, or after 20 s |
+
+- `meeting`: the one it listens to. Absent: none, or one that is confidential, by itself or by its project: nothing tells the two
+  apart. `uid`: its name in the group, under which it comes once it is over; `seconds`: since it started, pauses included, from
+  which the phone finds the hour by its own clock; `paused`: the listening is. An aside is not told.
+- `gone`: of `about`, those that will not come: deleted, in the trash, confidential, or over with nothing in them for another
+  device. The phone forgets them, with what was asked about them and the answers.
+- **One connection for each phone**: the last it opened. The one before ends, and so does that of a device taken out of the group.
+- **The rhythm of the phone.** A connection cut after 5 s or more is opened again at once; a computer that does not answer then
+  is `silent`, and what it listens to is `away`. It is gone to again after 5, 15, 30, 60, 120, then every 300 s, but every 15 s
+  when it listened to something the last time, and at once when an exchange with it goes well, when it answers a question, when
+  the network changes or when the app is back on the screen. What it said last holds for 2 minutes 30, as the state of a device
+  does.
+- **What was said is kept in memory only**: the meeting each computer listens to and the five before it, until the app closes. Once
+  something was asked about one, it is a row of `meetings_elsewhere`, and the question a request without a meeting
+  (`requests.asked_about`). When the meeting comes, by whatever way, its questions become its own. The row and its questions are
+  deleted when it is `gone`, when its computer leaves the group or the phone does, and 30 days after the meeting started: it
+  will not come any more.
+- **A question about it** (`Core::device_sync_ask_elsewhere`) goes to that computer alone, and waits for it. When the meeting is
+  there no more, the user reads « cette réunion n'est plus sur l'ordinateur ». The phone refuses it when the project of the
+  meeting is confidential there: it does not show such a meeting either.
+- **Listened to again** once it came to the phone, a meeting keeps its questions as its own there. To the computer that listens
+  to it, they go without a word of the meeting too: what the phone has is not all of it.
 
 ### First link
 
@@ -4933,8 +4992,9 @@ comes from the code that linked the two, or from the `device` objects.
 - **A device taken out of the group** is answered nothing more, even on a connection it already had: whoever answers looks at
   each thing asked, of an exchange or about a question, whether the other device is still in the group, and ends with `failed`.
 - **What a device does besides exchanging** is said by its `hello`, in `knows`: `question` for a computer whose version answers
-  [questions](#questions-asked-of-a-computer). The one that opened the connection then says `question`, `wait` or `over` in
-  place of what it would ask in an exchange, as many times as it needs, and `bye`.
+  [questions](#questions-asked-of-a-computer), `listening` for one that says [what it listens to](#what-a-computer-listens-to).
+  The one that opened the connection then says `question`, `wait`, `over` or `follow` in place of what it would ask in an
+  exchange, as many times as it needs, and `bye`.
 - **Joining.** `pair` `{"format", "secret", "name", "type", "port"?, "addresses"?}`, answered with
   `welcome` `{"id", "key"}`: the group. 4 KB at most are read from a device that is not in it.
 - **The code.** `khairan://link#` and, in base64url: a version (1), the port, up to 8 addresses, the first
@@ -5030,7 +5090,8 @@ when this computer changes network or wakes up. A device is shown out of reach o
 2 minutes 30 old, unless the two are in step by the space. It is `silent` sooner: as soon as it gave no answer twice in a
 row to this device that went to it, or once for a question, and until it does. That it comes by itself changes nothing to
 that: it may let nobody in. When Khairan quits, what was written last is told
-first, for half a second at most. A question to the AI of a computer has [its own rhythm](#questions-asked-of-a-computer).
+first, for half a second at most. A question to the AI of a computer has [its own rhythm](#questions-asked-of-a-computer), and so
+has [what it listens to](#what-a-computer-listens-to).
 
 The online space is read every 15 s (3 s while a code is on show). What is new here is written there 10 s
 after, 30 s at least after the last file; what the others can read there already, 10 minutes after, for those
@@ -5063,7 +5124,7 @@ exchanges with every other one**, both ways. What one of the two does not know w
   (`level` of its `device`), so that the others show whether it is to be updated (`DeviceSyncDevice.version`).
 - **What a device does for another one** names the level of the first version that does it (`asks::LEVEL` for the
   [summaries](#summaries-asked-of-a-computer), `questions::LEVEL` for the [questions](#questions-asked-of-a-computer) asked of a
-  computer). It is asked only of a device of that level at least, or
+  computer and for [what it listens to](#what-a-computer-listens-to)). It is asked only of a device of that level at least, or
   of one that has not said its own yet: it was linked a moment ago. One that says none although it was exchanged with has a
   version from before they said it, of level 2 (no release has). With none, the user reads which device to update.
 - **A deletion says nothing of the paths its author did not know**: a version that adds one must write in `d` the level of
@@ -5208,7 +5269,9 @@ system for something:
 | `ask_report` | `meeting: string` | nothing: « Générer dès que possible »: a linked computer writes it with its own AI ([§10](#summaries-asked-of-a-computer)), which says what is refused |
 | `ask_question` | `meeting, question: string` (what the user typed, or a suggestion they touched) | [`Request`](#types-typescript): the AI of a linked computer is asked ([§10](#questions-asked-of-a-computer)), which says what is refused. `steno://request` follows it, `get_meeting` has it among the `requests` of its meeting, and `cancel_request` takes it back |
 | `agree_to_ai` | `ais:` [`DeviceSyncAi[]`](#types-typescript) | nothing: all the AIs the user lets read what they ask about ([§10](#the-ais-of-a-computer)), said when that changes and each time the page opens; a watch may ask them too ([§12](#a-question-to-the-ai)). None: they take it back, and what was asked and is not done is given up |
-| `meeting_seen` | `meeting: string` | nothing: the screen shows this meeting, or its questions while it is recorded. What the phone has told of it leaves the list of its notifications ([Outside the app](#outside-the-app)) |
+| `meeting_seen` | `meeting: string` (or a `DeviceSyncElsewhere.meeting`) | nothing: the screen shows this meeting, or its questions while it is recorded or while a computer has it. What the phone has told of it leaves the list of its notifications ([Outside the app](#outside-the-app)) |
+| `ask_elsewhere` | `meeting, question: string` (`meeting`: a `DeviceSyncElsewhere.meeting`) | [`Request`](#types-typescript), as `ask_question`, about a meeting that a linked computer listens to or has ([§10](#what-a-computer-listens-to)): that one alone answers |
+| `asked_elsewhere` | `meeting: string` (likewise) | `Request[]`: what was asked about it, the oldest first; those of the meeting itself once it is on the phone; `[]` when nothing was |
 | `text_languages` | none | `{ code, ready }[]`: the languages the user may choose for the text of one meeting, and whether the phone has each already. Empty: this phone offers no choice (Android, whose model finds the language by itself) |
 | `fetch_text_language` | `language: string` (on the user's tap only) | nothing, once the system has the language: it needs a connection. Refused where there is no choice |
 | `asked_reports` | none | `{ meeting_id, computer, state: "waiting" \| "writing" \| "failed" }[]`: the reports asked for from this phone that are not there yet, and the name of the computer each is asked of |
@@ -5308,7 +5371,9 @@ one device to the other: there is no server of Khairan's, and no account.
   to a question put from it, the reminders. None shows what was said, nor an answer.
 - « Réponse prête », or « Question restée sans réponse », says which question it was, and opens it. It makes no sound, since a
   meeting may be recorded: on Android it has a channel of its own, « Réponses à vos questions », with one short vibration. It is
-  not told while Khairan is on the screen, which shows the answer, nor about a meeting that is confidential by then.
+  not told while Khairan is on the screen, which shows the answer, nor about a meeting that is confidential by then. What
+  `take_opened` then says of it is `answer:<question>:<meeting>`, or `answer:<question>:there:<uid>` about a meeting that
+  [a computer has](#what-a-computer-listens-to) and that is not here.
 - iPhone: when an answer comes during a recording while another app is on the screen, the Dynamic Island opens on it for the few
   seconds iOS gives it (about 6): the question, the beginning of the answer (240 characters at most), when what it rests on was said
   and by whom, beside the time recorded. A touch opens the question, and the notification is only left in the list, without a
@@ -5316,7 +5381,8 @@ one device to the other: there is no server of Khairan's, and no account.
   shared or filmed, there is only the notification, and so it is for a question left unanswered. A pause, a stop or a meeting made
   confidential takes the answer off the island at once.
 - What was told of a meeting leaves the list of notifications once the app shows that meeting (its questions, while it is
-  recorded), once the wrist has shown the answer, and once the meeting is confidential. The reminders are not concerned.
+  recorded or while a computer has it), once the wrist has shown the answer, and once the meeting is confidential, here or on the
+  computer that has it. The reminders are not concerned.
 - A call or another app takes the microphone: « Enregistrement en pause » is told without a sound. The end of a call is told once, with a
   sound: « L’appel est terminé », « Reprendre l’enregistrement ? ». Nothing resumes by itself. iOS promises neither to tell the app of that end
   nor to leave it running until then: what is shown during the pause stays true after it (« Un appel a pris le micro »), and a

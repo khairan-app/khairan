@@ -297,7 +297,7 @@ describe('the firewall of Windows', () => {
 });
 
 const status = (held: DeviceSyncStatus['held']): DeviceSyncStatus => ({
-  name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, code: null, paused: null, files: null,
+  name: 'MacBook de Camille', direct: { on: true, port: 47810, addresses: [WIFI], error: null }, space: null, devices: [OFFICE], progress: null, held, code: null, paused: null, files: null, elsewhere: [],
 });
 
 it('does not call a computer a device it has not heard of yet: it may be a phone', async () => {

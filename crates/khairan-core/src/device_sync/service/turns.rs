@@ -46,6 +46,8 @@ pub(super) struct Rhythm {
     pub patience: Duration,
     /// A device that waits for the answer to its question hears at the latest after this that it is still to come.
     pub held: Duration,
+    /// One that follows what this computer listens to hears at the latest after this that nothing changed.
+    pub news: Duration,
     pub space: Pace,
 }
 
@@ -58,6 +60,11 @@ impl Rhythm {
             DeviceKind::Phone => Duration::from_secs(15),
         };
         Rhythm { regular, ..Rhythm::default() }
+    }
+
+    /// How long to wait before another try, after one that came after `failures` others in a row.
+    pub(super) fn wait(&self, failures: usize) -> Duration {
+        self.retry[failures.min(self.retry.len() - 1)]
     }
 }
 
@@ -80,6 +87,7 @@ impl Default for Rhythm {
             answer: Duration::from_mins(2),
             patience: Duration::from_secs(30),
             held: Duration::from_secs(5),
+            news: Duration::from_secs(20),
             space: Pace::default(),
         }
     }
@@ -283,9 +291,8 @@ impl Turns {
             turn.wanted = turn.wanted.filter(|_| again);
             turn.next = if again { now } else { now + rhythm.regular };
         } else {
-            let wait = rhythm.retry[turn.failures.min(rhythm.retry.len() - 1)];
+            turn.next = now + rhythm.wait(turn.failures);
             turn.failures += 1;
-            turn.next = now + wait;
         }
     }
 

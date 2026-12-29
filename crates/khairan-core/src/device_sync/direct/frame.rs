@@ -11,6 +11,7 @@
 use super::addresses::{self, Address};
 use super::code::SECRET_BYTES;
 use crate::device_sync::identity::{self, Group};
+use crate::device_sync::listening::Listening;
 use crate::device_sync::questions::{Answer, Question};
 use crate::device_sync::wire::{Object, Page, Place, Want};
 use crate::inbound::bytes::read_bounded;
@@ -87,6 +88,15 @@ pub(super) enum Message {
         id: String,
     },
     Answer(Answer),
+    /// What the other device listens to, answered with [`Message::Listening`]. Only said to one that knows it
+    /// ([`listening::KNOWN`]). `about`: the meetings of that computer whose questions are kept, and that did not come yet.
+    ///
+    /// [`listening::KNOWN`]: crate::device_sync::listening::KNOWN
+    Follow {
+        #[serde(default)]
+        about: Vec<String>,
+    },
+    Listening(Listening),
     /// Asks to join the group.
     Pair(Pair),
     /// The newcomer is in this group.
@@ -146,6 +156,8 @@ impl Message {
             Message::Wait { .. } => "wait",
             Message::Over { .. } => "over",
             Message::Answer(_) => "answer",
+            Message::Follow { .. } => "follow",
+            Message::Listening(_) => "listening",
             Message::Pair(_) => "pair",
             Message::Welcome(_) => "welcome",
             Message::Refused(_) => "refused",
@@ -449,8 +461,14 @@ mod tests {
                 cut: true,
                 notes: "- à relire".into(),
                 report: "## Résumé".into(),
+                ..About::default()
             },
             before: vec![Before { question: "Et avant ?".into(), answer: "Rien".into() }],
+        };
+        let of_the_computer = Question {
+            meeting: About { uid: Some("m1".into()), yours: true, ago: 12, ..About::default() },
+            before: vec![],
+            ..question.clone()
         };
         let asked = json!({
             "id": "q1", "text": "Qui vérifie les droits ?", "lang": "fr",
@@ -480,6 +498,11 @@ mod tests {
             (Message::Objects(vec![read(&object), read(&deleted)]), json!({"objects": [object, deleted]})),
             (Message::NoFile, json!("no_file")),
             (Message::Question(Box::new(question)), json!({"question": asked})),
+            (
+                Message::Question(Box::new(of_the_computer)),
+                json!({"question": {"id": "q1", "text": "Qui vérifie les droits ?", "lang": "fr",
+                                    "meeting": {"uid": "m1", "yours": true, "ago": 12}, "before": []}}),
+            ),
             (Message::Wait { id: "q1".into() }, json!({"wait": {"id": "q1"}})),
             (Message::Over { id: "q1".into() }, json!({"over": {"id": "q1"}})),
             (answer(State::Running, ""), json!({"answer": {"id": "q1", "state": "running"}})),

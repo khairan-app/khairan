@@ -779,6 +779,7 @@ fn french_request(id: &str, status: &str, summary: Option<&str>, answer: Option<
         answer_md: answer.map(Into::into),
         tools_used: vec![],
         project_id: None,
+        asked_about: None,
     }
 }
 

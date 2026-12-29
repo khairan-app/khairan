@@ -1,16 +1,19 @@
 <script lang="ts">
-  // « Demander », during the recording: the questions put and their answers, the last one at the bottom, or what can be asked there.
+  // « Demander »: the questions put about a meeting that goes on, or is over on a computer only, and their answers, the last one at the
+  // bottom, or what can be asked there.
   import { t } from '../../lib/i18n.svelte';
   import { followEnd } from '../followEnd';
+  import { whoAnswers } from '../listening.svelte';
   import { isOpen, questionsOf } from '../questions.svelte';
   import { sync } from '../sync.svelte';
   import Ico from './Ico.svelte';
   import Question from './Question.svelte';
 
-  let { meeting, onsource }: { meeting: string; onsource: (at: number) => void } = $props();
+  let { meeting, goesOn = 'here', onsource }: { meeting: string; /** Recorded by this phone, listened to by a computer, or over. */ goesOn?: 'here' | 'there' | 'no'; onsource?: (at: number) => void } = $props();
   const all = $derived(questionsOf(meeting));
+  const { computer, away } = $derived(whoAnswers(meeting));
   /** Nothing came back yet, and nothing can for now. */
-  const waiting = $derived(sync.answererAway && all.every(isOpen));
+  const waiting = $derived(away && all.every(isOpen));
 </script>
 
 {#snippet say(icon: string, title: string, text: string)}
@@ -18,16 +21,16 @@
 {/snippet}
 
 <div class="asks" use:followEnd={{ whole: true, added: all.length }}>
-  {#if !sync.answerer}
+  {#if !computer}
     {#if sync.computer}{@render say('laptop', t('Mettez à jour Khairan sur « {name} »', { name: sync.computer.name }), t('Sa version ne répond pas encore aux questions posées d’un autre appareil.'))}{/if}
   {:else if waiting}
-    <div class="cd">{@render say('laptop', t('Les réponses viennent de votre ordinateur'), t('L’enregistrement et la transcription continuent ici. Vos questions partiront dès qu’il revient.'))}</div>
+    <div class="cd">{@render say('laptop', t('Les réponses viennent de votre ordinateur'), goesOn === 'here' ? t('L’enregistrement et la transcription continuent ici. Vos questions partiront dès qu’il revient.') : t('Vos questions partiront dès qu’il revient.'))}</div>
     {#if all.length}<h2 class="st up">{t('En attente')}</h2>{/if}
   {:else if !all.length}
-    {@render say('ask', t('Une question sur ce qui se dit ?'), t('{name} y répond avec ce qui a été dit, vos notes et vos réunions passées.', { name: sync.answerer.name }))}
+    {@render say('ask', goesOn === 'no' ? t('Une question sur ce qui s’est dit ?') : t('Une question sur ce qui se dit ?'), t('{name} y répond avec ce qui a été dit, vos notes et vos réunions passées.', { name: computer.name }))}
   {/if}
   {#each all as q (q.id)}
-    <div class="cd" class:busy={isOpen(q) && !sync.answererAway}><Question {q} {meeting} again={!!sync.answerer} {onsource} /></div>
+    <div class="cd" class:busy={isOpen(q) && !away}><Question {q} {meeting} again={!!computer} {onsource} /></div>
   {/each}
 </div>
 

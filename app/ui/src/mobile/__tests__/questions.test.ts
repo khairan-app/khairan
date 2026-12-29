@@ -10,8 +10,11 @@ const phone = vi.hoisted(() => ({
   asked: [] as string[],
   answers: (() => Promise.reject(new Error('unexpected'))) as (question: string) => Promise<unknown>,
   agrees: true,
-  agreement: [] as string[],
-  toasts: [] as { text: string; kind: string; see: () => void }[],
+  /** The computers whose AIs the user agreed to, by the name of each. */
+  agreement: [] as string[][],
+  toasts: [] as { text: string; kind: string; see?: () => void }[],
+  /** Those closed before their time, the first being 1. */
+  closed: [] as number[],
   errors: [] as unknown[],
   shown: [] as string[][],
   felt: 0,
@@ -29,21 +32,36 @@ vi.mock('../../lib/api', () => ({
       }),
     getTranscript: () => Promise.resolve(phone.said),
     cancelRequest: () => Promise.resolve(),
+    deviceSyncWaiting: () => Promise.resolve(null),
   },
   onEvent: (_: string, f: (q: unknown) => void) => ((phone.told = f), () => (phone.told = () => {})),
 }));
 vi.mock('../../lib/ui.svelte', () => ({
-  toast: (text: string, kind: string, o: { action: { run: () => void } }) => phone.toasts.push({ text, kind, see: o.action.run }),
+  toast: (text: string, kind: string, o?: { action: { run: () => void } }) => phone.toasts.push({ text, kind, see: o?.action.run }),
+  dismissToast: (id: number) => phone.closed.push(id),
   toastError: (e: unknown) => phone.errors.push(e),
 }));
-vi.mock('../aiAgreement.svelte', () => ({ agree: (use: string) => (phone.agreement.push(use), Promise.resolve(phone.agrees)) }));
-vi.mock('../native', () => ({ askQuestion: (_: string, question: string) => (phone.asked.push(question), phone.answers(question)), feel: () => phone.felt++ }));
+vi.mock('../aiAgreement.svelte', () => ({
+  agree: (_: 'question', __: string, computers: { name: string }[]) => (phone.agreement.push(computers.map((d) => d.name)), Promise.resolve(phone.agrees)),
+}));
+vi.mock('../native', () => ({
+  askQuestion: (_: string, question: string) => (phone.asked.push(question), phone.answers(question)),
+  askElsewhere: (meeting: string, question: string) => (phone.asked.push(`${question} (there: ${meeting})`), phone.answers(question)),
+  askedElsewhere: (id: string) =>
+    new Promise((done) => {
+      phone.reads.push({ id: `there: ${id}`, gives: async (requests) => (done(requests), void (await new Promise((next) => setTimeout(next)))) });
+    }),
+  feel: () => phone.felt++,
+}));
 vi.mock('../recording.svelte', () => ({ rec: phone.rec, parts: phone.parts }));
 vi.mock('../room.svelte', () => ({ layout: phone.layout }));
 vi.mock('../touched', () => ({ showAnswer: (...of: string[]) => Promise.resolve(void phone.shown.push(of)) }));
 
+import { listening } from '../listening.svelte';
 import { push, resetNavigation } from '../nav.svelte';
-import { ask, draftOf, followQuestions, isUnseen, questionsOf, readMeeting, seen, sentenceAt, setDraft } from '../questions.svelte';
+import { ask, draftOf, followQuestions, isUnseen, newsOf, questionsOf, readElsewhere, readMeeting, seen, sentenceAt, setDraft } from '../questions.svelte';
+import { putSync } from '../sync.svelte';
+import { laptop, status, there } from './linked';
 
 /** Another meeting each time: what is known of one stays. */
 let meeting = '';
@@ -51,12 +69,14 @@ let n = 0;
 let stop = () => {};
 beforeEach(() => {
   meeting = `m${++n}`;
-  Object.assign(phone, { reads: [], asked: [], agrees: true, agreement: [], toasts: [], errors: [], shown: [], felt: 0, said: [], visible: 'visible' });
+  Object.assign(phone, { reads: [], asked: [], agrees: true, agreement: [], toasts: [], closed: [], errors: [], shown: [], felt: 0, said: [], visible: 'visible' });
   phone.answers = () => Promise.reject(new Error('unexpected'));
   phone.rec.open = false;
   delete phone.rec.meeting;
   Object.assign(phone.parts, { one: 'notes', beside: 'notes' });
   phone.layout.two = false;
+  listening.open = null;
+  putSync(status());
   Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => phone.visible });
   resetNavigation();
   stop = followQuestions();
@@ -123,7 +143,7 @@ describe('an answer', () => {
   it('is told on the other pages, with the way to it', async () => {
     await comes();
     expect(phone.toasts.map(({ text, kind }) => [text, kind])).toEqual([['Réponse prête', 'ok']]);
-    phone.toasts[0].see();
+    phone.toasts[0].see!();
     expect(phone.shown).toEqual([[meeting, `${meeting}-Combien ?`]]);
     expect(phone.felt).toBe(1);
   });
@@ -172,6 +192,18 @@ describe('an answer', () => {
     expect(phone.toasts).toEqual([]);
     seen(meeting);
     expect(isUnseen(meeting)).toBe(false);
+    expect(newsOf(meeting)).toBe(null);
+  });
+
+  it('is news for longer than the word that there is none', async () => {
+    phone.rec.meeting = { id: meeting };
+    phone.rec.open = true;
+    await comes('error');
+    expect(newsOf(meeting)).toEqual({ text: 'Question restée sans réponse', failed: true });
+    phone.told(q('Quand ?', 'done'));
+    expect(newsOf(meeting)).toEqual({ text: 'Réponse prête', failed: false });
+    phone.told(q('Qui ?', 'refused'));
+    expect(newsOf(meeting)).toEqual({ text: 'Réponse prête', failed: false });
   });
 
   it.each([
@@ -191,8 +223,15 @@ describe('an answer', () => {
     phone.rec.meeting = { id: meeting };
     phone.parts.one = 'ask';
     await comes();
+    phone.told(q('Quand ?', 'error'));
     expect(isUnseen(meeting)).toBe(true);
-    expect(phone.toasts).toHaveLength(1);
+    expect(phone.toasts).toHaveLength(2);
+    expect(phone.closed).toEqual([]);
+    // The recording is opened again: what it shows is not told above it.
+    seen(meeting);
+    expect(phone.closed).toEqual([1, 2]);
+    seen(meeting);
+    expect(phone.closed).toHaveLength(2);
   });
 
   it('is told by the phone while Khairan is out of sight', async () => {
@@ -214,7 +253,7 @@ describe('asking', () => {
     phone.agrees = true;
     expect(await ask(meeting, '  Combien ?\n')).toBe(true);
     expect(phone.asked).toEqual(['Combien ?']);
-    expect(phone.agreement).toEqual(['question', 'question']);
+    expect(phone.agreement).toEqual([['MacBook de Camille'], ['MacBook de Camille']]);
     expect(shows()).toEqual(['Combien ? queued']);
   });
 
@@ -280,4 +319,172 @@ it('finds the sentence a source names: the last one begun by then, among those t
   expect(await sentenceAt(meeting, 10)).toEqual([2]);
   expect(await sentenceAt(meeting, 11)).toEqual([5]);
   expect(await sentenceAt(meeting, 3)).toEqual([1]);
+});
+
+describe('about a meeting that a computer has', () => {
+  /** What the devices call it, and its id once it is on this phone. */
+  let far = '';
+  let here = '';
+  const office = laptop({ id: 'bureau', name: 'Ordinateur du bureau' });
+  const about = (id: string, as: Request['status'], o: Partial<Request> = {}) => q(id, as, { meeting_id: null, asked_about: far, ...o });
+  const at = (meeting: string) => questionsOf(meeting).map((x) => `${x.query} ${x.status}`);
+  const tell = (o: Parameters<typeof there>[1] = {}) => putSync(status({ devices: [office, laptop()], elsewhere: [there(far, o)] }));
+  const comes = () => tell({ state: 'over', here });
+  function readsThere(): (...requests: Request[]) => Promise<void> {
+    void readElsewhere(far);
+    const read = phone.reads.at(-1)!;
+    return (...requests) => read.gives(requests);
+  }
+  beforeEach(() => {
+    far = `${meeting}-far`;
+    here = `${meeting}-here`;
+    tell();
+  });
+
+  it('asks the computer that has it, by its name, and keeps the question with that meeting', async () => {
+    phone.answers = (text) => Promise.resolve(about(text, 'queued'));
+    expect(await ask(far, 'Combien ?')).toBe(true);
+    expect(phone.asked).toEqual([`Combien ? (there: ${far})`]);
+    expect(phone.agreement, 'the other one cannot answer').toEqual([['MacBook de Camille']]);
+    expect(at(far)).toEqual(['Combien ? queued']);
+    phone.told(about('Combien ?', 'running'));
+    expect(at(far)).toEqual(['Combien ? running']);
+  });
+
+  it('says what was asked before, whatever is told meanwhile', async () => {
+    const first = readsThere();
+    const second = readsThere();
+    expect(phone.reads.map((r) => r.id)).toEqual([`there: ${far}`, `there: ${far}`]);
+    await second(about('Combien ?', 'done'), about('Quand ?', 'running'));
+    await first(about('Combien ?', 'running'));
+    expect(at(far)).toEqual(['Combien ? done', 'Quand ? running']);
+    await readsThere()(about('Combien ?', 'done'));
+    expect(at(far)).toEqual(['Combien ? done']);
+    expect(phone.toasts, 'read, not told').toEqual([]);
+  });
+
+  it('goes with it when it comes: the questions, what is typed and the dot', async () => {
+    await readsThere()(about('Combien ?', 'running'), about('Quand ?', 'done'));
+    phone.told(about('Combien ?', 'done'));
+    setDraft(far, 'Est-ce que');
+    expect(isUnseen(far)).toBe(true);
+    // The core tells of one before the state says that the meeting is here.
+    phone.told(q('Quand ?', 'done', { meeting_id: here, answer_md: 'Jeudi.' }));
+    phone.told(q('Qui ?', 'queued', { meeting_id: here }));
+    comes();
+    expect(at(here)).toEqual(['Combien ? done', 'Quand ? done', 'Qui ? queued']);
+    expect(questionsOf(here)[1].answer_md).toBe('Jeudi.');
+    expect([draftOf(here), isUnseen(here)]).toEqual(['Est-ce que', true]);
+    expect([at(far), draftOf(far), isUnseen(far)]).toEqual([[], '', false]);
+    // Told late, by the name it had.
+    phone.told(about('Où ?', 'done'));
+    expect(at(here).at(-1)).toBe('Où ? done');
+    expect(at(far)).toEqual([]);
+    comes();
+    expect(at(here)).toHaveLength(4);
+  });
+
+  it('does not take the place of what is typed on the page of the meeting', () => {
+    setDraft(far, 'Est-ce que');
+    setDraft(here, 'Combien');
+    comes();
+    expect(draftOf(here)).toBe('Combien');
+  });
+
+  it('is asked on this phone once it came, also while the user was agreeing', async () => {
+    phone.answers = (text) => Promise.resolve(q(text, 'queued', { meeting_id: here }));
+    const asked = ask(far, 'Combien ?');
+    comes();
+    expect(await asked).toBe(true);
+    expect(await ask(here, 'Quand ?')).toBe(true);
+    expect(phone.asked).toEqual(['Combien ?', 'Quand ?']);
+    // Any computer answers then: their AIs are agreed to as well.
+    const both = ['Ordinateur du bureau', 'MacBook de Camille'];
+    expect(phone.agreement).toEqual([['MacBook de Camille'], both, both]);
+    expect(at(here)).toEqual(['Combien ? queued', 'Quand ? queued']);
+  });
+
+  it('is not asked when it came meanwhile and the user does not agree to the AIs of the others', async () => {
+    const asked = ask(far, 'Combien ?');
+    comes();
+    phone.agrees = false;
+    expect(await asked).toBe(false);
+    expect(phone.agreement).toHaveLength(2);
+    expect([phone.asked, phone.errors]).toEqual([[], []]);
+  });
+
+  it('is read under the name it has by then', async () => {
+    const slow = readsThere();
+    comes();
+    await slow(about('Combien ?', 'done'));
+    expect(at(here)).toEqual(['Combien ? done']);
+    expect(at(far)).toEqual([]);
+  });
+
+  it('leaves nothing when it is gone, and what is told after is not kept', async () => {
+    await readsThere()(about('Combien ?', 'running'));
+    phone.told(about('Combien ?', 'done'));
+    setDraft(far, 'Est-ce que');
+    putSync(status());
+    expect([at(far), draftOf(far), isUnseen(far)]).toEqual([[], '', false]);
+    phone.told(about('Quand ?', 'done'));
+    putSync(status());
+    expect(at(far)).toEqual([]);
+  });
+
+  it('has its answer told, with the way to it and a dot on its card', () => {
+    phone.told(about('Combien ?', 'done'));
+    expect(phone.toasts.map((x) => x.text)).toEqual(['Réponse prête']);
+    expect(isUnseen(far)).toBe(true);
+    phone.toasts[0].see!();
+    expect(phone.shown).toEqual([[far, `${meeting}-Combien ?`]]);
+    // Touched once the meeting came.
+    comes();
+    phone.toasts[0].see!();
+    expect(phone.shown[1]).toEqual([here, `${meeting}-Combien ?`]);
+    expect(phone.closed).toEqual([]);
+    seen(here);
+    expect(phone.closed).toEqual([1]);
+  });
+
+  it('has its answer told no more once it is gone', () => {
+    phone.told(about('Combien ?', 'done'));
+    putSync(status());
+    expect(phone.closed).toEqual([1]);
+  });
+
+  it('that comes says the best of what was told of it, there and here', () => {
+    phone.told(about('Combien ?', 'error'));
+    comes();
+    expect(newsOf(here)).toEqual({ text: 'Question restée sans réponse', failed: true });
+    tell();
+    phone.told(about('Quand ?', 'done'));
+    phone.told(about('Qui ?', 'error'));
+    comes();
+    expect(newsOf(here)).toEqual({ text: 'Réponse prête', failed: false });
+  });
+
+  it('has its answer told nowhere else than on its own screen, when that one is seen', () => {
+    listening.open = far;
+    phone.told(about('Combien ?', 'done'));
+    expect(phone.toasts).toEqual([]);
+    expect(isUnseen(far)).toBe(false);
+    expect(phone.felt).toBe(1);
+    comes();
+    phone.told(q('Quand ?', 'done', { meeting_id: here }));
+    expect(phone.toasts, 'it came: the same screen').toEqual([]);
+    // The recording is above it.
+    phone.rec.open = true;
+    phone.told(q('Qui ?', 'done', { meeting_id: here }));
+    expect(phone.toasts).toHaveLength(1);
+  });
+
+  it('reads again what was waiting when the app comes back', async () => {
+    await readsThere()(about('Combien ?', 'running'));
+    phone.reads = [];
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(phone.reads.filter((r) => r.id.includes(meeting)).map((r) => r.id)).toEqual([`there: ${far}`]);
+    await phone.reads.find((r) => r.id === `there: ${far}`)!.gives([about('Combien ?', 'done')]);
+    expect(phone.toasts).toHaveLength(1);
+  });
 });

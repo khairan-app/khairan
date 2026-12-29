@@ -29,6 +29,7 @@ mod days;
 mod deletions;
 mod derived;
 mod devices;
+mod elsewhere;
 mod files;
 mod folders;
 pub(crate) mod group;
@@ -70,6 +71,8 @@ mod day_tests;
 mod deletions_tests;
 #[cfg(test)]
 mod documents_tests;
+#[cfg(test)]
+mod elsewhere_tests;
 #[cfg(test)]
 pub(crate) mod files_tests;
 #[cfg(test)]
@@ -132,6 +135,7 @@ pub(crate) use asks::Settled;
 pub(crate) use copies::OwnFiles;
 pub(super) use copies::mark_copy;
 pub(in crate::db) use days::leave_the_trash;
+pub(crate) use elsewhere::{Elsewhere, Shown};
 pub(crate) use mirrors::{Claim, KeptFolders, Written};
 pub(crate) use past::{Past, Said};
 pub(crate) use questions::{Put, Questions};
@@ -159,7 +163,7 @@ const LONG: Duration = Duration::from_millis(10);
 const BREATH: Duration = Duration::from_millis(2);
 
 /// What is only true of the group this device is in.
-const OF_THE_GROUP: [&str; 9] = [
+const OF_THE_GROUP: [&str; 10] = [
     "sync_state",
     "sync_dirty",
     "sync_waits",
@@ -169,6 +173,7 @@ const OF_THE_GROUP: [&str; 9] = [
     "sync_space_read",
     "sync_space_unnamed",
     "sync_note_past",
+    "meetings_elsewhere",
 ];
 
 /// The sync was turned off while something was exchanged.

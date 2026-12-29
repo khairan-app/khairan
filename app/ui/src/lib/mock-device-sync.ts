@@ -3,7 +3,7 @@
 // and folder is made up. A page opens on a given state with `?deviceSync=<scene>`, a test sets any other
 // with `mockApi.setDeviceSync`. Kept out of `mock.ts`, which is long enough. In the phone app, this device
 // is « iPhone de Camille », whose computer is « MacBook de Camille ».
-import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting } from './types';
+import type { DeviceSyncAddress, DeviceSyncCode, DeviceSyncDevice, DeviceSyncElsewhere, DeviceSyncSpaceChoice, DeviceSyncStatus, DeviceSyncWaiting } from './types';
 
 /** The phone app's page. Read here and not in `api.ts`, which many tests replace by one of their own. */
 const isPhone = typeof document !== 'undefined' && document.documentElement.dataset.app === 'phone';
@@ -44,6 +44,7 @@ const off = (): DeviceSyncStatus => ({
   code: null,
   paused: null,
   files: null,
+  elsewhere: [],
 });
 const DIRECT = { on: true, port: 47810, addresses: ADDRESSES, error: null };
 const CLAUDE = { name: 'Claude Code', company: 'Anthropic' };
@@ -51,6 +52,9 @@ const AI = { report: [CLAUDE], question: [CLAUDE] };
 const phone = (): DeviceSyncDevice => ({ id: 'telephone', name: PHONE, type: 'phone', state: 'up_to_date', via: 'wifi', last_at: ago(HOUR / 60), error: null, version: 'same', answers: false, silent: false, ai: { report: [], question: [] } });
 const office = (): DeviceSyncDevice => ({ id: 'bureau', name: 'Ordinateur du bureau', type: 'computer', state: 'unreachable', via: 'tailscale', last_at: yesterday(), error: null, version: 'same', answers: true, silent: true, ai: AI });
 const laptop = (): DeviceSyncDevice => ({ ...phone(), id: 'portable', name: LAPTOP, type: 'computer', answers: true, ai: AI });
+
+/** A call that the computer of the phone listens to. */
+const call = (): DeviceSyncElsewhere => ({ meeting: 'point-hublot', device: 'portable', title: 'Point client Hublot', project_id: null, call_app: 'teams', started_at: ago(12 * 60_000 + 4000), state: 'listening', heard_at: null, asked: 0, here: null });
 
 /** The online space in the folder `dir`. */
 const spaceIn = (dir: string, last_at: string | null = null): NonNullable<DeviceSyncStatus['space']> => ({
@@ -76,6 +80,7 @@ const SCENES: Record<string, () => DeviceSyncStatus> = {
   held: () => ({ ...linked(), held: { notes: 4, meetings: 3, projects: 1, folders: 0 } }),
   /** The phone's own. */
   away: () => ({ ...linked(), devices: [{ ...laptop(), state: 'unreachable', last_at: ago(3 * HOUR) }, office()] }),
+  listening: () => ({ ...linked(), elsewhere: [call()] }),
   emptied: () => ({ ...linked(), devices: [laptop()], held: { notes: 42, meetings: 0, projects: 0, folders: 0 } }),
   copied: () => ({ ...off(), paused: 'copied' }),
   removed: () => ({ ...off(), paused: 'removed' }),
@@ -213,6 +218,10 @@ export function mockDeviceSync(emit: (s: DeviceSyncStatus) => void) {
     leave() {
       clearTimeout(playing);
       return change(off());
+    },
+    /** Phone: what becomes of a meeting that a computer listens to. `null`: it will not come. */
+    elsewhere(meeting: string, patch: Partial<DeviceSyncElsewhere> | null) {
+      change({ elsewhere: status.elsewhere.flatMap((m) => (m.meeting !== meeting ? [m] : patch ? [{ ...m, ...patch }] : [])) });
     },
     /** Test helper: a state as the core could announce it. */
     set(patch: Partial<DeviceSyncStatus>) {

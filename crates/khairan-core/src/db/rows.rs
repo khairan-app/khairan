@@ -67,6 +67,7 @@ pub(super) fn segment_row(r: &Row<'_>) -> rusqlite::Result<Segment> {
 pub(super) const REQUEST_COLS: &str = "id, meeting_id, created_at, origin, intent, query, context_seconds, tier, \
      status, started_at, finished_at, error, summary, answer_md, tools_used, project_id";
 
+/// `REQUEST_COLS`, then `asked_about` ([`super::requests`]).
 pub(super) fn request_row(r: &Row<'_>) -> rusqlite::Result<Request> {
     let tools: Option<String> = r.get(14)?;
     Ok(Request {
@@ -86,6 +87,7 @@ pub(super) fn request_row(r: &Row<'_>) -> rusqlite::Result<Request> {
         answer_md: r.get(13)?,
         tools_used: tools.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default(),
         project_id: r.get(15)?,
+        asked_about: r.get(16)?,
     })
 }
 

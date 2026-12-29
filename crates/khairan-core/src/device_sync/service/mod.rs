@@ -2,7 +2,7 @@
 //! closed here, each device is gone to when its time comes ([`turns`]), the online space is used when it
 //! is time ([`online`], [`passes`]), a phone sleeps and wakes ([`phone`]), and the settings page is told where
 //! things are ([`status`]) and says what is to change ([`commands`]). A phone puts questions to the AI of a
-//! computer ([`questions`]), that answers them ([`answers`]).
+//! computer ([`questions`]), that answers them ([`answers`]), and follows what it listens to ([`following`], [`listening`]).
 //!
 //! One process does it, the one that owns the heartbeat. Everything blocks, on threads of its own;
 //! [`worker`] says when. Two locks:
@@ -24,8 +24,14 @@ mod commands;
 mod folders;
 #[cfg(test)]
 mod folders_tests;
+mod following;
+#[cfg(test)]
+mod following_tests;
 #[cfg(test)]
 mod later_tests;
+mod listening;
+#[cfg(test)]
+mod listening_tests;
 mod online;
 #[cfg(test)]
 mod online_tests;
@@ -57,6 +63,7 @@ use super::exchange::{Engine, LeftOut, Progress};
 use super::host::{CoreHost, as_json, peer_of};
 use super::identity::Identity;
 use super::later::{Ground, Later};
+use super::listening::Followers;
 use super::stamp::DeviceId;
 use crate::core::{DeviceKind, Inner};
 use crate::db::Db;
@@ -65,6 +72,7 @@ use crate::db::device_sync::group::DeviceRow;
 use crate::db::device_sync::space::InSpace;
 use crate::model::{AskedReport, DeviceSyncAis, DeviceSyncCodeState, DeviceSyncPause, DeviceSyncStatus};
 use anyhow::{Error, Result, anyhow};
+use following::{Follows, Heard};
 use online::Online;
 use passes::Pass;
 use phone::go_away;
@@ -173,6 +181,9 @@ struct Now {
     peers: BTreeMap<DeviceId, Peer>,
     turns: Turns,
     questions: Questions,
+    follows: Follows,
+    /// What the computers said of what they listen to. It stays while this phone sleeps.
+    heard: Heard,
     /// Since when the others are at it with this one.
     visits: BTreeMap<DeviceId, Instant>,
     /// How far the reading of each device under way is.
@@ -202,6 +213,7 @@ impl Now {
         let t = Instant::now();
         self.turns.everyone(t);
         self.questions.at_once();
+        self.follows.at_once();
         if let Some(online) = &mut self.online {
             online.at_once(t);
         }
@@ -216,6 +228,18 @@ impl Now {
         }
     }
 
+    /// The computer `id`, gone to for a question or for what it listens to, answers: it does for all the rest. Whether some of that
+    /// waited for it.
+    fn reached(&mut self, id: DeviceId) -> bool {
+        self.questions.reached(id);
+        let (is_followed, was_gone) = (self.follows.reached(id), self.turns.answered(id));
+        let failed = self.turns.failures(id) > 0;
+        if failed {
+            self.turns.again(id, Instant::now());
+        }
+        is_followed || was_gone || failed
+    }
+
     /// Who is in the group, and where, as `rows` says.
     fn meet(&mut self, rows: &[DeviceRow]) {
         let Some((me, direct)) = self.open.as_ref().map(|o| (o.identity.id(), o.direct)) else { return };
@@ -228,6 +252,8 @@ impl Now {
                 self.turns.again(*id, t);
             }
         }
+        self.follows.keep(&rows.iter().filter(|d| peers.contains_key(&d.id) && d.answers()).map(|d| d.id).collect());
+        self.heard.keep(&rows.iter().filter(|d| !d.removed).map(|d| d.id).collect());
         self.peers = peers;
         // What the others hold of this computer is its own to say.
         let row = rows.iter().find(|d| d.id == me);
@@ -288,6 +314,8 @@ pub(crate) struct Service {
     putting: Mutex<()>,
     /// The questions of the other devices, on a computer.
     answering: Answering,
+    /// Those that follow what it listens to.
+    followers: Followers,
     /// Those answered at once.
     at_once: Semaphore,
     /// Where they are answered.
@@ -332,6 +360,7 @@ impl Service {
             later,
             putting: Mutex::default(),
             answering: Answering::default(),
+            followers: Followers::default(),
             at_once: Semaphore::new(answers::AT_ONCE),
             runtime: OnceLock::new(),
             wake,
@@ -411,6 +440,7 @@ impl Service {
         }
         let Standing::On(identity) = self.standing(&inner.db)? else {
             self.close(None);
+            self.now().heard = Heard::default();
             self.answers_to(&[]);
             return Ok(());
         };
@@ -460,9 +490,10 @@ impl Service {
             ways.port = port;
             ways.save(&inner.db)?;
         }
-        let rows = inner.db.sync_devices()?;
+        let (rows, elsewhere) = (inner.db.sync_devices()?, inner.db.sync_elsewhere()?);
         self.answers_to(&rows);
         let mut now = self.now();
+        now.heard.recall(elsewhere);
         now.open = Some(Open { identity, engine, code, direct, listener, cut: Arc::default() });
         now.online = ways.space.map(|dir| Online::new(dir, self.rhythm.space));
         (now.error, now.seen, now.back) = (error, Some(seen), Some(Instant::now()));
@@ -472,11 +503,18 @@ impl Service {
 
     /// Closes what is open, and waits for what it was asking of the database. `back`: see [`Now::back`], from then on.
     fn close(&self, back: Option<Instant>) {
-        let now = std::mem::replace(&mut *self.now(), Now { turns: Turns::new(self.rhythm), back, ..Now::default() });
-        if let Some(open) = now.open {
+        let Now { open, follows, .. } = {
+            let mut now = self.now();
+            let heard = std::mem::take(&mut now.heard);
+            std::mem::replace(&mut *now, Now { turns: Turns::new(self.rhythm), heard, back, ..Now::default() })
+        };
+        // Nothing is followed any more.
+        drop(follows);
+        if let Some(open) = open {
             open.cut.store(true, Ordering::SeqCst);
             open.engine.shut();
             self.answering.send_away();
+            self.followers.send_away();
             // Without the lock: its threads may want it to end.
             drop(open);
         }
@@ -509,6 +547,7 @@ impl Service {
         // On another network, those that did not answer may do so.
         now.turns.everyone(Instant::now());
         now.questions.at_once();
+        now.follows.at_once();
         Ok(changed)
     }
 
@@ -589,6 +628,13 @@ impl Service {
         self.current(engine).is_some()
     }
 
+    /// The computer `id`, that this phone went to for something else than an exchange, answers.
+    fn reaches(&self, engine: &Arc<CoreEngine>, id: DeviceId) {
+        if self.current(engine).is_some_and(|mut now| now.reached(id)) {
+            self.wake.notify_one();
+        }
+    }
+
     /// `peer` is being read.
     fn reading(&self, inner: &Inner, engine: &Arc<CoreEngine>, peer: DeviceId, p: Progress) {
         let tell = {
@@ -655,6 +701,7 @@ impl Service {
             }
             if done.is_ok() {
                 now.questions.reached(peer);
+                now.follows.reached(peer);
             }
         }
         let kept = match &done {
@@ -740,6 +787,7 @@ impl Service {
     /// One round: what is to be done now is. `written`: so is what was written here. When the next one
     /// is due; `None`: not before something happens.
     fn round(&self, inner: &Arc<Inner>, written: bool) -> Option<Instant> {
+        let start = Instant::now();
         self.look_at_the_clock();
         let more = self.keep_up(inner, written).unwrap_or_else(|e| {
             tracing::warn!("device sync: {e:#}");
@@ -754,7 +802,7 @@ impl Service {
         // An exchange that lasts is shown.
         let shown = now.turns.under_way().chain(now.visits.values().copied()).map(|since| since + self.rhythm.shown).filter(|at| *at > t);
         let online = now.online.as_ref().and_then(|online| online.passes.next());
-        shown.chain(now.turns.next()).chain(online).chain([t + self.rhythm.look]).min()
+        shown.chain(now.turns.next()).chain(now.follows.next(start)).chain(online).chain([t + self.rhythm.look]).min()
     }
 
     /// Whether some of what was written here is left to take in.
@@ -785,6 +833,7 @@ impl Service {
         let left = if written || moved || named || asked || kept { self.capture(inner, self.rhythm.capture)? } else { false };
         self.go(inner)?;
         self.go_ask(inner)?;
+        self.go_follow(inner);
         self.answering.forget_the_old();
         self.go_online(inner);
         let host = self.now().open.as_ref().map(|o| o.engine.host.clone());

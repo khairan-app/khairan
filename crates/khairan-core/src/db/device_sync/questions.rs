@@ -2,15 +2,17 @@
 //! database of each of the two.
 //!
 //! On the phone, a question is a request of its meeting like any other, and `asked_of` names the computer that has it. No other
-//! device hears of it. The computer writes nothing of it.
+//! device hears of it. The computer writes nothing of it. Its meeting may be one that the computer listens to ([`elsewhere`]).
+//!
+//! [`elsewhere`]: super::elsewhere
 
 use super::asks::{Computer, computers, facts};
 use super::group::DeviceRow;
 use super::{OFF, ids};
 use crate::db::Db;
 use crate::db::privacy::notes_rev;
-use crate::db::requests::insert;
-use crate::db::rows::{REQUEST_COLS, request_row};
+use crate::db::requests::{insert, read_cols};
+use crate::db::rows::request_row;
 use crate::device_sync::stamp::DeviceId;
 use crate::device_sync::state::Kind;
 use crate::inbound::device_sync::questions::fits;
@@ -25,9 +27,11 @@ pub(super) const LEVEL: i64 = 5;
 /// `requests.asked_of` of a question that no computer has.
 const NOBODY: &str = "";
 
-/// The question `r` of this device waits for its answer, and an AI may still read its meeting.
-const IS_OPEN: &str = "r.asked_of IS NOT NULL AND r.status IN ('queued', 'running') AND EXISTS (SELECT 1 FROM live_meetings m \
-     LEFT JOIN projects p ON p.id = m.project_id WHERE m.id = r.meeting_id AND m.confidential = 0 AND coalesce(p.confidential, 0) = 0)";
+/// The question `r` of this device waits for its answer, and an AI may still read its meeting, as far as is known here.
+const IS_OPEN: &str = "r.asked_of IS NOT NULL AND r.status IN ('queued', 'running') AND (EXISTS (SELECT 1 FROM live_meetings m \
+     LEFT JOIN projects p ON p.id = m.project_id WHERE m.id = r.meeting_id AND m.confidential = 0 AND coalesce(p.confidential, 0) = 0) \
+     OR EXISTS (SELECT 1 FROM meetings_elsewhere e WHERE e.uid = r.asked_about AND NOT EXISTS (SELECT 1 FROM sync_objects o \
+     JOIN projects p ON p.id = o.local_id WHERE o.kind = 'project' AND o.uid = e.project AND o.here = 1 AND p.confidential <> 0)))";
 
 /// A question of this device that a computer is to hear of.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +41,8 @@ pub(crate) struct Put {
     pub of: Option<DeviceId>,
     /// `false`: its answer is here or not wanted any more, and that computer was not told.
     pub is_open: bool,
+    /// The computer that has its meeting, when that one is not here: no other can say anything of it.
+    pub there: Option<DeviceId>,
 }
 
 /// The questions of this device that a computer is to hear of.
@@ -51,7 +57,7 @@ pub(crate) struct Questions {
 }
 
 /// Why none of `computers` can be asked anything. `None`: one can.
-fn nobody(computers: &[Computer]) -> Option<Error> {
+pub(super) fn nobody(computers: &[Computer]) -> Option<Error> {
     match computers.first() {
         None => Some(anyhow!("aucun ordinateur n'est relié à cet appareil")),
         Some(first) if !computers.iter().any(|c| c.does) => Some(anyhow!(
@@ -63,7 +69,7 @@ fn nobody(computers: &[Computer]) -> Option<Error> {
 }
 
 /// What the group calls the object `id`, once the other devices were told of it.
-fn told_name(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<String>> {
+pub(super) fn told_name(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<String>> {
     t.prepare_cached("SELECT uid FROM sync_objects WHERE kind=?1 AND local_id=?2 AND here=1")?
         .query_row([kind.as_str(), id], |r| r.get(0))
         .optional()
@@ -71,9 +77,66 @@ fn told_name(t: &Connection, kind: Kind, id: &str) -> rusqlite::Result<Option<St
 
 /// The question `id`, if it was put already.
 fn kept(t: &Connection, id: &str) -> rusqlite::Result<Option<Request>> {
-    t.prepare_cached(&format!("SELECT {REQUEST_COLS} FROM live_requests WHERE id=?1 AND asked_of IS NOT NULL"))?
+    t.prepare_cached(&format!("SELECT {} FROM live_requests WHERE id=?1 AND asked_of IS NOT NULL", read_cols(t)?))?
         .query_row([id], request_row)
         .optional()
+}
+
+/// A question as the user put it.
+pub(super) struct Said<'a> {
+    pub id: &'a str,
+    /// The instant it was said at.
+    pub at: &'a str,
+    /// [`checked`].
+    pub text: &'a str,
+}
+
+/// The question `text`, as it is put.
+pub(super) fn checked(text: &str) -> Result<&str> {
+    let text = text.trim();
+    if text.is_empty() {
+        bail!("la demande est vide");
+    }
+    fits(text)?;
+    Ok(text)
+}
+
+/// Keeps the question `said` about the meeting `meeting`, for a computer linked to the device `me`.
+pub(super) fn ask(t: &Connection, me: &str, meeting: &str, said: &Said<'_>) -> Result<Request> {
+    let about = facts(t, meeting)?.context("réunion introuvable")?;
+    if about.confidential {
+        bail!("réunion confidentielle : aucun appel IA");
+    }
+    if let Some(why) = nobody(&computers(t, me, LEVEL, None)?) {
+        return Err(why);
+    }
+    keep(t, said, Some(meeting), None)
+}
+
+/// Keeps the question `said`, that no computer has yet, about the meeting `here` or one the group names `elsewhere`.
+pub(super) fn keep(t: &Connection, said: &Said<'_>, here: Option<&str>, elsewhere: Option<&str>) -> Result<Request> {
+    let r = Request {
+        id: said.id.into(),
+        meeting_id: here.map(Into::into),
+        created_at: said.at.into(),
+        origin: "text".into(),
+        intent: Intent::Search.as_str().into(),
+        query: said.text.into(),
+        context_seconds: None,
+        tier: Tier::Search.as_str().into(),
+        status: "queued".into(),
+        started_at: None,
+        finished_at: None,
+        error: None,
+        summary: None,
+        answer_md: None,
+        tools_used: vec![],
+        project_id: None,
+        asked_about: elsewhere.map(Into::into),
+    };
+    insert(t, &r)?;
+    t.execute("UPDATE requests SET asked_of=?2, asked_about=?3 WHERE id=?1", params![r.id, NOBODY, r.asked_about])?;
+    Ok(r)
 }
 
 impl DeviceRow {
@@ -118,43 +181,10 @@ impl Db {
     /// [`Db::sync_ask`] for a question that has its name already, `id`, and was said at the instant `at`. It may be put twice: the
     /// one that is kept is then the answer.
     pub(crate) fn sync_ask_once(&self, id: &str, at: &str, meeting: &str, text: &str) -> Result<Request> {
-        let text = text.trim();
-        if text.is_empty() {
-            bail!("la demande est vide");
-        }
-        fits(text)?;
-        self.with_sync(|t, counters| {
-            if let Some(kept) = kept(t, id)? {
-                return Ok(kept);
-            }
-            let about = facts(t, meeting)?.context("réunion introuvable")?;
-            if about.confidential {
-                bail!("réunion confidentielle : aucun appel IA");
-            }
-            if let Some(why) = nobody(&computers(t, &counters.device.to_string(), LEVEL, None)?) {
-                return Err(why);
-            }
-            let r = Request {
-                id: id.into(),
-                meeting_id: Some(meeting.into()),
-                created_at: at.into(),
-                origin: "text".into(),
-                intent: Intent::Search.as_str().into(),
-                query: text.into(),
-                context_seconds: None,
-                tier: Tier::Search.as_str().into(),
-                status: "queued".into(),
-                started_at: None,
-                finished_at: None,
-                error: None,
-                summary: None,
-                answer_md: None,
-                tools_used: vec![],
-                project_id: None,
-            };
-            insert(t, &r)?;
-            t.execute("UPDATE requests SET asked_of=?2 WHERE id=?1", [r.id.as_str(), NOBODY])?;
-            Ok(r)
+        let text = checked(text)?;
+        self.with_sync(|t, counters| match kept(t, id)? {
+            Some(kept) => Ok(kept),
+            None => ask(t, &counters.device.to_string(), meeting, &Said { id, at, text }),
         })?
         .context(OFF)
     }
@@ -164,13 +194,18 @@ impl Db {
         self.with(|c| {
             // One that was given up is forgotten there after a day.
             let to_tell = format!(
-                "SELECT r.id, r.asked_of, {IS_OPEN} AS is_open FROM requests r WHERE r.asked_of IS NOT NULL \
+                "SELECT r.id, r.asked_of, {IS_OPEN} AS is_open, e.device FROM requests r \
+                 LEFT JOIN meetings_elsewhere e ON e.uid = r.asked_about WHERE r.asked_of IS NOT NULL \
                  AND ({IS_OPEN} OR (r.asked_of <> ?1 AND unixepoch(coalesce(r.finished_at, r.created_at)) > unixepoch('now', '-1 day'))) \
                  ORDER BY is_open DESC, r.created_at, r.rowid"
             );
             let put: Vec<Put> = c
                 .prepare_cached(&to_tell)?
-                .query_map([NOBODY], |r| Ok(Put { id: r.get(0)?, of: DeviceId::parse(&r.get::<_, String>(1)?), is_open: r.get(2)? }))?
+                .query_map([NOBODY], |r| {
+                    let there: Option<String> = r.get(3)?;
+                    let there = there.as_deref().and_then(DeviceId::parse);
+                    Ok(Put { id: r.get(0)?, of: DeviceId::parse(&r.get::<_, String>(1)?), is_open: r.get(2)?, there })
+                })?
                 .collect::<rusqlite::Result<_>>()?;
             if put.is_empty() {
                 return Ok(None);
@@ -212,7 +247,10 @@ impl Db {
             }
             let goes = format!(
                 "UPDATE requests AS r SET asked_of=?2, notes_rev=?3, (context_project, context_rev) = \
-                 (SELECT p.id, p.source_rev FROM live_meetings m JOIN projects p ON p.id = m.project_id WHERE m.id = r.meeting_id) \
+                 (SELECT p.id, p.source_rev FROM projects p WHERE p.id = coalesce( \
+                 (SELECT m.project_id FROM live_meetings m WHERE m.id = r.meeting_id), \
+                 (SELECT o.local_id FROM meetings_elsewhere e JOIN sync_objects o ON o.kind = 'project' AND o.uid = e.project \
+                 WHERE e.uid = r.asked_about AND o.here = 1))) \
                  WHERE r.id=?1 AND {IS_OPEN}"
             );
             Ok(t.prepare_cached(&goes)?.execute(params![id, to.to_string(), read])? > 0)
