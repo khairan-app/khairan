@@ -1636,6 +1636,30 @@ fn the_windows_installer_replaces_and_removes_its_programs_even_when_they_run() 
 }
 
 #[test]
+fn the_windows_installer_of_a_newer_version_takes_the_place_of_the_old_one() {
+    let hooks = include_str!("../../../../app/src-tauri/windows/installer-hooks.nsh");
+    let part = |name: &str| hooks.split(&format!("!macro {name}\n")).nth(1).and_then(|r| r.split("!macroend").next()).unwrap_or_default();
+    let at = |part: &str, line: &str| part.find(line).unwrap_or_else(|| panic!("« {line} » is missing: {part}"));
+    // With its window: after the welcome, Tauri's pages would advise to uninstall the old version, which ends an agent's
+    // `khairan mcp`, then ask for a folder, where a second Khairan would go. For a newer version, they are skipped.
+    let leave = hooks
+        .split("!define MUI_PAGE_CUSTOMFUNCTION_LEAVE ")
+        .nth(1)
+        .and_then(|r| r.lines().next())
+        .expect("something runs when the welcome ends");
+    let welcome = part("NSIS_HOOK_PREFINISHPAGE");
+    assert!(at(welcome, &format!("Function {leave}\n")) < at(welcome, "${If} $0 = 1\n"));
+    assert!(at(welcome, "${If} $0 = 1\n") < at(welcome, "StrCpy $PassiveMode 1\n"));
+    // Someone is there again to say whether the app may be closed, and to see the last page.
+    let install = part("NSIS_HOOK_PREINSTALL");
+    assert!(at(install, "StrCpy $PassiveMode 0\n") < at(install, "!insertmacro KHAIRAN_CLOSE_APP\n"));
+    // Without a window: an icon thrown away does not come back, and the uninstaller asks for no language.
+    let silent = install.split("  ${If} ${Silent}\n").nth(1).and_then(|r| r.split("\n  ${EndIf}\n").next()).unwrap_or_default();
+    at(silent, "\"${MUI_LANGDLL_REGISTRY_VALUENAME}\" $LANGUAGE\n");
+    assert!(at(silent, "${FileExists} \"$INSTDIR\\${MAINBINARYNAME}.exe\"\n") < at(silent, "StrCpy $UpdateMode 1\n"));
+}
+
+#[test]
 fn the_windows_installer_shows_khairan_and_not_the_pictures_of_nsis() {
     // The icon is that of the file in the browser and the Explorer too, where nothing else says whose program it is.
     let conf: serde_json::Value = serde_json::from_str(include_str!("../../../../app/src-tauri/tauri.windows.conf.json")).unwrap();

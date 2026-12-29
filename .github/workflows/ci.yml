@@ -876,6 +876,12 @@ jobs:
           grep -q '^sherpa-onnx ' "$DIR/third-party-licenses.txt" || { echo "::error::the licenses of the libraries are not in third-party-licenses.txt"; exit 1; }
           test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
             || { echo "::error::the install wrote into the data folder ($DATA)"; exit 1; }
+          # The language is for the uninstaller, which would open on a question about it.
+          ICON="$(cygpath -D)/Khairan.lnk"
+          MENU="$(cygpath -u "$APPDATA")/Microsoft/Windows/Start Menu/Programs/Khairan.lnk"
+          test -f "$ICON" && test -f "$MENU" || { echo "::error::no Khairan on the desktop or in the start menu"; exit 1; }
+          reg.exe query "HKCU\\Software\\The Khairan contributors <contact@khairan.app>\\Khairan" /v "Installer Language" \
+            || { echo "::error::the silent install did not write its language down"; exit 1; }
           "$DIR/khairan-app.exe" --version
           "$DIR/khairan.exe" --help >/dev/null
           # Its programs start on a computer that never had Microsoft's Visual C++ package (Makefile, PROGRAM_ENV).
@@ -910,8 +916,11 @@ jobs:
           for F in khairan-app.exe khairan.exe; do
             tasklist /FO CSV /NH | grep -i "\"$F\"" || { echo "::error::$F does not run before the second install"; exit 1; }
           done
+          rm "$ICON"
           "./${SETUP[0]}" /S
           echo "Installed again into $DIR:"; ls -l "$DIR"
+          test -f "$MENU" && test ! -e "$ICON" \
+            || { echo "::error::the second install did not leave the shortcuts as they were"; exit 1; }
           test -f "$DIR/khairan-app.exe" && test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
             || { echo "::error::a second install did not go to $DIR only"; exit 1; }
           test "$(stat -c %s "$DIR/khairan-app.exe" "$DIR/khairan.exe")" = "$SIZES" \
@@ -937,6 +946,43 @@ jobs:
           echo "After the uninstall:"; find "$DATA"
           echo "$PLANTED" | sha256sum --check --strict \
             || { echo "::error::the silent uninstall touched the data folder ($DATA)"; exit 1; }
+      # What someone sees who downloads a version and opens it over theirs, which the installer finds in the registry.
+      - name: Its window, over an older version, updates it without advising to uninstall it
+        shell: powershell
+        timeout-minutes: 8
+        run: |
+          Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+          Add-Type -Namespace Win32 -Name Window -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr button, IntPtr none);'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Khairan'
+          $dir = "$env:RUNNER_TEMP\Khairan of someone"
+          $setup = Get-Item target\debug\bundle\nsis\*-setup.exe
+          # Where the window goes after its welcome when this version is installed.
+          function Get-Page([string]$Installed) {
+            New-Item $key -Force | Out-Null
+            Set-ItemProperty $key DisplayVersion $Installed
+            Set-ItemProperty $key UninstallString "`"$dir\uninstall.exe`""
+            $p = Start-Process $setup.FullName -PassThru
+            $page = 'nothing'
+            for ($i = 0; $i -lt 300 -and $page -notmatch 'Already Installed|Choose Install Location|Installation (Complete|Aborted)'; $i++) {
+              Start-Sleep -Milliseconds 500
+              $p.Refresh()
+              if ($p.MainWindowHandle -eq 0) { continue }
+              $window = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+              $page = ($window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ' | '
+              if ($page -match 'Welcome to') {
+                # « Next > », the button 1 of every page; then the time for the next one to show.
+                [void][Win32.Window]::PostMessage($p.MainWindowHandle, 0x0111, [IntPtr]1, [IntPtr]::Zero)
+                Start-Sleep 2
+              }
+            }
+            Stop-Process $p -Force
+            Write-Host "over ${Installed}: $page"
+            return $page
+          }
+          $version = ($setup.Name -split '_')[1]
+          if ((Get-Page $version) -notmatch 'Already Installed') { throw 'the page about an installed version is no longer there: what this step looks for has changed' }
+          if ((Get-Page '0.0.1') -notmatch 'Installation Complete') { throw 'over an older version, the window does not go from its welcome to the install' }
+          if (-not (Test-Path "$dir\khairan-app.exe") -or (Get-ItemProperty $key).DisplayVersion -ne $version) { throw "not updated in $dir" }
 
   # scripts/install.sh ships with each release to every new user (README): run it for real, as a new
   # user would, against the latest published release, on a fresh Ubuntu 22.04 (the oldest glibc

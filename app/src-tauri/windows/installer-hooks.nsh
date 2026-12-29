@@ -26,6 +26,40 @@
 ; (XtaCache), during a program's first minutes. The template then gives up: a silent update stopped there without a word.
 ; Here Windows is given our own processes only, and the app's file is put aside too, so that the check finds nobody.
 
+; Khairan already installed. The installer of a newer version, opened over it, updates it.
+; With its window, the template would first advise to uninstall the old version (reinstall.nsh), which ends the agent's
+; `khairan.exe mcp` and takes the app off the task bar, for nothing: an install replaces every program. It would then ask
+; for a folder, where a second Khairan would go. From the end of the welcome (KhairanAfterWelcome) to the install
+; (NSIS_HOOK_PREINSTALL), it is told that nobody is there to answer ($PassiveMode): it shows neither page and keeps the
+; folder. Its page about the installed version stays for the same one (repair, uninstall) and for a newer one, which is
+; never replaced.
+; Without a window (the update from the app, install.ps1), it is told two things:
+; - that this is an update ($UpdateMode): it leaves the shortcuts as they are, instead of putting an icon on the desktop
+;   each time, even for someone who threw it away;
+; - the language, which only the pages write down: without it, the uninstaller opens on a window that asks for one, in
+;   English.
+
+; 1 when the window updates an older Khairan.
+Var KhairanUpdates
+
+; Called by the first page declared after this file, the welcome.
+!define MUI_PAGE_CUSTOMFUNCTION_LEAVE KhairanAfterWelcome
+
+; Inserted by the template once its variables and names are defined, which is too early here.
+!macro NSIS_HOOK_PREFINISHPAGE
+  Function KhairanAfterWelcome
+    ReadRegStr $0 SHCTX "${UNINSTKEY}" "DisplayVersion"
+    ${If} $0 != ""
+      nsis_tauri_utils::SemverCompare "${VERSION}" "$0"
+      Pop $0
+      ${If} $0 = 1
+        StrCpy $KhairanUpdates 1
+        StrCpy $PassiveMode 1
+      ${EndIf}
+    ${EndIf}
+  FunctionEnd
+!macroend
+
 ; Size of RM_PROCESS_INFO, which starts with the process (RM_UNIQUE_PROCESS).
 !define KHAIRAN_RM_PROCESS 668
 
@@ -160,6 +194,19 @@ Var KhairanRuns
   ${OrIf} $INSTDIR == "$LOCALAPPDATA\${PRODUCTNAME}\"
     StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${PRODUCTNAME}"
     SetOutPath $INSTDIR
+  ${EndIf}
+
+  ${If} $KhairanUpdates = 1
+    StrCpy $PassiveMode 0
+  ${EndIf}
+  ${If} ${Silent}
+    ; MUI_LANGDLL_SAVELANGUAGE, by hand: it writes nothing once the uninstaller's pages are declared.
+    WriteRegStr "${MUI_LANGDLL_REGISTRY_ROOT}" "${MUI_LANGDLL_REGISTRY_KEY}" "${MUI_LANGDLL_REGISTRY_VALUENAME}" $LANGUAGE
+    ReadRegStr $0 SHCTX "${UNINSTKEY}" "UninstallString"
+    ${If} $0 != ""
+    ${AndIf} ${FileExists} "$INSTDIR\${MAINBINARYNAME}.exe"
+      StrCpy $UpdateMode 1
+    ${EndIf}
   ${EndIf}
 
   !insertmacro KHAIRAN_CLOSE_APP
