@@ -99,7 +99,7 @@ Il installe le `.dmg` décrit plus bas, et la commande `khairan`, qui est celle 
 de transcription se téléchargent à la première réunion ; pour les avoir tout de suite :
 `/Applications/Khairan.app/Contents/MacOS/khairan-audio --prefetch-models`. Si Khairan est déjà
 installé dans la même version, ajoutez `--adopt` pour le confier à Homebrew sans rien y changer. Les
-mises à jour proposées par Khairan marchent toujours (elles copient aussi la commande dans
+mises à jour proposées par Khairan marchent toujours (elles mettent aussi la commande dans
 `~/.local/bin`), et `brew upgrade` les installe aussi : quittez d'abord Khairan, car Homebrew ne le
 fait jamais à votre place (une réunion est peut-être en cours). La recette est dans
 [`khairan-app/homebrew-tap`](https://github.com/khairan-app/homebrew-tap) ; elle prend une nouvelle

@@ -95,7 +95,7 @@ It installs the `.dmg` described below, and the `khairan` command, which is the 
 The speech models download at the first meeting; to have them now:
 `/Applications/Khairan.app/Contents/MacOS/khairan-audio --prefetch-models`. If Khairan is already
 installed in the same version, add `--adopt` to hand it over to Homebrew without changing it.
-Updates offered by Khairan keep working (they also put a copy of the command in `~/.local/bin`), and
+Updates offered by Khairan keep working (they also put the command in `~/.local/bin`), and
 `brew upgrade` installs them too: quit Khairan first, since Homebrew never does it for you (a
 meeting may be going on). The recipe is in
 [`khairan-app/homebrew-tap`](https://github.com/khairan-app/homebrew-tap); it takes a new version
