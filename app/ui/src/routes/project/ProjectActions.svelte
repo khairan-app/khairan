@@ -159,7 +159,7 @@
   .check.done .cbadge { color: var(--accent-text); }
   .stale-note { flex-basis: 100%; margin: 2px 0 0; color: var(--warn); font-size: var(--fs-meta); }
   .evidence { color: var(--text-2); flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-  .cacts { display: inline-flex; gap: 4px; margin-left: auto; }
+  .cacts { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin-left: auto; }
   .filters .input { width: auto; height: 30px; font-size: 12.5px; }
   .list { list-style: none; margin: 0; padding: 4px 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); overflow: hidden; }
   .list li { display: flex; align-items: flex-start; gap: 14px; padding: 12px 16px; border-top: 1px solid var(--line); }
