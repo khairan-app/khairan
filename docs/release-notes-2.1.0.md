@@ -23,7 +23,7 @@ irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 
 **Bon à savoir :**
 
 - Les recherches et les comptes rendus passent par Claude Code : Khairan n'utilise pas encore Codex sous Windows. Pour les comptes rendus seuls, une IA locale peut suffire.
-- Pendant un appel dans l'app Teams, Khairan transcrit tout ce que joue la même sortie audio, notifications et musique comprises, et votre agent lit ce texte. Avec un casque choisi dans Teams, les autres sons restent sur les haut-parleurs, hors de la transcription.
+- Pendant un appel dans l'app Teams, Khairan transcrit tout ce que joue la même sortie audio, notifications et musique comprises, et votre agent lit ce texte. Avec un casque choisi dans Teams, les autres sons restent sur les haut-parleurs, hors de la transcription ; choisissez alors son micro dans Khairan aussi (Réglages → Audio & transcription).
 - Il manque encore votre calendrier, et [quelques autres choses](https://github.com/khairan-app/khairan/blob/v2.1.0/docs/guide/installation.fr.md#windows-bêta).
 
 ### Mac et Linux
@@ -66,7 +66,7 @@ irm https://github.com/khairan-app/khairan/releases/latest/download/install.ps1 
 **Good to know:**
 
 - Searches and summaries go through Claude Code: Khairan does not use Codex on Windows yet. For summaries alone, a local AI can do.
-- During a call in the Teams app, Khairan transcribes everything that the same audio output plays, notifications and music included, and your agent reads that text. With a headset chosen in Teams, the other sounds stay on the loudspeakers, out of the transcript.
+- During a call in the Teams app, Khairan transcribes everything that the same audio output plays, notifications and music included, and your agent reads that text. With a headset chosen in Teams, the other sounds stay on the loudspeakers, out of the transcript; then choose its microphone in Khairan too (Settings → Audio & transcription).
 - Your calendar is not there yet, nor are [a few other things](https://github.com/khairan-app/khairan/blob/v2.1.0/docs/guide/installation.md#windows-beta).
 
 ### Mac and Linux

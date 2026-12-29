@@ -311,7 +311,8 @@ off on Windows, where Khairan cannot guarantee yet that they only read
 transcribes everything that the same audio output plays: notifications, music and other apps
 included. It says so when that starts. What it hears that way is part of the meeting's text, so your
 AI agent reads it for the summary. To keep the rest out, choose a headset in Teams and leave the
-other sounds on the loudspeakers.
+other sounds on the loudspeakers. Then choose its microphone in Khairan too (Settings → Audio &
+transcription → Microphone): without that, your voice comes from Windows' default microphone.
 
 **A call in a browser** (Google Meet…). Tick **Browser (Google Meet…)** in Settings → Audio &
 transcription → Video call apps: it is off at first, because Khairan then transcribes everything the
