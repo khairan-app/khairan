@@ -1747,7 +1747,7 @@ clipboard, clipboard managers).
 ## D-038 — On a Mac, the microphone is captured without Apple's voice processing
 
 - **Date**: 2026-12-29
-- **Status**: proposed
+- **Status**: implemented (#1658)
 - **Replaces**: in `PLAN.md` §2 and §4.2, the microphone captured by `AVAudioEngine` "with voice processing", hence its
   echo cancellation.
 
