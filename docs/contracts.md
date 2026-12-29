@@ -584,7 +584,8 @@ it. How the core reads the sidecar's lines and log
 - `permissions`: each value is `granted | denied | unknown`; sent after `ready` and in answer
   to `{"cmd":"permissions"}`.
   `calendar` is the optional calendar access (EventKit on macOS) used by `calendar_events`.
-- `t0` / `t1`: seconds since `start` (clock of the capture session).
+- `t0` / `t1`: seconds since `start` (clock of the capture session, which stops while the computer
+  sleeps: only `ts` counts that time).
 - `segment.private`: `true` during an aside (only for `channel = "me"`).
 - `segment.speaker` (optional, `channel = "them"`, not sent today: speakers are identified at the end of the meeting only): recognized speaker (« S1 »…); the core would store it as « Eux-1 »…
 - `call`: a call starts or ends in a watched app (see `watch`). `app` is the app's id

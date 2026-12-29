@@ -32,7 +32,7 @@ see *Language* below.
 | Directory | Language | Role |
 |---|---|---|
 | `crates/khairan-core` | Rust | core: SQLite, job queue, wake word, echo filter, agent adapters, read-only policy, API (`api.rs`) |
-| `crates/khairan-protocol` | Rust | wire types of the sidecar protocol (`docs/contracts.md` §2), shared by the core and the Rust sidecars |
+| `crates/khairan-protocol` | Rust | what the core and the Rust sidecars share: the wire types of the sidecar protocol (`docs/contracts.md` §2) and the clock that stops while the computer sleeps (`clock.rs`) |
 | `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
 | `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend |
@@ -219,6 +219,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   as another path. One that is shown, kept or given to the agent comes from `khairan_core::paths::real_path`.
 - Windows: nobody renames a file that another program holds, and an antivirus, a backup or the client of an online drive looks at the
   one that was just written. In the core, `paths::rename` tries again until it lets go: never a bare `std::fs::rename` after a write.
+- Windows: `Instant` goes on while the computer sleeps, as it does not on macOS and Linux: a night with the lid closed would be ten hours of
+  a meeting, or the end of the time given to an agent. What stops with the computer is measured with `khairan_protocol::clock::now`, and
+  limited with `khairan_core::time_limit`.
 - Windows' own `curl` refuses a site whose certificate does not say where to ask whether it was revoked, as those that the
   network of a company puts in place of the sites': give `paths::CURL_OPTIONS` to every `curl` of the core.
 - Tauri: a synchronous command on the main thread without a tokio runtime panics and kills

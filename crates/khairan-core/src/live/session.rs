@@ -11,6 +11,8 @@ impl Session {
         self.close_stale_if_idle().await;
         self.record_capture();
         let mut tick = tokio::time::interval(Duration::from_millis(250));
+        // The turns missed while the computer slept (Windows) are not made up for.
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             tokio::select! {
                 c = cmds.recv() => match c {

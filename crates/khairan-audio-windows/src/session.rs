@@ -24,7 +24,7 @@ use khairan_audio_common::pipeline::Chunk;
 use khairan_audio_common::protocol::{Outgoing, WatchedApp};
 use khairan_audio_common::segmenter::SAMPLE_RATE;
 use khairan_audio_common::session::{OutputHeard, SessionConfig, SessionCore, SessionOutput, lock};
-use khairan_protocol::ErrorCode;
+use khairan_protocol::{ErrorCode, clock};
 
 use crate::awake::Awake;
 use crate::devices::{self, DeviceSnapshot};
@@ -296,7 +296,7 @@ impl Session {
                 s.core.report(ErrorCode::TapFailed, messages::no_app_process(&a.label()), true);
             }
         }
-        s.reconcile(Instant::now());
+        s.reconcile(clock::now());
         s
     }
 
@@ -340,7 +340,7 @@ impl Session {
                 m.retry_at = None;
             }
             Err(e) => {
-                m.retry_at = Some(Instant::now() + MIC_RETRY);
+                m.retry_at = Some(clock::now() + MIC_RETRY);
                 self.core.report(ErrorCode::DeviceChanged, messages::microphone_failed(&format!("{e:#}")), true);
             }
         }
@@ -604,7 +604,7 @@ impl Session {
 
     /// A stream Windows ended (device unplugged, process gone): reopened later.
     pub(crate) fn stream_ended(&self, ended: &Ended) {
-        let now = Instant::now();
+        let now = clock::now();
         {
             let mut m = lock(&self.mic);
             if m.stream.as_ref().is_some_and(|s| s.id == ended.id) {
@@ -667,7 +667,7 @@ impl Session {
             log::info("the chosen microphone is back: switching to it");
             self.open_mic(devices);
         }
-        self.reconcile(Instant::now());
+        self.reconcile(clock::now());
     }
 
     // MARK: Aside, pause, mute, wake word test
@@ -723,7 +723,7 @@ impl Session {
             let missed = a.watches().filter_map(|(_, watch)| watch.missed_at_stop()).max();
             a.captures.clear();
             if let (Some(keep), Some(missed)) = (a.keep.take(), missed) {
-                self.hear_kept(&keep, missed, Instant::now());
+                self.hear_kept(&keep, missed, clock::now());
             }
             a.output = None;
         }

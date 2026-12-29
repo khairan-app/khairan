@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::model::Speaker;
+use crate::time_limit::within;
 use khairan_protocol::Voiceprint;
 use tokio_util::sync::CancellationToken;
 
@@ -164,7 +165,7 @@ pub(crate) async fn retranscribe(inner: &Inner, meeting_id: &str, superseded: &C
     if !inner.send_live(LiveCmd::Retranscribe { meeting_id: meeting_id.into(), language, items, reply: tx }) {
         bail!("session en direct indisponible");
     }
-    let Ok(done) = tokio::time::timeout(Duration::from_secs(3600), rx).await else {
+    let Some(done) = within(Duration::from_secs(3600), rx).await else {
         bail!("retranscription : délai dépassé");
     };
     let done = done.context("retranscription interrompue")??;
@@ -202,7 +203,7 @@ pub(crate) async fn diarize(inner: &Inner, meeting_id: &str, superseded: &Cancel
     if !inner.send_live(LiveCmd::Diarize { meeting_id: meeting_id.into(), reply: tx }) {
         bail!("session en direct indisponible");
     }
-    let Ok(turns) = tokio::time::timeout(Duration::from_secs(900), rx).await else {
+    let Some(turns) = within(Duration::from_secs(900), rx).await else {
         bail!("diarisation : délai dépassé");
     };
     let (turns, voiceprints) = turns.context("diarisation interrompue")??;

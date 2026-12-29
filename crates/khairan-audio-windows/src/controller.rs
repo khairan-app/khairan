@@ -22,7 +22,7 @@ use khairan_audio_common::media::Cancel;
 use khairan_audio_common::models::{self, SpeechModels};
 use khairan_audio_common::protocol::{self, Command, Outgoing, PermissionsSnapshot, StartOptions, WatchedApp, selection_label};
 use khairan_audio_common::session::SessionConfig;
-use khairan_protocol::{AudioDevices, CaptureState, Channel, DictationPhase, ErrorCode, InsertOutcome, PermissionValue};
+use khairan_protocol::{AudioDevices, CaptureState, Channel, DictationPhase, ErrorCode, InsertOutcome, PermissionValue, clock};
 use wasapi::DeviceEventRegistration;
 
 use crate::calls::{self, CallEvent, CallTracker};
@@ -124,9 +124,9 @@ impl Controller {
             devices: DeviceSnapshot::default(),
             last_devices: None,
             devices_due: None,
-            next_scan: Instant::now(),
+            next_scan: clock::now(),
             calls: CallTracker::default(),
-            next_call_scan: Instant::now(),
+            next_call_scan: clock::now(),
             shutting_down: false,
             file_jobs: FileJobs::default(),
         }
@@ -183,16 +183,16 @@ impl Controller {
     /// Serves the protocol until `shutdown` or the end of stdin, then returns the exit code.
     pub(crate) fn run(mut self, lines: Receiver<Option<String>>) -> i32 {
         self.boot();
-        let mut next_tick = Instant::now() + TICK;
+        let mut next_tick = clock::now() + TICK;
         loop {
             if self.shutting_down {
                 return 0;
             }
-            let now = Instant::now();
+            let now = clock::now();
             next_tick = next_tick.min(now + tick_interval(self.session.is_some(), self.devices_due.is_some()));
             if now >= next_tick {
                 self.tick();
-                next_tick = Instant::now() + tick_interval(self.session.is_some(), self.devices_due.is_some());
+                next_tick = clock::now() + tick_interval(self.session.is_some(), self.devices_due.is_some());
                 continue;
             }
             select! {
@@ -201,7 +201,7 @@ impl Controller {
                     Ok(None) | Err(_) => self.shutdown("end of stdin"),
                 },
                 recv(self.devices_events) -> e => if e.is_ok() {
-                    self.devices_due.get_or_insert(Instant::now() + DEVICES_DEBOUNCE);
+                    self.devices_due.get_or_insert(clock::now() + DEVICES_DEBOUNCE);
                 },
                 recv(self.ended_rx) -> e => if let Ok(e) = e {
                     match &self.session {
@@ -215,7 +215,7 @@ impl Controller {
     }
 
     fn tick(&mut self) {
-        let now = Instant::now();
+        let now = clock::now();
         if let Some(t) = self.devices_due
             && now >= t
         {
@@ -315,7 +315,7 @@ impl Controller {
                     log::send(&e.message());
                 }
                 self.watched = apps;
-                self.next_call_scan = Instant::now();
+                self.next_call_scan = clock::now();
             }
             Command::Hotkeys(bindings) => {
                 let bindings = supported(bindings);
@@ -453,10 +453,10 @@ impl Controller {
         let app_ids = apps.iter().map(|a| a.id.clone()).collect::<Vec<_>>().join(", ");
         let session = Session::start(cfg, self.models.clone(), self.mic_muted, &self.devices, apps, targets, self.ended_tx.clone());
         // A call under way: the output's sound is kept from the first moment.
-        session.watch_silence(&procs, Instant::now());
+        session.watch_silence(&procs, clock::now());
         self.session = Some(Arc::new(session));
         self.session_active.store(true, Ordering::SeqCst);
-        self.next_scan = Instant::now() + SCAN_EVERY;
+        self.next_scan = clock::now() + SCAN_EVERY;
         log::info(&format!(
             "capture started (microphone {}, {}, silence {} ms, vocabulary {} words, audio {})",
             selection_label(&self.input_selection),

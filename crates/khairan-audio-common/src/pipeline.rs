@@ -7,8 +7,8 @@
 //! segmenteur avance d'autant et le WAV est complété par du silence, ce qui garde t0/t1 alignés
 //! sur le `start` de la session. Port de `ChannelPipeline.swift`.
 //!
-//! A sleep is not such a gap: the monotonic clock stops with the computer. The wall clock does
-//! not, and `ClockShifts` carries the difference into each utterance so its `ts` stays right.
+//! A sleep is not such a gap: the clock of the meeting (`clock`) stops with the computer. The wall
+//! clock does not, and `ClockShifts` carries the difference into each utterance so its `ts` stays right.
 
 use std::sync::Arc;
 use std::thread::JoinHandle;
@@ -23,7 +23,7 @@ use crate::models::{ChannelVad, SpeechModels, VAD_FRAME};
 use crate::resample::samples;
 use crate::segmenter::{SAMPLE_RATE, SegmenterConfig, Utterance, UtteranceSegmenter};
 use crate::wav::WavWriter;
-use khairan_protocol::{Channel, ErrorCode};
+use khairan_protocol::{Channel, ErrorCode, clock};
 
 pub type SegmentFn = Arc<dyn Fn(&Utterance, String) + Send + Sync>;
 pub type ErrorFn = Arc<dyn Fn(ErrorCode, String, bool) + Send + Sync>;
@@ -33,7 +33,7 @@ pub type ErrorFn = Arc<dyn Fn(ErrorCode, String, bool) + Send + Sync>;
 #[derive(Debug, Clone)]
 pub struct Chunk {
     pub samples: Vec<f32>,
-    /// Monotonic clock when the buffer arrived: it stops while the computer sleeps.
+    /// The clock of the meeting ([`clock::now`]) when the buffer arrived: it stops while the computer sleeps.
     pub at: Instant,
     /// Wall clock at the same moment: it keeps counting during a sleep.
     pub(crate) wall: jiff::Timestamp,
@@ -50,7 +50,7 @@ pub struct Chunk {
 impl Chunk {
     /// `samples`, arriving now.
     pub fn now(samples: Vec<f32>) -> Chunk {
-        Chunk { samples, at: Instant::now(), wall: jiff::Timestamp::now(), measure_level: true, after_silence: false, ends_sentence: false }
+        Chunk { samples, at: clock::now(), wall: jiff::Timestamp::now(), measure_level: true, after_silence: false, ends_sentence: false }
     }
 
     /// Ends the sentence in progress without moving the channel's clock.
@@ -77,11 +77,11 @@ const CLOCK_JUMP_SECONDS: f64 = 2.0;
 
 /// How far the wall clock is ahead of the session's sample clock, from which sample on.
 ///
-/// `t0`/`t1` and the WAV files follow the monotonic clock (`Instant`, `CLOCK_MONOTONIC`), which
-/// stops while the computer sleeps: after a sleep they simply carry on, and `start + t1` would
-/// lag behind the real time by the time slept. Each buffer measures the offset between the two
-/// clocks; when it moves by more than `CLOCK_JUMP_SECONDS`, the new offset applies from that
-/// buffer's first sample. A segment's wall-clock time is `start + t1 + offset at t1`.
+/// `t0`/`t1` and the WAV files follow [`clock::now`], which stops while the computer sleeps: after
+/// a sleep they simply carry on, and `start + t1` would lag behind the real time by the time
+/// slept. Each buffer measures the offset between the two clocks; when it moves by more than
+/// `CLOCK_JUMP_SECONDS`, the new offset applies from that buffer's first sample. A segment's
+/// wall-clock time is `start + t1 + offset at t1`.
 #[derive(Debug)]
 pub struct ClockShifts {
     /// `(first sample, offset in seconds)`, in increasing sample order.
@@ -120,6 +120,7 @@ impl ClockShifts {
 #[expect(missing_debug_implementations, reason = "holds the segment and error callbacks")]
 pub struct PipelineConfig {
     pub channel: Channel,
+    /// [`clock::now`] at the start.
     pub session_start: Instant,
     /// Wall clock at `session_start`.
     pub session_start_wall: jiff::Timestamp,
@@ -172,7 +173,7 @@ impl ChannelPipeline {
     /// Termine le flux : vide le segmenteur, transcrit les énoncés restants, ferme le WAV.
     /// Transcription stops at `STOP_DRAIN_BUDGET`; what is left then is reported (`backlog`).
     pub fn finish(&mut self) {
-        self.stop.set(Instant::now() + STOP_DRAIN_BUDGET);
+        self.stop.set(clock::now() + STOP_DRAIN_BUDGET);
         self.tx = None;
         if let Some(h) = self.vad.take() {
             let _ = h.join();
@@ -361,9 +362,9 @@ fn asr_loop(
     backlog::run((channel, start), &rx, &stop, &Limits::default(), report, |u| {
         // Waiting for the model (none once loaded; minutes for its first download) is not
         // transcription lag: `backlog` leaves that time out.
-        let asked = Instant::now();
+        let asked = clock::now();
         let recognizer = models.recognizer();
-        let waited = asked.elapsed();
+        let waited = clock::now().saturating_duration_since(asked);
         let recognizer = match recognizer {
             Ok(r) => r,
             Err((msg, first)) => {
@@ -460,7 +461,7 @@ mod tests {
         drop(tx);
         let models = SpeechModels::with_loader(loader);
         let stop = Arc::new(StopDeadline::default());
-        asr_loop((Channel::Me, Instant::now()), models, VocabularyCorrector::new(&[]), None, (rx, stop), on_segment, on_error);
+        asr_loop((Channel::Me, clock::now()), models, VocabularyCorrector::new(&[]), None, (rx, stop), on_segment, on_error);
         segments.lock().unwrap().clone()
     }
 

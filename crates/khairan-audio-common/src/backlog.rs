@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use crossbeam_channel::{Receiver, TryRecvError};
 
 use crate::segmenter::Utterance;
-use khairan_protocol::{Channel, ErrorCode};
+use khairan_protocol::{Channel, ErrorCode, clock};
 
 /// Time left to the ASR thread after `stop` to transcribe its backlog. The core waits 5 s for
 /// `stopped` before it replaces the sidecar; an utterance being transcribed when the deadline
@@ -96,7 +96,7 @@ pub fn run(
                     queue.seconds
                 ));
             }
-            if Instant::now() >= deadline {
+            if clock::now() >= deadline {
                 // What the VAD thread still flushes is left too.
                 while let Ok(u) = rx.recv() {
                     queue.push(u);
@@ -118,7 +118,7 @@ pub fn run(
             skipped += seconds;
         }
         let Some(u) = queue.pop() else { continue };
-        let now = Instant::now();
+        let now = clock::now();
         let due = last_report.is_none_or(|t| now.duration_since(t) >= limits.report_every);
         let lag = now.saturating_duration_since(end_instant(start, &u)).saturating_sub(waited);
         if due && skipped > 0.0 {
@@ -152,7 +152,7 @@ fn skipped_message(seconds: f64) -> String {
     )
 }
 
-/// Monotonic instant at which the utterance ended (`t1` counts from the session's `start`).
+/// When the utterance ended, on the clock of the meeting (`t1` counts from the session's `start`).
 fn end_instant(start: Instant, u: &Utterance) -> Instant {
     Duration::try_from_secs_f64(u.t1()).ok().and_then(|d| start.checked_add(d)).unwrap_or(start)
 }
@@ -255,7 +255,7 @@ mod tests {
     }
 
     fn ago(seconds: u64) -> Instant {
-        Instant::now().checked_sub(Duration::from_secs(seconds)).unwrap()
+        clock::now().checked_sub(Duration::from_secs(seconds)).unwrap()
     }
 
     #[test]
@@ -275,8 +275,8 @@ mod tests {
     fn a_transcription_that_keeps_up_reports_nothing() {
         let utterances = (0..4).map(|t| utterance(f64::from(t), 0.5)).collect();
         let stop = StopDeadline::default();
-        stop.set(Instant::now() + Duration::from_secs(60));
-        let (done, reports) = run_over(utterances, Instant::now(), Limits::default(), &stop, |_| {});
+        stop.set(clock::now() + Duration::from_secs(60));
+        let (done, reports) = run_over(utterances, clock::now(), Limits::default(), &stop, |_| {});
         assert_eq!(done.len(), 4);
         assert!(reports.is_empty(), "{reports:?}");
     }
@@ -285,7 +285,7 @@ mod tests {
     fn a_full_queue_drops_its_oldest_speech_and_says_how_much() {
         let utterances = (0..5).map(|t| utterance(f64::from(2 * t), 1.0)).collect();
         let limits = Limits { max_queued: Duration::from_millis(2_500), ..Limits::default() };
-        let (done, reports) = run_over(utterances, Instant::now(), limits, &StopDeadline::default(), |_| {});
+        let (done, reports) = run_over(utterances, clock::now(), limits, &StopDeadline::default(), |_| {});
         assert_eq!(done.len(), 2, "{done:?}");
         assert!(done[0] > 5.0 && done[1] > 7.0, "the newest speech is kept: {done:?}");
         assert_eq!(reports.len(), 1, "{reports:?}");
@@ -309,7 +309,7 @@ mod tests {
         let utterances = (0..5).map(|t| utterance(f64::from(2 * t), 1.0)).collect();
         let stop = StopDeadline::default();
         // `stop` arrives (and its deadline passes) while the first utterance is transcribed.
-        let (done, reports) = run_over(utterances, Instant::now(), Limits::default(), &stop, |_| stop.set(Instant::now()));
+        let (done, reports) = run_over(utterances, clock::now(), Limits::default(), &stop, |_| stop.set(clock::now()));
         assert_eq!(done.len(), 1, "{done:?}");
         assert_eq!(reports.len(), 1, "{reports:?}");
         let (code, message, recoverable) = &reports[0];
@@ -356,7 +356,7 @@ mod tests {
         let utterances = (0..5).map(|t| utterance(f64::from(2 * t), 1.0)).collect();
         let stop = StopDeadline::default();
         let (done, reports) =
-            run_over(utterances, Instant::now(), Limits::default(), &stop, |_| stop.set(Instant::now() + Duration::from_secs(60)));
+            run_over(utterances, clock::now(), Limits::default(), &stop, |_| stop.set(clock::now() + Duration::from_secs(60)));
         assert_eq!(done.len(), 5);
         assert!(reports.is_empty(), "{reports:?}");
     }

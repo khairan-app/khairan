@@ -1,7 +1,9 @@
 //! Lancement d'un CLI d'agent : entrée standard, lecture ligne à ligne, délai et annulation.
 
 use super::AgentError;
+use crate::time_limit::until;
 use anyhow::{Context, Result};
+use khairan_protocol::clock;
 use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 use tokio::io::{AsyncBufRead, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -510,7 +512,7 @@ async fn run_with_stream_limit(
     let mut reader = BufReader::new(stdout);
     let mut line = Vec::new();
     let mut streamed = 0usize;
-    let deadline = tokio::time::Instant::now() + timeout;
+    let end = clock::now() + timeout;
     loop {
         tokio::select! {
             l = read_line_bounded(&mut reader, &mut line, STDOUT_MAX_BYTES) => match l {
@@ -534,7 +536,7 @@ async fn run_with_stream_limit(
                     break;
                 }
             },
-            _ = tokio::time::sleep_until(deadline) => {
+            () = until(end) => {
                 out.timed_out = true;
                 break;
             }
@@ -588,6 +590,17 @@ mod tests {
         cmd.arg("-c").arg("sleep 10");
         let o = run_streaming(cmd, None, Duration::from_secs(10), tok, |_| {}).await.unwrap();
         assert!(o.cancelled);
+    }
+
+    /// tokio's clock, paused, jumps to the end of each wait, as Windows' does during a sleep.
+    #[tokio::test(start_paused = true)]
+    async fn an_agent_is_not_given_up_on_for_the_time_the_computer_slept() {
+        let mut cmd = Command::new("sh");
+        cmd.arg("-c").arg("sleep 0.2; echo done");
+        let mut seen = vec![];
+        let o = run_streaming(cmd, None, Duration::from_secs(60), CancellationToken::new(), |l| seen.push(l.to_string())).await.unwrap();
+        assert!(!o.timed_out);
+        assert_eq!(seen, ["done"]);
     }
 
     #[tokio::test]
