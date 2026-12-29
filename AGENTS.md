@@ -44,7 +44,7 @@ see *Language* below.
 | `crates/khairan-audio-common` | Rust | system-independent sidecar code used by the Linux and Windows sidecars: protocol handling, capture session and jobs, sherpa-onnx models, segmenter, filters, WebRTC AEC, WAV, file import, call and title heuristics |
 | `crates/khairan-llm` | Rust | local AI helper `khairan-llm` (llama.cpp): writes summaries offline, nothing else |
 | `packaging/linux` | | desktop entries for `make install` and the `.deb` |
-| `packaging/macos` | | the window of the `.dmg` (picture, places of the icons), made by `scripts/dmg-window.py` (`RELEASING.md`) |
+| `packaging/macos` | | the window of the `.dmg` (picture, places of the icons), made by `scripts/dmg-window.py` (`RELEASING.md`); the picture of the Windows installer is in `app/src-tauri/windows`, made by `scripts/windows-installer-picture.py` |
 | `fixtures/` | | 45-minute synthetic daily meeting, fake agent CLIs (`fake-bin/`), sidecar protocol golden files (`protocol/`), API response samples (`api/`), data folders written by released versions (`data-folders/`, one per release, opened by `crates/khairan-cli/tests/data_folders.rs`) |
 
 ## Commands

@@ -291,6 +291,8 @@ AppIndicator icon, clicking on notifications.
   app themselves, by naming its processes to Windows' restart manager. The template names its file, and Windows then
   closes nobody when something that is not the user's has that file open (an antivirus; on an ARM computer, the service
   that translates x64 programs, during a program's first minutes): the installer stopped there, without a word when silent.
+  **Its look**: the app's icon, which the downloaded file has too, and a picture beside the first and the last page:
+  `app/src-tauri/windows/sidebar.svg` is the drawing, `scripts/windows-installer-picture.py` makes the bitmap that NSIS reads.
 - **Notifications**: toasts need an AppUserModelID registered by a Start menu shortcut, which the
   NSIS installer creates with the bundle identifier (`app.khairan.app`, #971);
   `tauri-plugin-notification` gives toasts that id when the app does not run from `target\debug`
