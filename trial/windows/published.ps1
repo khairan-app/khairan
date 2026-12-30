@@ -29,7 +29,10 @@ if ($Mode -eq 'script') {
     if ($Page -match '^[0-9]+$') { cmd /c "chcp $Page" | Write-Host } else { cmd /c chcp | Write-Host }
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     # As it is written there, in Windows PowerShell.
+    # What the programs write to the error output is only a line here, as on somebody's screen.
+    $ErrorActionPreference = 'Continue'
     powershell -NoProfile -Command "irm $Url -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1; exit `$LASTEXITCODE" 2>&1 | ForEach-Object { "  $_" } | Write-Host
+    $ErrorActionPreference = 'Stop'
     Write-Host "exit code $LASTEXITCODE after $([int]$clock.Elapsed.TotalSeconds) s"
     Must ($LASTEXITCODE -eq 0) 'the script went to its end'
     Pop-Location

@@ -21,6 +21,7 @@ jobs:
       matrix:
         include:
           - { os: windows-2025, mode: script, page: "utf8", url: "https://raw.githubusercontent.com/khairan-app/khairan/d8fb5ada1e2360ecbbe73f549e6065d0bc3c71c3/scripts/install.ps1" }
+          - { os: windows-2025, mode: script, page: "850", url: "https://khairan.app/install.ps1" }
           - { os: windows-11-arm, mode: script, page: "utf8", url: "https://raw.githubusercontent.com/khairan-app/khairan/d8fb5ada1e2360ecbbe73f549e6065d0bc3c71c3/scripts/install.ps1" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
