@@ -316,6 +316,12 @@ installé. Quitter ce mode est gratuit, mais
 Les modèles de transcription sont alors téléchargés à la première réunion, qui le signale et
 transcrit dès qu'ils sont prêts.
 
+**Derrière le proxy d'une entreprise.** Après la version 2.1.1, Khairan télécharge ses modèles de
+transcription et ses mises à jour par le proxy réglé dans Windows, comme votre navigateur. Il ne
+s'identifie pas auprès d'un proxy qui demande qui vous êtes, et vous le dit alors : demandez à ceux qui
+s'occupent du réseau de laisser passer sans identification les adresses que Khairan contacte
+([`SECURITY.md`](../../SECURITY.md#what-leaves-your-computer-and-to-whom), en anglais).
+
 **Premier lancement.** L'assistant est le même que sur Mac, avec une seule autorisation : Windows
 demande seulement que les applications de bureau aient accès au micro (Paramètres › Confidentialité
 et sécurité › Microphone). Khairan reste ensuite dans la zone de notification, près de l'heure, même

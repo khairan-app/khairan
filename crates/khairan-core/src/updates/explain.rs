@@ -100,6 +100,10 @@ pub(super) const FAILURE_CAUSES: &[(&[&str], &str)] = &[
         "Installation en échec : Node.js est trop ancien, la version 26 est nécessaire (macOS : brew install node@26 ; Linux : nvm install 26) (journal : {})",
     ),
     (
+        crate::paths::PROXY_ASKS_WHO,
+        "Installation en échec : le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire. Téléchargez la nouvelle version avec votre navigateur (journal : {})",
+    ),
+    (
         &[
             "Could not resolve host",
             "ENOTFOUND",

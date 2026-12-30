@@ -344,16 +344,16 @@ the system and the administrators.
     new download is checked for its size, not against a checksum;
   - Linux and Windows: from a release of this repository that holds nothing else
     (`https://github.com/khairan-app/khairan/releases/download/models-1/…`, exact copies of files of
-    the sherpa-onnx project; GitHub does not let them change), over HTTPS, with the usual
-    proxy environment variables (`HTTPS_PROXY`…). The SHA-256 of each of the five downloads is
-    pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that does not match is
-    refused and nothing of it is kept. Once installed, the files are not checked again.
+    the sherpa-onnx project; GitHub does not let them change), over HTTPS. The SHA-256 of each of
+    the five downloads is pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that
+    does not match is refused and nothing of it is kept. Once installed, the files are not checked
+    again.
 - **Calendar subscriptions** (Linux): the `.ics` addresses you list in
   `~/.local/share/Khairan/calendars.txt` are fetched over HTTPS only (a plain `http://` entry is
   ignored), at most every 10 minutes, with the usual proxy environment variables; nothing else
   is sent with the request.
 - **Local AI models** are downloaded from Hugging Face only when you ask for one in Settings
-  (never at install time), with `curl` (your system's proxy and certificate settings apply);
+  (never at install time), with `curl` (your system's certificate settings apply);
   their SHA-256 is checked against the catalogue (`agent/local-models.json`) before the file is
   kept, and a file that does not match is deleted. `curl` runs with https only (redirects
   included), without the user's `.curlrc`, and stops beyond the catalogue's size; the download is
@@ -411,6 +411,12 @@ its own vendor, under its own configuration, and is not listed here):
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
 | The `https` addresses in `calendars.txt` | Linux, only for the calendars you listed |
 | `tuf-repo-cdn.sigstore.dev`, `tuf-repo.github.com` | Only `sh install.sh <version>` for a version before 0.7.1: the trust roots the GitHub CLI fetches for `gh attestation verify` |
+
+The update check, the updates, the local AI models, and the audio models on Linux and Windows go through the
+proxy that the environment gives (`HTTPS_PROXY`, `ALL_PROXY`). On Windows, when it gives none, they go through
+the one that Windows is set to use, written in its settings or told by a script (PAC); directly when none of these
+takes a connection, and so do the audio models when the address of the proxy is an IPv6 one. Khairan does not sign in
+to it with your Windows session: any network could then pretend to have a proxy, and ask who you are.
 
 ### Sync between your own devices
 

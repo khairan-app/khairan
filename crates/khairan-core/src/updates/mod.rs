@@ -234,8 +234,9 @@ fn fetch_latest() -> Result<Option<Release>> {
 /// A redirection (renamed or moved repository) is followed, over https only.
 fn fetch_latest_of(repo: &str) -> Result<Option<Release>> {
     let url = format!("https://api.github.com/repos/{repo}/releases/latest");
-    let curl = crate::paths::resolve_program("curl");
-    let out = crate::paths::command(curl.context("curl introuvable")?).args(latest_args(&url)).output().context("curl introuvable")?;
+    let mut curl = crate::paths::command(crate::paths::resolve_program("curl").context("curl introuvable")?);
+    curl.args(latest_args(&url)).args(crate::paths::curl_through(khairan_protocol::proxy::for_url(&url)));
+    let out = curl.output().context("curl introuvable")?;
     read_latest(&out.stdout, &out.stderr)
 }
 
@@ -256,7 +257,7 @@ fn read_latest(stdout: &[u8], stderr: &[u8]) -> Result<Option<Release>> {
         "200" => parse_release(body),
         "404" => Ok(None),
         // 000: no answer came.
-        "" | "000" => bail!("GitHub injoignable : {}", String::from_utf8_lossy(stderr).trim()),
+        "" | "000" => bail!("GitHub injoignable : {}", crate::paths::why_curl_failed(&String::from_utf8_lossy(stderr))),
         c => bail!("GitHub a répondu {c}"),
     }
 }

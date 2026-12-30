@@ -139,7 +139,8 @@ fn download(url: &str, dest: &Path, max: u64, log: &mut std::fs::File) -> Result
     writeln!(log, "downloading {url}")?;
     let curl = crate::paths::resolve_program("curl").ok().context("curl introuvable")?;
     let mut curl = crate::paths::command(curl);
-    let out = curl.args(download_args(url, dest, max)).stdin(std::process::Stdio::null()).output().context("curl introuvable")?;
+    curl.args(download_args(url, dest, max)).args(crate::paths::curl_through(khairan_protocol::proxy::for_url(url)));
+    let out = curl.stdin(std::process::Stdio::null()).output().context("curl introuvable")?;
     log.write_all(&out.stderr)?;
     if !out.status.success() {
         bail!("téléchargement impossible : {url}");

@@ -2955,6 +2955,7 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "windows",
 ]
 
 [[package]]

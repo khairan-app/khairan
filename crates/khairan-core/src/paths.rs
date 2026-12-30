@@ -489,6 +489,25 @@ pub(crate) const CURL_OPTIONS: &[&str] = if cfg!(windows) { &["--ssl-revoke-best
 /// not come (30 s), and on one that goes silent (under 1 kB/s for a minute), as when the computer wakes up elsewhere.
 pub(crate) const CURL_GIVES_UP: &[&str] = &["--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "60"];
 
+/// What `curl` is given to go through `proxy`, that `khairan_protocol::proxy` found for the address it brings.
+pub(crate) fn curl_through(proxy: Option<String>) -> Vec<String> {
+    proxy.map(|proxy| vec!["--proxy".into(), proxy]).unwrap_or_default()
+}
+
+/// What `curl` writes when a proxy that asks who the user is refused it: status 407, in the words of a recent one, of any
+/// when a status is an error for it (`--fail`), then of an older one.
+pub(crate) const PROXY_ASKS_WHO: &[&str] = &["response 407", "error: 407", "HTTP code 407"];
+
+/// Whether `curl`, that wrote `said`, was refused by a proxy that asks who the user is.
+pub(crate) fn proxy_asks_who(said: &str) -> bool {
+    PROXY_ASKS_WHO.iter().any(|status| said.contains(status))
+}
+
+/// Why `curl`, that wrote `said`, failed, as the user reads it.
+pub(crate) fn why_curl_failed(said: &str) -> &str {
+    if proxy_asks_who(said) { khairan_protocol::proxy::ASKS_WHO } else { said.trim() }
+}
+
 /// `std::process::Command` for `program`, whose `PATH` is [`effective_path`]: a script it runs
 /// (`#!/usr/bin/env node`) finds its interpreter the same way Khairan found the script. On Windows,
 /// it opens no terminal window.

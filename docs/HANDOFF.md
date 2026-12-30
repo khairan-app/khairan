@@ -326,6 +326,9 @@ loudspeakers, nothing the others said came back under « Moi ».
   uninstaller would otherwise ask for.
   **Its look**: the app's icon, which the downloaded file has too, and a picture beside the first and the last page:
   `app/src-tauri/windows/sidebar.svg` is the drawing, `scripts/windows-installer-picture.py` makes the bitmap that NSIS reads.
+- **Proxy**: neither `curl` (new versions, updates, models of the local AI) nor `ureq` (speech models) goes through the one of
+  Windows' settings. `khairan_protocol::proxy` asks Windows for it (written there, told by a script, found on the network), takes
+  the first that accepts a connection, and none when `HTTPS_PROXY` gives another. It does not sign in with the user's session.
 - **Notifications**: toasts need an AppUserModelID registered by a Start menu shortcut, which the
   NSIS installer creates with the bundle identifier (`app.khairan.app`, #971);
   `tauri-plugin-notification` gives toasts that id when the app does not run from `target\debug`

@@ -32,7 +32,7 @@ see *Language* below.
 | Directory | Language | Role |
 |---|---|---|
 | `crates/khairan-core` | Rust | core: SQLite, job queue, wake word, echo filter, agent adapters, read-only policy, API (`api.rs`) |
-| `crates/khairan-protocol` | Rust | what the core and the Rust sidecars share: the wire types of the sidecar protocol (`docs/contracts.md` §2) and the clock that stops while the computer sleeps (`clock.rs`) |
+| `crates/khairan-protocol` | Rust | what the core and the Rust sidecars share: the wire types of the sidecar protocol (`docs/contracts.md` §2), the clock that stops while the computer sleeps (`clock.rs`) and the proxy that Windows is set to use (`proxy.rs`) |
 | `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
 | `app/ui` | Svelte 5 + TS | UI; fake backend (`mock.ts`) and HTTP backend; `src/demo` and `demo/` are the website's demo (khairan.app/demo), built apart, which nothing of the app imports |
@@ -226,6 +226,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   limited with `khairan_core::time_limit`.
 - Windows' own `curl` refuses a site whose certificate does not say where to ask whether it was revoked, as those that the
   network of a company puts in place of the sites': give `paths::CURL_OPTIONS` to every `curl` of the core.
+- Windows: neither `curl` nor `ureq` goes through the proxy of Windows' settings, without which nothing gets out of the network of
+  many companies. Whatever downloads asks `khairan_protocol::proxy::for_url` first.
 - Windows PowerShell 5.1, which runs `scripts/install.ps1`, begins what a script gives to a program with the byte order mark of the
   console's encoding: three bytes in a console set to UTF-8, and `ssh-keygen` refuses a good signature. GitHub's machines have such a
   console, a person's computer seldom does: the script's tests run in both, with `powershell` and not only `pwsh`.

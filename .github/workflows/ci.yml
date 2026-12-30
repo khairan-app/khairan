@@ -803,6 +803,17 @@ jobs:
         run: |
           cargo build $PACKAGES --locked
           cargo test $PACKAGES --locked --no-fail-fast -- --skip agents::custom::tests
+      # A test that needs Windows' own settings changed, which no test does to whoever runs it.
+      - name: The proxy that Windows is set to use
+        shell: pwsh
+        run: |
+          $settings = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings'
+          Set-ItemProperty $settings ProxyServer 127.0.0.1:3128
+          Set-ItemProperty $settings ProxyEnable 1
+          cargo test $env:PACKAGES.Split(' ') --locked --lib the_proxy_that_windows_is_set_to_use -- --ignored
+          $ended = $LASTEXITCODE
+          Set-ItemProperty $settings ProxyEnable 0
+          exit $ended
       # sherpa-onnx's prebuilt libraries use the static C runtime: the speech code is built with
       # `+crt-static` and an explicit `--target` (crates/khairan-audio-common/src/lib.rs), in its
       # own target folder so that these flags do not rebuild everything above. Doctests are

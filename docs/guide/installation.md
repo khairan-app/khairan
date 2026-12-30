@@ -301,6 +301,11 @@ Leaving that mode is free, but
 The speech models are then downloaded at the first meeting, which says so and transcribes once they
 are ready.
 
+**Behind a company's proxy.** After version 2.1.1, Khairan downloads its speech models and its updates
+through the proxy that Windows is set to use, as your browser does. It does not sign in to a proxy that
+asks who you are, and tells you so: ask those who run the network to let the addresses that Khairan
+contacts through without signing in ([`SECURITY.md`](../../SECURITY.md#what-leaves-your-computer-and-to-whom)).
+
 **First launch.** The assistant is the same as on a Mac, with a single permission: Windows only asks
 that desktop apps may use the microphone (Settings › Privacy & security › Microphone). Khairan then
 stays in the notification area, by the clock, even with its window closed. Windows often hides new

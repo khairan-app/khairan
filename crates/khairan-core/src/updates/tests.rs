@@ -57,6 +57,11 @@ fn known_install_failures_are_explained() {
         let said = ex(&format!("\n=== x ===\ncurl: (28) {waited}")).unwrap_or_default();
         assert!(said.contains("connexion"), "{waited}: {said}");
     }
+    // The network is there, and its proxy refuses Khairan: a browser may answer it.
+    for refused in ["(56) CONNECT tunnel failed, response 407", "(22) The requested URL returned error: 407"] {
+        let said = ex(&format!("\n=== x ===\ncurl: {refused}\nfailed to download: made up. Nothing was installed.")).unwrap_or_default();
+        assert!(said.contains("proxy") && said.contains("navigateur"), "{refused}: {said}");
+    }
     // Without the list or its signature: the connection when it failed, their origin when the release does not have them.
     let missing = "Error: the signature of v2.1.1 is missing from the release: not installing.";
     assert!(ex(&format!("\n=== x ===\ncurl: (28) SSL connection timeout\n{missing}")).unwrap().contains("connexion"));
@@ -1472,6 +1477,55 @@ fn every_download_has_the_options_that_the_curl_of_the_system_needs() {
     let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
     let options = [crate::paths::CURL_OPTIONS, crate::paths::CURL_GIVES_UP].concat();
     assert!(curl.args(options).arg("--version").output().unwrap().status.success());
+}
+
+/// What the system's `curl` asks a proxy that answers `answer`, and what the user then reads.
+fn through_a_proxy_that_answers(answer: &'static str) -> (String, String) {
+    use std::io::{BufRead, Write};
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
+    curl.args(latest_args("https://api.example/latest")).args(crate::paths::curl_through(Some(proxy.local_addr().unwrap().to_string())));
+    // Whoever runs the tests may have set some addresses to go without a proxy.
+    curl.env_remove("NO_PROXY").env_remove("no_proxy");
+    let (tell, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut stream, _) = proxy.accept().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&stream).read_line(&mut line).unwrap();
+        stream.write_all(answer.as_bytes()).unwrap();
+        tell.send(line)
+    });
+    let out = curl.output().unwrap();
+    let why = read_latest(&out.stdout, &out.stderr).unwrap_err().to_string();
+    (asked.recv_timeout(Duration::from_secs(10)).unwrap(), why)
+}
+
+/// As in a company whose network lets nothing out but by its proxy.
+#[test]
+fn the_curl_of_the_system_asks_the_proxy_that_it_is_given() {
+    let (asked, why) = through_a_proxy_that_answers("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+    assert_eq!(asked, "CONNECT api.example:443 HTTP/1.1\r\n");
+    // The number of the error is not the same in every version of `curl`.
+    assert!(why.starts_with("GitHub injoignable : curl: (") && why.contains("502"), "{why}");
+    assert!(crate::paths::curl_through(None).is_empty());
+}
+
+#[test]
+fn a_proxy_that_asks_who_you_are_is_told_in_plain_words() {
+    let (_, why) = through_a_proxy_that_answers(
+        "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"example\"\r\nContent-Length: 0\r\n\r\n",
+    );
+    assert_eq!(why, "GitHub injoignable : le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire");
+    assert_eq!(
+        crate::i18n_messages::localize("en", &why),
+        "GitHub unreachable: your network's proxy asks you to sign in, which Khairan cannot do"
+    );
+    // As an older `curl` says it.
+    let old = read_latest(b"\n000", b"curl: (56) Received HTTP code 407 from proxy after CONNECT\n").unwrap_err();
+    assert_eq!(old.to_string(), why);
+    // Not a status.
+    let slow = "curl: (28) Failed to connect to api.github.com port 443 after 407 ms: Timeout was reached";
+    assert!(read_latest(b"\n000", slow.as_bytes()).unwrap_err().to_string().ends_with(slow));
 }
 
 /// A server that goes silent, or a computer that wakes up on another network: an update must not say « Installation… »
