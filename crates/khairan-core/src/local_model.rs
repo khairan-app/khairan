@@ -919,7 +919,6 @@ mod tests {
     /// them, it finds no network. The second function says how many times it was started.
     #[cfg(unix)]
     fn curl_that_plays(dir: &Path, turns: &[(&str, i32)]) -> (PathBuf, impl Fn() -> usize) {
-        use std::os::unix::fs::PermissionsExt;
         let turns: String =
             turns.iter().enumerate().map(|(i, (text, code))| format!("{}) printf '{text}' >> \"$file\"; exit {code};;\n", i + 1)).collect();
         let script = format!(
@@ -927,8 +926,7 @@ mod tests {
              case $(grep -c '' \"$0.starts\") in\n{turns}esac\necho 'curl: (6) Could not resolve host' >&2\nexit 6\n"
         );
         let (curl, starts) = (dir.join("curl"), dir.join("curl.starts"));
-        std::fs::write(&curl, script).unwrap();
-        std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::test_programs::write(&curl, &script);
         (curl, move || std::fs::read_to_string(&starts).unwrap_or_default().lines().count())
     }
 

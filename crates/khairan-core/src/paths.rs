@@ -1443,12 +1443,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_script_found_in_an_extra_dir_finds_its_interpreter_there() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let script = |name: &str, body: &str| {
             let p = dir.path().join(name);
-            std::fs::write(&p, body).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_programs::write(&p, body);
             p
         };
         script("steno-test-interpreter", "#!/bin/sh\necho \"interpreted $(basename \"$1\")\"\n");

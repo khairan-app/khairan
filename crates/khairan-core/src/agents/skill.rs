@@ -640,12 +640,10 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn cli_error_is_reported() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let script = |name: &str, body: &str| {
             let p = d.path().join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_programs::write(&p, &format!("#!/bin/sh\n{body}\n"));
             p
         };
         let fails = script("fails", "echo 'starting…'; echo 'error: unknown command \"mcp\"' >&2; echo >&2; exit 2");
@@ -719,10 +717,8 @@ mod tests {
         }
 
         fn script(&self, name: &str, body: &str) {
-            use std::os::unix::fs::PermissionsExt;
-            let p = self.bin.join(name);
-            std::fs::write(&p, format!("#!/bin/sh\necho \"{name} $*\" >> '{}'\n{body}\n", self.log.display())).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let text = format!("#!/bin/sh\necho \"{name} $*\" >> '{}'\n{body}\n", self.log.display());
+            crate::test_programs::write(&self.bin.join(name), &text);
         }
 
         fn claude(&self, registered: Option<&str>) {

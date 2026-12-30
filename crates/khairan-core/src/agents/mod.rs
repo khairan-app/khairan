@@ -851,12 +851,10 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_failed_version_check_is_an_error_not_a_version() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let script = |name: &str, body: &str| {
             let p = d.path().join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_programs::write(&p, &format!("#!/bin/sh\n{body}\n"));
             p.display().to_string()
         };
         let simple = script("simple", "echo 'Error: Cannot find module x' >&2; exit 1");
@@ -925,12 +923,10 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn short_commands_are_read_as_agent_outputs() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let script = |name: &str, body: &str| {
             let p = d.path().join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_programs::write(&p, &format!("#!/bin/sh\n{body}\n"));
             p.display().to_string()
         };
         // The version: its first line that is not empty, on one line, bounded.
@@ -956,12 +952,10 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn failed_mcp_list_is_an_error() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let script = |name: &str, body: &str| {
             let p = d.path().join(name);
-            std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::test_programs::write(&p, &format!("#!/bin/sh\n{body}\n"));
             p.display().to_string()
         };
         let bad = script("bad", "echo 'Checking MCP server health…'; echo 'Error: not logged in' >&2; exit 1");

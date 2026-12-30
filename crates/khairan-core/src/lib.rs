@@ -51,6 +51,8 @@ pub(crate) mod rewrite;
 pub mod settings;
 pub mod share;
 pub mod sidecar;
+#[cfg(all(test, unix))]
+mod test_programs;
 pub(crate) mod text;
 pub(crate) mod time_limit;
 pub mod transcript_batch;
