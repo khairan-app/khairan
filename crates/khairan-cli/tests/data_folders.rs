@@ -34,6 +34,12 @@ fn steno(home: &Path) -> Command {
     c
 }
 
+/// The version a folder is named after: `v2.1.0` is `[2, 1, 0]`.
+fn version(name: &str) -> Vec<u64> {
+    let version = name.strip_prefix('v').unwrap_or_else(|| panic!("{name}: a folder is named after its tag (vX.Y.Z)"));
+    version.split('.').map(|n| n.parse().unwrap_or_else(|_| panic!("{name}: not a version"))).collect()
+}
+
 /// The released versions' folders, oldest first.
 fn folders() -> Vec<(String, PathBuf)> {
     let mut v: Vec<(Vec<u64>, String, PathBuf)> = std::fs::read_dir(root().join("fixtures/data-folders"))
@@ -42,9 +48,7 @@ fn folders() -> Vec<(String, PathBuf)> {
         .filter(|p| p.is_dir())
         .map(|p| {
             let name = p.file_name().unwrap().to_string_lossy().to_string();
-            let version = name.strip_prefix('v').unwrap_or_else(|| panic!("{name}: a folder is named after its tag (vX.Y.Z)"));
-            let key = version.split('.').map(|n| n.parse().unwrap_or_else(|_| panic!("{name}: not a version"))).collect();
-            (key, name, p)
+            (version(&name), name, p)
         })
         .collect();
     v.sort();
@@ -408,11 +412,7 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
 
         // The user's settings (`team-settings.toml`), not today's defaults.
         let s = api.call("get_settings", serde_json::json!({}));
-        let saved_audio: Option<String> = rusqlite::Connection::open(&released)
-            .unwrap()
-            .query_row("SELECT value FROM settings WHERE key = 'audio'", [], |r| r.get(0))
-            .ok();
-        if saved_audio.is_some_and(|a| a.contains("dictate_here")) {
+        if version(name) >= vec![2, 1, 0] {
             check_what_2_1_0_brought(name, &s);
         }
         assert_eq!(s["report"]["context_delay_s"], 45, "{name}: {}", s["report"]);
