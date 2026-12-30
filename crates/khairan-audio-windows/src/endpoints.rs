@@ -104,8 +104,9 @@ impl MicChoice {
 
     /// The call apps record these microphones. True when the one listened to is to be left for another: [`MicChoice::to_open`].
     pub fn follow(&mut self, recorded: &[&str], inputs: &[AudioDevice]) -> bool {
-        let recorded: Vec<&str> = recorded.iter().copied().filter(|id| !self.refused.iter().any(|r| r == id)).collect();
-        let call = call_input(&recorded, self.call.as_deref(), inputs);
+        let left: Vec<&str> = recorded.iter().copied().filter(|id| !self.refused.iter().any(|r| r == id)).collect();
+        // Nothing that the call records can be opened: the default one. An empty list would be taken for a call that records nothing.
+        let call = if left.is_empty() && !recorded.is_empty() { None } else { call_input(&left, self.call.as_deref(), inputs) };
         let changed = call != self.call;
         self.call = call;
         changed && self.wanted.is_none()
@@ -318,5 +319,20 @@ mod tests {
         assert_eq!(mic.to_open(&inputs), InputChoice::Default { missing: None });
         mic.devices_changed();
         assert!(mic.follow(&call, &inputs));
+    }
+
+    #[test]
+    fn a_call_back_to_a_microphone_that_cannot_be_opened_is_heard_by_the_default_one() {
+        let inputs = microphones();
+        let mut mic = MicChoice::new(None);
+        assert!(mic.follow(&["webcam"], &inputs));
+        assert!(mic.failed());
+        // The headset is worn, then left for the webcam again: it is no longer the one that hears the user.
+        assert!(mic.follow(&["webcam", "headset"], &inputs));
+        assert_eq!(mic.to_open(&inputs), InputChoice::Device("headset".into()));
+        assert!(!mic.follow(&["webcam", "headset"], &inputs), "the call still records it");
+        assert!(mic.follow(&["webcam"], &inputs));
+        assert_eq!(mic.to_open(&inputs), InputChoice::Default { missing: None });
+        assert!(!mic.follow(&["webcam"], &inputs), "it is listened to already");
     }
 }
