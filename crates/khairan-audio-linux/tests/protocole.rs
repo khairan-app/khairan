@@ -5,6 +5,7 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::PermissionsExt;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -224,6 +225,103 @@ fn a_wake_test_without_microphone_reports_wake_test_failed() {
     assert!(e["message"].as_str().unwrap().starts_with("Micro indisponible pour le test"), "{e}");
     s.send(r#"{"cmd":"shutdown"}"#);
     assert!(s.exit_within(Duration::from_secs(10)).success());
+}
+
+/// A stand-in for `gnome-session-inhibit`, first on the sidecar's `PATH`: it writes when it is asked, and when what it
+/// holds is given back, that is when the command it was given ends.
+struct FakeDesktop {
+    dir: tempfile::TempDir,
+    path: String,
+}
+
+impl FakeDesktop {
+    fn new(script: &str) -> FakeDesktop {
+        let dir = tempfile::tempdir().unwrap();
+        let tool = dir.path().join("gnome-session-inhibit");
+        std::fs::write(&tool, format!("#!/bin/sh\nlog='{}'\n{script}\n", dir.path().join("log").display())).unwrap();
+        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap());
+        FakeDesktop { dir, path }
+    }
+
+    /// Grants what is asked.
+    fn granting() -> FakeDesktop {
+        FakeDesktop::new(
+            r#"echo "asked $*" >> "$log"
+while [ "$1" != cat ]; do shift; done
+"$@"
+echo released >> "$log""#,
+        )
+    }
+
+    fn sidecar(&self) -> Sidecar {
+        Sidecar::start_with(&[("PATH", &self.path), ("XDG_CURRENT_DESKTOP", "ubuntu:GNOME")])
+    }
+
+    fn log(&self) -> Vec<String> {
+        std::fs::read_to_string(self.dir.path().join("log")).unwrap_or_default().lines().map(str::to_string).collect()
+    }
+
+    /// Waits until the log holds `asked` requests and `released` releases.
+    fn wait_for(&self, asked: usize, released: usize) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let log = self.log();
+            let count = |start: &str| log.iter().filter(|l| l.starts_with(start)).count();
+            if (count("asked"), count("released")) == (asked, released) {
+                return;
+            }
+            assert!(Instant::now() < deadline, "expected {asked} asked and {released} released: {log:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+}
+
+const START_IN_A_ROOM: &str = r#"{"cmd":"start","room":true,"silence_ms":800,"keep_audio":false,"vocabulary":[]}"#;
+
+#[test]
+fn the_computer_is_kept_awake_while_listening_and_not_otherwise() {
+    let desktop = FakeDesktop::granting();
+    let mut s = desktop.sidecar();
+    assert!(desktop.log().is_empty(), "asked before listening");
+
+    s.send(START_IN_A_ROOM);
+    desktop.wait_for(1, 0);
+    let asked = &desktop.log()[0];
+    assert!(asked.contains("--inhibit suspend "), "{asked}");
+    assert!(!asked.contains("--inhibit idle"), "the screen may go off: {asked}");
+
+    s.send(r#"{"cmd":"pause"}"#);
+    desktop.wait_for(1, 1);
+    s.send(r#"{"cmd":"resume"}"#);
+    desktop.wait_for(2, 1);
+    s.send(r#"{"cmd":"stop"}"#);
+    desktop.wait_for(2, 2);
+}
+
+/// A crash runs none of the sidecar's code: the request is given back all the same.
+#[test]
+fn a_killed_sidecar_keeps_nothing_awake() {
+    let desktop = FakeDesktop::granting();
+    let mut s = desktop.sidecar();
+    s.send(START_IN_A_ROOM);
+    desktop.wait_for(1, 0);
+    s.child.kill().unwrap();
+    desktop.wait_for(1, 1);
+}
+
+#[test]
+fn a_desktop_that_refuses_or_does_not_answer_holds_nothing_up() {
+    for script in ["echo refused >&2; exit 1", "sleep 30"] {
+        let desktop = FakeDesktop::new(script);
+        let mut s = desktop.sidecar();
+        s.send(START_IN_A_ROOM);
+        assert_eq!(next_of(&s.rx, "state", Duration::from_secs(5))["state"], "listening");
+        s.send(r#"{"cmd":"pause"}"#);
+        assert_eq!(next_of(&s.rx, "state", Duration::from_secs(5))["state"], "paused");
+        s.send(r#"{"cmd":"stop"}"#);
+        assert_eq!(next_of(&s.rx, "state", Duration::from_secs(10))["state"], "stopped");
+    }
 }
 
 #[test]
