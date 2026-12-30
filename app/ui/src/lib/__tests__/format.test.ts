@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   calendarDate, cap, cleanSnippet, clockDuration, sentence, shortDuration, stripLeadingIcon, dayLabel, debounce, duration, fullDate, highlight, INTENT_LABEL, isoDate,
   offset, relDay, shortDate, sinceDay, STATUS_LABEL, time, timeS, upcomingDay,
+  wideClock,
 } from '../format';
 import { locale, setLang } from '../i18n.svelte';
 
@@ -134,6 +135,7 @@ describe('regional format', () => {
     setLang('en');
     expect(locale()).toBe('en-US');
     expect(time('2026-11-26T15:00:00+01:00')).toBe('03:00 PM');
+    expect(wideClock()).toBe(true);
     expect(shortDate('2026-12-05')).toBe('Dec 5');
     expect(fullDate('2026-11-26T10:30:06+01:00')).toBe('Thursday, November 26, 2026');
   });
@@ -158,6 +160,7 @@ describe('regional format', () => {
     setLang('en');
     expect(locale()).toBe('en-GB');
     expect(time('2026-11-26T15:00:00+01:00')).toBe('15:00');
+    expect(wideClock()).toBe(false);
     expect(shortDate('2026-12-05')).toBe('5 Dec');
     system('en-US');
     setLang('fr');

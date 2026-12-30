@@ -42,6 +42,8 @@ function safe(o: Intl.DateTimeFormatOptions, iso: string | null | undefined, lan
 }
 
 export const time = (iso: string | null | undefined, lang?: Lang) => safe(O_TIME, iso, lang);
+/** Longer than « 09:30 », as « 12:45 PM » or « 12 h 45 »: a column of hours is wider. */
+export const wideClock = (): boolean => time('2026-01-01T12:45').length > 5;
 export const timeS = (iso: string | null | undefined) => safe(O_TIME_S, iso);
 /** A date of another year than the current one shows its year (#429). */
 const otherYear = (d: Date) => d.getFullYear() !== new Date().getFullYear();

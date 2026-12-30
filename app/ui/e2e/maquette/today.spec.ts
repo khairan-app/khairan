@@ -23,6 +23,29 @@ test('shows today’s meetings and notes in time order, with the now line', asyn
   await expect(main(page).getByRole('region', { name: 'La journée' })).not.toContainText('Revue d\'architecture');
 });
 
+test.describe('where the day is cut in two', () => {
+  test.use({ locale: 'en-US' });
+  test('an hour keeps to one line, and the titles to one column', async ({ page }) => {
+    await page.clock.install({ time: new Date('2026-11-26T11:40:00+01:00') });
+    // The fake backend's settings say French, whatever the browser's language.
+    await page.goto('/#/settings?section=profile');
+    await page.getByLabel('Langue').selectOption('en');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await page.goto('/#/today');
+    const day = main(page).getByRole('list', { name: 'The day' });
+    await expect(day.locator('.h')).toHaveText(['09:30 AM', '10:12 AM', '04:30 PM']);
+    const lines = (all: Element[]) =>
+      all.map((e) => {
+        const text = document.createRange();
+        text.selectNodeContents(e);
+        return new Set([...text.getClientRects()].map((r) => r.top)).size;
+      });
+    expect(await day.locator('.h').evaluateAll(lines)).toEqual([1, 1, 1]);
+    const left = await day.locator('.ti').evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().left)));
+    expect(new Set(left).size, String(left)).toBe(1);
+  });
+});
+
 test('a coming event can be prepared', async ({ page }) => {
   await openToday(page);
   const row = main(page).getByRole('list', { name: 'La journée' }).locator('li', { hasText: 'Point d’équipe' });
