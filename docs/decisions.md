@@ -1697,7 +1697,7 @@ D-005, D-006; issues #946, #958, #959, #971. Decided by the maintainer.
 ## D-037 — « Dicter ici » types the user's dictation into the app in front
 
 - **Date**: 2026-12-28 (design approved on 2026-12-17, insertion decided on 2026-12-28)
-- **Status**: implemented (#1620)
+- **Status**: implemented (#1620 on macOS, #1699 on Windows)
 - **Replaces**: "It only observes: it never swallows a key" as a description of the whole audio
   sidecar (`docs/contracts.md` §2): that stays true of its watching of shortcuts, and it now also
   types when the core asks. The « Insertion » paragraph of the design approved on 2026-12-17 in
