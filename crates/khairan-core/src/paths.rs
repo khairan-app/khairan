@@ -948,16 +948,7 @@ const LOOKED_AT: Duration = Duration::from_secs(3);
 ///
 /// [`std::fs::rename`]'s, at the last try.
 pub(crate) fn rename(from: &Path, to: &Path) -> std::io::Result<()> {
-    rename_within(from, to, LOOKED_AT)
-}
-
-/// [`rename`], tried for `patience`: a large file is looked at for longer.
-///
-/// # Errors
-///
-/// [`rename`]'s.
-pub(crate) fn rename_within(from: &Path, to: &Path, patience: Duration) -> std::io::Result<()> {
-    try_to_rename(from, to, patience, || true).map(|_| ())
+    rename_if(from, to, || true).map(|_| ())
 }
 
 /// [`rename`] when something must be true at that moment (nobody wrote at `to`, the note may still be
@@ -968,10 +959,15 @@ pub(crate) fn rename_within(from: &Path, to: &Path, patience: Duration) -> std::
 ///
 /// [`rename`]'s.
 pub(crate) fn rename_if(from: &Path, to: &Path, allowed: impl Fn() -> bool) -> std::io::Result<bool> {
-    try_to_rename(from, to, LOOKED_AT, allowed)
+    rename_if_within(from, to, LOOKED_AT, allowed)
 }
 
-fn try_to_rename(from: &Path, to: &Path, patience: Duration, allowed: impl Fn() -> bool) -> std::io::Result<bool> {
+/// [`rename_if`], tried for `patience`: a large file is looked at for longer.
+///
+/// # Errors
+///
+/// [`rename`]'s.
+pub(crate) fn rename_if_within(from: &Path, to: &Path, patience: Duration, allowed: impl Fn() -> bool) -> std::io::Result<bool> {
     let start = std::time::Instant::now();
     let mut pause = Duration::from_millis(10);
     while allowed() {
@@ -987,8 +983,14 @@ fn try_to_rename(from: &Path, to: &Path, patience: Duration, allowed: impl Fn() 
 /// Whether Windows may have refused because of another program that holds the file
 /// (`ERROR_SHARING_VIOLATION`), or the one it takes the place of (`ERROR_ACCESS_DENIED`, which also
 /// says that the user may not write there).
-fn may_be_held(e: &std::io::Error) -> bool {
+pub(crate) fn may_be_held(e: &std::io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
+}
+
+/// Whether another program does hold the file. [`may_be_held`] is for what is tried again: it also takes the answer that Windows
+/// gives to someone who has no right to the file, and whom waiting does not help.
+pub(crate) fn is_held(e: &std::io::Error) -> bool {
+    cfg!(windows) && e.raw_os_error() == Some(32)
 }
 
 /// Holds the file `path` for `time`, as an antivirus, a backup or the client of an online drive may do
@@ -1072,7 +1074,7 @@ mod tests {
         // One that is not let go of: the refusal, after the patience asked for.
         std::fs::write(&new, "newer").unwrap();
         let holder = hold(&new, Duration::from_secs(2));
-        assert_eq!(rename_within(&new, &place, Duration::from_millis(100)).unwrap_err().raw_os_error(), Some(32));
+        assert_eq!(rename_if_within(&new, &place, Duration::from_millis(100), || true).unwrap_err().raw_os_error(), Some(32));
         holder.join().unwrap();
         assert_eq!(std::fs::read_to_string(&place).unwrap(), "new");
     }
