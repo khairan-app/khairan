@@ -20,12 +20,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - { os: windows-2025, mode: script, url: "https://khairan.app/install.ps1" }
+          - { os: windows-11-arm, mode: script, url: "https://github.com/khairan-app/khairan/releases/latest/download/install.ps1" }
           - { os: windows-2025, mode: update }
+          - { os: windows-11-arm, mode: update }
+          - { os: windows-2025, mode: file }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
       - run: git config --global core.autocrlf false
+      # Not at the root: the package is built in a clone of that very folder, and an app that finds its sources there
+      # takes itself for a build from source.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: published
+          persist-credentials: false
       - if: matrix.mode == 'update'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -34,7 +43,7 @@ jobs:
           github-token: ${{ github.token }}
           path: old
       - shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File trial\windows\published.ps1 -Mode ${{ matrix.mode }} -Version $env:VERSION -Url "${{ matrix.url || 'none' }}" -Old "$PWD\old" -Out "$PWD\out"
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File published\trial\windows\published.ps1 -Mode ${{ matrix.mode }} -Version $env:VERSION -Url "${{ matrix.url || 'none' }}" -Old "$PWD\old" -Out "$PWD\out"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
