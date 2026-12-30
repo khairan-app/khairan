@@ -494,10 +494,13 @@ pub(crate) fn curl_through(proxy: Option<String>) -> Vec<String> {
     proxy.map(|proxy| vec!["--proxy".into(), proxy]).unwrap_or_default()
 }
 
-/// Whether `curl`, that wrote `said`, was refused by a proxy that asks who the user is: status 407, in the words of a recent
-/// one, of any when a status is an error for it (`--fail`), then of an older one.
+/// What `curl` writes when a proxy that asks who the user is refused it: status 407, in the words of a recent one, of any
+/// when a status is an error for it (`--fail`), then of an older one.
+pub(crate) const PROXY_ASKS_WHO: &[&str] = &["response 407", "error: 407", "HTTP code 407"];
+
+/// Whether `curl`, that wrote `said`, was refused by a proxy that asks who the user is.
 pub(crate) fn proxy_asks_who(said: &str) -> bool {
-    ["response 407", "error: 407", "HTTP code 407"].iter().any(|status| said.contains(status))
+    PROXY_ASKS_WHO.iter().any(|status| said.contains(status))
 }
 
 /// Why `curl`, that wrote `said`, failed, as the user reads it.

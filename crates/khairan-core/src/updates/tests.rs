@@ -57,6 +57,11 @@ fn known_install_failures_are_explained() {
         let said = ex(&format!("\n=== x ===\ncurl: (28) {waited}")).unwrap_or_default();
         assert!(said.contains("connexion"), "{waited}: {said}");
     }
+    // The network is there, and its proxy refuses Khairan: a browser may answer it.
+    for refused in ["(56) CONNECT tunnel failed, response 407", "(22) The requested URL returned error: 407"] {
+        let said = ex(&format!("\n=== x ===\ncurl: {refused}\nfailed to download: made up. Nothing was installed.")).unwrap_or_default();
+        assert!(said.contains("proxy") && said.contains("navigateur"), "{refused}: {said}");
+    }
     // Without the list or its signature: the connection when it failed, their origin when the release does not have them.
     let missing = "Error: the signature of v2.1.1 is missing from the release: not installing.";
     assert!(ex(&format!("\n=== x ===\ncurl: (28) SSL connection timeout\n{missing}")).unwrap().contains("connexion"));

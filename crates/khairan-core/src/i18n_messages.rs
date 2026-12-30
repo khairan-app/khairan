@@ -794,6 +794,10 @@ static TABLE: &[(&str, &str)] = &[
         "Installation failed: Node.js is too old, version 26 is needed (macOS: brew install node@26; Linux: nvm install 26) (log: {})",
     ),
     (
+        "Installation en échec : le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire. Téléchargez la nouvelle version avec votre navigateur (journal : {})",
+        "Installation failed: your network's proxy asks you to sign in, which Khairan cannot do. Download the new version with your browser (log: {})",
+    ),
+    (
         "Installation en échec : téléchargement impossible. Vérifiez la connexion à Internet, puis réessayez (journal : {})",
         "Installation failed: download failed. Check the Internet connection, then try again (log: {})",
     ),
