@@ -11,6 +11,10 @@ description = "Khairan — wire types of the JSON-lines protocol between the cor
 serde.workspace = true
 jiff.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+# The proxy that Windows is set to use (`proxy.rs`). The version already in the tree (Tauri, the Windows sidecar).
+windows = { version = "0.62", features = ["Foundation_Collections", "Networking_Connectivity"] }
+
 [dev-dependencies]
 serde_json.workspace = true
 

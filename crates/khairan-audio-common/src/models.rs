@@ -284,8 +284,10 @@ fn fetch(asset: Asset, _dir: &Path) -> Result<()> {
 #[cfg(feature = "download")]
 fn fetch(asset: Asset, dir: &Path) -> Result<()> {
     let url = asset.url();
-    crate::log::info(&format!("downloading {} ({url})", asset.label()));
-    let agent = download_agent(READ_TIMEOUT).build();
+    let proxy = khairan_protocol::proxy::for_url(&url);
+    let way = if proxy.is_some() { ", through the proxy that Windows is set to use" } else { "" };
+    crate::log::info(&format!("downloading {} ({url}){way}", asset.label()));
+    let agent = download_agent(READ_TIMEOUT, proxy).build();
     download(&agent, &url, asset.sha256(), dir, &asset.target(dir), asset.label())
 }
 
@@ -305,11 +307,16 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// stops forwarding) must fail instead of blocking transcription and `stop` forever.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The download client: HTTPS only (redirects included), proxy from the environment, bounded
-/// connection and reads, and no overall timeout.
+/// The download client: HTTPS only (redirects included), through `proxy`, else through that of the
+/// environment if it gives one, bounded connection and reads, and no overall timeout.
 #[cfg(feature = "download")]
-fn download_agent(read_timeout: Duration) -> ureq::AgentBuilder {
-    ureq::AgentBuilder::new().https_only(true).try_proxy_from_env(true).timeout_connect(CONNECT_TIMEOUT).timeout_read(read_timeout)
+fn download_agent(read_timeout: Duration, proxy: Option<String>) -> ureq::AgentBuilder {
+    let agent =
+        ureq::AgentBuilder::new().https_only(true).try_proxy_from_env(true).timeout_connect(CONNECT_TIMEOUT).timeout_read(read_timeout);
+    match proxy.and_then(|proxy| ureq::Proxy::new(proxy).ok()) {
+        Some(proxy) => agent.proxy(proxy),
+        None => agent,
+    }
 }
 
 /// Downloads `url`, whose SHA-256 must be `sha256`, into `target` (a `.tar.bz2` archive is
@@ -1113,7 +1120,7 @@ mod tests {
         let target = dir.path().join(SILERO);
         // The production client, without the sandbox's proxy (ureq 2 ignores NO_PROXY), and
         // allowed to reach this local server, which has no certificate.
-        let agent = download_agent(Duration::from_millis(300)).https_only(false).try_proxy_from_env(false).build();
+        let agent = download_agent(Duration::from_millis(300), None).https_only(false).try_proxy_from_env(false).build();
         let (tx, rx) = std::sync::mpsc::channel();
         let (d, t) = (dir.path().to_path_buf(), target.clone());
         let started = Instant::now();
@@ -1133,9 +1140,27 @@ mod tests {
     #[cfg(feature = "download")]
     #[test]
     fn the_download_client_never_sends_a_plain_http_request() {
-        let agent = download_agent(READ_TIMEOUT).try_proxy_from_env(false).build();
+        let agent = download_agent(READ_TIMEOUT, None).try_proxy_from_env(false).build();
         let error = agent.get("http://127.0.0.1:9/silero_vad.onnx").call().expect_err("plain http is refused");
         assert_eq!(error.kind(), ureq::ErrorKind::InsecureRequestHttpsOnly, "{error}");
+    }
+
+    /// As in a company whose network lets nothing out but by its proxy.
+    #[cfg(feature = "download")]
+    #[test]
+    fn the_models_are_asked_to_the_proxy_that_the_client_is_given() {
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let agent = download_agent(READ_TIMEOUT, Some(proxy.local_addr().unwrap().to_string())).build();
+        let (tell, asked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = proxy.accept().unwrap();
+            let mut line = String::new();
+            std::io::BufRead::read_line(&mut std::io::BufReader::new(&stream), &mut line).unwrap();
+            stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").unwrap();
+            tell.send(line)
+        });
+        assert!(agent.get("https://models.example/silero_vad.onnx").call().is_err());
+        assert_eq!(asked.recv_timeout(Duration::from_secs(10)).unwrap(), "CONNECT models.example:443 HTTP/1.1\r\n");
     }
 
     fn partial_dirs(dir: &Path) -> Vec<String> {

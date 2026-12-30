@@ -6,8 +6,8 @@
 //! every other agent feature need tools and stay with the user's agent (see
 //! [`crate::core::AgentCapabilities`]). Nothing is downloaded at install time; nothing leaves the
 //! computer at run time. The only network access is the download of a model file the user asked
-//! for, from Hugging Face, with `curl` (the system's proxy and certificate settings apply, as for
-//! the update check).
+//! for, from Hugging Face, with `curl` (the system's certificate settings apply, and on Windows its
+//! proxy, as for the update check).
 //!
 //! The catalogue is data (`agent/local-models.json`, versioned): a model is added there, with
 //! its URL, SHA-256, size and metadata, without code changes. An `agent/local-models.json` in the
@@ -599,8 +599,12 @@ async fn run_curl(
     part: &Path,
     cancel: &CancellationToken,
 ) -> Result<(std::process::ExitStatus, String)> {
+    let url = m.url.clone();
+    // Asked each time: the network may be another one since the last attempt.
+    let proxy = tokio::task::spawn_blocking(move || khairan_protocol::proxy::for_url(&url)).await?;
     let mut child = crate::paths::async_command(curl)
         .args(curl_args(m, part))
+        .args(crate::paths::curl_through(proxy))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())

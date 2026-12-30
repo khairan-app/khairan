@@ -1474,6 +1474,28 @@ fn every_download_has_the_options_that_the_curl_of_the_system_needs() {
     assert!(curl.args(options).arg("--version").output().unwrap().status.success());
 }
 
+/// As in a company whose network lets nothing out but by its proxy.
+#[test]
+fn the_curl_of_the_system_asks_the_proxy_that_it_is_given() {
+    use std::io::{BufRead, Write};
+    let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
+    curl.args(latest_args("https://api.example/latest")).args(crate::paths::curl_through(Some(proxy.local_addr().unwrap().to_string())));
+    let (tell, asked) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut stream, _) = proxy.accept().unwrap();
+        let mut line = String::new();
+        std::io::BufReader::new(&stream).read_line(&mut line).unwrap();
+        stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").unwrap();
+        tell.send(line)
+    });
+    let out = curl.output().unwrap();
+    assert_eq!(asked.recv_timeout(Duration::from_secs(10)).unwrap(), "CONNECT api.example:443 HTTP/1.1\r\n");
+    let why = read_latest(&out.stdout, &out.stderr).unwrap_err().to_string();
+    assert!(why.starts_with("GitHub injoignable : curl: (56)") && why.contains("502"), "{why}");
+    assert!(crate::paths::curl_through(None).is_empty());
+}
+
 /// A server that goes silent, or a computer that wakes up on another network: an update must not say « Installation… »
 /// for ever.
 #[test]
