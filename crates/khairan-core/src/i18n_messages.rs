@@ -694,6 +694,11 @@ static TABLE: &[(&str, &str)] = &[
     ("réponse GitHub illisible", "unreadable GitHub response"),
     ("curl introuvable", "curl not found"),
     ("GitHub injoignable : {}", "GitHub unreachable: {}"),
+    // `khairan_protocol::proxy::ASKS_WHO`, inside the message of what could not be downloaded.
+    (
+        "le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire",
+        "your network's proxy asks you to sign in, which Khairan cannot do",
+    ),
     ("GitHub a répondu {}", "GitHub responded {}"),
     ("git introuvable", "git not found"),
     ("git {} : {}", "git {}: {}"),

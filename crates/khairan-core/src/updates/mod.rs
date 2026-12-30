@@ -257,7 +257,7 @@ fn read_latest(stdout: &[u8], stderr: &[u8]) -> Result<Option<Release>> {
         "200" => parse_release(body),
         "404" => Ok(None),
         // 000: no answer came.
-        "" | "000" => bail!("GitHub injoignable : {}", String::from_utf8_lossy(stderr).trim()),
+        "" | "000" => bail!("GitHub injoignable : {}", crate::paths::why_curl_failed(&String::from_utf8_lossy(stderr))),
         c => bail!("GitHub a répondu {c}"),
     }
 }

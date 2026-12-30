@@ -333,7 +333,10 @@ fn proxy_at(place: &str) -> Option<ureq::Proxy> {
 /// extracted: it must hold a folder named like `target`), through a temporary folder in `dir`.
 #[cfg(feature = "download")]
 fn download(agent: &ureq::Agent, url: &str, sha256: &str, dir: &Path, target: &Path, label: &str) -> Result<()> {
-    let resp = agent.get(url).call().map_err(|e| anyhow!("téléchargement de {label} impossible : {e}"))?;
+    let resp = agent.get(url).call().map_err(|e| match e.kind() {
+        ureq::ErrorKind::ProxyUnauthorized => anyhow!("téléchargement de {label} impossible : {}", khairan_protocol::proxy::ASKS_WHO),
+        _ => anyhow!("téléchargement de {label} impossible : {e}"),
+    })?;
     unpack(resp.into_reader(), url, sha256, dir, target, label)
 }
 
@@ -1171,6 +1174,27 @@ mod tests {
         });
         assert!(agent.get("https://models.example/silero_vad.onnx").call().is_err());
         assert_eq!(asked.recv_timeout(Duration::from_secs(10)).unwrap(), "CONNECT models.example:443 HTTP/1.1\r\n");
+    }
+
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_proxy_that_asks_who_you_are_is_told_in_plain_words() {
+        let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
+        let agent = download_agent(READ_TIMEOUT, proxy_at(&proxy.local_addr().unwrap().to_string())).build();
+        std::thread::spawn(move || {
+            let (mut stream, _) = proxy.accept().unwrap();
+            let _ = std::io::Read::read(&mut stream, &mut [0u8; 1024]);
+            stream
+                .write_all(b"HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Negotiate\r\nContent-Length: 0\r\n\r\n")
+                .unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("silero_vad.onnx");
+        let e = download(&agent, "https://models.example/silero_vad.onnx", "", dir.path(), &target, "Silero VAD").unwrap_err();
+        assert_eq!(
+            e.to_string(),
+            "téléchargement de Silero VAD impossible : le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire"
+        );
     }
 
     #[cfg(feature = "download")]

@@ -686,8 +686,10 @@ async fn download(
             waited = 0;
         }
         let attempts = if received > at_first { PAUSES.len() } else { 3 };
-        if waited == attempts || !status.code().is_some_and(|c| NETWORK_STOPS.contains(&c)) {
-            bail!("téléchargement du modèle local impossible : {said}");
+        // A proxy that asks who the user is would only ask again.
+        let by_the_network = status.code().is_some_and(|c| NETWORK_STOPS.contains(&c)) && !crate::paths::proxy_asks_who(&said);
+        if waited == attempts || !by_the_network {
+            bail!("téléchargement du modèle local impossible : {}", crate::paths::why_curl_failed(&said));
         }
         tracing::warn!("local model download stopped by the network at {received} of {} bytes, tried again: {said}", m.size);
         tokio::select! {
@@ -988,6 +990,22 @@ mod tests {
         assert!(download(&core.inner, &m, &curl, |_| None, &CancellationToken::new()).await.is_err());
         assert_eq!(starts(), 6);
         assert_eq!(std::fs::read_to_string(partial_path(&m)).unwrap(), "abc");
+    }
+
+    /// It would ask again each time.
+    #[cfg(unix)]
+    #[tokio::test(start_paused = true)]
+    async fn a_proxy_that_asks_who_you_are_is_told_at_once() {
+        let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
+        let curl = dir.path().join("curl");
+        let script = "#!/bin/sh\necho >> \"$0.starts\"\necho 'curl: (56) CONNECT tunnel failed, response 407' >&2\nexit 56\n";
+        crate::test_programs::write(&curl, script);
+        let e = download(&core.inner, &m, &curl, |_| None, &CancellationToken::new()).await.unwrap_err().to_string();
+        assert_eq!(
+            e,
+            "téléchargement du modèle local impossible : le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire"
+        );
+        assert_eq!(std::fs::read_to_string(dir.path().join("curl.starts")).unwrap().lines().count(), 1);
     }
 
     #[cfg(unix)]

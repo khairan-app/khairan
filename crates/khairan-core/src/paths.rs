@@ -494,6 +494,17 @@ pub(crate) fn curl_through(proxy: Option<String>) -> Vec<String> {
     proxy.map(|proxy| vec!["--proxy".into(), proxy]).unwrap_or_default()
 }
 
+/// Whether `curl`, that wrote `said`, was refused by a proxy that asks who the user is: status 407, in the words of a recent
+/// one, then of an older one.
+pub(crate) fn proxy_asks_who(said: &str) -> bool {
+    ["response 407", "HTTP code 407"].iter().any(|status| said.contains(status))
+}
+
+/// Why `curl`, that wrote `said`, failed, as the user reads it.
+pub(crate) fn why_curl_failed(said: &str) -> &str {
+    if proxy_asks_who(said) { khairan_protocol::proxy::ASKS_WHO } else { said.trim() }
+}
+
 /// `std::process::Command` for `program`, whose `PATH` is [`effective_path`]: a script it runs
 /// (`#!/usr/bin/env node`) finds its interpreter the same way Khairan found the script. On Windows,
 /// it opens no terminal window.

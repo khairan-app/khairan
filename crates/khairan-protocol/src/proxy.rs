@@ -5,6 +5,10 @@
 #[cfg(any(windows, test))]
 use std::time::Duration;
 
+/// What the user reads when a proxy asks who they are (status 407), in place of the words of what downloads. Khairan does not
+/// answer it with their Windows session: any network could then pretend to have a proxy, and ask.
+pub const ASKS_WHO: &str = "le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire";
+
 /// The proxy that leads to `url`, an `https` address, as Windows is set: `proxy.example:8080`. None when Windows goes there
 /// directly, when no proxy of its settings answers, or when the environment gives one, which `curl` and `ureq` read by
 /// themselves. None on the other systems either, which are left as they are.

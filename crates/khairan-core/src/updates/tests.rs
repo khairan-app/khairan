@@ -1474,9 +1474,8 @@ fn every_download_has_the_options_that_the_curl_of_the_system_needs() {
     assert!(curl.args(options).arg("--version").output().unwrap().status.success());
 }
 
-/// As in a company whose network lets nothing out but by its proxy.
-#[test]
-fn the_curl_of_the_system_asks_the_proxy_that_it_is_given() {
+/// What the system's `curl` asks a proxy that answers `answer`, and what the user then reads.
+fn through_a_proxy_that_answers(answer: &'static str) -> (String, String) {
     use std::io::{BufRead, Write};
     let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
@@ -1488,15 +1487,40 @@ fn the_curl_of_the_system_asks_the_proxy_that_it_is_given() {
         let (mut stream, _) = proxy.accept().unwrap();
         let mut line = String::new();
         std::io::BufReader::new(&stream).read_line(&mut line).unwrap();
-        stream.write_all(b"HTTP/1.1 502 Bad Gateway\r\n\r\n").unwrap();
+        stream.write_all(answer.as_bytes()).unwrap();
         tell.send(line)
     });
     let out = curl.output().unwrap();
-    assert_eq!(asked.recv_timeout(Duration::from_secs(10)).unwrap(), "CONNECT api.example:443 HTTP/1.1\r\n");
     let why = read_latest(&out.stdout, &out.stderr).unwrap_err().to_string();
+    (asked.recv_timeout(Duration::from_secs(10)).unwrap(), why)
+}
+
+/// As in a company whose network lets nothing out but by its proxy.
+#[test]
+fn the_curl_of_the_system_asks_the_proxy_that_it_is_given() {
+    let (asked, why) = through_a_proxy_that_answers("HTTP/1.1 502 Bad Gateway\r\n\r\n");
+    assert_eq!(asked, "CONNECT api.example:443 HTTP/1.1\r\n");
     // The number of the error is not the same in every version of `curl`.
     assert!(why.starts_with("GitHub injoignable : curl: (") && why.contains("502"), "{why}");
     assert!(crate::paths::curl_through(None).is_empty());
+}
+
+#[test]
+fn a_proxy_that_asks_who_you_are_is_told_in_plain_words() {
+    let (_, why) = through_a_proxy_that_answers(
+        "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm=\"example\"\r\nContent-Length: 0\r\n\r\n",
+    );
+    assert_eq!(why, "GitHub injoignable : le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire");
+    assert_eq!(
+        crate::i18n_messages::localize("en", &why),
+        "GitHub unreachable: your network's proxy asks you to sign in, which Khairan cannot do"
+    );
+    // As an older `curl` says it.
+    let old = read_latest(b"\n000", b"curl: (56) Received HTTP code 407 from proxy after CONNECT\n").unwrap_err();
+    assert_eq!(old.to_string(), why);
+    // Not a status.
+    let slow = "curl: (28) Failed to connect to api.github.com port 443 after 407 ms: Timeout was reached";
+    assert!(read_latest(b"\n000", slow.as_bytes()).unwrap_err().to_string().ends_with(slow));
 }
 
 /// A server that goes silent, or a computer that wakes up on another network: an update must not say « Installation… »
