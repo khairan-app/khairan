@@ -420,7 +420,13 @@ impl Session {
 
     pub(crate) fn set_paused(&self, on: bool) {
         self.core.set_paused(on);
-        *lock(&self.awake) = if on { None } else { Awake::hold() };
+        let mut awake = lock(&self.awake);
+        if on {
+            *awake = None;
+        } else {
+            // A resume may come while listening: what is held stays.
+            Awake::keep(&mut awake, Awake::hold);
+        }
     }
 
     pub(crate) fn set_muted(&self, on: bool) {

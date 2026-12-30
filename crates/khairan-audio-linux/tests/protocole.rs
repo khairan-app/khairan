@@ -5,7 +5,7 @@
 #![cfg(target_os = "linux")]
 
 use std::io::{BufRead, BufReader, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -227,8 +227,18 @@ fn a_wake_test_without_microphone_reports_wake_test_failed() {
     assert!(s.exit_within(Duration::from_secs(10)).success());
 }
 
+/// Writes a program that can be started at once. Another process writes it: the child of a test running beside this one
+/// holds a copy of every file open here until its program runs, and Linux refuses to start a file that somebody may still
+/// write to (`Text file busy`).
+fn write_program(path: &Path, text: &str) {
+    let mut sh = Command::new("/bin/sh").args(["-c", "cat > \"$0\" && chmod 755 \"$0\""]).arg(path).stdin(Stdio::piped()).spawn().unwrap();
+    sh.stdin.take().unwrap().write_all(text.as_bytes()).unwrap();
+    assert!(sh.wait().unwrap().success(), "{}", path.display());
+}
+
 /// A stand-in for `gnome-session-inhibit`, first on the sidecar's `PATH`: it writes when it is asked, and when what it
-/// holds is given back, that is when the command it was given ends.
+/// holds is given back, that is when the command it was given ends. The sidecar kills the tool to give it back: the command
+/// runs apart, to write it all the same.
 struct FakeDesktop {
     dir: tempfile::TempDir,
     path: String,
@@ -238,8 +248,7 @@ impl FakeDesktop {
     fn new(script: &str) -> FakeDesktop {
         let dir = tempfile::tempdir().unwrap();
         let tool = dir.path().join("gnome-session-inhibit");
-        std::fs::write(&tool, format!("#!/bin/sh\nlog='{}'\n{script}\n", dir.path().join("log").display())).unwrap();
-        std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&tool, &format!("#!/bin/sh\nlog='{}'\n{script}\n", dir.path().join("log").display()));
         let path = format!("{}:{}", dir.path().display(), std::env::var("PATH").unwrap());
         FakeDesktop { dir, path }
     }
@@ -249,8 +258,8 @@ impl FakeDesktop {
         FakeDesktop::new(
             r#"echo "asked $*" >> "$log"
 while [ "$1" != cat ]; do shift; done
-"$@"
-echo released >> "$log""#,
+( "$@"; echo released >> "$log" ) &
+wait"#,
         )
     }
 
@@ -297,6 +306,21 @@ fn the_computer_is_kept_awake_while_listening_and_not_otherwise() {
     desktop.wait_for(2, 1);
     s.send(r#"{"cmd":"stop"}"#);
     desktop.wait_for(2, 2);
+}
+
+/// A new request might be refused, and leave nothing held.
+#[test]
+fn a_resume_while_listening_keeps_the_request() {
+    let desktop = FakeDesktop::granting();
+    let mut s = desktop.sidecar();
+    s.send(START_IN_A_ROOM);
+    assert_eq!(next_of(&s.rx, "state", Duration::from_secs(5))["state"], "listening");
+    desktop.wait_for(1, 0);
+    s.send(r#"{"cmd":"resume"}"#);
+    assert_eq!(next_of(&s.rx, "state", Duration::from_secs(5))["state"], "listening");
+    // Long enough for a second request to be written.
+    std::thread::sleep(Duration::from_millis(500));
+    desktop.wait_for(1, 0);
 }
 
 /// A crash runs none of the sidecar's code: the request is given back all the same.

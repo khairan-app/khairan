@@ -5,17 +5,18 @@
 //! GNOME and KDE each have a tool that asks their power service to hold the suspend for as long as a command runs:
 //! `gnome-session-inhibit` (GNOME's automatic suspend asks its session manager, not logind's `idle` lock) and `kde-inhibit`
 //! (PowerDevil). The command is a `cat` of a pipe that only this process writes to, so it ends when [`Awake`] is dropped and
-//! when this process dies, however it dies. Both desktop services also forget a request whose program is gone. Running
-//! these tools rather than talking D-Bus ourselves needs no new dependency.
+//! when this process dies, however it dies. A dropped [`Awake`] also kills its tool, which may be stuck before it ran `cat`:
+//! both desktop services forget a request whose program is gone. Running these tools rather than talking D-Bus ourselves
+//! needs no new dependency.
 //!
 //! The tool runs on its own: a slow or silent desktop delays nothing.
 
 use std::io::{BufRead, BufReader, PipeWriter};
 use std::os::fd::AsRawFd;
-use std::process::{Command, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use khairan_audio_common::log;
 
@@ -35,9 +36,20 @@ fn asker(desktop: &str) -> (&'static str, &'static [&'static str]) {
 /// Asks the desktop to stay awake, until dropped or until this process ends. `gnome-session-inhibit --list` shows it on
 /// GNOME.
 pub(crate) struct Awake {
-    released: Arc<AtomicBool>,
+    tool: Arc<Mutex<Tool>>,
     /// The `cat` that the tool runs ends once this is closed.
     _held: PipeWriter,
+}
+
+/// The tool's process, shared with the thread that watches it.
+struct Tool {
+    child: Child,
+    /// Killed by us: its end is no failure.
+    released: bool,
+}
+
+fn lock(tool: &Mutex<Tool>) -> MutexGuard<'_, Tool> {
+    tool.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Awake {
@@ -50,12 +62,24 @@ impl Awake {
             .map(|(awake, _)| awake)
     }
 
-    /// The thread returned ends with the tool.
-    fn ask(tool: &'static str, args: &[&str]) -> std::io::Result<(Awake, JoinHandle<()>)> {
+    /// Asks again only when `slot` holds nothing: a request whose tool is running is never traded for one that may be refused.
+    /// A tool that ended, refused or crashed, holds nothing.
+    pub(crate) fn keep(slot: &mut Option<Awake>, ask: impl FnOnce() -> Option<Awake>) {
+        if !slot.as_ref().is_some_and(Awake::held) {
+            *slot = ask();
+        }
+    }
+
+    fn held(&self) -> bool {
+        matches!(lock(&self.tool).child.try_wait(), Ok(None))
+    }
+
+    /// The thread returned ends with the tool, with what it logged of a tool that ended on its own.
+    fn ask(program: &'static str, args: &[&str]) -> std::io::Result<(Awake, JoinHandle<Option<String>>)> {
         let (reader, writer) = std::io::pipe()?;
         // `cat` opens the pipe by this name, whatever the tool does with the standard input of its command.
         let pipe = format!("/proc/{}/fd/{}", std::process::id(), reader.as_raw_fd());
-        let mut child = Command::new(tool)
+        let mut child = Command::new(program)
             .args(args)
             .args(["cat", &pipe])
             .stdin(Stdio::null())
@@ -63,30 +87,45 @@ impl Awake {
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()?;
-        let released = Arc::new(AtomicBool::new(false));
-        let wanted_until = released.clone();
+        let stderr = child.stderr.take();
+        let tool = Arc::new(Mutex::new(Tool { child, released: false }));
+        let watched = tool.clone();
         let watcher = std::thread::Builder::new().name("khairan.awake".into()).spawn(move || {
-            if let Some(stderr) = child.stderr.take() {
+            // Ends once neither the tool nor its command holds it.
+            if let Some(stderr) = stderr {
                 for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                    log::warn(&format!("{tool}: {line}"));
+                    log::warn(&format!("{program}: {line}"));
                 }
             }
-            let end = child.wait();
             // Kept until here, so that nothing else takes its number while `cat` may still open it.
             drop(reader);
-            if !wanted_until.load(Ordering::SeqCst) {
-                let end = end.map_or_else(|e| e.to_string(), |status| status.to_string());
-                log::warn(&format!("the computer may go to sleep while it listens: {tool} ended ({end})"));
+            loop {
+                let mut tool = lock(&watched);
+                if let Some(end) = tool.child.try_wait().transpose() {
+                    let failure = (!tool.released).then(|| {
+                        let end = end.map_or_else(|e| e.to_string(), |status| status.to_string());
+                        format!("the computer may go to sleep while it listens: {program} ended ({end})")
+                    });
+                    drop(tool);
+                    if let Some(failure) = &failure {
+                        log::warn(failure);
+                    }
+                    return failure;
+                }
+                drop(tool);
+                std::thread::sleep(Duration::from_millis(100));
             }
         })?;
-        Ok((Awake { released, _held: writer }, watcher))
+        Ok((Awake { tool, _held: writer }, watcher))
     }
 }
 
 impl Drop for Awake {
     fn drop(&mut self) {
-        // Before the pipe closes: the tool is now meant to end.
-        self.released.store(true, Ordering::SeqCst);
+        let mut tool = lock(&self.tool);
+        tool.released = true;
+        // Waits for nothing. A tool that ended already is left as it is.
+        let _ = tool.child.kill();
     }
 }
 
@@ -99,7 +138,7 @@ mod tests {
     /// A tool that runs the command it is given, as both desktops' tools do, without its standard input.
     const RUNS_ITS_COMMAND: &[&str] = &["-c", r#""$0" "$@" </dev/null"#];
 
-    fn ends_within(watcher: &JoinHandle<()>, time: Duration) -> bool {
+    fn ends_within<T>(watcher: &JoinHandle<T>, time: Duration) -> bool {
         let deadline = Instant::now() + time;
         while !watcher.is_finished() && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
@@ -124,22 +163,49 @@ mod tests {
         assert!(!ends_within(&watcher, Duration::from_millis(500)), "given back while held");
         drop(awake);
         assert!(ends_within(&watcher, Duration::from_secs(5)), "not given back");
+        assert_eq!(watcher.join().unwrap(), None, "a release logged as a failure");
     }
 
     #[test]
     fn a_tool_that_refuses_ends_on_its_own() {
         let (_awake, watcher) = Awake::ask("sh", &["-c", "echo refused >&2; exit 1"]).unwrap();
         assert!(ends_within(&watcher, Duration::from_secs(5)));
+        assert!(watcher.join().unwrap().unwrap().contains("may go to sleep"));
     }
 
     #[test]
     fn a_slow_tool_holds_nothing_up() {
         let asked = Instant::now();
-        let (awake, watcher) = Awake::ask("sh", &["-c", r#"sleep 2; "$0" "$@""#]).unwrap();
-        drop(awake);
+        let _held = Awake::ask("sh", &["-c", r#"sleep 2; "$0" "$@""#]).unwrap();
         assert!(asked.elapsed() < Duration::from_secs(1));
-        // Given back as soon as it starts, although the request was dropped before.
-        assert!(ends_within(&watcher, Duration::from_secs(10)));
+    }
+
+    #[test]
+    fn a_dropped_request_ends_a_tool_that_never_starts_its_command() {
+        let (awake, watcher) = Awake::ask("sh", &["-c", "exec sleep 30"]).unwrap();
+        let dropped = Instant::now();
+        drop(awake);
+        assert!(dropped.elapsed() < Duration::from_secs(1), "the drop waited");
+        assert!(ends_within(&watcher, Duration::from_secs(5)), "the tool stays");
+        assert_eq!(watcher.join().unwrap(), None, "a release logged as a failure");
+    }
+
+    #[test]
+    fn a_held_request_is_kept_and_a_dead_one_asked_again() {
+        let (first, _watcher) = Awake::ask("sh", RUNS_ITS_COMMAND).unwrap();
+        let mut slot = Some(first);
+        Awake::keep(&mut slot, || panic!("a held request was replaced"));
+
+        let (dead, watcher) = Awake::ask("sh", &["-c", "exit 1"]).unwrap();
+        assert!(ends_within(&watcher, Duration::from_secs(5)));
+        for mut slot in [Some(dead), None] {
+            let mut asked = false;
+            Awake::keep(&mut slot, || {
+                asked = true;
+                None
+            });
+            assert!(asked);
+        }
     }
 
     #[test]

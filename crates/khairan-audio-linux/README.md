@@ -103,7 +103,9 @@ the protocol controller (`controller.rs`, which drives these) and the command-li
 
 While a session listens, and not while paused, the sidecar asks the desktop not to suspend the computer
 by itself (`awake.rs`); the screen may go off. It runs the desktop's own tool around a `cat` that ends
-when the request is dropped or the sidecar dies:
+when the request is dropped or the sidecar dies, and kills the tool of a dropped request, which may be
+stuck before it ran `cat`. A resume while listening keeps the tool that is running; one that ended
+(refused, crashed) is asked again at the next resume only:
 
 | `XDG_CURRENT_DESKTOP` | Command | Package | To see it |
 |---|---|---|---|
