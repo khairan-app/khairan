@@ -236,12 +236,13 @@ Var KhairanRuns
 
 ; Takes Khairan out of the AI agents it was added to (`khairan skill uninstall`), while its own command is still there to do it:
 ; each of their sessions would go on looking for a program that is gone. Not for an update. An agent that does not answer is
-; given up after 30 seconds (`agents/skill.rs`), and the command itself after a minute without a word from it.
+; given up after 30 seconds, each time it is asked something (`agents/skill.rs`): ten times at most, all agents together. The
+; limit here is above that, so that one that hangs does not keep the others from their turn.
 !macro KHAIRAN_LEAVE_AGENTS
   ${If} $UpdateMode <> 1
   ${AndIf} ${FileExists} "$INSTDIR\khairan.exe"
     DetailPrint "$(khairanLeavesAgents)"
-    nsExec::Exec /TIMEOUT=60000 '"$INSTDIR\khairan.exe" skill uninstall'
+    nsExec::Exec /TIMEOUT=330000 '"$INSTDIR\khairan.exe" skill uninstall'
     Pop $0
   ${EndIf}
 !macroend
