@@ -283,6 +283,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
 - Another crate whose tests make a `Core` in their own process is not covered either: the core then uses the real data
   folder of whoever runs them (`sync/identity.json`, `files/`), even over a database in memory. Choose a temporary one
   first with `paths::use_app_folders`, as `app/mobile/src/testing.rs` does.
+- A test that writes a program and starts it at once writes it with `test_programs::write` (`crates/khairan-core/src`), never with
+  `std::fs::write`: Linux refuses to start a file that another test's new child still holds open (`Text file busy`), once in thirty when
+  the machine is busy.
 - Playwright `getByText('…')` matches substrings, case-insensitively: right after a click it can
   match the button just clicked and pass before the screen changes. Use `{ exact: true }`, or a
   role locator for what the action should produce (its `name` is a substring match too unless

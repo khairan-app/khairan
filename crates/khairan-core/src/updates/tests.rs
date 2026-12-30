@@ -1797,12 +1797,8 @@ fn fake_ssh_keygen(dir: &Path, name: &str, output: &str, code: u8) -> PathBuf {
         path
     } else {
         let path = dir.join(name);
-        std::fs::write(&path, format!("#!/bin/sh\necho '{output}'\nexit {code}\n")).unwrap();
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        crate::test_programs::write(&path, &format!("#!/bin/sh\necho '{output}'\nexit {code}\n"));
         path
     }
 }

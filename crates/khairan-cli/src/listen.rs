@@ -189,6 +189,10 @@ pub(crate) fn launch_app(app: &std::path::Path, args: &[String], deadline: Insta
     }
 }
 
+#[cfg(all(test, unix))]
+#[path = "../../khairan-core/src/test_programs.rs"]
+mod test_programs;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -331,11 +335,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_launch_that_never_exits_is_killed_within_the_budget() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let app = dir.path().join("khairan-app");
-        std::fs::write(&app, "#!/bin/sh\nexec sleep 30\n").unwrap();
-        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        test_programs::write(&app, "#!/bin/sh\nexec sleep 30\n");
         let started = Instant::now();
         let r = launch_app(&app, &["--start".to_string()], started + Duration::from_millis(200), Duration::from_millis(5));
         assert!(r.unwrap_err().to_string().contains("pas pris la demande"));
@@ -345,11 +347,9 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_launch_that_finds_no_app_means_not_open() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = tempfile::tempdir().unwrap();
         let app = dir.path().join("khairan-app");
-        std::fs::write(&app, "#!/bin/sh\nexit 3\n").unwrap();
-        std::fs::set_permissions(&app, std::fs::Permissions::from_mode(0o755)).unwrap();
+        test_programs::write(&app, "#!/bin/sh\nexit 3\n");
         let r = launch_app(&app, &app_args(&Want::Stop), Instant::now() + Duration::from_secs(5), Duration::from_millis(5));
         assert_eq!(r.unwrap_err().to_string(), NOT_OPEN);
     }

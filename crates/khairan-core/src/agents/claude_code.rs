@@ -618,14 +618,12 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn exec_form_hook_gets_its_arguments_unchanged() {
-        use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
         let exe = d.path().join("Steno's app").join("steno");
         std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
         let log = d.path().join("args.log");
-        std::fs::write(&exe, format!("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\nexit 2\n", log.display()))
-            .unwrap();
-        std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let text = format!("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"$a\"; done > '{}'\nexit 2\n", log.display());
+        crate::test_programs::write(&exe, &text);
         let mut r = req(ToolAccess::ReadOnly { connectors: vec![] });
         r.hook_exe = Some(exe);
         r.run_dir = d.path().join("run $HOME; m 1");
