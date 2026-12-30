@@ -113,9 +113,9 @@ installation.
 agent CLI you already have, or the local AI, which costs nothing. Khairan does not pass the
 environment's API keys to the agent, so it never switches it to API billing unless you allow it.
 
-**Windows?** In beta, for Windows 11 on an Intel or AMD computer. How to install it, what
-Windows shows then (the installer is not signed with a paid certificate) and what it does not have
-yet: [Windows (beta)](docs/guide/installation.md#windows-beta).
+**Windows?** In beta, for Windows 11, on an Intel or AMD computer or, more slowly, an ARM one. How to
+install it, what Windows shows then (the installer is not signed with a paid certificate) and what it
+does not have yet: [Windows (beta)](docs/guide/installation.md#windows-beta).
 
 ## Privacy
 

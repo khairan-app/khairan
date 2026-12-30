@@ -7,8 +7,9 @@
 #   powershell -ExecutionPolicy Bypass -File install.ps1            # latest release
 #   powershell -ExecutionPolicy Bypass -File install.ps1 -Version 0.12.0
 #
-# Windows 10 or 11, x64. The installer is per user (no administrator prompt) and carries no
-# Authenticode signature (docs/decisions.md, D-005): this script is what checks it.
+# Windows 10 or 11, x64, and Windows 11 on ARM, which runs x64 programs. The installer is per user
+# (no administrator prompt) and carries no Authenticode signature (docs/decisions.md, D-005): this
+# script is what checks it.
 #
 # The signature is checked with ssh-keygen (OpenSSH 8.1 or later): Windows' own OpenSSH Client
 # (an optional feature, present by default on recent Windows), or the one that comes with Git for
@@ -46,6 +47,12 @@ function Get-InstallerName([string]$Value) {
     return "Khairan-$Value-windows-x64-setup.exe"
 }
 
+# Whether the x64 package runs on a computer with this processor and this build of Windows:
+# Windows 11 (from 22000 on) runs x64 programs on ARM, more slowly; Windows 10 does not.
+function Test-RunsPackage([string]$Processor, [int]$Build) {
+    return $Processor -eq 'AMD64' -or ($Processor -eq 'ARM64' -and $Build -ge 22000)
+}
+
 # The SHA-256 that the signed SHA256SUMS text gives for $File: exactly one line
 # "<64 lowercase hex>  <file>", as sha256sum writes it.
 function Get-ListedHash([string]$Sums, [string]$File) {
@@ -74,7 +81,19 @@ function Invoke-WithInput([string]$Exe, [string]$Arguments, [byte[]]$InputBytes)
     $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true
-    $p = [System.Diagnostics.Process]::Start($psi)
+    # Windows PowerShell 5.1 begins that input with the byte order mark of the console's encoding:
+    # none in most consoles, three bytes in one set to UTF-8, and ssh-keygen then refuses a good
+    # signature. The program is started while the encoding has no mark.
+    $marked = $null
+    if ([Console]::InputEncoding.GetPreamble().Length -gt 0) {
+        $marked = [Console]::InputEncoding
+        [Console]::InputEncoding = New-Object System.Text.UTF8Encoding $false
+    }
+    try {
+        $p = [System.Diagnostics.Process]::Start($psi)
+    } finally {
+        if ($marked) { [Console]::InputEncoding = $marked }
+    }
     $out = $p.StandardOutput.ReadToEndAsync()
     $err = $p.StandardError.ReadToEndAsync()
     try {
@@ -197,8 +216,9 @@ function Install-Steno([string]$Wanted) {
     }
     $arch = $env:PROCESSOR_ARCHITEW6432
     if (-not $arch) { $arch = $env:PROCESSOR_ARCHITECTURE }
-    if ($arch -ne 'AMD64') {
-        Stop-Install "the prebuilt package is for x64 Windows only (this computer: $arch)."
+    $build = [System.Environment]::OSVersion.Version.Build
+    if (-not (Test-RunsPackage $arch $build)) {
+        Stop-Install "the prebuilt package is for x64 Windows, and for Windows 11 on ARM (this computer: $arch, build $build)."
     }
     # PowerShell 5.1 may still default to TLS 1.0, which GitHub refuses.
     [System.Net.ServicePointManager]::SecurityProtocol = [System.Net.ServicePointManager]::SecurityProtocol -bor [System.Net.SecurityProtocolType]::Tls12

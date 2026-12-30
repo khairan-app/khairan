@@ -1712,24 +1712,81 @@ fn the_windows_installer_shows_khairan_and_not_the_pictures_of_nsis() {
     assert_eq!(width * 314, height * 164, "{side}: {width} x {height} would be drawn out of shape");
 }
 
-/// Runs `Assert-Release` of `scripts/install.ps1` (dot-sourced) on `work`, trying the ssh-keygen
-/// programs `candidates`. Returns its success and its output; `None` without PowerShell.
-fn run_install_ps1(work: &Path, signers: &str, file: &str, candidates: &[PathBuf]) -> Option<(bool, String)> {
-    let shell = ["pwsh", "powershell"].into_iter().find_map(|s| crate::paths::resolve_program(s).ok())?;
-    let script = work.join("install.ps1");
-    std::fs::write(&script, INSTALL_PS1).unwrap();
-    let list: Vec<String> = candidates.iter().map(|c| c.display().to_string()).collect();
-    let command = ". $env:T_SCRIPT; try { $exe = Assert-Release @($env:T_CANDIDATES -split '\\|' | Where-Object { $_ }) $env:T_SIGNERS $env:T_WORK $env:T_FILE; Write-Output \"verified with $exe\" } catch { Write-Output $_.Exception.Message; exit 3 }";
-    let out = Command::new(shell)
-        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command])
-        .env("T_SCRIPT", &script)
-        .env("T_CANDIDATES", list.join("|"))
-        .env("T_SIGNERS", signers)
-        .env("T_WORK", work)
-        .env("T_FILE", file)
+/// A PowerShell that runs `scripts/install.ps1` and, on Windows, the code page of its console.
+#[derive(Clone, Copy, Debug)]
+struct PowerShell {
+    program: &'static str,
+    page: &'static str,
+}
+
+/// Those of this machine. On Windows, first the one of the documented command (Windows PowerShell 5.1, `powershell`): in
+/// the console of a computer in French, then in one set to UTF-8 (65001), as GitHub's machines have and as Windows
+/// offers. Elsewhere, PowerShell 7 (`pwsh`) or none.
+fn powershells() -> Vec<PowerShell> {
+    let shell = |program, page| PowerShell { program, page };
+    let all = if cfg!(windows) {
+        vec![shell("powershell", "850"), shell("powershell", "65001"), shell("pwsh", "65001")]
+    } else {
+        vec![shell("pwsh", "")]
+    };
+    let found: Vec<PowerShell> = all.into_iter().filter(|s| crate::paths::resolve_program(s.program).is_ok()).collect();
+    assert!(!cfg!(windows) || found.iter().any(|s| s.program == "powershell"), "Windows PowerShell is missing");
+    if found.is_empty() {
+        tracing::warn!("skipped: no PowerShell (pwsh) on this machine");
+    }
+    found
+}
+
+/// Runs `body` in `work`, after the functions of `scripts/install.ps1` (dot-sourced). Returns its success and its output.
+fn run_with_install_ps1(shell: PowerShell, work: &Path, body: &str, env: &[(&str, &str)]) -> (bool, String) {
+    std::fs::write(work.join("install.ps1"), INSTALL_PS1).unwrap();
+    std::fs::write(work.join("body.ps1"), format!(". (Join-Path $PSScriptRoot 'install.ps1')\n{body}\n")).unwrap();
+    // On Windows, `paths::command` gives it a console of its own: `chcp` changes no other one.
+    let mut command = crate::paths::command(if cfg!(windows) { "cmd" } else { shell.program });
+    if cfg!(windows) {
+        command.args(["/d", "/c", "chcp", shell.page, ">nul", "&", shell.program]);
+    }
+    let out = command
+        .args(["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "body.ps1"])
+        .envs(env.iter().copied())
+        .current_dir(work)
         .output()
         .unwrap();
-    Some((out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr))))
+    (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
+}
+
+/// Runs `Assert-Release` of `scripts/install.ps1` on the release folder `work`, trying the ssh-keygen programs
+/// `candidates`. Returns its success and its output.
+fn run_install_ps1(shell: PowerShell, work: &Path, signers: &str, file: &str, candidates: &[PathBuf]) -> (bool, String) {
+    let list: Vec<String> = candidates.iter().map(|c| c.display().to_string()).collect();
+    let body = r#"try {
+    $exe = Assert-Release @($env:T_CANDIDATES -split '\|' | Where-Object { $_ }) $env:T_SIGNERS $PSScriptRoot $env:T_FILE
+    Write-Output "verified with $exe"
+} catch {
+    Write-Output $_.Exception.Message
+    exit 3
+}"#;
+    run_with_install_ps1(shell, work, body, &[("T_CANDIDATES", &list.join("|")), ("T_SIGNERS", signers), ("T_FILE", file)])
+}
+
+/// The installer of the release that the tests of `scripts/install.ps1` make.
+const TEST_INSTALLER: &str = "Khairan-9.9.9-windows-x64-setup.exe";
+
+/// The key lines of a script that trusts `key` only.
+fn trusting(key: &TestKey) -> String {
+    format!("# throwaway test key\nrelease@test namespaces=\"git,steno-release\" {}", key.public())
+}
+
+/// A release folder: `installer`, `SHA256SUMS` that lists it as `listed`, signed by `by`.
+fn signed_release(installer: &[u8], listed: &str, by: &TestKey) -> tempfile::TempDir {
+    use sha2::Digest;
+    let d = tempfile::tempdir().unwrap();
+    std::fs::write(d.path().join(TEST_INSTALLER), installer).unwrap();
+    let hash: String = sha2::Sha256::digest(installer).iter().map(|b| format!("{b:02x}")).collect();
+    let sums = format!("{}  khairan_9.9.9_amd64.deb\n{hash}  {listed}\n", "0".repeat(64));
+    std::fs::write(d.path().join("SHA256SUMS"), &sums).unwrap();
+    std::fs::write(d.path().join("SHA256SUMS.sig"), by.sign("steno-release", sums.as_bytes())).unwrap();
+    d
 }
 
 /// A fake `ssh-keygen` that prints `output` and exits with `code`, whatever it is asked.
@@ -1751,32 +1808,37 @@ fn fake_ssh_keygen(dir: &Path, name: &str, output: &str, code: u8) -> PathBuf {
 }
 
 #[test]
-fn windows_install_script_verifies_before_installing() {
-    use sha2::Digest;
-    // Runs wherever PowerShell is (the Windows and Ubuntu runners have it); required on Windows.
-    let probe = tempfile::tempdir().unwrap();
-    let has_powershell = run_install_ps1(probe.path(), "", "x", &[]).is_some();
-    assert!(has_powershell || !cfg!(windows), "PowerShell is missing");
-    if !has_powershell {
-        tracing::warn!("skipped: no PowerShell (pwsh) on this machine");
-        return;
+fn windows_install_script_accepts_the_release_whatever_its_console_writes_in() {
+    let ssh_keygen = crate::paths::resolve_program("ssh-keygen").expect("this test needs ssh-keygen (OpenSSH)");
+    let key = TestKey::new(7);
+    let release = signed_release(b"installer", TEST_INSTALLER, &key);
+    for shell in powershells() {
+        let (ok, out) = run_install_ps1(shell, release.path(), &trusting(&key), TEST_INSTALLER, std::slice::from_ref(&ssh_keygen));
+        assert!(ok && out.contains("verified with"), "{shell:?}: {out}");
     }
+}
+
+#[test]
+fn windows_install_script_takes_the_package_where_it_runs() {
+    let Some(&shell) = powershells().first() else { return };
+    let work = tempfile::tempdir().unwrap();
+    // Windows 11 runs x64 programs on an ARM processor, Windows 10 (build 19045) does not.
+    let body = "foreach ($pc in 'AMD64 19045', 'AMD64 26200', 'ARM64 26200', 'ARM64 19045', 'x86 19045') { $processor, $build = $pc -split ' '; \"$pc $(Test-RunsPackage $processor $build)\" }";
+    let (ok, out) = run_with_install_ps1(shell, work.path(), body, &[]);
+    assert!(ok, "{out}");
+    let said: Vec<&str> = out.lines().map(str::trim).collect();
+    assert_eq!(said, ["AMD64 19045 True", "AMD64 26200 True", "ARM64 26200 True", "ARM64 19045 False", "x86 19045 False"]);
+}
+
+#[test]
+fn windows_install_script_verifies_before_installing() {
+    // Runs wherever PowerShell is (the Windows and Ubuntu runners have it).
+    let Some(&shell) = powershells().first() else { return };
     let ssh_keygen = crate::paths::resolve_program("ssh-keygen").expect("this test needs ssh-keygen (OpenSSH)");
     let (key, stranger) = (TestKey::new(7), TestKey::new(8));
-    let signers = format!("# throwaway test key\nrelease@test namespaces=\"git,steno-release\" {}", key.public());
-    let file = "Khairan-9.9.9-windows-x64-setup.exe";
-    // A release folder: the installer, SHA256SUMS listing it as `listed`, signed by `by`.
-    let release = |installer: &[u8], listed: &str, by: &TestKey| {
-        let d = tempfile::tempdir().unwrap();
-        std::fs::write(d.path().join(file), installer).unwrap();
-        let hash: String = sha2::Sha256::digest(installer).iter().map(|b| format!("{b:02x}")).collect();
-        let sums = format!("{}  khairan_9.9.9_amd64.deb\n{hash}  {listed}\n", "0".repeat(64));
-        std::fs::write(d.path().join("SHA256SUMS"), &sums).unwrap();
-        std::fs::write(d.path().join("SHA256SUMS.sig"), by.sign("steno-release", sums.as_bytes())).unwrap();
-        d
-    };
+    let (signers, file, release) = (trusting(&key), TEST_INSTALLER, signed_release);
     let check = |d: &tempfile::TempDir, candidates: &[PathBuf], ok: bool, why: &str| {
-        let (success, out) = run_install_ps1(d.path(), &signers, file, candidates).unwrap();
+        let (success, out) = run_install_ps1(shell, d.path(), &signers, file, candidates);
         assert_eq!(success, ok, "{out}");
         assert!(out.contains(why), "expected \"{why}\":\n{out}");
     };

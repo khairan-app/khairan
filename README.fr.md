@@ -118,9 +118,10 @@ l'abonnement de la CLI d'agent que vous avez déjà, ou l'IA locale, qui ne coû
 transmet pas les clés d'API de l'environnement à l'agent : il ne le fait jamais passer à la
 facturation à l'usage sans votre accord.
 
-**Windows ?** En bêta, pour Windows 11 sur un ordinateur à processeur Intel ou AMD. Comment
-l'installer, ce que Windows affiche alors (l'installateur n'est pas signé avec un certificat payant)
-et ce qui lui manque encore : [Windows (bêta)](docs/guide/installation.fr.md#windows-bêta).
+**Windows ?** En bêta, pour Windows 11, sur un ordinateur à processeur Intel ou AMD ou, plus lentement,
+à processeur ARM. Comment l'installer, ce que Windows affiche alors (l'installateur n'est pas signé avec
+un certificat payant) et ce qui lui manque encore :
+[Windows (bêta)](docs/guide/installation.fr.md#windows-bêta).
 
 ## Confidentialité
 

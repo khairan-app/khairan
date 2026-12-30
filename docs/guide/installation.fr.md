@@ -28,8 +28,9 @@ transcription tourne sur le CPU (environ dix fois plus vite que le temps réel).
 précompilé est pour amd64 et fonctionne sur toutes les versions citées (glibc 2.35 ou plus
 récente) ; arm64 compile depuis les sources.
 
-**Windows** (bêta) : Windows 11, sur un ordinateur à processeur Intel ou AMD (x64). Voir
-[Windows (bêta)](#windows-bêta), qui remplace les sections sur la version précompilée.
+**Windows** (bêta) : Windows 11, sur un ordinateur à processeur Intel ou AMD (x64) ou, plus lentement,
+à processeur ARM. Voir [Windows (bêta)](#windows-bêta), qui remplace les sections sur la version
+précompilée.
 
 **Version précompilée seulement** : `curl` et `ssh-keygen` (OpenSSH, pour vérifier le
 téléchargement), présents sur macOS, Debian et Ubuntu ; si `ssh-keygen` manque :

@@ -27,8 +27,9 @@ by default on recent Ubuntu and Debian) or PulseAudio. A recent 4-core processor
 transcription runs on the CPU (about ten times faster than real time). The prebuilt `.deb` is
 for amd64 and runs on every version listed (glibc 2.35 or later); arm64 builds from source.
 
-**Windows** (beta): Windows 11 on a computer with an Intel or AMD processor (x64). See
-[Windows (beta)](#windows-beta), which replaces the sections about the prebuilt release.
+**Windows** (beta): Windows 11 on a computer with an Intel or AMD processor (x64), or, more slowly,
+with an ARM one. See [Windows (beta)](#windows-beta), which replaces the sections about the prebuilt
+release.
 
 **Prebuilt release only**: `curl` and `ssh-keygen` (OpenSSH, to verify the download), both
 present on macOS, Debian and Ubuntu; if `ssh-keygen` is missing: `sudo apt install openssh-client`.

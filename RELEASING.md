@@ -484,5 +484,5 @@ called when the package was built, and keeps that name:
   unsigned `.deb` artifact, kept a week; `scripts/install.sh` does not install it), then
   release `X.Y.Z` once they are happy.
 - Prebuilt packages exist for Apple Silicon Macs, Debian / Ubuntu amd64 and Windows x64 (in beta,
-  "Windows package" above) only. Other machines (Intel Macs, arm64 Linux, other distributions, Windows on
-  ARM) build from source.
+  "Windows package" above) only. Windows 11 on ARM runs the x64 one, more slowly. Other machines (Intel
+  Macs, arm64 Linux, other distributions) build from source.
