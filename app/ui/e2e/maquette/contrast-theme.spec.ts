@@ -47,6 +47,8 @@ test('the page, the section and the choice of a setting are marked', async ({ pa
 
 test('the line that Enter opens is marked in the palette', async ({ page }) => {
   await page.goto('/#/today');
+  // A key pressed before the page is drawn goes to nobody.
+  await expect(page.getByRole('heading', { name: 'Aujourd’hui', exact: true })).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   const lines = page.getByRole('option');
   await isMarked(lines.nth(0), lines.nth(1));
