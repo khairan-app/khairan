@@ -16,18 +16,20 @@ use crossbeam_channel::{Receiver, Sender, select, unbounded};
 use khairan_audio_common::calls::resolve_capture;
 use khairan_audio_common::dictation::{self, DictationActive, IdleUnload, StandaloneLevels};
 use khairan_audio_common::hotkeys::supported;
+use khairan_audio_common::insertion::Insertions;
 use khairan_audio_common::jobs::{self, FileJobs, StopSignal};
 use khairan_audio_common::log;
 use khairan_audio_common::media::Cancel;
 use khairan_audio_common::models::{self, SpeechModels};
 use khairan_audio_common::protocol::{self, Command, Outgoing, PermissionsSnapshot, StartOptions, WatchedApp, selection_label};
 use khairan_audio_common::session::SessionConfig;
-use khairan_protocol::{AudioDevices, CaptureState, Channel, DictationPhase, ErrorCode, InsertOutcome, PermissionValue, clock};
+use khairan_protocol::{AudioDevices, CaptureState, Channel, DictationPhase, ErrorCode, PermissionValue, clock};
 use wasapi::DeviceEventRegistration;
 
 use crate::calls::{self, AppActivity, CallEvent, CallTracker};
 use crate::devices::{self, DeviceSnapshot, DevicesChanged};
 use crate::hotkeys::Hotkeys;
+use crate::keyboard::Keyboard;
 use crate::session::Session;
 use crate::stream::{self, Ended, Source};
 use crate::targets::{self, CaptureTarget};
@@ -74,6 +76,8 @@ pub(crate) struct Controller {
     pending_stop: Option<Arc<StopSignal>>,
     dictation: Option<ActiveDictation>,
     dictation_active: DictationActive,
+    /// « Dicter ici »: the text of a dictation typed where the cursor is.
+    insertions: Insertions,
     idle_unload: IdleUnload,
     mic_muted: bool,
     input_selection: Option<String>,
@@ -117,6 +121,7 @@ impl Controller {
             pending_stop: None,
             dictation: None,
             dictation_active: DictationActive::default(),
+            insertions: Insertions::new(Arc::new(Keyboard::new()), |answer| log::send(&answer)),
             idle_unload: IdleUnload::default(),
             mic_muted: false,
             input_selection: None,
@@ -377,12 +382,18 @@ impl Controller {
                 log::info(&format!("microphone {} in Sténo", if on { "muted" } else { "unmuted" }));
             }
             Command::WakeTest { seconds } => self.wake_test(seconds),
-            Command::DictateStart { id, language, vocabulary } => self.dictate_start(id, language, vocabulary),
-            Command::DictateStop { id } => self.dictate_stop(&id),
-            Command::DictateCancel { id } => self.dictate_cancel(&id),
-            // Typing into the app in front is not done on this system: the core keeps the
-            // text as a note.
-            Command::InsertText { id } => log::send(&Outgoing::Inserted { id, outcome: InsertOutcome::Unsupported }),
+            Command::DictateStart { id, language, vocabulary, insert } => self.dictate_start(id, language, vocabulary, insert),
+            Command::DictateStop { id } => {
+                // First: what is in front now is what the text is meant for. A capture that ends a dictation by itself
+                // (`stop_session`) is no release.
+                self.insertions.released(&id);
+                self.dictate_stop(&id);
+            }
+            Command::DictateCancel { id } => {
+                self.insertions.cancel(&id);
+                self.dictate_cancel(&id);
+            }
+            Command::InsertText { id, text, mode } => self.insertions.insert(&id, text, mode),
             Command::Diarize { meeting_id, audio_dir, file, voiceprints } => {
                 let pending = self.pending_stop.clone();
                 std::thread::spawn(move || jobs::diarize(pending, meeting_id, PathBuf::from(audio_dir), file, voiceprints));
@@ -504,7 +515,7 @@ impl Controller {
         }
     }
 
-    fn dictate_start(&mut self, id: String, language: Option<String>, vocabulary: Vec<String>) {
+    fn dictate_start(&mut self, id: String, language: Option<String>, vocabulary: Vec<String>, insert: bool) {
         self.clear_finished_dictation();
         if self.dictation.is_some() {
             log::send(&Outgoing::Error {
@@ -524,6 +535,7 @@ impl Controller {
             let lang = language.or_else(|| s.language().map(String::from));
             self.dictation =
                 Some(ActiveDictation { id: id.clone(), language: lang, vocabulary, source: DictationSource::Capture(s), generation });
+            self.insertions.started(&id, insert);
             log::send(&Outgoing::Dictation { id, state: DictationPhase::Recording });
             return;
         }
@@ -545,6 +557,7 @@ impl Controller {
                     generation: self.dictation_active.claim(),
                     source: DictationSource::Standalone { stream: mic, buf, levels },
                 });
+                self.insertions.started(&id, insert);
                 log::send(&Outgoing::Dictation { id, state: DictationPhase::Recording });
             }
             Err(e) => {
@@ -682,6 +695,7 @@ impl Controller {
             self.shutting_down = true;
             log::info(&format!("stopping ({reason})"));
             self.idle_unload.cancel();
+            self.insertions.stop();
             if let Some(d) = self.dictation.take() {
                 match d.source {
                     DictationSource::Capture(s) => s.cancel_dictation(),

@@ -95,6 +95,40 @@ fn dictation_preview(text: &str) -> String {
     crate::inbound::text::single_line(text, NOTIFY_PREVIEW_CHARS)
 }
 
+/// Why a dictation for the cursor is in a note, in French and in English; `None` once it was typed. On Windows the text is
+/// meant for a window rather than an app, and only a window opened as an administrator refuses it.
+pub(super) fn why_kept(outcome: InsertOutcome, windows: bool) -> Option<(&'static str, &'static str)> {
+    Some(match outcome {
+        InsertOutcome::Done => return None,
+        InsertOutcome::Moved if windows => (
+            "Vous avez changé de fenêtre avant la fin : le texte est dans une note.",
+            "You switched windows before the end: the text is in a note.",
+        ),
+        InsertOutcome::Moved => (
+            "Vous avez changé d’app avant la fin : le texte est dans une note.",
+            "You switched apps before the end: the text is in a note.",
+        ),
+        InsertOutcome::Denied if windows => (
+            "La fenêtre au premier plan est ouverte en tant qu’administrateur : Windows empêche Khairan d’y écrire. Le texte est dans une note.",
+            "The window in front was opened as an administrator: Windows keeps Khairan from typing there. The text is in a note.",
+        ),
+        InsertOutcome::Denied => (
+            "Autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Accessibilité. Le texte est dans une note.",
+            "Allow Khairan in System Settings › Privacy & Security › Accessibility. The text is in a note.",
+        ),
+        InsertOutcome::Partial => {
+            ("La saisie s’est interrompue : le texte entier est dans une note.", "Typing stopped halfway: the whole text is in a note.")
+        }
+        InsertOutcome::Unsupported => (
+            "L’insertion n’est pas encore possible sur ce système : le texte est dans une note.",
+            "Inserting text is not possible on this system yet: the text is in a note.",
+        ),
+        InsertOutcome::Failed | InsertOutcome::Protected => {
+            ("Le texte n’a pas pu être inséré : il est dans une note.", "The text could not be inserted: it is in a note.")
+        }
+    })
+}
+
 impl Session {
     /// Plays a short sound cue on the configured feedback device (never into the call app).
     pub(super) fn play_cue(&self, sound: &str) -> bool {
@@ -581,41 +615,20 @@ impl Session {
 
     fn end_insertion(&mut self, d: &ActiveDictation, text: &str, outcome: InsertOutcome) {
         tracing::info!("dictation {} insertion: {} ({} characters)", d.id, outcome.as_str(), text.chars().count());
-        let why = match outcome {
-            InsertOutcome::Done => None,
-            // It may be a password: neither typed nor kept.
-            InsertOutcome::Protected => {
-                self.cursor_dictation_done(d, None);
-                self.inner.emit(CoreEvent::Notify {
-                    title: self.inner.tr("Rien n’a été tapé", "Nothing was typed"),
-                    body: self.inner.tr(
-                        "Un champ protégé, comme un mot de passe, était devant : le texte n’est ni tapé ni gardé.",
-                        "A protected field, such as a password, was in front: the text is neither typed nor kept.",
-                    ),
-                    route: None,
-                });
-                return;
-            }
-            InsertOutcome::Moved => Some((
-                "Vous avez changé d’app avant la fin : le texte est dans une note.",
-                "You switched apps before the end: the text is in a note.",
-            )),
-            InsertOutcome::Denied => Some((
-                "Autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Accessibilité. Le texte est dans une note.",
-                "Allow Khairan in System Settings › Privacy & Security › Accessibility. The text is in a note.",
-            )),
-            InsertOutcome::Partial => Some((
-                "La saisie s’est interrompue : le texte entier est dans une note.",
-                "Typing stopped halfway: the whole text is in a note.",
-            )),
-            InsertOutcome::Failed => {
-                Some(("Le texte n’a pas pu être inséré : il est dans une note.", "The text could not be inserted: it is in a note."))
-            }
-            InsertOutcome::Unsupported => Some((
-                "L’insertion n’est pas encore possible sur ce système : le texte est dans une note.",
-                "Inserting text is not possible on this system yet: the text is in a note.",
-            )),
-        };
+        // It may be a password: neither typed nor kept.
+        if outcome == InsertOutcome::Protected {
+            self.cursor_dictation_done(d, None);
+            self.inner.emit(CoreEvent::Notify {
+                title: self.inner.tr("Rien n’a été tapé", "Nothing was typed"),
+                body: self.inner.tr(
+                    "Un champ protégé, comme un mot de passe, était devant : le texte n’est ni tapé ni gardé.",
+                    "A protected field, such as a password, was in front: the text is neither typed nor kept.",
+                ),
+                route: None,
+            });
+            return;
+        }
+        let why = why_kept(outcome, cfg!(windows));
         if why.is_none() && !self.inner.settings().audio.dictation_keep_copy {
             self.cursor_dictation_done(d, None);
             return;
