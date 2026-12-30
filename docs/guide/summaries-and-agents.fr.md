@@ -100,7 +100,8 @@ conseillé pour cet ordinateur vient en premier : parmi ceux que Khairan a test�
 inventée, celui qui a la meilleure note et que cet ordinateur peut faire tourner. Un modèle qui a échoué
 au test n’est plus proposé, sauf si vous l’avez déjà. Un modèle pas encore testé est signalé comme tel ;
 téléchargez celui que vous voulez (rien n'est téléchargé à l'installation), supprimez-le quand vous voulez.
-Si la connexion se coupe, le téléchargement reprend de lui-même là où il en était.
+Si la connexion se coupe un moment, le téléchargement reprend de lui-même là où il en était. Après une
+coupure plus longue, Khairan vous le dit, et « Télécharger » reprend au même endroit.
 
 Elle ne fait que rédiger les comptes rendus, les traduire ainsi que les transcriptions, et reformuler
 les notes : comme agent par
