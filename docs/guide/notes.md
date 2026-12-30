@@ -60,7 +60,8 @@ note, which writes into that note.
 - The text is typed, on one line: never a return nor a tab, so that nothing is sent or run.
 - Nothing is typed into a password field, and that text is not kept. Some apps are protected all
   the time, for instance a terminal with « Secure Keyboard Entry » turned on: there too, nothing is
-  typed and the text is not kept.
+  typed and the text is not kept. Any other terminal, or a remote desktop, does not say when it asks
+  for a password: the text is typed there.
 - If the app in front (on Windows, the window) changed after you released the keys, or the text could
   not be inserted, it is kept as a dictated note and a notification says why.
 - It is not kept in your notes otherwise, unless you turn on « Also keep a copy in the notes ».

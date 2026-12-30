@@ -68,7 +68,8 @@ votre ordinateur et tapé là où est le curseur. Ce n’est pas le bouton « Di
   parte ni ne s’exécute.
 - Rien n’est tapé dans un champ de mot de passe, et ce texte n’est pas gardé. Certaines apps sont
   protégées en permanence, par exemple un terminal dont la « saisie clavier sécurisée » est activée :
-  là non plus, rien n’est tapé et le texte n’est pas gardé.
+  là non plus, rien n’est tapé et le texte n’est pas gardé. Tout autre terminal, ou un bureau à
+  distance, ne dit pas qu’il demande un mot de passe : le texte y est tapé.
 - Si l’app au premier plan (sous Windows, la fenêtre) a changé après que vous avez relâché les
   touches, ou si le texte n’a pas pu être inséré, il est gardé dans une note dictée et une
   notification dit pourquoi.

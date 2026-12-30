@@ -267,7 +267,7 @@ the system and the administrators.
   dictated in an aside stays private, and an aside's notifications show no text.
 - **« Dicter ici »** (off until you pick its shortcut, macOS and Windows): what you dictate is typed into
   the app (on Windows, the window) that was in front when you released the shortcut, and into no other; never
-  into a password field, never with a line break or a tab. On a Mac you may have it pasted through the
+  into a password field (a terminal or a remote desktop does not say when it asks for one), never with a line break or a tab. On a Mac you may have it pasted through the
   clipboard instead, marked for this Mac only and put back afterwards; never during a confidential meeting. Its text
   goes to no agent, no log and no other window of Khairan ([`docs/decisions.md`](docs/decisions.md),
   D-037).
