@@ -965,6 +965,14 @@ jobs:
           # A program that has just ended, or that Windows still scans after the install, keeps its file for a moment.
           for _ in $(seq 30); do { : >>"$DIR/khairan-app.exe"; } 2>/dev/null && break; sleep 1; done
           { : >>"$DIR/khairan-app.exe"; } || { echo "::error::$DIR/khairan-app.exe is still in use before the uninstall"; exit 1; }
+          # What the uninstall takes away besides its files: Khairan among the programs opened at login, and in an AI agent,
+          # which would go on looking for a program that is gone.
+          unset KHAIRAN_HOME
+          LOGIN='HKCU\Software\Microsoft\Windows\CurrentVersion\Run'
+          reg.exe add "$LOGIN" /v Khairan /d "$(cygpath -w "$DIR/khairan-app.exe") --autostart"
+          mkdir -p ~/.claude
+          "$DIR/khairan.exe" skill install
+          test -f ~/.claude/skills/khairan/SKILL.md || { echo "::error::Khairan was not added to the agent"; exit 1; }
           # The uninstaller copies itself elsewhere and returns at once: wait for it. It closes `khairan mcp`, which
           # still runs, and takes the whole folder away.
           "$DIR/uninstall.exe" /S
@@ -974,11 +982,15 @@ jobs:
             echo "Processes:"; tasklist /FO CSV /NH | grep -iE '"(khairan|un_|uninstall|au_)' || true
             echo "::error::the silent uninstall left files in place"; exit 1
           fi
+          if test -e ~/.claude/skills/khairan || reg.exe query "$LOGIN" /v Khairan; then
+            echo "::error::the silent uninstall left Khairan in the agent, or among what Windows opens at login"; exit 1
+          fi
           echo "After the uninstall:"; find "$DATA"
-          echo "$PLANTED" | sha256sum --check --strict \
+          echo "$PLANTED" | sha256sum --check --strict && test "$(find "$DATA" -type f)" = "$DATA/models/keep-me.txt" \
             || { echo "::error::the silent uninstall touched the data folder ($DATA)"; exit 1; }
-      # What someone sees who downloads a version and opens it over theirs, which the installer finds in the registry.
-      - name: Its window, over an older version, updates it without advising to uninstall it
+      # What someone sees who downloads a version and opens it over theirs, which the installer finds in the registry; then
+      # who uninstalls it.
+      - name: Its window updates an older version without advising to uninstall it, and the uninstaller's says what stays
         shell: powershell
         timeout-minutes: 8
         run: |
@@ -987,6 +999,13 @@ jobs:
           $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Khairan'
           $dir = "$env:RUNNER_TEMP\Khairan of someone"
           $setup = Get-Item target\debug\bundle\nsis\*-setup.exe
+          # The words in the window of a program.
+          function Get-Words($p) {
+            $p.Refresh()
+            if ($p.MainWindowHandle -eq 0) { return 'nothing' }
+            $window = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+            ($window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ' | '
+          }
           # Where the window goes after its welcome when this version is installed.
           function Get-Page([string]$Installed) {
             New-Item $key -Force | Out-Null
@@ -994,16 +1013,15 @@ jobs:
             Set-ItemProperty $key UninstallString "`"$dir\uninstall.exe`""
             $p = Start-Process $setup.FullName -PassThru
             $page = 'nothing'
+            $pressed = $false
             for ($i = 0; $i -lt 300 -and $page -notmatch 'Already Installed|Choose Install Location|Installation (Complete|Aborted)'; $i++) {
               Start-Sleep -Milliseconds 500
-              $p.Refresh()
-              if ($p.MainWindowHandle -eq 0) { continue }
-              $window = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-              $page = ($window.FindAll('Descendants', [Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }) -join ' | '
-              if ($page -match 'Welcome to') {
-                # « Next > », the button 1 of every page; then the time for the next one to show.
+              $page = Get-Words $p
+              if ($page -match 'Welcome to' -and -not $pressed) {
+                # « Next > », the button 1 of every page. Once: a slow machine takes seconds to show the next page, which a
+                # second press would go past.
                 [void][Win32.Window]::PostMessage($p.MainWindowHandle, 0x0111, [IntPtr]1, [IntPtr]::Zero)
-                Start-Sleep 2
+                $pressed = $true
               }
             }
             Stop-Process $p -Force
@@ -1014,6 +1032,23 @@ jobs:
           if ((Get-Page $version) -notmatch 'Already Installed') { throw 'the page about an installed version is no longer there: what this step looks for has changed' }
           if ((Get-Page '0.0.1') -notmatch 'Installation Complete') { throw 'over an older version, the window does not go from its welcome to the install' }
           if (-not (Test-Path "$dir\khairan-app.exe") -or (Get-ItemProperty $key).DisplayVersion -ne $version) { throw "not updated in $dir" }
+          # The uninstaller says in both languages, before it does anything, that the meetings and the notes stay, and where.
+          $language = 'HKCU:\Software\The Khairan contributors <contact@khairan.app>\Khairan'
+          $texts = @{
+            '1033' = 'Your meetings, notes and settings stay', 'erase the display preferences'
+            '1036' = 'Vos r.unions, vos notes et vos r.glages restent', 'les pr.f.rences d.affichage'
+          }
+          foreach ($id in $texts.Keys) {
+            Set-ItemProperty $language 'Installer Language' $id
+            $p = Start-Process "$dir\uninstall.exe" "_?=$dir" -PassThru
+            $said = 'nothing'
+            for ($i = 0; $i -lt 60 -and $said -notmatch 'Khairan (will|va) '; $i++) { Start-Sleep -Milliseconds 500; $said = Get-Words $p }
+            Stop-Process $p -Force
+            Write-Host "uninstaller in ${id}: $said"
+            foreach ($text in $texts[$id] + [regex]::Escape("$env:LOCALAPPDATA\Khairan")) {
+              if ($said -notmatch $text) { throw "the window of the uninstaller does not say: $text" }
+            }
+          }
 
   # scripts/install.sh ships with each release to every new user (README): run it for real, as a new
   # user would, against the latest published release, on a fresh Ubuntu 22.04 (the oldest glibc

@@ -39,6 +39,11 @@
 ; - the language, which only the pages write down: without it, the uninstaller opens on a window that asks for one, in
 ;   English.
 
+; What the uninstall leaves. The data folder stays, as on macOS and Linux, and the box that Tauri puts in the uninstaller's window
+; ("delete the application data") never erased it: the window says so before anything is removed (khairanUninstall, in
+; installer-english.nsh and installer-french.nsh).
+!define MUI_UNCONFIRMPAGE_TEXT_TOP "$(khairanUninstall)"
+
 ; 1 when the window updates an older Khairan.
 Var KhairanUpdates
 
@@ -222,9 +227,21 @@ Var KhairanRuns
   ClearErrors
 !macroend
 
+; Takes Khairan out of the AI agents it was added to (`khairan skill uninstall`), while its own command is still there to do it:
+; each of their sessions would go on looking for a program that is gone. Not for an update, and a minute at most.
+!macro KHAIRAN_LEAVE_AGENTS
+  ${If} $UpdateMode <> 1
+  ${AndIf} ${FileExists} "$INSTDIR\khairan.exe"
+    DetailPrint "$(khairanLeavesAgents)"
+    nsExec::Exec /TIMEOUT=60000 '"$INSTDIR\khairan.exe" skill uninstall'
+    Pop $0
+  ${EndIf}
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   !insertmacro KHAIRAN_CLOSE_APP
   ${If} $KhairanRuns = 0
+    !insertmacro KHAIRAN_LEAVE_AGENTS
     !insertmacro KHAIRAN_REMOVE "khairan-app.exe"
     ${IfNot} ${FileExists} "$INSTDIR\khairan-app.exe"
       !insertmacro KHAIRAN_REMOVE "khairan.exe"

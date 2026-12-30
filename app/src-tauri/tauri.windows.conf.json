@@ -75,7 +75,11 @@
         "languages": [
           "English",
           "French"
-        ]
+        ],
+        "customLanguageFiles": {
+          "English": "windows/installer-english.nsh",
+          "French": "windows/installer-french.nsh"
+        }
       }
     }
   }
