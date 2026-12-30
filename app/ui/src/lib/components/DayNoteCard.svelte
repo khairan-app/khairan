@@ -47,5 +47,6 @@
   .icon { display: inline-flex; color: var(--accent-text); }
   .ti { flex: 1; font-weight: 600; font-size: 13.5px; }
   .meta { display: inline-flex; align-items: center; gap: 4px; }
-  .line { display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 10px; font-size: 12.5px; color: var(--text-2); }
+  /* `--hours` is the column of the day's list, right below (`Today.svelte`). */
+  .line { display: grid; grid-template-columns: var(--hours) minmax(0, 1fr); gap: 10px; font-size: 12.5px; color: var(--text-2); }
 </style>

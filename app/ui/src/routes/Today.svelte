@@ -14,7 +14,7 @@
   import { isOverdue, overdueFirst } from '../lib/group';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../lib/memos';
   import { MemoReads } from '../lib/memoReads';
-  import { duration, fullDate, isoDate, relDay, shortDate, time } from '../lib/format';
+  import { duration, fullDate, isoDate, relDay, shortDate, time, wideClock } from '../lib/format';
   import { ownerName } from '../lib/components/speakers';
   import { refocusList, toastError } from '../lib/ui.svelte';
   import { live } from '../lib/live.svelte';
@@ -444,7 +444,7 @@
     {/if}
 
     <div class="cols" class:wide={layout === 'wide'}>
-      <section aria-labelledby="day-h">
+      <section class="day" class:wide-clock={wideClock()} aria-labelledby="day-h">
         <div class="sec"><h2 id="day-h">{t('La journée')}</h2></div>
         {#if day.allDay.length}
           <p class="allday small faint">
@@ -582,10 +582,13 @@
   .previous { margin: 0 0 8px; font-size: 12px; text-align: right; }
   .previous a { display: inline-block; min-height: 24px; line-height: 24px; font-weight: 500; color: var(--accent-text); text-decoration: none; }
   .previous a:hover { text-decoration: underline; }
+  /* The column of the hours: « 09:30 », or « 12:45 PM » (`wide-clock`). */
+  .day { --hours: 46px; }
+  .day.wide-clock { --hours: 58px; }
   .tl { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   .ev {
     display: grid;
-    grid-template-columns: 46px minmax(0, 1fr) auto;
+    grid-template-columns: var(--hours) minmax(0, 1fr) auto;
     gap: 10px;
     align-items: center;
     padding: 8px 10px;
@@ -595,9 +598,9 @@
   }
   .ev.next { background: transparent; box-shadow: inset 0 0 0 1px var(--line); }
   .ev.note { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--line); }
-  .evlink { grid-column: 1 / -1; display: grid; grid-template-columns: 46px minmax(0, 1fr); gap: 10px; align-items: center; color: inherit; text-decoration: none; margin: -8px -10px; padding: 8px 10px; border-radius: 9px; }
+  .evlink { grid-column: 1 / -1; display: grid; grid-template-columns: var(--hours) minmax(0, 1fr); gap: 10px; align-items: center; color: inherit; text-decoration: none; margin: -8px -10px; padding: 8px 10px; border-radius: 9px; }
   .evlink:hover { background: var(--hover); }
-  .h { color: var(--text-2); font-size: 12px; }
+  .h { color: var(--text-2); font-size: 12px; white-space: nowrap; }
   .body { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
   .ti { font-weight: 600; font-size: 13.5px; }
   .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; min-width: 0; }
