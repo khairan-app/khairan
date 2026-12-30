@@ -101,7 +101,15 @@ pub(super) const FAILURE_CAUSES: &[(&[&str], &str)] = &[
         "Installation en échec : Node.js est trop ancien, la version 26 est nécessaire (macOS : brew install node@26 ; Linux : nvm install 26) (journal : {})",
     ),
     (
-        &["Could not resolve host", "ENOTFOUND", "getaddrinfo", "Connection timed out", "Failed to connect", "failed to download"],
+        &[
+            "Could not resolve host",
+            "ENOTFOUND",
+            "getaddrinfo",
+            "Connection timed out",
+            "Operation too slow",
+            "Failed to connect",
+            "failed to download",
+        ],
         "Installation en échec : téléchargement impossible. Vérifiez la connexion à Internet, puis réessayez (journal : {})",
     ),
 ];

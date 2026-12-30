@@ -48,6 +48,8 @@ fn known_install_failures_are_explained() {
             .contains("node@26")
     );
     assert!(ex("\n=== x ===\ncurl: (6) Could not resolve host: github.com").unwrap().contains("connexion"));
+    let silent = "curl: (28) Operation too slow. Less than 1000 bytes/sec transferred the last 60 seconds";
+    assert!(ex(&format!("\n=== x ===\n{silent}")).unwrap().contains("connexion"));
     assert!(
         ex("\n=== x ===\nError: verification failed: this file does not come from the expected release.")
             .unwrap()
@@ -1453,7 +1455,21 @@ fn every_download_has_the_options_that_the_curl_of_the_system_needs() {
     }
     // One that this computer's does not know would end every download.
     let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
-    assert!(curl.args(crate::paths::CURL_OPTIONS).arg("--version").output().unwrap().status.success());
+    let options = [crate::paths::CURL_OPTIONS, crate::paths::CURL_GIVES_UP].concat();
+    assert!(curl.args(options).arg("--version").output().unwrap().status.success());
+}
+
+/// A server that goes silent, or a computer that wakes up on another network: an update must not say « Installation… »
+/// for ever.
+#[test]
+fn a_download_of_an_update_gives_up_on_a_connection_that_goes_silent() {
+    let installer = windows::download_args("https://github.com/made/up.exe", Path::new("up.exe"), 10);
+    let limits = crate::paths::CURL_GIVES_UP;
+    assert!(installer.windows(limits.len()).any(|w| w.iter().zip(limits).all(|(a, l)| a == l)), "{installer:?}");
+    // What the update of a Mac and of Linux runs: each download of a file goes through `fetch`.
+    assert!(INSTALL_SCRIPT.contains(&format!("curl --retry 3 {} \"$@\"", limits.join(" "))), "fetch has the same limits");
+    let bare: Vec<&str> = INSTALL_SCRIPT.lines().filter(|l| l.contains("curl -") && l.contains("-o \"$TMP")).collect();
+    assert!(bare.is_empty(), "{bare:?}");
 }
 
 fn release(tag: &str) -> Release {
