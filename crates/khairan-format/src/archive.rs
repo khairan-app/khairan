@@ -85,13 +85,16 @@ impl Writer {
             return Err(too_many_files());
         }
         let name = self.unique(name);
-        self.size = self.size.saturating_add(data.len()).saturating_add(2 * name.len() + ENTRY_OVERHEAD);
-        if self.size > MAX_ARCHIVE_BYTES {
+        // Kept only once the file is written: one that is refused leaves nothing behind.
+        let size = self.size.saturating_add(data.len()).saturating_add(2 * name.len() + ENTRY_OVERHEAD);
+        if size > MAX_ARCHIVE_BYTES {
             return Err(too_large_to_write());
         }
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
         self.zip.start_file(name.as_str(), options).context("écriture de l'archive").map_err(|e| marked(ErrorKind::Other, e))?;
         self.zip.write_all(data).context("écriture de l'archive")?;
+        self.names.insert(name.to_lowercase());
+        self.size = size;
         self.files += 1;
         Ok(name)
     }
@@ -99,11 +102,11 @@ impl Writer {
     /// `name`, or the first of `<stem>-2.<ext>`, `<stem>-3.<ext>`… not given yet (compared
     /// without case: two files that differ only by it would overwrite each other once unzipped on
     /// most computers).
-    fn unique(&mut self, name: &str) -> String {
+    fn unique(&self, name: &str) -> String {
         let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
         let mut candidate = name.to_string();
         let mut n = 2;
-        while !self.names.insert(candidate.to_lowercase()) {
+        while self.names.contains(&candidate.to_lowercase()) {
             candidate = if ext.is_empty() { format!("{stem}-{n}") } else { format!("{stem}-{n}.{ext}") };
             n += 1;
         }
@@ -267,6 +270,7 @@ pub(crate) fn read_within(bytes: &[u8], bounds: Bounds) -> Result<Vec<Entry>> {
         Err(e) => {
             return Err(match inbound::refusal(&e) {
                 Some(Refusal::NotZip) => anyhow!("ce fichier n'est pas une archive de fichiers Khairan"),
+                Some(Refusal::TooManyEntries { .. }) => marked(ErrorKind::TooLarge, e),
                 _ => e,
             });
         }

@@ -473,7 +473,7 @@ pub fn write(manifest: &Manifest, project: Option<&SharedProject>, meetings: &[S
 
 /// [`write()`], one meeting at a time: `meetings` gives each one when the file gets to it, and it is
 /// dropped once written, so a project of thousands of meetings is never whole in memory. Given up
-/// as too large as soon as the file passes `max` bytes: [`limits::MAX_FILE_BYTES`], or less for who
+/// as too large as soon as the file passes `max` bytes, and never given back over it: [`limits::MAX_FILE_BYTES`], or less for who
 /// takes less.
 ///
 /// # Errors
@@ -513,7 +513,12 @@ where
             return Err(E::from(Error::of(too_large())));
         }
     }
-    Ok(zip.finish().context("écriture du fichier Khairan").map_err(failed)?.data.into_inner())
+    let bytes = zip.finish().context("écriture du fichier Khairan").map_err(failed)?.data.into_inner();
+    // The end of the last entry and the archive's directory are written since the last check.
+    if bytes.len() > max {
+        return Err(E::from(Error::of(too_large())));
+    }
+    Ok(bytes)
 }
 
 /// The file being written, and how far it got (the zip writer does not say).

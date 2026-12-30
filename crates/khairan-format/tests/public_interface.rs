@@ -4,8 +4,8 @@
 
 use khairan_format::archive::{self, Writer};
 use khairan_format::{
-    EXTENSION, ErrorKind, FORMAT, KIND_MEETING, LEGACY_EXTENSION, Manifest, SharedMeeting, VERSION, check, crypt, has_extension, limits,
-    protect, read, read_file, unlock, write,
+    EXTENSION, Error, ErrorKind, FORMAT, KIND_MEETING, KIND_PROJECT, LEGACY_EXTENSION, Manifest, ProjectTemplate, SharedMeeting,
+    SharedProject, VERSION, check, crypt, has_extension, limits, protect, read, read_file, unlock, write, write_each,
 };
 use std::io::Write as _;
 use std::path::Path;
@@ -131,4 +131,37 @@ fn files_travel_together_in_an_archive() {
     assert_eq!(entries.len(), 2);
     assert_eq!(entries[0].file.as_ref().unwrap().meetings, vec![meeting()]);
     assert_eq!(entries[1].file.as_ref().unwrap_err().kind(), ErrorKind::Unsupported);
+}
+
+#[test]
+fn a_file_the_archive_refuses_leaves_nothing_behind() {
+    let mut writer = Writer::new();
+    let refused = writer.add("revue.khairan", &vec![0; archive::MAX_ARCHIVE_BYTES]).unwrap_err();
+    assert_eq!(refused.kind(), ErrorKind::TooLarge);
+    // Neither its size nor its name counts.
+    assert_eq!(writer.add("revue.khairan", &file()).unwrap(), "revue.khairan");
+    assert_eq!(archive::open(&writer.finish().unwrap(), None).unwrap().len(), 1);
+}
+
+#[test]
+fn too_many_entries_are_too_large_for_a_file_and_for_an_archive() {
+    let names: Vec<String> = (0..=2 * limits::MAX_PROJECT_MEETINGS).map(|i| format!("note-{i}.txt")).collect();
+    let entries: Vec<(&str, String)> = names.iter().map(|n| (n.as_str(), String::new())).collect();
+    assert_eq!(refusal(&zipped(&entries)), ErrorKind::TooLarge);
+    let count = archive::MAX_ARCHIVE_ENTRIES + 1;
+    let error = archive::open(&zipped(&entries[..count]), None).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::TooLarge);
+    assert_eq!(error.to_string(), format!("archive trop complexe ({count} fichiers internes)"));
+}
+
+#[test]
+fn a_finished_file_over_the_maximum_is_refused_even_without_a_meeting() {
+    let manifest = Manifest { kind: KIND_PROJECT.into(), meetings: vec![], ..manifest() };
+    let project = SharedProject { share_id: ID.into(), template: ProjectTemplate::default() };
+    let written = |max: usize| write_each::<SharedMeeting, Error>(&manifest, Some(&project), std::iter::empty(), max);
+    let length = written(limits::MAX_FILE_BYTES).unwrap().len();
+    assert_eq!(written(length).unwrap().len(), length);
+    for max in [length - 1, 0] {
+        assert_eq!(written(max).unwrap_err().kind(), ErrorKind::TooLarge);
+    }
 }
