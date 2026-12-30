@@ -90,6 +90,7 @@ run with an estimated time per meeting. The model recommended for this computer 
 Khairan has tested on a made-up meeting, the one with the best score that this computer can run. A
 model that failed the test is no longer offered, unless you already have it. A model not tested yet is
 marked as such; download the one you want (nothing is downloaded at install time), delete it any time.
+If the connection drops, the download goes on by itself from where it was.
 
 It only writes summaries, translates them and transcripts, and rewrites notes: as the default agent, questions, the
 check against the code and tools, action checks, project status and meeting preparation are greyed

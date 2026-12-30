@@ -48,8 +48,23 @@ fn known_install_failures_are_explained() {
             .contains("node@26")
     );
     assert!(ex("\n=== x ===\ncurl: (6) Could not resolve host: github.com").unwrap().contains("connexion"));
-    let silent = "curl: (28) Operation too slow. Less than 1000 bytes/sec transferred the last 60 seconds";
-    assert!(ex(&format!("\n=== x ===\n{silent}")).unwrap().contains("connexion"));
+    // What curl says when it gives up depends on what it was waiting for.
+    for waited in [
+        "Operation too slow. Less than 1000 bytes/sec transferred the last 60 seconds",
+        "SSL connection timeout",
+        "Resolving timed out after 30000 milliseconds",
+    ] {
+        let said = ex(&format!("\n=== x ===\ncurl: (28) {waited}")).unwrap_or_default();
+        assert!(said.contains("connexion"), "{waited}: {said}");
+    }
+    // Without the list or its signature: the connection when it failed, their origin when the release does not have them.
+    let missing = "Error: the signature of v2.1.1 is missing from the release: not installing.";
+    assert!(ex(&format!("\n=== x ===\ncurl: (28) SSL connection timeout\n{missing}")).unwrap().contains("connexion"));
+    let not_there = "curl: (22) The requested URL returned error: 404";
+    assert!(ex(&format!("\n=== x ===\n{not_there}\n{missing}")).unwrap().contains("son origine"));
+    // A connection that came back does not hide a wrong signature.
+    let wrong = "Error: verification failed: SHA256SUMS is not signed by the release key. Nothing was installed.";
+    assert!(ex(&format!("\n=== x ===\ncurl: (28) SSL connection timeout\n{wrong}")).unwrap().contains("son origine"));
     assert!(
         ex("\n=== x ===\nError: verification failed: this file does not come from the expected release.")
             .unwrap()

@@ -57,16 +57,15 @@ fn xcode_tools_present() -> bool {
 }
 
 /// Known causes of a failed installation: (strings to look for in the log, message to show).
+const NOT_VERIFIED: &str = "Installation en échec : la version téléchargée n'a pas passé la vérification de son origine, rien n'a été installé. Réessayez plus tard ; si cela persiste, signalez-le sur GitHub (journal : {})";
+
 /// The message says what went wrong and what to do; `{}` is the log path. Most specific first.
 pub(super) const FAILURE_CAUSES: &[(&[&str], &str)] = &[
     (
         &["ssh-keygen is needed"],
         "Installation en échec : ssh-keygen (OpenSSH) est nécessaire pour vérifier la signature de la version téléchargée. Installez-le (Linux : sudo apt install openssh-client), puis réessayez (journal : {})",
     ),
-    (
-        &["verification failed:", "attestation of", "is missing from the release"],
-        "Installation en échec : la version téléchargée n'a pas passé la vérification de son origine, rien n'a été installé. Réessayez plus tard ; si cela persiste, signalez-le sur GitHub (journal : {})",
-    ),
+    (&["verification failed:"], NOT_VERIFIED),
     (
         // install.sh's glibc check, or apt refusing the package's libc6 dependency.
         &["the prebuilt package needs a newer system", "Depends: libc6 (>="],
@@ -106,12 +105,14 @@ pub(super) const FAILURE_CAUSES: &[(&[&str], &str)] = &[
             "ENOTFOUND",
             "getaddrinfo",
             "Connection timed out",
-            "Operation too slow",
+            "curl: (28)", // it gave up waiting: for the address, for the server, or for what comes next
             "Failed to connect",
             "failed to download",
         ],
         "Installation en échec : téléchargement impossible. Vérifiez la connexion à Internet, puis réessayez (journal : {})",
     ),
+    // The script says the same when the connection failed, which is told above.
+    (&["is missing from the release"], NOT_VERIFIED),
 ];
 
 /// Explains a failed installation from its log: only the last run (after the last `=== ` line)
