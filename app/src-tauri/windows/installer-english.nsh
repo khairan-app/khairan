@@ -4,6 +4,8 @@
 
 ; What the uninstaller's window says first, above the folder of the programs: it has room for three lines.
 LangString khairanUninstall ${LANG_ENGLISH} "${PRODUCTNAME} will be uninstalled. Your meetings, notes and settings stay on this computer. To erase them too, delete this folder afterwards: $LOCALAPPDATA\${PRODUCTNAME}"
+; Beside that folder. NSIS has a text of its own there, whose French is cut by the narrow place it is given.
+LangString khairanInstalledIn ${LANG_ENGLISH} "Installed in:"
 ; Its box: Tauri erases the WebView's own folder, never the data folder.
 LangString deleteAppData ${LANG_ENGLISH} "Also erase the display preferences"
 LangString khairanLeavesAgents ${LANG_ENGLISH} "Taking ${PRODUCTNAME} out of your AI agents..."

@@ -1035,8 +1035,8 @@ jobs:
           # The uninstaller says in both languages, before it does anything, that the meetings and the notes stay, and where.
           $language = 'HKCU:\Software\The Khairan contributors <contact@khairan.app>\Khairan'
           $texts = @{
-            '1033' = 'Your meetings, notes and settings stay', 'erase the display preferences'
-            '1036' = 'Vos r.unions, vos notes et vos r.glages restent', 'les pr.f.rences d.affichage'
+            '1033' = 'Your meetings, notes and settings stay', 'Installed in:', 'erase the display preferences'
+            '1036' = 'Vos r.unions, vos notes et vos r.glages restent', 'Install. dans', 'les pr.f.rences d.affichage'
           }
           foreach ($id in $texts.Keys) {
             Set-ItemProperty $language 'Installer Language' $id

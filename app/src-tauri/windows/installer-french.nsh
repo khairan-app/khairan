@@ -2,6 +2,7 @@
 ; ${U+00A0} is the space that no line breaks at.
 
 LangString khairanUninstall ${LANG_FRENCH} "${PRODUCTNAME} va être désinstallé. Vos réunions, vos notes et vos réglages restent sur cet ordinateur. Pour les effacer aussi, supprimez ensuite ce dossier${U+00A0}: $LOCALAPPDATA\${PRODUCTNAME}"
+LangString khairanInstalledIn ${LANG_FRENCH} "Installé dans${U+00A0}:"
 LangString deleteAppData ${LANG_FRENCH} "Effacer aussi les préférences d'affichage"
 LangString khairanLeavesAgents ${LANG_FRENCH} "${PRODUCTNAME} est retiré de vos agents IA..."
 

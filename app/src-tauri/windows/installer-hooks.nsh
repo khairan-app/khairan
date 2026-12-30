@@ -43,6 +43,7 @@
 ; ("delete the application data") never erased it: the window says so before anything is removed (khairanUninstall, in
 ; installer-english.nsh and installer-french.nsh).
 !define MUI_UNCONFIRMPAGE_TEXT_TOP "$(khairanUninstall)"
+!define MUI_UNCONFIRMPAGE_TEXT_LOCATION "$(khairanInstalledIn)"
 
 ; 1 when the window updates an older Khairan.
 Var KhairanUpdates
