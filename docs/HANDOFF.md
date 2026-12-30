@@ -301,8 +301,9 @@ loudspeakers, nothing the others said came back under « Moi ».
   box removes `%APPDATA%` and `%LOCALAPPDATA%\app.khairan.app` (the WebView
   data), not the data folder, and the window says that the meetings and the notes stay. Its words, and all those of the
   installer's own pages, are in `windows/installer-english.nsh` and `installer-french.nsh`, in place of Tauri's: a test compares
-  their names with those of the installed Tauri. The uninstaller runs `khairan skill uninstall` first, so that no agent goes on
-  looking for a program that is gone. The in-app update downloads `Khairan-X.Y.Z-windows-x64-setup.exe` with `SHA256SUMS` and
+  their names with those of the installed Tauri. The uninstaller runs `khairan skill uninstall` first, for the agents not to go on
+  looking for a program that is gone; it goes on whatever the answer, so an agent that does not answer keeps the server (OpenCode's is
+  always removed by hand). The in-app update downloads `Khairan-X.Y.Z-windows-x64-setup.exe` with `SHA256SUMS` and
   `SHA256SUMS.sig`, checks the signature in Rust (`updates/sshsig.rs`), then the line and the
   hash (`updates/windows.rs`), keeps the installer in the data folder, and runs it silently
   (`/S`, plus `/R` to start the new version) when the user quits or restarts Sténo; the hash is
