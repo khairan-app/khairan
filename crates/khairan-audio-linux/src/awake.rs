@@ -92,8 +92,10 @@ impl Awake {
         let stderr = child.stderr.take();
         let tool = Arc::new(Mutex::new(Tool { child, released: false }));
         let watched = tool.clone();
-        let watcher = std::thread::Builder::new().name("khairan.awake".into()).spawn(move || {
-            // Ends once neither the tool nor its command holds it.
+        // Dropped, it kills the tool: so does a thread that cannot start.
+        let awake = Awake { tool, _held: writer };
+        std::thread::Builder::new().name("khairan.awake.log".into()).spawn(move || {
+            // Ends once neither the tool nor its command holds it, which may be long after the tool died.
             if let Some(stderr) = stderr {
                 for line in BufReader::new(stderr).lines().map_while(Result::ok) {
                     log::warn(&format!("{program}: {line}"));
@@ -101,6 +103,8 @@ impl Awake {
             }
             // Kept until here, so that nothing else takes its number while `cat` may still open it.
             drop(reader);
+        })?;
+        let watcher = std::thread::Builder::new().name("khairan.awake".into()).spawn(move || {
             loop {
                 let mut tool = lock(&watched);
                 if let Some(end) = tool.child.try_wait().transpose() {
@@ -118,7 +122,7 @@ impl Awake {
                 std::thread::sleep(Duration::from_millis(100));
             }
         })?;
-        Ok((Awake { tool, _held: writer }, watcher))
+        Ok((awake, watcher))
     }
 }
 
@@ -172,6 +176,14 @@ mod tests {
     fn a_tool_that_refuses_ends_on_its_own() {
         let (_awake, watcher) = Awake::ask("sh", &["-c", "echo refused >&2; exit 1"]).unwrap();
         assert!(ends_within(&watcher, Duration::from_secs(5)));
+        assert!(watcher.join().unwrap().unwrap().contains("may go to sleep"));
+    }
+
+    /// The command shares the tool's error output, and may outlive it.
+    #[test]
+    fn a_tool_that_dies_while_its_command_runs_is_logged_at_once() {
+        let (_awake, watcher) = Awake::ask("sh", &["-c", r#""$0" "$@" & sleep 0.2; exit 1"#]).unwrap();
+        assert!(ends_within(&watcher, Duration::from_secs(5)), "not noticed while held");
         assert!(watcher.join().unwrap().unwrap().contains("may go to sleep"));
     }
 
