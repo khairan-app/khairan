@@ -226,6 +226,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   limited with `khairan_core::time_limit`.
 - Windows' own `curl` refuses a site whose certificate does not say where to ask whether it was revoked, as those that the
   network of a company puts in place of the sites': give `paths::CURL_OPTIONS` to every `curl` of the core.
+- Windows PowerShell 5.1, which runs `scripts/install.ps1`, begins what a script gives to a program with the byte order mark of the
+  console's encoding: three bytes in a console set to UTF-8, and `ssh-keygen` refuses a good signature. GitHub's machines have such a
+  console, a person's computer seldom does: the script's tests run in both, with `powershell` and not only `pwsh`.
 - Tauri: a synchronous command on the main thread without a tokio runtime panics and kills
   the app; run it on the async runtime.
 - Tauri on Windows: the window takes the system's drops (for the paths of dropped files), so a page hears `dragstart`,
