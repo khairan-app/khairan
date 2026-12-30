@@ -288,9 +288,12 @@
   .detailpane { min-width: 0; min-height: 0; height: 100%; background: var(--surface); }
   .empty.full { height: 100%; }
 
-  /* Narrow window (text zoomed in): the list above the project, which keeps most of the height. */
+  /* Narrow window (text zoomed in): the list above the project, which keeps most of the height. With nothing
+     open, the window is its own. */
   @media (max-width: 680px) {
     .split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, 34%) minmax(360px, 1fr); }
+    .split:has(> .detailpane > .empty.full) { grid-template-rows: minmax(0, 1fr); }
+    .detailpane:has(> .empty.full) { display: none; }
     .listpane { border-right: 0; border-bottom: 1px solid var(--line); }
   }
 </style>

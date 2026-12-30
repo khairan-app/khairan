@@ -15,6 +15,7 @@ const left: LeftList = {
   meetingId: 'm1',
   offset: 12,
   scroll: 340,
+  pane: 0,
 };
 const visit = (over: Partial<Parameters<typeof openList>[0]> = {}) => openList({ path: '/notes', query: {}, place: { project: '2', folder: null }, ...over });
 const fresh = { place: { project: 'all', folder: null }, left: null };

@@ -21,6 +21,8 @@ export type LeftList = {
   meetingId: string;
   offset: number;
   scroll: number;
+  /** How far the pane that holds the list was scrolled: it scrolls in a small window. */
+  pane: number;
 };
 
 let kept: LeftList | null = null;

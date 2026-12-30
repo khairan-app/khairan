@@ -208,6 +208,23 @@ test('back from a meeting, the list is as it was left, once (#1297)', async ({ p
   await expect(origin(page).locator('option:checked')).toHaveText('Toutes les notes');
 });
 
+test('Back in a small window, beside an open note: the row is in sight, the pane scrolled as it was', async ({ page }) => {
+  await fill(page);
+  await page.setViewportSize({ width: 600, height: 390 });
+  await page.goto('/#/notes/1');
+  await origin(page).selectOption({ label: 'Prises en réunion' });
+  await expect.poll(() => meetingRows(page).count()).toBeGreaterThan(4);
+  const row = meetingRows(page).last();
+  await row.scrollIntoViewIfNeeded();
+  await painted(page);
+  await row.click();
+  await expect(notesList(page)).toBeHidden();
+
+  await page.goBack();
+  await expect(meetingRows(page).last()).toBeFocused();
+  await expect(meetingRows(page).last()).toBeInViewport({ ratio: 0.9 });
+});
+
 test('Back brings the order, the pages read and the row, the context menu included (#1297)', async ({ page }) => {
   await fill(page, 120);
   const list = notesList(page);

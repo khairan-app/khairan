@@ -160,127 +160,129 @@
     </span>
   </header>
 
-  <section class="now">
-    {#if m && s.state !== 'idle'}
-      <div class="row cur">
-        <span class="recdot {s.state}" aria-hidden="true"><span class="dot {s.state === 'listening' ? 'live' : s.state}"></span></span>
-        <div class="grow">
-          <p class="mt ellipsis">{m.title ?? t('Réunion sans titre')}</p>
-          <p class="faint small">{#if s.state === 'processing'}{t('Fin de l’écoute…')}{:else}<span class="tnum">{duration(m.started_at, null, clock.now)}</span>{/if}{#if s.pending_requests}{' · '}{tn(s.pending_requests, '{n} demande en cours', '{n} demandes en cours')}{/if}</p>
+  <div class="middle">
+    <section class="now">
+      {#if m && s.state !== 'idle'}
+        <div class="row cur">
+          <span class="recdot {s.state}" aria-hidden="true"><span class="dot {s.state === 'listening' ? 'live' : s.state}"></span></span>
+          <div class="grow">
+            <p class="mt ellipsis">{m.title ?? t('Réunion sans titre')}</p>
+            <p class="faint small">{#if s.state === 'processing'}{t('Fin de l’écoute…')}{:else}<span class="tnum">{duration(m.started_at, null, clock.now)}</span>{/if}{#if s.pending_requests}{' · '}{tn(s.pending_requests, '{n} demande en cours', '{n} demandes en cours')}{/if}</p>
+          </div>
         </div>
-      </div>
 
-      {#if active}
-        {#if showConsentReminder(s)}
-          <div class="consent" role="status">
-            <Icon name="info" size={14} />
-            <p class="grow small">{t('Prévenez les participants que la réunion est transcrite.')}</p>
-            <button class="btn sm primary" onclick={() => copyConsent(m)}><Icon name="copy" size={13} />{t('Copier le message')}</button>
-            <button class="btn sm ghost icon" onclick={() => dismissConsent(m.id)} title={t('Masquer pour cette réunion')} aria-label={t('Masquer le rappel')}><Icon name="x" size={13} /></button>
+        {#if active}
+          {#if showConsentReminder(s)}
+            <div class="consent" role="status">
+              <Icon name="info" size={14} />
+              <p class="grow small">{t('Prévenez les participants que la réunion est transcrite.')}</p>
+              <button class="btn sm primary" onclick={() => copyConsent(m)}><Icon name="copy" size={13} />{t('Copier le message')}</button>
+              <button class="btn sm ghost icon" onclick={() => dismissConsent(m.id)} title={t('Masquer pour cette réunion')} aria-label={t('Masquer le rappel')}><Icon name="x" size={13} /></button>
+            </div>
+          {/if}
+          <div class="meters">
+            <Meter db={s.mic_muted ? -90 : s.levels.me} label={s.mic_muted ? t('Micro coupé') : t('Micro')} icon={s.mic_muted ? 'micoff' : 'mic'} active />
+            {#if m.call_app !== 'room'}<Meter db={s.levels.them} label={themLabel} icon="speaker" active />{/if}
+          </div>
+          <div class="row ctl">
+            <button class="btn danger grow stop" onclick={toggle} disabled={busy}>
+              <span class="sq" aria-hidden="true"></span>{t('Arrêter l’écoute')}
+            </button>
+            <button
+              class="btn sm icon"
+              onclick={togglePause}
+              disabled={busy}
+              title={s.state === 'paused' ? t('Reprendre l’écoute') : t('Mettre l’écoute en pause')}
+              aria-label={s.state === 'paused' ? t('Reprendre l’écoute') : t('Mettre l’écoute en pause')}
+            ><Icon name={s.state === 'paused' ? 'play' : 'pause'} size={15} /></button>
+            <button
+              class="btn sm icon mute"
+              class:on={s.mic_muted}
+              aria-pressed={s.mic_muted}
+              onclick={() => api.setMicMuted(!s.mic_muted).catch(toastError)}
+              title={s.mic_muted ? t('Rétablir votre micro dans Khairan') : t('Couper votre micro dans Khairan')}
+              aria-label={s.mic_muted ? t('Rétablir votre micro dans Khairan') : t('Couper votre micro dans Khairan')}
+            ><Icon name={s.mic_muted ? 'micoff' : 'mic'} size={15} /></button>
+            <label class="check small conf" title={t('Aucun appel à l’IA pour cette réunion')}>
+              <input class="switch" type="checkbox" role="switch" checked={!!m.confidential} onchange={(e) => { const input = e.currentTarget; api.setLiveConfidential(input.checked).catch((err) => { input.checked = !!live.s.meeting?.confidential; toastError(err); }); }} />
+              {t('Confidentielle')}
+            </label>
+          </div>
+          <p class="stophint tiny"><Icon name="info" size={12} />{stopHint()}</p>
+        {/if}
+      {:else}
+        {#if offer}
+          <div class="call-offer" role="status">
+            <span class="to-ic"><Icon name="phone" size={15} /></span>
+            <div class="grow">
+              <p class="to-title">{offer.heading}{t(' : ')}<strong>{offer.title}</strong></p>
+              <p class="to-sub">{t('Khairan n’écoute pas encore.')}{#if offer.browser}{' '}{t('Tout le son du navigateur sera capté.')}{/if}</p>
+            </div>
+          </div>
+        {:else}
+          <div class="quiet">
+            <p class="mt">{t('Khairan n’écoute pas')}</p>
+            <p class="faint small">{t('L’écoute ne démarre que sur votre demande.')}</p>
           </div>
         {/if}
-        <div class="meters">
-          <Meter db={s.mic_muted ? -90 : s.levels.me} label={s.mic_muted ? t('Micro coupé') : t('Micro')} icon={s.mic_muted ? 'micoff' : 'mic'} active />
-          {#if m.call_app !== 'room'}<Meter db={s.levels.them} label={themLabel} icon="speaker" active />{/if}
-        </div>
-        <div class="row ctl">
-          <button class="btn danger grow stop" onclick={toggle} disabled={busy}>
-            <span class="sq" aria-hidden="true"></span>{t('Arrêter l’écoute')}
-          </button>
-          <button
-            class="btn sm icon"
-            onclick={togglePause}
-            disabled={busy}
-            title={s.state === 'paused' ? t('Reprendre l’écoute') : t('Mettre l’écoute en pause')}
-            aria-label={s.state === 'paused' ? t('Reprendre l’écoute') : t('Mettre l’écoute en pause')}
-          ><Icon name={s.state === 'paused' ? 'play' : 'pause'} size={15} /></button>
-          <button
-            class="btn sm icon mute"
-            class:on={s.mic_muted}
-            aria-pressed={s.mic_muted}
-            onclick={() => api.setMicMuted(!s.mic_muted).catch(toastError)}
-            title={s.mic_muted ? t('Rétablir votre micro dans Khairan') : t('Couper votre micro dans Khairan')}
-            aria-label={s.mic_muted ? t('Rétablir votre micro dans Khairan') : t('Couper votre micro dans Khairan')}
-          ><Icon name={s.mic_muted ? 'micoff' : 'mic'} size={15} /></button>
-          <label class="check small conf" title={t('Aucun appel à l’IA pour cette réunion')}>
-            <input class="switch" type="checkbox" role="switch" checked={!!m.confidential} onchange={(e) => { const input = e.currentTarget; api.setLiveConfidential(input.checked).catch((err) => { input.checked = !!live.s.meeting?.confidential; toastError(err); }); }} />
-            {t('Confidentielle')}
+        {#if pickable(projects.list).length}
+          <label class="projpick small">
+            <Icon name="project" size={13} />
+            <select class="input" bind:value={project} onchange={() => (projectTouched = true)} aria-label={t('Projet de la réunion')}>
+              <option value="">{t('Sans projet')}</option>
+              {#each pickable(projects.list) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
+            </select>
           </label>
-        </div>
-        <p class="stophint tiny"><Icon name="info" size={12} />{stopHint()}</p>
+        {/if}
+        <button class="btn primary go" onclick={toggle} disabled={busy || s.state === 'processing'}>
+          <Icon name="play" size={14} stroke={2} />{t('Démarrer l’écoute')}
+        </button>
+        <button class="btn sm ghost room" onclick={startRoom} disabled={busy || s.state === 'processing'} title={t('Sans app de visio : seul le micro de l’ordinateur est écouté')}>
+          <Icon name="user" size={14} />{t('Réunion en présentiel')}
+        </button>
       {/if}
-    {:else}
-      {#if offer}
-        <div class="call-offer" role="status">
-          <span class="to-ic"><Icon name="phone" size={15} /></span>
-          <div class="grow">
-            <p class="to-title">{offer.heading}{t(' : ')}<strong>{offer.title}</strong></p>
-            <p class="to-sub">{t('Khairan n’écoute pas encore.')}{#if offer.browser}{' '}{t('Tout le son du navigateur sera capté.')}{/if}</p>
-          </div>
-        </div>
-      {:else}
-        <div class="quiet">
-          <p class="mt">{t('Khairan n’écoute pas')}</p>
-          <p class="faint small">{t('L’écoute ne démarre que sur votre demande.')}</p>
-        </div>
-      {/if}
-      {#if pickable(projects.list).length}
-        <label class="projpick small">
-          <Icon name="project" size={13} />
-          <select class="input" bind:value={project} onchange={() => (projectTouched = true)} aria-label={t('Projet de la réunion')}>
-            <option value="">{t('Sans projet')}</option>
-            {#each pickable(projects.list) as p (p.id)}<option value={String(p.id)}>{p.name}</option>{/each}
-          </select>
-        </label>
-      {/if}
-      <button class="btn primary go" onclick={toggle} disabled={busy || s.state === 'processing'}>
-        <Icon name="play" size={14} stroke={2} />{t('Démarrer l’écoute')}
-      </button>
-      <button class="btn sm ghost room" onclick={startRoom} disabled={busy || s.state === 'processing'} title={t('Sans app de visio : seul le micro de l’ordinateur est écouté')}>
-        <Icon name="user" size={14} />{t('Réunion en présentiel')}
-      </button>
-    {/if}
-  </section>
+    </section>
 
-  <form class="ask" onsubmit={ask}>
-    <Icon name="ask" size={15} />
-    <AgentGate block align="start">
-      {#snippet children(off)}
-        <input data-search bind:value={query} disabled={off} readonly={sending} aria-busy={sending} placeholder={t('Demander à Khairan…')} aria-label={t('Demande rapide')} />
-      {/snippet}
-    </AgentGate>
-    <kbd>↩</kbd>
-  </form>
+    <form class="ask" onsubmit={ask}>
+      <Icon name="ask" size={15} />
+      <AgentGate block align="start">
+        {#snippet children(off)}
+          <input data-search bind:value={query} disabled={off} readonly={sending} aria-busy={sending} placeholder={t('Demander à Khairan…')} aria-label={t('Demande rapide')} />
+        {/snippet}
+      </AgentGate>
+      <kbd>↩</kbd>
+    </form>
 
-  <!-- The quick capture window (#1179): no second field, no second draft here. -->
-  <button class="btn ghost sm write" onclick={() => api.captureWindow('open').catch(toastError)}><Icon name="pencil" size={13} />{t('Écrire une note')}</button>
+    <!-- The quick capture window (#1179): no second field, no second draft here. -->
+    <button class="btn ghost sm write" onclick={() => api.captureWindow('open').catch(toastError)}><Icon name="pencil" size={13} />{t('Écrire une note')}</button>
 
-  <section class="recent">
-    <div class="row rhead">
-      <h2 class="label grow">{t('Dernières réponses')}</h2>
-      {#if recent.length}<button class="btn ghost sm" onclick={() => openMain('/search')}>{t('Tout voir')}</button>{/if}
-    </div>
-    <p class="sr-only" role="status" data-request-status>{announcement}</p>
-    <ul>
-      {#each recent as r (r.id)}
-        <li>
-          <button class="ritem" onclick={() => openReq(r)}>
-            <span class="row">
-              <span class="q grow ellipsis">{r.query}</span>
-              {#if r.status !== 'done'}<span class="badge status {STATUS_CLASS[r.status]}">{t(STATUS_LABEL[r.status])}</span>
-              {:else}<span class="faint tiny tnum">{relDay(r.created_at)}</span>{/if}
-            </span>
-            {#if r.summary || r.error}<span class="sum">{plainText(r.summary) || r.error}</span>{/if}
-          </button>
-        </li>
-      {:else}
-        <li class="none">
-          <span class="none-ic"><Icon name="ask" size={16} /></span>
-          <span class="faint small">{t('Aucune demande récente.')}</span>
-        </li>
-      {/each}
-    </ul>
-  </section>
+    <section class="recent">
+      <div class="row rhead">
+        <h2 class="label grow">{t('Dernières réponses')}</h2>
+        {#if recent.length}<button class="btn ghost sm" onclick={() => openMain('/search')}>{t('Tout voir')}</button>{/if}
+      </div>
+      <p class="sr-only" role="status" data-request-status>{announcement}</p>
+      <ul>
+        {#each recent as r (r.id)}
+          <li>
+            <button class="ritem" onclick={() => openReq(r)}>
+              <span class="row">
+                <span class="q grow ellipsis">{r.query}</span>
+                {#if r.status !== 'done'}<span class="badge status {STATUS_CLASS[r.status]}">{t(STATUS_LABEL[r.status])}</span>
+                {:else}<span class="faint tiny tnum">{relDay(r.created_at)}</span>{/if}
+              </span>
+              {#if r.summary || r.error}<span class="sum">{plainText(r.summary) || r.error}</span>{/if}
+            </button>
+          </li>
+        {:else}
+          <li class="none">
+            <span class="none-ic"><Icon name="ask" size={16} /></span>
+            <span class="faint small">{t('Aucune demande récente.')}</span>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  </div>
 
   <footer class="tf row">
     <button class="btn ghost sm" onclick={() => openMain('/settings')}><Icon name="settings" size={14} />{t('Réglages')}</button>
@@ -443,6 +445,14 @@
   .none { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 22px 8px; }
   .none-ic { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; background: var(--surface); border: 1px solid var(--line); color: var(--text-3); }
   .tf { padding: 8px 10px; border-top: 1px solid var(--line); flex: none; }
+  .middle { display: contents; }
+  /* A screen too low for the whole panel (a laptop's, or a larger text in Windows' settings): the title and the way to the app
+     stay in sight, and what is between them scrolls as one. */
+  @media (max-height: 530px) {
+    .middle { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
+    .now, .ask, .recent { flex: none; }
+    .recent { overflow-y: visible; }
+  }
   .mute.on { background: var(--err-soft); color: var(--err); border-color: transparent; }
   .room { gap: 6px; align-self: center; margin-top: 4px; }
   .consent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 7px 8px 7px 10px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-text); }

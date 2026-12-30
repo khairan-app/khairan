@@ -510,13 +510,14 @@
 {/if}
 
 <style>
-  .ob { display: grid; grid-template-columns: 264px 1fr; height: 100%; background: var(--side-bg); }
-  .rail { color: var(--side-text); padding: 32px 18px 22px; display: flex; flex-direction: column; gap: 22px; }
+  /* No higher than the window, whatever its two sides hold: they scroll, and the buttons stay in sight. */
+  .ob { display: grid; grid-template-columns: 264px 1fr; grid-template-rows: minmax(0, 1fr); height: 100%; background: var(--side-bg); }
+  .rail { color: var(--side-text); padding: 32px 18px 22px; display: flex; flex-direction: column; gap: 22px; overflow-y: auto; }
   .brand { display: flex; align-items: center; gap: 12px; padding: 0 6px; }
   .btile { display: grid; border-radius: 10px; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 4px 14px rgba(0, 0, 0, 0.3); }
   .brand strong { font-size: 16px; color: #f3f4f8; }
   .brand p { color: var(--side-text-2); }
-  .prog { height: 4px; margin: 0 6px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
+  .prog { flex: none; height: 4px; margin: 0 6px; border-radius: 2px; background: rgba(255, 255, 255, 0.08); overflow: hidden; }
   .prog span { display: block; height: 100%; border-radius: 2px; background: linear-gradient(90deg, var(--side-accent-strong), var(--side-accent)); transition: width 240ms var(--ease); }
   .steps { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 2px; flex: 1; }
   .steps button {
@@ -608,5 +609,11 @@
   @media (max-height: 640px) {
     .inner { padding-top: 14px; }
     .illus { width: 28px; height: 28px; border-radius: 9px; }
+  }
+  /* Narrow window (text zoomed in): the room comes from the sides, and the buttons may take two lines. */
+  @media (max-width: 680px) {
+    .inner, .nav { padding-inline: 24px; }
+    .nav { flex-wrap: wrap; }
+    .nextbtn { margin-left: auto; }
   }
 </style>

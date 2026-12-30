@@ -26,3 +26,73 @@ for (const { name, url, shape } of WINDOWS) {
     });
   }
 }
+
+// The text of Windows can be made more than twice as large (Settings, Accessibility): the windows grow with it, as far as
+// the screen goes. On a laptop's screen, their page is then this low.
+const whole = { ratio: 1 };
+
+test('the quick panel on a screen too low for it: the rest is reached by scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 274 });
+  await page.goto('/#/tray');
+  const open = page.getByRole('button', { name: 'Ouvrir Khairan' });
+  await expect(open).toBeInViewport(whole);
+  await expect(page.getByRole('button', { name: 'Démarrer l’écoute' })).toBeInViewport(whole);
+  await page.mouse.move(180, 140);
+  await page.mouse.wheel(0, 170);
+  await expect(page.getByRole('textbox', { name: 'Demande rapide' })).toBeInViewport(whole);
+  await page.mouse.wheel(0, 2000);
+  await expect(page.getByRole('listitem').last()).toBeInViewport(whole);
+  await expect(open).toBeInViewport(whole);
+});
+
+test('quick capture on a screen too low for it keeps its field and its button', async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 274 });
+  await page.goto('/capture.html');
+  await page.getByRole('radio', { name: 'Nouvelle note' }).click();
+  await expect(page.getByRole('textbox')).toBeInViewport(whole);
+  await expect(page.getByRole('switch', { name: 'Confidentielle' })).toBeInViewport(whole);
+  await expect(page.getByRole('button', { name: 'Enregistrer' })).toBeInViewport(whole);
+});
+
+test('the first start on a screen too low for it keeps its buttons in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 569, height: 298 });
+  await page.goto('/#/onboarding');
+  const button = (name: string) => page.getByRole('button', { name });
+  await expect(button('Passer l’assistant')).toBeInViewport(whole);
+  await expect(button('Suivant')).toBeInViewport(whole);
+  // The step scrolls beside its list of steps, which does too.
+  await page.mouse.move(420, 120);
+  await page.mouse.wheel(0, 5000);
+  await expect(page.getByRole('switch', { name: /Ouvrir Khairan à l’ouverture de session/ })).toBeInViewport(whole);
+  await page.mouse.move(120, 120);
+  await page.mouse.wheel(0, 5000);
+  await expect(page.getByRole('button', { name: /Relier Khairan/ })).toBeInViewport(whole);
+  await button('Suivant').click();
+  for (const name of ['Passer l’assistant', 'Précédent', 'Suivant']) await expect(button(name)).toBeInViewport(whole);
+});
+
+// A window of 1200 × 780 whose text is twice as large. Below 680 pixels wide, a list is above what it opens.
+for (const [route, item] of [
+  ['notes', 'Idées pour la reprise sur erreur'],
+  ['meetings', 'Daily CYGNE'],
+  ['projects', 'CYGNE'],
+]) {
+  test(`the list of the ${route} in a small window`, async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 390 });
+    await page.goto(`/#/${route}`);
+    const pane = page.locator('.listpane');
+    const opened = page.locator('.split > section:not(.listpane)');
+    const first = pane.getByRole('link', { name: item }).first();
+    await expect(first).toBeVisible();
+    // With nothing open, it has the window to itself.
+    expect((await pane.boundingBox())!.height).toBeGreaterThan(350);
+    await expect(opened).toBeHidden();
+    // What it opens is in sight below it, and it is still reached.
+    await first.click();
+    await expect(opened.getByRole('heading').or(opened.getByRole('textbox')).first()).toBeInViewport();
+    await first.scrollIntoViewIfNeeded();
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    // Nor is any of it drawn over what it opened.
+    expect(await pane.evaluate((e) => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY === 'visible')).toBe(false);
+  });
+}
