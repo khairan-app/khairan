@@ -324,7 +324,7 @@
     <ol class="steps">
       {#each STEPS as s, i (s.id)}
         <li class:cur={i === step} class:done={i < step}>
-          <button onclick={() => (i <= step ? goTo(i) : null)} disabled={i > step} aria-current={i === step ? 'step' : undefined}>
+          <button onclick={() => (i <= step ? goTo(i) : null)} disabled={i > step} aria-current={i === step ? 'step' : undefined} title={t(s.label)}>
             <span class="num">{#if i < step}<Icon name="check" size={12} stroke={2} />{:else}{i + 1}{/if}</span>
             <span class="said">{t(s.label)}</span>
           </button>
@@ -332,7 +332,7 @@
       {/each}
       {#if showExtras}
         <li class="extras" class:cur={step === EXTRAS}>
-          <button onclick={openExtras} disabled={step < STEPS.length - 1 || saving} aria-current={step === EXTRAS ? 'step' : undefined}>
+          <button onclick={openExtras} disabled={step < STEPS.length - 1 || saving} aria-current={step === EXTRAS ? 'step' : undefined} title={t(EXTRAS_PAGE.label)}>
             <span class="num"><Icon name={EXTRAS_PAGE.icon} size={12} stroke={2} /></span>
             <span class="said">{t(EXTRAS_PAGE.label)}<span class="opt tiny">{t('Facultatif')}</span></span>
           </button>
@@ -611,7 +611,7 @@
     .illus { width: 28px; height: 28px; border-radius: 9px; }
   }
   /* Narrow window (text zoomed in), as the app's sidebar (`sidebar.ts`): the steps keep their numbers, and their names for
-     whoever hears the page. The step in use has its name as its title. */
+     whoever hears the page or points at them. The step in use has its name as its title. */
   @media (max-width: 820px) {
     .ob { grid-template-columns: 76px 1fr; }
     .rail { position: relative; padding-inline: 10px; } /* holds the hidden names: they would make the page scroll */

@@ -85,6 +85,9 @@ test('the first start on a screen too low for it keeps its buttons in sight', as
   await expect(page.getByRole('button', { name: /Relier Khairan/ })).toBeInViewport(whole);
   await button('Suivant').click();
   for (const name of ['Passer l’assistant', 'Précédent', 'Suivant']) await expect(button(name)).toBeInViewport(whole);
+  // The steps have only their numbers there, and a tick once they are done: their names show when pointed at.
+  await expect(page.locator('.steps').getByTitle('Permissions macOS')).toBeInViewport(whole);
+  await expect(page.locator('.steps').getByTitle('Agent IA')).toBeInViewport(whole);
 });
 
 // A window of 1200 × 780 whose text is twice as large. Below 680 pixels wide, a list is above what it opens.
