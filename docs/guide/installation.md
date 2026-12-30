@@ -331,6 +331,14 @@ notes, meetings, settings and speech models in `%LOCALAPPDATA%\Khairan`. The com
 the `PATH`: in PowerShell, `& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" doctor` says what is
 missing.
 
+**Uninstalling.** Settings › Apps › Installed apps › Khairan › Uninstall. Khairan closes; its programs, its
+shortcuts and its entry among the apps opened at login go away, and it is taken out of Claude Code, Codex and
+Gemini CLI if you had added it there (OpenCode: by hand). Your notes, meetings, settings and speech models stay in
+`%LOCALAPPDATA%\Khairan`: delete that folder afterwards to erase them too. The box in the uninstaller's window
+erases the display preferences only, although versions 2.1.0 and 2.1.1 call it "Delete the application data".
+These two versions also leave Khairan in your AI agents: before uninstalling, run
+`& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" skill uninstall` in PowerShell.
+
 **Not there yet:**
 - your calendar: meetings to come are not listed, and a meeting takes the title of its call window or
   a dated one;
@@ -374,15 +382,14 @@ system entry is `~/Library/LaunchAgents/Khairan.plist` on macOS and
 `~/.config/autostart/Khairan.desktop` on Linux (on Windows, Khairan is in Settings › Apps › Startup);
 the `Steno` entry of a 1.x version is replaced by it at the first start.
 
-**Uninstalling**: first untick Settings → Profile → At login, which removes that entry (removing
+**Uninstalling** (on Windows, see [Windows (beta)](#windows-beta)): first untick Settings → Profile → At login, which removes that entry (removing
 the app leaves it behind). If you added Khairan to your agent (`khairan skill install`, or Settings),
 run `khairan skill uninstall`: it removes the skill from `~/.claude/skills/khairan` and
 `~/.agents/skills/khairan`, and the `khairan` MCP server from Claude Code, Codex and Gemini CLI,
 which would otherwise keep starting a server that is gone (OpenCode: remove it from its
 configuration by hand); the `steno` skill and server of a Sténo 1.x install go too. Then quit Khairan and remove it: on macOS, `/Applications/Khairan.app` and
 `~/.local/bin/khairan` and `~/.local/bin/steno` (with Homebrew, `brew uninstall --cask khairan`
-removes the app; the other two are there only if Khairan updated itself); on Windows, Settings › Apps ›
-Installed apps › Khairan › Uninstall; on Linux, `sudo apt remove khairan` for the
+removes the app; the other two are there only if Khairan updated itself); on Linux, `sudo apt remove khairan` for the
 prebuilt package, or for a build from source `~/.local/lib/khairan`, `~/.local/bin/khairan`,
 `~/.local/bin/steno`, `~/.local/bin/khairan-app`, `~/.local/share/applications/khairan.desktop`,
 `~/.local/share/mime/packages/khairan.xml` and the `khairan.png` icons in `~/.local/share/icons/hicolor/*/apps/`. From a clone of the sources,
@@ -390,7 +397,7 @@ prebuilt package, or for a build from source `~/.local/lib/khairan`, `~/.local/b
 delete the login entry by hand: `rm ~/Library/LaunchAgents/Khairan.plist` (macOS) or
 `rm ~/.config/autostart/Khairan.desktop` (Linux), `Steno.*` for a 1.x version. Your meetings, settings and speech models stay in
 `~/Library/Application Support/Khairan/` and `~/.local/share/Khairan/` (macOS) or
-`~/.local/share/Khairan/` (Linux) or `%LOCALAPPDATA%\Khairan` (Windows), or the `Steno/` folders a 1.x install created: delete them too to erase everything, with the cache
+`~/.local/share/Khairan/` (Linux), or the `Steno/` folders a 1.x install created: delete them too to erase everything, with the cache
 (`~/Library/Caches/Khairan` on macOS, `~/.cache/Khairan` on Linux). On macOS, the "Khairan Local
 Signing" identity stays in the login keychain (Keychain Access: delete it), and the permissions
 you granted stay listed until `tccutil reset All app.khairan.app`.
