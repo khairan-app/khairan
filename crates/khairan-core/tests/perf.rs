@@ -1310,6 +1310,7 @@ fn ten_thousand_linked_files_stay_fast() {
     let named: i64 = first.target.parse().unwrap();
     core.update_memo(named, MemoInput { title: Some("Point renommé".into()), ..Default::default() }).unwrap();
     timed("the pass of a rename, 5,000 notes naming the note", 500, || core.sync_memo_notes_now(link.id, &[named]).unwrap());
+    let mut renamed = Instant::now();
     timed("renamed note settled: the user is asked about 5,000 notes", 500, || core.settle_renames_now());
     assert_eq!(core.list_memo_sync_links().unwrap()[0].pending_wikilinks.as_ref().map(|p| p.notes), Some(5_000));
     best_within(
@@ -1317,12 +1318,15 @@ fn ten_thousand_linked_files_stay_fast() {
         8_000,
         3,
         |run| {
-            // Again: the files are written first, then the note is renamed once more.
+            // Again: the files are written first, then the note is renamed once more. Not within 15 s of the last
+            // time (`RENAME_SETTLED`): a title is saved while it is typed, and no link follows a name it went through.
             if run > 0 {
                 core.sync_memo_folder_now(link.id).unwrap();
+                std::thread::sleep(std::time::Duration::from_secs(16).saturating_sub(renamed.elapsed()));
                 let title = Some(format!("Point renommé {run}"));
                 core.update_memo(named, MemoInput { title, ..Default::default() }).unwrap();
                 core.sync_memo_notes_now(link.id, &[named]).unwrap();
+                renamed = Instant::now();
                 core.settle_renames_now();
                 assert_eq!(core.list_memo_sync_links().unwrap()[0].pending_wikilinks.as_ref().map(|p| p.notes), Some(5_000));
             }
