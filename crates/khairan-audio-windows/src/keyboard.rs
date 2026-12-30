@@ -168,11 +168,12 @@ mod system {
         }
 
         #[expect(unsafe_code, reason = "SendInput is a Win32 call with no safe wrapper")]
-        fn type_text(&self, units: &[u16]) -> bool {
+        fn type_text(&self, units: &[u16]) -> usize {
             let keys: Vec<INPUT> = units.iter().flat_map(|&unit| [key(unit, false), key(unit, true)]).collect();
             // SAFETY: `keys` is a slice of whole INPUT structures, which the call only reads, given with the size of one.
             let taken = unsafe { SendInput(&keys, size::<INPUT>().cast_signed()) };
-            usize::try_from(taken) == Ok(keys.len())
+            // A character is there from its key going down on.
+            usize::try_from(taken).unwrap_or(0).div_ceil(2)
         }
 
         fn now(&self) -> Duration {

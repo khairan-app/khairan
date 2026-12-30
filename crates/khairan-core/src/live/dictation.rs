@@ -109,8 +109,8 @@ pub(super) fn why_kept(outcome: InsertOutcome, windows: bool) -> Option<(&'stati
             "You switched apps before the end: the text is in a note.",
         ),
         InsertOutcome::Denied if windows => (
-            "La fenêtre au premier plan est ouverte en tant qu’administrateur : Windows empêche Khairan d’y écrire. Le texte est dans une note.",
-            "The window in front was opened as an administrator: Windows keeps Khairan from typing there. The text is in a note.",
+            "Windows empêche Khairan d’écrire dans la fenêtre au premier plan, sans doute ouverte en tant qu’administrateur. Le texte est dans une note.",
+            "Windows keeps Khairan from typing into the window in front, probably opened as an administrator. The text is in a note.",
         ),
         InsertOutcome::Denied => (
             "Autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Accessibilité. Le texte est dans une note.",

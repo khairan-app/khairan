@@ -54,8 +54,9 @@ with Zoom or Slack.
 - **« Dicter ici »** (`insert_text`, D-037): types a dictation in the window that was in front when the shortcut was
   released, and in no other. `khairan_audio_common::insertion` holds the rules, `keyboard.rs` what they ask of Windows:
   the keys (`SendInput`, characters and not keys of a layout), the field that has the keyboard (UI Automation, and the style of the old
-  edit controls), whether the window's program was opened as an administrator. Nothing is typed into a password field, nor
-  where Windows does not say what the field is. The keyboard hook leaves these keys aside (a mark of ours in `dwExtraInfo`).
+  edit controls), whether the window's program was opened as an administrator. Nothing is typed into a password field (a
+  terminal or a remote desktop does not say when it asks for one), nor where Windows does not say what the field is. The
+  keyboard hook leaves these keys aside (a mark of ours in `dwExtraInfo`).
   Never through the clipboard, which keeps a history on Windows and may go to the user's other computers.
 - **Transcription**: the shared pipeline of `khairan-audio-common` (Silero VAD, Parakeet v3,
   Canary for retranscription, pyannote diarization, voiceprints when asked), with sherpa-onnx linked statically.

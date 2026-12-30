@@ -42,9 +42,10 @@
   pas.
 - **« Dicter ici »** (macOS et Windows, désactivé tant que vous n’avez pas choisi son raccourci) tape ce
   que vous dictez dans l’app de votre choix ; ce que cette app en fait ensuite la regarde. Rien n’est
-  tapé dans un champ de mot de passe. Le collage, si vous le choisissez sur Mac, passe par le presse-papiers,
-  marqué pour ce Mac seulement et comme à ne pas garder par les gestionnaires de presse-papiers (qui
-  ne le respectent pas tous), et jamais pendant une réunion confidentielle. Plus de détails dans
+  tapé dans un champ de mot de passe ; un terminal ou un bureau à distance, lui, peut ne pas dire qu’il
+  demande un mot de passe. Le collage, si vous le choisissez sur Mac, passe par le presse-papiers, marqué
+  pour ce Mac seulement et comme à ne pas garder par les gestionnaires de presse-papiers (qui ne le
+  respectent pas tous), et jamais pendant une réunion confidentielle. Plus de détails dans
   [Notes](notes.fr.md#dicter-là-où-est-le-curseur).
 - **Tout est stocké localement** : base `~/Library/Application Support/Khairan/khairan.db` sur
   macOS, `~/.local/share/Khairan/khairan.db` sous Linux, `%LOCALAPPDATA%\Khairan\khairan.db` sous Windows

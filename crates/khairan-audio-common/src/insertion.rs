@@ -23,10 +23,8 @@ use crate::protocol::Outgoing;
 const PIECE_UNITS: usize = 20;
 /// Between two pieces.
 const PIECE_GAP: Duration = Duration::from_millis(8);
-/// How long the keys of the shortcut may stay down after its release.
-const KEYS_WAIT: Duration = Duration::from_secs(2);
-/// How long the system has to say what the field is.
-const FIELD_WAIT: Duration = Duration::from_secs(2);
+/// How long the keys of the shortcut may stay down after its release, and the system has to say what the field is.
+const READY_WAIT: Duration = Duration::from_secs(2);
 /// Between two looks at what is waited for.
 const LOOK_EVERY: Duration = Duration::from_millis(20);
 /// How long, and how often, the system is asked what the field is while the user speaks.
@@ -52,8 +50,8 @@ pub trait InsertionSystem: Send + Sync {
     fn may_type_into(&self, window: u64) -> bool;
     /// Ctrl, Alt, Shift or the Windows key is down.
     fn modifiers_down(&self) -> bool;
-    /// Types `units` (UTF-16, whole characters); `false` when the system took nothing.
-    fn type_text(&self, units: &[u16]) -> bool;
+    /// Types `units` (UTF-16, whole characters); gives back how many the system took.
+    fn type_text(&self, units: &[u16]) -> usize;
     /// The time on a clock that only goes forward.
     fn now(&self) -> Duration;
     fn pause(&self, how_long: Duration);
@@ -88,17 +86,9 @@ fn insertable(text: &str) -> bool {
 
 /// Why nothing more may go to `window` now.
 fn refusal(system: &dyn InsertionSystem, window: u64, cancel: &Cancel) -> Option<InsertOutcome> {
-    // With a key of the shortcut still held, a letter would be a command.
-    let deadline = system.now() + KEYS_WAIT;
-    while system.modifiers_down() {
-        if system.now() >= deadline || cancel.is_cancelled() {
-            return Some(InsertOutcome::Failed);
-        }
-        system.pause(LOOK_EVERY);
-    }
-    let deadline = system.now() + FIELD_WAIT;
+    let deadline = system.now() + READY_WAIT;
     loop {
-        // First: the answer may take a while, and the rest is about what is in front once it came.
+        // First: the answer may take a while, and the rest is about what is there once it came.
         let field = system.field();
         if cancel.is_cancelled() {
             return Some(InsertOutcome::Failed);
@@ -112,7 +102,8 @@ fn refusal(system: &dyn InsertionSystem, window: u64, cancel: &Cancel) -> Option
         if !system.may_type_into(window) {
             return Some(InsertOutcome::Denied);
         }
-        if field == Field::Other {
+        // With a key of the shortcut still held, a letter would be a command.
+        if field == Field::Other && !system.modifiers_down() {
             return None;
         }
         if system.now() >= deadline {
@@ -135,9 +126,12 @@ fn insert(system: &dyn InsertionSystem, text: &str, release: Release, cancel: &C
         if i > 0 {
             system.pause(PIECE_GAP);
         }
-        let stopped = refusal(system, window, cancel).or_else(|| (!system.type_text(piece)).then_some(InsertOutcome::Failed));
-        if let Some(why) = stopped {
-            return if i == 0 { why } else { InsertOutcome::Partial };
+        let (taken, why) = match refusal(system, window, cancel) {
+            Some(why) => (0, why),
+            None => (system.type_text(piece), InsertOutcome::Failed),
+        };
+        if taken < piece.len() {
+            return if i == 0 && taken == 0 { why } else { InsertOutcome::Partial };
         }
     }
     InsertOutcome::Done
@@ -175,7 +169,7 @@ fn work(system: &dyn InsertionSystem, jobs: &Receiver<Job>, answer: &dyn Fn(Outg
     while let Some(job) = next.take() {
         match job {
             Job::Ask => next = ask_meanwhile(system, jobs),
-            Job::Released(window) => release = Release { window, password: field_soon(system) == Field::Password },
+            Job::Released(window) => release = Release { window, password: field_soon(system, window) == Field::Password },
             Job::Insert { id, text, cancel } => {
                 let outcome = insert(system, &text, release, &cancel);
                 answer(Outgoing::Inserted { id: id.clone(), outcome });
@@ -186,11 +180,15 @@ fn work(system: &dyn InsertionSystem, jobs: &Receiver<Job>, answer: &dyn Fn(Outg
     }
 }
 
-/// What the field is, once the system says it or [`FIELD_WAIT`] has passed.
-fn field_soon(system: &dyn InsertionSystem) -> Field {
-    let deadline = system.now() + FIELD_WAIT;
+/// What the field of `window` is, once the system says it or [`READY_WAIT`] has passed.
+fn field_soon(system: &dyn InsertionSystem, window: Option<u64>) -> Field {
+    let deadline = system.now() + READY_WAIT;
     loop {
         let field = system.field();
+        // Another window came in front: the answer may be about it.
+        if system.front() != window {
+            return Field::Unknown;
+        }
         if field != Field::Unknown || system.now() >= deadline {
             return field;
         }
@@ -310,7 +308,8 @@ mod tests {
         /// How many times it was asked.
         asked: usize,
         refuses: bool,
-        takes: bool,
+        /// How many units it takes of each piece.
+        takes: usize,
         /// How many looks at the modifiers find one held.
         held_looks: usize,
         typed: Vec<Vec<u16>>,
@@ -329,7 +328,7 @@ mod tests {
                 field: Field::Other,
                 asked: 0,
                 refuses: false,
-                takes: true,
+                takes: PIECE_UNITS,
                 held_looks: 0,
                 typed: vec![],
                 clock: Duration::ZERO,
@@ -374,17 +373,17 @@ mod tests {
             held
         }
 
-        fn type_text(&self, units: &[u16]) -> bool {
+        fn type_text(&self, units: &[u16]) -> usize {
             let mut s = self.state();
-            if s.takes {
-                s.typed.push(units.to_vec());
+            let taken = units.len().min(s.takes);
+            if taken > 0 {
+                s.typed.push(units[..taken].to_vec());
             }
-            let takes = s.takes;
             if let Some(mut hook) = s.on_type.take() {
                 hook(&mut s);
                 s.on_type = Some(hook);
             }
-            takes
+            taken
         }
 
         fn now(&self) -> Duration {
@@ -567,6 +566,21 @@ mod tests {
         assert_eq!(system.text(), TEXT);
     }
 
+    /// A browser is slow to say what its field is: time enough to press Ctrl.
+    #[test]
+    fn waits_too_for_a_key_pressed_while_the_field_was_waited_for() {
+        let system = Fake::new();
+        system.state().field = Field::Unknown;
+        system.state().on_pause = Some(Box::new(|s| {
+            if s.field == Field::Unknown {
+                (s.field, s.held_looks) = (Field::Other, 3);
+            }
+        }));
+        system.state().on_type = Some(Box::new(|s| assert_eq!(s.held_looks, 0)));
+        assert_eq!(inserted(&system, TEXT), InsertOutcome::Done);
+        assert_eq!(system.text(), TEXT);
+    }
+
     #[test]
     fn gives_up_when_a_key_stays_down_for_two_seconds() {
         let system = Fake::new();
@@ -604,13 +618,19 @@ mod tests {
     #[test]
     fn says_when_the_system_takes_no_key() {
         let system = Fake::new();
-        system.state().takes = false;
+        system.state().takes = 0;
         assert_eq!(inserted(&system, TEXT), InsertOutcome::Failed);
 
         let system = Fake::new();
-        system.state().on_type = Some(Box::new(|s| s.takes = false));
+        system.state().on_type = Some(Box::new(|s| s.takes = 0));
         assert_eq!(inserted(&system, TEXT), InsertOutcome::Partial);
         assert_eq!(system.text(), TEXT[..20]);
+
+        // It took a part of the first piece only: something is there.
+        let system = Fake::new();
+        system.state().takes = 6;
+        assert_eq!(inserted(&system, TEXT), InsertOutcome::Partial);
+        assert_eq!(system.text(), TEXT[..6]);
     }
 
     /// The command loop's side, with what it answers.
@@ -684,6 +704,22 @@ mod tests {
         l.insert("d-1", TEXT);
         assert_eq!(l.answer("d-1"), InsertOutcome::Protected);
         assert_eq!(l.system.pieces(), 0);
+    }
+
+    /// The user went to another window, on its password field, before the system said what the field of this one is.
+    #[test]
+    fn a_password_field_of_another_window_does_not_lose_the_text() {
+        let system = Fake::new();
+        system.state().field = Field::Unknown;
+        system.state().on_pause = Some(Box::new(|s| (s.front, s.field) = (Some(200), Field::Password)));
+        let (give, jobs) = channel();
+        give.send(Job::Released(Some(FRONT))).unwrap();
+        give.send(Job::Insert { id: "d-1".into(), text: TEXT.into(), cancel: Cancel::default() }).unwrap();
+        drop(give);
+        let (tell, told) = channel();
+        work(&*system, &jobs, &|answer| tell.send(answer).unwrap());
+        assert!(matches!(told.recv().unwrap(), Outgoing::Inserted { outcome: InsertOutcome::Moved, .. }));
+        assert_eq!(system.pieces(), 0);
     }
 
     /// A browser names its window first, then its page, then the field.
