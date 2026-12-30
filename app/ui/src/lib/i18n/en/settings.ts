@@ -67,6 +67,7 @@ const en: Record<string, string> = {
     'At the top centre of the screen, merged with the camera notch (otherwise just below the menu bar): listening in progress and its duration. On hover: the latest sentences, Stop and Ask Khairan. Hidden while the Khairan window is in front; no text during an aside or a confidential meeting.',
   'Afficher l’île': 'Show the island',
   'Écrit votre dictée là où se trouve le curseur, dans l’app au premier plan. Par exemple : appuyez deux fois sur ⌥ et gardez la touche enfoncée.': 'Writes your dictation where the cursor is, in the app in front. For example: press ⌥ twice and keep the key down.',
+  'Écrit votre dictée là où se trouve le curseur, dans l’app au premier plan. Par exemple : appuyez deux fois sur Ctrl et gardez la touche enfoncée.': 'Writes your dictation where the cursor is, in the app in front. For example: press Ctrl twice and keep the key down.',
   'Insertion du texte': 'Inserting the text',
   'Taper le texte': 'Type the text',
   'Coller le texte': 'Paste the text',
@@ -520,6 +521,10 @@ const en: Record<string, string> = {
   'Effacer': 'Clear',
   'Autorisation Accessibilité nécessaire': 'Accessibility permission needed',
   'Sous Windows, un appui seul sur Alt ou sur Windows ouvre le menu de l’app ou le menu Démarrer.': 'On Windows, a lone press of Alt or Windows opens the app’s menu bar or the Start menu.',
+  'Sous Windows, un appui seul sur Alt donne le clavier au menu de l’app : votre texte n’irait pas là où est le curseur. Choisissez par exemple Ctrl deux fois.':
+    'On Windows, a lone press of Alt gives the keyboard to the app’s menu bar: your text would not go where the cursor is. Choose Ctrl twice, for example.',
+  'Sous Windows, un appui seul sur la touche Windows ouvre le menu Démarrer : votre texte n’irait pas là où est le curseur. Choisissez par exemple Ctrl deux fois.':
+    'On Windows, a lone press of the Windows key opens the Start menu: your text would not go where the cursor is. Choose Ctrl twice, for example.',
   'Fn deux fois ne marche que sur Mac.': 'Fn twice only works on a Mac.',
   // Note attachments (#1095)
   'Pièces jointes des notes': 'Note attachments',

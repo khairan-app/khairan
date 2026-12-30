@@ -367,8 +367,6 @@ deux versions laissent aussi Khairan dans vos agents IA : avant de désinstaller
   heure ;
 - l'import des enregistrements Opus sans `ffmpeg`, et des anciens fichiers Word `.doc`
   (enregistrez-les en `.docx`) ;
-- « Dicter ici », qui écrit ce que vous dites dans l'app au premier plan : sur Mac seulement pour
-  l'instant ;
 - un paquet propre aux ordinateurs à processeur ARM : celui-ci y fonctionne, plus lentement (un appel est
   transcrit au fur et à mesure, et le résumé peut mettre autant de temps à venir que l'appel a duré).
 

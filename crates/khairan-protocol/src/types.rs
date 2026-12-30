@@ -183,7 +183,7 @@ pub enum InsertMode {
     /// Synthesised keys: the text never goes through the clipboard.
     Type,
     /// Through the clipboard, for the apps that refuse typing: a clipboard may leave the computer,
-    /// so never for a confidential meeting.
+    /// so never for a confidential meeting. macOS only: typed on Windows.
     Paste,
 }
 
@@ -194,9 +194,10 @@ pub enum InsertOutcome {
     Done,
     /// A password field was in front: nothing typed.
     Protected,
-    /// Another app was in front than at the end of the dictation: nothing typed.
+    /// Another app (on Windows, another window) was in front than at the end of the dictation: nothing typed.
     Moved,
-    /// The permission to type into other apps is missing: nothing typed.
+    /// The system does not let Khairan type there: no Accessibility permission on macOS, a window opened as an
+    /// administrator on Windows. Nothing typed.
     Denied,
     /// Stopped in the middle: part of the text is in the app.
     Partial,

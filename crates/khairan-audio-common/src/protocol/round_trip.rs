@@ -234,17 +234,21 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
                 vocabulary: strings(&["Hublot", " Hublot "]),
                 insert: true,
             },
-            Command::DictateStart { id: "d-1".into(), language: Some("fr".into()), vocabulary: strings(&["Hublot"]) },
+            Command::DictateStart { id: "d-1".into(), language: Some("fr".into()), vocabulary: strings(&["Hublot"]), insert: true },
         ),
         (
             SidecarCommand::DictateStart { id: "d-2".into(), language: String::new(), vocabulary: vec![], insert: false },
-            Command::DictateStart { id: "d-2".into(), language: None, vocabulary: vec![] },
+            Command::DictateStart { id: "d-2".into(), language: None, vocabulary: vec![], insert: false },
         ),
         (SidecarCommand::DictateStop { id: "d-1".into() }, Command::DictateStop { id: "d-1".into() }),
         (SidecarCommand::DictateCancel { id: "d-2".into() }, Command::DictateCancel { id: "d-2".into() }),
         (
             SidecarCommand::InsertText { id: "d-1".into(), text: "Relire le devis Hublot.".into(), mode: InsertMode::Paste },
-            Command::InsertText { id: "d-1".into() },
+            Command::InsertText { id: "d-1".into(), text: "Relire le devis Hublot.".into(), mode: Some(InsertMode::Paste) },
+        ),
+        (
+            SidecarCommand::InsertText { id: "d-1".into(), text: "Point « Cygne » 👍".into(), mode: InsertMode::Type },
+            Command::InsertText { id: "d-1".into(), text: "Point « Cygne » 👍".into(), mode: Some(InsertMode::Type) },
         ),
     ];
     // Every duration the core may ask for is recorded as is: the core clamps to the same bounds.

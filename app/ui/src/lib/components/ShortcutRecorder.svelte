@@ -101,6 +101,12 @@
     if (listening) schedule();
   }
 
+  /** The window lost the keyboard (the Start menu, ⌘Tab): it is not told of the keys released since, so none counts as held. */
+  function onBlur() {
+    clearTimeout(timer);
+    rec = new ShortcutRecording(isMac);
+  }
+
   function start() {
     stopActive?.();
     stopActive = () => stop(false);
@@ -109,24 +115,25 @@
     listening = true;
     window.addEventListener('keydown', onKeydown, true);
     window.addEventListener('keyup', onKeyup, true);
+    window.addEventListener('blur', onBlur);
   }
 
-  function stop(refocus = true) {
+  function unlisten() {
     if (listening) stopActive = null;
     clearTimeout(timer);
     window.removeEventListener('keydown', onKeydown, true);
     window.removeEventListener('keyup', onKeyup, true);
+    window.removeEventListener('blur', onBlur);
+  }
+
+  function stop(refocus = true) {
+    unlisten();
     listening = false;
     rec = null;
     if (refocus) tick().then(() => button?.focus());
   }
 
-  onDestroy(() => {
-    if (listening) stopActive = null;
-    clearTimeout(timer);
-    window.removeEventListener('keydown', onKeydown, true);
-    window.removeEventListener('keyup', onKeyup, true);
-  });
+  onDestroy(unlisten);
 
   // In the notation of the system, as everywhere else (« En direct », the tray): « ⌃⌥S » and
   // « ⌥ ⌥ » on a Mac, « Ctrl+Alt+S » and « Alt Alt » on Linux and Windows.

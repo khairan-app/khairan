@@ -78,7 +78,7 @@ pub enum SidecarCommand {
         #[serde(default)]
         vocabulary: Vec<String>,
         /// The text will be inserted where the cursor is (#1085): at `dictate_stop`, the sidecar
-        /// remembers the app in front.
+        /// remembers the app (on Windows, the window) in front.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         insert: bool,
     },
@@ -91,7 +91,7 @@ pub enum SidecarCommand {
     DictateCancel {
         id: String,
     },
-    /// Puts the text of dictation `id` where the cursor is, in the app that was in front at its
+    /// Puts the text of dictation `id` where the cursor is, in the app (on Windows, the window) that was in front at its
     /// `dictate_stop` and in no other (#1085). `text` holds no control character (no line break, no
     /// tab) and at most [`crate::INSERT_TEXT_MAX_BYTES`]. Always answered by one `inserted`.
     InsertText {

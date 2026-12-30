@@ -67,6 +67,12 @@ describe('ShortcutRecording', () => {
     expect(r.keydown(k('Shift', 'ShiftLeft', 500))).toBeNull();
   });
 
+  it('ignores the release of a key pressed before it started, in another window', () => {
+    const r = new ShortcutRecording(true);
+    expect(r.keyup(k('Alt', 'AltLeft'))).toBeNull();
+    expect(r.pendingSince).toBeNull();
+  });
+
   it('refuses a key alone and cancels on Escape alone', () => {
     expect(new ShortcutRecording(true).keydown(k('s', 'KeyS'))).toEqual({ error: SHORTCUT_REFUSAL });
     expect(new ShortcutRecording(true).keydown(k('Escape', 'Escape'))).toEqual({ cancelled: true });

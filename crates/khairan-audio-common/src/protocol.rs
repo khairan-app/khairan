@@ -11,8 +11,9 @@
 
 use crate::hotkeys::HotkeyBinding;
 use khairan_protocol::{
-    AUDIO_FILES, AudioDevices, CalendarEvent, CaptureState, Channel, DictationPhase, ErrorCode, InsertOutcome, PERMISSION_KINDS,
-    PermissionValue, RetranscribeItem, RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, Voiceprint, WAKE_TEST_SECONDS, round,
+    AUDIO_FILES, AudioDevices, CalendarEvent, CaptureState, Channel, DictationPhase, ErrorCode, InsertMode, InsertOutcome,
+    PERMISSION_KINDS, PermissionValue, RetranscribeItem, RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, Voiceprint, WAKE_TEST_SECONDS,
+    round,
 };
 use serde_json::{Map, Value, json};
 
@@ -395,6 +396,8 @@ pub enum Command {
         id: String,
         language: Option<String>,
         vocabulary: Vec<String>,
+        /// Its text is meant for where the cursor is at its `dictate_stop`.
+        insert: bool,
     },
     DictateStop {
         id: String,
@@ -402,10 +405,12 @@ pub enum Command {
     DictateCancel {
         id: String,
     },
-    /// The text of dictation `id` for the app in front: not done on this system yet, so only its
-    /// id is kept.
+    /// The text of dictation `id`, for the app that was in front at its `dictate_stop`.
     InsertText {
         id: String,
+        text: String,
+        /// `None`: a mode this version does not know.
+        mode: Option<InsertMode>,
     },
     Diarize {
         meeting_id: String,
@@ -659,7 +664,8 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             let id = f.string("id")?.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).ok_or_else(|| f.bad("id"))?;
             let language = f.string("language")?.map(|l| l.trim().to_lowercase()).filter(|l| !l.is_empty());
             let vocabulary = unique_trimmed(&f.strings("vocabulary")?.unwrap_or_default());
-            Ok(Command::DictateStart { id, language, vocabulary })
+            let insert = f.boolean("insert")?.unwrap_or(false);
+            Ok(Command::DictateStart { id, language, vocabulary, insert })
         }
         "dictate_stop" => {
             let id = f.string("id")?.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).ok_or_else(|| f.bad("id"))?;
@@ -671,7 +677,12 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
         }
         "insert_text" => {
             let id = f.string("id")?.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).ok_or_else(|| f.bad("id"))?;
-            Ok(Command::InsertText { id })
+            let mode = match f.string("mode")?.as_deref() {
+                Some("type") => Some(InsertMode::Type),
+                Some("paste") => Some(InsertMode::Paste),
+                _ => None,
+            };
+            Ok(Command::InsertText { id, text: f.string("text")?.unwrap_or_default(), mode })
         }
         "diarize" => {
             let meeting_id = f.string("meeting_id")?.filter(|s| !s.is_empty()).ok_or_else(|| f.bad("meeting_id"))?;
@@ -950,6 +961,17 @@ mod tests {
         let ids: Vec<String> = apps.iter().map(|a| a.id.clone()).collect();
         let linux: Vec<String> = WatchedApp::linux_catalog().iter().map(|a| a.id.clone()).collect();
         assert_eq!(ids, linux, "the same app ids on every system");
+    }
+
+    /// Every `insert_text` is answered (`docs/contracts.md` §2): one that cannot be done is understood all the same.
+    #[test]
+    fn an_insert_text_with_an_unknown_mode_or_no_text_is_still_a_command() {
+        let insertion = |line: &str| parse(line).unwrap_or_else(|e| panic!("{line}: {}", e.message()));
+        let expected = |text: &str, mode| Command::InsertText { id: "d-3".into(), text: text.into(), mode };
+        assert_eq!(insertion(r#"{"cmd":"insert_text","id":"d-3","text":"Relire.","mode":"shout"}"#), expected("Relire.", None));
+        assert_eq!(insertion(r#"{"cmd":"insert_text","id":"d-3","text":"Relire."}"#), expected("Relire.", None));
+        assert_eq!(insertion(r#"{"cmd":"insert_text","id":" d-3 ","mode":"type"}"#), expected("", Some(InsertMode::Type)));
+        assert!(parse(r#"{"cmd":"insert_text","text":"Relire.","mode":"type"}"#).is_err());
     }
 
     /// Without voiceprints the message is the one sent before they existed; with them, the numbers

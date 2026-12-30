@@ -57,27 +57,36 @@ s'ouvre sur une nouvelle note confidentielle. Elle n'écoute jamais et n'appelle
 
 ### Dicter là où est le curseur
 
-Sur Mac seulement pour l’instant, « Dicter ici » écrit ce que vous dites dans l’app au premier
-plan : un courriel, une messagerie, un document. Le raccourci est désactivé tant que vous n’en
-choisissez pas un dans Réglages → Audio & transcription (par exemple ⌥ deux fois, en gardant la
-touche enfoncée). Maintenez-le, parlez, relâchez : le texte est transcrit sur votre ordinateur et
-tapé là où est le curseur. Ce n’est pas le bouton « Dicter ici » d’une note, qui écrit dans cette
-note.
+Sur Mac et sous Windows, « Dicter ici » écrit ce que vous dites dans l’app au premier plan : un
+courriel, une messagerie, un document. Le raccourci est désactivé tant que vous n’en choisissez pas
+un dans Réglages → Audio & transcription : par exemple ⌥ deux fois sur Mac, Ctrl deux fois sous
+Windows, en gardant la touche enfoncée. Maintenez-le, parlez, relâchez : le texte est transcrit sur
+votre ordinateur et tapé là où est le curseur. Ce n’est pas le bouton « Dicter ici » d’une note, qui
+écrit dans cette note.
 
 - Le texte est tapé, sur une seule ligne : jamais de retour ni de tabulation, pour que rien ne
   parte ni ne s’exécute.
-- Si une app refuse la frappe, choisissez « Coller le texte » : votre presse-papiers est remis
-  ensuite. Pendant une réunion confidentielle, le texte est tapé quand même. macOS peut vous
-  demander de laisser Khairan lire le presse-papiers, ce qu’il faut pour le remettre ; si vous
-  refusez, le texte est tapé.
 - Rien n’est tapé dans un champ de mot de passe, et ce texte n’est pas gardé. Certaines apps sont
   protégées en permanence, par exemple un terminal dont la « saisie clavier sécurisée » est activée :
-  là non plus, rien n’est tapé et le texte n’est pas gardé.
-- Si l’app au premier plan a changé après que vous avez relâché les touches, ou si le texte n’a pas
-  pu être inséré, il est gardé dans une note dictée et une notification dit pourquoi.
+  là non plus, rien n’est tapé et le texte n’est pas gardé. Tout autre terminal, ou un bureau à
+  distance, ne dit pas qu’il demande un mot de passe : le texte y est tapé.
+- Si l’app au premier plan (sous Windows, la fenêtre) a changé après que vous avez relâché les
+  touches, ou si le texte n’a pas pu être inséré, il est gardé dans une note dictée et une
+  notification dit pourquoi.
 - Sinon il n’est pas gardé dans vos notes, sauf si vous activez « Garder aussi une copie dans les
   notes ».
-- macOS doit autoriser Khairan dans Accessibilité ; les réglages proposent d’ouvrir cet écran.
+
+Sur Mac, Khairan doit être autorisé dans Accessibilité ; les réglages proposent d’ouvrir cet écran. Si
+une app refuse la frappe, choisissez « Coller le texte » : votre presse-papiers est remis ensuite.
+Pendant une réunion confidentielle, le texte est tapé quand même. macOS peut vous demander de laisser
+Khairan lire le presse-papiers, ce qu’il faut pour le remettre ; si vous refusez, le texte est tapé.
+
+Sous Windows, il n’y a aucune autorisation à donner, et le texte est toujours tapé. Il va dans une note
+dictée quand la fenêtre au premier plan a été ouverte en tant qu’administrateur, où Windows ne laisse
+aucune autre app écrire, ou quand l’app ne dit pas ce qu’est le champ, qui peut être celui d’un mot de
+passe. Ni Alt deux fois ni la touche Windows deux fois ne peuvent être le raccourci : seule, Alt donne
+le clavier au menu de l’app et la touche Windows ouvre le menu Démarrer. Avec Maj, gardez la touche de
+gauche enfoncée : Windows propose ses touches filtres quand celle de droite le reste huit secondes.
 
 ### Brouillons, premiers pas et barre latérale
 

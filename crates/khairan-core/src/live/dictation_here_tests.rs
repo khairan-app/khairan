@@ -2,12 +2,13 @@
 
 #![cfg(unix)]
 
+use super::dictation::why_kept;
 use super::*;
 use crate::core::{Core, CoreOptions};
 use crate::db::Db;
 use crate::events::DictationStatus;
 use crate::model::ProjectSettings;
-use khairan_protocol::InsertMode;
+use khairan_protocol::{InsertMode, InsertOutcome};
 use serde_json::Value;
 
 const SPOKEN: &str = "Relire le devis Hublot demain.";
@@ -248,6 +249,28 @@ async fn what_could_not_be_inserted_becomes_a_note_that_says_why() {
         assert!(!events.contains("devis"), "{outcome}: the text is in an event: {events}");
         assert_eq!((desk.state().state.as_str(), desk.state().text), ("done", None));
         desk.end().await;
+    }
+}
+
+/// On Windows the text is meant for a window, and no permission is asked for: only a window opened as an administrator
+/// refuses it.
+#[test]
+fn the_reason_names_what_the_system_has() {
+    let on = |outcome, windows| why_kept(outcome, windows).unwrap();
+    assert!(on(InsertOutcome::Denied, false).0.contains("Accessibilité"));
+    assert!(on(InsertOutcome::Denied, false).1.contains("Accessibility"));
+    assert!(on(InsertOutcome::Denied, true).0.contains("en tant qu’administrateur"));
+    assert!(on(InsertOutcome::Denied, true).1.contains("as an administrator"));
+    assert!(on(InsertOutcome::Moved, false).0.contains("changé d’app"));
+    assert!(on(InsertOutcome::Moved, true).0.contains("changé de fenêtre"));
+    for windows in [false, true] {
+        assert_eq!(why_kept(InsertOutcome::Done, windows), None);
+        for outcome in
+            [InsertOutcome::Denied, InsertOutcome::Moved, InsertOutcome::Partial, InsertOutcome::Failed, InsertOutcome::Unsupported]
+        {
+            let (fr, en) = on(outcome, windows);
+            assert!(fr.contains("dans une note") && en.contains("in a note"), "{outcome:?}: {fr} / {en}");
+        }
     }
 }
 

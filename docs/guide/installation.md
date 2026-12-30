@@ -347,7 +347,6 @@ These two versions also leave Khairan in your AI agents: before uninstalling, ru
   on Linux;
 - compact files for the meetings whose sound you choose to keep: about 115 MB an hour;
 - the import of Opus recordings without `ffmpeg`, and of old Word `.doc` files (save them as `.docx`);
-- "Dictate here", which writes what you say into the app in front: on a Mac only for now;
 - a package of its own for computers with an ARM processor: this one runs there, more slowly (a call is
   transcribed as it goes, and the summary may take as long to come as the call lasted).
 

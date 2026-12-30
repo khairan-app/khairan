@@ -265,10 +265,10 @@ the system and the administrators.
   summary, nor in the export, nor in `khairan mcp`, nor in the menu bar's recent requests; they
   do not resume the meeting's agent session, are never replayed to a public request, a note
   dictated in an aside stays private, and an aside's notifications show no text.
-- **« Dicter ici »** (off until you pick its shortcut, macOS): what you dictate is typed into the
-  app that was in front when you released the shortcut, and into no other; never into a password
-  field, never with a line break or a tab. You may have it pasted through the clipboard instead,
-  marked for this Mac only and put back afterwards; never during a confidential meeting. Its text
+- **« Dicter ici »** (off until you pick its shortcut, macOS and Windows): what you dictate is typed into
+  the app (on Windows, the window) that was in front when you released the shortcut, and into no other; never
+  into a password field (a terminal or a remote desktop does not say when it asks for one), never with a line break or a tab. On a Mac you may have it pasted through the
+  clipboard instead, marked for this Mac only and put back afterwards; never during a confidential meeting. Its text
   goes to no agent, no log and no other window of Khairan ([`docs/decisions.md`](docs/decisions.md),
   D-037).
 - **Switching to confidential mid-meeting**: the meeting's pending jobs (summary, correlation,

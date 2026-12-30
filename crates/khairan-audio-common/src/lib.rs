@@ -46,6 +46,7 @@ pub mod hotkeys;
 pub mod ical;
 #[cfg(any(test, all(feature = "aec", any(windows, target_os = "macos"))))]
 mod in_step;
+pub mod insertion;
 pub mod levels;
 pub mod log;
 pub mod media;

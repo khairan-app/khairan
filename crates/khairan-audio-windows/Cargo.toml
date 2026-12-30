@@ -44,18 +44,23 @@ wasapi = "0.28"
 # process list (`processes.rs`), the call apps' window titles (`window_titles.rs`), what keeps the
 # computer awake while listening (`awake.rs`: `Win32_System_Power`) and the low-level keyboard hook
 # (`hotkeys.rs`: `Win32_UI_Input_KeyboardAndMouse` for the keyboard state of the keys whose key-up
-# the hook missed, `Win32_System_Threading` for the hook thread's id, to end its message loop).
+# the hook missed, `Win32_System_Threading` for the hook thread's id, to end its message loop) and
+# « Dicter ici » (`keyboard.rs`: `Win32_UI_Accessibility` and the `VARIANT` of `Win32_System_Ole` tell a
+# password field, `Win32_Security` a window opened as an administrator).
 # Same version as `wasapi` and Tauri use.
 windows = { version = "0.62", features = [
     "Win32_Devices_FunctionDiscovery",
     "Win32_Foundation",
     "Win32_Media_Audio",
+    "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Ole",
     "Win32_System_Power",
     "Win32_System_Threading",
     "Win32_System_Variant",
+    "Win32_UI_Accessibility",
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_UI_Shell_PropertiesSystem",
     "Win32_UI_WindowsAndMessaging",

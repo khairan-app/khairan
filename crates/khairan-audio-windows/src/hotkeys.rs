@@ -1,7 +1,7 @@
 //! Double-press shortcuts (`hotkeys` command, `docs/contracts.md` §2) on Windows: a low-level
 //! keyboard hook (`WH_KEYBOARD_LL`) on a thread of its own sees every key, whichever window has the
 //! focus. It only observes: every key is passed on with `CallNextHookEx`, never swallowed, and it
-//! needs no permission. The hook is installed with the first binding and removed with the last,
+//! needs no permission. The keys that Khairan types itself (`keyboard.rs`) are left aside. The hook is installed with the first binding and removed with the last,
 //! so without a double-press shortcut no key goes through Sténo.
 //!
 //! Windows gives up on a hook that answers late, so the hook procedure does nothing but queue the
@@ -146,6 +146,7 @@ mod hook {
     };
 
     use super::{Message, Worker};
+    use crate::keyboard::OUR_KEYS;
 
     /// The worker's inbox, for the hook procedure, which gets no user data. Set once per process.
     static HOOK_INBOX: OnceLock<Sender<Message>> = OnceLock::new();
@@ -318,9 +319,11 @@ mod hook {
                 let info = std::ptr::with_exposed_provenance::<KBDLLHOOKSTRUCT>(lparam.0.cast_unsigned());
                 // SAFETY: for HC_ACTION on a WH_KEYBOARD_LL hook, `lparam` is the address of a
                 // KBDLLHOOKSTRUCT that Windows keeps valid until this procedure returns; it is
-                // only read, here.
-                let vk = unsafe { (*info).vkCode };
-                let _ = inbox.send(Message::Key { vk, pressed, at: Instant::now() });
+                // only copied, here.
+                let key = unsafe { *info };
+                if key.dwExtraInfo != OUR_KEYS {
+                    let _ = inbox.send(Message::Key { vk: key.vkCode, pressed, at: Instant::now() });
+                }
             }
         }
         // SAFETY: the arguments are the ones Windows passed to this procedure, unchanged; the hook

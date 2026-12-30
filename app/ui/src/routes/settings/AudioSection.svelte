@@ -10,7 +10,7 @@
   import { t, tk } from '../../lib/i18n.svelte';
   import { isLinux, isMac, isWindows } from '../../lib/platform';
   import ShortcutRecorder from '../../lib/components/ShortcutRecorder.svelte';
-  import { offeredShortcuts, SHORTCUT_IDS, shortcutTakenBy, type ShortcutId } from '../../lib/shortcuts';
+  import { offeredShortcuts, SHORTCUT_IDS, shortcutTakenBy, unusableHere, type ShortcutId } from '../../lib/shortcuts';
   import FieldError from './FieldError.svelte';
   import DesktopShortcuts from '../../lib/components/DesktopShortcuts.svelte';
 
@@ -47,17 +47,20 @@
 {/if}
 <SettingsRow label={t('Raccourcis globaux')} hint={isLinux ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la barre d’état ou voix.') : isWindows ? t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (Ctrl+Alt+S), ou deux fois sur le même modificateur (Alt Alt). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, icône de la zone de notification ou voix.') : t('Cliquez sur Modifier, puis appuyez sur un ou deux modificateurs et une touche (⌃⌥S), ou deux fois sur le même modificateur (⌥ ⌥). La fin d’un appel n’arrête pas l’écoute : bouton, raccourci, barre d’état ou voix.')}>
     {#each SHORTCUTS as sc (sc.id)}
-      <div class="sc" data-setting="shortcut-{sc.id}"><span>{t(sc.label)}</span><ShortcutRecorder label={t(sc.label)} value={settings.audio.shortcuts[sc.id]} validate={(text) => taken(sc.id, text)} types={sc.id === 'dictate_here'} onchange={(text) => (settings.audio.shortcuts[sc.id] = text)} /></div>
+      <div class="sc" data-setting="shortcut-{sc.id}"><span>{t(sc.label)}</span><ShortcutRecorder label={t(sc.label)} value={settings.audio.shortcuts[sc.id]} validate={(text) => unusableHere(sc.id, text) ?? taken(sc.id, text)} types={sc.id === 'dictate_here'} onchange={(text) => (settings.audio.shortcuts[sc.id] = text)} /></div>
       <FieldError path="audio.shortcuts.{sc.id}" />
       {#if sc.id === 'dictate_here'}
-        <p class="faint small here">{t('Écrit votre dictée là où se trouve le curseur, dans l’app au premier plan. Par exemple : appuyez deux fois sur ⌥ et gardez la touche enfoncée.')}</p>
+        <p class="faint small here">{isWindows ? t('Écrit votre dictée là où se trouve le curseur, dans l’app au premier plan. Par exemple : appuyez deux fois sur Ctrl et gardez la touche enfoncée.') : t('Écrit votre dictée là où se trouve le curseur, dans l’app au premier plan. Par exemple : appuyez deux fois sur ⌥ et gardez la touche enfoncée.')}</p>
         {#if settings.audio.shortcuts.dictate_here.trim()}
           <div class="here opts">
-            <div role="radiogroup" aria-label={t('Insertion du texte')} class="choice" data-setting="dictation-insertion">
-              <label class="check"><input type="radio" name="dictation-insertion" value="type" bind:group={settings.audio.dictation_insertion} /><span>{t('Taper le texte')}</span></label>
-              <label class="check"><input type="radio" name="dictation-insertion" value="paste" bind:group={settings.audio.dictation_insertion} /><span>{t('Coller le texte')}</span></label>
-            </div>
-            <p class="faint small">{t('Collez quand une app refuse la frappe. Jamais pendant une réunion confidentielle : le texte y est toujours tapé.')}</p>
+            <!-- Windows always types: its clipboard keeps a history and may go to the user's other computers. -->
+            {#if isMac}
+              <div role="radiogroup" aria-label={t('Insertion du texte')} class="choice" data-setting="dictation-insertion">
+                <label class="check"><input type="radio" name="dictation-insertion" value="type" bind:group={settings.audio.dictation_insertion} /><span>{t('Taper le texte')}</span></label>
+                <label class="check"><input type="radio" name="dictation-insertion" value="paste" bind:group={settings.audio.dictation_insertion} /><span>{t('Coller le texte')}</span></label>
+              </div>
+              <p class="faint small">{t('Collez quand une app refuse la frappe. Jamais pendant une réunion confidentielle : le texte y est toujours tapé.')}</p>
+            {/if}
             <label class="check" data-setting="dictation-copy"><input type="checkbox" bind:checked={settings.audio.dictation_keep_copy} /><span>{t('Garder aussi une copie dans les notes')}</span></label>
             <FieldError path="audio.dictation_insertion" />
             <FieldError path="audio.dictation_keep_copy" />

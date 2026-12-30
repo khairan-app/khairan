@@ -4,7 +4,7 @@
 //! Sous Wayland, les raccourcis globaux d'une app ne fonctionnent pas (le greffon passe par
 //! X11). Les mêmes actions existent donc en ligne de commande, transmises à l'instance déjà
 //! lancée (`tauri-plugin-single-instance`) : `khairan-app --toggle`, `--aside` (bascule l'aparté),
-//! `--note`, `--mark`, `--capture`, `--show` (`--dictate-here`, macOS, #1085). L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
+//! `--note`, `--mark`, `--capture`, `--show` (`--dictate-here`, macOS and Windows, #1085). L'utilisateur les lie à un raccourci personnalisé du bureau (GNOME :
 //! Paramètres › Clavier › Raccourcis personnalisés). L'état des raccourcis globaux et la
 //! commande à lier sont notés dans `runtime.app_shortcuts` (lus par `doctor` et l'interface).
 //!

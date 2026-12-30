@@ -379,12 +379,12 @@ impl Controller {
                 log::info(&format!("micro {} dans Sténo", if on { "coupé" } else { "rétabli" }));
             }
             Command::WakeTest { seconds } => self.wake_test(seconds),
-            Command::DictateStart { id, language, vocabulary } => self.dictate_start(id, language, vocabulary),
+            Command::DictateStart { id, language, vocabulary, .. } => self.dictate_start(id, language, vocabulary),
             Command::DictateStop { id } => self.dictate_stop(&id),
             Command::DictateCancel { id } => self.dictate_cancel(&id),
             // Typing into the app in front is not done on this system: the core keeps the
             // text as a note.
-            Command::InsertText { id } => log::send(&Outgoing::Inserted { id, outcome: InsertOutcome::Unsupported }),
+            Command::InsertText { id, .. } => log::send(&Outgoing::Inserted { id, outcome: InsertOutcome::Unsupported }),
             Command::Diarize { meeting_id, audio_dir, file, voiceprints } => {
                 let pending = self.pending_stop.clone();
                 std::thread::spawn(move || jobs::diarize(pending, meeting_id, PathBuf::from(audio_dir), file, voiceprints));
