@@ -501,18 +501,28 @@ fn taken_since(current: &Option<(Download, CancellationToken)>) -> bool {
     current.as_ref().is_some_and(|(_, its)| !its.is_cancelled())
 }
 
-/// The end of a cancelled download: its partial file goes, as soon as nobody holds it any more, unless another download of
-/// the same model, started since, goes on from there.
-async fn given_up(inner: &Inner, m: &CatalogModel) -> anyhow::Error {
+/// Removes the partial file of a cancelled download, as soon as nobody holds it any more, unless another download of the
+/// same model, started since, goes on from there.
+async fn clean_up(inner: &Inner, m: &CatalogModel) {
     let start = std::time::Instant::now();
-    let held = || {
+    let remove = || {
         let current = inner.local_download.lock().unwrap_or_else(|e| e.into_inner());
         let goes_on = current.as_ref().is_some_and(|(d, its)| d.model == m.id && !its.is_cancelled());
-        !goes_on && std::fs::remove_file(partial_path(m)).is_err_and(|e| crate::paths::may_be_held(&e))
+        if goes_on { Ok(()) } else { std::fs::remove_file(partial_path(m)) }
     };
-    while held() && start.elapsed() < LOOKED_AT {
-        tokio::time::sleep(Duration::from_millis(100)).await;
+    loop {
+        match remove() {
+            Err(e) if crate::paths::may_be_held(&e) && start.elapsed() < LOOKED_AT => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            // Of no harm: the next download of this model goes on from there.
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return tracing::warn!("partial file of {} not removed: {e}", m.id),
+            _ => return,
+        }
     }
+}
+
+fn given_up() -> anyhow::Error {
     anyhow!("téléchargement annulé")
 }
 
@@ -646,7 +656,7 @@ async fn run_curl(
     let url = m.url.clone();
     // Windows may take long to say it.
     let asked = tokio::task::spawn_blocking(move || proxy(&url));
-    let Some(proxy) = cancel.run_until_cancelled(asked).await else { return Err(given_up(inner, m).await) };
+    let Some(proxy) = cancel.run_until_cancelled(asked).await else { return Err(given_up()) };
     let mut child = crate::paths::async_command(curl)
         .args(curl_args(m, part))
         .args(crate::paths::curl_through(proxy?))
@@ -661,7 +671,7 @@ async fn run_curl(
             s = child.wait() => break s?,
             _ = cancel.cancelled() => {
                 let _ = child.kill().await;
-                return Err(given_up(inner, m).await);
+                return Err(given_up());
             }
             _ = tokio::time::sleep(Duration::from_millis(700)) => {
                 let received = size_of(part);
@@ -682,9 +692,24 @@ async fn run_curl(
     Ok((status, crate::prompts::sanitize_inline(said.trim(), 300)))
 }
 
-/// Downloads the model, from where a partial file ends, and checks it. Goes on by itself when the network stops it.
-/// `proxy` says which one leads to an address, asked before each attempt: the network may be another one since the last.
+/// Downloads the model and checks it. Cancelled, whatever ended it, it leaves nothing behind.
 async fn download(
+    inner: &Inner,
+    m: &CatalogModel,
+    curl: &Path,
+    proxy: impl Fn(&str) -> Option<String> + Clone + Send + 'static,
+    cancel: &CancellationToken,
+) -> Result<()> {
+    let done = receive(inner, m, curl, proxy, cancel).await;
+    if done.is_err() && cancel.is_cancelled() {
+        clean_up(inner, m).await;
+    }
+    done
+}
+
+/// Receives the model, from where a partial file ends, and checks it. Goes on by itself when the network stops it.
+/// `proxy` says which one leads to an address, asked before each attempt: the network may be another one since the last.
+async fn receive(
     inner: &Inner,
     m: &CatalogModel,
     curl: &Path,
@@ -712,7 +737,7 @@ async fn download(
         }
         tracing::warn!("local model download stopped by the network at {received} of {} bytes, tried again: {said}", m.size);
         tokio::select! {
-            _ = cancel.cancelled() => return Err(given_up(inner, m).await),
+            _ = cancel.cancelled() => return Err(given_up()),
             _ = tokio::time::sleep(Duration::from_secs(PAUSES[waited])) => waited += 1,
         }
     }
@@ -720,14 +745,14 @@ async fn download(
     let path = part.clone();
     let sum = tokio::task::spawn_blocking(move || sha256_file(&path)).await??;
     if cancel.is_cancelled() {
-        return Err(given_up(inner, m).await);
+        return Err(given_up());
     }
     if sum != m.sha256 {
         let _ = std::fs::remove_file(&part);
         bail!("fichier du modèle local corrompu (somme de contrôle différente) : téléchargez-le à nouveau");
     }
     if !put_in_place(m, cancel).await? {
-        return Err(given_up(inner, m).await);
+        return Err(given_up());
     }
     write_marker(m)?;
     tracing::info!("local model {} downloaded and checked", m.id);
@@ -751,7 +776,7 @@ pub(crate) fn delete(inner: &Inner, id: &str) -> Result<LocalModelStatus> {
         match std::fs::remove_file(&p) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            // On Windows, `curl` still holds it: the download deletes it once it has ended it ([`given_up`]).
+            // On Windows, `curl` still holds it: the download deletes it once it has ended it ([`clean_up`]).
             Err(e) if stopped && p == partial_path(&m) && crate::paths::may_be_held(&e) => {}
             // And the local AI holds its model while it writes.
             Err(e) if p == model_path(&m) && crate::paths::may_be_held(&e) => {
@@ -1166,18 +1191,20 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn a_download_cancelled_while_it_is_checked_installs_nothing() {
-        let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
-        let (curl, _) = curl_that_plays(dir.path(), &[("abcdef", 0)]);
-        let (cancel, mut events) = (CancellationToken::new(), core.subscribe());
-        // Its file stays: something held it as the user cancelled.
-        let stop = async {
-            while !matches!(events.recv().await.unwrap(), CoreEvent::LocalModel(d) if d.state == "verifying") {}
-            cancel.cancel();
-        };
-        let (result, ()) = tokio::join!(download(&core.inner, &m, &curl, |_| None, &cancel), stop);
-        let e = result.unwrap_err().to_string();
-        assert!(e.contains("annulé") && !installed(&m), "{e}");
-        assert!(!model_path(&m).exists() && !partial_path(&m).exists());
+        // Its file stays: something held it as the user cancelled. Then one that cannot be read, being a folder.
+        for received in ["printf abcdef >", "ln -s /"] {
+            let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
+            let (cancel, mut events, curl) = (CancellationToken::new(), core.subscribe(), dir.path().join("curl"));
+            let script = format!("#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && file=$2; shift; done\n{received} \"$file\"\n");
+            crate::test_programs::write(&curl, &script);
+            let stop = async {
+                while !matches!(events.recv().await.unwrap(), CoreEvent::LocalModel(d) if d.state == "verifying") {}
+                cancel.cancel();
+            };
+            let (result, ()) = tokio::join!(download(&core.inner, &m, &curl, |_| None, &cancel), stop);
+            assert!(result.is_err() && !installed(&m) && !model_path(&m).exists(), "{received}");
+            assert!(!partial_path(&m).exists(), "{received}: it stays");
+        }
     }
 
     /// « Annuler » on a model, then « Télécharger » on another one, before the first `curl` has ended.
@@ -1188,10 +1215,10 @@ mod tests {
         let download_of = |of: &CatalogModel| set_download(&core.inner, in_progress(of, 3, "downloading"), &CancellationToken::new());
         std::fs::write(partial_path(&m), "abc").unwrap();
         download_of(&m);
-        given_up(&core.inner, &m).await;
+        clean_up(&core.inner, &m).await;
         assert!(partial_path(&m).exists(), "the same one goes on from there");
         download_of(&other);
-        given_up(&core.inner, &m).await;
+        clean_up(&core.inner, &m).await;
         assert!(!partial_path(&m).exists());
     }
 
@@ -1208,7 +1235,7 @@ mod tests {
             let now = delete(&core.inner, &m.id).unwrap();
             assert!(cancel.is_cancelled() && now.download.is_none(), "{state}: {:?}", now.download);
             assert!(partial_path(&m).exists(), "{state}: nothing held it");
-            given_up(&core.inner, &m).await;
+            clean_up(&core.inner, &m).await;
             assert!(!partial_path(&m).exists(), "{state}: it stays");
             held.join().unwrap();
         }
