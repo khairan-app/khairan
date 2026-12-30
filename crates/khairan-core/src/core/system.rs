@@ -55,6 +55,12 @@ impl Core {
         Ok(())
     }
 
+    /// Windows: fails, in words for the user, when a restart would install an update that waits and the disk no longer has
+    /// the room for it. Ask before the core winds down: the app stays open, and says so.
+    pub fn check_room_for_update(&self) -> Result<()> {
+        crate::updates::room_for_staged()
+    }
+
     /// Windows: starts the update installer verified and staged by [`Self::install_update`], if
     /// any, silently and detached; `relaunch` makes it start the new version once done. Call it
     /// once the core has wound down, just before the app exits ("Quit", "Restart"): the installer

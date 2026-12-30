@@ -196,14 +196,22 @@ Var KhairanRuns
 ; first program, and the old programs are gone by then: on a disk that filled up meanwhile, nobody had Khairan any more.
 ; With less than twice the size of the programs, and a little more, nothing is touched.
 !macro KHAIRAN_NEEDS_ROOM Folder
-  ${GetRoot} "${Folder}" $0
-  ClearErrors
-  ${DriveSpace} "$0\" "/D=F /S=M" $1
-  ${IfNot} ${Errors}
+  ; Asked for the folder itself: another disk may be mounted in one.
+  StrCpy $0 "${Folder}"
+  System::Call 'kernel32::GetDiskFreeSpaceExW(w r0, *l .r1, p 0, p 0) i .r2'
+  ; Windows does not always know: the install then goes on.
+  ${If} $2 <> 0
     ; In megabytes: Tauri gives the size of the programs in kilobytes.
+    System::Int64Op $1 / 1048576
+    Pop $1
     IntOp $2 ${ESTIMATEDSIZE} / 512
     IntOp $2 $2 + 50
     ${If} $1 < $2
+      ; "C:", or the folder where the other disk is.
+      System::Call 'kernel32::GetVolumePathNameW(w r0, w .r3, i ${NSIS_MAX_STRLEN})'
+      ${If} $3 != ""
+        StrCpy $0 $3 -1
+      ${EndIf}
       MessageBox MB_OK|MB_ICONSTOP "$(khairanNoRoom)" /SD IDOK
       ; install.ps1 reads it.
       SetErrorLevel 3

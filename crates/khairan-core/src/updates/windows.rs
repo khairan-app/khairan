@@ -252,12 +252,27 @@ pub(super) fn take_checked(staged: &Mutex<Option<Staged>>) -> Result<Option<Stag
     Ok(Some(s))
 }
 
+/// Refuses, while the app is still there to say why, the restart that would start the staged installer on a disk that
+/// filled up since the download.
+pub(crate) fn room_for_staged() -> Result<()> {
+    room_for(&STAGED, room())
+}
+
+/// [`room_for_staged`], on a disk with that many bytes `free`.
+fn room_for(staged: &Mutex<Option<Staged>>, free: Option<u64>) -> Result<()> {
+    if staged.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        return Ok(());
+    }
+    check_room(free)
+}
+
 /// Starts the staged installer, if any, detached from this process, which is about to exit.
 /// `relaunch`: the installer starts the new version once done ("Restart"). Returns whether an
 /// installer was started. Called once the core has wound down.
 pub(crate) fn launch_staged(relaunch: bool) -> Result<bool> {
     let Some(s) = take_checked(&STAGED)? else { return Ok(false) };
-    // It may have waited for days. The old version starts again, and offers the update again.
+    // It may have waited for days, and « Quitter » asks nothing ([`room_for_staged`] is for a restart): the old version stays, and
+    // offers the update again.
     check_room(room())?;
     let mut cmd = std::process::Command::new(&s.path);
     cmd.args(installer_args(relaunch)).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
@@ -435,6 +450,18 @@ mod tests {
         assert!(check_room(Some(ROOM - 1)).is_err());
         assert!(check_room(Some(ROOM)).is_ok() && check_room(None).is_ok());
         assert!(room().is_some_and(|free| free > 0));
+    }
+
+    #[test]
+    fn a_restart_that_would_install_an_update_is_refused_without_the_room_for_it() {
+        let (_d, path, _) = release(b"installer");
+        let staged = Mutex::new(Some(Staged { path, sha256: Sha256::digest(b"installer").into() }));
+        assert!(room_for(&staged, Some(ROOM)).is_ok());
+        let told = room_for(&staged, Some(ROOM - 1)).unwrap_err().to_string();
+        assert!(told.starts_with("espace disque insuffisant pour la mise à jour (499 Mo libres"), "{told}");
+        assert!(staged.lock().unwrap().is_some(), "it goes on waiting for the room");
+        // Nothing waits: the app only restarts.
+        assert!(room_for(&Mutex::new(None), Some(0)).is_ok());
     }
 
     #[test]
