@@ -51,7 +51,7 @@ pub fn checked_line(field: &str, s: &str, max: usize) -> Result<String> {
 
 /// A multi-line text: refused over `max`, then its line breaks written `\n` and its control
 /// characters other than `\n` and `\t` removed. Nothing is cut or trimmed, and Unicode line and
-/// paragraph separators are kept (unlike [`block`]).
+/// paragraph separators are kept (unlike the core's `block`).
 ///
 /// # Errors
 ///

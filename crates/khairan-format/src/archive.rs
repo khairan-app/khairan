@@ -1,4 +1,4 @@
-//! Several meetings or projects shared at once (issue #552): a `.zip` holding one `.steno` file per
+//! Several meetings or projects shared at once (issue #552): a `.zip` holding one Khairan file per
 //! meeting, or per project with its meetings. Each file is exactly the one shared alone (same
 //! format, same optional password, each file protected on its own), so that each one can also be
 //! opened on its own once the archive is unzipped. Khairan writes the files at the top of the archive,
@@ -12,7 +12,9 @@
 //! only a problem of the archive itself refuses it as a whole.
 
 use super::SharedFile;
-use super::crypt::{self, PasswordRequired, WrongPassword};
+use super::crypt;
+use super::error::{Error, ErrorKind, kind_of, marked};
+use super::internal::{Bounds, Entry};
 use super::limits::MAX_INPUT_BYTES;
 use anyhow::{Context, Result, anyhow, bail};
 use khairan_inbound::zip::{Limits, NotZip};
@@ -20,18 +22,18 @@ use khairan_inbound::{self as inbound, Refusal};
 use std::collections::HashSet;
 use std::io::{Cursor, Write};
 
-/// Extension of an archive of `.steno` files.
+/// Extension of an archive of Khairan files.
 pub const ARCHIVE_EXTENSION: &str = "zip";
-/// Largest archive read or written (bytes): a single `.steno` file's own limit, so that an archive
+/// Largest archive read or written (bytes): a single Khairan file's own limit, so that an archive
 /// goes through the same ways in as a file (read in base64 by the interface, the body of the HTTP
 /// backend). Hundreds of meetings fit, with their transcripts.
 pub const MAX_ARCHIVE_BYTES: usize = super::limits::MAX_FILE_BYTES;
-/// `.steno` files of an archive: the items one archive shares.
+/// Khairan files of an archive: the items one archive shares.
 pub const MAX_ARCHIVE_FILES: usize = 500;
 /// Entries of an archive, those that are not read included: its files, the copy of each one that
 /// macOS adds under `__MACOSX/` when it compresses them, and room for folders and notes.
 pub const MAX_ARCHIVE_ENTRIES: usize = 2 * MAX_ARCHIVE_FILES + 100;
-/// Bytes decompressed from the `.steno` entries of an archive, in all (each one within
+/// Bytes decompressed from the Khairan entries of an archive, in all (each one within
 /// [`MAX_INPUT_BYTES`]): once past it, the archive is refused.
 pub const MAX_ARCHIVE_UNZIPPED: u64 = 64 * 1024 * 1024;
 /// Bytes decompressed from the content of the archive's files, in all (each file within its own
@@ -62,18 +64,23 @@ impl Default for Writer {
 }
 
 impl Writer {
+    /// An empty archive.
     pub fn new() -> Self {
         Self { zip: zip::ZipWriter::new(Cursor::new(Vec::new())), names: HashSet::new(), files: 0, size: 0 }
     }
 
-    /// Adds the `.steno` file `data` under `name`, made unique ([`Writer::unique`]); returns the
+    /// Adds the Khairan file `data` under `name`, made unique (`-2`, `-3`…); returns the
     /// name given.
     ///
     /// # Errors
     ///
     /// Refused once the archive would hold more than [`MAX_ARCHIVE_FILES`] files or
     /// [`MAX_ARCHIVE_BYTES`] bytes (the recipient would refuse it); fails when it cannot be written.
-    pub fn add(&mut self, name: &str, data: &[u8]) -> Result<String> {
+    pub fn add(&mut self, name: &str, data: &[u8]) -> Result<String, Error> {
+        self.put(name, data).map_err(Error::of)
+    }
+
+    fn put(&mut self, name: &str, data: &[u8]) -> Result<String> {
         if self.files >= MAX_ARCHIVE_FILES {
             return Err(too_many_files());
         }
@@ -83,7 +90,7 @@ impl Writer {
             return Err(too_large_to_write());
         }
         let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        self.zip.start_file(name.as_str(), options).context("écriture de l'archive")?;
+        self.zip.start_file(name.as_str(), options).context("écriture de l'archive").map_err(|e| marked(ErrorKind::Other, e))?;
         self.zip.write_all(data).context("écriture de l'archive")?;
         self.files += 1;
         Ok(name)
@@ -108,11 +115,15 @@ impl Writer {
     /// # Errors
     ///
     /// Refused without any file, or over [`MAX_ARCHIVE_BYTES`]; fails when it cannot be written.
-    pub fn finish(self) -> Result<Vec<u8>> {
+    pub fn finish(self) -> Result<Vec<u8>, Error> {
+        self.bytes().map_err(Error::of)
+    }
+
+    fn bytes(self) -> Result<Vec<u8>> {
         if self.files == 0 {
             bail!("aucun élément à partager");
         }
-        let bytes = self.zip.finish().context("écriture de l'archive")?.into_inner();
+        let bytes = self.zip.finish().context("écriture de l'archive").map_err(|e| marked(ErrorKind::Other, e))?.into_inner();
         if bytes.len() > MAX_ARCHIVE_BYTES {
             return Err(too_large_to_write());
         }
@@ -120,7 +131,7 @@ impl Writer {
     }
 }
 
-/// The path names an archive of `.steno` files: its extension is `zip`, whatever the case.
+/// The path names an archive of Khairan files: its extension is `zip`, whatever the case.
 #[must_use]
 pub fn has_archive_extension(path: &std::path::Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ARCHIVE_EXTENSION))
@@ -132,7 +143,11 @@ pub fn has_archive_extension(path: &std::path::Path) -> bool {
 /// # Errors
 ///
 /// Fails when the text is longer than the base64 of [`MAX_ARCHIVE_BYTES`] or is not base64.
-pub fn decode_base64(data: &str) -> Result<Vec<u8>> {
+pub fn decode_base64(data: &str) -> Result<Vec<u8>, Error> {
+    decoded(data).map_err(Error::of)
+}
+
+fn decoded(data: &str) -> Result<Vec<u8>> {
     inbound::bytes::decode_base64(data, MAX_ARCHIVE_BYTES).map_err(|e| match inbound::refusal(&e) {
         Some(Refusal::TooLarge { .. }) => too_large_to_read(),
         _ => e,
@@ -148,7 +163,11 @@ pub fn decode_base64(data: &str) -> Result<Vec<u8>> {
 ///
 /// Fails for a path that is not a regular file, a file that cannot be read, and a file over
 /// [`MAX_ARCHIVE_BYTES`].
-pub fn read_file(path: &std::path::Path) -> Result<Vec<u8>> {
+pub fn read_file(path: &std::path::Path) -> Result<Vec<u8>, Error> {
+    file_bytes(path).map_err(Error::of)
+}
+
+fn file_bytes(path: &std::path::Path) -> Result<Vec<u8>> {
     let cannot_read = || format!("impossible de lire {}", path.display());
     if !std::fs::metadata(path).with_context(cannot_read)?.is_file() {
         bail!("ce fichier n'est pas une archive de fichiers Khairan");
@@ -166,41 +185,33 @@ pub fn read_file(path: &std::path::Path) -> Result<Vec<u8>> {
 
 /// An archive over [`MAX_ARCHIVE_BYTES`], as the recipient is told.
 fn too_large_to_read() -> anyhow::Error {
-    anyhow!("archive trop volumineuse (plus de {} Mo)", MAX_ARCHIVE_BYTES as u64 / MB)
+    marked(ErrorKind::TooLarge, anyhow!("archive trop volumineuse (plus de {} Mo)", MAX_ARCHIVE_BYTES as u64 / MB))
 }
 
 /// Files that would make the archive too large, as the sender is told.
 fn too_large_to_write() -> anyhow::Error {
-    anyhow!(
+    let message = anyhow!(
         "archive trop volumineuse (plus de {} Mo) : partagez moins d'éléments à la fois, ou sans les transcriptions",
         MAX_ARCHIVE_BYTES as u64 / MB
-    )
+    );
+    marked(ErrorKind::TooLarge, message)
 }
 
 fn too_many_files() -> anyhow::Error {
-    anyhow!("trop de fichiers Khairan dans l'archive (plus de {MAX_ARCHIVE_FILES})")
-}
-
-/// A `.steno` entry of an archive, as [`read_within`] gives it.
-#[derive(Debug)]
-#[cfg_attr(not(feature = "test-hooks"), allow(unreachable_pub, reason = "public for the test hooks only"))]
-pub struct Entry {
-    /// Its file name (the last part of its path), on one line and cut, to show it.
-    pub name: String,
-    /// Its content (a `.steno` file, plain or protected, not checked yet), or why it cannot be read.
-    pub data: Result<Vec<u8>>,
+    marked(ErrorKind::TooLarge, anyhow!("trop de fichiers Khairan dans l'archive (plus de {MAX_ARCHIVE_FILES})"))
 }
 
 /// A file of an archive, as [`open`] gives it.
 #[derive(Debug)]
 pub struct OpenedEntry {
+    /// Its name in the archive.
     pub name: String,
-    /// The file read and checked (`super::read`), or why it cannot be.
-    pub file: Result<SharedFile>,
+    /// The file read and checked, as [`read`](crate::read) does, or why it cannot be.
+    pub file: Result<SharedFile, Error>,
 }
 
-/// The entry named `name` is a `.steno` file of the archive: its file name ends with `.steno`
-/// (any case) and has something before it, it is not a folder, and it is not one of the copies
+/// The entry named `name` is a Khairan file of the archive: its file name ends with `.khairan`
+/// or `.steno` (any case) and has something before it, it is not a folder, and it is not one of the copies
 /// macOS adds (`__MACOSX/`, `._<name>`).
 pub(crate) fn is_steno_entry(name: &str) -> bool {
     file_name(name).is_some_and(|f| super::EXTENSIONS.iter().any(|ext| has_extension(f, ext)))
@@ -224,16 +235,6 @@ fn file_name(name: &str) -> Option<&str> {
 /// `file` ends with `.<ext>` (any case), with something before it.
 fn has_extension(file: &str, ext: &str) -> bool {
     file.rsplit_once('.').is_some_and(|(stem, e)| !stem.is_empty() && e.eq_ignore_ascii_case(ext))
-}
-
-/// What the files of an archive may decompress in all: [`BOUNDS`] (tests use smaller ones).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(feature = "test-hooks"), allow(unreachable_pub, reason = "public for the test hooks only"))]
-pub struct Bounds {
-    /// Bytes decompressed from the `.steno` entries.
-    pub unzipped: u64,
-    /// Bytes decompressed from the content of the files.
-    pub content: u64,
 }
 
 /// The bounds of every archive read: [`MAX_ARCHIVE_UNZIPPED`] and [`MAX_ARCHIVE_CONTENT`].
@@ -302,7 +303,7 @@ pub(crate) fn read_within(bytes: &[u8], bounds: Bounds) -> Result<Vec<Entry>> {
 /// Refuses the archive once its entries decompressed more than `bound` bytes.
 fn too_much_unzipped(unzipped: u64, bound: u64) -> Result<()> {
     if unzipped > bound {
-        bail!("archive trop volumineuse une fois décompressée (plus de {} Mo)", bound / MB);
+        return Err(marked(ErrorKind::TooLarge, anyhow!("archive trop volumineuse une fois décompressée (plus de {} Mo)", bound / MB)));
     }
     Ok(())
 }
@@ -312,30 +313,32 @@ fn shown_name(name: &str) -> String {
     inbound::text::single_line(name.rsplit(['/', '\\']).next().unwrap_or(name), MAX_SHOWN_NAME)
 }
 
-/// Opens the files of an archive (untrusted): [`read_within`], then each file decrypted with `password` when
+/// Opens the files of an archive (untrusted): its `.khairan` and `.steno` entries are read, then each file decrypted with `password` when
 /// it is protected ([`super::unlock`]) and checked as a file received alone ([`super::read`]). A file
 /// that cannot be read is given with its reason, the others are still read.
 ///
-/// The password: an archive holding a protected file needs it ([`PasswordRequired`], before anything
+/// The password: an archive holding a protected file needs it ([`ErrorKind::PasswordRequired`], before anything
 /// is decrypted), and it must open the first protected file it is tried on; otherwise the archive is
 /// refused with « mot de passe incorrect ou fichier endommagé ». Once a protected file opened with it,
 /// a protected file it does not open is listed as such.
 ///
 /// # Errors
 ///
-/// The refusals of [`read_within`]; [`PasswordRequired`]; a password outside its bounds; the first
-/// protected file not opened ([`WrongPassword`]); files whose contents decompress to more than
+/// The archive is refused as a whole over [`MAX_ARCHIVE_BYTES`] or [`MAX_ARCHIVE_ENTRIES`], when it
+/// is not a zip, holds an archive, holds no Khairan file or more than [`MAX_ARCHIVE_FILES`], or
+/// decompresses more than [`MAX_ARCHIVE_UNZIPPED`]; [`ErrorKind::PasswordRequired`]; a password outside its bounds; the first
+/// protected file not opened ([`ErrorKind::WrongPassword`]); files whose contents decompress to more than
 /// [`MAX_ARCHIVE_CONTENT`] bytes in all.
-pub fn open(bytes: &[u8], password: Option<&str>) -> Result<Vec<OpenedEntry>> {
-    open_within(bytes, password, jiff::Timestamp::now(), BOUNDS)
+pub fn open(bytes: &[u8], password: Option<&str>) -> Result<Vec<OpenedEntry>, Error> {
+    open_within(bytes, password, jiff::Timestamp::now(), BOUNDS).map_err(Error::of)
 }
 
 /// [`open`] within `bounds`, `now` being the current time (see `super::read_at`).
 pub(crate) fn open_within(bytes: &[u8], password: Option<&str>, now: jiff::Timestamp, bounds: Bounds) -> Result<Vec<OpenedEntry>> {
     let entries = read_within(bytes, bounds)?;
     if entries.iter().any(|e| e.data.as_ref().is_ok_and(|d| crypt::is_protected(d))) {
-        let Some(p) = password else { return Err(PasswordRequired.into()) };
-        crypt::check_password(p)?;
+        let Some(p) = password else { return Err(crypt::password_required()) };
+        crypt::check_password(p).map_err(anyhow::Error::new)?;
     }
     let mut unlocked = false;
     let mut content = 0u64;
@@ -344,19 +347,19 @@ pub(crate) fn open_within(bytes: &[u8], password: Option<&str>, now: jiff::Times
         too_much_content(content, bounds.content)?;
         let file = entry.data.and_then(|data| {
             let protected = crypt::is_protected(&data);
-            let plain = super::unlock(&data, password)?;
+            let plain = super::plain_file(&data, password)?;
             unlocked |= protected;
             let (file, unzipped) = super::read_counted(&plain, now);
             content = content.saturating_add(unzipped);
             file
         });
         if let Err(e) = &file
-            && WrongPassword::find(e)
+            && kind_of(e) == ErrorKind::WrongPassword
             && !unlocked
         {
-            return Err(WrongPassword.into());
+            return Err(marked(ErrorKind::WrongPassword, anyhow!("mot de passe incorrect ou fichier endommagé")));
         }
-        out.push(OpenedEntry { name: entry.name, file });
+        out.push(OpenedEntry { name: entry.name, file: file.map_err(Error::of) });
     }
     too_much_content(content, bounds.content)?;
     Ok(out)
@@ -365,15 +368,18 @@ pub(crate) fn open_within(bytes: &[u8], password: Option<&str>, now: jiff::Times
 /// Refuses the archive once its files' contents decompressed more than `bound` bytes.
 fn too_much_content(content: u64, bound: u64) -> Result<()> {
     if content > bound {
-        bail!("fichiers de l'archive trop volumineux une fois décompressés (plus de {} Mo)", bound / MB);
+        return Err(marked(
+            ErrorKind::TooLarge,
+            anyhow!("fichiers de l'archive trop volumineux une fois décompressés (plus de {} Mo)", bound / MB),
+        ));
     }
     Ok(())
 }
 
 #[cfg(feature = "test-hooks")]
+#[allow(missing_docs, reason = "test hooks, not part of the interface")]
 pub(crate) mod testing {
-    use super::OpenedEntry;
-    pub use super::{Bounds, Entry};
+    use super::{Bounds, Entry, OpenedEntry};
     use anyhow::Result;
 
     pub const BOUNDS: Bounds = super::BOUNDS;

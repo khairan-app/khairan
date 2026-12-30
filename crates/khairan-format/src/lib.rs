@@ -1,31 +1,72 @@
-//! `.khairan` files (`.steno` before the rename): a meeting, or a whole project, shared with another
-//! Khairan user (issue #539).
+//! Reads and writes `.khairan` files (`.steno` before the rename): a meeting, or a whole project,
+//! shared with another Khairan user. The app and the company server both use this crate, so that
+//! they agree on what a valid file is.
 //!
-//! Format, version 1: a zip archive (deflate) holding
+//! A file comes from someone else. [`read`] bounds its size, its number of entries and what it
+//! decompresses, and checks every field before giving anything back; [`ErrorKind`] tells why it
+//! refused one. A file may be protected by a password: [`unlock`] gives back the plain file, which
+//! is then read as any other. Several files may travel together in a `.zip` ([`archive`]). The
+//! limits are in [`limits`].
+//!
+//! # Example
+//!
+//! ```
+//! # use khairan_format::{FORMAT, KIND_MEETING, Manifest, SharedMeeting, VERSION};
+//! # let id = "8c1f4a52-1f0e-4f6e-9d55-2a4c1b7e9a10";
+//! # let manifest = Manifest {
+//! #     format: FORMAT.into(), version: VERSION, kind: KIND_MEETING.into(),
+//! #     exported_at: "2026-11-24T11:00:00Z".into(), app_version: String::new(), sender: None,
+//! #     transcript: false, meetings: vec![id.into()],
+//! # };
+//! # let meeting = SharedMeeting {
+//! #     share_id: id.into(), title: "Revue Nova".into(), started_at: "2026-11-24T10:00:00Z".into(),
+//! #     ended_at: None, call_app: None, summary: None, refs: vec![], decisions: vec![],
+//! #     actions: vec![], speakers: vec![], participants: vec![], segments: vec![], notes: vec![],
+//! #     chapters: vec![], tags: vec![],
+//! # };
+//! // `manifest` is a `Manifest` and `meeting` a `SharedMeeting`.
+//! let bytes = khairan_format::write(&manifest, None, &[meeting])?;
+//!
+//! let plain = khairan_format::unlock(&bytes, None)?;
+//! let file = khairan_format::read(&plain)?;
+//! assert_eq!(file.meetings[0].title, "Revue Nova");
+//! # Ok::<(), khairan_format::Error>(())
+//! ```
+//!
+//! # Stability
+//!
+//! This interface is stable within 2.x (`docs/contracts.md`, Compatibility): it only grows. The
+//! types that mirror the file ([`Manifest`], [`SharedMeeting`] and the others) **may gain fields**,
+//! as the format does: read them, and whoever builds one field by field, or destructures it
+//! without `..`, will have to follow. [`SharedFile`] and [`ErrorKind`] are `#[non_exhaustive]`.
+//!
+//! # The format, version 1
+//!
+//! A zip archive (deflate) holding
 //! - `manifest.json`: a [`Manifest`], whose `kind` is [`KIND_MEETING`] or [`KIND_PROJECT`];
 //! - `project.json` (a `project` file only): a [`SharedProject`], the project's share id and its
-//!   template (the fields of `export_project`);
+//!   template;
 //! - `meetings/<share_id>.json`: one [`SharedMeeting`] per meeting the manifest lists (one for a
-//!   `meeting` file, up to [`MAX_PROJECT_MEETINGS`] for a `project` file).
+//!   `meeting` file, up to [`limits::MAX_PROJECT_MEETINGS`] for a `project` file).
 //!
 //! Unknown fields are ignored, so a later writer of version 1 may add some; a higher `version` is
-//! refused, and so is an unknown `kind`. The file comes from someone else: [`read`] bounds its
-//! size, its number of entries and what it decompresses, only reads the entries it needs, and
-//! checks every field (identifiers, dates, counts, lengths, links) before anything is written.
-//! Single-line fields lose their control characters and line breaks: they end up in agent
-//! prompts. Multi-line texts (summary, sentences, a project's base context) keep only `\n` and
-//! `\t`. Links are https only. The sender's name is free text: it is shown, never trusted. The
-//! checks come from `crate::inbound`, with the limits below.
-//!
-//! A file may be protected by a password ([`crypt`]): the zip above, encrypted. Such a file starts
-//! with [`crypt::MAGIC`]; [`unlock`] gives back the zip, which [`read`] then checks as any other.
+//! refused, and so is an unknown `kind`. Only the entries needed are read. Single-line fields lose
+//! their control characters and line breaks: they end up in agent prompts. Multi-line texts
+//! (summary, sentences, a project's base context) keep only `\n` and `\t`. Links are https only.
+//! The sender's name is free text: it is shown, never trusted.
+
+#![warn(missing_docs)]
 
 pub mod archive;
 pub mod crypt;
+mod error;
+#[cfg_attr(not(feature = "test-hooks"), allow(unreachable_pub, reason = "public for the test hooks only"))]
+mod internal;
 pub mod limits;
 mod template;
 
 use anyhow::{Context, Result, anyhow, bail};
+use error::marked;
 use khairan_inbound::list::bounded;
 use khairan_inbound::text::Max;
 use khairan_inbound::zip::{Limits, NotZip};
@@ -38,7 +79,7 @@ use std::io::{Cursor, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::rc::Rc;
 
-pub use crypt::{PasswordRequired, WrongPassword};
+pub use error::{Error, ErrorKind};
 pub use template::{ProjectTemplate, TierChoice, TierChoices};
 
 /// Kind of a line of text of a meeting's notes.
@@ -49,7 +90,7 @@ pub const NOTE_MARK: &str = "mark";
 /// How far after the reader's clock an export date, or the date of an action's check, may be.
 const MAX_CLOCK_AHEAD: jiff::SignedDuration = jiff::SignedDuration::from_secs(MAX_CLOCK_AHEAD_SECONDS);
 
-/// `format` of every `.steno` manifest.
+/// `format` of every manifest: `steno`, the name the format had first, which stays.
 pub const FORMAT: &str = "steno";
 /// Version written, and the highest one read.
 pub const VERSION: u32 = 1;
@@ -86,6 +127,7 @@ const MAX_PROJECT_BYTES: u64 = 1024 * 1024;
 pub struct Manifest {
     /// Always [`FORMAT`].
     pub format: String,
+    /// Version of the format, [`VERSION`] for a file written by this code.
     pub version: u32,
     /// [`KIND_MEETING`] or [`KIND_PROJECT`].
     pub kind: String,
@@ -122,20 +164,27 @@ pub struct SharedProject {
 pub struct SharedMeeting {
     /// Random UUID that stays the same from one export of the meeting to the next.
     pub share_id: String,
+    /// Title of the meeting.
     pub title: String,
+    /// When it started (RFC 3339).
     pub started_at: String,
+    /// When it ended (RFC 3339), if it did.
     #[serde(default)]
     pub ended_at: Option<String>,
+    /// Name of the call application, if one was recognised.
     #[serde(default)]
     pub call_app: Option<String>,
+    /// The summary, if there is one.
     #[serde(default)]
     pub summary: Option<SharedSummary>,
     /// Links of the summary to code and tools, each with an https link. Absent from files written
     /// before they were shared: none then.
     #[serde(default, deserialize_with = "references")]
     pub refs: Vec<SharedRef>,
+    /// Decisions of the meeting.
     #[serde(default, deserialize_with = "items")]
     pub decisions: Vec<SharedDecision>,
+    /// Actions of the meeting.
     #[serde(default, deserialize_with = "items")]
     pub actions: Vec<SharedAction>,
     /// Display names by label. Khairan writes none: the names are already those of the sentences
@@ -167,7 +216,9 @@ pub struct SharedMeeting {
 /// `segments` (from 0), and its title.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SharedChapter {
+    /// Position in `segments`, from 0.
     pub segment: usize,
+    /// Title of the chapter.
     pub title: String,
 }
 
@@ -187,25 +238,35 @@ pub struct SharedNote {
     pub text: String,
 }
 
+/// The summary of a meeting.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SharedSummary {
+    /// The text, in Markdown.
     pub markdown: String,
+    /// AI service that wrote it, if known.
     #[serde(default)]
     pub provider: Option<String>,
+    /// Model that wrote it, if known.
     #[serde(default)]
     pub model: Option<String>,
 }
 
+/// A decision of a meeting.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SharedDecision {
+    /// What was decided.
     pub text: String,
 }
 
+/// An action of a meeting.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SharedAction {
+    /// Who is in charge, if named.
     #[serde(default)]
     pub owner: Option<String>,
+    /// What is to be done.
     pub text: String,
+    /// When it is due, as written: not necessarily a date.
     #[serde(default)]
     pub due: Option<String>,
     /// `open` or `done` (anything else is read as `open`).
@@ -221,11 +282,13 @@ pub struct SharedAction {
 /// never written: it may name something only the sender can reach.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SharedRef {
+    /// What it points to (`ticket`, `commit`…), if told.
     #[serde(default)]
     pub kind: Option<String>,
     /// Identifier of what it points to (a ticket key, a commit…).
     #[serde(rename = "ref", default)]
     pub reference: Option<String>,
+    /// Its title, if told.
     #[serde(default)]
     pub title: Option<String>,
     /// An https link.
@@ -233,6 +296,7 @@ pub struct SharedRef {
     /// The agent found it in a readable source.
     #[serde(default)]
     pub verified: bool,
+    /// What the agent said about it.
     #[serde(default)]
     pub note: Option<String>,
 }
@@ -242,6 +306,7 @@ pub struct SharedRef {
 pub struct SharedCheck {
     /// `done`, `in_progress`, `not_started` or `unknown`.
     pub status: String,
+    /// What it based its answer on, if told.
     #[serde(default)]
     pub evidence: Option<String>,
     /// An https link, or none.
@@ -251,32 +316,44 @@ pub struct SharedCheck {
     pub checked_at: String,
 }
 
+/// The name to show for a speaker's label.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SharedSpeaker {
+    /// Label of the speaker in the transcript.
     pub label: String,
+    /// Name to show for it.
     pub display_name: String,
 }
 
+/// Someone who took part in a meeting.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SharedParticipant {
+    /// Display name.
     pub name: String,
 }
 
+/// A sentence of the transcript.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct SharedSegment {
+    /// When it was said (RFC 3339).
     pub ts: String,
+    /// Start, in seconds on the transcript's timeline.
     #[serde(default)]
     pub t0: Option<f64>,
+    /// End, in seconds on the transcript's timeline.
     #[serde(default)]
     pub t1: Option<f64>,
     /// Name shown for whoever said it.
     pub speaker: String,
+    /// The sentence.
     pub text: String,
 }
 
-/// A `.steno` file read and checked by [`read`].
+/// A file read and checked by [`read`].
 #[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct SharedFile {
+    /// `manifest.json`.
     pub manifest: Manifest,
     /// The project of a `project` file; `None` for a `meeting` file.
     pub project: Option<SharedProject>,
@@ -290,30 +367,38 @@ pub struct SharedFile {
 /// # Errors
 ///
 /// Fails when the text is longer than the base64 of [`MAX_INPUT_BYTES`] or is not base64.
-pub fn decode_base64(data: &str) -> Result<Vec<u8>> {
+pub fn decode_base64(data: &str) -> Result<Vec<u8>, Error> {
+    decoded(data).map_err(Error::of)
+}
+
+fn decoded(data: &str) -> Result<Vec<u8>> {
     inbound::bytes::decode_base64(data, MAX_INPUT_BYTES).map_err(|e| match inbound::refusal(&e) {
         Some(Refusal::TooLarge { .. }) => too_large(),
         _ => e,
     })
 }
 
-/// The path names a `.steno` file: its extension is `steno`, whatever the case.
+/// The path names a Khairan file: its extension is `khairan` or `steno`, whatever the case.
 #[must_use]
 pub fn has_extension(path: &Path) -> bool {
     path.extension().is_some_and(|e| EXTENSIONS.iter().any(|ext| e.eq_ignore_ascii_case(ext)))
 }
 
-/// Reads the `.steno` file at `path` (a path the OS or the user gave: untrusted), with a bound
-/// whatever size the file system reports: only a regular file named `*.steno` is opened (a folder,
+/// Reads the Khairan file at `path` (a path the OS or the user gave: untrusted), with a bound
+/// whatever size the file system reports: only a regular file named `*.khairan` or `*.steno` is opened (a folder,
 /// a device or a pipe is refused before it is opened, so nothing blocks on it), at most
 /// [`MAX_INPUT_BYTES`] are accepted and one more byte is read. Its content is not checked here:
 /// [`unlock`] and [`read`] do it.
 ///
 /// # Errors
 ///
-/// Fails for a path without the `.steno` extension, one that is not a regular file, a file that
+/// Fails for a path without one of those extensions ([`EXTENSIONS`]), one that is not a regular file, a file that
 /// cannot be read, and a file over [`MAX_INPUT_BYTES`].
-pub fn read_file(path: &Path) -> Result<Vec<u8>> {
+pub fn read_file(path: &Path) -> Result<Vec<u8>, Error> {
+    file_bytes(path).map_err(Error::of)
+}
+
+fn file_bytes(path: &Path) -> Result<Vec<u8>> {
     if !has_extension(path) {
         bail!("ce fichier n'est pas un fichier Khairan");
     }
@@ -333,7 +418,7 @@ pub fn read_file(path: &Path) -> Result<Vec<u8>> {
 
 /// The file is over [`MAX_FILE_BYTES`] (plain) or [`MAX_INPUT_BYTES`] (protected).
 fn too_large() -> anyhow::Error {
-    anyhow!("fichier Khairan trop volumineux (plus de {} Mo)", MAX_FILE_BYTES / 1024 / 1024)
+    marked(ErrorKind::TooLarge, anyhow!("fichier Khairan trop volumineux (plus de {} Mo)", MAX_FILE_BYTES / 1024 / 1024))
 }
 
 /// The plain file (the zip) that `bytes` hold: `bytes` themselves when the file is not protected
@@ -342,10 +427,14 @@ fn too_large() -> anyhow::Error {
 ///
 /// # Errors
 ///
-/// For a protected file: [`PasswordRequired`] without a password, « mot de passe incorrect ou
-/// fichier endommagé » when it does not open with this one, and the refusals of its header (size,
-/// version, costs) and of the password's length.
-pub fn unlock<'a>(bytes: &'a [u8], password: Option<&str>) -> Result<Cow<'a, [u8]>> {
+/// For a protected file: [`ErrorKind::PasswordRequired`] without a password,
+/// [`ErrorKind::WrongPassword`] when it does not open with this one, and the refusals of its header
+/// (size, version, costs) and of the password's length.
+pub fn unlock<'a>(bytes: &'a [u8], password: Option<&str>) -> Result<Cow<'a, [u8]>, Error> {
+    plain_file(bytes, password).map_err(Error::of)
+}
+
+fn plain_file<'a>(bytes: &'a [u8], password: Option<&str>) -> Result<Cow<'a, [u8]>> {
     if !crypt::is_protected(bytes) {
         return Ok(Cow::Borrowed(bytes));
     }
@@ -356,31 +445,51 @@ pub fn unlock<'a>(bytes: &'a [u8], password: Option<&str>) -> Result<Cow<'a, [u8
     Ok(Cow::Owned(plain))
 }
 
-/// The plain file `plain` protected by `password` ([`crypt`]: a key derived with Argon2id and
-/// [`crypt::KdfParams::EXPORT`], then XChaCha20-Poly1305).
+/// The plain file `plain` protected by `password` ([`crypt`]: a key derived with Argon2id
+/// (64 MiB, 3 iterations), then XChaCha20-Poly1305).
 ///
 /// # Errors
 ///
 /// Fails for a password of fewer than [`crypt::MIN_PASSWORD_CHARS`] or more than
 /// [`crypt::MAX_PASSWORD_CHARS`] characters, and when the system's random generator fails.
-pub fn protect(plain: &[u8], password: &str) -> Result<Vec<u8>> {
-    crypt::encrypt(plain, password)
+pub fn protect(plain: &[u8], password: &str) -> Result<Vec<u8>, Error> {
+    crypt::encrypt(plain, password).map_err(|e| match error::kind_of(&e) {
+        // Everything but the password's length is a failure of this computer.
+        ErrorKind::Invalid if crypt::check_password(password).is_ok() => Error::writing(e),
+        _ => Error::of(e),
+    })
 }
 
-/// Writes a `.steno` file: the manifest, the project of a `project` file, then each meeting.
-pub fn write(manifest: &Manifest, project: Option<&SharedProject>, meetings: &[SharedMeeting]) -> Result<Vec<u8>> {
-    write_each(manifest, project, meetings.iter().map(Ok), MAX_FILE_BYTES)
+/// Writes a file: the manifest, the project of a `project` file, then each meeting. Nothing is
+/// checked: [`check`] tells whether a reader accepts what was written.
+///
+/// # Errors
+///
+/// [`ErrorKind::TooLarge`] past [`limits::MAX_FILE_BYTES`], [`ErrorKind::Other`] when it cannot be
+/// written.
+pub fn write(manifest: &Manifest, project: Option<&SharedProject>, meetings: &[SharedMeeting]) -> Result<Vec<u8>, Error> {
+    write_each(manifest, project, meetings.iter().map(Ok::<_, Error>), MAX_FILE_BYTES)
 }
 
-/// [`write`], one meeting at a time: `meetings` gives each one when the file gets to it, and it is
+/// [`write()`], one meeting at a time: `meetings` gives each one when the file gets to it, and it is
 /// dropped once written, so a project of thousands of meetings is never whole in memory. Given up
-/// as too large as soon as the file passes `max` bytes.
-pub fn write_each<M: Borrow<SharedMeeting>>(
+/// as too large as soon as the file passes `max` bytes: [`limits::MAX_FILE_BYTES`], or less for who
+/// takes less.
+///
+/// # Errors
+///
+/// As [`write()`], and the first error that `meetings` gives, as it is.
+pub fn write_each<M, E>(
     manifest: &Manifest,
     project: Option<&SharedProject>,
-    meetings: impl IntoIterator<Item = Result<M>>,
+    meetings: impl IntoIterator<Item = Result<M, E>>,
     max: usize,
-) -> Result<Vec<u8>> {
+) -> Result<Vec<u8>, E>
+where
+    M: Borrow<SharedMeeting>,
+    E: From<Error>,
+{
+    let failed = |e: anyhow::Error| E::from(Error::writing(e));
     let written = Rc::new(Cell::new(0));
     let mut zip = zip::ZipWriter::new(Counted { data: Cursor::new(Vec::new()), written: written.clone() });
     let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
@@ -389,19 +498,22 @@ pub fn write_each<M: Borrow<SharedMeeting>>(
         zip.write_all(&json)?;
         Ok(())
     };
-    add("manifest.json".into(), serde_json::to_vec_pretty(manifest)?).context("écriture du fichier Khairan")?;
+    let json = serde_json::to_vec_pretty(manifest).map_err(|e| failed(e.into()))?;
+    add("manifest.json".into(), json).context("écriture du fichier Khairan").map_err(failed)?;
     if let Some(p) = project {
-        add("project.json".into(), serde_json::to_vec_pretty(p)?).context("écriture du fichier Khairan")?;
+        let json = serde_json::to_vec_pretty(p).map_err(|e| failed(e.into()))?;
+        add("project.json".into(), json).context("écriture du fichier Khairan").map_err(failed)?;
     }
     for m in meetings {
         let m = m?;
         let m: &SharedMeeting = m.borrow();
-        add(format!("meetings/{}.json", m.share_id), serde_json::to_vec(m)?).context("écriture du fichier Khairan")?;
+        let json = serde_json::to_vec(m).map_err(|e| failed(e.into()))?;
+        add(format!("meetings/{}.json", m.share_id), json).context("écriture du fichier Khairan").map_err(failed)?;
         if written.get() > max {
-            return Err(too_large());
+            return Err(E::from(Error::of(too_large())));
         }
     }
-    Ok(zip.finish().context("écriture du fichier Khairan")?.data.into_inner())
+    Ok(zip.finish().context("écriture du fichier Khairan").map_err(failed)?.data.into_inner())
 }
 
 /// The file being written, and how far it got (the zip writer does not say).
@@ -428,7 +540,7 @@ impl Seek for Counted {
     }
 }
 
-/// Reads and checks a `.steno` file (untrusted input): see the module's documentation.
+/// Reads and checks a Khairan file (untrusted input): see the module's documentation.
 ///
 /// # Errors
 ///
@@ -436,8 +548,8 @@ impl Seek for Counted {
 /// another kind of content, when it is too large (as is or once decompressed) or has too many
 /// entries, when a meeting it lists is missing or listed twice, when a `project` file has no
 /// `project.json`, and when one of the fields is invalid.
-pub fn read(bytes: &[u8]) -> Result<SharedFile> {
-    read_at(bytes, jiff::Timestamp::now())
+pub fn read(bytes: &[u8]) -> Result<SharedFile, Error> {
+    read_at(bytes, jiff::Timestamp::now()).map_err(Error::of)
 }
 
 /// [`read`] without keeping what is read: the same refusals, one meeting in memory at a time. What
@@ -446,8 +558,8 @@ pub fn read(bytes: &[u8]) -> Result<SharedFile> {
 /// # Errors
 ///
 /// As [`read`].
-pub fn check(bytes: &[u8]) -> Result<()> {
-    read_each(bytes, jiff::Timestamp::now(), &mut |_| {}).0.map(drop)
+pub fn check(bytes: &[u8]) -> Result<(), Error> {
+    read_each(bytes, jiff::Timestamp::now(), &mut |_| {}).0.map(drop).map_err(Error::of)
 }
 
 /// [`read`], `now` being the current time (an export date further than [`MAX_CLOCK_AHEAD`] after
@@ -504,9 +616,9 @@ fn read_entries(
     let Some(version) = value.get("version").and_then(serde_json::Value::as_u64).filter(|v| *v >= 1) else {
         bail!("ce fichier n'est pas un fichier Khairan");
     };
-    inbound::version::check_format_version(version, VERSION)?;
+    inbound::version::check_format_version(version, VERSION).map_err(|e| marked(ErrorKind::Unsupported, e))?;
     if !matches!(value.get("kind").and_then(serde_json::Value::as_str), Some(KIND_MEETING | KIND_PROJECT)) {
-        bail!("ce type de fichier Khairan n'est pas encore pris en charge");
+        return Err(marked(ErrorKind::Unsupported, anyhow!("ce type de fichier Khairan n'est pas encore pris en charge")));
     }
     let manifest = checked_manifest(serde_json::from_value(value).map_err(|e| unreadable("manifest.json", e))?, now)?;
     let project = if manifest.kind == KIND_PROJECT {
@@ -539,9 +651,12 @@ fn entry(zip: &mut inbound::zip::InMemory<'_>, name: &str, limit: u64) -> Result
 fn archive_refused(e: anyhow::Error) -> anyhow::Error {
     match inbound::refusal(&e) {
         Some(Refusal::NotZip) => anyhow!("ce fichier n'est pas un fichier Khairan"),
-        Some(Refusal::TooManyEntries { count }) => anyhow!("fichier Khairan trop complexe ({count} fichiers internes)"),
+        Some(Refusal::TooManyEntries { count }) => {
+            marked(ErrorKind::TooLarge, anyhow!("fichier Khairan trop complexe ({count} fichiers internes)"))
+        }
         Some(Refusal::TooLarge { max }) => {
-            anyhow!("fichier Khairan trop volumineux une fois décompressé (plus de {} Mo)", max.div_ceil(1024 * 1024))
+            let message = anyhow!("fichier Khairan trop volumineux une fois décompressé (plus de {} Mo)", max.div_ceil(1024 * 1024));
+            marked(ErrorKind::TooLarge, message)
         }
         None => e,
     }
@@ -847,11 +962,13 @@ fn shared_tags<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<V
 /// What the tests of `khairan-core` reach for, not part of the interface (feature `test-hooks`).
 #[cfg(feature = "test-hooks")]
 #[doc(hidden)]
+#[allow(missing_docs, reason = "test hooks, not part of the interface")]
 pub mod testing {
     use super::*;
 
-    pub use crate::archive::testing::{BOUNDS, Bounds, Entry, MAX_ARCHIVE_ENTRIES, open_within, read_within};
-    pub use crate::crypt::testing::{HEADER_LEN, KdfParams, OVERHEAD, encrypt_with};
+    pub use crate::archive::testing::{BOUNDS, MAX_ARCHIVE_ENTRIES, open_within, read_within};
+    pub use crate::crypt::testing::{HEADER_LEN, OVERHEAD, encrypt_with};
+    pub use crate::internal::{Bounds, Entry, KdfParams};
 
     pub const MAX_ENTRIES: usize = super::MAX_ENTRIES;
     pub const MAX_UNZIPPED_BYTES: u64 = super::MAX_UNZIPPED_BYTES;

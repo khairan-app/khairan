@@ -1,12 +1,12 @@
-//! Password-protected `.steno` files (issue #539): the plain file (the zip that [`super::read`]
+//! Password-protected `.khairan` files (issue #539): the plain file (the zip that [`super::read`]
 //! checks) encrypted with XChaCha20-Poly1305, under a key derived from the password with Argon2id.
 //!
 //! Format, version 1 (integers little-endian):
 //!
 //! | Bytes | Field |
 //! |---|---|
-//! | 0–7 | [`MAGIC`], `STENOENC` |
-//! | 8 | format version, [`VERSION`] |
+//! | 0–7 | `STENOENC` |
+//! | 8 | format version, 1 |
 //! | 9–12 | Argon2id memory, in KiB (`u32`) |
 //! | 13–16 | Argon2id iterations (`u32`) |
 //! | 17–20 | Argon2id parallelism (`u32`) |
@@ -20,13 +20,15 @@
 //! fichier endommagé ».
 //!
 //! The header comes from someone else: its version, the file's size and the parameters are
-//! checked before anything is derived ([`KdfParams::MIN`] to [`KdfParams::MAX`]), so a crafted
+//! checked before anything is derived (19 MiB, 2 iterations, 1 lane to 256 MiB, 10 and 4), so a crafted
 //! header can neither make the reader allocate more than 256 MiB nor compute for long.
 //!
 //! A password is used as typed: 8 to 1,024 characters, any Unicode, neither trimmed nor
-//! normalized. The derived key is wiped from memory once used, and so are the password buffers
-//! Khairan owns ([`Password`]).
+//! normalized. The derived key is wiped from memory once used; the password itself is the
+//! caller's to wipe.
 
+use super::error::{Error, ErrorKind, marked};
+use super::internal::KdfParams;
 use super::limits::MAX_FILE_BYTES;
 use super::{invalid, too_large};
 use anyhow::{Result, anyhow, bail};
@@ -34,100 +36,28 @@ use argon2::{Algorithm, Argon2, Params, Version};
 use chacha20poly1305::aead::{Aead, Generate, Payload};
 use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
 use khairan_inbound as inbound;
-use std::fmt;
 use zeroize::Zeroizing;
 
 /// First bytes of a protected file.
-pub const MAGIC: &[u8; 8] = b"STENOENC";
+pub(crate) const MAGIC: &[u8; 8] = b"STENOENC";
 /// Version of the encrypted container written, and the highest one read.
-pub const VERSION: u8 = 1;
+pub(crate) const VERSION: u8 = 1;
 /// Bytes of the random salt.
-pub const SALT_LEN: usize = 16;
+pub(crate) const SALT_LEN: usize = 16;
 /// Bytes of the random XChaCha20 nonce.
-pub const NONCE_LEN: usize = 24;
+pub(crate) const NONCE_LEN: usize = 24;
 /// Bytes of the header: magic, version, the three parameters, salt and nonce.
-pub const HEADER_LEN: usize = MAGIC.len() + 1 + 3 * 4 + SALT_LEN + NONCE_LEN;
+pub(crate) const HEADER_LEN: usize = MAGIC.len() + 1 + 3 * 4 + SALT_LEN + NONCE_LEN;
 /// Bytes of the Poly1305 tag that ends the file.
-pub const TAG_LEN: usize = 16;
+pub(crate) const TAG_LEN: usize = 16;
 /// What protecting a file adds to it.
-pub const OVERHEAD: usize = HEADER_LEN + TAG_LEN;
+pub(crate) const OVERHEAD: usize = HEADER_LEN + TAG_LEN;
 /// Fewest characters of a password.
 pub const MIN_PASSWORD_CHARS: usize = 8;
 /// Most characters of a password.
 pub const MAX_PASSWORD_CHARS: usize = 1_024;
 /// Bytes of the key derived from the password.
 const KEY_LEN: usize = 32;
-/// A protected file read without a password: the interface recognises it by its code
-/// ([`PasswordRequired::CODE`], `ApiError::PasswordRequired`) and asks for the password.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PasswordRequired;
-
-impl PasswordRequired {
-    /// Stable code of the API error (`docs/contracts.md` §5): never match on the message.
-    pub const CODE: &'static str = "password_required";
-
-    /// The refusal behind `err`, if any.
-    #[must_use]
-    pub fn find(err: &anyhow::Error) -> bool {
-        err.chain().any(|cause| cause.downcast_ref::<Self>().is_some())
-    }
-}
-
-impl fmt::Display for PasswordRequired {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("ce fichier Khairan est protégé par un mot de passe")
-    }
-}
-
-impl std::error::Error for PasswordRequired {}
-
-/// A protected file that does not open with the password given: a wrong password or a damaged
-/// file, which AEAD cannot tell apart.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WrongPassword;
-
-impl WrongPassword {
-    /// The refusal behind `err`, if any.
-    #[must_use]
-    pub fn find(err: &anyhow::Error) -> bool {
-        err.chain().any(|cause| cause.downcast_ref::<Self>().is_some())
-    }
-}
-
-impl fmt::Display for WrongPassword {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("mot de passe incorrect ou fichier endommagé")
-    }
-}
-
-impl std::error::Error for WrongPassword {}
-
-/// Argon2id costs, as the header writes them.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(feature = "test-hooks"), allow(unreachable_pub, reason = "public for the test hooks only"))]
-pub struct KdfParams {
-    /// Memory, in KiB.
-    pub memory_kib: u32,
-    pub iterations: u32,
-    pub parallelism: u32,
-}
-
-impl KdfParams {
-    /// Written by this version: 64 MiB, 3 iterations, 1 lane.
-    pub const EXPORT: Self = Self { memory_kib: 64 * 1024, iterations: 3, parallelism: 1 };
-    /// The lowest a file may ask for (each cost on its own): 19 MiB, 2 iterations, 1 lane.
-    pub const MIN: Self = Self { memory_kib: 19 * 1024, iterations: 2, parallelism: 1 };
-    /// The highest a file may ask for (each cost on its own): 256 MiB, 10 iterations, 4 lanes.
-    pub const MAX: Self = Self { memory_kib: 256 * 1024, iterations: 10, parallelism: 4 };
-
-    /// Every cost within [`KdfParams::MIN`] and [`KdfParams::MAX`].
-    pub fn within_bounds(self) -> bool {
-        (Self::MIN.memory_kib..=Self::MAX.memory_kib).contains(&self.memory_kib)
-            && (Self::MIN.iterations..=Self::MAX.iterations).contains(&self.iterations)
-            && (Self::MIN.parallelism..=Self::MAX.parallelism).contains(&self.parallelism)
-    }
-}
-
 /// The bytes start like a protected file (the rest is checked when it is read).
 #[must_use]
 pub fn is_protected(bytes: &[u8]) -> bool {
@@ -140,7 +70,12 @@ pub fn is_protected(bytes: &[u8]) -> bool {
 /// # Errors
 ///
 /// Fails for a password outside these bounds.
-pub fn check_password(password: &str) -> Result<()> {
+pub fn check_password(password: &str) -> Result<(), Error> {
+    checked_password(password).map_err(Error::of)
+}
+
+/// [`check_password`], for the functions of this crate.
+fn checked_password(password: &str) -> Result<()> {
     let chars = password.chars().count();
     if chars < MIN_PASSWORD_CHARS {
         bail!("mot de passe trop court (au moins {MIN_PASSWORD_CHARS} caractères)");
@@ -151,6 +86,11 @@ pub fn check_password(password: &str) -> Result<()> {
     Ok(())
 }
 
+/// A protected file read without a password.
+pub(crate) fn password_required() -> anyhow::Error {
+    marked(ErrorKind::PasswordRequired, anyhow!("ce fichier Khairan est protégé par un mot de passe"))
+}
+
 /// The plain file `plain` protected by `password`, with the export costs ([`KdfParams::EXPORT`]).
 pub(crate) fn encrypt(plain: &[u8], password: &str) -> Result<Vec<u8>> {
     encrypt_with(plain, password, KdfParams::EXPORT)
@@ -158,7 +98,7 @@ pub(crate) fn encrypt(plain: &[u8], password: &str) -> Result<Vec<u8>> {
 
 /// [`encrypt`] with the costs `params` (tests write files with other costs).
 pub(crate) fn encrypt_with(plain: &[u8], password: &str, params: KdfParams) -> Result<Vec<u8>> {
-    check_password(password)?;
+    checked_password(password)?;
     let salt = <[u8; SALT_LEN]>::try_generate().map_err(|_rng_failed| anyhow!("générateur aléatoire du système indisponible"))?;
     let nonce = XNonce::try_generate().map_err(|_rng_failed| anyhow!("générateur aléatoire du système indisponible"))?;
     let mut out = Vec::with_capacity(plain.len() + OVERHEAD);
@@ -197,7 +137,7 @@ fn header(bytes: &[u8]) -> Result<Header> {
         bail!("ce fichier n'est pas un fichier Khairan");
     }
     // A newer container may have another header: its version first.
-    inbound::version::check_format_version(u64::from(version), u32::from(VERSION))?;
+    inbound::version::check_format_version(u64::from(version), u32::from(VERSION)).map_err(|e| marked(ErrorKind::Unsupported, e))?;
     if bytes.len() < OVERHEAD {
         return Err(invalid("fichier chiffré tronqué".into()));
     }
@@ -220,16 +160,18 @@ fn header(bytes: &[u8]) -> Result<Header> {
 ///
 /// # Errors
 ///
-/// [`PasswordRequired`] without a password (once the header is checked); fails for a header that
+/// Without a password, [`ErrorKind::PasswordRequired`] (once the header is checked); fails for a header that
 /// is not valid, a password outside the bounds, and « mot de passe incorrect ou fichier
 /// endommagé » when the file does not open with this password, whichever it is.
 pub(crate) fn decrypt(bytes: &[u8], password: Option<&str>) -> Result<Vec<u8>> {
     let h = header(bytes)?;
-    let password = password.ok_or(PasswordRequired)?;
-    check_password(password)?;
+    let password = password.ok_or_else(password_required)?;
+    checked_password(password)?;
     let cipher = cipher(password, &h.salt, h.params)?;
     let (aad, sealed) = bytes.split_at(HEADER_LEN);
-    cipher.decrypt(&h.nonce, Payload { msg: sealed, aad }).map_err(|_wrong_or_damaged| WrongPassword.into())
+    cipher
+        .decrypt(&h.nonce, Payload { msg: sealed, aad })
+        .map_err(|_wrong_or_damaged| marked(ErrorKind::WrongPassword, anyhow!("mot de passe incorrect ou fichier endommagé")))
 }
 
 /// XChaCha20-Poly1305 under the key Argon2id derives from `password` and `salt` with `params`.
@@ -245,8 +187,9 @@ fn cipher(password: &str, salt: &[u8], params: KdfParams) -> Result<XChaCha20Pol
 }
 
 #[cfg(feature = "test-hooks")]
+#[allow(missing_docs, reason = "test hooks, not part of the interface")]
 pub(crate) mod testing {
-    pub use super::KdfParams;
+    use super::KdfParams;
 
     pub const HEADER_LEN: usize = super::HEADER_LEN;
     pub const OVERHEAD: usize = super::OVERHEAD;

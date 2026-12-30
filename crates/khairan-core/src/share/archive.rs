@@ -5,13 +5,30 @@ use super::{ImportOutcome, LeftOutMeeting, ProjectImportOutcome, SharePreview};
 use serde::Serialize;
 
 pub use khairan_format::archive::{
-    ARCHIVE_EXTENSION, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_CONTENT, MAX_ARCHIVE_FILES, MAX_ARCHIVE_UNZIPPED, decode_base64,
-    has_archive_extension, read_file,
+    ARCHIVE_EXTENSION, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_CONTENT, MAX_ARCHIVE_FILES, MAX_ARCHIVE_UNZIPPED, has_archive_extension,
 };
 pub(crate) use khairan_format::archive::{Writer, open};
 
 #[cfg(test)]
 pub(crate) use khairan_format::testing::{BOUNDS, Bounds, MAX_ARCHIVE_ENTRIES, open_within, read_within};
+
+/// Decodes an archive sent in base64: `khairan_format::archive::decode_base64`.
+///
+/// # Errors
+///
+/// As there.
+pub fn decode_base64(data: &str) -> anyhow::Result<Vec<u8>> {
+    khairan_format::archive::decode_base64(data).map_err(super::refused)
+}
+
+/// Reads the archive at `path`, with a bound: `khairan_format::archive::read_file`.
+///
+/// # Errors
+///
+/// As there.
+pub fn read_file(path: &std::path::Path) -> anyhow::Result<Vec<u8>> {
+    khairan_format::archive::read_file(path).map_err(super::refused)
+}
 
 /// The items shared in one archive: meetings (one file each), or projects (one file each, with
 /// their meetings), by id, as checked in a list.

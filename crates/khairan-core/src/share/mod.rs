@@ -19,20 +19,22 @@ mod project_tests;
 mod tests;
 
 use crate::model::{Meeting, Project};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
+use std::borrow::{Borrow, Cow};
+use std::path::Path;
 
-pub use crypt::Password;
+pub use crypt::{Password, PasswordRequired, WrongPassword};
 pub(crate) use khairan_format::limits::{
     LINK_SCHEMES, MAX_CHAPTER_TITLE, MAX_CHAPTERS, MAX_ITEM_TEXT, MAX_NAME, MAX_NOTE, MAX_NOTE_TEXT, MAX_PEOPLE, MAX_REF_KEY,
     MAX_REF_TITLE, MAX_REFS, MAX_SEGMENT_TEXT, MAX_SEGMENTS, MAX_SUMMARY_BYTES, MAX_TITLE, MAX_URL,
 };
 pub use khairan_format::limits::{MAX_FILE_BYTES, MAX_INPUT_BYTES, MAX_PROJECT_MEETINGS};
 pub use khairan_format::{
-    EXTENSION, EXTENSIONS, FORMAT, KIND_MEETING, KIND_PROJECT, LEGACY_EXTENSION, Manifest, PasswordRequired, SharedAction, SharedChapter,
-    SharedCheck, SharedDecision, SharedFile, SharedMeeting, SharedNote, SharedParticipant, SharedProject, SharedRef, SharedSegment,
-    SharedSpeaker, SharedSummary, VERSION, WrongPassword, decode_base64, has_extension, protect, read, read_file, unlock,
+    EXTENSION, EXTENSIONS, FORMAT, KIND_MEETING, KIND_PROJECT, LEGACY_EXTENSION, Manifest, SharedAction, SharedChapter, SharedCheck,
+    SharedDecision, SharedFile, SharedMeeting, SharedNote, SharedParticipant, SharedProject, SharedRef, SharedSegment, SharedSpeaker,
+    SharedSummary, VERSION, has_extension,
 };
-pub(crate) use khairan_format::{check, write, write_each};
 
 /// How far after the reader's clock an export date, or the date of an action's check, may be.
 pub(crate) const MAX_CLOCK_AHEAD: jiff::SignedDuration = jiff::SignedDuration::from_secs(khairan_format::limits::MAX_CLOCK_AHEAD_SECONDS);
@@ -40,11 +42,85 @@ pub(crate) const MAX_CLOCK_AHEAD: jiff::SignedDuration = jiff::SignedDuration::f
 #[cfg(test)]
 use crate::inbound::list::bounded;
 #[cfg(test)]
-use anyhow::Result;
-#[cfg(test)]
 pub(crate) use khairan_format::testing::{MAX_ENTRIES, MAX_ITEMS, MAX_MANIFEST_BYTES, MAX_UNZIPPED_BYTES, offsets, read_at, read_counted};
 #[cfg(test)]
-use std::{borrow::Cow, io::Cursor, path::Path};
+use std::io::Cursor;
+
+/// A refusal of the format, as the app tells it apart: [`PasswordRequired`] and [`WrongPassword`]
+/// are found behind the error, and the message is the format's.
+pub(crate) fn refused(e: khairan_format::Error) -> anyhow::Error {
+    match e.kind() {
+        khairan_format::ErrorKind::PasswordRequired => PasswordRequired.into(),
+        khairan_format::ErrorKind::WrongPassword => WrongPassword.into(),
+        _ => e.into(),
+    }
+}
+
+/// Reads and checks a file (untrusted input): `khairan_format::read`.
+///
+/// # Errors
+///
+/// As there.
+pub fn read(bytes: &[u8]) -> Result<SharedFile> {
+    khairan_format::read(bytes).map_err(refused)
+}
+
+/// The plain file that `bytes` hold: `khairan_format::unlock`.
+///
+/// # Errors
+///
+/// [`PasswordRequired`] without a password, [`WrongPassword`] when the file does not open with this
+/// one, and the refusals of its header and of the password's length.
+pub fn unlock<'a>(bytes: &'a [u8], password: Option<&str>) -> Result<Cow<'a, [u8]>> {
+    khairan_format::unlock(bytes, password).map_err(refused)
+}
+
+/// The plain file `plain` protected by `password`: `khairan_format::protect`.
+///
+/// # Errors
+///
+/// As there.
+pub fn protect(plain: &[u8], password: &str) -> Result<Vec<u8>> {
+    khairan_format::protect(plain, password).map_err(refused)
+}
+
+/// Decodes a file sent in base64: `khairan_format::decode_base64`.
+///
+/// # Errors
+///
+/// As there.
+pub fn decode_base64(data: &str) -> Result<Vec<u8>> {
+    khairan_format::decode_base64(data).map_err(refused)
+}
+
+/// Reads the file at `path`, with a bound: `khairan_format::read_file`.
+///
+/// # Errors
+///
+/// As there.
+pub fn read_file(path: &Path) -> Result<Vec<u8>> {
+    khairan_format::read_file(path).map_err(refused)
+}
+
+/// `khairan_format::check`.
+pub(crate) fn check(bytes: &[u8]) -> Result<()> {
+    khairan_format::check(bytes).map_err(refused)
+}
+
+/// `khairan_format::write`.
+pub(crate) fn write(manifest: &Manifest, project: Option<&SharedProject>, meetings: &[SharedMeeting]) -> Result<Vec<u8>> {
+    khairan_format::write(manifest, project, meetings).map_err(refused)
+}
+
+/// `khairan_format::write_each`.
+pub(crate) fn write_each<M: Borrow<SharedMeeting>>(
+    manifest: &Manifest,
+    project: Option<&SharedProject>,
+    meetings: impl IntoIterator<Item = Result<M>>,
+    max: usize,
+) -> Result<Vec<u8>> {
+    khairan_format::write_each(manifest, project, meetings, max)
+}
 
 /// What a `.steno` file holds (`inspect_meeting_file`), of either kind: nothing is written.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

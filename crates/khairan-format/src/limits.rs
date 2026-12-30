@@ -7,10 +7,11 @@ pub const MAX_CONTEXT_CHARS: usize = 60_000;
 /// Largest plain file read (bytes).
 pub const MAX_FILE_BYTES: usize = 32 * 1024 * 1024;
 /// Largest file taken from outside (bytes): a plain file of [`MAX_FILE_BYTES`], or a protected one
-/// holding it ([`crate::crypt::OVERHEAD`] more).
+/// holding it (77 bytes more).
 pub const MAX_INPUT_BYTES: usize = MAX_FILE_BYTES + crate::crypt::OVERHEAD;
 /// Meetings of a `project` file: a weekly meeting for 38 years, a daily one for 8.
 pub const MAX_PROJECT_MEETINGS: usize = 2_000;
+/// Sentences of a transcript.
 pub const MAX_SEGMENTS: usize = 200_000;
 /// Characters of a note.
 pub const MAX_NOTE_TEXT: usize = 20_000;
