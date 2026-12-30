@@ -312,10 +312,10 @@ off on Windows, where Khairan cannot guarantee yet that they only read
 **A call in the Teams app.** Windows does not let another app listen to such a call alone, so Khairan
 transcribes everything that the same audio output plays: notifications, music and other apps
 included. It says so when that starts. What it hears that way is part of the meeting's text, so your
-AI agent reads it for the summary. To keep the rest out, choose a headset in Teams and leave the
-other sounds on the loudspeakers: Khairan then hears you through the headset's microphone too, unless
-you chose another one in Settings → Audio & transcription → Microphone. Up to version 2.1.1, choose
-the headset's there yourself.
+AI agent reads it for the summary. To keep the rest out, choose a headset in Teams, for the speaker and
+for the microphone, and leave the other sounds on the loudspeakers: Khairan then hears you through the
+headset too, unless you chose another microphone in Settings → Audio & transcription → Microphone. Up
+to version 2.1.1, choose the headset's there yourself.
 
 **A call in a browser** (Google Meet…). Tick **Browser (Google Meet…)** in Settings → Audio &
 transcription → Video call apps: it is off at first, because Khairan then transcribes everything the

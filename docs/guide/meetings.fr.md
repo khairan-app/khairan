@@ -30,14 +30,14 @@ seul document, avec la transcription dans un panneau latéral.
     sauf si vous le choisissez.
   - Les réunions des sept derniers jours restées sans compte rendu sont listées sur l'accueil, trois
     au plus ; « Masquer » retire celles affichées.
-- **Transcription en direct** sur votre ordinateur, avec votre voix (« Moi », micro) séparée de
-  celle des autres (son de l'app de l'appel). Khairan écoute le micro par défaut de l'ordinateur ;
-  sous Windows, il passe à celui que votre app d'appel utilise. Sur Mac, sous Linux et jusqu'à la
-  version 2.1.1 sous Windows, si elle en utilise un autre, choisissez le même dans Réglages → Audio &
-  transcription → Micro. Pause, micro coupé dans Khairan, suppression d'une phrase, filtre des phrases
-  inventées sur du bruit. Votre vocabulaire (noms de services, d'équipe, de produits) corrige leur
-  orthographe, et les sigles épelés sont écrits comme tels (« p d f » → « PDF », « plan b » →
-  « plan B »).
+- **Transcription en direct** sur votre ordinateur, avec votre voix (« Moi », micro) séparée de celle
+  des autres (son de l'app de l'appel). Khairan écoute le micro choisi dans Réglages → Audio &
+  transcription, ou sinon celui par défaut de l'ordinateur ; sous Windows, sans choix, il passe à
+  celui que votre app d'appel utilise. Sur Mac, sous Linux et jusqu'à la version 2.1.1 sous Windows,
+  si elle en utilise un autre que celui par défaut, choisissez le même dans Khairan. Pause, micro
+  coupé dans Khairan, suppression d'une phrase, filtre des phrases inventées sur du bruit. Votre
+  vocabulaire (noms de services, d'équipe, de produits) corrige leur orthographe, et les sigles
+  épelés sont écrits comme tels (« p d f » → « PDF », « plan b » → « plan B »).
 - **Île** (macOS) : pendant l'écoute, une petite île noire en haut au centre de l'écran, fondue dans
   l'encoche de la caméra (une pastille sous la barre de menus sur les écrans sans encoche), montre
   que Khairan écoute et depuis combien de temps. Au survol : les dernières phrases (un clic ouvre la

@@ -79,8 +79,8 @@ pub struct MicChoice {
     wanted: Option<String>,
     /// The call's, when it is not the default one.
     call: Option<String>,
-    /// The call's one that could not be opened (its app may keep it to itself), left alone until the devices change.
-    refused: Option<String>,
+    /// The call's ones that could not be opened (an app may keep its own to itself), left alone until the devices change.
+    refused: Vec<String>,
 }
 
 impl MicChoice {
@@ -104,7 +104,7 @@ impl MicChoice {
 
     /// The call apps record these microphones. True when the one listened to is to be left for another: [`MicChoice::to_open`].
     pub fn follow(&mut self, recorded: &[&str], inputs: &[AudioDevice]) -> bool {
-        let recorded: Vec<&str> = recorded.iter().copied().filter(|id| self.refused.as_deref() != Some(id)).collect();
+        let recorded: Vec<&str> = recorded.iter().copied().filter(|id| !self.refused.iter().any(|r| r == id)).collect();
         let call = call_input(&recorded, self.call.as_deref(), inputs);
         let changed = call != self.call;
         self.call = call;
@@ -116,13 +116,13 @@ impl MicChoice {
         if self.wanted.is_some() || self.call.is_none() {
             return false;
         }
-        self.refused = self.call.take();
+        self.refused.extend(self.call.take());
         true
     }
 
     /// A device was plugged in, taken away or changed.
     pub fn devices_changed(&mut self) {
-        self.refused = None;
+        self.refused.clear();
     }
 
     /// The one chosen in Khairan is plugged in (`false` without a choice).
@@ -300,5 +300,23 @@ mod tests {
         // A device was plugged in or taken away: worth another try.
         mic.devices_changed();
         assert!(mic.follow(&["headset"], &inputs));
+    }
+
+    #[test]
+    fn two_microphones_that_cannot_be_opened_are_both_left_alone() {
+        let inputs = microphones();
+        // Two call apps, each keeping its microphone to itself.
+        let call = ["headset", "webcam"];
+        let mut mic = MicChoice::new(None);
+        assert!(mic.follow(&call, &inputs));
+        assert!(mic.failed());
+        assert!(mic.follow(&call, &inputs), "the other one is worth a try");
+        assert_eq!(mic.to_open(&inputs), InputChoice::Device("webcam".into()));
+        assert!(mic.failed());
+        // The default microphone is not closed and opened again at each scan.
+        assert!(!mic.follow(&call, &inputs));
+        assert_eq!(mic.to_open(&inputs), InputChoice::Default { missing: None });
+        mic.devices_changed();
+        assert!(mic.follow(&call, &inputs));
     }
 }
