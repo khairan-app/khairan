@@ -390,6 +390,7 @@
       meetingId: id,
       offset: row.getBoundingClientRect().top - el.getBoundingClientRect().top,
       scroll: el.scrollTop,
+      pane: el.closest('.listpane')?.scrollTop ?? 0,
     });
   }
 
@@ -415,6 +416,8 @@
       await tick();
       const el = document.querySelector<HTMLElement>('[data-notes-list]');
       if (my !== seq || !el || hands.taken) return;
+      const pane = el.closest('.listpane');
+      if (pane) pane.scrollTop = left.pane;
       const row = el.querySelector<HTMLElement>(`[data-meeting-row="${CSS.escape(left.meetingId)}"]`);
       if (!row) {
         el.scrollTop = left.scroll;
