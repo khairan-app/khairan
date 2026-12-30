@@ -196,18 +196,22 @@ enum CallTitleHeuristics {
 
 /// Heuristique pure (testée) : quel titre de fenêtre Teams ressemble à une réunion ?
 enum TeamsTitleHeuristics {
-    /// Titres d'écrans de Teams qui ne sont pas des réunions (comparés sans casse ni accents).
-    static let genericTitles: Set<String> = [
-        "microsoft teams", "teams", "microsoft teams (work or school)", "microsoft teams (travail ou scolaire)",
+    /// What the main window shows, and its notifications: the title begins with it, and no meeting is named after it.
+    static let tabs: Set<String> = [
         "chat", "conversation", "conversations", "activite", "activity", "calendrier", "calendar",
-        "equipes", "teams and channels", "appels", "calls", "fichiers", "files", "onedrive",
+        // The tab of the channels, called as the app in English.
+        "equipes", "equipes et canaux", "teams", "teams and channels", "teams et canaux",
+        "appels", "calls", "fichiers", "files", "onedrive",
         "applications", "apps", "aide", "help", "parametres", "settings", "notifications",
         "communautes", "communities", "reseau", "network", "nouveau message", "new message",
-        "notification", "", "microsoft teams notification", "partage d'ecran", "screen sharing",
+        "notification", "microsoft teams notification", "partage d'ecran", "screen sharing",
         "meet", "reunions", "clavardage", "copilot",
         // A window of one pixel that nobody sees.
         "teams nrc",
-        // A meeting that was given no name.
+    ]
+
+    /// What stands for the name of a meeting that was given none.
+    static let unnamed: Set<String> = [
         "meeting", "reunion", "(no title)", "(sans titre)", "meet now", "reunion instantanee", "new meeting", "nouvelle reunion",
         "microsoft teams meeting", "reunion microsoft teams",
     ]
@@ -253,13 +257,17 @@ enum TeamsTitleHeuristics {
         if parts.count == 1 { parts[0] = stripDashSuffix(first) }
         let surely = aroundAMeeting.contains(fold(parts[0]))
         let start = surely ? 1 : 0
-        // A name may hold bars too. Without the app after it, nothing tells where it ends.
-        let app = parts.firstIndex { namesTeams(fold($0)) }
-        let account = parts.lastIndex(where: isAddress)
-        let ends = [app, account.flatMap { $0 > 0 ? $0 - 1 : nil }].compactMap { $0 }
-        let end = min(ends.min() ?? start + 1, parts.count)
-        guard start < end, !genericTitles.contains(fold(parts[start])) else { return nil }
-        return (parts[start..<end].joined(separator: " | "), surely)
+        // A name may hold bars too, and between them the app's name or an address: its end is looked for from the end of the
+        // title. Without what Teams adds, nothing tells where it is.
+        let app = parts.lastIndex { namesTeams(fold($0)) }
+        var account = parts.lastIndex(where: isAddress)
+        if let app { account = app > 0 && isAddress(parts[app - 1]) ? app - 1 : nil }
+        var end = account.flatMap { $0 > 0 ? $0 - 1 : nil } ?? app ?? min(start + 1, parts.count)
+        // The app may be named twice, in full: « Teams » alone is the meeting's own.
+        while end > start, namesTeamsInFull(fold(parts[end - 1])) { end -= 1 }
+        guard start < end, surely || !tabs.contains(fold(parts[start])) else { return nil }
+        let name = parts[start..<end].joined(separator: " | ")
+        return unnamed.contains(fold(name)) ? nil : (name, surely)
     }
 
     /// « robin@acme.example », and not a name that has an « @ » in it.
@@ -269,7 +277,11 @@ enum TeamsTitleHeuristics {
     }
 
     private static func namesTeams(_ part: String) -> Bool {
-        part == "teams" || part == "microsoft teams" || part.hasPrefix("microsoft teams (")
+        part == "teams" || namesTeamsInFull(part)
+    }
+
+    private static func namesTeamsInFull(_ part: String) -> Bool {
+        part == "microsoft teams" || part.hasPrefix("microsoft teams (")
     }
 
     /// « Daily – Microsoft Teams » → « Daily ».

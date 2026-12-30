@@ -34,6 +34,8 @@ final class TeamsTitleTests: XCTestCase {
         // Part of the name, not the app.
         XCTAssertEqual(TeamsTitleHeuristics.meeting("Budget - other teams")?.name, "Budget - other teams")
         XCTAssertEqual(TeamsTitleHeuristics.meeting("Meeting compact view | Migration - Teams")?.name, "Migration - Teams")
+        // Without the app's name, the account tells where the meeting's ends.
+        XCTAssertEqual(TeamsTitleHeuristics.meeting("Budget | Q3 | Acme | robin@acme.example | Pinned on top")?.name, "Budget | Q3")
     }
 
     /// What Teams writes on its windows: the meeting's name, then the organisation and the account of a user who has several, then
@@ -64,14 +66,22 @@ final class TeamsTitleTests: XCTestCase {
             ] {
                 XCTAssertEqual(name([(title, false), main]), "Budget 2027", "\(title), \(end)")
             }
-            // The tab from which it was joined.
-            XCTAssertEqual(name([("Budget 2027 | …", false), ("Réunions | …", true)]), "Budget 2027", end)
+            // The tab from which it was joined, and the one of the channels, called as the app in English.
+            for tab in ["Réunions | …", "Teams | Weekly sync | …", "Équipes | Point hebdo | …"] {
+                XCTAssertEqual(name([("Budget 2027 | …", false), (tab, true)]), "Budget 2027", "\(tab), \(end)")
+            }
             // A chat in a window of its own, in front, that has a meeting's name: the small window is surely a meeting's.
             XCTAssertEqual(name([("Weekly sync | …", false), ("Meeting compact view | Budget 2027 | …", false), main]), "Budget 2027")
+            // Only the main window has tabs.
+            for title in ["Copilot", "Teams | Budget"] {
+                XCTAssertEqual(name([("Meeting compact view | \(title) | …", false), main]), title, "\(title), \(end)")
+            }
             // Neither a tab, nor whom one writes to there, nor what stands for a name, nor the organisation, nor a window that
             // nobody sees.
             for title in [
-                "Calendar | …", "Calendrier | …", "Meet | …", "Réunions | …", "Chat | Robin Lake | …",
+                "Calendar | …", "Calendrier | …", "Meet | …", "Réunions | …", "Teams | …", "Teams | Weekly sync | …",
+                "Teams et canaux | Point hebdo | …",
+                "Chat | Robin Lake | …",
                 "(3) Conversation | Robin Lake | …",
                 "Meeting join | …", "Meeting join | (No title) | …", "Rejoindre la réunion | (Sans titre) | …",
                 "Microsoft Teams meeting | …", "Réunion instantanée | …", " | …", "…", "Teams NRC",
@@ -84,6 +94,7 @@ final class TeamsTitleTests: XCTestCase {
                 "Budget | Q3 | Paris", "Captions for everyone", "Join the budget meeting", "Microsoft Teams training",
                 "Réunion avec Robin Lake", "Standup @ Berlin office", "standup@berlin", "Budget | standup@berlin",
                 "Budget - other teams", "Migration - Teams", "Plan | Teams for Linux rollout | Budget",
+                "Meeting | Budget", "Réunion | Budget", "Budget | Teams", "Plan | Teams | Budget", "Budget | robin@acme.example | Q3",
             ] {
                 for before in ["", "Meeting compact view | "] {
                     XCTAssertEqual(name([("\(before)\(title) | …", false), main]), title, "\(before)…, \(end)")
