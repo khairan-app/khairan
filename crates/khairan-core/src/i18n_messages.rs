@@ -900,6 +900,10 @@ static TABLE: &[(&str, &str)] = &[
     ("téléchargement annulé", "download cancelled"),
     ("aucun modèle local dans le catalogue", "no local model in the catalogue"),
     ("suppression de {}", "deleting {}"),
+    (
+        "ce modèle local est en train de servir : réessayez quand l'IA locale aura terminé",
+        "this local model is being used: try again once the local AI has finished",
+    ),
     ("espace disque insuffisant pour le modèle local ({} Go nécessaires)", "not enough disk space for the local model ({} GB needed)"),
     ("un autre modèle local est en cours de téléchargement", "another local model is being downloaded"),
     (
