@@ -934,13 +934,11 @@ mod tests {
         assert_eq!(args.last(), Some(&models[0].url));
     }
 
-    #[cfg(unix)]
     fn core() -> crate::core::Core {
         crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), crate::core::CoreOptions::default()).unwrap()
     }
 
     /// A model whose file holds `text`, not downloaded yet.
-    #[cfg(unix)]
     fn model_holding(text: &str) -> CatalogModel {
         use sha2::Digest;
         let mut m = parse_catalog(BUILTIN_CATALOG).unwrap().1.remove(0);
@@ -992,20 +990,33 @@ mod tests {
         assert_eq!(std::fs::read_to_string(partial_path(&m)).unwrap(), "abc");
     }
 
-    /// It would ask again each time.
-    #[cfg(unix)]
+    /// By the computer's own `curl`, which does not say it in the same words when a status is an error for it (`--fail`).
+    /// Such a proxy would ask again each time.
     #[tokio::test(start_paused = true)]
     async fn a_proxy_that_asks_who_you_are_is_told_at_once() {
-        let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
-        let curl = dir.path().join("curl");
-        let script = "#!/bin/sh\necho >> \"$0.starts\"\necho 'curl: (56) CONNECT tunnel failed, response 407' >&2\nexit 56\n";
-        crate::test_programs::write(&curl, script);
-        let e = download(&core.inner, &m, &curl, |_| None, &CancellationToken::new()).await.unwrap_err().to_string();
+        use std::io::Write;
+        let (core, mut m, curl) = (core(), model_holding("abcdef"), crate::paths::resolve_program("curl").unwrap());
+        // Whoever runs the tests may have set some addresses to go without a proxy: nothing is there.
+        m.url = "https://models.example/m.gguf".into();
+        let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let place = proxy.local_addr().unwrap().to_string();
+        let (tell, asked) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            for stream in proxy.incoming() {
+                let mut stream = stream.unwrap();
+                let _ = stream.read(&mut [0; 1024]);
+                tell.send(()).unwrap();
+                let answer = "HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Negotiate\r\nContent-Length: 0\r\n\r\n";
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        let through = move |_: &str| Some(place.clone());
+        let e = download(&core.inner, &m, &curl, through, &CancellationToken::new()).await.unwrap_err().to_string();
         assert_eq!(
             e,
             "téléchargement du modèle local impossible : le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire"
         );
-        assert_eq!(std::fs::read_to_string(dir.path().join("curl.starts")).unwrap().lines().count(), 1);
+        assert_eq!(asked.try_iter().count(), 1);
     }
 
     #[cfg(unix)]
