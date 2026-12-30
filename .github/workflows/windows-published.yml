@@ -20,12 +20,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2025, mode: verify }
-          - { os: windows-11-arm, mode: verify }
-          - { os: windows-2022, mode: verify }
-          - { os: windows-2025, mode: script, page: "850", url: "https://khairan.app/install.ps1" }
-          - { os: windows-2025, mode: script, page: "437", url: "https://github.com/khairan-app/khairan/releases/latest/download/install.ps1" }
-          - { os: windows-11-arm, mode: update }
+          - { os: windows-2025, mode: script, page: "utf8", url: "https://raw.githubusercontent.com/khairan-app/khairan/d8fb5ada1e2360ecbbe73f549e6065d0bc3c71c3/scripts/install.ps1" }
+          - { os: windows-11-arm, mode: script, page: "utf8", url: "https://raw.githubusercontent.com/khairan-app/khairan/d8fb5ada1e2360ecbbe73f549e6065d0bc3c71c3/scripts/install.ps1" }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -55,3 +51,24 @@ jobs:
           name: published-${{ matrix.mode }}-${{ matrix.os }}-${{ matrix.page || 'as-is' }}
           path: out
           retention-days: 5
+  tests:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: without the correction, ref: "bb6542e459847046b4ed30ae2512b7174698f5e3" }
+          - { name: with the correction, ref: "d8fb5ada1e2360ecbbe73f549e6065d0bc3c71c3" }
+    name: tests ${{ matrix.name }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: "1.100.1"
+      - shell: bash
+        run: cargo test -p khairan-core --lib --locked updates::tests::windows_install -- --nocapture

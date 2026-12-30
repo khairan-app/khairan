@@ -26,7 +26,7 @@ if ($Mode -eq 'script') {
     New-Item -ItemType Directory -Force $folder | Out-Null
     Push-Location $folder
     # GitHub puts its consoles in UTF-8 (65001); a computer in French has 850, one in English 437.
-    if ($Page -and $Page -ne 'none') { cmd /c "chcp $Page" | Write-Host } else { cmd /c chcp | Write-Host }
+    if ($Page -match '^[0-9]+$') { cmd /c "chcp $Page" | Write-Host } else { cmd /c chcp | Write-Host }
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     # As it is written there, in Windows PowerShell.
     powershell -NoProfile -Command "irm $Url -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1; exit `$LASTEXITCODE" 2>&1 | ForEach-Object { "  $_" } | Write-Host
