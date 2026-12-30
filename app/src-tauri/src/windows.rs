@@ -14,6 +14,7 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use tauri::utils::config::WindowConfig;
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 /// How long a window may stay hidden before it is destroyed. Long enough that closing the main
@@ -70,7 +71,7 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
         tracing::warn!("window `{label}` is not declared in tauri.conf.json");
         return None;
     };
-    let mut config = declared.clone();
+    let mut config = drawn_at(declared, crate::screens::text_scale());
     if let Some(r) = route {
         config.url = WebviewUrl::App(page_with_route(r).into());
     }
@@ -91,6 +92,11 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
             None
         }
     }
+}
+
+/// A declared window, as much larger as its page is drawn when the text of the system is (`screens::text_scale`).
+fn drawn_at(declared: &WindowConfig, text: f64) -> WindowConfig {
+    WindowConfig { width: declared.width * text, height: declared.height * text, ..declared.clone() }
 }
 
 /// The size of the window `label` in the interface's pixels, as `tauri.conf.json` declares it.
@@ -307,6 +313,18 @@ mod tests {
         // bottom, where the wizard's buttons are, behind the task bar. macOS never does.
         let main = on_windows.iter().find(|w| w["label"] == "main").unwrap();
         assert_eq!((&main["preventOverflow"], &main["center"]), (&true.into(), &true.into()));
+    }
+
+    /// With the text of Windows half as large again, a window of 1200×780 showed 800×520 of its page: the lists of the notes and
+    /// of the meetings lose their column below 680. The screen then limits it (`preventOverflow`).
+    #[test]
+    fn a_window_is_made_as_large_as_its_page_is_drawn() {
+        let conf: tauri::Config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let main = conf.app.windows.iter().find(|w| w.label == "main").unwrap();
+        let size = |c: &WindowConfig| (c.width, c.height, c.min_width, c.min_height);
+        assert_eq!(size(&drawn_at(main, 1.0)), size(main));
+        // The smallest size stays: half of the screen holds the window, whatever the text.
+        assert_eq!(size(&drawn_at(main, 1.5)), (1800.0, 1170.0, Some(860.0), Some(560.0)));
     }
 
     #[test]

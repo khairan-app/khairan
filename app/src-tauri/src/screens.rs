@@ -18,9 +18,35 @@ pub(crate) struct Screen {
     pub(crate) scale: f64,
 }
 
-/// The screen under the pointer, else the one the window is on.
-pub(crate) fn under_pointer(app: &AppHandle, w: &WebviewWindow) -> Option<Screen> {
-    pointed(app).or_else(|| w.current_monitor().ok().flatten().map(|m| screen(&m)))
+/// Where a window opened over the others goes: the screen under the pointer, else the one the window is on, and the
+/// size it has there, in the interface's pixels.
+pub(crate) fn under_pointer(app: &AppHandle, w: &WebviewWindow) -> Option<(Screen, (f64, f64))> {
+    let on = pointed(app).or_else(|| w.current_monitor().ok().flatten().map(|m| screen(&m)))?;
+    let declared = crate::windows::declared_size(app, w.label())?;
+    // Elsewhere a window keeps the size it was made with ([`show`]).
+    Some((on, if cfg!(windows) { fitting(on, declared) } else { declared }))
+}
+
+/// The declared size of a window, or what the screen holds of it: a larger text makes the windows larger on Windows, and
+/// a laptop's screen may be too small for them.
+fn fitting(on: Screen, (width, height): (f64, f64)) -> (f64, f64) {
+    let most = |length: f64| length / on.scale - 2.0 * MARGIN;
+    (width.min(most(on.size.0)), height.min(most(on.size.1)))
+}
+
+/// Between a window opened over the others and the edges of the screen, in the interface's pixels.
+pub(crate) const MARGIN: f64 = 12.0;
+
+/// How much larger than the screen draws it the user wants the text, 1 to 2.25 (Windows' settings, Accessibility).
+/// WebView2 draws the whole page larger by as much: a window that keeps its size loses the end of its page.
+#[cfg(windows)]
+pub(crate) fn text_scale() -> f64 {
+    ::windows::UI::ViewManagement::UISettings::new().and_then(|s| s.TextScaleFactor()).unwrap_or(1.0)
+}
+
+#[cfg(not(windows))]
+pub(crate) fn text_scale() -> f64 {
+    1.0
 }
 
 /// Shows a window of that size, in the interface's pixels, on the screen, its top-left corner at `at`, and gives it the
@@ -93,7 +119,7 @@ fn screen(m: &Monitor) -> Screen {
     let given = Screen {
         origin: (f64::from(origin.x), f64::from(origin.y)),
         size: (f64::from(size.width), f64::from(size.height)),
-        scale: m.scale_factor(),
+        scale: m.scale_factor() * text_scale(),
     };
     if cfg!(target_os = "macos") { in_points(given) } else { given }
 }
@@ -216,6 +242,29 @@ mod tests {
         capture.missed.set(true);
         shown(&capture, LARGE, (440.0, 320.0), (3400.0, 498.0), || capture.show());
         assert_eq!((capture.at.get(), capture.size.get(), capture.scale.get()), ((3400.0, 498.0), (880.0, 640.0), 2.0));
+    }
+
+    /// 1920×1080 at 150 %, without its task bar, and the text of Windows at its largest: a page then has 569×298 pixels.
+    #[test]
+    fn on_windows_a_window_grown_with_the_text_stays_within_the_screen() {
+        let laptop = Screen { origin: (0.0, 0.0), size: (1920.0, 1008.0), scale: 1.5 * 2.25 };
+        let (width, height) = fitting(laptop, (360.0, 540.0));
+        assert_eq!(width, 360.0);
+        assert!((height - (1008.0 / 3.375 - 24.0)).abs() < 1e-9, "{height}");
+        // Too narrow as well.
+        assert_eq!(fitting(Screen { size: (900.0, 600.0), scale: 2.0, ..laptop }, (440.0, 320.0)), (426.0, 276.0));
+        // A text of 150 % on a large screen: the whole window, half as large again on the screen.
+        assert_eq!(fitting(Screen { size: (1920.0, 1032.0), scale: 1.5, ..laptop }, (360.0, 540.0)), (360.0, 540.0));
+    }
+
+    /// From the size that everyone has to the largest of Windows' settings.
+    #[test]
+    fn the_text_is_never_smaller_than_the_screen_draws_it() {
+        let text = text_scale();
+        assert!((1.0..=2.25).contains(&text), "{text}");
+        if !cfg!(windows) {
+            assert_eq!(text, 1.0);
+        }
     }
 
     #[test]

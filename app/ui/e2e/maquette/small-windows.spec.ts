@@ -26,3 +26,30 @@ for (const { name, url, shape } of WINDOWS) {
     });
   }
 }
+
+// The text of Windows can be made more than twice as large (Settings, Accessibility): the windows grow with it, as far as
+// the screen goes. On a laptop's screen, their page is then this low.
+const whole = { ratio: 1 };
+
+test('the quick panel on a screen too low for it: the rest is reached by scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 274 });
+  await page.goto('/#/tray');
+  const open = page.getByRole('button', { name: 'Ouvrir Khairan' });
+  await expect(open).toBeInViewport(whole);
+  await expect(page.getByRole('button', { name: 'Démarrer l’écoute' })).toBeInViewport(whole);
+  await page.mouse.move(180, 140);
+  await page.mouse.wheel(0, 170);
+  await expect(page.getByRole('textbox', { name: 'Demande rapide' })).toBeInViewport(whole);
+  await page.mouse.wheel(0, 2000);
+  await expect(page.getByRole('listitem').last()).toBeInViewport(whole);
+  await expect(open).toBeInViewport(whole);
+});
+
+test('quick capture on a screen too low for it keeps its field and its button', async ({ page }) => {
+  await page.setViewportSize({ width: 440, height: 274 });
+  await page.goto('/capture.html');
+  await page.getByRole('radio', { name: 'Nouvelle note' }).click();
+  await expect(page.getByRole('textbox')).toBeInViewport(whole);
+  await expect(page.getByRole('switch', { name: 'Confidentielle' })).toBeInViewport(whole);
+  await expect(page.getByRole('button', { name: 'Enregistrer' })).toBeInViewport(whole);
+});

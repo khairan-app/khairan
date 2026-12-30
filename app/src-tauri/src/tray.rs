@@ -581,9 +581,9 @@ fn show_panel_now(app: &AppHandle, turn: &crate::windows::Turn) {
     #[cfg(not(target_os = "macos"))]
     let _ = created;
     // The screen under the pointer (the menu bar that was clicked), else the window's.
-    match (crate::screens::under_pointer(app, &w), crate::windows::declared_size(app, "tray")) {
-        (Some(screen), Some(size)) => crate::screens::show(&w, screen, size, panel_position(screen, size, cfg!(windows))),
-        _ => crate::windows::show_with_focus(&w),
+    match crate::screens::under_pointer(app, &w) {
+        Some((screen, size)) => crate::screens::show(&w, screen, size, panel_position(screen, size, cfg!(windows))),
+        None => crate::windows::show_with_focus(&w),
     }
 }
 

@@ -59,6 +59,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 # The colour of the title bar (`title_bar.rs`) and what AltGr writes (`alt_gr.rs`), which Tauri does not offer: same
 # crate and version as khairan-core.
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
+# The size of the text in Windows' settings (`screens.rs`), which `windows-sys` does not have: same crate and version as
+# khairan-audio-windows and Tauri.
+windows = { version = "0.62", features = ["UI_ViewManagement"] }
 
 [lints]
 workspace = true

@@ -179,7 +179,7 @@ fn present(app: &AppHandle, w: &WebviewWindow) {
 
 /// On the screen under the pointer. Not remembered: computed at each opening.
 fn show_placed(app: &AppHandle, w: &WebviewWindow) {
-    let (Some(screen), Some(size)) = (crate::screens::under_pointer(app, w), crate::windows::declared_size(app, LABEL)) else {
+    let Some((screen, size)) = crate::screens::under_pointer(app, w) else {
         let _ = w.center();
         return crate::windows::show_with_focus(w);
     };
