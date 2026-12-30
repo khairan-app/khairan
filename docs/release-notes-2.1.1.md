@@ -1,0 +1,27 @@
+*English below.*
+
+## Français
+
+**Des corrections, dont deux pour installer Khairan sous Windows et son IA locale.** Khairan pour Windows 11 reste en bêta : [comment l'installer](https://github.com/khairan-app/khairan/blob/v2.1.1/docs/guide/installation.fr.md#windows-bêta), ce que Windows affiche alors, et ce qui manque encore.
+
+- **Windows** : la commande d'installation marche partout où Khairan marche. Dans une fenêtre PowerShell réglée en UTF-8, elle refusait à tort la signature de Khairan. Sur un PC Windows 11 à processeur ARM, elle refusait d'installer, alors que Khairan y fonctionne, plus lentement.
+- **IA locale** (Mac, Linux et Windows) : si la connexion se fige ou se coupe pendant le téléchargement d'un modèle, il reprend de lui-même là où il en était. Il pouvait rester bloqué, sans fin et sans rien dire.
+- **Réunions Teams** (Mac, Linux et Windows) : une réunion appelée « Réunion | Budget » ou « Budget | Teams » garde son nom entier. Quand il se perdait, un mot de vos **Réunions exclues** (Réglages → Confidentialité) qui s'y trouvait ne la rendait pas confidentielle.
+- **Khairan en anglais** (Mac, Linux et Windows) : dans « Aujourd'hui », les heures comme « 09:30 AM » tiennent sur une ligne. Le script d'installation parle anglais jusqu'au bout.
+
+Vous avez déjà Khairan ? Réglages → Mises à jour → « Installer », puis redémarrez Khairan.
+
+[Le guide](https://github.com/khairan-app/khairan/blob/v2.1.1/README.fr.md) · [Ce qu'a apporté la 2.1.0](https://github.com/khairan-app/khairan/releases/tag/v2.1.0) · [Toutes les modifications](https://github.com/khairan-app/khairan/compare/v2.1.0...v2.1.1)
+
+## English
+
+**Fixes, two of them for installing Khairan on Windows and its local AI.** Khairan for Windows 11 is still in beta: [how to install it](https://github.com/khairan-app/khairan/blob/v2.1.1/docs/guide/installation.md#windows-beta), what Windows shows then, and what is not there yet.
+
+- **Windows**: the install command works wherever Khairan does. In a PowerShell window set to UTF-8, it wrongly refused Khairan's signature. On a Windows 11 PC with an ARM processor, it refused to install, although Khairan runs there, more slowly.
+- **Local AI** (Mac, Linux and Windows): when the connection freezes or drops while a model downloads, the download goes on by itself from where it was. It could stay stuck for ever, without a word.
+- **Teams meetings** (Mac, Linux and Windows): a meeting called "Meeting | Budget" or "Budget | Teams" keeps its whole name. When the name was lost, a word of your **Excluded meetings** (Settings → Privacy) that it held did not make the meeting confidential.
+- **Khairan in English** (Mac, Linux and Windows): on "Today", hours such as "09:30 AM" keep to one line. The install script speaks English to the end.
+
+Already have Khairan? Settings → Updates → "Install", then restart Khairan.
+
+[The guide](https://github.com/khairan-app/khairan/blob/v2.1.1/README.md) · [What 2.1.0 brought](https://github.com/khairan-app/khairan/releases/tag/v2.1.0) · [All changes](https://github.com/khairan-app/khairan/compare/v2.1.0...v2.1.1)
