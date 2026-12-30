@@ -434,12 +434,14 @@ pub async fn uninstall() -> Result<SkillStatus> {
 }
 
 async fn uninstall_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) -> Result<SkillStatus> {
-    // Both folders, even when the agent that reads one is gone since.
+    // Both folders, even when the agent that reads one is gone since. One that cannot be removed does not keep the rest: its
+    // error is given at the end.
+    let mut skills = vec![];
     for dir in all_skill_dirs(home, NAME) {
-        remove_skill(&dir, |_| true)?;
+        skills.push(remove_skill(&dir, |_| true));
     }
     for dir in all_skill_dirs(home, LEGACY_NAME) {
-        remove_skill(&dir, is_legacy_skill)?;
+        skills.push(remove_skill(&dir, is_legacy_skill));
     }
     let mut errors: Vec<(&str, String)> = vec![];
     for c in mcp_clis(home, cli.unwrap_or(Path::new("khairan"))) {
@@ -454,6 +456,7 @@ async fn uninstall_in(home: &Path, cli: Option<&Path>, resolve: &Resolve<'_>) ->
             }
         }
     }
+    skills.into_iter().collect::<std::io::Result<()>>()?;
     let mut st = status_in(home, cli, resolve).await;
     for m in &mut st.mcp {
         m.error = errors.iter().find(|(a, _)| *a == m.agent).map(|(_, e)| e.clone());
@@ -870,6 +873,22 @@ esac"#
         let before = f.calls().len();
         uninstall_in(&f.home, Some(&f.cli), &f.resolve()).await.unwrap();
         assert!(f.calls()[before..].iter().all(|c| !c.contains("remove")), "{:?}", f.calls());
+    }
+
+    /// A folder in the place of the file: it can be neither read nor removed.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_skill_that_cannot_be_removed_does_not_keep_the_rest() {
+        let f = FakeAgents::new();
+        f.claude(Some(&f.exe()));
+        let agents_dir = f.home.join(".agents/skills/khairan");
+        std::fs::create_dir_all(f.home.join(".claude/skills/khairan/SKILL.md")).unwrap();
+        std::fs::create_dir_all(&agents_dir).unwrap();
+        std::fs::write(agents_dir.join("SKILL.md"), SKILL_MD).unwrap();
+
+        assert!(uninstall_in(&f.home, Some(&f.cli), &f.resolve()).await.is_err(), "the failure is told");
+        assert!(!agents_dir.exists(), "the other skill is removed");
+        assert!(f.calls().contains(&"claude mcp remove khairan".to_string()), "{:?}", f.calls());
     }
 
     /// Sténo 1.x declared the server and copied the skill as `steno`: `status` shows that server

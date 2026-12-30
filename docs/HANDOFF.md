@@ -291,15 +291,19 @@ loudspeakers, nothing the others said came back under « Moi ».
   paths of dropped files and the page hears none. What WebView2 keeps of a browser (F5, Ctrl+R, Ctrl+P, Ctrl+J, and
   its menu but on a text field, a selection or a picture) does nothing in the app (`browserKeys.ts`). `?platform=windows`
   shows it in the mock (Playwright sets a macOS user agent so the other tests keep the Mac texts).
-- **Installer and updates** (#971, not published yet): a per-user NSIS installer
+- **Installer and updates** (#971, published with 2.1.0): a per-user NSIS installer
   (`tauri.windows.conf.json`: no administrator prompt, WebView2 download bootstrapper, downgrades
   refused), without an Authenticode signature (`docs/decisions.md`,
   D-005). The programs go to `%LOCALAPPDATA%\Programs\Khairan`, never into the data folder
   `%LOCALAPPDATA%\Khairan`: Tauri's per-user default is the data folder itself, so an installer hook
   (`app/src-tauri/windows/installer-hooks.nsh`) moves them before anything is written. Tauri's
   uninstaller deletes only the files it installed and removes `$INSTDIR` only when empty; its
-  "delete app data" box removes `%APPDATA%` and `%LOCALAPPDATA%\app.khairan.app` (the WebView
-  data), not the data folder. The in-app update downloads `Khairan-X.Y.Z-windows-x64-setup.exe` with `SHA256SUMS` and
+  box removes `%APPDATA%` and `%LOCALAPPDATA%\app.khairan.app` (the WebView
+  data), not the data folder, and the window says that the meetings and the notes stay. Its words, and all those of the
+  installer's own pages, are in `windows/installer-english.nsh` and `installer-french.nsh`, in place of Tauri's: a test compares
+  their names with those of the installed Tauri. The uninstaller runs `khairan skill uninstall` first, for the agents not to go on
+  looking for a program that is gone; it goes on whatever the answer, so an agent that does not answer keeps the server (OpenCode's is
+  always removed by hand). The in-app update downloads `Khairan-X.Y.Z-windows-x64-setup.exe` with `SHA256SUMS` and
   `SHA256SUMS.sig`, checks the signature in Rust (`updates/sshsig.rs`), then the line and the
   hash (`updates/windows.rs`), keeps the installer in the data folder, and runs it silently
   (`/S`, plus `/R` to start the new version) when the user quits or restarts Sténo; the hash is

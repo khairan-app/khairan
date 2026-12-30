@@ -348,6 +348,16 @@ vos notes, vos réunions, vos réglages et les modèles de transcription dans `%
 La ligne de commande n'est pas dans le `PATH` : dans PowerShell,
 `& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" doctor` dit ce qui manque.
 
+**Désinstaller.** Paramètres › Applications › Applications installées › Khairan › Désinstaller. Khairan se
+ferme ; ses programmes, ses raccourcis et son ouverture au démarrage de la session s'en vont, et il est retiré
+de Claude Code, de Codex et de Gemini CLI si vous l'y aviez ajouté (OpenCode : à la main). Si l'un d'eux n'a pas
+répondu et le cherche encore : `claude mcp remove khairan`, `codex mcp remove khairan` ou
+`gemini mcp remove --scope user khairan`. Vos notes, vos réunions, vos réglages et les modèles de transcription
+restent dans `%LOCALAPPDATA%\Khairan` : supprimez ensuite ce dossier pour les effacer aussi. La case de la fenêtre du désinstalleur n'efface que les préférences
+d'affichage, même si les versions 2.1.0 et 2.1.1 l'appellent « Supprimer les données de l'application ». Ces
+deux versions laissent aussi Khairan dans vos agents IA : avant de désinstaller, lancez
+`& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" skill uninstall` dans PowerShell.
+
 **Ce qui manque encore :**
 - votre calendrier : les réunions à venir ne sont pas listées, et une réunion prend le titre de la
   fenêtre de l'appel ou un titre daté ;
@@ -398,7 +408,7 @@ L'entrée du système est `~/Library/LaunchAgents/Khairan.plist` sur Mac et
 Applications › Démarrage) ; l'entrée `Steno` d'une version 1.x est remplacée par celle-ci au premier
 démarrage.
 
-**Désinstaller** : décochez d'abord Réglages → Profil → Ouverture de session, ce qui retire cette
+**Désinstaller** (sous Windows, voir [Windows (bêta)](#windows-bêta)) : décochez d'abord Réglages → Profil → Ouverture de session, ce qui retire cette
 entrée (supprimer l'app la laisse en place). Si vous avez ajouté Khairan à votre agent
 (`khairan skill install`, ou les Réglages), lancez `khairan skill uninstall` : il retire le skill de
 `~/.claude/skills/khairan` et `~/.agents/skills/khairan`, et le serveur MCP `khairan` de Claude Code,
@@ -407,8 +417,7 @@ de sa configuration à la main) ; le skill et le serveur `steno` d'une installat
 partent aussi. Quittez ensuite Khairan et supprimez-le : sur Mac,
 `/Applications/Khairan.app`, `~/.local/bin/khairan` et `~/.local/bin/steno` (avec Homebrew,
 `brew uninstall --cask khairan` supprime l'app ; les deux autres n'existent que si Khairan s'est mis à
-jour lui-même) ; sous Windows, Paramètres › Applications › Applications installées › Khairan ›
-Désinstaller ; sous Linux,
+jour lui-même) ; sous Linux,
 `sudo apt remove khairan` pour le paquet précompilé, ou pour une version compilée
 `~/.local/lib/khairan`, `~/.local/bin/khairan`, `~/.local/bin/steno`, `~/.local/bin/khairan-app`,
 `~/.local/share/applications/khairan.desktop`, `~/.local/share/mime/packages/khairan.xml` et les
@@ -418,7 +427,7 @@ deux (le skill, puis ces fichiers). Si l'app n'est déjà plus là, supprimez l'
 session à la main : `rm ~/Library/LaunchAgents/Khairan.plist` (Mac) ou
 `rm ~/.config/autostart/Khairan.desktop` (Linux), `Steno.*` pour une version 1.x. Vos réunions, vos réglages et les modèles de
 reconnaissance vocale restent dans `~/Library/Application Support/Khairan/` et
-`~/.local/share/Khairan/` (Mac), `~/.local/share/Khairan/` (Linux) ou `%LOCALAPPDATA%\Khairan` (Windows), ou les dossiers `Steno/` qu'une installation 1.x a créés : supprimez-les aussi pour tout
+`~/.local/share/Khairan/` (Mac), `~/.local/share/Khairan/` (Linux), ou les dossiers `Steno/` qu'une installation 1.x a créés : supprimez-les aussi pour tout
 effacer, avec le cache (`~/Library/Caches/Khairan` sur Mac, `~/.cache/Khairan` sous Linux). Sur Mac,
 l'identité « Khairan Local Signing » reste dans le trousseau de session (Trousseaux d'accès :
 supprimez-la), et les autorisations accordées restent listées jusqu'à

@@ -414,7 +414,7 @@ line (`crates/khairan-core/src/agents/skill.rs`). A registration that runs anoth
 former install such as `~/.local/bin/khairan` after moving to the `.deb`, a deleted binary) is
 removed, then declared again; one that runs the current CLI, through a link or the `PATH`
 included, is left alone. `khairan skill uninstall` undoes it (before uninstalling Sténo, also run by
-`make uninstall`): it removes `SKILL.md` from both skills folders (and the folder if nothing else
+`make uninstall` and by the Windows uninstaller): it removes `SKILL.md` from both skills folders (and the folder if nothing else
 is in it), and the `khairan` server, whatever command it runs, with the "Remove" commands below.
 Both also remove what Sténo 1.x installed under its former name: the `steno` server, and a `steno`
 skill whose `SKILL.md` names itself `steno`. `status` shows an agent that only has the `steno`
