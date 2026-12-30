@@ -256,9 +256,10 @@ impl FakeDesktop {
     /// Grants what is asked.
     fn granting() -> FakeDesktop {
         FakeDesktop::new(
-            r#"echo "asked $*" >> "$log"
+            // `asked` comes from the part that outlives the tool: once it is read, a kill cannot lose `released`.
+            r#"all="$*"
 while [ "$1" != cat ]; do shift; done
-( "$@"; echo released >> "$log" ) &
+( echo "asked $all" >> "$log"; "$@"; echo released >> "$log" ) &
 wait"#,
         )
     }
