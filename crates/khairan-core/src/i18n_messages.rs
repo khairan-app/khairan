@@ -901,8 +901,8 @@ static TABLE: &[(&str, &str)] = &[
     ("aucun modèle local dans le catalogue", "no local model in the catalogue"),
     ("suppression de {}", "deleting {}"),
     (
-        "ce modèle local est en train de servir : réessayez quand l'IA locale aura terminé",
-        "this local model is being used: try again once the local AI has finished",
+        "ce modèle local n'a pas été supprimé : l'IA locale est en train de s'en servir, ou Windows refuse l'accès à son fichier",
+        "this local model was not deleted: the local AI is using it, or Windows denies access to its file",
     ),
     ("espace disque insuffisant pour le modèle local ({} Go nécessaires)", "not enough disk space for the local model ({} GB needed)"),
     ("un autre modèle local est en cours de téléchargement", "another local model is being downloaded"),

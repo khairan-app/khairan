@@ -778,9 +778,12 @@ pub(crate) fn delete(inner: &Inner, id: &str) -> Result<LocalModelStatus> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             // On Windows, `curl` still holds it: the download deletes it once it has ended it ([`clean_up`]).
             Err(e) if stopped && p == partial_path(&m) && crate::paths::may_be_held(&e) => {}
-            // And the local AI holds its model while it writes.
+            // And the local AI holds its model while it writes. Windows also answers so when the user may not write there.
             Err(e) if p == model_path(&m) && crate::paths::may_be_held(&e) => {
-                bail!("ce modèle local est en train de servir : réessayez quand l'IA locale aura terminé")
+                tracing::warn!("local model {} not deleted: {e}", m.id);
+                bail!(
+                    "ce modèle local n'a pas été supprimé : l'IA locale est en train de s'en servir, ou Windows refuse l'accès à son fichier"
+                )
             }
             Err(e) => return Err(e).with_context(|| format!("suppression de {}", p.display())),
         }
@@ -1143,7 +1146,10 @@ mod tests {
         write_marker(&m).unwrap();
         let used = crate::paths::hold(&model_path(&m), Duration::from_millis(500));
         let e = delete(&core.inner, &m.id).unwrap_err().to_string();
-        assert_eq!(e, "ce modèle local est en train de servir : réessayez quand l'IA locale aura terminé");
+        assert_eq!(
+            e,
+            "ce modèle local n'a pas été supprimé : l'IA locale est en train de s'en servir, ou Windows refuse l'accès à son fichier"
+        );
         assert!(installed(&m));
         used.join().unwrap();
         delete(&core.inner, &m.id).unwrap();
