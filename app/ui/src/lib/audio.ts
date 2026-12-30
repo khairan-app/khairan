@@ -10,6 +10,11 @@ export function defaultInputLabel(inputs: readonly AudioDevice[] | null | undefi
   return d ? t('Micro par défaut du système ({name})', { name: d.name }) : t('Micro par défaut du système');
 }
 
+/** What the default microphone means: on Windows, the recorder leaves it for the one that the app of the call uses. */
+export function defaultInputHint(windows: boolean): string {
+  return windows ? t('ou celui que l’appel utilise') : t('suit les changements du système');
+}
+
 /** « Sortie par défaut (AirPods Pro) ». */
 export function defaultOutputLabel(outputs: readonly AudioDevice[] | null | undefined): string {
   const d = outputs?.find((x) => x.default);

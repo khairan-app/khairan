@@ -29,11 +29,12 @@ the transcript in a side panel.
   - The last seven days' meetings left without a summary are listed on the home screen, three at
     most; "Hide" removes the ones shown.
 - **Live transcription** on your computer, with your voice ("Me", microphone) kept apart from the
-  others' (audio of the call app). Khairan listens to the computer's default microphone: if your call
-  app uses another one, choose the same in Settings → Audio & transcription → Microphone. Pause, mute
-  the mic in Khairan, delete a sentence, filter out sentences hallucinated from noise. Your vocabulary
-  fixes the spelling of service, team and product names, and spelled-out acronyms are written as such
-  ("p d f" → "PDF", "plan b" → "plan B").
+  others' (audio of the call app). Khairan listens to the computer's default microphone; on Windows, it
+  moves to the one your call app uses. On a Mac and on Linux, if that app uses another one, choose the
+  same in Settings → Audio & transcription → Microphone. Pause, mute the mic in Khairan, delete a
+  sentence, filter out sentences hallucinated from noise. Your vocabulary fixes the spelling of
+  service, team and product names, and spelled-out acronyms are written as such ("p d f" → "PDF",
+  "plan b" → "plan B").
 - **Island** (macOS): while listening, a small black island at the top centre of the screen, merged
   with the camera notch (a pill below the menu bar on screens without one), shows that Khairan is
   listening and for how long. On hover: the latest sentences (a click opens the live transcript),

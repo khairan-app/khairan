@@ -98,16 +98,15 @@ pub(crate) fn list_calls(apps: &[WatchedApp]) -> i32 {
     }
     for s in &sessions {
         let app = targets::session_owner(s.pid, &table, apps).map_or("-", |a| a.id.as_str());
-        println!("  {:<8} {:<32} app {:<10} microphone {}", s.pid, exe(s.pid), app, s.device);
+        println!("  {:<8} {:<32} app {:<10} microphone {}", s.pid, exe(s.pid), app, s.name);
     }
-    let recording: Vec<u32> = sessions.iter().map(|s| s.pid).collect();
     let windows = crate::window_titles::top_level_windows();
-    for a in calls::activity(&recording, &procs, apps, std::process::id()) {
+    for a in calls::activity(&sessions, &procs, apps, std::process::id()) {
         println!(
             "{} ({}): {}, {} process(es)",
             a.app.name,
             a.app.id,
-            if a.input_active { "in a call (records the microphone)" } else { "no call" },
+            if a.records() { "in a call (records the microphone)" } else { "no call" },
             a.pids.len()
         );
         for w in calls::candidates(&windows, &a.pids) {

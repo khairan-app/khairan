@@ -25,7 +25,7 @@ use khairan_audio_common::session::SessionConfig;
 use khairan_protocol::{AudioDevices, CaptureState, Channel, DictationPhase, ErrorCode, InsertOutcome, PermissionValue, clock};
 use wasapi::DeviceEventRegistration;
 
-use crate::calls::{self, CallEvent, CallTracker};
+use crate::calls::{self, AppActivity, CallEvent, CallTracker};
 use crate::devices::{self, DeviceSnapshot, DevicesChanged};
 use crate::hotkeys::Hotkeys;
 use crate::session::Session;
@@ -86,6 +86,8 @@ pub(crate) struct Controller {
     devices_due: Option<Instant>,
     next_scan: Instant,
     calls: CallTracker,
+    /// The watched apps at the last scan.
+    activity: Vec<AppActivity>,
     next_call_scan: Instant,
     shutting_down: bool,
     file_jobs: FileJobs,
@@ -126,6 +128,7 @@ impl Controller {
             devices_due: None,
             next_scan: clock::now(),
             calls: CallTracker::default(),
+            activity: vec![],
             next_call_scan: clock::now(),
             shutting_down: false,
             file_jobs: FileJobs::default(),
@@ -251,18 +254,14 @@ impl Controller {
         }
     }
 
-    /// Looks for calls in the watched apps and sends a `call` event for each change. The
-    /// process list is only read when some other process records a microphone, and the windows
-    /// only when a call needs a title.
+    /// Looks for calls in the watched apps, sends a `call` event for each change, and has a capture
+    /// follow the microphone of its call. The process list is only read when some other process
+    /// records a microphone, and the windows only when a call needs a title.
     fn scan_calls(&mut self) {
-        let recording: Vec<u32> = devices::recording_sessions()
-            .unwrap_or_else(|e| {
-                log::debug(&format!("microphone sessions: {e:#}"));
-                vec![]
-            })
-            .into_iter()
-            .map(|s| s.pid)
-            .collect();
+        let recording = devices::recording_sessions().unwrap_or_else(|e| {
+            log::debug(&format!("microphone sessions: {e:#}"));
+            vec![]
+        });
         let self_pid = std::process::id();
         let procs = if calls::needs_processes(&recording, self_pid) {
             crate::processes::snapshot().unwrap_or_else(|e| {
@@ -272,12 +271,16 @@ impl Controller {
         } else {
             vec![]
         };
-        let activity = calls::activity(&recording, &procs, &self.watched, self_pid);
+        self.activity = calls::activity(&recording, &procs, &self.watched, self_pid);
         let mut windows = None;
-        let events =
-            self.calls.update(&activity, |app| calls::call_title(app, windows.get_or_insert_with(crate::window_titles::top_level_windows)));
+        let events = self
+            .calls
+            .update(&self.activity, |app| calls::call_title(app, windows.get_or_insert_with(crate::window_titles::top_level_windows)));
         for e in events {
             announce(&e);
+        }
+        if let Some(s) = &self.session {
+            s.follow_call(&calls::inputs(&self.activity, &self.capture_apps().0), &self.devices);
         }
     }
 
@@ -451,7 +454,8 @@ impl Controller {
             log::send(&Outgoing::Error { code: ErrorCode::ModelMissing, message, recoverable: true });
         }
         let app_ids = apps.iter().map(|a| a.id.clone()).collect::<Vec<_>>().join(", ");
-        let session = Session::start(cfg, self.models.clone(), self.mic_muted, &self.devices, apps, targets, self.ended_tx.clone());
+        let call = calls::inputs(&self.activity, &apps);
+        let session = Session::start(cfg, self.models.clone(), self.mic_muted, &self.devices, apps, targets, &call, self.ended_tx.clone());
         // A call under way: the output's sound is kept from the first moment.
         session.watch_silence(&procs, clock::now());
         self.session = Some(Arc::new(session));
