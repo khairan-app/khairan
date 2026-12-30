@@ -9,6 +9,8 @@
 
 // Linux only: sound server, processes, windows, calendar.
 #[cfg(target_os = "linux")]
+mod awake;
+#[cfg(target_os = "linux")]
 mod calendar;
 #[cfg(target_os = "linux")]
 mod calls;

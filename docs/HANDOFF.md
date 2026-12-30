@@ -209,9 +209,11 @@ sound server restart, full chain with `khairan serve`), core and app adapted
 (per-platform `call_apps`, document extraction without `textutil`, diagnostics,
 `khairan-app --toggle/--aside/--note/--mark/--dictate/--new-note/--capture/--show` actions for shortcuts under Wayland, plus
 `--start/--stop` with `--if-running` for `khairan listen`, full status bar
-menu), `make deps`, `make install` (into `~/.local`), `make deb`. Still to validate on
+menu), `make deps`, `make install` (into `~/.local`), `make deb`. While it listens, GNOME or KDE is
+asked not to suspend the computer by itself (`awake.rs`, #1670; checked against the two desktops' own
+tools with stand-in power services). Still to validate on
 a real desktop: real Teams for Linux / Slack / Zoom clients, native PipeWire, GNOME
-AppIndicator icon, clicking on notifications.
+AppIndicator icon, clicking on notifications, the computer kept awake on GNOME and on KDE.
 
 **Windows port (in beta, D-036, issue #946, `docs/spikes.md` S6)**: in December 2026 the installed app was
 used from end to end on GitHub's machines (Windows 11 26200 on ARM64, Windows Server 2025 on x64), with its real mouse,

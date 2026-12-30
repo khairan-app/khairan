@@ -99,6 +99,28 @@ transport and headphone guesses of `devices.rs`), `/proc` (`procinfo.rs`), the c
 the protocol controller (`controller.rs`, which drives these) and the command-line tools
 (`tools.rs`).
 
+## Sleep
+
+While a session listens, and not while paused, the sidecar asks the desktop not to suspend the computer
+by itself (`awake.rs`); the screen may go off. It runs the desktop's own tool around a `cat` that ends
+when the request is dropped or the sidecar dies, and kills the tool of a dropped request, which may be
+stuck before it ran `cat`. A resume while listening keeps the tool that is running; one that ended
+(crashed, or refused under GNOME) is asked again at the next resume only. `kde-inhibit` runs its command
+even when refused, so it counts as held until the next pause:
+
+| `XDG_CURRENT_DESKTOP` | Command | Package | To see it |
+|---|---|---|---|
+| contains `KDE` | `kde-inhibit --power` | `kde-cli-tools` | the battery applet of Plasma |
+| anything else | `gnome-session-inhibit --inhibit suspend` | `gnome-session-bin` | `gnome-session-inhibit --list` |
+
+Why not the others: logind's `idle` lock (`systemd-inhibit`) does not stop GNOME's automatic suspend,
+which asks its session manager only, and a logind `sleep` lock would also refuse the suspend the user
+asks for. The portal (`org.freedesktop.portal.Inhibit`) and the session manager's own D-Bus methods forget
+a request as soon as its caller leaves the bus, so they need a D-Bus library in the sidecar, not a
+one-shot `gdbus call`. A desktop that refuses, or a missing tool, is logged and never delays listening.
+Other desktops (Xfce, MATE, Cinnamon…) are asked through `gnome-session-inhibit` too, but nothing is
+guaranteed there.
+
 ## Double-press shortcuts
 
 Shortcuts such as `Alt+Alt` (the `hotkeys` command) work in **X11 sessions only**: `hotkeys.rs`

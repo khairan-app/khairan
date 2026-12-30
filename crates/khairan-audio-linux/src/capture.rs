@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use crate::awake::Awake;
 use crate::calls::PlaybackStream;
 use crate::pulse::{DeviceSnapshot, Pulse, RecordSource};
 use khairan_audio_common::aec::EchoCanceller3;
@@ -132,6 +133,8 @@ pub(crate) struct Session {
     pulse: Pulse,
     mic: Mutex<MicState>,
     apps: Mutex<AppState>,
+    /// `None` while paused: nothing is listened to, so a computer left alone may go to sleep.
+    awake: Mutex<Option<Awake>>,
 }
 
 impl Session {
@@ -161,6 +164,7 @@ impl Session {
             pulse,
             mic: Mutex::new(MicState { wanted: cfg.input_device.clone(), ..Default::default() }),
             apps: Mutex::new(AppState { targets: targets.clone(), ..Default::default() }),
+            awake: Mutex::new(Awake::hold()),
         };
         s.open_mic(devices);
 
@@ -416,6 +420,13 @@ impl Session {
 
     pub(crate) fn set_paused(&self, on: bool) {
         self.core.set_paused(on);
+        let mut awake = lock(&self.awake);
+        if on {
+            *awake = None;
+        } else {
+            // A resume may come while listening: what is held stays.
+            Awake::keep(&mut awake, Awake::hold);
+        }
     }
 
     pub(crate) fn set_muted(&self, on: bool) {
@@ -455,6 +466,8 @@ impl Session {
 
     /// Arrête la capture puis vide les segments en cours (attend leur transcription).
     pub(crate) fn stop(self) {
+        // Before the last sentences are transcribed, which may take long.
+        lock(&self.awake).take();
         if let Some(id) = lock(&self.mic).stream.take() {
             self.pulse.close(id);
         }
