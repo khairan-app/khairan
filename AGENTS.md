@@ -39,7 +39,7 @@ see *Language* below.
 | `app/mobile` | Rust + Swift + Kotlin | phone app for iOS and Android (Android in beta on Google Play, iOS not published): the same core inside, the pages of `app/ui/src/mobile`; `plugin/` (`khairan-phone`) holds what is asked of the system in Swift and Kotlin, `gen/` the native projects, `watch/` the two apps of the watches (SwiftUI, Compose), without the core |
 | `audio/KhairanAudio` | Swift | macOS sidecar: Core Audio capture, VAD, ASR, diarization |
 | `crates/khairan-audio-linux` | Rust | Linux sidecar, same JSON-lines protocol: PulseAudio / PipeWire capture and devices, `/proc`, X11 titles, Evolution calendar |
-| `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (tried on GitHub's machines, not yet checked in a real call) |
+| `crates/khairan-audio-windows` | Rust | Windows sidecar, same JSON-lines protocol: WASAPI process loopback and microphone, devices, privacy settings (tried on GitHub's machines, then in a real Teams call) |
 | `crates/khairan-audio-phone` | Rust | the recorder inside the phone app, same protocol through channels: the sound goes to the disk first, the text and the speakers are written from it (`docs/contracts.md` §2) |
 | `crates/khairan-audio-common` | Rust | system-independent sidecar code used by the Linux and Windows sidecars: protocol handling, capture session and jobs, sherpa-onnx models, segmenter, filters, WebRTC AEC, WAV, file import, call and title heuristics |
 | `crates/khairan-aec` | Rust | the echo cancellation of `khairan-audio-common` behind a C interface, linked into the macOS sidecar (`make echo-canceller`) |
