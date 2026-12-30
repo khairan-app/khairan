@@ -53,3 +53,20 @@ test('quick capture on a screen too low for it keeps its field and its button', 
   await expect(page.getByRole('switch', { name: 'Confidentielle' })).toBeInViewport(whole);
   await expect(page.getByRole('button', { name: 'Enregistrer' })).toBeInViewport(whole);
 });
+
+test('the first start on a screen too low for it keeps its buttons in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 569, height: 298 });
+  await page.goto('/#/onboarding');
+  const button = (name: string) => page.getByRole('button', { name });
+  await expect(button('Passer l’assistant')).toBeInViewport(whole);
+  await expect(button('Suivant')).toBeInViewport(whole);
+  // The step scrolls beside its list of steps, which does too.
+  await page.mouse.move(420, 120);
+  await page.mouse.wheel(0, 5000);
+  await expect(page.getByRole('switch', { name: /Ouvrir Khairan à l’ouverture de session/ })).toBeInViewport(whole);
+  await page.mouse.move(120, 120);
+  await page.mouse.wheel(0, 5000);
+  await expect(page.getByRole('button', { name: /Relier Khairan/ })).toBeInViewport(whole);
+  await button('Suivant').click();
+  for (const name of ['Passer l’assistant', 'Précédent', 'Suivant']) await expect(button(name)).toBeInViewport(whole);
+});
