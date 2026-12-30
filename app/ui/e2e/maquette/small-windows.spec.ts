@@ -70,3 +70,29 @@ test('the first start on a screen too low for it keeps its buttons in sight', as
   await button('Suivant').click();
   for (const name of ['Passer l’assistant', 'Précédent', 'Suivant']) await expect(button(name)).toBeInViewport(whole);
 });
+
+// A window of 1200 × 780 whose text is twice as large. Below 680 pixels wide, a list is above what it opens.
+for (const [route, item] of [
+  ['notes', 'Idées pour la reprise sur erreur'],
+  ['meetings', 'Daily CYGNE'],
+  ['projects', 'CYGNE'],
+]) {
+  test(`the list of the ${route} in a small window`, async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 390 });
+    await page.goto(`/#/${route}`);
+    const pane = page.locator('.listpane');
+    const opened = page.locator('.split > section:not(.listpane)');
+    const first = pane.getByRole('link', { name: item }).first();
+    await expect(first).toBeVisible();
+    // With nothing open, it has the window to itself.
+    expect((await pane.boundingBox())!.height).toBeGreaterThan(350);
+    await expect(opened).toBeHidden();
+    // What it opens is in sight below it, and it is still reached.
+    await first.click();
+    await expect(opened.getByRole('heading').or(opened.getByRole('textbox')).first()).toBeInViewport();
+    await first.scrollIntoViewIfNeeded();
+    await expect(first).toBeInViewport({ ratio: 0.99 });
+    // Nor is any of it drawn over what it opened.
+    expect(await pane.evaluate((e) => e.scrollHeight > e.clientHeight + 1 && getComputedStyle(e).overflowY === 'visible')).toBe(false);
+  });
+}
