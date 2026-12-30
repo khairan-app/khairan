@@ -879,10 +879,10 @@
 
   .idle {
     height: 100%;
+    overflow-y: auto;
     display: flex;
     flex-direction: column;
     align-items: center;
-    justify-content: center;
     gap: 18px;
     padding: 24px;
     background:
@@ -903,6 +903,9 @@
     box-shadow: var(--shadow);
     animation: appear 220ms var(--ease);
   }
+  /* In the middle of the window, and from its top when it is too low for all of it: centred, the card would lose its head. */
+  .idle > :first-child { margin-top: auto; }
+  .idle > :last-child { margin-bottom: auto; }
   .hero h2 { color: var(--text); font-size: 19px; letter-spacing: -0.015em; }
   .lead { font-size: var(--fs-ui); color: var(--text-2); margin-top: -6px; }
   .hic { display: grid; place-items: center; margin-bottom: 4px; border-radius: 16px; box-shadow: 0 6px 20px rgba(23, 27, 38, 0.28), 0 1px 2px rgba(23, 27, 38, 0.2); }

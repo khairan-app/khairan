@@ -64,7 +64,7 @@ test('the first start on a screen too low for it keeps its buttons in sight', as
   await page.mouse.move(420, 120);
   await page.mouse.wheel(0, 5000);
   await expect(page.getByRole('switch', { name: /Ouvrir Khairan à l’ouverture de session/ })).toBeInViewport(whole);
-  await page.mouse.move(120, 120);
+  await page.mouse.move(38, 120);
   await page.mouse.wheel(0, 5000);
   await expect(page.getByRole('button', { name: /Relier Khairan/ })).toBeInViewport(whole);
   await button('Suivant').click();

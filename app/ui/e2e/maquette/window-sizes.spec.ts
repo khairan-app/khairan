@@ -8,6 +8,8 @@ import { smallText } from './text-audit';
 const main = (page: Page) => page.locator('main.content');
 const DEFAULT = { width: 1200, height: 780 };
 const MINIMUM = { width: 860, height: 560 };
+/** What the default window shows of its page with the zoom at 200 %, or with a large text in Windows' settings. */
+const ZOOMED = { width: 600, height: 390 };
 
 type Box = { x: number; y: number; width: number; height: number };
 const box = async (l: Locator): Promise<Box> => (await l.boundingBox())!;
@@ -329,6 +331,34 @@ test('project settings at the minimum size: the choices of each model use are re
   for (const control of await controls.all()) expect((await box(control)).width).toBeGreaterThanOrEqual(180);
 });
 
+// A row of choices that has no room for all of them takes two lines, and each keeps its words on one.
+for (const lang of ['fr', 'en']) {
+  test(`voice settings at the minimum size, in ${lang}: each choice of the sound holds its words`, async ({ page }) => {
+    await page.setViewportSize(MINIMUM);
+    await open(page, lang === 'en' ? 'en-US' : 'fr-FR', '/settings?section=voice');
+    const choices = main(page).getByRole('radiogroup', { name: lang === 'en' ? 'Sound feedback' : 'Retour sonore' }).getByRole('radio');
+    await expect(choices).toHaveCount(3);
+    for (const choice of await choices.all()) {
+      const words = await drawnLines(choice);
+      const frame = await box(choice);
+      expect(words.length, await choice.innerText()).toBe(1);
+      expect(words[0].y >= frame.y && words[0].y + words[0].height <= frame.y + frame.height, await choice.innerText()).toBe(true);
+    }
+  });
+}
+
+// Wider than the windows whose screens scroll as a whole, and lower than the card: the default window at 156 %.
+test('live, before listening, in a low window: the whole card is reached', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 408 });
+  await page.goto('/#/live');
+  const start = main(page).getByRole('button', { name: 'Démarrer l’écoute' });
+  await expect(start).toBeVisible();
+  for (const part of [main(page).locator('.hic'), start, main(page).getByRole('link', { name: 'Voir les réunions passées' })]) {
+    await part.scrollIntoViewIfNeeded();
+    await expect(part).toBeInViewport({ ratio: 0.99 });
+  }
+});
+
 // #1269: every main screen at both sizes, checked for what a user would suffer from (see
 // `layout-audit.ts`). French everywhere; English at the minimum size, where a longer label shows
 // first. Nothing here depends on the height of a screen or on where the fold is.
@@ -347,8 +377,8 @@ type Screen = {
 };
 const content = (page: Page) => page.locator('main.content');
 const inContent = (page: Page, ...selectors: string[]) => selectors.map((s) => content(page).locator(s).first());
-/** The sidebar gets its recent items, the detected call and the update after the screen shows. */
-const sidebar = (page: Page) => ['.live-card', 'a.upd', 'a.subitem'].map((s) => page.locator(`nav#sidebar ${s}`).first());
+/** The sidebar gets its recent items, the detected call and the update after the screen shows; a narrow window has no room for the items. */
+const sidebar = (page: Page, size: typeof DEFAULT) => ['.live-card', 'a.upd', ...(size === ZOOMED ? [] : ['a.subitem'])].map((s) => page.locator(`nav#sidebar ${s}`).first());
 const listen = (page: Page) => content(page).getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ });
 const meetingPage = (p: Page) => [
   ...inContent(p, 'header.dhead h1', 'a.entry', 'a.sugg-open', '.sl'),
@@ -604,7 +634,7 @@ function checkScreens(locale: string, size: typeof DEFAULT) {
       // The language on screen, and not only the one declared.
       await expect(page.locator('nav#sidebar').getByRole('link', { name: locale === 'en-US' ? 'Meetings' : 'Réunions', exact: true })).toBeVisible();
       await screen.act?.(page);
-      for (const part of [...sidebar(page), ...screen.loaded(page)]) await expect(part).toBeVisible();
+      for (const part of [...sidebar(page, size), ...screen.loaded(page)]) await expect(part).toBeVisible();
       await expectNoDefect(page, screen.root);
       expect(await smallText(page, screen.root), 'text under 12 px (#1264)').toEqual([]);
       // #1263: every control can be hit on 24×24 px. It scrolls, so it comes last.
@@ -656,7 +686,7 @@ async function expectNoDefect(page: Page, root?: string, what = 'layout') {
   test.info().annotations.push({ type: 'controls audited', description: `${what}: ${last!.controls.length}` });
 }
 
-for (const [locale, size] of [['fr-FR', DEFAULT], ['fr-FR', MINIMUM], ['en-US', MINIMUM]] as const) {
+for (const [locale, size] of [['fr-FR', DEFAULT], ['fr-FR', MINIMUM], ['en-US', MINIMUM], ['fr-FR', ZOOMED]] as const) {
   test.describe(`layout in ${locale} at ${size.width}×${size.height}`, () => {
     // No view transition: a screen is measured where it stays.
     test.use({ locale, contextOptions: { reducedMotion: 'reduce' } });

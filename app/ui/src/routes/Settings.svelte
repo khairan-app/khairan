@@ -256,6 +256,11 @@
   .sic { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; background: var(--side-bg); color: #e6e9ff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18), inset 0 0 0 1px rgba(255, 255, 255, 0.06); flex: none; }
   .secsel { width: auto; height: 28px; font-size: 12.5px; display: none; }
   :global(.shell.collapsed) .secsel { display: block; }
+  /* Narrow window: no room for the title, which the choice of the section says already. Still read aloud, as a title. */
+  @media (max-width: 760px) {
+    .shead h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .secsel { margin-left: auto; }
+  }
   .saved { display: inline-flex; align-items: center; gap: 5px; color: var(--text-3); white-space: nowrap; }
   .unsaved { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 4px; border: 0; background: none; font: inherit; color: var(--warn); font-weight: 500; cursor: default; animation: appear var(--t) var(--ease); }
   .notice { gap: 12px; padding: 8px 40px; border-bottom: 1px solid var(--line); background: var(--accent-soft); color: var(--text-2); flex: none; }
