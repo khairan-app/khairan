@@ -199,8 +199,8 @@ export class ShortcutRecording {
 
   keyup(e: KeyEvent): RecordingResult | null {
     const mod = MODIFIER_KEYS[e.key];
-    if (!mod) return null;
-    this.down.delete(mod);
+    // The second: pressed before the recording, in another window.
+    if (!mod || !this.down.delete(mod)) return null;
     if (this.down.size > 0) return null;
     if (this.settled) {
       this.settled = false;

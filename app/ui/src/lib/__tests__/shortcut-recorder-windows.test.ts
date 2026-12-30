@@ -14,10 +14,10 @@ vi.mock('../api', () => ({
 let component: ReturnType<typeof mount> | null = null;
 let target: HTMLElement;
 
-async function render(value: string) {
+async function render(value: string, onchange: (text: string) => void = () => {}) {
   target = document.createElement('div');
   document.body.appendChild(target);
-  component = mount(ShortcutRecorder, { target, props: { label: 'Aparté (maintenir)', value, onchange: () => {} } });
+  component = mount(ShortcutRecorder, { target, props: { label: 'Aparté (maintenir)', value, onchange } });
   flushSync();
   await tick();
   return target.textContent ?? '';
@@ -50,5 +50,24 @@ describe('Fn note', () => {
 
   it.each(['Alt+Alt', 'Ctrl+Alt+Space', ''])('is not shown for "%s"', async (value) => {
     expect(await render(value)).not.toContain(FN_NOTE);
+  });
+});
+
+describe('A menu that takes the keyboard while a shortcut is recorded', () => {
+  const key = (type: 'keydown' | 'keyup', name: string, code: string) => window.dispatchEvent(new KeyboardEvent(type, { key: name, code, bubbles: true, cancelable: true }));
+
+  // The Start menu has the keyboard before the Windows key is up: the page is never told of it.
+  it('leaves no key held once the window has the keyboard again', async () => {
+    const onchange = vi.fn();
+    await render('', onchange);
+    target.querySelector('button')?.click();
+    await tick();
+    key('keydown', 'Meta', 'MetaLeft');
+    window.dispatchEvent(new Event('blur'));
+    for (let press = 0; press < 2; press++) {
+      key('keydown', 'Control', 'ControlLeft');
+      key('keyup', 'Control', 'ControlLeft');
+    }
+    expect(onchange).toHaveBeenCalledWith('Ctrl+Ctrl');
   });
 });
