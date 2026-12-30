@@ -228,6 +228,12 @@ Var KhairanRuns
   ClearErrors
 !macroend
 
+; Who publishes Khairan, as Windows shows it among the installed apps. The template writes the name that a .deb needs, with a
+; mail address (`publisher` in tauri.conf.json), which also names its registry keys: that one stays as it is.
+!macro NSIS_HOOK_POSTINSTALL
+  WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "Nakile Solutions"
+!macroend
+
 ; Takes Khairan out of the AI agents it was added to (`khairan skill uninstall`), while its own command is still there to do it:
 ; each of their sessions would go on looking for a program that is gone. Not for an update, and a minute at most.
 !macro KHAIRAN_LEAVE_AGENTS
