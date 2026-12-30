@@ -568,7 +568,7 @@
 <style>
   .upcoming { margin-bottom: 10px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
   .uphead { position: relative; align-items: center; padding-right: 26px; }
-  .uptoggle { display: inline-flex; align-items: center; padding: 2px 4px; margin: -2px -4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+  .uptoggle { display: inline-flex; align-items: center; padding: 4px; margin: -4px; border: 0; border-radius: 6px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
   .uptoggle:hover { color: var(--text); }
   /* The chevron sits at the end of the header, after « Prévoir », but belongs to the toggle. */
   .chev { position: absolute; right: 6px; top: 50%; display: inline-flex; color: var(--text-3); transform: translateY(-50%); transition: transform var(--t-fast) var(--ease); }

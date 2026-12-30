@@ -185,8 +185,9 @@
             {#if m.call_app !== 'room'}<Meter db={s.levels.them} label={themLabel} icon="speaker" active />{/if}
           </div>
           <div class="row ctl">
-            <button class="btn danger grow stop" onclick={toggle} disabled={busy}>
-              <span class="sq" aria-hidden="true"></span>{t('Arrêter l’écoute')}
+            <!-- Its whole name has no room beside the three others, in French above all. -->
+            <button class="btn danger grow stop" onclick={toggle} disabled={busy} title={t('Arrêter l’écoute')} aria-label={t('Arrêter l’écoute')}>
+              <span class="sq" aria-hidden="true"></span>{t('Arrêter')}
             </button>
             <button
               class="btn sm icon"
@@ -385,7 +386,7 @@
   .mt { font-weight: 600; font-size: 13.5px; }
   .quiet { display: flex; flex-direction: column; gap: 2px; }
   .meters { display: flex; flex-direction: column; gap: 6px; }
-  .ctl { gap: 12px; }
+  .ctl { gap: 10px; }
   .ctl .btn { height: 32px; }
   .stop { gap: 8px; }
   .sq { width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
@@ -452,6 +453,14 @@
     .middle { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
     .now, .ask, .recent { flex: none; }
     .recent { overflow-y: visible; }
+  }
+  /* Lower still (the largest text, on a small screen): what starts the listening, pauses it and stops it stays in sight too. */
+  @media (max-height: 360px) {
+    .now { padding: 10px 12px; gap: 8px; }
+    .projpick { margin-bottom: 0; }
+    .go { height: 34px; }
+    .go, .ctl { position: sticky; bottom: 6px; z-index: 1; }
+    .ctl { background: var(--surface); box-shadow: 0 0 0 6px var(--surface); }
   }
   .mute.on { background: var(--err-soft); color: var(--err); border-color: transparent; }
   .room { gap: 6px; align-self: center; margin-top: 4px; }

@@ -1924,6 +1924,7 @@ input[type='checkbox'].switch:focus-visible { outline: 2px solid var(--focus); o
 /* Contrôle segmenté */
 .seg-ctl {
   display: inline-flex;
+  flex-wrap: wrap;
   align-self: flex-start;
   padding: 2px;
   border-radius: 9px;
@@ -1938,6 +1939,7 @@ input[type='checkbox'].switch:focus-visible { outline: 2px solid var(--focus); o
   font-weight: 500;
   height: 26px;
   padding: 0 12px;
+  white-space: nowrap;
   border-radius: 7px;
   transition: background var(--t-fast) var(--ease), color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
 }
