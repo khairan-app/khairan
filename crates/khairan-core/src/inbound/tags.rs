@@ -5,7 +5,9 @@
 use anyhow::{Result, anyhow};
 use std::collections::HashSet;
 
-pub(crate) use khairan_inbound::tags::{MAX_MEETING_TAGS, MAX_TAG_CHARS, cleaned, from_file, key};
+#[cfg(test)]
+use khairan_inbound::tags::from_file;
+pub(crate) use khairan_inbound::tags::{MAX_MEETING_TAGS, MAX_TAG_CHARS, cleaned, key};
 
 /// The key of a tag filter (`tag` of a meeting list, a search or `search_meetings`); `None` when
 /// the filter is empty once cleaned (no filter).

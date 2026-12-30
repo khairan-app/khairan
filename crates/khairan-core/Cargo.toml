@@ -37,13 +37,11 @@ calamine = "0.40.0"
 zip.workspace = true
 quick-xml = "0.42"
 sha2 = "0.10"
-# Password-protected `.steno` files (issue #539): XChaCha20-Poly1305, its random salt and nonce
-# from the OS (`getrandom`, already in the tree through uuid), and an Argon2id key. No PHC string
-# API (`password-hash`): the parameters are written in the file's own header.
-chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["alloc", "getrandom", "zeroize"] }
-argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "zeroize"] }
-# Already in the tree through zip and chacha20: wipes the password and the key after use.
-zeroize = "1"
+# Argon2id and XChaCha20-Poly1305 for the sync between devices and password files
+chacha20poly1305.workspace = true
+argon2.workspace = true
+# Wipes passwords and keys after use.
+zeroize.workspace = true
 # Release signatures (SSHSIG, Ed25519) checked in Rust instead of `ssh-keygen -Y verify` (issue
 # #969, `updates/sshsig.rs` parses the format itself). No default features: verification only.
 ed25519-dalek = { version = "3.0.0", default-features = false }
@@ -82,6 +80,8 @@ windows-sys = { version = "0.101", features = [
 
 [dev-dependencies]
 tempfile = "3"
+# What the tests of `.khairan` files reach for inside the format.
+khairan-format = { workspace = true, features = ["test-hooks"] }
 # Reads back what a test logs (a dictated text is never in the log).
 tracing-subscriber = { workspace = true }
 # Paused clock for the notes sync worker's debounce tests (a feature of the tokio already in the tree).
