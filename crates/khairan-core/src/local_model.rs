@@ -418,6 +418,12 @@ pub struct Download {
     pub error: Option<String>,
 }
 
+impl Download {
+    fn goes_on(&self) -> bool {
+        matches!(self.state.as_str(), "downloading" | "verifying")
+    }
+}
+
 /// The catalogue, the model chosen in the settings and this machine, for Settings and `khairan doctor`.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct LocalModelStatus {
@@ -536,7 +542,7 @@ fn start(inner: std::sync::Arc<Inner>, m: CatalogModel, curl: PathBuf) -> Result
     {
         // Checked and set under one lock: two clicks never start two downloads of the same file.
         let mut current = inner.local_download.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((d, _)) = current.as_ref().filter(|(d, _)| d.state == "downloading" || d.state == "verifying") {
+        if let Some((d, _)) = current.as_ref().filter(|(d, _)| d.goes_on()) {
             if d.model == m.id {
                 drop(current);
                 return Ok(status(&inner));
@@ -700,6 +706,9 @@ async fn download(
     set_download(inner, in_progress(m, m.size, "verifying"), cancel);
     let path = part.clone();
     let sum = tokio::task::spawn_blocking(move || sha256_file(&path)).await??;
+    if cancel.is_cancelled() {
+        return Err(given_up(inner, &part));
+    }
     if sum != m.sha256 {
         let _ = std::fs::remove_file(&part);
         bail!("fichier du modèle local corrompu (somme de contrôle différente) : téléchargez-le à nouveau");
@@ -714,18 +723,22 @@ async fn download(
 /// Removes a model's file, and stops its download.
 pub(crate) fn delete(inner: &Inner, id: &str) -> Result<LocalModelStatus> {
     let m = catalog_model(id)?;
+    let mut stopped = false;
     {
         let mut current = inner.local_download.lock().unwrap_or_else(|e| e.into_inner());
         if current.as_ref().is_some_and(|(d, _)| d.model == m.id)
-            && let Some((_, cancel)) = current.take()
+            && let Some((d, cancel)) = current.take()
         {
             cancel.cancel();
+            stopped = d.goes_on();
         }
     }
     for p in [model_path(&m), partial_path(&m), marker_path(&m)] {
         match std::fs::remove_file(&p) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            // On Windows, `curl` still holds it: the download deletes it once it has ended it ([`given_up`]).
+            Err(_) if stopped && p == partial_path(&m) => {}
             Err(e) => return Err(e).with_context(|| format!("suppression de {}", p.display())),
         }
     }
@@ -1114,6 +1127,41 @@ mod tests {
         }
         assert_eq!(status(&core.inner).download.unwrap().state, "cancelled");
         assert!(!partial_path(&m).exists());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_download_cancelled_while_it_is_checked_installs_nothing() {
+        let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
+        let (curl, _) = curl_that_plays(dir.path(), &[("abcdef", 0)]);
+        let (cancel, mut events) = (CancellationToken::new(), core.subscribe());
+        // Its file stays: something held it as the user cancelled.
+        let stop = async {
+            while !matches!(events.recv().await.unwrap(), CoreEvent::LocalModel(d) if d.state == "verifying") {}
+            cancel.cancel();
+        };
+        let (result, ()) = tokio::join!(download(&core.inner, &m, &curl, |_| None, &cancel), stop);
+        let e = result.unwrap_err().to_string();
+        assert!(e.contains("annulé") && !installed(&m), "{e}");
+        assert!(!model_path(&m).exists() && !partial_path(&m).exists());
+    }
+
+    /// Nobody deletes a file that another program holds on Windows, and `curl` still has it when the user cancels.
+    #[test]
+    fn a_download_is_cancelled_although_its_file_is_held() {
+        let (core, m) = (core(), model_holding("abcdef"));
+        // Not a file: it cannot be deleted as one, on any system.
+        std::fs::create_dir(partial_path(&m)).unwrap();
+        for state in ["downloading", "verifying"] {
+            let cancel = CancellationToken::new();
+            set_download(&core.inner, in_progress(&m, 3, state), &cancel);
+            let now = delete(&core.inner, &m.id).unwrap();
+            assert!(cancel.is_cancelled() && now.download.is_none(), "{state}: {:?}", now.download);
+        }
+        // Nothing holds it that will end by itself: the user must know that it stays.
+        set_download(&core.inner, in_progress(&m, 3, "failed"), &CancellationToken::new());
+        assert!(delete(&core.inner, &m.id).is_err());
+        assert!(delete(&core.inner, &m.id).is_err());
     }
 
     #[test]
