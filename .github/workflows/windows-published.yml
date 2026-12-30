@@ -20,11 +20,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-2025, mode: script, url: "https://khairan.app/install.ps1" }
-          - { os: windows-11-arm, mode: script, url: "https://github.com/khairan-app/khairan/releases/latest/download/install.ps1" }
-          - { os: windows-2025, mode: update }
+          - { os: windows-2025, mode: verify }
+          - { os: windows-11-arm, mode: verify }
+          - { os: windows-2022, mode: verify }
+          - { os: windows-2025, mode: script, page: "850", url: "https://khairan.app/install.ps1" }
+          - { os: windows-2025, mode: script, page: "437", url: "https://github.com/khairan-app/khairan/releases/latest/download/install.ps1" }
           - { os: windows-11-arm, mode: update }
-          - { os: windows-2025, mode: file }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -42,11 +43,15 @@ jobs:
           run-id: ${{ env.OLD }}
           github-token: ${{ github.token }}
           path: old
-      - shell: powershell
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File published\trial\windows\published.ps1 -Mode ${{ matrix.mode }} -Version $env:VERSION -Url "${{ matrix.url || 'none' }}" -Old "$PWD\old" -Out "$PWD\out"
+      - if: matrix.mode == 'verify'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File published\trial\windows\verify.ps1 -Out "$PWD\out"
+      - if: matrix.mode != 'verify'
+        shell: powershell
+        run: powershell -NoProfile -ExecutionPolicy Bypass -File published\trial\windows\published.ps1 -Mode ${{ matrix.mode }} -Version $env:VERSION -Url "${{ matrix.url || 'none' }}" -Page "${{ matrix.page || 'none' }}" -Old "$PWD\old" -Out "$PWD\out"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: published-${{ matrix.mode }}-${{ matrix.os }}
+          name: published-${{ matrix.mode }}-${{ matrix.os }}-${{ matrix.page || 'as-is' }}
           path: out
           retention-days: 5

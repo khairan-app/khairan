@@ -2,7 +2,7 @@
 #   -Mode script: a computer without Khairan, the command of the site or of the release notes.
 #   -Mode update: the package that says 2.0.0 (-Old), which finds the release, installs it and comes back.
 #   -Mode file:   the installer and what is signed about it, downloaded by hand and checked as SECURITY.md says.
-param([string]$Mode, [string]$Version, [string]$Url, [string]$Old, [string]$Out)
+param([string]$Mode, [string]$Version, [string]$Url, [string]$Old, [string]$Out, [string]$Page)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows.ps1')
 New-Item -ItemType Directory -Force "$Out\pictures" | Out-Null
@@ -13,7 +13,8 @@ $script:wrong = 0
 function Step([string]$Name) { Write-Host "`n=== $Name" }
 function Must([bool]$Ok, [string]$What) { if ($Ok) { Write-Host "PASS  $What" } else { $script:wrong++; Write-Host "FAIL  $What" } }
 function Versions { ($exes | ForEach-Object { $f = Join-Path $dir $_; if (Test-Path $f) { "$_ $((Get-Item $f).VersionInfo.ProductVersion) $((Get-Item $f).Length)" } else { "$_ missing" } }) -join ', ' }
-function AppVersion { if (Test-Path "$dir\khairan-app.exe") { (& "$dir\khairan-app.exe" --version | Out-String).Trim() } }
+# '' while it is missing, or while the installer writes it.
+function AppVersion { try { if (Test-Path "$dir\khairan-app.exe") { return [string](& "$dir\khairan-app.exe" --version | Out-String).Trim() } } catch { } return '' }
 function Main { [Desk]::Visible() | Where-Object { $_.Class -eq 'Tauri Window' -and $_.Title -eq 'Khairan' } | Select-Object -First 1 }
 $os = Get-CimInstance Win32_OperatingSystem
 Write-Host "$($os.Caption) $($os.Version), $env:PROCESSOR_ARCHITECTURE"
@@ -24,6 +25,8 @@ if ($Mode -eq 'script') {
     $folder = Join-Path $env:TEMP 'someone'
     New-Item -ItemType Directory -Force $folder | Out-Null
     Push-Location $folder
+    # GitHub puts its consoles in UTF-8 (65001); a computer in French has 850, one in English 437.
+    if ($Page -and $Page -ne 'none') { cmd /c "chcp $Page" | Write-Host } else { cmd /c chcp | Write-Host }
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     # As it is written there, in Windows PowerShell.
     powershell -NoProfile -Command "irm $Url -OutFile install.ps1; powershell -ExecutionPolicy Bypass -File install.ps1; exit `$LASTEXITCODE" 2>&1 | ForEach-Object { "  $_" } | Write-Host
@@ -58,9 +61,9 @@ if ($Mode -eq 'update') {
     node (Join-Path $drive 'published.mjs') $Version "$Out\pictures"
     Must ($LASTEXITCODE -eq 0) 'the app found the release, checked it and asked to start again'
     for ($i = 0; $i -lt 90 -and (AppVersion) -notmatch [regex]::Escape($Version); $i++) { Start-Sleep 2 }
+    for ($i = 0; $i -lt 60 -and -not (Main); $i++) { Start-Sleep 1 }
     Write-Host (Versions)
     Must ((AppVersion) -match [regex]::Escape($Version)) "the app is $Version ($(AppVersion))"
-    for ($i = 0; $i -lt 60 -and -not (Main); $i++) { Start-Sleep 1 }
     Start-Sleep 5
     Must ([bool](Main)) 'it came back by itself'
     [Desk]::Picture("$Out\pictures\9-back.png")
