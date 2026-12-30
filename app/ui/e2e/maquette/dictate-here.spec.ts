@@ -1,5 +1,5 @@
 // Settings → Audio, « Dicter ici » (#1085): the shortcut that writes the dictation where the
-// cursor is, and what comes with it once chosen. Offered on macOS only, against the fake backend.
+// cursor is, and what comes with it once chosen. Offered on macOS and Windows, against the fake backend.
 import { expect, test, type Page } from '@playwright/test';
 
 const LABEL = 'Dicter ici (maintenir)';
@@ -13,10 +13,10 @@ async function open(page: Page, platform = 'macos') {
   await expect(page.locator('[data-setting="shortcut-dictate"]')).toBeVisible();
 }
 
-async function choose(page: Page) {
+async function choose(page: Page, shown = '⌃⌥V') {
   await page.getByRole('button', { name: `Modifier : ${LABEL}` }).click();
   await page.keyboard.press('Control+Alt+KeyV');
-  await expect(row(page)).toContainText('⌃⌥V');
+  await expect(row(page)).toContainText(shown);
 }
 
 /** Leaves the screen and comes back: it is read again from the backend. */
@@ -63,13 +63,50 @@ test('without the Accessibility permission, it is asked for under the shortcut',
   await expect(asked).toHaveCount(0);
 });
 
-for (const platform of ['linux', 'windows']) {
-  test(`not offered on ${platform}`, async ({ page }) => {
-    await open(page, platform);
-    await expect(row(page)).toHaveCount(0);
-    await expect(page.getByText(LABEL)).toHaveCount(0);
-  });
-}
+test('on Windows the text is always typed: no insertion to choose, no permission to give', async ({ page }) => {
+  await open(page, 'windows');
+  await expect(page.getByText(/appuyez deux fois sur Ctrl et gardez la touche enfoncée/)).toBeVisible();
+  await expect(copy(page)).toHaveCount(0);
+
+  await choose(page, 'Ctrl+Alt+V');
+  await expect(insertion(page)).toHaveCount(0);
+  await expect(page.getByText(/Collez quand une app refuse la frappe/)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ouvrir les Réglages Système' })).toHaveCount(0);
+
+  await copy(page).check();
+  await expect(status(page)).toHaveText('Enregistré');
+  await leaveAndComeBack(page);
+  await expect(row(page)).toContainText('Ctrl+Alt+V');
+  await expect(copy(page)).toBeChecked();
+});
+
+test('on Windows, Alt twice and Win twice are refused, which would open a menu; Ctrl twice is not', async ({ page }) => {
+  await open(page, 'windows');
+  await page.getByRole('button', { name: `Modifier : ${LABEL}` }).click();
+  for (const [key, why] of [['Alt', 'menu de l’app'], ['Meta', 'menu Démarrer']] as const) {
+    await page.keyboard.press(key);
+    await page.keyboard.press(key);
+    await expect(row(page).getByRole('alert')).toContainText(why);
+    await expect(row(page).getByRole('alert')).toContainText('Choisissez par exemple Ctrl deux fois');
+  }
+  // It still listens: the next keys are taken.
+  await page.keyboard.press('Control');
+  await page.keyboard.press('Control');
+  await expect(row(page)).toContainText('Ctrl Ctrl');
+  await expect(row(page).getByRole('alert')).toHaveCount(0);
+
+  // For the aside, which writes nothing, Alt twice stays.
+  await page.getByRole('button', { name: 'Modifier : Aparté (maintenir)' }).click();
+  await page.keyboard.press('Alt');
+  await page.keyboard.press('Alt');
+  await expect(page.locator('[data-setting="shortcut-aside"]')).toContainText('Alt Alt');
+});
+
+test('not offered on Linux', async ({ page }) => {
+  await open(page, 'linux');
+  await expect(row(page)).toHaveCount(0);
+  await expect(page.getByText(LABEL)).toHaveCount(0);
+});
 
 for (const colorScheme of ['light', 'dark'] as const) {
   // A 1200 px window at 200 %: 600 CSS px.

@@ -51,23 +51,31 @@ on a new confidential note. It never listens and never calls an AI.
 
 ### Dictating where the cursor is
 
-On a Mac only for now, « Dictate here » writes what you say into the app in front: a mail, a chat, a
-document. It is off until you pick its shortcut in Settings → Audio & transcription (for instance ⌥
-twice, keeping the key down). Hold it, speak, release: the text is transcribed on your computer and
-typed where the cursor is. It is not the « Dictate here » button of a note, which writes into that
-note.
+On a Mac and on Windows, « Dictate here » writes what you say into the app in front: a mail, a chat, a
+document. It is off until you pick its shortcut in Settings → Audio & transcription: for instance ⌥
+twice on a Mac, Ctrl twice on Windows, keeping the key down. Hold it, speak, release: the text is
+transcribed on your computer and typed where the cursor is. It is not the « Dictate here » button of a
+note, which writes into that note.
 
 - The text is typed, on one line: never a return nor a tab, so that nothing is sent or run.
-- If an app refuses typed keys, choose « Paste the text »: your clipboard is put back afterwards.
-  During a confidential meeting the text is typed all the same. macOS may ask you to let Khairan
-  read the clipboard, which it needs to put it back; if you refuse, the text is typed.
 - Nothing is typed into a password field, and that text is not kept. Some apps are protected all
   the time, for instance a terminal with « Secure Keyboard Entry » turned on: there too, nothing is
   typed and the text is not kept.
-- If the app in front changed after you released the keys, or the text could not be inserted, it is
-  kept as a dictated note and a notification says why.
+- If the app in front (on Windows, the window) changed after you released the keys, or the text could
+  not be inserted, it is kept as a dictated note and a notification says why.
 - It is not kept in your notes otherwise, unless you turn on « Also keep a copy in the notes ».
-- macOS must allow Khairan under Accessibility; the settings offer to open that screen.
+
+On a Mac, Khairan must be allowed under Accessibility; the settings offer to open that screen. If an
+app refuses typed keys, choose « Paste the text »: your clipboard is put back afterwards. During a
+confidential meeting the text is typed all the same. macOS may ask you to let Khairan read the
+clipboard, which it needs to put it back; if you refuse, the text is typed.
+
+On Windows there is no permission to give, and the text is always typed. It goes to a dictated note
+when the window in front was opened as an administrator, where Windows lets no other app write, or when
+the app does not say what the field is, since it may be a password's. Neither Alt twice nor the Windows
+key twice can be the shortcut: alone, Alt gives the keyboard to the menu of the app and the Windows key
+opens the Start menu. With Shift, hold the left key: Windows offers its filter keys when the right one
+stays down for eight seconds.
 
 ### Drafts, first start and sidebar
 

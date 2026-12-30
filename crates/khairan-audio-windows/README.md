@@ -51,6 +51,12 @@ with Zoom or Slack.
   (`WH_KEYBOARD_LL`), installed only while at least one double-press shortcut is set and removed
   with the last one. It never swallows a key (`CallNextHookEx`) and sends only the shortcut's id,
   never a key. `Fn` bindings are skipped (Windows never sees that key).
+- **« Dicter ici »** (`insert_text`, D-037): types a dictation in the window that was in front when the shortcut was
+  released, and in no other. `khairan_audio_common::insertion` holds the rules, `keyboard.rs` what they ask of Windows:
+  the keys (`SendInput`, characters and not keys of a layout), the field that has the keyboard (UI Automation, and the style of the old
+  edit controls), whether the window's program was opened as an administrator. Nothing is typed into a password field, nor
+  where Windows does not say what the field is. The keyboard hook leaves these keys aside (a mark of ours in `dwExtraInfo`).
+  Never through the clipboard, which keeps a history on Windows and may go to the user's other computers.
 - **Transcription**: the shared pipeline of `khairan-audio-common` (Silero VAD, Parakeet v3,
   Canary for retranscription, pyannote diarization, voiceprints when asked), with sherpa-onnx linked statically.
 
@@ -71,7 +77,7 @@ By hand: `RUSTFLAGS="-C target-feature=+crt-static" cargo build --release -p kha
 library; `--target` keeps the flag off build scripts and the rest of the workspace. On macOS and
 Linux the crate builds a binary that only says it is for Windows, and its pure logic (sample
 conversion, root processes, call detection and titles, silence fallback, endpoint types, privacy
-values, messages) is
+values, what a field may be, messages) is
 tested there too.
 
 ## Checking capture on a real machine
@@ -100,6 +106,6 @@ khairan-audio --spike-record 30 C:\Temp\steno --apps teams   # me.wav and them.w
 `controller.rs` (protocol loop), `session.rs` (streams of a capture, around
 `khairan_audio_common::session`), `stream.rs` (one WASAPI capture thread), `devices.rs` (endpoints,
 notifications, meters), `processes.rs` (Toolhelp snapshot), `privacy_settings.rs` (registry),
-`window_titles.rs` (top-level windows), `tools.rs` (command-line diagnostics); pure, tested
+`window_titles.rs` (top-level windows), `keyboard.rs` (typing a dictation), `hotkeys.rs` (double presses), `tools.rs` (command-line diagnostics); pure, tested
 everywhere: `convert.rs`, `targets.rs`, `calls.rs`, `fallback.rs`, `endpoints.rs`, `privacy.rs`,
 `messages.rs`.

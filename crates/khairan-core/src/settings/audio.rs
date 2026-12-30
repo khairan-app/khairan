@@ -256,7 +256,7 @@ pub struct AudioSettings {
     /// Stop and Ask. Personal (not in team exports).
     pub island: bool,
     /// « Dicter ici » (#1085): type the text, or paste it for the apps that refuse typing (never
-    /// during a confidential meeting). Personal: not in team exports.
+    /// during a confidential meeting, and on macOS only: Windows always types). Personal: not in team exports.
     pub dictation_insertion: khairan_protocol::InsertMode,
     /// « Dicter ici »: also keep the text in the notes. Personal.
     pub dictation_keep_copy: bool,

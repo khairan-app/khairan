@@ -771,17 +771,18 @@ as it happens, with a line break before and after it:
   silently without emitting `dictation_done`. Failures emit `error` with `code: "dictate_failed"`.
 - `dictate_start.insert` / `insert_text` / `inserted` (#1085, D-037): « Dicter ici ». `insert`
   (absent = `false`) says that the text will be put where the cursor is: at the `dictate_stop` of
-  that dictation the sidecar remembers the app in front, and whether a protected field has the
-  keyboard. `insert_text { id, text, mode }` then puts `text` there, by typing it (`mode: "type"`)
+  that dictation the sidecar remembers the app in front (on Windows, the window), and whether a protected
+  field has the keyboard. `insert_text { id, text, mode }` then puts `text` there, by typing it (`mode: "type"`)
   or through the clipboard (`"paste"`); the core never asks for `paste` while the meeting is
   confidential. The sidecar **answers every `insert_text` with one `inserted { id, outcome }`**:
   `done`; `protected` (a password field or secure keyboard entry: nothing typed); `moved` (another
-  app is in front: nothing typed); `denied` (no Accessibility permission); `partial` (stopped after
+  app, on Windows another window, is in front: nothing typed); `denied` (macOS: no Accessibility permission; Windows: the
+  window in front was opened as an administrator, and Windows drops what an ordinary program types there); `partial` (stopped after
   a part was typed); `failed` (no release remembered for this `id`, a text with a control character
   or a line separator, or over 65,536 bytes, an unknown `mode`, modifiers still held after 2 s, a
-  paste no app read); `unsupported` (this sidecar cannot). `dictate_cancel` of that `id` also stops
+  paste no app read, on Windows a field that nothing is known of after 2 s); `unsupported` (this sidecar cannot). `dictate_cancel` of that `id` also stops
   an insertion in progress. The text never goes to a log; the sidecar's log holds the outcome and a
-  count. The Linux and Windows sidecars and the replay answer `unsupported`.
+  count. The Linux sidecar and the replay answer `unsupported`.
   The core turns line breaks and tabs into spaces before asking. A dictation for the cursor writes
   nothing to the database unless `audio.dictation_keep_copy`; after `moved`, `denied`, `partial`,
   `failed`, `unsupported` or no answer (15 s plus 1 ms per character) its text becomes a dictated
@@ -793,6 +794,12 @@ as it happens, with a line break before and after it:
   `org.nspasteboard.TransientType` and `ConcealedType` markers, presses ⌘ and the key that gives
   « v » in the user's layout, and puts the clipboard back once the text was read, unless something
   else was copied meanwhile.
+  On Windows the text is typed whatever the `mode`: its clipboard keeps a history and may go to the user's other
+  computers. The keys are characters (`SendInput`, `KEYEVENTF_UNICODE`), in the same pieces, 8 ms apart; the window in front, its
+  field and the modifiers are read again before each piece. A field is told by UI Automation, asked a first time when the
+  recording starts (a browser needs some time to tell what its page holds), and by the style of the old edit controls.
+  Nothing is typed as long as Windows does not say that the field with the keyboard is no password's, nor when a menu, a button or a tab has
+  it. Firefox may name its page in place of the field: the text is then typed only if the page has no password field.
 - `wake_test.seconds`: recording length, clamped to 1–30 s by both sidecars (default 8); the
   core never asks for more.
 - `wake_test.language`: ISO code hinted to the recognizer for the test, so that it transcribes
@@ -1495,10 +1502,10 @@ Structure (default values):
   detaching it (`delete_project` without its meetings) queues its export again, so the file is
   rewritten under its new name. Switching `auto_export_vault` or `auto_export_wikilinks` (same
   folder) queues the export of every summarized, non-confidential meeting in the new format.
-- `audio.dictation_insertion` (`"type"`, the default, or `"paste"`) and `audio.dictation_keep_copy` (`false`): how « Dicter ici » (`audio.shortcuts.dictate_here`, #1085) puts the text where the cursor is, and whether a dictated note keeps a copy of it. `type` synthesises keys: the text never goes through the clipboard. `paste`, for the apps that refuse typing, goes through the clipboard, which may leave the computer: the core never asks for it while the dictation's meeting or the one listened to is confidential, or was when the words were said (a meeting that cannot be read counts as confidential). A value the app does not know reads as `type`.
+- `audio.dictation_insertion` (`"type"`, the default, or `"paste"`) and `audio.dictation_keep_copy` (`false`): how « Dicter ici » (`audio.shortcuts.dictate_here`, #1085) puts the text where the cursor is, and whether a dictated note keeps a copy of it. `type` synthesises keys: the text never goes through the clipboard. `paste`, for the apps that refuse typing, goes through the clipboard, which may leave the computer: the core never asks for it while the dictation's meeting or the one listened to is confidential, or was when the words were said (a meeting that cannot be read counts as confidential). A value the app does not know reads as `type`. On Windows the text is always typed, and the settings do not offer the choice.
 - `audio.shortcuts` (`toggle`, `aside`, `quick_note`, `mark`, `dictate`, `new_note`, `capture`, `dictate_here`): each is empty (off) or one of two forms.
   - One or two different modifiers (`Ctrl`, `Alt`/`Option`, `Shift`, `Cmd`/`Command`/`Super`) and exactly one other key: `Ctrl+Alt+D`, `Cmd+Shift+Space`. Names are case-insensitive; the canonical order is Ctrl, Alt, Shift, Cmd, then the key. Fn is not accepted with a key. On Windows, where AltGr is Ctrl+Alt, a combination of Ctrl and Alt pressed with AltGr types the character that the user's keyboard writes with it, if any, and is not the shortcut (`alt_gr.rs`).
-  - The same modifier twice, a double press (second press within 400 ms): `Alt+Alt`, `Fn+Fn` (macOS only). The audio sidecar watches it; the global shortcut plugin cannot.
+  - The same modifier twice, a double press (second press within 400 ms): `Alt+Alt`, `Fn+Fn` (macOS only). The audio sidecar watches it; the global shortcut plugin cannot. On Windows the settings screen refuses `Alt+Alt` and `Cmd+Cmd` for `dictate_here`: alone, Alt gives the keyboard to the menu of the app in front and the Windows key opens the Start menu, so nothing could be typed where the cursor is.
   - Everything else is refused (a key alone, modifiers only, three modifiers, two regular keys). `save_settings` refuses a shortcut that changed and is invalid, or equal (once canonical) to another shortcut's, with the message « Un raccourci doit combiner… » (naming the keys as the system does: ⌃ ⌥ ⇧ ⌘ on macOS, Ctrl, Alt, Maj and Super on Linux, Win instead of Super on Windows) or « Ce raccourci est déjà utilisé par « <label> » ». An unchanged invalid value saved by an older version passes, and `import_settings` and loading never refuse: the app reports it when registering the shortcuts and leaves it unregistered. The rules are `settings/shortcut.rs`, copied in the UI and kept identical by `fixtures/shortcuts/rules.json`.
 - TOML import/export: same sections, **without** `profile.name`, `privacy.auto_export_dir`,
   or repositories (no path, no personal data).
@@ -3312,7 +3319,7 @@ exactly the dispatcher's commands, no more, no less.
 meeting only, no effect otherwise), `--note` (quick request), `--mark` ("mark this moment" in the meeting
 being listened to, with a short notification), `--dictate` (voice dictation as a toggle: first call starts
 dictation without hold guard, second call stops it; no-op while transcribing), `--dictate-here`
-(the same toggle for « Dicter ici », whose text goes where the cursor is; macOS), `--new-note` (open the main
+(the same toggle for « Dicter ici », whose text goes where the cursor is; macOS and Windows), `--new-note` (open the main
 window on a new empty note), `--capture` (the quick capture window, §5: opens or focuses it,
 closes it when it has the focus), `--show` (open the window), `--start [--title=<title>] [--project=<id>]` (starts listening only if
 nothing is being listened to, otherwise no effect; the title is one line of at most 200 characters

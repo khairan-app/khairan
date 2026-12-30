@@ -4,7 +4,7 @@
 // (`Ctrl+Alt+D`), or the same modifier twice (`Alt+Alt`, a double press, watched by the audio
 // sidecar). An empty text is a shortcut that is off.
 
-import { tk } from './i18n.svelte';
+import { t, tk } from './i18n.svelte';
 import { isLinux, isMac, isWindows } from './platform';
 
 /**
@@ -31,8 +31,8 @@ export const SHORTCUT_IDS = [
 
 export type ShortcutId = (typeof SHORTCUT_IDS)[number]['id'];
 
-/** Those this system offers: only the macOS sidecar can write where the cursor is. */
-export const offeredShortcuts = () => SHORTCUT_IDS.filter((s) => s.id !== 'dictate_here' || isMac);
+/** Those this system offers: the Linux sidecar cannot write where the cursor is. */
+export const offeredShortcuts = () => SHORTCUT_IDS.filter((s) => s.id !== 'dictate_here' || isMac || isWindows);
 export type ShortcutKind = 'off' | 'keys' | 'double';
 export type ShortcutCheck = { kind: ShortcutKind; canonical: string } | { error: true };
 
@@ -78,6 +78,18 @@ export function checkShortcut(text: string): ShortcutCheck {
 export function onSidecar(text: string): boolean {
   const c = checkShortcut(text);
   return 'kind' in c && c.kind === 'double';
+}
+
+/**
+ * Why this system cannot use `text` for the shortcut, or null. On Windows, Alt pressed alone gives the keyboard to the
+ * menu of the app in front, and Win opens the Start menu: what « Dicter ici » types would go there and not where the cursor is.
+ */
+export function unusableHere(id: ShortcutId, text: string): string | null {
+  const c = checkShortcut(text);
+  if (!isWindows || id !== 'dictate_here' || !('kind' in c)) return null;
+  if (c.canonical === 'Alt+Alt') return t('Sous Windows, un appui seul sur Alt donne le clavier au menu de l’app : votre texte n’irait pas là où est le curseur. Choisissez par exemple Ctrl deux fois.');
+  if (c.canonical === 'Cmd+Cmd') return t('Sous Windows, un appui seul sur la touche Windows ouvre le menu Démarrer : votre texte n’irait pas là où est le curseur. Choisissez par exemple Ctrl deux fois.');
+  return null;
 }
 
 /** The id of another shortcut that holds the same value as `text`, or null. */

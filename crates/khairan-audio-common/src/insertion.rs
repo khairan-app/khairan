@@ -36,7 +36,7 @@ pub enum Field {
     Password,
     /// Anything else: a text field, a page, a terminal.
     Other,
-    /// The system does not say, or not yet.
+    /// The system does not say, or not yet, or a letter would not be written there: a menu or a button has the keyboard.
     Unknown,
 }
 

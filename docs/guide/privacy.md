@@ -34,9 +34,9 @@
 - **The photos of a note** are kept as the camera made them. A photo may hold where and when it was
   taken. That goes with it to your other devices, into an export, into a Markdown folder, and when you
   share the photo itself. A note printed or saved as a PDF does not hold it.
-- **« Dictate here »** (macOS, off until you pick its shortcut) types what you dictate into the app
-  you chose; what that app then does with it is up to it. Nothing is typed into a password field.
-  Pasting instead, if you choose it, goes through the clipboard, marked for this Mac only and not to
+- **« Dictate here »** (macOS and Windows, off until you pick its shortcut) types what you dictate into
+  the app you chose; what that app then does with it is up to it. Nothing is typed into a password field.
+  Pasting instead, if you choose it on a Mac, goes through the clipboard, marked for this Mac only and not to
   be kept by clipboard managers (which may not all respect that), and never during a confidential
   meeting. More in [Notes](notes.md#dictating-where-the-cursor-is).
 - **Everything is stored locally**: database `~/Library/Application Support/Khairan/khairan.db` on
