@@ -542,6 +542,9 @@ impl Seek for Counted {
 
 /// Reads and checks a Khairan file (untrusted input): see the module's documentation.
 ///
+/// The file is a plain one: [`unlock`] comes first, and tells a protected file apart. Given to this
+/// function as it is, a protected file is only [`ErrorKind::Invalid`].
+///
 /// # Errors
 ///
 /// Fails when the bytes are not a Khairan file, when it comes from a newer version of Khairan or holds

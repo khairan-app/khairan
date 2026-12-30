@@ -12,7 +12,8 @@ pub enum ErrorKind {
     Unsupported,
     /// Over a limit of size or of number of entries, as it is or once decompressed.
     TooLarge,
-    /// The file is protected and no password was given.
+    /// The file is protected and no password was given ([`unlock`](crate::unlock),
+    /// [`archive::open`](crate::archive::open)).
     PasswordRequired,
     /// The file does not open with this password: a wrong one or a damaged file, which the
     /// encryption cannot tell apart.
