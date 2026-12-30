@@ -15,7 +15,7 @@
 
 use crate::core::Inner;
 use crate::events::CoreEvent;
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::io::Read;
@@ -478,9 +478,30 @@ fn sha256_file(path: &Path) -> Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
+/// Keeps where a download is, and tells it. Cancelled, it only says so, and only when no other one took its place.
 fn set_download(inner: &Inner, d: Download, cancel: &CancellationToken) {
-    *inner.local_download.lock().unwrap_or_else(|e| e.into_inner()) = Some((d.clone(), cancel.clone()));
+    let mut current = inner.local_download.lock().unwrap_or_else(|e| e.into_inner());
+    // [`delete`] cancels under this lock.
+    if cancel.is_cancelled() && (d.state != "cancelled" || taken_since(&current)) {
+        return;
+    }
+    *current = Some((d.clone(), cancel.clone()));
+    drop(current);
     inner.emit(CoreEvent::LocalModel(d));
+}
+
+/// Whether another download was started since the one that was cancelled.
+fn taken_since(current: &Option<(Download, CancellationToken)>) -> bool {
+    current.as_ref().is_some_and(|(_, its)| !its.is_cancelled())
+}
+
+/// The end of a cancelled download: its partial file goes, unless another one, started since, writes it.
+fn given_up(inner: &Inner, part: &Path) -> anyhow::Error {
+    let current = inner.local_download.lock().unwrap_or_else(|e| e.into_inner());
+    if !taken_since(&current) {
+        let _ = std::fs::remove_file(part);
+    }
+    anyhow!("téléchargement annulé")
 }
 
 fn catalog_model(id: &str) -> Result<CatalogModel> {
@@ -498,7 +519,10 @@ pub(crate) fn start_download(inner: std::sync::Arc<Inner>, id: &str) -> Result<L
     if installed(&m) {
         return Ok(status(&inner));
     }
-    let curl = crate::paths::resolve_program("curl").context("curl introuvable")?;
+    start(inner, m, crate::paths::resolve_program("curl").context("curl introuvable")?)
+}
+
+fn start(inner: std::sync::Arc<Inner>, m: CatalogModel, curl: PathBuf) -> Result<LocalModelStatus> {
     crate::paths::create_private_dir(&models_dir())?;
     let received = std::fs::metadata(partial_path(&m)).map(|md| md.len()).unwrap_or(0);
     // Room for the rest of the file, and 1 GB to spare.
@@ -524,7 +548,7 @@ pub(crate) fn start_download(inner: std::sync::Arc<Inner>, id: &str) -> Result<L
     inner.emit(CoreEvent::LocalModel(first));
     let task_inner = inner.clone();
     inner.tasks.spawn(async move {
-        let result = download(&task_inner, &m, &curl, &cancel).await;
+        let result = download(&task_inner, &m, &curl, khairan_protocol::proxy::for_url, &cancel).await;
         let mut d = Download { model: m.id.clone(), received: 0, total: m.size, state: String::new(), error: None };
         match result {
             Ok(()) => {
@@ -597,14 +621,16 @@ async fn run_curl(
     m: &CatalogModel,
     curl: &Path,
     part: &Path,
+    proxy: impl FnOnce(&str) -> Option<String> + Send + 'static,
     cancel: &CancellationToken,
 ) -> Result<(std::process::ExitStatus, String)> {
     let url = m.url.clone();
-    // Asked each time: the network may be another one since the last attempt.
-    let proxy = tokio::task::spawn_blocking(move || khairan_protocol::proxy::for_url(&url)).await?;
+    // Windows may take long to say it.
+    let asked = tokio::task::spawn_blocking(move || proxy(&url));
+    let Some(proxy) = cancel.run_until_cancelled(asked).await else { return Err(given_up(inner, part)) };
     let mut child = crate::paths::async_command(curl)
         .args(curl_args(m, part))
-        .args(crate::paths::curl_through(proxy))
+        .args(crate::paths::curl_through(proxy?))
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::piped())
@@ -616,8 +642,7 @@ async fn run_curl(
             s = child.wait() => break s?,
             _ = cancel.cancelled() => {
                 let _ = child.kill().await;
-                let _ = std::fs::remove_file(part);
-                bail!("téléchargement annulé");
+                return Err(given_up(inner, part));
             }
             _ = tokio::time::sleep(Duration::from_millis(700)) => {
                 let received = size_of(part);
@@ -639,13 +664,20 @@ async fn run_curl(
 }
 
 /// Downloads the model, from where a partial file ends, and checks it. Goes on by itself when the network stops it.
-async fn download(inner: &Inner, m: &CatalogModel, curl: &Path, cancel: &CancellationToken) -> Result<()> {
+/// `proxy` says which one leads to an address, asked before each attempt: the network may be another one since the last.
+async fn download(
+    inner: &Inner,
+    m: &CatalogModel,
+    curl: &Path,
+    proxy: impl Fn(&str) -> Option<String> + Clone + Send + 'static,
+    cancel: &CancellationToken,
+) -> Result<()> {
     let part = partial_path(m);
     let at_first = size_of(&part);
     let mut waited = 0;
     loop {
         let before = size_of(&part);
-        let (status, said) = run_curl(inner, m, curl, &part, cancel).await?;
+        let (status, said) = run_curl(inner, m, curl, &part, proxy.clone(), cancel).await?;
         if status.success() {
             break;
         }
@@ -659,10 +691,7 @@ async fn download(inner: &Inner, m: &CatalogModel, curl: &Path, cancel: &Cancell
         }
         tracing::warn!("local model download stopped by the network at {received} of {} bytes, tried again: {said}", m.size);
         tokio::select! {
-            _ = cancel.cancelled() => {
-                let _ = std::fs::remove_file(&part);
-                bail!("téléchargement annulé");
-            }
+            _ = cancel.cancelled() => return Err(given_up(inner, &part)),
             _ = tokio::time::sleep(Duration::from_secs(PAUSES[waited])) => waited += 1,
         }
     }
@@ -940,7 +969,7 @@ mod tests {
         let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
         // The server goes silent (28), then the network changes (56), then the rest comes.
         let (curl, starts) = curl_that_plays(dir.path(), &[("abc", 28), ("de", 56), ("f", 0)]);
-        download(&core.inner, &m, &curl, &CancellationToken::new()).await.unwrap();
+        download(&core.inner, &m, &curl, |_| None, &CancellationToken::new()).await.unwrap();
         assert_eq!(std::fs::read_to_string(model_path(&m)).unwrap(), "abcdef");
         assert!(installed(&m) && starts() == 3, "{} starts", starts());
     }
@@ -950,13 +979,13 @@ mod tests {
     async fn a_download_without_a_network_ends_and_says_why() {
         let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
         let (curl, starts) = curl_that_plays(dir.path(), &[]);
-        let e = download(&core.inner, &m, &curl, &CancellationToken::new()).await.unwrap_err().to_string();
+        let e = download(&core.inner, &m, &curl, |_| None, &CancellationToken::new()).await.unwrap_err().to_string();
         assert!(e.contains("Could not resolve host"), "{e}");
         assert_eq!(starts(), 4, "nothing came yet: told soon");
         // Half of it came, then the network is gone: longer, for a computer that wakes up. What came is kept.
         let dir = tempfile::tempdir().unwrap();
         let (curl, starts) = curl_that_plays(dir.path(), &[("abc", 56)]);
-        assert!(download(&core.inner, &m, &curl, &CancellationToken::new()).await.is_err());
+        assert!(download(&core.inner, &m, &curl, |_| None, &CancellationToken::new()).await.is_err());
         assert_eq!(starts(), 6);
         assert_eq!(std::fs::read_to_string(partial_path(&m)).unwrap(), "abc");
     }
@@ -967,7 +996,7 @@ mod tests {
         let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
         // 23: curl could not write, the disk is full.
         let (curl, starts) = curl_that_plays(dir.path(), &[("abc", 23), ("def", 0)]);
-        assert!(download(&core.inner, &m, &curl, &CancellationToken::new()).await.is_err());
+        assert!(download(&core.inner, &m, &curl, |_| None, &CancellationToken::new()).await.is_err());
         assert_eq!(starts(), 1);
     }
 
@@ -987,10 +1016,74 @@ mod tests {
             cancel.cancel();
             std::time::Instant::now()
         };
-        let (result, stopped) = tokio::join!(download(&core.inner, &m, &curl, &cancel), stop);
+        let (result, stopped) = tokio::join!(download(&core.inner, &m, &curl, |_| None, &cancel), stop);
         let e = result.unwrap_err().to_string();
         assert!(e.contains("annulé"), "{e}");
         assert!(stopped.elapsed() < Duration::from_secs(2), "the pause does not go to its end");
+        assert!(!partial_path(&m).exists());
+    }
+
+    /// A script or a dead address in the settings of Windows: it takes up to 40 seconds to say which proxy it is.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_download_is_cancelled_while_the_proxy_is_looked_up() {
+        let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
+        let (curl, starts) = curl_that_plays(dir.path(), &[("abcdef", 0)]);
+        let (asked, was_asked) = std::sync::mpsc::channel();
+        let (answer, answered) = std::sync::mpsc::channel::<()>();
+        let answered = std::sync::Arc::new(std::sync::Mutex::new(answered));
+        let slow = move |_: &str| {
+            asked.send(()).unwrap();
+            let _ = answered.lock().unwrap().recv();
+            None
+        };
+        let cancel = CancellationToken::new();
+        let stop = async {
+            tokio::task::spawn_blocking(move || was_asked.recv_timeout(Duration::from_secs(10))).await.unwrap().unwrap();
+            cancel.cancel();
+        };
+        let both = async { tokio::join!(download(&core.inner, &m, &curl, slow, &cancel), stop) };
+        let ended = tokio::time::timeout(Duration::from_secs(10), both).await;
+        drop(answer);
+        let e = ended.expect("the answer is waited for").0.unwrap_err().to_string();
+        assert!(e.contains("annulé") && starts() == 0, "{e}, {} starts", starts());
+    }
+
+    /// « Annuler », then « Télécharger » at once: the first one still has to end its `curl`.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_cancelled_download_leaves_alone_the_one_started_since() {
+        let (core, dir, m) = (core(), tempfile::tempdir().unwrap(), model_holding("abcdef"));
+        let (curl, starts) = (dir.path().join("curl"), dir.path().join("starts"));
+        // Each one writes its number, and goes on until it is ended.
+        let script = "#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && file=$2; shift; done\necho >> \"${0%/*}/starts\"\n\
+                      grep -c '' \"${0%/*}/starts\" > \"$file\"\nexec sleep 60\n";
+        crate::test_programs::write(&curl, script);
+        let nth = async |n: usize| {
+            for _ in 0..500 {
+                if std::fs::read_to_string(&starts).is_ok_and(|s| s.lines().count() == n) && size_of(&partial_path(&m)) > 0 {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            panic!("curl was not started {n} times");
+        };
+        start(core.inner.clone(), m.clone(), curl.clone()).unwrap();
+        nth(1).await;
+        delete(&core.inner, &m.id).unwrap();
+        start(core.inner.clone(), m.clone(), curl).unwrap();
+        while core.inner.tasks.len() > 1 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let now = status(&core.inner).download.unwrap();
+        assert_eq!(now.state, "downloading", "the second one's");
+        nth(2).await;
+        assert_eq!(std::fs::read_to_string(partial_path(&m)).unwrap().trim(), "2");
+        delete(&core.inner, &m.id).unwrap();
+        while !core.inner.tasks.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(status(&core.inner).download.unwrap().state, "cancelled");
         assert!(!partial_path(&m).exists());
     }
 

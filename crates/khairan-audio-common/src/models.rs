@@ -284,7 +284,7 @@ fn fetch(asset: Asset, _dir: &Path) -> Result<()> {
 #[cfg(feature = "download")]
 fn fetch(asset: Asset, dir: &Path) -> Result<()> {
     let url = asset.url();
-    let proxy = khairan_protocol::proxy::for_url(&url);
+    let proxy = khairan_protocol::proxy::for_url(&url).and_then(|place| proxy_at(&place));
     let way = if proxy.is_some() { ", through the proxy that Windows is set to use" } else { "" };
     crate::log::info(&format!("downloading {} ({url}){way}", asset.label()));
     let agent = download_agent(READ_TIMEOUT, proxy).build();
@@ -310,13 +310,23 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// The download client: HTTPS only (redirects included), through `proxy`, else through that of the
 /// environment if it gives one, bounded connection and reads, and no overall timeout.
 #[cfg(feature = "download")]
-fn download_agent(read_timeout: Duration, proxy: Option<String>) -> ureq::AgentBuilder {
+fn download_agent(read_timeout: Duration, proxy: Option<ureq::Proxy>) -> ureq::AgentBuilder {
     let agent =
         ureq::AgentBuilder::new().https_only(true).try_proxy_from_env(true).timeout_connect(CONNECT_TIMEOUT).timeout_read(read_timeout);
-    match proxy.and_then(|proxy| ureq::Proxy::new(proxy).ok()) {
+    match proxy {
         Some(proxy) => agent.proxy(proxy),
         None => agent,
     }
+}
+
+/// The proxy at `place` (`proxy.example:8080`), as `ureq` takes it. None for an IPv6 address: it would cut it at its first
+/// colon, and look for a computer named « [2001 ».
+#[cfg(feature = "download")]
+fn proxy_at(place: &str) -> Option<ureq::Proxy> {
+    if place.starts_with('[') {
+        return None;
+    }
+    ureq::Proxy::new(place).ok()
 }
 
 /// Downloads `url`, whose SHA-256 must be `sha256`, into `target` (a `.tar.bz2` archive is
@@ -1150,7 +1160,7 @@ mod tests {
     #[test]
     fn the_models_are_asked_to_the_proxy_that_the_client_is_given() {
         let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
-        let agent = download_agent(READ_TIMEOUT, Some(proxy.local_addr().unwrap().to_string())).build();
+        let agent = download_agent(READ_TIMEOUT, proxy_at(&proxy.local_addr().unwrap().to_string())).build();
         let (tell, asked) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let (mut stream, _) = proxy.accept().unwrap();
@@ -1161,6 +1171,20 @@ mod tests {
         });
         assert!(agent.get("https://models.example/silero_vad.onnx").call().is_err());
         assert_eq!(asked.recv_timeout(Duration::from_secs(10)).unwrap(), "CONNECT models.example:443 HTTP/1.1\r\n");
+    }
+
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_proxy_known_by_an_ipv6_address_is_left_out() {
+        let server = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/silero_vad.onnx", server.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut stream, _) = server.accept().unwrap();
+            let _ = std::io::Read::read(&mut stream, &mut [0u8; 1024]);
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
+        });
+        let agent = download_agent(READ_TIMEOUT, proxy_at("[2001:db8::1]:3128")).https_only(false).try_proxy_from_env(false).build();
+        assert_eq!(agent.get(&url).call().unwrap().status(), 200, "directly");
     }
 
     fn partial_dirs(dir: &Path) -> Vec<String> {

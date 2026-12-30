@@ -1481,6 +1481,8 @@ fn the_curl_of_the_system_asks_the_proxy_that_it_is_given() {
     let proxy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
     curl.args(latest_args("https://api.example/latest")).args(crate::paths::curl_through(Some(proxy.local_addr().unwrap().to_string())));
+    // Whoever runs the tests may have set some addresses to go without a proxy.
+    curl.env_remove("NO_PROXY").env_remove("no_proxy");
     let (tell, asked) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let (mut stream, _) = proxy.accept().unwrap();
