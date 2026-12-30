@@ -7,7 +7,8 @@
 #     actions), one action marked done, a note, a named speaker, a second meeting marked
 #     confidential, a project holding the daily (from v0.6.0), team settings changed from their
 #     defaults (`team-settings.toml`), notes outside meetings (from v1.2.0), and from v2.0.0 their
-#     folders, an image, an earlier text, the note of the day, a template, and the trash;
+#     folders, an image, an earlier text, the note of the day, a template, and the trash, and from
+#     v2.1.0 the settings of « Dicter ici »;
 #   - `files/` (from v2.0.0): the image attached to one of the notes, as the app keeps it;
 #   - `daily.steno` (`daily.khairan` from v2.0.0): the daily exported as a shared file with its
 #     transcript (from v0.9.0);
@@ -137,6 +138,16 @@ for tag in "$@"; do
     api trash_meeting "{\"id\":\"$planned\"}" >/dev/null
     action=$(sql "SELECT max(id) FROM actions WHERE meeting_id = '$daily'")
     api update_action "{\"id\":$action,\"owner\":\"Paul\",\"due\":\"2026-12-04\"}" >/dev/null
+  fi
+  # What v2.1.0 brought: the settings of « Dicter ici » (its keys, how it writes, a copy in the notes).
+  settings=$(api get_settings '{}')
+  if grep -q '"dictate_here"' <<<"$settings"; then
+    api save_settings "$(python3 -c '
+import json, sys
+settings = json.load(sys.stdin)
+settings["audio"]["shortcuts"]["dictate_here"] = "Ctrl+Ctrl"
+settings["audio"].update(dictation_insertion="paste", dictation_keep_copy=True)
+print(json.dumps({"settings": settings}))' <<<"$settings")" >/dev/null
   fi
   kill "$server"
   wait "$server" 2>/dev/null || true

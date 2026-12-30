@@ -253,6 +253,13 @@ fn check_what_2_0_0_brought(api: &Server, name: &str, folder: &Path, daily: &Val
     assert_eq!((&corrected["owner"], &corrected["due"]), (&"Paul".into(), &"2026-12-04".into()), "{name}: {corrected}");
 }
 
+/// What 2.1.0 brought: the settings of « Dicter ici », as the user chose them.
+fn check_what_2_1_0_brought(name: &str, settings: &Value) {
+    let audio = &settings["audio"];
+    let chosen = (&audio["shortcuts"]["dictate_here"], &audio["dictation_insertion"], &audio["dictation_keep_copy"]);
+    assert_eq!(chosen, (&"Ctrl+Ctrl".into(), &"paste".into(), &true.into()), "{name}");
+}
+
 /// Opens one released version's folder (a copy) with the current core and reads everything back.
 fn check_folder(name: &str, folder: &Path, latest: i64) {
     let dir = tempfile::Builder::new().prefix("steno-data-folder-").tempdir().unwrap();
@@ -401,6 +408,13 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
 
         // The user's settings (`team-settings.toml`), not today's defaults.
         let s = api.call("get_settings", serde_json::json!({}));
+        let saved_audio: Option<String> = rusqlite::Connection::open(&released)
+            .unwrap()
+            .query_row("SELECT value FROM settings WHERE key = 'audio'", [], |r| r.get(0))
+            .ok();
+        if saved_audio.is_some_and(|a| a.contains("dictate_here")) {
+            check_what_2_1_0_brought(name, &s);
+        }
         assert_eq!(s["report"]["context_delay_s"], 45, "{name}: {}", s["report"]);
         assert_eq!(s["report"]["ask_context_on_stop"], false, "{name}");
         assert!(texts(&s["report"]["templates"], "id").contains(&"retro-cygne".to_string()), "{name}: {}", s["report"]);
