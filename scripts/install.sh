@@ -153,12 +153,18 @@ case "$OS" in
   *) fail "unsupported system: $OS" ;;
 esac
 
+# Downloads a file, and gives up on a connection that does not come (30 s) or that goes silent (under 1 kB/s for a
+# minute): the update of the app runs this script, with nobody to stop it.
+fetch() {
+  curl --retry 3 --connect-timeout 30 --speed-limit 1000 --speed-time 60 "$@"
+}
+
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 say "Downloading Khairan ${VERSION}…"
 URL=
 for R in "$REPO" "$LEGACY_REPO"; do
-  if curl -fL --retry 3 --progress-bar -o "$TMP/$FILE" "https://github.com/$R/releases/download/v$VERSION/$FILE"; then
+  if fetch -fL --progress-bar -o "$TMP/$FILE" "https://github.com/$R/releases/download/v$VERSION/$FILE"; then
     URL="https://github.com/$R/releases/download/v$VERSION"
     break
   fi
@@ -169,15 +175,15 @@ if older "$VERSION" "$FIRST_SIGNED"; then
   # Released before signed checksums: GitHub attestation, checked with the GitHub CLI.
   command -v gh >/dev/null || fail "Sténo $VERSION predates signed releases: the GitHub CLI (gh) is needed to verify it.
   macOS: brew install gh    Debian / Ubuntu: sudo apt install gh    Or install a recent version."
-  curl -fsSL --retry 3 -o "$TMP/$FILE.sigstore.json" "$URL/$FILE.sigstore.json" \
+  fetch -fsSL -o "$TMP/$FILE.sigstore.json" "$URL/$FILE.sigstore.json" \
     || fail "the attestation of $FILE is missing from the release: not installing."
   say "Verifying that it was built by $LEGACY_REPO's Release workflow from tag v${VERSION}…"
   gh attestation verify "$TMP/$FILE" --bundle "$TMP/$FILE.sigstore.json" --repo "$LEGACY_REPO" \
     --signer-workflow "$LEGACY_REPO/.github/workflows/release.yml" --source-ref "refs/tags/v$VERSION" >/dev/null \
     || fail "verification failed: this file does not come from the expected release. Nothing was installed."
 else
-  curl -fsSL --retry 3 -o "$TMP/SHA256SUMS" "$URL/SHA256SUMS" \
-    && curl -fsSL --retry 3 -o "$TMP/SHA256SUMS.sig" "$URL/SHA256SUMS.sig" \
+  fetch -fsSL -o "$TMP/SHA256SUMS" "$URL/SHA256SUMS" \
+    && fetch -fsSL -o "$TMP/SHA256SUMS.sig" "$URL/SHA256SUMS.sig" \
     || fail "the signature of v$VERSION is missing from the release: not installing."
   say "Verifying the release signature…"
   printf '%s\n' "$RELEASE_SIGNERS" > "$TMP/release-signers"

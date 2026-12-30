@@ -485,6 +485,10 @@ pub(crate) const NO_WINDOW: u32 = windows_sys::Win32::System::Threading::CREATE_
 /// computer does not trust.
 pub(crate) const CURL_OPTIONS: &[&str] = if cfg!(windows) { &["--ssl-revoke-best-effort"] } else { &[] };
 
+/// What `curl` is given for each file it brings, so that it never waits for ever: it gives up on a connection that does
+/// not come (30 s), and on one that goes silent (under 1 kB/s for a minute), as when the computer wakes up elsewhere.
+pub(crate) const CURL_GIVES_UP: &[&str] = &["--connect-timeout", "30", "--speed-limit", "1000", "--speed-time", "60"];
+
 /// `std::process::Command` for `program`, whose `PATH` is [`effective_path`]: a script it runs
 /// (`#!/usr/bin/env node`) finds its interpreter the same way Khairan found the script. On Windows,
 /// it opens no terminal window.

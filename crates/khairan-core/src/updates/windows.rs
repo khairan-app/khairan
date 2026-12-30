@@ -128,7 +128,7 @@ pub(super) fn download_args(url: &str, dest: &Path, max: u64) -> Vec<std::ffi::O
             .map(Into::into)
             .collect();
     args.extend([max.to_string().into(), "-H".into(), "User-Agent: khairan-updater".into(), "-o".into(), dest.into()]);
-    args.extend(crate::paths::CURL_OPTIONS.iter().map(Into::into));
+    args.extend(crate::paths::CURL_OPTIONS.iter().chain(crate::paths::CURL_GIVES_UP).map(Into::into));
     args.push(url.into());
     args
 }
