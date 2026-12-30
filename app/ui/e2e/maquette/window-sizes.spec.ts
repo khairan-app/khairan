@@ -331,6 +331,15 @@ test('project settings at the minimum size: the choices of each model use are re
   for (const control of await controls.all()) expect((await box(control)).width).toBeGreaterThanOrEqual(180);
 });
 
+/** What the audits below do not see: words that go out of their button without going over another one. */
+async function expectWordsInside(button: Locator) {
+  const frame = await box(button);
+  for (const r of await drawnLines(button)) {
+    const inside = r.x >= frame.x && r.x + r.width <= frame.x + frame.width && r.y >= frame.y && r.y + r.height <= frame.y + frame.height;
+    expect(inside, `« ${await button.innerText()} » is inside its button: ${JSON.stringify([r, frame])}`).toBe(true);
+  }
+}
+
 // A row of choices that has no room for all of them takes two lines, and each keeps its words on one.
 for (const lang of ['fr', 'en']) {
   test(`voice settings at the minimum size, in ${lang}: each choice of the sound holds its words`, async ({ page }) => {
@@ -339,10 +348,8 @@ for (const lang of ['fr', 'en']) {
     const choices = main(page).getByRole('radiogroup', { name: lang === 'en' ? 'Sound feedback' : 'Retour sonore' }).getByRole('radio');
     await expect(choices).toHaveCount(3);
     for (const choice of await choices.all()) {
-      const words = await drawnLines(choice);
-      const frame = await box(choice);
-      expect(words.length, await choice.innerText()).toBe(1);
-      expect(words[0].y >= frame.y && words[0].y + words[0].height <= frame.y + frame.height, await choice.innerText()).toBe(true);
+      expect(await drawnLines(choice), await choice.innerText()).toHaveLength(1);
+      await expectWordsInside(choice);
     }
   });
 }
@@ -358,6 +365,21 @@ test('live, before listening, in a low window: the whole card is reached', async
     await expect(part).toBeInViewport({ ratio: 0.99 });
   }
 });
+
+// The quick panel is a window of its own, always this wide, that none of the screens below shows.
+for (const locale of ['fr-FR', 'en-US']) {
+  test(`the quick panel in ${locale}: nothing cut or covered, before and while listening`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 360, height: 540 });
+    await open(page, locale, '/tray');
+    await expect(page.getByRole('combobox', { name: /^(Projet de la réunion|Meeting’s project)$/ })).toBeVisible();
+    await expectNoDefect(page, 'div.tray', 'before listening');
+    await page.getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ }).click();
+    await expect(page.getByRole('button', { name: /^(Arrêter l’écoute|Stop listening)$/ })).toBeVisible();
+    await expectNoDefect(page, 'div.tray', 'while listening');
+    for (const button of await page.locator('.now').getByRole('button').all()) await expectWordsInside(button);
+  });
+}
 
 // #1269: every main screen at both sizes, checked for what a user would suffer from (see
 // `layout-audit.ts`). French everywhere; English at the minimum size, where a longer label shows

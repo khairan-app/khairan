@@ -35,6 +35,9 @@ test('the quick panel on a screen too low for it: the rest is reached by scrolli
   await page.setViewportSize({ width: 360, height: 274 });
   await page.goto('/#/tray');
   const open = page.getByRole('button', { name: 'Ouvrir Khairan' });
+  // What the core tells once the panel is drawn: a call, and the projects. They push the rest down.
+  await expect(page.getByText('Appel Teams détecté')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Projet de la réunion' })).toBeVisible();
   await expect(open).toBeInViewport(whole);
   await expect(page.getByRole('button', { name: 'Démarrer l’écoute' })).toBeInViewport(whole);
   await page.mouse.move(180, 140);
@@ -43,6 +46,19 @@ test('the quick panel on a screen too low for it: the rest is reached by scrolli
   await page.mouse.wheel(0, 2000);
   await expect(page.getByRole('listitem').last()).toBeInViewport(whole);
   await expect(open).toBeInViewport(whole);
+});
+
+test('the quick panel on a screen too low for it, while listening: what stops it stays in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 274 });
+  await page.goto('/#/tray');
+  await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  await expect(page.getByRole('button', { name: 'Copier le message' })).toBeVisible();
+  const stop = page.getByRole('button', { name: 'Arrêter l’écoute' });
+  await expect(stop).toBeInViewport(whole);
+  await page.mouse.move(180, 100);
+  await page.mouse.wheel(0, 60);
+  await expect(page.locator('.now').getByText('Micro', { exact: true })).toBeInViewport(whole);
+  await expect(stop).toBeInViewport(whole);
 });
 
 test('quick capture on a screen too low for it keeps its field and its button', async ({ page }) => {
