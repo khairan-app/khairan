@@ -34,6 +34,12 @@ fn steno(home: &Path) -> Command {
     c
 }
 
+/// The version a folder is named after: `v2.1.0` is `[2, 1, 0]`.
+fn version(name: &str) -> Vec<u64> {
+    let version = name.strip_prefix('v').unwrap_or_else(|| panic!("{name}: a folder is named after its tag (vX.Y.Z)"));
+    version.split('.').map(|n| n.parse().unwrap_or_else(|_| panic!("{name}: not a version"))).collect()
+}
+
 /// The released versions' folders, oldest first.
 fn folders() -> Vec<(String, PathBuf)> {
     let mut v: Vec<(Vec<u64>, String, PathBuf)> = std::fs::read_dir(root().join("fixtures/data-folders"))
@@ -42,9 +48,7 @@ fn folders() -> Vec<(String, PathBuf)> {
         .filter(|p| p.is_dir())
         .map(|p| {
             let name = p.file_name().unwrap().to_string_lossy().to_string();
-            let version = name.strip_prefix('v').unwrap_or_else(|| panic!("{name}: a folder is named after its tag (vX.Y.Z)"));
-            let key = version.split('.').map(|n| n.parse().unwrap_or_else(|_| panic!("{name}: not a version"))).collect();
-            (key, name, p)
+            (version(&name), name, p)
         })
         .collect();
     v.sort();
@@ -253,6 +257,13 @@ fn check_what_2_0_0_brought(api: &Server, name: &str, folder: &Path, daily: &Val
     assert_eq!((&corrected["owner"], &corrected["due"]), (&"Paul".into(), &"2026-12-04".into()), "{name}: {corrected}");
 }
 
+/// What 2.1.0 brought: the settings of « Dicter ici », as the user chose them.
+fn check_what_2_1_0_brought(name: &str, settings: &Value) {
+    let audio = &settings["audio"];
+    let chosen = (&audio["shortcuts"]["dictate_here"], &audio["dictation_insertion"], &audio["dictation_keep_copy"]);
+    assert_eq!(chosen, (&"Ctrl+Ctrl".into(), &"paste".into(), &true.into()), "{name}");
+}
+
 /// Opens one released version's folder (a copy) with the current core and reads everything back.
 fn check_folder(name: &str, folder: &Path, latest: i64) {
     let dir = tempfile::Builder::new().prefix("steno-data-folder-").tempdir().unwrap();
@@ -401,6 +412,9 @@ fn check_folder(name: &str, folder: &Path, latest: i64) {
 
         // The user's settings (`team-settings.toml`), not today's defaults.
         let s = api.call("get_settings", serde_json::json!({}));
+        if version(name) >= vec![2, 1, 0] {
+            check_what_2_1_0_brought(name, &s);
+        }
         assert_eq!(s["report"]["context_delay_s"], 45, "{name}: {}", s["report"]);
         assert_eq!(s["report"]["ask_context_on_stop"], false, "{name}");
         assert!(texts(&s["report"]["templates"], "id").contains(&"retro-cygne".to_string()), "{name}: {}", s["report"]);
