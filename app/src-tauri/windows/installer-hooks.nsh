@@ -17,7 +17,7 @@
 ; moment after the app. Silent (an update, install.ps1), the install would skip the file and leave an old program beside
 ; the new app; otherwise it would ask what to do of each.
 ; An install puts them aside: Windows renames a program that runs, so the agent keeps its connection and the new program
-; takes the name. The next install, or the uninstall, deletes what was put aside.
+; takes the name. What was put aside goes at the end of the install, or with the next one, or the uninstall, when it still ran.
 ; An uninstall closes them.
 ;
 ; The app is closed here rather than by the template's own check (CheckIfAppIsRunning), which runs after these hooks. That
@@ -62,6 +62,27 @@ Var KhairanUpdates
         StrCpy $KhairanUpdates 1
         StrCpy $PassiveMode 1
       ${EndIf}
+    ${EndIf}
+  FunctionEnd
+
+  ; An install that stops midway leaves the version that was there. The app, which closed for its update, opens again: /R asks for
+  ; it, as in the template's .onInstSuccess.
+  Function .onInstFailed
+    ; Out of the folders to remove: Windows keeps the one that a program works in.
+    SetOutPath $TEMP
+    ${If} $KhairanAside != ""
+      !insertmacro KHAIRAN_PUT_BACK "khairan-app.exe"
+      !insertmacro KHAIRAN_PUT_BACK "khairan.exe"
+      !insertmacro KHAIRAN_PUT_BACK "khairan-audio.exe"
+      !insertmacro KHAIRAN_PUT_BACK "khairan-llm.exe"
+    ${EndIf}
+    ; The one that a first install has just made, when it is empty.
+    RMDir $INSTDIR
+    ${GetParameters} $0
+    ${GetOptions} $0 "/R" $1
+    ${IfNot} ${Errors}
+    ${AndIf} ${FileExists} "$INSTDIR\khairan-app.exe"
+      nsis_tauri_utils::RunAsUser "$INSTDIR\khairan-app.exe" ""
     ${EndIf}
   FunctionEnd
 !macroend
@@ -160,23 +181,36 @@ Var KhairanRuns
   ${EndIf}
 !macroend
 
-; "khairan.exe" becomes "khairan.exe.1.old", deleted at once unless something has it open. A file that Windows or an
-; antivirus still reads once its program has ended gets a few seconds.
+; The number that this install gives to the programs it puts aside.
+Var KhairanAside
+
+; "khairan.exe" becomes "khairan.exe.1.old". A file that Windows or an antivirus still reads once its program has ended gets a
+; few seconds.
 !macro KHAIRAN_PUT_ASIDE Name
   ${If} ${FileExists} "$INSTDIR\${Name}"
-    StrCpy $0 1
-    ${While} ${FileExists} "$INSTDIR\${Name}.$0.old"
-      IntOp $0 $0 + 1
-    ${EndWhile}
     ${ForEach} $1 1 20 + 1
       ClearErrors
-      Rename "$INSTDIR\${Name}" "$INSTDIR\${Name}.$0.old"
+      Rename "$INSTDIR\${Name}" "$INSTDIR\${Name}.$KhairanAside.old"
       ${IfNot} ${Errors}
         ${ExitFor}
       ${EndIf}
       Sleep 250
     ${Next}
-    Delete "$INSTDIR\${Name}.$0.old"
+  ${EndIf}
+!macroend
+
+; The old program takes its place back from the new one, which may be cut.
+!macro KHAIRAN_PUT_BACK Name
+  ${If} ${FileExists} "$INSTDIR\${Name}.$KhairanAside.old"
+    ${ForEach} $1 1 20 + 1
+      Delete "$INSTDIR\${Name}"
+      ClearErrors
+      Rename "$INSTDIR\${Name}.$KhairanAside.old" "$INSTDIR\${Name}"
+      ${IfNot} ${Errors}
+        ${ExitFor}
+      ${EndIf}
+      Sleep 250
+    ${Next}
   ${EndIf}
 !macroend
 
@@ -192,9 +226,8 @@ Var KhairanRuns
   ${Next}
 !macroend
 
-; Room on the disk of ${Folder}. The installer unpacks everything it holds in the temporary folder before it writes the
-; first program, and the old programs are gone by then: on a disk that filled up meanwhile, nobody had Khairan any more.
-; With less than twice the size of the programs, and a little more, nothing is touched.
+; Room on the disk of ${Folder}: everything is unpacked in the temporary folder, then written in that of the programs. With less
+; than twice their size, and a little more, nothing is touched.
 !macro KHAIRAN_NEEDS_ROOM Folder
   ; Asked for the folder itself: another disk may be mounted in one.
   StrCpy $0 "${Folder}"
@@ -215,12 +248,34 @@ Var KhairanRuns
       MessageBox MB_OK|MB_ICONSTOP "$(khairanNoRoom)" /SD IDOK
       ; install.ps1 reads it.
       SetErrorLevel 3
-      ; The folder that a first install has just made.
-      SetOutPath $TEMP
-      RMDir $INSTDIR
-      Abort "$(khairanNoRoom)"
+      ; The window has room for a few words only: the message stays in its details.
+      SetDetailsPrint listonly
+      DetailPrint "$(khairanNoRoom)"
+      SetDetailsPrint both
+      Abort "$(khairanUnchanged)"
     ${EndIf}
   ${EndIf}
+!macroend
+
+; A file of a few bytes, the last that the installer holds: see KHAIRAN_UNPACK.
+!tempfile KHAIRAN_LAST
+!appendfile "${KHAIRAN_LAST}" "Khairan"
+
+; Unpacks everything while the old programs are still there. NSIS unpacks as it goes, up to the file it is asked for: the last one
+; (NSIS_HOOK_POSTINSTALL) makes it unpack all the others, and its window says how far it is. The install stops at the first byte that
+; the disk refuses, as it may when it was just emptied, whatever Windows says of its room. Nothing was touched yet, nor when
+; the install is cut short during these seconds, nearly all that it takes. What comes next only copies.
+; WriteUninstaller, whose data comes last too, would not do: it goes on after a first failure, with what is no longer right.
+!macro KHAIRAN_UNPACK
+  InitPluginsDir
+  SetDetailsPrint none
+  SetOutPath $PLUGINSDIR
+  SetDetailsPrint both
+  Goto khairanUnpacks
+  khairanUnpacked:
+  SetDetailsPrint none
+  SetOutPath $INSTDIR
+  SetDetailsPrint both
 !macroend
 
 ; An app that still runs has more rights than the installer, and a file that is still there is held by something that
@@ -234,6 +289,7 @@ Var KhairanRuns
   ${EndIf}
   !insertmacro KHAIRAN_NEEDS_ROOM "$TEMP"
   !insertmacro KHAIRAN_NEEDS_ROOM "$INSTDIR"
+  !insertmacro KHAIRAN_UNPACK
 
   ${If} $KhairanUpdates = 1
     StrCpy $PassiveMode 0
@@ -251,6 +307,10 @@ Var KhairanRuns
   !insertmacro KHAIRAN_CLOSE_APP
   ${If} $KhairanRuns = 0
     Delete "$INSTDIR\khairan*.exe.*.old"
+    StrCpy $KhairanAside 1
+    ${While} ${FileExists} "$INSTDIR\khairan*.exe.$KhairanAside.old"
+      IntOp $KhairanAside $KhairanAside + 1
+    ${EndWhile}
     !insertmacro KHAIRAN_PUT_ASIDE "khairan-app.exe"
     ${IfNot} ${FileExists} "$INSTDIR\khairan-app.exe"
       !insertmacro KHAIRAN_PUT_ASIDE "khairan.exe"
@@ -264,6 +324,16 @@ Var KhairanRuns
 ; Who publishes Khairan, as Windows shows it among the installed apps. The template writes the name that a .deb needs, with a
 ; mail address (`publisher` in tauri.conf.json), which also names its registry keys: that one stays as it is.
 !macro NSIS_HOOK_POSTINSTALL
+  Goto khairanInstalled
+  ; KHAIRAN_UNPACK comes here, where every other file comes before this one, and goes back.
+  khairanUnpacks:
+  File "/oname=${PRODUCTNAME}" "${KHAIRAN_LAST}"
+  !delfile "${KHAIRAN_LAST}"
+  Goto khairanUnpacked
+  khairanInstalled:
+  ; The new version is whole: only a program that something still runs stays aside.
+  Delete "$INSTDIR\khairan*.exe.*.old"
+  ClearErrors
   WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "Nakile Solutions"
 !macroend
 

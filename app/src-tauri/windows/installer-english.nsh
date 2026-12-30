@@ -10,6 +10,7 @@ LangString khairanInstalledIn ${LANG_ENGLISH} "Installed in:"
 LangString deleteAppData ${LANG_ENGLISH} "Also erase the display preferences"
 LangString khairanLeavesAgents ${LANG_ENGLISH} "Taking ${PRODUCTNAME} out of your AI agents..."
 LangString khairanNoRoom ${LANG_ENGLISH} "${PRODUCTNAME} needs $2 MB of free space on the disk $0, which has only $1 MB left. Nothing was changed. Free some space, then run the installer again."
+LangString khairanUnchanged ${LANG_ENGLISH} "Nothing was changed."
 
 LangString addOrReinstall ${LANG_ENGLISH} "Add/Reinstall components"
 LangString alreadyInstalled ${LANG_ENGLISH} "Already Installed"

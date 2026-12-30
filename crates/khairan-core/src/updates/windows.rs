@@ -27,7 +27,7 @@ const MAX_SMALL_FILE: u64 = 64 * 1024;
 /// Largest installer accepted (the NSIS bundle is about 100 MB with the speech runtime).
 const MAX_INSTALLER: u64 = 1024 * 1024 * 1024;
 /// Room on the disk for an update: the installer (25 MB) and what it asks for (about 230 MB, `installer-hooks.nsh`), with some
-/// to spare. Refused by the installer, an update would leave the user with an app that closed and does not come back.
+/// to spare. The installer refuses too, but in silence, once the app has closed.
 const ROOM: u64 = 500_000_000;
 
 /// Release asset name of the Windows installer of `version` (`.github/workflows/release.yml`).
