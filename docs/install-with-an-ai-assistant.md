@@ -73,8 +73,9 @@ uname -sm
 - On Windows `uname` does not exist. Run this instead:
   `"$env:PROCESSOR_ARCHITECTURE $([Environment]::OSVersion.Version.Build)"`. It must print `AMD64` and a
   number of at least 22000 (Windows 11). With Windows 10, there is no package: say so and stop here.
-  With `ARM64`, there is none of its own, and the script of step 5 refuses it: the package for `AMD64`
-  runs there, more slowly, once the person has downloaded and opened it themselves, as the page below says.
+  With `ARM64`, the package for `AMD64` runs too, more slowly: tell the person. The script of step 5
+  installs it from version 2.1.1 on. The one of 2.1.0 refuses it: the person then downloads the package
+  and opens it themselves, as the page below says.
   Khairan for Windows is in **beta**: tell the person, and what it does not have yet
   ([Windows (beta)](https://github.com/khairan-app/khairan/blob/main/docs/guide/installation.md#windows-beta)).
 - `Darwin x86_64` (Intel Mac), `Linux aarch64`, or another Linux distribution: there is no
