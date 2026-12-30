@@ -413,7 +413,7 @@ its own vendor, under its own configuration, and is not listed here):
 | `tuf-repo-cdn.sigstore.dev`, `tuf-repo.github.com` | Only `sh install.sh <version>` for a version before 0.7.1: the trust roots the GitHub CLI fetches for `gh attestation verify` |
 
 The update check, the updates, the local AI models, and the audio models on Linux and Windows go through the
-proxy that the usual environment variables give (`HTTPS_PROXY`…). On Windows, when they give none, they go through
+proxy that the environment gives (`HTTPS_PROXY`, `ALL_PROXY`). On Windows, when it gives none, they go through
 the one that Windows is set to use, written in its settings or told by a script (PAC). Khairan does not sign in to
 it with your Windows session: any network could then pretend to have a proxy, and ask who you are.
 
