@@ -257,8 +257,8 @@ Linux specifics:
   recommends `catdoc`, which `apt` installs by default; otherwise run `sudo apt install catdoc`.
   `.docx`, `.odt`, PDF and spreadsheets work out of the box.
 - **A meeting in person, on a laptop**: while it listens, and not while paused, Khairan asks GNOME or
-  KDE Plasma not to suspend the computer by itself; the screen may go off. Other desktops are not
-  asked: turn automatic suspend off there for the length of the meeting. Closing the lid may still put
+  KDE Plasma not to suspend the computer by itself; the screen may go off. On other
+  desktops, Khairan guarantees nothing: turn automatic suspend off there for the length of the meeting. Closing the lid may still put
   the computer to sleep. If the desktop refuses, Khairan listens all the same and says so in its log.
 
 ## Windows (beta)

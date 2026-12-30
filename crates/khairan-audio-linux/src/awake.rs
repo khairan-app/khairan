@@ -24,7 +24,8 @@ use khairan_audio_common::log;
 const REASON: &str = "Khairan is listening to a meeting";
 
 /// The tool of the desktop named by `XDG_CURRENT_DESKTOP`, and its arguments before the command. Only the suspend is asked
-/// for: neither GNOME's `idle` nor KDE's `--screenSaver`, which would keep the screen on.
+/// for: neither GNOME's `idle` nor KDE's `--screenSaver`, which would keep the screen on. Any desktop but KDE is asked as
+/// GNOME is, without guarantee that it heeds it.
 fn asker(desktop: &str) -> (&'static str, &'static [&'static str]) {
     if desktop.split(':').any(|name| name.eq_ignore_ascii_case("KDE")) {
         ("kde-inhibit", &["--power"])
@@ -63,7 +64,8 @@ impl Awake {
     }
 
     /// Asks again only when `slot` holds nothing: a request whose tool is running is never traded for one that may be refused.
-    /// A tool that ended, refused or crashed, holds nothing.
+    /// A tool that ended (crashed, or refused under GNOME) holds nothing. `kde-inhibit` runs its command even when refused,
+    /// and so counts as held until dropped.
     pub(crate) fn keep(slot: &mut Option<Awake>, ask: impl FnOnce() -> Option<Awake>) {
         if !slot.as_ref().is_some_and(Awake::held) {
             *slot = ask();

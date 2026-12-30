@@ -270,7 +270,7 @@ Particularités de Linux :
   Les `.docx`, `.odt`, PDF et tableurs fonctionnent sans rien installer.
 - **Réunion en présentiel, sur un portable** : pendant qu'il écoute, et pas pendant une pause,
   Khairan demande à GNOME ou à KDE Plasma de ne pas mettre l'ordinateur en veille de lui-même ;
-  l'écran peut s'éteindre. Les autres bureaux ne reçoivent pas cette demande : désactivez-y la mise en
+  l'écran peut s'éteindre. Sur les autres bureaux, Khairan ne garantit rien : désactivez-y la mise en
   veille automatique le temps de la réunion. Fermer le capot peut toujours mettre l'ordinateur en
   veille. Si le bureau refuse, Khairan écoute quand même et l'écrit dans son journal.
 

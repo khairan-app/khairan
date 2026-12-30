@@ -105,7 +105,8 @@ While a session listens, and not while paused, the sidecar asks the desktop not 
 by itself (`awake.rs`); the screen may go off. It runs the desktop's own tool around a `cat` that ends
 when the request is dropped or the sidecar dies, and kills the tool of a dropped request, which may be
 stuck before it ran `cat`. A resume while listening keeps the tool that is running; one that ended
-(refused, crashed) is asked again at the next resume only:
+(crashed, or refused under GNOME) is asked again at the next resume only. `kde-inhibit` runs its command
+even when refused, so it counts as held until the next pause:
 
 | `XDG_CURRENT_DESKTOP` | Command | Package | To see it |
 |---|---|---|---|
@@ -117,7 +118,8 @@ which asks its session manager only, and a logind `sleep` lock would also refuse
 asks for. The portal (`org.freedesktop.portal.Inhibit`) and the session manager's own D-Bus methods forget
 a request as soon as its caller leaves the bus, so they need a D-Bus library in the sidecar, not a
 one-shot `gdbus call`. A desktop that refuses, or a missing tool, is logged and never delays listening.
-On other desktops (Xfce, MATE, Cinnamon…) nothing is held.
+Other desktops (Xfce, MATE, Cinnamon…) are asked through `gnome-session-inhibit` too, but nothing is
+guaranteed there.
 
 ## Double-press shortcuts
 
