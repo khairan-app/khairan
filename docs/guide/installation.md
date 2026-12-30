@@ -14,8 +14,8 @@
   Khairan's read-only settings: Khairan warns when you choose it
   ([`docs/adapters.md`](../adapters.md)).
 - About 2 GB of disk space for the audio models.
-- Optional local AI for the summaries: 2 to 8 GB more for the model you download, and 8 to
-  18 GB of memory depending on the model. An Apple Silicon Mac writes a summary in a few
+- Optional local AI for the summaries: 2 to 9 GB more for the model you download, and 8 to
+  20 GB of memory depending on the model. An Apple Silicon Mac writes a summary in a few
   minutes; on Linux and Windows it runs on the processor (one with AVX2, 2013 or later) and takes
   longer (`khairan doctor` gives an estimate).
 
@@ -276,7 +276,8 @@ once). If the check fails, nothing is installed. The check uses `ssh-keygen`, wh
 (the « OpenSSH Client » optional feature) and which also comes with Git for Windows. The script is
 [`scripts/install.ps1`](../../scripts/install.ps1), listed in the signed `SHA256SUMS` too: read it
 before running it if you like. A given version: add `-Version X.Y.Z`. Then open Khairan from the
-Start menu.
+Start menu. The script that came with 2.1.0 refuses a computer with an ARM processor: install by hand
+there, as below.
 
 **By hand.** Download **`Khairan-X.Y.Z-windows-x64-setup.exe`** from the
 [latest release](https://github.com/khairan-app/khairan/releases/latest) and open it. Khairan has no
