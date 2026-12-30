@@ -414,8 +414,9 @@ its own vendor, under its own configuration, and is not listed here):
 
 The update check, the updates, the local AI models, and the audio models on Linux and Windows go through the
 proxy that the environment gives (`HTTPS_PROXY`, `ALL_PROXY`). On Windows, when it gives none, they go through
-the one that Windows is set to use, written in its settings or told by a script (PAC). Khairan does not sign in to
-it with your Windows session: any network could then pretend to have a proxy, and ask who you are.
+the one that Windows is set to use, written in its settings or told by a script (PAC); directly when none of these
+takes a connection, and so do the audio models when the address of the proxy is an IPv6 one. Khairan does not sign in
+to it with your Windows session: any network could then pretend to have a proxy, and ask who you are.
 
 ### Sync between your own devices
 

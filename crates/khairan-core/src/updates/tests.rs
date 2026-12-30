@@ -1494,7 +1494,8 @@ fn the_curl_of_the_system_asks_the_proxy_that_it_is_given() {
     let out = curl.output().unwrap();
     assert_eq!(asked.recv_timeout(Duration::from_secs(10)).unwrap(), "CONNECT api.example:443 HTTP/1.1\r\n");
     let why = read_latest(&out.stdout, &out.stderr).unwrap_err().to_string();
-    assert!(why.starts_with("GitHub injoignable : curl: (56)") && why.contains("502"), "{why}");
+    // The number of the error is not the same in every version of `curl`.
+    assert!(why.starts_with("GitHub injoignable : curl: (") && why.contains("502"), "{why}");
     assert!(crate::paths::curl_through(None).is_empty());
 }
 
