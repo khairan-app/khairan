@@ -987,6 +987,12 @@ pub(crate) fn may_be_held(e: &std::io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32))
 }
 
+/// Whether another program does hold the file. [`may_be_held`] is for what is tried again: it also takes the answer that Windows
+/// gives to someone who has no right to the file, and whom waiting does not help.
+pub(crate) fn is_held(e: &std::io::Error) -> bool {
+    cfg!(windows) && e.raw_os_error() == Some(32)
+}
+
 /// Holds the file `path` for `time`, as an antivirus, a backup or the client of an online drive may do
 /// on Windows: the others may read and write it, and neither rename nor remove it.
 #[cfg(test)]

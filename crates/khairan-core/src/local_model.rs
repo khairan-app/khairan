@@ -778,12 +778,10 @@ pub(crate) fn delete(inner: &Inner, id: &str) -> Result<LocalModelStatus> {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             // On Windows, `curl` still holds it: the download deletes it once it has ended it ([`clean_up`]).
             Err(e) if stopped && p == partial_path(&m) && crate::paths::may_be_held(&e) => {}
-            // And the local AI holds its model while it writes. Windows also answers so when the user may not write there.
-            Err(e) if p == model_path(&m) && crate::paths::may_be_held(&e) => {
-                tracing::warn!("local model {} not deleted: {e}", m.id);
-                bail!(
-                    "ce modèle local n'a pas été supprimé : l'IA locale est en train de s'en servir, ou Windows refuse l'accès à son fichier"
-                )
+            // Windows does not delete a model that the local AI is loading, which takes some seconds. Once it writes, the file goes
+            // and the text goes on to its end, as on macOS and Linux.
+            Err(e) if p == model_path(&m) && crate::paths::is_held(&e) => {
+                bail!("ce modèle local est en train de servir : réessayez dans un instant")
             }
             Err(e) => return Err(e).with_context(|| format!("suppression de {}", p.display())),
         }
@@ -1137,7 +1135,7 @@ mod tests {
         assert!(e.contains("annulé") && starts() == 0, "{e}, {} starts", starts());
     }
 
-    /// Nobody deletes there a file that a program has open, as the local AI has its model while it writes.
+    /// Nobody deletes there a file that a program has open, as the local AI has its model while it loads it.
     #[cfg(windows)]
     #[test]
     fn a_model_that_is_being_used_is_told_so_and_stays_whole() {
@@ -1146,11 +1144,10 @@ mod tests {
         write_marker(&m).unwrap();
         let used = crate::paths::hold(&model_path(&m), Duration::from_millis(500));
         let e = delete(&core.inner, &m.id).unwrap_err().to_string();
-        assert_eq!(
-            e,
-            "ce modèle local n'a pas été supprimé : l'IA locale est en train de s'en servir, ou Windows refuse l'accès à son fichier"
-        );
+        assert_eq!(e, "ce modèle local est en train de servir : réessayez dans un instant");
         assert!(installed(&m));
+        // Someone who has no right to the file is not told to wait.
+        assert!(!crate::paths::is_held(&std::io::Error::from_raw_os_error(5)));
         used.join().unwrap();
         delete(&core.inner, &m.id).unwrap();
         assert!(!model_path(&m).exists() && !marker_path(&m).exists());
