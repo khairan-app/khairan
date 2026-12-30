@@ -72,7 +72,10 @@ fn a_phone_that_reached_nobody_tries_once_more_before_it_sleeps() {
     let (computer, phone) = (Computer::new(), Computer::phone_with(patient));
     phone.joins(&computer);
     let of_computer = computer.id();
+    // With the app open, the phone may see it leave: one held to be gone is not tried again.
+    phone.core.device_sync_sleep(LONG);
     let dir = computer.quits();
+    phone.core.device_sync_wake();
     phone.writes("Cygne");
     until("it failed", || phone.core.inner.device_sync.failures(&of_computer) > 0);
     // It is there again, and goes to nobody.
