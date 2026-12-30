@@ -29,6 +29,9 @@ const KEYS_WAIT: Duration = Duration::from_secs(2);
 const FIELD_WAIT: Duration = Duration::from_secs(2);
 /// Between two looks at what is waited for.
 const LOOK_EVERY: Duration = Duration::from_millis(20);
+/// How long, and how often, the system is asked what the field is while the user speaks.
+const ASK_FOR: Duration = Duration::from_secs(5);
+const ASK_EVERY: Duration = Duration::from_millis(100);
 
 /// What has the keyboard.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,11 +157,24 @@ enum Job {
     },
 }
 
+/// Asks what the field is until the system says it; gives back the job that came meanwhile, which ends the questions.
+fn ask_meanwhile(system: &dyn InsertionSystem, jobs: &Receiver<Job>) -> Option<Job> {
+    let deadline = system.now() + ASK_FOR;
+    while system.field() == Field::Unknown && system.now() < deadline {
+        system.pause(ASK_EVERY);
+        if let Ok(job) = jobs.try_recv() {
+            return Some(job);
+        }
+    }
+    None
+}
+
 fn work(system: &dyn InsertionSystem, jobs: &Receiver<Job>, answer: &dyn Fn(Outgoing)) {
     let mut release = Release { window: None, password: false };
-    for job in jobs {
+    let mut next = jobs.recv().ok();
+    while let Some(job) = next.take() {
         match job {
-            Job::Ask => _ = system.field(),
+            Job::Ask => next = ask_meanwhile(system, jobs),
             Job::Released(window) => release = Release { window, password: field_soon(system) == Field::Password },
             Job::Insert { id, text, cancel } => {
                 let outcome = insert(system, &text, release, &cancel);
@@ -166,6 +182,7 @@ fn work(system: &dyn InsertionSystem, jobs: &Receiver<Job>, answer: &dyn Fn(Outg
                 log::info(&format!("dictation {id} inserted: {} ({} chars)", outcome.as_str(), text.chars().count()));
             }
         }
+        next = next.or_else(|| jobs.recv().ok());
     }
 }
 
@@ -667,6 +684,52 @@ mod tests {
         l.insert("d-1", TEXT);
         assert_eq!(l.answer("d-1"), InsertOutcome::Protected);
         assert_eq!(l.system.pieces(), 0);
+    }
+
+    /// A browser names its window first, then its page, then the field.
+    #[test]
+    fn asks_what_the_field_is_while_the_user_speaks() {
+        let (give, jobs) = channel();
+        let silent = || {
+            let system = Fake::new();
+            system.state().field = Field::Unknown;
+            system
+        };
+        // Until it is known.
+        let system = silent();
+        system.state().on_pause = Some(Box::new(|s| {
+            if s.clock >= Duration::from_millis(500) {
+                s.field = Field::Other;
+            }
+        }));
+        assert!(ask_meanwhile(&*system, &jobs).is_none());
+        assert_eq!(system.state().clock, Duration::from_millis(500));
+        // For a while only, when the app never says.
+        let system = silent();
+        assert!(ask_meanwhile(&*system, &jobs).is_none());
+        assert_eq!(system.state().clock, ASK_FOR);
+        // Until there is something else to do.
+        let system = silent();
+        give.send(Job::Released(Some(FRONT))).unwrap();
+        assert!(matches!(ask_meanwhile(&*system, &jobs), Some(Job::Released(Some(FRONT)))));
+        assert_eq!(system.state().asked, 1);
+    }
+
+    #[test]
+    fn the_release_ends_the_questions_asked_meanwhile() {
+        let mut l = Loop::new();
+        l.system.state().field = Field::Unknown;
+        // No time passes between them: nothing else would end them.
+        l.system.state().on_pause = Some(Box::new(|s| {
+            if s.pauses.last() == Some(&ASK_EVERY) {
+                s.clock = Duration::ZERO;
+            }
+        }));
+        l.insertions.started("d-1", true);
+        l.asked(5);
+        l.insertions.released("d-1");
+        l.insert("d-1", TEXT);
+        assert_eq!(l.answer("d-1"), InsertOutcome::Failed);
     }
 
     #[test]

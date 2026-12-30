@@ -796,8 +796,9 @@ as it happens, with a line break before and after it:
   else was copied meanwhile.
   On Windows the text is typed whatever the `mode`: its clipboard keeps a history and may go to the user's other
   computers. The keys are characters (`SendInput`, `KEYEVENTF_UNICODE`), in the same pieces, 8 ms apart; the window in front, its
-  field and the modifiers are read again before each piece. A field is told by UI Automation, asked a first time when the
-  recording starts (a browser needs some time to tell what its page holds), and by the style of the old edit controls.
+  field and the modifiers are read again before each piece. A field is told by UI Automation, asked from the start of the
+  recording until it answers, 5 s at most (a browser needs some time to tell what its page holds), and by the style of the old edit
+  controls.
   Nothing is typed as long as Windows does not say that the field with the keyboard is no password's, nor when a menu, a button or a tab has
   it. Firefox may name its page in place of the field: the text is then typed only if the page has no password field.
 - `wake_test.seconds`: recording length, clamped to 1–30 s by both sidecars (default 8); the
