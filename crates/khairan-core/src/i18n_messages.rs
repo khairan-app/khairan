@@ -2255,6 +2255,7 @@ fn prod() { anyhow::bail!("erreur après {x}"); }
         let mut files = vec![];
         rs_files(&root.join("src"), &mut files);
         rs_files(&root.join("../khairan-inbound/src"), &mut files);
+        rs_files(&root.join("../khairan-format/src"), &mut files);
         rs_files(&root.join("../../app/src-tauri/src"), &mut files);
         // Littéraux sans texte à traduire.
         let neutral = ["{}", "stdout", "stderr"];

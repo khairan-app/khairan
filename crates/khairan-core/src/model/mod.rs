@@ -434,10 +434,7 @@ pub struct RestoredNote {
     pub source: String,
 }
 
-/// `Note::kind` of a line of text.
-pub const NOTE_TEXT: &str = "text";
-/// `Note::kind` of a "mark this moment" line: `at_s` is the point, the text an optional label.
-pub const NOTE_MARK: &str = "mark";
+pub use khairan_format::{NOTE_MARK, NOTE_TEXT};
 
 fn note_kind_text() -> String {
     NOTE_TEXT.into()
@@ -973,23 +970,7 @@ pub struct ProjectSettings {
     pub agent: Option<crate::settings::TierChoices>,
 }
 
-/// A project's template: what a project means, never what belongs to one computer or one person
-/// (repositories, connectors, documents, meetings, dates). Written by `export_project` (TOML) and in
-/// the `project.json` of a `.steno` project file (JSON); read from either, its fields are narrowed
-/// before use (`import_project`), never trusted as they are.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct ProjectTemplate {
-    pub name: String,
-    pub context: String,
-    pub template: Option<String>,
-    pub language: Option<String>,
-    /// Text of the file, which may come from another version: one that names no mode is dropped.
-    pub correlation: Option<String>,
-    pub confidential: bool,
-    pub retention_days: Option<i64>,
-    pub agent: Option<crate::settings::TierChoices>,
-}
+pub use khairan_format::ProjectTemplate;
 
 /// A field that may be `null` but not left out.
 fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {

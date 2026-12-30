@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["crates/khairan-protocol", "crates/khairan-inbound", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-audio-phone", "crates/khairan-aec", "crates/khairan-llm", "app/src-tauri", "app/mobile", "app/mobile/plugin"]
-default-members = ["crates/khairan-protocol", "crates/khairan-inbound", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-audio-phone", "crates/khairan-aec", "crates/khairan-llm", "app/src-tauri"]
+members = ["crates/khairan-protocol", "crates/khairan-inbound", "crates/khairan-format", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-audio-phone", "crates/khairan-aec", "crates/khairan-llm", "app/src-tauri", "app/mobile", "app/mobile/plugin"]
+default-members = ["crates/khairan-protocol", "crates/khairan-inbound", "crates/khairan-format", "crates/khairan-core", "crates/khairan-cli", "crates/khairan-audio-common", "crates/khairan-audio-linux", "crates/khairan-audio-windows", "crates/khairan-audio-phone", "crates/khairan-aec", "crates/khairan-llm", "app/src-tauri"]
 
 [workspace.package]
 version = "2.1.1"
@@ -33,6 +33,7 @@ which = "8"
 clap = { version = "4", features = ["derive"] }
 khairan-core = { path = "crates/khairan-core" }
 khairan-inbound = { path = "crates/khairan-inbound" }
+khairan-format = { path = "crates/khairan-format" }
 khairan-protocol = { path = "crates/khairan-protocol" }
 khairan-audio-common = { path = "crates/khairan-audio-common" }
 khairan-audio-phone = { path = "crates/khairan-audio-phone" }

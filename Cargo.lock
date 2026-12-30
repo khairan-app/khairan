@@ -2872,6 +2872,7 @@ dependencies = [
  "flate2",
  "if-addrs",
  "jiff",
+ "khairan-format",
  "khairan-inbound",
  "khairan-protocol",
  "libc",
@@ -2899,6 +2900,13 @@ dependencies = [
  "windows-sys 0.101.0",
  "zeroize",
  "zip",
+]
+
+[[package]]
+name = "khairan-format"
+version = "2.1.1"
+dependencies = [
+ "serde",
 ]
 
 [[package]]
