@@ -3,8 +3,8 @@
 //! mixed), or the whole output when per-app capture stays silent (`fallback.rs`, which also keeps
 //! the output's sound aside until then) or with `KHAIRAN_TAP_MODE=global`. The echo canceller hears
 //! that output from the start. Reopens what Windows ends (device unplugged, app restarted), follows
-//! `set_input` and a chosen microphone that comes back, and turns echo cancellation on or off with
-//! the default output.
+//! `set_input`, a chosen microphone that comes back and, without a chosen one, the microphone that the
+//! call's app records, and turns echo cancellation on or off with the default output.
 //!
 //! The pipelines, files, levels, mixing and the aside, pause and mute switches are
 //! `khairan_audio_common::session`.
@@ -29,7 +29,7 @@ use wasapi::Direction;
 
 use crate::awake::Awake;
 use crate::devices::{self, DeviceSnapshot};
-use crate::endpoints::{InputChoice, choose_input};
+use crate::endpoints::{InputChoice, MicChoice};
 use crate::fallback::{HEARD, KeptOutput, Observation, OutputWatch, RefusedCapture, SILENT, SilenceWatch, output_needed};
 use crate::messages;
 use crate::stream::{self, DataSink, Ended, Source, Stream};
@@ -49,6 +49,9 @@ const AEC_UNAVAILABLE: &str = "echo cancellation unavailable in this build (buil
 
 const MIC_RETRY: Duration = Duration::from_secs(5);
 
+/// Logged when the call goes through another microphone than the one listened to.
+const CALL_MICROPHONE: &str = "the call records another microphone: listening to that one";
+
 /// Stream ids, unique for the whole process: an `Ended` that arrives after its session cannot be
 /// mistaken for a stream of the next one. 0 is the wake word test's microphone outside a session.
 static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
@@ -56,8 +59,7 @@ static NEXT_STREAM_ID: AtomicU64 = AtomicU64::new(1);
 #[derive(Default)]
 struct MicState {
     stream: Option<Stream>,
-    /// The chosen microphone (`None`: the default one).
-    wanted: Option<String>,
+    choice: MicChoice,
     /// The chosen microphone is missing: the default one replaces it.
     fallback: bool,
     /// When to try again after a failure or the end of the stream.
@@ -259,6 +261,8 @@ pub(crate) struct Session {
 }
 
 impl Session {
+    /// `call`: the microphones that the call apps record.
+    #[expect(clippy::too_many_arguments, reason = "called once, by the controller, with what it holds")]
     pub(crate) fn start(
         cfg: SessionConfig,
         models: SpeechModels,
@@ -266,16 +270,20 @@ impl Session {
         devices: &DeviceSnapshot,
         apps: Vec<WatchedApp>,
         targets: Vec<CaptureTarget>,
+        call: &[&str],
         ended: Sender<Ended>,
     ) -> Session {
         let aec = if cfg.room { None } else { initial_aec(devices.default_output_headphones) };
         let room = cfg.room;
-        let wanted = cfg.input_device.clone();
+        let mut choice = MicChoice::new(cfg.input_device.clone());
+        if !room && choice.follow(call, &devices.inputs) {
+            log::info(CALL_MICROPHONE);
+        }
         let core = SessionCore::start(cfg, models, muted, aec);
         let s = Session {
             core,
             ended,
-            mic: Mutex::new(MicState { wanted, ..Default::default() }),
+            mic: Mutex::new(MicState { choice, ..Default::default() }),
             apps: Mutex::new(AppState { apps, targets, ..Default::default() }),
             awake: Mutex::new(Awake::hold()),
         };
@@ -316,7 +324,7 @@ impl Session {
         let mut m = lock(&self.mic);
         // The previous stream stops before the next one opens.
         m.stream = None;
-        let source = match choose_input(m.wanted.as_deref(), &devices.inputs) {
+        let source = match m.choice.to_open(&devices.inputs) {
             InputChoice::Device(id) => {
                 m.fallback = false;
                 Source::Microphone(Some(id))
@@ -340,6 +348,11 @@ impl Session {
                 m.stream = Some(s);
                 m.retry_at = None;
             }
+            Err(e) if m.choice.failed() => {
+                log::warn(&format!("the call's microphone cannot be opened ({e:#}): the default one instead"));
+                drop(m);
+                self.open_mic(devices);
+            }
             Err(e) => {
                 m.retry_at = Some(clock::now() + MIC_RETRY);
                 let cause = if devices::none(Direction::Capture) { messages::NO_MICROPHONE.into() } else { format!("{e:#}") };
@@ -352,9 +365,18 @@ impl Session {
     pub(crate) fn set_input(&self, wanted: Option<String>, devices: &DeviceSnapshot) {
         {
             let mut m = lock(&self.mic);
-            m.wanted = wanted;
+            m.choice.choose(wanted);
             m.fallback = false;
         }
+        self.open_mic(devices);
+    }
+
+    /// The call apps record these microphones: without a chosen one, the user is listened to where the others hear them.
+    pub(crate) fn follow_call(&self, call: &[&str], devices: &DeviceSnapshot) {
+        if self.core.cfg.room || !lock(&self.mic).choice.follow(call, &devices.inputs) {
+            return;
+        }
+        log::info(CALL_MICROPHONE);
         self.open_mic(devices);
     }
 
@@ -661,8 +683,9 @@ impl Session {
     pub(crate) fn devices_changed(&self, devices: &DeviceSnapshot) {
         self.update_aec(devices);
         let back = {
-            let m = lock(&self.mic);
-            m.fallback && m.wanted.as_ref().is_some_and(|w| devices.inputs.iter().any(|d| &d.id == w))
+            let mut m = lock(&self.mic);
+            m.choice.devices_changed();
+            m.fallback && m.choice.chosen_is_present(&devices.inputs)
         };
         if back {
             log::info("the chosen microphone is back: switching to it");

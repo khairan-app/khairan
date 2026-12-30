@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputLabel, defaultOutputLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../audio';
+import { defaultInputHint, defaultInputLabel, defaultOutputLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../audio';
 import { normalizeSettings } from '../listening';
 import type { AudioDevice, Settings } from '../types';
 
@@ -17,6 +17,10 @@ describe('micro par défaut', () => {
     expect(defaultInputLabel([])).toBe('Micro par défaut du système');
     expect(defaultInputLabel(null)).toBe('Micro par défaut du système');
     expect(defaultInputLabel(inputs.map((d) => ({ ...d, default: false })))).toBe('Micro par défaut du système');
+  });
+  it('says on Windows that the microphone of the call is listened to', () => {
+    expect(defaultInputHint(true)).toBe('ou celui que l’appel utilise');
+    expect(defaultInputHint(false)).toBe('suit les changements du système');
   });
   it('sortie par défaut', () => {
     expect(defaultOutputLabel([{ id: 'a', name: 'AirPods Pro', default: true, transport: 'bluetooth' }])).toBe('Sortie par défaut (AirPods Pro)');

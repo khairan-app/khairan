@@ -155,6 +155,7 @@ const en: Record<string, string> = {
   'TOML à importer': 'TOML to import',
   'Micro': 'Microphone',
   'suit les changements du système': 'follows system changes',
+  'ou celui que l’appel utilise': 'or the one the call uses',
   'par défaut': 'default',
   'Liste disponible dans l’app de bureau.': 'List available in the desktop app.',
   'Tout supprimer ?': 'Delete everything?',

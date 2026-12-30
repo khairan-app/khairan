@@ -15,7 +15,7 @@
 //! `msedgewebview2.exe`): they only belong to the app that started them, through the parent
 //! chain, so a WebView2 window or microphone of another app is never taken for a call app's.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use khairan_audio_common::calls::{CallActivity, Transition, owner_by_ancestry};
 use khairan_audio_common::protocol::{Outgoing, WatchedApp};
@@ -26,6 +26,16 @@ use crate::targets::{ProcEntry, proc_table};
 /// Process ids that never belong to an app: the idle process and `System`.
 const SYSTEM_PIDS: u32 = 4;
 
+/// A process that records a microphone right now: an active audio session on a capture endpoint (`IAudioSessionManager2`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordingSession {
+    pub pid: u32,
+    /// The microphone, by endpoint id.
+    pub input: String,
+    /// Its name, for the diagnostics.
+    pub name: String,
+}
+
 /// What one scan says about a watched app.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppActivity {
@@ -33,14 +43,20 @@ pub struct AppActivity {
     /// The app's processes (its own and their descendants, WebView2 helpers included), sorted:
     /// the windows of these processes are the app's.
     pub pids: Vec<u32>,
-    /// One of these processes records a microphone.
-    pub input_active: bool,
+    /// The microphones that these processes record, by endpoint id.
+    pub inputs: Vec<String>,
 }
 
-/// Each watched app's activity, from the processes that record a microphone (`recording`,
-/// one id per active capture session) and the process list. Sténo's own process (`self_pid`)
-/// is never part of an app.
-pub fn activity(recording: &[u32], procs: &[ProcEntry], apps: &[WatchedApp], self_pid: u32) -> Vec<AppActivity> {
+impl AppActivity {
+    /// One of the app's processes records a microphone: it is in a call.
+    pub fn records(&self) -> bool {
+        !self.inputs.is_empty()
+    }
+}
+
+/// Each watched app's activity, from the processes that record a microphone and the process list. Sténo's own process
+/// (`self_pid`) is never part of an app.
+pub fn activity(recording: &[RecordingSession], procs: &[ProcEntry], apps: &[WatchedApp], self_pid: u32) -> Vec<AppActivity> {
     let table = proc_table(procs);
     let owner = |pid: u32| -> Option<&WatchedApp> {
         if pid <= SYSTEM_PIDS || pid == self_pid {
@@ -48,7 +64,15 @@ pub fn activity(recording: &[u32], procs: &[ProcEntry], apps: &[WatchedApp], sel
         }
         owner_by_ancestry(pid, &table, apps)
     };
-    let recording_apps: HashSet<&str> = recording.iter().filter_map(|pid| owner(*pid)).map(|a| a.id.as_str()).collect();
+    let mut inputs: HashMap<&str, Vec<String>> = HashMap::new();
+    for s in recording {
+        if let Some(a) = owner(s.pid) {
+            let known = inputs.entry(a.id.as_str()).or_default();
+            if !known.contains(&s.input) {
+                known.push(s.input.clone());
+            }
+        }
+    }
     let mut pids: HashMap<&str, Vec<u32>> = HashMap::new();
     for p in procs {
         if let Some(a) = owner(p.pid) {
@@ -60,15 +84,21 @@ pub fn activity(recording: &[u32], procs: &[ProcEntry], apps: &[WatchedApp], sel
             let mut p = pids.remove(app.id.as_str()).unwrap_or_default();
             p.sort_unstable();
             p.dedup();
-            AppActivity { app: app.clone(), pids: p, input_active: recording_apps.contains(app.id.as_str()) }
+            AppActivity { app: app.clone(), pids: p, inputs: inputs.remove(app.id.as_str()).unwrap_or_default() }
         })
         .collect()
 }
 
+/// The microphones that the captured apps record, by endpoint id: where the others hear the user.
+pub fn inputs<'a>(activity: &'a [AppActivity], captured: &[WatchedApp]) -> Vec<&'a str> {
+    let captured = activity.iter().filter(|a| captured.iter().any(|app| app.id == a.app.id));
+    captured.flat_map(|a| a.inputs.iter().map(String::as_str)).collect()
+}
+
 /// Whether a scan needs the process list at all: some process other than Sténo records a
 /// microphone. Otherwise no call can start, and the scan only ends the calls still active.
-pub fn needs_processes(recording: &[u32], self_pid: u32) -> bool {
-    recording.iter().any(|pid| *pid > SYSTEM_PIDS && *pid != self_pid)
+pub fn needs_processes(recording: &[RecordingSession], self_pid: u32) -> bool {
+    recording.iter().any(|s| s.pid > SYSTEM_PIDS && s.pid != self_pid)
 }
 
 // MARK: - Windows and titles
@@ -215,7 +245,7 @@ impl CallTracker {
         let mut events = vec![];
         for entry in apps {
             let t = self.tracking.entry(entry.app.id.clone()).or_default();
-            match t.activity.update(entry.input_active) {
+            match t.activity.update(entry.records()) {
                 Transition::Started => {
                     t.title = title(entry);
                     events.push(CallEvent::Started { app: entry.app.clone(), title: t.title.clone() });
@@ -284,15 +314,24 @@ mod tests {
         a.iter().find(|x| x.app.id == id).unwrap()
     }
 
+    fn records(pid: u32, input: &str) -> RecordingSession {
+        RecordingSession { pid, input: input.into(), name: String::new() }
+    }
+
+    /// These processes record the laptop's microphone.
+    fn recording(pids: &[u32]) -> Vec<RecordingSession> {
+        pids.iter().map(|pid| records(*pid, "laptop")).collect()
+    }
+
     #[test]
     fn a_microphone_session_is_tied_to_the_app_of_its_process_or_ancestor() {
         // Teams records from its call process, Chrome from a utility process, Outlook's
         // WebView2 records too (dictation), and so does Sténo.
-        let a = activity(&[1210, 1501, 1611, 1700, 2001], &machine(), &apps(), 2001);
-        assert!(get(&a, "teams").input_active);
-        assert!(get(&a, "meet").input_active);
-        assert!(!get(&a, "slack").input_active);
-        assert!(!get(&a, "zoom").input_active);
+        let a = activity(&recording(&[1210, 1501, 1611, 1700, 2001]), &machine(), &apps(), 2001);
+        assert!(get(&a, "teams").records());
+        assert!(get(&a, "meet").records());
+        assert!(!get(&a, "slack").records());
+        assert!(!get(&a, "zoom").records());
         assert_eq!(get(&a, "teams").pids, [1200, 1210, 1220, 1221]);
         assert_eq!(get(&a, "meet").pids, [1500, 1501]);
         assert_eq!(get(&a, "zoom").pids, [1400]);
@@ -302,14 +341,29 @@ mod tests {
                 assert!(!app.pids.contains(&pid), "{pid} in {}", app.app.id);
             }
         }
-        assert!(activity(&[1210], &machine(), &[], 2001).is_empty(), "no watched app");
+        assert!(activity(&recording(&[1210]), &machine(), &[], 2001).is_empty(), "no watched app");
+    }
+
+    #[test]
+    fn the_microphones_of_the_captured_apps_are_known() {
+        // Teams records a headset from its call process, and shows the level of the laptop's from another one. Chrome
+        // records a webcam; Outlook, which is not watched, a microphone on the table.
+        let sessions =
+            [records(1210, "headset"), records(1220, "laptop"), records(1221, "laptop"), records(1501, "webcam"), records(1611, "table")];
+        let a = activity(&sessions, &machine(), &apps(), 2001);
+        assert_eq!(get(&a, "teams").inputs, ["headset", "laptop"]);
+        assert_eq!(get(&a, "slack").inputs, [""; 0]);
+        let captured = |ids: &[&str]| apps().into_iter().filter(|app| ids.contains(&app.id.as_str())).collect::<Vec<_>>();
+        assert_eq!(inputs(&a, &captured(&["teams"])), ["headset", "laptop"]);
+        assert_eq!(inputs(&a, &captured(&["slack"])), [""; 0], "the microphone of an app that is not captured is not the call's");
+        assert_eq!(inputs(&a, &captured(&["teams", "slack", "meet"])), ["headset", "laptop", "webcam"]);
     }
 
     #[test]
     fn the_process_list_is_only_needed_when_another_process_records() {
         assert!(!needs_processes(&[], 2001));
-        assert!(!needs_processes(&[2001, 0, 4], 2001));
-        assert!(needs_processes(&[2001, 1210], 2001));
+        assert!(!needs_processes(&recording(&[2001, 0, 4]), 2001));
+        assert!(needs_processes(&recording(&[2001, 1210]), 2001));
     }
 
     #[test]
@@ -346,7 +400,7 @@ mod tests {
     #[test]
     fn each_app_gets_its_call_title_and_never_another_apps_window() {
         let procs = machine();
-        let a = activity(&[1210, 1301, 1400, 1501], &procs, &apps(), 2001);
+        let a = activity(&recording(&[1210, 1301, 1400, 1501]), &procs, &apps(), 2001);
         let windows = [
             // Outlook's WebView2 shows a meeting invitation: not Teams' window.
             win(1610, "Kickoff meeting Lighthouse | Microsoft Teams", false, false),
@@ -371,7 +425,8 @@ mod tests {
     }
 
     fn teams_activity(active: bool) -> Vec<AppActivity> {
-        vec![AppActivity { app: WatchedApp::windows_defaults().remove(0), pids: vec![1200], input_active: active }]
+        let inputs = if active { vec!["laptop".to_string()] } else { vec![] };
+        vec![AppActivity { app: WatchedApp::windows_defaults().remove(0), pids: vec![1200], inputs }]
     }
 
     #[test]

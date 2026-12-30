@@ -737,7 +737,8 @@ as it happens, with a line break before and after it:
   current call if the core knows one, otherwise every watched app. Absent or empty = every
   watched app.
 - `start.input_device` / `set_input.device`: UID of the microphone to use (`null` = the
-  system's default microphone, following its changes). `set_input` changes the microphone
+  system's default microphone, following its changes; on Windows, the microphone of the call when it
+  is another one, see the Windows sidecar below). `set_input` changes the microphone
   during capture without interrupting it (at most a short gap, `t0/t1` clock kept).
 - `start.language`: ISO code of the spoken language, hinted to the live recognizer. The core
   sends the language of the meeting's project when it sets one, else the end-of-meeting
@@ -1034,6 +1035,10 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
   it changes). A missing chosen microphone: `device_missing`, with its name, and the default one, back to the
   chosen one when it is plugged in again; a failure: recoverable `device_changed`, retried
   every 5 s, which says so when no microphone is plugged in.
+  Without a choice (`null`), the user is heard where the others hear them: when the apps of `start.apps` record
+  microphones (the scan of `call`) and the one listened to is not among them, the capture goes to theirs, at `start` or
+  within 2 s. It stays there when the call ends or closes its microphone, and takes the default one when it is
+  unplugged or cannot be opened. Never in an in-person meeting (`start.room`).
 - **Device ids**: Windows endpoint ids (`{0.0.1.00000000}.{…}`). `transport` from the endpoint's
   bus (`BTH…` → `bluetooth`, `USB`, software and remote endpoints → `virtual`, HDMI and S/PDIF
   → `other`, the rest `builtin`). `devices` is sent again when a device is added, removed,
@@ -1385,7 +1390,7 @@ Structure (default values):
   the cue plays (`null` = default output; `headset` with no device chosen = the default output if
   it is a headset, otherwise nothing).
 - `audio.input_device`: UID of the chosen microphone (`null` = the system's default
-  microphone); `audio.input_device_name`: its name when it was chosen (shown if it is unplugged).
+  microphone, or on Windows the call's); `audio.input_device_name`: its name when it was chosen (shown if it is unplugged).
 - `audio.auto_detect_calls` (former name accepted: `auto_detect_teams`): offer (notification)
   to start listening when a call starts in a watched app.
 - `audio.call_end_notice` (default `true`; absent from older files, which then get it on): tell

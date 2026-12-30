@@ -329,9 +329,10 @@ fonctionne comme ailleurs.
 transcrit donc tout ce que joue la même sortie audio, notifications, musique et autres apps
 comprises. Il le dit quand cela commence. Ce qu'il entend ainsi fait partie du texte de la réunion :
 votre agent IA le lit pour rédiger le compte rendu. Pour laisser le reste de côté, choisissez un
-casque dans Teams et gardez les autres sons sur les haut-parleurs. Choisissez alors son micro dans
-Khairan aussi (Réglages → Audio & transcription → Micro) : sans cela, votre voix vient du micro par
-défaut de Windows.
+casque dans Teams, pour le haut-parleur et pour le micro, et gardez les autres sons sur les
+haut-parleurs : Khairan vous entend alors par le casque lui aussi, sauf si vous avez choisi un autre
+micro dans Réglages → Audio & transcription → Micro. Jusqu'à la version 2.1.1, choisissez-y vous-même
+celui du casque.
 
 **Un appel dans un navigateur** (Google Meet…). Cochez **Navigateur (Google Meet…)** dans Réglages →
 Audio & transcription → Apps de visio : l'entrée est désactivée au départ, car Khairan transcrit alors

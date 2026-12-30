@@ -233,7 +233,7 @@ In the middle of a call, the audio service of Windows started again, the microph
 back: both voices are heard again (#1679). The app's screens with a contrast theme of Windows (#1675), and with its text at 150 and 200 %.
 **Still to check, on someone's own computer** (#958): a real call in each app, a Bluetooth headset, an agent signed in.
 - **Audio sidecar** (`crates/khairan-audio-windows`, #961, `docs/contracts.md` §2): WASAPI process loopback of each
-  watched app's root processes (process tree included), shared-mode microphone, device lists and change notifications, microphone privacy setting, the
+  watched app's root processes (process tree included), shared-mode microphone (the call's, without a chosen one), device lists and change notifications, microphone privacy setting, the
   shared transcription pipeline. Falls back to the whole output when an app's own capture stays
   silent while it plays (`KHAIRAN_TAP_MODE=global` forces it), as it does for the voice of a Teams
   call; the output's last minute is kept in memory until then, so that nothing is lost (`fallback.rs`,

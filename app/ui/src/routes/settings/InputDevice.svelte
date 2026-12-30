@@ -2,10 +2,11 @@
   // Carte « Micro » : micro par défaut du système ou un micro précis (audio.input_device).
   import { onMount } from 'svelte';
   import { api } from '../../lib/api';
-  import { TRANSPORT_LABEL, defaultInputLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../../lib/audio';
+  import { TRANSPORT_LABEL, defaultInputHint, defaultInputLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../../lib/audio';
   import type { AudioDevice, Settings } from '../../lib/types';
   import Icon from '../../lib/components/Icon.svelte';
   import { t } from '../../lib/i18n.svelte';
+  import { isWindows } from '../../lib/platform';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
   let inputs = $state<AudioDevice[]>([]);
@@ -41,7 +42,7 @@
     <input type="radio" name="mic" checked={!settings.audio.input_device} onchange={() => choose(null)} disabled={empty} />
     <span class="mic-ic" aria-hidden="true"><Icon name="mic" size={14} /></span>
     <span class="grow">{defaultInputLabel(inputs)}</span>
-    <span class="tiny faint">{t('suit les changements du système')}</span>
+    <span class="tiny faint">{defaultInputHint(isWindows)}</span>
   </label>
   {#if missing}
     <label class="mrow sel gone">

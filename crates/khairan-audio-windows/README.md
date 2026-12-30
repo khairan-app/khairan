@@ -21,8 +21,10 @@ machines with stand-ins for Zoom, Slack and Teams, not yet in a real call (issue
   default one within a second when its own goes away (a headset unplugged during the call), or 5 s after the last try
   when it had just been opened.
   The same goes for an app whose own capture Windows refuses to open twice in a row.
-- **Microphone**: shared-mode WASAPI on the chosen endpoint (or the default one, followed when it
-  changes), reopened when it is unplugged or `set_input` changes it.
+- **Microphone**: shared-mode WASAPI on the chosen endpoint, reopened when it is unplugged or
+  `set_input` changes it. Without a choice: the default one, followed when it changes, or the one that
+  the call's app records when it is another (`MicChoice`, from the scan below), as for a headset chosen
+  in Teams alone.
 - **Call detection**: every 2 s, the active audio sessions of the microphones give the processes
   that record one; each is tied to a watched app by its executable name or its parent chain. A
   call starts as soon as an app records, and ends after two scans in a row without it (the same
