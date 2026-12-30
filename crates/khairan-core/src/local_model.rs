@@ -598,14 +598,14 @@ fn start(inner: std::sync::Arc<Inner>, m: CatalogModel, curl: PathBuf) -> Result
 
 /// Free space of the file system holding `dir`, from `df -Pk` (`None` when it cannot tell).
 #[cfg(not(windows))]
-fn available_bytes(dir: &Path) -> Option<u64> {
+pub(crate) fn available_bytes(dir: &Path) -> Option<u64> {
     let out = crate::paths::command("df").arg("-Pk").arg(dir).output().ok()?;
     parse_df(&String::from_utf8_lossy(&out.stdout))
 }
 
 /// Free space for this user on the volume holding `dir` (`None` when it cannot tell).
 #[cfg(windows)]
-fn available_bytes(dir: &Path) -> Option<u64> {
+pub(crate) fn available_bytes(dir: &Path) -> Option<u64> {
     crate::win32::available_bytes(dir)
 }
 

@@ -258,6 +258,8 @@ function Install-Steno([string]$Wanted) {
         # check, from this script's own new folder.
         Write-Host "Installing..."
         $p = Start-Process -FilePath (Join-Path $work $file) -ArgumentList '/S' -Wait -PassThru
+        # The installer's own words need a window (app/src-tauri/windows/installer-hooks.nsh).
+        if ($p.ExitCode -eq 3) { Stop-Install "not enough free space on the disk: free about 500 MB, then try again. Nothing was installed." }
         if ($p.ExitCode -ne 0) { Stop-Install "the installer failed (exit code $($p.ExitCode))." }
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue

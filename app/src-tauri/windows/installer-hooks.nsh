@@ -192,6 +192,29 @@ Var KhairanRuns
   ${Next}
 !macroend
 
+; Room on the disk of ${Folder}. The installer unpacks everything it holds in the temporary folder before it writes the
+; first program, and the old programs are gone by then: on a disk that filled up meanwhile, nobody had Khairan any more.
+; With less than twice the size of the programs, and a little more, nothing is touched.
+!macro KHAIRAN_NEEDS_ROOM Folder
+  ${GetRoot} "${Folder}" $0
+  ClearErrors
+  ${DriveSpace} "$0\" "/D=F /S=M" $1
+  ${IfNot} ${Errors}
+    ; In megabytes: Tauri gives the size of the programs in kilobytes.
+    IntOp $2 ${ESTIMATEDSIZE} / 512
+    IntOp $2 $2 + 50
+    ${If} $1 < $2
+      MessageBox MB_OK|MB_ICONSTOP "$(khairanNoRoom)" /SD IDOK
+      ; install.ps1 reads it.
+      SetErrorLevel 3
+      ; The folder that a first install has just made.
+      SetOutPath $TEMP
+      RMDir $INSTDIR
+      Abort "$(khairanNoRoom)"
+    ${EndIf}
+  ${EndIf}
+!macroend
+
 ; An app that still runs has more rights than the installer, and a file that is still there is held by something that
 ; lets nobody move it. Nothing else is touched then: the template's check, next, says so and stops, and the old version
 ; stays whole.
@@ -201,6 +224,8 @@ Var KhairanRuns
     StrCpy $INSTDIR "$LOCALAPPDATA\Programs\${PRODUCTNAME}"
     SetOutPath $INSTDIR
   ${EndIf}
+  !insertmacro KHAIRAN_NEEDS_ROOM "$TEMP"
+  !insertmacro KHAIRAN_NEEDS_ROOM "$INSTDIR"
 
   ${If} $KhairanUpdates = 1
     StrCpy $PassiveMode 0

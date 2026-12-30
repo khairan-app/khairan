@@ -328,6 +328,9 @@ loudspeakers, nothing the others said came back under « Moi ».
   pages, and the window goes from its welcome to the install. The first one stays for the same version (repair, uninstall)
   and for a newer one. Without a window (`/S`), they leave the shortcuts as they are and write down the language, which the
   uninstaller would otherwise ask for.
+  **A disk nearly full**: the installer unpacks everything in the temporary folder once the old programs are gone, and with less
+  than 90 MB free the new ones were cut or missing. It now asks for twice the size of the programs before it touches anything
+  (exit code 3 when silent), and the app for 500 MB before it downloads an update, then again before it runs the installer.
   **Its look**: the app's icon, which the downloaded file has too, and a picture beside the first and the last page:
   `app/src-tauri/windows/sidebar.svg` is the drawing, `scripts/windows-installer-picture.py` makes the bitmap that NSIS reads.
 - **Proxy**: neither `curl` (new versions, updates, models of the local AI) nor `ureq` (speech models) goes through the one of
