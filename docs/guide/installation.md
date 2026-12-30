@@ -333,8 +333,9 @@ missing.
 
 **Uninstalling.** Settings › Apps › Installed apps › Khairan › Uninstall. Khairan closes; its programs, its
 shortcuts and its entry among the apps opened at login go away, and it is taken out of Claude Code, Codex and
-Gemini CLI if you had added it there (OpenCode: by hand). Your notes, meetings, settings and speech models stay in
-`%LOCALAPPDATA%\Khairan`: delete that folder afterwards to erase them too. The box in the uninstaller's window
+Gemini CLI if you had added it there (OpenCode: by hand). If one of them did not answer and still looks for it:
+`claude mcp remove khairan`, `codex mcp remove khairan` or `gemini mcp remove --scope user khairan`. Your notes, meetings,
+settings and speech models stay in `%LOCALAPPDATA%\Khairan`: delete that folder afterwards to erase them too. The box in the uninstaller's window
 erases the display preferences only, although versions 2.1.0 and 2.1.1 call it "Delete the application data".
 These two versions also leave Khairan in your AI agents: before uninstalling, run
 `& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" skill uninstall` in PowerShell.

@@ -350,9 +350,10 @@ La ligne de commande n'est pas dans le `PATH` : dans PowerShell,
 
 **Désinstaller.** Paramètres › Applications › Applications installées › Khairan › Désinstaller. Khairan se
 ferme ; ses programmes, ses raccourcis et son ouverture au démarrage de la session s'en vont, et il est retiré
-de Claude Code, de Codex et de Gemini CLI si vous l'y aviez ajouté (OpenCode : à la main). Vos notes, vos
-réunions, vos réglages et les modèles de transcription restent dans `%LOCALAPPDATA%\Khairan` : supprimez
-ensuite ce dossier pour les effacer aussi. La case de la fenêtre du désinstalleur n'efface que les préférences
+de Claude Code, de Codex et de Gemini CLI si vous l'y aviez ajouté (OpenCode : à la main). Si l'un d'eux n'a pas
+répondu et le cherche encore : `claude mcp remove khairan`, `codex mcp remove khairan` ou
+`gemini mcp remove --scope user khairan`. Vos notes, vos réunions, vos réglages et les modèles de transcription
+restent dans `%LOCALAPPDATA%\Khairan` : supprimez ensuite ce dossier pour les effacer aussi. La case de la fenêtre du désinstalleur n'efface que les préférences
 d'affichage, même si les versions 2.1.0 et 2.1.1 l'appellent « Supprimer les données de l'application ». Ces
 deux versions laissent aussi Khairan dans vos agents IA : avant de désinstaller, lancez
 `& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" skill uninstall` dans PowerShell.
