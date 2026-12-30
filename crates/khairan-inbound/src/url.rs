@@ -4,7 +4,7 @@
 /// space, control character or backslash inside, a scheme of `schemes` (given in lowercase,
 /// compared ignoring case) followed by `://`, a host (with an optional numeric port), and no user
 /// name or password before it. `None` otherwise: the caller drops the link.
-pub(crate) fn checked_url(s: &str, max: usize, schemes: &[&str]) -> Option<String> {
+pub fn checked_url(s: &str, max: usize, schemes: &[&str]) -> Option<String> {
     let s = s.trim();
     if s.len() > max || s.chars().any(|c| c.is_whitespace() || c.is_control() || c == '\\') {
         return None;

@@ -18,7 +18,6 @@
 //! The field checks name the field in their message; a caller may add what the field belongs to.
 
 pub(crate) mod anchor;
-pub(crate) mod bytes;
 pub(crate) mod csv;
 pub(crate) mod date;
 pub(crate) mod device_sync;
@@ -35,46 +34,12 @@ pub(crate) mod tags;
 pub(crate) mod text;
 pub(crate) mod transcript;
 pub(crate) mod translation;
-pub(crate) mod url;
 pub(crate) mod version;
 pub(crate) mod voiceprint;
 pub(crate) mod voices_file;
 pub(crate) mod wrist;
-pub(crate) mod zip;
 
-use std::fmt;
-
-/// Why [`bytes`] or [`zip`] refused an input (see [`refusal`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Refusal {
-    /// More than `max` bytes: as is, once decoded or once decompressed.
-    TooLarge { max: u64 },
-    /// An archive of `count` entries, more than its limit.
-    TooManyEntries { count: usize },
-    /// Not a zip archive, where one is required.
-    NotZip,
-}
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        const MB: u64 = 1024 * 1024;
-        match *self {
-            // The limit in whole units, rounded down: what is refused is always more than it says.
-            Self::TooLarge { max } if max >= MB => write!(f, "contenu trop volumineux (plus de {} Mo)", max / MB),
-            Self::TooLarge { max } if max >= 1024 => write!(f, "contenu trop volumineux (plus de {} Ko)", max / 1024),
-            Self::TooLarge { max } => write!(f, "contenu trop volumineux (plus de {max} octets)"),
-            Self::TooManyEntries { count } => write!(f, "archive trop complexe ({count} fichiers internes)"),
-            Self::NotZip => f.write_str("archive zip attendue"),
-        }
-    }
-}
-
-impl std::error::Error for Refusal {}
-
-/// The [`Refusal`] that `e` is, if it is one (and not a read or format error).
-pub(crate) fn refusal(e: &anyhow::Error) -> Option<Refusal> {
-    e.downcast_ref::<Refusal>().copied()
-}
+pub(crate) use khairan_inbound::{Refusal, bytes, refusal, url, zip};
 
 #[cfg(test)]
 mod tests {

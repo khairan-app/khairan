@@ -15,6 +15,7 @@ rusqlite.workspace = true
 rusqlite_migration.workspace = true
 serde.workspace = true
 khairan-protocol.workspace = true
+khairan-inbound.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 tracing.workspace = true
@@ -24,7 +25,7 @@ regex.workspace = true
 unicode-normalization.workspace = true
 dirs.workspace = true
 which.workspace = true
-base64 = "0.23"
+base64.workspace = true
 pdf-extract = "0.12"
 # Already in the tree through pdf-extract (lopdf) and zip: decode PDF streams with a bound
 # before lopdf decodes them without one.
@@ -32,7 +33,7 @@ flate2 = "1"
 weezl = "0.2"
 calamine = "0.40.0"
 # Extraction du texte des documents Word (docx) et OpenDocument (odt) sans outil externe.
-zip = { version = "9", default-features = false, features = ["deflate"] }
+zip.workspace = true
 quick-xml = "0.42"
 sha2 = "0.10"
 # Password-protected `.steno` files (issue #539): XChaCha20-Poly1305, its random salt and nonce

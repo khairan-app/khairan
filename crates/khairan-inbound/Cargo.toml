@@ -1,0 +1,23 @@
+[package]
+name = "khairan-inbound"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Khairan — checks of data from outside shared by the core and khairan-format (internal)"
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+jiff.workspace = true
+base64.workspace = true
+zip.workspace = true
+khairan-protocol.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true
