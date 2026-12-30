@@ -2,7 +2,8 @@
 
 Sténo's audio sidecar on Windows 11 (build 20348 or later, for per-process capture): the same JSON lines protocol as the
 macOS and Linux sidecars (`docs/contracts.md` §2, Windows section). **Beta** (D-036): tried on GitHub's Windows
-machines with stand-ins for Zoom, Slack and Teams, not yet in a real call (issue #958).
+machines with stand-ins for Zoom, Slack and Teams, then in a real Teams call (issue #958), not yet in a real one
+with Zoom or Slack.
 
 ## What it does
 

@@ -231,7 +231,9 @@ A meeting in a room: Windows kept awake while Khairan listens and at no other ti
 played by stopping Khairan's programs and the agent for 75 s: the meeting and the answer go on where they were (#1671).
 In the middle of a call, the audio service of Windows started again, the microphone then the loudspeakers taken away and given
 back: both voices are heard again (#1679). The app's screens with a contrast theme of Windows (#1675), and with its text at 150 and 200 %.
-**Still to check, on someone's own computer** (#958): a real call in each app, a Bluetooth headset, an agent signed in.
+A real Teams call, on a person's own computer (30 December 2026, #958): the meeting took the right name and, on
+loudspeakers, nothing the others said came back under « Moi ».
+**Still to check, on someone's own computer**: a real call in Slack, Zoom and Meet, a Bluetooth headset, an agent signed in.
 - **Audio sidecar** (`crates/khairan-audio-windows`, #961, `docs/contracts.md` §2): WASAPI process loopback of each
   watched app's root processes (process tree included), shared-mode microphone (the call's, without a chosen one), device lists and change notifications, microphone privacy setting, the
   shared transcription pipeline. Falls back to the whole output when an app's own capture stays

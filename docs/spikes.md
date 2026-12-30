@@ -24,7 +24,7 @@
 | S3 Agents | ✅ Claude Code · ✅ Codex (live run validated by the maintainer, 2026-12-11, D-007) | `claude` 2.1.345: options and `--effort` checked, `khairan doctor --live` passes; read-only policy tested end to end with a fake `claude` that actually calls the hook. `codex` 0.175.0: arguments accepted (resume argument order fixed, `--disable apps` added). `agy` 1.5.29: can write files (`docs/adapters.md`, D-008) | Codex: plugins that bring their own MCP servers, with `--disable apps` and `-c mcp_servers={}` |
 | S4 Workstation | ✅ passed on a Mac | `khairan doctor` shows the permission state reported by the sidecar and the steps to follow | Nothing |
 | S5 Footprint | ✅ passed on a Mac (after windows on demand) | Tauri app compiled and launched on Linux (Xvfb) with the real core | Measure again after a day of meetings; profile the WebKit growth and the core's peak; the sidecar's post-meeting jobs now run in a child process (see S5) |
-| S6 Windows (issue #946) | 🟡 conditional go: desk study + speech models measured on GitHub Windows runners | The installed app used from end to end on GitHub's machines, with a stand-in for Teams (`docs/HANDOFF.md`) | Teams desktop capture on a real Windows 11 machine, code-signing identity (see S6) |
+| S6 Windows (issue #946) | ✅ go: out in beta with 2.1.0 (D-036) | The installed app used from end to end on GitHub's machines, with a stand-in for Teams, then a real Teams call (`docs/HANDOFF.md`) | The speech models on real laptops (#963), code-signing identity (D-005) |
 | S7 Voices (issue #1029) | ✅ measured on a Mac with public recordings, for macOS and Linux | Read English only, nobody talking over anybody | A real call, French (see S7) |
 | S8 Search by meaning (issue #1176) | 🟡 go with a small model: measured on GitHub runners and a made-up test set | Nothing shipped | The model on a real laptop, a real history, real transcripts (see S8) |
 | S9 Other languages (issue #1027) | ✅ go: one model for Japanese, Arabic and Hindi, measured on GitHub runners (Linux, and Core ML on a virtual Mac) | Read speech only, one sentence at a time; Chinese and Korean not measured | Speed and memory on a real Mac, a real meeting (see S9) |
@@ -321,8 +321,8 @@ controls.
 
 Question: what would a Windows version cost, and is anything blocking it? This is a desk study
 plus one measurement on GitHub-hosted Windows runners (10 December 2026). **Nothing has run on a
-Windows laptop, and no call has been captured on Windows.** It does not change the product. (28 December 2026: the
-port was since written, and used on GitHub's machines, `docs/HANDOFF.md`; a real call is still to check.)
+Windows laptop, and no call has been captured on Windows.** It does not change the product. (30 December 2026: the
+port was since written, used on GitHub's machines and in a real Teams call, `docs/HANDOFF.md`, and is out in beta.)
 
 ### Verdict: conditional go
 
@@ -338,8 +338,8 @@ Two points must be settled **before** step 2 starts, because each one can stop i
    hand "Communications" streams to process loopback (−100 dBFS), and does hand over the others. Two people confirm it
    in #414, one with the Teams app itself, whose rings and notifications are captured and whose calls are not. The
    whole output device hears both: the sidecar captures it instead, which also records every other
-   app's sound (notifications, music) into the "them" channel. To check on a real Windows 11 machine during a Teams
-   call, and to decide whether that is acceptable for Teams, Sténo's main call app.
+   app's sound (notifications, music) into the "them" channel; the guide says so. Checked in a real Teams call on
+   30 December 2026 (#958): on loudspeakers, nothing the others said came back under « Moi ».
 2. **A code-signing identity** (decided on 10 December 2026, `docs/decisions.md` D-005: the
    Windows version is first published as an unsigned preview). An unsigned installer is warned
    about or blocked (SmartScreen, Defender, Smart App Control). Azure Artifact Signing (about $10 a month)
@@ -421,7 +421,7 @@ against the script.
   Teams | pinned ». The tab is on the main window alone (« Calendrier », « Réunions », « Conversation | person »), the
   organisation and the account are there for a user who has several, and the windows that go with a meeting begin with other
   words: `calling-locale-<language>.js` has them beside `{{meetingTitle}}` and `{{callMonitorTitle}}`; we know those in English
-  and in French. A window of one pixel is called « Teams NRC ». Not read in a real call of ours (#958). Its call process,
+  and in French. A window of one pixel is called « Teams NRC ». In a real call (30 December 2026, #958), the meeting took the right name. Its call process,
   `ms-teams_modulehost.exe`, was played by a stand-in started by one named `ms-teams.exe`, before the call and during it
   (December 2026): the call is seen and the others' voices are kept.
 - **Protocol** (`docs/contracts.md` §2): no new command or event. To generalise: `WatchApp.bundles`
@@ -507,7 +507,7 @@ Sizes: S ≤ 3 days, M ≤ 2 weeks, L > 2 weeks.
 
 | Area | Item | Size |
 |---|---|---|
-| Gate | Teams desktop capture on a real Windows 11 machine (per process, then the fallback) | S |
+| Gate | Teams desktop capture on a real Windows machine (done, #958) | S |
 | Gate | Code-signing identity (Artifact Signing or SignPath) | L (calendar) |
 | Capture | Move the system-independent modules out of `khairan-audio-linux` into a shared crate (done; the capture session and jobs in #961) | M |
 | Capture | `khairan-audio-windows`: per-process capture, mixing, Teams fallback (written, issue #961; run on GitHub's machines with stand-ins for Zoom and Teams) | L |
