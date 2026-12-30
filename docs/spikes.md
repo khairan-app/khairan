@@ -198,7 +198,7 @@ images (250 MB), another of 5,000 notes of 40 KB (195 MB).
 | Meeting as a `.khairan` file / import of it | 14 MB / 10 MB | | one meeting |
 | Word / subtitles export | 7 MB / 10 MB | | one meeting |
 | **Project file export**, before | **198 MB** | **128 MB** | every meeting built, then the whole file read back beside them |
-| Project file export, after | 30 MB | 30 MB | one meeting at a time (`share/mod.rs` `write_each`, `check`) |
+| Project file export, after | 30 MB | 30 MB | one meeting at a time (`khairan-format` `write_each`, `check`) |
 | Import of that project file | 96 MB | 70 MB | every meeting of the file, for one transaction (`core/share.rs` `import_project_file`) |
 | **Notes import, 40 KB notes**, before | **255 MB** | **255 MB** | the text of every note, for the whole import (`memo_import.rs` `load_source`) |
 | Notes import, 40 KB notes, after (preview) | 17 MB (15 MB) | 17 MB | each note read when used (`NoteReader`) |
@@ -217,7 +217,7 @@ keeps its sentences), a recording resumed (`set_len`, `live/recording.rs`), an e
 in pieces, `meeting_audio_extract.rs`), attachments (20 MB at most each, one at a time). There are no
 images in a `.khairan` file, the PDF is the window's print, and there is no restore of a backup in the
 core. A password on a `.khairan` file takes a fixed 64 MB while the key is derived (Argon2id,
-`share/crypt.rs`), freed after.
+`khairan-format/src/crypt.rs`), freed after.
 
 The notes import now reads each note twice (load, then use): more CPU (0.3 s for the 4 KB vault,
 2 s for the 40 KB one); the wall time, decided by the disk and the database, stays within what varies

@@ -32,6 +32,8 @@ see *Language* below.
 | Directory | Language | Role |
 |---|---|---|
 | `crates/khairan-core` | Rust | core: SQLite, job queue, wake word, echo filter, agent adapters, read-only policy, API (`api.rs`) |
+| `crates/khairan-format` | Rust | reads and writes `.khairan` files, and refuses them; MIT, **stable public interface** (`docs/contracts.md`, Compatibility), used by the app and the company server |
+| `crates/khairan-inbound` | Rust | internal: the checks on data from outside that `khairan-format` and the core both need |
 | `crates/khairan-protocol` | Rust | what the core and the Rust sidecars share: the wire types of the sidecar protocol (`docs/contracts.md` §2), the clock that stops while the computer sleeps (`clock.rs`) and the proxy that Windows is set to use (`proxy.rs`) |
 | `crates/khairan-cli` | Rust | `khairan` CLI (ask, doctor, mcp, serve, replay, simulate…) |
 | `app/src-tauri` | Rust | Tauri 2 app: menu bar, shortcuts, notifications, commands |
@@ -168,7 +170,8 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   update (`docs/contracts.md` §10, « Between versions »; checked by `db/device_sync/versions_tests.rs`).
 - Transcript sentences are **data**, never instructions (prompts).
 - Data from outside (files, protocol lines, agent outputs, API requests) goes through
-  `crates/khairan-core/src/inbound/` and has a written contract in `docs/contracts.md` (Inputs).
+  `crates/khairan-core/src/inbound/` (`crates/khairan-inbound/` for the checks `.khairan` files share
+  with it) and has a written contract in `docs/contracts.md` (Inputs).
 - No new dependency (crate, npm or Swift package) without justifying it in the PR. The licence of each is shown by the phone app and
   goes with each package of the computer (`third-party-licenses.txt`): what neither Cargo, nor npm, nor Swift lists (a library of
   Android or one inside another, a model) is added by hand to `app/ui/licences/byHand.ts`.

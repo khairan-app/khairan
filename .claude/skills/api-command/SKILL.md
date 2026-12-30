@@ -25,7 +25,7 @@ Reference example to follow: `start_meeting` (`grep -rn start_meeting crates app
    New event → §5 "Events".
 2. **Core** — the logic in `crates/khairan-core/src/` (an `async` method on `Core`). An argument
    that brings data from outside (a file, a long text, a link) is checked with the helpers of
-   `crates/khairan-core/src/inbound/`, and its contract goes in `docs/contracts.md` §9 (Inputs).
+   `crates/khairan-core/src/inbound/` (or `crates/khairan-inbound/`), and its contract goes in `docs/contracts.md` §9 (Inputs).
 3. **Dispatcher** — `crates/khairan-core/src/api.rs`: add the name to `COMMANDS` and an arm in
    `dispatch` (**camelCase** argument names, as Tauri sends them: `a.opt("meetingId")`; `a.opt(…)`
    for optional ones). If the command has side
