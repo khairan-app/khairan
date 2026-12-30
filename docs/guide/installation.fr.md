@@ -14,8 +14,8 @@
   fichiers** sur votre ordinateur malgré les réglages de lecture seule de Khairan : Khairan vous
   prévient quand vous le choisissez ([`docs/adapters.md`](../adapters.md)).
 - Environ 2 Go d'espace disque pour les modèles audio.
-- IA locale facultative pour les comptes rendus : 2 à 8 Go de plus pour le modèle téléchargé,
-  et 8 à 18 Go de mémoire selon le modèle. Un Mac Apple Silicon rédige un compte rendu en
+- IA locale facultative pour les comptes rendus : 2 à 9 Go de plus pour le modèle téléchargé,
+  et 8 à 20 Go de mémoire selon le modèle. Un Mac Apple Silicon rédige un compte rendu en
   quelques minutes ; sous Linux et Windows, elle tourne sur le processeur (avec AVX2, 2013 ou plus
   récent) et prend plus de temps (`khairan doctor` donne une estimation).
 
@@ -288,7 +288,8 @@ pour votre compte seulement (sans administrateur), puis télécharge les modèle
 `ssh-keygen`, présent dans Windows 11 (la fonctionnalité facultative « Client OpenSSH ») et dans Git
 pour Windows. Le script est [`scripts/install.ps1`](../../scripts/install.ps1), listé lui aussi dans
 le `SHA256SUMS` signé : lisez-le avant de le lancer si vous le souhaitez. Une version précise :
-ajoutez `-Version X.Y.Z`. Ouvrez ensuite Khairan depuis le menu Démarrer.
+ajoutez `-Version X.Y.Z`. Ouvrez ensuite Khairan depuis le menu Démarrer. Le script fourni avec la 2.1.0
+refuse un ordinateur à processeur ARM : installez alors à la main, comme ci-dessous.
 
 **À la main.** Téléchargez **`Khairan-X.Y.Z-windows-x64-setup.exe`** depuis la
 [dernière version publiée](https://github.com/khairan-app/khairan/releases/latest) et ouvrez-le.

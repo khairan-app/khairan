@@ -71,8 +71,8 @@ uname -sm
 - `Linux x86_64`: check it is Ubuntu 22.04 or later, or Debian 12 or later:
   `grep PRETTY_NAME /etc/os-release`.
 - On Windows `uname` does not exist. Run this instead:
-  `"$env:PROCESSOR_ARCHITECTURE $([Environment]::OSVersion.Version.Build)"`. It must print `AMD64` and a
-  number of at least 22000 (Windows 11). With Windows 10, there is no package: say so and stop here.
+  `"$env:PROCESSOR_ARCHITECTURE $([Environment]::OSVersion.Version.Build)"`. It must print `AMD64` or `ARM64`,
+  and a number of at least 22000 (Windows 11). With Windows 10, there is no package: say so and stop here.
   With `ARM64`, the package for `AMD64` runs too, more slowly: tell the person. The script of step 5
   installs it from version 2.1.1 on. The one of 2.1.0 refuses it: the person then downloads the package
   and opens it themselves, as the page below says.

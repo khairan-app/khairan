@@ -235,34 +235,35 @@ enum Spikes {
         return 0
     }
 
-    /// Télécharge et compile les modèles (ASR, VAD, diarisation) : appelé par `make install`.
+    /// Downloads and compiles the models (ASR, VAD, diarization). `make install` and the install script run it, and what it
+    /// prints goes on with theirs: in English.
     /// Each model is freed before the next one is loaded, so peak memory stays at the largest
     /// single model instead of the sum of all of them.
     static func prefetchModels(models: SpeechModels = SpeechModels(backend: FluidAudioBackend())) async -> Int32 {
-        print("Téléchargement / chargement du modèle de transcription…")
+        print("Downloading and loading the transcription model…")
         guard await models.recognizer() != nil else {
-            print("ERREUR : modèle de transcription indisponible (voir stderr).")
+            print("ERROR: the transcription model is not available (see stderr).")
             return 1
         }
-        print("Modèle de transcription : OK")
+        print("Transcription model: OK")
         await models.unload()
         let vadName = await models.makeVAD().name
-        print("VAD : \(vadName)\(vadName == "silero" ? "" : " (Silero indisponible, repli)")")
+        print("VAD: \(vadName)\(vadName == "silero" ? "" : " (instead of Silero, not available)")")
         await models.unload()
         do {
             _ = try await models.diarizer(captureRunning: false)
             await models.releaseDiarizer()
-            print("Diarisation : OK")
+            print("Diarization: OK")
         } catch {
-            print("Diarisation : ÉCHEC — \(error)")
+            print("Diarization: FAILED, \(error)")
             return 1
         }
-        // Retranscription de fin de réunion : facultative, un échec ne bloque pas l'installation.
+        // End-of-meeting re-transcription: optional, a failure does not stop the installation.
         do {
             _ = try await models.finalRecognizer(language: "fr", captureRunning: false)
-            print("Retranscription (Canary) : OK")
+            print("End-of-meeting re-transcription (Canary): OK")
         } catch {
-            print("Retranscription (Canary) : indisponible — \(error) (téléchargée à la première réunion)")
+            print("End-of-meeting re-transcription (Canary): not available, \(error) (downloaded at the first meeting)")
         }
         return 0
     }
