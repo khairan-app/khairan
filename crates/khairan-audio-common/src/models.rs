@@ -250,7 +250,7 @@ pub fn ensure(asset: Asset) -> Result<()> {
     if !asset.present(&dir) {
         bail!("{} incomplet après téléchargement", asset.label());
     }
-    crate::log::info(&format!("{} prêt ({:.0} s)", asset.label(), started.elapsed().as_secs_f64()));
+    crate::log::info(&format!("{} ready ({:.0} s)", asset.label(), started.elapsed().as_secs_f64()));
     Ok(())
 }
 
@@ -284,7 +284,7 @@ fn fetch(asset: Asset, _dir: &Path) -> Result<()> {
 #[cfg(feature = "download")]
 fn fetch(asset: Asset, dir: &Path) -> Result<()> {
     let url = asset.url();
-    crate::log::info(&format!("téléchargement de {} ({url})", asset.label()));
+    crate::log::info(&format!("downloading {} ({url})", asset.label()));
     let agent = download_agent(READ_TIMEOUT).build();
     download(&agent, &url, asset.sha256(), dir, &asset.target(dir), asset.label())
 }
@@ -483,24 +483,25 @@ fn process_running(pid: u32) -> bool {
     read == 0 || u32::try_from(STILL_ACTIVE).is_ok_and(|active| code == active)
 }
 
-/// `--prefetch-models` : tous les modèles (transcription, VAD, retranscription, diarisation).
+/// `--prefetch-models`: every model (transcription, VAD, end-of-meeting re-transcription, diarization). The install scripts
+/// run it, and what it prints goes on with theirs: in English.
 pub fn prefetch() -> Result<()> {
     let dir = models_dir();
-    println!("Modèles audio dans {}", dir.display());
+    println!("Speech models in {}", dir.display());
     for a in Asset::ALL {
         if a.present(&dir) {
             println!("  ✓ {}", a.label());
             continue;
         }
-        println!("  … {} (téléchargement)", a.label());
+        println!("  … {} (downloading)", a.label());
         ensure(a)?;
         println!("  ✓ {}", a.label());
     }
-    // Vérifie que le modèle principal se charge.
+    // Checks that the main model loads.
     let started = std::time::Instant::now();
     let r = Recognizer::load()?;
     let _ = r.transcribe(&vec![0.0; 16_000]);
-    println!("Modèle de transcription chargé et testé en {:.1} s", started.elapsed().as_secs_f64());
+    println!("Transcription model loaded and tried in {:.1} s", started.elapsed().as_secs_f64());
     Ok(())
 }
 
