@@ -431,9 +431,11 @@ impl Body<'_> {
         self.reader = Box::new(std::io::empty());
         let rest = ask(self.agent, self.url, self.came).map_err(std::io::Error::other)?;
         // From where it comes: a server, or a proxy, may say another place than the one it is asked for, and one that knows nothing
-        // of parts gives all of it again.
+        // of parts gives all of it again. Another page than the model has not its size.
+        let length: Option<u64> = rest.header("Content-Length").and_then(|length| length.parse().ok());
         let from: Option<u64> = match rest.status() {
             206 => rest.header("Content-Range").and_then(|range| range.strip_prefix("bytes ")?.split('-').next()?.parse().ok()),
+            _ if self.whole.zip(length).is_some_and(|(whole, length)| whole != length) => None,
             _ => Some(0),
         };
         let something_else = || std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "something else came in place of the rest");
@@ -1472,12 +1474,14 @@ mod tests {
     #[test]
     fn another_page_in_place_of_the_rest_is_not_the_end() {
         let weights: Vec<u8> = (0..50_000u32).flat_map(u32::to_le_bytes).collect();
-        let (url, served) = server("vad.onnx", weights.clone(), vec![Answer::Closes(80_000), Answer::AnotherPage, Answer::ToTheEnd]);
+        // Longer than what had come, then shorter.
+        let answers = [Answer::Closes(10), Answer::AnotherPage, Answer::Closes(80_000), Answer::AnotherPage, Answer::ToTheEnd];
+        let (url, served) = server("vad.onnx", weights.clone(), answers.to_vec());
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("vad.onnx");
         download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", PATIENCE).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), weights);
-        assert_eq!(served.join().unwrap(), [0, 80_000, 80_000]);
+        assert_eq!(served.join().unwrap(), [0, 10, 10, 80_010, 80_010]);
     }
 
     /// The network is gone for good: it is said, and nothing is left behind.
