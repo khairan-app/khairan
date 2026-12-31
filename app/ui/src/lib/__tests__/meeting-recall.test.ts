@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   projectBrief: vi.fn(),
   upcoming: vi.fn(),
   planMeeting: vi.fn(),
+  setParticipants: vi.fn(),
 }));
 vi.mock('../api', () => ({
   isTauri: false,
@@ -173,6 +174,22 @@ describe('the page of a planned meeting', () => {
     await page(planned('next', 60));
 
     expect(section()?.hidden).toBe(true);
+  });
+
+  it('reads the recall again once the invited people change', async () => {
+    mocks.meetingBrief.mockResolvedValueOnce(brief(0, 0));
+    mocks.setParticipants.mockResolvedValue([{ name: 'Nora', email: null, source: 'manual' }]);
+    await page(planned('next', 60));
+    expect(section()?.hidden).toBe(true);
+
+    const name = target.querySelector<HTMLInputElement>('.people input')!;
+    name.value = 'Nora';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    name.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+
+    expect(mocks.setParticipants).toHaveBeenCalled();
+    expect(section()?.hidden).toBe(false);
   });
 
   it('keeps the brief of the project of a meeting that has one', async () => {

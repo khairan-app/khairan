@@ -25,6 +25,8 @@
   const m = $derived(detail.meeting);
   let busy = $state(false);
   let ctxKey = $state(0);
+  /** Without a series, the invited people say which meeting is recalled. */
+  let invited = $state(0);
   // Without a project (#1722), the brief shows only when there is a previous meeting to recall.
   let recalled = $state(false);
   let briefTitle: HTMLHeadingElement | undefined = $state();
@@ -71,7 +73,7 @@
     <PlannedPoints {detail} />
   </section>
 
-  {#key `${m.id} ${m.project_id ?? ''}`}
+  {#key `${m.id} ${m.project_id ?? ''} ${invited}`}
     <section hidden={!m.project_id && !recalled}>
       <h2 class="bh" bind:this={briefTitle} tabindex="-1">
         {#if m.project_id}<Icon name="project" size={15} />{t('Brief du projet')}{:else}<Icon name="clock" size={15} />{t('Brief avant la réunion')}{/if}
@@ -87,7 +89,7 @@
 
   <section>
     <h2 class="bh"><Icon name="users" size={15} />{t('Participants')}</h2>
-    <ParticipantsEditor meetingId={m.id} />
+    <ParticipantsEditor meetingId={m.id} onchange={() => invited++} />
   </section>
 
   <section>
