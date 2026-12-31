@@ -372,7 +372,7 @@ fn asr_loop(
                     on_error(
                         ErrorCode::ModelMissing,
                         format!(
-                            "Modèle de transcription indisponible : {msg}. Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `khairan doctor`."
+                            "Modèle de transcription indisponible. Vérifiez la connexion à Internet : il se télécharge au démarrage de l'écoute. Détail : {msg}"
                         ),
                         false,
                     );

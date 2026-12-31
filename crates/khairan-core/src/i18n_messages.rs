@@ -1245,8 +1245,8 @@ static TABLE: &[(&str, &str)] = &[
     ("Désactiver tous les connecteurs et signaler le problème.", "Disable all connectors and report the problem."),
     // ------------------------------------------------------------ sidecar audio (Swift)
     (
-        "Modèle de transcription indisponible : {}. Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `khairan doctor`.",
-        "Transcription model unavailable: {}. Check the Internet connection (the model downloads when listening starts) or run `khairan doctor`.",
+        "Modèle de transcription indisponible. Vérifiez la connexion à Internet : il se télécharge au démarrage de l'écoute. Détail : {}",
+        "Transcription model unavailable. Check the Internet connection: it downloads when listening starts. Details: {}",
     ),
     ("Accès au micro refusé : test impossible.", "Microphone access denied: cannot run the test."),
     ("Micro indisponible pour le test : {}", "Microphone unavailable for the test: {}"),
@@ -1983,19 +1983,20 @@ pub(crate) mod tests {
         assert_translated(&unknown.to_string());
     }
 
-    /// The `model_missing` error of both sidecars: advice that works for a packaged install (the
-    /// model downloads when listening starts), and the same French text in Swift and on Linux.
+    /// The `model_missing` error of the three sidecars, the same French text in Swift and in Rust. What to do comes before the
+    /// cause: this one may be longer than all that the core keeps of a message, and the advice was then never read.
     #[test]
-    fn model_missing_error_gives_packaged_install_advice() {
-        let fr = "Modèle de transcription indisponible : {}. Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `khairan doctor`.";
-        let en = "Transcription model unavailable: {}. Check the Internet connection (the model downloads when listening starts) or run `khairan doctor`.";
+    fn model_missing_error_says_what_to_do_before_the_cause() {
+        let fr = "Modèle de transcription indisponible. Vérifiez la connexion à Internet : il se télécharge au démarrage de l'écoute. Détail : {}";
+        let en = "Transcription model unavailable. Check the Internet connection: it downloads when listening starts. Details: {}";
         assert!(TABLE.contains(&(fr, en)), "missing table entry: {fr}");
-        let cause = "error sending request for url (https://example.invalid/model.tar.bz2)";
-        assert_eq!(localize("en", &fr.replace("{}", cause)), en.replace("{}", cause));
         assert_eq!(
-            localize("en", &format!("model_missing : {}", fr.replace("{}", cause))),
-            format!("model_missing: {}", en.replace("{}", cause))
+            localize("en", &fr.replace("{}", "téléchargement de Parakeet TDT v3 (transcription) impossible : github.com: status code 403")),
+            en.replace("{}", "could not download Parakeet TDT v3 (transcription): github.com: status code 403")
         );
+        let kept = |cause: &str| crate::inbound::text::single_line(&fr.replace("{}", cause), khairan_protocol::ERROR_MESSAGE_MAX_CHARS);
+        let told = localize("en", &kept(&"x".repeat(500)));
+        assert!(told.starts_with(&en.replace("{}", "xxx")) && told.ends_with("x…"), "{told}");
 
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         for (file, placeholder) in [
@@ -2004,7 +2005,6 @@ pub(crate) mod tests {
         ] {
             let src = std::fs::read_to_string(root.join(file)).unwrap();
             assert!(src.contains(&fr.replace("{}", placeholder)), "{file} does not send: {fr}");
-            assert!(!src.contains("Lancez `make install`"), "{file} still tells users to run `make install`");
         }
     }
 

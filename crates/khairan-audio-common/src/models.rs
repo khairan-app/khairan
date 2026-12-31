@@ -329,6 +329,8 @@ fn download_agent(read_timeout: Duration, proxy: Option<ureq::Proxy>) -> Result<
     let agent = ureq::AgentBuilder::new()
         .tls_config(Arc::new(tls))
         .https_only(true)
+        // [`ask`] follows them.
+        .redirects(0)
         .try_proxy_from_env(true)
         .timeout_connect(CONNECT_TIMEOUT)
         .timeout_read(read_timeout);
@@ -363,13 +365,39 @@ fn proxy_at(place: &str) -> Option<ureq::Proxy> {
 /// begun, a cut is no failure: the rest is asked for, for as long as `patience` without one more byte.
 #[cfg(feature = "download")]
 fn download(agent: &ureq::Agent, url: &str, sha256: &str, dir: &Path, target: &Path, label: &str, patience: Duration) -> Result<()> {
-    let resp = agent.get(url).call().map_err(|e| match e.kind() {
-        ureq::ErrorKind::ProxyUnauthorized => anyhow!("téléchargement de {label} impossible : {}", khairan_protocol::proxy::ASKS_WHO),
-        _ => anyhow!("téléchargement de {label} impossible : {e}"),
-    })?;
+    let resp = ask(agent, url, 0).map_err(|why| anyhow!("téléchargement de {label} impossible : {why}"))?;
     let whole = resp.header("Content-Length").and_then(|length| length.parse().ok());
     let body = Body { agent, url, label, patience, whole, came: 0, reader: resp.into_reader() };
     unpack(body, url, sha256, dir, target, label)
+}
+
+/// Asks for what is at `url`, from its byte `from` on, and goes where it is sent on to. A failure starts with the name of the site
+/// that failed: a network that lets `github.com` through may stop the one where GitHub keeps its files, and `ureq`, left to follow
+/// by itself, names the first. The rest of that address, signed for each download, would leave no room for the reason.
+#[cfg(feature = "download")]
+fn ask(agent: &ureq::Agent, url: &str, from: u64) -> std::result::Result<ureq::Response, String> {
+    let mut url = url.to_string();
+    let mut site = String::new();
+    for _ in 0..5 {
+        site = url.split('/').nth(2).unwrap_or(&url).to_string();
+        let mut request = agent.get(&url);
+        if from > 0 {
+            request = request.set("Range", &format!("bytes={from}-"));
+        }
+        let refused = |e: ureq::Error| match e.kind() {
+            ureq::ErrorKind::ProxyUnauthorized => khairan_protocol::proxy::ASKS_WHO.to_string(),
+            _ => e.to_string().replacen(&url, &site, 1),
+        };
+        let here = request.request_url().map_err(refused)?;
+        let response = request.call().map_err(refused)?;
+        url = match response.header("location") {
+            Some(next) if (300..400).contains(&response.status()) => {
+                here.as_url().join(next).map_err(|e| format!("{site}: {e}"))?.to_string()
+            }
+            _ => return Ok(response),
+        };
+    }
+    Err(format!("{site}: too many redirections"))
 }
 
 /// What is at `url`, read once from its start to its end, whatever the number of connections that takes.
@@ -401,7 +429,7 @@ impl Body<'_> {
     fn go_on(&mut self, buf: &mut [u8], cut: &mut std::time::Instant) -> std::io::Result<usize> {
         // The connection is closed first: a proxy may allow only one.
         self.reader = Box::new(std::io::empty());
-        let rest = self.agent.get(self.url).set("Range", &format!("bytes={}-", self.came)).call().map_err(std::io::Error::other)?;
+        let rest = ask(self.agent, self.url, self.came).map_err(std::io::Error::other)?;
         // From where it comes: a server, or a proxy, may say another place than the one it is asked for, and one that knows nothing
         // of parts gives all of it again.
         let from: Option<u64> = match rest.status() {
@@ -1286,7 +1314,7 @@ mod tests {
 
     /// How a server answers one request for the model.
     #[cfg(feature = "download")]
-    #[derive(Clone, Copy)]
+    #[derive(Clone)]
     enum Answer {
         /// From where it is asked, this many bytes, then the connection is closed.
         Closes(usize),
@@ -1303,6 +1331,8 @@ mod tests {
         /// These bytes, wherever it is asked from: from the first place, up to the second.
         Block(usize, usize),
         Refuses,
+        /// It is kept at this address.
+        SendsTo(String),
     }
 
     /// Gives `body` to one request after the other, as `answers` says, then listens no more. Tells from where each was asked.
@@ -1335,6 +1365,11 @@ mod tests {
                     }
                     Answer::AnotherPage => {
                         stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\nPlease sign in").unwrap();
+                        continue;
+                    }
+                    Answer::SendsTo(ref url) => {
+                        let head = format!("HTTP/1.1 302 Found\r\nLocation: {url}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                        stream.write_all(head.as_bytes()).unwrap();
                         continue;
                     }
                     Answer::Closes(n) | Answer::GoesSilent(n) => (from, n),
@@ -1472,6 +1507,43 @@ mod tests {
         assert!(why.to_string().contains("503"), "{why:#}");
         assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
         assert_eq!(served.join().unwrap(), [0]);
+    }
+
+    /// Which site a network refuses is what its administrators need: `github.com` may be let through, and not the one where GitHub
+    /// keeps its files, to which it sends the download on. The rest of that address, signed, is eight hundred characters long.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_download_that_is_refused_names_the_site_and_the_reason() {
+        let (kept_at, served) = server(&format!("vad.onnx?signature={}", "x".repeat(800)), vec![], vec![Answer::Refuses]);
+        let (url, sent_on) = server("vad.onnx", vec![], vec![Answer::SendsTo(kept_at.clone()); 2]);
+        let dir = tempfile::tempdir().unwrap();
+        let told = || {
+            download(&hurried_agent(), &url, "", dir.path(), &dir.path().join("vad.onnx"), "VAD", Duration::ZERO).unwrap_err().to_string()
+        };
+        let site = |url: &str| url.split('/').nth(2).unwrap().to_string();
+        assert_eq!(told(), format!("téléchargement de VAD impossible : {}: status code 503", site(&kept_at)));
+        served.join().unwrap();
+        let nobody = |url: &str| format!("téléchargement de VAD impossible : {}: Connection Failed: Connect error: ", site(url));
+        // Nobody answers there any more, then on the way there either.
+        let lost = told();
+        assert!(lost.starts_with(&nobody(&kept_at)) && !lost.contains("signature"), "{lost}");
+        sent_on.join().unwrap();
+        let lost = told();
+        assert!(lost.starts_with(&nobody(&url)), "{lost}");
+    }
+
+    /// The same when the site is lost on the way.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_download_that_is_lost_names_the_site_and_the_reason() {
+        let name = format!("vad.onnx?signature={}", "x".repeat(800));
+        let (url, served) = server(&name, vec![7; 100_000], vec![Answer::Closes(1_000), Answer::Refuses]);
+        let dir = tempfile::tempdir().unwrap();
+        // Asked for once more, and no longer.
+        let patience = Duration::from_millis(200);
+        let why = download(&hurried_agent(), &url, "", dir.path(), &dir.path().join("vad.onnx"), "VAD", patience).unwrap_err();
+        assert_eq!(format!("{why:#}"), format!("download of VAD interrupted: {}: status code 503", url.split('/').nth(2).unwrap()));
+        served.join().unwrap();
     }
 
     /// Names of the temporary download folders left in `dir`.
