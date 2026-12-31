@@ -135,7 +135,8 @@ pub(crate) fn make_again(app: &AppHandle, w: &WebviewWindow, at_once: bool) {
             let Some((w, true)) = get_or_create(app, "main", route, turn) else { return };
             let show = || drop(w.show());
             match (size, place) {
-                // In the task bar, a window has neither. Shown before, this one would come in front of what the user does.
+                // In the task bar: Tauri then tells neither, nor whether it filled its screen, and this one opens from there at
+                // its first size. Shown before it is put there, it would come in front of what the user does.
                 _ if minimized => {
                     let _ = w.minimize();
                     show();

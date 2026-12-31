@@ -7,7 +7,8 @@
 
 use std::time::{Duration, Instant};
 
-/// How many times a window gets its page back in [`LATELY`]: one that ends each time it is drawn would flash for ever.
+/// How many times a window gets its page back in [`LATELY`]: one that ends each time it is drawn would flash for ever. It then
+/// closes, and is a new one the next time it is opened.
 const TIMES: usize = 3;
 const LATELY: Duration = Duration::from_secs(60);
 
@@ -99,15 +100,16 @@ mod native {
         });
     }
 
-    /// The page is loaded again where it was. Without the program of all of them, only a new window has one.
+    /// The page is loaded again where it was. Without the program of all of them, only a new window has one. One that is not
+    /// given back goes with its window, which would show the error of WebView2 each time it is opened.
     fn give_back(app: &AppHandle, window: &WebviewWindow, every: bool, back: bool) {
         if window.label() == "main" {
             // What the page had not saved went with it, and nothing else would ever say so.
             crate::windows::set_unsaved_changes(false);
         }
-        if every || !window.is_visible().unwrap_or(false) {
+        if every || !back || !window.is_visible().unwrap_or(false) {
             crate::windows::make_again(app, window, back);
-        } else if back && let Err(e) = window.reload() {
+        } else if let Err(e) = window.reload() {
             tracing::warn!("window `{}`: {e}", window.label());
         }
     }
