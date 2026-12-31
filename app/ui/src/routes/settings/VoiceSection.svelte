@@ -1,9 +1,10 @@
 <script lang="ts">
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
-  import { onMount, untrack } from 'svelte';
-  import { api } from '../../lib/api';
-  import { defaultOutputLabel, isDeviceMissing } from '../../lib/audio';
-  import type { AudioDevice, Settings, VariantCheck, VoiceVerbs, WakeCheck } from '../../lib/types';
+  import { untrack } from 'svelte';
+  import { api, isTauri } from '../../lib/api';
+  import { defaultOutputLabel, emptyListLabel, isDeviceMissing } from '../../lib/audio';
+  import { AudioDeviceList } from '../../lib/audioDeviceList.svelte';
+  import type { Settings, VariantCheck, VoiceVerbs, WakeCheck } from '../../lib/types';
   import { debounce, stripLeadingIcon } from '../../lib/format';
   import { toastError } from '../../lib/ui.svelte';
   import Icon from '../../lib/components/Icon.svelte';
@@ -25,16 +26,8 @@
   let generated = $state<VariantCheck | null>(null);
   let rejectedNow = $state<{ variant: string; reason: string } | null>(null);
   let testing = $state(false);
-  let outputs = $state<AudioDevice[]>([]);
-  let outputsLoaded = $state(false);
-
-  onMount(() => {
-    api
-      .listAudioDevices()
-      .then((d) => (outputs = d.outputs))
-      .catch(() => {})
-      .finally(() => (outputsLoaded = true));
-  });
+  const list = new AudioDeviceList();
+  const outputs = $derived(list.outputs);
   const outputGone = $derived(isDeviceMissing(settings.voice.feedback_device, outputs));
 
   const runCheck = debounce(async (word: string, strict: boolean) => {
@@ -151,7 +144,7 @@
           {#if outputGone}<option value={settings.voice.feedback_device}>{t('Sortie choisie — débranchée, sortie par défaut utilisée')}</option>{/if}
         </select>
       </div>
-      {#if !outputs.length && outputsLoaded}<p class="tiny faint">{t('Liste disponible dans l’app de bureau.')}</p>{/if}
+      {#if !outputs.length && !list.loading}<p class="tiny faint">{emptyListLabel('outputs', isTauri, list.known)}</p>{/if}
       {#if settings.voice.feedback === 'headset' && !settings.voice.feedback_device}<p class="tiny faint">{t('Joué seulement si la sortie par défaut est un casque.')}</p>{/if}
       {#if outputGone}<p class="tiny gonec">{t('Sortie choisie débranchée : le signal est joué sur la sortie par défaut.')}</p>{/if}
     {/if}

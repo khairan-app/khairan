@@ -21,6 +21,13 @@ export function defaultOutputLabel(outputs: readonly AudioDevice[] | null | unde
   return d ? t('Sortie par défaut ({name})', { name: d.name }) : t('Sortie par défaut');
 }
 
+/** An empty list: only the app (not a browser) knows the devices, once the program that lists them has (`AudioDeviceList.known`). */
+export function emptyListLabel(devices: 'inputs' | 'outputs', inApp: boolean, known: boolean): string {
+  if (!inApp) return t('Liste disponible dans l’app de bureau.');
+  if (!known) return t('Liste indisponible pour l’instant.');
+  return devices === 'inputs' ? t('Aucun micro branché.') : t('Aucune sortie audio branchée.');
+}
+
 /**
  * Le périphérique enregistré n'est plus branché. Faux si rien n'est choisi, ou si la liste
  * est vide (pas de sidecar, hors Mac) : on ne sait pas.

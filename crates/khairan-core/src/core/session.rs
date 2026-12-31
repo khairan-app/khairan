@@ -4,7 +4,6 @@ use super::{Core, Inner};
 use crate::events::{CoreEvent, LiveState};
 use crate::live::LiveCmd;
 use crate::model::*;
-use crate::now_iso;
 use anyhow::{Context, Result, bail};
 use tokio_util::sync::CancellationToken;
 
@@ -194,24 +193,12 @@ impl Core {
 
     /// Démarre l'écoute d'une réunion prévue, même en avance sur l'heure prévue.
     pub async fn start_planned(&self, id: &str, in_person: bool) -> Result<Meeting> {
-        let m = self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
-        if m.status != "planned" {
-            bail!("cette réunion n'est pas une réunion prévue");
+        self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        if !self.inner.send_live(LiveCmd::StartPlanned { id: id.into(), in_person, reply: tx }) {
+            bail!("la session en direct n'est pas démarrée");
         }
-        if self.inner.recorder.is_some() {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            if !self.inner.send_live(LiveCmd::StartPlanned { id: id.into(), reply: tx }) {
-                bail!("la session en direct n'est pas démarrée");
-            }
-            return rx.await.context("session en direct arrêtée")?;
-        }
-        // L'heure prévue devient maintenant : la réunion est reprise au démarrage.
-        self.inner.db.with(|c| c.execute("UPDATE meetings SET started_at=?2 WHERE id=?1", rusqlite::params![id, now_iso()]))?;
-        let started = self.start_meeting_with(None, in_person).await?;
-        if started.id != id {
-            bail!("une autre réunion a été démarrée ({})", started.id);
-        }
-        Ok(started)
+        rx.await.context("session en direct arrêtée")?
     }
 
     pub fn participants(&self, id: &str) -> Result<Vec<crate::planning::Participant>> {

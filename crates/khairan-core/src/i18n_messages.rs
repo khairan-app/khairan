@@ -165,7 +165,6 @@ static TABLE: &[(&str, &str)] = &[
         "les points d'une réunion confidentielle ne se reportent que vers une réunion confidentielle",
         "the points of a confidential meeting can only be carried over to a confidential meeting",
     ),
-    ("une autre réunion a été démarrée ({})", "another meeting was started ({})"),
     ("aucune écoute en cours", "not listening"),
     ("une écoute est déjà en cours", "already listening"),
     ("cette réunion ne peut plus être reprise", "this meeting can no longer be resumed"),
@@ -1155,6 +1154,10 @@ static TABLE: &[(&str, &str)] = &[
     (
         "Réinstaller Khairan : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
         "Reinstall Khairan: run the install script again, or `make install` if Khairan is built from source.",
+    ),
+    (
+        "Autoriser khairan-audio.exe dans l'antivirus s'il l'a supprimé, puis réinstaller Khairan : les réunions, les notes et les réglages restent.",
+        "Allow khairan-audio.exe in the antivirus if it deleted it, then reinstall Khairan: meetings, notes and settings stay.",
     ),
     ("Mettre à jour macOS.", "Update macOS."),
     ("Mettre à jour Windows.", "Update Windows."),

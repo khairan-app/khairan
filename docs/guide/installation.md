@@ -306,6 +306,11 @@ through the proxy that Windows is set to use, as your browser does. It does not 
 asks who you are, and tells you so: ask those who run the network to let the addresses that Khairan
 contacts through without signing in ([`SECURITY.md`](../../SECURITY.md#what-leaves-your-computer-and-to-whom)).
 
+**An antivirus** may delete or block one of the programs of an app that Windows does not know. When it is
+`khairan-audio.exe`, the one that listens, Khairan says so (after version 2.1.1) and starts no meeting that
+it would not hear. Allow this program in the antivirus, run the installation again if it was deleted (your
+meetings, notes and settings stay), then start listening again.
+
 **First launch.** The assistant is the same as on a Mac, with a single permission: Windows only asks
 that desktop apps may use the microphone (Settings › Privacy & security › Microphone). Khairan then
 stays in the notification area, by the clock, even with its window closed. Windows often hides new

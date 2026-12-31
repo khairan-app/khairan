@@ -1,33 +1,18 @@
 <script lang="ts">
   // Carte « Micro » : micro par défaut du système ou un micro précis (audio.input_device).
-  import { onMount } from 'svelte';
-  import { api } from '../../lib/api';
-  import { TRANSPORT_LABEL, defaultInputHint, defaultInputLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../../lib/audio';
+  import { isTauri } from '../../lib/api';
+  import { TRANSPORT_LABEL, defaultInputHint, defaultInputLabel, emptyListLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../../lib/audio';
+  import { AudioDeviceList } from '../../lib/audioDeviceList.svelte';
   import type { AudioDevice, Settings } from '../../lib/types';
   import Icon from '../../lib/components/Icon.svelte';
   import { t } from '../../lib/i18n.svelte';
   import { isWindows } from '../../lib/platform';
 
   let { settings = $bindable() }: { settings: Settings } = $props();
-  let inputs = $state<AudioDevice[]>([]);
-  let loading = $state(true);
-  let error = $state('');
+  const list = new AudioDeviceList();
+  const inputs = $derived(list.inputs);
 
-  async function refresh() {
-    loading = true;
-    error = '';
-    try {
-      inputs = (await api.listAudioDevices()).inputs;
-    } catch (e) {
-      inputs = [];
-      error = e instanceof Error ? e.message : String(e);
-    } finally {
-      loading = false;
-    }
-  }
-  onMount(refresh);
-
-  const empty = $derived(!loading && !inputs.length);
+  const empty = $derived(!list.loading && !inputs.length);
   const missing = $derived(isDeviceMissing(settings.audio.input_device, inputs));
 
   function choose(d: AudioDevice | null) {
@@ -60,11 +45,11 @@
     </label>
   {/each}
   {#if empty}
-    <p class="mrow faint small">{error || t('Liste disponible dans l’app de bureau.')}</p>
+    <p class="mrow faint small">{list.error || emptyListLabel('inputs', isTauri, list.known)}</p>
   {/if}
   <div class="mrow foot">
     <span class="grow tiny faint">{t('Appliqué tout de suite, même pendant l’écoute, sans couper la transcription.')}</span>
-    <button class="btn sm" type="button" onclick={refresh} disabled={loading}><Icon name="refresh" size={13} />{t('Rafraîchir')}</button>
+    <button class="btn sm" type="button" onclick={list.refresh} disabled={list.loading}><Icon name="refresh" size={13} />{t('Rafraîchir')}</button>
   </div>
 </div>
 

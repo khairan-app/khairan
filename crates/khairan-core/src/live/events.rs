@@ -262,6 +262,8 @@ impl Session {
         self.release_hotkeys();
         self.sidecar = None;
         self.events = None;
+        // What is plugged in or out from now on is not known: the next one lists them again.
+        *self.inner.audio_devices.lock().unwrap_or_else(|e| e.into_inner()) = Default::default();
         // Not while a stopped meeting drains: nothing is left to capture.
         if self.capturing && !self.ending {
             let title = self.inner.tr("⚠️ Capture audio interrompue", "⚠️ Audio capture interrupted");

@@ -85,10 +85,11 @@ pub(crate) enum LiveCmd {
         project_id: Option<i64>,
         reply: oneshot::Sender<Result<Meeting>>,
     },
-    /// Recorder inside the app: records the planned meeting `id`, and no other. There, `Start` never takes up a planned one:
-    /// the screen names the meeting it records.
+    /// Listens to the planned meeting `id`, whatever its time, and to no other. With the recorder inside the app, `Start` never
+    /// takes up a planned one: the screen names the meeting it records.
     StartPlanned {
         id: String,
+        in_person: bool,
         reply: oneshot::Sender<Result<Meeting>>,
     },
     /// The user asked to listen to the last stopped meeting again.
@@ -253,6 +254,8 @@ struct Session {
     rest_waiters: HashMap<String, oneshot::Sender<Result<()>>>,
     calendar: calendar::CalendarRequests,
     restart_at: Option<Instant>,
+    /// The program that listens is not there, or the system does not open it: the user was told.
+    no_program: bool,
     /// What this session last wrote in `runtime.capture`.
     recorded_capture: Option<CaptureRecord>,
     /// The record that could not be written, and when it was last tried.
@@ -360,6 +363,7 @@ impl Session {
             rest_waiters: HashMap::new(),
             calendar: Default::default(),
             restart_at: None,
+            no_program: false,
             recorded_capture: None,
             capture_write_failed: None,
             backoff: Duration::from_secs(2),

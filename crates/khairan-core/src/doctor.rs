@@ -327,12 +327,15 @@ pub(crate) fn webview2_item(versions: impl IntoIterator<Item = Option<String>>) 
     }
 }
 
-/// The audio sidecar item on Windows: `khairan-audio.exe` found, or not shipped yet.
+/// What to do when `khairan-audio.exe` is gone. Khairan is not signed for Windows: an antivirus may delete it.
+const PROGRAM_GONE: &str = "Autoriser khairan-audio.exe dans l'antivirus s'il l'a supprimé, puis réinstaller Khairan : les réunions, les notes et les réglages restent.";
+
+/// The audio sidecar item on Windows: `khairan-audio.exe`, next to the app.
 #[cfg_attr(not(windows), allow(dead_code, reason = "only used by the Windows checks"))]
 pub(crate) fn windows_sidecar_item(found: Option<&std::path::Path>) -> DoctorItem {
     match found {
         Some(p) => item("Sidecar audio", "ok", p.display().to_string(), None),
-        None => item("Sidecar audio", "error", "khairan-audio.exe introuvable : aucune capture audio", Some("make sidecar")),
+        None => item("Sidecar audio", "error", "khairan-audio.exe introuvable : aucune capture audio", Some(PROGRAM_GONE)),
     }
 }
 
@@ -563,14 +566,19 @@ fn sidecar_state_item(state: &str, error: Option<&str>, logs_fix: &str) -> Docto
             NAME,
             "error",
             "sidecar khairan-audio introuvable",
-            Some(if cfg!(target_os = "macos") {
+            Some(if cfg!(windows) {
+                PROGRAM_GONE
+            } else if cfg!(target_os = "macos") {
                 "Réinstaller Khairan (khairan-audio est embarqué dans Khairan.app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
             } else {
                 "Réinstaller Khairan (khairan-audio doit se trouver à côté de khairan-app) : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources."
             }),
         ),
         "starting" => item(NAME, "warn", "sidecar en cours de démarrage", None),
-        other => item(NAME, "error", format!("sidecar : {other} {}", error.unwrap_or_default()), Some(logs_fix)),
+        other => {
+            let why = error.filter(|e| !e.trim().is_empty()).map_or_else(|| format!("sidecar : {other}"), str::to_string);
+            item(NAME, "error", why, Some(logs_fix))
+        }
     }
 }
 
@@ -1238,13 +1246,24 @@ mod tests {
         assert!(missing.fix.as_deref().is_some_and(|f| f.contains("webview2")), "{:?}", missing.fix);
 
         assert_eq!(row(windows_sidecar_item(Some(std::path::Path::new("khairan-audio.exe")))), ("ok".into(), "khairan-audio.exe".into()));
-        assert_eq!(windows_sidecar_item(None).status, "error");
-        let i = windows_sidecar_item(None);
-        for fr in [Some(i.name.as_str()), Some(i.message.as_str()), i.fix.as_deref()].into_iter().flatten() {
-            if fr != "make sidecar" {
-                assert_ne!(crate::i18n_messages::localize("en", fr), fr, "no English translation for {fr:?}");
-            }
+        let gone = windows_sidecar_item(None);
+        assert_eq!(gone.status, "error");
+        assert!(gone.fix.as_deref().is_some_and(|f| f.contains("antivirus") && !f.contains("make")), "{:?}", gone.fix);
+        for fr in [Some(gone.name.as_str()), Some(gone.message.as_str()), gone.fix.as_deref()].into_iter().flatten() {
+            assert_ne!(crate::i18n_messages::localize("en", fr), fr, "no English translation for {fr:?}");
         }
+    }
+
+    /// The row says why, and not the word that the core has for it.
+    #[test]
+    fn a_capture_that_does_not_start_says_why() {
+        let row = |error| sidecar_state_item("error", error, "logs").message;
+        assert_eq!(row(Some("Khairan ne peut pas écouter.")), "Khairan ne peut pas écouter.");
+        assert_eq!(row(Some(" ")), "sidecar : error");
+        assert_eq!(row(None), "sidecar : error");
+        let fix = sidecar_state_item("missing", None, "logs").fix.unwrap();
+        assert_eq!(fix.contains("antivirus"), cfg!(windows), "{fix}");
+        assert_ne!(crate::i18n_messages::localize("en", &fix), fix);
     }
 
     #[test]

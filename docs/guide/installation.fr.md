@@ -322,6 +322,11 @@ s'identifie pas auprès d'un proxy qui demande qui vous êtes, et vous le dit al
 s'occupent du réseau de laisser passer sans identification les adresses que Khairan contacte
 ([`SECURITY.md`](../../SECURITY.md#what-leaves-your-computer-and-to-whom), en anglais).
 
+**Un antivirus** peut supprimer ou bloquer un des programmes d'une app que Windows ne connaît pas. Quand
+c'est `khairan-audio.exe`, celui qui écoute, Khairan le dit (après la version 2.1.1) et ne commence pas une
+réunion qu'il n'entendrait pas. Autorisez ce programme dans l'antivirus, refaites l'installation s'il a été
+supprimé (vos réunions, vos notes et vos réglages restent), puis démarrez à nouveau l'écoute.
+
 **Premier lancement.** L'assistant est le même que sur Mac, avec une seule autorisation : Windows
 demande seulement que les applications de bureau aient accès au micro (Paramètres › Confidentialité
 et sécurité › Microphone). Khairan reste ensuite dans la zone de notification, près de l'heure, même

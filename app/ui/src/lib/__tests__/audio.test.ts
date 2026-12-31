@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultInputHint, defaultInputLabel, defaultOutputLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../audio';
+import { defaultInputHint, defaultInputLabel, defaultOutputLabel, emptyListLabel, isDeviceMissing, missingInputLabel, transportIcon } from '../audio';
 import { normalizeSettings } from '../listening';
 import type { AudioDevice, Settings } from '../types';
 
@@ -25,6 +25,19 @@ describe('micro par défaut', () => {
   it('sortie par défaut', () => {
     expect(defaultOutputLabel([{ id: 'a', name: 'AirPods Pro', default: true, transport: 'bluetooth' }])).toBe('Sortie par défaut (AirPods Pro)');
     expect(defaultOutputLabel([])).toBe('Sortie par défaut');
+  });
+});
+
+describe('an empty list of devices', () => {
+  it('says that nothing is plugged in, on a computer without a microphone or without loudspeakers', () => {
+    expect(emptyListLabel('inputs', true, true)).toBe('Aucun micro branché.');
+    expect(emptyListLabel('outputs', true, true)).toBe('Aucune sortie audio branchée.');
+  });
+  it('says nothing of them as long as the program that lists them has not', () => {
+    expect(emptyListLabel('inputs', true, false)).toBe('Liste indisponible pour l’instant.');
+  });
+  it('sends to the app from a browser', () => {
+    expect(emptyListLabel('inputs', false, false)).toBe('Liste disponible dans l’app de bureau.');
   });
 });
 

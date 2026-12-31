@@ -9,8 +9,9 @@ export const SIDECAR_LABEL: Record<LiveState['sidecar'], string> = {
   running: tk('Audio actif'),
   starting: tk('Démarrage de l’audio…'),
   stopped: tk('Audio arrêté'),
-  missing: tk('Module audio introuvable : lancez khairan doctor'),
-  error: tk('Erreur audio : voir Réglages → Son et raccourcis'),
+  missing: tk('Module audio introuvable : réinstallez Khairan'),
+  // The page says why (`AudioSection.svelte`).
+  error: tk('Erreur audio : voir Réglages → Audio & transcription'),
 };
 
 /** Readable, translated audio helper state; a state unknown to this UI (newer core) is shown as is. */

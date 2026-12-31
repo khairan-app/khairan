@@ -45,9 +45,9 @@ describe('audio helper state label', () => {
 
   it('is translated', () => {
     i18n.lang = 'fr';
-    expect(sidecarLabel('missing')).toBe('Module audio introuvable : lancez khairan doctor');
+    expect(sidecarLabel('missing')).toBe('Module audio introuvable : réinstallez Khairan');
     i18n.lang = 'en';
-    expect(sidecarLabel('missing')).toBe('Audio helper not found: run khairan doctor');
+    expect(sidecarLabel('missing')).toBe('Audio helper not found: reinstall Khairan');
     expect(sidecarLabel('starting')).toBe('Starting audio…');
   });
 
@@ -92,11 +92,11 @@ describe('Live screen audio warning', () => {
   }
 
   it('shows a translated sentence, not the raw state', async () => {
-    expect(await render('missing', 'fr')).toBe('Module audio introuvable : lancez khairan doctor');
+    expect(await render('missing', 'fr')).toBe('Module audio introuvable : réinstallez Khairan');
   });
 
   it('in English too', async () => {
-    expect(await render('error', 'en')).toBe('Audio error: see Settings → Sound and shortcuts');
+    expect(await render('error', 'en')).toBe('Audio error: see Settings → Audio & transcription');
   });
 
   it('no warning while the audio runs', async () => {

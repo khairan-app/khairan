@@ -115,13 +115,17 @@ impl Session {
             self.inner.set_live_state(|s| s.sidecar = "missing".into());
             return;
         }
-        self.inner.set_live_state(|s| s.sidecar = "starting".into());
+        // One that was not there is tried again without a word.
+        if !self.no_program {
+            self.inner.set_live_state(|s| s.sidecar = "starting".into());
+        }
         let spec = spec.unwrap_or(SidecarSpec { program: String::new(), args: vec![] });
         let started = recorder.map_or_else(|| SidecarProcess::spawn(&spec.program, &spec.args), |r| Ok(SidecarProcess::inside(&r)));
         match started {
             Ok((p, rx)) => {
                 self.sidecar = Some(p);
                 self.events = Some(rx);
+                self.no_program = false;
                 let failure = self.capture_failure.clone();
                 self.inner.set_live_state(|s| {
                     s.sidecar = "running".into();
@@ -150,16 +154,54 @@ impl Session {
             }
             Err(e) => {
                 let missing = !std::path::Path::new(&spec.program).exists() && crate::paths::resolve_program(&spec.program).is_err();
+                let (title, why) = self.cannot_listen();
                 self.inner.set_live_state(|s| {
                     s.sidecar = if missing { "missing".into() } else { "error".into() };
-                    s.last_error = Some(format!("{e:#}"));
+                    s.last_error = Some(format!("{title}. {why} ({})", e.root_cause()));
                 });
-                if !missing {
-                    self.restart_at = Some(Instant::now() + self.backoff);
-                    self.backoff = (self.backoff * 2).min(Duration::from_secs(60));
+                if !std::mem::replace(&mut self.no_program, true) {
+                    tracing::error!("the program that listens does not start: {}", crate::i18n_messages::for_log(&format!("{e:#}")));
+                    self.inner.emit(CoreEvent::Notify { title, body: why, route: Some("/settings?section=audio".into()) });
                 }
+                self.restart_at = Some(Instant::now() + self.backoff);
+                self.backoff = (self.backoff * 2).min(Duration::from_secs(60));
             }
         }
+    }
+
+    /// What the user reads when the program that listens is not there, or when the system does not open it: a title, then what to do.
+    fn cannot_listen(&self) -> (String, String) {
+        let title = self.inner.tr("Khairan ne peut pas écouter", "Khairan cannot listen");
+        let why = if cfg!(windows) {
+            self.inner.tr(
+                "Windows ne trouve pas son programme khairan-audio.exe ou refuse de l'ouvrir, sans doute à cause d'un antivirus. Autorisez ce programme, réinstallez Khairan s'il a été supprimé, puis réessayez.",
+                "Windows does not find its program khairan-audio.exe or refuses to open it, probably because of an antivirus. Allow this program, reinstall Khairan if it was deleted, then try again.",
+            )
+        } else {
+            self.inner.tr(
+                "Son programme khairan-audio est introuvable ou ne s'ouvre pas. Réinstallez Khairan, puis réessayez.",
+                "Its program khairan-audio is missing or does not open. Reinstall Khairan, then try again.",
+            )
+        };
+        (title, why)
+    }
+
+    /// Before a meeting or a dictation that nothing would hear. A program that is not running is started first, without waiting for
+    /// its next try: the user may have just put it back, and after a few stops that try is a minute away.
+    ///
+    /// # Errors
+    ///
+    /// Fails, with what to do, when the program that listens is not there or does not open.
+    pub(super) async fn program_to_listen(&mut self) -> Result<()> {
+        if self.sidecar.is_none() && (self.inner.recorder.is_some() || self.inner.sidecar_spec.is_some()) {
+            self.start_sidecar().await;
+        }
+        if self.no_program {
+            let (title, why) = self.cannot_listen();
+            let said = format!("{title}. {why}");
+            return Err(anyhow!(said));
+        }
+        Ok(())
     }
 
     pub(super) fn send(&self, cmd: SidecarCommand) -> bool {
@@ -300,6 +342,7 @@ impl Session {
         call_app: Option<String>,
         project_id: Option<i64>,
     ) -> Result<Meeting> {
+        self.program_to_listen().await?;
         let s = self.inner.settings();
         let now = jiff::ZonedDateTime::now();
         let call_title = self.current_call().and_then(|c| c.1.clone()).or_else(|| title.clone());
@@ -358,16 +401,23 @@ impl Session {
         self.begin_created(m, call_title).await
     }
 
-    /// Records the planned meeting `id` (recorder inside the app).
-    pub(super) async fn start_planned(&mut self, id: &str) -> Result<Meeting> {
-        if self.meeting.is_some() {
-            bail!("une écoute est déjà en cours");
+    /// Listens to the planned meeting `id`, whatever its time, which only changes once nothing prevents it.
+    pub(super) async fn start_planned(&mut self, id: &str, in_person: bool) -> Result<Meeting> {
+        match &self.meeting {
+            // Asked for twice.
+            Some(m) if m.id == id => return Ok(m.clone()),
+            Some(_) => bail!("une écoute est déjà en cours"),
+            None => {}
         }
         let p = self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
         if p.status != "planned" {
             bail!("cette réunion n'est pas une réunion prévue");
         }
-        self.take_up(&p, &jiff::ZonedDateTime::now(), Some(crate::model::ROOM.to_string()), None, None).await
+        self.program_to_listen().await?;
+        let (app, call_title) = self.current_call().cloned().unzip();
+        // A phone hears the room, and nothing of a call.
+        let heard = if in_person || self.records_itself() { Some(crate::model::ROOM.to_string()) } else { app };
+        self.take_up(&p, &jiff::ZonedDateTime::now(), heard, None, call_title.flatten()).await
     }
 
     /// Starts a meeting created as the user asked. "Confidential", ticked before listening, is only
@@ -417,6 +467,7 @@ impl Session {
 
     /// `m` is over and nothing is listened to: it goes on.
     async fn listen_again(&mut self, m: Meeting) -> Result<Meeting> {
+        self.program_to_listen().await?;
         let id = m.id.as_str();
         let t_max = self.inner.db.max_segment_end_s(id)?.unwrap_or(0.0).max(0.0);
         let said = self.inner.db.segments(id, true, true)?;
