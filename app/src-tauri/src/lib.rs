@@ -56,11 +56,18 @@ fn sidecar_spec() -> SidecarSpec {
             return SidecarSpec { program: p.clone(), args: a.to_vec() };
         }
     }
-    let next_to_exe = std::env::current_exe()
-        .ok()
-        .and_then(|e| e.parent().map(|d| d.join(khairan_core::paths::exe_name("khairan-audio"))))
-        .filter(|p| p.exists());
-    SidecarSpec { program: next_to_exe.map(|p| p.display().to_string()).unwrap_or_else(|| "khairan-audio".into()), args: vec![] }
+    let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(|d| d.join(khairan_core::paths::exe_name("khairan-audio"))));
+    let program = sidecar_program(beside, || khairan_core::paths::resolve_program("khairan-audio").is_ok());
+    SidecarSpec { program, args: vec![] }
+}
+
+/// The program beside the app, else the one of the PATH, in development. There is neither when an antivirus took it away: the one
+/// beside the app then, which Khairan looks for again until it is back.
+fn sidecar_program(beside: Option<std::path::PathBuf>, on_path: impl FnOnce() -> bool) -> String {
+    match beside {
+        Some(p) if p.exists() || !on_path() => p.display().to_string(),
+        _ => "khairan-audio".into(),
+    }
 }
 
 fn init_logs() {
@@ -968,6 +975,17 @@ mod tests {
         let home = std::env::var_os("KHAIRAN_HOME").filter(|home| !home.is_empty());
         let home = home.expect("run by cargo, or with KHAIRAN_HOME set to a test folder");
         assert_eq!(khairan_core::paths::logs_dir(), std::path::Path::new(&home).join("logs"));
+    }
+
+    /// Taken away by an antivirus, it may be put back while Khairan runs: it is looked for where it was.
+    #[test]
+    fn the_program_that_listens_is_the_one_beside_the_app_even_when_it_is_gone() {
+        let there = std::env::current_exe().unwrap();
+        let gone = there.with_file_name("khairan-audio-taken-away");
+        let program = |beside: &std::path::Path, on_path: bool| super::sidecar_program(Some(beside.into()), || on_path);
+        assert_eq!(program(&there, true), there.display().to_string());
+        assert_eq!(program(&gone, false), gone.display().to_string());
+        assert_eq!(program(&gone, true), "khairan-audio", "only in development");
     }
 
     #[test]

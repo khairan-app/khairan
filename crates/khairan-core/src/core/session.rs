@@ -205,9 +205,18 @@ impl Core {
             }
             return rx.await.context("session en direct arrêtée")?;
         }
+        let set_time = |at: &str| {
+            let sql = "UPDATE meetings SET started_at=?2 WHERE id=?1 AND status='planned'";
+            self.inner.db.with(|c| c.execute(sql, rusqlite::params![id, at]))
+        };
         // L'heure prévue devient maintenant : la réunion est reprise au démarrage.
-        self.inner.db.with(|c| c.execute("UPDATE meetings SET started_at=?2 WHERE id=?1", rusqlite::params![id, now_iso()]))?;
-        let started = self.start_meeting_with(None, in_person).await?;
+        set_time(&now_iso())?;
+        let started = self.start_meeting_with(None, in_person).await;
+        if !started.as_ref().is_ok_and(|s| s.id == id) {
+            // Not started, as without the program that listens: it is still planned, at its own time.
+            set_time(&m.started_at)?;
+        }
+        let started = started?;
         if started.id != id {
             bail!("une autre réunion a été démarrée ({})", started.id);
         }

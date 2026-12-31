@@ -27,11 +27,13 @@
   const FINAL_LANGUAGES = [['auto', tk('Automatique (langue de l’interface)')], ['off', tk('Désactivée (garder le direct)')], ...transcriptionLanguages(isLinux || isWindows)] as const;
 </script>
 
-<!-- Where the menu by the clock and the notification lead when nothing can be listened to. Screen readers hear it from
-     `LiveAnnouncer.svelte`. -->
-{#if (live.s.sidecar === 'missing' || live.s.sidecar === 'error') && live.s.last_error}
-  <p class="broken" data-audio-broken><Icon name="warn" size={16} />{live.s.last_error}</p>
-{/if}
+<!-- Where the menu by the clock and the notification lead when nothing can be listened to. The region is always there: a screen
+     reader misses one that comes with its text. -->
+<div role="alert">
+  {#if (live.s.sidecar === 'missing' || live.s.sidecar === 'error') && live.s.last_error}
+    <p class="broken" data-audio-broken><Icon name="warn" size={16} />{live.s.last_error}</p>
+  {/if}
+</div>
 
 <InputDevice bind:settings={settings} />
 

@@ -30,14 +30,14 @@ describe('micro par défaut', () => {
 
 describe('an empty list of devices', () => {
   it('says that nothing is plugged in, on a computer without a microphone or without loudspeakers', () => {
-    expect(emptyListLabel('inputs', true, 'running')).toBe('Aucun micro branché.');
-    expect(emptyListLabel('outputs', true, 'running')).toBe('Aucune sortie audio branchée.');
+    expect(emptyListLabel('inputs', true, true)).toBe('Aucun micro branché.');
+    expect(emptyListLabel('outputs', true, true)).toBe('Aucune sortie audio branchée.');
   });
-  it('says nothing of them while the program that lists them does not run', () => {
-    for (const state of ['starting', 'missing', 'error', 'stopped'] as const) expect(emptyListLabel('inputs', true, state)).toBe('Liste indisponible pour l’instant.');
+  it('says nothing of them as long as the program that lists them has not', () => {
+    expect(emptyListLabel('inputs', true, false)).toBe('Liste indisponible pour l’instant.');
   });
   it('sends to the app from a browser', () => {
-    expect(emptyListLabel('inputs', false, 'stopped')).toBe('Liste disponible dans l’app de bureau.');
+    expect(emptyListLabel('inputs', false, false)).toBe('Liste disponible dans l’app de bureau.');
   });
 });
 

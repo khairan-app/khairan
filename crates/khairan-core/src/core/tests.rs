@@ -397,6 +397,22 @@ async fn sidecar_exit_fails_pending_requests() {
     core.shutdown();
 }
 
+/// Listened to early, a planned meeting takes the present time. Refused, since nothing would hear it, it keeps its own.
+#[tokio::test]
+async fn a_planned_meeting_that_nothing_would_hear_keeps_its_time() {
+    let dir = tempfile::tempdir().unwrap();
+    let gone = SidecarSpec { program: dir.path().join("khairan-audio").display().to_string(), args: vec![] };
+    let core = Core::new(Db::open_in_memory().unwrap(), CoreOptions { sidecar: Some(gone), ..Default::default() }).unwrap();
+    let h = crate::live::spawn(core.inner.clone(), false);
+    *core.inner.live.lock().unwrap() = Some(h);
+    let planned = core.plan_meeting("Revue Cygne", "2030-01-07T11:00:00Z", None).unwrap();
+    let refused = core.start_planned(&planned.id, false).await.unwrap_err().to_string();
+    assert!(refused.contains("khairan-audio"), "{refused}");
+    let kept = core.db().get_meeting(&planned.id).unwrap().unwrap();
+    assert_eq!((kept.status.as_str(), kept.started_at), ("planned", planned.started_at));
+    core.shutdown();
+}
+
 /// `khairan-app --toggle` on a cold start waits for the live session: it is not started until
 /// the background tasks give it a handle.
 #[tokio::test]

@@ -38,11 +38,22 @@ describe('Settings → Audio & transcription when Khairan cannot listen', () => 
     component = mount(AudioSection, { target, props: { settings: defaultSettings() } });
     flushSync();
     expect(said()).toBe(WHY);
-    expect(target.firstElementChild?.hasAttribute('data-audio-broken')).toBe(true);
+    expect(target.firstElementChild?.querySelector('[data-audio-broken]')).not.toBeNull();
     set('error', WHY);
     expect(said()).toBe(WHY);
     set('running', null);
     expect(said()).toBeNull();
+  });
+
+  it('is read out by a screen reader when it happens while the page is open', () => {
+    set('running', null);
+    component = mount(AudioSection, { target, props: { settings: defaultSettings() } });
+    flushSync();
+    const region = target.querySelector('[role="alert"]');
+    expect(region?.textContent?.trim()).toBe('');
+    set('missing', WHY);
+    expect(target.querySelector('[role="alert"]')).toBe(region);
+    expect(region?.textContent?.trim()).toBe(WHY);
   });
 
   it('says nothing of a Khairan that has no sound to capture, nor of what a meeting met', () => {
