@@ -1102,12 +1102,14 @@ jobs:
           done
           test "$CODE" = 2 && test "$(sha256sum /k/Khairan/*)" = "$WHOLE" \
             || { echo "::error::on a disk that filled up while it unpacked, the installer answered $CODE and left:"; ls -l /k/Khairan; exit 1; }
-          # A program that Windows does not let it write, as when an antivirus forbids it: a folder takes the name for two seconds.
+          # A program that Windows does not let it write, as when an antivirus forbids it: a folder takes the name of the last one
+          # until the one before is written, and a second more.
           "./${SETUP[0]}" /S '/D=K:\Khairan' &
           INSTALL=$!
           TAKEN=no
           while kill -0 "$INSTALL" 2>/dev/null; do mkdir /k/Khairan/khairan-llm.exe 2>/dev/null && TAKEN=yes && break; done
-          sleep 2
+          while kill -0 "$INSTALL" 2>/dev/null && [ ! -e /k/Khairan/khairan-audio.exe ]; do sleep 0.1; done
+          sleep 1
           rmdir /k/Khairan/khairan-llm.exe || true
           CODE=0
           wait "$INSTALL" || CODE=$?

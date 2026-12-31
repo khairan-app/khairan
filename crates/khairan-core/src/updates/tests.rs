@@ -1,5 +1,5 @@
 use super::explain::{FAILURE_CAUSES, INSTALL_SCRIPT, explain_failure, sources_blocker};
-use super::install::{app_dir_of, build_release, fetch_origin};
+use super::install::{app_dir_of, build_release, fetch_origin, why_it_failed};
 use super::sshsig::testing::TestKey;
 use super::verify::{check_release_commit, git};
 use super::*;
@@ -25,6 +25,25 @@ fn fake_tools(dir: &Path, names: &[&str]) -> PathBuf {
         std::fs::set_permissions(bin.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
     }
     bin
+}
+
+/// The log of a full disk takes nothing more: what stopped an earlier install does not explain this one.
+#[test]
+fn an_install_is_explained_by_what_it_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("update.log");
+    let e = anyhow::anyhow!("espace disque insuffisant pour la mise à jour (1 Mo libres, 500 Mo nécessaires)");
+    let itself = format!("Installation en échec : {e}");
+    assert_eq!(why_it_failed(&log, 0, &e), itself, "no log at all");
+    let offline = "\n=== a ===\ncurl: (6) Could not resolve host: github.com\n";
+    std::fs::write(&log, offline).unwrap();
+    assert!(why_it_failed(&log, 0, &e).contains("connexion"));
+    let earlier = std::fs::metadata(&log).unwrap().len();
+    assert_eq!(why_it_failed(&log, earlier, &e), itself);
+    std::fs::write(&log, format!("{offline}\n=== b ===\nerror: No space left on device\n")).unwrap();
+    assert!(why_it_failed(&log, earlier, &e).contains("disque est plein"));
+    let en = crate::i18n_messages::localize("en", &itself);
+    assert_eq!(en, "Installation failed: not enough disk space for the update (1 MB free, 500 MB needed)");
 }
 
 #[test]
