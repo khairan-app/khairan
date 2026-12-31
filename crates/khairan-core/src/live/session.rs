@@ -667,6 +667,7 @@ impl Session {
             self.complete_recording(&m.id).await;
         }
         let ended = self.inner.db.end_meeting(&m.id, &now_iso());
+        self.clear_notices();
         // Published even if the write failed: the session no longer holds the meeting, and a
         // state left `processing` would keep the UI's start button disabled.
         self.inner.set_live_state(|st| {
@@ -675,7 +676,6 @@ impl Session {
             st.aside = false;
             st.call_ended = false;
             st.keep_audio = false;
-            st.capture_notice = None;
             st.recorded_s = None;
             st.interrupted = None;
             st.space_left_s = None;

@@ -1022,7 +1022,7 @@ export type LiveState = {
   mic_muted: boolean;
   sidecar: 'running' | 'starting' | 'stopped' | 'missing' | 'error';
   last_error: string | null;
-  /** What is transcribed, when it is not the sound of the call's app: only the microphone for now, or all that the output plays. Nothing failed. */
+  /** What is transcribed, when it is not the sound of the call's app: nobody until the model is downloaded, only the microphone for now, or all that the output plays. Nothing failed. */
   capture_notice?: string | null;
   pending_requests: number;
   /** Appel en cours dans une app de visio surveillée. N'entraîne jamais de démarrage automatique. */

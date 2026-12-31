@@ -62,8 +62,9 @@ impl Session {
                     tracing::error!("segment non enregistré : {e:#}");
                 }
                 // A sentence means the live model is ready: its download notice is over.
-                let notice = self.model_notice.take();
-                self.no_longer_shown(notice);
+                if self.model_notice.take().is_some() {
+                    self.show_notice();
+                }
                 // Listening may start before the call: the others are heard now.
                 if channel == "them" {
                     self.tell_of_the_others(None);
@@ -175,16 +176,18 @@ impl Session {
                     // A dictation failure never marks the live meeting capture as failed.
                     return;
                 }
+                if code == "model_missing" {
+                    // The live model is being downloaded (first use): a notice, not an error, shown
+                    // without its code until the first sentence (issue #327), or until the download fails.
+                    self.model_notice = recoverable.then(|| message.clone());
+                    self.show_notice();
+                }
                 if code == "model_missing" && recoverable {
-                    // The live model is being downloaded (Linux, first use): a notice, not an
-                    // error, shown without its code until the first sentence (issue #327).
-                    self.inner.set_live_state(|s| s.last_error = Some(message.clone()));
                     self.inner.emit(CoreEvent::Notify {
                         title: self.inner.tr("⏳ Préparation de la transcription", "⏳ Preparing transcription"),
                         body: crate::i18n_messages::localize(self.inner.lang(), &message),
                         route: Some("/live".into()),
                     });
-                    self.model_notice = Some(message);
                     return;
                 }
                 // Of the others' sound, only the last thing told still holds: the app that could not be captured is heard with
@@ -197,7 +200,8 @@ impl Session {
                 }
                 if matches!(code.as_str(), "output_captured" | "no_app_sound") {
                     // Nothing failed.
-                    self.inner.set_live_state(|s| s.capture_notice = Some(message));
+                    self.others_notice = Some(message);
+                    self.show_notice();
                     return;
                 }
                 self.mic_trouble.tell(&code, &message);
@@ -293,11 +297,9 @@ impl Session {
         self.no_more_rest("le sidecar audio s'est arrêté");
         self.on_dictation_sidecar_exit();
         self.fail_calendar_requests("le sidecar audio s'est arrêté");
-        self.inner.set_live_state(|s| {
-            s.sidecar = "error".into();
-            // The next one listens to the app alone first.
-            s.capture_notice = None;
-        });
+        self.inner.set_live_state(|s| s.sidecar = "error".into());
+        // The next one listens to the app alone first, and says again what still holds.
+        self.clear_notices();
         self.restart_at = Some(Instant::now() + self.backoff);
         self.backoff = (self.backoff * 2).min(Duration::from_secs(60));
     }
@@ -375,17 +377,33 @@ impl Session {
     }
 
     /// Takes `told` out of what the user reads, unless something else was told since.
-    fn no_longer_shown(&self, told: Option<String>) {
+    fn no_longer_shown(&mut self, told: Option<String>) {
         if told.is_none() {
             return;
         }
+        if self.others_notice == told {
+            self.others_notice = None;
+            self.show_notice();
+        }
         self.inner.set_live_state(|s| {
-            for shown in [&mut s.last_error, &mut s.capture_notice] {
-                if *shown == told {
-                    *shown = None;
-                }
+            if s.last_error == told {
+                s.last_error = None;
             }
         });
+    }
+
+    /// What the user reads of a capture that did not fail: first that the live model is not there yet, since nobody is
+    /// transcribed until then.
+    fn show_notice(&self) {
+        let notice = self.model_notice.clone().or_else(|| self.others_notice.clone());
+        self.inner.set_live_state(|s| s.capture_notice = notice);
+    }
+
+    /// The capture that these notices were about is over.
+    pub(super) fn clear_notices(&mut self) {
+        self.model_notice = None;
+        self.others_notice = None;
+        self.show_notice();
     }
 
     /// Appel détecté ou terminé dans une app de visio. **Jamais** de démarrage ni d'arrêt
