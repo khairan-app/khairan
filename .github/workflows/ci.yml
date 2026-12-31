@@ -926,11 +926,13 @@ jobs:
             || { echo "::error::the silent install did not write its language down"; exit 1; }
           reg.exe query 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Khairan' /v Publisher | grep 'Nakile Solutions' \
             || { echo "::error::the installed apps of Windows do not say who publishes Khairan"; exit 1; }
-          # Without it, Windows tells the app of no click on a notification that has left the screen.
+          # Without them, Windows tells the app of no click on a notification that has left the screen.
           NAME='HKCU\Software\Classes\AppUserModelId\app.khairan.app'
-          reg.exe query "$NAME" /v DisplayName | grep -w Khairan \
-            && PICTURE=$(reg.exe query "$NAME" /v IconUri | sed -n 's/.*REG_SZ *//p' | tr -d '\r') && test -f "$(cygpath -u "$PICTURE")" \
-            || { echo "::error::Khairan has no name or no picture for its notifications"; exit 1; }
+          written() { reg.exe query "$1" "${@:2}" | sed -n 's/.*REG_SZ *//p' | tr -d '\r"'; }
+          CLICKED="HKCU\\Software\\Classes\\CLSID\\$(written "$NAME" /v CustomActivator)"
+          test "$(written "$NAME" /v DisplayName)" = Khairan && test -f "$(cygpath -u "$(written "$NAME" /v IconUri)")" \
+            && test "$(cygpath -u "$(written "$CLICKED\\LocalServer32" /ve)")" -ef "$DIR/khairan-app.exe" \
+            || { echo "::error::Khairan has no name or no picture for its notifications, or Windows nothing to call for a click"; exit 1; }
           "$DIR/khairan-app.exe" --version
           "$DIR/khairan.exe" --help >/dev/null
           # Its programs start on a computer that never had Microsoft's Visual C++ package (Makefile, PROGRAM_ENV).
@@ -1019,8 +1021,8 @@ jobs:
             echo "::error::the silent uninstall left files in place"; exit 1
           fi
           # The last thing that it does, once the folder is gone.
-          for _ in $(seq 15); do reg.exe query "$NAME" >/dev/null 2>&1 || break; sleep 1; done
-          if test -e ~/.claude/skills/khairan || reg.exe query "$LOGIN" /v Khairan || reg.exe query "$NAME"; then
+          for _ in $(seq 15); do reg.exe query "$CLICKED" >/dev/null 2>&1 || break; sleep 1; done
+          if test -e ~/.claude/skills/khairan || reg.exe query "$LOGIN" /v Khairan || reg.exe query "$NAME" || reg.exe query "$CLICKED"; then
             echo "::error::the silent uninstall left Khairan in the agent, among what Windows opens at login, or its name for notifications"; exit 1
           fi
           echo "After the uninstall:"; find "$DATA"

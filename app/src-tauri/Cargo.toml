@@ -61,7 +61,9 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_UI_Controls", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging"] }
 # The size of the text in Windows' settings (`screens.rs`) and the notifications (`notify.rs`), which `windows-sys` does
 # not have: same crate and version as khairan-audio-windows and Tauri.
-windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "UI_ViewManagement"] }
+windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "UI_ViewManagement", "Win32_Security", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Notifications"] }
+# Named by what `windows` writes for a class that Windows calls (`notify.rs`). It is a part of `windows`.
+windows-core = "0.62"
 
 [lints]
 workspace = true

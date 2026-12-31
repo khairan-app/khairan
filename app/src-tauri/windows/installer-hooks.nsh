@@ -347,6 +347,9 @@ AllowSkipFiles off
   ClearErrors
 !macroend
 
+; The class of notify.rs.
+!define KHAIRAN_CLICKED "{0DC7FD01-924D-48F1-96BD-6AFA05836F2B}"
+
 ; Who publishes Khairan, as Windows shows it among the installed apps. The template writes the name that a .deb needs, with a
 ; mail address (`publisher` in tauri.conf.json), which also names its registry keys: that one stays as it is.
 !macro NSIS_HOOK_POSTINSTALL
@@ -361,11 +364,14 @@ AllowSkipFiles off
   Delete "$INSTDIR\khairan*.exe.*.old"
   ClearErrors
   WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "Nakile Solutions"
-  ; The name that Khairan's notifications are shown under (notify.rs). While only the shortcut has it, Windows tells the app of
-  ; a click on a notification that is on the screen, and of none once it is in the notification centre. Written here,
-  ; it needs its own picture: Windows no longer takes the shortcut's.
+  ; The name that Khairan's notifications are shown under, and what Windows calls for a click on one (notify.rs), after starting
+  ; Khairan when it has quit. While only the shortcut has the name, Windows tells the app of a click on a notification that
+  ; is on the screen, and of none once it is in the notification centre. Written here, it needs its own picture: Windows
+  ; no longer takes the shortcut's.
+  WriteRegStr SHCTX "Software\Classes\CLSID\${KHAIRAN_CLICKED}\LocalServer32" "" '"$INSTDIR\khairan-app.exe"'
   WriteRegStr SHCTX "Software\Classes\AppUserModelId\${BUNDLEID}" "DisplayName" "${PRODUCTNAME}"
   WriteRegStr SHCTX "Software\Classes\AppUserModelId\${BUNDLEID}" "IconUri" "$INSTDIR\khairan.png"
+  WriteRegStr SHCTX "Software\Classes\AppUserModelId\${BUNDLEID}" "CustomActivator" "${KHAIRAN_CLICKED}"
   ; With /R, the template opens it.
   ${GetParameters} $0
   ${GetOptions} $0 "/R" $1
@@ -412,5 +418,6 @@ AllowSkipFiles off
 !macro NSIS_HOOK_POSTUNINSTALL
   ${If} $UpdateMode <> 1
     DeleteRegKey SHCTX "Software\Classes\AppUserModelId\${BUNDLEID}"
+    DeleteRegKey SHCTX "Software\Classes\CLSID\${KHAIRAN_CLICKED}"
   ${EndIf}
 !macroend
