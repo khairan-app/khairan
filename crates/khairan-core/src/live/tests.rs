@@ -1659,14 +1659,48 @@ async fn an_answer_asked_before_a_calendar_was_removed_is_asked_again() {
     let mut session = Session::new(core.inner.clone(), false);
     session.start_sidecar().await;
     let (request, mut answer) = calendar_request("2026-12-04T08:00:00Z");
+    let added = core.add_calendar_source("https://calendar.example.org/team.ics").unwrap();
     session.on_cmd(request).await;
-    core.remove_calendar_source("0000000000000000").unwrap();
+    core.remove_calendar_source(&added[0].id).unwrap();
     let named = |title: &str| crate::planning::CalendarEvent { title: title.into(), ..Default::default() };
     session.on_event(SidecarEvent::Calendar { events: vec![named("Removed")], sources: vec![] }).await;
     assert!(matches!(answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)), "the old answer is not given");
     assert!(core.inner.calendar_cache.lock().unwrap().is_empty(), "nor kept");
     session.on_event(SidecarEvent::Calendar { events: vec![named("Kept")], sources: vec![] }).await;
     assert_eq!(titles(answer.await.unwrap()), ["Kept"]);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
+/// Past its delay a request is given up, but its answer can still come: it names what the sidecar read (#1724).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_late_answer_that_names_a_removed_calendar_is_ignored() {
+    let core = idle_sidecar_core();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let gone = core.add_calendar_source("https://calendar.example.org/gone.ics").unwrap()[0].id.clone();
+    let (first, first_answer) = calendar_request("2026-12-04T08:00:00Z");
+    session.on_cmd(first).await;
+    session.expire_calendar_request(Instant::now() + crate::planning::CALENDAR_TIMEOUT);
+    assert!(first_answer.await.unwrap().is_err());
+    core.remove_calendar_source(&gone).unwrap();
+    let named = |title: &str| crate::planning::CalendarEvent { title: title.into(), ..Default::default() };
+    let late = || {
+        let said = khairan_protocol::CalendarSourceStatus { id: gone.clone(), name: None, state: "ok".into() };
+        SidecarEvent::Calendar { events: vec![named("Removed")], sources: vec![said] }
+    };
+    session.on_event(late()).await;
+    assert!(core.inner.calendar_cache.lock().unwrap().is_empty(), "with no request out");
+
+    let (next, mut next_answer) = calendar_request("2026-12-04T10:00:00Z");
+    session.on_cmd(next).await;
+    session.on_event(late()).await;
+    assert!(matches!(next_answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)), "nor given to the next request");
+    assert!(core.inner.calendar_cache.lock().unwrap().is_empty());
+    session.on_event(SidecarEvent::Calendar { events: vec![named("Kept")], sources: vec![] }).await;
+    assert_eq!(titles(next_answer.await.unwrap()), ["Kept"]);
     if let Some(sc) = session.sidecar.take() {
         sc.shutdown().await;
     }

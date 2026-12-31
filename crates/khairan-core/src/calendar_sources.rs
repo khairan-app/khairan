@@ -135,6 +135,17 @@ fn removed(text: &str, id: &str) -> String {
     text.split_inclusive('\n').filter(|line| calendar_list::entries(line).next().is_none_or(|e| calendar_list::entry_id(e) != id)).collect()
 }
 
+/// Whether `said` names a calendar that the list no longer holds: the answer was read before it was taken out. Not when the
+/// list cannot be read.
+pub(crate) fn names_a_removed_calendar(said: &[CalendarSourceStatus]) -> bool {
+    if said.is_empty() {
+        return false;
+    }
+    let Ok(text) = read_list() else { return false };
+    let held: std::collections::HashSet<String> = calendar_list::entries(&text).map(calendar_list::entry_id).collect();
+    said.iter().any(|s| !held.contains(&s.id))
+}
+
 /// Forgets every calendar ("Delete everything").
 pub(crate) fn erase() -> std::io::Result<()> {
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
@@ -195,11 +206,14 @@ impl Core {
     pub fn remove_calendar_source(&self, id: &str) -> Result<Vec<CalendarSource>> {
         self.calendar_list_is_here()?;
         let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-        let text = removed(&read_list()?, id);
-        write_list(&text)?;
-        // Its events must not stay proposed until the next reading.
-        forget_events(&self.inner);
-        self.inner.send_live(LiveCmd::RefreshPermissions);
+        let before = read_list()?;
+        let text = removed(&before, id);
+        if text != before {
+            write_list(&text)?;
+            // Its events must not stay proposed until the next reading.
+            forget_events(&self.inner);
+            self.inner.send_live(LiveCmd::RefreshPermissions);
+        }
         Ok(listed(&text, PathStyle::host(), &[]))
     }
 }

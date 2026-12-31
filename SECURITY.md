@@ -351,8 +351,9 @@ the system and the administrators.
     refused and nothing of it is kept. Once installed, the files are not checked again.
 - **Calendar subscriptions** (Linux and Windows): the `.ics` addresses of `calendars.txt`, in the
   data folder (`~/.local/share/Khairan` on Linux, `%LOCALAPPDATA%\Khairan` on Windows), are fetched
-  over HTTPS only, redirects included (a plain `http://` entry is ignored): once read, at most
-  every 10 minutes; after a failure, again 1, 5, then every 15 minutes. Nothing else is sent with
+  over HTTPS only, redirects included (a plain `http://` entry is ignored), only when the calendars are
+  asked for: once read, not again for 10 minutes; after a failure, the next time they are asked for once
+  1, 5, then 15 minutes have gone by. Nothing else is sent with
   the request. They go through the proxy of the environment
   variables and, on Windows when there is none, the one Windows is set to use (a PAC script is told
   the computer's name of the address only). An address with a user name or password is not accepted

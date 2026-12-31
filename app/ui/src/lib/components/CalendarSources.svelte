@@ -29,6 +29,8 @@
   const TIMES = 10;
   /** The retries are spent and a state is still to come. */
   let stale = $state(false);
+  /** The last reading of the list failed: what is shown, if anything, may be out of date. */
+  let failed = $state(false);
   let again = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let mounted = false;
@@ -52,12 +54,13 @@
       const list = await api.listCalendarSources();
       if (!mounted || mine !== asked) return;
       sources = list;
+      failed = false;
       const waiting = list.some((s) => !s.state || s.state === 'pending');
       stale = waiting && again >= TIMES;
       if (waiting && again++ < TIMES) timer = setTimeout(read, AGAIN_MS);
     } catch (e) {
       if (!mounted || mine !== asked) return;
-      sources ??= [];
+      failed = true;
       toastError(e);
     }
   }
@@ -73,6 +76,7 @@
 
   function readAgain() {
     stale = false;
+    failed = false;
     again = 0;
     void read();
   }
@@ -135,7 +139,7 @@
   <p class="muted">{t('Vos réunions à venir paraissent dans « Aujourd’hui » et « Réunions », avec les invités. Khairan lit ces calendriers et n’y écrit rien.')}</p>
 
   {#if sources === null}
-    <p class="small muted">{t('Lecture des calendriers…')}</p>
+    <p class="small muted">{failed ? t('La liste des calendriers n’a pas pu être lue.') : t('Lecture des calendriers…')}</p>
   {:else if sources.length === 0}
     <p class="small muted">{t('Aucun calendrier ajouté.')}</p>
   {:else}
@@ -158,7 +162,7 @@
     </ul>
   {/if}
 
-  {#if stale}
+  {#if stale || failed}
     <button class="btn ghost sm" type="button" onclick={readAgain}>{t('Rafraîchir')}</button>
   {/if}
 

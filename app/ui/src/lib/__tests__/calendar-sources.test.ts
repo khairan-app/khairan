@@ -5,13 +5,14 @@ import CalendarSources from '../components/CalendarSources.svelte';
 
 // The program that reads the calendars may not have answered the first time: the list comes without any state.
 
-const answers = vi.hoisted(() => ({ list: [] as CalendarSource[], asked: 0 }));
+const answers = vi.hoisted(() => ({ list: [] as CalendarSource[], asked: 0, broken: false }));
 vi.mock('../api', () => ({
   isTauri: true,
   api: new Proxy({}, {
     get: (_, k) => async () => {
       if (k !== 'listCalendarSources') return null;
       answers.asked += 1;
+      if (answers.broken) throw new Error('unreadable list');
       return structuredClone(answers.list);
     },
   }),
@@ -27,6 +28,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   answers.list = [team(null)];
   answers.asked = 0;
+  answers.broken = false;
   target = document.createElement('div');
   document.body.appendChild(target);
 });
@@ -63,6 +65,19 @@ describe('the calendars in the settings', () => {
     refresh()!.click();
     await later(0);
     expect(said()).toContain('Lu');
+    expect(refresh()).toBeUndefined();
+  });
+
+  it('does not say there is no calendar when the list cannot be read, and offers to read it again', async () => {
+    answers.broken = true;
+    component = mount(CalendarSources, { target });
+    await later(0);
+    expect(said()).not.toContain('Aucun calendrier ajouté.');
+    answers.broken = false;
+    answers.list = [team('ok')];
+    refresh()!.click();
+    await later(0);
+    expect(said()).toContain('calendar.example.org');
     expect(refresh()).toBeUndefined();
   });
 });

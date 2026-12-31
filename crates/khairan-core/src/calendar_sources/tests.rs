@@ -150,6 +150,19 @@ async fn only_a_computer_manages_its_calendars() {
     assert!(!list_file().exists());
 }
 
+#[tokio::test]
+async fn removing_an_unknown_calendar_changes_nothing() {
+    let core = core_on(DeviceKind::Computer);
+    // With a mark that any rewriting would drop.
+    let written = format!("\u{feff}{ADDRESS}\n");
+    std::fs::write(list_file(), &written).unwrap();
+    core.inner.calendar_cache.lock().unwrap().push(crate::planning::CalendarEvent::default());
+    assert_eq!(core.remove_calendar_source("0000000000000000").unwrap().len(), 1);
+    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), written);
+    assert_eq!(core.inner.calendar_cache.lock().unwrap().len(), 1);
+    assert_eq!(core.inner.calendar_list_changes.load(Ordering::SeqCst), 0);
+}
+
 #[test]
 fn a_calendar_written_twice_is_listed_once_and_a_unix_name_keeps_its_backslash() {
     let text = "https://calendar.example.org/team.ics\nwebcal://calendar.example.org/team.ics\n/srv/agendas/team\\private.ics\n\

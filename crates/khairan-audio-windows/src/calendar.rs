@@ -68,6 +68,8 @@ pub fn read(
             Ok(Entry::Address(_)) => {
                 let Fetched { text, failed, pending } = fetched.next().unwrap_or_default();
                 let state = match &text {
+                    // Being tried again: not yet a failure, whatever the last try said.
+                    _ if failed && pending => "pending",
                     _ if failed => "unreachable",
                     Some(t) if is_calendar(t) => "ok",
                     Some(_) => "unreadable",
@@ -289,6 +291,32 @@ mod tests {
         assert_eq!(status(list), PermissionValue::Granted);
         let (_, statuses) = read(list, Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Ok(None));
         assert_eq!((statuses[0].id.clone(), statuses[0].state.as_str()), (entry_id("https://calendar.example.org/team.ics"), "ok"));
+    }
+
+    #[test]
+    fn an_address_tried_again_after_a_failure_is_said_pending() {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        let fetch = move |_: &str| {
+            if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                return None;
+            }
+            let _ = held.lock().unwrap().recv();
+            Some(ics("Équipe", "web"))
+        };
+        let start = Instant::now();
+        let later = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let shift = std::sync::Arc::clone(&later);
+        let clock = move || start + Duration::from_secs(shift.load(std::sync::atomic::Ordering::SeqCst));
+        let urls = UrlCache::apart(Box::new(fetch), Box::new(clock));
+        let list = "https://calendar.example.org/team.ics\n";
+        let state = |wait| read(list, Path::new("C:\\Users\\camille"), &urls, wait, |_| Ok(None)).1[0].state.clone();
+        assert_eq!(state(WAIT), "unreachable");
+        later.store(120, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(state(Duration::from_millis(50)), "pending");
+        release.send(()).unwrap();
+        assert_eq!(state(WAIT), "ok");
     }
 
     #[test]

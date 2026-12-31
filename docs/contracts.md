@@ -4232,8 +4232,8 @@ usual. Addresses are only fetched over HTTPS, redirects included ([§2](#2-khair
 They are fetched in the background (one at a time on Linux, each apart on Windows, so that a slow one
 holds no other), once read at most every 10 minutes: a `calendar_events`
 request waits at most 4 s for them, then answers with the last copy of each (none before the first
-success), so an unreachable address never makes it time out. After a failure an address is tried
-again 1, 5, then 15 minutes later.
+success), so an unreachable address never makes it time out. An address is fetched by a request only:
+after a failure, by the first one once 1, 5, then 15 minutes have gone by.
 
 Expanding the events is bounded too (`crates/khairan-audio-common/src/ical.rs`), as an invitation or a
 subscribed calendar is not trusted: a recurrence rule with more than 366 values in one list (`BYDAY`,

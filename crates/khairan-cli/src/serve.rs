@@ -178,7 +178,11 @@ const APP_ONLY: [&str; 2] = ["add_calendar_source", "remove_calendar_source"];
 
 async fn invoke(State(core): State<Core>, Path(cmd): Path<String>, body: Result<axum::body::Bytes, BytesRejection>) -> Response {
     if APP_ONLY.contains(&cmd.as_str()) {
-        let msg = "les calendriers s'ajoutent et se retirent depuis l'application";
+        let msg = khairan_core::i18n::tr(
+            core.settings().lang(),
+            "les calendriers s'ajoutent et se retirent depuis l'application",
+            "calendars are added and removed from the app",
+        );
         return (StatusCode::FORBIDDEN, Json(json!({ "error": msg }))).into_response();
     }
     let body = match body {
@@ -720,6 +724,14 @@ mod tests {
         grace: Duration,
     ) -> (u16, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<std::io::Result<()>>) {
         let core = Core::new(khairan_core::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        serve_core_until_stopped(core, token, grace).await
+    }
+
+    async fn serve_core_until_stopped(
+        core: Core,
+        token: &'static str,
+        grace: Duration,
+    ) -> (u16, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<std::io::Result<()>>) {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -761,7 +773,11 @@ mod tests {
     async fn calendars_are_not_added_or_removed_over_http() {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let token = "0123456789abcdef0123456789abcdef";
-        let (port, stop, server) = serve_until_stopped(token, Duration::from_millis(300)).await;
+        let core = Core::new(khairan_core::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let mut settings = core.settings();
+        settings.profile.language = "en".into();
+        core.save_settings(settings).unwrap();
+        let (port, stop, server) = serve_core_until_stopped(core, token, Duration::from_millis(300)).await;
         for (command, args) in [("add_calendar_source", r#"{"source":""}"#), ("remove_calendar_source", "{}")] {
             let mut caller = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
             let request = format!(
@@ -773,6 +789,7 @@ mod tests {
             let mut answer = String::new();
             caller.read_to_string(&mut answer).await.unwrap();
             assert!(answer.starts_with("HTTP/1.1 403"), "{command}: {answer}");
+            assert!(answer.contains("added and removed from the app"), "{command}: {answer}");
         }
         stop.send(()).unwrap();
         server.await.unwrap().unwrap();

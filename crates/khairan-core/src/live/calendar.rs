@@ -5,7 +5,8 @@
 //! come back in either order and nothing tells which range each one covers (#225). So the next
 //! request goes out only once the previous one is answered, or given up after
 //! [`CALENDAR_TIMEOUT`](crate::planning::CALENDAR_TIMEOUT). A sidecar that answers after that
-//! still answers the next request with the wrong range, but only then.
+//! still answers the next request with the wrong range, but only then: and not with the meetings of
+//! a calendar removed meanwhile, when it names the calendars it read.
 
 use super::*;
 use crate::planning::CalendarEvent;
@@ -66,8 +67,15 @@ impl Session {
     }
 
     /// `calendar` event: the answer to the request sent last. One asked for before a calendar was taken out of the list may
-    /// hold its meetings: it is not kept, and the request is sent again.
+    /// hold its meetings: it is not kept, and the request is sent again. One that names a calendar no longer listed, while
+    /// the request sent went out after every removal, answers a request given up: ignored, the request still waits for its own.
     pub(super) fn on_calendar_answer(&mut self, events: Vec<CalendarEvent>, sources: Vec<khairan_protocol::CalendarSourceStatus>) {
+        let changes = self.inner.calendar_list_changes.load(Ordering::SeqCst);
+        if self.calendar.sent.as_ref().is_none_or(|s| s.list_changes == changes)
+            && crate::calendar_sources::names_a_removed_calendar(&sources)
+        {
+            return;
+        }
         let sent = self.calendar.sent.take();
         let current = {
             let mut cache = self.inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner());

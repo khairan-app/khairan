@@ -799,6 +799,7 @@ const en: Record<string, string> = {
   'Vos réunions à venir paraissent dans « Aujourd’hui » et « Réunions », avec les invités. Khairan lit ces calendriers et n’y écrit rien.': 'Your upcoming meetings appear in “Today” and “Meetings”, with the people invited. Khairan reads these calendars and writes nothing to them.',
   'Lecture des calendriers…': 'Reading the calendars…',
   'Aucun calendrier ajouté.': 'No calendar added.',
+  'La liste des calendriers n’a pas pu être lue.': 'The list of calendars could not be read.',
   'Retirer « {name} »': 'Remove “{name}”',
   'Adresse https:// ou chemin d’un fichier .ics': 'https:// address or path of an .ics file',
   'Choisir un fichier…': 'Choose a file…',
