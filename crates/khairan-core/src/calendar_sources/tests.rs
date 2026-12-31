@@ -75,14 +75,16 @@ async fn a_saved_address_is_in_its_list_and_nowhere_else() {
 #[tokio::test]
 async fn removing_and_deleting_everything_forget_the_address() {
     let core = core_on(DeviceKind::Computer);
-    std::fs::write(list_file(), "\u{feff}# mes agendas\n/srv/agendas/team.ics\n").unwrap();
+    // A path of this computer's kind: the other kind is listed as refused.
+    let own = if cfg!(windows) { r"C:\agendas\team.ics" } else { "/srv/agendas/team.ics" };
+    std::fs::write(list_file(), format!("\u{feff}# mes agendas\n{own}\n")).unwrap();
     let list = core.add_calendar_source(ADDRESS).unwrap();
     assert_eq!(list.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["file", "address"]);
     assert_eq!(list[0].label.as_deref(), Some("team.ics"));
     assert_eq!(list[1].label.as_deref(), Some("calendar.example.org"));
     let left = core.remove_calendar_source(&list[1].id).unwrap();
     assert_eq!(left.len(), 1);
-    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), "# mes agendas\n/srv/agendas/team.ics\n");
+    assert_eq!(std::fs::read_to_string(list_file()).unwrap(), format!("# mes agendas\n{own}\n"));
     core.add_calendar_source(ADDRESS).unwrap();
     core.delete_all_data().unwrap();
     assert!(!list_file().exists());

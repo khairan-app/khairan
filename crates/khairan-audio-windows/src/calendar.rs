@@ -8,6 +8,10 @@ use std::path::Path;
 use std::time::Duration;
 
 use jiff::ZonedDateTime;
+#[cfg(any(windows, test))]
+use jiff::tz::TimeZone;
+#[cfg(any(windows, test))]
+use jiff::{SignedDuration, Timestamp};
 use khairan_audio_common::calendar::{Source, UrlCache, calname, list_entries, to_events, warn_source};
 use khairan_audio_common::ical;
 use khairan_protocol::calendar_list::{self, Entry, PathStyle, Refusal, entry_id};
@@ -108,6 +112,15 @@ pub fn events(sources: &[Source], from: &ZonedDateTime, to: &ZonedDateTime, me: 
     to_events(occurrences, me)
 }
 
+/// The range of a `calendar_events` request in this computer's time: from now, for 7 days, as on Linux.
+#[cfg(any(windows, test))]
+fn range(from: Option<Timestamp>, to: Option<Timestamp>) -> (ZonedDateTime, ZonedDateTime) {
+    let zone = TimeZone::system();
+    let start = from.map_or_else(ZonedDateTime::now, |t| t.to_zoned_datetime(zone.clone()));
+    let end = to.map_or_else(|| start.saturating_add(SignedDuration::from_hours(7 * 24)), |t| t.to_zoned_datetime(zone));
+    (start, end)
+}
+
 /// What answers `calendar_events` on Windows.
 #[cfg(windows)]
 mod live {
@@ -168,16 +181,14 @@ mod live {
     }
 
     /// One thread answers the requests in the order they come.
-    pub(crate) struct Worker(Sender<(Option<ZonedDateTime>, Option<ZonedDateTime>)>);
+    pub(crate) struct Worker(Sender<(Option<Timestamp>, Option<Timestamp>)>);
 
     impl Worker {
         pub(crate) fn start() -> Worker {
-            let (tx, rx) = crossbeam_channel::unbounded::<(Option<ZonedDateTime>, Option<ZonedDateTime>)>();
+            let (tx, rx) = crossbeam_channel::unbounded::<(Option<Timestamp>, Option<Timestamp>)>();
             let spawned = std::thread::Builder::new().name("steno.calendar-requests".into()).spawn(move || {
                 for (from, to) in rx {
-                    // As on Linux: from now, for 7 days.
-                    let start = from.unwrap_or_else(ZonedDateTime::now);
-                    let end = to.unwrap_or_else(|| start.checked_add(jiff::SignedDuration::from_hours(7 * 24)).unwrap_or(start.clone()));
+                    let (start, end) = range(from, to);
                     log::send(&answer(&start, &end));
                 }
             });
@@ -188,7 +199,7 @@ mod live {
         }
 
         /// Exactly one `calendar` line answers each request.
-        pub(crate) fn ask(&self, from: Option<ZonedDateTime>, to: Option<ZonedDateTime>) {
+        pub(crate) fn ask(&self, from: Option<Timestamp>, to: Option<Timestamp>) {
             if self.0.send((from, to)).is_err() {
                 log::send(&Outgoing::Calendar { events: vec![], sources: vec![] });
             }
@@ -226,7 +237,7 @@ mod tests {
     }
 
     fn at(s: &str) -> ZonedDateTime {
-        s.parse::<jiff::Timestamp>().unwrap().to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        s.parse::<Timestamp>().unwrap().to_zoned_datetime(TimeZone::UTC)
     }
 
     #[test]
@@ -274,6 +285,13 @@ mod tests {
         assert_eq!(status(list), PermissionValue::Granted);
         let (_, statuses) = read(list, Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Ok(None));
         assert_eq!((statuses[0].id.clone(), statuses[0].state.as_str()), (entry_id("https://calendar.example.org/team.ics"), "ok"));
+    }
+
+    #[test]
+    fn a_range_without_end_lasts_seven_days() {
+        let from: Timestamp = "2026-12-01T00:00:00Z".parse().unwrap();
+        let (start, end) = range(Some(from), None);
+        assert_eq!((start.timestamp(), end.timestamp().duration_since(from).as_hours()), (from, 7 * 24));
     }
 
     #[test]
