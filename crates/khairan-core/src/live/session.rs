@@ -186,13 +186,14 @@ impl Session {
         (title, why)
     }
 
-    /// Before a meeting or a dictation that nothing would hear. The program is tried again first: the user may have just put it back.
+    /// Before a meeting or a dictation that nothing would hear. A program that is not running is started first, without waiting for
+    /// its next try: the user may have just put it back, and after a few stops that try is a minute away.
     ///
     /// # Errors
     ///
     /// Fails, with what to do, when the program that listens is not there or does not open.
     pub(super) async fn program_to_listen(&mut self) -> Result<()> {
-        if self.no_program {
+        if self.sidecar.is_none() && (self.inner.recorder.is_some() || self.inner.sidecar_spec.is_some()) {
             self.start_sidecar().await;
         }
         if self.no_program {

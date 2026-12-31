@@ -2336,19 +2336,29 @@ done
     }
 }
 
+/// Where the program that listens is to be, and a core that starts it there.
+fn listens_with_a_program_in(dir: &std::path::Path) -> (std::path::PathBuf, crate::core::Core) {
+    let program = dir.join(if cfg!(windows) { "khairan-audio.exe" } else { "khairan-audio" });
+    let args: &[&str] = if cfg!(windows) { &["/C", "more"] } else { &[] };
+    let spec = SidecarSpec { program: program.display().to_string(), args: args.iter().map(ToString::to_string).collect() };
+    let options = crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() };
+    (program, crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), options).unwrap())
+}
+
+/// A program that reads what it is told, and says nothing.
+fn put_the_program_that_listens_at(program: &std::path::Path) {
+    #[cfg(windows)]
+    std::fs::copy(std::path::Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe"), program).unwrap();
+    #[cfg(unix)]
+    crate::test_programs::write(program, "#!/bin/sh\nexec cat > /dev/null\n");
+}
+
 /// The program that listens is gone, as when an antivirus took it away, or the system does not open it: a meeting that nothing
 /// would hear does not start, nor a dictation, and the user reads what to do. Once the program is back, the next try is enough.
 #[tokio::test]
 async fn nothing_starts_without_the_program_that_listens() {
     let dir = tempfile::tempdir().unwrap();
-    let program = dir.path().join(if cfg!(windows) { "khairan-audio.exe" } else { "khairan-audio" });
-    let args: &[&str] = if cfg!(windows) { &["/C", "more"] } else { &[] };
-    let spec = SidecarSpec { program: program.display().to_string(), args: args.iter().map(ToString::to_string).collect() };
-    let core = crate::core::Core::new(
-        crate::db::Db::open_in_memory().unwrap(),
-        crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() },
-    )
-    .unwrap();
+    let (program, core) = listens_with_a_program_in(dir.path());
     let mut events = core.subscribe();
     let mut told = move || {
         let (mut said, mut states) = (vec![], vec![]);
@@ -2397,15 +2407,45 @@ async fn nothing_starts_without_the_program_that_listens() {
     assert_eq!(core.db().list_meetings(&Default::default()).unwrap().len(), 1, "only the planned one");
 
     std::fs::remove_file(&program).unwrap();
-    #[cfg(windows)]
-    std::fs::copy(std::path::Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe"), &program).unwrap();
-    #[cfg(unix)]
-    crate::test_programs::write(&program, "#!/bin/sh\nexec cat > /dev/null\n");
+    put_the_program_that_listens_at(&program);
     let (reply, started) = oneshot::channel();
     session.on_cmd(LiveCmd::Start { title: Some("Budget".into()), in_person: false, project_id: None, reply }).await;
     let m = started.await.unwrap().unwrap();
     let live = core.live_state();
     assert_eq!((live.sidecar.as_str(), live.last_error, live.meeting.map(|m| m.id)), ("running", None, Some(m.id)));
+}
+
+/// The program stopped, and its next try may be a minute away. A start does not wait for it: the program is started at once, or
+/// the user knows at once that nothing would be heard.
+#[tokio::test]
+async fn a_start_does_not_wait_for_the_next_try_of_the_program_that_listens() {
+    let dir = tempfile::tempdir().unwrap();
+    let (program, core) = listens_with_a_program_in(dir.path());
+    put_the_program_that_listens_at(&program);
+    let mut session = Session::new(core.inner.clone(), false);
+    session.backoff = Duration::from_secs(60);
+    session.start_sidecar().await;
+    assert_eq!(core.live_state().sidecar, "running");
+    // Renamed and not deleted: Windows lets go of a program a moment after its end.
+    let aside = dir.path().join("taken away");
+    std::fs::rename(&program, &aside).unwrap();
+    session.on_sidecar_exit();
+
+    let planned = core.plan_meeting("Revue Cygne", "2030-01-07T11:00:00Z", None).unwrap();
+    let mut ask = async || {
+        let (reply, answer) = oneshot::channel();
+        session.on_cmd(LiveCmd::StartPlanned { id: planned.id.clone(), in_person: false, reply }).await;
+        answer.await.unwrap()
+    };
+    let refused = ask().await.unwrap_err().to_string();
+    assert!(refused.contains("khairan-audio"), "{refused}");
+    let kept = core.db().get_meeting(&planned.id).unwrap().unwrap();
+    assert_eq!((kept.status.as_str(), kept.started_at), ("planned", planned.started_at.clone()));
+
+    std::fs::rename(&aside, &program).unwrap();
+    assert_eq!(ask().await.unwrap().status, "live");
+    let live = core.live_state();
+    assert_eq!((live.sidecar.as_str(), live.last_error), ("running", None));
 }
 
 /// The one that the user names, even early and next to another that is due now. Asked for twice, it is started once.
@@ -2445,22 +2485,12 @@ async fn the_devices_are_forgotten_with_the_program_that_listed_them() {
 #[tokio::test]
 async fn the_program_that_listens_is_looked_for_again() {
     let dir = tempfile::tempdir().unwrap();
-    let program = dir.path().join(if cfg!(windows) { "khairan-audio.exe" } else { "khairan-audio" });
-    let args: &[&str] = if cfg!(windows) { &["/C", "more"] } else { &[] };
-    let spec = SidecarSpec { program: program.display().to_string(), args: args.iter().map(ToString::to_string).collect() };
-    let core = crate::core::Core::new(
-        crate::db::Db::open_in_memory().unwrap(),
-        crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() },
-    )
-    .unwrap();
+    let (program, core) = listens_with_a_program_in(dir.path());
     let mut session = Session::new(core.inner.clone(), false);
     session.backoff = Duration::from_millis(1);
     session.start_sidecar().await;
     assert_eq!(core.live_state().sidecar, "missing");
-    #[cfg(windows)]
-    std::fs::copy(std::path::Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe"), &program).unwrap();
-    #[cfg(unix)]
-    crate::test_programs::write(&program, "#!/bin/sh\nexec cat > /dev/null\n");
+    put_the_program_that_listens_at(&program);
     tokio::time::sleep(Duration::from_millis(20)).await;
     session.on_tick().await;
     let live = core.live_state();
