@@ -29,7 +29,7 @@ vi.mock('../mock', async (original) => {
   };
 });
 
-const READS = /^(get_|list_|preview_|agent_capabilities$|detect_agents$|live_state$|upcoming$)/;
+const READS = /^(get_|list_|preview_|agent_capabilities$|detect_agents$|live_state$|upcoming$|meeting_brief$)/;
 
 let target: HTMLElement;
 let component: ReturnType<typeof mount> | undefined;

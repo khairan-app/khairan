@@ -99,6 +99,22 @@ the transcript in a side panel.
   passage each one relates to under "My notes". Notes typed during an aside stay out of it. They are
   in the Markdown and PDF exports, `.khairan` files (with the transcript) and search.
 
+**Recall before a meeting.** The page of a planned meeting shows a brief: the open actions
+(overdue first), what was decided last time and the questions left open, with a link to the meeting
+they come from. In a project, it is the project's. Without a project, it comes from the previous
+meeting of the same calendar series; without a series, from the last meeting with exactly the same
+invited people, counting those of your calendar event who declined: they count while Khairan still
+sees the event in your calendar, and if everybody had already declined when the meeting was
+prepared, nothing is recalled. The brief then says "Last
+meeting with the same guests", keeps every action still open from the earlier meetings so matched,
+and names the meeting of each action that comes from another one than the last. Khairan does not
+keep who declined a past meeting: it compares the people it kept, so such a meeting counts as one
+without them.
+« Today » says it in one line on your next meeting ("3 open actions, 2 decisions last time"), which
+opens the brief; on a calendar event not yet prepared, that also prepares it, as "Prepare" does.
+Nothing is shown when there is nothing to recall, a confidential meeting or one in the trash is never
+recalled, and it is all computed on your computer, without AI.
+
 ## The meeting page
 
 - **A meeting page that is one document**: your notes, the summary, the extracts and the requests

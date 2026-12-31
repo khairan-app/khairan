@@ -950,6 +950,25 @@ impl Db {
         })
     }
 
+    /// Open actions of those of the meetings `ids` that are not confidential as they are read (one
+    /// may have become so since the caller chose them), most recent meeting first.
+    pub(crate) fn open_actions_of_meetings(&self, ids: &[String]) -> Result<Vec<Action>> {
+        let ids = serde_json::to_string(ids)?;
+        self.with(|c| {
+            let rev = notes_rev(c)?;
+            let col = action_check_notes_rev_col(c, "a.")?;
+            let mut st = c.prepare(&format!(
+                "SELECT a.id, a.meeting_id, a.owner, a.text, a.due, a.status, a.check_status, a.check_evidence, a.check_url, a.checked_at, \
+                 m.title, m.started_at, s.display_name, {col} \
+                 FROM live_actions a JOIN live_meetings m ON m.id=a.meeting_id \
+                 LEFT JOIN live_speakers s ON s.meeting_id=a.meeting_id AND s.label=a.owner \
+                 WHERE a.status='open' AND m.confidential=0 AND m.id IN (SELECT value FROM json_each(?1)) ORDER BY unixepoch(m.started_at) DESC, a.id"
+            ))?;
+            let rows = st.query_map([&ids], |r| listed_action_row(r, rev))?;
+            rows.collect()
+        })
+    }
+
     pub fn list_actions(&self, f: &ActionFilter) -> Result<Vec<Action>> {
         self.with(|c| {
             let rev = notes_rev(c)?;
