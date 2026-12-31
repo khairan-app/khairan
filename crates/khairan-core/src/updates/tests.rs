@@ -1985,6 +1985,85 @@ fn windows_install_script_takes_the_package_where_it_runs() {
     assert_eq!(said, ["AMD64 19045 True", "AMD64 26200 True", "ARM64 26200 True", "ARM64 19045 False", "x86 19045 False"]);
 }
 
+/// A site that answers as github.com does: the latest release of `repo` leads to the page of `v9.9.9`, that of any other
+/// repository to a list of releases, which is empty.
+fn site_of_releases(repo: &str) -> String {
+    use std::io::{BufRead, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let site = format!("http://{}", listener.local_addr().unwrap());
+    let (here, releases) = (site.clone(), format!("/{repo}/releases"));
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut lines = std::io::BufReader::new(stream.try_clone().unwrap()).lines().map_while(Result::ok);
+            let asked = lines.next().unwrap_or_default();
+            lines.find(String::is_empty);
+            let path = asked.split(' ').nth(1).unwrap_or_default();
+            let leads_to = path.strip_suffix("/latest").map(|of| {
+                let tag = if of == releases { "/tag/v9.9.9" } else { "" };
+                format!("Location: {here}{of}{tag}\r\n")
+            });
+            let status = if leads_to.is_some() { "302 Found" } else { "200 OK" };
+            let answer = format!("HTTP/1.1 {status}\r\n{}Content-Length: 0\r\nConnection: close\r\n\r\n", leads_to.unwrap_or_default());
+            let _ = stream.write_all(answer.as_bytes());
+        }
+    });
+    site
+}
+
+/// GitHub's API gives the latest version to sixty requests an hour from one address, and a whole company has one: the
+/// others read « (403) Forbidden » and nothing was installed. The page of the latest release has no such limit.
+#[test]
+fn windows_install_script_finds_the_latest_release_without_the_api_of_github() {
+    let work = tempfile::tempdir().unwrap();
+    let body = "try { \"latest: $(Get-LatestVersion $env:T_SITE)\" } catch { $_.Exception.Message }";
+    for shell in powershells() {
+        for (site, said) in [
+            (site_of_releases(REPO), "latest: 9.9.9"),
+            (site_of_releases("another/one"), "Error: could not find the latest release of khairan-app/khairan."),
+        ] {
+            let (ok, out) = run_with_install_ps1(shell, work.path(), body, &[("T_SITE", &site)]);
+            assert!(ok, "{shell:?}: {out}");
+            assert_eq!(out.trim(), said, "{shell:?}");
+        }
+    }
+    assert!(!INSTALL_PS1.contains("api.github.com"));
+}
+
+/// The same on macOS and Linux, where the repository of before the move is asked next.
+#[cfg(unix)]
+#[test]
+fn install_script_finds_the_latest_release_without_the_api_of_github() {
+    let work = tempfile::tempdir().unwrap();
+    // On any system, up to the download: the site has no package.
+    let bin = fake_tools(work.path(), &["apt-get", "getconf", "ldd"]);
+    crate::test_programs::write(&bin.join("uname"), "#!/bin/sh\n[ \"$1\" = -m ] && echo x86_64 || echo Linux\n");
+    let curl = crate::paths::resolve_program("curl").unwrap();
+    let ours = r#"#!/bin/sh
+for a in "$@"; do
+  shift
+  case "$a" in *releases/download*) exit 22 ;; esac
+  set -- "$@" "$(printf '%s' "$a" | sed "s|https://github.com|$T_SITE|")"
+done
+exec "$T_CURL" "$@"
+"#;
+    crate::test_programs::write(&bin.join("curl"), ours);
+    std::fs::write(work.path().join("install.sh"), INSTALL_SCRIPT).unwrap();
+    for (site, said) in [
+        (site_of_releases(REPO), "Downloading Khairan 9.9.9…"),
+        (site_of_releases(&install_script_value("LEGACY_REPO")), "Downloading Khairan 9.9.9…"),
+        (site_of_releases("another/one"), "Error: could not find the latest release of khairan-app/khairan."),
+    ] {
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+        let mut sh = crate::paths::command("sh");
+        let out =
+            sh.arg("install.sh").current_dir(work.path()).env("PATH", path).env("T_SITE", &site).env("T_CURL", &curl).output().unwrap();
+        let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        assert!(text.contains(said) && !out.status.success(), "{text}");
+    }
+    assert!(!INSTALL_SCRIPT.contains("api.github.com"));
+}
+
 /// The installer gives back the app that was opened while it worked: a script that also waited for what the installer starts
 /// would end with the app, hours later.
 #[cfg(windows)]

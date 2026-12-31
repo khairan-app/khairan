@@ -405,8 +405,8 @@ its own vendor, under its own configuration, and is not listed here):
 
 | Host | When |
 |---|---|
-| `api.github.com` | Update check (at startup, then every 6 hours, unless turned off); `install.sh` run without a version, to find the latest release |
-| `github.com` | Installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux and Windows audio models, and those of the phone app (the `models-1` release); `git fetch` of an update built from source |
+| `api.github.com` | Update check (at startup, then every 6 hours, unless turned off) |
+| `github.com` | `install.sh` and `install.ps1` run without a version, to find the latest release; installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux and Windows audio models, and those of the phone app (the `models-1` release); `git fetch` of an update built from source |
 | `release-assets.githubusercontent.com` | Where `github.com` redirects release downloads (observed in December 2026; GitHub may change it) |
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
 | The `https` addresses in `calendars.txt` | Linux, only for the calendars you listed |
