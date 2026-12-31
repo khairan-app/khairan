@@ -7,10 +7,10 @@
 //!   notification costs nothing and any number of them stay clickable (#1000). Without a bundle
 //!   identifier (`tauri dev`), the notification center is unavailable and the plugin is used,
 //!   without clicks.
-//! - Windows: Khairan shows its notifications itself too (`win`). The plugin listens to a click only
-//!   while the notification is on the screen; a few seconds later it is in the notification centre,
-//!   where « Do not disturb » (a presentation, an app in full screen) puts it at once, and a click
-//!   there did nothing.
+//! - Windows: Khairan shows its notifications itself too, and Windows calls it for a click (`win`), on the
+//!   screen, in the notification centre and once Khairan has quit. The plugin listens to a click only
+//!   while the notification is on the screen, which « Do not disturb » (a presentation, an app in full
+//!   screen) keeps it from.
 //! - Linux: the plugin reports the click (`tap`) to the handler registered by [`init`]; the route
 //!   travels in `extra`.
 
@@ -21,9 +21,8 @@ use tauri::Manager;
 /// Click handler for notifications: opens Khairan, on the notification's route if it has one.
 /// Called once, on the main thread, at start-up.
 pub(crate) fn init(app: &AppHandle) {
-    // On Windows, each notification listens to its own click.
     #[cfg(windows)]
-    let _ = app;
+    win::init(app);
     #[cfg(not(any(target_os = "macos", windows)))]
     {
         use tauri_plugin_notification::NotificationExt;
@@ -163,17 +162,37 @@ fn stop_call_end(app: &AppHandle, notice: u64) {
     });
 }
 
+/// A notification was clicked: does what [`click_action`] says of the one whose identifier is `id`, forgotten afterwards.
+#[cfg(any(target_os = "macos", windows))]
+fn clicked(app: &AppHandle, id: Option<&str>, on_button: bool) {
+    let entry = id.and_then(|id| ROUTES.lock().ok().and_then(|mut routes| routes.take(id)));
+    match click_action(entry.as_ref(), on_button) {
+        ClickAction::StopListening { notice } => stop_call_end(app, notice),
+        ClickAction::Open { route } => crate::tray::show_main(app, route.as_deref()),
+    }
+}
+
+#[cfg(any(target_os = "macos", windows))]
+static ROUTES: std::sync::Mutex<Routes> = std::sync::Mutex::new(Routes::new());
+
+/// Tells this launch's notification identifiers apart from the previous launches'.
+#[cfg(any(target_os = "macos", windows))]
+fn launch() -> u128 {
+    static LAUNCH: std::sync::OnceLock<u128> = std::sync::OnceLock::new();
+    *LAUNCH.get_or_init(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default())
+}
+
 /// Entries of the notifications delivered by this process, by notification identifier, so a click
-/// can open the right page. Notification Center never says when a notification is removed without
+/// can open the right page. The system never says when a notification is removed without
 /// a click, so only the most recent [`Routes::CAPACITY`] are kept: a click on an older one opens
 /// Khairan on its home page.
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 struct Routes {
     next: u64,
     entries: std::collections::VecDeque<(String, Entry)>,
 }
 
-#[cfg(any(target_os = "macos", test))]
+#[cfg(any(target_os = "macos", windows, test))]
 impl Routes {
     const CAPACITY: usize = 64;
 
@@ -181,17 +200,19 @@ impl Routes {
         Self { next: 0, entries: std::collections::VecDeque::new() }
     }
 
-    /// Records a new notification and returns its identifier, unique within this process and
-    /// across launches (`launch` tells launches apart), since Notification Center replaces a
-    /// delivered notification that has the same identifier.
+    #[cfg(any(target_os = "macos", test))]
     fn add(&mut self, launch: u128, route: Option<String>) -> String {
         self.push(launch, Entry::open(route))
     }
 
+    #[cfg(any(target_os = "macos", test))]
     fn add_call_end(&mut self, launch: u128, notice: u64) -> String {
         self.push(launch, Entry::call_end(notice))
     }
 
+    /// Records a new notification and returns its identifier, unique within this process and
+    /// across launches (`launch` tells launches apart), since Notification Center replaces a
+    /// delivered notification that has the same identifier.
     fn push(&mut self, launch: u128, entry: Entry) -> String {
         self.next += 1;
         let id = format!("steno-{launch}-{}", self.next);
@@ -212,7 +233,7 @@ impl Routes {
 #[cfg(target_os = "macos")]
 #[expect(deprecated, reason = "NSUserNotification still works; UserNotifications needs a signed app and a permission prompt")]
 mod mac {
-    use super::{ClickAction, Routes, click_action, stop_call_end};
+    use super::{ROUTES, launch};
     use objc2::rc::Retained;
     use objc2::runtime::{NSObject, NSObjectProtocol, ProtocolObject};
     use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send};
@@ -220,18 +241,11 @@ mod mac {
         NSBundle, NSString, NSUserNotification, NSUserNotificationActivationType, NSUserNotificationCenter,
         NSUserNotificationCenterDelegate,
     };
-    use std::sync::{Mutex, OnceLock};
+    use std::sync::OnceLock;
     use tauri::AppHandle;
 
     /// The app, for the click delegate; set once the delegate is installed.
     static APP: OnceLock<AppHandle> = OnceLock::new();
-    static ROUTES: Mutex<Routes> = Mutex::new(Routes::new());
-
-    /// Tells this launch's notification identifiers apart from the previous launches'.
-    fn launch() -> u128 {
-        static LAUNCH: OnceLock<u128> = OnceLock::new();
-        *LAUNCH.get_or_init(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default())
-    }
 
     define_class!(
         // SAFETY: NSObject has no subclassing requirements, and this class does not implement
@@ -322,22 +336,13 @@ mod mac {
     }
 
     /// A notification was clicked (main thread): removes it from Notification Center, then does
-    /// what [`click_action`] says.
+    /// what it is for.
     fn clicked(center: &NSUserNotificationCenter, notification: &NSUserNotification) {
-        let entry = notification.identifier().and_then(|id| ROUTES.lock().ok().and_then(|mut r| r.take(&id.to_string())));
+        let id = notification.identifier().map(|id| id.to_string());
         center.removeDeliveredNotification(notification);
         let on_button = notification.activationType() == NSUserNotificationActivationType::ActionButtonClicked;
-        match click_action(entry.as_ref(), on_button) {
-            ClickAction::StopListening { notice } => {
-                if let Some(app) = APP.get() {
-                    stop_call_end(app, notice);
-                }
-            }
-            ClickAction::Open { route } => {
-                if let Some(app) = APP.get() {
-                    crate::tray::show_main(app, route.as_deref());
-                }
-            }
+        if let Some(app) = APP.get() {
+            super::clicked(app, id.as_deref(), on_button);
         }
     }
 }
@@ -349,14 +354,23 @@ fn for_xml(text: &str) -> String {
     text.replace(refused, " ")
 }
 
+/// What the button of a notification says to Windows, before the identifier.
+#[cfg(any(windows, test))]
+const BUTTON: &str = "button ";
+
+/// The identifier of the notification that Windows tells of a click on, and whether it was on its button.
+#[cfg(any(windows, test))]
+fn told(said: &str) -> (&str, bool) {
+    said.strip_prefix(BUTTON).map_or((said, false), |id| (id, true))
+}
+
 #[cfg(windows)]
 mod win {
-    use super::{ClickAction, Entry, click_action, stop_call_end};
+    use super::{BUTTON, Entry, ROUTES, launch, told};
     use ::windows::{
         Data::Xml::Dom::{XmlDocument, XmlElement},
-        Foundation::TypedEventHandler,
-        UI::Notifications::{ToastActivatedEventArgs, ToastNotification, ToastNotificationManager},
-        core::{HSTRING, IInspectable, Interface, Ref, Result, h},
+        UI::Notifications::{ToastNotification, ToastNotificationManager},
+        core::{HSTRING, Interface, Result, h},
     };
     use tauri::AppHandle;
 
@@ -364,49 +378,109 @@ mod win {
     /// that no shortcut of the Start menu has.
     const POWERSHELL: &str = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
 
-    /// What Windows says of a click on the button.
-    pub(super) const BUTTON: &str = "button";
+    /// Asks Windows to tell of the clicks. When one of them started Khairan, Windows waits for this.
+    pub(super) fn init(app: &AppHandle) {
+        let app = app.clone();
+        // A thread of its own: the calls then come on threads of Windows', and not through the window's messages.
+        std::thread::spawn(move || {
+            let asked = class::register(move |said| {
+                let (id, on_button) = told(said);
+                super::clicked(&app, Some(id), on_button);
+            });
+            if let Err(e) = asked {
+                tracing::warn!("notifications: clicks are not handled: {e}");
+            }
+        });
+    }
+
+    /// What Windows calls for a click on a notification, in the form that it asks for (COM).
+    #[expect(unsafe_code, reason = "Windows calls it with raw pointers, and `implement` writes the table of its functions")]
+    pub(super) mod class {
+        use ::windows::{
+            Win32::{
+                Foundation::CLASS_E_NOAGGREGATION,
+                System::Com::{
+                    CLSCTX_LOCAL_SERVER, CoIncrementMTAUsage, CoRegisterClassObject, IClassFactory, IClassFactory_Impl, REGCLS_MULTIPLEUSE,
+                },
+                UI::Notifications::{INotificationActivationCallback, INotificationActivationCallback_Impl, NOTIFICATION_USER_INPUT_DATA},
+            },
+            core::{BOOL, GUID, IUnknown, Interface, PCWSTR, Ref, Result, implement},
+        };
+        use std::{ffi::c_void, sync::Arc};
+
+        /// Its name. The installer writes it in the registry beside that of Khairan's notifications (`installer-hooks.nsh`), with
+        /// the program that Windows starts first when Khairan has quit.
+        pub(in super::super) const NAME: GUID = GUID::from_u128(0x0dc7fd01_924d_48f1_96bd_6afa05836f2b);
+
+        /// Calls `on_click` with what a clicked notification says, for as long as Khairan runs.
+        pub(in super::super) fn register(on_click: impl Fn(&str) + Send + Sync + 'static) -> Result<()> {
+            // SAFETY: it takes nothing. Never undone: the calls need it for as long as Khairan runs.
+            unsafe { CoIncrementMTAUsage() }?;
+            let factory: IClassFactory = Factory(Arc::new(on_click)).into();
+            // SAFETY: the name is a constant, and Windows keeps a reference to `factory`.
+            unsafe { CoRegisterClassObject(&NAME, &factory, CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE) }?;
+            Ok(())
+        }
+
+        type OnClick = Arc<dyn Fn(&str) + Send + Sync>;
+
+        #[implement(IClassFactory)]
+        struct Factory(OnClick);
+
+        impl IClassFactory_Impl for Factory_Impl {
+            fn CreateInstance(&self, outer: Ref<'_, IUnknown>, iid: *const GUID, object: *mut *mut c_void) -> Result<()> {
+                if !outer.is_null() {
+                    return Err(CLASS_E_NOAGGREGATION.into());
+                }
+                let clicked: INotificationActivationCallback = Clicked(self.0.clone()).into();
+                // SAFETY: Windows gives the interface that it wants and where to write it, both valid during this call.
+                unsafe { clicked.query(iid, object) }.ok()
+            }
+
+            fn LockServer(&self, _: BOOL) -> Result<()> {
+                Ok(())
+            }
+        }
+
+        #[implement(INotificationActivationCallback)]
+        struct Clicked(OnClick);
+
+        impl INotificationActivationCallback_Impl for Clicked_Impl {
+            fn Activate(&self, _: &PCWSTR, said: &PCWSTR, _: *const NOTIFICATION_USER_INPUT_DATA, _: u32) -> Result<()> {
+                // SAFETY: when it is one, Windows' string ends with a zero and is valid during this call.
+                let said = if said.is_null() { String::new() } else { unsafe { said.to_string() }.unwrap_or_default() };
+                (self.0)(&said);
+                Ok(())
+            }
+        }
+    }
 
     /// Shows a notification, with a button titled `button` if there is one. A click does what
-    /// [`click_action`] says for as long as Khairan runs, wherever the notification is by then. Windows tells
-    /// of a click in the notification centre because the installer writes the name used here in the registry
-    /// (`installer-hooks.nsh`): of a name that only a shortcut has, it tells none.
+    /// [`super::click_action`] says, wherever the notification is by then.
     pub(super) fn show(app: &AppHandle, title: &str, body: &str, entry: Entry, button: Option<String>) {
         let (app, title, body) = (app.clone(), title.to_string(), body.to_string());
         // Another program of Windows draws it: never waited for on the main thread.
         tauri::async_runtime::spawn_blocking(move || {
-            if let Err(e) = deliver(&app, &title, &body, entry, button.as_deref()) {
+            let id = ROUTES.lock().map(|mut routes| routes.push(launch(), entry)).unwrap_or_default();
+            if let Err(e) = deliver(&app, &title, &body, &id, button.as_deref()) {
                 tracing::warn!("notification: {e}");
             }
         });
     }
 
-    fn deliver(app: &AppHandle, title: &str, body: &str, entry: Entry, button: Option<&str>) -> Result<()> {
-        let toast = toast(title, body, button)?;
-        let handle = app.clone();
-        toast.Activated(&TypedEventHandler::new(move |_: Ref<'_, ToastNotification>, told: Ref<'_, IInspectable>| {
-            let said = told.ok().and_then(|told| told.cast::<ToastActivatedEventArgs>()?.Arguments());
-            match click_action(Some(&entry), said.is_ok_and(|said| said == BUTTON)) {
-                ClickAction::StopListening { notice } => stop_call_end(&handle, notice),
-                ClickAction::Open { route } => {
-                    let h = handle.clone();
-                    let _ = handle.run_on_main_thread(move || crate::tray::show_main(&h, route.as_deref()));
-                }
-            }
-            Ok(())
-        }))?;
+    fn deliver(app: &AppHandle, title: &str, body: &str, id: &str, button: Option<&str>) -> Result<()> {
         let name = if tauri::is_dev() { POWERSHELL } else { &app.config().identifier };
-        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(name))?.Show(&toast)
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(name))?.Show(&toast(title, body, id, button)?)
     }
 
     /// What Windows draws: the title, the text under it, and the button. Without a sound, as on the
-    /// other systems.
-    pub(super) fn toast(title: &str, body: &str, button: Option<&str>) -> Result<ToastNotification> {
+    /// other systems. A click gives `id` back ([`told`]).
+    pub(super) fn toast(title: &str, body: &str, id: &str, button: Option<&str>) -> Result<ToastNotification> {
         let xml = XmlDocument::new()?;
         let actions =
-            if button.is_some() { format!("<actions><action content='' arguments='{BUTTON}'/></actions>") } else { String::new() };
+            if button.is_some() { format!("<actions><action content='' arguments='{BUTTON}{id}'/></actions>") } else { String::new() };
         xml.LoadXml(&HSTRING::from(format!(
-            "<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual>{actions}<audio silent='true'/></toast>"
+            "<toast launch='{id}'><visual><binding template='ToastGeneric'><text/><text/></binding></visual>{actions}<audio silent='true'/></toast>"
         )))?;
         let texts = xml.GetElementsByTagName(h!("text"))?;
         texts.Item(0)?.SetInnerText(&HSTRING::from(super::for_xml(title)))?;
@@ -421,7 +495,7 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::{ClickAction, Entry, Routes, click_action, for_xml};
+    use super::{BUTTON, ClickAction, Entry, Routes, click_action, for_xml, told};
 
     /// A title copied from Word or PowerPoint may hold a vertical tab, their line break, and a message the colours of a terminal.
     #[test]
@@ -431,6 +505,39 @@ mod tests {
         assert_eq!(for_xml(kept), kept);
     }
 
+    /// What Windows says of a click: which notification, and whether it was on its button.
+    #[test]
+    fn a_click_of_windows_names_its_notification_and_its_button() {
+        assert_eq!(told("steno-7-1"), ("steno-7-1", false));
+        assert_eq!(told(&format!("{BUTTON}steno-7-1")), ("steno-7-1", true));
+        assert_eq!(told(""), ("", false), "a notification that says nothing");
+    }
+
+    /// Windows calls Khairan for a click, by the name that the installer writes in the registry, and says what the notification holds.
+    #[cfg(windows)]
+    #[test]
+    #[expect(unsafe_code, reason = "a click, as Windows tells of it")]
+    fn windows_tells_khairan_of_a_click() {
+        use ::windows::{
+            Win32::{
+                System::Com::{CLSCTX_LOCAL_SERVER, CoCreateInstance},
+                UI::Notifications::INotificationActivationCallback,
+            },
+            core::w,
+        };
+        let (tell, clicks) = std::sync::mpsc::channel();
+        super::win::class::register(move |said| tell.send(said.to_string()).unwrap()).unwrap();
+        // SAFETY: `register` made this thread one of COM's; Windows gives an object of the interface that is asked for.
+        let khairan: INotificationActivationCallback =
+            unsafe { CoCreateInstance(&super::win::class::NAME, None, CLSCTX_LOCAL_SERVER) }.unwrap();
+        // SAFETY: both strings are constants, and nothing was written in the notification.
+        unsafe { khairan.Activate(w!("app.khairan.app"), w!("steno-7-1"), &[]) }.unwrap();
+        assert_eq!(clicks.recv_timeout(std::time::Duration::from_secs(10)).unwrap(), "steno-7-1");
+
+        let installer = include_str!("../windows/installer-hooks.nsh");
+        assert!(installer.contains(&format!("{{{:?}}}", super::win::class::NAME)), "the installer names another class");
+    }
+
     /// Windows gets the words as they are, those that XML would take for its own marks too.
     #[cfg(windows)]
     #[test]
@@ -438,28 +545,35 @@ mod tests {
         for (title, body) in
             [("⏱ Moment marqué (01:09)", ""), ("Compte rendu prêt", "« Comité <A & B> » : \"c’est bon\"\nVoir les décisions")]
         {
-            let texts =
-                super::win::toast(title, body, None).unwrap().Content().unwrap().GetElementsByTagName(::windows::core::h!("text")).unwrap();
+            let texts = super::win::toast(title, body, "steno-7-1", None)
+                .unwrap()
+                .Content()
+                .unwrap()
+                .GetElementsByTagName(::windows::core::h!("text"))
+                .unwrap();
             assert_eq!([0, 1].map(|i| texts.Item(i).unwrap().InnerText().unwrap().to_string()), [title, body]);
         }
     }
 
-    /// The notice of a call that has ended has its button, as on macOS, and the others none.
+    /// A click says which notification it is on; the notice of a call that has ended has a button too, as on macOS.
     #[cfg(windows)]
     #[test]
-    fn a_notification_of_windows_has_the_button_it_is_given() {
+    fn a_notification_of_windows_says_which_one_it_is_and_has_the_button_it_is_given() {
         use ::windows::{
             Data::Xml::Dom::XmlElement,
             core::{Interface, h},
         };
-        let buttons = |label| {
-            let found = super::win::toast("Titre", "Texte", label).unwrap().Content().unwrap().GetElementsByTagName(h!("action")).unwrap();
-            let button = |i| found.Item(i).unwrap().cast::<XmlElement>().unwrap();
-            let said = |i| [h!("content"), h!("arguments")].map(|name| button(i).GetAttribute(name).unwrap().to_string());
-            (0..found.Length().unwrap()).map(said).collect::<Vec<_>>()
+        let said = |label| {
+            let drawn = super::win::toast("Titre", "Texte", "steno-7-1", label).unwrap().Content().unwrap();
+            let buttons = drawn.GetElementsByTagName(h!("action")).unwrap();
+            let button = |i| buttons.Item(i).unwrap().cast::<XmlElement>().unwrap();
+            let buttons: Vec<_> = (0..buttons.Length().unwrap())
+                .map(|i| [h!("content"), h!("arguments")].map(|name| button(i).GetAttribute(name).unwrap().to_string()))
+                .collect();
+            (drawn.DocumentElement().unwrap().GetAttribute(h!("launch")).unwrap().to_string(), buttons)
         };
-        assert_eq!(buttons(Some("Arrêter l’écoute")), [["Arrêter l’écoute", super::win::BUTTON]]);
-        assert!(buttons(None).is_empty());
+        assert_eq!(said(None), ("steno-7-1".into(), vec![]));
+        assert_eq!(said(Some("Arrêter l’écoute")), ("steno-7-1".into(), vec![["Arrêter l’écoute".into(), format!("{BUTTON}steno-7-1")]]));
     }
 
     /// The route a click opens, if the notification has one.
