@@ -2,7 +2,7 @@
 
 use super::Core;
 use crate::events::CoreEvent;
-use crate::model::{ProjectBrief, ProjectDetail};
+use crate::model::{BriefMeeting, ProjectBrief, ProjectDetail};
 use anyhow::{Context, Result, bail};
 
 impl Core {
@@ -70,18 +70,25 @@ impl Core {
             Some(mid) => self.inner.db.get_meeting(mid)?.context("réunion introuvable")?.started_at,
             None => crate::now_iso(),
         };
+        self.brief_of_project(id, &before, meeting_id)
+    }
+
+    /// The brief of the project for a meeting that starts at `before`, other than `exclude`.
+    pub(crate) fn brief_of_project(&self, id: i64, before: &str, exclude: Option<&str>) -> Result<ProjectBrief> {
         let mut brief = ProjectBrief { actions: crate::action_check::open_actions(&self.inner, id)?, ..Default::default() };
-        if let Some(last) = self.inner.db.last_project_meeting(id, &before, meeting_id)? {
-            brief.decisions = self.inner.db.decisions(&last.id)?.into_iter().filter(|d| d.replaced_in.is_none()).collect();
-            brief.questions = self
-                .inner
-                .db
-                .get_report(&last.id)?
-                .and_then(|r| crate::report::section(&r.markdown, "Questions ouvertes"))
-                .unwrap_or_default();
-            brief.last_meeting = Some(last);
+        if let Some(last) = self.inner.db.last_project_meeting(id, before, exclude)? {
+            self.add_last_meeting(&mut brief, last)?;
         }
         Ok(brief)
+    }
+
+    /// What the meeting a brief comes from decided and left open.
+    pub(crate) fn add_last_meeting(&self, brief: &mut ProjectBrief, last: BriefMeeting) -> Result<()> {
+        brief.decisions = self.inner.db.decisions(&last.id)?.into_iter().filter(|d| d.replaced_in.is_none()).collect();
+        brief.questions =
+            self.inner.db.get_report(&last.id)?.and_then(|r| crate::report::section(&r.markdown, "Questions ouvertes")).unwrap_or_default();
+        brief.last_meeting = Some(last);
+        Ok(())
     }
 
     /// A decision marked as replaced stands again (the user says it was not replaced).

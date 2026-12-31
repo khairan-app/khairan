@@ -58,6 +58,9 @@ mod points_tests;
 mod privacy_tests;
 mod projects;
 mod publish;
+mod recall;
+#[cfg(test)]
+mod recall_tests;
 mod report_edits;
 #[cfg(test)]
 mod report_edits_tests;

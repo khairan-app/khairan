@@ -812,6 +812,7 @@ pub fn run() {
             commands::dismiss_context_proposal,
             commands::restore_decision,
             commands::project_brief,
+            commands::meeting_brief,
             commands::link_calendar_series,
             commands::unlink_calendar_series,
             commands::check_update,

@@ -9,7 +9,7 @@
   import { actionChange, onActionUndone } from '../lib/actionUndo';
   import { href, navigate, router } from '../lib/router.svelte';
   import { EXAMPLE_PATH } from '../lib/example/id';
-  import type { Action, DayNote, MeetingSummary, MemoSummary, MemosChanged, Meeting, UpcomingEvent } from '../lib/types';
+  import type { Action, DayNote, MeetingSummary, MemoSummary, MemosChanged, Meeting, UpcomingEvent, ProjectBrief } from '../lib/types';
   import { buildDay, msUntilMidnight, sameLocalDay, type DayItem } from '../lib/today';
   import { isOverdue, overdueFirst } from '../lib/group';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../lib/memos';
@@ -62,6 +62,46 @@
   const others = (list: MemoSummary[]) => list.filter((m) => m.id !== dayNote?.id);
   const recentShown = $derived(others(recent).slice(0, RAIL_ITEMS));
   const day = $derived(buildDay({ now, meetings, planned, events, memos: others(dayMemos) }));
+  function itemKey(i: DayItem): string {
+    return i.kind === 'event' ? `e-${i.event.id}` : i.kind === 'memo' ? `n-${i.memo.id}` : `${i.kind}-${i.meeting.id}`;
+  }
+
+  // --- The recall before the next meeting (#1722) ---
+  /** The first meeting still to come: the only one the brief is asked for. */
+  const nextMeeting = $derived(
+    day.items.find((i) => (i.kind === 'planned' || i.kind === 'event') && Date.parse(i.at) > now.getTime()),
+  );
+  const nextKey = $derived(nextMeeting ? itemKey(nextMeeting) : null);
+  /** Counts the loads of the meetings: what there is to recall changes with them. */
+  let meetingsRead = $state(0);
+  let recall = $state.raw<{ key: string; brief: ProjectBrief } | null>(null);
+  $effect(() => {
+    const key = nextKey;
+    if (!key || !meetingsRead) return;
+    const of = untrack(() =>
+      nextMeeting?.kind === 'planned' ? { meetingId: nextMeeting.meeting.id } : nextMeeting?.kind === 'event' ? { eventId: nextMeeting.event.id } : null,
+    );
+    if (!of) return;
+    let replaced = false;
+    api.meetingBrief(of).then(
+      (brief) => {
+        if (!replaced) recall = brief ? { key, brief } : null;
+      },
+      () => {
+        // Only a reminder: the day says nothing rather than something old.
+        if (!replaced) recall = null;
+      },
+    );
+    return () => (replaced = true);
+  });
+  function recallLine({ actions, decisions, questions }: ProjectBrief): string {
+    const parts = [];
+    if (actions.length) parts.push(tn(actions.length, '{n} action ouverte', '{n} actions ouvertes'));
+    if (decisions.length) parts.push(tn(decisions.length, '{n} décision la dernière fois', '{n} décisions la dernière fois'));
+    return parts.join(', ') || (questions.trim() ? t('Questions restées ouvertes') : '');
+  }
+  const recallOf = (i: DayItem) => (recall && recall.key === nextKey && itemKey(i) === nextKey ? recallLine(recall.brief) : '');
+
   const longDay = $derived(new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(now));
 
   // A newer load replaces an older one still in flight (meetings and notes each have their own).
@@ -135,6 +175,7 @@
     }
     if (actions.status === 'fulfilled') openActions = overdueFirst(actions.value).slice(0, RAIL_ITEMS);
     meetingsOk = m.status === 'fulfilled' && up.status === 'fulfilled';
+    meetingsRead++;
     anyMeeting = any.status === 'fulfilled' ? any.value.length > 0 : null;
     // The timeline says by itself (alert) that its sources failed: only the actions rail toasts.
     const failure = actions.status === 'rejected' ? actions.reason : undefined;
@@ -336,10 +377,10 @@
   }
 
   // --- Items ---
-  async function prepareEvent(e: UpcomingEvent) {
+  async function prepareEvent(e: UpcomingEvent, focus: 'notes' | 'brief' = 'notes') {
     try {
       const m = await api.planMeeting(e.title, e.start, e.id);
-      navigate(`/meetings/${m.id}?focus=notes`);
+      navigate(`/meetings/${m.id}?focus=${focus}`);
     } catch (err) {
       toastError(err);
     }
@@ -370,7 +411,6 @@
     await refocusList(actionsList, 'input.tick', index, openActions.length ? allActionsLink : captureEl);
     void loadMeetings();
   }
-  const itemKey = (i: DayItem) => (i.kind === 'event' ? `e-${i.event.id}` : i.kind === 'memo' ? `n-${i.memo.id}` : `${i.kind}-${i.meeting.id}`);
 </script>
 
 {#snippet itemBody(i: DayItem)}
@@ -461,17 +501,24 @@
         {/if}
         <ol class="tl" aria-labelledby="day-h">
           {#each day.items as i, n (itemKey(i))}
+            {@const line = recallOf(i)}
             {#if n === day.nowIndex}<li class="nowline"><span role="separator" aria-label={nowLabel}>{nowLabel}</span></li>{/if}
             {#if i.kind === 'event'}
               <li class="ev next">
                 {@render itemBody(i)}
                 <button class="btn sm" onclick={() => prepareEvent(i.event)}>{t('Préparer')}</button>
+                {#if line}
+                  <button type="button" class="recall" onclick={() => prepareEvent(i.event, 'brief')}><span class="sr-only">{t('Avant la réunion :')} </span>{line}</button>
+                {/if}
               </li>
             {:else}
               <li class="ev" class:note={i.kind === 'memo'}>
                 <a class="evlink" href={href(i.kind === 'memo' ? `/notes/${i.memo.id}` : i.kind === 'meeting' ? meetingHref(i.meeting) : `/meetings/${i.meeting.id}?focus=notes`)}>
                   {@render itemBody(i)}
                 </a>
+                {#if line && i.kind === 'planned'}
+                  <a class="recall" href={href(`/meetings/${i.meeting.id}?focus=brief`)}><span class="sr-only">{t('Avant la réunion :')} </span>{line}</a>
+                {/if}
               </li>
             {/if}
           {/each}
@@ -600,6 +647,23 @@
   .ev.note { box-shadow: inset 3px 0 0 var(--accent), inset 0 0 0 1px var(--line); }
   .evlink { grid-column: 1 / -1; display: grid; grid-template-columns: var(--hours) minmax(0, 1fr); gap: 10px; align-items: center; color: inherit; text-decoration: none; margin: -8px -10px; padding: 8px 10px; border-radius: 9px; }
   .evlink:hover { background: var(--hover); }
+  .recall {
+    grid-column: 2 / -1;
+    justify-self: start;
+    min-height: 24px;
+    line-height: 24px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    text-align: left;
+    color: var(--accent-text);
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .recall:hover { text-decoration: underline; }
   .h { color: var(--text-2); font-size: 12px; white-space: nowrap; }
   .body { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
   .ti { font-weight: 600; font-size: 13.5px; }

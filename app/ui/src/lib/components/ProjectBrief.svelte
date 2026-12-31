@@ -1,6 +1,7 @@
 <script lang="ts">
-  // Brief avant une réunion d'un projet, sans IA : actions ouvertes (en retard d'abord, avec la
-  // vérification de l'agent), décisions et questions laissées par la dernière réunion.
+  // Brief avant une réunion, sans IA : actions ouvertes (en retard d'abord, avec la vérification de
+  // l'agent), décisions et questions laissées par la dernière réunion. Sans projet (#1722), celle de
+  // la même série d'agenda, sinon avec les mêmes personnes.
   import { onMount } from 'svelte';
   import { api, onEvent } from '../api';
   import type { ActionCheck, ProjectBrief } from '../types';
@@ -16,11 +17,14 @@
     projectId,
     meetingId,
     lists = true,
+    onbrief,
   }: {
-    projectId: number;
+    /** None: the recall of the planned meeting `meetingId` (#1722). */
+    projectId?: number | null;
     meetingId?: string;
     /** The open actions and last decisions. The project's overview shows its own (#1295). */
     lists?: boolean;
+    onbrief?: (brief: ProjectBrief | null) => void;
   } = $props();
 
   const CHECK_LABEL: Record<ActionCheck['status'], string> = {
@@ -33,10 +37,11 @@
   let brief = $state<ProjectBrief | null>(null);
   async function load() {
     try {
-      brief = await api.projectBrief(projectId, meetingId);
+      brief = projectId ? await api.projectBrief(projectId, meetingId) : await api.meetingBrief({ meetingId: meetingId! });
     } catch {
       brief = null;
     }
+    onbrief?.(brief);
   }
   onMount(() => {
     load();

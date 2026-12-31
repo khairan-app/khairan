@@ -1421,6 +1421,19 @@ export function createMockBackend(world?: MockWorld): Backend {
       attendees: [{ name: 'Sophie Bernard', email: 'sophie@brindille.example', status: 'accepted', organizer: false, me: false }],
     },
   ];
+  const guestsOf = (ev: Omit<UpcomingEvent, 'meeting_id'>): Participant[] =>
+    ev.attendees.filter((x) => !x.me && x.status !== 'declined').map((x) => ({
+      name: x.name ?? x.email!.split('@')[0].split('.').map((p) => p[0].toUpperCase() + p.slice(1)).join(' '), email: x.email, source: 'calendar',
+    }));
+  /** What the meeting a brief comes from decided and left open. */
+  function briefLast(last?: MeetingStore) {
+    const md = last?.reports.at(-1)?.markdown ?? '';
+    return {
+      last_meeting: last ? { id: last.meeting.id, title: last.meeting.title, started_at: last.meeting.started_at } : null,
+      decisions: last ? last.decisions.filter((d) => !d.replaced_in) : [],
+      questions: /## (?:Questions ouvertes|Open questions)\n([\s\S]*?)(?:\n## |$)/.exec(md)?.[1]?.trim() ?? '',
+    };
+  }
   /** Like the core: the planned meetings from 24 hours ago onward (older ones stay in `list_meetings`). */
   function planned(): Meeting[] {
     const since = Date.now() - 24 * 3_600_000;
@@ -1440,9 +1453,8 @@ export function createMockBackend(world?: MockWorld): Backend {
     meetings.unshift({ meeting, segments: [], speakers: [{ label: 'Moi', display_name: null }], notes: [], requests: [], reports: [], refs: [], decisions: [], actions: [], drafts: [] });
     if (ev) {
       eventLinks.set(ev.id, meeting.id);
-      participants.set(meeting.id, ev.attendees.filter((x) => !x.me && x.status !== 'declined').map((x) => ({
-        name: x.name ?? x.email!.split('@')[0].split('.').map((p) => p[0].toUpperCase() + p.slice(1)).join(' '), email: x.email, source: 'calendar',
-      })));
+      participants.set(meeting.id, guestsOf(ev));
+      if (ev.series) meetingSeries.set(meeting.id, { series: ev.series, title: ev.title });
       if (ev.notes) ctxOf(meeting.id).text = `Invitation du calendrier :\n${ev.notes}`;
     }
     emit('steno://meetings', null);
@@ -5090,6 +5102,28 @@ export function createMockBackend(world?: MockWorld): Backend {
       emit('steno://meetings', null);
       return null;
     },
+    meeting_brief: (a) => {
+      // As the core (`recall.rs`): the brief of the project, else of the previous meeting of the
+      // series, or without a series with the same invited people.
+      const id = (a.meetingId as string | undefined) ?? eventLinks.get(String(a.eventId));
+      const planned = id ? find(id).meeting : null;
+      const ev = planned ? undefined : calendarEvents().find((e) => e.id === a.eventId);
+      const nothing = { last_meeting: null, decisions: [], questions: '', actions: [] };
+      if (!planned && !ev) return nothing;
+      const series = planned ? meetingSeries.get(planned.id)?.series : ev!.series;
+      const project = planned ? planned.project_id : projects.find((p) => p.id === seriesLinks.get(series ?? '')?.project && !p.archived)?.id;
+      if (project) return handlers.project_brief({ id: project, meetingId: id });
+      const before = Date.parse(planned ? planned.started_at : ev!.start);
+      const people = (list: Participant[]) =>
+        [...new Set(list.map((p) => p.name.trim()).filter((n) => !isSpeakerLabel(n)).map((n) => personRoot(personKey(n))).filter(Boolean))].sort().join('|');
+      const wanted = people(planned ? (participants.get(planned.id) ?? []) : guestsOf(ev!));
+      const earlier = meetings
+        .filter((s) => !['planned', 'live'].includes(s.meeting.status) && !s.meeting.confidential && s.meeting.id !== id && Date.parse(s.meeting.started_at) < before)
+        .filter((s) => (series ? meetingSeries.get(s.meeting.id)?.series === series : !!wanted && people(participants.get(s.meeting.id) ?? []) === wanted))
+        .sort((x, y) => Date.parse(y.meeting.started_at) - Date.parse(x.meeting.started_at));
+      if (!earlier.length) return nothing;
+      return clone({ ...briefLast(earlier[0]), actions: earlier.flatMap((s) => s.actions.map(actionWithMeeting)).filter((x) => x.status === 'open') });
+    },
     project_brief: (a) => {
       const p = findProject(a.id);
       // Instants, not strings: seeded dates carry the local offset, `Date.now()` is UTC.
@@ -5098,14 +5132,7 @@ export function createMockBackend(world?: MockWorld): Backend {
       const last = ms
         .filter((s) => !['planned', 'live'].includes(s.meeting.status) && s.meeting.id !== a.meetingId && Date.parse(s.meeting.started_at) < before)
         .sort((x, y) => Date.parse(y.meeting.started_at) - Date.parse(x.meeting.started_at))[0];
-      const md = last?.reports.at(-1)?.markdown ?? '';
-      const q = /## (?:Questions ouvertes|Open questions)\n([\s\S]*?)(?:\n## |$)/.exec(md)?.[1]?.trim() ?? '';
-      return clone({
-        last_meeting: last ? { id: last.meeting.id, title: last.meeting.title, started_at: last.meeting.started_at } : null,
-        decisions: last ? last.decisions.filter((d) => !d.replaced_in) : [],
-        questions: q,
-        actions: ms.flatMap((s) => s.actions.map(actionWithMeeting)).filter((x) => x.status === 'open'),
-      });
+      return clone({ ...briefLast(last), actions: ms.flatMap((s) => s.actions.map(actionWithMeeting)).filter((x) => x.status === 'open') });
     },
     restore_decision: (a) => {
       const d = meetings.flatMap((m) => m.decisions).find((x) => x.id === a.id);

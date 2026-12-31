@@ -1,0 +1,186 @@
+import { flushSync, mount, tick, unmount } from 'svelte';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Action, Meeting, MeetingDetail, ProjectBrief as Brief, UpcomingEvent } from '../types';
+import { i18n } from '../i18n.svelte';
+import { router } from '../router.svelte';
+import Today from '../../routes/Today.svelte';
+import PlannedPanel from '../../routes/meeting/PlannedPanel.svelte';
+
+// The recall before a planned meeting (#1722): one line on the next meeting of « Aujourd'hui »,
+// which opens the brief on the meeting's page, with or without a project.
+
+const mocks = vi.hoisted(() => ({
+  meetingBrief: vi.fn(),
+  projectBrief: vi.fn(),
+  upcoming: vi.fn(),
+  planMeeting: vi.fn(),
+}));
+vi.mock('../api', () => ({
+  isTauri: false,
+  fileBase64: async () => '',
+  openExternal: () => {},
+  api: new Proxy(
+    {},
+    {
+      get: (_, k: string) =>
+        k in mocks
+          ? mocks[k as keyof typeof mocks]
+          : async () => (k === 'getSettings' ? {} : k === 'liveState' || k === 'getDayNote' ? null : k === 'listDayNotes' || k === 'listMemoSummaries' ? { memos: [], next: null, total: 0 } : k === 'getMeetingContext' ? { text: '', files: [] } : []),
+    },
+  ),
+  onEvent: () => () => {},
+  onResync: () => () => {},
+}));
+
+let target: HTMLElement;
+let components: ReturnType<typeof mount>[] = [];
+async function settle() {
+  for (let i = 0; i < 8; i++) {
+    await new Promise((r) => setTimeout(r, 0));
+    flushSync();
+  }
+  await tick();
+}
+
+const inMinutes = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+const planned = (id: string, min: number, project_id: number | null = null): Meeting => ({
+  id, title: `Weekly ${id}`, title_source: 'calendar', started_at: inMinutes(min), ended_at: null, status: 'planned',
+  confidential: false, project_id,
+} as Meeting);
+const event = (id: string, min: number): UpcomingEvent => ({
+  id, title: 'Weekly review', start: inMinutes(min), end: inMinutes(min + 30), all_day: false, location: null, url: null, notes: null,
+  calendar: 'Work', attendees: [], meeting_id: null,
+});
+const action = (id: number): Action => ({
+  id, meeting_id: 'w1', owner: null, text: `Action ${id}`, due: null, status: 'open', meeting_title: 'Weekly',
+});
+const brief = (actions: number, decisions: number, questions = ''): Brief => ({
+  last_meeting: actions || decisions || questions ? { id: 'w1', title: 'Weekly w1', started_at: inMinutes(-7 * 24 * 60) } : null,
+  actions: Array.from({ length: actions }, (_, i) => action(i + 1)),
+  decisions: Array.from({ length: decisions }, (_, i) => ({ id: i + 1, meeting_id: 'w1', text: `Decision ${i + 1}`, created_at: '2026-12-10T10:00:00Z' })),
+  questions,
+});
+const day = (next: { planned?: Meeting[]; events?: UpcomingEvent[] }) =>
+  mocks.upcoming.mockResolvedValue({ planned: [], events: [], with_notes: [], calendar: 'granted', ...next });
+
+async function today() {
+  components.push(mount(Today, { target }));
+  await settle();
+}
+const lines = () => [...target.querySelectorAll<HTMLElement>('.recall')];
+/** What a line shows, without what only a screen reader reads. */
+const shown = (el: HTMLElement) => {
+  const copy = el.cloneNode(true) as HTMLElement;
+  for (const hidden of copy.querySelectorAll('.sr-only')) hidden.remove();
+  return copy.textContent?.replace(/\s+/g, ' ').trim();
+};
+
+beforeEach(() => {
+  // Noon, local time: the meetings a few hours away are of the same day.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 17, 12, 0));
+  target = document.createElement('div');
+  document.body.appendChild(target);
+  location.hash = '';
+  router.route = { path: '/', parts: [], query: {} };
+  for (const m of Object.values(mocks)) m.mockReset();
+  mocks.meetingBrief.mockResolvedValue(brief(3, 2));
+  day({ planned: [planned('next', 60), planned('after', 120)] });
+});
+
+afterEach(async () => {
+  for (const c of components) await unmount(c);
+  components = [];
+  target.remove();
+  i18n.lang = 'fr';
+  vi.useRealTimers();
+});
+
+describe('the line of the next meeting', () => {
+  it('says what there is to recall, on the next meeting only, and leads to its brief', async () => {
+    day({ planned: [planned('past', -60), planned('next', 60), planned('after', 120)] });
+    await today();
+
+    expect(lines().map(shown)).toEqual(['3 actions ouvertes, 2 décisions la dernière fois']);
+    expect(lines()[0].getAttribute('href')).toBe('#/meetings/next?focus=brief');
+    expect(lines()[0].closest('li')?.textContent).toContain('Weekly next');
+    expect(mocks.meetingBrief.mock.calls).toEqual([[{ meetingId: 'next' }]]);
+  });
+
+  it.each([
+    ['fr', 1, 1, '1 action ouverte, 1 décision la dernière fois'],
+    ['fr', 0, 2, '2 décisions la dernière fois'],
+    ['fr', 2, 0, '2 actions ouvertes'],
+    ['en', 1, 1, '1 open action, 1 decision last time'],
+    ['en', 3, 2, '3 open actions, 2 decisions last time'],
+  ] as const)('%s, %i actions and %i decisions', async (lang, actions, decisions, text) => {
+    i18n.lang = lang;
+    mocks.meetingBrief.mockResolvedValue(brief(actions, decisions));
+    await today();
+
+    expect(lines().map(shown)).toEqual([text]);
+  });
+
+  it('says that questions were left open when that is all there is', async () => {
+    mocks.meetingBrief.mockResolvedValue(brief(0, 0, '- Who books the room?'));
+    await today();
+
+    expect(lines().map(shown)).toEqual(['Questions restées ouvertes']);
+  });
+
+  it('is absent when there is nothing to recall', async () => {
+    mocks.meetingBrief.mockResolvedValue(brief(0, 0));
+    await today();
+
+    expect(mocks.meetingBrief).toHaveBeenCalledTimes(1);
+    expect(lines()).toEqual([]);
+  });
+
+  it('prepares a calendar event as it opens its brief', async () => {
+    day({ events: [event('evt-weekly', 60)] });
+    mocks.planMeeting.mockResolvedValue(planned('made', 60));
+    await today();
+
+    expect(mocks.meetingBrief.mock.calls).toEqual([[{ eventId: 'evt-weekly' }]]);
+    lines()[0].click();
+    await settle();
+
+    expect(mocks.planMeeting).toHaveBeenCalledWith('Weekly review', expect.any(String), 'evt-weekly');
+    expect(location.hash).toBe('#/meetings/made?focus=brief');
+  });
+});
+
+describe('the page of a planned meeting', () => {
+  async function page(meeting: Meeting) {
+    components.push(mount(PlannedPanel, { target, props: { detail: { meeting, notes: [], decisions: [], actions: [] } as unknown as MeetingDetail } }));
+    await settle();
+  }
+  const section = () => [...target.querySelectorAll('h2')].find((h) => h.textContent?.includes('Brief'))?.closest('section');
+
+  it('shows the recall of a meeting without a project, and where it comes from', async () => {
+    await page(planned('next', 60));
+
+    expect(mocks.meetingBrief).toHaveBeenCalledWith({ meetingId: 'next' });
+    expect(mocks.projectBrief).not.toHaveBeenCalled();
+    expect(section()?.hidden).toBe(false);
+    expect(section()?.textContent).toContain('Action 3');
+    expect(section()?.textContent).toContain('Decision 2');
+    expect(section()?.querySelector('a[href="#/meetings/w1"]')?.textContent).toBe('Weekly w1');
+  });
+
+  it('shows no brief without a project when there is nothing to recall', async () => {
+    mocks.meetingBrief.mockResolvedValue(brief(0, 0));
+    await page(planned('next', 60));
+
+    expect(section()?.hidden).toBe(true);
+  });
+
+  it('keeps the brief of the project of a meeting that has one', async () => {
+    mocks.projectBrief.mockResolvedValue(brief(1, 0));
+    await page(planned('next', 60, 7));
+
+    expect(mocks.projectBrief).toHaveBeenCalledWith(7, 'next');
+    expect(mocks.meetingBrief).not.toHaveBeenCalled();
+    expect(section()?.textContent).toContain('Brief du projet');
+  });
+});

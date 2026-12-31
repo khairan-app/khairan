@@ -649,7 +649,7 @@
 
       {#if m.status === 'planned'}
         {#key m.id}
-          <PlannedPanel {detail} focusNotes={router.route.query.focus === 'notes'} onNotesChange={(next) => { if (detail) detail.notes = next; }} />
+          <PlannedPanel {detail} focusNotes={router.route.query.focus === 'notes'} focusBrief={router.route.query.focus === 'brief'} onNotesChange={(next) => { if (detail) detail.notes = next; }} />
         {/key}
       {:else}
         {#if summaryFirst}

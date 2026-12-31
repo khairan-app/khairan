@@ -484,6 +484,42 @@ impl Db {
         })
     }
 
+    // ---------- Recall before a meeting (#1722) ----------
+
+    /// The meetings of the calendar series that took place before `before` (not planned, not live,
+    /// not confidential), other than `exclude`, latest first.
+    pub(crate) fn earlier_of_series(&self, series: &str, before: &str, exclude: Option<&str>) -> Result<Vec<BriefMeeting>> {
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT m.id, m.title, m.started_at FROM live_meetings m JOIN live_meeting_context x ON x.meeting_id = m.id \
+                 WHERE x.event_series = ?1 AND m.status NOT IN ('planned', 'live') AND m.confidential = 0 \
+                   AND unixepoch(m.started_at) < unixepoch(?2) AND (?3 IS NULL OR m.id <> ?3) \
+                 ORDER BY unixepoch(m.started_at) DESC, m.id",
+            )?;
+            let rows = st.query_map(params![series, before, exclude], |r| {
+                Ok(BriefMeeting { id: r.get(0)?, title: r.get(1)?, started_at: r.get(2)? })
+            })?;
+            rows.collect()
+        })
+    }
+
+    /// Each invited person of the meetings that [`Db::earlier_of_series`] would take, of any series:
+    /// latest meeting first.
+    pub(crate) fn earlier_invitations(&self, before: &str, exclude: Option<&str>) -> Result<Vec<(BriefMeeting, String)>> {
+        self.with(|c| {
+            let mut st = c.prepare(
+                "SELECT m.id, m.title, m.started_at, p.name FROM live_meetings m JOIN live_meeting_participants p ON p.meeting_id = m.id \
+                 WHERE m.status NOT IN ('planned', 'live') AND m.confidential = 0 \
+                   AND unixepoch(m.started_at) < unixepoch(?1) AND (?2 IS NULL OR m.id <> ?2) \
+                 ORDER BY unixepoch(m.started_at) DESC, m.id",
+            )?;
+            let rows = st.query_map(params![before, exclude], |r| {
+                Ok((BriefMeeting { id: r.get(0)?, title: r.get(1)?, started_at: r.get(2)? }, r.get(3)?))
+            })?;
+            rows.collect()
+        })
+    }
+
     // ---------- Calendar series ----------
 
     /// Project a calendar series is linked to.

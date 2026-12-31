@@ -314,6 +314,11 @@ pub(crate) fn unlink_calendar_series(window: tauri::WebviewWindow, st: State<'_,
 
 /// Read-only.
 #[tauri::command(async)]
+pub(crate) fn meeting_brief(st: State<'_, AppState>, meeting_id: Option<String>, event_id: Option<String>) -> R<ProjectBrief> {
+    st.core.meeting_brief(meeting_id.as_deref(), event_id.as_deref()).map_err(er)
+}
+
+#[tauri::command(async)]
 pub(crate) fn project_brief(st: State<'_, AppState>, id: i64, meeting_id: Option<String>) -> R<ProjectBrief> {
     st.core.project_brief(id, meeting_id.as_deref()).map_err(er)
 }
