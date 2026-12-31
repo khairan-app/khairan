@@ -190,7 +190,7 @@ done
     let m = started.await.unwrap().unwrap();
     handle.send(LiveCmd::Mute(true));
     handle.send(LiveCmd::Pause(true));
-    wait_for("the restarted sidecar's marker", &|| core.live_state().last_error.is_some_and(|e| e.contains("test_marker"))).await;
+    wait_for("the restarted sidecar's marker", &|| core.live_state().last_error.is_some_and(|e| e.contains("after pause"))).await;
 
     let first = commands_of("1");
     assert!(
@@ -1179,7 +1179,8 @@ async fn a_sentence_keeps_a_later_error() {
     my_sentence(&mut session, "The synthetic microphone still works").await;
     assert_eq!(
         core.live_state().last_error.as_deref(),
-        Some("tap_failed : Capture du son du système impossible (x). Nouvel essai en cours.")
+        Some("Capture du son du système impossible (x). Nouvel essai en cours."),
+        "without the code, which means nothing to the user"
     );
 }
 
@@ -1221,24 +1222,58 @@ async fn an_app_that_could_not_be_captured_is_no_failure_once_the_output_is() {
     assert!(core.live_state().last_error.is_some(), "another failure is still one");
 }
 
-/// What the sidecars send at `start` when no call app plays anything yet.
-const NO_APP_YET: &str = "Aucun processus audio de Zoom : l'app n'est pas lancée ou n'a pas encore ouvert l'audio. Le micro est capté ; le son des participants le sera dès que Zoom apparaîtra.";
+/// What the sidecars send at `start` when nothing can be captured from the call apps yet.
+const NO_APP_YET: &str = "Seul votre micro est transcrit pour l'instant : aucun son ne vient de Zoom. Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription.";
 
-/// Listening started before the call was open: the warning goes away once the others are heard, and only then.
+/// Listening started before the call: nothing failed, so the user is told of it as of the rest, until the others are heard.
 #[tokio::test]
-async fn an_app_that_was_not_open_is_no_failure_once_the_others_are_heard() {
+async fn listening_before_the_call_is_no_failure_and_is_told_until_the_others_are_heard() {
     let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
     let mut session = Session::new(core.inner.clone(), false);
+    let told = || {
+        let live = core.live_state();
+        (live.capture_notice, live.last_error)
+    };
     start_without_sidecar(&mut session).await;
-    session.on_event(sidecar_error("tap_failed", NO_APP_YET, true)).await;
+    session.on_event(sidecar_error("no_app_sound", NO_APP_YET, true)).await;
+    assert_eq!(told(), (Some(NO_APP_YET.into()), None));
     my_sentence(&mut session, "Nobody is in the synthetic call yet").await;
-    assert!(core.live_state().last_error.is_some(), "only the user was heard");
+    assert_eq!(told(), (Some(NO_APP_YET.into()), None), "only the user was heard");
     sentence_at(&mut session, "them", 4.0, "Good morning, the synthetic call can begin", false).await;
-    assert_eq!(core.live_state().last_error, None);
+    assert_eq!(told(), (None, None));
 
     session.on_event(sidecar_error("recording_failed", "Audio de la réunion non enregistré (x).", true)).await;
     sentence_at(&mut session, "them", 8.0, "The synthetic call goes on", false).await;
-    assert!(core.live_state().last_error.is_some(), "another failure is still one");
+    assert!(told().1.is_some(), "a failure is still one");
+
+    session.on_event(sidecar_error("no_app_sound", NO_APP_YET, true)).await;
+    session.end_meeting().await.unwrap();
+    assert_eq!(told().0, None);
+}
+
+/// The call app opens at last, and its sound cannot be captured, or only with all that the output plays: what is told then
+/// takes the place of what was told at the start.
+#[tokio::test]
+async fn what_is_told_of_the_others_is_only_the_last_thing_that_happened() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    let told = || {
+        let live = core.live_state();
+        (live.capture_notice, live.last_error)
+    };
+    let refused = "Capture du son de Zoom impossible (x). Nouvel essai en cours.";
+    start_without_sidecar(&mut session).await;
+    session.on_event(sidecar_error("no_app_sound", NO_APP_YET, true)).await;
+    session.on_event(sidecar_error("tap_failed", refused, true)).await;
+    assert_eq!(told(), (None, Some(refused.into())));
+    sentence_at(&mut session, "them", 4.0, "The synthetic call can begin", false).await;
+    assert_eq!(told(), (None, None));
+
+    session.on_event(sidecar_error("no_app_sound", NO_APP_YET, true)).await;
+    session.on_event(sidecar_error("output_captured", OUTPUT_CAPTURED, true)).await;
+    assert_eq!(told(), (Some(OUTPUT_CAPTURED.into()), None));
+    sentence_at(&mut session, "them", 8.0, "The synthetic call goes on", false).await;
+    assert_eq!(told(), (Some(OUTPUT_CAPTURED.into()), None), "the whole output is still transcribed");
 }
 
 /// What failed in a meeting says nothing of the next one, whose capture tells its own failures.
@@ -1246,7 +1281,8 @@ async fn an_app_that_was_not_open_is_no_failure_once_the_others_are_heard() {
 async fn a_meeting_that_starts_shows_no_failure_of_the_one_before() {
     let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
     let mut session = Session::new(core.inner.clone(), false);
-    for (code, message) in [("tap_failed", NO_APP_YET), ("recording_failed", "Audio de la réunion non enregistré (x).")] {
+    let refused = "Capture du son de Zoom impossible (x). Nouvel essai en cours.";
+    for (code, message) in [("tap_failed", refused), ("recording_failed", "Audio de la réunion non enregistré (x).")] {
         start_without_sidecar(&mut session).await;
         assert_eq!(core.live_state().last_error, None, "before {code}");
         session.on_event(sidecar_error(code, message, true)).await;
@@ -1740,7 +1776,7 @@ async fn failure_codes_end_only_the_matching_request_at_once() {
     core.inner.set_live_state(|s| s.sidecar = "running".into());
     session.on_event(sidecar_error("wake_test_failed", "Transcription model unavailable", false)).await;
     let err = p.wake.try_recv().unwrap().unwrap_err();
-    assert_eq!(err.to_string(), "wake_test_failed : Transcription model unavailable");
+    assert_eq!(err.to_string(), "Transcription model unavailable", "shown as it is, without its code");
     // A failed wake-word test does not mark the audio capture as failed (issue #315).
     assert_eq!(core.live_state().sidecar, "running");
 }
@@ -2311,7 +2347,7 @@ done
         let m = started.await.unwrap().unwrap();
         handle.send(LiveCmd::Aside(true));
         tokio::time::timeout(Duration::from_secs(10), async {
-            while !core.live_state().last_error.is_some_and(|e| e.contains("test_marker")) {
+            while !core.live_state().last_error.is_some_and(|e| e.contains("after aside")) {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
         })

@@ -32,10 +32,12 @@ the transcript in a side panel.
   others' (audio of the call app). Khairan listens to the microphone you chose in Settings → Audio &
   transcription, or else to the computer's default one; on Windows, without a choice, it moves to
   the one your call app uses. On a Mac, on Linux and up to version 2.1.1 on Windows, if that app
-  uses another one than the default, choose the same in Khairan. Pause, mute the mic in Khairan,
-  delete a sentence, filter out sentences hallucinated from noise. Your vocabulary fixes the
-  spelling of service, team and product names, and spelled-out acronyms are written as such ("p d f"
-  → "PDF", "plan b" → "plan B").
+  uses another one than the default, choose the same in Khairan. If you start listening before the
+  call, Khairan says that only your microphone is transcribed for now, and transcribes the others as
+  soon as they are heard; up to version 2.1.1, it says so in red, after "tap_failed", although
+  nothing is wrong. Pause, mute the mic in Khairan, delete a sentence, filter out sentences
+  hallucinated from noise. Your vocabulary fixes the spelling of service, team and product names,
+  and spelled-out acronyms are written as such ("p d f" → "PDF", "plan b" → "plan B").
 - **Island** (macOS): while listening, a small black island at the top centre of the screen, merged
   with the camera notch (a pill below the menu bar on screens without one), shows that Khairan is
   listening and for how long. On hover: the latest sentences (a click opens the live transcript),

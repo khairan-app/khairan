@@ -213,13 +213,14 @@ final class CaptureSession {
             if tapMode == .apps, initial.processes.isEmpty {
                 // App pas encore lancée (ou sans client audio) : le micro tourne quand même et
                 // le tap sera créé dès que ses processus apparaîtront (`updateTapSource`).
-                let message: String
                 if initial.appNames.isEmpty {
-                    message = "Aucune app de visio n'est surveillée : seul le micro est capté, pas le son des participants."
+                    let message = "Aucune app de visio n'est surveillée : seul le micro est capté, pas le son des participants."
+                    reportError(.tapFailed, message, recoverable: true)
                 } else {
-                    message = "Aucun processus audio de \(initial.label) : l'app n'est pas lancée ou n'a pas encore ouvert l'audio. Le micro est capté ; le son des participants le sera dès que \(initial.label) apparaîtra."
+                    // The words of the two other sidecars, which the core translates (`i18n_messages.rs`).
+                    let message = "Seul votre micro est transcrit pour l'instant : aucun son ne vient de \(initial.label). Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription."
+                    reportError(.noAppSound, message, recoverable: true)
                 }
-                reportError(.tapFailed, message, recoverable: true)
             }
         } }
 

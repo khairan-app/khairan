@@ -53,6 +53,15 @@ pub fn report(errors: &RateLimiter, code: ErrorCode, message: String, recoverabl
     }
 }
 
+/// `no_app_sound`: nothing can be captured from the call apps, `apps`, as a session starts. In French, the source language: the
+/// core translates it (`i18n_messages.rs`). The macOS sidecar says the same (`CaptureSession.swift`).
+#[must_use]
+pub fn no_app_sound(apps: &str) -> String {
+    format!(
+        "Seul votre micro est transcrit pour l'instant : aucun son ne vient de {apps}. Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription."
+    )
+}
+
 // MARK: - Mélangeur des flux d'apps
 
 /// Mélange plusieurs flux d'apps arrivant de façon asynchrone : le flux « principal » cadence la
@@ -703,6 +712,15 @@ impl SessionCore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pattern that the core translates, and the words of the macOS sidecar.
+    #[test]
+    fn the_words_of_a_session_without_any_call_app_are_those_that_the_core_translates() {
+        assert_eq!(
+            no_app_sound("Zoom, Slack"),
+            "Seul votre micro est transcrit pour l'instant : aucun son ne vient de Zoom, Slack. Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription."
+        );
+    }
 
     #[test]
     fn a_closed_session_output_sends_nothing_more() {

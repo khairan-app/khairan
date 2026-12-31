@@ -39,6 +39,7 @@
 {"type":"error","code":"mic_denied","message":"Accès au micro refusé.","recoverable":false}
 {"type":"error","code":"system_audio_denied","message":"Accès à l'audio du système refusé.","recoverable":false}
 {"type":"error","code":"tap_failed","message":"Capture de l'app impossible.","recoverable":true}
+{"type":"error","code":"no_app_sound","message":"Seul votre micro est transcrit pour l'instant.","recoverable":true}
 {"type":"error","code":"output_captured","message":"Tout le son de la sortie audio est transcrit.","recoverable":true}
 {"type":"error","code":"device_changed","message":"Le micro a changé.","recoverable":true}
 {"type":"error","code":"device_missing","message":"Micro « usb-casque-42 » introuvable : micro par défaut utilisé.","recoverable":true}

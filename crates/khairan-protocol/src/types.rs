@@ -266,6 +266,9 @@ pub enum ErrorCode {
     MicDenied,
     SystemAudioDenied,
     TapFailed,
+    /// At `start`: nothing can be captured from the call apps yet, so only the user is heard. Nothing failed: the call has
+    /// probably not begun.
+    NoAppSound,
     /// The system does not hand over an app's own sound: all that its output plays is captured
     /// instead, other apps included. Nothing failed, the user is told what else is heard.
     OutputCaptured,
@@ -308,6 +311,7 @@ impl ErrorCode {
             ErrorCode::MicDenied => "mic_denied",
             ErrorCode::SystemAudioDenied => "system_audio_denied",
             ErrorCode::TapFailed => "tap_failed",
+            ErrorCode::NoAppSound => "no_app_sound",
             ErrorCode::OutputCaptured => "output_captured",
             ErrorCode::DeviceChanged => "device_changed",
             ErrorCode::DeviceMissing => "device_missing",
@@ -346,6 +350,7 @@ mod tests {
             ErrorCode::MicDenied,
             ErrorCode::SystemAudioDenied,
             ErrorCode::TapFailed,
+            ErrorCode::NoAppSound,
             ErrorCode::OutputCaptured,
             ErrorCode::DeviceChanged,
             ErrorCode::DeviceMissing,

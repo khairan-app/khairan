@@ -1259,8 +1259,8 @@ static TABLE: &[(&str, &str)] = &[
         "No video call app is monitored: only the microphone is recorded, not the other participants.",
     ),
     (
-        "Aucun processus audio de {} : l'app n'est pas lancée ou n'a pas encore ouvert l'audio. Le micro est capté ; le son des participants le sera dès que {} apparaîtra.",
-        "No audio process for {}: the app is not running or has not opened audio yet. The microphone is recorded; the other participants will be as soon as {} appears.",
+        "Seul votre micro est transcrit pour l'instant : aucun son ne vient de {}. Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription.",
+        "Only your microphone is transcribed for now: no sound comes from {}. The other participants will be too, as soon as they are heard. If the call is in another app (your browser, for example), tick it in Settings → Audio & transcription.",
     ),
     (
         "Accès à l'audio système refusé : autorisez Khairan dans Réglages Système › Confidentialité et sécurité › Enregistrement audio du système.",
@@ -1305,10 +1305,6 @@ static TABLE: &[(&str, &str)] = &[
         "First use: downloading the transcription model (≈ 490 MB, only once). Live transcription will start when the download ends, in a few minutes.",
     ),
     ("Démarrage du micro impossible ({}). Nouvel essai toutes les 5 s.", "Could not start the microphone ({}). Retrying every 5 s."),
-    (
-        "Aucun flux audio de {} : l'app n'est pas lancée ou n'a pas encore ouvert l'audio. Le micro est capté ; le son des participants le sera dès que {} jouera du son.",
-        "No audio stream from {}: the app is not running or has not opened audio yet. The microphone is recorded; the other participants will be as soon as {} plays sound.",
-    ),
     ("Capture du son du système impossible ({}). Nouvel essai en cours.", "Could not capture the system audio ({}). Retrying."),
     ("serveur son indisponible (PulseAudio / PipeWire)", "sound server unavailable (PulseAudio / PipeWire)"),
     ("serveur son injoignable", "sound server unreachable"),
@@ -1734,7 +1730,7 @@ pub(crate) mod tests {
             "Micro « Casque USB » introuvable : micro par défaut utilisé.",
             "Le micro choisi n'est pas branché : micro par défaut utilisé.",
             "Micro indisponible pour le test : device in use",
-            "Aucun processus audio de Microsoft Teams : l'app n'est pas lancée ou n'a pas encore ouvert l'audio. Le micro est capté ; le son des participants le sera dès que Microsoft Teams apparaîtra.",
+            "Seul votre micro est transcrit pour l'instant : aucun son ne vient de Microsoft Teams, Slack. Les autres participants le seront dès qu'on les entendra. Si l'appel est dans une autre app (le navigateur, par exemple), cochez-la dans Réglages → Audio & transcription.",
             "Aucune app de visio n'est surveillée : seul le micro est capté, pas le son des participants.",
         ] {
             assert_translated(fr);

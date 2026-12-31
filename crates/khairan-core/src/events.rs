@@ -28,8 +28,9 @@ pub struct LiveState {
     pub mic_muted: bool,
     pub sidecar: String,
     pub last_error: Option<String>,
-    /// What else is transcribed, when the system does not hand over the sound of the call's app alone
-    /// (`output_captured`): nothing failed. Until the meeting ends.
+    /// What is transcribed, when it is not what the user expects and nothing failed: more than the call, when the system does
+    /// not hand over the sound of its app alone (`output_captured`), until the meeting ends; the user alone, when no call app
+    /// plays anything yet (`no_app_sound`), until the others are heard.
     pub capture_notice: Option<String>,
     pub pending_requests: i64,
     /// Appel détecté (l'écoute ne démarre jamais toute seule).

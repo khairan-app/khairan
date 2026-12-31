@@ -23,7 +23,7 @@ use khairan_audio_common::models::SpeechModels;
 use khairan_audio_common::pipeline::Chunk;
 use khairan_audio_common::protocol::{Outgoing, WatchedApp};
 use khairan_audio_common::segmenter::SAMPLE_RATE;
-use khairan_audio_common::session::{OutputHeard, SessionConfig, SessionCore, SessionOutput, lock};
+use khairan_audio_common::session::{OutputHeard, SessionConfig, SessionCore, SessionOutput, lock, no_app_sound};
 use khairan_protocol::{ErrorCode, clock};
 use wasapi::Direction;
 
@@ -302,7 +302,7 @@ impl Session {
                 s.core.report(ErrorCode::TapFailed, messages::NO_WATCHED_APP.into(), true);
             } else if a.targets.is_empty() {
                 a.waiting = true;
-                s.core.report(ErrorCode::TapFailed, messages::no_app_process(&a.label()), true);
+                s.core.report(ErrorCode::NoAppSound, no_app_sound(&a.label()), true);
             }
         }
         s.reconcile(clock::now());

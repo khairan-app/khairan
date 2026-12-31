@@ -179,6 +179,7 @@ final class WireFixtureTests: XCTestCase {
         case .micDenied: return "mic_denied"
         case .systemAudioDenied: return "system_audio_denied"
         case .tapFailed: return "tap_failed"
+        case .noAppSound: return "no_app_sound"
         case .outputCaptured: return "output_captured"
         case .deviceChanged: return "device_changed"
         case .deviceMissing: return "device_missing"
@@ -281,6 +282,7 @@ final class WireFixtureTests: XCTestCase {
             .error(code: .micDenied, message: "Accès au micro refusé.", recoverable: false),
             .error(code: .systemAudioDenied, message: "Accès à l'audio du système refusé.", recoverable: false),
             .error(code: .tapFailed, message: "Capture de l'app impossible.", recoverable: true),
+            .error(code: .noAppSound, message: "Seul votre micro est transcrit pour l'instant.", recoverable: true),
             .error(code: .outputCaptured, message: "Tout le son de la sortie audio est transcrit.", recoverable: true),
             .error(code: .deviceChanged, message: "Le micro a changé.", recoverable: true),
             .error(code: .deviceMissing, message: DeviceMessages.inputMissing("usb-casque-42"), recoverable: true),
@@ -325,7 +327,7 @@ final class WireFixtureTests: XCTestCase {
             return nil
         }
         XCTAssertEqual(Set(codes), [
-            "mic_denied", "system_audio_denied", "tap_failed", "output_captured", "device_changed", "device_missing", "recording_failed",
+            "mic_denied", "system_audio_denied", "tap_failed", "no_app_sound", "output_captured", "device_changed", "device_missing", "recording_failed",
             "asr_failed", "model_missing", "bad_command", "diarize_failed", "retranscribe_failed", "wake_test_failed",
             "dictate_failed", "file_unsupported", "file_damaged", "file_protected", "file_empty", "file_failed", "file_cancelled",
         ], "every error code is in events.jsonl")
