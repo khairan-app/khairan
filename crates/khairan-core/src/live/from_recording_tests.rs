@@ -934,6 +934,30 @@ async fn a_recording_being_read_again_as_khairan_ends_is_kept_for_the_next_start
     }
 }
 
+/// The helper died as it told the speakers apart, and the meeting is listened to again while Khairan looks whether it is ending itself:
+/// no summary is queued before the next stop.
+#[tokio::test]
+async fn a_meeting_listened_to_again_after_its_helper_died_has_no_summary_queued() {
+    let desk = Desk::new();
+    let mut s = desk.core.settings();
+    (s.report.auto_summary, s.report.context_delay_s, s.audio.final_transcription) = (true, 300, "off".into());
+    desk.core.save_settings(s).unwrap();
+    let m = desk.talks().await;
+    soon(desk.core.stop_meeting()).await.unwrap();
+    desk.put("busy", "dies");
+    let jobs = tokio::spawn(crate::jobs::drain(desk.core.inner.clone()));
+    until(|| (desk.asked() == ["voices"] && desk.core.live_state().sidecar != "running").then_some(())).await;
+    soon(desk.core.resume_stopped_meeting(&m.id)).await.unwrap();
+    soon(jobs).await.unwrap().unwrap();
+    assert_eq!(desk.status(&m.id), "live");
+    let summaries = "SELECT COUNT(*) FROM jobs WHERE type='report' AND meeting_id=?1";
+    assert_eq!(
+        desk.core.db().with(|c| c.query_row(summaries, [&m.id], |r| r.get::<_, i64>(0))).unwrap(),
+        0,
+        "not even one that did nothing"
+    );
+}
+
 /// The helper died as its meeting was being stopped: another one is started to read the recording again.
 #[tokio::test]
 async fn a_helper_that_died_is_started_again_to_read_the_recording() {

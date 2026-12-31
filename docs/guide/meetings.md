@@ -61,8 +61,8 @@ the transcript in a side panel.
   new number, for you to name.
 - **If you quit Khairan or the computer shuts down**, during a meeting or right after it, the meeting
   keeps its text. Once Khairan is open again, its recording is transcribed again and its speakers are
-  identified, as at the end of any meeting. Up to version 2.1.1, the recording could be deleted before
-  that.
+  identified, as at the end of any meeting (but for a confidential one without a local summary, whose
+  recording is not read again). Up to version 2.1.1, the recording could be deleted before that.
 - **Remembered voices** (off by default): turn on « Remember people's
   voices » in Settings → Privacy. When you name a speaker after a meeting, tick « Remember their voice
   on this computer » (never ticked for you). In a later meeting, a voice that sounds like it shows the

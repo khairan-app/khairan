@@ -65,7 +65,8 @@ seul document, avec la transcription dans un panneau latéral.
   à une précédente reçoit un nouveau numéro, à vous de la nommer.
 - **Si vous quittez Khairan ou si l'ordinateur s'éteint**, pendant une réunion ou juste après, elle
   garde son texte. Quand Khairan est rouvert, son enregistrement est retranscrit et ses intervenants
-  sont identifiés, comme à la fin de toute réunion. Jusqu'à la version 2.1.1, l'enregistrement pouvait
+  sont identifiés, comme à la fin de toute réunion (sauf une réunion confidentielle sans compte rendu
+  local, dont l'enregistrement n'est pas relu). Jusqu'à la version 2.1.1, l'enregistrement pouvait
   être supprimé avant.
 - **Voix mémorisées** (désactivé par défaut) : activez « Retenir la voix des
   personnes » dans Réglages → Confidentialité. Quand vous nommez un intervenant après une réunion, cochez
