@@ -1,0 +1,272 @@
+//! Upcoming meetings on Windows: the `.ics` files and `https://` addresses of `calendars.txt`, in the data folder. Settings writes
+//! the list (the core), and it may be edited by hand: each entry is checked again here, and one that is refused is neither opened
+//! nor fetched. Reading, fetching and formatting are `khairan_audio_common::calendar`, shared with Linux.
+//!
+//! No address or path is ever written to the log: each entry is named by its id.
+
+use std::path::Path;
+use std::time::Duration;
+
+use jiff::ZonedDateTime;
+use khairan_audio_common::calendar::{Source, UrlCache, calname, list_entries, to_events, warn_source};
+use khairan_audio_common::ical;
+use khairan_protocol::calendar_list::{self, Entry, PathStyle, Refusal, entry_id};
+use khairan_protocol::{CalendarEvent, CalendarSourceStatus, PermissionValue};
+
+/// `granted` once the list holds a calendar that is accepted (nothing to grant on Windows).
+pub fn status(list: &str) -> PermissionValue {
+    let some = list_entries(list).iter().any(|e| calendar_list::check(e, PathStyle::Windows).is_ok());
+    if some { PermissionValue::Granted } else { PermissionValue::Unknown }
+}
+
+/// The whole path of `written` (`~/` = the user's folder, which a company may keep on a server: checked again).
+fn whole_path(written: &str, home: &Path) -> Result<String, Refusal> {
+    let path = match written.strip_prefix("~/").or_else(|| written.strip_prefix("~\\")) {
+        Some(rest) => format!("{}\\{rest}", home.to_string_lossy()),
+        None => written.to_owned(),
+    };
+    match calendar_list::check(&path, PathStyle::Windows)? {
+        Entry::File(path) => Ok(path),
+        Entry::Address(_) => Err(Refusal::NotLocal),
+    }
+}
+
+/// Every calendar of `list` as it could be read, and what became of each. Addresses are waited for at most `wait`.
+pub fn read(
+    list: &str,
+    home: &Path,
+    urls: &UrlCache,
+    wait: Duration,
+    open: impl Fn(&str) -> Result<Option<String>, Refusal>,
+) -> (Vec<Source>, Vec<CalendarSourceStatus>) {
+    let entries: Vec<(String, Result<Entry, Refusal>)> = list_entries(list)
+        .into_iter()
+        .map(|e| {
+            let checked = calendar_list::check(&e, PathStyle::Windows);
+            (entry_id(&e), checked)
+        })
+        .collect();
+    let addresses: Vec<String> =
+        entries.iter().filter_map(|(_, e)| if let Ok(Entry::Address(a)) = e { Some(a.clone()) } else { None }).collect();
+    let mut fetched = urls.texts(&addresses, wait).into_iter();
+    let (mut sources, mut statuses) = (vec![], vec![]);
+    for (id, entry) in entries {
+        let (text, state) = match entry {
+            Ok(Entry::Address(address)) => {
+                let text = fetched.next().flatten();
+                let (failed, pending) = urls.state(&address);
+                let state = match &text {
+                    _ if failed => "unreachable",
+                    Some(t) if is_calendar(t) => "ok",
+                    Some(_) => "unreadable",
+                    None if pending => "pending",
+                    None => "unreachable",
+                };
+                (text, state)
+            }
+            Ok(Entry::File(written)) => match whole_path(&written, home) {
+                Ok(path) => match open(&path) {
+                    Ok(Some(text)) if is_calendar(&text) => (Some(text), "ok"),
+                    Ok(_) => (None, "unreadable"),
+                    Err(_) => (None, refused()),
+                },
+                Err(_) => (None, refused()),
+            },
+            Err(_) => (None, refused()),
+        };
+        let text = text.filter(|t| is_calendar(t));
+        let name = text.as_deref().and_then(calname);
+        statuses.push(CalendarSourceStatus { id, name: name.clone(), state: state.to_owned() });
+        sources.extend(text.map(|text| Source { name, text }));
+    }
+    (sources, statuses)
+}
+
+/// Says once an hour that an entry is refused (never which text it holds).
+fn refused() -> &'static str {
+    warn_source("an entry of calendars.txt", "refused: not an https address or a file of this computer", 0);
+    "refused"
+}
+
+/// A page that asks to sign in, or any other file, is no calendar.
+fn is_calendar(text: &str) -> bool {
+    text.contains("BEGIN:VCALENDAR") || text.contains("BEGIN:VEVENT")
+}
+
+/// The events of `sources` between `from` and `to`; `me` holds the user's addresses.
+pub fn events(sources: &[Source], from: &ZonedDateTime, to: &ZonedDateTime, me: &[String]) -> Vec<CalendarEvent> {
+    let mut occurrences = vec![];
+    for s in sources {
+        let components = ical::vevents(&s.text);
+        occurrences.extend(ical::expand(&components, from, to).into_iter().map(|o| (s.name.clone(), o)));
+    }
+    to_events(occurrences, me)
+}
+
+/// What answers `calendar_events` on Windows.
+#[cfg(windows)]
+mod live {
+    use std::path::PathBuf;
+    use std::sync::LazyLock;
+    use std::time::Instant;
+
+    use crossbeam_channel::Sender;
+    use khairan_audio_common::calendar::{MAX_LIST_BYTES, MAX_SOURCE_BYTES, URL_WAIT, fetch_through_system_proxy, read_source_file};
+    use khairan_audio_common::log;
+    use khairan_audio_common::protocol::Outgoing;
+
+    use super::*;
+
+    static URLS: LazyLock<UrlCache> = LazyLock::new(|| UrlCache::new(Box::new(fetch_through_system_proxy), Box::new(Instant::now)));
+
+    /// Whether the drive `root` (`C:\`) is a network one (a mapped letter).
+    fn remote_drive(root: &str) -> bool {
+        use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+        /// `DRIVE_REMOTE` of `winbase.h`.
+        const REMOTE: u32 = 4;
+        let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
+        #[expect(unsafe_code, reason = "GetDriveTypeW: the standard library has no call for it")]
+        // SAFETY: `wide` ends with a zero and lives until the call returns, which only reads it.
+        let kind = unsafe { GetDriveTypeW(windows::core::PCWSTR(wide.as_ptr())) };
+        kind == REMOTE
+    }
+
+    /// The text of the file at `path` (whole), its links followed without leaving the computer.
+    fn read_local(path: &str) -> Result<Option<String>, Refusal> {
+        let path = calendar_list::local_file(path, remote_drive)?;
+        Ok(read_source_file(&path, MAX_SOURCE_BYTES, "a .ics file of calendars.txt"))
+    }
+
+    fn home() -> PathBuf {
+        dirs::home_dir().unwrap_or_default()
+    }
+
+    /// The text of `calendars.txt`, in the data folder that the core writes it in (empty when there is none).
+    pub(crate) fn list() -> String {
+        let folder = match khairan_audio_common::env::var_os("HOME") {
+            Some(h) => PathBuf::from(h),
+            None => khairan_audio_common::env::app_dir(&dirs::data_local_dir().unwrap_or_else(home)),
+        };
+        read_source_file(&folder.join("calendars.txt"), MAX_LIST_BYTES, "calendars.txt").unwrap_or_default()
+    }
+
+    /// The user's own addresses (`KHAIRAN_EMAIL`): Windows' accounts are not read.
+    fn my_emails() -> Vec<String> {
+        khairan_audio_common::env::var("EMAIL")
+            .map(|e| e.split(',').map(|x| x.trim().to_lowercase()).filter(|x| x.contains('@')).collect())
+            .unwrap_or_default()
+    }
+
+    fn answer(from: &ZonedDateTime, to: &ZonedDateTime) -> Outgoing {
+        let (sources, statuses) = read(&list(), &home(), &URLS, URL_WAIT, read_local);
+        Outgoing::Calendar { events: events(&sources, from, to, &my_emails()), sources: statuses }
+    }
+
+    /// One thread answers the requests in the order they come.
+    pub(crate) struct Worker(Sender<(Option<ZonedDateTime>, Option<ZonedDateTime>)>);
+
+    impl Worker {
+        pub(crate) fn start() -> Worker {
+            let (tx, rx) = crossbeam_channel::unbounded::<(Option<ZonedDateTime>, Option<ZonedDateTime>)>();
+            let spawned = std::thread::Builder::new().name("steno.calendar-requests".into()).spawn(move || {
+                for (from, to) in rx {
+                    // As on Linux: from now, for 7 days.
+                    let start = from.unwrap_or_else(ZonedDateTime::now);
+                    let end = to.unwrap_or_else(|| start.checked_add(jiff::SignedDuration::from_hours(7 * 24)).unwrap_or(start.clone()));
+                    log::send(&answer(&start, &end));
+                }
+            });
+            if let Err(e) = spawned {
+                log::warn(&format!("calendar: no thread to read it: {e}"));
+            }
+            Worker(tx)
+        }
+
+        /// Exactly one `calendar` line answers each request.
+        pub(crate) fn ask(&self, from: Option<ZonedDateTime>, to: Option<ZonedDateTime>) {
+            if self.0.send((from, to)).is_err() {
+                log::send(&Outgoing::Calendar { events: vec![], sources: vec![] });
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+pub(crate) use live::{Worker, list};
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use super::*;
+
+    const WAIT: Duration = Duration::from_secs(5);
+
+    fn ics(name: &str, uid: &str) -> String {
+        format!(
+            "BEGIN:VCALENDAR\r\nX-WR-CALNAME:{name}\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nSUMMARY:Point {uid}\r\nDTSTART:20261201T090000Z\r\n\
+             DTEND:20261201T093000Z\r\nRRULE:FREQ=WEEKLY;COUNT=2\r\nATTENDEE;CN=Camille Martin:mailto:camille@example.org\r\n\
+             END:VEVENT\r\nEND:VCALENDAR\r\n"
+        )
+    }
+
+    /// Addresses answer from the last part of their path; `down` does not.
+    fn cache() -> UrlCache {
+        let fetch = |url: &str| match url.rsplit('/').next() {
+            Some("team.ics") => Some(ics("Équipe", "web")),
+            Some("login") => Some("<html>Sign in</html>".to_owned()),
+            _ => None,
+        };
+        UrlCache::new(Box::new(fetch), Box::new(Instant::now))
+    }
+
+    fn at(s: &str) -> ZonedDateTime {
+        s.parse::<jiff::Timestamp>().unwrap().to_zoned_datetime(jiff::tz::TimeZone::UTC)
+    }
+
+    #[test]
+    fn a_file_and_an_address_give_their_meetings_and_an_unreachable_one_holds_nothing() {
+        let list = "C:\\agendas\\work.ics\nhttps://calendar.example.org/team.ics\nhttps://down.example.org/private-1a2b/basic.ics\n\
+                    https://calendar.example.org/login\n~/missing.ics\n";
+        let open = |p: &str| Ok((p == "C:\\agendas\\work.ics").then(|| ics("Travail", "file")));
+        let (sources, statuses) = read(list, Path::new("C:\\Users\\camille"), &cache(), WAIT, open);
+        let states: Vec<&str> = statuses.iter().map(|s| s.state.as_str()).collect();
+        assert_eq!(states, ["ok", "ok", "unreachable", "unreadable", "unreadable"]);
+        assert_eq!(statuses[1].name.as_deref(), Some("Équipe"));
+        assert_eq!(statuses[2].id, entry_id("https://down.example.org/private-1a2b/basic.ics"));
+        assert!(!format!("{statuses:?}").contains("private-1a2b"));
+        let found = events(&sources, &at("2026-12-01T00:00:00Z"), &at("2026-12-15T00:00:00Z"), &[]);
+        assert_eq!(found.len(), 4, "two series of two");
+        assert!(found.iter().all(|e| e.series.is_some() && e.attendees[0].name.as_deref() == Some("Camille Martin")));
+    }
+
+    #[test]
+    fn a_network_path_written_by_hand_is_never_opened() {
+        let list = "\\\\server\\share\\a.ics\n//server/share/b.ics\n\\\\?\\UNC\\server\\share\\c.ics\n\\\\.\\pipe\\d\n\
+                    http://calendar.example.org/private-1a2b\nhttps://camille:s3cret@calendar.example.org/e.ics\n~/f.ics\n";
+        let opened = std::sync::Mutex::new(vec![]);
+        let open = |p: &str| {
+            opened.lock().unwrap().push(p.to_owned());
+            Ok(None)
+        };
+        // A company keeps the user's folder on a server: `~/` leads there.
+        let (sources, statuses) = read(list, Path::new("\\\\server\\homes\\camille"), &cache(), WAIT, open);
+        assert!(sources.is_empty() && opened.into_inner().unwrap().is_empty());
+        assert!(statuses.iter().all(|s| s.state == "refused"), "{statuses:?}");
+        assert_eq!(statuses.len(), 7);
+    }
+
+    #[test]
+    fn a_path_that_leads_to_the_network_is_said_refused() {
+        let (sources, statuses) = read("Z:\\team.ics\n", Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Err(Refusal::NotLocal));
+        assert!(sources.is_empty());
+        assert_eq!(statuses[0].state, "refused");
+    }
+
+    #[test]
+    fn a_calendar_is_announced_only_when_the_list_holds_one() {
+        assert_eq!(status(""), PermissionValue::Unknown);
+        assert_eq!(status("# rien\n\\\\server\\share\\a.ics\n"), PermissionValue::Unknown);
+        assert_eq!(status("https://calendar.example.org/team.ics\n"), PermissionValue::Granted);
+    }
+}

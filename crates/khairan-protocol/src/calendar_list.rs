@@ -242,34 +242,14 @@ pub fn follow_links(path: &str, link: impl Fn(&str) -> Option<String>, remote: i
     Err(Refusal::NotLocal)
 }
 
-/// Whether the drive `root` (`C:\`) is a network one (a mapped letter).
-#[cfg(windows)]
-fn remote_drive(root: &str) -> bool {
-    use windows::Win32::Storage::FileSystem::GetDriveTypeW;
-    /// `DRIVE_REMOTE` of `winbase.h`.
-    const REMOTE: u32 = 4;
-    let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
-    #[expect(unsafe_code, reason = "GetDriveTypeW: the standard library has no call for it")]
-    // SAFETY: `wide` ends with a zero and lives until the call returns, which only reads it.
-    let kind = unsafe { GetDriveTypeW(windows::core::PCWSTR(wide.as_ptr())) };
-    kind == REMOTE
-}
-
-/// The file of this computer that `path` (whole, `~/` expanded) leads to. Refused, without being opened, when it is on the
-/// network. On the other systems, the path as it is.
-pub fn local_file(path: &str) -> Result<PathBuf, Refusal> {
-    #[cfg(windows)]
-    {
-        let link = |p: &str| {
-            std::fs::symlink_metadata(p).ok().filter(|m| m.file_type().is_symlink())?;
-            std::fs::read_link(p).ok().map(|t| t.to_string_lossy().into_owned())
-        };
-        follow_links(path, link, remote_drive).map(PathBuf::from)
-    }
-    #[cfg(not(windows))]
-    {
-        Ok(PathBuf::from(path))
-    }
+/// The file of this computer that `path` (whole, `~/` expanded) leads to: [`follow_links`] on the disk, `remote` saying whether
+/// a drive is a network one. Refused, without being opened, when it is on the network.
+pub fn local_file(path: &str, remote: impl Fn(&str) -> bool) -> Result<PathBuf, Refusal> {
+    let link = |p: &str| {
+        std::fs::symlink_metadata(p).ok().filter(|m| m.file_type().is_symlink())?;
+        std::fs::read_link(p).ok().map(|t| t.to_string_lossy().into_owned())
+    };
+    follow_links(path, link, remote).map(PathBuf::from)
 }
 
 #[cfg(test)]
