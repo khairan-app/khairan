@@ -287,7 +287,7 @@ fn fetch(asset: Asset, dir: &Path) -> Result<()> {
     let proxy = khairan_protocol::proxy::for_url(&url).and_then(|place| proxy_at(&place));
     let way = if proxy.is_some() { ", through the proxy that Windows is set to use" } else { "" };
     crate::log::info(&format!("downloading {} ({url}){way}", asset.label()));
-    let agent = download_agent(READ_TIMEOUT, proxy).build();
+    let agent = download_agent(READ_TIMEOUT, proxy)?.build();
     download(&agent, &url, asset.sha256(), dir, &asset.target(dir), asset.label())
 }
 
@@ -310,13 +310,37 @@ const READ_TIMEOUT: Duration = Duration::from_secs(30);
 /// The download client: HTTPS only (redirects included), through `proxy`, else through that of the
 /// environment if it gives one, bounded connection and reads, and no overall timeout.
 #[cfg(feature = "download")]
-fn download_agent(read_timeout: Duration, proxy: Option<ureq::Proxy>) -> ureq::AgentBuilder {
-    let agent =
-        ureq::AgentBuilder::new().https_only(true).try_proxy_from_env(true).timeout_connect(CONNECT_TIMEOUT).timeout_read(read_timeout);
-    match proxy {
+fn download_agent(read_timeout: Duration, proxy: Option<ureq::Proxy>) -> Result<ureq::AgentBuilder> {
+    let system = rustls_native_certs::load_native_certs().unwrap_or_else(|e| {
+        crate::log::warn(&format!("the authorities that the system trusts could not be read: {e}"));
+        vec![]
+    });
+    #[expect(deprecated, reason = "deprecated for its lack of post-quantum algorithms; it is the one that ureq brings")]
+    let ring = rustls::crypto::ring::default_provider();
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(ring))
+        .with_safe_default_protocol_versions()?
+        .with_root_certificates(trusted(system))
+        .with_no_client_auth();
+    let agent = ureq::AgentBuilder::new()
+        .tls_config(Arc::new(tls))
+        .https_only(true)
+        .try_proxy_from_env(true)
+        .timeout_connect(CONNECT_TIMEOUT)
+        .timeout_read(read_timeout);
+    Ok(match proxy {
         Some(proxy) => agent.proxy(proxy),
         None => agent,
-    }
+    })
+}
+
+/// The authorities whose word the downloads take for who a site is: those of the `system`, among them that of a company's
+/// network, and Mozilla's list, built in. Windows adds an authority to its own list once one of its programs has met it: on a new
+/// computer, that of GitHub is not there yet, and no model came.
+#[cfg(feature = "download")]
+fn trusted(system: Vec<rustls::pki_types::CertificateDer<'static>>) -> rustls::RootCertStore {
+    let mut trusted = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    trusted.add_parsable_certificates(system);
+    trusted
 }
 
 /// The proxy at `place` (`proxy.example:8080`), as `ureq` takes it. None for an IPv6 address: it would cut it at its first
@@ -1164,7 +1188,7 @@ mod tests {
         let target = dir.path().join(SILERO);
         // The production client, without the sandbox's proxy (ureq 2 ignores NO_PROXY), and
         // allowed to reach this local server, which has no certificate.
-        let agent = download_agent(Duration::from_millis(300), None).https_only(false).try_proxy_from_env(false).build();
+        let agent = download_agent(Duration::from_millis(300), None).unwrap().https_only(false).try_proxy_from_env(false).build();
         let (tx, rx) = std::sync::mpsc::channel();
         let (d, t) = (dir.path().to_path_buf(), target.clone());
         let started = Instant::now();
@@ -1184,9 +1208,22 @@ mod tests {
     #[cfg(feature = "download")]
     #[test]
     fn the_download_client_never_sends_a_plain_http_request() {
-        let agent = download_agent(READ_TIMEOUT, None).try_proxy_from_env(false).build();
+        let agent = download_agent(READ_TIMEOUT, None).unwrap().try_proxy_from_env(false).build();
         let error = agent.get("http://127.0.0.1:9/silero_vad.onnx").call().expect_err("plain http is refused");
         assert_eq!(error.kind(), ureq::ErrorKind::InsecureRequestHttpsOnly, "{error}");
+    }
+
+    /// Windows adds an authority to its list once one of its programs has met it: on a new computer, that of GitHub is not there yet.
+    #[cfg(feature = "download")]
+    #[test]
+    fn the_downloads_trust_the_authorities_of_the_web_and_those_of_the_system() {
+        let trusts = |system, name: &str| {
+            trusted(system).roots.iter().any(|authority| authority.subject.windows(name.len()).any(|part| part == name.as_bytes()))
+        };
+        assert!(trusts(vec![], "ISRG Root X1"), "GitHub's");
+        // Its network puts its own certificates in place of the sites'.
+        let company = include_bytes!("../../../fixtures/authority/made-up-company.der").to_vec();
+        assert!(trusts(vec![company.into()], "Made-up company network"));
     }
 
     /// As in a company whose network lets nothing out but by its proxy.
@@ -1194,7 +1231,7 @@ mod tests {
     #[test]
     fn the_models_are_asked_to_the_proxy_that_the_client_is_given() {
         let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
-        let agent = download_agent(READ_TIMEOUT, proxy_at(&proxy.local_addr().unwrap().to_string())).build();
+        let agent = download_agent(READ_TIMEOUT, proxy_at(&proxy.local_addr().unwrap().to_string())).unwrap().build();
         let (tell, asked) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let (mut stream, _) = proxy.accept().unwrap();
@@ -1211,7 +1248,7 @@ mod tests {
     #[test]
     fn a_proxy_that_asks_who_you_are_is_told_in_plain_words() {
         let proxy = TcpListener::bind("127.0.0.1:0").unwrap();
-        let agent = download_agent(READ_TIMEOUT, proxy_at(&proxy.local_addr().unwrap().to_string())).build();
+        let agent = download_agent(READ_TIMEOUT, proxy_at(&proxy.local_addr().unwrap().to_string())).unwrap().build();
         std::thread::spawn(move || {
             let (mut stream, _) = proxy.accept().unwrap();
             let _ = std::io::Read::read(&mut stream, &mut [0u8; 1024]);
@@ -1238,7 +1275,8 @@ mod tests {
             let _ = std::io::Read::read(&mut stream, &mut [0u8; 1024]);
             stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
         });
-        let agent = download_agent(READ_TIMEOUT, proxy_at("[2001:db8::1]:3128")).https_only(false).try_proxy_from_env(false).build();
+        let agent =
+            download_agent(READ_TIMEOUT, proxy_at("[2001:db8::1]:3128")).unwrap().https_only(false).try_proxy_from_env(false).build();
         assert_eq!(agent.get(&url).call().unwrap().status(), 200, "directly");
     }
 
