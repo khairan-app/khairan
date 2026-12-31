@@ -1204,7 +1204,8 @@ mod tests {
                 while !matches!(events.recv().await.unwrap(), CoreEvent::LocalModel(d) if d.state == "verifying") {}
                 cancel.cancel();
             };
-            let (result, ()) = tokio::join!(download(&core.inner, &m, &curl, |_| None, &cancel), stop);
+            // `stop` first, at each turn: the check, which takes no time here, could otherwise end before it is cancelled.
+            let ((), result) = tokio::join!(biased; stop, download(&core.inner, &m, &curl, |_| None, &cancel));
             assert!(result.is_err() && !installed(&m) && !model_path(&m).exists(), "{received}");
             assert!(!partial_path(&m).exists(), "{received}: it stays");
         }
