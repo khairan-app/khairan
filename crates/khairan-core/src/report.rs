@@ -766,12 +766,12 @@ const QUESTION_WORDS: &str = "question questions point points pregunta preguntas
     pergunta perguntas questao questoes vraag vragen";
 const QUESTION_FILLER_WORDS: &str = "en laissee outstanding open ouvert ouverte ouvertes ouverts raised remaining restee restees \
     soulevee suspens unresolved left hay abierta abiertas abierto pendiente pendientes offen offene offenen aperta aperte aperto \
-    em aberta abertas aberto pendentes openstaande";
+    em aberta abertas aberto pendentes openstaande jour";
 const NO_QUESTION_PREFIXES: [&str; 4] = ["sin", "sem", "nao ha", "non ci sono"];
 /// The same before a word that says nothing ("Es gibt keine…").
 const THERE_IS_PREFIXES: [&str; 2] = ["es gibt", "er zijn"];
 /// « None » in the other languages a project can ask a summary in (`FINAL_LANGUAGES`): only alone.
-const NOTHING_ALONE: &str = "brak zadne ziadne ziadna nic brez ni nema nincs nimic niciuna niciunul ingen inga inget intet \
+const NOTHING_ALONE: &str = "ras brak zadne ziadne ziadna nic brez ni nema nincs nimic niciuna niciunul ingen inga inget intet \
     puudub puuduvad nav nera xejn καμια κανενα κανενας нет немає няма";
 
 /// A decision or action bullet that only says there is nothing ("Aucune décision.", "_None_",
@@ -810,15 +810,18 @@ fn asks(line: &str) -> bool {
     line.contains(['?', '？', '\u{37e}']) || line.trim_end().ends_with(';') && line.chars().any(|c| ('\u{370}'..='\u{3ff}').contains(&c))
 }
 
-/// A line of a section without its list marker: a bullet, or a number (« 1. », « 1) »).
+/// A line of a section without its list marker: a bullet, or a number (« 1. », « 1) »), and the
+/// checkbox after it.
 fn without_marker(line: &str) -> &str {
     let line = line.trim();
     let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
-    line.strip_prefix("- ")
+    let item = line
+        .strip_prefix("- ")
         .or_else(|| line.strip_prefix("* "))
         .or_else(|| line.strip_prefix("• "))
         .or_else(|| numbered.strip_prefix(". ").or_else(|| numbered.strip_prefix(") ")).filter(|_| numbered.len() < line.len()))
-        .unwrap_or(line)
+        .unwrap_or(line);
+    item.strip_prefix("[ ] ").or_else(|| item.strip_prefix("[x] ")).or_else(|| item.strip_prefix("[X] ")).unwrap_or(item)
 }
 
 /// The text of the open questions' section, or nothing when every line of it, listed or not, only
@@ -1707,6 +1710,10 @@ mod tests {
             "1. None",
             "1) No open questions",
             "12. Aucune question ouverte\n13. Rien",
+            "Aucune question ouverte à ce jour.",
+            "- RAS",
+            "- [x] Aucune",
+            "- [ ] Aucune",
         ] {
             assert_eq!(unless_placeholders(nothing.to_string()), "", "{nothing:?}");
         }
@@ -1726,6 +1733,10 @@ mod tests {
             "1. Who books the room?",
             "1. None\n2. Qui relit la note ?",
             "1.5 days",
+            "- [x] Qui réserve la salle ?",
+            "- [ ] Relancer l'équipe sur la recette",
+            "Aucune date à ce jour pour la recette",
+            "- RAS sauf le budget",
         ] {
             assert_eq!(unless_placeholders(question.to_string()), question);
         }

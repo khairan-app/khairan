@@ -1440,7 +1440,7 @@ export function createMockBackend(world?: MockWorld): Backend {
       decisions: last ? last.decisions.filter((d) => !d.replaced_in) : [],
       // A section that only says there are none is empty, as in the core (`report.rs`), in French and English here.
       questions: (/## (?:Questions ouvertes|Open questions)\n([\s\S]*?)(?:\n## |$)/.exec(md)?.[1]?.trim() ?? '')
-        .replace(/^(?:(?:[-*•]|\d+[.)]) )?(?:aucune?|none|no open questions?|(?:aucune|pas de) questions? ouvertes?)\.?$/i, ''),
+        .replace(/^(?:(?:[-*•]|\d+[.)]) )?(?:\[[ x]\] )?(?:aucune?|none|ras|no open questions?|(?:aucune|pas de) questions? ouvertes?)(?: à ce jour)?\.?$/i, ''),
     };
   }
   /** Like the core: the planned meetings from 24 hours ago onward (older ones stay in `list_meetings`). */

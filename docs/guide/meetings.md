@@ -95,7 +95,9 @@ the transcript in a side panel.
 (overdue first), what was decided last time and the questions left open, with a link to the meeting
 they come from. In a project, it is the project's. Without a project, it comes from the previous
 meeting of the same calendar series; without a series, from the last meeting with exactly the same
-invited people, counting those of your calendar event who declined. The brief then says "Last
+invited people, counting those of your calendar event who declined: they count while Khairan still
+sees the event in your calendar, and if everybody had already declined when the meeting was
+prepared, nothing is recalled. The brief then says "Last
 meeting with the same guests", keeps every action still open from the earlier meetings so matched,
 and names the meeting of each action that comes from another one than the last. Khairan does not
 keep who declined a past meeting: it compares the people it kept, so such a meeting counts as one

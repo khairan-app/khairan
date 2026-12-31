@@ -14,7 +14,7 @@ describe('the fake backend and the recall before a meeting', () => {
     vi.useRealTimers();
   });
 
-  it.each(['- Aucune', '- No open questions.', '- Aucune question ouverte.', 'Pas de question ouverte', '1. None', '1) No open questions'])(
+  it.each(['- Aucune', '- No open questions.', '- Aucune question ouverte.', 'Pas de question ouverte', '1. None', '1) No open questions', 'Aucune question ouverte à ce jour.', '- RAS', '- [x] Aucune', '- [ ] Aucune'])(
     'reads « %s » as no open question',
     async (nothing) => {
       const b = createMockBackend();

@@ -106,7 +106,8 @@ seul document, avec la transcription dans un panneau latéral.
 lien vers la réunion d'où ils viennent. Dans un projet, c'est celui du projet. Sans projet, il vient
 de la réunion précédente de la même série du calendrier ; sans série, de la dernière réunion avec
 exactement les mêmes personnes invitées, celles de votre événement d'agenda qui ont décliné
-comprises. Le brief dit alors « Dernière réunion avec les mêmes invités », garde toutes les actions
+comprises : ils comptent tant que Khairan voit l'événement dans l'agenda, et si tous avaient déjà
+décliné quand la réunion a été préparée, rien n'est rappelé. Le brief dit alors « Dernière réunion avec les mêmes invités », garde toutes les actions
 encore ouvertes des réunions ainsi reconnues, et nomme la réunion de chaque action qui vient d'une
 autre que la dernière. Khairan ne garde pas qui a décliné une réunion passée : il compare les
 personnes qu'il a gardées, et une telle réunion compte donc comme une réunion sans elles. « Aujourd'hui » le dit en une ligne sur votre prochaine
