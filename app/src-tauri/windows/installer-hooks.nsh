@@ -361,6 +361,11 @@ AllowSkipFiles off
   Delete "$INSTDIR\khairan*.exe.*.old"
   ClearErrors
   WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "Nakile Solutions"
+  ; The name that Khairan's notifications are shown under (notify.rs). While only the shortcut has it, Windows tells the app of
+  ; a click on a notification that is on the screen, and of none once it is in the notification centre. Written here,
+  ; it needs its own picture: Windows no longer takes the shortcut's.
+  WriteRegStr SHCTX "Software\Classes\AppUserModelId\${BUNDLEID}" "DisplayName" "${PRODUCTNAME}"
+  WriteRegStr SHCTX "Software\Classes\AppUserModelId\${BUNDLEID}" "IconUri" "$INSTDIR\khairan.png"
   ; With /R, the template opens it.
   ${GetParameters} $0
   ${GetOptions} $0 "/R" $1
@@ -402,4 +407,10 @@ AllowSkipFiles off
     ${EndIf}
   ${EndIf}
   ClearErrors
+!macroend
+
+!macro NSIS_HOOK_POSTUNINSTALL
+  ${If} $UpdateMode <> 1
+    DeleteRegKey SHCTX "Software\Classes\AppUserModelId\${BUNDLEID}"
+  ${EndIf}
 !macroend

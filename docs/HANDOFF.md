@@ -354,10 +354,11 @@ loudspeakers, nothing the others said came back under « Moi ».
 - **Notifications**: Khairan shows its own (`app/src-tauri/src/notify.rs`) and listens to a click for
   as long as it runs, in the notification centre too. `tauri-plugin-notification` stops listening
   when one leaves the screen, which « Do not disturb » makes it do at once: a click did nothing then.
-  They need an AppUserModelID registered by a Start menu shortcut, which the NSIS installer creates
-  with the bundle identifier (`app.khairan.app`, #971). Under `tauri dev` or `cargo run`, they show
-  under Windows PowerShell's name at best: check notifications (and clicking them) from an installed
-  build only.
+  They need an AppUserModelID, the bundle identifier (`app.khairan.app`). The NSIS installer gives it to the Start
+  menu shortcut (#971) and writes it in the registry (`HKCU\Software\Classes\AppUserModelId`), with a name and a picture:
+  of a name that only a shortcut has, Windows tells the app of no click once the notification has left the screen. Under
+  `tauri dev` or `cargo run`, they show under Windows PowerShell's name at best: check notifications (and clicking them)
+  from an installed build only. Once Khairan has quit, a click does nothing.
 - **Kept audio and extract audio**: kept as the mixed 16 kHz mono WAV (about 115 MB an hour),
   which WebView2 plays and an extract cuts without any tool; AAC through Media Foundation would be
   ten times smaller and is left for later (needs a Windows machine to check). The app plays no

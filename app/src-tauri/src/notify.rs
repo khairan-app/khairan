@@ -349,7 +349,9 @@ mod win {
     const POWERSHELL: &str = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
 
     /// Shows a notification. A click on it opens Khairan on `route` for as long as Khairan runs,
-    /// wherever the notification is by then.
+    /// wherever the notification is by then. Windows tells of a click in the notification centre because the
+    /// installer writes the name used here in the registry (`installer-hooks.nsh`): of a name that only a
+    /// shortcut has, it tells none.
     pub(super) fn deliver(app: &AppHandle, title: &str, body: &str, route: Option<String>) -> Result<()> {
         let toast = toast(title, body)?;
         let handle = app.clone();
