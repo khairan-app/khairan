@@ -2,6 +2,7 @@
 // other specs run at 1440×900, where a panel too narrow for its content does not show.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { measureLayout, type Measure } from './layout-audit';
+import { tellProblems } from './listening-problems';
 import { measureTargets } from './target-audit';
 import { smallText } from './text-audit';
 
@@ -378,6 +379,11 @@ for (const locale of ['fr-FR', 'en-US']) {
     await expect(page.getByRole('button', { name: /^(Arrêter l’écoute|Stop listening)$/ })).toBeVisible();
     await expectNoDefect(page, 'div.tray', 'while listening');
     for (const button of await page.locator('.now').getByRole('button').all()) await expectWordsInside(button);
+    // Both things that can be wrong with the listening, at their longest (#1720).
+    await tellProblems(page);
+    await expect(page.locator('.now p.err')).toBeVisible();
+    await expectNoDefect(page, 'div.tray', 'with problems to tell');
+    await expect(page.getByRole('button', { name: /^(Arrêter l’écoute|Stop listening)$/ })).toBeInViewport({ ratio: 1 });
   });
 }
 
