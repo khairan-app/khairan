@@ -2335,3 +2335,101 @@ done
         let _ = std::fs::remove_dir_all(crate::paths::cache_dir().join(m.id));
     }
 }
+
+/// The program that listens is gone, as when an antivirus took it away, or the system does not open it: a meeting that nothing
+/// would hear does not start, nor a dictation, and the user reads what to do. Once the program is back, the next try is enough.
+#[tokio::test]
+async fn nothing_starts_without_the_program_that_listens() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join(if cfg!(windows) { "khairan-audio.exe" } else { "khairan-audio" });
+    let args: &[&str] = if cfg!(windows) { &["/C", "more"] } else { &[] };
+    let spec = SidecarSpec { program: program.display().to_string(), args: args.iter().map(ToString::to_string).collect() };
+    let core = crate::core::Core::new(
+        crate::db::Db::open_in_memory().unwrap(),
+        crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() },
+    )
+    .unwrap();
+    let mut events = core.subscribe();
+    let mut told = move || {
+        let (mut said, mut states) = (vec![], vec![]);
+        while let Ok(e) = events.try_recv() {
+            match e {
+                CoreEvent::Notify { title, body, .. } => said.push(format!("{title}. {body}")),
+                CoreEvent::Live(live) => states.push(live.sidecar),
+                _ => {}
+            }
+        }
+        (said, states)
+    };
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let (first, _) = told();
+    assert_eq!(first.len(), 1, "told as soon as it is known");
+
+    let planned = core.plan_meeting("Revue Cygne", "2030-01-07T11:00:00Z", None).unwrap();
+    for (what, state, lang, said) in
+        [("gone", "missing", "fr", "Khairan ne peut pas écouter. "), ("not opened", "error", "en", "Khairan cannot listen. ")]
+    {
+        if state == "error" {
+            std::fs::write(&program, b"").unwrap();
+        }
+        let mut settings = core.settings();
+        settings.profile.language = lang.into();
+        core.save_settings(settings).unwrap();
+        let (reply, refused) = oneshot::channel();
+        session.on_cmd(LiveCmd::Start { title: Some("Budget".into()), in_person: false, project_id: None, reply }).await;
+        let e = refused.await.unwrap().unwrap_err().to_string();
+        assert!(e.starts_with(said) && e.contains("khairan-audio"), "{what}: {e}");
+        assert_eq!(e == first[0], lang == "fr", "{what}: {e}");
+        let (reply, refused) = oneshot::channel();
+        session.on_cmd(LiveCmd::StartPlanned { id: planned.id.clone(), reply }).await;
+        assert_eq!(refused.await.unwrap().unwrap_err().to_string(), e, "{what}: a planned meeting");
+        let (reply, refused) = oneshot::channel();
+        session.on_cmd(LiveCmd::DictateHere { hold: true, reply }).await;
+        assert_eq!(refused.await.unwrap().unwrap_err().to_string(), e, "{what}: a dictation");
+        let live = core.live_state();
+        assert_eq!((live.sidecar.as_str(), live.meeting.is_none()), (state, true), "{what}");
+        assert!(live.last_error.is_some_and(|told| told.starts_with(&e)), "{what}");
+    }
+    let (again, states) = told();
+    assert_eq!(again, Vec::<String>::new(), "told once");
+    assert!(!states.contains(&"starting".to_string()), "each new try is a quiet one: {states:?}");
+    assert_eq!(core.db().list_meetings(&Default::default()).unwrap().len(), 1, "only the planned one");
+
+    std::fs::remove_file(&program).unwrap();
+    #[cfg(windows)]
+    std::fs::copy(std::path::Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe"), &program).unwrap();
+    #[cfg(unix)]
+    crate::test_programs::write(&program, "#!/bin/sh\nexec cat > /dev/null\n");
+    let (reply, started) = oneshot::channel();
+    session.on_cmd(LiveCmd::Start { title: Some("Budget".into()), in_person: false, project_id: None, reply }).await;
+    let m = started.await.unwrap().unwrap();
+    let live = core.live_state();
+    assert_eq!((live.sidecar.as_str(), live.last_error, live.meeting.map(|m| m.id)), ("running", None, Some(m.id)));
+}
+
+/// The menu by the clock offers no listening while the program is gone: Khairan finds it by itself once it is back.
+#[tokio::test]
+async fn the_program_that_listens_is_looked_for_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let program = dir.path().join(if cfg!(windows) { "khairan-audio.exe" } else { "khairan-audio" });
+    let args: &[&str] = if cfg!(windows) { &["/C", "more"] } else { &[] };
+    let spec = SidecarSpec { program: program.display().to_string(), args: args.iter().map(ToString::to_string).collect() };
+    let core = crate::core::Core::new(
+        crate::db::Db::open_in_memory().unwrap(),
+        crate::core::CoreOptions { sidecar: Some(spec), ..Default::default() },
+    )
+    .unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.backoff = Duration::from_millis(1);
+    session.start_sidecar().await;
+    assert_eq!(core.live_state().sidecar, "missing");
+    #[cfg(windows)]
+    std::fs::copy(std::path::Path::new(&std::env::var_os("SystemRoot").unwrap()).join("System32").join("cmd.exe"), &program).unwrap();
+    #[cfg(unix)]
+    crate::test_programs::write(&program, "#!/bin/sh\nexec cat > /dev/null\n");
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    session.on_tick().await;
+    let live = core.live_state();
+    assert_eq!((live.sidecar.as_str(), live.last_error), ("running", None));
+}

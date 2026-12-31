@@ -288,8 +288,7 @@ fn event_window(name: &str) -> Option<&'static str> {
 }
 
 /// Relaie les événements du cœur vers la WebView, les notifications et l'icône.
-fn forward_events(app: tauri::AppHandle, core: Core) {
-    let mut rx = core.subscribe();
+fn forward_events(app: tauri::AppHandle, core: Core, mut rx: tokio::sync::broadcast::Receiver<CoreEvent>) {
     tauri::async_runtime::spawn(async move {
         loop {
             let ev = match rx.recv().await {
@@ -453,6 +452,8 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
     tray::remember_onboarded(!first_run);
     commands::init(&core);
     app.manage(AppState { core: core.clone() });
+    // Before it starts: it may have something to say at once.
+    let events = core.subscribe();
     let c = core.clone();
     tauri::async_runtime::spawn(async move { c.start_background() });
     #[cfg(target_os = "macos")]
@@ -464,7 +465,7 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
         }
     });
     notify::init(app.handle());
-    forward_events(app.handle().clone(), core.clone());
+    forward_events(app.handle().clone(), core.clone(), events);
     let tray = tray::setup(app.handle());
     #[cfg(target_os = "macos")]
     let tray = tray.context("création de l'icône de la barre des menus");

@@ -1,5 +1,7 @@
 <script lang="ts">
   import SettingsRow from '../../lib/components/SettingsRow.svelte';
+  import Icon from '../../lib/components/Icon.svelte';
+  import { live } from '../../lib/live.svelte';
   import { cannotRetranscribe, languageName, transcriptionLanguages, unlistedLanguage } from '../../lib/languages';
   import type { Settings } from '../../lib/types';
   import TagInput from '../../lib/components/TagInput.svelte';
@@ -24,6 +26,12 @@
   }
   const FINAL_LANGUAGES = [['auto', tk('Automatique (langue de l’interface)')], ['off', tk('Désactivée (garder le direct)')], ...transcriptionLanguages(isLinux || isWindows)] as const;
 </script>
+
+<!-- Where the menu by the clock and the notification lead when nothing can be listened to. Screen readers hear it from
+     `LiveAnnouncer.svelte`. -->
+{#if (live.s.sidecar === 'missing' || live.s.sidecar === 'error') && live.s.last_error}
+  <p class="broken" data-audio-broken><Icon name="warn" size={16} />{live.s.last_error}</p>
+{/if}
 
 <InputDevice bind:settings={settings} />
 
@@ -83,6 +91,8 @@
 
 <style>
   .group-title { margin: 28px 0 -12px 4px; font-size: var(--fs-meta); font-weight: 600; color: var(--text-2); letter-spacing: 0.01em; }
+  .broken { display: flex; align-items: flex-start; gap: 10px; margin: 0 0 10px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--err) 35%, transparent); border-radius: var(--radius-lg); background: var(--err-soft); font-size: var(--fs-ui); line-height: 1.5; overflow-wrap: anywhere; }
+  .broken > :global(.icon) { flex: none; margin-top: 2px; color: var(--err-text); }
   input[type='range'] { width: 280px; accent-color: var(--accent); }
   .val { min-width: 64px; height: 24px; display: inline-grid; place-items: center; padding: 0 8px; border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-2); font-weight: 500; }
   /* The permission notice wraps, so the recorder stays on the line of its label. */

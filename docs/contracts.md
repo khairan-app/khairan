@@ -2125,6 +2125,9 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
   meeting: Meeting | null; levels: { me: number; them: number }; aside: boolean;
   mic_muted: boolean;       /* mic muted in Sténo (`set_mic_muted`): nothing you say is transcribed */
   sidecar: "running" | "starting" | "stopped" | "missing" | "error"; last_error: string | null;
+  /* missing: the program that listens is not there; error: the system does not open it, or it has stopped. In the first two
+     cases `last_error` says what to do, in the user's language, a notification says it once, and the program is looked for
+     again, at most a minute apart */
   capture_notice: string | null /* what else is transcribed when the system does not hand over the sound of the
      call's app alone (`output_captured`, §2): nothing failed */;
   pending_requests: number;
@@ -2272,7 +2275,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | Command | Arguments | Returns |
 |---|---|---|
 | `live_state` | — | `LiveState` |
-| `start_meeting` | `title?: string, inPerson?: boolean, projectId?: number` (`projectId`: the meeting goes in that project; refused for an archived project; without a title: the current call's title if there is one; the sound captured is that app's. `inPerson`: in-person meeting, the Mac's microphone only, `call_app = "room"`, sentences labelled « Salle » ("Room"), then speakers identified at the end of the meeting from `me.wav`. A stand-alone dictation still recording is stopped first, its words transcribed into its note as with `stop_dictation`, so the meeting never records them) | `Meeting` |
+| `start_meeting` | `title?: string, inPerson?: boolean, projectId?: number` (`projectId`: the meeting goes in that project; refused for an archived project; without a title: the current call's title if there is one; the sound captured is that app's. `inPerson`: in-person meeting, the Mac's microphone only, `call_app = "room"`, sentences labelled « Salle » ("Room"), then speakers identified at the end of the meeting from `me.wav`. A stand-alone dictation still recording is stopped first, its words transcribed into its note as with `stop_dictation`, so the meeting never records them). Refused, with what to do, when the program that listens is not there or when the system does not open it, after one more try: the meeting would hear nothing. So are `start_planned`, `resume_stopped_meeting`, `start_dictation` and `wake_test_record` | `Meeting` |
 | `stop_meeting` | — | `null` (once the meeting is ended: `LiveState.state` goes `processing` while the sidecar drains, then `idle`) |
 | `dismiss_call_end_notice` | — | `null`: closes the « L’appel est terminé » message (`LiveState.call_ended` false) without stopping listening; its notification's button still works. Also allowed from `island` (#1291) |
 | `set_aside` | `on: boolean` (no effect outside a meeting; a meeting always starts out of aside) | `null` |

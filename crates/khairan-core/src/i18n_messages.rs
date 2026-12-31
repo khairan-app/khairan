@@ -1152,6 +1152,10 @@ static TABLE: &[(&str, &str)] = &[
         "Réinstaller Khairan : relancer le script d'installation, ou `make install` si Khairan est compilé depuis les sources.",
         "Reinstall Khairan: run the install script again, or `make install` if Khairan is built from source.",
     ),
+    (
+        "Autoriser khairan-audio.exe dans l'antivirus s'il l'a supprimé, puis réinstaller Khairan : les réunions, les notes et les réglages restent.",
+        "Allow khairan-audio.exe in the antivirus if it deleted it, then reinstall Khairan: meetings, notes and settings stay.",
+    ),
     ("Mettre à jour macOS.", "Update macOS."),
     ("Mettre à jour Windows.", "Update Windows."),
     (

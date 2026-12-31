@@ -104,6 +104,10 @@ impl Session {
             }
             LiveCmd::Calendar { from, to, reply } => self.request_calendar(from, to, reply),
             LiveCmd::WakeTest { seconds, reply } => {
+                if let Err(e) = self.program_to_listen().await {
+                    let _ = reply.send(Err(e));
+                    return;
+                }
                 // Outside a meeting, the language live transcription would use by default; during
                 // one, the sidecar keeps the language of its `start`.
                 let language = self.inner.settings().live_language();
@@ -114,10 +118,12 @@ impl Session {
                 }
             }
             LiveCmd::DictateStart { memo_id, hold, reply } => {
-                let _ = reply.send(self.start_dictation(memo_id, hold));
+                let r = self.program_to_listen().await.and_then(|()| self.start_dictation(memo_id, hold));
+                let _ = reply.send(r);
             }
             LiveCmd::DictateHere { hold, reply } => {
-                let _ = reply.send(self.start_dictation_here(hold));
+                let r = self.program_to_listen().await.and_then(|()| self.start_dictation_here(hold));
+                let _ = reply.send(r);
             }
             LiveCmd::DictateStop { reply } => {
                 let _ = reply.send(self.stop_dictation(false));
