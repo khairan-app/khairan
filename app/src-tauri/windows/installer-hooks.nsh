@@ -51,6 +51,14 @@ Var KhairanUpdates
 ; Called by the first page declared after this file, the welcome.
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE KhairanAfterWelcome
 
+; ${Version} gets that of the WebView2 of the computer, else of this user's, and nothing without any (webview2.nsh).
+!macro KHAIRAN_WEBVIEW2 Version
+  ReadRegStr ${Version} HKLM "SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ${If} ${Version} == ""
+    ReadRegStr ${Version} HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ${EndIf}
+!macroend
+
 ; Inserted by the template once its variables and names are defined, which is too early here.
 !macro NSIS_HOOK_PREFINISHPAGE
   VIAddVersionKey "CompanyName" "${MANUFACTURER}"
@@ -65,6 +73,32 @@ Var KhairanUpdates
       ${EndIf}
     ${EndIf}
   FunctionEnd
+
+  ; WebView2, before the template's own section, which stops the whole install as soon as Microsoft's installer fails. A new
+  ; Windows 10 installs it by itself in its first minutes, and that installer fails when it is asked for the same thing meanwhile.
+  ; This section asks for it, then waits until it is there, whoever brought it. The template's looks again after it: it goes on,
+  ; or tries once more and says why it cannot.
+  Section
+    !insertmacro KHAIRAN_WEBVIEW2 $0
+    ${If} $0 == ""
+    ${AndIf} $UpdateMode <> 1
+      InitPluginsDir
+      DetailPrint "$(webview2Downloading)"
+      NSISdl::download "https://go.microsoft.com/fwlink/p/?LinkId=2124703" "$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe"
+      Pop $0
+      ${If} $0 == "success"
+        DetailPrint "$(installingWebview2)"
+        ExecWait '"$PLUGINSDIR\MicrosoftEdgeWebview2Setup.exe" /silent /install' $0
+        ${ForEach} $1 1 120 + 1
+          !insertmacro KHAIRAN_WEBVIEW2 $0
+          ${If} $0 != ""
+            ${ExitFor}
+          ${EndIf}
+          Sleep 500
+        ${Next}
+      ${EndIf}
+    ${EndIf}
+  SectionEnd
 
   ; An install that stops midway leaves the version that was there. The app, which closed for its update, opens again: /R asks for
   ; it, as in the template's .onInstSuccess.
