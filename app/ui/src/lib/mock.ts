@@ -389,6 +389,9 @@ export function createMockBackend(world?: MockWorld): Backend {
   let reqSeq = 100;
   let wakeTestCount = 0;
   let calendarSources: CalendarSource[] = [];
+  /** By id, what makes two entries one calendar, as the core: `webcal://` is `https://`. */
+  const calendarEntries = new Map<string, string>();
+  let lastCalendar = 0;
   const permissions: Record<PermissionKind, PermissionValue> = { microphone: 'granted', system_audio: 'unknown', accessibility: 'denied', calendar: 'granted' };
 
   const liveStore = () => meetings.find((m) => m.meeting.status === 'live');
@@ -4888,8 +4891,10 @@ export function createMockBackend(world?: MockWorld): Backend {
       if (!address && /^[a-z][a-z0-9+.-]+:/i.test(source)) throw t('Seules les adresses en https:// ou webcal:// sont lues.');
       if (!address && !/^(?:[a-z]:[\\/]|~[\\/]|\/(?!\/))/i.test(source))
         throw t('Choisissez un fichier .ics de cet ordinateur (pas un dossier du réseau), ou une adresse en https://.');
-      const id = `cal-${[...source].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16)}`;
-      if (calendarSources.some((s) => s.id === id)) throw t('Ce calendrier est déjà dans la liste.');
+      const same = source.replace(/^(?:https|webcal):\/\//i, 'https://');
+      if ([...calendarEntries.values()].includes(same)) throw t('Ce calendrier est déjà dans la liste.');
+      const id = `cal-${++lastCalendar}`;
+      calendarEntries.set(id, same);
       const down = /injoignable|unreachable/i.test(source);
       calendarSources.push({
         id,
@@ -4902,6 +4907,7 @@ export function createMockBackend(world?: MockWorld): Backend {
     },
     remove_calendar_source: (a) => {
       calendarSources = calendarSources.filter((s) => s.id !== a.id);
+      calendarEntries.delete(String(a.id));
       return clone(calendarSources);
     },
     pick_calendar_file: () => 'C:\\Users\\camille\\Documents\\travail.ics',
@@ -5726,6 +5732,8 @@ export function createMockBackend(world?: MockWorld): Backend {
       transcriptTranslations.forget();
       if (liveStore()) throw 'Arrêtez l’écoute avant de tout supprimer.';
       voices.forgetAll();
+      calendarSources = [];
+      calendarEntries.clear();
       meetings = [];
       trashedMeetings = [];
       projects = [];

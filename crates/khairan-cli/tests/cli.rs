@@ -2372,6 +2372,10 @@ fn a_private_calendar_address_is_given_to_nothing() {
             let said = String::from_utf8_lossy(said);
             assert!(!said.contains(SECRET), "{command:?}: {said}");
         }
+        // A check that did not run proves nothing; `doctor` and `ask` may report what this computer lacks.
+        if !matches!(command[0], "doctor" | "ask") {
+            assert!(out.status.success(), "{command:?}: {}", String::from_utf8_lossy(&out.stderr));
+        }
     }
     let mut found = vec![];
     holding(&h, &mut found);
