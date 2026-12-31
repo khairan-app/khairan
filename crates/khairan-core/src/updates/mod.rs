@@ -258,6 +258,10 @@ fn read_latest(stdout: &[u8], stderr: &[u8]) -> Result<Option<Release>> {
         "404" => Ok(None),
         // 000: no answer came.
         "" | "000" => bail!("GitHub injoignable : {}", crate::paths::why_curl_failed(&String::from_utf8_lossy(stderr))),
+        // Without an account, sixty requests an hour from one address: that of a whole company. A web filter answers 403 too.
+        "403" | "429" if body.contains("rate limit") => {
+            bail!("GitHub n'accepte qu'un nombre limité de demandes par heure depuis un même réseau. Réessayez dans une heure.")
+        }
         c => bail!("GitHub a répondu {c}"),
     }
 }

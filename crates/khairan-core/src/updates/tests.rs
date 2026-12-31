@@ -643,7 +643,8 @@ fn ci_runs_the_installer_and_requires_every_job() {
     // install.sh, served from main to every new user, is run for real when it changes, and a
     // tampered download must install nothing (#259).
     let install = ci.split("\n  install:\n").nth(1).unwrap().split("\n  ci-ok:\n").next().unwrap();
-    assert!(install.contains(r#"sh scripts/install.sh "$KHAIRAN_TEST_VERSION" 2>&1 | tee"#), "{install}");
+    assert!(install.contains("sh scripts/install.sh 2>&1 | tee"), "as a new user: without a version. {install}");
+    assert!(install.contains(r#"grep -q "✅ Khairan $KHAIRAN_TEST_VERSION is installed""#), "{install}");
     assert!(
         install.contains("does not match the signed SHA256SUMS. Nothing was installed.")
             && install.contains(r#"dpkg -s "$P""#)
@@ -1479,6 +1480,22 @@ fn a_check_that_cannot_reach_github_says_why() {
     assert_eq!(e.to_string(), "GitHub injoignable : curl: (6) Could not resolve host: api.github.com");
     assert_eq!(read_latest(b"{}\n503", b"").unwrap_err().to_string(), "GitHub a répondu 503");
     assert!(read_latest(b"{}\n404", b"").unwrap().is_none(), "no release published");
+}
+
+/// Without an account, GitHub's API takes sixty requests an hour from one address: that of a whole company.
+#[test]
+fn a_check_refused_by_the_limit_of_github_says_when_to_try_again() {
+    let refused = r#"{"message":"API rate limit exceeded for 203.0.113.7. (But here's the good news: ...)"}"#;
+    for status in ["403", "429"] {
+        let why = read_latest(format!("{refused}\n{status}").as_bytes(), b"").unwrap_err().to_string();
+        assert_eq!(why, "GitHub n'accepte qu'un nombre limité de demandes par heure depuis un même réseau. Réessayez dans une heure.");
+        assert_eq!(
+            crate::i18n_messages::localize("en", &why),
+            "GitHub only takes a limited number of requests an hour from one network. Try again in an hour."
+        );
+    }
+    // That of a web filter, which no hour changes.
+    assert_eq!(read_latest(b"<html>Blocked</html>\n403", b"").unwrap_err().to_string(), "GitHub a répondu 403");
 }
 
 /// Windows' own curl refuses a site whose certificate does not say where to ask whether it was revoked: that of many
