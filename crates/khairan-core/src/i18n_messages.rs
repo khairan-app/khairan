@@ -1398,6 +1398,17 @@ fn entries() -> &'static [Entry] {
     })
 }
 
+/// A variable part of a message: a message itself, or else what it is, as it is. In a list of watched apps, the
+/// browser has a name of ours, in French.
+fn part_in_english(part: &str) -> String {
+    let apps: Vec<&str> = part.split(", ").collect();
+    if apps.contains(&crate::settings::BROWSER_NAME) {
+        let named = |app: &&str| if *app == crate::settings::BROWSER_NAME { "Browser (Google Meet…)".into() } else { app.to_string() };
+        return apps.iter().map(named).collect::<Vec<String>>().join(", ");
+    }
+    to_english(part)
+}
+
 /// Traduction d'un message entier, ou `None` s'il ne correspond à aucun motif.
 /// Les parties variables sont elles-mêmes traduites quand elles correspondent à un motif
 /// (message imbriqué), sinon recopiées telles quelles.
@@ -1407,7 +1418,7 @@ fn whole(msg: &str) -> Option<String> {
             let mut out = String::new();
             for (i, part) in e.en.split("{}").enumerate() {
                 if i > 0 {
-                    out.push_str(&to_english(c.get(i).map(|m| m.as_str()).unwrap_or("")));
+                    out.push_str(&part_in_english(c.get(i).map(|m| m.as_str()).unwrap_or("")));
                 }
                 out.push_str(part);
             }
@@ -1460,7 +1471,7 @@ pub fn localize(lang: &str, msg: &str) -> String {
     if lang != "en" {
         return msg.to_string();
     }
-    to_english(msg).replace(crate::settings::BROWSER_NAME, "Browser (Google Meet…)")
+    to_english(msg)
 }
 
 /// What a phone says instead of a message that speaks of the computer it is on, or of the other one: the
@@ -1723,11 +1734,15 @@ pub(crate) mod tests {
             ("Zoom, Navigateur (Google Meet…), Atlas Visio", "Zoom, Browser (Google Meet…), Atlas Visio"),
             // A name that the user chose stays as it is.
             ("Navigateur de l'équipe", "Navigateur de l'équipe"),
+            ("Zoom, Navigateur (Google Meet…) du bureau", "Zoom, Navigateur (Google Meet…) du bureau"),
         ] {
             let told = format!("Capture du son de {apps} impossible (err -1). Nouvel essai en cours.");
             assert_eq!(localize("en", &told), format!("Could not capture audio from {in_english} (err -1). Retrying."));
             assert_eq!(localize("fr", &told), told);
         }
+        // So does a file, whatever its name.
+        let read = "lecture de /home/lea/Navigateur (Google Meet…).khairan";
+        assert_eq!(localize("en", read), "reading /home/lea/Navigateur (Google Meet…).khairan");
     }
 
     /// The Windows sidecar's messages (`crates/khairan-audio-windows/src/messages.rs`).
