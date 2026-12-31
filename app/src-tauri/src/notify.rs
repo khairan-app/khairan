@@ -7,8 +7,12 @@
 //!   notification costs nothing and any number of them stay clickable (#1000). Without a bundle
 //!   identifier (`tauri dev`), the notification center is unavailable and the plugin is used,
 //!   without clicks.
-//! - Linux and Windows: the plugin reports the click (`tap`) to the handler registered by
-//!   [`init`]; the route travels in `extra`.
+//! - Windows: Khairan shows its notifications itself too (`win`). The plugin listens to a click only
+//!   while the notification is on the screen; a few seconds later it is in the notification centre,
+//!   where « Do not disturb » (a presentation, an app in full screen) puts it at once, and a click
+//!   there did nothing.
+//! - Linux: the plugin reports the click (`tap`) to the handler registered by [`init`]; the route
+//!   travels in `extra`.
 
 use tauri::AppHandle;
 #[cfg(target_os = "macos")]
@@ -17,7 +21,10 @@ use tauri::Manager;
 /// Click handler for notifications: opens Khairan, on the notification's route if it has one.
 /// Called once, on the main thread, at start-up.
 pub(crate) fn init(app: &AppHandle) {
-    #[cfg(not(target_os = "macos"))]
+    // On Windows, each notification listens to its own click.
+    #[cfg(windows)]
+    let _ = app;
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         use tauri_plugin_notification::NotificationExt;
         let handle = app.clone();
@@ -63,17 +70,30 @@ pub(crate) fn show(app: &AppHandle, title: &str, body: &str, route: Option<&str>
         }
         return;
     }
-    use tauri_plugin_notification::NotificationExt;
-    let n = app.notification().builder().title(title).body(body);
-    #[cfg(not(target_os = "macos"))]
-    let n = match route {
-        Some(route) => n.extra("route", route),
-        None => n,
-    };
-    #[cfg(target_os = "macos")]
-    let _ = route;
-    if let Err(e) = n.show() {
-        tracing::warn!("notification : {e}");
+    #[cfg(windows)]
+    {
+        let (app, title, body, route) = (app.clone(), title.to_string(), body.to_string(), route.map(String::from));
+        // Another program of Windows draws it: never waited for on the main thread.
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(e) = win::deliver(&app, &title, &body, route) {
+                tracing::warn!("notification: {e}");
+            }
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        use tauri_plugin_notification::NotificationExt;
+        let n = app.notification().builder().title(title).body(body);
+        #[cfg(not(target_os = "macos"))]
+        let n = match route {
+            Some(route) => n.extra("route", route),
+            None => n,
+        };
+        #[cfg(target_os = "macos")]
+        let _ = route;
+        if let Err(e) = n.show() {
+            tracing::warn!("notification : {e}");
+        }
     }
 }
 
@@ -307,9 +327,76 @@ mod mac {
     }
 }
 
+/// Windows shows nothing of a notification that holds a character XML refuses.
+#[cfg(any(windows, test))]
+fn for_xml(text: &str) -> String {
+    let refused = |c: char| c.is_control() && !matches!(c, '\t' | '\n' | '\r') || matches!(c, '\u{fffe}' | '\u{ffff}');
+    text.replace(refused, " ")
+}
+
+#[cfg(windows)]
+mod win {
+    use ::windows::{
+        Data::Xml::Dom::XmlDocument,
+        Foundation::TypedEventHandler,
+        UI::Notifications::{ToastNotification, ToastNotificationManager},
+        core::{HSTRING, IInspectable, Ref, Result, h},
+    };
+    use tauri::AppHandle;
+
+    /// PowerShell's name, for a program that is not installed: Windows shows nothing under a name
+    /// that no shortcut of the Start menu has.
+    const POWERSHELL: &str = r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
+
+    /// Shows a notification. A click on it opens Khairan on `route` for as long as Khairan runs,
+    /// wherever the notification is by then.
+    pub(super) fn deliver(app: &AppHandle, title: &str, body: &str, route: Option<String>) -> Result<()> {
+        let toast = toast(title, body)?;
+        let handle = app.clone();
+        toast.Activated(&TypedEventHandler::new(move |_: Ref<'_, ToastNotification>, _: Ref<'_, IInspectable>| {
+            let (h, route) = (handle.clone(), route.clone());
+            let _ = handle.run_on_main_thread(move || crate::tray::show_main(&h, route.as_deref()));
+            Ok(())
+        }))?;
+        let name = if tauri::is_dev() { POWERSHELL } else { &app.config().identifier };
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(name))?.Show(&toast)
+    }
+
+    /// What Windows draws: the title, and the text under it. Without a sound, as on the other systems.
+    pub(super) fn toast(title: &str, body: &str) -> Result<ToastNotification> {
+        let xml = XmlDocument::new()?;
+        xml.LoadXml(h!("<toast><visual><binding template='ToastGeneric'><text/><text/></binding></visual><audio silent='true'/></toast>"))?;
+        let texts = xml.GetElementsByTagName(h!("text"))?;
+        texts.Item(0)?.SetInnerText(&HSTRING::from(super::for_xml(title)))?;
+        texts.Item(1)?.SetInnerText(&HSTRING::from(super::for_xml(body)))?;
+        ToastNotification::CreateToastNotification(&xml)
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ClickAction, Entry, Routes, click_action};
+    use super::{ClickAction, Entry, Routes, click_action, for_xml};
+
+    /// A title copied from Word or PowerPoint may hold a vertical tab, their line break, and a message the colours of a terminal.
+    #[test]
+    fn a_notification_is_not_lost_for_a_character_that_xml_refuses() {
+        assert_eq!(for_xml("Revue\u{b}hebdo \u{1b}[31m\0\u{ffff}"), "Revue hebdo  [31m  ");
+        let kept = "« Comité <A & B> » : \"c’est bon\"\r\n\tVoir ⏱";
+        assert_eq!(for_xml(kept), kept);
+    }
+
+    /// Windows gets the words as they are, those that XML would take for its own marks too.
+    #[cfg(windows)]
+    #[test]
+    fn a_notification_of_windows_says_its_words() {
+        for (title, body) in
+            [("⏱ Moment marqué (01:09)", ""), ("Compte rendu prêt", "« Comité <A & B> » : \"c’est bon\"\nVoir les décisions")]
+        {
+            let texts =
+                super::win::toast(title, body).unwrap().Content().unwrap().GetElementsByTagName(::windows::core::h!("text")).unwrap();
+            assert_eq!([0, 1].map(|i| texts.Item(i).unwrap().InnerText().unwrap().to_string()), [title, body]);
+        }
+    }
 
     /// The route a click opens, if the notification has one.
     fn route(entry: Option<Entry>) -> Option<String> {

@@ -351,11 +351,12 @@ loudspeakers, nothing the others said came back under « Moi ».
 - **Proxy**: neither `curl` (new versions, updates, models of the local AI) nor `ureq` (speech models) goes through the one of
   Windows' settings. `khairan_protocol::proxy` asks Windows for it (written there, told by a script, found on the network), takes
   the first that accepts a connection, and none when `HTTPS_PROXY` gives another. It does not sign in with the user's session.
-- **Notifications**: toasts need an AppUserModelID registered by a Start menu shortcut, which the
-  NSIS installer creates with the bundle identifier (`app.khairan.app`, #971);
-  `tauri-plugin-notification` gives toasts that id when the app does not run from `target\debug`
-  or `target\release`. Under `tauri dev` or `cargo run` it gives none, so toasts show under
-  Windows PowerShell's name at best: check notifications (and clicking them) from an installed
+- **Notifications**: Khairan shows its own (`app/src-tauri/src/notify.rs`) and listens to a click for
+  as long as it runs, in the notification centre too. `tauri-plugin-notification` stops listening
+  when one leaves the screen, which « Do not disturb » makes it do at once: a click did nothing then.
+  They need an AppUserModelID registered by a Start menu shortcut, which the NSIS installer creates
+  with the bundle identifier (`app.khairan.app`, #971). Under `tauri dev` or `cargo run`, they show
+  under Windows PowerShell's name at best: check notifications (and clicking them) from an installed
   build only.
 - **Kept audio and extract audio**: kept as the mixed 16 kHz mono WAV (about 115 MB an hour),
   which WebView2 plays and an extract cuts without any tool; AAC through Media Foundation would be
