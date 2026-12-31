@@ -717,7 +717,8 @@ as it happens, with a line break before and after it:
   Nothing failed: the core shows `message` in `LiveState.capture_notice`, before what `no_app_sound`
   or `output_captured` say there, sends a notification, and clears it at the next `segment` or at a
   `dictation_done` with words. A download that is cut goes on from where it was; it fails when it does
-  not begin, or after 5 minutes without one more byte. A failed download still ends with a
+  not begin, or after 5 minutes without one more byte (a server that knows nothing of parts is given the
+  time to send again what had come). A failed download still ends with a
   non-recoverable `model_missing`, shown in `LiveState.last_error` in its place. The same two sidecars send it, with a sentence of its own, when the text of a dictation
   waits for that download outside a capture: the core sends the notification only, and a failed
   download is then a `dictate_failed`. A `stop` during the download drops the sentences of its own

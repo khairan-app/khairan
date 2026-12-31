@@ -385,13 +385,21 @@ struct Body<'a> {
 
 #[cfg(feature = "download")]
 impl Body<'_> {
-    /// Asks for what follows, and reads its first bytes.
-    fn go_on(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+    /// Asks for what follows, and reads its first bytes. The patience counts from `cut`.
+    fn go_on(&mut self, buf: &mut [u8], cut: &mut std::time::Instant) -> std::io::Result<usize> {
         let rest = self.agent.get(self.url).set("Range", &format!("bytes={}-", self.came)).call().map_err(std::io::Error::other)?;
         // A server, or a proxy, that knows nothing of parts gives all of it again.
         let again = if rest.status() == 206 { 0 } else { self.came };
         let mut reader = rest.into_reader();
-        std::io::copy(&mut std::io::Read::take(&mut reader, again), &mut std::io::sink())?;
+        let start = khairan_protocol::clock::now();
+        let passed = std::io::copy(&mut std::io::Read::take(&mut reader, again), &mut std::io::sink());
+        // On a slow connection, that alone may take longer than the patience. It uses up a fifth of it at most, and not nothing: a
+        // connection that is always cut at the same place is given up in the end.
+        *cut += khairan_protocol::clock::now().saturating_duration_since(start).saturating_sub(self.patience / 5);
+        if passed? < again {
+            // The page of a network that wants to be signed in to, for example.
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "something else came in place of the rest"));
+        }
         let read = reader.read(buf)?;
         self.reader = reader;
         Ok(read)
@@ -407,11 +415,11 @@ impl std::io::Read for Body<'_> {
             // The connection is closed first: a proxy may allow only one.
             self.reader = Box::new(std::io::empty());
             // A computer that sleeps meanwhile loses none of its patience.
-            let (cut, mut pause) = (khairan_protocol::clock::now(), Duration::from_millis(500));
+            let (mut cut, mut pause) = (khairan_protocol::clock::now(), Duration::from_millis(500));
             while read.is_err() && khairan_protocol::clock::now().saturating_duration_since(cut) < self.patience {
                 std::thread::sleep(pause);
                 pause = (pause * 2).min(Duration::from_secs(15));
-                read = self.go_on(buf);
+                read = self.go_on(buf, &mut cut);
             }
         }
         self.came += *read.as_ref().unwrap_or(&0) as u64;
@@ -1271,6 +1279,10 @@ mod tests {
         ToTheEnd,
         /// All of it, wherever it is asked from.
         FromTheStart,
+        /// The same, slowly, and the connection is closed after this many bytes.
+        SlowlyFromTheStart(usize),
+        /// Something else than the model, whole.
+        AnotherPage,
         Refuses,
     }
 
@@ -1301,9 +1313,14 @@ mod tests {
                         stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                         continue;
                     }
+                    Answer::AnotherPage => {
+                        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\nPlease sign in").unwrap();
+                        continue;
+                    }
                     Answer::Closes(n) | Answer::GoesSilent(n) => (from, n),
                     Answer::ToTheEnd => (from, body.len() - from),
                     Answer::FromTheStart => (0, body.len()),
+                    Answer::SlowlyFromTheStart(n) => (0, n),
                 };
                 let status = if start > 0 {
                     format!("206 Partial Content\r\nContent-Range: bytes {start}-{}/{}", body.len() - 1, body.len())
@@ -1312,7 +1329,11 @@ mod tests {
                 };
                 let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n", body.len() - start);
                 stream.write_all(head.as_bytes()).unwrap();
-                let _ = stream.write_all(&body[start..start + given]);
+                let slowly = matches!(answer, Answer::SlowlyFromTheStart(_));
+                for piece in body[start..start + given].chunks(if slowly { given.div_ceil(22) } else { given.max(1) }) {
+                    let _ = stream.write_all(piece);
+                    std::thread::sleep(Duration::from_millis(if slowly { 100 } else { 0 }));
+                }
                 if matches!(answer, Answer::GoesSilent(_)) {
                     // Until the client gives up and closes the connection.
                     while std::io::Read::read(&mut stream, &mut [0u8; 64]).is_ok_and(|n| n > 0) {}
@@ -1357,6 +1378,33 @@ mod tests {
         download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", PATIENCE).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), weights);
         assert_eq!(served.join().unwrap(), [0, 80_000]);
+    }
+
+    /// It may take longer than the patience to be given again what had come, and be cut before that.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_server_that_starts_again_is_given_the_time_for_it() {
+        let weights: Vec<u8> = (0..50_000u32).flat_map(u32::to_le_bytes).collect();
+        let answers = vec![Answer::Closes(80_000), Answer::SlowlyFromTheStart(70_000), Answer::FromTheStart];
+        let (url, served) = server("vad.onnx", weights.clone(), answers);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("vad.onnx");
+        download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", Duration::from_secs(2)).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), weights);
+        assert_eq!(served.join().unwrap(), [0, 80_000, 80_000]);
+    }
+
+    /// The network of a hotel, for example, answers in place of the site until someone signs in to it.
+    #[cfg(feature = "download")]
+    #[test]
+    fn another_page_in_place_of_the_rest_is_not_the_end() {
+        let weights: Vec<u8> = (0..50_000u32).flat_map(u32::to_le_bytes).collect();
+        let (url, served) = server("vad.onnx", weights.clone(), vec![Answer::Closes(80_000), Answer::AnotherPage, Answer::ToTheEnd]);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("vad.onnx");
+        download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", PATIENCE).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), weights);
+        assert_eq!(served.join().unwrap(), [0, 80_000, 80_000]);
     }
 
     /// The network is gone for good: it is said, and nothing is left behind.
