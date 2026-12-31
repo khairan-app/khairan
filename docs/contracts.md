@@ -46,6 +46,7 @@ selection `khairan-….zip`. The rest works as in 1.x, under Sténo's names too.
 | Interface | What stays stable | Where |
 |---|---|---|
 | `.khairan` files (meetings, projects, `.zip` archives of them, protected or not; `.steno` for files written before the rename, still read) | `manifest.json` with `"format": "steno"`, `"version": 1`, and the fields of each entry. A file written by any 1.x or 2.x opens in every later 2.x. A file whose `version` is higher than the reader knows is refused with « this file was made by a newer version of Khairan », never read in part. | [`.khairan` files](#khairan-files) |
+| `khairan-format` (Rust crate, MIT, `crates/khairan-format`; not on crates.io, used at a given commit) | Its public items, which read, check, protect and write `.khairan` files, their types and their limits: only additions (a limit only raised). The types that mirror the file (`Manifest`, `SharedMeeting`…) **may gain fields**, as the format does: read them, and whoever builds one field by field, or destructures it without `..`, will have to follow. `SharedFile` and `ErrorKind` are `#[non_exhaustive]`. Not stable: the errors' messages; the `test-hooks` feature and what it shows. | Its documentation (`cargo doc -p khairan-format`), [`.khairan` files](#khairan-files) |
 | Project templates (TOML, `steno_format = 1`) | Keys and sections. A template from any 1.x or 2.x imports in every later 2.x; a higher `steno_format` is refused with a message, nothing created. | [Project template import](#project-template-import) |
 | MCP server (`khairan mcp`) | Tool names, their parameters (names, types, defaults, limits only raised) and the fields of their results, including paging (`offset`, `limit`, `next_offset`). Not stable: the tools' descriptions and error texts. | [MCP requests](#mcp-requests), `crates/khairan-cli/src/mcp.rs` |
 | `khairan` CLI (also run as `steno`, the link the installers keep for Sténo 1.x's scripts and MCP configurations; the `.dmg` installs no command, see the [guide](guide/installation.md#prebuilt-release-apple-silicon-mac-debian--ubuntu-amd64)) | Commands, their options and arguments, exit codes, and machine-readable outputs: the JSON of `khairan settings show`, the files `khairan export` writes, the one-line JSON of `khairan listen status` (`{"listening", "app_running"}`), the exit codes of `khairan listen start` / `stop` (0: done or already so, 1: refused or not confirmed, nothing on stdout), and `khairan mcp call` (the tool's result as one JSON line on stdout, the same value as the MCP tool's `structuredContent`; on any error exit 1, a message on stderr and nothing on stdout). Not stable: human-readable text on stdout and stderr (it follows the interface language and may be reworded), the `--help` texts. | [`docs/cli.md`](cli.md) |
@@ -71,7 +72,8 @@ These may change in any version, without notice or deprecation:
 - the sidecar protocol ([§2](#2-khairan-audio-sidecar-protocol)): the sidecars ship with the core;
 - the SQLite schema ([§1](#1-sqlite-schema)): only the core writes it (`khairan mcp` reads it
   through the core); read your data through the MCP server, the CLI or the exports instead;
-- the `AgentAdapter` trait ([§3](#3-agentadapter-trait)) and the Rust crates' APIs;
+- the `AgentAdapter` trait ([§3](#3-agentadapter-trait)) and the Rust crates' APIs, `khairan-format`'s
+  excepted (above): `khairan-inbound`, which it is built on, is internal too;
 - what the user's devices exchange ([§10](#10-sync-between-the-users-devices)): only Khairan reads it,
   and two versions of it understand each other as said there;
 - the prompts, `agent/INSTRUCTIONS.md` and the playbooks, and the run files written for the agent
@@ -1473,7 +1475,7 @@ Structure (default values):
   most 4,000 characters (cut beyond) without control characters other than line breaks and tabs.
   In the summary prompt, the chosen format's instructions sit in a data block, introduced as a
   description of the summary's form only. The name and instructions are cleaned by
-  `crates/khairan-core/src/inbound/` (`text`, §9).
+  `crates/khairan-inbound/src/text.rs` (§9).
 - `privacy.auto_export_dir`: after each summary of a non-confidential meeting, an `export` job
   writes `<dir>/<meeting id>.md` (full Markdown export). A meeting made confidential (directly, live,
   or through its project) or deleted (`delete_meeting`, `delete_project` with its meetings,
@@ -1563,7 +1565,7 @@ Structure (default values):
   compared with the user's, and are added after them: when the list reaches its limit, the
   file's last entries are the ones left out.
 - **Texts and lists of the settings** (every save: `save_settings`, `import_settings`; checked by
-  `crates/khairan-core/src/inbound/`, §9). A single line means: control characters and Unicode line
+  `crates/khairan-inbound/src/text.rs`, §9). A single line means: control characters and Unicode line
   or paragraph separators become spaces, runs of white space one space, both ends trimmed. A list
   entry longer than its limit once on a single line is dropped, never cut.
   - Word lists, `audio.vocabulary`, `privacy.excluded_titles`, `correlation.exclude_words`,
@@ -2693,7 +2695,8 @@ for the meeting being listened to.
 
 ### `.khairan` files
 
-A meeting, or a whole project (Project files below), shared with another Sténo user (`crates/khairan-core/src/share/`). Sténo writes and reads
+A meeting, or a whole project (Project files below), shared with another Sténo user (`crates/khairan-format/`; what is shared is chosen, and merged, in
+`crates/khairan-core/src/share/`). Sténo writes and reads
 the file; the user passes it on as they like, nothing is sent anywhere. Files written before the rename
 carry the `.steno` extension and are read the same way. Version 1 is a zip archive
 (deflate) holding:
@@ -2768,9 +2771,9 @@ decision or an action 5,000, the summary 2 MB; a reference's `kind` or `ref` 200
 provider, model, call app, decisions, actions, the references' and checks' texts) lose their control
 characters and line breaks. Multi-line texts (summary, sentences) have their line breaks written `\n`
 and keep no control character other than `\n` and `\t`. An unknown action status is `open`; empty decisions, actions and participants are left
-out. These checks come from `crates/khairan-core/src/inbound/` (§9).
+out. These checks come from `crates/khairan-inbound/` (§9).
 
-**Protected files** (`crates/khairan-core/src/share/crypt.rs`). A file may be protected by a password
+**Protected files** (`crates/khairan-format/src/crypt.rs`). A file may be protected by a password
 chosen by the sender: same `.khairan` extension, the plain file above (the whole zip) encrypted.
 Format, version 1 (integers little-endian):
 
@@ -3044,7 +3047,7 @@ yet ».
   the import the project opens and a message says how many meetings were imported, already there or
   updated.
 
-**Archives** (`.zip`; `crates/khairan-core/src/share/archive.rs`, `crates/khairan-core/src/core/share_selection.rs`).
+**Archives** (`.zip`; `crates/khairan-format/src/archive.rs`, `crates/khairan-core/src/core/share_selection.rs`).
 Several meetings, or several projects with their meetings, shared at once: one `.khairan` file per
 meeting, or per project, in one zip archive. Each file is exactly the one shared alone (same format,
 version, rules and optional password), so that each one also opens on its own once the archive is
@@ -3357,7 +3360,8 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 
 - **A written contract per input**: where it comes from, its format and version, its limits, what
   is refused, what is cleaned, and where it is checked. The table below points to each one.
-- **One place for the checks**: `crates/khairan-core/src/inbound/`. An input path uses its helpers,
+- **One place for the checks**: `crates/khairan-core/src/inbound/`, and `crates/khairan-inbound/` for
+  those `.khairan` files need too (the server reads them with the same ones). An input path uses their helpers,
   with the input's own limits as parameters, rather than a check of its own: bounded reads and
   base64 (`bytes`), zip archives (`zip`: number of entries, bytes decompressed by each entry and by
   the whole read, every read bounded whatever size the archive declares), lines of a stream
@@ -3418,7 +3422,7 @@ outputs of the user's agent, requests to its servers) is an input, read with the
 | HTTP API requests | `khairan serve` clients | [§7](#7-http-backend-khairan-serve) |
 | Bulk deletion ids | the lists of meetings or projects to delete (`delete_meetings`, `delete_projects` and their previews; `khairan meetings delete`), and of notes to trash or move (`delete_memos`, `move_memos`) | [Bulk deletion ids](#bulk-deletion-ids) below |
 | Extract selections | the sentences and title of a new extract (`create_extract`, `rename_extract`) | [§5 Commands](#commands), `create_extract`: at most 2,000 sentence ids (the HTTP dispatcher keeps at most 2,001 as it reads them, the Tauri command refuses more), each one checked against the meeting (not private, not an echo); the title on one line, 500 characters at most (`inbound::text::checked_line`) |
-| Meeting tags | the tags the user types (`set_meeting_tags`, `tag_meetings`), a tag filter (`tag` of `list_meetings`, `search`, `search_meetings`), the `tags` of a `.khairan` file | `crates/khairan-core/src/inbound/tags.rs`: each tag on one line (`inbound::text::single_line`), a leading `#` removed, compared by its lowercase form. Typed: refused over 40 characters or over 30 tags once repeats are left out, empty ones left out. From a file: [§5 `.khairan` files](#khairan-files), cleaned, never refused (1,000 entries at most). A filter that is empty once cleaned filters nothing |
+| Meeting tags | the tags the user types (`set_meeting_tags`, `tag_meetings`), a tag filter (`tag` of `list_meetings`, `search`, `search_meetings`), the `tags` of a `.khairan` file | `crates/khairan-inbound/src/tags.rs`: each tag on one line (`inbound::text::single_line`), a leading `#` removed, compared by its lowercase form. Typed: refused over 40 characters or over 30 tags once repeats are left out, empty ones left out. From a file: [§5 `.khairan` files](#khairan-files), cleaned, never refused (1,000 entries at most). A filter that is empty once cleaned filters nothing |
 | People names | the name or key of a person (`get_person`, `find_people`, `merge_people`, `separate_person`, #1035) | `crates/khairan-core/src/core/people.rs`: refused over 200 characters (`inbound::text::checked_line`), then compared by its key (`text::normalize`: lowercase, no accents, punctuation as spaces); empty once normalized: nobody (`null`, `[]`, `false`), or « personne introuvable » for `merge_people`. Only used to find people already in the meetings: never stored except as a merge of two keys found there |
 | Selection ids | the lists of meetings or projects to share at once (`preview_share_selection`, `export_selection_archive`, `save_selection_archive`; `khairan export-selection`) | [Selection ids](#selection-ids) below |
 | Meeting title on the command line | `khairan listen start --title`, `khairan-app --title=` | `inbound::text::meeting_title_arg`: one line (control characters and line breaks become spaces, trimmed), 200 characters at most (refused above), empty = no title. Visible to other programs of the account as a process argument |
@@ -3503,7 +3507,7 @@ is left out (`not_found`), never an error.
 The files given to the `khairan` CLI are read with a bound, whatever size the file system reports
 for them (a device or a pipe reports none): at most the bound and one byte are read.
 `khairan settings import` and `khairan replay` read through `khairan_core::read_bounded_file`
-(`crates/khairan-core/src/inbound/bytes.rs`).
+(`crates/khairan-inbound/src/bytes.rs`).
 
 | Command | Bound | Then |
 |---|---|---|

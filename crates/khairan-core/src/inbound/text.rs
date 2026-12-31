@@ -1,27 +1,15 @@
 //! Texts from outside, single-line or multi-line, rid of what could break a line, a prompt or a
 //! terminal: either cleaned and cut to their limit, or refused over it and then cleaned.
 
-use anyhow::{Result, anyhow};
-
-/// A character that cannot stay in a single-line text: a control character (line breaks, tab,
-/// NUL, escape…) or a Unicode line or paragraph separator.
-fn breaks_line(c: char) -> bool {
-    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')
-}
+use anyhow::Result;
+pub use khairan_inbound::text::checked_line;
+pub(crate) use khairan_inbound::text::{Max, checked_block, single_line};
+use khairan_inbound::text::{breaks_line, lines};
 
 /// Whether `s` holds no character that [`single_line`] would replace: it can be shown as is on one
 /// line.
 pub(crate) fn is_single_line(s: &str) -> bool {
     !s.chars().any(breaks_line)
-}
-
-/// A short field shown or inserted in a prompt outside a data block (title, file name,
-/// participant, speaker): control characters and line separators become spaces, runs of white
-/// space a single space, both ends trimmed. Beyond `max` characters it is cut and ends with `…`.
-pub(crate) fn single_line(s: &str, max: usize) -> String {
-    let one_line: String = s.chars().map(|c| if breaks_line(c) { ' ' } else { c }).collect();
-    let t = one_line.split_whitespace().collect::<Vec<_>>().join(" ");
-    if t.chars().count() > max { format!("{}…", t.chars().take(max).collect::<String>()) } else { t }
 }
 
 /// [`single_line`] in `max` characters at most, the `…` of a longer text included; `None` when empty.
@@ -34,16 +22,6 @@ pub(crate) fn fitted_line(s: &str, max: usize) -> Option<String> {
     Some(t).filter(|t| !t.is_empty())
 }
 
-/// Line breaks written `\n` (`\r\n` and a lone `\r` included), and no control character other than
-/// `\n` and `\t`. Unicode line and paragraph separators are kept, and nothing is trimmed.
-fn lines(s: &str) -> String {
-    s.replace("\r\n", "\n")
-        .chars()
-        .map(|c| if c == '\r' { '\n' } else { c })
-        .filter(|c| !c.is_control() || matches!(c, '\n' | '\t'))
-        .collect()
-}
-
 /// A text of several lines kept from a setting or a file: line breaks written `\n` (Unicode line
 /// and paragraph separators too), no control character other than `\n` and `\t`, both ends
 /// trimmed. Beyond `max` characters it is cut (and trimmed again).
@@ -51,27 +29,6 @@ pub(crate) fn block(s: &str, max: usize) -> String {
     let kept: String = lines(s).chars().map(|c| if matches!(c, '\u{2028}' | '\u{2029}') { '\n' } else { c }).collect();
     let t = kept.trim();
     if t.chars().count() > max { t.chars().take(max).collect::<String>().trim_end().to_string() } else { t.to_string() }
-}
-
-/// How a text is measured against its limit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Max {
-    /// Characters (Unicode scalar values).
-    Chars(usize),
-    /// Bytes of its UTF-8 form.
-    Bytes(usize),
-}
-
-/// A single-line field: refused over `max` characters, then cleaned as `single_line` does (which
-/// then has nothing to cut): control characters and line separators become spaces, runs of white
-/// space a single space, both ends trimmed.
-///
-/// # Errors
-///
-/// Refuses a text of more than `max` characters, naming `field`.
-pub fn checked_line(field: &str, s: &str, max: usize) -> Result<String> {
-    within(field, s, Max::Chars(max))?;
-    Ok(single_line(s, max))
 }
 
 /// Longest meeting title taken from the command line (`steno listen start --title`, `--title=`).
@@ -88,18 +45,6 @@ pub fn meeting_title_arg(s: &str) -> Result<Option<String>> {
     Ok(if t.is_empty() { None } else { Some(t) })
 }
 
-/// A multi-line text: refused over `max`, then its line breaks written `\n` and its control
-/// characters other than `\n` and `\t` removed. Nothing is cut or trimmed, and Unicode line and
-/// paragraph separators are kept (unlike [`block`]).
-///
-/// # Errors
-///
-/// Refuses a text longer than `max`, naming `field`.
-pub(crate) fn checked_block(field: &str, s: &str, max: Max) -> Result<String> {
-    within(field, s, max)?;
-    Ok(lines(s))
-}
-
 /// Cleans a dictated transcript coming from the sidecar (`dictation_done.text`): strips control
 /// characters, normalizes line breaks and whitespace runs, trims both ends, and bounds its UTF-8
 /// length to `max_bytes` on a character boundary (never refuses valid audio output).
@@ -114,14 +59,6 @@ pub(crate) fn clean_dictation(raw: &str, max_bytes: usize) -> String {
         end -= 1;
     }
     collapsed[..end].trim_end().to_string()
-}
-
-fn within(field: &str, s: &str, max: Max) -> Result<()> {
-    match max {
-        Max::Chars(max) if s.chars().count() > max => Err(anyhow!("{field} trop long (plus de {max} caractères)")),
-        Max::Bytes(max) if s.len() > max => Err(anyhow!("{field} trop long (plus de {max} octets)")),
-        _ => Ok(()),
-    }
 }
 
 #[cfg(test)]

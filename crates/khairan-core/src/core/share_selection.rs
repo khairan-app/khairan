@@ -225,8 +225,8 @@ impl Core {
     pub fn inspect_archive(&self, bytes: &[u8], password: Option<&str>) -> Result<ArchivePreview> {
         let lang = self.inner.lang();
         let mut files = vec![];
-        for entry in archive::open(bytes, password)? {
-            let (preview, error) = match entry.file {
+        for entry in archive::open(bytes, password).map_err(share::refused)? {
+            let (preview, error) = match entry.file.map_err(share::refused) {
                 Ok(file) => (Some(self.share_preview(file, false)?), None),
                 Err(e) => (None, Some(crate::i18n_messages::localize(lang, &format!("{e:#}")))),
             };
@@ -259,8 +259,8 @@ impl Core {
         let lang = self.inner.lang();
         let mut files = vec![];
         let mut changed = false;
-        for entry in archive::open(bytes, password)? {
-            let imported = entry.file.and_then(|file| self.import_archived_file(&file, options));
+        for entry in archive::open(bytes, password).map_err(share::refused)? {
+            let imported = entry.file.map_err(share::refused).and_then(|file| self.import_archived_file(&file, options));
             let (meeting, project, error) = match imported {
                 Ok(Imported::Meeting(m)) => {
                     changed |= m.status != ImportStatus::Existing;

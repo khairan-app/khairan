@@ -1,0 +1,31 @@
+[package]
+name = "khairan-format"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Khairan — reads and writes .khairan files"
+
+[features]
+# What the tests of khairan-core reach for (`testing`): never in a build of the app or a server.
+test-hooks = []
+
+[dependencies]
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+jiff.workspace = true
+uuid.workspace = true
+zip.workspace = true
+khairan-inbound.workspace = true
+# Password-protected files (issue #539): XChaCha20-Poly1305, its random salt and nonce from the OS
+# (`getrandom`, already in the tree through uuid), and an Argon2id key. No PHC string API
+# (`password-hash`): the parameters are written in the file's own header.
+chacha20poly1305.workspace = true
+argon2.workspace = true
+# Already in the tree through zip and chacha20: wipes the key after use.
+zeroize.workspace = true
+
+[lints]
+workspace = true

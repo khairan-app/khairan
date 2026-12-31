@@ -72,24 +72,7 @@ impl Default for AgentSettings {
 }
 
 /// Agent, modèle et niveau de réflexion d'un usage (vide = valeur par défaut).
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
-pub struct TierChoice {
-    pub agent: String,
-    pub model: String,
-    pub effort: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
-#[serde(default)]
-pub struct TierChoices {
-    /// Recherches en direct, questions sur l'historique, corrélation.
-    pub search: TierChoice,
-    /// Compte rendu de fin de réunion.
-    pub summary: TierChoice,
-    /// Notes, récapitulatifs, tests.
-    pub quick: TierChoice,
-}
+pub use khairan_format::{TierChoice, TierChoices};
 
 /// Acceptable reasoning level: 1 to 20 characters among `a-z`, `0-9`, `_`, `-`, starting with
 /// a letter or a digit. The value is passed to the agent CLIs as an argument (a leading `-`

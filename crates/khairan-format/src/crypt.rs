@@ -1,0 +1,200 @@
+//! Password-protected `.khairan` files (issue #539): the plain file (the zip that [`super::read`]
+//! checks) encrypted with XChaCha20-Poly1305, under a key derived from the password with Argon2id.
+//!
+//! Format, version 1 (integers little-endian):
+//!
+//! | Bytes | Field |
+//! |---|---|
+//! | 0–7 | `STENOENC` |
+//! | 8 | format version, 1 |
+//! | 9–12 | Argon2id memory, in KiB (`u32`) |
+//! | 13–16 | Argon2id iterations (`u32`) |
+//! | 17–20 | Argon2id parallelism (`u32`) |
+//! | 21–36 | salt, 16 random bytes |
+//! | 37–60 | XChaCha20 nonce, 24 random bytes |
+//! | 61– | the plain file encrypted, then the 16-byte Poly1305 tag |
+//!
+//! The header (bytes 0–60) is the associated data of the encryption: changing any of its bytes,
+//! the parameters included, makes the file unreadable, as changing the ciphertext or the tag does.
+//! AEAD cannot tell a wrong password from a damaged file: both are « mot de passe incorrect ou
+//! fichier endommagé ».
+//!
+//! The header comes from someone else: its version, the file's size and the parameters are
+//! checked before anything is derived (19 MiB, 2 iterations, 1 lane to 256 MiB, 10 and 4), so a crafted
+//! header can neither make the reader allocate more than 256 MiB nor compute for long.
+//!
+//! A password is used as typed: 8 to 1,024 characters, any Unicode, neither trimmed nor
+//! normalized. The derived key is wiped from memory once used; the password itself is the
+//! caller's to wipe.
+
+use super::error::{Error, ErrorKind, marked};
+use super::internal::KdfParams;
+use super::limits::MAX_FILE_BYTES;
+use super::{invalid, too_large};
+use anyhow::{Result, anyhow, bail};
+use argon2::{Algorithm, Argon2, Params, Version};
+use chacha20poly1305::aead::{Aead, Generate, Payload};
+use chacha20poly1305::{KeyInit, XChaCha20Poly1305, XNonce};
+use khairan_inbound as inbound;
+use zeroize::Zeroizing;
+
+/// First bytes of a protected file.
+pub(crate) const MAGIC: &[u8; 8] = b"STENOENC";
+/// Version of the encrypted container written, and the highest one read.
+pub(crate) const VERSION: u8 = 1;
+/// Bytes of the random salt.
+pub(crate) const SALT_LEN: usize = 16;
+/// Bytes of the random XChaCha20 nonce.
+pub(crate) const NONCE_LEN: usize = 24;
+/// Bytes of the header: magic, version, the three parameters, salt and nonce.
+pub(crate) const HEADER_LEN: usize = MAGIC.len() + 1 + 3 * 4 + SALT_LEN + NONCE_LEN;
+/// Bytes of the Poly1305 tag that ends the file.
+pub(crate) const TAG_LEN: usize = 16;
+/// What protecting a file adds to it.
+pub(crate) const OVERHEAD: usize = HEADER_LEN + TAG_LEN;
+/// Fewest characters of a password.
+pub const MIN_PASSWORD_CHARS: usize = 8;
+/// Most characters of a password.
+pub const MAX_PASSWORD_CHARS: usize = 1_024;
+/// Bytes of the key derived from the password.
+const KEY_LEN: usize = 32;
+/// The bytes start like a protected file (the rest is checked when it is read).
+#[must_use]
+pub fn is_protected(bytes: &[u8]) -> bool {
+    bytes.starts_with(MAGIC)
+}
+
+/// Refuses a password shorter than [`MIN_PASSWORD_CHARS`] or longer than [`MAX_PASSWORD_CHARS`]
+/// characters. Used as typed: neither trimmed nor normalized.
+///
+/// # Errors
+///
+/// Fails for a password outside these bounds.
+pub fn check_password(password: &str) -> Result<(), Error> {
+    checked_password(password).map_err(Error::of)
+}
+
+/// [`check_password`], for the functions of this crate.
+fn checked_password(password: &str) -> Result<()> {
+    let chars = password.chars().count();
+    if chars < MIN_PASSWORD_CHARS {
+        bail!("mot de passe trop court (au moins {MIN_PASSWORD_CHARS} caractères)");
+    }
+    if chars > MAX_PASSWORD_CHARS {
+        bail!("mot de passe trop long (plus de {MAX_PASSWORD_CHARS} caractères)");
+    }
+    Ok(())
+}
+
+/// A protected file read without a password.
+pub(crate) fn password_required() -> anyhow::Error {
+    marked(ErrorKind::PasswordRequired, anyhow!("ce fichier Khairan est protégé par un mot de passe"))
+}
+
+/// The plain file `plain` protected by `password`, with the export costs ([`KdfParams::EXPORT`]).
+pub(crate) fn encrypt(plain: &[u8], password: &str) -> Result<Vec<u8>> {
+    encrypt_with(plain, password, KdfParams::EXPORT)
+}
+
+/// [`encrypt`] with the costs `params` (tests write files with other costs).
+pub(crate) fn encrypt_with(plain: &[u8], password: &str, params: KdfParams) -> Result<Vec<u8>> {
+    checked_password(password)?;
+    let salt = <[u8; SALT_LEN]>::try_generate().map_err(|_rng_failed| anyhow!("générateur aléatoire du système indisponible"))?;
+    let nonce = XNonce::try_generate().map_err(|_rng_failed| anyhow!("générateur aléatoire du système indisponible"))?;
+    let mut out = Vec::with_capacity(plain.len() + OVERHEAD);
+    out.extend_from_slice(MAGIC);
+    out.push(VERSION);
+    for cost in [params.memory_kib, params.iterations, params.parallelism] {
+        out.extend_from_slice(&cost.to_le_bytes());
+    }
+    out.extend_from_slice(&salt);
+    out.extend_from_slice(&nonce);
+    let cipher = cipher(password, &salt, params)?;
+    let sealed = cipher
+        .encrypt(&nonce, Payload { msg: plain, aad: &out })
+        .map_err(|_too_long| anyhow!("chiffrement du fichier Khairan impossible"))?;
+    out.extend_from_slice(&sealed);
+    Ok(out)
+}
+
+/// The header of a protected file, checked.
+struct Header {
+    params: KdfParams,
+    salt: [u8; SALT_LEN],
+    nonce: XNonce,
+}
+
+/// Checks the header of the protected file `bytes` (untrusted): its size, its version, then the
+/// costs it asks for. Nothing is derived here.
+fn header(bytes: &[u8]) -> Result<Header> {
+    if bytes.len() > MAX_FILE_BYTES + OVERHEAD {
+        return Err(too_large());
+    }
+    let Some(&version) = bytes.get(MAGIC.len()) else {
+        return Err(invalid("fichier chiffré tronqué".into()));
+    };
+    if version == 0 {
+        bail!("ce fichier n'est pas un fichier Khairan");
+    }
+    // A newer container may have another header: its version first.
+    inbound::version::check_format_version(u64::from(version), u32::from(VERSION)).map_err(|e| marked(ErrorKind::Unsupported, e))?;
+    if bytes.len() < OVERHEAD {
+        return Err(invalid("fichier chiffré tronqué".into()));
+    }
+    let word = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
+    let at = MAGIC.len() + 1;
+    let params = KdfParams { memory_kib: word(at), iterations: word(at + 4), parallelism: word(at + 8) };
+    if !params.within_bounds() {
+        return Err(invalid("paramètres de chiffrement hors limites".into()));
+    }
+    let at = at + 12;
+    let mut salt = [0u8; SALT_LEN];
+    salt.copy_from_slice(&bytes[at..at + SALT_LEN]);
+    let mut nonce = XNonce::default();
+    nonce.copy_from_slice(&bytes[at + SALT_LEN..HEADER_LEN]);
+    Ok(Header { params, salt, nonce })
+}
+
+/// The plain file held by the protected file `bytes` (untrusted). Its header is checked first
+/// (see [`header`]), then the password; the key is derived only after both.
+///
+/// # Errors
+///
+/// Without a password, [`ErrorKind::PasswordRequired`] (once the header is checked); fails for a header that
+/// is not valid, a password outside the bounds, and « mot de passe incorrect ou fichier
+/// endommagé » when the file does not open with this password, whichever it is.
+pub(crate) fn decrypt(bytes: &[u8], password: Option<&str>) -> Result<Vec<u8>> {
+    let h = header(bytes)?;
+    let password = password.ok_or_else(password_required)?;
+    checked_password(password)?;
+    let cipher = cipher(password, &h.salt, h.params)?;
+    let (aad, sealed) = bytes.split_at(HEADER_LEN);
+    cipher
+        .decrypt(&h.nonce, Payload { msg: sealed, aad })
+        .map_err(|_wrong_or_damaged| marked(ErrorKind::WrongPassword, anyhow!("mot de passe incorrect ou fichier endommagé")))
+}
+
+/// XChaCha20-Poly1305 under the key Argon2id derives from `password` and `salt` with `params`.
+/// The key is wiped once the cipher holds it, and the cipher wipes its copy when dropped.
+fn cipher(password: &str, salt: &[u8], params: KdfParams) -> Result<XChaCha20Poly1305> {
+    let costs = Params::new(params.memory_kib, params.iterations, params.parallelism, Some(KEY_LEN))
+        .map_err(|e| anyhow!("dérivation de la clé impossible : {e}"))?;
+    let mut key = Zeroizing::new([0u8; KEY_LEN]);
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, costs)
+        .hash_password_into(password.as_bytes(), salt, key.as_mut_slice())
+        .map_err(|e| anyhow!("dérivation de la clé impossible : {e}"))?;
+    XChaCha20Poly1305::new_from_slice(key.as_slice()).map_err(|e| anyhow!("dérivation de la clé impossible : {e}"))
+}
+
+#[cfg(feature = "test-hooks")]
+#[allow(missing_docs, reason = "test hooks, not part of the interface")]
+pub(crate) mod testing {
+    use super::KdfParams;
+
+    pub const HEADER_LEN: usize = super::HEADER_LEN;
+    pub const OVERHEAD: usize = super::OVERHEAD;
+
+    pub fn encrypt_with(plain: &[u8], password: &str, params: KdfParams) -> anyhow::Result<Vec<u8>> {
+        super::encrypt_with(plain, password, params)
+    }
+}

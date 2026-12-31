@@ -1,7 +1,7 @@
 //! Raw bytes from outside: reads bounded whatever the source announces, and base64 checked before
 //! it is decoded.
 
-use super::Refusal;
+use crate::Refusal;
 use anyhow::{Context, Result};
 use std::io::{self, Read};
 use std::path::Path;
@@ -39,7 +39,7 @@ fn read_up_to(reader: impl Read, max: u64) -> io::Result<Option<Vec<u8>>> {
 ///
 /// Refuses ([`Refusal::TooLarge`]) a reader that holds more than `max` bytes; a read error is
 /// passed on as is.
-pub(crate) fn read_bounded(reader: impl Read, max: u64) -> Result<Vec<u8>> {
+pub fn read_bounded(reader: impl Read, max: u64) -> Result<Vec<u8>> {
     read_up_to(reader, max)?.ok_or_else(|| Refusal::TooLarge { max }.into())
 }
 
@@ -62,7 +62,7 @@ pub fn read_bounded_file(path: &Path, max: u64) -> Result<Vec<u8>> {
 /// # Errors
 ///
 /// Refuses ([`Refusal::TooLarge`]) data of more than `max` bytes.
-pub(crate) fn check_size(data: &[u8], max: u64) -> Result<()> {
+pub fn check_size(data: &[u8], max: u64) -> Result<()> {
     if data.len() as u64 > max {
         return Err(Refusal::TooLarge { max }.into());
     }
@@ -76,7 +76,7 @@ pub(crate) fn check_size(data: &[u8], max: u64) -> Result<()> {
 ///
 /// Refuses ([`Refusal::TooLarge`]) a reader that holds more than `max` bytes; a read error is
 /// passed on as is.
-pub(crate) fn measure(reader: impl Read, max: u64) -> Result<u64> {
+pub fn measure(reader: impl Read, max: u64) -> Result<u64> {
     let read = io::copy(&mut reader.take(max.saturating_add(1)), &mut io::sink())?;
     if read > max {
         return Err(Refusal::TooLarge { max }.into());
@@ -93,7 +93,7 @@ pub(crate) fn measure(reader: impl Read, max: u64) -> Result<u64> {
 ///
 /// Refuses ([`Refusal::TooLarge`]) a text longer than the base64 of `max_bytes` bytes, and fails
 /// on a text that is not base64.
-pub(crate) fn decode_base64(data: &str, max_bytes: usize) -> Result<Vec<u8>> {
+pub fn decode_base64(data: &str, max_bytes: usize) -> Result<Vec<u8>> {
     use base64::Engine;
     let data = data.trim();
     if data.len() > (max_bytes / 3).saturating_mul(4).saturating_add(64) {
@@ -105,7 +105,7 @@ pub(crate) fn decode_base64(data: &str, max_bytes: usize) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inbound::refusal;
+    use crate::refusal;
     use base64::Engine;
 
     /// A reader that announces nothing and never ends: only a bound stops it.

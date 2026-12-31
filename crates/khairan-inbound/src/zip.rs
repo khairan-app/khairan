@@ -1,24 +1,24 @@
 //! Zip archives from outside (`.steno` files and archives of them, xlsx, ods, docx, odt): number of
 //! entries and bytes decompressed bounded, whatever sizes the archive declares.
 
-use super::{Refusal, bytes};
+use crate::{Refusal, bytes};
 use anyhow::Result;
 use std::io::{Cursor, Read, Seek};
 
 /// Bounds of an archive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Limits {
+pub struct Limits {
     /// Entries the archive may have.
-    pub(crate) max_entries: usize,
+    pub max_entries: usize,
     /// Bytes decompressed from all the entries read, in all.
-    pub(crate) max_total_unzipped: u64,
+    pub max_total_unzipped: u64,
     /// Bytes decompressed from any one entry.
-    pub(crate) max_entry: u64,
+    pub max_entry: u64,
 }
 
 /// What [`open`] does with bytes that are not a zip archive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum NotZip {
+pub enum NotZip {
     /// They are refused ([`Refusal::NotZip`]): the input must be an archive.
     Refuse,
     /// `Ok(None)`: the input may be in another format, checked by its own reader.
@@ -27,7 +27,7 @@ pub(crate) enum NotZip {
 
 /// An archive opened by [`open`], with what may still be decompressed from it.
 #[derive(Debug)]
-pub(crate) struct Archive<R> {
+pub struct Archive<R> {
     zip: ::zip::ZipArchive<R>,
     limits: Limits,
     /// Bytes that may still be decompressed, out of `limits.max_total_unzipped`.
@@ -41,19 +41,19 @@ pub(crate) struct Archive<R> {
 ///
 /// Refuses ([`Refusal::TooManyEntries`]) an archive with more entries, and ([`Refusal::NotZip`])
 /// bytes that are not an archive when `not_zip` is [`NotZip::Refuse`].
-pub(crate) fn open(bytes: &[u8], limits: Limits, not_zip: NotZip) -> Result<Option<InMemory<'_>>> {
+pub fn open(bytes: &[u8], limits: Limits, not_zip: NotZip) -> Result<Option<InMemory<'_>>> {
     open_from(Cursor::new(bytes), limits, not_zip)
 }
 
 /// An archive held in memory.
-pub(crate) type InMemory<'a> = Archive<Cursor<&'a [u8]>>;
+pub type InMemory<'a> = Archive<Cursor<&'a [u8]>>;
 
 /// [`open`] for an archive read where it is, so that a large one is never held in memory.
 ///
 /// # Errors
 ///
 /// As [`open`].
-pub(crate) fn open_from<R: Read + Seek>(reader: R, limits: Limits, not_zip: NotZip) -> Result<Option<Archive<R>>> {
+pub fn open_from<R: Read + Seek>(reader: R, limits: Limits, not_zip: NotZip) -> Result<Option<Archive<R>>> {
     let Ok(zip) = ::zip::ZipArchive::new(reader) else {
         return match not_zip {
             NotZip::Refuse => Err(Refusal::NotZip.into()),
@@ -90,7 +90,7 @@ impl<R: Read + Seek> Archive<R> {
     ///
     /// Refuses ([`Refusal::TooLarge`], with the bound that applied) an entry larger than that
     /// bound; fails when the entry cannot be read or decompressed.
-    pub(crate) fn entry(&mut self, name: &str, limit: u64) -> Result<Option<Vec<u8>>> {
+    pub fn entry(&mut self, name: &str, limit: u64) -> Result<Option<Vec<u8>>> {
         match self.zip.index_for_name(name) {
             Some(index) => self.entry_at(index, limit).map(Some),
             None => Ok(None),
@@ -98,19 +98,20 @@ impl<R: Read + Seek> Archive<R> {
     }
 
     /// Entries of the archive, those that are not read included.
-    pub(crate) fn len(&self) -> usize {
+    #[expect(clippy::len_without_is_empty, reason = "a count of entries, not a collection")]
+    pub fn len(&self) -> usize {
         self.zip.len()
     }
 
     /// Name of the entry at `index` as the archive writes it (a path, `/` between folders); `None`
     /// for an index past the last entry or a name that cannot be decoded. Nothing is decompressed.
-    pub(crate) fn name(&self, index: usize) -> Option<String> {
+    pub fn name(&self, index: usize) -> Option<String> {
         self.zip.name_for_index(index).and_then(Result::ok).map(|n| n.into_owned())
     }
 
     /// Last-modified date of the entry at `index` from its zip header, when valid. Nothing is
     /// decompressed.
-    pub(crate) fn last_modified(&mut self, index: usize) -> Option<jiff::civil::DateTime> {
+    pub fn last_modified(&mut self, index: usize) -> Option<jiff::civil::DateTime> {
         let file = self.zip.by_index_raw(index).ok()?;
         let dt = file.last_modified()?;
         jiff::civil::DateTime::new(
@@ -126,7 +127,7 @@ impl<R: Read + Seek> Archive<R> {
     }
 
     /// Bytes decompressed so far, by every read, those that failed included.
-    pub(crate) fn unzipped(&self) -> u64 {
+    pub fn unzipped(&self) -> u64 {
         self.limits.max_total_unzipped - self.left
     }
 
@@ -135,7 +136,7 @@ impl<R: Read + Seek> Archive<R> {
     /// # Errors
     ///
     /// As [`Archive::entry`], and for an index past the last entry.
-    pub(crate) fn entry_at(&mut self, index: usize, limit: u64) -> Result<Vec<u8>> {
+    pub fn entry_at(&mut self, index: usize, limit: u64) -> Result<Vec<u8>> {
         let cap = limit.min(self.limits.max_entry).min(self.left);
         let file = self.zip.by_index(index)?;
         if file.size() > cap {
@@ -157,7 +158,7 @@ impl<R: Read + Seek> Archive<R> {
     ///
     /// Refuses ([`Refusal::TooLarge`], with the bound that applied) at the first entry that goes
     /// past its bound; fails when an entry cannot be read or decompressed.
-    pub(crate) fn check_all(&mut self) -> Result<()> {
+    pub fn check_all(&mut self) -> Result<()> {
         for i in 0..self.zip.len() {
             let cap = self.limits.max_entry.min(self.left);
             let file = self.zip.by_index(i)?;
@@ -170,7 +171,7 @@ impl<R: Read + Seek> Archive<R> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::inbound::refusal;
+    use crate::refusal;
     use std::io::Write;
 
     const MB: u64 = 1024 * 1024;

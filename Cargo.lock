@@ -2874,6 +2874,8 @@ dependencies = [
  "flate2",
  "if-addrs",
  "jiff",
+ "khairan-format",
+ "khairan-inbound",
  "khairan-protocol",
  "libc",
  "pdf-extract",
@@ -2899,6 +2901,36 @@ dependencies = [
  "which",
  "windows-sys 0.101.0",
  "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "khairan-format"
+version = "2.1.1"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "chacha20poly1305",
+ "jiff",
+ "khairan-inbound",
+ "serde",
+ "serde_json",
+ "uuid",
+ "zeroize",
+ "zip",
+]
+
+[[package]]
+name = "khairan-inbound"
+version = "2.1.1"
+dependencies = [
+ "anyhow",
+ "base64 0.23.1",
+ "jiff",
+ "khairan-protocol",
+ "serde",
+ "serde_json",
+ "tempfile",
  "zip",
 ]
 

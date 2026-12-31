@@ -453,13 +453,13 @@ jobs:
           else
             echo "install=false" >> "$GITHUB_OUTPUT"
           fi
-          if grep -qE '^(audio/KhairanAudio/|fixtures/protocol/|app/src-tauri/|app/mobile/|app/ui/package(-lock)?\.json$|crates/khairan-(core|protocol|cli|llm|aec|audio-common|audio-phone)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          if grep -qE '^(audio/KhairanAudio/|fixtures/protocol/|app/src-tauri/|app/mobile/|app/ui/package(-lock)?\.json$|crates/khairan-(core|format|inbound|protocol|cli|llm|aec|audio-common|audio-phone)/|Makefile$|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             echo "macos=true" >> "$GITHUB_OUTPUT"
           else
             echo "macos=false" >> "$GITHUB_OUTPUT"
           fi
           phone=false
-          if grep -qE '^(app/mobile/|crates/khairan-(core|protocol|audio-common|audio-phone)/|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          if grep -qE '^(app/mobile/|crates/khairan-(core|format|inbound|protocol|audio-common|audio-phone)/|Cargo\.(toml|lock)$|\.cargo/|\.github/workflows/ci\.yml$)' <<< "$files"; then
             phone=true
           fi
           echo "phone=$phone" >> "$GITHUB_OUTPUT"
@@ -471,7 +471,7 @@ jobs:
           # app/src-tauri/ includes the installer's configuration (tauri.windows.conf.json,
           # windows/); the core's tests run install.ps1 and sign-release.sh.
           windows=false
-          if grep -qE '^(fixtures/(protocol|fake-bin)/|crates/khairan-(core|protocol|cli|llm|audio-common|audio-windows)/|app/src-tauri/|app/ui/package(-lock)?\.json$|Makefile$|Cargo\.(toml|lock)$|\.cargo/|scripts/(install\.ps1|sign-release\.sh)$|\.github/workflows/ci\.yml$)' <<< "$files"; then
+          if grep -qE '^(fixtures/(protocol|fake-bin)/|crates/khairan-(core|format|inbound|protocol|cli|llm|audio-common|audio-windows)/|app/src-tauri/|app/ui/package(-lock)?\.json$|Makefile$|Cargo\.(toml|lock)$|\.cargo/|scripts/(install\.ps1|sign-release\.sh)$|\.github/workflows/ci\.yml$)' <<< "$files"; then
             windows=true
           fi
           echo "windows=$windows" >> "$GITHUB_OUTPUT"
@@ -715,7 +715,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     env:
-      PACKAGES: -p khairan-protocol -p khairan-llm -p khairan-core -p khairan-cli -p khairan-audio-common -p khairan-app
+      PACKAGES: -p khairan-protocol -p khairan-inbound -p khairan-format -p khairan-llm -p khairan-core -p khairan-cli -p khairan-audio-common -p khairan-app
     defaults:
       run:
         shell: bash
