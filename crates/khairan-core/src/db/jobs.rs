@@ -468,24 +468,30 @@ impl Db {
     /// The text that failed, was left unfinished or was put off is to be written now, as it was asked for first. `false` when
     /// there is none.
     pub(crate) fn retry_text(&self, meeting_id: &str) -> Result<bool> {
-        let n = self.with(|c| {
-            c.execute(
+        self.tx(|t| {
+            let n = t.execute(
                 &format!(
                     "UPDATE jobs SET status='pending', attempts=0, claim=NULL, error=NULL, finished_at=NULL, not_before=NULL, \
                      payload=json_remove(payload, '$.{TEXT_TRIES}') \
                      WHERE meeting_id=?1 AND {TEXT} AND ({TEXT_LEFT} OR status='pending' AND not_before IS NOT NULL)"
                 ),
                 [meeting_id],
-            )
-        })?;
-        Ok(n > 0)
+            )?;
+            if n > 0 {
+                // It was over, without its text.
+                t.execute("UPDATE meetings SET status='ended' WHERE id=?1 AND status='done'", [meeting_id])?;
+            }
+            Ok(n > 0)
+        })
     }
 
-    /// Every text that was put off is to be written now. Returns how many there are.
-    pub(crate) fn texts_are_due(&self) -> Result<usize> {
-        self.with(|c| {
+    /// Every text that was put off is to be written now. Returns how many there are, and whether another one is being written.
+    pub(crate) fn texts_are_due(&self) -> Result<(usize, bool)> {
+        self.tx(|t| {
             let put_off = format!("{TEXT} AND status='pending' AND not_before IS NOT NULL");
-            c.execute(&format!("UPDATE jobs SET not_before=NULL, error=NULL WHERE {put_off}"), [])
+            let due = t.execute(&format!("UPDATE jobs SET not_before=NULL, error=NULL WHERE {put_off}"), [])?;
+            let writing = format!("SELECT EXISTS (SELECT 1 FROM jobs WHERE {TEXT} AND status='running')");
+            Ok((due, t.query_row(&writing, [], |r| r.get(0))?))
         })
     }
 

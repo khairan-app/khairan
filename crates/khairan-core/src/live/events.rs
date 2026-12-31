@@ -409,8 +409,8 @@ impl Session {
         if self.model_notice.take().is_some() {
             self.show_notice();
         }
-        if std::mem::take(&mut self.file_lacks_model) {
-            crate::jobs::texts_are_due(&self.inner);
+        if self.file_lacks_model {
+            self.file_lacks_model = !crate::jobs::texts_are_due(&self.inner);
         }
     }
 

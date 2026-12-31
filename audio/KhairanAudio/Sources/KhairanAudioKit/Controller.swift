@@ -770,14 +770,13 @@ actor Controller {
         let output = self.output
         var answered = false
         do {
-            answered = try await job.run(command: line) { output.sendEncoded($0) }
+            answered = try await job.run(command: line, over: { self.leaveFile(job) }) { output.sendEncoded($0) }
         } catch {
             Log.error("job process could not start: \(error)")
         }
         jobProcesses[ObjectIdentifier(job)] = nil
         if let request {
-            if fileProcess === job { fileProcess = nil }
-            fileJob = nil
+            leaveFile(job)
             // Left behind by a job process that crashed.
             let wav = URL(fileURLWithPath: request.audioDir, isDirectory: true)
                 .appendingPathComponent(FileTranscriptionRequest.decodedFile)
@@ -786,6 +785,12 @@ actor Controller {
         if !answered, !shuttingDown {
             output.send(.error(code: failure.code, message: failure.message, recoverable: true))
         }
+    }
+
+    /// The file that `job` reads is over: another one may be asked for.
+    private func leaveFile(_ job: JobProcess) {
+        guard fileProcess === job else { return }
+        (fileProcess, fileJob) = (nil, nil)
     }
 
     /// In the job process (`khairan-audio --job`): runs the job of `line` and returns once it

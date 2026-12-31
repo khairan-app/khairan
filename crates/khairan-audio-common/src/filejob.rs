@@ -159,10 +159,10 @@ impl FileRecognizer {
     }
 }
 
-/// Runs a whole request on the calling thread and sends its events: progress, sentences, then
+/// Runs a whole request on the calling thread, sends its progress and its sentences, and returns what is left to send:
 /// `file_done` or one `error`. The decoded audio is deleted whatever happens.
 #[cfg(feature = "speech")]
-pub fn run(request: crate::protocol::FileRequest, cancel: Cancel, models: &crate::models::SpeechModels) {
+pub fn run(request: crate::protocol::FileRequest, cancel: Cancel, models: &crate::models::SpeechModels) -> crate::protocol::Outgoing {
     use crate::log;
     use crate::protocol::Outgoing;
     let id = request.request_id.clone();
@@ -177,11 +177,11 @@ pub fn run(request: crate::protocol::FileRequest, cancel: Cancel, models: &crate
     match result {
         Ok((duration, turns, voiceprints)) => {
             log::info(&format!("file transcribed: {duration:.0} s of audio in {:.1} s", started.elapsed().as_secs_f64()));
-            log::send(&Outgoing::FileDone { request_id: id, duration, turns, voiceprints });
+            Outgoing::FileDone { request_id: id, duration, turns, voiceprints }
         }
         Err(e) => {
             log::warn(&format!("transcribe_file: {}", e.message()));
-            log::send(&Outgoing::Error { code: e.code(), message: e.message(), recoverable: true });
+            Outgoing::Error { code: e.code(), message: e.message(), recoverable: true }
         }
     }
 }

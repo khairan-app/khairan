@@ -117,13 +117,23 @@ impl Session {
         let error = if let SidecarEvent::Error { code, .. } = &ev { Some(code.as_str()) } else { None };
         self.file_lacks_model |= error == Some("file_no_model");
         let Some(file) = &self.file else { return };
-        // One that was over as it was cancelled: the answer to that comes last.
-        if error == Some("file_cancelled") && !file.cancelled {
+        // One that was over as it was cancelled: the answer to that comes last, or first.
+        let about = match &ev {
+            SidecarEvent::FileProgress { request_id, .. }
+            | SidecarEvent::FileSegment { request_id, .. }
+            | SidecarEvent::FileDone { request_id, .. } => request_id,
+            _ => &file.id,
+        };
+        if *about != file.id || error == Some("file_cancelled") && !file.cancelled {
             return;
         }
-        let over = error.is_some() || matches!(ev, SidecarEvent::FileDone { .. });
+        let done = matches!(ev, SidecarEvent::FileDone { .. });
+        let over = error.is_some() || done;
         if let Some(events) = &file.events {
             let _ = events.send(ev);
+        }
+        if done {
+            self.live_model_is_ready();
         }
         if over {
             self.file = None;
@@ -151,6 +161,10 @@ impl Session {
 pub(crate) async fn write_from_recording(inner: &Inner, meeting_id: &str, superseded: &CancellationToken) -> Result<()> {
     if inner.db.live_meeting()?.is_some() {
         return Err(ListeningStarted.into());
+    }
+    if inner.sidecar_spec.is_none() {
+        // `khairan daemon` may listen to nothing: the text waits for the app.
+        return Err(NoModel("moteur audio introuvable : réinstallez Khairan".into()).into());
     }
     let m = inner.db.get_meeting(meeting_id)?.context("réunion introuvable")?;
     let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), meeting_id).context("identifiant de réunion invalide")?;
@@ -192,6 +206,24 @@ pub(crate) async fn write_from_recording(inner: &Inner, meeting_id: &str, supers
 
 /// The sentences of one channel that are not `there`: their start, their end and their words. None once `superseded`.
 async fn transcribe(
+    inner: &Inner,
+    m: &Meeting,
+    file: &Path,
+    there: Vec<(f64, f64)>,
+    superseded: &CancellationToken,
+) -> Result<Vec<(f64, f64, String)>> {
+    let written = || std::fs::metadata(file).and_then(|m| Ok((m.len(), m.modified()?))).ok();
+    let (copied, copy) = (written(), !there.is_empty());
+    let said = transcribe_once(inner, m, file, there.clone(), superseded).await?;
+    if !copy || superseded.is_cancelled() || written() == copied {
+        return Ok(said);
+    }
+    // On a slow computer, the end of the recording is written after the stop. The sidecar has waited for it, but the copy was made
+    // before.
+    transcribe_once(inner, m, file, there, superseded).await
+}
+
+async fn transcribe_once(
     inner: &Inner,
     m: &Meeting,
     file: &Path,

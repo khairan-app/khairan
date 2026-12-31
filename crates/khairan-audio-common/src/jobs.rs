@@ -272,6 +272,17 @@ impl FileJobs {
     /// Starts a `transcribe_file` on a thread of its own, once the capture that may write its file has stopped; a second
     /// request while one runs is refused.
     pub fn start(&self, pending: Option<Arc<StopSignal>>, request: FileRequest, models: &SpeechModels, active: &Arc<AtomicBool>) {
+        self.start_and(pending, request, models, active, log::send);
+    }
+
+    fn start_and(
+        &self,
+        pending: Option<Arc<StopSignal>>,
+        request: FileRequest,
+        models: &SpeechModels,
+        active: &Arc<AtomicBool>,
+        answer: impl FnOnce(&Outgoing) + Send + 'static,
+    ) {
         let cancel = Cancel::default();
         {
             let mut job = self.0.lock().unwrap_or_else(|e| e.into_inner());
@@ -288,8 +299,12 @@ impl FileJobs {
         let (job, models, active) = (self.0.clone(), models.clone(), active.clone());
         let spawned = std::thread::Builder::new().name("steno.file".into()).spawn(move || {
             while !cancel.is_cancelled() && pending.as_ref().is_some_and(|p| !p.wait(Some(Duration::from_millis(100)))) {}
-            crate::filejob::run(request, cancel, &models);
-            *job.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            let last = crate::filejob::run(request, cancel, &models);
+            // The core may ask for another file, or cancel this one, as soon as it reads the answer: both wait for the end of this.
+            let mut job = job.lock().unwrap_or_else(|e| e.into_inner());
+            *job = None;
+            answer(&last);
+            drop(job);
             unload_if_idle(&models, &active);
         });
         if let Err(e) = spawned {
@@ -370,10 +385,9 @@ mod tests {
         assert_eq!(dictation_model_notice(d.path(), false), None);
     }
 
-    /// The recording of a meeting, asked for while the capture that writes it stops.
-    fn asked_while_it_is_written() -> (FileJobs, Arc<StopSignal>) {
-        let (files, stopping) = (FileJobs::default(), Arc::new(StopSignal::default()));
-        let request = FileRequest {
+    /// The recording of a meeting.
+    fn recording() -> FileRequest {
+        FileRequest {
             request_id: "import-1".into(),
             file: "/nowhere/them.wav".into(),
             audio_dir: "/nowhere".into(),
@@ -382,8 +396,28 @@ mod tests {
             diarize: false,
             voiceprints: false,
             live: true,
-        };
-        files.start(Some(stopping.clone()), request, &SpeechModels::default(), &Arc::new(AtomicBool::new(false)));
+        }
+    }
+
+    /// The core asks for the second channel of a meeting as soon as it reads the answer about the first, however busy the computer.
+    #[test]
+    fn the_next_file_is_taken_as_soon_as_this_one_is_answered() {
+        let (files, (tx, rx)) = (FileJobs::default(), std::sync::mpsc::channel());
+        for asked in ["the first", "the second"] {
+            let tx = tx.clone();
+            let answer = move |answer: &Outgoing| {
+                let _ = tx.send(matches!(answer, Outgoing::Error { code: ErrorCode::FileFailed, .. }));
+                std::thread::sleep(Duration::from_millis(100));
+            };
+            files.start_and(None, recording(), &SpeechModels::default(), &Arc::new(AtomicBool::new(false)), answer);
+            assert_eq!(rx.recv_timeout(Duration::from_secs(5)), Ok(true), "{asked}");
+        }
+    }
+
+    /// The recording of a meeting, asked for while the capture that writes it stops.
+    fn asked_while_it_is_written() -> (FileJobs, Arc<StopSignal>) {
+        let (files, stopping) = (FileJobs::default(), Arc::new(StopSignal::default()));
+        files.start(Some(stopping.clone()), recording(), &SpeechModels::default(), &Arc::new(AtomicBool::new(false)));
         std::thread::sleep(Duration::from_millis(200));
         assert!(files.0.lock().unwrap().is_some(), "read, and found missing, while it was being written");
         (files, stopping)

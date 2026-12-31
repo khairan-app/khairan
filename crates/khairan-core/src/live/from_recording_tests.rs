@@ -10,9 +10,9 @@ use std::path::{Path, PathBuf};
 /// A made-up audio helper. What it does is said by files of the folder it is given: `model` (the transcription model is there),
 /// `live` (what is heard in the meeting, said when it is paused), `crash` (it dies after that), `them` and `me` (what a recording
 /// of each channel says, one sentence a line: its start, its end, its words), `stuck` (a file is never done, until it is
-/// cancelled), `late` (a cancelled file is not left before this one has gone, and with `file_done` in it, was over meanwhile),
-/// `broken` (why no file can be transcribed). It notes in `asked` the files it was asked for, and keeps a copy of the last one of
-/// each channel (`them.wav`, `me.wav`).
+/// cancelled), `late` (a cancelled file is not left before this one has gone; what is then said of it, in this order), `broken` (why
+/// no file can be transcribed), `writing` (the capture is not all written: a file is read once this one has gone). It notes in
+/// `asked` the files it was asked for, and keeps a copy of the last one of each channel (`them.wav`, `me.wav`).
 const HELPER: &str = r#"
 dir=$1
 error() { printf '{"type":"error","code":"%s","message":"%s","recoverable":true}\n' "$1" "$2"; }
@@ -31,8 +31,9 @@ while IFS= read -r line; do
       file=${line#*\"file\":\"}; file=${file%%\"*}
       case "$file" in */them.wav) channel=them ;; *) channel=me ;; esac
       if [ -e "$dir/late" ]; then error file_failed 'Une transcription de fichier est déjà en cours.'; continue; fi
-      cp "$file" "$dir/$channel.wav"
       echo "$channel" >> "$dir/asked"
+      while [ -e "$dir/writing" ]; do sleep 0.02; done
+      cp "$file" "$dir/$channel.wav"
       if [ ! -e "$dir/model" ]; then error file_no_model 'Le modèle de transcription manque.'
       elif [ -e "$dir/broken" ]; then error file_failed "$(cat "$dir/broken")"
       elif [ ! -e "$dir/stuck" ]; then
@@ -45,10 +46,12 @@ while IFS= read -r line; do
       fi ;;
     *'"cmd":"cancel_file"'*)
       if [ -e "$dir/late" ]; then
-        end=$(cat "$dir/late")
+        told=$(cat "$dir/late")
         ( while [ -e "$dir/late" ]; do sleep 0.02; done
-          [ -z "$end" ] || printf '{"type":"%s","request_id":"%s","duration":20,"turns":[]}\n' "$end" "$id"
-          error file_cancelled '' ) &
+          for one in $told; do
+            if [ "$one" = file_cancelled ]; then error file_cancelled ''
+            else printf '{"type":"%s","request_id":"%s","duration":20,"turns":[]}\n' "$one" "$id"; fi
+          done ) &
       else error file_cancelled ''; fi ;;
     *'"cmd":"diarize"'*) error diarize_failed 'une seule voix' ;;
     *'"cmd":"retranscribe"'*) error retranscribe_failed 'rien' ;;
@@ -64,9 +67,14 @@ struct Desk {
 
 impl Desk {
     fn new() -> Desk {
+        Desk::with(Some("sh"))
+    }
+
+    /// `listens`: what runs the helper, or nothing listens here.
+    fn with(listens: Option<&str>) -> Desk {
         let helper = tempfile::tempdir().unwrap();
         let args = ["-c", HELPER, "helper", helper.path().to_str().unwrap()].map(String::from).to_vec();
-        let options = CoreOptions { sidecar: Some(SidecarSpec { program: "sh".into(), args }), ..Default::default() };
+        let options = CoreOptions { sidecar: listens.map(|sh| SidecarSpec { program: sh.into(), args }), ..Default::default() };
         let core = Core::new(crate::db::Db::open_in_memory().unwrap(), options).unwrap();
         let mut s = core.settings();
         s.profile.language = "fr".into();
@@ -375,6 +383,44 @@ async fn a_text_put_off_is_written_once_the_model_has_shown_that_it_is_there() {
     }
 }
 
+/// Two meetings wait for the model, each for an hour of its own: once it has come for one of them, the other follows.
+#[tokio::test]
+async fn the_texts_put_off_follow_one_another_once_the_model_is_there() {
+    let desk = Desk::new();
+    let mut waiting = vec![];
+    for _ in 0..2 {
+        let m = desk.listens(Some("teams")).await;
+        desk.stops(&m.id, 20.0).await;
+        desk.works().await;
+        waiting.push(m.id);
+    }
+    desk.put("model", "");
+    desk.put("them", THEM);
+    desk.waited(&waiting[0], 60);
+    desk.works().await;
+    for id in &waiting {
+        assert_eq!((desk.said(id).len(), desk.text(id)), (2, Some(TextState::Written)));
+    }
+}
+
+/// The model comes for something else between the moment when a text is refused for lack of it and the one when it is put off.
+#[tokio::test]
+async fn a_model_that_comes_as_a_text_is_put_off_is_not_forgotten() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    desk.stops(&m.id, 20.0).await;
+    let db = desk.core.db();
+    let mut session = Session::new(desk.core.inner.clone(), false);
+    let writing = db.claim_job(&[JobKind::Diarize]).unwrap().unwrap();
+    session.file_lacks_model = true;
+    session.live_model_is_ready();
+    assert!(db.put_off_text(&writing, false, &crate::db::utc_in(3600), "Le modèle de transcription manque.").unwrap());
+    session.live_model_is_ready();
+    assert_eq!(db.pending_job_start(JobKind::Diarize, &m.id).unwrap(), Some(None), "to be written now");
+    session.live_model_is_ready();
+    assert!(!session.file_lacks_model, "no text waits for the model any more");
+}
+
 /// Khairan is opened again, perhaps on another network than the one that refused the model.
 #[tokio::test]
 async fn a_text_put_off_is_tried_again_as_khairan_opens() {
@@ -469,7 +515,7 @@ async fn listening_puts_the_text_of_another_meeting_off() {
 /// first is taken for one about the second.
 #[tokio::test]
 async fn a_text_asked_for_again_waits_until_the_helper_has_left_it() {
-    for end in ["", "file_done"] {
+    for told in ["file_cancelled", "file_done file_cancelled", "file_cancelled file_done"] {
         let desk = Desk::new();
         let first = desk.listens(Some("teams")).await;
         desk.stops(&first.id, 20.0).await;
@@ -482,7 +528,7 @@ async fn a_text_asked_for_again_waits_until_the_helper_has_left_it() {
         };
         let working = work();
         until(|| (desk.asked() == ["them"]).then_some(())).await;
-        desk.put("late", end);
+        desk.put("late", told);
         let second = desk.listens(Some("teams")).await;
         soon(working).await.unwrap().unwrap();
         desk.stops(&second.id, 20.0).await;
@@ -493,7 +539,7 @@ async fn a_text_asked_for_again_waits_until_the_helper_has_left_it() {
         tokio::time::sleep(Duration::from_millis(200)).await;
         desk.take("late");
         soon(working).await.unwrap().unwrap();
-        assert_eq!((desk.why(&first.id), desk.text(&first.id)), (None, Some(TextState::Written)), "{end}");
+        assert_eq!((desk.why(&first.id), desk.text(&first.id)), (None, Some(TextState::Written)), "{told}");
         assert_eq!(desk.said(&first.id).len(), 2);
     }
 }
@@ -522,6 +568,31 @@ async fn a_meeting_listened_to_again_gets_the_text_of_its_first_part() {
     assert_eq!(sound(&folder(&m.id).join("them.wav")), [(0.0, 20.0)], "the recording itself is whole");
     let left: Vec<_> = std::fs::read_dir(crate::paths::cache_dir()).unwrap().flatten().map(|e| e.file_name()).collect();
     assert!(left.iter().all(|name| !name.to_string_lossy().starts_with("import-")), "{left:?}");
+}
+
+/// A slow computer still writes the end of the recording as the meeting is over. The sidecar waits for it before it reads a file:
+/// the copy made meanwhile lacks that end.
+#[tokio::test]
+async fn a_recording_is_read_to_its_end_even_when_that_comes_after_the_stop() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    let skipped = serde_json::json!({ "type": "error", "code": "asr_skipped", "message": "3 s de réunion", "recoverable": true });
+    desk.is_told(&m.id, &[sentence("them", "Bonjour, on commence."), skipped]).await;
+    desk.stops(&m.id, 10.0).await;
+    loud(&m.id);
+    for (name, text) in [("model", ""), ("writing", ""), ("them", "11.0 14.0 La recette est finie depuis hier.\n")] {
+        desk.put(name, text);
+    }
+    let inner = desk.core.inner.clone();
+    let working = tokio::spawn(async move { crate::jobs::drain(inner).await });
+    until(|| (desk.asked() == ["them"]).then_some(())).await;
+    recorded(&m.id, 15.0);
+    loud(&m.id);
+    desk.take("writing");
+    soon(working).await.unwrap().unwrap();
+    assert_eq!(desk.given("them"), [(0.0, 1.0), (3.0, 15.0)]);
+    assert_eq!(desk.asked(), ["them", "them", "me"], "read again, and only what was not whole");
+    assert_eq!(desk.said(&m.id), said(&[("Eux", "Bonjour, on commence."), ("Eux", "La recette est finie depuis hier.")]));
 }
 
 /// Its cache was emptied before its text could be written: there is nothing left to write it from, and it goes on all the same.
@@ -587,6 +658,25 @@ async fn a_meeting_cut_by_a_crash_before_its_model_came_gets_its_text() {
     assert_eq!(desk.said(&m.id).len(), 2);
 }
 
+/// The meeting cut by a crash is closed by a Khairan that listens to nothing (`khairan daemon`): its text is left to the app, with
+/// its recording, which is all there is of it.
+#[tokio::test]
+async fn the_text_of_a_meeting_closed_where_nothing_listens_is_left_to_the_app() {
+    let desk = Desk::with(None);
+    let mut s = desk.core.settings();
+    (s.privacy.audio_retention_days, s.report.auto_summary) = (0, false);
+    desk.core.save_settings(s).unwrap();
+    let (m, _) = tests::insert_crashed_meeting(&desk.core, false, false);
+    recorded(&m.id, 20.0);
+    desk.core.inner.send_live(LiveCmd::CloseStale);
+    until(|| desk.text(&m.id)).await;
+    desk.works().await;
+    assert_eq!((desk.text(&m.id), desk.status(&m.id).as_str()), (Some(TextState::Waiting), "ended"));
+    assert_eq!(desk.why(&m.id).as_deref(), Some("moteur audio introuvable : réinstallez Khairan"));
+    assert!(desk.tried_in(&m.id) > 0, "not at once");
+    assert!(folder(&m.id).join("them.wav").exists());
+}
+
 /// No text at all would be worse than before: a confidential meeting has it, and nothing goes to an agent.
 #[tokio::test]
 async fn a_confidential_meeting_gets_its_text_and_no_summary() {
@@ -638,8 +728,10 @@ async fn a_text_that_cannot_be_written_keeps_its_recording() {
     desk.take("broken");
     desk.put("them", THEM);
     desk.core.retry_transcription(&m.id).unwrap();
+    assert_eq!(desk.status(&m.id), "ended", "its text is to come again: nothing of it goes to the other devices meanwhile");
     desk.works().await;
     assert_eq!((desk.said(&m.id).len(), desk.text(&m.id)), (2, Some(TextState::Written)));
+    assert_eq!(desk.status(&m.id), "done");
     assert!(!folder(&m.id).exists(), "with no retention, the sound goes once the text is written");
 }
 

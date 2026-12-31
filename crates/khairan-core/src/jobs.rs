@@ -640,17 +640,22 @@ fn text_waits(job: &Job, err: &anyhow::Error) -> Option<(i64, bool)> {
     TEXT_AGAIN_S.get(usize::try_from(failures).ok()?).map(|seconds| (*seconds, true))
 }
 
-/// The texts put off are tried now: what they waited for may have changed.
-pub(crate) fn texts_are_due(inner: &Inner) {
-    match inner.db.texts_are_due() {
-        Ok(0) => {}
-        Ok(_) => {
-            inner.jobs_notify.notify_one();
-            // The meeting page said why they waited.
-            inner.emit(CoreEvent::MeetingsChanged);
+/// The texts put off are tried now: what they waited for may have changed. Returns whether none is left: one that is being written
+/// may have been refused for the same reason, and be about to be put off.
+pub(crate) fn texts_are_due(inner: &Inner) -> bool {
+    let (due, writing) = match inner.db.texts_are_due() {
+        Ok(found) => found,
+        Err(e) => {
+            tracing::error!("the texts put off are not tried now: {e:#}");
+            return false;
         }
-        Err(e) => tracing::error!("the texts put off are not tried now: {e:#}"),
+    };
+    if due > 0 {
+        inner.jobs_notify.notify_one();
+        // The meeting page said why they waited.
+        inner.emit(CoreEvent::MeetingsChanged);
     }
+    !writing
 }
 
 fn put_off_text(inner: &Inner, job: &Job, err: &anyhow::Error, seconds: i64, failed: bool) {

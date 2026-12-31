@@ -958,7 +958,11 @@ async fn crashed_meeting_without_segments_ends_at_started_at_and_respects_close_
     start_up(&core, true).await;
     let ended = core.db().get_meeting(&m.id).unwrap().unwrap();
     assert_eq!((ended.status.as_str(), ended.ended_at), ("ended", Some(m.started_at.clone())));
-    assert!(core.db().has_job(JobKind::Report, &m.id, &["pending"]).unwrap(), "no sidecar to diarize");
+    let jobs = core.db().pending_jobs().unwrap();
+    assert!(
+        matches!(&jobs[..], [job] if job.kind == JobKind::Diarize && job.payload["text"] == true),
+        "what was said is in its recording, for the app to write: {jobs:?}"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

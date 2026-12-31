@@ -766,8 +766,7 @@ impl Session {
         let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id);
         let readable = |file: &str| dir.as_deref().is_some_and(|d| recording::has_readable_wav(&d.join(file)));
         let other = if fresh.in_person() { "them.wav" } else { "me.wav" };
-        let from_recording =
-            unwritten && self.inner.sidecar_spec.is_some() && (readable(diarize_file(&fresh)) || (!fresh.in_person() && readable(other)));
+        let from_recording = unwritten && (readable(diarize_file(&fresh)) || (!fresh.in_person() && readable(other)));
         // Confidential: processed only when the local AI writes its summary (D-001).
         if fresh.confidential && !self.inner.confidential_local_summary() && !from_recording {
             self.inner.db.set_meeting_status(&m.id, "done")?;

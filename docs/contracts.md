@@ -242,27 +242,31 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   - The live session's sidecar reads `them.wav`, then `me.wav` (in person: the microphone only),
     with `transcribe_file` and `live: true` (§2), at most 4 hours each. When a channel has sentences
     already, it is given a copy, in the request's `audio_dir`, that is silent in their place: what is
-    written is not transcribed twice, and a sentence said just before or after one ends there. Asides
-    stay private, echoes are marked, among the sentences that were there too. All are inserted at
-    once, each sent as a `steno://segment`, and a notification says that the text is there, unless
-    nothing was said. Their hour is that of the recording's journal (§2): what the computer slept
-    meanwhile is not counted. The job then goes on as any `diarize`: end-of-meeting model, speakers,
-    summary. A confidential meeting without the local AI gets its text and nothing more.
+    written is not transcribed twice, and a sentence said just before or after one ends there. The
+    channel is read once more when its recording has changed since the copy: a slow computer still
+    wrote the end of it, which the sidecar waits for (§2). Asides stay private, echoes are marked,
+    among the sentences that were there too. All are inserted at once, each sent as a
+    `steno://segment`, and a notification says that the text is there, unless nothing was said. Their
+    hour is that of the recording's journal (§2): what the computer slept meanwhile is not counted. The
+    job then goes on as any `diarize`: end-of-meeting model, speakers, summary. A confidential meeting
+    without the local AI gets its text and nothing more.
   - Never while a meeting is listened to: a start cancels it, and it is tried again every 30 s, once
     the sidecar has said that it left the file. That is no failure.
-    Without its model (`file_no_model`), it is tried again after a minute, then
-    after half of the time already waited, 6 hours at most, for 7 days: each vain try may download
-    hundreds of megabytes. Any other failure: again after 1 minute, then after 5; then the job ends
-    in `error`, a notification says so, the meeting is `done` and no summary is written without its
-    text. One that was put off is tried at once when Khairan opens, and when the model has just
-    written something else (a sentence of another meeting, a dictation, the test of the wake word).
-  - Until its text is written or has failed, the meeting is `ended` (the "meeting ended" notification
-    says where the text will come from) and nothing of it is exchanged with other devices (§10). Its
-    recording is kept whatever the retention (§4), even after a failure, until the text is written or
-    the meeting deleted. `MeetingContext.recorded_here` says where the text is, and why it waits or
-    failed; `retry_transcription` writes it now. A summary asked for meanwhile comes after the text,
-    and waits for a new try when the text failed. The app closed in the middle is no failure: the text
-    is written once it is open again. In the trash (D-022), it stops; brought back, it goes on.
+    Without its model (`file_no_model`), or in a core that has no sidecar (`khairan daemon` may have
+    closed the meeting after a crash), it is tried again after a minute, then after half of the time
+    already waited, 6 hours at most, for 7 days: each vain try may download hundreds of megabytes. Any
+    other failure: again after 1 minute, then after 5; then the job ends in `error`, a notification
+    says so, the meeting is `done` and no summary is written without its text. One that was put off is
+    tried at once when Khairan opens, and when the model has just written something else (the text or a
+    sentence of another meeting, a dictation, the test of the wake word).
+  - Until its text is written or has failed, and again once `retry_transcription` asks for it, the
+    meeting is `ended` (the "meeting ended" notification says where the text will come from) and
+    nothing of it is exchanged with other devices (§10). Its recording is kept whatever the retention
+    (§4), even after a failure, until the text is written or the meeting deleted.
+    `MeetingContext.recorded_here` says where the text is, and why it waits or failed;
+    `retry_transcription` writes it now. A summary asked for meanwhile comes after the text, and waits
+    for a new try when the text failed. The app closed in the middle is no failure: the text is written
+    once it is open again. In the trash (D-022), it stops; brought back, it goes on.
 - **Window after a stop** (`report.ask_context_on_stop`, §4): when the user stops listening
   (`stop_meeting` from any window, the shortcut, the voice command), never on a shutdown, a quit
   or the recovery of a crash, and never for a confidential meeting, the core keeps the meeting's
@@ -987,7 +991,8 @@ downloading it: never during a meeting, and `cancel_file` as soon as one starts.
   `file_empty` (no audio track, or less than half a second of sound), `file_no_model` (the
   transcription model is not there and could not be downloaded: the same file may be asked for
   later), `file_failed` (anything else: file missing, disk full, a model that failed on every
-  sentence; also a `transcribe_file` while another one runs: one at a time), `file_cancelled` (after
+  sentence; also a `transcribe_file` while another one runs: one at a time, and the next one may come
+  as soon as this one is answered), `file_cancelled` (after
   `cancel_file`, and as the answer to a `cancel_file` whose request is not running). One sentence that
   the model fails on is only left out. A request refused as a whole (`bad_command`) ends the import too.
 - `cancel_file`: stops the request at the next sentence or decoding block; the sidecar removes
