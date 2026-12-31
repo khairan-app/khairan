@@ -1422,9 +1422,16 @@ export function createMockBackend(world?: MockWorld): Backend {
     },
   ];
   const guestsOf = (ev: Omit<UpcomingEvent, 'meeting_id'>, declinedToo = false): Participant[] =>
-    ev.attendees.filter((x) => !x.me && (declinedToo || x.status !== 'declined')).map((x) => ({
-      name: x.name ?? x.email!.split('@')[0].split('.').map((p) => p[0].toUpperCase() + p.slice(1)).join(' '), email: x.email, source: 'calendar',
-    }));
+    ev.attendees
+      .filter((x) => !x.me && (declinedToo || x.status !== 'declined'))
+      // As the core (`planning.rs`): the name, else one read from the address; nobody without either.
+      .map((x): Participant => ({
+        name: x.name?.trim() && !x.name.includes('@')
+          ? x.name
+          : (x.email ?? '').split('@')[0].split(/[._-]/).filter(Boolean).map((p) => p[0].toUpperCase() + p.slice(1)).join(' '),
+        email: x.email, source: 'calendar',
+      }))
+      .filter((p, i, all) => p.name && all.findIndex((q) => q.name === p.name) === i);
   /** What the meeting a brief comes from decided and left open. */
   function briefLast(last?: MeetingStore) {
     const md = last?.reports.at(-1)?.markdown ?? '';
@@ -1433,7 +1440,7 @@ export function createMockBackend(world?: MockWorld): Backend {
       decisions: last ? last.decisions.filter((d) => !d.replaced_in) : [],
       // A section that only says there are none is empty, as in the core (`report.rs`), in French and English here.
       questions: (/## (?:Questions ouvertes|Open questions)\n([\s\S]*?)(?:\n## |$)/.exec(md)?.[1]?.trim() ?? '')
-        .replace(/^(?:[-*•] )?(?:aucune?|none|no open questions?|(?:aucune|pas de) questions? ouvertes?)\.?$/i, ''),
+        .replace(/^(?:(?:[-*•]|\d+[.)]) )?(?:aucune?|none|no open questions?|(?:aucune|pas de) questions? ouvertes?)\.?$/i, ''),
     };
   }
   /** Like the core: the planned meetings from 24 hours ago onward (older ones stay in `list_meetings`). */

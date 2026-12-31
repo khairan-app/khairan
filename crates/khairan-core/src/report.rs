@@ -810,12 +810,22 @@ fn asks(line: &str) -> bool {
     line.contains(['?', '？', '\u{37e}']) || line.trim_end().ends_with(';') && line.chars().any(|c| ('\u{370}'..='\u{3ff}').contains(&c))
 }
 
-/// The text of the open questions' section, or nothing when every line of it, bulleted or not, only
+/// A line of a section without its list marker: a bullet, or a number (« 1. », « 1) »).
+fn without_marker(line: &str) -> &str {
+    let line = line.trim();
+    let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    line.strip_prefix("- ")
+        .or_else(|| line.strip_prefix("* "))
+        .or_else(|| line.strip_prefix("• "))
+        .or_else(|| numbered.strip_prefix(". ").or_else(|| numbered.strip_prefix(") ")).filter(|_| numbered.len() < line.len()))
+        .unwrap_or(line)
+}
+
+/// The text of the open questions' section, or nothing when every line of it, listed or not, only
 /// says there is none: « - Aucune » is no open question, a line that asks something is one.
 pub(crate) fn unless_placeholders(section: String) -> String {
     let nothing = section.lines().all(|line| {
-        let line = line.trim();
-        let line = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")).or_else(|| line.strip_prefix("• ")).unwrap_or(line);
+        let line = without_marker(line);
         !asks(line) && says_nothing(line, true)
     });
     if nothing { String::new() } else { section }
@@ -1694,6 +1704,9 @@ mod tests {
             "Немає",
             "Καμία",
             "- Aucune\n\n---",
+            "1. None",
+            "1) No open questions",
+            "12. Aucune question ouverte\n13. Rien",
         ] {
             assert_eq!(unless_placeholders(nothing.to_string()), "", "{nothing:?}");
         }
@@ -1710,6 +1723,9 @@ mod tests {
             "- None？",
             "- Καμία\u{37e}",
             "- Καμία;",
+            "1. Who books the room?",
+            "1. None\n2. Qui relit la note ?",
+            "1.5 days",
         ] {
             assert_eq!(unless_placeholders(question.to_string()), question);
         }
