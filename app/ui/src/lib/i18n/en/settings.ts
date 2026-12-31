@@ -812,6 +812,7 @@ const en: Record<string, string> = {
   'Les adresses qui contiennent un identifiant ou un mot de passe sont refusées.': 'Addresses that hold a user name or a password are refused.',
   'Seules les adresses en https:// ou webcal:// sont lues.': 'Only https:// and webcal:// addresses are read.',
   'Choisissez un fichier .ics de cet ordinateur (pas un dossier du réseau), ou une adresse en https://.': 'Choose an .ics file of this computer (not a network folder), or an https:// address.',
+  'Cette adresse de calendrier n’est pas lisible : copiez-la de nouveau en entier.': 'This calendar address cannot be read: copy it again in full.',
   'Ce calendrier est déjà dans la liste.': 'This calendar is already in the list.',
 };
 export default en;

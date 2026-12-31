@@ -1315,6 +1315,9 @@ mod tests {
         "steno_skill_status",
         // Writes ~/.local/bin/khairan.
         "link_cli",
+        // Write calendars.txt.
+        "add_calendar_source",
+        "remove_calendar_source",
         // Asks GitHub for the latest release (curl, up to 20 s offline).
         "check_update",
         // Read, link, write or move files of a folder on disk.

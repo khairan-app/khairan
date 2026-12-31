@@ -392,6 +392,8 @@ export function createMockBackend(world?: MockWorld): Backend {
   /** By id, what makes two entries one calendar, as the core: `webcal://` is `https://`. */
   const calendarEntries = new Map<string, string>();
   let lastCalendar = 0;
+  // Windows has no calendar permission: it is there once a file or an address was added.
+  const calendarPermission = () => (isWindows ? (calendarSources.length ? 'granted' : 'unknown') : permissions.calendar);
   const permissions: Record<PermissionKind, PermissionValue> = { microphone: 'granted', system_audio: 'unknown', accessibility: 'denied', calendar: 'granted' };
 
   const liveStore = () => meetings.find((m) => m.meeting.status === 'live');
@@ -4915,11 +4917,25 @@ export function createMockBackend(world?: MockWorld): Backend {
       const source = String(a.source ?? '').trim().replace(/^"(.*)"$/, '$1');
       if (!source) throw t('Indiquez l’adresse ou le fichier d’un calendrier.');
       if (/^http:\/\//i.test(source)) throw t('Les adresses en http:// sont refusées, le calendrier circulerait en clair : utilisez l’adresse en https://.');
-      const address = source.match(/^(?:https|webcal):\/\/([^/?#]+)/i);
-      if (address?.[1].includes('@')) throw t('Les adresses qui contiennent un identifiant ou un mot de passe sont refusées.');
-      if (!address && /^[a-z][a-z0-9+.-]+:/i.test(source)) throw t('Seules les adresses en https:// ou webcal:// sont lues.');
-      if (!address && !/^(?:[a-z]:[\\/]|~[\\/]|\/(?!\/))/i.test(source))
-        throw t('Choisissez un fichier .ics de cet ordinateur (pas un dossier du réseau), ou une adresse en https://.');
+      // The checks of the core (`calendar_list.rs`), in the same order.
+      const unreadable = 'Cette adresse de calendrier n’est pas lisible : copiez-la de nouveau en entier.';
+      if ([...source].length > 2048 || /\p{Cc}/u.test(source) || source.startsWith('#')) throw t(unreadable);
+      const address = source.match(/^(?:https|webcal):\/\/(.*)$/i);
+      const host = address?.[1].split(/[/?#]/)[0] ?? '';
+      if (address) {
+        if (/[\\\s]/.test(address[1])) throw t(unreadable);
+        if (host.includes('@')) throw t('Les adresses qui contiennent un identifiant ou un mot de passe sont refusées.');
+        if (!host || host.startsWith(':')) throw t(unreadable);
+      } else {
+        if (/^[a-z][a-z0-9+.-]+:/i.test(source)) throw t('Seules les adresses en https:// ou webcal:// sont lues.');
+        const device = /^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³])\s*(?:\.|$)/i;
+        const windows = /^~[\\/]/.test(source)
+          || (/^[a-z]:[\\/]./i.test(source) && !source.slice(3).includes(':') && !source.slice(3).split(/[\\/]/).some((part) => device.test(part)));
+        const unix = /^(?:~\/|\/(?!\/))/.test(source);
+        // A browser elsewhere takes either: the file it offers to pick is a Windows one.
+        if (!(isWindows ? windows : isLinux ? unix : windows || unix))
+          throw t('Choisissez un fichier .ics de cet ordinateur (pas un dossier du réseau), ou une adresse en https://.');
+      }
       const same = source.replace(/^(?:https|webcal):\/\//i, 'https://');
       if ([...calendarEntries.values()].includes(same)) throw t('Ce calendrier est déjà dans la liste.');
       const id = `cal-${++lastCalendar}`;
@@ -4928,7 +4944,7 @@ export function createMockBackend(world?: MockWorld): Backend {
       calendarSources.push({
         id,
         kind: address ? 'address' : 'file',
-        label: address ? address[1] : source.split(/[\\/]/).pop()!,
+        label: address ? host : source.split(/[\\/]/).pop()!,
         name: down ? null : address ? 'Équipe CYGNE' : 'Travail',
         state: down ? 'unreachable' : 'ok',
       });
@@ -5506,7 +5522,7 @@ export function createMockBackend(world?: MockWorld): Backend {
     get_permissions: () => {
       // Windows: the sidecar reports the microphone's privacy setting; an app's sound and window
       // titles need no permission; the calendar is there once a file or an address was added.
-      if (isWindows) return { ...permissions, system_audio: 'granted', accessibility: 'granted', calendar: calendarSources.length ? 'granted' : 'unknown', available: true, platform: 'windows' };
+      if (isWindows) return { ...permissions, system_audio: 'granted', accessibility: 'granted', calendar: calendarPermission(), available: true, platform: 'windows' };
       if (!isLinux) return { ...permissions, available: true, platform: 'macos' };
       // `?session=x11`: an X11 session where the app registered its global shortcuts.
       const x11 = typeof location !== 'undefined' && new URLSearchParams(location.search).get('session') === 'x11';
@@ -5576,8 +5592,8 @@ export function createMockBackend(world?: MockWorld): Backend {
       planned: planned(),
       with_notes: meetings.filter((x) => x.meeting.status === 'planned' && x.notes.some((n) => n.text.trim())).map((x) => x.meeting.id),
       // Like the core (`planning.rs`): the events that overlap the coming hours, under way included.
-      events: permissions.calendar === 'granted' ? calendarEvents().filter((e) => Date.parse(e.end) >= Date.now()).map((e) => ({ ...e, meeting_id: eventLinks.get(e.id) ?? null })) : [],
-      calendar: permissions.calendar,
+      events: calendarPermission() === 'granted' ? calendarEvents().filter((e) => Date.parse(e.end) >= Date.now()).map((e) => ({ ...e, meeting_id: eventLinks.get(e.id) ?? null })) : [],
+      calendar: calendarPermission(),
     }),
     plan_meeting: (a) => planMeeting(String(a.title ?? ''), String(a.scheduledAt), (a.eventId as string) || undefined),
     start_planned: (a) => {

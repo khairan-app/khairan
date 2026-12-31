@@ -9,6 +9,7 @@
 use std::io::Read;
 use std::path::Path;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use khairan_protocol::{CalendarAttendee, CalendarEvent, iso8601};
@@ -97,6 +98,8 @@ struct UrlEntry {
     retry_at: Option<Instant>,
     /// A fetch is under way.
     in_flight: bool,
+    /// Which fetch that is: one started for an entry since forgotten answers nothing about this one.
+    generation: u64,
 }
 
 impl UrlEntry {
@@ -173,15 +176,17 @@ struct UrlCacheInner {
     clock: Box<ClockFn>,
     /// Each address in a thread of its own.
     apart: bool,
+    /// Fetches started so far.
+    started: AtomicU64,
 }
 
 impl UrlCacheInner {
-    fn fetch_in_turn(&self, urls: Vec<String>) {
-        for url in urls {
+    fn fetch_in_turn(&self, urls: Vec<(String, u64)>) {
+        for (url, generation) in urls {
             let text = (self.fetch)(&url);
             let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
             // Gone when the address was taken out of the list meanwhile.
-            if let Some(entry) = entries.get_mut(&url) {
+            if let Some(entry) = entries.get_mut(&url).filter(|e| e.generation == generation) {
                 entry.finish(text, (self.clock)());
             }
             self.changed.notify_all();
@@ -227,7 +232,7 @@ impl UrlCache {
 
     fn with(fetch: Box<FetchFn>, clock: Box<ClockFn>, apart: bool) -> UrlCache {
         let changed = std::sync::Condvar::new();
-        UrlCache(std::sync::Arc::new(UrlCacheInner { entries: Mutex::default(), changed, fetch, clock, apart }))
+        UrlCache(std::sync::Arc::new(UrlCacheInner { entries: Mutex::default(), changed, fetch, clock, apart, started: AtomicU64::new(0) }))
     }
 
     /// The last copy of each of `urls` (`None` when never fetched), after starting the fetches that
@@ -249,11 +254,12 @@ impl UrlCache {
             let entry = entries.entry(url.clone()).or_default();
             if entry.due(now) {
                 entry.in_flight = true;
-                due.push(url.clone());
+                entry.generation = inner.started.fetch_add(1, Ordering::Relaxed);
+                due.push((url.clone(), entry.generation));
             }
         }
-        let turns: Vec<Vec<String>> = if inner.apart {
-            due.into_iter().map(|url| vec![url]).collect()
+        let turns: Vec<Vec<(String, u64)>> = if inner.apart {
+            due.into_iter().map(|one| vec![one]).collect()
         } else if due.is_empty() {
             vec![]
         } else {
@@ -265,7 +271,7 @@ impl UrlCache {
             let spawned = std::thread::Builder::new().name("steno.calendar".into()).spawn(move || worker.fetch_in_turn(queue));
             if spawned.is_err() {
                 // No thread: the addresses stay as they were, tried again at the next request.
-                for url in &turn {
+                for (url, _) in &turn {
                     if let Some(e) = entries.get_mut(url) {
                         e.in_flight = false;
                     }
@@ -411,7 +417,7 @@ mod tests {
         answers: Vec<Option<&str>>,
         delay: Duration,
     ) -> (UrlCache, std::sync::Arc<std::sync::atomic::AtomicUsize>, std::sync::Arc<Mutex<Instant>>) {
-        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::sync::atomic::AtomicUsize;
         let calls = std::sync::Arc::new(AtomicUsize::new(0));
         let now = std::sync::Arc::new(Mutex::new(Instant::now()));
         let answers: Vec<Option<String>> = answers.into_iter().map(|a| a.map(String::from)).collect();
@@ -442,7 +448,7 @@ mod tests {
         let now = std::sync::Arc::new(Mutex::new(Instant::now()));
         let clock = std::sync::Arc::clone(&now);
         let fetch = move |_: &str| {
-            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            counter.fetch_add(1, Ordering::SeqCst);
             Fetch::Unusable
         };
         let cache = UrlCache::apart(Box::new(fetch), Box::new(move || *clock.lock().unwrap()));
@@ -451,10 +457,10 @@ mod tests {
         assert_eq!(ask(), Fetched { text: None, failed: false, unusable: true, pending: false });
         *now.lock().unwrap() += Duration::from_secs(599);
         ask();
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
         *now.lock().unwrap() += Duration::from_secs(1);
         ask();
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
     }
 
     #[test]
@@ -462,7 +468,7 @@ mod tests {
         let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let counter = std::sync::Arc::clone(&calls);
         let fetch = move |_: &str| {
-            counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            counter.fetch_add(1, Ordering::SeqCst);
             Fetch::Text("v".into())
         };
         let cache = UrlCache::apart(Box::new(fetch), Box::new(Instant::now));
@@ -472,12 +478,43 @@ mod tests {
         cache.texts(&[], wait);
         assert!(cache.0.entries.lock().unwrap().is_empty());
         cache.texts(&urls, wait);
-        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn a_fetch_started_before_an_address_was_taken_out_changes_nothing_once_it_is_back() {
+        use std::sync::atomic::AtomicUsize;
+        let (started, began) = std::sync::mpsc::channel::<()>();
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = Mutex::new(held);
+        let calls = AtomicUsize::new(0);
+        let fetch = move |_: &str| {
+            if calls.fetch_add(1, Ordering::SeqCst) == 0 {
+                started.send(()).unwrap();
+                let _ = held.lock().unwrap().recv();
+                return Fetch::Failed;
+            }
+            Fetch::Text("v".into())
+        };
+        let cache = UrlCache::apart(Box::new(fetch), Box::new(Instant::now));
+        let urls = vec!["https://calendar.example.org/team.ics".to_string()];
+        let wait = Duration::from_secs(5);
+        cache.texts(&urls, Duration::ZERO);
+        began.recv().unwrap();
+        cache.texts(&[], Duration::ZERO);
+        cache.texts(&urls, wait);
+        release.send(()).unwrap();
+        // Each fetching thread holds the cache until it has said what it found.
+        let deadline = Instant::now() + wait;
+        while std::sync::Arc::strong_count(&cache.0) > 1 && Instant::now() < deadline {
+            std::thread::yield_now();
+        }
+        let found = cache.snapshot(&urls, Duration::ZERO).remove(0);
+        assert_eq!(found, Fetched { text: Some("v".into()), failed: false, unusable: false, pending: false });
     }
 
     #[test]
     fn a_failed_address_is_retried_after_a_backoff_and_its_last_copy_kept() {
-        use std::sync::atomic::Ordering;
         let urls = vec!["https://agenda.exemple.fr/equipe.ics".to_string()];
         let wait = Duration::from_secs(5);
         let (cache, calls, now) = url_cache(vec![None, Some("v1"), None, Some("v2")], Duration::ZERO);
@@ -513,7 +550,6 @@ mod tests {
 
     #[test]
     fn an_unreachable_address_does_not_hold_the_calendar_request() {
-        use std::sync::atomic::Ordering;
         let urls = vec!["https://10.255.255.1/equipe.ics".to_string()];
         let (cache, calls, _now) = url_cache(vec![Some("v1")], Duration::from_secs(1));
         let started = Instant::now();

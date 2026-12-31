@@ -85,7 +85,7 @@ pub fn read(
                 let Fetched { text, failed, unusable, pending } = fetched.next().unwrap_or_default();
                 let state = match &text {
                     // Being tried again: not yet a failure, whatever the last try said.
-                    _ if failed && pending => "pending",
+                    _ if (failed || unusable) && pending => "pending",
                     _ if failed => "unreachable",
                     // It answers: too large, or not UTF-8.
                     _ if unusable => "unreadable",
@@ -345,6 +345,32 @@ mod tests {
         let (sources, statuses) = read(Some(list), Path::new("C:\\Users\\camille"), &urls, WAIT, |_| Ok(None));
         assert!(sources.is_empty());
         assert_eq!(statuses[0].state, "unreadable");
+    }
+
+    #[test]
+    fn an_unreadable_address_being_tried_again_is_said_pending() {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        let fetch = move |_: &str| {
+            if calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
+                return Fetch::Unusable;
+            }
+            let _ = held.lock().unwrap().recv();
+            Fetch::Text(ics("Équipe", "web"))
+        };
+        let start = Instant::now();
+        let later = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let shift = std::sync::Arc::clone(&later);
+        let clock = move || start + Duration::from_secs(shift.load(std::sync::atomic::Ordering::SeqCst));
+        let urls = UrlCache::apart(Box::new(fetch), Box::new(clock));
+        let list = "https://calendar.example.org/team.ics\n";
+        let state = |wait| read(Some(list), Path::new("C:\\Users\\camille"), &urls, wait, |_| Ok(None)).1[0].state.clone();
+        assert_eq!(state(WAIT), "unreadable");
+        later.store(700, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(state(Duration::from_millis(50)), "pending");
+        release.send(()).unwrap();
+        assert_eq!(state(WAIT), "ok");
     }
 
     #[test]
