@@ -2767,6 +2767,8 @@ dependencies = [
  "jiff",
  "khairan-protocol",
  "regex",
+ "rustls",
+ "rustls-native-certs",
  "serde_json",
  "sha2 0.10.9",
  "sherpa-onnx",
@@ -2776,6 +2778,7 @@ dependencies = [
  "tempfile",
  "unicode-normalization",
  "ureq",
+ "webpki-roots 1.0.12",
  "webrtc-audio-processing",
  "windows-sys 0.101.0",
 ]

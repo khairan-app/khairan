@@ -344,10 +344,11 @@ the system and the administrators.
     new download is checked for its size, not against a checksum;
   - Linux and Windows: from a release of this repository that holds nothing else
     (`https://github.com/khairan-app/khairan/releases/download/models-1/…`, exact copies of files of
-    the sherpa-onnx project; GitHub does not let them change), over HTTPS. The SHA-256 of each of
-    the five downloads is pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that
-    does not match is refused and nothing of it is kept. Once installed, the files are not checked
-    again.
+    the sherpa-onnx project; GitHub does not let them change), over HTTPS. The certificate of the site
+    is checked against the authorities that your system trusts and Mozilla's list, built in: a new
+    Windows does not know yet all those it trusts. The SHA-256 of each of the five downloads is
+    pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that does not match is
+    refused and nothing of it is kept. Once installed, the files are not checked again.
 - **Calendar subscriptions** (Linux): the `.ics` addresses you list in
   `~/.local/share/Khairan/calendars.txt` are fetched over HTTPS only (a plain `http://` entry is
   ignored), at most every 10 minutes, with the usual proxy environment variables; nothing else
