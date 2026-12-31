@@ -36,6 +36,11 @@ const CHILD_MARKER: &str = "KHAIRAN_ACCEPTANCE_CHILD";
 /// is undefined behavior. So each test that needs it reruns itself, alone, in a copy of this
 /// binary started with that environment. Returns `true` in the parent, which must then return.
 fn run_in_child(test: &str) -> bool {
+    run_in_child_with(test, &[])
+}
+
+/// [`run_in_child`] with these variables too.
+fn run_in_child_with(test: &str, more: &[(&str, &str)]) -> bool {
     if std::env::var_os(CHILD_MARKER).is_some() {
         return false;
     }
@@ -63,6 +68,7 @@ fn run_in_child(test: &str) -> bool {
         // Codex models come from `$CODEX_HOME/config.toml`, never from the real `~/.codex`.
         .env("CODEX_HOME", home.join("codex-home"))
         .env_remove("ANTHROPIC_API_KEY")
+        .envs(more.iter().copied())
         .output()
         .unwrap();
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -208,6 +214,25 @@ async fn demande_texte_sources_session_et_refus() {
     let items = khairan_core::doctor::run(&c, true).await;
     let live = items.iter().find(|i| i.name.contains("poste sur Slack")).unwrap();
     assert_eq!(live.status, "ok", "{}", live.message);
+    c.stop_meeting().await.unwrap();
+    c.shutdown();
+}
+
+/// Without Git for Windows, Claude Code starts only with its PowerShell tool turned on (the fake one refuses like the
+/// real one): it answers, and that tool stays refused.
+#[tokio::test(flavor = "multi_thread")]
+#[cfg_attr(not(windows), ignore = "Git Bash is only needed on Windows")]
+async fn claude_code_answers_without_git_for_windows() {
+    if run_in_child_with("claude_code_answers_without_git_for_windows", &[("CLAUDE_CODE_GIT_BASH_PATH", r"C:\nowhere\bash.exe")]) {
+        return;
+    }
+    let c = core("without-git", None);
+    c.start_meeting(Some("Daily CYGNE".into())).await.unwrap();
+    let r = c.ask("où est géré le verrou de créneau et quel ticket en parle ?", None, "text").unwrap();
+    let r = wait_request(&c, &r.id).await;
+    assert_eq!(r.status, "done", "{:?}", r.error);
+    let call = last_call("fake-claude.log", "--disallowedTools");
+    assert!(call.contains(" Task PowerShell"), "{call}");
     c.stop_meeting().await.unwrap();
     c.shutdown();
 }

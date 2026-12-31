@@ -337,6 +337,7 @@ celle de Khairan hors de là pour la garder sous les yeux.
 PowerShell : `irm https://claude.ai/install.ps1 | iex`, puis lancez `claude` une fois pour vous
 connecter. Avec [Git pour Windows](https://git-scm.com/download/win), il peut aussi lancer les
 commandes en lecture que Khairan autorise ; sans lui, il lit vos fichiers et y cherche quand même.
+Jusqu'à la version 2.1.1, installez-le : Claude Code refuse sinon de démarrer pour Khairan.
 Codex et la commande personnalisée sont désactivés sous Windows, où Khairan ne peut pas encore
 garantir qu'ils ne font que lire ([`docs/adapters.md`](../adapters.md), en anglais). L'IA locale
 fonctionne comme ailleurs.

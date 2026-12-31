@@ -38,7 +38,7 @@ D-008).
 
   | Adapter | On Windows |
   |---|---|
-  | `claude-code` | runs (status unchanged): hook in exec form, Claude Code 2.1.295 or later required, PowerShell tool off, Git Bash reported by `khairan doctor` (see below) |
+  | `claude-code` | runs (status unchanged): hook in exec form, Claude Code 2.1.295 or later required, PowerShell tool refused, Git Bash reported by `khairan doctor` (see below) |
   | `codex` | **off**: reported not installed, runs refused (see below) |
   | `gemini`, `opencode` | experimental, as elsewhere, until a live refusal test (`khairan doctor --live`) on Windows |
   | `antigravity`, `grok` | experimental, as elsewhere; not studied for Windows |
@@ -113,7 +113,7 @@ claude -p --output-format stream-json --verbose
        --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}'
        # with tools (search, correlation):
        --tools Read,Grep,Glob,Bash[,Skill]
-       --disallowedTools Write Edit MultiEdit NotebookEdit WebFetch WebSearch Task
+       --disallowedTools Write Edit MultiEdit NotebookEdit WebFetch WebSearch Task PowerShell
        [--strict-mcp-config --mcp-config '{"mcpServers":{}}']   # no connector ticked
        --add-dir <repository>…
 ```
@@ -169,12 +169,18 @@ for lack of an approval. The command itself takes one of two forms:
   Only `onFailure` then blocks a hook that cannot start, so before each run on Windows Sténo
   reads `claude --version` and refuses a version older than 2.1.295, or one it cannot read.
 
-Every run gets `CLAUDE_CODE_USE_POWERSHELL_TOOL=0`: the PowerShell tool (on by default on
-Windows for some sign-ins, opt-in elsewhere) is not in the `--tools` allowlist anyway, so this
-only makes the refusal explicit. On Windows Claude Code runs its `Bash` tool in Git Bash
-(`CLAUDE_CODE_GIT_BASH_PATH`, else next to `git`, else the usual install folders): without it,
-the agent can still search with `Read`, `Grep` and `Glob` but runs no command, and
-`khairan doctor` warns (row "Git Bash (Claude Code)").
+Claude Code's PowerShell tool (on by default on Windows for some sign-ins, opt-in elsewhere) is
+refused in every run: it is not in the `--tools` allowlist, it is named among the refused tools (in
+the arguments, in the settings of the run and in those of its folder), and the hook refuses it.
+`CLAUDE_CODE_USE_POWERSHELL_TOOL=0` also turns it off, except on Windows without Git Bash, where
+the variable is `1`: Claude Code does not start there without a shell tool, not even for a run that
+has no tool (« Claude Code on Windows requires a shell tool »). Tried with Claude Code 2.1.358 and a
+made-up API that asks for that tool: turned on, it is not offered to the model, and the call is
+answered « PowerShell is disabled for this session ».
+
+On Windows Claude Code runs its `Bash` tool in Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`, else next to
+`git`, else the usual install folders): without it, the agent can still search with `Read`, `Grep`
+and `Glob` but runs no command, and `khairan doctor` warns (row "Git Bash (Claude Code)").
 
 A word the shell would expand (`*`, `?` or `[` outside quotes) is expanded by the hook first,
 as widely as any shell would (hidden names, any case, `**` both through every folder and as a

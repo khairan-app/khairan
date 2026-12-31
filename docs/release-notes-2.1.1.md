@@ -9,6 +9,8 @@
 - **Réunions Teams** (Mac, Linux et Windows) : une réunion appelée « Réunion | Budget » ou « Budget | Teams » garde son nom entier. Quand il se perdait, un mot de vos **Réunions exclues** (Réglages → Confidentialité) qui s'y trouvait ne la rendait pas confidentielle.
 - **Khairan en anglais** (Mac, Linux et Windows) : dans « Aujourd'hui », les heures comme « 09:30 AM » tiennent sur une ligne. Le script d'installation parle anglais jusqu'au bout.
 
+**Claude Code sous Windows** : installez aussi [Git pour Windows](https://git-scm.com/download/win). Dans cette version, Claude Code refuse de démarrer sans lui quand Khairan l'appelle ; la prochaine s'en passera.
+
 Vous avez déjà Khairan ? Réglages → Mises à jour → « Installer », puis redémarrez Khairan.
 
 [Le guide](https://github.com/khairan-app/khairan/blob/v2.1.1/README.fr.md) · [Ce qu'a apporté la 2.1.0](https://github.com/khairan-app/khairan/releases/tag/v2.1.0) · [Toutes les modifications](https://github.com/khairan-app/khairan/compare/v2.1.0...v2.1.1)
@@ -21,6 +23,8 @@ Vous avez déjà Khairan ? Réglages → Mises à jour → « Installer », puis
 - **Local AI** (Mac, Linux and Windows): when the connection freezes or drops for a moment while a model downloads, the download goes on by itself from where it was. It could stay stuck for ever, without a word. After a longer cut, Khairan tells you, and "Download" goes on from the same place.
 - **Teams meetings** (Mac, Linux and Windows): a meeting called "Meeting | Budget" or "Budget | Teams" keeps its whole name. When the name was lost, a word of your **Excluded meetings** (Settings → Privacy) that it held did not make the meeting confidential.
 - **Khairan in English** (Mac, Linux and Windows): on "Today", hours such as "09:30 AM" keep to one line. The install script speaks English to the end.
+
+**Claude Code on Windows**: also install [Git for Windows](https://git-scm.com/download/win). In this version, Claude Code refuses to start without it when Khairan calls it; the next one will do without.
 
 Already have Khairan? Settings → Updates → "Install", then restart Khairan.
 

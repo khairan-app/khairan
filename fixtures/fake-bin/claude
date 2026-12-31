@@ -30,6 +30,13 @@ if args[:2] == ["mcp", "list"]:
     print("datadog: npx datadog-mcp - ✗ Failed to connect")
     sys.exit(0)
 
+# On Windows, the real one starts only with a shell tool: Git Bash, else its PowerShell one.
+if (os.name == "nt" and os.environ.get("CLAUDE_CODE_USE_POWERSHELL_TOOL") == "0"
+        and not os.path.isfile(os.environ.get("CLAUDE_CODE_GIT_BASH_PATH") or sys.executable)):
+    print("Claude Code on Windows requires a shell tool. Git Bash was not found and the PowerShell tool is disabled "
+          "(CLAUDE_CODE_USE_POWERSHELL_TOOL=0).", file=sys.stderr)
+    sys.exit(1)
+
 
 # A fake translation (made-up data): headings and a few sentences, the structure untouched.
 TRANSLATED = [("## En bref", "## Summary"), ("## Décisions", "## Decisions"),
