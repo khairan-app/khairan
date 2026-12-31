@@ -12,6 +12,8 @@ mod dictation_here_tests;
 #[cfg(test)]
 mod dictation_tests;
 mod events;
+#[cfg(all(test, unix))]
+mod from_recording_tests;
 mod post_meeting;
 mod recorder;
 #[cfg(test)]
