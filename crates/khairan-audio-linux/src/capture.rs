@@ -22,7 +22,7 @@ use khairan_audio_common::log;
 use khairan_audio_common::models::SpeechModels;
 use khairan_audio_common::protocol::Outgoing;
 pub(crate) use khairan_audio_common::session::{SessionConfig, SessionOutput};
-use khairan_audio_common::session::{SessionCore, lock};
+use khairan_audio_common::session::{SessionCore, app_list, lock, no_app_sound};
 use khairan_protocol::ErrorCode;
 
 /// Ce qu'il faut capter sur le canal « them ».
@@ -34,7 +34,7 @@ pub(crate) struct TapTargets {
 
 impl TapTargets {
     pub(crate) fn label(&self) -> String {
-        if self.app_names.is_empty() { "aucune app".into() } else { self.app_names.join(", ") }
+        app_list(self.app_names.iter().map(String::as_str))
     }
 }
 
@@ -173,16 +173,14 @@ impl Session {
         } else {
             s.reconcile(devices);
             if !global_mode() && targets.streams.is_empty() {
-                let message = if targets.app_names.is_empty() {
-                    "Aucune app de visio n'est surveillée : seul le micro est capté, pas le son des participants.".to_string()
+                let (code, message) = if targets.app_names.is_empty() {
+                    let unwatched = "Aucune app de visio n'est surveillée : seul le micro est capté, pas le son des participants.";
+                    (ErrorCode::TapFailed, unwatched.to_string())
                 } else {
-                    let l = targets.label();
-                    format!(
-                        "Aucun flux audio de {l} : l'app n'est pas lancée ou n'a pas encore ouvert l'audio. Le micro est capté ; le son des participants le sera dès que {l} jouera du son."
-                    )
+                    (ErrorCode::NoAppSound, no_app_sound(&targets.label()))
                 };
                 lock(&s.apps).waiting = true;
-                s.core.report(ErrorCode::TapFailed, message, true);
+                s.core.report(code, message, true);
             }
         }
         s

@@ -108,7 +108,7 @@ watched (`com.microsoft.teams2`, `com.microsoft.teams`). An empty list stops wat
   all watched apps are captured. The tap covers the union of these apps' processes and is
   recreated when that list changes (restart, new helper process, `watch`). If no process matches
   the `start` (app not launched yet or with no open audio), the microphone starts anyway, a
-  recoverable `tap_failed` `error` explains why, and the tap is created as soon as the processes
+  recoverable `no_app_sound` `error` says so, and the tap is created as soon as the processes
   appear.
 
 ## Devices
@@ -310,7 +310,7 @@ will send in `watch`.
 3. Record in `docs/spikes.md` the real window titles (Slack huddle expanded or collapsed, Zoom in
    French, Meet tab with and without a calendar event) to tune `CallTitleHeuristics`.
 4. Protocol mode, app not launched yet: send `watch` (Slack) then `start` with
-   `"apps":["slack"]` while Slack is closed → recoverable `error tap_failed`; launch Slack and a
+   `"apps":["slack"]` while Slack is closed → recoverable `error no_app_sound`; launch Slack and a
    huddle → the log shows « processus de Slack apparus » ("Slack processes appeared") and `them`
    receives the audio.
 5. Two simultaneous calls (e.g. Teams and a Slack huddle): two distinct `call` events, and the

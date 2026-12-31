@@ -282,6 +282,8 @@ struct Session {
     sidecar_failure: Option<String>,
     /// What it said of the microphone, shown there too, until the microphone works again.
     mic_trouble: events::MicTrouble,
+    /// Why it hears nobody but the user (no app plays anything yet, or its sound cannot be captured), until it does.
+    others_unheard: Option<events::Unheard>,
     /// Ids of the double-press shortcuts last sent to the sidecar: it is trusted for these only.
     hotkey_ids: BTreeSet<String>,
     /// The double-press shortcuts last sent to the sidecar (`None` before the first time).
@@ -378,6 +380,7 @@ impl Session {
             capture_failure: None,
             sidecar_failure: None,
             mic_trouble: Default::default(),
+            others_unheard: None,
             hotkey_ids: BTreeSet::new(),
             sent_hotkeys: None,
             sent_watch: None,

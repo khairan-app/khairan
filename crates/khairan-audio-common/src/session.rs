@@ -53,6 +53,30 @@ pub fn report(errors: &RateLimiter, code: ErrorCode, message: String, recoverabl
     }
 }
 
+/// The apps listened to, by their names, in a message: the first ones only when it would not hold them all.
+#[must_use]
+pub fn app_list<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
+    let names = names.into_iter().collect::<Vec<_>>().join(", ");
+    if names.is_empty() {
+        return "aucune app".into();
+    }
+    let max = khairan_protocol::APP_LIST_MAX_CHARS;
+    if names.chars().count() <= max {
+        return names;
+    }
+    let first: String = names.chars().take(max - 1).collect();
+    format!("{}…", first.rsplit_once(", ").map_or(first.as_str(), |(whole, _)| whole))
+}
+
+/// `no_app_sound`: nothing can be captured from the call apps, `apps`, as a session starts. In French, the source language: the
+/// core translates it (`i18n_messages.rs`). The macOS sidecar says the same (`CaptureSession.swift`).
+#[must_use]
+pub fn no_app_sound(apps: &str) -> String {
+    format!(
+        "Seul votre micro est transcrit pour l'instant : aucun son ne vient de {apps}. Les autres participants le seront dès qu'on les entendra. Appel dans une autre app (un navigateur…) ? Cochez-la dans Réglages → Audio & transcription."
+    )
+}
+
 // MARK: - Mélangeur des flux d'apps
 
 /// Mélange plusieurs flux d'apps arrivant de façon asynchrone : le flux « principal » cadence la
@@ -703,6 +727,29 @@ impl SessionCore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The pattern that the core translates, and the words of the macOS sidecar.
+    #[test]
+    fn the_words_of_a_session_without_any_call_app_are_those_that_the_core_translates() {
+        assert_eq!(
+            no_app_sound("Zoom, Slack"),
+            "Seul votre micro est transcrit pour l'instant : aucun son ne vient de Zoom, Slack. Les autres participants le seront dès qu'on les entendra. Appel dans une autre app (un navigateur…) ? Cochez-la dans Réglages → Audio & transcription."
+        );
+    }
+
+    /// The core cuts a longer message, and would then no longer know it.
+    #[test]
+    fn a_message_names_the_first_apps_of_a_long_list() {
+        let known = "Microsoft Teams, Slack, Zoom, Webex, Discord, Navigateur (Google Meet…)";
+        assert_eq!(app_list(known.split(", ")), known);
+        assert_eq!(app_list(known.split(", ").chain(["Visio maison"])), "Microsoft Teams, Slack, Zoom, Webex, Discord…");
+        assert_eq!(app_list([]), "aucune app");
+        let long = "é".repeat(120);
+        for apps in [app_list(known.split(", ")), app_list([long.as_str(), "Zoom"])] {
+            let (list, message) = (apps.chars().count(), no_app_sound(&apps).chars().count());
+            assert!(list <= khairan_protocol::APP_LIST_MAX_CHARS && message <= khairan_protocol::ERROR_MESSAGE_MAX_CHARS, "{apps}");
+        }
+    }
 
     #[test]
     fn a_closed_session_output_sends_nothing_more() {

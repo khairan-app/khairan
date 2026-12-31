@@ -23,7 +23,7 @@ use khairan_audio_common::models::SpeechModels;
 use khairan_audio_common::pipeline::Chunk;
 use khairan_audio_common::protocol::{Outgoing, WatchedApp};
 use khairan_audio_common::segmenter::SAMPLE_RATE;
-use khairan_audio_common::session::{OutputHeard, SessionConfig, SessionCore, SessionOutput, lock};
+use khairan_audio_common::session::{OutputHeard, SessionConfig, SessionCore, SessionOutput, app_list, lock, no_app_sound};
 use khairan_protocol::{ErrorCode, clock};
 use wasapi::Direction;
 
@@ -119,8 +119,7 @@ struct AppState {
 
 impl AppState {
     fn label(&self) -> String {
-        let names: Vec<&str> = self.apps.iter().map(|a| a.name.as_str()).collect();
-        if names.is_empty() { "aucune app".into() } else { names.join(", ") }
+        app_list(self.apps.iter().map(|a| a.name.as_str()))
     }
 
     /// What is known of each app's own capture, opened or refused, with the root process id.
@@ -302,7 +301,7 @@ impl Session {
                 s.core.report(ErrorCode::TapFailed, messages::NO_WATCHED_APP.into(), true);
             } else if a.targets.is_empty() {
                 a.waiting = true;
-                s.core.report(ErrorCode::TapFailed, messages::no_app_process(&a.label()), true);
+                s.core.report(ErrorCode::NoAppSound, no_app_sound(&a.label()), true);
             }
         }
         s.reconcile(clock::now());

@@ -571,7 +571,7 @@ it. How the core reads the sidecar's lines and log
 {"type":"file_progress","request_id":"import-7f3a","stage":"transcribe","done":301.25,"total":612.5}
 {"type":"file_segment","request_id":"import-7f3a","t0":1.25,"t1":4.5,"text":"On commence par le point sur Hublot."}
 {"type":"file_done","request_id":"import-7f3a","duration":612.5,"turns":[{"t0":1.0,"t1":4.75,"speaker":"S1"}]}
-{"type":"error","code":"tap_failed","message":"…","recoverable":true}
+{"type":"error","code":"no_app_sound","message":"…","recoverable":true}
 ```
 
 - `diarization.voiceprints` and `file_done.voiceprints`: see [Voiceprints](#voiceprints).
@@ -643,18 +643,21 @@ as it happens, with a line break before and after it:
   once per capture session, as soon as it happens; capture and live transcription go on, and the
   end-of-meeting retranscription and diarization only cover what was written. The core shows a
   notification (« Audio de la réunion non enregistré ») that opens the live screen.
+- Code `no_app_sound` (recoverable): at `start`, none of the apps listened to has any sound yet, since the call has not
+  begun or takes place in another app. The microphone is captured, and the others are as soon as one of these apps has some.
 - Code `output_captured` (recoverable, Windows sidecar): the system does not hand over an app's own
   sound, so all that its output plays is captured instead, other apps and notifications included.
-  Nothing failed: the core shows `message` in `LiveState.capture_notice`, without the code, until the meeting ends
-  or the sidecar does, and no longer shows an earlier `tap_failed` in `last_error`: that app is heard from now on.
-- A failure of the capture (`tap_failed`, `device_changed`, `recording_failed`…) is shown in `LiveState.last_error`, after its
-  code, until another capture starts: the sidecar then says again what still fails. A `tap_failed` leaves it as soon as a
-  sentence of the others comes, since the call app may not be open yet at `start`. What is said of the microphone, which the
-  user can put right, is shown without its code and no longer than it lasts: `device_changed` until the microphone is heard
+- In both cases nothing failed: the core shows `message` in `LiveState.capture_notice`, until the meeting ends or the sidecar
+  does. `no_app_sound` and `tap_failed` say why the others are not heard: each is shown until they are (a sentence, or a
+  `level` above −100 after one at −100), or until the sidecar says anything else of their sound (one of these two,
+  `output_captured`, `system_audio_denied`). `output_captured` stays beside a later failure.
+- A failure of the capture (`tap_failed`, `device_changed`, `recording_failed`…) is shown in `LiveState.last_error`, in its words
+  alone (its code goes to the log), until another capture starts: the sidecar then says again what still fails. What is said of the
+  microphone, which the user can put right, is shown no longer than it lasts: `device_changed` until the microphone is heard
   again (a `level` above −100 after one at −100), `device_missing` until `devices` lists the chosen one, or
   another one is chosen. The sidecar says `device_missing` once: when a later `device_changed` took its place, it is shown
   again as soon as the default microphone is heard.
-- Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `output_captured`, `device_changed`, `device_missing`,
+- Error codes: `mic_denied`, `system_audio_denied`, `tap_failed`, `no_app_sound`, `output_captured`, `device_changed`, `device_missing`,
   `recording_failed`, `asr_failed`, `model_missing`, `bad_command`, `diarize_failed`, `retranscribe_failed`,
   `wake_test_failed`, `dictate_failed`, and for `transcribe_file` (see Recording import below) `file_unsupported`,
   `file_damaged`, `file_protected`, `file_empty`, `file_failed`, `file_cancelled`.
@@ -1018,9 +1021,9 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
 - **`them` capture**: WASAPI process loopback of each root process of the apps of `start.apps`
   (all watched apps when empty), mixed; the processes are looked at every second, so an app
   started or restarted during the capture is added, and a capture that ends is opened again
-  after 5 s. No app running at `start`: recoverable `tap_failed` (same message as on macOS),
+  after 5 s. No app running at `start`: recoverable `no_app_sound` (same message as on macOS),
   and the capture starts as soon as one appears. A capture that Windows refuses to open is
-  `tap_failed` too, tried again every 5 s; after two failures in a row, once the app is heard, the
+  `tap_failed`, tried again every 5 s; after two failures in a row, once the app is heard, the
   sidecar captures the whole output as below. When an app's capture stays silent while
   Windows' own meters show the app playing (its audio session heard for 5 s, 2 s once it has been
   quiet for 10 s, or only its output device for 20 s when no session can be tied to it and no other
@@ -2129,7 +2132,7 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
      cases `last_error` says what to do, in the user's language, a notification says it once, and the program is looked for
      again, at most a minute apart */
   capture_notice: string | null /* what else is transcribed when the system does not hand over the sound of the
-     call's app alone (`output_captured`, §2): nothing failed */;
+     call's app alone (`output_captured`, §2), or that only the microphone is for now (`no_app_sound`): nothing failed */;
   pending_requests: number;
   call: { active: boolean; app: string | null; app_name: string | null; title: string | null };
   /* the call the meeting started from has ended and listening goes on (#1291): the message is shown

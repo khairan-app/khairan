@@ -16,21 +16,21 @@ pub(super) struct MicTrouble {
     missing: Option<String>,
 }
 
-struct Unheard {
+/// Why the microphone, or the others, are not heard.
+pub(super) struct Unheard {
     told: String,
-    /// What the microphone heard just before may come after the message: true once nothing comes any more.
+    /// What was heard just before may come after the message: true once nothing comes any more.
     silent: bool,
 }
 
 impl MicTrouble {
-    /// Whether it is about the microphone.
-    fn tell(&mut self, code: &str, message: &str) -> bool {
+    /// Keeps what is said of the microphone, and nothing else.
+    fn tell(&mut self, code: &str, message: &str) {
         match code {
             "device_changed" => self.unheard = Some(Unheard { told: message.into(), silent: false }),
             "device_missing" => self.missing = Some(message.into()),
-            _ => return false,
+            _ => {}
         }
-        true
     }
 }
 
@@ -64,9 +64,9 @@ impl Session {
                 // A sentence means the live model is ready: its download notice is over.
                 let notice = self.model_notice.take();
                 self.no_longer_shown(notice);
-                // Listening may start before the call is open: the others are heard now.
+                // Listening may start before the call: the others are heard now.
                 if channel == "them" {
-                    self.others_heard();
+                    self.tell_of_the_others(None);
                 }
             }
             SidecarEvent::Devices { inputs, outputs } => {
@@ -76,6 +76,7 @@ impl Session {
             SidecarEvent::Aside { on, t } => self.on_aside(on, t),
             SidecarEvent::Level { me, them } => {
                 self.on_microphone_level(me);
+                self.on_level_of_the_others(them);
                 self.levels = Levels { me, them };
                 if self.last_level_emit.elapsed() >= Duration::from_millis(250) {
                     self.last_level_emit = Instant::now();
@@ -161,7 +162,7 @@ impl Session {
                 }
                 if code == "wake_test_failed" || (legacy && lower.contains("test")) {
                     for w in self.wake_waiters.drain(..) {
-                        let _ = w.send(Err(anyhow!(msg.clone())));
+                        let _ = w.send(Err(anyhow!(message.clone())));
                     }
                     // The test shows its own failure; the capture is fine (the next test or
                     // `start` retries the model), so it is never marked as failed (issue #315).
@@ -186,17 +187,24 @@ impl Session {
                     self.model_notice = Some(message);
                     return;
                 }
-                if code == "output_captured" {
-                    self.inner.set_live_state(|s| s.capture_notice = Some(message.clone()));
-                    // The app that could not be captured is heard from now on.
-                    self.others_heard();
+                // Of the others' sound, only the last thing told still holds: the app that could not be captured is heard with
+                // all that the output plays, or the one that was silent is there and cannot be captured.
+                match code.as_str() {
+                    // A permission that is refused comes from macOS: nobody will be heard until it is given.
+                    "output_captured" | "system_audio_denied" => self.tell_of_the_others(None),
+                    "no_app_sound" | "tap_failed" => self.tell_of_the_others(Some(message.clone())),
+                    _ => {}
+                }
+                if matches!(code.as_str(), "output_captured" | "no_app_sound") {
+                    // Nothing failed.
+                    self.inner.set_live_state(|s| s.capture_notice = Some(message));
                     return;
                 }
-                // What is wrong with the microphone is for the user to put right: told without the code, until it is over.
-                let shown = if self.mic_trouble.tell(&code, &message) { message.clone() } else { msg };
-                self.sidecar_failure = Some(shown.clone());
+                self.mic_trouble.tell(&code, &message);
+                self.sidecar_failure = Some(message.clone());
                 self.inner.set_live_state(|s| {
-                    s.last_error = Some(shown);
+                    // The code is in the log: it means nothing to the user.
+                    s.last_error = Some(message.clone());
                     if !recoverable {
                         s.sidecar = "error".into();
                     }
@@ -313,6 +321,7 @@ impl Session {
     /// A capture starts: what the sidecar said of the one before is over, and it says again what still fails.
     pub(super) fn clear_sidecar_failure(&mut self) {
         self.mic_trouble = MicTrouble::default();
+        self.others_unheard = None;
         let failure = self.sidecar_failure.take();
         self.no_longer_shown(failure);
     }
@@ -350,18 +359,31 @@ impl Session {
         self.no_longer_shown(told);
     }
 
-    /// The call app that could not be captured (`tap_failed`) is heard now.
-    fn others_heard(&self) {
-        let told = self.inner.live_state.lock().unwrap_or_else(|e| e.into_inner()).last_error.clone();
-        self.no_longer_shown(told.filter(|e| e.starts_with("tap_failed")));
+    /// Why the others are not heard, in place of what was told before; `None` once they are.
+    fn tell_of_the_others(&mut self, told: Option<String>) {
+        let before = std::mem::replace(&mut self.others_unheard, told.map(|told| Unheard { told, silent: false }));
+        self.no_longer_shown(before.map(|u| u.told));
     }
 
-    /// Takes `told` out of `last_error`, unless something else was told since.
+    /// A sound comes from the others' side, which was silent: their first sentence may wait a while to be written.
+    fn on_level_of_the_others(&mut self, them: f64) {
+        match &mut self.others_unheard {
+            Some(unheard) if them <= NO_SOUND => unheard.silent = true,
+            Some(unheard) if unheard.silent => self.tell_of_the_others(None),
+            _ => {}
+        }
+    }
+
+    /// Takes `told` out of what the user reads, unless something else was told since.
     fn no_longer_shown(&self, told: Option<String>) {
-        let Some(told) = told else { return };
+        if told.is_none() {
+            return;
+        }
         self.inner.set_live_state(|s| {
-            if s.last_error.as_ref() == Some(&told) {
-                s.last_error = None;
+            for shown in [&mut s.last_error, &mut s.capture_notice] {
+                if *shown == told {
+                    *shown = None;
+                }
             }
         });
     }

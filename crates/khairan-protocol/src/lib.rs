@@ -74,6 +74,10 @@ pub const DICTATE_IDLE_UNLOAD_SECONDS: u64 = 300;
 /// Longest text one `insert_text` carries, in bytes of UTF-8: several times what
 /// [`DICTATE_MAX_SECONDS`] of speech gives, and few enough to be typed in under a minute.
 pub const INSERT_TEXT_MAX_BYTES: usize = 65_536;
+/// Longest message of an `error` that the core keeps, in characters. Cut, a longer one is no longer translated.
+pub const ERROR_MESSAGE_MAX_CHARS: usize = 300;
+/// Longest list of apps in such a message, in characters: every app that Khairan knows, and the first ones of a longer list.
+pub const APP_LIST_MAX_CHARS: usize = 72;
 
 /// Rounds `value` to `decimals` decimal places; a non-finite value becomes `0.0` (JSON has no
 /// infinity or NaN).
