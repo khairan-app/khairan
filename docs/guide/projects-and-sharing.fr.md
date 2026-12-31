@@ -85,7 +85,8 @@ l'IA sur ses seules réunions (« qu'a-t-on décidé pour l'export ? »).
 - **Exports** : copie mise en forme pour Teams/Slack/mail, Markdown, PDF, fichier Word (`.docx` : le
   compte rendu, les actions en tableau, vos notes, sans la transcription) qu'un collègue peut
   modifier, transcription `.txt`, sous-titres `.srt` / `.vtt`, et un fichier `.khairan` pour un
-  autre utilisateur de Khairan (ci-dessous).
+  autre utilisateur de Khairan (ci-dessous). Sur Mac et Windows, le PDF est proposé sous le titre de la
+  réunion ou de la note.
 - **Depuis le téléphone** (application en cours de développement) : le bouton de partage d'une réunion
   donne son compte rendu à une autre application, en texte ou en PDF, sans la transcription.
 

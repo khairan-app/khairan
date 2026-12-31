@@ -4,7 +4,7 @@
 import { api, isTauri } from './api';
 import { offset } from './format';
 import { renderMarkdown } from './markdown';
-import { isMac } from './platform';
+import { isMac, isWindows } from './platform';
 import type { Chapter, Segment } from './types';
 import { downloadBase64, downloadText } from './ui.svelte';
 
@@ -119,41 +119,72 @@ export async function copyRich(html: string | Promise<string>, text: string | Pr
 }
 
 /**
+ * What the paper needs from the page. macOS: wry asks for no margin. Windows: the engine writes the date, the title of the app's page and
+ * its address (`tauri.localhost/#/meetings/…`) at the edge of every sheet, unless the page fills the top and the bottom itself: nothing
+ * above, the number of the sheet below. Its own number may still be drawn in the corner, beside ours: the corner is filled too. Linux puts
+ * its own margins, and WebKitGTK would cut the bottom of every sheet with such a rule.
+ */
+const paper = (): string => {
+  if (isTauri && isMac) return '@page { margin: 48pt; }';
+  if (isTauri && isWindows)
+    return "@page { margin: 48pt; @top-left { content: ''; } @bottom-right { content: counter(page) '/' counter(pages); font: 9pt 'Segoe UI'; color: #666; } @bottom-right-corner { content: ''; } }";
+  return '';
+};
+
+/** Takes away the document asked last: its dialog closed without saying so, or another one takes its place. */
+let takeAway: (() => void) | undefined;
+
+/**
  * Impression d'un document (la fenêtre système propose « Enregistrer au format PDF »).
  * Le document est placé dans un bloc dédié, seul visible à l'impression.
  */
 export async function printDocument(html: string): Promise<void> {
-  document.getElementById('print-doc')?.remove();
+  takeAway?.();
   const el = document.createElement('div');
   el.id = 'print-doc';
   el.className = 'print-doc md';
   el.innerHTML = html;
-  if (isTauri && isMac) {
-    // wry asks macOS to print without any margin. The other dialogs put theirs, and with this rule
-    // WebKitGTK would cut the bottom of every page.
-    const margins = document.createElement('style');
-    margins.textContent = '@page { margin: 48pt; }';
-    el.append(margins);
+  const rule = paper();
+  if (rule) {
+    const style = document.createElement('style');
+    style.textContent = rule;
+    el.append(style);
   }
   document.body.appendChild(el);
-  // A note's images (#1175): on paper only once loaded. One that fails prints as its name.
-  await Promise.all([...el.querySelectorAll('img')].map((img) => img.decode?.().catch(() => {})));
-  document.documentElement.classList.add('printing');
+  let giveTitleBack = () => {};
   const cleanup = () => {
+    takeAway = undefined;
     document.documentElement.classList.remove('printing');
     el.remove();
+    giveTitleBack();
     window.removeEventListener('afterprint', cleanup);
+  };
+  takeAway = cleanup;
+  // A note's images (#1175): on paper only once loaded. One that fails prints as its name.
+  await Promise.all([...el.querySelectorAll('img')].map((img) => img.decode?.().catch(() => {})));
+  // Another document was asked meanwhile.
+  if (takeAway !== cleanup) return;
+  document.documentElement.classList.add('printing');
+  // The system names the file, and the printer its job, after the title of the page.
+  const page = document.title;
+  document.title = el.querySelector('h1')?.textContent?.trim() || page;
+  // As the page says it: it makes one space of several.
+  const printed = document.title;
+  giveTitleBack = () => {
+    if (document.title === printed) document.title = page;
   };
   window.addEventListener('afterprint', cleanup);
   try {
     if (isTauri) await api.printWindow();
     else window.print();
-  } finally {
-    // Sans événement `afterprint` (impression native asynchrone) : nettoyage différé.
-    setTimeout(() => {
-      if (document.getElementById('print-doc') === el) cleanup();
-    }, 120_000);
+  } catch (e) {
+    if (takeAway === cleanup) cleanup();
+    throw e;
   }
+  // Sans événement `afterprint` (impression native asynchrone) : nettoyage différé.
+  setTimeout(() => {
+    if (takeAway === cleanup) cleanup();
+  }, 120_000);
 }
 
 /**

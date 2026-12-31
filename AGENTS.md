@@ -361,8 +361,11 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   click in the app (`-[NSCorrectionPanel _interceptEvents]`): no shortcut, no event to the page meanwhile. It is
   turned off for the app (`correction.rs`); WebKit reads no `autocorrect` attribute on macOS.
 - Paper and PDF: each engine cuts and measures sheets its own way. After a change of the style of `#print-doc` or of the phone's `paper()`, look at
-  every sheet that each one makes. wry prints on macOS without margins: the page gives them (`printDocument`), there and on Android only,
-  since WebKitGTK cuts the bottom of every sheet with the same `@page` rule. On a Mac, `vh` and `orientation` follow the window, not the sheet.
+  every sheet that each one makes. wry prints on macOS without margins: the page gives them (`printDocument`), there, on Windows and on Android,
+  but not on Linux, since WebKitGTK cuts the bottom of every sheet with the same `@page` rule. On Windows, the engine writes the date, the title of
+  the app's page, its address and a number at the edge of every sheet, unless the page fills these places (`@top-left`, `@bottom-right` and its
+  corner): look at a PDF in Letter and in A4, where its number is not in the same place.
+  On a Mac, `vh` and `orientation` follow the window, not the sheet.
   Chromium starts an image taller than a sheet on a new one and adds a blank one at the end (`paperImage`).
 - Memory freed on macOS 26 mostly stays in the process's footprint: malloc keeps the pages and
   `malloc_zone_pressure_relief` gives nothing back. A job that loads a large model once in a while
