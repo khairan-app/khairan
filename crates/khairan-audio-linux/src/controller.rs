@@ -393,7 +393,9 @@ impl Controller {
                 let pending = self.pending_stop.clone();
                 std::thread::spawn(move || jobs::retranscribe(pending, meeting_id, PathBuf::from(audio_dir), language, vocabulary, items));
             }
-            Command::TranscribeFile(request) => self.file_jobs.start(request, &self.models, &self.session_active),
+            Command::TranscribeFile(request) => {
+                self.file_jobs.start(self.pending_stop.clone(), request, &self.models, &self.session_active);
+            }
             Command::CancelFile { request_id } => self.file_jobs.cancel(&request_id),
             Command::Permissions => {
                 self.x11_reachable = crate::x11::reachable();

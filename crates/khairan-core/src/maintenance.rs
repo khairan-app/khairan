@@ -454,8 +454,8 @@ fn clean_audio(inner: &Inner) -> Result<()> {
 }
 
 /// Whether the meeting's processing is still to come: a `diarize` job (which retranscribes and
-/// diarizes from the recording) or a `report` job, pending or running, a text a phone has not finished
-/// (`Db::text_left`: it failed, or the meeting is in the trash), or its kept audio
+/// diarizes from the recording) or a `report` job, pending or running, a text still to be written from
+/// it (`Db::text_left`: it failed, or the meeting is in the trash), or its kept audio
 /// ([`crate::meeting_audio::holds_recording`]).
 fn processing_pending(inner: &Inner, meeting_id: &str) -> Result<bool> {
     Ok(inner.db.has_job(JobKind::Report, meeting_id, &["pending", "running"])?

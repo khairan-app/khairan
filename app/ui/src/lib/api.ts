@@ -1013,6 +1013,8 @@ export const api = {
   pickCalendarFile: () => call<string | null>('pick_calendar_file'),
   linkCalendarSeries: (meetingId: string, link: boolean) => call<number>('link_calendar_series', { meetingId, link }),
   unlinkCalendarSeries: (series: string) => call<null>('unlink_calendar_series', { series }),
+  /** What to recall before a planned meeting, or before a calendar event not yet prepared. */
+  meetingBrief: (of: { meetingId: string } | { eventId: string }) => call<ProjectBrief>('meeting_brief', of),
   projectBrief: (id: number, meetingId?: string) => call<ProjectBrief>('project_brief', meetingId ? { id, meetingId } : { id }),
   setProjectArchived: (id: number, on: boolean) => call<null>('set_project_archived', { id, on }),
   deleteProject: (id: number, deleteMeetings = false, trashMeetings = false) =>

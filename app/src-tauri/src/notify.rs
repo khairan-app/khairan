@@ -169,7 +169,14 @@ fn clicked(app: &AppHandle, id: Option<&str>, on_button: bool) {
     let action = ROUTES.lock().unwrap_or_else(|e| e.into_inner()).click(id, on_button);
     match action {
         Some(ClickAction::StopListening { notice }) => stop_call_end(app, notice),
-        Some(ClickAction::Open { route }) => crate::tray::show_main(app, route.as_deref()),
+        Some(ClickAction::Open { route }) => {
+            // Its window is made in a second or two: when the click started Khairan, or after it was closed for long.
+            #[cfg(windows)]
+            if app.get_webview_window("main").is_none() {
+                drop(win::hold_the_front(std::time::Duration::from_secs(10)));
+            }
+            crate::tray::show_main(app, route.as_deref());
+        }
         None => {}
     }
 }
@@ -402,8 +409,20 @@ mod win {
         },
         core::{HSTRING, IInspectable, Interface, Ref, Result, h},
     };
+    use std::{
+        ptr::{null, null_mut},
+        sync::mpsc,
+        thread::{self, JoinHandle},
+        time::{Duration, Instant},
+    };
     use tauri::AppHandle;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+    use windows_sys::{
+        Win32::UI::WindowsAndMessaging::{
+            ASFW_ANY, AllowSetForegroundWindow, CreateWindowExW, DestroyWindow, DispatchMessageW, GetForegroundWindow, MSG, PM_REMOVE,
+            PeekMessageW, SW_SHOW, SetForegroundWindow, ShowWindow, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_POPUP,
+        },
+        w,
+    };
 
     /// PowerShell's name, for a program that is not installed: Windows shows nothing under a name
     /// that no shortcut of the Start menu has.
@@ -413,7 +432,7 @@ mod win {
     pub(super) fn init(app: &AppHandle) {
         let app = app.clone();
         // A thread of its own: the calls then come on threads of Windows', and not through the window's messages.
-        std::thread::spawn(move || {
+        thread::spawn(move || {
             if let Err(e) = class::register(move |said| clicked(&app, said)) {
                 tracing::warn!("notifications: clicks are not handled: {e}");
             }
@@ -440,18 +459,62 @@ mod win {
         }
     }
 
+    /// Comes to the front, with a window that is never drawn, for one that is still to come. It leaves once another window is there, and
+    /// after `most` at the longest.
+    ///
+    /// Without it, Windows 10 leaves behind the others the window that Khairan makes once a click has started it, and that of a Khairan
+    /// opened as an administrator, for which another one answers.
+    #[expect(unsafe_code, reason = "a window that is there at once, which Tauri's are not")]
+    pub(super) fn hold_the_front(most: Duration) -> JoinHandle<()> {
+        let (there, is_there) = mpsc::channel();
+        let holds = thread::spawn(move || {
+            let until = Instant::now() + most;
+            // SAFETY: the class is one of Windows', both strings end with a zero, and nothing else is given.
+            let window = unsafe {
+                let style = WS_EX_TOOLWINDOW | WS_EX_LAYERED;
+                CreateWindowExW(style, w!("Static"), w!(""), WS_POPUP, 0, 0, 1, 1, null_mut(), null_mut(), null_mut(), null())
+            };
+            // SAFETY: this thread made it.
+            unsafe { ShowWindow(window, SW_SHOW) };
+            // SAFETY: the same.
+            unsafe { SetForegroundWindow(window) };
+            let _ = there.send(());
+            // SAFETY: it takes nothing.
+            while Instant::now() < until && !window.is_null() && unsafe { GetForegroundWindow() } == window {
+                let mut message = MSG::default();
+                // SAFETY: `message` is valid for writes during this call.
+                while unsafe { PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) } != 0 {
+                    // SAFETY: Windows has just written it.
+                    unsafe { DispatchMessageW(&message) };
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            // SAFETY: this thread made it.
+            unsafe { DestroyWindow(window) };
+        });
+        let _ = is_there.recv_timeout(Duration::from_secs(1));
+        holds
+    }
+
     /// See [`super::answered_for_another`].
     #[expect(unsafe_code, reason = "Windows brings to the front only the program that it calls, which has to let the other one come")]
     pub(super) fn answer() {
-        let (tell, called) = std::sync::mpsc::channel();
-        let registered = class::register(move |_| {
+        let (tell, called) = mpsc::channel();
+        let registered = class::register(move |said| {
+            // A button opens nothing: the user stays where they are.
+            let holds = (!told(said).1).then(|| hold_the_front(Duration::from_secs(3)));
             // SAFETY: it takes a number.
             unsafe { AllowSetForegroundWindow(ASFW_ANY) };
-            let _ = tell.send(());
+            let _ = tell.send(holds);
         });
-        if registered.is_ok() && called.recv_timeout(std::time::Duration::from_secs(5)).is_ok() {
-            // The answer is on its way.
-            std::thread::sleep(std::time::Duration::from_millis(200));
+        if registered.is_ok()
+            && let Ok(holds) = called.recv_timeout(Duration::from_secs(5))
+        {
+            // The answer is on its way, then the window of the other Khairan.
+            thread::sleep(Duration::from_millis(200));
+            if let Some(holds) = holds {
+                let _ = holds.join();
+            }
         }
     }
 
@@ -605,6 +668,48 @@ mod tests {
 
         let installer = include_str!("../windows/installer-hooks.nsh");
         assert!(installer.contains(&format!("{{{:?}}}", super::win::class::NAME)), "the installer names another class");
+    }
+
+    /// The keyboard waits for the window that is to come, and goes back where it was when none comes.
+    #[cfg(windows)]
+    #[test]
+    #[expect(unsafe_code, reason = "a window of the test's own")]
+    fn the_front_is_held_until_another_window_is_there() {
+        use std::{
+            ptr::{null, null_mut},
+            time::{Duration, Instant},
+        };
+        use windows_sys::{
+            Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, GetForegroundWindow, GetWindowThreadProcessId, SW_SHOW, SetForegroundWindow, ShowWindow,
+                WS_POPUP,
+            },
+            w,
+        };
+        // SAFETY: it takes nothing.
+        let front = || unsafe { GetForegroundWindow() };
+        let start = Instant::now();
+        let holds = super::win::hold_the_front(Duration::from_secs(30));
+        let mut program = 0;
+        // SAFETY: `program` is valid for writes during this call. Without a window, nothing is written.
+        unsafe { GetWindowThreadProcessId(front(), &mut program) };
+        assert_eq!(program, std::process::id());
+
+        // SAFETY: the class is one of Windows', both strings end with a zero, and nothing else is given.
+        let window =
+            unsafe { CreateWindowExW(0, w!("Static"), w!("Khairan"), WS_POPUP, 0, 0, 90, 90, null_mut(), null_mut(), null_mut(), null()) };
+        // SAFETY: this thread made it.
+        unsafe { ShowWindow(window, SW_SHOW) };
+        // SAFETY: the same.
+        assert!(unsafe { SetForegroundWindow(window) } != 0);
+        holds.join().unwrap();
+        assert!(front() == window && start.elapsed() < Duration::from_secs(10));
+
+        let start = Instant::now();
+        super::win::hold_the_front(Duration::from_millis(300)).join().unwrap();
+        assert!(front() == window && start.elapsed() >= Duration::from_millis(300));
+        // SAFETY: this thread made it.
+        unsafe { DestroyWindow(window) };
     }
 
     /// Windows gets the words as they are, those that XML would take for its own marks too.

@@ -37,7 +37,9 @@ the system and the administrators.
   `~/.cache/Khairan/<meeting>` on Linux) are deleted once the meeting is processed (after the
   summary, written or failed, or as soon as a confidential meeting without a local summary
   ends), unless you chose a
-  retention period (0 days by default).
+  retention period (0 days by default). The recording of a meeting whose text is still to be
+  written (a first meeting stopped before the transcription model was there) stays until the
+  text is there or the meeting is deleted.
 - **Kept meeting audio** (D-004, off by default, per meeting): when you ask Khairan to keep a
   meeting's audio to play it back, the two recordings are mixed into one compact file
   (`audio/<meeting id>.m4a` on macOS, `.ogg` on Linux, `.wav` on Windows, next to the database, mode 600). Your

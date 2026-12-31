@@ -25,7 +25,7 @@ pub(super) fn name_key(name: &str) -> String {
 }
 
 /// A speaker label of the transcript (« Moi », « Eux », « Salle », « Eux-3 »), not a person.
-fn is_speaker_label(name: &str) -> bool {
+pub(super) fn is_speaker_label(name: &str) -> bool {
     matches!(name, "Moi" | "Eux" | "Salle")
         || name.strip_prefix("Eux-").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }

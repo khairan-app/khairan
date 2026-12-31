@@ -755,23 +755,83 @@ const FILLER_WORDS: &str = "a ce cette d de decide encore est ete explicite expl
     particuliere pour pris prise prises releve relevee relevees reunion signaler stade \
     agreed at clear explicit far for formal identified in made meeting new noted now point recorded report so specific stage \
     taken the this time to was were yet";
+/// How « there is no… » starts, before the word for what there is none of.
+const NO_PREFIXES: [&str; 3] = ["pas de", "pas d", "no"];
 
-/// A bullet that only says there is nothing ("Aucune décision.", "_None_", "N/A", "—"), in French
-/// or English, the languages whose headings the Markdown fallback reads. Conservative: the whole
-/// bullet must be such words, so a real item that starts with « No » or « Aucun » ("No deploy on
-/// Fridays") is kept.
+// Under « Open questions » only, more says that there is none: other languages, and words that
+// elsewhere may be a real decision or action, or the name of who it is about (« Inga », « Nic »).
+const NO_QUESTION_WORDS: &str =
+    "ninguno ninguna ningun nada keine keiner keines keinen nichts nessuno nessuna niente nulla nenhum nenhuma geen niets";
+const QUESTION_WORDS: &str = "question questions point points pregunta preguntas cuestion cuestiones frage fragen domanda domande \
+    pergunta perguntas questao questoes vraag vragen";
+const QUESTION_FILLER_WORDS: &str = "en laissee outstanding open ouvert ouverte ouvertes ouverts raised remaining restee restees \
+    soulevee suspens unresolved left hay abierta abiertas abierto pendiente pendientes offen offene offenen aperta aperte aperto \
+    em aberta abertas aberto pendentes openstaande jour";
+const NO_QUESTION_PREFIXES: [&str; 4] = ["sin", "sem", "nao ha", "non ci sono"];
+/// The same before a word that says nothing ("Es gibt keine…").
+const THERE_IS_PREFIXES: [&str; 2] = ["es gibt", "er zijn"];
+/// « None » in the other languages a project can ask a summary in (`FINAL_LANGUAGES`): only alone.
+const NOTHING_ALONE: &str = "ras brak zadne ziadne ziadna nic brez ni nema nincs nimic niciuna niciunul ingen inga inget intet \
+    puudub puuduvad nav nera xejn καμια κανενα κανενας нет немає няма";
+
+/// A decision or action bullet that only says there is nothing ("Aucune décision.", "_None_",
+/// "N/A", "—"), in French or English. Conservative: the whole bullet must be such words, so a real
+/// item that starts with « No » or « Aucun » ("No deploy on Fridays") is kept.
 fn is_placeholder(bullet: &str) -> bool {
-    let normalized = crate::text::normalize(bullet);
+    says_nothing(bullet, false)
+}
+
+/// [`is_placeholder`], or for a line of the open questions (`of_questions`) the same in short in
+/// Spanish, German, Italian, Portuguese and Dutch, and in the other languages the word alone.
+fn says_nothing(line: &str, of_questions: bool) -> bool {
+    let normalized = crate::text::normalize(line);
     let words: Vec<&str> = normalized.split(' ').filter(|w| !w.is_empty()).collect();
-    let among = |list: &str, w: &str| list.split_whitespace().any(|l| l == w);
-    let filler = |rest: &[&str]| rest.iter().all(|w| among(ITEM_WORDS, w) || among(FILLER_WORDS, w));
-    let names_items = |rest: &[&str]| rest.iter().any(|w| among(ITEM_WORDS, w));
-    match words.as_slice() {
-        [] | ["n", "a"] | ["na"] | ["neant"] | ["nil"] => true,
-        [first, rest @ ..] if among(NOTHING_WORDS, first) => filler(rest),
-        ["pas", "de" | "d", rest @ ..] | ["no", rest @ ..] => names_items(rest) && filler(rest),
-        _ => false,
-    }
+    let among = |list: &str, more: &str, w: &str| {
+        list.split_whitespace().any(|l| l == w) || of_questions && more.split_whitespace().any(|l| l == w)
+    };
+    let item = |w: &str| among(ITEM_WORDS, QUESTION_WORDS, w);
+    let filler = |rest: &[&str]| rest.iter().all(|w| item(w) || among(FILLER_WORDS, QUESTION_FILLER_WORDS, w));
+    // The words left after `prefix`, when they start with it.
+    let after = |prefix: &str| words.get(prefix.split(' ').count()..).filter(|_| prefix.split(' ').zip(&words).all(|(p, w)| p == *w));
+    let nothing = |words: &[&str]| matches!(words, [first, rest @ ..] if among(NOTHING_WORDS, NO_QUESTION_WORDS, first) && filler(rest));
+    let none_of = |prefix: &&str| after(prefix).is_some_and(|rest| rest.iter().any(|w| item(w)) && filler(rest));
+    matches!(words.as_slice(), [] | ["n", "a"] | ["na"] | ["neant"] | ["nil"])
+        || nothing(&words)
+        || NO_PREFIXES.iter().any(none_of)
+        || of_questions
+            && (matches!(words.as_slice(), [word] if among("", NOTHING_ALONE, word))
+                || NO_QUESTION_PREFIXES.iter().any(none_of)
+                || THERE_IS_PREFIXES.iter().filter_map(|p| after(p)).any(nothing))
+}
+
+/// Whether a line asks something: it holds a question mark, the Greek one included (also typed
+/// « ; » at the end of Greek words).
+fn asks(line: &str) -> bool {
+    line.contains(['?', '？', '\u{37e}']) || line.trim_end().ends_with(';') && line.chars().any(|c| ('\u{370}'..='\u{3ff}').contains(&c))
+}
+
+/// A line of a section without its list marker: a bullet, or a number (« 1. », « 1) »), and the
+/// checkbox after it.
+fn without_marker(line: &str) -> &str {
+    let line = line.trim();
+    let numbered = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    let item = line
+        .strip_prefix("- ")
+        .or_else(|| line.strip_prefix("* "))
+        .or_else(|| line.strip_prefix("• "))
+        .or_else(|| numbered.strip_prefix(". ").or_else(|| numbered.strip_prefix(") ")).filter(|_| numbered.len() < line.len()))
+        .unwrap_or(line);
+    item.strip_prefix("[ ] ").or_else(|| item.strip_prefix("[x] ")).or_else(|| item.strip_prefix("[X] ")).unwrap_or(item)
+}
+
+/// The text of the open questions' section, or nothing when every line of it, listed or not, only
+/// says there is none: « - Aucune » is no open question, a line that asks something is one.
+pub(crate) fn unless_placeholders(section: String) -> String {
+    let nothing = section.lines().all(|line| {
+        let line = without_marker(line);
+        !asks(line) && says_nothing(line, true)
+    });
+    if nothing { String::new() } else { section }
 }
 
 fn strip_md(s: &str) -> String {
@@ -979,13 +1039,14 @@ pub(crate) fn report_at(inner: &Inner, m: &Meeting) -> Result<Option<String>> {
         return Ok(start.filter(|s| *s > crate::db::utc_in(0)));
     }
     // Retranscription and diarization still running: an automatic summary follows, at the
-    // earliest at this time.
+    // earliest at this time. That of a text still to be written comes nobody knows when.
     if inner.settings().report.auto_summary
-        && inner
-            .db
-            .pending_jobs()?
-            .iter()
-            .any(|j| j.kind == JobKind::Diarize && j.meeting_id.as_deref() == Some(m.id.as_str()) && !crate::jobs::left_on_request(j))
+        && inner.db.pending_jobs()?.iter().any(|j| {
+            j.kind == JobKind::Diarize
+                && j.meeting_id.as_deref() == Some(m.id.as_str())
+                && !crate::jobs::left_on_request(j)
+                && !crate::jobs::writes_text(j)
+        })
         && !inner.db.summary_asked(&m.id)?
     {
         return scheduled_start(inner, m);
@@ -1610,6 +1671,88 @@ mod tests {
         let r = parse_markdown(&format!("## Décisions\n{md}\n## Actions\n- **Lina** — No more manual exports — lundi\n"));
         assert_eq!(r.decisions, real);
         assert_eq!(r.actions[0].text, "No more manual exports");
+    }
+
+    /// The forms a summary writes under a heading it has nothing for, in the languages it can be
+    /// written in; a real question that starts with the same word is kept.
+    #[test]
+    fn a_section_that_only_says_there_is_nothing_is_empty() {
+        for nothing in [
+            "",
+            "Aucune",
+            "- Aucune",
+            "- **Aucune.**",
+            "* Aucune question ouverte identifiée",
+            "Aucune question n'a été laissée ouverte.",
+            "Aucun point en suspens",
+            "Pas de question ouverte",
+            "- None",
+            "No open questions were raised.",
+            "No outstanding questions",
+            "- Ninguna",
+            "No hay preguntas abiertas",
+            "Keine",
+            "Keine offenen Fragen.",
+            "Es gibt keine offenen Fragen",
+            "Nessuna domanda aperta",
+            "Non ci sono domande aperte",
+            "Nenhuma pergunta em aberto",
+            "Não há questões em aberto",
+            "Geen open vragen",
+            "Er zijn geen openstaande vragen",
+            "- Brak",
+            "Žádné",
+            "Ingen",
+            "Nincs",
+            "Нет",
+            "Немає",
+            "Καμία",
+            "- Aucune\n\n---",
+            "1. None",
+            "1) No open questions",
+            "12. Aucune question ouverte\n13. Rien",
+            "Aucune question ouverte à ce jour.",
+            "- RAS",
+            "- [x] Aucune",
+            "- [ ] Aucune",
+        ] {
+            assert_eq!(unless_placeholders(nothing.to_string()), "", "{nothing:?}");
+        }
+        for question in [
+            "- Who books the room?",
+            "- No point in retrying the export?",
+            "Aucune date pour la recette ?",
+            "- Keine Frist für die Abnahme?",
+            "- Nada decidido sobre el formato",
+            "- Aucune\n- Qui relit la note ?",
+            // A question mark makes a question, whatever its words.
+            "- No decision taken?",
+            "Aucune décision prise ?",
+            "- None？",
+            "- Καμία\u{37e}",
+            "- Καμία;",
+            "1. Who books the room?",
+            "1. None\n2. Qui relit la note ?",
+            "1.5 days",
+            "- [x] Qui réserve la salle ?",
+            "- [ ] Relancer l'équipe sur la recette",
+            "Aucune date à ce jour pour la recette",
+            "- RAS sauf le budget",
+        ] {
+            assert_eq!(unless_placeholders(question.to_string()), question);
+        }
+    }
+
+    /// The forms read as « no question » only say so under « Open questions »: under decisions and
+    /// actions, a bullet of one such word may be a name or a real item.
+    #[test]
+    fn the_words_for_no_question_are_still_decisions_and_actions() {
+        let real =
+            ["Inga", "Nic", "Ni", "Nav", "Ingen", "Nada", "Keine", "Geen", "Sin preguntas", "No point raised", "Es gibt keine Fragen"];
+        let md: String = real.iter().map(|b| format!("- {b}\n")).collect();
+        let r = parse_markdown(&format!("## Décisions\n{md}\n## Actions\n{md}"));
+        assert_eq!(r.decisions, real);
+        assert_eq!(r.actions.iter().map(|a| a.text.as_str()).collect::<Vec<_>>(), real);
     }
 
     /// A block that lists no decision and no action is the answer: the Markdown is not read for

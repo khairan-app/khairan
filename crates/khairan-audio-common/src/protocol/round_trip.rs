@@ -201,6 +201,7 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
                 vocabulary: strings(&["Nova", " Nova "]),
                 diarize: true,
                 voiceprints: true,
+                live: true,
             },
             Command::TranscribeFile(FileRequest {
                 request_id: "import-1".into(),
@@ -210,6 +211,7 @@ fn commands() -> Vec<(SidecarCommand, Command)> {
                 vocabulary: strings(&["Nova"]),
                 diarize: true,
                 voiceprints: true,
+                live: true,
             }),
         ),
         (
@@ -423,6 +425,7 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
         ErrorCode::DeviceMissing,
         ErrorCode::RecordingFailed,
         ErrorCode::AsrFailed,
+        ErrorCode::AsrSkipped,
         ErrorCode::ModelMissing,
         ErrorCode::BadCommand,
         ErrorCode::DiarizeFailed,
@@ -433,6 +436,7 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
         ErrorCode::FileDamaged,
         ErrorCode::FileProtected,
         ErrorCode::FileEmpty,
+        ErrorCode::FileNoModel,
         ErrorCode::FileFailed,
         ErrorCode::FileCancelled,
     ] {

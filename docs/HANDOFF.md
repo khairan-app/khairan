@@ -157,7 +157,8 @@ Key points:
   Contract: `docs/contracts.md` §10.
 - **Meeting lifecycle**:
   1. `start_meeting` (manual) → `Start` to the sidecar → segments → echo suppression → wake word (`me` channel only) → requests;
-  2. `stop_meeting` (manual or « arrête l'écoute », "stop listening") → `diarize` job (if audio) then `report`;
+  2. `stop_meeting` (manual or « arrête l'écoute », "stop listening") → `diarize` job (if audio) then `report`; what was said
+     before the live model was there (a first meeting) is written from the recording first (`live/from_recording.rs`);
   3. then `correlate` if the mode is `auto` and the meeting is not excluded;
   4. audio is deleted according to the retention policy; when the meeting keeps its audio (D-004), the two recordings are first mixed (microphone silent during asides, private sentences cut) into one compact file in `audio/` (`meeting_audio.rs`).
 
@@ -440,6 +441,7 @@ loudspeakers, nothing the others said came back under « Moi ».
 | Note-vault automatic export (issue #942): opt-in `privacy.auto_export_vault`, readable name `<date> <title> [<short id>].md` safe on every system, YAML header, optional `[[wikilinks]]`, actions as tasks, replaced decisions said in the text; removal by short id (header naming another meeting kept); rename of a meeting or project rewrites the file; name collisions; format switch rewrites existing files | 🟡 not tried in a real Obsidian vault | `export::vault::tests::*` |
 | Projects, step 15 (wave 4): questions to the AI about one project's meetings (search scoped to the project, its context and status added, its agent) | ✅ | `core::projects::tests::questions_about_one_project`, Playwright `question à l’IA sur les réunions d’un projet` (mock), `projets` (real) |
 | Projects, step 14 (wave 4): overdue actions reminded by a notification when listening starts in a project's meeting (or one being listened to is attached to a project) | ✅ | `core::projects::tests::overdue_actions_reminded_when_listening_starts` |
+| Recall before a meeting (#1722): the same brief without a project (previous meeting of the calendar series, else with the same invited people, declined ones included for the meeting being prepared; without a project each older action names its meeting), and one line on the next meeting of « Aujourd'hui »; not on the phone | ✅ | `core::recall_tests`, `meeting-recall.test.ts`, `recall.spec.ts` |
 | Projects, step 13 (wave 4): brief before a meeting (open actions with checks, overdue first; last meeting's standing decisions and open questions), on the project page and in a planned meeting's preparation, without AI | ✅ | `core::projects::tests::brief_before_a_meeting`, Playwright `brief avant la prochaine réunion` (mock), `projets` (real) |
 | Projects, step 12 (wave 3): guided preparation of the base context (a few questions whose answers are added to it), shown for a project without context and on demand | ✅ | Playwright `préparer le contexte de base` (mock), `projets` (real) |
 | Projects, step 11 (wave 3): decisions replaced or contradicted by a later meeting of the project, marked from the summary, undoable | ✅ | `core::projects::tests::replaced_decisions`, `report::tests::replaced_decisions_only_from_the_listed_ones`, `prompts::tests::report_with_carried_items`, Playwright `décision remplacée` (mock) |

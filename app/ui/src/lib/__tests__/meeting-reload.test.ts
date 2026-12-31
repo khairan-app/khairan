@@ -130,6 +130,24 @@ describe('a meetings event while a meeting is open', () => {
     expect(toasts.list.map((x) => [x.text, x.kind])).toEqual([['base occupée', 'err']]);
   });
 
+  it('goes on saying that the text is still to be written when that cannot be read again', async () => {
+    const context = { meeting_id: ID, text: '', template: null, files: [] };
+    mocks.getMeetingContext.mockImplementation(async () => ({ ...context, recorded_here: { text: 'failed', error: 'modèle absent' } }));
+    const retry = () => [...target.querySelectorAll('button')].some((b) => b.textContent === 'Réessayer');
+    await open('transcript');
+    expect(retry()).toBe(true);
+
+    mocks.getMeetingContext.mockImplementation(async () => {
+      throw new Error('base occupée');
+    });
+    await emit('steno://meetings');
+    expect(retry()).toBe(true);
+
+    mocks.getMeetingContext.mockImplementation(async () => context);
+    await emit('steno://meetings');
+    expect(retry()).toBe(false);
+  });
+
   it('says the meeting is in the trash when it goes there while its page is open', async () => {
     await open('transcript');
     mocks.getMeeting.mockImplementation(async () => {

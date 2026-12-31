@@ -232,6 +232,8 @@ const en: Record<string, string> = {
   'Brief avant la réunion': 'Brief before the meeting',
   'Rien à préparer : pas encore de réunion passée ni d’action ouverte dans ce projet.': 'Nothing to prepare: no past meeting or open action in this project yet.',
   'Depuis la dernière réunion :': 'Since the last meeting:',
+  'Dernière réunion avec les mêmes invités :': 'Last meeting with the same guests:',
+  'Vient de :': 'From:',
   'Actions ouvertes': 'Open actions',
   '{n} en retard': '{n} overdue',
   'Décidé la dernière fois': 'Decided last time',

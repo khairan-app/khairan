@@ -409,7 +409,7 @@ fn asr_loop(
 
 /// INFO line for a sentence the false-sentence filter dropped: channel, length, duration and
 /// reason, never the words (khairan.log ends up in bug reports).
-fn rejected_line(channel: &str, text: &str, duration: f64, why: &str) -> String {
+pub(crate) fn rejected_line(channel: &str, text: &str, duration: f64, why: &str) -> String {
     format!("channel {channel}: sentence dropped ({} chars, {duration:.1} s): {why}", text.chars().count())
 }
 

@@ -291,6 +291,9 @@ pub enum ErrorCode {
     /// on without it. Sent at most once per capture session.
     RecordingFailed,
     AsrFailed,
+    /// Something was said and will not be transcribed any more: this computer does not follow, or listening stopped before its
+    /// transcription. The recording still holds it.
+    AsrSkipped,
     ModelMissing,
     BadCommand,
     /// A `diarize` command failed (audio file missing, models unavailable, processing error).
@@ -309,7 +312,9 @@ pub enum ErrorCode {
     FileProtected,
     /// `transcribe_file`: the file holds no audio track, or none long enough.
     FileEmpty,
-    /// `transcribe_file` failed for another reason (models unavailable, disk full, processing error).
+    /// `transcribe_file`: the transcription model is not there and could not be downloaded. The same file may be asked for later.
+    FileNoModel,
+    /// `transcribe_file` failed for another reason (disk full, processing error).
     FileFailed,
     /// `transcribe_file` stopped by `cancel_file`.
     FileCancelled,
@@ -329,6 +334,7 @@ impl ErrorCode {
             ErrorCode::DeviceMissing => "device_missing",
             ErrorCode::RecordingFailed => "recording_failed",
             ErrorCode::AsrFailed => "asr_failed",
+            ErrorCode::AsrSkipped => "asr_skipped",
             ErrorCode::ModelMissing => "model_missing",
             ErrorCode::BadCommand => "bad_command",
             ErrorCode::DiarizeFailed => "diarize_failed",
@@ -339,6 +345,7 @@ impl ErrorCode {
             ErrorCode::FileDamaged => "file_damaged",
             ErrorCode::FileProtected => "file_protected",
             ErrorCode::FileEmpty => "file_empty",
+            ErrorCode::FileNoModel => "file_no_model",
             ErrorCode::FileFailed => "file_failed",
             ErrorCode::FileCancelled => "file_cancelled",
         }
@@ -368,6 +375,7 @@ mod tests {
             ErrorCode::DeviceMissing,
             ErrorCode::RecordingFailed,
             ErrorCode::AsrFailed,
+            ErrorCode::AsrSkipped,
             ErrorCode::ModelMissing,
             ErrorCode::BadCommand,
             ErrorCode::DiarizeFailed,
@@ -378,6 +386,7 @@ mod tests {
             ErrorCode::FileDamaged,
             ErrorCode::FileProtected,
             ErrorCode::FileEmpty,
+            ErrorCode::FileNoModel,
             ErrorCode::FileFailed,
             ErrorCode::FileCancelled,
         ] {

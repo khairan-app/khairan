@@ -54,9 +54,9 @@ When the computer cannot keep up (both channels share one recognizer, on a slow 
 utterances wait longer and longer before being transcribed (`backlog.rs`). Above 30 s of delay the
 core gets a recoverable `asr_failed` saying so; at most 120 s of speech waits per channel, beyond
 which the oldest utterances are dropped so the live transcript catches up, and the core is told how
-many seconds were skipped (at most one of these reports every 5 minutes). After `stop`, the backlog
-is transcribed for at most 4 s (the core waits 5 s for `stopped`); what is left is reported the same
-way before `stopped`, never dropped silently.
+many seconds were skipped (`asr_skipped`; at most one of these reports every 5 minutes). After
+`stop`, the backlog is transcribed for at most 4 s (the core waits 5 s for `stopped`); what is left is
+reported with `asr_skipped` too before `stopped`, never dropped silently.
 
 ## Build
 
@@ -135,10 +135,12 @@ skipped. Only the binding id is logged and sent, never a key.
 Directory: `KHAIRAN_MODELS_DIR`, otherwise `$KHAIRAN_HOME/models`, otherwise `~/.local/share/Khairan/models`.
 `khairan-audio --prefetch-models` (run by `make install`) downloads everything (≈ 700 MB) from
 [`models-1`](https://github.com/khairan-app/khairan/releases/tag/models-1), a release of this
-repository that holds nothing else; otherwise each model is downloaded on first use. A download that receives
-nothing for 30 s fails (`model_missing`, retried at the next `start`); there is no limit on its total
+repository that holds nothing else; otherwise each model is downloaded on first use. A download that is
+cut, or receives nothing for 30 s, goes on from where it was; after 5 minutes without one more byte it
+fails (`model_missing`, retried from its beginning at the next `start`). There is no limit on its total
 duration. A `stop` during the first download of the transcription model does not wait for it: the
-utterances waiting for the model are dropped and the download goes on in the background.
+utterances waiting for the model are dropped and the download goes on in the background. The core
+then asks for the text of the recording (`transcribe_file` with `live`), which waits for the model.
 
 Recording never waits for a model. The voice detection model (Silero) is downloaded on the model
 loading thread, before the transcription model when both are missing; until it is there, an
@@ -215,7 +217,9 @@ person is still found twice.
 
 ## Recording import (`transcribe_file`)
 
-The core starts a second `khairan-audio` process per import and sends it `transcribe_file`. The file
+The core starts a second `khairan-audio` process per import and sends it `transcribe_file`. The same
+command, sent to the live session's process with `live`, writes the text of a meeting that ended before
+the live model was there (`docs/contracts.md` §1), with Parakeet whatever the language. The file
 is decoded with [symphonia](https://github.com/pdeljanov/Symphonia) (pure Rust, MPL-2.0): WAV,
 AIFF, CAF, MP3, AAC and ALAC in MP4/M4A/MOV, FLAC, Vorbis in Ogg and Matroska/WebM. Limits:
 

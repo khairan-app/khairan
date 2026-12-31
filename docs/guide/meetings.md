@@ -38,6 +38,14 @@ the transcript in a side panel.
   nothing is wrong. Pause, mute the mic in Khairan, delete a sentence, filter out sentences
   hallucinated from noise. Your vocabulary fixes the spelling of service, team and product names,
   and spelled-out acronyms are written as such ("p d f" → "PDF", "plan b" → "plan B").
+- **First meeting** (on Linux and Windows, after version 2.1.1): when the transcription model is not on
+  the computer yet, it is downloaded as soon as you start listening; when the connection is cut, the
+  download goes on from where it was. You can stop before it is there: the meeting is recorded from
+  its start, and Khairan then writes its text from the recording, then the summary you asked for. The
+  meeting's page says where it stands and a notification tells you. If you quit Khairan meanwhile, it
+  goes on when you open it again. If the model cannot be downloaded, the page says why and Khairan
+  tries again by itself for a week, or at once with "Try again now". The recording is kept until its
+  text is written or the meeting deleted.
 - **Island** (macOS): while listening, a small black island at the top centre of the screen, merged
   with the camera notch (a pill below the menu bar on screens without one), shows that Khairan is
   listening and for how long. On hover: the latest sentences (a click opens the live transcript),
@@ -90,6 +98,22 @@ the transcript in a side panel.
   field). The summary follows your headings and lists, gives your notes more weight and quotes the
   passage each one relates to under "My notes". Notes typed during an aside stay out of it. They are
   in the Markdown and PDF exports, `.khairan` files (with the transcript) and search.
+
+**Recall before a meeting.** The page of a planned meeting shows a brief: the open actions
+(overdue first), what was decided last time and the questions left open, with a link to the meeting
+they come from. In a project, it is the project's. Without a project, it comes from the previous
+meeting of the same calendar series; without a series, from the last meeting with exactly the same
+invited people, counting those of your calendar event who declined: they count while Khairan still
+sees the event in your calendar, and if everybody had already declined when the meeting was
+prepared, nothing is recalled. The brief then says "Last
+meeting with the same guests", keeps every action still open from the earlier meetings so matched,
+and names the meeting of each action that comes from another one than the last. Khairan does not
+keep who declined a past meeting: it compares the people it kept, so such a meeting counts as one
+without them.
+« Today » says it in one line on your next meeting ("3 open actions, 2 decisions last time"), which
+opens the brief; on a calendar event not yet prepared, that also prepares it, as "Prepare" does.
+Nothing is shown when there is nothing to recall, a confidential meeting or one in the trash is never
+recalled, and it is all computed on your computer, without AI.
 
 ## The meeting page
 

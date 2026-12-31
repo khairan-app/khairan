@@ -1092,6 +1092,10 @@ pub struct ProjectBrief {
     pub questions: String,
     /// Open actions of the project (not from confidential meetings), with their checks.
     pub actions: Vec<Action>,
+    /// The meeting recalled was found by its invited people: the one being prepared has neither a
+    /// project nor a calendar series. Absent otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub same_invitees: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

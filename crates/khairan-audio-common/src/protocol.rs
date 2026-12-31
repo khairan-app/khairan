@@ -453,6 +453,8 @@ pub struct FileRequest {
     pub diarize: bool,
     /// With `diarize`, also send the speakers' voiceprints.
     pub voiceprints: bool,
+    /// By the live transcription model.
+    pub live: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -722,7 +724,8 @@ pub fn parse(line: &str) -> Result<Command, ParseError> {
             let vocabulary = unique_trimmed(&f.strings("vocabulary")?.unwrap_or_default());
             let diarize = f.boolean("diarize")?.unwrap_or(false);
             let voiceprints = f.boolean("voiceprints")?.unwrap_or(false);
-            Ok(Command::TranscribeFile(FileRequest { request_id, file, audio_dir, language, vocabulary, diarize, voiceprints }))
+            let live = f.boolean("live")?.unwrap_or(false);
+            Ok(Command::TranscribeFile(FileRequest { request_id, file, audio_dir, language, vocabulary, diarize, voiceprints, live }))
         }
         "cancel_file" => {
             let request_id = f.string("request_id")?.filter(|s| !s.trim().is_empty()).ok_or_else(|| f.bad("request_id"))?;

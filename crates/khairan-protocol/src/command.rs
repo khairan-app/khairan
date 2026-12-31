@@ -137,7 +137,8 @@ pub enum SidecarCommand {
     },
     /// Transcribes an existing audio or video file (`docs/contracts.md` §2, "Recording import"):
     /// decoded to 16 kHz mono into [`crate::DECODED_FILE`] in `audio_dir`, cut by voice detection,
-    /// transcribed with the end-of-meeting model in `language`, then diarized when `diarize`.
+    /// transcribed with the end-of-meeting model in `language` (the live one when `live`), then
+    /// diarized when `diarize`.
     /// Answered by `file_progress`, `file_segment` and one `file_done` (or a `file_*` error).
     TranscribeFile {
         request_id: String,
@@ -153,6 +154,9 @@ pub enum SidecarCommand {
         /// With `diarize`, also send a [`crate::Voiceprint`] per speaker.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         voiceprints: bool,
+        /// The recording of a meeting, to be written as it would have been live: the end-of-meeting model goes over it next.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        live: bool,
     },
     /// Stops the transcription of a file: the sidecar answers `file_cancelled` and sends nothing
     /// more for it.
@@ -207,6 +211,7 @@ mod tests {
             vocabulary: vec![],
             diarize: true,
             voiceprints: false,
+            live: false,
         };
         assert_eq!(
             serde_json::to_string(&f).unwrap(),

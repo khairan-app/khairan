@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import { api, onEvent, onResync } from '../../lib/api';
   import { prefs } from '../../lib/prefs.svelte';
-  import type { Chapter, MeetingDetail, MeetingVoice, RememberedVoice, Segment } from '../../lib/types';
+  import type { Chapter, MeetingDetail, MeetingVoice, RecordedHere, RememberedVoice, Segment } from '../../lib/types';
   import { personKey } from '../../lib/voiceNames';
   import { offset, shortDate, time, timeS } from '../../lib/format';
   import { insertChrono } from '../../lib/group';
@@ -25,6 +25,7 @@
   import { canPlay, hasNoAudio, playFrom } from '../../lib/audioPlayer.svelte';
   import { MAX_EXTRACT_TITLE, extractLabel } from '../../lib/extracts';
   import { vocabularyCandidate } from '../../lib/segmentEdits';
+  import AwaitedText from './AwaitedText.svelte';
   import SpeakingTime from './SpeakingTime.svelte';
 
   // `focusId`: the sentence to open at (`?segment=<id>`, a Search result).
@@ -32,7 +33,9 @@
   // at or after it, or the top when there is none.
   // `sourceIds`: the sentences a decision or an action comes from (`?sources=3,4`, from the Summary
   // tab), highlighted while the address names them.
-  let { detail, focusId, sourceIds, at, reload = async () => {} }: { detail: MeetingDetail; focusId?: string; sourceIds?: string; at?: string; reload?: () => Promise<void> } = $props();
+  // `awaited`: the text of the meeting is still to be written from its recording. `alone`: the summary, which says so too, is
+  // out of reach.
+  let { detail, awaited = null, alone = false, focusId, sourceIds, at, reload = async () => {} }: { detail: MeetingDetail; awaited?: RecordedHere | null; alone?: boolean; focusId?: string; sourceIds?: string; at?: string; reload?: () => Promise<void> } = $props();
   const sources = $derived(new Set((sourceIds ?? '').split(',').map((x) => x.trim()).filter(Boolean)));
   const m = $derived(detail.meeting);
   const readOnly = isReadOnly();
@@ -646,7 +649,12 @@
       {#each [72, 54, 80, 40] as w, k (k)}<span class="skeleton" style="width: {w}%"></span>{/each}
     </div>
   {:else if !visible.length}
-    <div class="empty"><Icon name="wave" size={22} stroke={1.5} /><p>{t('Aucune phrase transcrite.')}</p></div>
+    <div class="empty">
+      <Icon name="wave" size={22} stroke={1.5} />
+      {#if awaited}<AwaitedText {meetingId} text={awaited} told={alone} />{:else}<p>{t('Aucune phrase transcrite.')}</p>{/if}
+    </div>
+  {:else if awaited}
+    <AwaitedText {meetingId} text={awaited} partial told={alone} />
   {/if}
 
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions (Escape leaves the selection from any checkbox of the list) -->

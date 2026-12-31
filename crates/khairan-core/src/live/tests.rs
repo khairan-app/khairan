@@ -804,7 +804,7 @@ fn attribution_des_intervenants() {
 
 /// A meeting left live by a crash: started at 10:00, with sentences until 10:40:12 when
 /// `sentences`, and an empty recording made at Start in its cache folder, which it returns.
-fn insert_crashed_meeting(core: &crate::core::Core, sentences: bool, in_person: bool) -> (Meeting, std::path::PathBuf) {
+pub(super) fn insert_crashed_meeting(core: &crate::core::Core, sentences: bool, in_person: bool) -> (Meeting, std::path::PathBuf) {
     let mut m = test_meeting(&format!("crashed-{}", uuid::Uuid::new_v4()));
     m.started_at = "2026-11-26T10:00:00+01:00".into();
     m.call_app = in_person.then(|| "room".into());
@@ -958,7 +958,11 @@ async fn crashed_meeting_without_segments_ends_at_started_at_and_respects_close_
     start_up(&core, true).await;
     let ended = core.db().get_meeting(&m.id).unwrap().unwrap();
     assert_eq!((ended.status.as_str(), ended.ended_at), ("ended", Some(m.started_at.clone())));
-    assert!(core.db().has_job(JobKind::Report, &m.id, &["pending"]).unwrap(), "no sidecar to diarize");
+    let jobs = core.db().pending_jobs().unwrap();
+    assert!(
+        matches!(&jobs[..], [job] if job.kind == JobKind::Diarize && job.payload["text"] == true),
+        "what was said is in its recording, for the app to write: {jobs:?}"
+    );
     std::fs::remove_dir_all(dir).unwrap();
 }
 

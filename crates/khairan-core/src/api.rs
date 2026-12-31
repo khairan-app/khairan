@@ -308,6 +308,7 @@ pub const COMMANDS: &[&str] = &[
     "add_calendar_source",
     "remove_calendar_source",
     "pick_calendar_file",
+    "meeting_brief",
     "link_calendar_series",
     "unlink_calendar_series",
     "export_project_markdown",
@@ -1203,6 +1204,9 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "export_project_markdown" => ok(core.export_project_markdown(a.get("id")?).map_err(e)?),
         "link_calendar_series" => ok(core.link_calendar_series(&a.s("meetingId")?, a.get("link")?).map_err(e)?),
         "unlink_calendar_series" => ok(core.unlink_calendar_series(&a.s("series")?).map_err(e)?),
+        "meeting_brief" => {
+            ok(core.meeting_brief(a.opt::<String>("meetingId")?.as_deref(), a.opt::<String>("eventId")?.as_deref()).map_err(e)?)
+        }
         "project_brief" => ok(core.project_brief(a.get("id")?, a.opt::<String>("meetingId")?.as_deref()).map_err(e)?),
         "suggest_project" => {
             let (title, meeting_id): (Option<String>, Option<String>) = (a.opt("title")?, a.opt("meetingId")?);

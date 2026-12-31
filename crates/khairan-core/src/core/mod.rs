@@ -58,6 +58,9 @@ mod points_tests;
 mod privacy_tests;
 mod projects;
 mod publish;
+mod recall;
+#[cfg(test)]
+mod recall_tests;
 mod report_edits;
 #[cfg(test)]
 mod report_edits_tests;
@@ -182,7 +185,7 @@ pub(crate) struct Inner {
     /// shown after the stop: meeting id and the UTC time it starts anyway.
     pub(crate) summary_holds: Mutex<HashMap<String, String>>,
     /// Per meeting, cancelled when it is resumed: see [`Inner::post_meeting_work`].
-    post_meeting: Mutex<HashMap<String, CancellationToken>>,
+    post_meeting: Mutex<HashMap<String, Arc<CancellationToken>>>,
     /// Meeting whose stop window the interface has yet to show (`take_stop_prompt`).
     pub(crate) stop_prompt: Mutex<Option<String>>,
     /// « Plus tard » on the offer to move Sténo 1.x's app to the Trash: not offered again during
