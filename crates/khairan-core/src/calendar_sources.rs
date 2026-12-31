@@ -51,8 +51,8 @@ fn read_list() -> Result<String> {
     if read.is_err() || text.len() as u64 > MAX_LIST_BYTES {
         bail!("la liste des calendriers (calendars.txt) est illisible");
     }
-    // Some editors begin a file with a byte order mark.
-    Ok(text.strip_prefix('\u{feff}').map(String::from).unwrap_or(text))
+    // Some editors begin a file with a byte order mark; all of them go, as the sidecar drops them.
+    Ok(text.trim_start_matches('\u{feff}').to_owned())
 }
 
 /// Replaces the list at once, readable by the user only.

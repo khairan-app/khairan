@@ -161,6 +161,15 @@ async fn a_state_said_before_is_not_given_when_the_calendars_cannot_be_asked() {
     assert_eq!((list[0].state.as_deref(), list[0].name.as_deref()), (None, Some("Équipe")));
 }
 
+#[test]
+fn the_list_is_read_as_the_sidecar_reads_it_whatever_marks_begin_it() {
+    crate::paths::ensure_dirs().unwrap();
+    std::fs::write(list_file(), format!("\u{feff}\u{feff}{ADDRESS}\n")).unwrap();
+    // The id the Windows sidecar gives it, which drops every mark.
+    let said = CalendarSourceStatus { id: calendar_list::entry_id(ADDRESS), name: None, state: "ok".into() };
+    assert!(!names_a_removed_calendar(&[said]));
+}
+
 #[tokio::test]
 async fn removing_an_unknown_calendar_changes_nothing() {
     let core = core_on(DeviceKind::Computer);
