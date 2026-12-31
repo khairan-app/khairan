@@ -75,7 +75,7 @@
   {:else}
     {#if brief.last_meeting}
       <p class="small faint since">
-        {t('Depuis la dernière réunion :')}
+        {brief.same_invitees ? t('Dernière réunion avec les mêmes invités :') : t('Depuis la dernière réunion :')}
         <a href={href(`/meetings/${brief.last_meeting.id}`)}>{brief.last_meeting.title ?? t('Réunion sans titre')}</a>
         · {dayLabel(brief.last_meeting.started_at)}
       </p>
@@ -90,7 +90,17 @@
         <ul class="items">
           {#each actions as a (a.id)}
             <li class:late={isOverdue(a)}>
-              <span class="grow">{#if a.owner}<b>{ownerName(a)}</b>{' — '}{/if}{a.text}</span>
+              <span class="grow">
+                {#if a.owner}<b>{ownerName(a)}</b>{' — '}{/if}{a.text}
+                <!-- Without a project, an action may come from an older meeting than the one above (#1722). -->
+                {#if !projectId && a.meeting_id !== brief.last_meeting?.id}
+                  <span class="source small faint">
+                    {t('Vient de :')}
+                    <a href={href(`/meetings/${a.meeting_id}`)}>{a.meeting_title ?? t('Réunion sans titre')}</a>
+                    {#if a.meeting_started_at}· {dayLabel(a.meeting_started_at)}{/if}
+                  </span>
+                {/if}
+              </span>
               {#if a.check}<span class="chk {a.check.status}" title={a.check.evidence}>{t(CHECK_LABEL[a.check.status])}</span>{/if}
               {#if a.due}<span class="due">{#if isOverdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{dueLabel(a.due)}</span>{/if}
             </li>
@@ -119,7 +129,8 @@
 
 <style>
   .brief { display: flex; flex-direction: column; gap: 6px; }
-  .since a { color: var(--text-2); }
+  .since a, .source a { color: var(--text-2); }
+  .source { display: block; }
   .bh { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-top: 8px; }
   .late { color: var(--danger, var(--warn)); }
   .bh .late { font-size: var(--fs-micro); font-weight: 600; padding: 1px 7px; border-radius: var(--r-pill); background: var(--warn-soft); }

@@ -377,12 +377,17 @@
   }
 
   // --- Items ---
+  /** The event being prepared: its buttons wait, so that a double click prepares it once. */
+  let preparing = $state<string | null>(null);
   async function prepareEvent(e: UpcomingEvent, focus: 'notes' | 'brief' = 'notes') {
+    preparing = e.id;
     try {
       const m = await api.planMeeting(e.title, e.start, e.id);
       navigate(`/meetings/${m.id}?focus=${focus}`);
     } catch (err) {
       toastError(err);
+    } finally {
+      preparing = null;
     }
   }
   function meetingHref(m: MeetingSummary): string {
@@ -506,9 +511,9 @@
             {#if i.kind === 'event'}
               <li class="ev next">
                 {@render itemBody(i)}
-                <button class="btn sm" onclick={() => prepareEvent(i.event)}>{t('Préparer')}</button>
+                <button class="btn sm" disabled={preparing === i.event.id} onclick={() => prepareEvent(i.event)}>{t('Préparer')}</button>
                 {#if line}
-                  <button type="button" class="recall" onclick={() => prepareEvent(i.event, 'brief')}><span class="sr-only">{t('Avant la réunion :')} </span>{line}</button>
+                  <button type="button" class="recall" disabled={preparing === i.event.id} onclick={() => prepareEvent(i.event, 'brief')}><span class="sr-only">{t('Avant la réunion :')} </span>{line}</button>
                 {/if}
               </li>
             {:else}

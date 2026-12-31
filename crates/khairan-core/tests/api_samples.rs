@@ -1819,6 +1819,7 @@ fn samples() -> Value {
         next_meeting_at: full.then(|| AT.into()),
     };
     let brief = |full: bool| ProjectBrief {
+        same_invitees: full,
         last_meeting: full.then(|| BriefMeeting { id: "m1".into(), title: some("Point Nova"), started_at: AT.into() }),
         decisions: if full { vec![decision(true)] } else { Vec::new() },
         questions: String::new(),

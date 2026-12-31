@@ -95,7 +95,11 @@ the transcript in a side panel.
 (overdue first), what was decided last time and the questions left open, with a link to the meeting
 they come from. In a project, it is the project's. Without a project, it comes from the previous
 meeting of the same calendar series; without a series, from the last meeting with exactly the same
-invited people. It then keeps every action still open from the earlier meetings so matched.
+invited people, counting those of your calendar event who declined. The brief then says "Last
+meeting with the same guests", keeps every action still open from the earlier meetings so matched,
+and names the meeting of each action that comes from another one than the last. Khairan does not
+keep who declined a past meeting: it compares the people it kept, so such a meeting counts as one
+without them.
 « Today » says it in one line on your next meeting ("3 open actions, 2 decisions last time"), which
 opens the brief; on a calendar event not yet prepared, that also prepares it, as "Prepare" does.
 Nothing is shown when there is nothing to recall, a confidential meeting or one in the trash is never

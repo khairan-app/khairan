@@ -105,8 +105,11 @@ seul document, avec la transcription dans un panneau latéral.
 (en retard d'abord), ce qui a été décidé la dernière fois et les questions restées ouvertes, avec un
 lien vers la réunion d'où ils viennent. Dans un projet, c'est celui du projet. Sans projet, il vient
 de la réunion précédente de la même série du calendrier ; sans série, de la dernière réunion avec
-exactement les mêmes personnes invitées. Il garde alors toutes les actions encore ouvertes des
-réunions plus anciennes ainsi reconnues. « Aujourd'hui » le dit en une ligne sur votre prochaine
+exactement les mêmes personnes invitées, celles de votre événement d'agenda qui ont décliné
+comprises. Le brief dit alors « Dernière réunion avec les mêmes invités », garde toutes les actions
+encore ouvertes des réunions ainsi reconnues, et nomme la réunion de chaque action qui vient d'une
+autre que la dernière. Khairan ne garde pas qui a décliné une réunion passée : il compare les
+personnes qu'il a gardées, et une telle réunion compte donc comme une réunion sans elles. « Aujourd'hui » le dit en une ligne sur votre prochaine
 réunion (« 3 actions ouvertes, 2 décisions la dernière fois »), qui ouvre le brief ; sur un événement
 du calendrier pas encore préparé, elle le prépare aussi, comme « Préparer ». Rien ne s'affiche quand
 il n'y a rien à rappeler, une réunion confidentielle ou à la corbeille n'est jamais rappelée, et tout

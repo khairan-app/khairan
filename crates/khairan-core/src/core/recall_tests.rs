@@ -83,6 +83,7 @@ fn a_meeting_without_a_project_recalls_the_previous_one_of_its_series() {
     assert_eq!(from(&b), Some("w2"));
     assert_eq!(decisions(&b), ["Decision of w2"]);
     assert_eq!(b.questions, "- Who books the room?");
+    assert!(!b.same_invitees, "found by its series");
     // Nothing still open is hidden: the older meetings of the series keep theirs.
     assert_eq!(actions(&b), ["Action of w2", "Action of w1"]);
 
@@ -118,6 +119,7 @@ fn without_a_series_the_last_meeting_with_the_same_invited_people() {
     }
     let b = recall(&core, "next");
     assert_eq!((from(&b), actions(&b)), (Some("same"), vec!["Action of same"]));
+    assert!(b.same_invitees, "what the brief says of how it was found");
 
     // Two spellings the user merged are one person, as on their page.
     meeting(&core, "nick", 16, 10, "done", None, &["Zouzou", "Hugo Petit"]);
@@ -289,4 +291,63 @@ fn a_meeting_of_a_project_keeps_the_brief_of_its_project() {
     core.db().link_series(WEEKLY, p, "Weekly").unwrap();
     *core.inner.calendar_cache.lock().unwrap() = vec![event("occurrence", 30, Some(WEEKLY), &[])];
     assert_eq!(from(&core.meeting_brief(None, Some("occurrence")).unwrap()), Some("elsewhere"));
+}
+
+/// A section that only says there is nothing is nothing to recall, with or without a project.
+#[test]
+fn open_questions_that_only_say_there_are_none_are_no_questions() {
+    let core = core();
+    let p = core.create_project("Cygne").unwrap().project.id;
+    meeting(&core, "w1", 9, 10, "done", Some(WEEKLY), &[]);
+    meeting(&core, "next", 23, 10, "planned", Some(WEEKLY), &[]);
+    for project in [None, Some(p)] {
+        for id in ["w1", "next"] {
+            core.set_meeting_project(id, project).unwrap();
+        }
+        for nothing in ["- Aucune", "Aucune", "- Aucune question ouverte.", "- No open questions", "- Keine offenen Fragen"] {
+            let report = format!("# Weekly\n\n## Questions ouvertes\n{nothing}\n");
+            core.db().save_report("w1", &report, None, None, false).unwrap();
+            assert_eq!(recall(&core, "next").questions, "", "{nothing:?}, project {project:?}");
+        }
+        let both = "- Who books the room?\n- Aucune";
+        core.db().save_report("w1", &format!("# Weekly\n\n## Questions ouvertes\n{both}\n"), None, None, false).unwrap();
+        assert_eq!(recall(&core, "next").questions, both, "a section with one real question is kept whole");
+    }
+}
+
+/// Somebody who declined is still invited: the one-to-one with the other guest is not the previous
+/// meeting of this one.
+#[test]
+fn somebody_who_declined_is_still_one_of_the_invited_people() {
+    let core = core();
+    meeting(&core, "pair", 9, 10, "done", None, &["Zoé Martin"]);
+    meeting(&core, "both", 2, 10, "done", None, &["Zoé Martin", "Hugo Petit"]);
+    outcome(&core, "pair");
+    outcome(&core, "both");
+    let mut occurrence = event("one-off", 24, None, &["Zoé Martin", "Hugo Petit"]);
+    occurrence.attendees[1].status = "declined".into();
+    *core.inner.calendar_cache.lock().unwrap() = vec![occurrence];
+
+    let before = core.meeting_brief(None, Some("one-off")).unwrap();
+    assert_eq!(from(&before), Some("both"));
+    let planned = core.plan_meeting("", "2026-11-24T10:00:00+01:00", Some("one-off")).unwrap().id;
+    assert_eq!(from(&recall(&core, &planned)), Some("both"));
+
+    // Somebody added by hand counts.
+    let invited = |names: &[&str]| {
+        let list: Vec<Participant> =
+            names.iter().map(|n| Participant { name: (*n).into(), email: None, source: "manual".into() }).collect();
+        core.db().set_participants(&planned, &list).unwrap();
+    };
+    invited(&["Zoé Martin", "Léa Roux"]);
+    assert_eq!(from(&recall(&core, &planned)), None);
+    // Somebody removed by hand no longer does.
+    invited(&[]);
+    meeting(&core, "declined", 10, 10, "done", None, &["Hugo Petit"]);
+    outcome(&core, "declined");
+    assert_eq!(from(&recall(&core, &planned)), None, "nobody left but somebody who declined");
+    // Without the event, what the meeting kept is all there is.
+    invited(&["Zoé Martin"]);
+    core.inner.calendar_cache.lock().unwrap().clear();
+    assert_eq!(from(&recall(&core, &planned)), Some("pair"));
 }

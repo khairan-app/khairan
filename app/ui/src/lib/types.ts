@@ -1555,6 +1555,8 @@ export type ProjectBrief = {
   questions: string;
   /** Actions ouvertes du projet, avec leur vérification. */
   actions: Action[];
+  /** The meeting recalled was found by its invited people (no project, no calendar series). */
+  same_invitees?: boolean;
 };
 export type ProjectStatus = {
   markdown: string;

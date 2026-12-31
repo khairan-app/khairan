@@ -5,7 +5,9 @@
 use super::Core;
 use super::people::{is_speaker_label, name_key};
 use crate::model::{BriefMeeting, ProjectBrief};
+use crate::planning::participants_from_event;
 use anyhow::{Context, Result, bail};
+use khairan_protocol::CalendarEvent;
 use std::collections::{BTreeSet, HashMap};
 
 /// The meeting being prepared.
@@ -37,20 +39,19 @@ impl Core {
         let prepared = match meeting_id {
             Some(id) => {
                 let m = db.get_meeting(&id)?.context("réunion introuvable")?;
+                let event = db.meeting_event_id(&id)?;
                 Prepared {
                     series: db.meeting_series(&id)?.map(|(series, _)| series),
-                    invited: db.participants(&id)?.into_iter().map(|p| p.name).collect(),
+                    invited: self.invited_to(&id, event.as_deref())?,
                     meeting_id: Some(id),
                     started_at: m.started_at,
                     project_id: m.project_id,
                 }
             }
             None => {
-                let cached = self.inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner());
-                let Some(event) = cached.iter().find(|e| Some(e.id.as_str()) == event_id).cloned() else {
+                let Some(event) = event_id.and_then(|id| self.cached_event(id)) else {
                     return Ok(ProjectBrief::default());
                 };
-                drop(cached);
                 // As `join_series_project` will once it is planned.
                 let project_id = match &event.series {
                     Some(series) => db.series_project(series)?,
@@ -64,7 +65,8 @@ impl Core {
                     meeting_id: None,
                     started_at: event.start.clone(),
                     project_id,
-                    invited: crate::planning::participants_from_event(&event).into_iter().map(|p| p.name).collect(),
+                    // Nobody who still comes: nobody to go by, as once it is planned.
+                    invited: if names(&event).is_empty() { vec![] } else { everybody_invited(&event) },
                     series: event.series,
                 }
             }
@@ -73,6 +75,24 @@ impl Core {
             Some(id) => self.brief_of_project(id, &prepared.started_at, prepared.meeting_id.as_deref()),
             None => self.brief_of_earlier(&prepared),
         }
+    }
+
+    fn cached_event(&self, id: &str) -> Option<CalendarEvent> {
+        let cached = self.inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner());
+        cached.iter().find(|e| e.id == id).cloned()
+    }
+
+    /// Who the planned meeting is with: the participants it has, as corrected by hand, and those of
+    /// its calendar event who declined, whom it was never given. Nobody when it has none left.
+    fn invited_to(&self, meeting_id: &str, event_id: Option<&str>) -> Result<Vec<String>> {
+        let mut invited: Vec<String> = self.inner.db.participants(meeting_id)?.into_iter().map(|p| p.name).collect();
+        if !invited.is_empty()
+            && let Some(event) = event_id.and_then(|id| self.cached_event(id))
+        {
+            let coming = names(&event);
+            invited.extend(everybody_invited(&event).into_iter().filter(|n| !coming.contains(n)));
+        }
+        Ok(invited)
     }
 
     fn brief_of_earlier(&self, prepared: &Prepared) -> Result<ProjectBrief> {
@@ -84,7 +104,8 @@ impl Core {
         };
         let ids: Vec<String> = earlier.iter().map(|m| m.id.clone()).collect();
         let Some(last) = earlier.into_iter().next() else { return Ok(ProjectBrief::default()) };
-        let mut brief = ProjectBrief { actions: db.open_actions_of_meetings(&ids)?, ..Default::default() };
+        let mut brief =
+            ProjectBrief { actions: db.open_actions_of_meetings(&ids)?, same_invitees: prepared.series.is_none(), ..Default::default() };
         self.add_last_meeting(&mut brief, last)?;
         Ok(brief)
     }
@@ -120,4 +141,18 @@ impl Core {
         meetings.retain(|m| names.get(&m.id).is_some_and(|n| people(n) == wanted));
         Ok(meetings)
     }
+}
+
+/// The names a meeting planned from `event` gets: neither the user nor who declined.
+fn names(event: &CalendarEvent) -> Vec<String> {
+    participants_from_event(event).into_iter().map(|p| p.name).collect()
+}
+
+/// The names of everybody `event` invites but the user, those who declined included.
+fn everybody_invited(event: &CalendarEvent) -> Vec<String> {
+    let mut event = event.clone();
+    for a in event.attendees.iter_mut().filter(|a| a.status == "declined") {
+        a.status.clear();
+    }
+    names(&event)
 }

@@ -89,6 +89,7 @@ impl Core {
         let decisions = self.inner.db.decisions(&last.id)?.into_iter().filter(|d| d.replaced_in.is_none()).collect();
         let questions =
             self.inner.db.get_report(&last.id)?.and_then(|r| crate::report::section(&r.markdown, "Questions ouvertes")).unwrap_or_default();
+        let questions = crate::report::unless_placeholders(questions);
         // Asked after the reads: what they gave is dropped if it may no longer be shown.
         if self.inner.db.get_meeting(&last.id)?.is_none_or(|m| m.confidential) {
             brief.actions.retain(|a| a.meeting_id != last.id);

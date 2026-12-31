@@ -170,6 +170,26 @@ describe('the line of the next meeting', () => {
     expect(mocks.planMeeting).toHaveBeenCalledWith('Weekly review', expect.any(String), 'evt-weekly');
     expect(location.hash).toBe('#/meetings/made?focus=brief');
   });
+
+  it('prepares the event once, however fast it is clicked', async () => {
+    day({ events: [event('evt-weekly', 60)] });
+    let fail!: (e: string) => void;
+    mocks.planMeeting.mockImplementation(() => new Promise((_, reject) => (fail = reject)));
+    await today();
+    const prepare = () => [...target.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Préparer')!;
+
+    lines()[0].click();
+    flushSync();
+    lines()[0].click();
+    prepare().click();
+
+    expect(mocks.planMeeting).toHaveBeenCalledTimes(1);
+    // Once the call is over, the line can be used again.
+    fail('no');
+    await settle();
+    lines()[0].click();
+    expect(mocks.planMeeting).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('the page of a planned meeting', () => {
@@ -259,6 +279,41 @@ describe('the page of a planned meeting', () => {
     await page(planned('next', 60));
 
     expect(section()?.textContent).toContain('Camille — Action 1');
+  });
+
+  /** The brief of two open actions: one of the meeting recalled, one of an older one. */
+  const twoWeeks = (): Brief => ({
+    ...brief(1, 0),
+    actions: [action(1), { ...action(2), meeting_id: 'w0', meeting_title: 'Weekly w0', meeting_started_at: '2026-12-03T10:00:00' }],
+  });
+  const actionRows = () => [...section()!.querySelectorAll('ul.items li')].map((li) => li.textContent?.replace(/\s+/g, ' ').trim());
+
+  it('says which meeting an action comes from, when it is not the one recalled', async () => {
+    mocks.meetingBrief.mockResolvedValue(twoWeeks());
+    await page(planned('next', 60));
+
+    expect(actionRows()).toEqual(['Action 1', 'Action 2 Vient de : Weekly w0 · Jeudi 3 décembre']);
+    expect(section()?.querySelector('a[href="#/meetings/w0"]')?.textContent).toBe('Weekly w0');
+    expect(section()?.textContent).toContain('Depuis la dernière réunion :');
+  });
+
+  it.each([
+    ['fr', 'Dernière réunion avec les mêmes invités :'],
+    ['en', 'Last meeting with the same guests:'],
+  ] as const)('%s: says when the meeting was found by its invited people', async (lang, text) => {
+    i18n.lang = lang;
+    mocks.meetingBrief.mockResolvedValue({ ...brief(1, 0), same_invitees: true });
+    await page(planned('next', 60));
+
+    expect(target.querySelector('.since')?.textContent?.replace(/\s+/g, ' ')).toContain(`${text} Weekly w1`);
+  });
+
+  it('keeps the brief of a project as it was, whichever meeting an action comes from', async () => {
+    mocks.projectBrief.mockResolvedValue(twoWeeks());
+    await page(planned('next', 60, 7));
+
+    expect(actionRows()).toEqual(['Action 1', 'Action 2']);
+    expect(section()?.textContent).toContain('Depuis la dernière réunion :');
   });
 
   it('keeps the brief of the project of a meeting that has one', async () => {

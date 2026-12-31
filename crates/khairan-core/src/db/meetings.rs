@@ -553,6 +553,15 @@ impl Db {
         })
     }
 
+    /// The calendar event a meeting was planned from or recorded for, if any.
+    pub(crate) fn meeting_event_id(&self, meeting_id: &str) -> Result<Option<String>> {
+        self.with(|c| {
+            c.query_row("SELECT event_id FROM live_meeting_context WHERE meeting_id=?1", [meeting_id], |r| r.get::<_, Option<String>>(0))
+                .optional()
+                .map(Option::flatten)
+        })
+    }
+
     /// Calendar series of the event a meeting is linked to, and that event's title.
     pub(crate) fn meeting_series(&self, meeting_id: &str) -> Result<Option<(String, String)>> {
         self.with(|c| {

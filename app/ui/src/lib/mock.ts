@@ -1421,8 +1421,8 @@ export function createMockBackend(world?: MockWorld): Backend {
       attendees: [{ name: 'Sophie Bernard', email: 'sophie@brindille.example', status: 'accepted', organizer: false, me: false }],
     },
   ];
-  const guestsOf = (ev: Omit<UpcomingEvent, 'meeting_id'>): Participant[] =>
-    ev.attendees.filter((x) => !x.me && x.status !== 'declined').map((x) => ({
+  const guestsOf = (ev: Omit<UpcomingEvent, 'meeting_id'>, declinedToo = false): Participant[] =>
+    ev.attendees.filter((x) => !x.me && (declinedToo || x.status !== 'declined')).map((x) => ({
       name: x.name ?? x.email!.split('@')[0].split('.').map((p) => p[0].toUpperCase() + p.slice(1)).join(' '), email: x.email, source: 'calendar',
     }));
   /** What the meeting a brief comes from decided and left open. */
@@ -1431,7 +1431,8 @@ export function createMockBackend(world?: MockWorld): Backend {
     return {
       last_meeting: last ? { id: last.meeting.id, title: last.meeting.title, started_at: last.meeting.started_at } : null,
       decisions: last ? last.decisions.filter((d) => !d.replaced_in) : [],
-      questions: /## (?:Questions ouvertes|Open questions)\n([\s\S]*?)(?:\n## |$)/.exec(md)?.[1]?.trim() ?? '',
+      // A section that only says there are none is empty, as in the core (`report.rs`).
+      questions: (/## (?:Questions ouvertes|Open questions)\n([\s\S]*?)(?:\n## |$)/.exec(md)?.[1]?.trim() ?? '').replace(/^(?:[-*•] )?(?:Aucune?|None)\.?$/i, ''),
     };
   }
   /** Like the core: the planned meetings from 24 hours ago onward (older ones stay in `list_meetings`). */
@@ -5116,13 +5117,17 @@ export function createMockBackend(world?: MockWorld): Backend {
       const before = Date.parse(planned ? planned.started_at : ev!.start);
       const people = (list: Participant[]) =>
         [...new Set(list.map((p) => p.name.trim()).filter((n) => !isSpeakerLabel(n)).map((n) => personRoot(personKey(n))).filter(Boolean))].sort().join('|');
-      const wanted = people(planned ? (participants.get(planned.id) ?? []) : guestsOf(ev!));
+      // The guests of the meeting being prepared: its participants, plus those of its event who declined.
+      const linked = planned ? calendarEvents().find((e) => eventLinks.get(e.id) === planned.id) : ev;
+      const coming = planned ? (participants.get(planned.id) ?? []) : guestsOf(ev!);
+      const wanted = people(coming.length && linked ? [...coming, ...guestsOf(linked, true).filter((g) => !guestsOf(linked).some((x) => x.name === g.name))] : coming);
       const earlier = meetings
         .filter((s) => !['planned', 'live'].includes(s.meeting.status) && !s.meeting.confidential && s.meeting.id !== id && Date.parse(s.meeting.started_at) < before)
         .filter((s) => (series ? meetingSeries.get(s.meeting.id)?.series === series : !!wanted && people(participants.get(s.meeting.id) ?? []) === wanted))
         .sort((x, y) => Date.parse(y.meeting.started_at) - Date.parse(x.meeting.started_at));
       if (!earlier.length) return nothing;
-      return clone({ ...briefLast(earlier[0]), actions: earlier.flatMap((s) => s.actions.map(actionWithMeeting)).filter((x) => x.status === 'open') });
+      const actions = earlier.flatMap((s) => s.actions.map(actionWithMeeting)).filter((x) => x.status === 'open');
+      return clone({ ...briefLast(earlier[0]), actions, ...(series ? {} : { same_invitees: true }) });
     },
     project_brief: (a) => {
       const p = findProject(a.id);
