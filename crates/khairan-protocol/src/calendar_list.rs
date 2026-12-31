@@ -195,10 +195,25 @@ fn parts(path: &str) -> (String, Vec<String>) {
     (format!("{}\\", &path[..2]), names)
 }
 
-/// Whether `kind`, as Windows' `GetDriveTypeW` gives it, is a drive of this computer: removable (2), fixed (3), CD (5) or RAM
-/// disk (6). A network one (4) is not, nor one Windows cannot tell (0) or without a root (1).
-pub fn local_drive_kind(kind: u32) -> bool {
-    matches!(kind, 2 | 3 | 5 | 6)
+/// What a drive is to the reading of a calendar file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Drive {
+    /// One of this computer.
+    Local,
+    /// Nothing there: an unplugged USB stick, a letter without a root. Nothing is opened, and nothing is wrong with the entry.
+    Absent,
+    /// A network one, or one Windows cannot tell.
+    Refused,
+}
+
+/// What `kind` is, as Windows' `GetDriveTypeW` gives it: without a root (1) it is absent; removable (2), fixed (3), CD (5) and
+/// RAM disk (6) are of this computer; a network one (4) and an unknown one (0) are refused.
+pub fn drive_of(kind: u32) -> Drive {
+    match kind {
+        1 => Drive::Absent,
+        2 | 3 | 5 | 6 => Drive::Local,
+        _ => Drive::Refused,
+    }
 }
 
 /// What is at a step of a path: `is_link` is what its attributes say, `target` reads where the link points. Refused when either
@@ -213,21 +228,24 @@ fn link_at(is_link: std::io::Result<bool>, target: impl FnOnce() -> std::io::Res
     }
 }
 
-/// Where the Windows path `path` leads once its links are followed (`link` reads where one points, `remote` says whether a
-/// drive is a network one): refused when any step leaves this computer. Nothing is opened past a refused step.
+/// Where the Windows path `path` leads once its links are followed (`link` reads where one points, `drive` says what a drive
+/// is): refused when any step leaves this computer, `None` when one is on a drive that is not there. Nothing is looked at past
+/// either.
 pub fn follow_links(
     path: &str,
     link: impl Fn(&str) -> Result<Option<String>, Refusal>,
-    remote: impl Fn(&str) -> bool,
-) -> Result<String, Refusal> {
+    drive_at: impl Fn(&str) -> Drive,
+) -> Result<Option<String>, Refusal> {
     let mut path = path.to_owned();
     for _ in 0..=MAX_LINKS {
         if !windows_local(&path) {
             return Err(Refusal::NotLocal);
         }
         let (drive, names) = parts(&path);
-        if remote(&drive) {
-            return Err(Refusal::NotLocal);
+        match drive_at(&drive) {
+            Drive::Local => {}
+            Drive::Absent => return Ok(None),
+            Drive::Refused => return Err(Refusal::NotLocal),
         }
         let mut at = drive;
         let mut next = None;
@@ -259,18 +277,18 @@ pub fn follow_links(
         }
         match next {
             Some(n) => path = n,
-            None => return Ok(at),
+            None => return Ok(Some(at)),
         }
     }
     Err(Refusal::NotLocal)
 }
 
-/// The file of this computer that `path` (whole, `~/` expanded) leads to: [`follow_links`] on the disk, `remote` saying whether
-/// a drive is a network one. Refused, without being opened, when it is on the network.
-pub fn local_file(path: &str, remote: impl Fn(&str) -> bool) -> Result<PathBuf, Refusal> {
+/// The file of this computer that `path` (whole, `~/` expanded) leads to: [`follow_links`] on the disk, `drive` saying what a
+/// drive is. Refused, without being opened, when it is on the network; `None` when its drive is not there.
+pub fn local_file(path: &str, drive: impl Fn(&str) -> Drive) -> Result<Option<PathBuf>, Refusal> {
     // A cloud file kept online (OneDrive) is not a link to Windows' eyes: `is_symlink` is for those that name another path.
     let link = |p: &str| link_at(std::fs::symlink_metadata(p).map(|m| m.file_type().is_symlink()), || std::fs::read_link(p));
-    follow_links(path, link, remote).map(PathBuf::from)
+    Ok(follow_links(path, link, drive)?.map(PathBuf::from))
 }
 
 #[cfg(test)]
@@ -374,18 +392,27 @@ mod tests {
                 _ => None,
             })
         };
-        let remote = |drive: &str| drive == r"Z:\";
+        let remote = |drive: &str| if drive == r"Z:\" { Drive::Refused } else { Drive::Local };
         for path in [r"C:\agendas\share\a.ics", r"C:\agendas\unc\a.ics", r"C:\agendas\loop\a.ics", r"Z:\team.ics"] {
             assert_eq!(follow_links(path, link, remote), Err(Refusal::NotLocal), "{path}");
         }
-        assert_eq!(follow_links(r"C:\agendas\here\a.ics", link, remote), Ok(r"D:\real\a.ics".into()));
-        assert_eq!(follow_links("C:/agendas/near/a.ics", link, remote), Ok(r"C:\other\a.ics".into()));
-        assert_eq!(follow_links(r"C:\x\..\agendas\.\a.ics", link, remote), Ok(r"C:\agendas\a.ics".into()));
+        assert_eq!(follow_links(r"C:\agendas\here\a.ics", link, remote), Ok(Some(r"D:\real\a.ics".into())));
+        assert_eq!(follow_links("C:/agendas/near/a.ics", link, remote), Ok(Some(r"C:\other\a.ics".into())));
+        assert_eq!(follow_links(r"C:\x\..\agendas\.\a.ics", link, remote), Ok(Some(r"C:\agendas\a.ics".into())));
     }
 
     #[test]
-    fn only_a_drive_of_this_computer_is_read() {
-        assert_eq!((0..8).filter(|k| local_drive_kind(*k)).collect::<Vec<_>>(), [2, 3, 5, 6]);
+    fn only_a_drive_of_this_computer_is_read_and_one_that_is_not_there_is_not_refused() {
+        use Drive::{Absent, Local, Refused};
+        assert_eq!((0..8).map(drive_of).collect::<Vec<_>>(), [Refused, Absent, Local, Local, Refused, Local, Local, Refused]);
+        let looked = std::cell::Cell::new(false);
+        let link = |_: &str| {
+            looked.set(true);
+            Ok(None)
+        };
+        assert_eq!(follow_links(r"E:\agendas\a.ics", link, |_| Absent), Ok(None));
+        assert!(!looked.get());
+        assert_eq!(follow_links(r"E:\agendas\a.ics", link, |_| Refused), Err(Refusal::NotLocal));
     }
 
     #[test]
@@ -398,6 +425,6 @@ mod tests {
         assert_eq!(link_at(Ok(false), no_target), Ok(None));
         assert_eq!(link_at(Ok(true), || Ok(PathBuf::from("D:"))), Ok(Some("D:".into())));
         let refused = |_: &str| Err(Refusal::NotLocal);
-        assert_eq!(follow_links(r"C:\agendas\a.ics", refused, |_| false), Err(Refusal::NotLocal));
+        assert_eq!(follow_links(r"C:\agendas\a.ics", refused, |_| Drive::Local), Err(Refusal::NotLocal));
     }
 }

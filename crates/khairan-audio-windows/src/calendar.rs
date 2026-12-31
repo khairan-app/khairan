@@ -13,6 +13,8 @@ use jiff::tz::TimeZone;
 #[cfg(any(windows, test))]
 use jiff::{SignedDuration, Timestamp};
 use khairan_audio_common::calendar::{Fetched, Source, UrlCache, calname, list_entries, to_events, warn_source};
+#[cfg(any(windows, test))]
+use khairan_audio_common::calendar::{MAX_LIST_BYTES, read_bounded_text};
 use khairan_audio_common::ical;
 use khairan_protocol::calendar_list::{self, Entry, PathStyle, Refusal, entry_id};
 use khairan_protocol::{CalendarEvent, CalendarSourceStatus, PermissionValue};
@@ -44,14 +46,28 @@ fn whole_path(written: &str, home: &Path) -> Result<String, Refusal> {
     }
 }
 
+/// The list at `path`: empty when there is none, `None` when it cannot be read (held a moment by an antivirus, being saved by
+/// hand), which says nothing of what it holds.
+#[cfg(any(windows, test))]
+fn read_list(path: &Path) -> Option<String> {
+    let read = match std::fs::File::open(path) {
+        Ok(file) => read_bounded_text(file, MAX_LIST_BYTES),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(String::new()),
+        Err(_) => Err("unreadable"),
+    };
+    read.map_err(|why| warn_source("calendars.txt", why, MAX_LIST_BYTES)).ok()
+}
+
 /// Every calendar of `list` as it could be read, and what became of each. Addresses are waited for at most `wait`.
 pub fn read(
-    list: &str,
+    list: Option<&str>,
     home: &Path,
     urls: &UrlCache,
     wait: Duration,
     open: impl Fn(&str) -> Result<Option<String>, Refusal>,
 ) -> (Vec<Source>, Vec<CalendarSourceStatus>) {
+    // A list that could not be read asks for no address, so that none is forgotten.
+    let Some(list) = list else { return (vec![], vec![]) };
     let entries: Vec<(String, Result<Entry, Refusal>)> = entries(list)
         .into_iter()
         .map(|e| {
@@ -137,41 +153,42 @@ mod live {
     use std::time::Instant;
 
     use crossbeam_channel::Sender;
-    use khairan_audio_common::calendar::{MAX_LIST_BYTES, MAX_SOURCE_BYTES, URL_WAIT, fetch_through_system_proxy, read_source_file};
+    use khairan_audio_common::calendar::{MAX_SOURCE_BYTES, URL_WAIT, fetch_through_system_proxy, read_source_file};
     use khairan_audio_common::log;
     use khairan_audio_common::protocol::Outgoing;
+    use khairan_protocol::calendar_list::Drive;
 
     use super::*;
 
     static URLS: LazyLock<UrlCache> = LazyLock::new(|| UrlCache::apart(Box::new(fetch_through_system_proxy), Box::new(Instant::now)));
 
-    /// Whether the drive `root` (`C:\`) is anything but one of this computer (a mapped letter, a kind Windows cannot tell).
-    fn remote_drive(root: &str) -> bool {
+    /// What the drive `root` (`C:\`) is.
+    fn drive(root: &str) -> Drive {
         use windows::Win32::Storage::FileSystem::GetDriveTypeW;
         let wide: Vec<u16> = root.encode_utf16().chain([0]).collect();
         #[expect(unsafe_code, reason = "GetDriveTypeW: the standard library has no call for it")]
         // SAFETY: `wide` ends with a zero and lives until the call returns, which only reads it.
         let kind = unsafe { GetDriveTypeW(windows::core::PCWSTR(wide.as_ptr())) };
-        !calendar_list::local_drive_kind(kind)
+        calendar_list::drive_of(kind)
     }
 
     /// The text of the file at `path` (whole), its links followed without leaving the computer.
     fn read_local(path: &str) -> Result<Option<String>, Refusal> {
-        let path = calendar_list::local_file(path, remote_drive)?;
-        Ok(read_source_file(&path, MAX_SOURCE_BYTES, "a .ics file of calendars.txt"))
+        let path = calendar_list::local_file(path, drive)?;
+        Ok(path.and_then(|path| read_source_file(&path, MAX_SOURCE_BYTES, "a .ics file of calendars.txt")))
     }
 
     fn home() -> PathBuf {
         dirs::home_dir().unwrap_or_default()
     }
 
-    /// The text of `calendars.txt`, in the data folder that the core writes it in (empty when there is none).
-    pub(crate) fn list() -> String {
+    /// The text of `calendars.txt`, in the data folder that the core writes it in; see [`read_list`].
+    pub(crate) fn list() -> Option<String> {
         let folder = match khairan_audio_common::env::var_os("HOME") {
             Some(h) => PathBuf::from(h),
             None => khairan_audio_common::env::app_dir(&dirs::data_local_dir().unwrap_or_else(home)),
         };
-        read_source_file(&folder.join("calendars.txt"), MAX_LIST_BYTES, "calendars.txt").unwrap_or_default()
+        read_list(&folder.join("calendars.txt"))
     }
 
     /// The user's own addresses (`KHAIRAN_EMAIL`): Windows' accounts are not read.
@@ -182,7 +199,7 @@ mod live {
     }
 
     fn answer(from: &ZonedDateTime, to: &ZonedDateTime) -> Outgoing {
-        let (sources, statuses) = read(&list(), &home(), &URLS, URL_WAIT, read_local);
+        let (sources, statuses) = read(list().as_deref(), &home(), &URLS, URL_WAIT, read_local);
         Outgoing::Calendar { events: events(&sources, from, to, &my_emails()), sources: statuses }
     }
 
@@ -253,7 +270,7 @@ mod tests {
         let list = "C:\\agendas\\work.ics\nhttps://calendar.example.org/team.ics\nhttps://down.example.org/private-1a2b/basic.ics\n\
                     https://calendar.example.org/login\n~/missing.ics\n";
         let open = |p: &str| Ok((p == "C:\\agendas\\work.ics").then(|| ics("Travail", "file")));
-        let (sources, statuses) = read(list, Path::new("C:\\Users\\camille"), &cache(), WAIT, open);
+        let (sources, statuses) = read(Some(list), Path::new("C:\\Users\\camille"), &cache(), WAIT, open);
         let states: Vec<&str> = statuses.iter().map(|s| s.state.as_str()).collect();
         assert_eq!(states, ["ok", "ok", "unreachable", "unreadable", "unreadable"]);
         assert_eq!(statuses[1].name.as_deref(), Some("Équipe"));
@@ -274,7 +291,7 @@ mod tests {
             Ok(None)
         };
         // A company keeps the user's folder on a server: `~/` leads there.
-        let (sources, statuses) = read(list, Path::new("\\\\server\\homes\\camille"), &cache(), WAIT, open);
+        let (sources, statuses) = read(Some(list), Path::new("\\\\server\\homes\\camille"), &cache(), WAIT, open);
         assert!(sources.is_empty() && opened.into_inner().unwrap().is_empty());
         assert!(statuses.iter().all(|s| s.state == "refused"), "{statuses:?}");
         assert_eq!(statuses.len(), 7);
@@ -282,7 +299,7 @@ mod tests {
 
     #[test]
     fn a_path_that_leads_to_the_network_is_said_refused() {
-        let (sources, statuses) = read("Z:\\team.ics\n", Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Err(Refusal::NotLocal));
+        let (sources, statuses) = read(Some("Z:\\team.ics\n"), Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Err(Refusal::NotLocal));
         assert!(sources.is_empty());
         assert_eq!(statuses[0].state, "refused");
     }
@@ -291,7 +308,7 @@ mod tests {
     fn a_byte_order_mark_does_not_hide_the_first_entry() {
         let list = "\u{feff}https://calendar.example.org/team.ics\n";
         assert_eq!(status(list), PermissionValue::Granted);
-        let (_, statuses) = read(list, Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Ok(None));
+        let (_, statuses) = read(Some(list), Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Ok(None));
         assert_eq!((statuses[0].id.clone(), statuses[0].state.as_str()), (entry_id("https://calendar.example.org/team.ics"), "ok"));
     }
 
@@ -313,7 +330,7 @@ mod tests {
         let clock = move || start + Duration::from_secs(shift.load(std::sync::atomic::Ordering::SeqCst));
         let urls = UrlCache::apart(Box::new(fetch), Box::new(clock));
         let list = "https://calendar.example.org/team.ics\n";
-        let state = |wait| read(list, Path::new("C:\\Users\\camille"), &urls, wait, |_| Ok(None)).1[0].state.clone();
+        let state = |wait| read(Some(list), Path::new("C:\\Users\\camille"), &urls, wait, |_| Ok(None)).1[0].state.clone();
         assert_eq!(state(WAIT), "unreachable");
         later.store(120, std::sync::atomic::Ordering::SeqCst);
         assert_eq!(state(Duration::from_millis(50)), "pending");
@@ -325,9 +342,37 @@ mod tests {
     fn an_address_that_answers_with_what_cannot_be_read_is_unreadable_not_unreachable() {
         let urls = UrlCache::apart(Box::new(|_: &str| Fetch::Unusable), Box::new(Instant::now));
         let list = "https://calendar.example.org/huge.ics\n";
-        let (sources, statuses) = read(list, Path::new("C:\\Users\\camille"), &urls, WAIT, |_| Ok(None));
+        let (sources, statuses) = read(Some(list), Path::new("C:\\Users\\camille"), &urls, WAIT, |_| Ok(None));
         assert!(sources.is_empty());
         assert_eq!(statuses[0].state, "unreadable");
+    }
+
+    #[test]
+    fn a_list_that_cannot_be_read_forgets_no_address() {
+        let calls = std::sync::atomic::AtomicUsize::new(0);
+        let fetch = move |_: &str| match calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+            0 => Fetch::Text(ics("Équipe", "web")),
+            _ => Fetch::Failed,
+        };
+        let start = Instant::now();
+        let later = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+        let shift = std::sync::Arc::clone(&later);
+        let clock = move || start + Duration::from_secs(shift.load(std::sync::atomic::Ordering::SeqCst));
+        let urls = UrlCache::apart(Box::new(fetch), Box::new(clock));
+        let dir = std::env::temp_dir().join(format!("khairan-list-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("calendars.txt");
+        std::fs::write(&file, "https://calendar.example.org/team.ics\n").unwrap();
+        let ask = |list: Option<String>| read(list.as_deref(), Path::new("C:\\Users\\camille"), &urls, WAIT, |_| Ok(None));
+        assert_eq!(ask(read_list(&file)).1[0].state, "ok");
+        later.store(700, std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(ask(read_list(&file)).1[0].state, "unreachable");
+        // A folder in its place: there, but not read.
+        assert_eq!(read_list(&dir), None);
+        ask(read_list(&dir));
+        assert_eq!(ask(read_list(&file)).0.len(), 1, "the last copy is still there");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(read_list(&file), Some(String::new()), "no file: no calendar");
     }
 
     #[test]
@@ -341,7 +386,7 @@ mod tests {
     fn component_names_are_read_in_any_case_and_an_entry_written_twice_once() {
         let lower = ics("Travail", "file").replace("BEGIN:", "begin:").replace("END:", "end:");
         let list = "C:\\a.ics\nC:\\a.ics\nhttps://calendar.example.org/team.ics\nwebcal://calendar.example.org/team.ics\n";
-        let (sources, statuses) = read(list, Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Ok(Some(lower.clone())));
+        let (sources, statuses) = read(Some(list), Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Ok(Some(lower.clone())));
         assert_eq!(statuses.iter().map(|s| s.state.as_str()).collect::<Vec<_>>(), ["ok", "ok"]);
         assert_eq!(sources.len(), 2);
     }
@@ -363,7 +408,7 @@ mod tests {
             Ok(None)
         };
         let list = format!("C:\\a.ics\n{address}\n");
-        let (_, statuses) = read(&list, Path::new("C:\\Users\\camille"), &urls, Duration::from_millis(20), open);
+        let (_, statuses) = read(Some(&list), Path::new("C:\\Users\\camille"), &urls, Duration::from_millis(20), open);
         assert_eq!(statuses[1].state, "pending");
     }
 
@@ -379,7 +424,7 @@ mod tests {
         };
         let urls = UrlCache::apart(Box::new(fetch), Box::new(Instant::now));
         let list = "https://slow.example.org/a.ics\nhttps://calendar.example.org/team.ics\n";
-        let (sources, statuses) = read(list, Path::new("C:\\Users\\camille"), &urls, Duration::from_millis(500), |_| Ok(None));
+        let (sources, statuses) = read(Some(list), Path::new("C:\\Users\\camille"), &urls, Duration::from_millis(500), |_| Ok(None));
         drop(release);
         assert_eq!(statuses.iter().map(|s| s.state.as_str()).collect::<Vec<_>>(), ["pending", "ok"]);
         assert_eq!(sources.len(), 1);

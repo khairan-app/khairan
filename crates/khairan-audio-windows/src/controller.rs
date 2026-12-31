@@ -150,7 +150,7 @@ impl Controller {
             system_audio: PermissionValue::Granted,
             accessibility: PermissionValue::Granted,
             // Nothing to grant: `granted` once `calendars.txt` holds a calendar.
-            calendar: calendar::status(&calendar::list()),
+            calendar: calendar::status(&calendar::list().unwrap_or_default()),
         }
     }
 
