@@ -330,7 +330,8 @@ rouvrez-le.
 transcription et ses mises à jour par le proxy réglé dans Windows, comme votre navigateur. Il ne
 s'identifie pas auprès d'un proxy qui demande qui vous êtes, et vous le dit alors : demandez à ceux qui
 s'occupent du réseau de laisser passer sans identification les adresses que Khairan contacte
-([`SECURITY.md`](../../SECURITY.md#what-leaves-your-computer-and-to-whom), en anglais).
+([`SECURITY.md`](../../SECURITY.md#what-leaves-your-computer-and-to-whom), en anglais). Quand le réseau
+bloque l'une d'elles, « Modèle de transcription indisponible » dit laquelle.
 
 **Un antivirus** peut supprimer ou bloquer un des programmes d'une app que Windows ne connaît pas. Quand
 c'est `khairan-audio.exe`, celui qui écoute, Khairan le dit (après la version 2.1.1) et ne commence pas une

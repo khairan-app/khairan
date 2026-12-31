@@ -1893,6 +1893,24 @@ fn windows_installer_is_per_user_unsigned_and_bootstraps_webview2() {
 }
 
 #[test]
+fn the_windows_installer_waits_for_the_webview2_that_windows_installs_by_itself() {
+    // A new Windows 10 installs WebView2 in its first minutes. Asked for it at the same moment, Microsoft's installer fails, and
+    // Tauri's section stops everything there, when WebView2 is about to come. A section of ours comes before it: it asks first,
+    // waits, and never stops anything.
+    let hooks = include_str!("../../../../app/src-tauri/windows/installer-hooks.nsh");
+    let before = hooks.split("!macro NSIS_HOOK_PREFINISHPAGE\n").nth(1).and_then(|r| r.split("!macroend").next()).unwrap();
+    let section =
+        before.split("\n  Section\n").nth(1).and_then(|r| r.split("\n  SectionEnd\n").next()).expect("a section declared before Tauri's");
+    let at = |line: &str| section.find(line).unwrap_or_else(|| panic!("« {line} » is missing: {section}"));
+    assert!(at("ExecWait ") < at("Sleep "), "{section}");
+    for stops in ["Abort", "Quit", "MessageBox", "SetErrorLevel"] {
+        assert!(!section.contains(stops), "{stops}: {section}");
+    }
+    // An update leaves WebView2 alone, as Tauri's section does.
+    assert!(at("$UpdateMode <> 1\n") < at("NSISdl::download "), "{section}");
+}
+
+#[test]
 fn the_windows_installer_replaces_and_removes_its_programs_even_when_they_run() {
     // Windows writes over no program that runs and deletes none: `khairan mcp`, which an agent keeps open, would stay in its
     // old version. The hooks name every program the installer carries.

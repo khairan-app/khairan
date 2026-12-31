@@ -121,7 +121,7 @@ actor Controller {
 
         await models.setRecognizerFailureHandler { error in
             output.send(.error(code: .modelMissing,
-                               message: "Modèle de transcription indisponible : \(error). Vérifiez la connexion à Internet (le modèle se télécharge au démarrage de l'écoute) ou lancez `khairan doctor`.",
+                               message: "Modèle de transcription indisponible. Vérifiez la connexion à Internet : il se télécharge au démarrage de l'écoute. Détail : \(error)",
                                recoverable: false))
         }
 

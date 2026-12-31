@@ -312,6 +312,7 @@ icon, by the clock, then open it again.
 through the proxy that Windows is set to use, as your browser does. It does not sign in to a proxy that
 asks who you are, and tells you so: ask those who run the network to let the addresses that Khairan
 contacts through without signing in ([`SECURITY.md`](../../SECURITY.md#what-leaves-your-computer-and-to-whom)).
+When the network blocks one of them, « Transcription model unavailable » says which.
 
 **An antivirus** may delete or block one of the programs of an app that Windows does not know. When it is
 `khairan-audio.exe`, the one that listens, Khairan says so (after version 2.1.1) and starts no meeting that
