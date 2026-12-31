@@ -10,10 +10,12 @@ description = "Khairan — wire types of the JSON-lines protocol between the cor
 [dependencies]
 serde.workspace = true
 jiff.workspace = true
+# Names a calendar of `calendars.txt` without revealing it (`calendar_list::entry_id`). Already in the tree (khairan-core).
+sha2 = "0.10"
 
 [target.'cfg(windows)'.dependencies]
 # The proxy that Windows is set to use (`proxy.rs`). The version already in the tree (Tauri, the Windows sidecar).
-windows = { version = "0.62", features = ["Foundation_Collections", "Networking_Connectivity"] }
+windows = { version = "0.62", features = ["Foundation_Collections", "Networking_Connectivity", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 serde_json.workspace = true

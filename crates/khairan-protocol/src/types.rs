@@ -106,6 +106,18 @@ pub struct CalendarEvent {
     pub series: Option<String>,
 }
 
+/// What became of one entry of `calendars.txt` (`calendar` event). It is named by
+/// [`calendar_list::entry_id`](crate::calendar_list::entry_id), never by its path or address.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, Default)]
+pub struct CalendarSourceStatus {
+    pub id: String,
+    /// The calendar's own name (`X-WR-CALNAME`), once it was read.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `ok`, `unreadable`, `unreachable` (the last copy is still shown), `pending` or `refused`.
+    pub state: String,
+}
+
 /// Call app to watch (`watch` command): `bundles` are macOS bundle identifiers or, on Linux,
 /// executable and Flatpak or Snap application id prefixes.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]

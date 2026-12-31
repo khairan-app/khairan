@@ -387,6 +387,7 @@ fn expected_events() -> Vec<SidecarEvent> {
                     ..CalendarEvent::default()
                 },
             ],
+            sources: vec![],
         },
         SidecarEvent::Retranscription {
             meeting_id: s("2026-11-26-daily"),
