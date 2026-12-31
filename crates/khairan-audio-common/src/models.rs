@@ -367,7 +367,8 @@ fn download(agent: &ureq::Agent, url: &str, sha256: &str, dir: &Path, target: &P
         ureq::ErrorKind::ProxyUnauthorized => anyhow!("téléchargement de {label} impossible : {}", khairan_protocol::proxy::ASKS_WHO),
         _ => anyhow!("téléchargement de {label} impossible : {e}"),
     })?;
-    let body = Body { agent, url, label, patience, came: 0, reader: resp.into_reader() };
+    let whole = resp.header("Content-Length").and_then(|length| length.parse().ok());
+    let body = Body { agent, url, label, patience, whole, came: 0, reader: resp.into_reader() };
     unpack(body, url, sha256, dir, target, label)
 }
 
@@ -378,6 +379,8 @@ struct Body<'a> {
     url: &'a str,
     label: &'a str,
     patience: Duration,
+    /// How many bytes the model has, when the server said it.
+    whole: Option<u64>,
     /// How many bytes were read.
     came: u64,
     reader: Box<dyn std::io::Read + Send + Sync>,
@@ -385,8 +388,19 @@ struct Body<'a> {
 
 #[cfg(feature = "download")]
 impl Body<'_> {
+    /// Reads from the answer that is open. It may hold less than what was asked for: one that ends before the model does is a cut.
+    fn next(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.reader.read(buf)?;
+        if read == 0 && !buf.is_empty() && self.whole.is_some_and(|whole| self.came < whole) {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "only a part of it was given"));
+        }
+        Ok(read)
+    }
+
     /// Asks for what follows, and reads its first bytes. The patience counts from `cut`.
     fn go_on(&mut self, buf: &mut [u8], cut: &mut std::time::Instant) -> std::io::Result<usize> {
+        // The connection is closed first: a proxy may allow only one.
+        self.reader = Box::new(std::io::empty());
         let rest = self.agent.get(self.url).set("Range", &format!("bytes={}-", self.came)).call().map_err(std::io::Error::other)?;
         // From where it comes: a server, or a proxy, may say another place than the one it is asked for, and one that knows nothing
         // of parts gives all of it again.
@@ -406,20 +420,17 @@ impl Body<'_> {
             // The page of a network that wants to be signed in to, for example.
             return Err(something_else());
         }
-        let read = reader.read(buf)?;
         self.reader = reader;
-        Ok(read)
+        self.next(buf)
     }
 }
 
 #[cfg(feature = "download")]
 impl std::io::Read for Body<'_> {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let mut read = self.reader.read(buf);
+        let mut read = self.next(buf);
         if let Err(e) = &read {
             crate::log::warn(&format!("download of {} cut after {} MB ({e}): the rest is asked for", self.label, self.came / 1_000_000));
-            // The connection is closed first: a proxy may allow only one.
-            self.reader = Box::new(std::io::empty());
             // A computer that sleeps meanwhile loses none of its patience.
             let (mut cut, mut pause) = (khairan_protocol::clock::now(), Duration::from_millis(500));
             while read.is_err() && khairan_protocol::clock::now().saturating_duration_since(cut) < self.patience {
@@ -1289,8 +1300,8 @@ mod tests {
         SlowlyFromTheStart(usize),
         /// Something else than the model, whole.
         AnotherPage,
-        /// From this place to the end, wherever it is asked from.
-        From(usize),
+        /// These bytes, wherever it is asked from: from the first place, up to the second.
+        Block(usize, usize),
         Refuses,
     }
 
@@ -1316,6 +1327,7 @@ mod tests {
                     .find_map(|l| l.to_lowercase().strip_prefix("range: bytes=").map(|r| r.trim_end_matches('-').parse().unwrap()))
                     .unwrap_or_default();
                 asked.push(from);
+                let mut end = body.len();
                 let (start, given) = match answer {
                     Answer::Refuses => {
                         stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
@@ -1328,15 +1340,18 @@ mod tests {
                     Answer::Closes(n) | Answer::GoesSilent(n) => (from, n),
                     Answer::ToTheEnd => (from, body.len() - from),
                     Answer::FromTheStart => (0, body.len()),
-                    Answer::From(start) => (start, body.len() - start),
+                    Answer::Block(start, to) => {
+                        end = to;
+                        (start, to - start)
+                    }
                     Answer::SlowlyFromTheStart(n) => (0, n),
                 };
                 let status = if start > 0 {
-                    format!("206 Partial Content\r\nContent-Range: bytes {start}-{}/{}", body.len() - 1, body.len())
+                    format!("206 Partial Content\r\nContent-Range: bytes {start}-{}/{}", end - 1, body.len())
                 } else {
                     "200 OK".into()
                 };
-                let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n", body.len() - start);
+                let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n", end - start);
                 stream.write_all(head.as_bytes()).unwrap();
                 let slowly = matches!(answer, Answer::SlowlyFromTheStart(_));
                 for piece in body[start..start + given].chunks(if slowly { given.div_ceil(22) } else { given.max(1) }) {
@@ -1389,18 +1404,18 @@ mod tests {
         assert_eq!(served.join().unwrap(), [0, 80_000]);
     }
 
-    /// A proxy may give more than what it is asked for: the blocks of the file that it keeps, for example.
+    /// A proxy may give something else than what it is asked for: the blocks of the file that it keeps, for example, one at a time.
     #[cfg(feature = "download")]
     #[test]
     fn a_download_goes_on_from_the_place_that_the_server_says() {
         let weights: Vec<u8> = (0..50_000u32).flat_map(u32::to_le_bytes).collect();
-        let answers = vec![Answer::Closes(80_000), Answer::From(90_000), Answer::From(65_536)];
+        let answers = vec![Answer::Closes(80_000), Answer::Block(90_000, 200_000), Answer::Block(65_536, 131_072), Answer::ToTheEnd];
         let (url, served) = server("vad.onnx", weights.clone(), answers);
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("vad.onnx");
         download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", PATIENCE).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), weights);
-        assert_eq!(served.join().unwrap(), [0, 80_000, 80_000]);
+        assert_eq!(served.join().unwrap(), [0, 80_000, 80_000, 131_072]);
     }
 
     /// It may take longer than the patience to be given again what had come, and be cut before that.
