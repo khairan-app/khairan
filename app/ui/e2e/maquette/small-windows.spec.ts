@@ -2,7 +2,7 @@
 // a material behind the page. On Windows and Linux there is none: what lies behind the window would be read
 // through the page.
 import { expect, test } from '@playwright/test';
-import { tellProblems } from './listening-problems';
+import { LONGEST, tellProblems } from './listening-problems';
 
 const WINDOWS = [
   { name: 'the quick panel', url: '/#/tray', shape: 'div.tray' },
@@ -91,6 +91,65 @@ for (const height of [274, 420, 540]) {
     await expect(page.getByRole('listitem').last()).toBeInViewport(whole);
   });
 }
+
+// At its usual height, with the reminder of consent above them, nothing has to be scrolled to read them, and the buttons
+// stay where they were: a click must not land beside.
+for (const lang of ['fr', 'en'] as const) {
+  for (const which of ['both', 'alone'] as const) {
+    test(`the quick panel at its usual height, in ${lang}, longest messages (${which}): read whole without scrolling, and no button moves`, async ({ page }) => {
+      await page.setViewportSize({ width: 360, height: 540 });
+      if (lang === 'en') {
+        await page.goto('/#/settings?section=profile');
+        await page.getByLabel('Langue').selectOption('en');
+        // Reloading before the save has landed would lose it.
+        await expect(page.locator('[data-save-status]')).toHaveText('Saved');
+        await page.goto('/#/tray');
+        await page.reload();
+      } else await page.goto('/#/tray');
+      await page.getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ }).click();
+      await expect(page.getByRole('button', { name: /^(Copier le message|Copy message)$/ })).toBeVisible();
+      await expect(page.locator('html')).toHaveAttribute('lang', lang);
+      const buttons = () => page.locator('.now .ctl > *').evaluateAll((all) => all.map((el) => JSON.stringify(el.getBoundingClientRect())));
+      const before = await buttons();
+      expect(before).toHaveLength(4);
+      await tellProblems(page, LONGEST[lang][which]);
+      await expect(page.locator('.now p.err')).toBeVisible();
+      for (const message of await page.locator('.now p.told, .now p.err').all()) await expect(message).toBeInViewport(whole);
+      expect(await buttons()).toEqual(before);
+    });
+  }
+}
+
+// The question being typed stays in sight when a message arrives; without the focus, nothing moves.
+for (const height of [274, 540]) {
+  test(`the quick panel ${height} pixels high: a message that arrives leaves the question being typed in sight`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height });
+    await page.goto('/#/tray');
+    await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+    // The meeting is drawn: it pushes the field down.
+    await expect(page.getByRole('button', { name: 'Copier le message' })).toBeVisible();
+    const field = page.getByRole('textbox', { name: 'Demande rapide' });
+    await field.fill('Question en cours');
+    // On the very low screen, the focus alone leaves a few pixels of it under the edge.
+    await field.evaluate((el) => el.scrollIntoView({ block: 'nearest' }));
+    await expect(field).toBeInViewport(whole);
+    await tellProblems(page, LONGEST.fr.both);
+    await expect(page.locator('.now p.err')).toBeVisible();
+    // Scrolled to the nearest pixel: a fraction of one may stay under the edge.
+    await expect(field).toBeInViewport({ ratio: 0.95 });
+    await expect(field).toBeFocused();
+  });
+}
+
+test('the quick panel: a message that arrives scrolls nothing while the question field has no focus', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 540 });
+  await page.goto('/#/tray');
+  await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  await tellProblems(page, LONGEST.fr.both);
+  await expect(page.locator('.now p.err')).toBeVisible();
+  expect(await page.locator('.middle').evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(page.getByRole('textbox', { name: 'Demande rapide' })).not.toBeFocused();
+});
 
 test('quick capture on a screen too low for it keeps its field and its button', async ({ page }) => {
   await page.setViewportSize({ width: 440, height: 274 });

@@ -7,9 +7,40 @@ export const NOTICE =
 export const FAILURE =
   'Khairan ne peut pas écouter. Réinstallez Khairan, puis relancez-le (/opt/exemple/khairan/composants/programme-qui-ecoute-la-reunion-introuvable).';
 
-export async function tellProblems(page: Page, live = { capture_notice: NOTICE, last_error: FAILURE }) {
+export async function tellProblems(page: Page, live: { capture_notice: string | null; last_error: string | null } = { capture_notice: NOTICE, last_error: FAILURE }) {
   await page.evaluate(
     (l) => (window as unknown as { __stenoMock: { recorder(o: { live: unknown }): void } }).__stenoMock.recorder({ live: l }),
     live,
   );
 }
+
+// The longest that the core really sends in each language. Both at once: nobody of the call is heard yet, and the
+// computer is behind. Alone: the program that listens stops opening during a meeting, which clears the notice.
+export const LONGEST = {
+  fr: {
+    both: {
+      capture_notice:
+        'Seul votre micro est transcrit pour l’instant : aucun son ne vient de Microsoft Teams, Slack. Les autres participants le seront dès qu’on les entendra. Appel dans une autre app (un navigateur…) ? Cochez-la dans Réglages → Audio & transcription.',
+      last_error:
+        'La transcription a 120 s de retard : cet ordinateur ne transcrit pas aussi vite que la réunion avance. Les phrases arrivent en retard ; fermer d’autres applications peut aider.',
+    },
+    alone: {
+      capture_notice: null,
+      last_error:
+        'Khairan ne peut pas écouter. Windows ne trouve pas son programme khairan-audio.exe ou refuse de l’ouvrir, sans doute à cause d’un antivirus. Autorisez ce programme, réinstallez Khairan s’il a été supprimé, puis réessayez. (Le fichier spécifié est introuvable. (os error 2))',
+    },
+  },
+  en: {
+    both: {
+      capture_notice:
+        'Only your microphone is transcribed for now: no sound comes from Microsoft Teams, Slack. The other participants will be too, as soon as they are heard. Call in another app (a browser…)? Tick it in Settings → Audio & transcription.',
+      last_error:
+        'Transcription is 120 s behind: this computer cannot transcribe as fast as the meeting goes. Sentences arrive late; closing other applications may help.',
+    },
+    alone: {
+      capture_notice: null,
+      last_error:
+        'Khairan cannot listen. Windows does not find its program khairan-audio.exe or refuses to open it, probably because of an antivirus. Allow this program, reinstall Khairan if it was deleted, then try again. (The system cannot find the file specified. (os error 2))',
+    },
+  },
+};
