@@ -219,10 +219,10 @@
               {t('Confidentielle')}
             </label>
           </div>
-          <!-- Its room goes to what is wrong, below the buttons, which so stay where they are. -->
-          {#if !troubled}<p class="stophint tiny"><Icon name="info" size={12} />{stopHint()}</p>{/if}
         {/if}
+        <!-- What is wrong comes before how to stop: right under the buttons, which stay where they are. -->
         <ListeningProblems />
+        {#if active}<p class="stophint tiny"><Icon name="info" size={12} />{stopHint()}</p>{/if}
       {:else}
         {#if offer}
           <div class="call-offer" role="status">
@@ -470,13 +470,20 @@
   .troubled .middle { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
   .troubled .now, .troubled .ask, .troubled .recent { flex: none; }
   .troubled .recent { overflow-y: visible; }
-  /* A scrollbar that takes its own width (Windows, Linux) would move the buttons as the message arrives. */
+  /* A thin scrollbar, for a mouse without a wheel. Its room is there from the start and taken from the right margin:
+     the buttons keep their place as a message arrives. */
   @media (min-height: 531px) {
-    .troubled .middle { scrollbar-width: none; }
+    .troubled .middle { overflow-y: scroll; }
+    .troubled .middle::-webkit-scrollbar { width: 10px; }
+    .troubled .middle::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--text-3) 30%, transparent); background-clip: padding-box; border: 3px solid transparent; border-radius: 10px; }
+    .troubled .now, .troubled .ask { margin-right: 0; }
+    .troubled .recent { padding-right: 0; }
   }
   /* A path in a system's error has no space to break at. */
   .now :global(.told), .now :global(.err) { overflow-wrap: anywhere; line-height: 1.3; margin: -6px -8px 0; gap: 5px; }
   .now :global(.told .icon), .now :global(.err .icon) { flex: none; }
+  /* Both at once: closer to each other, for the longest ones to fit. */
+  .now :global(.told + .err) { margin-top: -10px; }
   /* Lower still (the largest text, on a small screen): what starts the listening, pauses it and stops it stays in sight too. */
   @media (max-height: 360px) {
     .now { padding: 10px 12px; gap: 8px; }

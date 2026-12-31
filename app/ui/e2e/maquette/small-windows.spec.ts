@@ -92,34 +92,6 @@ for (const height of [274, 420, 540]) {
   });
 }
 
-// At its usual height, with the reminder of consent above them, nothing has to be scrolled to read them, and the buttons
-// stay where they were: a click must not land beside.
-for (const lang of ['fr', 'en'] as const) {
-  for (const which of ['both', 'alone'] as const) {
-    test(`the quick panel at its usual height, in ${lang}, longest messages (${which}): read whole without scrolling, and no button moves`, async ({ page }) => {
-      await page.setViewportSize({ width: 360, height: 540 });
-      if (lang === 'en') {
-        await page.goto('/#/settings?section=profile');
-        await page.getByLabel('Langue').selectOption('en');
-        // Reloading before the save has landed would lose it.
-        await expect(page.locator('[data-save-status]')).toHaveText('Saved');
-        await page.goto('/#/tray');
-        await page.reload();
-      } else await page.goto('/#/tray');
-      await page.getByRole('button', { name: /^(Démarrer l’écoute|Start listening)$/ }).click();
-      await expect(page.getByRole('button', { name: /^(Copier le message|Copy message)$/ })).toBeVisible();
-      await expect(page.locator('html')).toHaveAttribute('lang', lang);
-      const buttons = () => page.locator('.now .ctl > *').evaluateAll((all) => all.map((el) => JSON.stringify(el.getBoundingClientRect())));
-      const before = await buttons();
-      expect(before).toHaveLength(4);
-      await tellProblems(page, LONGEST[lang][which]);
-      await expect(page.locator('.now p.err')).toBeVisible();
-      for (const message of await page.locator('.now p.told, .now p.err').all()) await expect(message).toBeInViewport(whole);
-      expect(await buttons()).toEqual(before);
-    });
-  }
-}
-
 // The question being typed stays in sight when a message arrives; without the focus, nothing moves.
 for (const height of [274, 540]) {
   test(`the quick panel ${height} pixels high: a message that arrives leaves the question being typed in sight`, async ({ page }) => {

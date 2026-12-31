@@ -109,6 +109,17 @@ describe('menu bar panel: problems of the listening', () => {
     for (const line of lines) expect(line.closest('[role="alert"], [role="status"], [aria-live]')).toBeNull();
   });
 
+  it('keeps saying how to stop, after the messages while there are some', async () => {
+    await open();
+    const hint = () => target.querySelectorAll('.now .stophint');
+    expect(hint()).toHaveLength(1);
+    set({ capture_notice: NOTICE, last_error: FAILURE });
+    expect(hint()).toHaveLength(1);
+    for (const line of target.querySelectorAll('.now p.told, .now p.err')) {
+      expect(line.compareDocumentPosition(hint()[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+  });
+
   it('shows nothing when no meeting is going on', async () => {
     set({ capture_notice: NOTICE, last_error: FAILURE });
     await open('idle', null);
