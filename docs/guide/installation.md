@@ -167,6 +167,7 @@ and says how to install any that are missing.
 | Message | Fix |
 |---|---|
 | `curl: (22) … 403` for `khairan.app` | a web filter refuses the site: `curl -fsSL https://github.com/khairan-app/khairan/releases/latest/download/install.sh -o install.sh && sh install.sh` |
+| `could not find the latest release` | up to version 2.1.1, when many computers share one address on the Internet: `sh install.sh X.Y.Z`, with the number of the [latest release](https://github.com/khairan-app/khairan/releases/latest) |
 | `ssh-keygen is needed` | `sudo apt install openssh-client`, then run again |
 | `predates signed releases` | a version released before signed checksums: install a recent one, or `brew install gh` / `sudo apt install gh` |
 | `verification failed` | nothing was installed; try again later, report it if it persists |
@@ -281,7 +282,8 @@ once). If the check fails, nothing is installed. The check uses `ssh-keygen`, wh
 [`scripts/install.ps1`](../../scripts/install.ps1), listed in the signed `SHA256SUMS` too: read it
 before running it if you like. A given version: add `-Version X.Y.Z`. Then open Khairan from the
 Start menu. The script that came with 2.1.0 refuses a computer with an ARM processor: install by hand
-there, as below.
+there, as below. Those of 2.1.0 and 2.1.1 may stop with « (403) Forbidden » when many computers share one
+address on the Internet, as in a company: run them again with the version.
 
 **By hand.** Download **`Khairan-X.Y.Z-windows-x64-setup.exe`** from the
 [latest release](https://github.com/khairan-app/khairan/releases/latest) and open it. Khairan has no

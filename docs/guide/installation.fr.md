@@ -176,6 +176,7 @@ prérequis et dit comment installer ceux qui manquent.
 | Message | Solution |
 |---|---|
 | `curl: (22) … 403` pour `khairan.app` | un filtre web refuse le site : `curl -fsSL https://github.com/khairan-app/khairan/releases/latest/download/install.sh -o install.sh && sh install.sh` |
+| `could not find the latest release` | jusqu'à la version 2.1.1, quand beaucoup d'ordinateurs partagent la même adresse sur Internet : `sh install.sh X.Y.Z`, avec le numéro de la [dernière version](https://github.com/khairan-app/khairan/releases/latest) |
 | `ssh-keygen is needed` | `sudo apt install openssh-client`, puis relancer |
 | `predates signed releases` | version publiée avant les sommes de contrôle signées : installer une version récente, ou `brew install gh` / `sudo apt install gh` |
 | `verification failed` | rien n'a été installé ; réessayer plus tard, le signaler si cela persiste |
@@ -295,7 +296,9 @@ pour votre compte seulement (sans administrateur), puis télécharge les modèle
 pour Windows. Le script est [`scripts/install.ps1`](../../scripts/install.ps1), listé lui aussi dans
 le `SHA256SUMS` signé : lisez-le avant de le lancer si vous le souhaitez. Une version précise :
 ajoutez `-Version X.Y.Z`. Ouvrez ensuite Khairan depuis le menu Démarrer. Le script fourni avec la 2.1.0
-refuse un ordinateur à processeur ARM : installez alors à la main, comme ci-dessous.
+refuse un ordinateur à processeur ARM : installez alors à la main, comme ci-dessous. Celui de la 2.1.0 et
+celui de la 2.1.1 peuvent s'arrêter sur « (403) Interdit » quand beaucoup d'ordinateurs partagent la même
+adresse sur Internet, comme dans une entreprise : relancez-le en donnant la version.
 
 **À la main.** Téléchargez **`Khairan-X.Y.Z-windows-x64-setup.exe`** depuis la
 [dernière version publiée](https://github.com/khairan-app/khairan/releases/latest) et ouvrez-le.
