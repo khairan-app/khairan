@@ -82,9 +82,9 @@ Var KhairanUpdates
     ${GetParameters} $0
     ${GetOptions} $0 "/R" $1
     ${IfNot} ${Errors}
-    ${AndIf} ${FileExists} "$INSTDIR\khairan-app.exe"
-      nsis_tauri_utils::RunAsUser "$INSTDIR\khairan-app.exe" ""
+      StrCpy $KhairanOpened 1
     ${EndIf}
+    !insertmacro KHAIRAN_OPEN_AGAIN
   FunctionEnd
 !macroend
 
@@ -93,6 +93,18 @@ Var KhairanUpdates
 
 ; How many processes of Khairan run the app of the install folder.
 Var KhairanRuns
+
+; 1 when one of them was started after the installer: whoever quits Khairan for its update opens it again at once, seconds
+; before the new version is there. The installer closes it, and gives it back.
+Var KhairanOpened
+
+!macro KHAIRAN_OPEN_AGAIN
+  ${If} ${Silent}
+  ${AndIf} $KhairanOpened = 1
+  ${AndIf} ${FileExists} "$INSTDIR\khairan-app.exe"
+    nsis_tauri_utils::RunAsUser "$INSTDIR\khairan-app.exe" ""
+  ${EndIf}
+!macroend
 
 ; ${Count} gets how many processes of Khairan have the file open. With ${Close} 1, they are asked to close, then made to.
 !macro KHAIRAN_PROCESSES Path Close Count
@@ -107,6 +119,8 @@ Var KhairanRuns
   Pop $0
   Pop $1
   StrCpy $R0 0
+  ; When the installer itself started.
+  System::Call 'kernel32::GetProcessTimes(p -1, *l .R2, *l 0, *l 0, *l 0)'
   ; Who has the file open. $2: the session, $3: how many, $4: the list.
   System::Call 'RSTRTMGR::RmStartSession(*i .r2, i 0, w) i .r9'
   ${If} $9 == 0
@@ -127,7 +141,8 @@ Var KhairanRuns
           StrCpy $6 $4
           ${ForEach} $7 1 $3 + 1
             StrCpy $R1 ""
-            System::Call '*$6(i .r8)'
+            ; Its number, and when it started.
+            System::Call '*$6(i .r8, l .R3)'
             ; PROCESS_QUERY_LIMITED_INFORMATION
             System::Call 'kernel32::OpenProcess(i 0x1000, i 0, i r8) p .r8'
             ${If} $8 P<> 0
@@ -139,6 +154,11 @@ Var KhairanRuns
             ${If} $R1 == "khairan"
               IntOp $R0 $R0 + 1
               System::Call 'RSTRTMGR::RmRegisterResources(i r5, i 0, p 0, i 1, p r6, i 0, p 0) i .r9'
+              System::Int64Op $R3 > $R2
+              Pop $9
+              ${If} $9 = 1
+                StrCpy $KhairanOpened 1
+              ${EndIf}
             ${EndIf}
             IntPtrOp $6 $6 + ${KHAIRAN_RM_PROCESS}
           ${Next}
@@ -341,6 +361,13 @@ AllowSkipFiles off
   Delete "$INSTDIR\khairan*.exe.*.old"
   ClearErrors
   WriteRegStr SHCTX "${UNINSTKEY}" "Publisher" "Nakile Solutions"
+  ; With /R, the template opens it.
+  ${GetParameters} $0
+  ${GetOptions} $0 "/R" $1
+  ${If} ${Errors}
+    !insertmacro KHAIRAN_OPEN_AGAIN
+  ${EndIf}
+  ClearErrors
 !macroend
 
 ; Takes Khairan out of the AI agents it was added to (`khairan skill uninstall`), while its own command is still there to do it:

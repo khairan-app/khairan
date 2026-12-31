@@ -392,7 +392,8 @@ façons, et il ne reste qu'à redémarrer :
 - si vous avez installé la version précompilée, il télécharge la nouvelle, vérifie sa
   signature et l'installe. Sur Mac, l'app garde sa signature Apple Developer ID et sa
   notarisation, donc ses autorisations aussi ; sous Linux, `pkexec` demande votre mot de passe. Sous
-  Windows, la nouvelle version est mise en place quand vous redémarrez ou quittez Khairan. Il lui faut
+  Windows, la nouvelle version est mise en place quand vous redémarrez ou quittez Khairan, en quelques
+  secondes : rouvert entre-temps, il se ferme, puis revient. Il lui faut
   500 Mo libres sur le disque : avec moins, Khairan le dit et garde la version que vous avez, comme quand
   une installation échoue.
 

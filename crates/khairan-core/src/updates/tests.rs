@@ -1825,7 +1825,7 @@ fn the_windows_installer_asks_for_room_before_it_touches_anything() {
     // The installation command says it in words.
     assert!(hooks.contains("SetErrorLevel 3\n"), "{hooks}");
     let script = include_str!("../../../../scripts/install.ps1");
-    assert!(script.contains("if ($p.ExitCode -eq 3) { Stop-Install \"not enough free space"), "{script}");
+    assert!(script.contains("if ($code -eq 3) { Stop-Install \"not enough free space"), "{script}");
 }
 
 #[test]
@@ -1983,6 +1983,22 @@ fn windows_install_script_takes_the_package_where_it_runs() {
     assert!(ok, "{out}");
     let said: Vec<&str> = out.lines().map(str::trim).collect();
     assert_eq!(said, ["AMD64 19045 True", "AMD64 26200 True", "ARM64 26200 True", "ARM64 19045 False", "x86 19045 False"]);
+}
+
+/// The installer gives back the app that was opened while it worked: a script that also waited for what the installer starts
+/// would end with the app, hours later.
+#[cfg(windows)]
+#[test]
+fn windows_install_script_waits_for_the_installer_alone() {
+    let work = tempfile::tempdir().unwrap();
+    // Starts a program that stays for a minute, in a folder that is not to be deleted, then ends.
+    std::fs::write(work.path().join("setup.cmd"), "@start \"\" /b /d \"%SystemRoot%\" ping -n 60 127.0.0.1\r\n@exit 3\r\n").unwrap();
+    for shell in powershells() {
+        let since = std::time::Instant::now();
+        let (ok, out) = run_with_install_ps1(shell, work.path(), "\"exit $(Invoke-Installer (Join-Path $PSScriptRoot 'setup.cmd'))\"", &[]);
+        assert!(ok && out.contains("exit 3"), "{shell:?}: {out}");
+        assert!(since.elapsed() < Duration::from_secs(45), "{shell:?}: {:?}", since.elapsed());
+    }
 }
 
 #[test]

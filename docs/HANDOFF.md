@@ -338,7 +338,9 @@ loudspeakers, nothing the others said came back under « Moi ».
   ones are there, and gives them their place back when it fails; then it opens the app again when the app had started it. A file
   that Windows does not let it write stops it: by default, NSIS goes on without the file when silent. The app asks for 500 MB
   before it downloads an update, then again before it runs the installer. It leaves a file beside the installer that it starts:
-  a version that finds one, older than the version to install, says that the update did not go through.
+  a version that finds one, older than the version to install, says that the update did not go through. Opened again while the
+  installer works, which someone who quits it for its update often does at once, the app is closed, then opened in the new
+  version (`KhairanOpened` in `installer-hooks.nsh`).
   **Its look**: the app's icon, which the downloaded file has too, and a picture beside the first and the last page:
   `app/src-tauri/windows/sidebar.svg` is the drawing, `scripts/windows-installer-picture.py` makes the bitmap that NSIS reads.
 - **Proxy**: neither `curl` (new versions, updates, models of the local AI) nor `ureq` (speech models) goes through the one of

@@ -210,6 +210,16 @@ function Get-File([string]$Url, [string]$Path) {
     Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Path -Headers @{ 'User-Agent' = 'khairan-installer' }
 }
 
+# Runs the installer, silent and per user, and answers its exit code. It closes a running Khairan itself, and opens again the one
+# that was opened meanwhile: Start-Process -Wait would wait for that one too, as for all that a program starts.
+function Invoke-Installer([string]$Installer) {
+    $p = Start-Process -FilePath $Installer -ArgumentList '/S' -PassThru
+    # Without it, Windows PowerShell 5.1 forgets the exit code.
+    $null = $p.Handle
+    $p.WaitForExit()
+    return $p.ExitCode
+}
+
 function Install-Steno([string]$Wanted) {
     if ([System.Environment]::OSVersion.Platform -ne [System.PlatformID]::Win32NT) {
         Stop-Install "this script is for Windows; on macOS and Linux use install.sh (README)."
@@ -254,13 +264,12 @@ function Install-Steno([string]$Wanted) {
         $exe = Assert-Release (Get-SshKeygenCandidates) $ReleaseSigners $work $file
         Write-Host "Verified (with $exe)."
 
-        # Silent, per user. The installer closes a running Khairan itself. Started right after the
-        # check, from this script's own new folder.
+        # Right after the check, from this script's own new folder.
         Write-Host "Installing..."
-        $p = Start-Process -FilePath (Join-Path $work $file) -ArgumentList '/S' -Wait -PassThru
+        $code = Invoke-Installer (Join-Path $work $file)
         # The installer's own words need a window (app/src-tauri/windows/installer-hooks.nsh).
-        if ($p.ExitCode -eq 3) { Stop-Install "not enough free space on the disk: free about 500 MB, then try again. Nothing was installed." }
-        if ($p.ExitCode -ne 0) { Stop-Install "the installer failed (exit code $($p.ExitCode))." }
+        if ($code -eq 3) { Stop-Install "not enough free space on the disk: free about 500 MB, then try again. Nothing was installed." }
+        if ($code -ne 0) { Stop-Install "the installer failed (exit code $code)." }
     } finally {
         Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue
     }
