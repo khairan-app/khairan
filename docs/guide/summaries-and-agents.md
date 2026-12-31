@@ -101,8 +101,9 @@ after the meeting, at a lower priority than transcription.
 ## Questions
 
 - **Voice commands**: "*Hey Khairan, search Datadog errors on ms-booking since yesterday*",
-  recognized even mid-sentence, in French or English, or as an aside (hold ⌃⌥Space; on Linux,
-  Ctrl+Alt+Space toggles). Short answer as a notification, full sourced answer in the app. With
+  recognized even mid-sentence, in French or English, or as an aside (hold ⌃⌥Space, or Ctrl+Alt+Space
+  on Windows; on Linux, Ctrl+Alt+Space toggles; without a shortcut, hold the "Hold for an aside" button
+  of the "Live" screen). Short answer as a notification, full sourced answer in the app. With
   Claude Code, the agent can rely on **your skills** (Jira, Datadog, code…), always read-only.
 - **History**: full-text search (meeting titles included), decisions and actions, natural-language
   questions, and a read-only MCP server (`khairan mcp`) for your agents, which also exposes projects
