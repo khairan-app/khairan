@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   planMeeting: vi.fn(),
   setParticipants: vi.fn(),
   handlers: new Map<string, () => void>(),
+  /** The events somebody stopped listening to. */
+  offs: [] as string[],
 }));
 vi.mock('../api', () => ({
   isTauri: false,
@@ -33,7 +35,7 @@ vi.mock('../api', () => ({
   // The last one to listen: the screen or the card under test.
   onEvent: (name: string, f: () => void) => {
     mocks.handlers.set(name, f);
-    return () => {};
+    return () => mocks.offs.push(name);
   },
   onResync: () => () => {},
 }));
@@ -91,6 +93,7 @@ beforeEach(() => {
   router.route = { path: '/', parts: [], query: {} };
   for (const m of Object.values(mocks)) if ('mockReset' in m) m.mockReset();
   mocks.handlers.clear();
+  mocks.offs.length = 0;
   mocks.meetingBrief.mockResolvedValue(brief(3, 2));
   day({ planned: [planned('next', 60), planned('after', 120)] });
 });
@@ -156,6 +159,15 @@ describe('the line of the next meeting', () => {
     await settle();
 
     expect(lines().map(shown)).toEqual(['2 actions ouvertes']);
+  });
+
+  it('reads the recall again once a summary changes', async () => {
+    await today();
+    mocks.meetingBrief.mockResolvedValue(brief(1, 0));
+    mocks.handlers.get('steno://report')!();
+    await settle();
+
+    expect(lines().map(shown)).toEqual(['1 action ouverte']);
   });
 
   it('prepares a calendar event as it opens its brief', async () => {
@@ -271,6 +283,33 @@ describe('the page of a planned meeting', () => {
     await settle();
 
     expect(section()?.hidden).toBe(false);
+    expect(section()?.textContent).toContain('Action 1');
+  });
+
+  it('reads the recall again once a summary changes, and not after it is gone', async () => {
+    mocks.meetingBrief.mockResolvedValue(brief(0, 0, '- Who books the room?'));
+    await page(planned('next', 60));
+    mocks.meetingBrief.mockResolvedValue(brief(0, 0, '- Who sends the notes?'));
+    mocks.handlers.get('steno://report')!();
+    await settle();
+
+    expect(section()?.textContent).toContain('Who sends the notes?');
+    for (const c of components.splice(0)) await unmount(c);
+    expect(mocks.offs).toContain('steno://report');
+  });
+
+  it('keeps what the read after a summary change said when an older one answers after it', async () => {
+    const answers: ((b: Brief) => void)[] = [];
+    mocks.meetingBrief.mockImplementation(() => new Promise<Brief>((r) => answers.push(r)));
+    await page(planned('next', 60));
+    mocks.handlers.get('steno://report')!();
+    await settle();
+    expect(answers).toHaveLength(2);
+    answers[1](brief(1, 0));
+    await settle();
+    answers[0](brief(0, 0));
+    await settle();
+
     expect(section()?.textContent).toContain('Action 1');
   });
 

@@ -51,10 +51,11 @@
   }
   onMount(() => {
     load();
-    const off = onEvent('steno://meetings', load);
+    // A summary edited or written again says `steno://report` only.
+    const offs = [onEvent('steno://meetings', load), onEvent('steno://report', load)];
     return () => {
       read++;
-      off();
+      for (const off of offs) off();
     };
   });
 

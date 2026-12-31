@@ -1431,8 +1431,9 @@ export function createMockBackend(world?: MockWorld): Backend {
     return {
       last_meeting: last ? { id: last.meeting.id, title: last.meeting.title, started_at: last.meeting.started_at } : null,
       decisions: last ? last.decisions.filter((d) => !d.replaced_in) : [],
-      // A section that only says there are none is empty, as in the core (`report.rs`).
-      questions: (/## (?:Questions ouvertes|Open questions)\n([\s\S]*?)(?:\n## |$)/.exec(md)?.[1]?.trim() ?? '').replace(/^(?:[-*•] )?(?:Aucune?|None)\.?$/i, ''),
+      // A section that only says there are none is empty, as in the core (`report.rs`), in French and English here.
+      questions: (/## (?:Questions ouvertes|Open questions)\n([\s\S]*?)(?:\n## |$)/.exec(md)?.[1]?.trim() ?? '')
+        .replace(/^(?:[-*•] )?(?:aucune?|none|no open questions?|(?:aucune|pas de) questions? ouvertes?)\.?$/i, ''),
     };
   }
   /** Like the core: the planned meetings from 24 hours ago onward (older ones stay in `list_meetings`). */
@@ -1456,6 +1457,9 @@ export function createMockBackend(world?: MockWorld): Backend {
       eventLinks.set(ev.id, meeting.id);
       participants.set(meeting.id, guestsOf(ev));
       if (ev.series) meetingSeries.set(meeting.id, { series: ev.series, title: ev.title });
+      // As the core: an occurrence of a series linked to a project joins it.
+      const joined = projects.find((p) => p.id === seriesLinks.get(ev.series ?? '')?.project && !p.archived);
+      if (joined) Object.assign(meeting, { project_id: joined.id, confidential: !!joined.confidential });
       if (ev.notes) ctxOf(meeting.id).text = `Invitation du calendrier :\n${ev.notes}`;
     }
     emit('steno://meetings', null);
