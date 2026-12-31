@@ -207,7 +207,9 @@ fn too_many_files() -> anyhow::Error {
 /// A file of an archive, as [`open`] gives it.
 #[derive(Debug)]
 pub struct OpenedEntry {
-    /// Its name in the archive.
+    /// A name to show, not its path in the archive: the last part of that path, on one line, cut
+    /// (ending with `…`) past 120 characters. Two entries may have the same one (the same file name
+    /// in two folders, for instance), so it does not identify an entry.
     pub name: String,
     /// The file read and checked, as [`read`](crate::read) does, or why it cannot be.
     pub file: Result<SharedFile, Error>,

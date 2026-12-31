@@ -587,7 +587,7 @@ static TABLE: &[(&str, &str)] = &[
     ("action introuvable", "action not found"),
     // ------------------------------------------------------------ export.rs
     ("format d'export inconnu : {}", "unknown export format: {}"),
-    // ------------------------------------------------------------ inbound/ (checks of the data from outside)
+    // ------------------------------------------------------------ inbound/, khairan-inbound (checks of the data from outside)
     ("contenu trop volumineux (plus de {} Mo)", "content too large (over {} MB)"),
     ("contenu trop volumineux (plus de {} Ko)", "content too large (over {} KB)"),
     ("contenu trop volumineux (plus de {} octets)", "content too large (over {} bytes)"),
@@ -595,7 +595,7 @@ static TABLE: &[(&str, &str)] = &[
     ("archive zip attendue", "zip archive expected"),
     ("date trop tardive dans {}", "date too late in {}"),
     ("version de format invalide ({})", "invalid format version ({})"),
-    // ------------------------------------------------------------ share/, core/share.rs (.steno files)
+    // ------------------------------------------------------------ khairan-format, share/, core/share.rs (.steno files)
     ("ce fichier n'est pas un fichier Khairan", "this file is not a Khairan file"),
     (
         "ce fichier vient d'une version plus récente de Khairan : mettez Khairan à jour",
@@ -664,7 +664,7 @@ static TABLE: &[(&str, &str)] = &[
         "ce fichier serait confidentiel (mot exclu dans son titre) : fusionnez-le dans une réunion confidentielle",
         "this file would be confidential (excluded word in its title): merge it into a confidential meeting",
     ),
-    // ------------------------------------------------------------ share/archive.rs, core/share_selection.rs (archives)
+    // ------------------------------------------------------------ khairan-format archive.rs, core/share_selection.rs (archives)
     ("précisez meetingIds ou projectIds, l'un des deux", "give meetingIds or projectIds, one of them"),
     ("aucun élément à partager", "nothing to share"),
     ("écriture de l'archive", "writing the archive"),

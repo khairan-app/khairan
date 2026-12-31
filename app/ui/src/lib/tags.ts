@@ -1,4 +1,4 @@
-// Tags on meetings (#1034): the same rules as the core (`inbound/tags.rs`), for the suggestions
+// Tags on meetings (#1034): the same rules as the core (`crates/khairan-inbound/src/tags.rs`), for the suggestions
 // while typing and the fake backend. The core cleans and checks what it saves.
 import { linkKey } from './editor/linkMatch';
 
