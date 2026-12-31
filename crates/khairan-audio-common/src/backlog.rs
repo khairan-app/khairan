@@ -53,6 +53,10 @@ impl StopDeadline {
         let _ = self.0.set(at);
     }
 
+    pub fn is_set(&self) -> bool {
+        self.0.get().is_some()
+    }
+
     fn get(&self) -> Option<Instant> {
         self.0.get().copied()
     }

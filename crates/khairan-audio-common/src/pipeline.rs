@@ -363,7 +363,7 @@ fn asr_loop(
         // Waiting for the model (none once loaded; minutes for its first download) is not
         // transcription lag: `backlog` leaves that time out.
         let asked = clock::now();
-        let recognizer = models.recognizer();
+        let recognizer = models.recognizer_unless(&|| stop.is_set());
         let waited = clock::now().saturating_duration_since(asked);
         let recognizer = match recognizer {
             Ok(r) => r,
@@ -463,6 +463,29 @@ mod tests {
         let stop = Arc::new(StopDeadline::default());
         asr_loop((Channel::Me, clock::now()), models, VocabularyCorrector::new(&[]), None, (rx, stop), on_segment, on_error);
         segments.lock().unwrap().clone()
+    }
+
+    #[test]
+    fn a_session_that_stops_during_the_download_of_its_model_ends_at_once() {
+        let (tx, rx) = unbounded();
+        let speech =
+            || Utterance { samples: vec![0.25; 24_000], start_sample: 0, end_sample: 24_000, sample_rate: 16_000, clock_shift: 0.0 };
+        tx.send(speech()).unwrap();
+        tx.send(speech()).unwrap();
+        drop(tx);
+        let stop = Arc::new(StopDeadline::default());
+        let (its_stop, (on_error, errors)) = (stop.clone(), error_sink());
+        let session = std::thread::spawn(move || {
+            let (models, corrector) = (SpeechModels::downloading_forever(), VocabularyCorrector::new(&[]));
+            asr_loop((Channel::Me, clock::now()), models, corrector, None, (rx, its_stop), Arc::new(|_, _| {}), on_error);
+        });
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(!session.is_finished(), "it waits for its model while it goes on");
+        stop.set(clock::now() + STOP_DRAIN_BUDGET);
+        let since = Instant::now();
+        session.join().unwrap();
+        assert!(since.elapsed() < Duration::from_secs(2), "{:?}", since.elapsed());
+        assert!(errors().is_empty(), "{:?}", errors());
     }
 
     #[test]
