@@ -78,6 +78,8 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
     match WebviewWindowBuilder::from_config(app, &config).and_then(|b| b.build()) {
         Ok(w) => {
             tracing::info!("window `{label}` created");
+            #[cfg(windows)]
+            crate::page_ended::watch(&w);
             crate::app_icon::apply_to_new_window(app, &w);
             // A new page has nothing to save, whatever a previous one said last.
             if label == "main" {
@@ -97,6 +99,66 @@ pub(crate) fn get_or_create(app: &AppHandle, label: &str, route: Option<&str>, _
 /// A declared window, as much larger as its page is drawn when the text of the system is (`screens::text_scale`).
 fn drawn_at(declared: &WindowConfig, text: f64) -> WindowConfig {
     WindowConfig { width: declared.width * text, height: declared.height * text, ..declared.clone() }
+}
+
+/// How long a window that was destroyed may take to be gone: until then, no other one takes its name.
+#[cfg(windows)]
+const GONE: Duration = Duration::from_secs(10);
+
+/// Destroys a window that will never have its page again (`page_ended.rs`): it is made again the next time it is shown. The main
+/// one, when it was open and `at_once`, is made again now, where it was.
+#[cfg(windows)]
+pub(crate) fn make_again(app: &AppHandle, w: &WebviewWindow, at_once: bool) {
+    let open = at_once && w.label() == "main" && w.is_visible().unwrap_or(false);
+    let (size, place) = (w.inner_size(), w.outer_position());
+    let (maximized, minimized) = (w.is_maximized().unwrap_or(false), w.is_minimized().unwrap_or(false));
+    let front = has_keyboard(w);
+    if let Err(e) = w.destroy() {
+        tracing::warn!("window `{}`: {e}", w.label());
+    }
+    if !open {
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let asked = Instant::now();
+        while app.get_webview_window("main").is_some() && asked.elapsed() < GONE {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // Windows may end the pages just before it says that the session ends.
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        in_its_own_turn(&app, move |app, turn| {
+            if crate::page_ended::session_ends() {
+                return;
+            }
+            let route = if crate::tray::onboarded(app) { None } else { Some("/onboarding") };
+            let Some((w, true)) = get_or_create(app, "main", route, turn) else { return };
+            let show = || drop(w.show());
+            match (size, place) {
+                // In the task bar: Tauri then tells neither, nor whether it filled its screen, and this one opens from there at
+                // its first size. Shown before it is put there, it would come in front of what the user does.
+                _ if minimized => {
+                    let _ = w.minimize();
+                    show();
+                }
+                (Ok(size), Ok(place)) if !maximized => crate::screens::as_it_was(&w, size, place, show),
+                (_, place) => {
+                    // It fills the screen that it is on.
+                    if let Ok(place) = place {
+                        let _ = w.set_position(place);
+                        let _ = w.center();
+                    }
+                    if maximized {
+                        let _ = w.maximize();
+                    }
+                    show();
+                }
+            }
+            if front {
+                give_focus(&w);
+            }
+        });
+    });
 }
 
 /// The size of the window `label` in the interface's pixels, as `tauri.conf.json` declares it.
