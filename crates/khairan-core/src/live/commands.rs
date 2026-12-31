@@ -140,6 +140,10 @@ impl Session {
                     let _ = reply.send(Err(crate::local_summary::ListeningStarted.into()));
                     return;
                 }
+                if let Err(e) = self.program_to_listen().await {
+                    let _ = reply.send(Err(e));
+                    return;
+                }
                 let dir = crate::paths::cache_dir().join(&meeting_id);
                 let file = match self.inner.db.get_meeting(&meeting_id) {
                     Ok(m) => m.filter(Meeting::in_person).map(|_| "me.wav".to_string()),
@@ -161,6 +165,10 @@ impl Session {
                 }
             }
             LiveCmd::Retranscribe { meeting_id, language, items, reply } => {
+                if let Err(e) = self.program_to_listen().await {
+                    let _ = reply.send(Err(e));
+                    return;
+                }
                 let dir = crate::paths::cache_dir().join(&meeting_id);
                 let vocabulary = self.inner.settings().audio.vocabulary.clone();
                 if self.send(SidecarCommand::Retranscribe {

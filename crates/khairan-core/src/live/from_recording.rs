@@ -260,7 +260,7 @@ async fn transcribe_once(
         Err(Failure::Sidecar { code, message }) if code == "file_no_model" => Err(NoModel(message).into()),
         Err(Failure::Sidecar { message, .. }) => bail!(message),
         Err(_) if inner.db.live_meeting()?.is_some() => Err(ListeningStarted.into()),
-        Err(_) => bail!("le sidecar audio s'est arrêté"),
+        Err(_) => Err(SidecarGone.into()),
     }
 }
 

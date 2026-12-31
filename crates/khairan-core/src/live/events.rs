@@ -278,6 +278,7 @@ impl Session {
     /// The sidecar process ended (its event stream closed): pending requests fail and a
     /// restart is scheduled with a growing backoff.
     pub(super) fn on_sidecar_exit(&mut self) {
+        tracing::warn!("the audio sidecar stopped");
         self.accepting_segments = false;
         self.inner.writes_text.store(false, std::sync::atomic::Ordering::SeqCst);
         self.release_hotkeys();
@@ -298,10 +299,10 @@ impl Session {
             let _ = w.send(Err(anyhow!("le sidecar audio s'est arrêté")));
         }
         for (_, w) in self.diarize_waiters.drain() {
-            let _ = w.send(Err(anyhow!("le sidecar audio s'est arrêté")));
+            let _ = w.send(Err(SidecarGone.into()));
         }
         for (_, w) in self.retranscribe_waiters.drain() {
-            let _ = w.send(Err(anyhow!("le sidecar audio s'est arrêté")));
+            let _ = w.send(Err(SidecarGone.into()));
         }
         self.no_more_rest("le sidecar audio s'est arrêté");
         self.file = None;
