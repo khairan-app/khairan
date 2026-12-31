@@ -24,8 +24,11 @@
   let busy = $state(false);
   let input = $state<HTMLInputElement>();
 
-  // An address still being fetched is asked about again, a few times.
+  // A calendar still being fetched, or that nothing was said of yet, is asked about again, a few times; then by hand.
   const AGAIN_MS = 3000;
+  const TIMES = 10;
+  /** The retries are spent and a state is still to come. */
+  let stale = $state(false);
   let again = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let mounted = false;
@@ -49,7 +52,9 @@
       const list = await api.listCalendarSources();
       if (!mounted || mine !== asked) return;
       sources = list;
-      if (list.some((s) => s.state === 'pending') && again++ < 10) timer = setTimeout(read, AGAIN_MS);
+      const waiting = list.some((s) => !s.state || s.state === 'pending');
+      stale = waiting && again >= TIMES;
+      if (waiting && again++ < TIMES) timer = setTimeout(read, AGAIN_MS);
     } catch (e) {
       if (!mounted || mine !== asked) return;
       sources ??= [];
@@ -65,6 +70,12 @@
       clearTimeout(timer);
     };
   });
+
+  function readAgain() {
+    stale = false;
+    again = 0;
+    void read();
+  }
 
   async function add(source: string) {
     if (busy) return;
@@ -145,6 +156,10 @@
         </li>
       {/each}
     </ul>
+  {/if}
+
+  {#if stale}
+    <button class="btn ghost sm" type="button" onclick={readAgain}>{t('Rafraîchir')}</button>
   {/if}
 
   <form

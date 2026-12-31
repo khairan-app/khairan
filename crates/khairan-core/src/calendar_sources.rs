@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 
 use anyhow::{Result, bail};
 use khairan_protocol::CalendarSourceStatus;
@@ -69,13 +70,16 @@ fn write_list(text: &str) -> Result<()> {
 
 /// The list without the secrets: what the interface may hold.
 fn listed(text: &str, style: PathStyle, statuses: &[CalendarSourceStatus]) -> Vec<CalendarSource> {
+    let mut seen = std::collections::HashSet::new();
     calendar_list::entries(text)
         .take(MAX_LIST_ENTRIES)
-        .map(|entry| {
-            let id = calendar_list::entry_id(entry);
+        .map(|entry| (calendar_list::entry_id(entry), entry))
+        // Written twice by hand: one calendar, removed with all its lines.
+        .filter(|(id, _)| seen.insert(id.clone()))
+        .map(|(id, entry)| {
             let (kind, label) = match calendar_list::check(entry, style) {
                 Ok(Entry::Address(address)) => ("address", calendar_list::host(&address).map(String::from)),
-                Ok(Entry::File(path)) => ("file", Some(calendar_list::file_name(&path).to_owned())),
+                Ok(Entry::File(path)) => ("file", Some(calendar_list::file_name(&path, style).to_owned())),
                 Err(_) => ("refused", calendar_list::host(entry).map(String::from)),
             };
             let said = statuses.iter().find(|s| s.id == id);
@@ -143,6 +147,14 @@ pub(crate) fn erase() -> std::io::Result<()> {
     Ok(())
 }
 
+/// Forgets the events read so far, and those of a request not answered yet (`live::calendar`).
+pub(crate) fn forget_events(inner: &crate::core::Inner) {
+    let mut cache = inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner());
+    // Under the lock of the events: an answer is kept or not on one side of this or the other.
+    inner.calendar_list_changes.fetch_add(1, Ordering::SeqCst);
+    cache.clear();
+}
+
 impl Core {
     /// Only a computer reads this list.
     fn calendar_list_is_here(&self) -> Result<()> {
@@ -186,7 +198,7 @@ impl Core {
         let text = removed(&read_list()?, id);
         write_list(&text)?;
         // Its events must not stay proposed until the next reading.
-        self.inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        forget_events(&self.inner);
         self.inner.send_live(LiveCmd::RefreshPermissions);
         Ok(listed(&text, PathStyle::host(), &[]))
     }

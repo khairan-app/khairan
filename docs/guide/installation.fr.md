@@ -375,7 +375,8 @@ fichier `.ics` ou l'adresse `https://` d'un agenda (l'« adresse secrète au for
 ou un calendrier Outlook publié). Ses réunions à venir paraissent alors dans « Aujourd'hui » et
 « Réunions », avec leurs invités. Au même endroit, chaque agenda est dit lu, illisible ou injoignable, et
 se retire. Khairan ne fait que lire : rien n'est écrit dans un agenda. Une adresse secrète reste sur cet
-ordinateur et n'est plus jamais affichée. Les adresses sont relues toutes les 10 minutes au plus, les 100
+ordinateur et n'est plus jamais affichée. Les adresses sont relues toutes les 10 minutes au plus (une adresse en échec est retentée après 1, 5,
+puis toutes les 15 minutes), les 100
 premières entrées, jusqu'à 64 Mo par agenda ; un fichier doit être sur un disque de cet ordinateur, pas sur
 le réseau.
 

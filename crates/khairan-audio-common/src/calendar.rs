@@ -130,11 +130,35 @@ struct UrlCacheInner {
     changed: std::sync::Condvar,
     fetch: Box<FetchFn>,
     clock: Box<ClockFn>,
+    /// Each address in a thread of its own.
+    apart: bool,
+}
+
+impl UrlCacheInner {
+    fn fetch_in_turn(&self, urls: Vec<String>) {
+        for url in urls {
+            let text = (self.fetch)(&url);
+            let mut entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+            entries.entry(url).or_default().finish(text, (self.clock)());
+            self.changed.notify_all();
+        }
+    }
+}
+
+/// An address as [`UrlCache::snapshot`] found it, all at the same moment.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Fetched {
+    /// The last copy, even old; `None` when never fetched.
+    pub text: Option<String>,
+    /// The last fetch failed.
+    pub failed: bool,
+    /// A fetch is under way.
+    pub pending: bool,
 }
 
 /// The `.ics` addresses of `calendars.txt`: answered from the last copy of each, fetched again in
-/// a background thread, one address at a time, when stale (10 min) and not in a failure's backoff.
-/// An unreachable address never holds a calendar request longer than [`URL_WAIT`].
+/// the background (one address after the other, or each apart: [`UrlCache::apart`]) when stale (10 min) and not in a failure's
+/// backoff. An unreachable address never holds a calendar request longer than [`URL_WAIT`].
 pub struct UrlCache(std::sync::Arc<UrlCacheInner>);
 
 /// Never its addresses: they are secrets.
@@ -146,12 +170,27 @@ impl std::fmt::Debug for UrlCache {
 
 impl UrlCache {
     pub fn new(fetch: Box<FetchFn>, clock: Box<ClockFn>) -> UrlCache {
-        UrlCache(std::sync::Arc::new(UrlCacheInner { entries: Mutex::default(), changed: std::sync::Condvar::new(), fetch, clock }))
+        UrlCache::with(fetch, clock, false)
+    }
+
+    /// Each address is fetched apart, so that a slow one holds no other (at most one fetch of each, and the list is bounded).
+    pub fn apart(fetch: Box<FetchFn>, clock: Box<ClockFn>) -> UrlCache {
+        UrlCache::with(fetch, clock, true)
+    }
+
+    fn with(fetch: Box<FetchFn>, clock: Box<ClockFn>, apart: bool) -> UrlCache {
+        let changed = std::sync::Condvar::new();
+        UrlCache(std::sync::Arc::new(UrlCacheInner { entries: Mutex::default(), changed, fetch, clock, apart }))
     }
 
     /// The last copy of each of `urls` (`None` when never fetched), after starting the fetches that
     /// are due and waiting at most `wait` for those under way.
     pub fn texts(&self, urls: &[String], wait: Duration) -> Vec<Option<String>> {
+        self.snapshot(urls, wait).into_iter().map(|f| f.text).collect()
+    }
+
+    /// As [`UrlCache::texts`], with the state of each address at the moment its copy is taken.
+    pub fn snapshot(&self, urls: &[String], wait: Duration) -> Vec<Fetched> {
         let inner = &self.0;
         let mut entries = inner.entries.lock().unwrap_or_else(|e| e.into_inner());
         let now = (inner.clock)();
@@ -163,20 +202,20 @@ impl UrlCache {
                 due.push(url.clone());
             }
         }
-        if !due.is_empty() {
+        let turns: Vec<Vec<String>> = if inner.apart {
+            due.into_iter().map(|url| vec![url]).collect()
+        } else if due.is_empty() {
+            vec![]
+        } else {
+            vec![due]
+        };
+        for turn in turns {
             let worker = std::sync::Arc::clone(inner);
-            let queue = due.clone();
-            let spawned = std::thread::Builder::new().name("steno.calendar".into()).spawn(move || {
-                for url in queue {
-                    let text = (worker.fetch)(&url);
-                    let mut entries = worker.entries.lock().unwrap_or_else(|e| e.into_inner());
-                    entries.entry(url).or_default().finish(text, (worker.clock)());
-                    worker.changed.notify_all();
-                }
-            });
+            let queue = turn.clone();
+            let spawned = std::thread::Builder::new().name("steno.calendar".into()).spawn(move || worker.fetch_in_turn(queue));
             if spawned.is_err() {
                 // No thread: the addresses stay as they were, tried again at the next request.
-                for url in &due {
+                for url in &turn {
                     if let Some(e) = entries.get_mut(url) {
                         e.in_flight = false;
                     }
@@ -192,13 +231,8 @@ impl UrlCache {
             }
             entries = inner.changed.wait_timeout(entries, left).unwrap_or_else(|e| e.into_inner()).0;
         }
-        urls.iter().map(|u| entries.get(u).and_then(|e| e.text.clone())).collect()
-    }
-
-    /// Whether the last fetch of `url` failed, and whether one is under way.
-    pub fn state(&self, url: &str) -> (bool, bool) {
-        let entries = self.0.entries.lock().unwrap_or_else(|e| e.into_inner());
-        entries.get(url).map_or((false, false), |e| (e.failures > 0, e.in_flight))
+        let found = |e: &UrlEntry| Fetched { text: e.text.clone(), failed: e.failures > 0, pending: e.in_flight };
+        urls.iter().map(|u| entries.get(u).map(found).unwrap_or_default()).collect()
     }
 }
 
@@ -434,5 +468,39 @@ mod tests {
         assert!(e[0].attendees[0].me);
         // The series of a recurring event is its UID; a one-off event has none.
         assert_eq!((e[0].series.as_deref(), e[1].series.as_deref()), (None, Some("b")));
+    }
+
+    /// The errors of `ureq` print the whole address: none of them reaches the log.
+    #[cfg(feature = "web")]
+    #[test]
+    fn the_log_never_holds_an_address() {
+        use std::io::{Read as _, Write as _};
+        const SECRET: &str = "private-5e1c9b7d";
+        // Answers one request with `answer`.
+        let server = |answer: &'static [u8]| {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = stream.write_all(answer);
+            });
+            format!("http://127.0.0.1:{port}/{SECRET}/basic.ics")
+        };
+        let closed = {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            format!("http://127.0.0.1:{}/{SECRET}/basic.ics", listener.local_addr().unwrap().port())
+        };
+        let open = ureq::AgentBuilder::new().try_proxy_from_env(false).timeout(Duration::from_secs(5)).build();
+        let strict = ureq::AgentBuilder::new().try_proxy_from_env(false).https_only(true).build();
+        // A network error, a redirect or a first request in clear, an answer that is not text, a refusal of the server.
+        assert!(open.get(&closed).call().unwrap_err().to_string().contains(SECRET), "the client does print it");
+        assert_eq!(fetch_url(&open, &closed), None);
+        assert_eq!(fetch_url(&strict, &closed), None);
+        assert_eq!(fetch_url(&open, &server(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n\xff\xfe")), None);
+        assert_eq!(fetch_url(&open, &server(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n")), None);
+        let said = crate::log::SAID.lock().unwrap_or_else(|e| e.into_inner()).join("\n");
+        assert!(said.contains("redirects to http://") && said.contains("injoignable"), "{said}");
+        assert!(!said.contains(SECRET) && !said.contains("127.0.0.1"), "{said}");
     }
 }

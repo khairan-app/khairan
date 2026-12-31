@@ -119,7 +119,7 @@ use crate::settings::{SHORTCUT_IDS, Settings, ShortcutKind, parse_shortcut, shor
 use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::time::Duration;
 use tokio::sync::{Notify, broadcast};
@@ -194,6 +194,8 @@ pub(crate) struct Inner {
     pub calendar_cache: Mutex<Vec<crate::planning::CalendarEvent>>,
     /// What the sidecar said of each calendar of `calendars.txt` with its last events (`calendar_sources`).
     pub(crate) calendar_statuses: Mutex<Vec<khairan_protocol::CalendarSourceStatus>>,
+    /// How many times calendars were taken out of the list: an answer asked for before is not kept (`live::calendar`).
+    pub(crate) calendar_list_changes: AtomicU64,
     /// Download of the local model in progress or last ended, and how to stop it.
     pub(crate) local_download: Mutex<Option<(crate::local_model::Download, CancellationToken)>>,
     /// Recording import in progress or last ended, and how to cancel it (`recording_import`).
@@ -649,6 +651,7 @@ impl Core {
                 update: Mutex::new(update),
                 calendar_cache: Mutex::new(vec![]),
                 calendar_statuses: Mutex::default(),
+                calendar_list_changes: AtomicU64::new(0),
                 local_download: Mutex::new(None),
                 recording_import: Mutex::new(None),
                 backups: Mutex::new(()),
@@ -895,6 +898,7 @@ impl Core {
         let voices = self.inner.erase_voices();
         // Their private addresses are secrets of the user's.
         let calendars = crate::calendar_sources::erase().context("impossible d'effacer la liste des calendriers");
+        crate::calendar_sources::forget_events(&self.inner);
         let _ = crate::paths::ensure_dirs();
         // Deleted rows stay in the free pages of the database file until they are rewritten.
         let vacuum = self.inner.db.vacuum();

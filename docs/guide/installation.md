@@ -353,7 +353,8 @@ file or the `https://` address of a calendar (a Google calendar's "secret addres
 published Outlook calendar). Its meetings to come then show in Today and Meetings, with their guests.
 The same place says whether each calendar is read, unreadable or unreachable, and removes it. Khairan
 only reads: nothing is written to a calendar. A secret address is kept on this computer only and is
-never shown again. Addresses are read again every 10 minutes at most, the first 100 entries, up to 64 MB
+never shown again. Addresses are read again every 10 minutes at most (one that fails is tried again after 1, 5,
+then every 15 minutes), the first 100 entries, up to 64 MB
 a calendar; a file must be on a drive of this computer, not on the network.
 
 **Where things are.** The app and its command line are in `%LOCALAPPDATA%\Programs\Khairan`; your

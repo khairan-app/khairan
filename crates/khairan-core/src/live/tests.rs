@@ -1651,6 +1651,27 @@ async fn unanswered_calendar_request_does_not_block_the_next_ones() {
     }
 }
 
+/// An answer that the sidecar was asked for before a calendar was removed may hold its meetings: it is asked for again (#1724).
+#[cfg(unix)]
+#[tokio::test]
+async fn an_answer_asked_before_a_calendar_was_removed_is_asked_again() {
+    let core = idle_sidecar_core();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let (request, mut answer) = calendar_request("2026-12-04T08:00:00Z");
+    session.on_cmd(request).await;
+    core.remove_calendar_source("0000000000000000").unwrap();
+    let named = |title: &str| crate::planning::CalendarEvent { title: title.into(), ..Default::default() };
+    session.on_event(SidecarEvent::Calendar { events: vec![named("Removed")], sources: vec![] }).await;
+    assert!(matches!(answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)), "the old answer is not given");
+    assert!(core.inner.calendar_cache.lock().unwrap().is_empty(), "nor kept");
+    session.on_event(SidecarEvent::Calendar { events: vec![named("Kept")], sources: vec![] }).await;
+    assert_eq!(titles(answer.await.unwrap()), ["Kept"]);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 /// When the sidecar stops, the calendar request it was answering and those queued behind it fail.
 #[cfg(unix)]
 #[tokio::test]

@@ -149,3 +149,11 @@ async fn only_a_computer_manages_its_calendars() {
     }
     assert!(!list_file().exists());
 }
+
+#[test]
+fn a_calendar_written_twice_is_listed_once_and_a_unix_name_keeps_its_backslash() {
+    let text = "https://calendar.example.org/team.ics\nwebcal://calendar.example.org/team.ics\n/srv/agendas/team\\private.ics\n\
+                https://calendar.example.org/team.ics\n";
+    let list = listed(text, PathStyle::Unix, &[]);
+    assert_eq!(list.iter().map(|s| s.label.as_deref().unwrap()).collect::<Vec<_>>(), ["calendar.example.org", r"team\private.ics"]);
+}

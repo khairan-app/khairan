@@ -9,7 +9,13 @@ use crate::protocol::Outgoing;
 fn emit(level: &str, msg: &str) {
     let ts = jiff::ZonedDateTime::now().strftime("%H:%M:%S%.3f");
     let _ = writeln!(std::io::stderr(), "{ts} [khairan-audio] {level} {msg}");
+    #[cfg(test)]
+    SAID.lock().unwrap_or_else(|e| e.into_inner()).push(msg.to_owned());
 }
+
+/// What the tests of this crate have logged.
+#[cfg(test)]
+pub(crate) static SAID: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 pub fn debug_enabled() -> bool {
     static D: std::sync::OnceLock<bool> = std::sync::OnceLock::new();

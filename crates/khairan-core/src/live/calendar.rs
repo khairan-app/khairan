@@ -10,6 +10,7 @@
 use super::*;
 use crate::planning::CalendarEvent;
 use std::collections::VecDeque;
+use std::sync::atomic::Ordering;
 
 pub(super) type CalendarReply = oneshot::Sender<Result<Vec<CalendarEvent>>>;
 
@@ -20,11 +21,18 @@ pub(super) struct QueuedCalendarRequest {
     reply: CalendarReply,
 }
 
+/// A request sent: when, the count of calendars taken out of the list then, and what was asked.
+struct SentCalendarRequest {
+    at: Instant,
+    list_changes: u64,
+    request: QueuedCalendarRequest,
+}
+
 /// The request the sidecar is answering, and those queued behind it.
 #[derive(Default)]
 pub(super) struct CalendarRequests {
-    /// When the request was sent, and its caller.
-    sent: Option<(Instant, CalendarReply)>,
+    /// The request sent, waiting for its answer.
+    sent: Option<SentCalendarRequest>,
     queued: VecDeque<QueuedCalendarRequest>,
 }
 
@@ -47,19 +55,36 @@ impl Session {
             if reply.is_closed() {
                 continue;
             }
-            if self.send(SidecarCommand::CalendarEvents { from, to }) {
-                self.calendar.sent = Some((Instant::now(), reply));
+            let list_changes = self.inner.calendar_list_changes.load(Ordering::SeqCst);
+            if self.send(SidecarCommand::CalendarEvents { from: from.clone(), to: to.clone() }) {
+                let request = QueuedCalendarRequest { from, to, reply };
+                self.calendar.sent = Some(SentCalendarRequest { at: Instant::now(), list_changes, request });
                 return;
             }
             let _ = reply.send(Err(anyhow!("sidecar absent")));
         }
     }
 
-    /// `calendar` event: the answer to the request sent last.
-    pub(super) fn on_calendar_answer(&mut self, events: Vec<CalendarEvent>) {
-        *self.inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner()) = events.clone();
-        if let Some((_, reply)) = self.calendar.sent.take() {
-            let _ = reply.send(Ok(events));
+    /// `calendar` event: the answer to the request sent last. One asked for before a calendar was taken out of the list may
+    /// hold its meetings: it is not kept, and the request is sent again.
+    pub(super) fn on_calendar_answer(&mut self, events: Vec<CalendarEvent>, sources: Vec<khairan_protocol::CalendarSourceStatus>) {
+        let sent = self.calendar.sent.take();
+        let current = {
+            let mut cache = self.inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner());
+            let changes = self.inner.calendar_list_changes.load(Ordering::SeqCst);
+            let current = sent.as_ref().is_none_or(|s| s.list_changes == changes);
+            if current {
+                cache.clone_from(&events);
+                *self.inner.calendar_statuses.lock().unwrap_or_else(|e| e.into_inner()) = sources;
+            }
+            current
+        };
+        if let Some(SentCalendarRequest { request, .. }) = sent {
+            if current {
+                let _ = request.reply.send(Ok(events));
+            } else {
+                self.calendar.queued.push_front(request);
+            }
         }
         self.send_next_calendar_request();
     }
@@ -67,11 +92,11 @@ impl Session {
     /// Gives up the request sent if the sidecar has not answered it in time, so that the
     /// requests queued behind it go out.
     pub(super) fn expire_calendar_request(&mut self, now: Instant) {
-        if self.calendar.sent.as_ref().is_some_and(|(at, _)| now.saturating_duration_since(*at) >= crate::planning::CALENDAR_TIMEOUT)
-            && let Some((_, reply)) = self.calendar.sent.take()
+        if self.calendar.sent.as_ref().is_some_and(|s| now.saturating_duration_since(s.at) >= crate::planning::CALENDAR_TIMEOUT)
+            && let Some(SentCalendarRequest { request, .. }) = self.calendar.sent.take()
         {
             tracing::warn!("calendar: the audio sidecar did not answer, request given up");
-            let _ = reply.send(Err(anyhow!("calendrier : délai dépassé")));
+            let _ = request.reply.send(Err(anyhow!("calendrier : délai dépassé")));
             self.send_next_calendar_request();
         }
     }
@@ -79,7 +104,7 @@ impl Session {
     /// Fails the request sent and those queued (the sidecar stopped).
     pub(super) fn fail_calendar_requests(&mut self, message: &str) {
         let queued = self.calendar.queued.drain(..).map(|q| q.reply);
-        for reply in self.calendar.sent.take().map(|(_, r)| r).into_iter().chain(queued) {
+        for reply in self.calendar.sent.take().map(|s| s.request.reply).into_iter().chain(queued) {
             let _ = reply.send(Err(anyhow!(message.to_string())));
         }
     }

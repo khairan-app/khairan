@@ -3345,6 +3345,7 @@ interface on the same origin. Open the address it prints at start,
 - Variables: `KHAIRAN_HOME`, `KHAIRAN_SIDECAR` (e.g. `khairan replay file.jsonl --speed 20`),
   `KHAIRAN_SERVE_TOKEN`.
 - `pick_folder`, `pick_recording`, `pick_transcript`, `pick_transcript_batch`, `pick_memo_import`, `pick_memo_sync_folder` and `pick_calendar_file` return `null` (no native picker).
+- `add_calendar_source` and `remove_calendar_source` are refused (403): calendars are added and removed from the app only.
 
 The dispatcher (`khairan_core::api::dispatch`) covers exactly the §5 commands; a test
 (`api::tests::contract_table_lists_exactly_the_commands`) checks that the "Commands" table lists
@@ -4228,7 +4229,8 @@ bound or that is not UTF-8 is left out, with a line in the sidecar's log that na
 path nor its address (once an hour per kind of source and reason); the other sources are read as
 usual. Addresses are only fetched over HTTPS, redirects included ([§2](#2-khairan-audio-sidecar-protocol), Linux);
 `webcal://` is read as `https://`.
-They are fetched in a background thread, one at a time, at most every 10 minutes: a `calendar_events`
+They are fetched in the background (one at a time on Linux, each apart on Windows, so that a slow one
+holds no other), once read at most every 10 minutes: a `calendar_events`
 request waits at most 4 s for them, then answers with the last copy of each (none before the first
 success), so an unreachable address never makes it time out. After a failure an address is tried
 again 1, 5, then 15 minutes later.
@@ -4257,7 +4259,7 @@ What the core accepts, and the Windows sidecar checks again (`crates/khairan-pro
 - an entry of at most 2,048 characters; a list of at most 100 entries and 64 KB.
 
 An entry's `id` is the first 8 bytes, in hexadecimal, of the SHA-256 of the entry, `webcal://`
-written `https://`.
+written `https://`. Entries with the same `id` are one calendar, listed once and removed together.
 
 ### Agent outputs
 

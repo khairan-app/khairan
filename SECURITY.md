@@ -351,8 +351,9 @@ the system and the administrators.
     refused and nothing of it is kept. Once installed, the files are not checked again.
 - **Calendar subscriptions** (Linux and Windows): the `.ics` addresses of `calendars.txt`, in the
   data folder (`~/.local/share/Khairan` on Linux, `%LOCALAPPDATA%\Khairan` on Windows), are fetched
-  over HTTPS only, redirects included (a plain `http://` entry is ignored), at most every 10
-  minutes; nothing else is sent with the request. They go through the proxy of the environment
+  over HTTPS only, redirects included (a plain `http://` entry is ignored): once read, at most
+  every 10 minutes; after a failure, again 1, 5, then every 15 minutes. Nothing else is sent with
+  the request. They go through the proxy of the environment
   variables and, on Windows when there is none, the one Windows is set to use (a PAC script is told
   the computer's name of the address only). An address with a user name or password is not accepted
   from Settings, nor fetched on Windows.
@@ -363,6 +364,10 @@ the system and the administrators.
   can read it, and so can a copy of the whole data folder. Calendars are added and removed from the
   app on this computer only. On Windows a calendar file is opened only from a drive of this
   computer: opening a network path (`\\server\…`) would hand your Windows identity to that server.
+  The links on the way are checked just before the file is opened, not by the opening itself: an
+  account that can replace a folder or the file of that path (a shared folder), and may create
+  symbolic links (an administrator, or any account in Developer Mode), could put one that leads to
+  the network between the two. Keep a calendar file in a folder that only you can change.
 - **Local AI models** are downloaded from Hugging Face only when you ask for one in Settings
   (never at install time), with `curl` (your system's certificate settings apply);
   their SHA-256 is checked against the catalogue (`agent/local-models.json`) before the file is

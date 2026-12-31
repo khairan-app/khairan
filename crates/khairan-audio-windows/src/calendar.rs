@@ -12,14 +12,18 @@ use jiff::ZonedDateTime;
 use jiff::tz::TimeZone;
 #[cfg(any(windows, test))]
 use jiff::{SignedDuration, Timestamp};
-use khairan_audio_common::calendar::{Source, UrlCache, calname, list_entries, to_events, warn_source};
+use khairan_audio_common::calendar::{Fetched, Source, UrlCache, calname, list_entries, to_events, warn_source};
 use khairan_audio_common::ical;
 use khairan_protocol::calendar_list::{self, Entry, PathStyle, Refusal, entry_id};
 use khairan_protocol::{CalendarEvent, CalendarSourceStatus, PermissionValue};
 
 /// The entries of `list`; some editors begin a file with a byte order mark.
 fn entries(list: &str) -> Vec<String> {
-    list_entries(list.trim_start_matches('\u{feff}'))
+    let mut seen = std::collections::HashSet::new();
+    let mut entries = list_entries(list.trim_start_matches('\u{feff}'));
+    // Written twice by hand, or as `webcal://` and `https://`: one calendar.
+    entries.retain(|e| seen.insert(entry_id(e)));
+    entries
 }
 
 /// `granted` once the list holds a calendar that is accepted (nothing to grant on Windows).
@@ -57,13 +61,12 @@ pub fn read(
         .collect();
     let addresses: Vec<String> =
         entries.iter().filter_map(|(_, e)| if let Ok(Entry::Address(a)) = e { Some(a.clone()) } else { None }).collect();
-    let mut fetched = urls.texts(&addresses, wait).into_iter();
+    let mut fetched = urls.snapshot(&addresses, wait).into_iter();
     let (mut sources, mut statuses) = (vec![], vec![]);
     for (id, entry) in entries {
         let (text, state) = match entry {
-            Ok(Entry::Address(address)) => {
-                let text = fetched.next().flatten();
-                let (failed, pending) = urls.state(&address);
+            Ok(Entry::Address(_)) => {
+                let Fetched { text, failed, pending } = fetched.next().unwrap_or_default();
                 let state = match &text {
                     _ if failed => "unreachable",
                     Some(t) if is_calendar(t) => "ok",
@@ -99,7 +102,8 @@ fn refused() -> &'static str {
 
 /// A page that asks to sign in, or any other file, is no calendar.
 fn is_calendar(text: &str) -> bool {
-    text.contains("BEGIN:VCALENDAR") || text.contains("BEGIN:VEVENT")
+    // As the parser reads it: whole lines, in any case.
+    ical::unfold(text).iter().any(|l| l.eq_ignore_ascii_case("BEGIN:VCALENDAR") || l.eq_ignore_ascii_case("BEGIN:VEVENT"))
 }
 
 /// The events of `sources` between `from` and `to`; `me` holds the user's addresses.
@@ -135,7 +139,7 @@ mod live {
 
     use super::*;
 
-    static URLS: LazyLock<UrlCache> = LazyLock::new(|| UrlCache::new(Box::new(fetch_through_system_proxy), Box::new(Instant::now)));
+    static URLS: LazyLock<UrlCache> = LazyLock::new(|| UrlCache::apart(Box::new(fetch_through_system_proxy), Box::new(Instant::now)));
 
     /// Whether the drive `root` (`C:\`) is a network one (a mapped letter).
     fn remote_drive(root: &str) -> bool {
@@ -292,6 +296,54 @@ mod tests {
         let from: Timestamp = "2026-12-01T00:00:00Z".parse().unwrap();
         let (start, end) = range(Some(from), None);
         assert_eq!((start.timestamp(), end.timestamp().duration_since(from).as_hours()), (from, 7 * 24));
+    }
+
+    #[test]
+    fn component_names_are_read_in_any_case_and_an_entry_written_twice_once() {
+        let lower = ics("Travail", "file").replace("BEGIN:", "begin:").replace("END:", "end:");
+        let list = "C:\\a.ics\nC:\\a.ics\nhttps://calendar.example.org/team.ics\nwebcal://calendar.example.org/team.ics\n";
+        let (sources, statuses) = read(list, Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Ok(Some(lower.clone())));
+        assert_eq!(statuses.iter().map(|s| s.state.as_str()).collect::<Vec<_>>(), ["ok", "ok"]);
+        assert_eq!(sources.len(), 2);
+    }
+
+    /// The first fetch ends between the reading of the copies and that of the state: a file read in between lets it.
+    #[test]
+    fn a_fetch_that_ends_while_the_list_is_read_is_not_said_unreachable() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        let fetch = move |_: &str| {
+            let _ = held.lock().unwrap().recv();
+            Some(ics("Équipe", "web"))
+        };
+        let urls = UrlCache::new(Box::new(fetch), Box::new(Instant::now));
+        let address = "https://calendar.example.org/team.ics";
+        let open = |_: &str| {
+            release.send(()).unwrap();
+            urls.texts(&[address.to_owned()], WAIT);
+            Ok(None)
+        };
+        let list = format!("C:\\a.ics\n{address}\n");
+        let (_, statuses) = read(&list, Path::new("C:\\Users\\camille"), &urls, Duration::from_millis(20), open);
+        assert_eq!(statuses[1].state, "pending");
+    }
+
+    #[test]
+    fn a_very_slow_address_does_not_hide_the_others() {
+        let (release, held) = std::sync::mpsc::channel::<()>();
+        let held = std::sync::Mutex::new(held);
+        let fetch = move |url: &str| {
+            if url.contains("slow") {
+                let _ = held.lock().unwrap().recv();
+            }
+            Some(ics("Équipe", "web"))
+        };
+        let urls = UrlCache::apart(Box::new(fetch), Box::new(Instant::now));
+        let list = "https://slow.example.org/a.ics\nhttps://calendar.example.org/team.ics\n";
+        let (sources, statuses) = read(list, Path::new("C:\\Users\\camille"), &urls, Duration::from_millis(500), |_| Ok(None));
+        drop(release);
+        assert_eq!(statuses.iter().map(|s| s.state.as_str()).collect::<Vec<_>>(), ["pending", "ok"]);
+        assert_eq!(sources.len(), 1);
     }
 
     #[test]

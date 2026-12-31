@@ -171,9 +171,10 @@ pub fn host(entry: &str) -> Option<&str> {
     (!name.is_empty() && !name.contains(char::is_whitespace)).then_some(name)
 }
 
-/// The last part of a path.
-pub fn file_name(path: &str) -> &str {
-    path.rsplit(['\\', '/']).find(|p| !p.is_empty()).unwrap_or(path)
+/// The last part of a path: `\` separates names on Windows only.
+pub fn file_name(path: &str, style: PathStyle) -> &str {
+    let separator = |c: char| c == '/' || (c == '\\' && style == PathStyle::Windows);
+    path.rsplit(separator).find(|p| !p.is_empty()).unwrap_or(path)
 }
 
 /// Most links followed from one path.
@@ -338,7 +339,7 @@ mod tests {
         assert_eq!(host("https://u:p@calendar.example.org:8443?token=1a2b"), Some("calendar.example.org:8443"));
         assert_eq!(host(r"C:\agendas\team.ics"), None);
         assert_eq!(host("ftp://calendar.example.org/a"), None);
-        assert_eq!(file_name(r"C:\agendas\team.ics"), "team.ics");
+        assert_eq!(file_name(r"C:\agendas\team.ics", WIN), "team.ics");
     }
 
     #[test]
