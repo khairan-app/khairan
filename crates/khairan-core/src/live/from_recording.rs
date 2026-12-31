@@ -88,6 +88,7 @@ impl Session {
 
     pub(super) fn on_file(&mut self, ev: SidecarEvent) {
         let over = matches!(ev, SidecarEvent::FileDone { .. } | SidecarEvent::Error { .. });
+        self.file_lacks_model |= matches!(&ev, SidecarEvent::Error { code, .. } if code == "file_no_model");
         if let Some((_, events)) = &self.file {
             let _ = events.send(ev);
         }

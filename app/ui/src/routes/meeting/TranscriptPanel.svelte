@@ -2,7 +2,7 @@
   // The meeting's transcript, in a panel beside the document (over it when the page is narrow).
   // Mounted only while open; its state (`tab=transcript`, `segment`, `sources`) is in the address.
   import { onMount, tick } from 'svelte';
-  import type { MeetingDetail } from '../../lib/types';
+  import type { MeetingDetail, RecordedHere } from '../../lib/types';
   import Icon from '../../lib/components/Icon.svelte';
   import { clockTime, player, togglePlayback } from '../../lib/audioPlayer.svelte';
   import { t } from '../../lib/i18n.svelte';
@@ -10,6 +10,7 @@
 
   let {
     detail,
+    awaited = null,
     focusId,
     sourceIds,
     at,
@@ -19,6 +20,8 @@
     reload,
   }: {
     detail: MeetingDetail;
+    /** Its text is still to be written from its recording. */
+    awaited?: RecordedHere | null;
     focusId?: string;
     sourceIds?: string;
     /** A note's time (`?at=`): the transcript opens at the sentence said then. */
@@ -112,7 +115,7 @@
     <button class="btn ghost icon sm" aria-label={t('Fermer la transcription')} title={t('Fermer la transcription')} onclick={onclose}><Icon name="x" size={15} /></button>
   </div>
   <div class="pbody scroll" bind:this={body}>
-    <TranscriptTab {detail} {focusId} {sourceIds} {at} {reload} />
+    <TranscriptTab {detail} {awaited} {focusId} {sourceIds} {at} {reload} />
   </div>
 </aside>
 

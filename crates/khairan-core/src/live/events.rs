@@ -100,6 +100,7 @@ impl Session {
                 }
             }
             SidecarEvent::WakeTest { text } => {
+                self.live_model_is_ready();
                 if !self.wake_waiters.is_empty() {
                     let w = self.wake_waiters.remove(0);
                     let _ = w.send(Ok(text));
@@ -404,10 +405,13 @@ impl Session {
         });
     }
 
-    /// A sentence of the meeting or a dictation was written: the notice of the live model's download is over.
+    /// Something said was written: the notice of the live model's download is over, and the texts put off for lack of it are due.
     pub(super) fn live_model_is_ready(&mut self) {
         if self.model_notice.take().is_some() {
             self.show_notice();
+        }
+        if std::mem::take(&mut self.file_lacks_model) {
+            crate::jobs::texts_are_due(&self.inner);
         }
     }
 

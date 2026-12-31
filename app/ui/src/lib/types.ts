@@ -1362,14 +1362,16 @@ export type MeetingContext = {
   in_progress?: ('report' | 'correlate')[];
   /** The meeting's last summary or correlation, when it failed: which, and why (in the user's language). */
   failure?: JobFailure | null;
-  /** The meeting was recorded by this phone: where its text is. */
+  /** Where the text of the meeting is, when it is written from its recording: any one recorded by this phone, and on a computer
+      what was not written while the meeting was listened to. */
   recorded_here?: RecordedHere | null;
   /** The language chosen for its text (`set_live_language`), when one was. */
   language?: string | null;
 };
 
-/** `waiting`: for another meeting's, or for what writes it to be there. `cut_at_s`: the recording did not end by the
-    user's hand, but at that second; `no_space`: because the phone was full, the app was stopped in the middle otherwise. */
+/** `waiting`: for another meeting's, or for what writes it to be there; `error` then says why the last try did not work.
+    `cut_at_s`: the recording did not end by the user's hand, but at that second; `no_space`: because the phone was full, the app
+    was stopped in the middle otherwise. */
 export type RecordedHere = {
   text: 'waiting' | 'writing' | 'failed' | 'written';
   error: string | null;

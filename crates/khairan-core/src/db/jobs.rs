@@ -465,18 +465,28 @@ impl Db {
         })
     }
 
-    /// The text that failed, or was left unfinished, is to be written again, as it was asked for first. `false` when there is none.
+    /// The text that failed, was left unfinished or was put off is to be written now, as it was asked for first. `false` when
+    /// there is none.
     pub(crate) fn retry_text(&self, meeting_id: &str) -> Result<bool> {
         let n = self.with(|c| {
             c.execute(
                 &format!(
                     "UPDATE jobs SET status='pending', attempts=0, claim=NULL, error=NULL, finished_at=NULL, not_before=NULL, \
-                     payload=json_remove(payload, '$.{TEXT_TRIES}') WHERE meeting_id=?1 AND {TEXT} AND {TEXT_LEFT}"
+                     payload=json_remove(payload, '$.{TEXT_TRIES}') \
+                     WHERE meeting_id=?1 AND {TEXT} AND ({TEXT_LEFT} OR status='pending' AND not_before IS NOT NULL)"
                 ),
                 [meeting_id],
             )
         })?;
         Ok(n > 0)
+    }
+
+    /// Every text that was put off is to be written now. Returns how many there are.
+    pub(crate) fn texts_are_due(&self) -> Result<usize> {
+        self.with(|c| {
+            let put_off = format!("{TEXT} AND status='pending' AND not_before IS NOT NULL");
+            c.execute(&format!("UPDATE jobs SET not_before=NULL, error=NULL WHERE {put_off}"), [])
+        })
     }
 
     /// Puts off a claimed job that writes a text, and counts one more failure when it is one (`failed`). What was asked of it

@@ -879,7 +879,8 @@ actor Controller {
     }
 
     /// The model that transcribes a file: the end-of-meeting one in `language`, else (a language it
-    /// does not know), or when `live`, the live one with `language` as its hint.
+    /// does not know), or when `live`, the live one with `language` as its hint. When `live`, what
+    /// this model writes on noise is left out, as while listening.
     private func fileRecognizer(language: String, live: Bool) async throws -> ([Float]) async throws -> String {
         if !live {
             do {
@@ -889,10 +890,20 @@ actor Controller {
                 Log.warn("file transcription: end-of-meeting model unavailable for \(language) (\(error)): live model used")
             }
         }
-        guard let live = await models.recognizer() else {
+        guard let recognizer = await models.recognizer() else {
             throw FileImportError.noModel
         }
-        return { try await live.transcribeDetailed($0, language: language).text }
+        return { samples in
+            let (text, confidence) = try await recognizer.transcribeDetailed(samples, language: language)
+            let duration = Double(samples.count) / AudioFormat.sampleRate
+            if live, !text.isEmpty, let why = HallucinationFilter.rejection(
+                text: text, confidence: confidence, duration: duration, rmsDb: HallucinationFilter.rmsDb(samples)
+            ) {
+                Log.info("file: sentence dropped (\(text.count) chars, \(String(format: "%.1f", duration)) s): \(why)")
+                return ""
+            }
+            return text
+        }
     }
 
     /// Speaker turns of the decoded file; none when diarization fails (the transcript is kept).

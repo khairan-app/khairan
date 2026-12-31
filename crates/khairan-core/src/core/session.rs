@@ -132,7 +132,7 @@ impl Core {
         rx.await.context("session en direct arrêtée")?
     }
 
-    /// Writes the text of a meeting from its recording again, after it failed or was left unfinished.
+    /// Writes the text of a meeting from its recording now, after it failed, was left unfinished or was put off.
     pub fn retry_transcription(&self, id: &str) -> Result<()> {
         self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
         if !self.inner.db.retry_text(id)? {

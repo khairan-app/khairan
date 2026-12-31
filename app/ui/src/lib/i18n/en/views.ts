@@ -438,6 +438,17 @@ const en: Record<string, string> = {
   'Afficher les phrases privées': 'Show private sentences',
   'Exporter la transcription (apartés exclus)': 'Export transcript (asides excluded)',
   'Aucune phrase transcrite.': 'Nothing transcribed.',
+  // The text of a meeting still to be written from its recording
+  'La transcription est en cours d’écriture': 'The transcript is being written',
+  'Khairan l’écrit à partir de l’enregistrement de la réunion. La première fois, il télécharge d’abord son modèle de transcription, ce qui peut prendre plusieurs minutes. Vous pouvez quitter cette page : une notification vous préviendra.':
+    'Khairan writes it from the recording of the meeting. The first time, it starts by downloading its transcription model, which can take several minutes. You can leave this page: a notification will tell you when it is ready.',
+  'La transcription n’est pas encore écrite': 'The transcript is not written yet',
+  'Khairan l’écrira à partir de l’enregistrement, une fois la réunion en cours terminée.': 'Khairan will write it from the recording once the current meeting is over.',
+  'La transcription n’a pas encore pu être écrite': 'The transcript could not be written yet',
+  'Khairan garde l’enregistrement de la réunion et réessaie tout seul.': 'Khairan keeps the recording of the meeting and tries again by itself.',
+  'La transcription n’a pas pu être écrite': 'The transcript could not be written',
+  'L’enregistrement de la réunion reste sur cet ordinateur.': 'The recording of the meeting stays on this computer.',
+  'Le compte rendu sera rédigé ensuite.': 'The summary will be written next.',
   '{offset} depuis le début': '{offset} from the start',
   'Aparté : exclu du compte rendu': 'Aside: left out of the summary',
   'Privé': 'Private',

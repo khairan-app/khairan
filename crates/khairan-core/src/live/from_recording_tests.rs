@@ -21,6 +21,7 @@ while IFS= read -r line; do
       [ -e "$dir/model" ] || error model_missing 'Première utilisation : téléchargement du modèle de transcription.' ;;
     *'"cmd":"pause"'*) cat "$dir/live" ;;
     *'"cmd":"stop"'*) printf '%s\n' '{"type":"state","state":"stopped"}' ;;
+    *'"cmd":"wake_test"'*) printf '%s\n' '{"type":"wake_test","text":"Bonjour."}' ;;
     *'"cmd":"transcribe_file"'*)
       id=${line#*\"request_id\":\"}; id=${id%%\"*}
       case "$line" in *them.wav*) channel=them ;; *) channel=me ;; esac
@@ -111,6 +112,18 @@ impl Desk {
     /// The jobs put off are due.
     fn later(&self) {
         self.core.db().with(|c| c.execute("UPDATE jobs SET not_before=NULL WHERE status='pending'", [])).unwrap();
+    }
+
+    /// The text of the meeting has waited for `seconds`, and is due.
+    fn waited(&self, id: &str, seconds: i64) {
+        let since = khairan_protocol::iso8601(&(jiff::ZonedDateTime::now() - jiff::SignedDuration::from_secs(seconds)));
+        self.core.db().with(|c| c.execute("UPDATE jobs SET created_at=?2, not_before=NULL WHERE meeting_id=?1", [id, &since])).unwrap();
+    }
+
+    /// In how many seconds the text of the meeting is tried again.
+    fn tried_in(&self, id: &str) -> i64 {
+        let start = self.core.db().pending_job_start(JobKind::Diarize, id).unwrap().flatten().expect("put off");
+        start.parse::<jiff::Timestamp>().unwrap().duration_since(jiff::Timestamp::now()).as_secs()
     }
 
     fn text(&self, id: &str) -> Option<TextState> {
@@ -271,6 +284,102 @@ async fn the_text_waits_for_the_model() {
     desk.works().await;
     assert_eq!(desk.said(&m.id).len(), 2);
     assert_eq!((desk.text(&m.id), desk.why(&m.id)), (Some(TextState::Written), None));
+}
+
+/// Each vain try may download hundreds of megabytes: soon after a connection that was cut, then a few times a day, for a week.
+#[tokio::test]
+async fn the_model_is_asked_for_less_and_less_often_and_for_a_week() {
+    const HOUR: i64 = 3600;
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    desk.stops(&m.id, 20.0).await;
+    for (waited, next) in [(0, 60), (600, 300), (4 * HOUR, 2 * HOUR), (3 * 24 * HOUR, 6 * HOUR)] {
+        desk.waited(&m.id, waited);
+        desk.works().await;
+        let tried_in = desk.tried_in(&m.id);
+        assert!((tried_in - next).abs() < 20, "after {waited} s, tried again in {tried_in} s, not {next}");
+    }
+    desk.waited(&m.id, 8 * 24 * HOUR);
+    desk.works().await;
+    assert_eq!(desk.text(&m.id), Some(TextState::Failed));
+}
+
+/// The model came for something else that was said: the text put off for lack of it does not wait for its hour.
+#[tokio::test]
+async fn a_text_put_off_is_written_once_the_model_has_shown_that_it_is_there() {
+    for another_meeting in [true, false] {
+        let desk = Desk::new();
+        let first = desk.listens(Some("teams")).await;
+        desk.stops(&first.id, 20.0).await;
+        desk.works().await;
+        assert!(desk.why(&first.id).is_some());
+
+        desk.put("model", "");
+        desk.put("them", THEM);
+        if another_meeting {
+            let second = desk.listens(Some("teams")).await;
+            desk.hears(&second.id, "Bonjour.").await;
+            desk.stops(&second.id, 20.0).await;
+        } else {
+            soon(desk.core.wake_test_record(1)).await.unwrap();
+        }
+        desk.works().await;
+        assert_eq!((desk.said(&first.id).len(), desk.text(&first.id)), (2, Some(TextState::Written)), "{another_meeting}");
+    }
+}
+
+/// Khairan is opened again, perhaps on another network than the one that refused the model.
+#[tokio::test]
+async fn a_text_put_off_is_tried_again_as_khairan_opens() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    desk.stops(&m.id, 20.0).await;
+    desk.works().await;
+    desk.put("model", "");
+    desk.put("them", THEM);
+    desk.core.inner.recover_jobs();
+    assert_eq!((desk.text(&m.id), desk.why(&m.id)), (Some(TextState::Waiting), None));
+    desk.works().await;
+    assert_eq!(desk.said(&m.id).len(), 2);
+}
+
+/// « Réessayer maintenant »: the user need not wait for the hour it was put off to.
+#[tokio::test]
+async fn a_text_put_off_is_written_at_once_when_the_user_asks_for_it() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    desk.stops(&m.id, 20.0).await;
+    desk.works().await;
+    desk.put("model", "");
+    desk.put("them", THEM);
+    desk.core.retry_transcription(&m.id).unwrap();
+    assert_eq!((desk.text(&m.id), desk.why(&m.id)), (Some(TextState::Waiting), None));
+    assert!(desk.core.retry_transcription(&m.id).is_err(), "it is about to be written");
+    desk.works().await;
+    assert_eq!((desk.said(&m.id).len(), desk.text(&m.id)), (2, Some(TextState::Written)));
+    assert!(desk.core.retry_transcription(&m.id).is_err(), "it is written");
+}
+
+/// The recording of a deleted meeting is no longer read. Back from the trash, its text is written after all.
+#[tokio::test]
+async fn a_text_being_written_stops_with_the_deletion_of_its_meeting_and_is_written_when_it_comes_back() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    desk.stops(&m.id, 20.0).await;
+    for (name, text) in [("model", ""), ("stuck", ""), ("them", THEM)] {
+        desk.put(name, text);
+    }
+    let inner = desk.core.inner.clone();
+    let working = tokio::spawn(async move { crate::jobs::drain(inner).await });
+    until(|| (desk.asked() == ["them"]).then_some(())).await;
+    desk.core.trash_meeting(&m.id).unwrap();
+    soon(working).await.unwrap().unwrap();
+    assert!(folder(&m.id).join("them.wav").exists(), "all there is of the meeting");
+
+    desk.take("stuck");
+    desk.core.restore_meeting(&m.id).unwrap();
+    desk.works().await;
+    assert_eq!((desk.said(&m.id).len(), desk.text(&m.id)), (2, Some(TextState::Written)));
 }
 
 /// Nothing slows a meeting being listened to: the text of the one before is put off, and neither lost nor written twice.

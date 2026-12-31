@@ -269,6 +269,8 @@ struct Session {
     unwritten: from_recording::Unwritten,
     /// The recording that the sidecar transcribes for a job, and who hears of it.
     file: Option<(String, mpsc::UnboundedSender<SidecarEvent>)>,
+    /// One was refused for lack of the transcription model, and nothing was written live since.
+    file_lacks_model: bool,
     /// Appels en cours (app, titre), du plus ancien au plus récent.
     calls: Vec<(String, Option<String>)>,
     /// Micro demandé au sidecar (UID, `None` = défaut du système).
@@ -387,6 +389,7 @@ impl Session {
             unsaved: Default::default(),
             unwritten: Default::default(),
             file: None,
+            file_lacks_model: false,
             calls: vec![],
             input_device: None,
             next_confidential: false,

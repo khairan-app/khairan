@@ -1,7 +1,8 @@
 //! The system-independent part of a sidecar's controller: the end of a capture session (`stop`
 //! answered once the session drained, or after 4.5 s), the wake word test's transcription,
-//! diarization, end-of-meeting retranscription and recording import (`transcribe_file`). Each
-//! sidecar's controller reads the commands and calls these.
+//! diarization, end-of-meeting retranscription and the text of a recording, imported or of a
+//! meeting that has ended (`transcribe_file`). Each sidecar's controller reads the commands and
+//! calls these.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -250,9 +250,20 @@ private final class TwoVoices: SpeakerDiarizer {
     }
 }
 
+/// Hears a word on the noise of the first burst, then a sentence.
+private final class NoiseThenVoice: SpeechRecognizer {
+    let name = "fake-live"
+    private var heard = 0
+    func transcribe(_ samples: [Float]) async throws -> String { try await transcribeDetailed(samples).text }
+    func transcribeDetailed(_: [Float]) async throws -> (text: String, confidence: Float?) {
+        heard += 1
+        return heard == 1 ? ("Yeah.", 0.5) : ("On valide le planning de Hublot.", 0.9)
+    }
+}
+
 private final class FileBackend: SpeechBackend {
     let asrName = "fake"
-    func loadRecognizer() async throws -> SpeechRecognizer { throw SpeechModelError.unavailable("unused") }
+    func loadRecognizer() async throws -> SpeechRecognizer { NoiseThenVoice() }
     func loadVADFactory() async throws -> () -> VoiceActivityDetector { throw SpeechModelError.unavailable("energy VAD in tests") }
     func loadDiarizer() async throws -> SpeakerDiarizer { TwoVoices() }
     func loadFinalRecognizer(language: String) async throws -> FinalRecognizer { FixedFinal() }
@@ -330,6 +341,19 @@ final class ControllerFileTests: XCTestCase {
         try await Task.sleep(nanoseconds: 100_000_000)
         XCTAssertFalse(FileManager.default.fileExists(atPath: audioDir.appendingPathComponent("decoded.wav").path))
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "the original is never touched")
+    }
+
+    /// Beside a call, the microphone often hears nothing but noise: the word that the live model writes on it is left out of the
+    /// text of a meeting, as while listening.
+    func testAWordWrittenOnNoiseIsLeftOutOfAMeeting() async throws {
+        let lines = Lines()
+        let c = controller(lines)
+        let file = try m4a(bursts(2))
+        await c.handle(.transcribeFile(FileTranscriptionRequest(requestId: "import-4", file: file.path, audioDir: dir.path, language: "fr", live: true)))
+        let done = await lines.wait(for: "file_done")
+        XCTAssertNotNil(done, "types: \(lines.all.compactMap { $0["type"] })")
+        let segments = lines.all.filter { $0["type"] as? String == "file_segment" }
+        XCTAssertEqual(segments.compactMap { $0["text"] as? String }, ["On valide le planning de Hublot."])
     }
 
     func testAnUnreadableFileAnswersItsCodeAndNoDone() async throws {

@@ -1,5 +1,6 @@
-//! `transcribe_file` (docs/contracts.md §2, "Recording import"): an existing recording becomes
-//! sentences and speaker turns. The file is decoded once into a 16 kHz WAV ([`crate::media`]),
+//! `transcribe_file` (docs/contracts.md §2, "Recording import"): an existing recording, imported or
+//! of a meeting that has just ended, becomes sentences and speaker turns. The file is decoded once
+//! into a 16 kHz WAV ([`crate::media`]),
 //! then read 30 s at a time through voice detection and the segmenter, like live audio: memory
 //! holds one excerpt and one sentence, whatever the length of the file. Diarization reads the
 //! whole decoded WAV (as after a meeting, `load_mono_16k`).
@@ -109,7 +110,8 @@ impl Throttle {
 enum FileRecognizer {
     /// Canary, at the fixed language of the file.
     Final(crate::models::FinalRecognizer),
-    Live(std::sync::Arc<crate::models::Recognizer>),
+    /// `as_live`: what this model writes on noise is left out, as while listening.
+    Live { model: std::sync::Arc<crate::models::Recognizer>, as_live: bool },
 }
 
 #[cfg(feature = "speech")]
@@ -125,17 +127,28 @@ impl FileRecognizer {
             }
         }
         models.retry_if_failed();
-        models.recognizer_unless(&|| cancel.is_cancelled()).map(Self::Live).map_err(|(why, _)| match cancel.check() {
-            Ok(()) => FileError::NoModel(why),
-            Err(cancelled) => cancelled,
-        })
+        match models.recognizer_unless(&|| cancel.is_cancelled()) {
+            Ok(model) => Ok(Self::Live { model, as_live: request.live }),
+            Err((why, _)) => Err(cancel.check().err().unwrap_or(FileError::NoModel(why))),
+        }
     }
 
     fn transcribe(&self, samples: &[f32]) -> anyhow::Result<String> {
-        match self {
-            Self::Final(canary) => canary.transcribe(samples),
-            Self::Live(parakeet) => parakeet.transcribe(samples),
+        use crate::filters::hallucination;
+        let (model, as_live) = match self {
+            Self::Final(canary) => return canary.transcribe(samples),
+            Self::Live { model, as_live } => (model, *as_live),
+        };
+        let heard = model.transcribe_scored(samples)?;
+        let duration = samples.len() as f64 / 16_000.0;
+        if as_live
+            && !heard.text.is_empty()
+            && let Some(why) = hallucination::rejection(&heard.text, heard.confidence, duration, hallucination::rms_db(samples))
+        {
+            crate::log::info(&crate::pipeline::rejected_line("file", &heard.text, duration, &why));
+            return Ok(String::new());
         }
+        Ok(heard.text)
     }
 }
 
@@ -335,6 +348,26 @@ mod tests {
             assert_eq!(error.code(), khairan_protocol::ErrorCode::FileNoModel);
             assert_eq!(error.message(), "Modèle de transcription indisponible : réseau absent");
             assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), tries);
+        }
+    }
+
+    /// Beside a call, the microphone often hears nothing but noise: the word that the model writes on it is left out of the
+    /// meeting, as while listening. An import is written as it is heard.
+    #[cfg(feature = "speech")]
+    #[test]
+    fn a_word_written_on_noise_is_left_out_of_a_meeting() {
+        struct Noise;
+        impl crate::models::Decoder for Noise {
+            fn decode(&self, _: &[f32]) -> anyhow::Result<crate::models::Transcript> {
+                Ok(crate::models::Transcript { text: "Yeah.".into(), confidence: Some(0.5), pieces: vec![] })
+            }
+        }
+        let models = crate::models::SpeechModels::with_loader(|| Ok(crate::models::Recognizer::with_decoder(Noise)));
+        // The end-of-meeting model does not know this language.
+        let import = crate::protocol::FileRequest { language: "it".into(), live: false, ..recording_of_a_meeting() };
+        for (request, written) in [(recording_of_a_meeting(), ""), (import, "Yeah.")] {
+            let recognizer = FileRecognizer::load(&request, &Cancel::default(), &models).ok().unwrap();
+            assert_eq!(recognizer.transcribe(&[0.25; 16_000]).unwrap(), written, "live: {}", request.live);
         }
     }
 

@@ -320,6 +320,8 @@ fn fail_panicked_job(inner: &Inner, job: &Job) -> Result<()> {
 pub(crate) fn recover_jobs(inner: &Inner) {
     let abandoned = request_error(inner, ABANDONED);
     settle_recovered(inner, inner.db.recover_jobs(&abandoned), &abandoned);
+    // Khairan opens, perhaps on another network than the one that refused the model.
+    texts_are_due(inner);
 }
 
 /// [`recover_jobs`] for the jobs of a CLI that ended without finishing them, while this process
@@ -620,6 +622,8 @@ fn reads_recording(inner: &Inner, job: &Job) -> bool {
 const TEXT_AGAIN_S: [i64; 2] = [60, 300];
 /// How long it waits for the transcription model, in seconds: a company's network may refuse its download for days.
 const NO_MODEL_S: i64 = 7 * 24 * 3600;
+/// The longest between two tries meanwhile: a download that is cut each time starts again from nothing, hundreds of megabytes.
+const NO_MODEL_AGAIN_S: i64 = 6 * 3600;
 
 /// In how many seconds a text that could not be written is tried again, and whether that counts as a failure. `None`: it is given
 /// up.
@@ -631,10 +635,23 @@ fn text_waits(job: &Job, err: &anyhow::Error) -> Option<(i64, bool)> {
         let queued = khairan_protocol::parse_rfc3339(&job.created_at).map_or(jiff::Timestamp::MIN, |at| at.timestamp());
         let waited = jiff::Timestamp::now().duration_since(queued).as_secs();
         // Soon after a connection that was cut, now and then for one that stays so.
-        return (waited < NO_MODEL_S).then(|| ((waited / 2).clamp(60, 3600), false));
+        return (waited < NO_MODEL_S).then(|| ((waited / 2).clamp(60, NO_MODEL_AGAIN_S), false));
     }
     let failures = job.payload.get(crate::db::TEXT_TRIES).and_then(serde_json::Value::as_u64).unwrap_or(0);
     TEXT_AGAIN_S.get(usize::try_from(failures).ok()?).map(|seconds| (*seconds, true))
+}
+
+/// The texts put off are tried now: what they waited for may have changed.
+pub(crate) fn texts_are_due(inner: &Inner) {
+    match inner.db.texts_are_due() {
+        Ok(0) => {}
+        Ok(_) => {
+            inner.jobs_notify.notify_one();
+            // The meeting page said why they waited.
+            inner.emit(CoreEvent::MeetingsChanged);
+        }
+        Err(e) => tracing::error!("the texts put off are not tried now: {e:#}"),
+    }
 }
 
 fn put_off_text(inner: &Inner, job: &Job, err: &anyhow::Error, seconds: i64, failed: bool) {

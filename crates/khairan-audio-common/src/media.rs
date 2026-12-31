@@ -1,6 +1,6 @@
-//! Decoding of imported recordings (`transcribe_file`, docs/contracts.md §2, "Recording import"):
-//! the file's first audio track becomes a 16 kHz mono WAV, written as it is decoded, so memory
-//! stays flat whatever the length of the file. The original is only read.
+//! Decoding of the recordings to transcribe (`transcribe_file`, docs/contracts.md §2, "Recording
+//! import"): the file's first audio track becomes a 16 kHz mono WAV, written as it is decoded, so
+//! memory stays flat whatever the length of the file. The original is only read.
 //!
 //! Symphonia (pure Rust) reads WAV, AIFF, CAF, MP3, AAC and ALAC in MP4/M4A/MOV, FLAC, and Vorbis
 //! in Ogg or Matroska/WebM. What it cannot decode (Opus above all) goes to `ffmpeg` when the core
