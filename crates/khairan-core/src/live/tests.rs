@@ -654,6 +654,35 @@ async fn call_title_arriving_after_the_start_makes_an_excluded_meeting_confident
     assert!(std::iter::from_fn(|| events.try_recv().ok()).any(|e| matches!(e, CoreEvent::MeetingsChanged)));
 }
 
+/// The name of a call may be found after the start, a moment after its sound: what shows the meeting being listened to (the
+/// Live page, the icon's menu, the phone that records) is told of it, and of a title typed meanwhile, which stays whatever
+/// the window of the call says next.
+#[tokio::test]
+async fn the_title_of_the_meeting_listened_to_is_told_when_it_changes() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let app = core.settings().audio.call_apps.iter().find(|a| a.enabled && !a.browser).unwrap().id.clone();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.on_event(SidecarEvent::Call { active: true, app: app.clone(), title: None }).await;
+    let started = session.create_meeting(None, "inferred", Some(app.clone()), None).await.unwrap();
+
+    let mut events = core.subscribe();
+    // The title last told, not the one `Core::live_state` reads again.
+    let mut told = || {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .filter_map(|e| if let CoreEvent::Live(s) = e { s.meeting?.title } else { None })
+            .last()
+    };
+    session.on_event(SidecarEvent::Call { active: true, app: app.clone(), title: Some("Weekly sync".into()) }).await;
+    assert_eq!(told().as_deref(), Some("Weekly sync"));
+
+    core.rename_meeting(&started.id, " Revue Nova ").unwrap();
+    assert_eq!(told().as_deref(), Some("Revue Nova"));
+
+    session.on_event(SidecarEvent::Call { active: true, app, title: Some("Weekly sync | Chat".into()) }).await;
+    assert_eq!(told().as_deref(), Some("Revue Nova"), "typed: it stays");
+    assert_eq!(core.db().get_meeting(&started.id).unwrap().unwrap().title.as_deref(), Some("Revue Nova"));
+}
+
 /// Renaming a meeting, live or ended, to an excluded title makes it confidential; renaming it back
 /// does not undo it.
 #[tokio::test]

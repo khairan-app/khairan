@@ -113,7 +113,9 @@ impl Session {
         self.call_end_notice = Some(CallEndNotice { id, meeting_id: m.id.clone(), shown: true });
         let title =
             tr(self.inner.lang(), "L’appel est terminé. Khairan écoute toujours.", "The call has ended. Khairan is still listening.");
-        let body = m.title.clone().unwrap_or_default();
+        // The one on the screen: `self.meeting` has the title of the start.
+        let shown = self.inner.live_state.lock().unwrap_or_else(|e| e.into_inner()).meeting.as_ref().and_then(|m| m.title.clone());
+        let body = shown.unwrap_or_default();
         self.publish_call_end();
         self.inner.emit(CoreEvent::CallEndNotify { notice: id, title, body });
     }

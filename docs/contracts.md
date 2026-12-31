@@ -2197,7 +2197,8 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
      (from `stop_meeting` until the sidecar drains, a few seconds at most); `meeting` is still
      set, and live commands (a new `start_meeting`, pause, aside, mute) wait until the state is
      `idle`. The summary that follows is reported by `Meeting.status`, not here. */
-  meeting: Meeting | null; levels: { me: number; them: number }; aside: boolean;
+  meeting: Meeting | null /* told again as soon as its title (typed, or the call's), its project or `confidential` changes */;
+  levels: { me: number; them: number }; aside: boolean;
   mic_muted: boolean;       /* mic muted in Sténo (`set_mic_muted`): nothing you say is transcribed */
   sidecar: "running" | "starting" | "stopped" | "missing" | "error"; last_error: string | null;
   /* missing: the program that listens is not there; error: the system does not open it, or it has stopped. In the first two

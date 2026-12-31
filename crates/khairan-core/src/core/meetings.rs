@@ -77,7 +77,9 @@ impl Core {
     /// Renames a meeting. A title with an excluded word (Settings → Privacy) makes it
     /// confidential, whatever its status; a title without one never makes it non-confidential.
     pub fn rename_meeting(&self, id: &str, title: &str) -> Result<()> {
-        self.inner.db.rename_meeting(id, title.trim())?;
+        let title = title.trim();
+        self.inner.db.rename_meeting(id, title)?;
+        self.inner.set_live_state_of(id, |m| (m.title, m.title_source) = (Some(title.into()), Some("user".into())));
         self.inner.emit(CoreEvent::MeetingsChanged);
         self.inner.confidential_if_excluded(id, title)?;
         // The note-vault file is named after the title.

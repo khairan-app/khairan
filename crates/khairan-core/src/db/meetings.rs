@@ -359,15 +359,15 @@ impl Db {
         Ok(())
     }
 
-    /// Met à jour le titre seulement s'il ne vient pas de l'utilisateur.
-    pub(crate) fn set_meeting_title_auto(&self, id: &str, title: &str, source: &str) -> Result<()> {
-        self.with(|c| {
+    /// Met à jour le titre seulement s'il ne vient pas de l'utilisateur (`false` : il est resté).
+    pub(crate) fn set_meeting_title_auto(&self, id: &str, title: &str, source: &str) -> Result<bool> {
+        let changed = self.with(|c| {
             c.execute(
                 "UPDATE meetings SET title=?2, title_source=?3 WHERE id=?1 AND COALESCE(title_source,'') <> 'user'",
                 params![id, title, source],
             )
         })?;
-        Ok(())
+        Ok(changed > 0)
     }
 
     /// Agent session of the meeting, to resume by its next runs.
