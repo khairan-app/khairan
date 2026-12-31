@@ -107,12 +107,18 @@ install_cli() {
   fi
 }
 
+# latest_of REPO: the version of its latest release, empty when it has none. The page of the latest release leads to that
+# of its tag. GitHub's API gives it too, but to sixty requests an hour from one address, that of a whole company.
+latest_of() {
+  curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/${1}/releases/latest" \
+    | sed -n 's|.*/releases/tag/v\([^/]*\)$|\1|p'
+}
+
 # Version: argument, otherwise the latest published release.
 VERSION=${1:-}
 if [ -z "$VERSION" ]; then
   for R in "$REPO" "$LEGACY_REPO"; do
-    VERSION=$(curl -fsSL -H "Accept: application/vnd.github+json" "https://api.github.com/repos/$R/releases/latest" 2>/dev/null \
-      | sed -n 's/.*"tag_name": *"v\([^"]*\)".*/\1/p' | head -1)
+    VERSION=$(latest_of "$R")
     [ -z "$VERSION" ] || break
   done
   [ -n "$VERSION" ] || fail "could not find the latest release of $REPO."
