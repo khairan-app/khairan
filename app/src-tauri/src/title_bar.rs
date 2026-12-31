@@ -3,8 +3,8 @@
 //! what a double-click does there.
 //!
 //! Windows 11 takes any colour. Windows 10 knows a light bar and a dark one: it is asked for the dark one, since the
-//! frame is dark in every theme, light or dark. The page leaves out what would show where the bar ends
-//! (`html.title-bar-above`, `app.css`).
+//! frame is dark in every theme, light or dark, and told to draw it at once. The page leaves out what would show where
+//! the bar ends (`html.title-bar-above`, `app.css`).
 
 /// `--side-1` of each colour theme (`app/ui/src/app.css`), light then dark: the colour where the frame starts.
 const FRAMES: &[(&str, u32, u32)] = &[
@@ -45,6 +45,7 @@ mod native {
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::Graphics::Dwm::{DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
     use windows_sys::Win32::UI::Controls::{SetWindowThemeAttribute, WTA_NONCLIENT, WTA_OPTIONS, WTNCA_NODRAWCAPTION, WTNCA_NODRAWICON};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, GetForegroundWindow, WM_NCACTIVATE};
 
     /// The colour theme last applied (`profile.color_theme`).
     static THEME: Mutex<String> = Mutex::new(String::new());
@@ -85,8 +86,26 @@ mod native {
         let Ok(hwnd) = window.hwnd() else { return };
         let colour = colour(window);
         set(hwnd.0, DWMWA_USE_IMMERSIVE_DARK_MODE, 1);
-        set(hwnd.0, DWMWA_CAPTION_COLOR, super::colorref(colour));
+        let takes_a_colour = set(hwnd.0, DWMWA_CAPTION_COLOR, super::colorref(colour));
         without_title(hwnd.0);
+        if !takes_a_colour {
+            let bar = window.clone();
+            let _ = window.run_on_main_thread(move || draw_again(&bar));
+        }
+    }
+
+    /// Windows 10 draws the bar as it was asked to only the next time that the window comes to the front or leaves it. It is
+    /// told of both, one after the other, and ends as it was. The window's own procedure is left out, as Tauri does for its
+    /// themes: the app would take it for a real change.
+    #[expect(unsafe_code, reason = "Tauri draws the title bar again for its own themes only")]
+    fn draw_again(window: &WebviewWindow) {
+        let Ok(hwnd) = window.hwnd() else { return };
+        // SAFETY: takes nothing, and answers with a window or none.
+        let in_front = unsafe { GetForegroundWindow() } == hwnd.0;
+        for active in [!in_front, in_front] {
+            // SAFETY: on the thread of the window, which is there. This message carries no pointer.
+            let _ = unsafe { DefWindowProcW(hwnd.0, WM_NCACTIVATE, usize::from(active), 0) };
+        }
     }
 
     fn colour(window: &WebviewWindow) -> u32 {
@@ -94,13 +113,14 @@ mod native {
         super::frame(&THEME.lock().unwrap_or_else(|e| e.into_inner()), dark)
     }
 
-    /// Sets one attribute of the frame that Windows draws. One that this version of Windows does not know is refused,
-    /// and nothing changes.
+    /// Sets one attribute of the frame that Windows draws. One that this version of Windows does not know is refused
+    /// (`false`), and nothing changes.
     #[expect(unsafe_code, reason = "Tauri does not give the title bar a colour")]
-    fn set(hwnd: HWND, attribute: i32, value: u32) {
-        let Ok(size) = u32::try_from(size_of_val(&value)) else { return };
+    fn set(hwnd: HWND, attribute: i32, value: u32) -> bool {
+        let Ok(size) = u32::try_from(size_of_val(&value)) else { return false };
         // SAFETY: Windows reads the `size` bytes of `value`, which outlives the call, and checks the window and the attribute.
-        let _ = unsafe { DwmSetWindowAttribute(hwnd, attribute.cast_unsigned(), (&raw const value).cast(), size) };
+        let done = unsafe { DwmSetWindowAttribute(hwnd, attribute.cast_unsigned(), (&raw const value).cast(), size) };
+        done >= 0
     }
 
     /// Neither icon nor name in the bar: the app shows both just below. The task bar keeps them.
