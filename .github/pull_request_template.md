@@ -9,7 +9,7 @@
 ## How tested
 
 <!-- Commands you ran (make test, cargo test, npm run test:unit, swift test…) and manual
-     checks, saying on which platform (macOS or Linux). -->
+     checks, saying on which platform (macOS, Windows or Linux). -->
 
 ## Checklist
 

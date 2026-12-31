@@ -32,7 +32,7 @@ Everyone taking part in the project follows the [code of conduct](CODE_OF_CONDUC
   commands, UI): see `.claude/skills/api-command/SKILL.md`.
 - **Database changes** go through a new numbered migration; never edit a merged one.
 - **Docs in the same pull request** as the change (`docs/guide/`, `docs/contracts.md`).
-- **Sidecar protocol** changes land in both sidecars (Swift and Linux) and in
+- **Sidecar protocol** changes land in every sidecar (macOS, Windows and Linux) and in
   `docs/contracts.md` §2.
 
 ## Tests
@@ -79,7 +79,7 @@ is a separate decision (`rust-version` and the MSRV job together).
 
 - Branch from `main`; keep each pull request to one topic.
 - Title in English, saying what changes for the user. Description: **What**, **Why**,
-  **How it was tested** (commands you ran, manual checks on macOS or Linux); the pull request
+  **How it was tested** (commands you ran, manual checks on macOS, Windows or Linux); the pull request
   template pre-fills these sections. Issues have bug report and feature request forms.
 - **Signed commits are required** (GPG or SSH): the `main` ruleset rejects unsigned commits.
   See [GitHub's guide to signing commits](https://docs.github.com/authentication/managing-commit-signature-verification/signing-commits).

@@ -45,6 +45,7 @@ body:
       label: Platform
       options:
         - macOS (Apple Silicon)
+        - Windows
         - Linux (Debian or Ubuntu, .deb package)
         - Linux (built from source)
         - Other
@@ -54,8 +55,8 @@ body:
     id: os
     attributes:
       label: System version
-      description: "macOS: Apple menu → About This Mac. Linux: `lsb_release -ds` (or `cat /etc/os-release`)."
-      placeholder: macOS 15.1, Ubuntu 24.04, Debian 12…
+      description: "macOS: Apple menu → About This Mac. Windows: Windows + R, then `winver`. Linux: `lsb_release -ds` (or `cat /etc/os-release`)."
+      placeholder: macOS 15.1, Windows 11 25H2, Ubuntu 24.04, Debian 12…
     validations:
       required: true
   - type: dropdown
@@ -80,7 +81,7 @@ body:
     id: install
     attributes:
       label: How you installed it
-      description: Prebuilt release (install script or .deb), or built from source (`make install`).
+      description: Prebuilt release (install script, .dmg, .exe or .deb), or built from source (`make install`).
   - type: input
     id: agent
     attributes:
@@ -91,8 +92,9 @@ body:
     attributes:
       label: Logs
       description: |
-        The output of `khairan doctor`, and the relevant lines of `khairan.log`: in
-        `~/Library/Application Support/Khairan/logs/` on macOS, `~/.local/share/Khairan/logs/` on Linux
+        The output of `khairan doctor` (or what Settings → Help → *Check the installation* says), and the
+        relevant lines of `khairan.log`: in `~/Library/Application Support/Khairan/logs/` on macOS,
+        `%LOCALAPPDATA%\Khairan\logs\` on Windows, `~/.local/share/Khairan/logs/` on Linux
         (`Steno` instead of `Khairan` for an install made before the rename).
         Read them before pasting: log lines can hold meeting titles, names or paths. Replace any
         real data with made-up values.
