@@ -6,7 +6,7 @@
 //! different scales those pixels cannot be compared, so everything goes back to points here.
 //! Elsewhere, the pixels are the system's own plane and are used as they are.
 
-use tauri::{AppHandle, Monitor, WebviewWindow};
+use tauri::{AppHandle, Monitor, PhysicalPosition, PhysicalSize, WebviewWindow};
 
 /// A screen, in the unit windows are placed in: points on macOS, pixels elsewhere. On Windows,
 /// without its task bar, which stays in front of the windows.
@@ -61,22 +61,30 @@ pub(crate) fn show(w: &WebviewWindow, screen: Screen, size: (f64, f64), at: (f64
     }
 }
 
+/// Shows a window as another one was that it takes the place of, given in pixels.
+#[cfg(any(windows, test))]
+pub(crate) fn as_it_was(w: &impl Placed, size: PhysicalSize<u32>, at: PhysicalPosition<i32>, show: impl FnOnce()) {
+    let (size, at) = ((f64::from(size.width), f64::from(size.height)), (f64::from(at.x), f64::from(at.y)));
+    // Whatever the scale of its screen, these are pixels already.
+    shown(w, Screen { origin: at, size, scale: 1.0 }, size, at, show);
+}
+
 /// What a window is asked, in the unit windows are placed in.
-trait Placed {
+pub(crate) trait Placed {
     fn resize(&self, size: (f64, f64));
     fn go(&self, at: (f64, f64));
 }
 
 impl Placed for WebviewWindow {
     fn resize(&self, (width, height): (f64, f64)) {
-        let _ = self.set_size(tauri::PhysicalSize::new(width, height));
+        let _ = self.set_size(PhysicalSize::new(width, height));
     }
 
     fn go(&self, (x, y): (f64, f64)) {
         let _ = if cfg!(target_os = "macos") {
             self.set_position(tauri::LogicalPosition::new(x, y))
         } else {
-            self.set_position(tauri::PhysicalPosition::new(x, y))
+            self.set_position(PhysicalPosition::new(x, y))
         };
     }
 }
@@ -242,6 +250,15 @@ mod tests {
         capture.missed.set(true);
         shown(&capture, LARGE, (440.0, 320.0), (3400.0, 498.0), || capture.show());
         assert_eq!((capture.at.get(), capture.size.get(), capture.scale.get()), ((3400.0, 498.0), (880.0, 640.0), 2.0));
+    }
+
+    /// The main window, made again on the first screen when the one it replaces was on the second.
+    #[test]
+    fn on_windows_a_window_made_again_is_where_the_other_one_was() {
+        let main = window((360.0, 126.0), (1200.0, 780.0), 1.0);
+        main.missed.set(true);
+        as_it_was(&main, PhysicalSize::new(1800, 1300), PhysicalPosition::new(2400, 300), || main.show());
+        assert_eq!((main.at.get(), main.size.get(), main.scale.get()), ((2400.0, 300.0), (1800.0, 1300.0), 2.0));
     }
 
     /// 1920×1080 at 150 %, without its task bar, and the text of Windows at its largest: a page then has 569×298 pixels.

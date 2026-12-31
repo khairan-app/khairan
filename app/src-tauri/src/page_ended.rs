@@ -42,14 +42,14 @@ mod native {
     /// Hears of the page of this window, which has just been made, for as long as it lasts.
     #[expect(unsafe_code, reason = "Tauri does not tell that a page has ended on Windows")]
     pub(crate) fn watch(window: &WebviewWindow) {
-        let (app, label) = (window.app_handle().clone(), window.label().to_owned());
+        let (app, label, its) = (window.app_handle().clone(), window.label().to_owned(), handle(window));
         let asked = window.with_webview(move |page| {
             let told = ProcessFailedEventHandler::create(Box::new(move |_, what| {
                 let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
                 if let Some(what) = what {
                     // SAFETY: WebView2 gives `what` for this call, and `kind` is valid for writes during it.
                     unsafe { what.ProcessFailedKind(&mut kind) }?;
-                    ended(&app, &label, kind);
+                    ended(&app, &label, its, kind);
                 }
                 Ok(())
             }));
@@ -74,8 +74,13 @@ mod native {
         unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
     }
 
+    /// What tells a window from the one that has its name after it.
+    fn handle(window: &WebviewWindow) -> Option<isize> {
+        window.hwnd().ok().map(|h| h.0 as isize)
+    }
+
     /// What drew the page of the window `label` has ended. WebView2 tells it from inside a call of its own.
-    fn ended(app: &AppHandle, label: &str, kind: COREWEBVIEW2_PROCESS_FAILED_KIND) {
+    fn ended(app: &AppHandle, label: &str, its: Option<isize>, kind: COREWEBVIEW2_PROCESS_FAILED_KIND) {
         // One program for all the pages, and one for this page. WebView2 starts the others again by itself.
         let every = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED;
         if session_ends() || !every && kind != COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
@@ -86,16 +91,24 @@ mod native {
         let which = if every { "every page" } else { "its page" };
         tracing::warn!("window `{label}`: what draws {which} ended{}", if back { "" } else { ", too often to go on" });
         let label = label.to_owned();
-        in_its_own_turn(app, move |app, _| give_back(app, &label, every, back));
+        in_its_own_turn(app, move |app, _| {
+            // Closed since, it may have been opened again: another one then has its name.
+            if let Some(window) = app.get_webview_window(&label).filter(|w| handle(w) == its) {
+                give_back(app, &window, every, back);
+            }
+        });
     }
 
     /// The page is loaded again where it was. Without the program of all of them, only a new window has one.
-    fn give_back(app: &AppHandle, label: &str, every: bool, back: bool) {
-        let Some(window) = app.get_webview_window(label) else { return };
+    fn give_back(app: &AppHandle, window: &WebviewWindow, every: bool, back: bool) {
+        if window.label() == "main" {
+            // What the page had not saved went with it, and nothing else would ever say so.
+            crate::windows::set_unsaved_changes(false);
+        }
         if every || !window.is_visible().unwrap_or(false) {
-            crate::windows::make_again(app, &window, back);
+            crate::windows::make_again(app, window, back);
         } else if back && let Err(e) = window.reload() {
-            tracing::warn!("window `{label}`: {e}");
+            tracing::warn!("window `{}`: {e}", window.label());
         }
     }
 }

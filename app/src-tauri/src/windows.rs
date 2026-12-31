@@ -133,13 +133,26 @@ pub(crate) fn make_again(app: &AppHandle, w: &WebviewWindow, at_once: bool) {
             }
             let route = if crate::tray::onboarded(app) { None } else { Some("/onboarding") };
             let Some((w, true)) = get_or_create(app, "main", route, turn) else { return };
-            if maximized {
-                let _ = w.maximize();
-            } else if !minimized && let (Ok(size), Ok(place)) = (size, place) {
-                let _ = w.set_size(size);
-                let _ = w.set_position(place);
+            let show = || drop(w.show());
+            match (size, place) {
+                // In the task bar, a window has neither. Shown before, this one would come in front of what the user does.
+                _ if minimized => {
+                    let _ = w.minimize();
+                    show();
+                }
+                (Ok(size), Ok(place)) if !maximized => crate::screens::as_it_was(&w, size, place, show),
+                (_, place) => {
+                    // It fills the screen that it is on.
+                    if let Ok(place) = place {
+                        let _ = w.set_position(place);
+                        let _ = w.center();
+                    }
+                    if maximized {
+                        let _ = w.maximize();
+                    }
+                    show();
+                }
             }
-            let _ = if minimized { w.minimize() } else { w.show() };
             if front {
                 give_focus(&w);
             }
