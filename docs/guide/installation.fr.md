@@ -320,7 +320,11 @@ installé. Quitter ce mode est gratuit, mais
 [définitif](https://support.microsoft.com/fr-fr/windows/windows-10-and-windows-11-in-s-mode-faq-851057d6-1ee9-b9e5-c30b-93baebeebc85).
 
 Les modèles de transcription sont alors téléchargés quand ils servent pour la première fois, à la
-première réunion ou à la première dictée : Khairan le signale et transcrit dès qu'ils sont prêts.
+première réunion ou à la première dictée : Khairan le signale et transcrit dès qu'ils sont prêts. Sur un
+PC neuf, la 2.1.0 et la 2.1.1 peuvent dire que le modèle de transcription est indisponible
+(`invalid peer certificate`) si l'écoute démarre dans les premières secondes : Windows ne sait pas encore qui
+garantit GitHub. Laissez Khairan ouvert une minute, quittez-le depuis son icône, près de l'heure, puis
+rouvrez-le.
 
 **Derrière le proxy d'une entreprise.** Après la version 2.1.1, Khairan télécharge ses modèles de
 transcription et ses mises à jour par le proxy réglé dans Windows, comme votre navigateur. Il ne

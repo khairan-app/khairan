@@ -11,6 +11,8 @@
 
 **Claude Code sous Windows** : installez aussi [Git pour Windows](https://git-scm.com/download/win). Dans cette version, Claude Code refuse de démarrer sans lui quand Khairan l'appelle ; la prochaine s'en passera.
 
+**Sur un PC neuf**, si l'écoute démarre dans les premières secondes, Khairan peut dire que le modèle de transcription est indisponible (`invalid peer certificate`). Laissez-le ouvert une minute, quittez-le depuis son icône, près de l'heure, puis rouvrez-le. La prochaine version n'aura plus ce défaut.
+
 Vous avez déjà Khairan ? Réglages → Mises à jour → « Installer », puis redémarrez Khairan.
 
 [Le guide](https://github.com/khairan-app/khairan/blob/v2.1.1/README.fr.md) · [Ce qu'a apporté la 2.1.0](https://github.com/khairan-app/khairan/releases/tag/v2.1.0) · [Toutes les modifications](https://github.com/khairan-app/khairan/compare/v2.1.0...v2.1.1)
@@ -25,6 +27,8 @@ Vous avez déjà Khairan ? Réglages → Mises à jour → « Installer », puis
 - **Khairan in English** (Mac, Linux and Windows): on "Today", hours such as "09:30 AM" keep to one line. The install script speaks English to the end.
 
 **Claude Code on Windows**: also install [Git for Windows](https://git-scm.com/download/win). In this version, Claude Code refuses to start without it when Khairan calls it; the next one will do without.
+
+**On a new PC**, when listening starts within the first seconds, Khairan may say that the transcription model is unavailable (`invalid peer certificate`). Leave it open for a minute, quit it from its icon, by the clock, then open it again. The next version will no longer have this defect.
 
 Already have Khairan? Settings → Updates → "Install", then restart Khairan.
 

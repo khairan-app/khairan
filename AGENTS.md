@@ -232,6 +232,9 @@ On a fresh Mac: `cd app/ui && npx playwright install chromium` once.
   network of a company puts in place of the sites': give `paths::CURL_OPTIONS` to every `curl` of the core.
 - Windows: neither `curl` nor `ureq` goes through the proxy of Windows' settings, without which nothing gets out of the network of
   many companies. Whatever downloads asks `khairan_protocol::proxy::for_url` first.
+- Windows adds an authority to its list of those it trusts once one of its own programs has met it (PowerShell, `curl.exe`: so Khairan's first
+  look for updates). A browser has a list of its own, and so on a new computer `rustls-native-certs` does not give GitHub's: what goes out through
+  `rustls` trusts Mozilla's list too (`models::trusted`, `khairan-audio-common`). GitHub's machines know them all: try it in a Windows just installed.
 - Windows PowerShell 5.1, which runs `scripts/install.ps1`, begins what a script gives to a program with the byte order mark of the
   console's encoding: three bytes in a console set to UTF-8, and `ssh-keygen` refuses a good signature. GitHub's machines have such a
   console, a person's computer seldom does: the script's tests run in both, with `powershell` and not only `pwsh`.

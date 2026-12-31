@@ -303,7 +303,10 @@ Leaving that mode is free, but
 [for good](https://support.microsoft.com/en-us/windows/windows-10-and-windows-11-in-s-mode-faq-851057d6-1ee9-b9e5-c30b-93baebeebc85).
 
 The speech models are then downloaded when they are first needed, at the first meeting or the first
-dictation: Khairan says so and transcribes once they are ready.
+dictation: Khairan says so and transcribes once they are ready. On a new PC, 2.1.0 and 2.1.1 may say that
+the transcription model is unavailable (`invalid peer certificate`) when listening starts within the first
+seconds: Windows does not know yet who vouches for GitHub. Leave Khairan open for a minute, quit it from its
+icon, by the clock, then open it again.
 
 **Behind a company's proxy.** After version 2.1.1, Khairan downloads its speech models and its updates
 through the proxy that Windows is set to use, as your browser does. It does not sign in to a proxy that
