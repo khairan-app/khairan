@@ -61,10 +61,7 @@ impl Session {
                 if let Err(e) = self.on_segment(segment) {
                     tracing::error!("segment non enregistré : {e:#}");
                 }
-                // A sentence means the live model is ready: its download notice is over.
-                if self.model_notice.take().is_some() {
-                    self.show_notice();
-                }
+                self.live_model_is_ready();
                 // Listening may start before the call: the others are heard now.
                 if channel == "them" {
                     self.tell_of_the_others(None);
@@ -394,6 +391,13 @@ impl Session {
                 s.last_error = None;
             }
         });
+    }
+
+    /// A sentence of the meeting or a dictation was written: the notice of the live model's download is over.
+    pub(super) fn live_model_is_ready(&mut self) {
+        if self.model_notice.take().is_some() {
+            self.show_notice();
+        }
     }
 
     /// What the user reads of a capture that did not fail: first that the live model is not there yet, since nobody is

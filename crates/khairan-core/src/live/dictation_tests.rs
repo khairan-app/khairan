@@ -440,6 +440,33 @@ async fn a_dictation_waits_for_the_model_as_long_as_its_download() {
     }
 }
 
+/// A dictation that is written shows that the model is there, as a sentence of the meeting does: the notice of the download
+/// is over, and the next dictation has the usual limit. One in which nothing was heard shows nothing.
+#[tokio::test]
+async fn a_dictation_that_is_written_ends_the_notice_of_the_download() {
+    let (core, mut session) = session_with_sidecar().await;
+    let m = live_meeting("reunion-silencieuse", Some("teams"), None, false);
+    core.db().insert_meeting(&m).unwrap();
+    session.meeting = Some(m);
+    let missing = SidecarEvent::Error { code: "model_missing".into(), message: "Première utilisation".into(), recoverable: true };
+    session.on_event(missing).await;
+    for (text, told) in [("", true), ("Relire le devis Hublot demain.", false)] {
+        let id = session.start_dictation(None, false).unwrap().id.unwrap();
+        session.stop_dictation(false).unwrap();
+        session.on_event(SidecarEvent::DictationDone { id, text: text.into() }).await;
+        assert_eq!(core.live_state().capture_notice.is_some(), told, "after « {text} »");
+    }
+
+    session.start_dictation(None, false).unwrap();
+    session.stop_dictation(false).unwrap();
+    let since = session.dictation.as_ref().and_then(|d| d.transcribing_since).unwrap();
+    session.check_dictation_cap(since + dictation::TRANSCRIBE_DEADLINE);
+    assert_eq!(core.dictation_state().state, "error");
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 /// Starting a meeting during a stand-alone dictation stops the dictation before the capture starts:
 /// the sidecar gets `dictate_stop` before `start`, so it never holds the microphone twice nor
 /// records the dictated words into the meeting, and the words still become a note of their own.

@@ -472,6 +472,7 @@ impl Session {
             }
             return;
         }
+        self.live_model_is_ready();
         if d.destination == Destination::Cursor {
             self.insert_at_cursor(d, cleaned);
             return;
