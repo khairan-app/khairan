@@ -698,6 +698,10 @@ static TABLE: &[(&str, &str)] = &[
         "le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire",
         "your network's proxy asks you to sign in, which Khairan cannot do",
     ),
+    (
+        "GitHub n'accepte qu'un nombre limité de demandes par heure depuis un même réseau. Réessayez dans une heure.",
+        "GitHub only takes a limited number of requests an hour from one network. Try again in an hour.",
+    ),
     ("GitHub a répondu {}", "GitHub responded {}"),
     ("git introuvable", "git not found"),
     ("git {} : {}", "git {}: {}"),
@@ -1310,6 +1314,14 @@ static TABLE: &[(&str, &str)] = &[
     (
         "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). La transcription en direct commencera à la fin du téléchargement, dans quelques minutes.",
         "First use: downloading the transcription model (≈ 490 MB, only once). Live transcription will start when the download ends, in a few minutes.",
+    ),
+    (
+        "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). Votre dictée sera écrite à la fin du téléchargement, dans quelques minutes.",
+        "First use: downloading the transcription model (≈ 490 MB, only once). Your dictation will be written when the download ends, in a few minutes.",
+    ),
+    (
+        "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). Refaites l'essai à la fin du téléchargement, dans quelques minutes.",
+        "First use: downloading the transcription model (≈ 490 MB, only once). Try again when the download ends, in a few minutes.",
     ),
     ("Démarrage du micro impossible ({}). Nouvel essai toutes les 5 s.", "Could not start the microphone ({}). Retrying every 5 s."),
     ("Capture du son du système impossible ({}). Nouvel essai en cours.", "Could not capture the system audio ({}). Retrying."),
@@ -1925,6 +1937,16 @@ pub(crate) mod tests {
         assert_eq!(
             localize("en", notice),
             "First use: downloading the transcription model (≈ 490 MB, only once). Live transcription will start when the download ends, in a few minutes."
+        );
+        let dictation = "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). Votre dictée sera écrite à la fin du téléchargement, dans quelques minutes.";
+        assert_eq!(
+            localize("en", dictation),
+            "First use: downloading the transcription model (≈ 490 MB, only once). Your dictation will be written when the download ends, in a few minutes."
+        );
+        let wake_test = "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). Refaites l'essai à la fin du téléchargement, dans quelques minutes.";
+        assert_eq!(
+            localize("en", wake_test),
+            "First use: downloading the transcription model (≈ 490 MB, only once). Try again when the download ends, in a few minutes."
         );
         assert_eq!(
             localize("en", &crate::doctor::models_fix(Some(std::path::Path::new("/usr/bin/khairan-audio")))),

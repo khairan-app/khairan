@@ -58,7 +58,8 @@
     ],
     "resources": {
       "../../LICENSE": "LICENSE",
-      "../../NOTICE.md": "NOTICE.md"
+      "../../NOTICE.md": "NOTICE.md",
+      "icons/128x128.png": "khairan.png"
     },
     "windows": {
       "allowDowngrades": false,

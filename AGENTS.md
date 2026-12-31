@@ -15,8 +15,8 @@ people working on Sténo's code. `CLAUDE.md` imports it: edit this file, not tha
 
 ## The project in brief
 
-Local-first notes and meetings app for macOS and Linux (Debian / Ubuntu). Read `README.md` first (French version:
-`README.fr.md`, keep both in sync), then depending on the task:
+Local-first notes and meetings app for macOS, Linux (Debian / Ubuntu) and, in beta, Windows 11, with a phone app. Read
+`README.md` first (French version: `README.fr.md`, keep both in sync), then depending on the task:
 - `docs/guide/`: the user documentation, one page per subject (`<page>.md`, `<page>.fr.md`);
 - `docs/contracts.md`: **source of truth** for the interfaces (SQLite schema, sidecar
   protocol, `AgentAdapter` trait, settings, API commands, HTTP backend);
@@ -97,7 +97,7 @@ the `speed` pass of `npm run test:unit`, after the other files and one file at a
 only when the change touches macOS code (the Swift sidecar, the Tauri app, the core, the
 protocol, the phone app: see the `changes` job in `.github/workflows/ci.yml`) or when started by hand; it
 never captures real audio. Check that the macOS job ran and passed, and try capture changes on
-a real Mac. A change to the sidecar protocol must land in both sidecars.
+a real Mac. A change to the sidecar protocol must land in every sidecar.
 On Windows (same path filter, `windows` output), CI runs `npm run check`, Vitest, the UI build,
 and clippy, build and tests for the crates that already pass there (the app builds with `.exe`
 sidecar placeholders; `khairan-audio-common --features download,aec` and the Windows sidecar need

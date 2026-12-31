@@ -61,6 +61,8 @@ pub(super) struct ActiveDictation {
     pub(super) inserting: Option<Inserting>,
     /// When the transcription started (the deadline counts from there).
     pub(super) transcribing_since: Option<Instant>,
+    /// Its text waits for the first download of the live model, as the sidecar said.
+    pub(super) waits_for_model: bool,
     /// The editor of the target note closed (`hand_over_dictation`): the core appends the text to
     /// the note instead of handing it to an editor.
     pub(super) handed_over: bool,
@@ -75,11 +77,14 @@ pub(super) struct UndeliveredDictation {
     pub(super) text: String,
 }
 
-/// How long the core waits for a transcription before cancelling it and reporting an error. The
-/// sidecar does not tell the core when it is downloading the live model, so this is generous: it
-/// covers the first download of the model (several hundred megabytes) on a slow connection plus
-/// the transcription of a 10-minute dictation on a slow computer. The user can cancel sooner.
+/// How long the core waits for a transcription before cancelling it and reporting an error. It is
+/// generous: it covers the transcription of a 10-minute dictation on a slow computer. The user can
+/// cancel sooner.
 pub(super) const TRANSCRIBE_DEADLINE: Duration = Duration::from_secs(15 * 60);
+
+/// The same for a dictation that waits for the first download of the live model: 490 MB take 16 minutes at 4 Mbit/s, more
+/// than an hour at 1 Mbit/s. The sidecar gives up by itself a download that no longer moves.
+pub(super) const DOWNLOAD_DEADLINE: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// Error shown when [`TRANSCRIBE_DEADLINE`] passes (translated in `i18n_messages`).
 const TRANSCRIBE_TIMED_OUT: &str = "La transcription de la dictée n'a pas abouti à temps : dictée annulée.";
@@ -227,6 +232,7 @@ impl Session {
             confidential_meeting,
             inserting: None,
             transcribing_since: None,
+            waits_for_model: self.model_notice.is_some(),
             handed_over: false,
         });
         let status = DictationStatus {
@@ -378,12 +384,12 @@ impl Session {
             tracing::info!("dictation reached the {}-second limit: stopping automatically", khairan_protocol::DICTATE_MAX_SECONDS);
             let _ = self.stop_dictation(true);
         }
-        let overdue = self.dictation.as_ref().is_some_and(|d| {
-            d.phase == ActivePhase::Transcribing
-                && d.transcribing_since.is_some_and(|t| now.saturating_duration_since(t) >= TRANSCRIBE_DEADLINE)
+        let overdue = self.dictation.as_ref().filter(|d| d.phase == ActivePhase::Transcribing).and_then(|d| {
+            let limit = if d.waits_for_model { DOWNLOAD_DEADLINE } else { TRANSCRIBE_DEADLINE };
+            d.transcribing_since.filter(|t| now.saturating_duration_since(*t) >= limit).map(|_| (d.id.clone(), limit))
         });
-        if overdue && let Some(id) = self.dictation.as_ref().map(|d| d.id.clone()) {
-            tracing::warn!("dictation {id} still transcribing after {} s: cancelled", TRANSCRIBE_DEADLINE.as_secs());
+        if let Some((id, limit)) = overdue {
+            tracing::warn!("dictation {id} still transcribing after {} s: cancelled", limit.as_secs());
             self.send(SidecarCommand::DictateCancel { id });
             self.on_dictation_error(TRANSCRIBE_TIMED_OUT);
         }
@@ -466,6 +472,7 @@ impl Session {
             }
             return;
         }
+        self.live_model_is_ready();
         if d.destination == Destination::Cursor {
             self.insert_at_cursor(d, cleaned);
             return;

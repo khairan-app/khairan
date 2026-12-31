@@ -490,7 +490,7 @@ impl Controller {
         let s = self.session.take()?;
         self.session_active.store(false, Ordering::SeqCst);
         // The end of the session must not wait for a model download (minutes on a slow link).
-        self.models.interrupt_waits();
+        self.models.let_go();
         let output = s.output();
         // Only the controller holds the session (wake word tests keep a weak reference).
         let done = jobs::stop_in_background(s, output, Session::stop);
@@ -656,7 +656,7 @@ impl Controller {
             std::thread::spawn(move || {
                 std::thread::sleep(duration);
                 let samples = weak.upgrade().map(|s| s.collector_take(id)).unwrap_or_default();
-                jobs::finish_wake_test(models.recognizer(), samples);
+                jobs::finish_wake_test(&models, &samples);
             });
             return;
         }
@@ -669,6 +669,8 @@ impl Controller {
             match stream::open(0, Source::Microphone(device), sink, ended) {
                 // Dropping the stream after the test's duration stops it.
                 Ok(mic) => {
+                    // Loaded while the user speaks. A microphone that does not open loads nothing.
+                    models.prepare_wake_test();
                     std::thread::sleep(duration);
                     drop(mic);
                 }
@@ -682,7 +684,7 @@ impl Controller {
                 }
             }
             let samples = std::mem::take(&mut *buf.lock().unwrap_or_else(|e| e.into_inner()));
-            jobs::finish_wake_test(models.recognizer_for_wake_test(), samples);
+            jobs::finish_wake_test(&models, &samples);
             // As at the end of a capture, the idle sidecar does not keep the model in memory.
             jobs::unload_if_idle(&models, &active);
         });

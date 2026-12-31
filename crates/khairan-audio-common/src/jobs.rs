@@ -115,28 +115,31 @@ pub fn unload_if_idle(models: &SpeechModels, active: &AtomicBool) {
     }
 }
 
-/// Transcribes a wake word test's recording and sends `wake_test`, or `wake_test_failed`.
-pub fn finish_wake_test(recognizer: Result<Arc<models::Recognizer>, (String, bool)>, samples: Vec<f32>) {
-    let recognizer = match recognizer {
-        Ok(r) => r,
-        Err((msg, _)) => {
-            log::send(&Outgoing::Error {
-                code: ErrorCode::WakeTestFailed,
-                message: format!("Modèle de transcription indisponible : {msg}"),
-                // The next test or `start` tries the model again.
-                recoverable: true,
-            });
-            return;
-        }
-    };
-    // Transcription brute, sans correction par le vocabulaire (c'est ce qu'on teste).
-    match recognizer.transcribe(&samples) {
-        Ok(text) => log::send(&Outgoing::WakeTest { text: text.trim().to_string() }),
-        Err(e) => log::send(&Outgoing::Error {
-            code: ErrorCode::WakeTestFailed,
-            message: format!("Transcription du test impossible : {e:#}"),
-            recoverable: true,
-        }),
+/// Transcribes a wake word test's recording and sends `wake_test`, or `wake_test_failed`. Returns once
+/// the model is no longer being loaded: the caller then takes it out of memory if nothing uses it.
+pub fn finish_wake_test(models: &SpeechModels, samples: &[f32]) {
+    log::send(&wake_test_answer(models, samples));
+    models.wait_until_settled();
+}
+
+fn wake_test_answer(models: &SpeechModels, samples: &[f32]) -> Outgoing {
+    // The next test or `start` tries the model again.
+    let failed = |message| Outgoing::Error { code: ErrorCode::WakeTestFailed, message, recoverable: true };
+    // The user is in front of the screen, and the core gives up after 30 s: a download takes minutes.
+    if models.downloading() {
+        return failed(
+            "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). \
+             Refaites l'essai à la fin du téléchargement, dans quelques minutes."
+                .into(),
+        );
+    }
+    match models.recognizer() {
+        Err((msg, _)) => failed(format!("Modèle de transcription indisponible : {msg}")),
+        // Transcription brute, sans correction par le vocabulaire (c'est ce qu'on teste).
+        Ok(recognizer) => match recognizer.transcribe(samples) {
+            Ok(text) => Outgoing::WakeTest { text: text.trim().to_string() },
+            Err(e) => failed(format!("Transcription du test impossible : {e:#}")),
+        },
     }
 }
 
@@ -249,6 +252,16 @@ pub fn live_model_notice(dir: &std::path::Path) -> Option<String> {
     })
 }
 
+/// What a dictation tells the core in the same way when its text waits for that download. `None` in a meeting too, whose
+/// `start` said so.
+pub fn dictation_model_notice(dir: &std::path::Path, in_meeting: bool) -> Option<String> {
+    (!in_meeting && !models::Asset::Parakeet.present(dir)).then(|| {
+        "Première utilisation : téléchargement du modèle de transcription (≈ 490 Mo, une seule fois). \
+         Votre dictée sera écrite à la fin du téléchargement, dans quelques minutes."
+            .to_string()
+    })
+}
+
 /// The `transcribe_file` in progress (one at a time): its request id and cancellation flag.
 #[derive(Debug, Clone, Default)]
 pub struct FileJobs(Arc<Mutex<Option<(String, Cancel)>>>);
@@ -315,12 +328,42 @@ mod tests {
         assert!(notice.contains("490 Mo"), "the size is shown: {notice}");
         assert!(!notice.to_lowercase().contains("retranscription"), "the core would take it for a retranscription error");
 
-        let parakeet = d.path().join(models::PARAKEET);
+        live_model_in(d.path());
+        assert_eq!(live_model_notice(d.path()), None);
+    }
+
+    /// The core waits 30 s for the answer: it then said that the microphone had given nothing, of a download of minutes.
+    #[test]
+    fn a_wake_word_test_says_at_once_that_the_model_is_being_downloaded() {
+        let models = SpeechModels::downloading_forever();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || tx.send(wake_test_answer(&models, &[])));
+        let Ok(Outgoing::Error { code: ErrorCode::WakeTestFailed, message, recoverable: true }) = rx.recv_timeout(Duration::from_secs(2))
+        else {
+            panic!("no answer while the model is being downloaded")
+        };
+        assert!(message.contains("490 Mo") && message.contains("essai"), "{message}");
+    }
+
+    fn live_model_in(dir: &std::path::Path) {
+        let parakeet = dir.join(models::PARAKEET);
         std::fs::create_dir_all(&parakeet).unwrap();
         for f in ["encoder.int8.onnx", "tokens.txt"] {
             std::fs::write(parakeet.join(f), b"").unwrap();
         }
-        assert_eq!(live_model_notice(d.path()), None);
+    }
+
+    /// The first thing ever asked of Khairan may be a dictation: minutes went by without a word before its text came.
+    #[test]
+    fn a_dictation_says_when_it_waits_for_the_live_model() {
+        let d = tempfile::tempdir().unwrap();
+        let notice = dictation_model_notice(d.path(), false).expect("no notice while the model is missing");
+        assert!(notice.contains("490 Mo") && notice.contains("dictée"), "{notice}");
+        assert!(!notice.contains("direct"), "there is no meeting: {notice}");
+        assert_eq!(dictation_model_notice(d.path(), true), None, "the start of the meeting said so");
+
+        live_model_in(d.path());
+        assert_eq!(dictation_model_notice(d.path(), false), None);
     }
 
     #[test]

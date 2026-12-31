@@ -18,7 +18,7 @@ description: Checks to run before opening or updating a pull request on Sténo �
    - `audio/KhairanAudio/` → `make test-swift` on a Mac if you have one (CI's macOS job runs
      `swift build` and `swift test` too; it never captures real audio, so say how capture changes were tried);
    - `crates/khairan-audio-linux/` or `crates/khairan-audio-common/` → covered by `cargo test --workspace`; for capture changes, also try it on a real Linux desktop (`make install`);
-   - sidecar protocol changed → both sidecars and `docs/contracts.md` §2;
+   - sidecar protocol changed → every sidecar and `docs/contracts.md` §2;
    - when in doubt: `make test`.
    If a test fails, fix it or report it explicitly; never disable a test to get green.
 4. **Format, lints and supply chain** (CI's `lint` and `msrv` jobs), for any change under
@@ -55,6 +55,6 @@ description: Checks to run before opening or updating a pull request on Sténo �
      `cd app/ui && npx vitest run src/lib/__tests__/readme-pages.test.ts`.
 7. **Signed commits**: `git log --show-signature origin/main..` (`main` rejects unsigned commits).
 8. **PR**: `gh pr create` with an English, user-facing title and a description with
-   *What*, *Why*, *How it was tested* (commands run, manual checks on macOS or Linux), and *Watch out
+   *What*, *Why*, *How it was tested* (commands run, manual checks on macOS, Windows or Linux), and *Watch out
    for* (migration, macOS permissions, capture not tried on a real Mac…). Do not merge: the maintainer
    does.
