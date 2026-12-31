@@ -284,16 +284,17 @@ describe('report a problem', () => {
     expect(await report()).toBe(`${form}&version=${version}`);
   });
 
-  it('says Other on Windows, in English too', async () => {
+  it('says Windows, in English too', async () => {
     setLang('en');
     system.platform = 'windows';
-    expect(await report('Report a problem')).toBe(`${form}&version=${version}&platform=Other`);
+    expect(await report('Report a problem')).toBe(`${form}&version=${version}&platform=Windows`);
   });
 
+  // « Other » is what the app says on Windows up to version 2.1.1.
   it('uses field ids and platform options the bug form has', () => {
     const yml = repo('.github/ISSUE_TEMPLATE/bug_report.yml');
     for (const id of ['version', 'platform']) expect(yml).toContain(`id: ${id}\n`);
-    for (const option of ['macOS (Apple Silicon)', 'Linux (Debian or Ubuntu, .deb package)', 'Linux (built from source)', 'Other'])
+    for (const option of ['macOS (Apple Silicon)', 'Windows', 'Linux (Debian or Ubuntu, .deb package)', 'Linux (built from source)', 'Other'])
       expect(yml).toContain(`- ${option}\n`);
   });
 });
