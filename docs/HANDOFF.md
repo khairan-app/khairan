@@ -297,7 +297,10 @@ loudspeakers, nothing the others said came back under « Moi ».
   wrong with the listening. The panel hides once the user has gone elsewhere for 150 ms, not as soon as
   it loses the keyboard: Windows takes it away and gives it back as the panel opens
   (`windows::hide_when_left`). A window is made in a turn of the event loop of its own
-  (`windows::in_its_own_turn`), never inside a call of WebView2. The island is macOS only.
+  (`windows::in_its_own_turn`), never inside a call of WebView2. When what draws a page ends by itself (short of memory, stopped
+  by an antivirus), WebView2 leaves an error or an empty window: `page_ended.rs` hears it, then loads the page again, or makes the
+  window again when the program of every page has ended; three times a minute at most, and never while Windows closes the session.
+  On macOS and Linux nothing does it yet. The island is macOS only.
 - **Interface** (#998): `platform.ts` detects Windows from the user agent (`Windows NT`, WebView2);
   screens branch on `isLinux` and `isWindows`, so a browser on another system (`other`) keeps the
   macOS texts. On Windows, Settings → "Micro et son" shows the microphone's privacy setting and the

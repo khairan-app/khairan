@@ -62,6 +62,8 @@ windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_Graphi
 # The size of the text in Windows' settings (`screens.rs`) and the notifications (`notify.rs`), which `windows-sys` does
 # not have: same crate and version as khairan-audio-windows and Tauri.
 windows = { version = "0.62", features = ["Data_Xml_Dom", "Foundation", "UI_Notifications", "UI_ViewManagement", "Win32_Security", "Win32_System_Com", "Win32_System_Threading", "Win32_UI_Notifications"] }
+# Tells when what draws a page has ended (`page_ended.rs`), which Tauri does not: the crate that Tauri draws the pages with.
+webview2-com = "0.39"
 # Named by what `windows` writes for a class that Windows calls (`notify.rs`). It is a part of `windows`.
 windows-core = "0.62"
 
