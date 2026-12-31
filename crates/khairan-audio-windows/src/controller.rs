@@ -26,6 +26,7 @@ use khairan_audio_common::session::SessionConfig;
 use khairan_protocol::{AudioDevices, CaptureState, Channel, DictationPhase, ErrorCode, PermissionValue, clock};
 use wasapi::DeviceEventRegistration;
 
+use crate::calendar;
 use crate::calls::{self, AppActivity, CallEvent, CallTracker};
 use crate::devices::{self, DeviceSnapshot, DevicesChanged};
 use crate::hotkeys::Hotkeys;
@@ -95,6 +96,7 @@ pub(crate) struct Controller {
     next_call_scan: Instant,
     shutting_down: bool,
     file_jobs: FileJobs,
+    calendar: calendar::Worker,
 }
 
 impl Controller {
@@ -137,6 +139,7 @@ impl Controller {
             next_call_scan: clock::now(),
             shutting_down: false,
             file_jobs: FileJobs::default(),
+            calendar: calendar::Worker::start(),
         }
     }
 
@@ -146,8 +149,8 @@ impl Controller {
             // Process loopback and window titles need no permission on Windows.
             system_audio: PermissionValue::Granted,
             accessibility: PermissionValue::Granted,
-            // No calendar source yet: `calendar_events` answers an empty list.
-            calendar: PermissionValue::Unknown,
+            // Nothing to grant: `granted` once `calendars.txt` holds a calendar.
+            calendar: calendar::status(&calendar::list().unwrap_or_default()),
         }
     }
 
@@ -415,8 +418,8 @@ impl Controller {
                 }
                 log::send(&Outgoing::Permissions(self.permissions()));
             }
-            // No calendar source on Windows yet: exactly one answer, empty.
-            Command::CalendarEvents { .. } => log::send(&Outgoing::Calendar { events: vec![] }),
+            // Exactly one answer, from a thread of its own: a slow file or address holds no capture.
+            Command::CalendarEvents { from, to } => self.calendar.ask(from, to),
             Command::Shutdown => self.shutdown("shutdown command"),
         }
     }

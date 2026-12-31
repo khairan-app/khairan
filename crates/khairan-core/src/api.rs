@@ -304,6 +304,10 @@ pub const COMMANDS: &[&str] = &[
     "dismiss_context_proposal",
     "restore_decision",
     "project_brief",
+    "list_calendar_sources",
+    "add_calendar_source",
+    "remove_calendar_source",
+    "pick_calendar_file",
     "meeting_brief",
     "link_calendar_series",
     "unlink_calendar_series",
@@ -985,6 +989,11 @@ async fn run(core: &Core, cmd: &str, args: Value) -> Result<Value, ApiError> {
         "take_opened_files" => ok(Vec::<String>::new()),
         // No file picker outside the app: the interface offers to type the path.
         "pick_recording" => ok(Value::Null),
+        // No file dialog outside the app: the interface then has the path typed.
+        "pick_calendar_file" => ok(Value::Null),
+        "list_calendar_sources" => ok(core.calendar_sources().await.map_err(e)?),
+        "add_calendar_source" => ok(core.add_calendar_source(&a.s("source")?).map_err(e)?),
+        "remove_calendar_source" => ok(core.remove_calendar_source(&a.s("id")?).map_err(e)?),
         "inspect_recording" => {
             let (c, path) = (core.clone(), a.s("path")?);
             ok(blocking(move || c.inspect_recording(&path)).await?.map_err(e)?)
@@ -1306,6 +1315,9 @@ mod tests {
         "steno_skill_status",
         // Writes ~/.local/bin/khairan.
         "link_cli",
+        // Write calendars.txt.
+        "add_calendar_source",
+        "remove_calendar_source",
         // Asks GitHub for the latest release (curl, up to 20 s offline).
         "check_update",
         // Read, link, write or move files of a folder on disk.

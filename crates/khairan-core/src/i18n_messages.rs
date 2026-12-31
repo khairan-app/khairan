@@ -992,6 +992,30 @@ static TABLE: &[(&str, &str)] = &[
     // ------------------------------------------------------------ planning.rs
     ("calendrier : délai dépassé", "calendar: timed out"),
     ("calendrier interrompu", "calendar interrupted"),
+    // ------------------------------------------------------------ calendar_sources.rs
+    ("la liste des calendriers (calendars.txt) est illisible", "the list of calendars (calendars.txt) cannot be read"),
+    ("indiquez l'adresse ou le fichier d'un calendrier", "give the address or the file of a calendar"),
+    (
+        "cette adresse de calendrier n'est pas lisible : copiez-la de nouveau en entier",
+        "this calendar address cannot be read: copy it again in full",
+    ),
+    (
+        "les adresses en http:// sont refusées, le calendrier circulerait en clair : utilisez l'adresse en https://",
+        "http:// addresses are refused, the calendar would travel unencrypted: use the https:// address",
+    ),
+    ("seules les adresses en https:// ou webcal:// sont lues", "only https:// and webcal:// addresses are read"),
+    (
+        "les adresses qui contiennent un identifiant ou un mot de passe sont refusées",
+        "addresses that hold a user name or a password are refused",
+    ),
+    (
+        "choisissez un fichier .ics de cet ordinateur (pas un dossier du réseau), ou une adresse en https://",
+        "choose an .ics file of this computer (not a network folder), or an https:// address",
+    ),
+    ("ce calendrier est déjà dans la liste", "this calendar is already in the list"),
+    ("la liste des calendriers est pleine : retirez-en un", "the list of calendars is full: remove one"),
+    ("les calendriers se gèrent sur l'ordinateur", "calendars are managed on the computer"),
+    ("impossible d'effacer la liste des calendriers", "the list of calendars could not be erased"),
     ("date prévue invalide (ISO 8601 attendu)", "invalid scheduled date (ISO 8601 expected)"),
     ("l'agent n'a proposé aucune question", "the agent suggested no questions"),
     ("aucune réponse", "no answer"),

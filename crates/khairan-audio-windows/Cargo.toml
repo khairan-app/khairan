@@ -30,11 +30,14 @@ aec = ["khairan-audio-common/aec"]
 [dependencies]
 khairan-audio-common = { workspace = true }
 khairan-protocol = { workspace = true }
+jiff = { workspace = true, features = ["tzdb-bundle-always"] }
 
 [target.'cfg(windows)'.dependencies]
 # Needs `-C target-feature=+crt-static` (Makefile, `make sidecar`): see khairan-audio-common.
 khairan-audio-common = { workspace = true, features = ["download"] }
 anyhow = { workspace = true }
+# Where the data folder and the user's folder are (`calendars.txt`). Already in the tree (khairan-core).
+dirs = { workspace = true }
 crossbeam-channel = "0.5"
 # WASAPI in safe Rust (MIT): process loopback per call app (process tree included), shared-mode
 # microphone, device lists and change notifications, audio session meters. `cpal` only captures
@@ -43,7 +46,7 @@ wasapi = "0.28"
 # The few calls `wasapi` does not wrap: endpoint form factor and bus (`devices.rs`), the
 # process list (`processes.rs`), the call apps' window titles (`window_titles.rs`), what keeps the
 # computer awake while listening (`awake.rs`: `Win32_System_Power`) and the low-level keyboard hook
-# (`hotkeys.rs`: `Win32_UI_Input_KeyboardAndMouse` for the keyboard state of the keys whose key-up
+# (`calendar.rs`: `Win32_Storage_FileSystem` tells a network drive), (`hotkeys.rs`: `Win32_UI_Input_KeyboardAndMouse` for the keyboard state of the keys whose key-up
 # the hook missed, `Win32_System_Threading` for the hook thread's id, to end its message loop) and
 # « Dicter ici » (`keyboard.rs`: `Win32_UI_Accessibility` and the `VARIANT` of `Win32_System_Ole` tell a
 # password field, `Win32_Security` a window opened as an administrator).
@@ -53,6 +56,7 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_Security",
+    "Win32_Storage_FileSystem",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Diagnostics_ToolHelp",

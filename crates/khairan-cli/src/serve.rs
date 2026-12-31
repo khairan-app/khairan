@@ -172,7 +172,19 @@ async fn guard(State(access): State<Access>, req: Request, next: Next) -> Respon
     next.run(req).await
 }
 
+/// What this server refuses: a calendar is added or removed from the app on this computer only (SECURITY.md), which also keeps
+/// one process writing `calendars.txt`.
+const APP_ONLY: [&str; 2] = ["add_calendar_source", "remove_calendar_source"];
+
 async fn invoke(State(core): State<Core>, Path(cmd): Path<String>, body: Result<axum::body::Bytes, BytesRejection>) -> Response {
+    if APP_ONLY.contains(&cmd.as_str()) {
+        let msg = khairan_core::i18n::tr(
+            core.settings().lang(),
+            "les calendriers s'ajoutent et se retirent depuis l'application",
+            "calendars are added and removed from the app",
+        );
+        return (StatusCode::FORBIDDEN, Json(json!({ "error": msg }))).into_response();
+    }
     let body = match body {
         Ok(body) => body,
         // Over `MAX_INVOKE_BODY`: 413, in the API's error format.
@@ -712,6 +724,14 @@ mod tests {
         grace: Duration,
     ) -> (u16, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<std::io::Result<()>>) {
         let core = Core::new(khairan_core::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        serve_core_until_stopped(core, token, grace).await
+    }
+
+    async fn serve_core_until_stopped(
+        core: Core,
+        token: &'static str,
+        grace: Duration,
+    ) -> (u16, tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<std::io::Result<()>>) {
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
@@ -746,6 +766,33 @@ mod tests {
         let mut rest = Vec::new();
         let closed = tokio::time::timeout(Duration::from_secs(3), page.read_to_end(&mut rest)).await;
         assert!(closed.is_ok(), "the event stream is still open");
+    }
+
+    /// A calendar is added or removed from the app only (#1724). The calls here change nothing even if they were let through.
+    #[tokio::test]
+    async fn calendars_are_not_added_or_removed_over_http() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let token = "0123456789abcdef0123456789abcdef";
+        let core = Core::new(khairan_core::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        let mut settings = core.settings();
+        settings.profile.language = "en".into();
+        core.save_settings(settings).unwrap();
+        let (port, stop, server) = serve_core_until_stopped(core, token, Duration::from_millis(300)).await;
+        for (command, args) in [("add_calendar_source", r#"{"source":""}"#), ("remove_calendar_source", "{}")] {
+            let mut caller = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.unwrap();
+            let request = format!(
+                "POST /api/invoke/{command} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Type: application/json\r\n\
+                 X-Steno-Token: {token}\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{args}",
+                args.len()
+            );
+            caller.write_all(request.as_bytes()).await.unwrap();
+            let mut answer = String::new();
+            caller.read_to_string(&mut answer).await.unwrap();
+            assert!(answer.starts_with("HTTP/1.1 403"), "{command}: {answer}");
+            assert!(answer.contains("added and removed from the app"), "{command}: {answer}");
+        }
+        stop.send(()).unwrap();
+        server.await.unwrap().unwrap();
     }
 
     /// A request still in flight when the server is asked to stop (here, a body that never

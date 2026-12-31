@@ -169,6 +169,10 @@ mod tests {
         for command in ["list_memos", "get_memo", "get_day_note", "list_meetings", "get_meeting", "get_transcript", "search"] {
             assert!(!allowed("capture", command), "{command}");
         }
+        // A calendar is added or removed in the main window only.
+        for command in ["list_calendar_sources", "add_calendar_source", "remove_calendar_source", "pick_calendar_file"] {
+            assert!(registered().contains(&command) && reserved_to_main().iter().any(|r| r == command), "{command}");
+        }
         // Read before running anything: administration, agent CLIs, network, other meetings.
         for command in ["doctor", "detect_agents", "list_models", "check_update", "export_meeting", "list_repos", "get_meeting"] {
             assert!(!allowed("tray", command), "{command}");

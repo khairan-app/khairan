@@ -53,7 +53,9 @@ impl Session {
                     &serde_json::json!({"microphone": microphone, "system_audio": system_audio, "accessibility": accessibility, "calendar": calendar}).to_string(),
                 );
             }
-            SidecarEvent::Calendar { events } => self.on_calendar_answer(events),
+            SidecarEvent::Calendar { events, sources } => {
+                self.on_calendar_answer(events, sources);
+            }
             SidecarEvent::Call { active, app, title } => self.on_call(&app, active, title).await,
             SidecarEvent::TeamsCall { active, title } => self.on_call("teams", active, title).await,
             SidecarEvent::Segment { ts, t0, t1, channel, text, private, speaker } => {

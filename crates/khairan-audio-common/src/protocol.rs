@@ -11,9 +11,9 @@
 
 use crate::hotkeys::HotkeyBinding;
 use khairan_protocol::{
-    AUDIO_FILES, AudioDevices, CalendarEvent, CaptureState, Channel, DictationPhase, ErrorCode, InsertMode, InsertOutcome,
-    PERMISSION_KINDS, PermissionValue, RetranscribeItem, RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, Voiceprint, WAKE_TEST_SECONDS,
-    round,
+    AUDIO_FILES, AudioDevices, CalendarEvent, CalendarSourceStatus, CaptureState, Channel, DictationPhase, ErrorCode, InsertMode,
+    InsertOutcome, PERMISSION_KINDS, PermissionValue, RetranscribeItem, RetranscribedItem, SILENCE_RANGE, SOUNDS, Turn, Voiceprint,
+    WAKE_TEST_SECONDS, round,
 };
 use serde_json::{Map, Value, json};
 
@@ -223,6 +223,8 @@ pub enum Outgoing {
     },
     Calendar {
         events: Vec<CalendarEvent>,
+        /// Windows only; left out of the line when empty.
+        sources: Vec<CalendarSourceStatus>,
     },
     Retranscription {
         meeting_id: String,
@@ -306,7 +308,8 @@ impl Outgoing {
             Outgoing::Diarization { meeting_id, turns, voiceprints } => {
                 with_voiceprints(json!({"type": "diarization", "meeting_id": meeting_id, "turns": turns}), voiceprints)
             }
-            Outgoing::Calendar { events } => json!({"type": "calendar", "events": events}),
+            Outgoing::Calendar { events, sources } if sources.is_empty() => json!({"type": "calendar", "events": events}),
+            Outgoing::Calendar { events, sources } => json!({"type": "calendar", "events": events, "sources": sources}),
             Outgoing::Retranscription { meeting_id, items } => {
                 json!({"type": "retranscription", "meeting_id": meeting_id, "items": items})
             }

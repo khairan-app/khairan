@@ -2826,6 +2826,8 @@ version = "2.1.1"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
+ "dirs 7.0.0",
+ "jiff",
  "khairan-audio-common",
  "khairan-protocol",
  "serde_json",
@@ -2996,6 +2998,7 @@ dependencies = [
  "jiff",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "windows",
 ]
 

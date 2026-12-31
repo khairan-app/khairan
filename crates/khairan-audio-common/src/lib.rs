@@ -1,7 +1,7 @@
 //! System-independent code of Sténo's audio sidecars: the JSON lines protocol
 //! (`docs/contracts.md` §2), logs, speech models (sherpa-onnx), the live pipeline (segmenter,
 //! filters, post-processing), WAV files, recording import (`transcribe_file`), echo cancellation
-//! (WebRTC AEC3), iCalendar expansion and the pure call heuristics (which app a process belongs
+//! (WebRTC AEC3), iCalendar expansion, the calendar files and addresses (`calendar`) and the pure call heuristics (which app a process belongs
 //! to, call start and end, window titles, device order).
 //!
 //! Used by the Linux sidecar (`crates/khairan-audio-linux`), which adds what depends on the system:
@@ -36,6 +36,7 @@ compile_error!(
 
 pub mod adts;
 pub mod aec;
+pub mod calendar;
 pub mod calls;
 pub mod devices;
 pub mod dictation;
@@ -58,6 +59,8 @@ pub mod text;
 pub mod titles;
 pub mod voiceprint;
 pub mod wav;
+#[cfg(feature = "web")]
+pub mod web;
 
 #[cfg(feature = "speech")]
 pub mod backlog;

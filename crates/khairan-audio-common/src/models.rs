@@ -17,6 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
+#[cfg(feature = "download")]
+use crate::web;
 use anyhow::{Context, Result, anyhow, bail};
 use sherpa_onnx::{
     OfflineCanaryModelConfig, OfflineRecognizer, OfflineRecognizerConfig, OfflineSpeakerDiarization, OfflineSpeakerDiarizationConfig,
@@ -284,7 +286,7 @@ fn fetch(asset: Asset, _dir: &Path) -> Result<()> {
 #[cfg(feature = "download")]
 fn fetch(asset: Asset, dir: &Path) -> Result<()> {
     let url = asset.url();
-    let proxy = khairan_protocol::proxy::for_url(&url).and_then(|place| proxy_at(&place));
+    let proxy = khairan_protocol::proxy::for_url(&url).and_then(|place| web::proxy_at(&place));
     let way = if proxy.is_some() { ", through the proxy that Windows is set to use" } else { "" };
     crate::log::info(&format!("downloading {} ({url}){way}", asset.label()));
     let agent = download_agent(READ_TIMEOUT, proxy)?.build();
@@ -312,52 +314,11 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// stops forwarding) must be left for another ([`PATIENCE`]) instead of blocking transcription forever.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The download client: HTTPS only (redirects included), through `proxy`, else through that of the
-/// environment if it gives one, bounded connection and reads, and no overall timeout.
+/// The download client: [`web::https_agent`] with bounded connection and reads, and no overall timeout.
 #[cfg(feature = "download")]
 fn download_agent(read_timeout: Duration, proxy: Option<ureq::Proxy>) -> Result<ureq::AgentBuilder> {
-    let system = rustls_native_certs::load_native_certs().unwrap_or_else(|e| {
-        crate::log::warn(&format!("the authorities that the system trusts could not be read: {e}"));
-        vec![]
-    });
-    #[expect(deprecated, reason = "deprecated for its lack of post-quantum algorithms; it is the one that ureq brings")]
-    let ring = rustls::crypto::ring::default_provider();
-    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(ring))
-        .with_safe_default_protocol_versions()?
-        .with_root_certificates(trusted(system))
-        .with_no_client_auth();
-    let agent = ureq::AgentBuilder::new()
-        .tls_config(Arc::new(tls))
-        .https_only(true)
-        // [`ask`] follows them.
-        .redirects(0)
-        .try_proxy_from_env(true)
-        .timeout_connect(CONNECT_TIMEOUT)
-        .timeout_read(read_timeout);
-    Ok(match proxy {
-        Some(proxy) => agent.proxy(proxy),
-        None => agent,
-    })
-}
-
-/// The authorities whose word the downloads take for who a site is: those of the `system`, among them that of a company's
-/// network, and Mozilla's list, built in. Windows adds an authority to its own list once one of its programs has met it: on a new
-/// computer, that of GitHub is not there yet, and no model came.
-#[cfg(feature = "download")]
-fn trusted(system: Vec<rustls::pki_types::CertificateDer<'static>>) -> rustls::RootCertStore {
-    let mut trusted = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
-    trusted.add_parsable_certificates(system);
-    trusted
-}
-
-/// The proxy at `place` (`proxy.example:8080`), as `ureq` takes it. None for an IPv6 address: it would cut it at its first
-/// colon, and look for a computer named « [2001 ».
-#[cfg(feature = "download")]
-fn proxy_at(place: &str) -> Option<ureq::Proxy> {
-    if place.starts_with('[') {
-        return None;
-    }
-    ureq::Proxy::new(place).ok()
+    // [`ask`] follows the redirects of a download; a calendar address is left to the client.
+    Ok(web::https_agent(proxy)?.redirects(0).timeout_connect(CONNECT_TIMEOUT).timeout_read(read_timeout))
 }
 
 /// Downloads `url`, whose SHA-256 must be `sha256`, into `target` (a `.tar.bz2` archive is
@@ -1224,6 +1185,8 @@ impl ChannelVad {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "download")]
+    use crate::web::{proxy_at, trusted};
     use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]

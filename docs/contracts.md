@@ -622,8 +622,13 @@ it. How the core reads the sidecar's lines and log
 - `calendar`: `location`, `url`, `notes` (the event's description) and `calendar` (the name of
   the calendar it comes from) are optional, `null` when unknown; `attendees` may be empty.
   `series` (optional) is the id of the recurring series an occurrence belongs to, the
-  same for all its occurrences (macOS: the event's identifier; Linux: its `UID`); absent for a
-  one-off event, and from older sidecars.
+  same for all its occurrences (macOS: the event's identifier; Linux and Windows: its `UID`);
+  absent for a one-off event, and from older sidecars.
+  `sources` (optional, Windows only today) says what became of each entry of `calendars.txt`:
+  `[{"id":"3f2a9c1b7d4e8a60","name":"Travail","state":"ok"}]`, `id` as in [§9](#calendars), `name`
+  the calendar's own name (absent until read), `state` `ok | unreadable | unreachable | pending |
+  refused`. Never an address nor a path. The core drops an item with another state, an `id` that
+  is not 16 hexadecimal digits, and a `name` that holds `://`.
 - `state`: `listening | paused | stopped`.
 - `permissions`: each value is `granted | denied | unknown`; sent after `ready` and in answer
   to `{"cmd":"permissions"}`.
@@ -1129,11 +1134,19 @@ models, `retranscribe`, `diarize`, `transcribe_file`, the draining rules above);
 - **`permissions`**: `microphone` from the privacy settings (`CapabilityAccessManager`
   consent store, machine, user and desktop apps): `denied` when any of them is off, `granted`
   when they can be read, `unknown` otherwise. `system_audio` and `accessibility` are `granted`
-  (nothing to grant); `calendar` is `unknown` (no calendar source yet: `calendar_events`
-  answers an empty list, and the core shows the calendar as unavailable).
+  (nothing to grant); `calendar` is `granted` once `calendars.txt` holds an entry that is accepted,
+  `unknown` otherwise (the core then shows the calendar as unavailable).
   `request_permission` with `microphone` opens Settings › Privacy & security › Microphone
   (`ms-settings:privacy-microphone`), then sends `permissions` again. `mic_denied` and
   `system_audio_denied` are never sent.
+- **`calendar_events`**: the `.ics` files and `https://` addresses of `<data folder>/calendars.txt`
+  ([§9](#calendars)), read and expanded as on Linux (`khairan-audio-common`), with the same bounds,
+  cache, waits and retries; no system calendar is read. Addresses go through the proxy of the
+  environment, else the one Windows is set to use, and the certificate is checked against
+  Windows' authorities and Mozilla's list. A file is opened only when it is on a drive of this
+  computer, its links and junctions followed without leaving it. `me` comes from `KHAIRAN_EMAIL`
+  only. Each answer also gives `sources`. The requests are answered by one thread, apart from the
+  listening.
 - **Echo cancellation**: WebRTC AEC3 on the microphone, through `sonora` (a pure Rust port of
   WebRTC's audio processing; `webrtc-audio-processing`'s C++ build does not build with MSVC).
   Same rule as Linux: on with loudspeakers, off with a headset, `KHAIRAN_AEC=0|1` forces it. While it is on, the
@@ -2219,6 +2232,10 @@ type LiveState = { state: "idle" | "listening" | "paused" | "processing";
      user, at this second of the recording; `resume_meeting` only, on the user's tap */;
   space_left_s: number | null /* seconds of sound the phone has room for, when little is left */;
   writing: { meeting_id: string; speakers: boolean; done_s: number; total_s: number } | null /* text of a stopped meeting being written; `speakers`: the text is there, who speaks is being told apart */ };
+type CalendarSource = { id: string; kind: "address" | "file" | "refused";
+  label: string | null /* the computer's name of an address, the file's name */;
+  name: string | null /* the calendar's own name, once read */;
+  state: "ok" | "unreadable" | "unreachable" | "pending" | "refused" | null /* null: the sidecar has not said (Linux) */ };
 type AgentInfo = { id: string; name: string; support: "supported" | "experimental" | "generic";
   installed: boolean; version: string | null; error: string | null;
   capabilities: { resume_session: boolean; stream_json: boolean; read_only_files: boolean;
@@ -2557,6 +2574,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `import_transcript_batch` | `path: string, keys?: string[], projectId?: number, confidential?: boolean` | `TranscriptBatchOutcome`: each item of `keys` (every item when empty or absent) becomes a done meeting as with `import_transcript` (its title and date from the file or the row, else the file's name and creation date, or « Note Granola N »), each in its own transaction, in `projectId`, confidential when asked, when the project is or when its title has an excluded word. An item already imported (same `kind` and id) is counted in `existing` and left as it was; one that fails is reported in `failed` and the others are imported. Refused, writing nothing, for a path refused by `inspect_transcript_batch`, an unknown or archived project. Then `steno://meetings`, once, when a meeting was created |
 | `pick_memo_import` | `folder?: boolean` | `string \| null`: folder (`folder: true`) or note file/archive (`.md`, `.markdown`, `.txt`, `.zip`) picked in the system dialog (app), `null` when cancelled or outside the app (main window only) |
 | `pick_memo_sync_folder` | — | `string \| null` (#1245): folder picked in the system dialog to link with notes (`link_memo_folder`) (app), `null` when cancelled or outside the app (main window only) |
+| `pick_calendar_file` | — | `string \| null`: the `.ics` file picked in the system's file dialog (app), `null` when cancelled or outside the app (main window only) |
 | `inspect_memo_import` | `path: string` | `MemoImportPreview`: reads a `.md`/`.markdown`/`.txt` file, a folder (Obsidian vault, Apple Notes Markdown export…) or a `.zip` archive without writing anything (§9, Note imports). Lists each note with its title, normalized RFC 3339 dates, tags, intra-import links, unresolved links, referenced attachments, existing memo id or localized `error`. Refused for an invalid, missing or unsupported path, or an invalid/oversized `.zip` (main window only) |
 | `import_memos` | `path: string, keys?: string[], projectId?: number, folderId?: number, confidential?: boolean` | `MemoImportOutcome`: imports each chosen item of `keys` (every importable item when empty or absent) as a note (`source = "imported"`) in two passes: each note is inserted in its own transaction with its original RFC 3339 `created_at`/`updated_at`, cleaned tags and `memo_origins` row (already-imported files are skipped without overwriting), in the folder matching its path in the import, below `folderId` when given (#1243: the notes take that folder's project; a `projectId` given too must be that one) or at the root of `projectId` (#1221, §9 Note imports); pass 2 stores referenced attachments via `memo_files` and rewrites intra-import note links (`steno:note/<id>`) and attachments (`steno:file/<id>`) without changing `updated_at`. Pre-existing `steno:` links are neutralized before conversion. Refused, writing nothing, for a path refused by `inspect_memo_import`, an unknown/archived project, an unknown folder (« dossier introuvable ») or a `projectId` that is not the folder's (« ce dossier n'est pas dans ce projet »). Emits one `steno://memos` (`many`) when at least one note was created (main window only) |
 | `recording_import` | — | `RecordingImport \| null`: the import in progress, or the last one since the app started |
@@ -2600,7 +2618,7 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `wake_detect` | `text` | `WakeDetect` |
 | `wake_test_record` | `seconds?: number` (1–30, default 5) | `{ text: string }` |
 | `doctor` | — | `DoctorItem[]` |
-| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). Emits `steno://meetings` and `steno://memos` (without `id`) |
+| `delete_all_data` | — | `null` (deletes the meetings, the notes outside meetings (with their tags, references and attached files: `files/`, and the copies opened from them), projects, repositories, connectors, `backups/`, `runs/`, temporary audio, empties `logs/`, then `VACUUM` + `wal_checkpoint(TRUNCATE)`; leaves the user's other devices first, as `device_sync_leave`: they keep their data; settings kept; `calendars.txt` deleted too, except on Linux ([§9](#calendars)); refused, before anything is deleted, while a meeting is being listened to: "stop listening before deleting everything"; error if another process keeps the WAL from being emptied). Emits `steno://meetings` and `steno://memos` (without `id`) |
 | `set_unsaved_changes` | `on: boolean` | `null` (app, main window: its page has changes not saved yet, Settings; while it does, the window is not destroyed when left hidden; outside the app: nothing) |
 | `notes_saved` | — | `null` (app, main window: its answer to `steno://quitting`, once its open notes are saved; outside the app: nothing) |
 | `log_ui_error` | `message` | `null` (written to logs/khairan.log) |
@@ -2646,6 +2664,9 @@ type RecordingImport = { id: string; file_name: string; title: string;
 | `restore_decision` | `id: number` | `null`: a decision marked as replaced stands again |
 | `link_calendar_series` | `meetingId: string, link: boolean` | `number`: links the calendar series of the meeting's recurring event to the meeting's project (refused without a series or a project, or into an archived project), and brings the series' meetings without a project into it (count returned); `link: false` unlinks it. Later occurrences join the project when they are planned from the calendar or linked to a meeting when listening starts; one that joins a confidential project becomes confidential |
 | `unlink_calendar_series` | `series: string` | `null`: the series no longer brings meetings into its project (those already in it stay) |
+| `list_calendar_sources` | — | `CalendarSource[]`: the entries of `calendars.txt` ([§9](#calendars)), in its order, never their address nor their path; reads the calendars to give their state (a few seconds at most). Main window only; refused on a phone |
+| `add_calendar_source` | `source: string` (an `https://` or `webcal://` address, or the path of a `.ics` file of this computer) | `CalendarSource[]` (no state yet). Refused, without repeating `source`: empty, `http://` or another scheme, a user name or password, a network or device path, already listed, list full. Main window only; refused on a phone |
+| `remove_calendar_source` | `id: string` | `CalendarSource[]`; an unknown `id` changes nothing. Main window only; refused on a phone |
 | `meeting_brief` | `meetingId?: string, eventId?: string` (one of the two) | `ProjectBrief`: what to recall before the planned meeting `meetingId`, or before the calendar event `eventId` (that of its planned meeting once there is one), no AI call. A meeting of a project, or an event of a series linked to one: as `project_brief`. Otherwise the previous meeting is the latest of the same calendar series held before it; without a series, the latest one whose invited people are exactly the same (a person as `get_person` knows them: names compared without case, accents and punctuation, merged spellings included); no invited person known, none; `same_invitees` then says so. The invited people of the meeting being prepared are its participants, as corrected by hand, plus those of its calendar event who declined (when the event is still in the calendar read; none left: nobody, and nothing to recall). Refusals are not recorded: an earlier meeting is compared by the participants it kept, so one where somebody had declined counts as a meeting without them — it can be recalled for a meeting that invites only the others, and not for one that invites everybody again. Never a planned, live or confidential meeting, nor one in the trash. `decisions` and `questions` are those of `last_meeting` (`questions` is "" when its section only says there are none, « - Aucune » and the like; a line with a question mark, the Greek one included, is a question); `actions` are every open action of all the meetings so matched, latest meeting first, without the limit of 30. Empty when there is nothing to go by |
 | `project_brief` | `id: number, meetingId?: string` | `ProjectBrief`: before a meeting of the project (`meetingId`: the planned meeting being prepared; none: the next one), no AI call. The last meeting that took place before it (not planned, not live, not confidential), its standing decisions and its summary's open questions, and the project's open actions (not from confidential meetings, up to 30) with their checks |
 | `suggest_project` | `title?: string, meetingId?: string` | `number \| null`: likely project of a meeting about to start (`title`: the call's or the one typed) or just started without a project (`meetingId`). First the latest meeting (planned ones included) with the same normalized title in a non-archived project; for a started meeting, then the habit (2 meetings or more of one project on the same weekday, within 30 minutes, from the same call app). Nothing is attached: the UI preselects it before starting, or offers it while listening. `null` for a meeting that already has a project |
@@ -3389,7 +3410,8 @@ interface on the same origin. Open the address it prints at start,
   a header (`extraHTTPHeaders`).
 - Variables: `KHAIRAN_HOME`, `KHAIRAN_SIDECAR` (e.g. `khairan replay file.jsonl --speed 20`),
   `KHAIRAN_SERVE_TOKEN`.
-- `pick_folder`, `pick_recording`, `pick_transcript`, `pick_transcript_batch`, `pick_memo_import` and `pick_memo_sync_folder` return `null` (no native picker).
+- `pick_folder`, `pick_recording`, `pick_transcript`, `pick_transcript_batch`, `pick_memo_import`, `pick_memo_sync_folder` and `pick_calendar_file` return `null` (no native picker).
+- `add_calendar_source` and `remove_calendar_source` are refused (403): calendars are added and removed from the app only.
 
 The dispatcher (`khairan_core::api::dispatch`) covers exactly the §5 commands; a test
 (`api::tests::contract_table_lists_exactly_the_commands`) checks that the "Commands" table lists
@@ -4238,7 +4260,8 @@ and `crates/khairan-core/src/memo_files.rs`:
 
 The events of the computer's calendars, sent by the audio sidecar in its `calendar` answer to
 `calendar_events` ([§2](#2-khairan-audio-sidecar-protocol)): from EventKit on macOS; on Linux, from
-the local cache of Evolution Data Server and the `.ics` files and addresses of `calendars.txt`. They
+the local cache of Evolution Data Server and the `.ics` files and addresses of `calendars.txt`; on
+Windows, from those files and addresses. They
 are shown in Upcoming, become planned meetings (title, notes in the context, attendees as
 participants), name the meeting of a call, and link a meeting to its event and series.
 
@@ -4265,16 +4288,18 @@ called by `crates/khairan-core/src/sidecar.rs` on each `calendar` event; the lin
 
 Single-line texts cut to their limit end with `…`. Unknown fields are ignored.
 
-What the Linux sidecar reads (`crates/khairan-audio-linux/src/calendar.rs`), each source with a
+What the Linux and Windows sidecars read (`crates/khairan-audio-common/src/calendar.rs`), each source with a
 bound whatever size it announces: `calendars.txt` up to 64 KB, its first 100 entries; each `.ics`
 file or address, and the events of each Evolution Data Server cache, up to 64 MB. A source over its
 bound or that is not UTF-8 is left out, with a line in the sidecar's log that names neither its
 path nor its address (once an hour per kind of source and reason); the other sources are read as
-usual. Addresses are only fetched over HTTPS ([§2](#2-khairan-audio-sidecar-protocol), Linux).
-They are fetched in a background thread, one at a time, at most every 10 minutes: a `calendar_events`
+usual. Addresses are only fetched over HTTPS, redirects included ([§2](#2-khairan-audio-sidecar-protocol), Linux);
+`webcal://` is read as `https://`.
+They are fetched in the background (one at a time on Linux, each apart on Windows, so that a slow one
+holds no other), once read at most every 10 minutes: a `calendar_events`
 request waits at most 4 s for them, then answers with the last copy of each (none before the first
-success), so an unreachable address never makes it time out. After a failure an address is tried
-again 1, 5, then 15 minutes later.
+success), so an unreachable address never makes it time out. An address is fetched by a request only:
+after a failure, by the first one once 1, 5, then 15 minutes have gone by.
 
 Expanding the events is bounded too (`crates/khairan-audio-common/src/ical.rs`), as an invitation or a
 subscribed calendar is not trusted: a recurrence rule with more than 366 values in one list (`BYDAY`,
@@ -4283,6 +4308,24 @@ most 100,000 expansion steps and the series of one source 5,000,000 together, pa
 occurrences are left out, with a warning in the log; at most 2,000 occurrences are kept per source,
 the earliest timed ones, and 500 attendees per event; `title`, `location`, `url` and `notes` are cut
 at 4,000 characters. Calendar requests are answered one at a time, in their order.
+
+`calendars.txt`, in the data folder, holds one entry per line; empty lines and lines that start with
+`#` are comments. On Windows and Linux the user may write it by hand, and `add_calendar_source` /
+`remove_calendar_source` write it (atomically, readable by the user only; "Delete everything"
+removes it, except on Linux, where the user's own file stays). It is the only place where a private address is kept: not the database, so no export,
+backup, synchronization, search, `khairan mcp` answer or agent request holds it.
+
+What the core accepts, and the Windows sidecar checks again (`crates/khairan-protocol/src/calendar_list.rs`):
+
+- an `https://` or `webcal://` address with a host and no user name or password;
+- on Windows, a file path that starts with a drive letter (`C:\…`) or `~\`; refused: network paths
+  (`\\server\…`, `//server/…`, `\\?\UNC\…`), device paths (`\\.\…`, `\\?\…`, names such as `NUL`),
+  alternate data streams, and, when read, a mapped network drive or a link that leads to the network;
+- elsewhere, an absolute path or `~/`;
+- an entry of at most 2,048 characters; a list of at most 100 entries and 64 KB.
+
+An entry's `id` is the first 8 bytes, in hexadecimal, of the SHA-256 of the entry, `webcal://`
+written `https://`. Entries with the same `id` are one calendar, listed once and removed together.
 
 ### Agent outputs
 

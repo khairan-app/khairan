@@ -118,6 +118,52 @@ pub(crate) fn set_unsaved_changes(window: tauri::WebviewWindow, on: bool) -> R<(
     Ok(())
 }
 
+/// The calendars of this computer (Settings on Windows), without their paths or addresses.
+#[tauri::command]
+pub(crate) async fn list_calendar_sources(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+) -> R<Vec<khairan_core::calendar_sources::CalendarSource>> {
+    main_window_only(&window)?;
+    st.core.calendar_sources().await.map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn add_calendar_source(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    source: String,
+) -> R<Vec<khairan_core::calendar_sources::CalendarSource>> {
+    main_window_only(&window)?;
+    st.core.add_calendar_source(&source).map_err(er)
+}
+
+#[tauri::command(async)]
+pub(crate) fn remove_calendar_source(
+    window: tauri::WebviewWindow,
+    st: State<'_, AppState>,
+    id: String,
+) -> R<Vec<khairan_core::calendar_sources::CalendarSource>> {
+    main_window_only(&window)?;
+    st.core.remove_calendar_source(&id).map_err(er)
+}
+
+/// The `.ics` file picked in the system's file dialog (`None` when cancelled).
+#[tauri::command]
+pub(crate) async fn pick_calendar_file(window: tauri::WebviewWindow, app: AppHandle, st: State<'_, AppState>) -> R<Option<String>> {
+    main_window_only(&window)?;
+    use tauri_plugin_dialog::DialogExt;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    let lang = st.core.settings().lang();
+    let title = khairan_core::i18n::tr(lang, "Ajouter un calendrier", "Add a calendar");
+    let filter = khairan_core::i18n::tr(lang, "Calendriers", "Calendars");
+    app.dialog().file().set_title(title).add_filter(filter, &["ics"]).pick_file(move |f| {
+        let _ = tx.send(f);
+    });
+    let f = rx.await.map_err(e)?;
+    Ok(f.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
 #[tauri::command]
 pub(crate) async fn doctor(st: State<'_, AppState>) -> R<Vec<DoctorItem>> {
     Ok(khairan_core::doctor::run(&st.core, false).await)

@@ -1193,6 +1193,7 @@ fn system_samples() -> Value {
         "CalendarAttendee": pair(attendee(true), attendee(false)),
         "UpcomingEvent": pair(upcoming_event(true), upcoming_event(false)),
         "Upcoming": pair(upcoming(true), upcoming(false)),
+        "CalendarSource": pair(calendar_source(true), calendar_source(false)),
         "LocalModelQuality": pair(quality(true), quality(false)),
         "LocalModelEntry": pair(local_entry(true), local_entry(false)),
         "LocalDownload": pair(download(true), download(false)),
@@ -1769,6 +1770,16 @@ fn attachment_samples() -> Value {
 }
 
 /// Every sample, keyed by its type in `types.ts`.
+fn calendar_source(full: bool) -> khairan_core::calendar_sources::CalendarSource {
+    khairan_core::calendar_sources::CalendarSource {
+        id: "0f3a9c1e5b7d2a46".into(),
+        kind: if full { "address" } else { "refused" }.into(),
+        label: full.then(|| "calendar.example.org".into()),
+        name: full.then(|| "Équipe CYGNE".into()),
+        state: full.then(|| "ok".into()),
+    }
+}
+
 fn samples() -> Value {
     let summary = |full: bool| MeetingSummary {
         meeting: meeting(full),

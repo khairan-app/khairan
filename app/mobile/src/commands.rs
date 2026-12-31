@@ -427,6 +427,11 @@ mod tests {
             "import_memos",
             "export_settings",
             "import_settings",
+            // The calendar files and addresses of a computer (their addresses are secrets).
+            "list_calendar_sources",
+            "add_calendar_source",
+            "remove_calendar_source",
+            "pick_calendar_file",
             "install_steno_skill",
             "link_cli",
             "doctor",

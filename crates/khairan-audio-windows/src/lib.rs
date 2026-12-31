@@ -8,6 +8,7 @@
 //! system. The capture, the devices, the processes, the windows and the protocol controller
 //! are Windows only (`cfg(windows)`).
 
+pub mod calendar;
 pub mod calls;
 pub mod convert;
 pub mod endpoints;

@@ -349,6 +349,17 @@ battery, it also keeps the screen on, or the computer would go to sleep all the 
 screen may go off. Keep the computer open: closing the lid usually puts it to sleep, and the recording
 goes on when you open it again.
 
+**Your calendar.** After version 2.1.1: in Settings → Microphone and sound → Calendars, add a `.ics`
+file or the `https://` address of a calendar (a Google calendar's "secret address in iCal format", or a
+published Outlook calendar). Its meetings to come then show in Today and Meetings, with their guests.
+The same place says whether each calendar is read, unreadable or unreachable, and removes it. Khairan
+only reads: nothing is written to a calendar. A secret address is kept on this computer only and is
+never shown again. An address is read again when the calendars are next asked for, 10 minutes after its last
+reading at the earliest; one that failed, 1, 5, then 15 minutes after its last try at the earliest. The first 100
+entries are read, up to 64 MB a calendar; a file must be on a drive of this computer, not on the network.
+Windows' accounts are not read: to be recognised as "me" among a meeting's guests, set the `KHAIRAN_EMAIL`
+[environment variable](../environment-variables.md) to your address (several: comma-separated) and open Khairan again.
+
 **Where things are.** The app and its command line are in `%LOCALAPPDATA%\Programs\Khairan`; your
 notes, meetings, settings and speech models in `%LOCALAPPDATA%\Khairan`. The command line is not in
 the `PATH`: in PowerShell, `& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" doctor` says what is
@@ -364,8 +375,7 @@ These two versions also leave Khairan in your AI agents: before uninstalling, ru
 `& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" skill uninstall` in PowerShell.
 
 **Not there yet:**
-- your calendar: meetings to come are not listed, and a meeting takes the title of its call window or
-  a dated one;
+- the calendars of the Outlook or Windows apps themselves: only the files and addresses you add are read;
 - an end-of-meeting re-transcription in other languages than French, English, Spanish and German, as
   on Linux;
 - compact files for the meetings whose sound you choose to keep: about 115 MB an hour;

@@ -15,6 +15,7 @@
   import AudioSection from './settings/AudioSection.svelte';
   import PrivacySection from './settings/PrivacySection.svelte';
   import Permissions from '../lib/components/Permissions.svelte';
+  import CalendarSources from '../lib/components/CalendarSources.svelte';
   import ProfileSection from './settings/ProfileSection.svelte';
   import ReportsSection from './settings/ReportsSection.svelte';
   import UpdatesSection from './settings/UpdatesSection.svelte';
@@ -223,6 +224,7 @@
             {:else if isWindows}
               <p class="muted">{t('Accès au micro et capture du son des apps. Sous Windows, seul le micro demande une autorisation, dans les Paramètres Windows.')}</p>
               <Permissions />
+              <CalendarSources />
             {:else}
               <p class="muted">{t('Droits accordés à Khairan par macOS. Un droit refusé ne peut être rétabli que dans les Réglages Système.')}</p>
               <Permissions />

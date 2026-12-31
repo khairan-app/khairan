@@ -378,7 +378,10 @@ fn events() -> Vec<(Outgoing, SidecarEvent)> {
             Outgoing::Diarization { meeting_id: "m2".into(), turns: turns.clone(), voiceprints: voiceprints() },
             SidecarEvent::Diarization { meeting_id: "m2".into(), turns, voiceprints: voiceprints() },
         ),
-        (Outgoing::Calendar { events: vec![event.clone()] }, SidecarEvent::Calendar { events: vec![event] }),
+        (
+            Outgoing::Calendar { events: vec![event.clone()], sources: vec![] },
+            SidecarEvent::Calendar { events: vec![event], sources: vec![] },
+        ),
         (
             Outgoing::Retranscription { meeting_id: "m1".into(), items: items.clone() },
             SidecarEvent::Retranscription { meeting_id: "m1".into(), items },

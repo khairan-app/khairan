@@ -127,6 +127,7 @@ const PERMISSIONS: Entry[] = [
   { id: 'perm-audio-linux', name: tk('Audio des apps'), words: tk('son capture'), at: '.perms li:nth-child(3)', when: linux },
   { id: 'perm-accessibility', name: tk('Accessibilité'), words: tk('autorisation droit titre de l’appel'), at: '.perms li:nth-child(3)', when: mac },
   { id: 'perm-calendar', name: tk('Calendriers'), words: tk('autorisation droit agenda'), at: '.perms li:nth-child(4)', when: mac },
+  { id: 'calendars-windows', name: tk('Calendriers'), words: tk('agenda ics google outlook réunions adresse'), at: '[data-setting="calendars"]', when: windows },
   { id: 'desktop-shortcuts', name: tk('Son et raccourcis'), words: tk('raccourcis globaux clavier commandes wayland bureau'), at: '.dsc', when: linux },
 ];
 
@@ -144,7 +145,8 @@ const PRIVACY: Entry[] = [
   { id: 'excluded-titles', name: tk('Réunions exclues'), desc: [tk('Transcrites, mais marquées confidentielles si le titre contient l’un de ces mots.')], words: tk('titres confidentiel') },
   { id: 'confidential-summary', name: tk('Compte rendu local pour les réunions confidentielles'), under: tk('Réunions confidentielles'), desc: [tk('Aucun appel à une IA qui quitte l’ordinateur : ni agent IA, ni agent de secours, ni vérification avec le code et les outils, ni question, ni export automatique.')], words: tk('confidentialité ia locale') },
   { id: 'memo-files', name: tk('Pièces jointes des notes'), words: tk('taille stockage disque fichiers') },
-  { id: 'wipe', name: tk('Tout supprimer'), desc: [tk('Efface toutes les données de Khairan sur cet ordinateur. Les réglages sont conservés.')], words: tk('effacer données réinitialiser') },
+  { id: 'wipe', name: tk('Tout supprimer'), desc: [tk('Efface toutes les données de Khairan sur cet ordinateur. Les réglages sont conservés.')], words: tk('effacer données réinitialiser'), when: () => !isWindows },
+  { id: 'wipe-windows', name: tk('Tout supprimer'), desc: [tk('Efface toutes les données de Khairan sur cet ordinateur, calendriers ajoutés compris. Les autres réglages sont conservés.')], words: tk('effacer données réinitialiser'), when: windows },
 ];
 
 const UPDATES: Entry[] = [

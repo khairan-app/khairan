@@ -2330,3 +2330,54 @@ fn doctor_says_the_capture_the_app_has() {
     let out = String::from_utf8_lossy(&out.stdout);
     assert!(out.contains("✅ Audio capture: Khairan is not running: capture starts with the app"), "{out}");
 }
+
+/// The calendar addresses of a computer are secrets (#1724): neither what `khairan doctor`, `settings export`, `export` and
+/// `khairan mcp` give, nor what a question to the agent leaves in the data folder, holds one.
+#[test]
+fn a_private_calendar_address_is_given_to_nothing() {
+    const SECRET: &str = "private-7f3a9c1e5b";
+    fn holding(dir: &Path, found: &mut Vec<String>) {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                holding(&path, found);
+            } else if std::fs::read(&path).is_ok_and(|b| b.windows(SECRET.len()).any(|w| w == SECRET.as_bytes())) {
+                found.push(path.file_name().unwrap().to_string_lossy().into_owned());
+            }
+        }
+    }
+    let h = home();
+    std::fs::write(h.join("calendars.txt"), format!("https://calendar.example.org/{SECRET}/basic.ics\n")).unwrap();
+    let id = meeting_id(&h);
+    let args = serde_json::json!({ "id": id }).to_string();
+    let out_dir = h.join("out");
+    let out_dir = out_dir.to_str().unwrap();
+    let mut commands: Vec<Vec<&str>> = vec![
+        vec!["doctor"],
+        vec!["settings", "export"],
+        vec!["export", "--all", "--out", out_dir],
+        vec!["ask", "qu'a-t-on décidé ?"],
+        vec!["ask", "--croisee", "--timeout", "60", "qu'a-t-on décidé ?"],
+        vec!["mcp", "call", "search_meetings", "--args", "{\"query\":\"calendar\"}"],
+    ];
+    for tool in ["list_meetings", "list_decisions", "list_actions", "list_projects", "list_notes", "list_extracts"] {
+        commands.push(vec!["mcp", "call", tool]);
+    }
+    for tool in ["get_meeting", "get_transcript", "get_report"] {
+        commands.push(vec!["mcp", "call", tool, "--args", &args]);
+    }
+    for command in &commands {
+        let out = steno(&h).args(command).output().unwrap();
+        for said in [&out.stdout, &out.stderr] {
+            let said = String::from_utf8_lossy(said);
+            assert!(!said.contains(SECRET), "{command:?}: {said}");
+        }
+        // A check that did not run proves nothing; `doctor` and `ask` may report what this computer lacks.
+        if !matches!(command[0], "doctor" | "ask") {
+            assert!(out.status.success(), "{command:?}: {}", String::from_utf8_lossy(&out.stderr));
+        }
+    }
+    let mut found = vec![];
+    holding(&h, &mut found);
+    assert_eq!(found, ["calendars.txt"]);
+}

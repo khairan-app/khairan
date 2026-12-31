@@ -5,7 +5,7 @@
 //    et un flux SSE /api/events, même origine ; les opérations de fenêtre sont sans effet ;
 //  - sinon (navigateur seul) : le faux backend en mémoire `mock.ts`.
 
-import type {
+import type { CalendarSource,
   CarriedPoint,
   PointState,
   NoteTemplate,
@@ -127,7 +127,7 @@ export function httpToken(): string {
 export function httpBackend(base = '', token = httpToken()): Backend {
   const tokenHeader: Record<string, string> = token ? { 'X-Steno-Token': token } : {};
   // Commandes traitées dans la page : pas de boîte de dialogue native hors de Tauri.
-  const local: Record<string, () => unknown> = { pick_folder: () => null, pick_recording: () => null };
+  const local: Record<string, () => unknown> = { pick_folder: () => null, pick_recording: () => null, pick_calendar_file: () => null };
 
   // Une seule connexion SSE, ouverte au premier abonnement ; un écouteur par nom d'événement.
   const subs = new Map<string, Set<(p: unknown) => void>>();
@@ -1007,6 +1007,10 @@ export const api = {
   restoreDecision: (id: number) => call<null>('restore_decision', { id }),
   /** Brief avant une réunion du projet (`meetingId` : la réunion prévue en préparation). Sans IA. */
   /** Rattache (`link`) la série du calendrier d'une réunion à son projet, ou l'en détache. Renvoie le nombre de réunions qui l'ont rejoint. */
+  listCalendarSources: () => call<CalendarSource[]>('list_calendar_sources'),
+  addCalendarSource: (source: string) => call<CalendarSource[]>('add_calendar_source', { source }),
+  removeCalendarSource: (id: string) => call<CalendarSource[]>('remove_calendar_source', { id }),
+  pickCalendarFile: () => call<string | null>('pick_calendar_file'),
   linkCalendarSeries: (meetingId: string, link: boolean) => call<number>('link_calendar_series', { meetingId, link }),
   unlinkCalendarSeries: (series: string) => call<null>('unlink_calendar_series', { series }),
   /** What to recall before a planned meeting, or before a calendar event not yet prepared. */

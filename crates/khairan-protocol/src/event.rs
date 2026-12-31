@@ -1,6 +1,6 @@
 //! Sidecar → core messages.
 
-use crate::types::{AudioDevice, CalendarEvent, RetranscribedItem, Turn, Voiceprint};
+use crate::types::{AudioDevice, CalendarEvent, CalendarSourceStatus, RetranscribedItem, Turn, Voiceprint};
 use serde::de::IgnoredAny;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -150,6 +150,9 @@ pub enum SidecarEvent {
     Calendar {
         #[serde(default)]
         events: Vec<CalendarEvent>,
+        /// Windows: what became of each calendar of `calendars.txt`. The other sidecars do not say.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        sources: Vec<CalendarSourceStatus>,
     },
     Retranscription {
         #[serde(default)]
@@ -300,5 +303,14 @@ mod tests {
         let out = format!("{v:?}");
         assert!(!out.contains("0.125") && !out.contains("0.875"), "{out}");
         assert!(out.contains("S1"), "{out}");
+    }
+
+    #[test]
+    fn the_state_of_each_calendar_is_optional() {
+        let without: SidecarEvent = serde_json::from_str(r#"{"type":"calendar","events":[]}"#).unwrap();
+        assert_eq!(without, SidecarEvent::Calendar { events: vec![], sources: vec![] });
+        let line = r#"{"type":"calendar","events":[],"sources":[{"id":"0a1b","name":"Équipe","state":"unreachable"}]}"#;
+        let SidecarEvent::Calendar { sources, .. } = serde_json::from_str(line).unwrap() else { panic!() };
+        assert_eq!((sources[0].id.as_str(), sources[0].state.as_str()), ("0a1b", "unreachable"));
     }
 }

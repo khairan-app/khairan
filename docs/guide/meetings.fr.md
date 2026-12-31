@@ -82,7 +82,7 @@ seul document, avec la transcription dans un panneau latéral.
 
 - **Préparation des réunions** : réunions à venir (prévues dans Khairan ou lues dans le calendrier :
   Calendrier de macOS ; sous Linux, GNOME Agenda / Evolution, comptes en ligne Google ou Microsoft
-  365, ou fichiers et adresses `.ics` ; pas encore sous Windows), participants invités pour nommer les intervenants, et
+  365, ou fichiers et adresses `.ics` ; sous Windows, les fichiers et adresses `.ics` ajoutés dans les réglages), participants invités pour nommer les intervenants, et
   préparation guidée par l'IA (quelques questions, puis un contexte rédigé). Démarrer l'écoute à
   l'heure prévue reprend la réunion préparée.
 - **Atteindre l’enregistrement sans chercher l’application du téléphone** (en développement). Sur un

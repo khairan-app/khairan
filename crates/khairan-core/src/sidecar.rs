@@ -77,7 +77,9 @@ pub(crate) fn checked(ev: SidecarEvent) -> SidecarEvent {
         SidecarEvent::FileDone { request_id, duration, turns, voiceprints } => {
             SidecarEvent::FileDone { request_id, duration, turns, voiceprints: inbound::voiceprint::checked(voiceprints) }
         }
-        SidecarEvent::Calendar { events } => SidecarEvent::Calendar { events: crate::planning::checked_events(events) },
+        SidecarEvent::Calendar { events, sources } => {
+            SidecarEvent::Calendar { events: crate::planning::checked_events(events), sources: crate::planning::checked_sources(sources) }
+        }
         SidecarEvent::Hotkey { id, state } if state == "pressed" || state == "released" => {
             SidecarEvent::Hotkey { id: single_line(&id, MAX_HOTKEY_ID_CHARS), state }
         }
@@ -628,7 +630,7 @@ mod tests {
             {"id":"e2","title":"Sans date","start":"demain","end":"2026-11-27T10:30:00+01:00","location":null,"url":null,"notes":null,"calendar":null}
         ]}"#
         .replace('\n', "");
-        let SidecarEvent::Calendar { events } = checked(parse_line(&line).unwrap()) else { panic!() };
+        let SidecarEvent::Calendar { events, .. } = checked(parse_line(&line).unwrap()) else { panic!() };
         assert_eq!(events.len(), 1, "the event without a valid start is dropped");
         let e = &events[0];
         assert_eq!((e.title.as_str(), e.url.as_deref(), e.notes.as_deref()), ("Revue Nova [2J", None, Some("Ordre\ndu jour")));

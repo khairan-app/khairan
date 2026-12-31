@@ -1147,6 +1147,18 @@ export type WakeDetect = { detected: boolean; intent: string | null; query: stri
 export type WakeText = { text: string };
 
 /** Droits demandés par Khairan (macOS ; sous Linux, seul l'état de la capture micro / audio des apps compte). */
+/**
+ * A calendar file or address of this computer (`list_calendar_sources`, Settings on Windows). A private address is a secret:
+ * only its computer's name comes back, never the address nor the file's path.
+ */
+export type CalendarSource = {
+  id: string;
+  kind: 'address' | 'file' | 'refused' | string;
+  label: string | null;
+  name: string | null;
+  state: 'ok' | 'unreadable' | 'unreachable' | 'pending' | 'refused' | string | null;
+};
+
 export type PermissionKind = 'microphone' | 'system_audio' | 'accessibility' | 'calendar';
 export type PermissionValue = 'granted' | 'denied' | 'unknown';
 export type Permissions = Record<PermissionKind, PermissionValue> & {

@@ -61,7 +61,8 @@
   is in its [privacy policy](../privacy-policy.md).
 - **Delete everything** (Settings → Privacy) erases meetings, notes outside meetings, projects, saved repositories and
   connectors, remembered voices, the trash, backups and logs, and rewrites the database so no deleted text is left in it.
-  Settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
+  On Windows the calendars you added go too, private addresses included; on Linux your `calendars.txt` stays.
+  Other settings are kept; Claude Code and Codex sessions are cleaned, not the history of other agent
   CLIs (exact scope in [`SECURITY.md`](../../SECURITY.md)).
 - **Backups** (full copies of the database, mode 600) sit in the `backups/` folder next to it:
   one per day of use, kept 7 days at most (less with a shorter transcript retention), and the
