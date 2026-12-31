@@ -388,17 +388,23 @@ impl Body<'_> {
     /// Asks for what follows, and reads its first bytes. The patience counts from `cut`.
     fn go_on(&mut self, buf: &mut [u8], cut: &mut std::time::Instant) -> std::io::Result<usize> {
         let rest = self.agent.get(self.url).set("Range", &format!("bytes={}-", self.came)).call().map_err(std::io::Error::other)?;
-        // A server, or a proxy, that knows nothing of parts gives all of it again.
-        let again = if rest.status() == 206 { 0 } else { self.came };
+        // From where it comes: a server, or a proxy, may say another place than the one it is asked for, and one that knows nothing
+        // of parts gives all of it again.
+        let from: Option<u64> = match rest.status() {
+            206 => rest.header("Content-Range").and_then(|range| range.strip_prefix("bytes ")?.split('-').next()?.parse().ok()),
+            _ => Some(0),
+        };
+        let something_else = || std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "something else came in place of the rest");
+        let again = from.and_then(|from| self.came.checked_sub(from)).ok_or_else(something_else)?;
         let mut reader = rest.into_reader();
-        let start = khairan_protocol::clock::now();
+        let begun = khairan_protocol::clock::now();
         let passed = std::io::copy(&mut std::io::Read::take(&mut reader, again), &mut std::io::sink());
         // On a slow connection, that alone may take longer than the patience. It uses up a fifth of it at most, and not nothing: a
         // connection that is always cut at the same place is given up in the end.
-        *cut += khairan_protocol::clock::now().saturating_duration_since(start).saturating_sub(self.patience / 5);
+        *cut += khairan_protocol::clock::now().saturating_duration_since(begun).saturating_sub(self.patience / 5);
         if passed? < again {
             // The page of a network that wants to be signed in to, for example.
-            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "something else came in place of the rest"));
+            return Err(something_else());
         }
         let read = reader.read(buf)?;
         self.reader = reader;
@@ -1283,6 +1289,8 @@ mod tests {
         SlowlyFromTheStart(usize),
         /// Something else than the model, whole.
         AnotherPage,
+        /// From this place to the end, wherever it is asked from.
+        From(usize),
         Refuses,
     }
 
@@ -1320,6 +1328,7 @@ mod tests {
                     Answer::Closes(n) | Answer::GoesSilent(n) => (from, n),
                     Answer::ToTheEnd => (from, body.len() - from),
                     Answer::FromTheStart => (0, body.len()),
+                    Answer::From(start) => (start, body.len() - start),
                     Answer::SlowlyFromTheStart(n) => (0, n),
                 };
                 let status = if start > 0 {
@@ -1378,6 +1387,20 @@ mod tests {
         download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", PATIENCE).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), weights);
         assert_eq!(served.join().unwrap(), [0, 80_000]);
+    }
+
+    /// A proxy may give more than what it is asked for: the blocks of the file that it keeps, for example.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_download_goes_on_from_the_place_that_the_server_says() {
+        let weights: Vec<u8> = (0..50_000u32).flat_map(u32::to_le_bytes).collect();
+        let answers = vec![Answer::Closes(80_000), Answer::From(90_000), Answer::From(65_536)];
+        let (url, served) = server("vad.onnx", weights.clone(), answers);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("vad.onnx");
+        download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", PATIENCE).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), weights);
+        assert_eq!(served.join().unwrap(), [0, 80_000, 80_000]);
     }
 
     /// It may take longer than the patience to be given again what had come, and be cut before that.
