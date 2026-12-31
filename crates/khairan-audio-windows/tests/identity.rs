@@ -10,7 +10,7 @@ fn windows_calls_it_khairan() {
         .args([
             "-NoProfile",
             "-Command",
-            "$v = (Get-Item $env:PROGRAM).VersionInfo; $v.FileDescription; $v.ProductName; $v.FileVersion; $v.CompanyName",
+            "$v = (Get-Item -LiteralPath $env:PROGRAM).VersionInfo; $v.FileDescription; $v.ProductName; $v.FileVersion; $v.CompanyName",
         ])
         .env("PROGRAM", env!("CARGO_BIN_EXE_khairan-audio-windows"))
         .output()
