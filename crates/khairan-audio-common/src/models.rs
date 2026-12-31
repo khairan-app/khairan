@@ -288,7 +288,7 @@ fn fetch(asset: Asset, dir: &Path) -> Result<()> {
     let way = if proxy.is_some() { ", through the proxy that Windows is set to use" } else { "" };
     crate::log::info(&format!("downloading {} ({url}){way}", asset.label()));
     let agent = download_agent(READ_TIMEOUT, proxy)?.build();
-    download(&agent, &url, asset.sha256(), dir, &asset.target(dir), asset.label())
+    download(&agent, &url, asset.sha256(), dir, &asset.target(dir), asset.label(), PATIENCE)
 }
 
 /// Pure decision (tested): `KHAIRAN_MODELS_OFFLINE=1` makes a missing model fail at once instead of
@@ -297,6 +297,11 @@ fn downloads_disabled(value: Option<&std::ffi::OsStr>) -> bool {
     value.is_some_and(|v| v == "1")
 }
 
+/// How long a download that was cut is asked for again without one more byte: the time to leave a train's tunnel, or to
+/// find another network.
+#[cfg(feature = "download")]
+const PATIENCE: Duration = Duration::from_secs(5 * 60);
+
 /// Longest wait for the server to accept the connection.
 #[cfg(feature = "download")]
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
@@ -304,7 +309,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 /// Longest silence accepted while downloading (no byte received). It bounds each read, not
 /// the whole transfer: Parakeet (≈ 490 MB) takes many minutes on a slow connection, but a
 /// connection that stalls without being closed (network cut, captive portal, a proxy that
-/// stops forwarding) must fail instead of blocking transcription and `stop` forever.
+/// stops forwarding) must be left for another ([`PATIENCE`]) instead of blocking transcription forever.
 const READ_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The download client: HTTPS only (redirects included), through `proxy`, else through that of the
@@ -354,14 +359,89 @@ fn proxy_at(place: &str) -> Option<ureq::Proxy> {
 }
 
 /// Downloads `url`, whose SHA-256 must be `sha256`, into `target` (a `.tar.bz2` archive is
-/// extracted: it must hold a folder named like `target`), through a temporary folder in `dir`.
+/// extracted: it must hold a folder named like `target`), through a temporary folder in `dir`. Once it has
+/// begun, a cut is no failure: the rest is asked for, for as long as `patience` without one more byte.
 #[cfg(feature = "download")]
-fn download(agent: &ureq::Agent, url: &str, sha256: &str, dir: &Path, target: &Path, label: &str) -> Result<()> {
+fn download(agent: &ureq::Agent, url: &str, sha256: &str, dir: &Path, target: &Path, label: &str, patience: Duration) -> Result<()> {
     let resp = agent.get(url).call().map_err(|e| match e.kind() {
         ureq::ErrorKind::ProxyUnauthorized => anyhow!("téléchargement de {label} impossible : {}", khairan_protocol::proxy::ASKS_WHO),
         _ => anyhow!("téléchargement de {label} impossible : {e}"),
     })?;
-    unpack(resp.into_reader(), url, sha256, dir, target, label)
+    let whole = resp.header("Content-Length").and_then(|length| length.parse().ok());
+    let body = Body { agent, url, label, patience, whole, came: 0, reader: resp.into_reader() };
+    unpack(body, url, sha256, dir, target, label)
+}
+
+/// What is at `url`, read once from its start to its end, whatever the number of connections that takes.
+#[cfg(feature = "download")]
+struct Body<'a> {
+    agent: &'a ureq::Agent,
+    url: &'a str,
+    label: &'a str,
+    patience: Duration,
+    /// How many bytes the model has, when the server said it.
+    whole: Option<u64>,
+    /// How many bytes were read.
+    came: u64,
+    reader: Box<dyn std::io::Read + Send + Sync>,
+}
+
+#[cfg(feature = "download")]
+impl Body<'_> {
+    /// Reads from the answer that is open. It may hold less than what was asked for: one that ends before the model does is a cut.
+    fn next(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let read = self.reader.read(buf)?;
+        if read == 0 && !buf.is_empty() && self.whole.is_some_and(|whole| self.came < whole) {
+            return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "only a part of it was given"));
+        }
+        Ok(read)
+    }
+
+    /// Asks for what follows, and reads its first bytes. The patience counts from `cut`.
+    fn go_on(&mut self, buf: &mut [u8], cut: &mut std::time::Instant) -> std::io::Result<usize> {
+        // The connection is closed first: a proxy may allow only one.
+        self.reader = Box::new(std::io::empty());
+        let rest = self.agent.get(self.url).set("Range", &format!("bytes={}-", self.came)).call().map_err(std::io::Error::other)?;
+        // From where it comes: a server, or a proxy, may say another place than the one it is asked for, and one that knows nothing
+        // of parts gives all of it again.
+        let from: Option<u64> = match rest.status() {
+            206 => rest.header("Content-Range").and_then(|range| range.strip_prefix("bytes ")?.split('-').next()?.parse().ok()),
+            _ => Some(0),
+        };
+        let something_else = || std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "something else came in place of the rest");
+        let again = from.and_then(|from| self.came.checked_sub(from)).ok_or_else(something_else)?;
+        let mut reader = rest.into_reader();
+        let begun = khairan_protocol::clock::now();
+        let passed = std::io::copy(&mut std::io::Read::take(&mut reader, again), &mut std::io::sink());
+        // On a slow connection, that alone may take longer than the patience. It uses up a fifth of it at most, and not nothing: a
+        // connection that is always cut at the same place is given up in the end.
+        *cut += khairan_protocol::clock::now().saturating_duration_since(begun).saturating_sub(self.patience / 5);
+        if passed? < again {
+            // The page of a network that wants to be signed in to, for example.
+            return Err(something_else());
+        }
+        self.reader = reader;
+        self.next(buf)
+    }
+}
+
+#[cfg(feature = "download")]
+impl std::io::Read for Body<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let mut read = self.next(buf);
+        if let Err(e) = &read {
+            crate::log::warn(&format!("download of {} cut after {} MB ({e}): the rest is asked for", self.label, self.came / 1_000_000));
+            // A computer that sleeps meanwhile loses none of its patience.
+            let (mut cut, mut pause) = (khairan_protocol::clock::now(), Duration::from_millis(500));
+            while read.is_err() && khairan_protocol::clock::now().saturating_duration_since(cut) < self.patience {
+                std::thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_secs(15));
+                read = self.go_on(buf, &mut cut);
+            }
+        }
+        self.came += *read.as_ref().unwrap_or(&0) as u64;
+        read
+    }
 }
 
 /// Writes the body `reader` of `url` into `target`, as [`download`] describes. The body's SHA-256
@@ -1193,7 +1273,7 @@ mod tests {
         let (d, t) = (dir.path().to_path_buf(), target.clone());
         let started = Instant::now();
         std::thread::spawn(move || {
-            let _ = tx.send(download(&agent, &url, Asset::Silero.sha256(), &d, &t, "Silero VAD"));
+            let _ = tx.send(download(&agent, &url, Asset::Silero.sha256(), &d, &t, "Silero VAD", Duration::ZERO));
         });
         let result = rx.recv_timeout(Duration::from_secs(4)).expect("the stalled download must end on its own");
         let err = format!("{:#}", result.expect_err("a stalled download is an error"));
@@ -1202,6 +1282,196 @@ mod tests {
         assert!(!target.exists());
         assert_eq!(partial_dirs(dir.path()), Vec::<String>::new());
         server.join().unwrap();
+    }
+
+    /// How a server answers one request for the model.
+    #[cfg(feature = "download")]
+    #[derive(Clone, Copy)]
+    enum Answer {
+        /// From where it is asked, this many bytes, then the connection is closed.
+        Closes(usize),
+        /// The same, then nothing more is said.
+        GoesSilent(usize),
+        /// From where it is asked, to the end.
+        ToTheEnd,
+        /// All of it, wherever it is asked from.
+        FromTheStart,
+        /// The same, slowly, and the connection is closed after this many bytes.
+        SlowlyFromTheStart(usize),
+        /// Something else than the model, whole.
+        AnotherPage,
+        /// These bytes, wherever it is asked from: from the first place, up to the second.
+        Block(usize, usize),
+        Refuses,
+    }
+
+    /// Gives `body` to one request after the other, as `answers` says, then listens no more. Tells from where each was asked.
+    #[cfg(feature = "download")]
+    fn server(name: &str, body: Vec<u8>, answers: Vec<Answer>) -> (String, std::thread::JoinHandle<Vec<usize>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/{name}", listener.local_addr().unwrap());
+        let served = std::thread::spawn(move || {
+            let mut asked = vec![];
+            for answer in answers {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = vec![];
+                for line in std::io::BufRead::lines(std::io::BufReader::new(stream.try_clone().unwrap())) {
+                    let line = line.unwrap();
+                    if line.is_empty() {
+                        break;
+                    }
+                    request.push(line);
+                }
+                let from: usize = request
+                    .iter()
+                    .find_map(|l| l.to_lowercase().strip_prefix("range: bytes=").map(|r| r.trim_end_matches('-').parse().unwrap()))
+                    .unwrap_or_default();
+                asked.push(from);
+                let mut end = body.len();
+                let (start, given) = match answer {
+                    Answer::Refuses => {
+                        stream.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                        continue;
+                    }
+                    Answer::AnotherPage => {
+                        stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\nPlease sign in").unwrap();
+                        continue;
+                    }
+                    Answer::Closes(n) | Answer::GoesSilent(n) => (from, n),
+                    Answer::ToTheEnd => (from, body.len() - from),
+                    Answer::FromTheStart => (0, body.len()),
+                    Answer::Block(start, to) => {
+                        end = to;
+                        (start, to - start)
+                    }
+                    Answer::SlowlyFromTheStart(n) => (0, n),
+                };
+                let status = if start > 0 {
+                    format!("206 Partial Content\r\nContent-Range: bytes {start}-{}/{}", end - 1, body.len())
+                } else {
+                    "200 OK".into()
+                };
+                let head = format!("HTTP/1.1 {status}\r\nContent-Length: {}\r\n\r\n", end - start);
+                stream.write_all(head.as_bytes()).unwrap();
+                let slowly = matches!(answer, Answer::SlowlyFromTheStart(_));
+                for piece in body[start..start + given].chunks(if slowly { given.div_ceil(22) } else { given.max(1) }) {
+                    let _ = stream.write_all(piece);
+                    std::thread::sleep(Duration::from_millis(if slowly { 100 } else { 0 }));
+                }
+                if matches!(answer, Answer::GoesSilent(_)) {
+                    // Until the client gives up and closes the connection.
+                    while std::io::Read::read(&mut stream, &mut [0u8; 64]).is_ok_and(|n| n > 0) {}
+                }
+            }
+            asked
+        });
+        (url, served)
+    }
+
+    /// The production client, allowed to reach a server of this test, and in a hurry.
+    #[cfg(feature = "download")]
+    fn hurried_agent() -> ureq::Agent {
+        download_agent(Duration::from_millis(300), None).unwrap().https_only(false).try_proxy_from_env(false).build()
+    }
+
+    /// On a train, or with a computer that changes networks: what came is kept, and only the rest is asked for.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_download_that_is_cut_goes_on_from_there() {
+        // Bytes that do not compress: the archive is about as large as what it holds.
+        let archive =
+            model_archive_of("modele", &(0..60_000u32).flat_map(|i| i.wrapping_mul(2_654_435_761).to_le_bytes()).collect::<Vec<_>>());
+        let answers = [Answer::Closes(70_000), Answer::GoesSilent(50_000), Answer::Refuses, Answer::ToTheEnd];
+        let (url, served) = server("modele.tar.bz2", archive.clone(), answers.to_vec());
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("modele");
+        download(&hurried_agent(), &url, &sha256_hex(&archive), dir.path(), &target, "Modèle", PATIENCE).unwrap();
+        assert!(target.join("tokens.txt").is_file());
+        assert_eq!(served.join().unwrap(), [0, 70_000, 120_000, 120_000]);
+        assert_eq!(partial_dirs(dir.path()), Vec::<String>::new());
+    }
+
+    /// A proxy may know nothing of parts.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_download_goes_on_with_a_server_that_starts_again() {
+        let weights: Vec<u8> = (0..50_000u32).flat_map(u32::to_le_bytes).collect();
+        let (url, served) = server("vad.onnx", weights.clone(), vec![Answer::Closes(80_000), Answer::FromTheStart]);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("vad.onnx");
+        download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", PATIENCE).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), weights);
+        assert_eq!(served.join().unwrap(), [0, 80_000]);
+    }
+
+    /// A proxy may give something else than what it is asked for: the blocks of the file that it keeps, for example, one at a time.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_download_goes_on_from_the_place_that_the_server_says() {
+        let weights: Vec<u8> = (0..50_000u32).flat_map(u32::to_le_bytes).collect();
+        let answers = vec![Answer::Closes(80_000), Answer::Block(90_000, 200_000), Answer::Block(65_536, 131_072), Answer::ToTheEnd];
+        let (url, served) = server("vad.onnx", weights.clone(), answers);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("vad.onnx");
+        download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", PATIENCE).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), weights);
+        assert_eq!(served.join().unwrap(), [0, 80_000, 80_000, 131_072]);
+    }
+
+    /// It may take longer than the patience to be given again what had come, and be cut before that.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_server_that_starts_again_is_given_the_time_for_it() {
+        let weights: Vec<u8> = (0..50_000u32).flat_map(u32::to_le_bytes).collect();
+        let answers = vec![Answer::Closes(80_000), Answer::SlowlyFromTheStart(70_000), Answer::FromTheStart];
+        let (url, served) = server("vad.onnx", weights.clone(), answers);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("vad.onnx");
+        download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", Duration::from_secs(2)).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), weights);
+        assert_eq!(served.join().unwrap(), [0, 80_000, 80_000]);
+    }
+
+    /// The network of a hotel, for example, answers in place of the site until someone signs in to it.
+    #[cfg(feature = "download")]
+    #[test]
+    fn another_page_in_place_of_the_rest_is_not_the_end() {
+        let weights: Vec<u8> = (0..50_000u32).flat_map(u32::to_le_bytes).collect();
+        let (url, served) = server("vad.onnx", weights.clone(), vec![Answer::Closes(80_000), Answer::AnotherPage, Answer::ToTheEnd]);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("vad.onnx");
+        download(&hurried_agent(), &url, &sha256_hex(&weights), dir.path(), &target, "VAD", PATIENCE).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), weights);
+        assert_eq!(served.join().unwrap(), [0, 80_000, 80_000]);
+    }
+
+    /// The network is gone for good: it is said, and nothing is left behind.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_download_that_never_goes_on_is_given_up() {
+        let (url, served) = server("vad.onnx", vec![7; 100_000], vec![Answer::Closes(1_000)]);
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("vad.onnx");
+        let started = Instant::now();
+        let why = download(&hurried_agent(), &url, "", dir.path(), &target, "VAD", Duration::from_secs(2)).unwrap_err();
+        assert!(format!("{why:#}").contains("download of VAD interrupted"), "{why:#}");
+        assert!((2..10).contains(&started.elapsed().as_secs()), "{:?}", started.elapsed());
+        assert_eq!(served.join().unwrap(), [0]);
+        assert!(!target.exists());
+        assert_eq!(partial_dirs(dir.path()), Vec::<String>::new());
+    }
+
+    /// Without a network, the user reads so at once.
+    #[cfg(feature = "download")]
+    #[test]
+    fn a_download_that_never_began_is_not_tried_again() {
+        let (url, served) = server("vad.onnx", vec![], vec![Answer::Refuses]);
+        let dir = tempfile::tempdir().unwrap();
+        let started = Instant::now();
+        let why = download(&hurried_agent(), &url, "", dir.path(), &dir.path().join("vad.onnx"), "VAD", PATIENCE).unwrap_err();
+        assert!(why.to_string().contains("503"), "{why:#}");
+        assert!(started.elapsed() < Duration::from_secs(1), "{:?}", started.elapsed());
+        assert_eq!(served.join().unwrap(), [0]);
     }
 
     /// Names of the temporary download folders left in `dir`.
@@ -1258,7 +1528,7 @@ mod tests {
         });
         let dir = tempfile::tempdir().unwrap();
         let target = dir.path().join("silero_vad.onnx");
-        let e = download(&agent, "https://models.example/silero_vad.onnx", "", dir.path(), &target, "Silero VAD").unwrap_err();
+        let e = download(&agent, "https://models.example/silero_vad.onnx", "", dir.path(), &target, "Silero VAD", PATIENCE).unwrap_err();
         assert_eq!(
             e.to_string(),
             "téléchargement de Silero VAD impossible : le proxy de votre réseau demande de s'identifier, ce que Khairan ne sait pas faire"
@@ -1290,12 +1560,17 @@ mod tests {
 
     /// A `.tar.bz2` archive holding `folder/tokens.txt` with `size` bytes.
     fn model_archive(folder: &str, size: usize) -> Vec<u8> {
+        model_archive_of(folder, &vec![b'a'; size])
+    }
+
+    /// A `.tar.bz2` archive holding `held` in `folder/tokens.txt`.
+    fn model_archive_of(folder: &str, held: &[u8]) -> Vec<u8> {
         let mut builder = tar::Builder::new(bzip2::write::BzEncoder::new(vec![], bzip2::Compression::fast()));
         let mut header = tar::Header::new_gnu();
-        header.set_size(size as u64);
+        header.set_size(held.len() as u64);
         header.set_mode(0o644);
         header.set_cksum();
-        builder.append_data(&mut header, format!("{folder}/tokens.txt"), &vec![b'a'; size][..]).unwrap();
+        builder.append_data(&mut header, format!("{folder}/tokens.txt"), held).unwrap();
         builder.into_inner().unwrap().finish().unwrap()
     }
 
