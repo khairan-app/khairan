@@ -174,3 +174,15 @@ for (const lang of ['fr', 'en'] as const) {
     });
   });
 }
+
+// The interface asks for a calendar to be added on Windows; the demo's meetings are there all the same (#1724).
+test.describe('the demo for a visitor on Windows', () => {
+  test.use({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36' });
+
+  test('shows its coming meetings', async ({ page }) => {
+    const seen = await open(page, '/demo/#/meetings');
+    await expect(page.locator('html')).toHaveAttribute('data-platform', 'windows');
+    await expect(page.getByRole('main').getByRole('button', { name: 'Préparer' }).first()).toBeVisible();
+    await promisesKept(page, seen);
+  });
+});

@@ -392,8 +392,8 @@ export function createMockBackend(world?: MockWorld): Backend {
   /** By id, what makes two entries one calendar, as the core: `webcal://` is `https://`. */
   const calendarEntries = new Map<string, string>();
   let lastCalendar = 0;
-  // Windows has no calendar permission: it is there once a file or an address was added.
-  const calendarPermission = () => (isWindows ? (calendarSources.length ? 'granted' : 'unknown') : permissions.calendar);
+  // Windows has no calendar permission: it is there once a file or an address was added. A given world brings its own events.
+  const calendarPermission = () => (isWindows && !world ? (calendarSources.length ? 'granted' : 'unknown') : permissions.calendar);
   const permissions: Record<PermissionKind, PermissionValue> = { microphone: 'granted', system_audio: 'unknown', accessibility: 'denied', calendar: 'granted' };
 
   const liveStore = () => meetings.find((m) => m.meeting.status === 'live');
