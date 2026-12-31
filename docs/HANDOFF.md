@@ -268,6 +268,10 @@ loudspeakers, nothing the others said came back under « Moi ».
   each question. `paths::command` starts them all with `paths::NO_WINDOW`: their console has no window, and the
   programs they start share it. Tests in `paths.rs` and `agents/local.rs` start a program as the app does and
   ask it whether it got a window (CI's `windows` job).
+- **What each program says of itself**: by the clock and in its settings, Windows names the program that listens to the
+  microphone as the program's own file does (« khairan-audio », up to 2.1.1). Tauri writes that name for `khairan-app.exe`;
+  `packaging/windows/identity.rs`, included by three build scripts, for the others. It takes the resource compiler of the
+  Windows SDK, so a build made from another system goes without. `release.yml` reads it in the installed programs.
 - **Opening a `.khairan` file from Explorer**: the installer's file association (`fileAssociations`
   in `tauri.conf.json`) runs `khairan-app.exe "%1"`. `opened.rs` reads a drive path (`C:\…`) as a
   path: `Url::parse` takes it for a URL of scheme `c`, which dropped every file opened this way.

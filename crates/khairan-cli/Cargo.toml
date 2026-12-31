@@ -38,6 +38,12 @@ futures-util = "0.3"
 uuid.workspace = true
 jiff.workspace = true
 
+# The name, version and icon that Windows shows of the program (`build.rs`). Already in the tree: Tauri writes those of the app
+# with it.
+[target.'cfg(windows)'.build-dependencies]
+serde_json.workspace = true
+tauri-winres = "0.3"
+
 [dev-dependencies]
 rusqlite.workspace = true
 tempfile = "3"

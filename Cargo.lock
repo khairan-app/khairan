@@ -2824,6 +2824,7 @@ dependencies = [
  "khairan-audio-common",
  "khairan-protocol",
  "serde_json",
+ "tauri-winres",
  "tempfile",
  "wasapi",
  "windows",
@@ -2846,6 +2847,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "tauri-winres",
  "tempfile",
  "tokio",
  "tokio-stream",
@@ -2908,6 +2910,7 @@ dependencies = [
  "llama-cpp-2",
  "serde",
  "serde_json",
+ "tauri-winres",
 ]
 
 [[package]]

@@ -68,6 +68,12 @@ windows = { version = "0.62", features = [
 # Microphone privacy settings (read only), safe API. Already in the tree (Tauri).
 windows-registry = "0.101"
 
+# The name, version and icon that Windows shows of the program (`build.rs`). Already in the tree: Tauri writes those of the app
+# with it.
+[target.'cfg(windows)'.build-dependencies]
+serde_json.workspace = true
+tauri-winres = "0.3"
+
 [target.'cfg(windows)'.dev-dependencies]
 khairan-audio-common = { workspace = true, features = ["download", "test-support"] }
 tempfile = "3"

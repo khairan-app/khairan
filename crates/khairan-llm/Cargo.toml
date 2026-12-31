@@ -22,5 +22,11 @@ serde_json.workspace = true
 # thread pool, and no libgomp to ship. `common` brings the JSON-schema-to-grammar converter.
 llama-cpp-2 = { version = "=0.1.161", default-features = false, features = ["common"] }
 
+# The name, version and icon that Windows shows of the program (`build.rs`). Already in the tree: Tauri writes those of the app
+# with it.
+[target.'cfg(windows)'.build-dependencies]
+serde_json.workspace = true
+tauri-winres = "0.3"
+
 [lints]
 workspace = true
