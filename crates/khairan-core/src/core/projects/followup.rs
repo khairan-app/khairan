@@ -82,11 +82,20 @@ impl Core {
         Ok(brief)
     }
 
-    /// What the meeting a brief comes from decided and left open.
+    /// What the meeting a brief comes from decided and left open. Nothing of it, not even the
+    /// actions already in the brief, when it has become confidential or gone to the trash since it
+    /// was chosen.
     pub(crate) fn add_last_meeting(&self, brief: &mut ProjectBrief, last: BriefMeeting) -> Result<()> {
-        brief.decisions = self.inner.db.decisions(&last.id)?.into_iter().filter(|d| d.replaced_in.is_none()).collect();
-        brief.questions =
+        let decisions = self.inner.db.decisions(&last.id)?.into_iter().filter(|d| d.replaced_in.is_none()).collect();
+        let questions =
             self.inner.db.get_report(&last.id)?.and_then(|r| crate::report::section(&r.markdown, "Questions ouvertes")).unwrap_or_default();
+        // Asked after the reads: what they gave is dropped if it may no longer be shown.
+        if self.inner.db.get_meeting(&last.id)?.is_none_or(|m| m.confidential) {
+            brief.actions.retain(|a| a.meeting_id != last.id);
+            return Ok(());
+        }
+        brief.decisions = decisions;
+        brief.questions = questions;
         brief.last_meeting = Some(last);
         Ok(())
     }

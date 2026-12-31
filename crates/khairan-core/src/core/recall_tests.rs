@@ -173,6 +173,28 @@ fn a_confidential_meeting_is_never_recalled() {
     only_the_kept_one(&core);
 }
 
+/// A meeting may become confidential between the moment it is chosen and the moment it is read.
+#[test]
+fn a_meeting_that_became_confidential_after_it_was_chosen_gives_nothing() {
+    let core = core();
+    two_weeks(&core);
+    core.db().save_report("hidden", "# Weekly\n\n## Questions ouvertes\n- zibeline?\n", None, None, false).unwrap();
+    let chosen = core.db().get_meeting("hidden").unwrap().unwrap();
+    core.set_confidential("hidden", true).unwrap();
+
+    let ids = ["kept".to_string(), "hidden".to_string()];
+    let open = core.db().open_actions_of_meetings(&ids).unwrap();
+    assert_eq!(open.iter().map(|a| a.text.as_str()).collect::<Vec<_>>(), ["Action of kept"]);
+
+    // Its actions were read while it was still public.
+    core.set_confidential("hidden", false).unwrap();
+    let mut brief = ProjectBrief { actions: core.db().open_actions_of_meetings(&ids).unwrap(), ..Default::default() };
+    core.set_confidential("hidden", true).unwrap();
+    core.add_last_meeting(&mut brief, BriefMeeting { id: chosen.id, title: chosen.title, started_at: chosen.started_at }).unwrap();
+    assert!(brief.last_meeting.is_none() && brief.decisions.is_empty() && brief.questions.is_empty());
+    assert_eq!(actions(&brief), ["Action of kept"]);
+}
+
 #[test]
 fn a_meeting_in_the_trash_is_never_recalled() {
     let core = core();

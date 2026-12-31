@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   upcoming: vi.fn(),
   planMeeting: vi.fn(),
   setParticipants: vi.fn(),
+  handlers: new Map<string, () => void>(),
 }));
 vi.mock('../api', () => ({
   isTauri: false,
@@ -29,7 +30,11 @@ vi.mock('../api', () => ({
           : async () => (k === 'getSettings' ? {} : k === 'liveState' || k === 'getDayNote' ? null : k === 'listDayNotes' || k === 'listMemoSummaries' ? { memos: [], next: null, total: 0 } : k === 'getMeetingContext' ? { text: '', files: [] } : []),
     },
   ),
-  onEvent: () => () => {},
+  // The last one to listen: the screen or the card under test.
+  onEvent: (name: string, f: () => void) => {
+    mocks.handlers.set(name, f);
+    return () => {};
+  },
   onResync: () => () => {},
 }));
 
@@ -84,7 +89,8 @@ beforeEach(() => {
   document.body.appendChild(target);
   location.hash = '';
   router.route = { path: '/', parts: [], query: {} };
-  for (const m of Object.values(mocks)) m.mockReset();
+  for (const m of Object.values(mocks)) if ('mockReset' in m) m.mockReset();
+  mocks.handlers.clear();
   mocks.meetingBrief.mockResolvedValue(brief(3, 2));
   day({ planned: [planned('next', 60), planned('after', 120)] });
 });
@@ -135,6 +141,21 @@ describe('the line of the next meeting', () => {
 
     expect(mocks.meetingBrief).toHaveBeenCalledTimes(1);
     expect(lines()).toEqual([]);
+  });
+
+  it('ignores an answer that arrives after a newer one', async () => {
+    const answers: ((b: Brief) => void)[] = [];
+    mocks.meetingBrief.mockImplementation(() => new Promise<Brief>((r) => answers.push(r)));
+    await today();
+    mocks.handlers.get('steno://meetings')!();
+    await settle();
+    expect(answers).toHaveLength(2);
+    answers[1](brief(2, 0));
+    await settle();
+    answers[0](brief(3, 2));
+    await settle();
+
+    expect(lines().map(shown)).toEqual(['2 actions ouvertes']);
   });
 
   it('prepares a calendar event as it opens its brief', async () => {
@@ -190,6 +211,54 @@ describe('the page of a planned meeting', () => {
 
     expect(mocks.setParticipants).toHaveBeenCalled();
     expect(section()?.hidden).toBe(false);
+  });
+
+  /** Invites someone on the page, which replaces the card while its first read is still on its way. */
+  async function inviteWhileReading() {
+    const answers: ((b: Brief) => void)[] = [];
+    mocks.meetingBrief.mockImplementation(() => new Promise<Brief>((r) => answers.push(r)));
+    mocks.setParticipants.mockResolvedValue([{ name: 'Nora', email: null, source: 'manual' }]);
+    await page(planned('next', 60));
+    const name = target.querySelector<HTMLInputElement>('.people input')!;
+    name.value = 'Nora';
+    name.dispatchEvent(new Event('input', { bubbles: true }));
+    name.closest('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await settle();
+    expect(answers).toHaveLength(2);
+    return answers;
+  }
+
+  it('is not hidden by the answer of a card it replaced', async () => {
+    const answers = await inviteWhileReading();
+    answers[1](brief(1, 0));
+    await settle();
+    answers[0](brief(0, 0));
+    await settle();
+
+    expect(section()?.hidden).toBe(false);
+  });
+
+  it('keeps what its latest read said when an older one answers after it', async () => {
+    const answers: ((b: Brief) => void)[] = [];
+    mocks.meetingBrief.mockImplementation(() => new Promise<Brief>((r) => answers.push(r)));
+    await page(planned('next', 60));
+    mocks.handlers.get('steno://meetings')!();
+    await settle();
+    expect(answers).toHaveLength(2);
+    answers[1](brief(1, 0));
+    await settle();
+    answers[0](brief(0, 0));
+    await settle();
+
+    expect(section()?.hidden).toBe(false);
+    expect(section()?.textContent).toContain('Action 1');
+  });
+
+  it('separates the owner of an action from its text', async () => {
+    mocks.meetingBrief.mockResolvedValue({ ...brief(1, 0), actions: [{ ...action(1), owner: 'Camille' }] });
+    await page(planned('next', 60));
+
+    expect(section()?.textContent).toContain('Camille — Action 1');
   });
 
   it('keeps the brief of the project of a meeting that has one', async () => {

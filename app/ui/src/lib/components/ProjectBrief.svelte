@@ -35,17 +35,27 @@
   };
 
   let brief = $state<ProjectBrief | null>(null);
+  /** The read in progress: an answer to an older one, or to a card since replaced, changes nothing. */
+  let read = 0;
   async function load() {
+    const my = ++read;
+    let next: ProjectBrief | null = null;
     try {
-      brief = projectId ? await api.projectBrief(projectId, meetingId) : await api.meetingBrief({ meetingId: meetingId! });
+      next = projectId ? await api.projectBrief(projectId, meetingId) : await api.meetingBrief({ meetingId: meetingId! });
     } catch {
-      brief = null;
+      // Nothing to show.
     }
-    onbrief?.(brief);
+    if (my !== read) return;
+    brief = next;
+    onbrief?.(next);
   }
   onMount(() => {
     load();
-    return onEvent('steno://meetings', load);
+    const off = onEvent('steno://meetings', load);
+    return () => {
+      read++;
+      off();
+    };
   });
 
   const actions = $derived(
@@ -80,7 +90,7 @@
         <ul class="items">
           {#each actions as a (a.id)}
             <li class:late={isOverdue(a)}>
-              <span class="grow">{#if a.owner}<b>{ownerName(a)}</b> — {/if}{a.text}</span>
+              <span class="grow">{#if a.owner}<b>{ownerName(a)}</b>{' — '}{/if}{a.text}</span>
               {#if a.check}<span class="chk {a.check.status}" title={a.check.evidence}>{t(CHECK_LABEL[a.check.status])}</span>{/if}
               {#if a.due}<span class="due">{#if isOverdue(a)}<Icon name="warn" size={11} /><span class="sr-only">{t('En retard :')}</span>{/if}{dueLabel(a.due)}</span>{/if}
             </li>

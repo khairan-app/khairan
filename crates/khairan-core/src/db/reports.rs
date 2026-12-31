@@ -950,8 +950,8 @@ impl Db {
         })
     }
 
-    /// Open actions of the meetings `ids` (the caller left the confidential ones out), most recent
-    /// meeting first.
+    /// Open actions of those of the meetings `ids` that are not confidential as they are read (one
+    /// may have become so since the caller chose them), most recent meeting first.
     pub(crate) fn open_actions_of_meetings(&self, ids: &[String]) -> Result<Vec<Action>> {
         let ids = serde_json::to_string(ids)?;
         self.with(|c| {
@@ -962,7 +962,7 @@ impl Db {
                  m.title, m.started_at, s.display_name, {col} \
                  FROM live_actions a JOIN live_meetings m ON m.id=a.meeting_id \
                  LEFT JOIN live_speakers s ON s.meeting_id=a.meeting_id AND s.label=a.owner \
-                 WHERE a.status='open' AND m.id IN (SELECT value FROM json_each(?1)) ORDER BY unixepoch(m.started_at) DESC, a.id"
+                 WHERE a.status='open' AND m.confidential=0 AND m.id IN (SELECT value FROM json_each(?1)) ORDER BY unixepoch(m.started_at) DESC, a.id"
             ))?;
             let rows = st.query_map([&ids], |r| listed_action_row(r, rev))?;
             rows.collect()
