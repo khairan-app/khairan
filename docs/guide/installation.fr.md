@@ -370,6 +370,15 @@ mettre en veille. Sur batterie, il garde aussi l'écran allumé, sans quoi l'ord
 quand même ; branché, l'écran peut s'éteindre. Laissez l'ordinateur ouvert : fermer le capot le met
 d'ordinaire en veille, et l'enregistrement reprend quand vous le rouvrez.
 
+**Votre calendrier.** Après la version 2.1.1 : dans Réglages → Micro et son → Calendriers, ajoutez un
+fichier `.ics` ou l'adresse `https://` d'un agenda (l'« adresse secrète au format iCal » d'un agenda Google,
+ou un calendrier Outlook publié). Ses réunions à venir paraissent alors dans « Aujourd'hui » et
+« Réunions », avec leurs invités. Au même endroit, chaque agenda est dit lu, illisible ou injoignable, et
+se retire. Khairan ne fait que lire : rien n'est écrit dans un agenda. Une adresse secrète reste sur cet
+ordinateur et n'est plus jamais affichée. Les adresses sont relues toutes les 10 minutes au plus, les 100
+premières entrées, jusqu'à 64 Mo par agenda ; un fichier doit être sur un disque de cet ordinateur, pas sur
+le réseau.
+
 **Où sont les choses.** L'app et sa ligne de commande sont dans `%LOCALAPPDATA%\Programs\Khairan` ;
 vos notes, vos réunions, vos réglages et les modèles de transcription dans `%LOCALAPPDATA%\Khairan`.
 La ligne de commande n'est pas dans le `PATH` : dans PowerShell,
@@ -386,8 +395,8 @@ deux versions laissent aussi Khairan dans vos agents IA : avant de désinstaller
 `& "$env:LOCALAPPDATA\Programs\Khairan\khairan.exe" skill uninstall` dans PowerShell.
 
 **Ce qui manque encore :**
-- votre calendrier : les réunions à venir ne sont pas listées, et une réunion prend le titre de la
-  fenêtre de l'appel ou un titre daté ;
+- les agendas des apps Outlook ou Calendrier de Windows elles-mêmes : seuls les fichiers et adresses que
+  vous ajoutez sont lus ;
 - la retranscription de fin de réunion dans d'autres langues que le français, l'anglais, l'espagnol
   et l'allemand, comme sous Linux ;
 - des fichiers compacts pour les réunions dont vous choisissez de garder le son : environ 115 Mo par

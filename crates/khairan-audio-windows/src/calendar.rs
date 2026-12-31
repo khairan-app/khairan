@@ -13,9 +13,14 @@ use khairan_audio_common::ical;
 use khairan_protocol::calendar_list::{self, Entry, PathStyle, Refusal, entry_id};
 use khairan_protocol::{CalendarEvent, CalendarSourceStatus, PermissionValue};
 
+/// The entries of `list`; some editors begin a file with a byte order mark.
+fn entries(list: &str) -> Vec<String> {
+    list_entries(list.trim_start_matches('\u{feff}'))
+}
+
 /// `granted` once the list holds a calendar that is accepted (nothing to grant on Windows).
 pub fn status(list: &str) -> PermissionValue {
-    let some = list_entries(list).iter().any(|e| calendar_list::check(e, PathStyle::Windows).is_ok());
+    let some = entries(list).iter().any(|e| calendar_list::check(e, PathStyle::Windows).is_ok());
     if some { PermissionValue::Granted } else { PermissionValue::Unknown }
 }
 
@@ -39,7 +44,7 @@ pub fn read(
     wait: Duration,
     open: impl Fn(&str) -> Result<Option<String>, Refusal>,
 ) -> (Vec<Source>, Vec<CalendarSourceStatus>) {
-    let entries: Vec<(String, Result<Entry, Refusal>)> = list_entries(list)
+    let entries: Vec<(String, Result<Entry, Refusal>)> = entries(list)
         .into_iter()
         .map(|e| {
             let checked = calendar_list::check(&e, PathStyle::Windows);
@@ -261,6 +266,14 @@ mod tests {
         let (sources, statuses) = read("Z:\\team.ics\n", Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Err(Refusal::NotLocal));
         assert!(sources.is_empty());
         assert_eq!(statuses[0].state, "refused");
+    }
+
+    #[test]
+    fn a_byte_order_mark_does_not_hide_the_first_entry() {
+        let list = "\u{feff}https://calendar.example.org/team.ics\n";
+        assert_eq!(status(list), PermissionValue::Granted);
+        let (_, statuses) = read(list, Path::new("C:\\Users\\camille"), &cache(), WAIT, |_| Ok(None));
+        assert_eq!((statuses[0].id.clone(), statuses[0].state.as_str()), (entry_id("https://calendar.example.org/team.ics"), "ok"));
     }
 
     #[test]

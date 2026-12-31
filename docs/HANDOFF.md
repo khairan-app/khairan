@@ -301,7 +301,9 @@ loudspeakers, nothing the others said came back under « Moi ».
   screens branch on `isLinux` and `isWindows`, so a browser on another system (`other`) keeps the
   macOS texts. On Windows, Settings → "Micro et son" shows the microphone's privacy setting and the
   apps' audio, whose buttons open `ms-settings:privacy-microphone` and `ms-settings:sound`; the
-  calendar button is hidden (no calendar source yet); call apps are programs (`zoom.exe`); the
+  same section adds and removes calendar files and `https://` addresses (#1724,
+  `CalendarSources.svelte`, `core::calendar_sources`, `khairan-audio-windows/src/calendar.rs`; no
+  Windows system calendar is read; not tried on a real Windows computer); call apps are programs (`zoom.exe`); the
   end-of-meeting retranscription offers the Canary languages, as on Linux. A note or a folder dragged
   in the page follows the pointer (`pageDrag.ts`), since the window takes the system's drops for the
   paths of dropped files and the page hears none. What WebView2 keeps of a browser (F5, Ctrl+R, Ctrl+P, Ctrl+J, and

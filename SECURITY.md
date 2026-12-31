@@ -349,10 +349,20 @@ the system and the administrators.
     Windows does not know yet all those it trusts. The SHA-256 of each of the five downloads is
     pinned in Khairan (`crates/khairan-audio-common/src/models.rs`): one that does not match is
     refused and nothing of it is kept. Once installed, the files are not checked again.
-- **Calendar subscriptions** (Linux): the `.ics` addresses you list in
-  `~/.local/share/Khairan/calendars.txt` are fetched over HTTPS only (a plain `http://` entry is
-  ignored), at most every 10 minutes, with the usual proxy environment variables; nothing else
-  is sent with the request.
+- **Calendar subscriptions** (Linux and Windows): the `.ics` addresses of `calendars.txt`, in the
+  data folder (`~/.local/share/Khairan` on Linux, `%LOCALAPPDATA%\Khairan` on Windows), are fetched
+  over HTTPS only, redirects included (a plain `http://` entry is ignored), at most every 10
+  minutes; nothing else is sent with the request. They go through the proxy of the environment
+  variables and, on Windows when there is none, the one Windows is set to use (a PAC script is told
+  the computer's name of the address only). An address with a user name or password is not accepted
+  from Settings, nor fetched on Windows.
+  A private calendar address is a secret: it is kept in that file only, readable by you alone,
+  never in the database, so no export, backup, synchronization, phone, search, `khairan mcp` or
+  agent request holds it; once saved, the app gives back the computer's name only, and neither the
+  log nor an error repeats it. The file is not encrypted: a program running under your account
+  can read it, and so can a copy of the whole data folder. Calendars are added and removed from the
+  app on this computer only. On Windows a calendar file is opened only from a drive of this
+  computer: opening a network path (`\\server\…`) would hand your Windows identity to that server.
 - **Local AI models** are downloaded from Hugging Face only when you ask for one in Settings
   (never at install time), with `curl` (your system's certificate settings apply);
   their SHA-256 is checked against the catalogue (`agent/local-models.json`) before the file is
@@ -411,11 +421,11 @@ its own vendor, under its own configuration, and is not listed here):
 | `github.com` | Update check, when `api.github.com` refuses for its limit; `install.sh` and `install.ps1` run without a version, to find the latest release; installing or updating the prebuilt release (package, `SHA256SUMS`, `SHA256SUMS.sig`); Linux and Windows audio models, and those of the phone app (the `models-1` release); `git fetch` of an update built from source |
 | `release-assets.githubusercontent.com` | Where `github.com` redirects release downloads (observed in December 2026; GitHub may change it) |
 | `huggingface.co` and its download CDN (`*.hf.co`, observed in December 2026) | macOS audio models; local AI models, only when you download one in Settings |
-| The `https` addresses in `calendars.txt` | Linux, only for the calendars you listed |
+| The `https` addresses in `calendars.txt` (and where they redirect) | Linux and Windows, only for the calendars you listed |
 | `tuf-repo-cdn.sigstore.dev`, `tuf-repo.github.com` | Only `sh install.sh <version>` for a version before 0.7.1: the trust roots the GitHub CLI fetches for `gh attestation verify` |
 
-The update check, the updates, the local AI models, and the audio models on Linux and Windows go through the
-proxy that the environment gives (`HTTPS_PROXY`, `ALL_PROXY`). On Windows, when it gives none, they go through
+The update check, the updates, the local AI models, the audio models on Linux and Windows, and the calendar addresses
+go through the proxy that the environment gives (`HTTPS_PROXY`, `ALL_PROXY`). On Windows, when it gives none, they go through
 the one that Windows is set to use, written in its settings or told by a script (PAC); directly when none of these
 takes a connection, and so do the audio models when the address of the proxy is an IPv6 one. Khairan does not sign in
 to it with your Windows session: any network could then pretend to have a proxy, and ask who you are.
@@ -603,7 +613,8 @@ request or check this permission.
 On Linux there is no system permission: the microphone and the call app's audio go through
 your session's sound server (PipeWire or PulseAudio). On Windows, only the microphone has one, given
 to all desktop apps at once (Settings › Privacy & security › Microphone); the call app's audio is
-captured without a permission.
+captured without a permission. Calendar files and addresses need none either, on Linux as on Windows:
+they are read because you listed them.
 
 ### Signing
 
