@@ -11,8 +11,9 @@ use std::path::{Path, PathBuf};
 /// `live` (what is heard in the meeting, said when it is paused), `crash` (it dies after that, or at the stop), `them` and `me` (what
 /// a recording of each channel says, one sentence a line: its start, its end, its words), `stuck` (a file is never done, until it is
 /// cancelled), `late` (a cancelled file is not left before this one has gone; what is then said of it, in this order), `broken` (why
-/// no file can be transcribed), `writing` (the capture is not all written: a file is read once this one has gone). It notes in
-/// `asked` the files it was asked for, and keeps a copy of the last one of each channel (`them.wav`, `me.wav`).
+/// no file can be transcribed), `writing` (the capture is not all written: a file is read once this one has gone), `again` (what the
+/// first sentence says once it is read again; the two of [`Desk::talks`] are then of two people). It notes in `asked` the files it
+/// was asked for, and keeps a copy of the last one of each channel (`them.wav`, `me.wav`).
 const HELPER: &str = r#"
 dir=$1
 error() { printf '{"type":"error","code":"%s","message":"%s","recoverable":true}\n' "$1" "$2"; }
@@ -55,8 +56,15 @@ while IFS= read -r line; do
             else printf '{"type":"%s","request_id":"%s","duration":20,"turns":[]}\n' "$one" "$id"; fi
           done ) &
       else error file_cancelled ''; fi ;;
-    *'"cmd":"diarize"'*) error diarize_failed 'une seule voix' ;;
-    *'"cmd":"retranscribe"'*) error retranscribe_failed 'rien' ;;
+    *'"cmd":"diarize"'*)
+      id=${line#*\"meeting_id\":\"}; id=${id%%\"*}
+      if [ ! -e "$dir/again" ]; then error diarize_failed 'une seule voix'
+      else printf '{"type":"diarization","meeting_id":"%s","turns":[{"t0":1,"t1":3,"speaker":"S1"},{"t0":6,"t1":8,"speaker":"S2"}]}\n' "$id"; fi ;;
+    *'"cmd":"retranscribe"'*)
+      id=${line#*\"meeting_id\":\"}; id=${id%%\"*}
+      first=${line#*\"items\":\[\{\"id\":}; first=${first%%,*}
+      if [ ! -e "$dir/again" ]; then error retranscribe_failed 'rien'
+      else printf '{"type":"retranscription","meeting_id":"%s","items":[{"id":%s,"text":"%s"}]}\n' "$id" "$first" "$(cat "$dir/again")"; fi ;;
     *'"cmd":"shutdown"'*) exit 0 ;;
   esac
 done
@@ -121,6 +129,35 @@ impl Desk {
         self.put("live", &lines.iter().map(|line| format!("{line}\n")).collect::<String>());
         self.core.inner.send_live(LiveCmd::Pause(true));
         until(|| (!self.said(id).is_empty()).then_some(())).await;
+    }
+
+    /// A meeting whose model is there: two people said a sentence each, and its sound goes once it is processed.
+    async fn talks(&self) -> Meeting {
+        let mut s = self.core.settings();
+        s.privacy.audio_retention_days = 0;
+        self.core.save_settings(s).unwrap();
+        self.put("model", "");
+        self.put("again", "On livre vendredi.");
+        let m = self.listens(Some("teams")).await;
+        recorded(&m.id, 20.0);
+        let mut answer = sentence("them", "et la recette");
+        (answer["t0"], answer["t1"]) = (6.0.into(), 8.0.into());
+        self.is_told(&m.id, &[sentence("them", "on livre vendredi"), answer]).await;
+        until(|| (self.said(&m.id).len() == 2).then_some(())).await;
+        m
+    }
+
+    /// Khairan ends without being asked, as when the computer shuts down.
+    async fn ends(&self) {
+        self.core.inner.send_live(LiveCmd::Shutdown);
+        self.core.inner.tasks.close();
+        soon(self.core.inner.tasks.wait()).await;
+        self.core.inner.tasks.reopen();
+    }
+
+    /// Khairan is opened again.
+    fn opens(&self) {
+        *self.core.inner.live.lock().unwrap() = Some(spawn(self.core.inner.clone(), true));
     }
 
     /// Where there is sound in the last recording of `channel` given to the helper, in seconds.
@@ -845,4 +882,49 @@ async fn what_the_microphone_took_of_a_call_written_afterwards_is_marked_too() {
         .filter_map(|e| if let CoreEvent::Segment(s) = e { s.is_echo.then_some(s.text) } else { None })
         .collect();
     assert_eq!(echoes, ["bonjour on commence par Atlas"], "the page shows it as an echo");
+}
+
+/// When the computer shuts down, Windows may end the helper before the app. The meeting was then closed with the text of the moment,
+/// and its recording thrown away before it was read again.
+#[tokio::test]
+async fn a_meeting_cut_by_a_shutdown_is_read_again_at_the_next_start() {
+    let desk = Desk::new();
+    let m = desk.talks().await;
+    desk.put("crash", "");
+    desk.ends().await;
+    assert_eq!(desk.status(&m.id), "ended");
+    assert!(desk.has(JobKind::Diarize, &m.id), "to do at the next start");
+    assert!(folder(&m.id).join("them.wav").exists(), "its recording is still needed");
+    desk.opens();
+    desk.works().await;
+    assert_eq!(desk.said(&m.id), said(&[("Eux-1", "On livre vendredi."), ("Eux-2", "et la recette")]));
+    assert_eq!(desk.status(&m.id), "done");
+    assert!(!folder(&m.id).exists(), "with no retention, the sound goes once it was read again");
+}
+
+/// The helper died as its meeting was being stopped: another one is started to read the recording again.
+#[tokio::test]
+async fn a_helper_that_died_is_started_again_to_read_the_recording() {
+    let desk = Desk::new();
+    let m = desk.talks().await;
+    desk.put("crash", "");
+    soon(desk.core.stop_meeting()).await.unwrap();
+    desk.works().await;
+    assert_eq!(desk.said(&m.id), said(&[("Eux-1", "On livre vendredi."), ("Eux-2", "et la recette")]));
+}
+
+/// The helper was taken away during the meeting, by an antivirus perhaps: its recording cannot be read again, and it ends all the same.
+#[tokio::test]
+async fn a_meeting_whose_helper_was_taken_away_ends_all_the_same() {
+    let programs = tempfile::tempdir().unwrap();
+    let program = programs.path().join("khairan-audio");
+    crate::test_programs::write(&program, "#!/bin/sh\nexec sh \"$@\"\n");
+    let desk = Desk::with(program.to_str());
+    let m = desk.talks().await;
+    std::fs::remove_file(&program).unwrap();
+    desk.put("crash", "");
+    soon(desk.core.stop_meeting()).await.unwrap();
+    desk.works().await;
+    assert_eq!(desk.said(&m.id), said(&[("Eux", "on livre vendredi"), ("Eux", "et la recette")]));
+    assert_eq!(desk.status(&m.id), "done");
 }

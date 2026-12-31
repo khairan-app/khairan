@@ -201,7 +201,10 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   never waits behind `agent.max_parallel`. A core without a live session (`khairan jobs --run`,
   `khairan ask` while the app is not running) never claims it: it stays `pending` for the app,
   which alone reaches the sidecar (run without it, the summary would name nobody and delete the
-  recording). `khairan jobs` marks it as waiting for the app.
+  recording). `khairan jobs` marks it as waiting for the app. It is queued at the end of a meeting
+  whose recording can be read, on a computer that has a sidecar, even when that one does not run
+  then: it has just died (the job starts another), or the computer shuts down and Windows ended it
+  before the app (the job waits for the next start).
 - `khairan jobs` lists a pending job whose `not_before` is still to come with that time, in local
   time ("prévue à 10:47"), and a project job with its project (`projet 7`); `khairan jobs --run`
   leaves such jobs for later and says how many and when the next one starts.

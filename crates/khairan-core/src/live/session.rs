@@ -193,8 +193,9 @@ impl Session {
         (title, why)
     }
 
-    /// Before a meeting or a dictation that nothing would hear. A program that is not running is started first, without waiting for
-    /// its next try: the user may have just put it back, and after a few stops that try is a minute away.
+    /// Before a meeting or a dictation that nothing would hear, or a recording that nothing would read. A program that is not running
+    /// is started first, without waiting for its next try: the user may have just put it back, and after a few stops that try is a
+    /// minute away.
     ///
     /// # Errors
     ///
@@ -789,9 +790,12 @@ impl Session {
             // The window offers this summary on request: what it chooses is for the next
             // meetings, even when this one's speakers are still being told apart (#1292).
             let on_request = prompt && !report.auto_summary;
+            // Whoever listens on this computer reads its recording again, be it at the next start: a helper that is not there has just
+            // died, or Windows ended it before the app as the computer shuts down. `khairan daemon` has none.
+            let reads_again = self.inner.sidecar_spec.is_some() && (readable(diarize_file(&fresh)) || (retranscribed && readable(other)));
             if from_recording {
                 self.inner.db.enqueue_unwritten_text(&m.id, on_request)?;
-            } else if !diarizing && self.sidecar.is_some() && (readable(diarize_file(&fresh)) || (retranscribed && readable(other))) {
+            } else if !diarizing && reads_again {
                 let payload = match on_request {
                     true => serde_json::json!({ crate::jobs::ON_REQUEST: true }),
                     false => serde_json::json!({}),
