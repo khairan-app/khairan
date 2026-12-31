@@ -35,6 +35,9 @@ test('the quick panel on a screen too low for it: the rest is reached by scrolli
   await page.setViewportSize({ width: 360, height: 274 });
   await page.goto('/#/tray');
   const open = page.getByRole('button', { name: 'Ouvrir Khairan' });
+  // What the core tells once the panel is drawn: a call, and the projects. They push the rest down.
+  await expect(page.getByText('Appel Teams détecté')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Projet de la réunion' })).toBeVisible();
   await expect(open).toBeInViewport(whole);
   await expect(page.getByRole('button', { name: 'Démarrer l’écoute' })).toBeInViewport(whole);
   await page.mouse.move(180, 140);
@@ -43,6 +46,19 @@ test('the quick panel on a screen too low for it: the rest is reached by scrolli
   await page.mouse.wheel(0, 2000);
   await expect(page.getByRole('listitem').last()).toBeInViewport(whole);
   await expect(open).toBeInViewport(whole);
+});
+
+test('the quick panel on a screen too low for it, while listening: what stops it stays in sight', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 274 });
+  await page.goto('/#/tray');
+  await page.getByRole('button', { name: 'Démarrer l’écoute' }).click();
+  await expect(page.getByRole('button', { name: 'Copier le message' })).toBeVisible();
+  const stop = page.getByRole('button', { name: 'Arrêter l’écoute' });
+  await expect(stop).toBeInViewport(whole);
+  await page.mouse.move(180, 100);
+  await page.mouse.wheel(0, 60);
+  await expect(page.locator('.now').getByText('Micro', { exact: true })).toBeInViewport(whole);
+  await expect(stop).toBeInViewport(whole);
 });
 
 test('quick capture on a screen too low for it keeps its field and its button', async ({ page }) => {
@@ -64,11 +80,14 @@ test('the first start on a screen too low for it keeps its buttons in sight', as
   await page.mouse.move(420, 120);
   await page.mouse.wheel(0, 5000);
   await expect(page.getByRole('switch', { name: /Ouvrir Khairan à l’ouverture de session/ })).toBeInViewport(whole);
-  await page.mouse.move(120, 120);
+  await page.mouse.move(38, 120);
   await page.mouse.wheel(0, 5000);
   await expect(page.getByRole('button', { name: /Relier Khairan/ })).toBeInViewport(whole);
   await button('Suivant').click();
   for (const name of ['Passer l’assistant', 'Précédent', 'Suivant']) await expect(button(name)).toBeInViewport(whole);
+  // The steps have only their numbers there, and a tick once they are done: their names show when pointed at.
+  await expect(page.locator('.steps').getByTitle('Permissions macOS')).toBeInViewport(whole);
+  await expect(page.locator('.steps').getByTitle('Agent IA')).toBeInViewport(whole);
 });
 
 // A window of 1200 × 780 whose text is twice as large. Below 680 pixels wide, a list is above what it opens.

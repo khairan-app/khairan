@@ -317,29 +317,29 @@
 
 <div class="ob">
   <aside class="rail">
-    <div class="brand"><span class="btile"><Logo size={40} tile icon={prefs.appIcon} /></span><div><strong>Khairan</strong><p class="tiny">{t('Premier lancement')}</p></div></div>
+    <div class="brand"><span class="btile"><Logo size={40} tile icon={prefs.appIcon} /></span><div class="said"><strong>Khairan</strong><p class="tiny">{t('Premier lancement')}</p></div></div>
     <div class="prog" role="progressbar" aria-label={t('Progression')} aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={Math.min(step + 1, STEPS.length)}>
       <span style="width: {(Math.min(step + 1, STEPS.length) / STEPS.length) * 100}%"></span>
     </div>
     <ol class="steps">
       {#each STEPS as s, i (s.id)}
         <li class:cur={i === step} class:done={i < step}>
-          <button onclick={() => (i <= step ? goTo(i) : null)} disabled={i > step} aria-current={i === step ? 'step' : undefined}>
+          <button onclick={() => (i <= step ? goTo(i) : null)} disabled={i > step} aria-current={i === step ? 'step' : undefined} title={t(s.label)}>
             <span class="num">{#if i < step}<Icon name="check" size={12} stroke={2} />{:else}{i + 1}{/if}</span>
-            {t(s.label)}
+            <span class="said">{t(s.label)}</span>
           </button>
         </li>
       {/each}
       {#if showExtras}
         <li class="extras" class:cur={step === EXTRAS}>
-          <button onclick={openExtras} disabled={step < STEPS.length - 1 || saving} aria-current={step === EXTRAS ? 'step' : undefined}>
+          <button onclick={openExtras} disabled={step < STEPS.length - 1 || saving} aria-current={step === EXTRAS ? 'step' : undefined} title={t(EXTRAS_PAGE.label)}>
             <span class="num"><Icon name={EXTRAS_PAGE.icon} size={12} stroke={2} /></span>
-            <span>{t(EXTRAS_PAGE.label)}<span class="opt tiny">{t('Facultatif')}</span></span>
+            <span class="said">{t(EXTRAS_PAGE.label)}<span class="opt tiny">{t('Facultatif')}</span></span>
           </button>
         </li>
       {/if}
     </ol>
-    <p class="tiny note">{t('Tout reste sur cet ordinateur. Vous pourrez tout modifier dans les Réglages.')}</p>
+    <p class="tiny note said">{t('Tout reste sur cet ordinateur. Vous pourrez tout modifier dans les Réglages.')}</p>
   </aside>
 
   <main class="pane" bind:this={pane}>
@@ -610,7 +610,15 @@
     .inner { padding-top: 14px; }
     .illus { width: 28px; height: 28px; border-radius: 9px; }
   }
-  /* Narrow window (text zoomed in): the room comes from the sides, and the buttons may take two lines. */
+  /* Narrow window (text zoomed in), as the app's sidebar (`sidebar.ts`): the steps keep their numbers, and their names for
+     whoever hears the page or points at them. The step in use has its name as its title. */
+  @media (max-width: 820px) {
+    .ob { grid-template-columns: 76px 1fr; }
+    .rail { position: relative; padding-inline: 10px; } /* holds the hidden names: they would make the page scroll */
+    .brand, .steps button { justify-content: center; padding-inline: 0; }
+    .said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  }
+  /* Narrower still: the room comes from the sides, and the buttons may take two lines. */
   @media (max-width: 680px) {
     .inner, .nav { padding-inline: 24px; }
     .nav { flex-wrap: wrap; }
