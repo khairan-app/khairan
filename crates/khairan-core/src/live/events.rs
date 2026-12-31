@@ -460,10 +460,14 @@ impl Session {
                     && m.title_source.as_deref() != Some("user")
                 {
                     let id = m.id.clone();
-                    let _ = self.inner.db.set_meeting_title_auto(&id, t, "call_window");
-                    if let Some(mm) = &mut self.meeting {
-                        mm.title = Some(t.clone());
-                        mm.title_source = Some("call_window".into());
+                    match self.inner.db.set_meeting_title_auto(&id, t, "call_window") {
+                        Ok(true) => {
+                            let source = "call_window".to_string();
+                            self.inner.set_live_state_of(&id, |m| (m.title, m.title_source) = (Some(t.clone()), Some(source)));
+                        }
+                        // One was typed since the start, which `m` does not say.
+                        Ok(false) => {}
+                        Err(e) => tracing::warn!("meeting {id}: not given the title of its call: {e:#}"),
                     }
                     self.inner.emit(CoreEvent::MeetingsChanged);
                     // An excluded meeting (Settings → Privacy) is confidential, whenever its title comes.

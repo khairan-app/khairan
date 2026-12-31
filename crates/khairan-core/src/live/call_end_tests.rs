@@ -239,6 +239,21 @@ async fn the_notice_is_announced_once_and_shown_on_the_live_screen() {
     assert!(core.live_state().meeting.is_some(), "listening goes on");
 }
 
+/// The meeting is named by the notice as the user named it while it was listened to.
+#[tokio::test]
+async fn the_notice_gives_the_title_typed_since_the_start() {
+    let core = core_with(true);
+    let mut session = listening_from_a_call(&core).await;
+    let id = core.live_state().meeting.unwrap().id;
+    core.rename_meeting(&id, "Revue Nova").unwrap();
+    let mut events = core.subscribe();
+    session.on_event(SidecarEvent::Call { active: false, app: "zoom".into(), title: None }).await;
+    session.update_call_end(well_after_the_delay());
+    let named = std::iter::from_fn(|| events.try_recv().ok())
+        .find_map(|e| if let CoreEvent::CallEndNotify { body, .. } = e { Some(body) } else { None });
+    assert_eq!(named.as_deref(), Some("Revue Nova"));
+}
+
 /// The call comes back before the notice: the message never shows.
 #[tokio::test]
 async fn a_call_back_within_the_delay_gives_no_notice() {
