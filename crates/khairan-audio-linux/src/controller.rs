@@ -488,7 +488,7 @@ impl Controller {
         let s = self.session.take()?;
         self.session_active.store(false, Ordering::SeqCst);
         // The end of the session must not wait for a model download (minutes on a slow link).
-        self.models.interrupt_waits();
+        self.models.let_go();
         let output = s.output();
         // Seul le contrôleur détient la session (les tests du mot d'appel n'ont qu'une référence faible).
         let done = jobs::stop_in_background(s, output, Session::stop);

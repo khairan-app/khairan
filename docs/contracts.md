@@ -677,11 +677,13 @@ as it happens, with a line break before and after it:
   `state: listening`): the live transcription model is not on disk yet and is being downloaded
   (first use, ≈ 490 MB), so no `segment` comes for a few minutes; `message` says so with the size.
   Nothing failed: the core shows `message` in `LiveState.capture_notice`, before what `no_app_sound`
-  or `output_captured` say there, sends a notification, and clears it at the next `segment`. A failed
+  or `output_captured` say there, sends a notification, and clears it at the next `segment` or at a
+  `dictation_done` with words. A failed
   download still ends with a non-recoverable `model_missing`, shown in `LiveState.last_error` in its
   place. The same two sidecars send it, with a sentence of its own, when the text of a dictation
   waits for that download outside a capture: the core sends the notification only, and a failed
-  download is then a `dictate_failed`. The macOS sidecar does not send it.
+  download is then a `dictate_failed`. A `stop` during the download drops the sentences of its own
+  capture only: a dictation and a `transcribe_file` go on waiting. The macOS sidecar does not send it.
 - The sidecar process ending during a meeting, or a `segment` that cannot be saved: the core sets
   `LiveState.last_error`, sends one notification opening the Live screen, and clears both marks at
   the next sentence saved (or when the meeting ends). It restarts the sidecar and never stops the

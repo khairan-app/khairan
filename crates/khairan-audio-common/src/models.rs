@@ -855,13 +855,13 @@ struct ModelsState {
     loading: bool,
     /// The load in progress downloads the model first (minutes, or a stalled connection).
     downloading: bool,
-    /// `stop` came during that download: callers no longer wait for it.
-    waits_interrupted: bool,
+    /// The session that wanted the model stopped during that download.
+    let_go: bool,
     failed: Option<String>,
     failure_reported: bool,
 }
 
-/// What a caller gets when `stop` released it while the model was still downloading.
+/// What a session gets when it stopped while the model was still downloading.
 const STILL_DOWNLOADING: &str = "the transcription model is still downloading";
 
 impl SpeechModels {
@@ -885,9 +885,15 @@ impl SpeechModels {
         self.inner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The recognizer (starts loading it if needed, then waits for it). `Err` if unavailable;
+    /// The recognizer (starts loading it if needed, then waits for it, however long its download). `Err` if unavailable;
     /// the second element is `true` the first time the failure is reported.
     pub fn recognizer(&self) -> Result<Arc<Recognizer>, (String, bool)> {
+        self.recognizer_unless(&|| false)
+    }
+
+    /// The same for a session: once it has `stopped`, it no longer waits for a download (minutes), and what it still held is
+    /// not transcribed. A model loading from disk (a few seconds) is still waited for.
+    pub fn recognizer_unless(&self, stopped: &dyn Fn() -> bool) -> Result<Arc<Recognizer>, (String, bool)> {
         loop {
             {
                 let mut st = self.state();
@@ -899,18 +905,18 @@ impl SpeechModels {
                     st.failure_reported = true;
                     return Err((e, first));
                 }
-                if st.waits_interrupted {
-                    return Err((STILL_DOWNLOADING.into(), false));
-                }
                 if !st.loading {
                     self.start_loading(&mut st);
+                }
+                if st.downloading && stopped() {
+                    return Err((STILL_DOWNLOADING.into(), false));
                 }
             }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
 
-    /// Loads on a thread of its own: callers only wait, so `interrupt_waits` can release them.
+    /// Loads on a thread of its own: callers only wait, so a session that stops can give up.
     fn start_loading(&self, st: &mut ModelsState) {
         st.loading = true;
         st.downloading = !Asset::Parakeet.present(&models_dir());
@@ -939,11 +945,11 @@ impl SpeechModels {
         let result = (self.loader)();
         let mut st = self.state();
         // The session that wanted the model ended during its download: it is on disk now, but
-        // memory goes back to the idle level (the next session loads it in a few seconds).
-        let keep = !st.waits_interrupted;
+        // memory goes back to the idle level (who wants it next loads it in a few seconds).
+        let keep = !st.let_go;
         st.loading = false;
         st.downloading = false;
-        st.waits_interrupted = false;
+        st.let_go = false;
         match result {
             Ok(r) => {
                 crate::log::info(&format!("modèle ASR {ASR_NAME} prêt en {:.1} s", started.elapsed().as_secs_f64()));
@@ -974,24 +980,22 @@ impl SpeechModels {
         }
     }
 
-    /// Starts loading in the background. Called when listening starts: callers wait for the
-    /// model again, even if the previous session's `stop` interrupted their wait.
+    /// Starts loading in the background. Called when listening starts: the model is kept, even if the
+    /// previous session stopped during its download.
     pub fn preload(&self) {
         let mut st = self.state();
-        st.waits_interrupted = false;
+        st.let_go = false;
         if st.recognizer.is_none() && st.failed.is_none() && !st.loading {
             self.start_loading(&mut st);
         }
     }
 
-    /// `stop` while the model is downloading: the callers waiting for it give up (the utterances
-    /// they hold are not transcribed), so the end of the session does not wait for the download.
-    /// The download goes on in the background for the next session. A model loading from disk
-    /// (a few seconds) is still waited for.
-    pub fn interrupt_waits(&self) {
+    /// `stop` while the model is downloading: the session does not wait for it ([`Self::recognizer_unless`]). The
+    /// download goes on in the background for the next one, which loads the model from the disk.
+    pub fn let_go(&self) {
         let mut st = self.state();
-        if st.loading && st.downloading && !st.waits_interrupted {
-            st.waits_interrupted = true;
+        if st.loading && st.downloading && !st.let_go {
+            st.let_go = true;
             crate::log::warn("stop during the transcription model download: utterances waiting for it are dropped");
         }
     }
@@ -1086,6 +1090,7 @@ impl ChannelVad {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     #[test]
     fn the_confidence_is_the_mean_token_probability_as_on_macos() {
@@ -1439,30 +1444,32 @@ mod tests {
         }
     }
 
-    /// Calls `recognizer()` on a thread; the receiver gets its result.
-    fn wait_for_recognizer(models: &SpeechModels) -> std::sync::mpsc::Receiver<Result<(), (String, bool)>> {
+    /// Calls `recognizer_unless(stopped)` on a thread; the receiver gets its result.
+    fn wait_unless(models: &SpeechModels, stopped: &Arc<AtomicBool>) -> std::sync::mpsc::Receiver<Result<(), (String, bool)>> {
         let (tx, rx) = std::sync::mpsc::channel();
-        let m = models.clone();
+        let (m, stopped) = (models.clone(), stopped.clone());
         std::thread::spawn(move || {
-            let _ = tx.send(m.recognizer().map(|_| ()));
+            let _ = tx.send(m.recognizer_unless(&|| stopped.load(Ordering::SeqCst)).map(|_| ()));
         });
         rx
     }
 
+    /// The meeting's `stop` released all that waited: a dictation made meanwhile was lost, as the import of a file.
     #[test]
-    fn stop_releases_callers_waiting_for_a_model_download() {
+    fn a_session_that_stops_no_longer_waits_for_a_download_and_the_others_do() {
         let models = SpeechModels::downloading_forever();
-        let waiting = wait_for_recognizer(&models);
-        assert!(waiting.recv_timeout(Duration::from_millis(200)).is_err(), "waits for the model during the session");
-        models.interrupt_waits();
-        let result = waiting.recv_timeout(Duration::from_secs(2)).expect("released by stop");
+        let (stopped, goes_on) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let session = wait_unless(&models, &stopped);
+        let next = wait_unless(&models, &goes_on);
+        assert!(session.recv_timeout(Duration::from_millis(200)).is_err(), "waits for the model while it goes on");
+        stopped.store(true, Ordering::SeqCst);
+        models.let_go();
+        let result = session.recv_timeout(Duration::from_secs(2)).expect("released by stop");
         assert_eq!(result, Err((STILL_DOWNLOADING.to_string(), false)));
         // Utterances still queued after the stop do not wait either.
-        assert_eq!(models.recognizer().map(|_| ()), Err((STILL_DOWNLOADING.to_string(), false)));
+        assert_eq!(models.recognizer_unless(&|| true).map(|_| ()), Err((STILL_DOWNLOADING.to_string(), false)));
 
-        // The next session waits for the model again.
-        models.preload();
-        let next = wait_for_recognizer(&models);
+        // A dictation, the import of a file, the next session.
         assert!(next.recv_timeout(Duration::from_millis(200)).is_err());
         {
             let mut st = models.state();
@@ -1477,26 +1484,26 @@ mod tests {
     fn a_wake_word_test_retries_a_model_that_failed_to_load() {
         static LOADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         fn offline() -> Result<Recognizer> {
-            LOADS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            LOADS.fetch_add(1, Ordering::SeqCst);
             Err(anyhow!("network unreachable"))
         }
         let models = SpeechModels::with_loader(offline);
         assert_eq!(models.recognizer().map(|_| ()), Err(("network unreachable".to_string(), true)));
         // Callers during a session get the cached failure without a new download each time.
         assert_eq!(models.recognizer().map(|_| ()), Err(("network unreachable".to_string(), false)));
-        assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(LOADS.load(Ordering::SeqCst), 1);
         // A new wake-word test tries again (the network may be back), and reports the failure anew.
         models.prepare_wake_test();
         assert_eq!(models.recognizer().map(|_| ()), Err(("network unreachable".to_string(), true)));
-        assert_eq!(LOADS.load(std::sync::atomic::Ordering::SeqCst), 2);
+        assert_eq!(LOADS.load(Ordering::SeqCst), 2);
     }
 
     #[test]
     fn stop_still_waits_for_a_model_loading_from_disk() {
         let models = SpeechModels::default();
         models.state().loading = true;
-        let waiting = wait_for_recognizer(&models);
-        models.interrupt_waits();
+        let waiting = wait_unless(&models, &Arc::new(AtomicBool::new(true)));
+        models.let_go();
         assert!(waiting.recv_timeout(Duration::from_millis(200)).is_err(), "a few seconds of loading are worth waiting for");
         {
             let mut st = models.state();
