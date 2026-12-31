@@ -358,8 +358,10 @@ loudspeakers, nothing the others said came back under « Moi ».
   do at once: a click did nothing then.
   They need an AppUserModelID, the bundle identifier (`app.khairan.app`). The NSIS installer gives it to the Start
   menu shortcut (#971) and writes it in the registry (`HKCU\Software\Classes\AppUserModelId`), with a name, a picture and
-  that class, whose program is under `HKCU\Software\Classes\CLSID`. Under `tauri dev` or `cargo run`, they show under
-  Windows PowerShell's name at best and a click does nothing: check them from an installed build only.
+  that class, whose program is under `HKCU\Software\Classes\CLSID`. A Khairan opened « as an administrator » cannot be called
+  by Windows, which starts another one: that one leaves, and the first hears of the click from the notification itself, for as
+  long as it runs. Under `tauri dev` or `cargo run`, notifications show under Windows PowerShell's name at best: check them (and
+  clicking them) from an installed build only.
 - **Kept audio and extract audio**: kept as the mixed 16 kHz mono WAV (about 115 MB an hour),
   which WebView2 plays and an extract cuts without any tool; AAC through Media Foundation would be
   ten times smaller and is left for later (needs a Windows machine to check). The app plays no

@@ -444,6 +444,17 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
         app.cleanup_before_exit();
         std::process::exit(EXIT_NOT_RUNNING);
     }
+    // A click on a notification of a Khairan opened « as an administrator », that the plugin above does not see from here: it was
+    // told of the click, and this one would be a second Khairan beside it.
+    #[cfg(windows)]
+    if notify::started_for_a_click(&std::env::args().collect::<Vec<_>>())
+        && Db::open_read_only(&khairan_core::paths::db_path()).and_then(|db| db.app_is_running()).unwrap_or(false)
+    {
+        tracing::info!("started for a click on a notification of the Khairan that runs, exiting");
+        notify::answer_for_another();
+        app.cleanup_before_exit();
+        std::process::exit(0);
+    }
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
     khairan_core::paths::ensure_dirs().context("création des dossiers de données")?;

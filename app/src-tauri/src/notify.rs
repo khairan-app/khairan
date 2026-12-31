@@ -10,7 +10,8 @@
 //! - Windows: Khairan shows its notifications itself too, and Windows calls it for a click (`win`), on the
 //!   screen, in the notification centre and once Khairan has quit. The plugin listens to a click only
 //!   while the notification is on the screen, which « Do not disturb » (a presentation, an app in full
-//!   screen) keeps it from.
+//!   screen) keeps it from. A Khairan opened « as an administrator » cannot be called: Windows starts another
+//!   one, which leaves ([`answer_for_another`]), and tells the first through the notification itself.
 //! - Linux: the plugin reports the click (`tap`) to the handler registered by [`init`]; the route
 //!   travels in `extra`.
 
@@ -162,14 +163,27 @@ fn stop_call_end(app: &AppHandle, notice: u64) {
     });
 }
 
-/// A notification was clicked: does what [`click_action`] says of the one whose identifier is `id`, forgotten afterwards.
+/// A notification was clicked: does what [`click_action`] says of the one whose identifier is `id`, once.
 #[cfg(any(target_os = "macos", windows))]
 fn clicked(app: &AppHandle, id: Option<&str>, on_button: bool) {
-    let entry = id.and_then(|id| ROUTES.lock().ok().and_then(|mut routes| routes.take(id)));
-    match click_action(entry.as_ref(), on_button) {
-        ClickAction::StopListening { notice } => stop_call_end(app, notice),
-        ClickAction::Open { route } => crate::tray::show_main(app, route.as_deref()),
+    let action = ROUTES.lock().unwrap_or_else(|e| e.into_inner()).click(id, on_button);
+    match action {
+        Some(ClickAction::StopListening { notice }) => stop_call_end(app, notice),
+        Some(ClickAction::Open { route }) => crate::tray::show_main(app, route.as_deref()),
+        None => {}
     }
+}
+
+/// Whether Windows started this program for a click on a notification (`installer-hooks.nsh`).
+#[cfg(any(windows, test))]
+pub(crate) fn started_for_a_click(args: &[String]) -> bool {
+    args.iter().skip(1).any(|a| a == "-Embedding")
+}
+
+/// Takes the click that this program was started for, and does nothing of it: the Khairan that runs was told.
+#[cfg(windows)]
+pub(crate) fn answer_for_another() {
+    win::answer();
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -189,7 +203,8 @@ fn launch() -> u128 {
 #[cfg(any(target_os = "macos", windows, test))]
 struct Routes {
     next: u64,
-    entries: std::collections::VecDeque<(String, Entry)>,
+    /// `None`: this one was clicked.
+    entries: std::collections::VecDeque<(String, Option<Entry>)>,
 }
 
 #[cfg(any(target_os = "macos", windows, test))]
@@ -219,14 +234,16 @@ impl Routes {
         if self.entries.len() == Self::CAPACITY {
             self.entries.pop_front();
         }
-        self.entries.push_back((id.clone(), entry));
+        self.entries.push_back((id.clone(), Some(entry)));
         id
     }
 
-    /// What a clicked notification does (`None`: unknown), forgotten afterwards.
-    fn take(&mut self, id: &str) -> Option<Entry> {
-        let i = self.entries.iter().position(|(known, _)| known == id)?;
-        self.entries.remove(i).map(|(_, entry)| entry)
+    /// What a click on the notification `id` does. `None`: nothing more, Windows may tell of one click in two ways.
+    fn click(&mut self, id: Option<&str>, on_button: bool) -> Option<ClickAction> {
+        match self.entries.iter_mut().find(|(known, _)| id == Some(known)) {
+            Some((_, entry)) => entry.take().map(|entry| click_action(Some(&entry), on_button)),
+            None => Some(click_action(None, on_button)),
+        }
     }
 }
 
@@ -369,8 +386,9 @@ mod win {
     use super::{BUTTON, Entry, ROUTES, launch, told};
     use ::windows::{
         Data::Xml::Dom::{XmlDocument, XmlElement},
-        UI::Notifications::{ToastNotification, ToastNotificationManager},
-        core::{HSTRING, Interface, Result, h},
+        Foundation::TypedEventHandler,
+        UI::Notifications::{ToastActivatedEventArgs, ToastNotification, ToastNotificationManager},
+        core::{HSTRING, IInspectable, Interface, Ref, Result, h},
     };
     use tauri::AppHandle;
 
@@ -383,14 +401,27 @@ mod win {
         let app = app.clone();
         // A thread of its own: the calls then come on threads of Windows', and not through the window's messages.
         std::thread::spawn(move || {
-            let asked = class::register(move |said| {
-                let (id, on_button) = told(said);
-                super::clicked(&app, Some(id), on_button);
-            });
-            if let Err(e) = asked {
+            if let Err(e) = class::register(move |said| clicked(&app, said)) {
                 tracing::warn!("notifications: clicks are not handled: {e}");
             }
         });
+    }
+
+    fn clicked(app: &AppHandle, said: &str) {
+        let (id, on_button) = told(said);
+        super::clicked(app, Some(id), on_button);
+    }
+
+    /// See [`super::answer_for_another`]. Without an answer, Windows would wait for one.
+    pub(super) fn answer() {
+        let (tell, called) = std::sync::mpsc::channel();
+        let registered = class::register(move |_| {
+            let _ = tell.send(());
+        });
+        if registered.is_ok() && called.recv_timeout(std::time::Duration::from_secs(5)).is_ok() {
+            // The answer is on its way.
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
     }
 
     /// What Windows calls for a click on a notification, in the form that it asks for (COM).
@@ -469,8 +500,15 @@ mod win {
     }
 
     fn deliver(app: &AppHandle, title: &str, body: &str, id: &str, button: Option<&str>) -> Result<()> {
+        let toast = toast(title, body, id, button)?;
+        // The other way that Windows tells of a click, for as long as Khairan runs: the only one when it cannot call it.
+        let handle = app.clone();
+        toast.Activated(&TypedEventHandler::new(move |_: Ref<'_, ToastNotification>, told: Ref<'_, IInspectable>| {
+            clicked(&handle, &told.ok()?.cast::<ToastActivatedEventArgs>()?.Arguments()?.to_string());
+            Ok(())
+        }))?;
         let name = if tauri::is_dev() { POWERSHELL } else { &app.config().identifier };
-        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(name))?.Show(&toast(title, body, id, button)?)
+        ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(name))?.Show(&toast)
     }
 
     /// What Windows draws: the title, the text under it, and the button. Without a sound, as on the
@@ -495,7 +533,7 @@ mod win {
 
 #[cfg(test)]
 mod tests {
-    use super::{BUTTON, ClickAction, Entry, Routes, click_action, for_xml, told};
+    use super::{BUTTON, ClickAction, Entry, Routes, click_action, for_xml, started_for_a_click, told};
 
     /// A title copied from Word or PowerPoint may hold a vertical tab, their line break, and a message the colours of a terminal.
     #[test]
@@ -576,12 +614,20 @@ mod tests {
         assert_eq!(said(Some("Arrêter l’écoute")), ("steno-7-1".into(), vec![["Arrêter l’écoute".into(), format!("{BUTTON}steno-7-1")]]));
     }
 
-    /// The route a click opens, if the notification has one.
-    fn route(entry: Option<Entry>) -> Option<String> {
-        entry.and_then(|e| e.route)
+    /// Windows starts Khairan with this word for a click, and nobody else does.
+    #[test]
+    fn a_khairan_started_for_a_click_knows_it() {
+        let started = |args: &[&str]| started_for_a_click(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
+        assert!(started(&[r"C:\Users\lea\AppData\Local\Programs\Khairan\khairan-app.exe", "-Embedding"]));
+        assert!(!started(&["khairan-app.exe"]) && !started(&["khairan-app.exe", "--autostart"]));
     }
 
-    /// Each notification gets its own identifier, which a click turns back into its route, once.
+    fn opens(route: Option<&str>) -> Option<ClickAction> {
+        Some(ClickAction::Open { route: route.map(String::from) })
+    }
+
+    /// Each notification gets its own identifier, which a click turns back into its route, once: Windows may tell of one click in
+    /// two ways, and the second would take the user from the page that the first opened to the home page.
     #[test]
     fn a_click_finds_the_route_of_its_notification() {
         let mut routes = Routes::new();
@@ -590,11 +636,12 @@ mod tests {
         let settings = routes.add(7, Some("/settings?section=audio".into()));
         assert_ne!(live, settings);
         assert_ne!(live, plain);
-        assert_eq!(route(routes.take(&settings)).as_deref(), Some("/settings?section=audio"));
-        assert_eq!(route(routes.take(&live)).as_deref(), Some("/live"));
-        assert_eq!(route(routes.take(&plain)), None);
-        assert_eq!(routes.take(&live), None, "a route is used once");
-        assert_eq!(routes.take("steno-1-1"), None, "a notification from another launch");
+        assert_eq!(routes.click(Some(&settings), false), opens(Some("/settings?section=audio")));
+        assert_eq!(routes.click(Some(&live), false), opens(Some("/live")));
+        assert_eq!(routes.click(Some(&plain), false), opens(None));
+        assert_eq!(routes.click(Some(&live), false), None, "a click is used once");
+        assert_eq!(routes.click(Some("steno-1-1"), false), opens(None), "a notification from another launch");
+        assert_eq!(routes.click(None, false), opens(None));
     }
 
     /// Identifiers differ between launches, so a new notification never replaces an old one.
@@ -610,9 +657,9 @@ mod tests {
         let mut routes = Routes::new();
         let ids: Vec<String> = (0..Routes::CAPACITY + 1).map(|i| routes.add(1, Some(format!("/r{i}")))).collect();
         assert_eq!(routes.entries.len(), Routes::CAPACITY);
-        assert_eq!(routes.take(&ids[0]), None);
-        assert_eq!(route(routes.take(&ids[1])).as_deref(), Some("/r1"));
-        assert_eq!(route(routes.take(&ids[Routes::CAPACITY])).as_deref(), Some(&*format!("/r{}", Routes::CAPACITY)));
+        assert_eq!(routes.click(Some(&ids[0]), false), opens(None));
+        assert_eq!(routes.click(Some(&ids[1]), false), opens(Some("/r1")));
+        assert_eq!(routes.click(Some(&ids[Routes::CAPACITY]), false), opens(Some(&format!("/r{}", Routes::CAPACITY))));
     }
 
     /// A call-end notice (#1291): its body opens the Live screen, its button stops listening for
@@ -620,9 +667,10 @@ mod tests {
     #[test]
     fn a_call_end_notice_opens_the_live_screen_and_stops_its_own_notice() {
         let mut routes = Routes::new();
-        let id = routes.add_call_end(7, 42);
-        assert_eq!(routes.take(&id), Some(Entry { route: Some("/live".into()), stop_notice: Some(42) }));
-        assert_eq!(routes.take(&id), None, "a click is used once");
+        let (first, second) = (routes.add_call_end(7, 42), routes.add_call_end(7, 43));
+        assert_eq!(routes.click(Some(&first), true), Some(ClickAction::StopListening { notice: 42 }));
+        assert_eq!(routes.click(Some(&first), true), None, "a click is used once");
+        assert_eq!(routes.click(Some(&second), false), opens(Some("/live")));
     }
 
     /// Ordinary notifications have a button too (with the "Alerts" style): its click opens Khairan
