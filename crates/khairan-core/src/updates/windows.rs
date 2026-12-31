@@ -26,6 +26,9 @@ const NAMESPACE: &str = "steno-release";
 const MAX_SMALL_FILE: u64 = 64 * 1024;
 /// Largest installer accepted (the NSIS bundle is about 100 MB with the speech runtime).
 const MAX_INSTALLER: u64 = 1024 * 1024 * 1024;
+/// Room on the disk for an update: the installer (25 MB) and what it asks for (about 230 MB, `installer-hooks.nsh`), with some
+/// to spare. The installer refuses too, but in silence, once the app has closed.
+const ROOM: u64 = 500_000_000;
 
 /// Release asset name of the Windows installer of `version` (`.github/workflows/release.yml`).
 pub(crate) fn installer_name(version: &str) -> String {
@@ -162,21 +165,44 @@ fn read_small(path: &Path) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// What is free where the installer is kept, where it unpacks and where it writes the programs: one disk on most computers.
+fn room() -> Option<u64> {
+    let programs = std::env::current_exe().ok().and_then(|exe| exe.parent().map(Path::to_path_buf));
+    let places = [Some(crate::paths::home()), Some(std::env::temp_dir()), programs];
+    places.iter().flatten().filter_map(|place| crate::local_model::available_bytes(place)).min()
+}
+
+/// Refuses an update when less than [`ROOM`] is `free`. Nobody knows: it goes on, and the installer asks again.
+fn check_room(free: Option<u64>) -> Result<()> {
+    match free {
+        Some(free) if free < ROOM => {
+            bail!("espace disque insuffisant pour la mise à jour ({} Mo libres, {} Mo nécessaires)", free / 1_000_000, ROOM / 1_000_000)
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Downloads the Windows installer of `version` with the release's `SHA256SUMS` and
 /// `SHA256SUMS.sig`, verifies them ([`verify_download`], against [`RELEASE_SIGNERS`]) and stages
 /// the installer. Nothing is staged, and the downloaded files are removed, when a check fails.
 pub(super) fn stage(version: &str, log: &Path) -> Result<()> {
-    stage_from(&format!("https://github.com/{REPO}/releases/download/v{version}"), version, log)
+    stage_from(&format!("https://github.com/{REPO}/releases/download/v{version}"), version, log, room())
 }
 
-/// [`stage`], for the files of the release at the address `base`.
-fn stage_from(base: &str, version: &str, log: &Path) -> Result<()> {
+/// [`stage`], for the files of the release at the address `base`, on a disk with that many bytes `free`.
+fn stage_from(base: &str, version: &str, log: &Path, free: Option<u64>) -> Result<()> {
     use std::io::Write;
     if !valid_version(version) {
         bail!("numéro de version invalide : {version}");
     }
     let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log)?;
-    writeln!(f, "\n=== {} : Windows installer of {version} ===", crate::now_iso())?;
+    let head = format!("\n=== {} : Windows installer of {version} ===", crate::now_iso());
+    if let Err(e) = check_room(free) {
+        // A full disk may not take it either: what the user is told matters more.
+        let _ = writeln!(f, "{head}\n{e:#}. Nothing was installed.");
+        return Err(e);
+    }
+    writeln!(f, "{head}")?;
     let dir = staging_dir(version);
     // A fresh folder: never a file a previous attempt (or anyone else) left there.
     if dir.exists() {
@@ -226,11 +252,28 @@ pub(super) fn take_checked(staged: &Mutex<Option<Staged>>) -> Result<Option<Stag
     Ok(Some(s))
 }
 
+/// Refuses, while the app is still there to say why, the restart that would start the staged installer on a disk that
+/// filled up since the download.
+pub(crate) fn room_for_staged() -> Result<()> {
+    room_for(&STAGED, room())
+}
+
+/// [`room_for_staged`], on a disk with that many bytes `free`.
+fn room_for(staged: &Mutex<Option<Staged>>, free: Option<u64>) -> Result<()> {
+    if staged.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        return Ok(());
+    }
+    check_room(free)
+}
+
 /// Starts the staged installer, if any, detached from this process, which is about to exit.
 /// `relaunch`: the installer starts the new version once done ("Restart"). Returns whether an
 /// installer was started. Called once the core has wound down.
 pub(crate) fn launch_staged(relaunch: bool) -> Result<bool> {
     let Some(s) = take_checked(&STAGED)? else { return Ok(false) };
+    // It may have waited for days, and « Quitter » asks nothing ([`room_for_staged`] is for a restart): the old version stays, and
+    // offers the update again.
+    check_room(room())?;
     let mut cmd = std::process::Command::new(&s.path);
     cmd.args(installer_args(relaunch)).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null());
     cmd.stderr(std::process::Stdio::null());
@@ -387,10 +430,38 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let log = d.path().join("update.log");
         // Nobody answers there.
-        assert!(stage_from("https://127.0.0.1:9", "9.9.9", &log).is_err());
+        assert!(stage_from("https://127.0.0.1:9", "9.9.9", &log, None).is_err());
         let told = explain::explain_failure(&std::fs::read_to_string(&log).unwrap(), &log).unwrap();
         assert!(told.contains("téléchargement impossible. Vérifiez la connexion"), "{told}");
         assert!(!staging_dir("9.9.9").exists());
+    }
+
+    #[test]
+    fn a_disk_without_room_for_the_update_is_told_before_the_download() {
+        let d = tempfile::tempdir().unwrap();
+        let log = d.path().join("update.log");
+        let told = format!("{:#}", stage_from("https://127.0.0.1:9", "9.9.9", &log, Some(59_900_000)).unwrap_err());
+        assert_eq!(told, "espace disque insuffisant pour la mise à jour (59 Mo libres, 500 Mo nécessaires)");
+        let written = std::fs::read_to_string(&log).unwrap();
+        assert!(written.contains(&told) && !written.contains("downloading"), "{written}");
+        // No other cause is read there: the user is told the one above.
+        assert_eq!(explain::explain_failure(&written, &log), None);
+        // The disk may fill up between the download and the restart: asked again just before the installer runs.
+        assert!(check_room(Some(ROOM - 1)).is_err());
+        assert!(check_room(Some(ROOM)).is_ok() && check_room(None).is_ok());
+        assert!(room().is_some_and(|free| free > 0));
+    }
+
+    #[test]
+    fn a_restart_that_would_install_an_update_is_refused_without_the_room_for_it() {
+        let (_d, path, _) = release(b"installer");
+        let staged = Mutex::new(Some(Staged { path, sha256: Sha256::digest(b"installer").into() }));
+        assert!(room_for(&staged, Some(ROOM)).is_ok());
+        let told = room_for(&staged, Some(ROOM - 1)).unwrap_err().to_string();
+        assert!(told.starts_with("espace disque insuffisant pour la mise à jour (499 Mo libres"), "{told}");
+        assert!(staged.lock().unwrap().is_some(), "it goes on waiting for the room");
+        // Nothing waits: the app only restarts.
+        assert!(room_for(&Mutex::new(None), Some(0)).is_ok());
     }
 
     #[test]

@@ -30,7 +30,7 @@ mod windows;
 pub(crate) use explain::{install_blocker, prebuilt_blocker};
 pub(crate) use install::{install, missing_tools};
 pub(crate) use verify::{source_dir, verify_tag};
-pub(crate) use windows::launch_staged;
+pub(crate) use windows::{launch_staged, room_for_staged};
 
 use crate::core::Inner;
 use crate::events::CoreEvent;

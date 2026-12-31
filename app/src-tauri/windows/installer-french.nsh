@@ -5,6 +5,8 @@ LangString khairanUninstall ${LANG_FRENCH} "${PRODUCTNAME} va être désinstall�
 LangString khairanInstalledIn ${LANG_FRENCH} "Installé dans${U+00A0}:"
 LangString deleteAppData ${LANG_FRENCH} "Effacer aussi les préférences d'affichage"
 LangString khairanLeavesAgents ${LANG_FRENCH} "${PRODUCTNAME} est retiré de vos agents IA..."
+LangString khairanNoRoom ${LANG_FRENCH} "${PRODUCTNAME} a besoin de $2${U+00A0}Mo libres sur le disque $0, et il n'en reste que $1. Rien n'a été changé. Libérez de la place, puis relancez l'installation."
+LangString khairanUnchanged ${LANG_FRENCH} "Rien n'a été changé."
 
 LangString addOrReinstall ${LANG_FRENCH} "Ajouter ou réinstaller des composants"
 LangString alreadyInstalled ${LANG_FRENCH} "Déjà installé"

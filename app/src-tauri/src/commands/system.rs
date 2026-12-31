@@ -32,6 +32,7 @@ pub(crate) async fn restart_app(window: tauri::WebviewWindow, app: AppHandle, st
     if st.core.db().live_meeting().map_err(er)?.is_some() {
         return Err(e("une réunion est en cours : redémarrez après la réunion"));
     }
+    st.core.check_room_for_update().map_err(er)?;
     crate::restart(&app);
     Ok(())
 }

@@ -902,6 +902,10 @@ static TABLE: &[(&str, &str)] = &[
     ("suppression de {}", "deleting {}"),
     ("ce modèle local est en train de servir : réessayez dans un instant", "this local model is being used: try again in a moment"),
     ("espace disque insuffisant pour le modèle local ({} Go nécessaires)", "not enough disk space for the local model ({} GB needed)"),
+    (
+        "espace disque insuffisant pour la mise à jour ({} Mo libres, {} Mo nécessaires)",
+        "not enough disk space for the update ({} MB free, {} MB needed)",
+    ),
     ("un autre modèle local est en cours de téléchargement", "another local model is being downloaded"),
     (
         "fichier du modèle local corrompu (somme de contrôle différente) : téléchargez-le à nouveau",

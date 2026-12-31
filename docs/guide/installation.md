@@ -369,7 +369,8 @@ These two versions also leave Khairan in your AI agents: before uninstalling, ru
 - if you installed the prebuilt release, it downloads the new one, verifies its signature
   and installs it. On a Mac the app keeps its Apple Developer ID signature and notarization, so
   its permissions too; on Linux, `pkexec` asks for your password. On Windows, the new version is put
-  in place when you restart or quit Khairan.
+  in place when you restart or quit Khairan. It needs 500 MB free on the disk: with less, Khairan says so
+  and keeps the version you have, as it does when an installation fails.
 
 Installation can be automatic (outside meetings). By hand: `git pull && make install`,
 `sh install.sh`, or `khairan update --install`; on Windows, run the installation script again, or open

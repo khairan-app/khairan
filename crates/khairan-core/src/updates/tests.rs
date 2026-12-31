@@ -1724,6 +1724,24 @@ fn the_windows_installer_replaces_and_removes_its_programs_even_when_they_run() 
 }
 
 #[test]
+fn the_windows_installer_asks_for_room_before_it_touches_anything() {
+    // Everything is unpacked in the temporary folder before the first program is written, and the old programs are gone by
+    // then: on a disk that filled up, an update left no Khairan at all. The CI installs on such a disk (`windows-installer`).
+    let hooks = include_str!("../../../../app/src-tauri/windows/installer-hooks.nsh");
+    let install = hooks.split("!macro NSIS_HOOK_PREINSTALL\n").nth(1).and_then(|r| r.split("!macroend").next()).unwrap();
+    let at = |line: &str| install.find(line).unwrap_or_else(|| panic!("« {line} » is missing: {install}"));
+    // Where it unpacks, and where the programs go, which its folder decides.
+    for folder in ["$TEMP", "$INSTDIR"] {
+        let asked = at(&format!("!insertmacro KHAIRAN_NEEDS_ROOM \"{folder}\"\n"));
+        assert!(at("StrCpy $INSTDIR ") < asked && asked < at("!insertmacro KHAIRAN_CLOSE_APP\n"), "{folder}: {install}");
+    }
+    // The installation command says it in words.
+    assert!(hooks.contains("SetErrorLevel 3\n"), "{hooks}");
+    let script = include_str!("../../../../scripts/install.ps1");
+    assert!(script.contains("if ($p.ExitCode -eq 3) { Stop-Install \"not enough free space"), "{script}");
+}
+
+#[test]
 fn the_windows_installer_of_a_newer_version_takes_the_place_of_the_old_one() {
     let hooks = include_str!("../../../../app/src-tauri/windows/installer-hooks.nsh");
     let part = |name: &str| hooks.split(&format!("!macro {name}\n")).nth(1).and_then(|r| r.split("!macroend").next()).unwrap_or_default();
