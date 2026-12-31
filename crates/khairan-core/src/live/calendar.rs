@@ -34,7 +34,17 @@ struct SentCalendarRequest {
 pub(super) struct CalendarRequests {
     /// The request sent, waiting for its answer.
     sent: Option<SentCalendarRequest>,
+    /// Requests given up whose answer may still come.
+    given_up: usize,
     queued: VecDeque<QueuedCalendarRequest>,
+}
+
+#[cfg(test)]
+impl CalendarRequests {
+    /// When the request being answered went out.
+    pub(super) fn sent_at(&self) -> Option<Instant> {
+        self.sent.as_ref().map(|s| s.at)
+    }
 }
 
 impl Session {
@@ -67,20 +77,25 @@ impl Session {
     }
 
     /// `calendar` event: the answer to the request sent last. One asked for before a calendar was taken out of the list may
-    /// hold its meetings: it is not kept, and the request is sent again. One that names a calendar no longer listed, while
-    /// the request sent went out after every removal, answers a request given up: ignored, the request still waits for its own.
+    /// hold its meetings (the count of removals has moved, or it names a calendar no longer listed): it is not kept, and the
+    /// request is sent again. One that names such a calendar while a request was given up is taken for that request's, late:
+    /// ignored, the request sent still waits for its own.
     pub(super) fn on_calendar_answer(&mut self, events: Vec<CalendarEvent>, sources: Vec<khairan_protocol::CalendarSourceStatus>) {
+        let removed = crate::calendar_sources::names_a_removed_calendar(&sources);
         let changes = self.inner.calendar_list_changes.load(Ordering::SeqCst);
-        if self.calendar.sent.as_ref().is_none_or(|s| s.list_changes == changes)
-            && crate::calendar_sources::names_a_removed_calendar(&sources)
-        {
-            return;
+        let answers_the_sent = self.calendar.sent.as_ref().is_some_and(|s| s.list_changes == changes);
+        // No request out: this answer can only be a late one.
+        if self.calendar.sent.is_none() || (removed && answers_the_sent && self.calendar.given_up > 0) {
+            self.calendar.given_up = self.calendar.given_up.saturating_sub(1);
+            if removed || self.calendar.sent.is_some() {
+                return;
+            }
         }
         let sent = self.calendar.sent.take();
         let current = {
             let mut cache = self.inner.calendar_cache.lock().unwrap_or_else(|e| e.into_inner());
             let changes = self.inner.calendar_list_changes.load(Ordering::SeqCst);
-            let current = sent.as_ref().is_none_or(|s| s.list_changes == changes);
+            let current = !removed && sent.as_ref().is_none_or(|s| s.list_changes == changes);
             if current {
                 cache.clone_from(&events);
                 *self.inner.calendar_statuses.lock().unwrap_or_else(|e| e.into_inner()) = sources;
@@ -104,6 +119,7 @@ impl Session {
             && let Some(SentCalendarRequest { request, .. }) = self.calendar.sent.take()
         {
             tracing::warn!("calendar: the audio sidecar did not answer, request given up");
+            self.calendar.given_up += 1;
             let _ = request.reply.send(Err(anyhow!("calendrier : délai dépassé")));
             self.send_next_calendar_request();
         }
@@ -111,6 +127,8 @@ impl Session {
 
     /// Fails the request sent and those queued (the sidecar stopped).
     pub(super) fn fail_calendar_requests(&mut self, message: &str) {
+        // A stopped sidecar answers nothing more.
+        self.calendar.given_up = 0;
         let queued = self.calendar.queued.drain(..).map(|q| q.reply);
         for reply in self.calendar.sent.take().map(|s| s.request.reply).into_iter().chain(queued) {
             let _ = reply.send(Err(anyhow!(message.to_string())));

@@ -180,13 +180,20 @@ impl Core {
         self.calendar_list_is_here()?;
         let text = read_list()?;
         // Whatever the sidecar cannot say is left unknown: the list itself is shown all the same.
+        let mut asked = true;
         if calendar_list::entries(&text).next().is_some()
             && let Err(e) = crate::planning::calendar_events(&self.inner, None, None).await
         {
             tracing::warn!("calendar: state of the calendars unknown: {e:#}");
+            asked = false;
         }
         let statuses = self.inner.calendar_statuses.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        Ok(listed(&text, PathStyle::host(), &statuses))
+        let mut list = listed(&text, PathStyle::host(), &statuses);
+        if !asked {
+            // The names read before still stand; a state said before would pass for today's.
+            list.iter_mut().for_each(|s| s.state = None);
+        }
+        Ok(list)
     }
 
     pub fn add_calendar_source(&self, source: &str) -> Result<Vec<CalendarSource>> {

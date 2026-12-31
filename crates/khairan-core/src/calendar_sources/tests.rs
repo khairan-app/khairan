@@ -151,6 +151,17 @@ async fn only_a_computer_manages_its_calendars() {
 }
 
 #[tokio::test]
+async fn a_state_said_before_is_not_given_when_the_calendars_cannot_be_asked() {
+    // No sidecar: the request fails.
+    let core = core_on(DeviceKind::Computer);
+    let id = core.add_calendar_source(ADDRESS).unwrap()[0].id.clone();
+    let said = CalendarSourceStatus { id, name: Some("Équipe".into()), state: "ok".into() };
+    core.inner.calendar_statuses.lock().unwrap().push(said);
+    let list = core.calendar_sources().await.unwrap();
+    assert_eq!((list[0].state.as_deref(), list[0].name.as_deref()), (None, Some("Équipe")));
+}
+
+#[tokio::test]
 async fn removing_an_unknown_calendar_changes_nothing() {
     let core = core_on(DeviceKind::Computer);
     // With a mark that any rewriting would drop.

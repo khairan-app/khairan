@@ -1706,6 +1706,33 @@ async fn a_late_answer_that_names_a_removed_calendar_is_ignored() {
     }
 }
 
+/// A list edited by hand, or an answer read before the removal was counted: the request still waits for its meetings, so it is
+/// sent again rather than left to time out (#1724).
+#[cfg(unix)]
+#[tokio::test]
+async fn an_answer_naming_a_calendar_just_taken_out_is_asked_again() {
+    let core = idle_sidecar_core();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.start_sidecar().await;
+    let gone = core.add_calendar_source("https://calendar.example.org/by-hand.ics").unwrap()[0].id.clone();
+    let (request, mut answer) = calendar_request("2026-12-04T08:00:00Z");
+    session.on_cmd(request).await;
+    let first_sent = session.calendar.sent_at().unwrap();
+    std::fs::write(crate::calendar_sources::list_file(), "").unwrap();
+    let named = |title: &str| crate::planning::CalendarEvent { title: title.into(), ..Default::default() };
+    let said = khairan_protocol::CalendarSourceStatus { id: gone, name: None, state: "ok".into() };
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    session.on_event(SidecarEvent::Calendar { events: vec![named("Removed")], sources: vec![said] }).await;
+    assert!(matches!(answer.try_recv(), Err(oneshot::error::TryRecvError::Empty)), "the old answer is not given");
+    assert!(core.inner.calendar_cache.lock().unwrap().is_empty(), "nor kept");
+    assert!(session.calendar.sent_at().unwrap() > first_sent, "asked again");
+    session.on_event(SidecarEvent::Calendar { events: vec![named("Kept")], sources: vec![] }).await;
+    assert_eq!(titles(answer.await.unwrap()), ["Kept"]);
+    if let Some(sc) = session.sidecar.take() {
+        sc.shutdown().await;
+    }
+}
+
 /// When the sidecar stops, the calendar request it was answering and those queued behind it fail.
 #[cfg(unix)]
 #[tokio::test]
