@@ -451,14 +451,19 @@ fn remove_past_installers(inner: &Inner) -> Option<String> {
 
 /// Says that the update to `version`, tried when Khairan last closed, did not go through, unless another one is under way.
 fn tell_not_installed(inner: &Inner, version: &str) {
-    if kept_by_check(&inner.update_status().state) {
+    let mut told = false;
+    inner.set_update(|u| {
+        // Asked for meanwhile, an install has the state it is in under this same lock.
+        if !kept_by_check(&u.state) {
+            u.state = "error".into();
+            u.message = Some(format!("Khairan {version} n'a pas pu être installé, et la version {CURRENT} est toujours là. Réessayez ; si cela recommence, téléchargez la nouvelle version avec votre navigateur."));
+            told = true;
+        }
+    });
+    if !told {
         return;
     }
     tracing::warn!("{version} was not installed");
-    inner.set_update(|u| {
-        u.state = "error".into();
-        u.message = Some(format!("Khairan {version} n'a pas pu être installé, et la version {CURRENT} est toujours là. Réessayez ; si cela recommence, téléchargez la nouvelle version avec votre navigateur."));
-    });
     let (title, body) = if inner.lang() == "en" {
         (format!("Khairan {version} could not be installed"), format!("Version {CURRENT} is still there. Click to try again."))
     } else {
