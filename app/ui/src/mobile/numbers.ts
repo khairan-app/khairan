@@ -1,5 +1,5 @@
 // Numbers and hours as the phone writes them: the thousands apart, and « 3:15 PM » where the day is cut in two.
-import { clockDuration, duration as sharedDuration, secondsDuration, shortDuration, time as sharedTime } from '../lib/format';
+import { clockDuration, duration as sharedDuration, secondsDuration, shortDuration, time as sharedTime, written } from '../lib/format';
 import { locale, t, tn as sharedTn } from '../lib/i18n.svelte';
 
 /** « 1 300 », « 1,300 ». */
@@ -15,23 +15,20 @@ export function weight(bytes: number): string {
   return t('{n} Go', { n: (bytes / 1e9).toLocaleString(locale(), { maximumFractionDigits: 1 }) });
 }
 
-const clocks = new Map<string, Intl.DateTimeFormat | null>();
-/** The clock of the places that count to twelve, without a zero before the hour; `null` elsewhere. */
-function twelve(): Intl.DateTimeFormat | null {
+const O_CLOCK: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-digit' };
+const twelves = new Map<string, boolean>();
+/** Whether the day is cut in two here: its hours are then written without a zero before them. */
+function toTwelve(): boolean {
   const tag = locale();
-  let clock = clocks.get(tag);
-  if (clock === undefined) {
-    const f = new Intl.DateTimeFormat(tag, { hour: 'numeric', minute: '2-digit' });
-    clocks.set(tag, (clock = f.resolvedOptions().hour12 ? f : null));
-  }
-  return clock;
+  let cut = twelves.get(tag);
+  if (cut === undefined) twelves.set(tag, (cut = !!new Intl.DateTimeFormat(tag, O_CLOCK).resolvedOptions().hour12));
+  return cut;
 }
 
 /** « 09:30 », « 9:30 AM ». */
 export function time(iso: string | null | undefined): string {
-  const clock = iso ? twelve() : null;
   const d = new Date(iso ?? '');
-  return clock && Number.isFinite(d.getTime()) ? clock.format(d) : sharedTime(iso);
+  return iso && toTwelve() && Number.isFinite(d.getTime()) ? written(d, O_CLOCK) : sharedTime(iso);
 }
 
 /** « 45 min », « 1 h 05 »; « 23 s » for a meeting stopped at once. */
