@@ -331,8 +331,9 @@ loudspeakers, nothing the others said came back under « Moi ».
   **An update that fails**: NSIS unpacks as it goes, and the old programs were gone by then: on a disk nearly full, or one just
   emptied, which takes less than Windows says, the new ones were cut or missing. The installer now asks for twice the size of the
   programs (exit code 3 when silent), unpacks everything before it touches anything, keeps the old programs aside until the new
-  ones are there, and gives them their place back when it fails; then it opens the app again when the app had started it. The app
-  asks for 500 MB before it downloads an update, then again before it runs the installer.
+  ones are there, and gives them their place back when it fails; then it opens the app again when the app had started it. A file
+  that Windows does not let it write stops it: by default, NSIS goes on without the file when silent. The app asks for 500 MB
+  before it downloads an update, then again before it runs the installer.
   **Its look**: the app's icon, which the downloaded file has too, and a picture beside the first and the last page:
   `app/src-tauri/windows/sidebar.svg` is the drawing, `scripts/windows-installer-picture.py` makes the bitmap that NSIS reads.
 - **Proxy**: neither `curl` (new versions, updates, models of the local AI) nor `ureq` (speech models) goes through the one of

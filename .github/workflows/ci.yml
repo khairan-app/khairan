@@ -1064,7 +1064,7 @@ jobs:
           }
       # An update used to take the old programs away before it unpacked the new ones: a disk that filled up left nobody with
       # Khairan. On a small disk of its own, since Windows takes half a minute to give back the room of a file of 80 GB.
-      - name: On a disk that is full, or fills up meanwhile, an update leaves the version that was there
+      - name: An update that fails (full disk, file that cannot be written) leaves the version that was there
         timeout-minutes: 8
         env:
           MSYS_NO_PATHCONV: "1"
@@ -1087,17 +1087,32 @@ jobs:
           rm /k/fill.bin
           test "$CODE" = 3 && test "$(sha256sum /k/Khairan/*)" = "$WHOLE" \
             || { echo "::error::on a nearly full disk, the installer answered $CODE and left:"; ls -l /k/Khairan; exit 1; }
+          # Then while the installer unpacks, for several seconds. Its files are not looked at: opened at the wrong moment, one of them
+          # would stop it. On a slow machine, the disk may be full before it asks for the room (3): it is given longer.
+          for AFTER in 1 2 3; do
+            "./${SETUP[0]}" /S '/D=K:\Khairan' &
+            INSTALL=$!
+            sleep "$AFTER"
+            # Asked again when the installer took some of that room meanwhile.
+            until fill 20; do :; done
+            CODE=0
+            wait "$INSTALL" || CODE=$?
+            rm /k/fill.bin
+            test "$CODE" = 3 || break
+          done
+          test "$CODE" = 2 && test "$(sha256sum /k/Khairan/*)" = "$WHOLE" \
+            || { echo "::error::on a disk that filled up while it unpacked, the installer answered $CODE and left:"; ls -l /k/Khairan; exit 1; }
+          # A program that Windows does not let it write, as when an antivirus forbids it: a folder takes the name for two seconds.
           "./${SETUP[0]}" /S '/D=K:\Khairan' &
           INSTALL=$!
-          # It unpacks for several seconds. Its files are not looked at: opened at the wrong moment, one of them would stop it.
-          sleep 1
-          # Asked again when the installer took some of that room meanwhile.
-          until fill 20; do :; done
+          TAKEN=no
+          while kill -0 "$INSTALL" 2>/dev/null; do mkdir /k/Khairan/khairan-llm.exe 2>/dev/null && TAKEN=yes && break; done
+          sleep 2
+          rmdir /k/Khairan/khairan-llm.exe || true
           CODE=0
           wait "$INSTALL" || CODE=$?
-          rm /k/fill.bin
-          test "$CODE" != 0 && test "$(sha256sum /k/Khairan/*)" = "$WHOLE" \
-            || { echo "::error::on a disk that filled up while it unpacked, the installer answered $CODE and left:"; ls -l /k/Khairan; exit 1; }
+          test "$TAKEN $CODE" = "yes 2" && test "$(sha256sum /k/Khairan/*)" = "$WHOLE" \
+            || { echo "::error::a program could not be written (taken: $TAKEN): the installer answered $CODE and left:"; ls -l /k/Khairan; exit 1; }
 
   # scripts/install.sh ships with each release to every new user (README): run it for real, as a new
   # user would, against the latest published release, on a fresh Ubuntu 22.04 (the oldest glibc

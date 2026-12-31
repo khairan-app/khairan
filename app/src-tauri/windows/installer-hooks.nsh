@@ -278,6 +278,11 @@ Var KhairanAside
   SetDetailsPrint both
 !macroend
 
+; A file that Windows does not let the installer write, because of an antivirus for example, stops the install, and the old
+; version stays. Without this, a silent install goes on as if it had written it, then deletes the old program: Khairan would have
+; neither. The window offers to try again or to stop, and no longer to ignore it.
+AllowSkipFiles off
+
 ; An app that still runs has more rights than the installer, and a file that is still there is held by something that
 ; lets nobody move it. Nothing else is touched then: the template's check, next, says so and stops, and the old version
 ; stays whole.
