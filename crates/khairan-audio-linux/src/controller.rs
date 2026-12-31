@@ -659,7 +659,6 @@ impl Controller {
             });
             return;
         }
-        models.prepare_wake_test();
         let (pulse, device) = (self.pulse.clone(), self.input_selection.clone().filter(|d| self.devices.inputs.iter().any(|i| &i.id == d)));
         let active = self.session_active.clone();
         std::thread::spawn(move || {
@@ -669,6 +668,8 @@ impl Controller {
                 .open(RecordSource::Source(device), Box::new(move |s| b.lock().unwrap_or_else(|e| e.into_inner()).extend_from_slice(&s)))
             {
                 Ok((id, _)) => {
+                    // Loaded while the user speaks. A microphone that does not open loads nothing.
+                    models.prepare_wake_test();
                     std::thread::sleep(dur);
                     pulse.close(id);
                 }

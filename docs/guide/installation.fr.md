@@ -75,8 +75,9 @@ Ce qu'il installe : sur macOS, `/Applications/Khairan.app` (`APP_DIR=…` pour c
 `~/.local/bin/khairan` (`BIN_DIR=…`), puis les modèles de transcription ; sur Linux, le paquet
 Khairan `.deb` (app, CLI, entrée de menu), puis les modèles de transcription (environ 700 Mo, une
 seule fois). Lancez ensuite Khairan, puis `khairan doctor`. Avec le `.deb` seul (`apt install`),
-les modèles sont téléchargés à la première réunion ou à la première dictée, qui le signale et
-transcrit dès qu'ils sont prêts ; `khairan-audio --prefetch-models` les télécharge à l'avance.
+les modèles sont téléchargés quand ils servent pour la première fois, à la première réunion ou à la
+première dictée : Khairan le signale et transcrit dès qu'ils sont prêts.
+`khairan-audio --prefetch-models` les télécharge tous à l'avance.
 
 Sur macOS, une fois Khairan.app installé, le script supprime le `Steno.app` de Sténo 1.x du même
 dossier, seulement si son identifiant d'app est celui de Sténo (`app.getsteno.steno`) et que
@@ -315,8 +316,8 @@ Un Windows « en mode S » n'ouvre que les applications du Microsoft Store : Kha
 installé. Quitter ce mode est gratuit, mais
 [définitif](https://support.microsoft.com/fr-fr/windows/windows-10-and-windows-11-in-s-mode-faq-851057d6-1ee9-b9e5-c30b-93baebeebc85).
 
-Les modèles de transcription sont alors téléchargés à la première réunion ou à la première dictée, qui
-le signale et transcrit dès qu'ils sont prêts.
+Les modèles de transcription sont alors téléchargés quand ils servent pour la première fois, à la
+première réunion ou à la première dictée : Khairan le signale et transcrit dès qu'ils sont prêts.
 
 **Derrière le proxy d'une entreprise.** Après la version 2.1.1, Khairan télécharge ses modèles de
 transcription et ses mises à jour par le proxy réglé dans Windows, comme votre navigateur. Il ne

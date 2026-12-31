@@ -660,7 +660,6 @@ impl Controller {
             });
             return;
         }
-        models.prepare_wake_test();
         let device = self.input_selection.clone().filter(|d| self.devices.inputs.iter().any(|i| &i.id == d));
         let (active, ended) = (self.session_active.clone(), self.ended_tx.clone());
         std::thread::spawn(move || {
@@ -670,6 +669,8 @@ impl Controller {
             match stream::open(0, Source::Microphone(device), sink, ended) {
                 // Dropping the stream after the test's duration stops it.
                 Ok(mic) => {
+                    // Loaded while the user speaks. A microphone that does not open loads nothing.
+                    models.prepare_wake_test();
                     std::thread::sleep(duration);
                     drop(mic);
                 }
