@@ -5743,7 +5743,10 @@ export function createMockBackend(world?: MockWorld): Backend {
   const backend: Backend = {
     async invoke<T>(cmd: string, args: Record<string, unknown> = {}): Promise<T> {
       invoked.set(cmd, (invoked.get(cmd) ?? 0) + 1);
-      await sleep(25 + Math.random() * 40 + (slowed.get(cmd) ?? 0));
+      // The projects come first, always: on the Live page, their field moves the start button when it comes after it, and
+      // a browser test that clicks the button just then clicks beside it.
+      const latency = cmd === 'list_projects' ? 0 : 25 + Math.random() * 40;
+      await sleep(latency + (slowed.get(cmd) ?? 0));
       const failure = failing.get(cmd);
       if (failure !== undefined) throw failure;
       const h = handlers[cmd];
