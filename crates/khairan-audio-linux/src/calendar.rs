@@ -164,7 +164,7 @@ fn eds_sources() -> Vec<Source> {
     out
 }
 
-/// The client of [`fetch_url`]: proxy from the environment, bounded request, and HTTPS only on
+/// The client of [`calendar::fetch_url`]: proxy from the environment, bounded request, and HTTPS only on
 /// every hop, so a redirect to `http://` is refused before anything is sent in clear.
 fn url_agent() -> ureq::AgentBuilder {
     ureq::AgentBuilder::new().https_only(true).try_proxy_from_env(true).timeout(URL_TIMEOUT)
