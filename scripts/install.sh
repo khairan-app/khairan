@@ -110,7 +110,7 @@ install_cli() {
 # latest_of REPO: the version of its latest release, empty when it has none. The page of the latest release leads to that
 # of its tag. GitHub's API gives it too, but to sixty requests an hour from one address, that of a whole company.
 latest_of() {
-  curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/${1}/releases/latest" 2>/dev/null \
+  curl -fsSL -o /dev/null -w '%{url_effective}' "https://github.com/${1}/releases/latest" \
     | sed -n 's|.*/releases/tag/v\([^/]*\)$|\1|p'
 }
 

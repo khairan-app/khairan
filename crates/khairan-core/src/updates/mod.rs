@@ -298,7 +298,7 @@ fn ask(url: &str) -> Result<Answer> {
     let mut curl = crate::paths::command(crate::paths::resolve_program("curl").context("curl introuvable")?);
     curl.args(ask_args(url)).args(crate::paths::curl_through(khairan_protocol::proxy::for_url(url)));
     let out = curl.output().context("curl introuvable")?;
-    read_answer(&out.stdout, &out.stderr)
+    read_answer(out.status.success(), &out.stdout, &out.stderr)
 }
 
 /// curl arguments of [`ask`]: what is answered, then the address that did and its status, on lines of their own. A
@@ -311,15 +311,15 @@ fn ask_args(url: &str) -> Vec<&str> {
     args
 }
 
-/// What [`ask_args`] brought, or why nothing came.
-fn read_answer(stdout: &[u8], stderr: &[u8]) -> Result<Answer> {
+/// What [`ask_args`] brought, or why nothing came. One that is not `whole` is told as nothing: what it lacks would pass for
+/// what is not published.
+fn read_answer(whole: bool, stdout: &[u8], stderr: &[u8]) -> Result<Answer> {
+    if !whole {
+        bail!("GitHub injoignable : {}", crate::paths::why_curl_failed(&String::from_utf8_lossy(stderr)));
+    }
     let text = String::from_utf8_lossy(stdout);
     let (rest, status) = text.rsplit_once('\n').unwrap_or((&text, ""));
     let (body, address) = rest.rsplit_once('\n').unwrap_or((rest, ""));
-    // 000: no answer came.
-    if matches!(status.trim(), "" | "000") {
-        bail!("GitHub injoignable : {}", crate::paths::why_curl_failed(&String::from_utf8_lossy(stderr)));
-    }
     Ok(Answer { body: body.into(), address: address.trim().into(), status: status.trim().into() })
 }
 

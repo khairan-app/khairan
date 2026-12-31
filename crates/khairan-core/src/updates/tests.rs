@@ -1475,17 +1475,16 @@ fn a_release_without_the_windows_installer_does_not_count_on_windows() {
 
 #[test]
 fn a_check_that_cannot_reach_github_says_why() {
-    // curl writes 000 for a status that never came.
-    let e = read_answer(b"\nhttps://api.github.com/\n000", b"curl: (6) Could not resolve host: api.github.com\n").err().unwrap();
+    let e = read_answer(false, b"\nhttps://api.github.com/\n000", b"curl: (6) Could not resolve host: api.github.com\n").err().unwrap();
     assert_eq!(e.to_string(), "GitHub injoignable : curl: (6) Could not resolve host: api.github.com");
-    let answered = |status: &str| read_answer(format!("{{}}\nhttps://api.github.com/\n{status}").as_bytes(), b"").unwrap().found();
+    let answered = |status: &str| read_answer(true, format!("{{}}\nhttps://api.github.com/\n{status}").as_bytes(), b"").unwrap().found();
     assert_eq!(answered("503").err().unwrap().to_string(), "GitHub a répondu 503");
     assert!(answered("404").unwrap().is_none(), "no release published");
 }
 
 /// What GitHub answers at `address`, once it was led there.
 fn answer(status: &str, address: &str, body: &str) -> Answer {
-    read_answer(format!("{body}\n{address}\n{status}").as_bytes(), b"").unwrap()
+    read_answer(true, format!("{body}\n{address}\n{status}").as_bytes(), b"").unwrap()
 }
 
 /// What GitHub's API answers beyond sixty requests an hour from one address without an account.
@@ -1552,17 +1551,40 @@ fn a_check_that_the_api_and_the_page_refuse_says_why() {
     assert_eq!(why("403"), "GitHub a répondu 403");
 }
 
-/// The system's `curl` for real: where GitHub leads, whatever the page holds.
+/// Asks a site of this test, which has no certificate, with the system's `curl`.
+fn asked_for_real(url: &str) -> Result<Answer> {
+    let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
+    curl.args(ask_args(url).into_iter().map(|a| if a == "=https" { "=http" } else { a })).env_remove("http_proxy");
+    let out = curl.output().unwrap();
+    read_answer(out.status.success(), &out.stdout, &out.stderr)
+}
+
+/// Where GitHub leads, whatever the page holds.
 #[test]
 fn curl_tells_the_address_that_answered() {
     let site = site_of_releases(REPO);
-    let url = format!("{site}/{REPO}/releases/latest");
-    let mut curl = crate::paths::command(crate::paths::resolve_program("curl").unwrap());
-    // The site of this test has no certificate.
-    curl.args(ask_args(&url).into_iter().map(|a| if a == "=https" { "=http" } else { a })).env_remove("http_proxy");
-    let out = curl.output().unwrap();
-    let led_to = read_answer(&out.stdout, &out.stderr).unwrap();
+    let led_to = asked_for_real(&format!("{site}/{REPO}/releases/latest")).unwrap();
     assert_eq!((led_to.status.as_str(), led_to.address), ("200", format!("{site}/{REPO}/releases/tag/v9.9.9")));
+}
+
+/// In a list of files cut short, the Windows installer may be missing: the new version would pass for one that is not for Windows.
+#[test]
+fn an_answer_cut_short_is_not_read() {
+    use std::io::{BufRead, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/SHA256SUMS", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        let mut stream = listener.accept().unwrap().0;
+        std::io::BufReader::new(stream.try_clone().unwrap())
+            .lines()
+            .map_while(Result::ok)
+            .take_while(|line| !line.is_empty())
+            .for_each(drop);
+        let start = "HTTP/1.1 200 OK\r\nContent-Length: 500\r\nConnection: close\r\n\r\n3eaa  Khairan-9.9.9-macos-arm64.dmg\n";
+        stream.write_all(start.as_bytes()).unwrap();
+    });
+    let why = asked_for_real(&url).err().expect("read as a whole").to_string();
+    assert!(why.starts_with("GitHub injoignable : curl: ("), "{why}");
 }
 
 /// Windows' own curl refuses a site whose certificate does not say where to ask whether it was revoked: that of many
@@ -1599,7 +1621,7 @@ fn through_a_proxy_that_answers(answer: &'static str) -> (String, String) {
         tell.send(line)
     });
     let out = curl.output().unwrap();
-    let why = read_answer(&out.stdout, &out.stderr).err().unwrap().to_string();
+    let why = read_answer(out.status.success(), &out.stdout, &out.stderr).err().unwrap().to_string();
     (asked.recv_timeout(Duration::from_secs(10)).unwrap(), why)
 }
 
@@ -1624,11 +1646,11 @@ fn a_proxy_that_asks_who_you_are_is_told_in_plain_words() {
         "GitHub unreachable: your network's proxy asks you to sign in, which Khairan cannot do"
     );
     // As an older `curl` says it.
-    let old = read_answer(b"\n\n000", b"curl: (56) Received HTTP code 407 from proxy after CONNECT\n").err().unwrap();
+    let old = read_answer(false, b"\n\n000", b"curl: (56) Received HTTP code 407 from proxy after CONNECT\n").err().unwrap();
     assert_eq!(old.to_string(), why);
     // Not a status.
     let slow = "curl: (28) Failed to connect to api.github.com port 443 after 407 ms: Timeout was reached";
-    assert!(read_answer(b"\n\n000", slow.as_bytes()).err().unwrap().to_string().ends_with(slow));
+    assert!(read_answer(false, b"\n\n000", slow.as_bytes()).err().unwrap().to_string().ends_with(slow));
 }
 
 /// A server that goes silent, or a computer that wakes up on another network: an update must not say « Installation… »
@@ -2134,10 +2156,13 @@ exec "$T_CURL" "$@"
 "#;
     crate::test_programs::write(&bin.join("curl"), ours);
     std::fs::write(work.path().join("install.sh"), INSTALL_SCRIPT).unwrap();
+    let nobody = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
     for (site, said) in [
         (site_of_releases(REPO), "Downloading Khairan 9.9.9…"),
         (site_of_releases(&install_script_value("LEGACY_REPO")), "Downloading Khairan 9.9.9…"),
         (site_of_releases("another/one"), "Error: could not find the latest release of khairan-app/khairan."),
+        // Out of reach: why, in curl's words.
+        (format!("http://{nobody}"), "curl: (7)"),
     ] {
         let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
         let mut sh = crate::paths::command("sh");
