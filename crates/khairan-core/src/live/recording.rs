@@ -158,25 +158,36 @@ pub(super) fn has_sound(path: &Path) -> bool {
 }
 
 /// Whether `path` is one of our recordings whose header declares at least one sample, so a
-/// standard WAV reader gets audio from it. A missing file is not reported; any other failure is.
+/// standard WAV reader gets audio from it.
 pub(super) fn has_readable_wav(path: &Path) -> bool {
+    sizes(path).is_some_and(|(_, declared)| declared > 0)
+}
+
+/// Whether `path` is one of our recordings and holds sound, even when its header does not say so yet: the sidecar of a slow
+/// computer may still be writing it, and waits for the end of it before it reads one.
+pub(super) fn holds_samples(path: &Path) -> bool {
+    sizes(path).is_some_and(|(there, _)| there > 0)
+}
+
+/// The [`data_sizes`] of the recording at `path`. A missing file is not reported; any other failure is.
+fn sizes(path: &Path) -> Option<(u32, u32)> {
     let mut file = match open_recording(path, false) {
         Ok(file) => file,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return false,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return None,
         Err(e) => {
             tracing::warn!("recording {} not opened: {e}", log_name(path));
-            return false;
+            return None;
         }
     };
     match data_sizes(&mut file) {
-        Ok(Some((_, declared))) => declared > 0,
+        Ok(Some(sizes)) => Some(sizes),
         Ok(None) => {
             tracing::warn!("recording {} is not a complete 16 kHz mono PCM WAV: not used", log_name(path));
-            false
+            None
         }
         Err(e) => {
             tracing::warn!("recording {} not read: {e:#}", log_name(path));
-            false
+            None
         }
     }
 }

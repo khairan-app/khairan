@@ -233,7 +233,8 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
 - **Text written from the recording** (a computer; a phone does it for every meeting, §11): what
   was said while the live transcription model was not there yet (first use, §2 `model_missing`) is
   written once the meeting is over. Its `diarize` job then has `text: true` in its payload, whatever
-  the speakers setting says. Queued at the end of a meeting whose recording can be read, when the
+  the speakers setting says. Queued at the end of a meeting whose recording holds sound (a slow
+  computer may still be writing it, and its header say so only later), when the
   model was missing as listening started and sentences still wait for it or were skipped
   (`asr_skipped`), when the sidecar then went away, with what it had left, or when a crash left the
   meeting live without one sentence, or with an empty file named `unwritten` in its audio folder. That
@@ -257,8 +258,8 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
     already waited, 6 hours at most, for 7 days: each vain try may download hundreds of megabytes. Any
     other failure: again after 1 minute, then after 5; then the job ends in `error`, a notification
     says so, the meeting is `done` and no summary is written without its text. One that was put off is
-    tried at once when Khairan opens, and when the model has just written something else (the text or a
-    sentence of another meeting, a dictation, the test of the wake word).
+    tried at once when Khairan opens, and one that lacked its model as soon as that has just written
+    something else (the text or a sentence of another meeting, a dictation, the test of the wake word).
   - Until its text is written or has failed, and again once `retry_transcription` asks for it, the
     meeting is `ended` (the "meeting ended" notification says where the text will come from) and
     nothing of it is exchanged with other devices (§10). Its recording is kept whatever the retention

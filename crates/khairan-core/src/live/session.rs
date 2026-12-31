@@ -480,7 +480,7 @@ impl Session {
         let said = self.inner.db.segments(id, true, true)?;
         let speaker_offset = said.iter().filter_map(|s| s.speaker.strip_prefix("Eux-")?.parse::<u32>().ok()).max().unwrap_or(0);
         let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), id).context("identifiant de réunion invalide")?;
-        let recorded = ["me.wav", "them.wav"].iter().any(|f| recording::has_readable_wav(&dir.join(f)));
+        let recorded = ["me.wav", "them.wav"].iter().any(|f| recording::holds_samples(&dir.join(f)));
         // Read before the job that was to write it is withdrawn.
         let unwritten = recorded && self.inner.db.recorded_here(id)?.is_some_and(|here| here.text != crate::context::TextState::Written);
         // The recording is gone (retention): what is appended starts after the silence standing for
@@ -678,6 +678,9 @@ impl Session {
         self.inner.live_dictated_memos.lock().unwrap_or_else(|e| e.into_inner()).remove(&m.id);
         if self.records_itself() {
             self.leave_unsaved(&m);
+        }
+        // Neither the recorder nor a sidecar that has died wrote in the header all that the recording holds.
+        if self.records_itself() || self.sidecar.is_none() {
             self.complete_recording(&m.id).await;
         }
         let ended = self.inner.db.end_meeting(&m.id, &now_iso());
@@ -765,8 +768,9 @@ impl Session {
         let prompt = by_user && report.ask_context_on_stop && !fresh.confidential;
         let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id);
         let readable = |file: &str| dir.as_deref().is_some_and(|d| recording::has_readable_wav(&d.join(file)));
+        let holds_samples = |file: &str| dir.as_deref().is_some_and(|d| recording::holds_samples(&d.join(file)));
         let other = if fresh.in_person() { "them.wav" } else { "me.wav" };
-        let from_recording = unwritten && (readable(diarize_file(&fresh)) || (!fresh.in_person() && readable(other)));
+        let from_recording = unwritten && (holds_samples(diarize_file(&fresh)) || (!fresh.in_person() && holds_samples(other)));
         // Confidential: processed only when the local AI writes its summary (D-001).
         if fresh.confidential && !self.inner.confidential_local_summary() && !from_recording {
             self.inner.db.set_meeting_status(&m.id, "done")?;

@@ -171,8 +171,7 @@ pub(crate) async fn write_from_recording(inner: &Inner, meeting_id: &str, supers
     let before = inner.db.segments(meeting_id, true, true)?;
     let mut heard = vec![];
     let channels = [("them", dir.join("them.wav")), ("me", dir.join("me.wav"))];
-    let channels: Vec<_> =
-        channels.iter().filter(|(c, file)| (*c == "me" || !m.in_person()) && recording::has_readable_wav(file)).collect();
+    let channels: Vec<_> = channels.iter().filter(|(c, file)| (*c == "me" || !m.in_person()) && recording::holds_samples(file)).collect();
     if channels.is_empty() {
         bail!("pas d'audio conservé pour cette réunion");
     }

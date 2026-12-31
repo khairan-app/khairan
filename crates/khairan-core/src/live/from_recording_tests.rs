@@ -8,8 +8,8 @@ use crate::model::JobKind;
 use std::path::{Path, PathBuf};
 
 /// A made-up audio helper. What it does is said by files of the folder it is given: `model` (the transcription model is there),
-/// `live` (what is heard in the meeting, said when it is paused), `crash` (it dies after that), `them` and `me` (what a recording
-/// of each channel says, one sentence a line: its start, its end, its words), `stuck` (a file is never done, until it is
+/// `live` (what is heard in the meeting, said when it is paused), `crash` (it dies after that, or at the stop), `them` and `me` (what
+/// a recording of each channel says, one sentence a line: its start, its end, its words), `stuck` (a file is never done, until it is
 /// cancelled), `late` (a cancelled file is not left before this one has gone; what is then said of it, in this order), `broken` (why
 /// no file can be transcribed), `writing` (the capture is not all written: a file is read once this one has gone). It notes in
 /// `asked` the files it was asked for, and keeps a copy of the last one of each channel (`them.wav`, `me.wav`).
@@ -24,7 +24,9 @@ while IFS= read -r line; do
     *'"cmd":"pause"'*)
       cat "$dir/live"
       [ ! -e "$dir/crash" ] || exit 1 ;;
-    *'"cmd":"stop"'*) printf '%s\n' '{"type":"state","state":"stopped"}' ;;
+    *'"cmd":"stop"'*)
+      [ ! -e "$dir/crash" ] || exit 1
+      printf '%s\n' '{"type":"state","state":"stopped"}' ;;
     *'"cmd":"wake_test"'*) printf '%s\n' '{"type":"wake_test","text":"Bonjour."}' ;;
     *'"cmd":"transcribe_file"'*)
       id=${line#*\"request_id\":\"}; id=${id%%\"*}
@@ -211,6 +213,18 @@ fn loud(id: &str) {
         let samples = vec![100; usize::try_from(file.metadata().unwrap().len()).unwrap() - 44];
         file.seek(SeekFrom::Start(44)).unwrap();
         file.write_all(&samples).unwrap();
+    }
+}
+
+/// The headers of these recordings of the meeting say that they hold nothing: that of a capture is written every 5 s of sound.
+fn undeclared(id: &str, channels: &[&str]) {
+    use std::io::{Seek, SeekFrom, Write};
+    for channel in channels {
+        let mut file = std::fs::OpenOptions::new().write(true).open(folder(id).join(channel)).unwrap();
+        for (at, size) in [(4, 36_u32), (40, 0)] {
+            file.seek(SeekFrom::Start(at)).unwrap();
+            file.write_all(&size.to_le_bytes()).unwrap();
+        }
     }
 }
 
@@ -593,6 +607,51 @@ async fn a_recording_is_read_to_its_end_even_when_that_comes_after_the_stop() {
     assert_eq!(desk.given("them"), [(0.0, 1.0), (3.0, 15.0)]);
     assert_eq!(desk.asked(), ["them", "them", "me"], "read again, and only what was not whole");
     assert_eq!(desk.said(&m.id), said(&[("Eux", "Bonjour, on commence."), ("Eux", "La recette est finie depuis hier.")]));
+}
+
+/// Nor does its header say yet what it holds when it is that late, or that of one channel only.
+#[tokio::test]
+async fn a_recording_whose_header_comes_after_the_stop_is_not_forgotten() {
+    for late in [&["them.wav", "me.wav"][..], &["them.wav"]] {
+        let desk = Desk::new();
+        let m = desk.listens(Some("teams")).await;
+        recorded(&m.id, 4.0);
+        undeclared(&m.id, late);
+        soon(desk.core.stop_meeting()).await.unwrap();
+        desk.put("model", "");
+        desk.put("them", "1.0 3.0 Bonjour, on commence par Atlas.\n");
+        desk.works().await;
+        assert_eq!(desk.asked(), ["them", "me"], "{late:?}");
+        assert_eq!(desk.said(&m.id), said(&[("Eux", "Bonjour, on commence par Atlas.")]), "{late:?}");
+    }
+}
+
+/// That meeting goes on at once: the text of its first part is still to come.
+#[tokio::test]
+async fn a_meeting_listened_to_again_before_its_header_came_gets_the_text_of_its_first_part() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    recorded(&m.id, 4.0);
+    undeclared(&m.id, &["them.wav", "me.wav"]);
+    soon(desk.core.stop_meeting()).await.unwrap();
+    desk.put("model", "");
+    soon(desk.core.resume_stopped_meeting(&m.id)).await.unwrap();
+    desk.hears(&m.id, "La recette est finie.").await;
+    desk.stops(&m.id, 20.0).await;
+    assert_eq!(desk.text(&m.id), Some(TextState::Waiting));
+}
+
+/// Killed at the stop, the helper leaves a header that declares less than what is there, or nothing: a file is read as it says.
+#[tokio::test]
+async fn the_recording_left_by_a_helper_that_died_is_read_to_its_end() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    recorded(&m.id, 4.0);
+    undeclared(&m.id, &["them.wav", "me.wav"]);
+    desk.put("crash", "");
+    soon(desk.core.stop_meeting()).await.unwrap();
+    assert_eq!(desk.text(&m.id), Some(TextState::Waiting));
+    assert!(["them.wav", "me.wav"].iter().all(|file| recording::has_readable_wav(&folder(&m.id).join(file))));
 }
 
 /// Its cache was emptied before its text could be written: there is nothing left to write it from, and it goes on all the same.
