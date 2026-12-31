@@ -65,7 +65,7 @@ pub(crate) struct AbandonedJob {
 
 /// A job that writes the text of a meeting from its recording: any one of a phone ([`Db::enqueue_text`]), and what a computer did
 /// not write live ([`Db::enqueue_unwritten_text`]). In SQL.
-const TEXT: &str = "type='diarize' AND CASE WHEN json_valid(payload) THEN json_extract(payload, '$.text') END";
+const TEXT: &str = "type='diarize' AND CASE WHEN json_valid(payload) THEN coalesce(json_extract(payload, '$.text'), 0) ELSE 0 END";
 
 /// One that nothing starts again by itself, in SQL: it failed, or its meeting was deleted before its end.
 const TEXT_LEFT: &str = "status IN ('error','cancelled')";

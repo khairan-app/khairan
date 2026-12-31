@@ -190,6 +190,19 @@ pub(crate) fn open_samples(path: &Path) -> Option<(File, u32)> {
     Some((file, declared / 2))
 }
 
+/// Puts silence in the recording at `path` over each of `spans`, in seconds.
+pub(super) fn silence(path: &Path, spans: &[(f64, f64)]) -> Result<()> {
+    let mut file = open_recording(path, true)?;
+    let end = f64::from(sample_count(&mut file)?.unwrap_or(0));
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "between 0 and `end`")]
+    let sample = |seconds: f64| (seconds * RATE).round().clamp(0.0, end) as u64;
+    for (from, to) in spans.iter().map(|(t0, t1)| (sample(*t0), sample(*t1))) {
+        file.seek(SeekFrom::Start(44 + from * 2))?;
+        std::io::copy(&mut std::io::repeat(0).take(to.saturating_sub(from) * 2), &mut file)?;
+    }
+    Ok(())
+}
+
 /// When sound was last added to the recording in `dir`.
 pub(super) fn last_written(dir: &Path) -> Option<String> {
     let at = std::fs::metadata(dir.join("me.wav")).ok()?.modified().ok()?;
@@ -207,6 +220,20 @@ pub(super) fn mark_recorded_from(dir: &Path, seconds: f64) -> std::io::Result<()
 /// 0 unless [`mark_recorded_from`] said otherwise.
 pub(crate) fn recorded_from(dir: &Path) -> f64 {
     std::fs::read_to_string(dir.join(RECORDED_FROM)).ok().and_then(|s| s.trim().parse().ok()).filter(|s: &f64| s.is_finite()).unwrap_or(0.0)
+}
+
+/// File of a meeting's audio folder saying that something said in it may be in its recording only. It goes with the folder.
+const UNWRITTEN: &str = "unwritten";
+
+/// Read only after a crash: a meeting goes on without it.
+pub(super) fn mark_unwritten(dir: &Path) {
+    if let Err(e) = std::fs::write(dir.join(UNWRITTEN), "") {
+        tracing::warn!("{} does not say that the text of its meeting may lack something: {e}", dir.display());
+    }
+}
+
+pub(super) fn is_unwritten(dir: &Path) -> bool {
+    dir.join(UNWRITTEN).exists()
 }
 
 /// File of a meeting's audio folder noting, as it happens, what the recording does not say by

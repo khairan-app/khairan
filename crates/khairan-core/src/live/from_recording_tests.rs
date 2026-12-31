@@ -8,9 +8,11 @@ use crate::model::JobKind;
 use std::path::{Path, PathBuf};
 
 /// A made-up audio helper. What it does is said by files of the folder it is given: `model` (the transcription model is there),
-/// `live` (what is heard in the meeting, said when it is paused), `them` and `me` (what a recording of each channel says, one
-/// sentence a line: its start, its end, its words), `stuck` (a file is never done, until it is cancelled), `broken` (why no file
-/// can be transcribed). It notes in `asked` the files it was asked for.
+/// `live` (what is heard in the meeting, said when it is paused), `crash` (it dies after that), `them` and `me` (what a recording
+/// of each channel says, one sentence a line: its start, its end, its words), `stuck` (a file is never done, until it is
+/// cancelled), `late` (a cancelled file is not left before this one has gone, and with `file_done` in it, was over meanwhile),
+/// `broken` (why no file can be transcribed). It notes in `asked` the files it was asked for, and keeps a copy of the last one of
+/// each channel (`them.wav`, `me.wav`).
 const HELPER: &str = r#"
 dir=$1
 error() { printf '{"type":"error","code":"%s","message":"%s","recoverable":true}\n' "$1" "$2"; }
@@ -19,12 +21,17 @@ while IFS= read -r line; do
     *'"cmd":"start"'*)
       printf '%s\n' '{"type":"state","state":"listening"}'
       [ -e "$dir/model" ] || error model_missing 'Première utilisation : téléchargement du modèle de transcription.' ;;
-    *'"cmd":"pause"'*) cat "$dir/live" ;;
+    *'"cmd":"pause"'*)
+      cat "$dir/live"
+      [ ! -e "$dir/crash" ] || exit 1 ;;
     *'"cmd":"stop"'*) printf '%s\n' '{"type":"state","state":"stopped"}' ;;
     *'"cmd":"wake_test"'*) printf '%s\n' '{"type":"wake_test","text":"Bonjour."}' ;;
     *'"cmd":"transcribe_file"'*)
       id=${line#*\"request_id\":\"}; id=${id%%\"*}
-      case "$line" in *them.wav*) channel=them ;; *) channel=me ;; esac
+      file=${line#*\"file\":\"}; file=${file%%\"*}
+      case "$file" in */them.wav) channel=them ;; *) channel=me ;; esac
+      if [ -e "$dir/late" ]; then error file_failed 'Une transcription de fichier est déjà en cours.'; continue; fi
+      cp "$file" "$dir/$channel.wav"
       echo "$channel" >> "$dir/asked"
       if [ ! -e "$dir/model" ]; then error file_no_model 'Le modèle de transcription manque.'
       elif [ -e "$dir/broken" ]; then error file_failed "$(cat "$dir/broken")"
@@ -36,7 +43,13 @@ while IFS= read -r line; do
         fi
         printf '{"type":"file_done","request_id":"%s","duration":20,"turns":[]}\n' "$id"
       fi ;;
-    *'"cmd":"cancel_file"'*) error file_cancelled '' ;;
+    *'"cmd":"cancel_file"'*)
+      if [ -e "$dir/late" ]; then
+        end=$(cat "$dir/late")
+        ( while [ -e "$dir/late" ]; do sleep 0.02; done
+          [ -z "$end" ] || printf '{"type":"%s","request_id":"%s","duration":20,"turns":[]}\n' "$end" "$id"
+          error file_cancelled '' ) &
+      else error file_cancelled ''; fi ;;
     *'"cmd":"diarize"'*) error diarize_failed 'une seule voix' ;;
     *'"cmd":"retranscribe"'*) error retranscribe_failed 'rien' ;;
     *'"cmd":"shutdown"'*) exit 0 ;;
@@ -90,12 +103,19 @@ impl Desk {
 
     /// A sentence of the call is transcribed live, from its second 1 to its second 3.
     async fn hears(&self, id: &str, text: &str) {
-        let sentence = serde_json::json!({
-            "type": "segment", "ts": now_iso(), "t0": 1.0, "t1": 3.0, "channel": "them", "text": text
-        });
-        self.put("live", &format!("{sentence}\n"));
+        self.is_told(id, &[sentence("them", text)]).await;
+    }
+
+    /// The helper says these lines, one of which is a sentence.
+    async fn is_told(&self, id: &str, lines: &[serde_json::Value]) {
+        self.put("live", &lines.iter().map(|line| format!("{line}\n")).collect::<String>());
         self.core.inner.send_live(LiveCmd::Pause(true));
         until(|| (!self.said(id).is_empty()).then_some(())).await;
+    }
+
+    /// Where there is sound in the last recording of `channel` given to the helper, in seconds.
+    fn given(&self, channel: &str) -> Vec<(f64, f64)> {
+        sound(&self.helper.path().join(format!("{channel}.wav")))
     }
 
     /// The meeting listened to is stopped after `seconds` of sound.
@@ -157,6 +177,11 @@ impl Drop for Desk {
     }
 }
 
+/// Said live from the second 1 to the second 3.
+fn sentence(channel: &str, text: &str) -> serde_json::Value {
+    serde_json::json!({ "type": "segment", "ts": now_iso(), "t0": 1.0, "t1": 3.0, "channel": channel, "text": text })
+}
+
 fn said(sentences: &[(&str, &str)]) -> Vec<(String, String)> {
     sentences.iter().map(|(who, text)| (who.to_string(), text.to_string())).collect()
 }
@@ -168,6 +193,25 @@ fn folder(id: &str) -> PathBuf {
 /// The recording of the meeting holds `seconds` of sound.
 fn recorded(id: &str, seconds: f64) {
     recording::prepare_resume(&folder(id), seconds, "en").unwrap();
+}
+
+/// Both recordings of the meeting are full of sound.
+fn loud(id: &str) {
+    use std::io::{Seek, SeekFrom, Write};
+    for channel in ["them.wav", "me.wav"] {
+        let mut file = std::fs::OpenOptions::new().write(true).open(folder(id).join(channel)).unwrap();
+        let samples = vec![100; usize::try_from(file.metadata().unwrap().len()).unwrap() - 44];
+        file.seek(SeekFrom::Start(44)).unwrap();
+        file.write_all(&samples).unwrap();
+    }
+}
+
+/// Where there is sound in a recording, in seconds.
+fn sound(file: &Path) -> Vec<(f64, f64)> {
+    let samples: Vec<bool> = std::fs::read(file).unwrap()[44..].chunks(2).map(|s| s != [0, 0]).collect();
+    let changes = (0..=samples.len()).filter(|&i| samples.get(i).copied().unwrap_or(false) != (i > 0 && samples[i - 1]));
+    let at: Vec<f64> = changes.map(|i| f64::from(u32::try_from(i).unwrap()) / 16_000.0).collect();
+    at.chunks(2).map(|span| (span[0], span[1])).collect()
 }
 
 async fn soon<T>(f: impl Future<Output = T>) -> T {
@@ -247,8 +291,11 @@ async fn its_summary_waits_for_its_text() {
     for (name, text) in [("model", ""), ("them", THEM)] {
         desk.put(name, text);
     }
+    let mut events = desk.core.subscribe();
     desk.works().await;
     assert!(desk.has(JobKind::Report, &m.id));
+    let last = std::iter::from_fn(|| events.try_recv().ok()).last();
+    assert!(matches!(last, Some(CoreEvent::MeetingsChanged)), "the page said that the text was being written: {last:?}");
 }
 
 /// The model came during the meeting: what waited for it was written then, and nothing is read again.
@@ -360,7 +407,8 @@ async fn a_text_put_off_is_written_at_once_when_the_user_asks_for_it() {
     assert!(desk.core.retry_transcription(&m.id).is_err(), "it is written");
 }
 
-/// The recording of a deleted meeting is no longer read. Back from the trash, its text is written after all.
+/// The recording of a deleted meeting is no longer read, however long ago it ended: an hour of sound takes minutes. Back from the
+/// trash, its text is written after all.
 #[tokio::test]
 async fn a_text_being_written_stops_with_the_deletion_of_its_meeting_and_is_written_when_it_comes_back() {
     let desk = Desk::new();
@@ -369,9 +417,16 @@ async fn a_text_being_written_stops_with_the_deletion_of_its_meeting_and_is_writ
     for (name, text) in [("model", ""), ("stuck", ""), ("them", THEM)] {
         desk.put(name, text);
     }
+    let mut events = desk.core.subscribe();
     let inner = desk.core.inner.clone();
     let working = tokio::spawn(async move { crate::jobs::drain(inner).await });
     until(|| (desk.asked() == ["them"]).then_some(())).await;
+    assert_eq!(desk.text(&m.id), Some(TextState::Writing));
+    assert!(matches!(events.try_recv(), Ok(CoreEvent::MeetingsChanged)), "the page may still say why the last try failed");
+    let ended = khairan_protocol::iso8601(&(jiff::ZonedDateTime::now() - jiff::SignedDuration::from_hours(1)));
+    desk.core.db().with(|c| c.execute("UPDATE meetings SET ended_at=?2 WHERE id=?1", [&m.id, &ended])).unwrap();
+    // Meanwhile, the summary of another one is written.
+    desk.core.inner.post_meeting_work("another");
     desk.core.trash_meeting(&m.id).unwrap();
     soon(working).await.unwrap().unwrap();
     assert!(folder(&m.id).join("them.wav").exists(), "all there is of the meeting");
@@ -410,20 +465,110 @@ async fn listening_puts_the_text_of_another_meeting_off() {
     assert_eq!(desk.text(&first.id), Some(TextState::Written));
 }
 
+/// The helper takes one file at a time, and some time to leave one: the next is asked for once it has, and no answer about the
+/// first is taken for one about the second.
+#[tokio::test]
+async fn a_text_asked_for_again_waits_until_the_helper_has_left_it() {
+    for end in ["", "file_done"] {
+        let desk = Desk::new();
+        let first = desk.listens(Some("teams")).await;
+        desk.stops(&first.id, 20.0).await;
+        for (name, text) in [("model", ""), ("stuck", ""), ("them", THEM)] {
+            desk.put(name, text);
+        }
+        let work = || {
+            let inner = desk.core.inner.clone();
+            tokio::spawn(async move { crate::jobs::drain(inner).await })
+        };
+        let working = work();
+        until(|| (desk.asked() == ["them"]).then_some(())).await;
+        desk.put("late", end);
+        let second = desk.listens(Some("teams")).await;
+        soon(working).await.unwrap().unwrap();
+        desk.stops(&second.id, 20.0).await;
+
+        desk.take("stuck");
+        desk.later();
+        let working = work();
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        desk.take("late");
+        soon(working).await.unwrap().unwrap();
+        assert_eq!((desk.why(&first.id), desk.text(&first.id)), (None, Some(TextState::Written)), "{end}");
+        assert_eq!(desk.said(&first.id).len(), 2);
+    }
+}
+
 /// Stopped without its text, then listened to again: the second part is written as it is said, and the first from the recording.
+/// What is written is not read again: whoever was speaking at the stop and as it went on is heard in one breath in the recording,
+/// and a whole meeting is long to transcribe for its first minutes.
 #[tokio::test]
 async fn a_meeting_listened_to_again_gets_the_text_of_its_first_part() {
     let desk = Desk::new();
+    let mut s = desk.core.settings();
+    s.privacy.audio_retention_days = 7;
+    desk.core.save_settings(s).unwrap();
     let m = desk.listens(Some("teams")).await;
     desk.stops(&m.id, 5.0).await;
     desk.put("model", "");
     soon(desk.core.resume_stopped_meeting(&m.id)).await.unwrap();
     desk.hears(&m.id, "La recette est finie.").await;
-    // The recording holds both parts: what was said live is read again, a little otherwise.
-    desk.put("them", "1.0 3.0 Bonjour, on commence par Atlas.\n6.1 7.9 La recette est finie depuis hier.\n");
+    desk.put("them", "1.0 3.0 Bonjour, on commence par Atlas.\n");
     desk.stops(&m.id, 20.0).await;
+    loud(&m.id);
     desk.works().await;
     assert_eq!(desk.said(&m.id), said(&[("Eux", "Bonjour, on commence par Atlas."), ("Eux", "La recette est finie.")]));
+    assert_eq!(desk.given("them"), [(0.0, 6.0), (8.0, 20.0)], "said live from 6 to 8");
+    assert_eq!(desk.given("me"), [(0.0, 20.0)]);
+    assert_eq!(sound(&folder(&m.id).join("them.wav")), [(0.0, 20.0)], "the recording itself is whole");
+    let left: Vec<_> = std::fs::read_dir(crate::paths::cache_dir()).unwrap().flatten().map(|e| e.file_name()).collect();
+    assert!(left.iter().all(|name| !name.to_string_lossy().starts_with("import-")), "{left:?}");
+}
+
+/// Its cache was emptied before its text could be written: there is nothing left to write it from, and it goes on all the same.
+#[tokio::test]
+async fn a_meeting_whose_recording_has_gone_can_be_listened_to_again() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    desk.stops(&m.id, 5.0).await;
+    std::fs::remove_dir_all(folder(&m.id)).unwrap();
+    desk.put("model", "");
+    soon(desk.core.resume_stopped_meeting(&m.id)).await.unwrap();
+    desk.hears(&m.id, "La recette est finie.").await;
+    desk.stops(&m.id, 20.0).await;
+    desk.works().await;
+    assert_eq!(desk.said(&m.id), said(&[("Eux", "La recette est finie.")]));
+    assert!(desk.asked().is_empty(), "nothing is missing that a recording could give: {:?}", desk.asked());
+}
+
+/// The model has come and what waited for it is being written: the rest goes with the helper when that one dies.
+#[tokio::test]
+async fn what_still_waited_in_a_helper_that_died_is_written_from_the_recording() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    desk.put("crash", "");
+    desk.hears(&m.id, "Bonjour, on commence.").await;
+    until(|| (desk.core.live_state().sidecar != "running").then_some(())).await;
+    desk.stops(&m.id, 20.0).await;
+    assert_eq!(desk.text(&m.id), Some(TextState::Waiting));
+}
+
+/// The computer turned off while the second part was being listened to: that the first one still lacked its text is not forgotten.
+#[tokio::test]
+async fn a_meeting_listened_to_again_then_cut_by_a_crash_gets_the_text_of_its_first_part() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    desk.stops(&m.id, 5.0).await;
+    desk.put("model", "");
+    desk.put("them", "1.0 3.0 Bonjour, on commence par Atlas.\n");
+    soon(desk.core.resume_stopped_meeting(&m.id)).await.unwrap();
+    desk.hears(&m.id, "La recette est finie.").await;
+    // Khairan is opened again: whatever the former session knew is gone.
+    let killed = desk.core.inner.live.lock().unwrap().replace(spawn(desk.core.inner.clone(), true));
+    until(|| (desk.status(&m.id) != "live").then_some(())).await;
+    until(|| desk.text(&m.id)).await;
+    desk.works().await;
+    assert_eq!(desk.said(&m.id), said(&[("Eux", "Bonjour, on commence par Atlas."), ("Eux", "La recette est finie.")]));
+    drop(killed);
 }
 
 /// The computer was turned off during a first meeting: it ends with its sound, and its text is written once Khairan is open again.
@@ -521,4 +666,32 @@ async fn echoes_and_asides_are_told_as_in_a_live_transcription() {
             ("Retrouve le ticket de la recette.".to_string(), false, true),
         ]
     );
+}
+
+/// The microphone heard the call from the loudspeakers, and the call itself could not be written live: once it is, the sentence of
+/// the microphone is known for what it is, as when both are heard live.
+#[tokio::test]
+async fn what_the_microphone_took_of_a_call_written_afterwards_is_marked_too() {
+    let desk = Desk::new();
+    let m = desk.listens(Some("teams")).await;
+    let skipped = serde_json::json!({ "type": "error", "code": "asr_skipped", "message": "3 s de réunion", "recoverable": true });
+    desk.is_told(&m.id, &[sentence("me", "bonjour on commence par Atlas"), skipped]).await;
+    desk.stops(&m.id, 20.0).await;
+    desk.put("model", "");
+    desk.put("them", THEM);
+    let mut events = desk.core.subscribe();
+    desk.works().await;
+    let read: Vec<(String, bool)> = desk.sentences(&m.id).into_iter().map(|s| (s.text, s.is_echo)).collect();
+    assert_eq!(
+        read,
+        [
+            ("bonjour on commence par Atlas".to_string(), true),
+            ("Bonjour, on commence par Atlas.".to_string(), false),
+            ("La recette est finie depuis hier.".to_string(), false),
+        ]
+    );
+    let echoes: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|e| if let CoreEvent::Segment(s) = e { s.is_echo.then_some(s.text) } else { None })
+        .collect();
+    assert_eq!(echoes, ["bonjour on commence par Atlas"], "the page shows it as an echo");
 }

@@ -43,8 +43,8 @@ the transcript in a side panel.
   the meeting is recorded from its start, and Khairan then writes its text from the recording, then
   the summary you asked for. The meeting's page says where it stands and a notification tells you. If
   you quit Khairan meanwhile, it goes on when you open it again. If the model cannot be downloaded,
-  the page says why, the recording is kept and Khairan tries again by itself for a week, or at once
-  with "Try again now".
+  the page says why and Khairan tries again by itself for a week, or at once with "Try again now".
+  The recording is kept until its text is written or the meeting deleted.
 - **Island** (macOS): while listening, a small black island at the top centre of the screen, merged
   with the camera notch (a pill below the menu bar on screens without one), shows that Khairan is
   listening and for how long. On hover: the latest sentences (a click opens the live transcript),

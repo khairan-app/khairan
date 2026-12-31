@@ -287,7 +287,7 @@ impl FileJobs {
         }
         let (job, models, active) = (self.0.clone(), models.clone(), active.clone());
         let spawned = std::thread::Builder::new().name("steno.file".into()).spawn(move || {
-            wait_pending(pending);
+            while !cancel.is_cancelled() && pending.as_ref().is_some_and(|p| !p.wait(Some(Duration::from_millis(100)))) {}
             crate::filejob::run(request, cancel, &models);
             *job.lock().unwrap_or_else(|e| e.into_inner()) = None;
             unload_if_idle(&models, &active);
@@ -370,10 +370,9 @@ mod tests {
         assert_eq!(dictation_model_notice(d.path(), false), None);
     }
 
-    /// The recording of the meeting that has just stopped: its sound may still be on its way to the disk.
-    #[test]
-    fn a_file_is_read_once_the_capture_that_writes_it_has_stopped() {
-        let (files, stopping, active) = (FileJobs::default(), Arc::new(StopSignal::default()), Arc::new(AtomicBool::new(false)));
+    /// The recording of a meeting, asked for while the capture that writes it stops.
+    fn asked_while_it_is_written() -> (FileJobs, Arc<StopSignal>) {
+        let (files, stopping) = (FileJobs::default(), Arc::new(StopSignal::default()));
         let request = FileRequest {
             request_id: "import-1".into(),
             file: "/nowhere/them.wav".into(),
@@ -384,16 +383,37 @@ mod tests {
             voiceprints: false,
             live: true,
         };
-        files.start(Some(stopping.clone()), request, &SpeechModels::default(), &active);
-        let reading = || files.0.lock().unwrap().is_some();
+        files.start(Some(stopping.clone()), request, &SpeechModels::default(), &Arc::new(AtomicBool::new(false)));
         std::thread::sleep(Duration::from_millis(200));
-        assert!(reading(), "read, and found missing, while it was being written");
-        stopping.set();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while reading() {
-            assert!(Instant::now() < deadline, "never read");
+        assert!(files.0.lock().unwrap().is_some(), "read, and found missing, while it was being written");
+        (files, stopping)
+    }
+
+    fn is_over_within(files: &FileJobs, seconds: u64) -> bool {
+        let deadline = Instant::now() + Duration::from_secs(seconds);
+        while files.0.lock().unwrap().is_some() {
+            if Instant::now() >= deadline {
+                return false;
+            }
             std::thread::sleep(Duration::from_millis(10));
         }
+        true
+    }
+
+    /// The recording of the meeting that has just stopped: its sound may still be on its way to the disk.
+    #[test]
+    fn a_file_is_read_once_the_capture_that_writes_it_has_stopped() {
+        let (files, stopping) = asked_while_it_is_written();
+        stopping.set();
+        assert!(is_over_within(&files, 5), "never read");
+    }
+
+    /// A meeting starts: the core waits for the answer before it asks for another file.
+    #[test]
+    fn a_file_cancelled_while_a_capture_is_still_being_written_is_left_at_once() {
+        let (files, _stopping) = asked_while_it_is_written();
+        files.cancel("import-1");
+        assert!(is_over_within(&files, 2), "the end of the capture was waited for");
     }
 
     #[test]

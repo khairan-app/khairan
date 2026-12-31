@@ -100,8 +100,8 @@ impl Session {
             tracing::warn!("recordings of meeting {} not repaired: {e}", m.id);
         }
         let last_ts = if heard.is_some() { heard } else { self.inner.db.last_segment_ts(&m.id)? };
-        // Nothing was written: what a computer heard is in its recording only, which says how long it listened.
-        let unwritten = last_ts.is_none() && !self.records_itself();
+        // What a computer heard may be in its recording only, which says how long it listened.
+        let unwritten = !self.records_itself() && (last_ts.is_none() || dir.as_deref().is_some_and(recording::is_unwritten));
         let end_s = match dir.filter(|_| unwritten) {
             Some(dir) => ["me.wav", "them.wav"].iter().filter_map(|f| recording::seconds(&dir.join(f))).reduce(f64::max).map(f64::floor),
             None => self.inner.db.max_segment_end_s(&m.id)?,
@@ -482,12 +482,15 @@ impl Session {
         let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), id).context("identifiant de réunion invalide")?;
         let recorded = ["me.wav", "them.wav"].iter().any(|f| recording::has_readable_wav(&dir.join(f)));
         // Read before the job that was to write it is withdrawn.
-        let unwritten = self.inner.db.recorded_here(id)?.is_some_and(|here| here.text != crate::context::TextState::Written);
+        let unwritten = recorded && self.inner.db.recorded_here(id)?.is_some_and(|here| here.text != crate::context::TextState::Written);
         // The recording is gone (retention): what is appended starts after the silence standing for
         // the sentences already there, which are not transcribed again from it.
         if !recorded && t_max > 0.0 {
             crate::paths::create_private_dir(&dir)?;
             recording::mark_recorded_from(&dir, t_max)?;
+        }
+        if unwritten {
+            recording::mark_unwritten(&dir);
         }
         post_meeting::mark_resumed(&dir, speaker_offset);
         // Live before the recording is touched: nothing deletes the audio of a live meeting.

@@ -309,7 +309,7 @@ fn fail_panicked_job(inner: &Inner, job: &Job) -> Result<()> {
         notify_failure(inner, job, PANIC_ERROR);
     }
     // The meeting list too, when a summary's meeting stopped waiting for it.
-    refresh_report_tab(inner, job);
+    refresh_meeting(inner, job);
     release_audio(inner, job);
     Ok(())
 }
@@ -532,7 +532,7 @@ pub(crate) async fn execute(inner: &Arc<Inner>, job: Job) {
     if is_project_job(kind) {
         inner.emit(CoreEvent::MeetingsChanged);
     }
-    refresh_report_tab(inner, &job);
+    refresh_meeting(inner, &job);
     if kind == JobKind::RewriteMemo
         && let Some(mid) = job.memo_id
     {
@@ -551,12 +551,11 @@ fn is_project_job(kind: JobKind) -> bool {
     matches!(kind, JobKind::CheckActions | JobKind::ProjectStatus)
 }
 
-/// After a summary or a correlation ended, whatever the outcome: the meeting window reads again
-/// what is in progress and what failed (`MeetingContext`), now that the job is no longer running.
-fn refresh_report_tab(inner: &Inner, job: &Job) {
-    if matches!(job.kind, JobKind::Report | JobKind::Correlate | JobKind::TranslateReport | JobKind::TranslateTranscript)
-        && job.meeting_id.is_some()
-    {
+/// After what comes with the end of a meeting ended (its text and its speakers, a summary, a correlation), whatever the outcome:
+/// the meeting window reads again what is in progress and what failed (`MeetingContext`), now that the job is no longer running.
+fn refresh_meeting(inner: &Inner, job: &Job) {
+    use JobKind::{Correlate, Diarize, Report, TranslateReport, TranslateTranscript};
+    if matches!(job.kind, Diarize | Report | Correlate | TranslateReport | TranslateTranscript) && job.meeting_id.is_some() {
         inner.emit(CoreEvent::MeetingsChanged);
     }
 }
@@ -1290,6 +1289,8 @@ async fn run_diarize(inner: &Arc<Inner>, job: &Job) -> Result<()> {
     if unwritten {
         // The app closed while the model is downloaded is no failure.
         inner.db.text_goes_on(&mid)?;
+        // The meeting page may still say why the last try failed.
+        inner.emit(CoreEvent::MeetingsChanged);
         crate::live::write_from_recording(inner, &mid, &superseded).await?;
         let Some(m) = inner.db.get_meeting(&mid)? else { return Ok(()) };
         // Confidential: its text, and nothing more without the local AI (D-001).
@@ -1772,6 +1773,18 @@ mod tests {
             core.db().claim_job(&[JobKind::Diarize]).unwrap().unwrap();
             recover_jobs(&core.inner);
         }
+        assert!(core.db().has_job(JobKind::Report, "m1", &["pending"]).unwrap());
+    }
+
+    /// Nor does one that fails lose it: only a text to be tried again makes its summary wait.
+    #[test]
+    fn summary_asked_survives_a_diarization_that_fails() {
+        let core = Core::new(Db::open_in_memory().unwrap(), Default::default()).unwrap();
+        insert_meeting(&core, "m1", "ended", false);
+        core.db().enqueue_job(JobKind::Diarize, Some("m1"), &serde_json::json!({})).unwrap();
+        core.report_now("m1").unwrap();
+        let job = core.db().claim_job(&[JobKind::Diarize]).unwrap().unwrap();
+        core.db().finish_job(&job, "error", Some("out of memory")).unwrap();
         assert!(core.db().has_job(JobKind::Report, "m1", &["pending"]).unwrap());
     }
 

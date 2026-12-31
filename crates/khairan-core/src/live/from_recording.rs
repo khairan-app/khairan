@@ -5,7 +5,7 @@ use super::*;
 use crate::local_summary::ListeningStarted;
 use crate::recording_import::{CANCEL_GRACE, Failure, TempDir, follow};
 use crate::time_limit::within;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tokio_util::sync::CancellationToken;
 
 /// The longest that one channel may take: the download of the model, then hours of sound.
@@ -44,9 +44,9 @@ impl Unwritten {
         self.model_late
     }
 
-    /// What waited went with the sidecar.
+    /// What still waited went with the sidecar: that a sentence is written does not say that all those before it are.
     pub(super) fn sidecar_gone(&mut self) {
-        self.lost |= self.waits;
+        self.lost |= self.model_late;
     }
 
     pub(super) fn something(&self) -> bool {
@@ -66,34 +66,79 @@ impl std::fmt::Display for NoModel {
 
 impl std::error::Error for NoModel {}
 
+/// A recording to transcribe, and who hears of it.
+pub(crate) struct AskedFile {
+    pub(super) id: String,
+    pub(super) request: SidecarCommand,
+    pub(super) events: mpsc::UnboundedSender<SidecarEvent>,
+}
+
+/// The recording that the sidecar transcribes.
+pub(super) struct ReadFile {
+    id: String,
+    /// `None`: nobody waits for it any more.
+    events: Option<mpsc::UnboundedSender<SidecarEvent>>,
+    cancelled: bool,
+}
+
 impl Session {
-    pub(super) fn transcribe_file(&mut self, id: String, request: SidecarCommand, events: mpsc::UnboundedSender<SidecarEvent>) {
-        if self.meeting.is_none() && self.send(request) {
-            self.file = Some((id, events));
+    /// The sidecar takes one file at a time, and its errors do not say which one they are about: the next is asked for once it has
+    /// answered about the one before.
+    pub(super) fn transcribe_file(&mut self, asked: AskedFile) {
+        if self.meeting.is_some() {
+            return;
+        }
+        if self.file.is_some() {
+            self.next_file = Some(asked);
+        } else if self.send(asked.request) {
+            self.file = Some(ReadFile { id: asked.id, events: Some(asked.events), cancelled: false });
         }
     }
 
-    pub(super) fn cancel_file(&self, id: &str) {
-        if self.file.as_ref().is_some_and(|(asked, _)| asked == id) {
+    pub(super) fn cancel_file(&mut self, id: &str) {
+        self.next_file.take_if(|next| next.id == id);
+        if self.file.as_ref().is_some_and(|file| file.id == id && !file.cancelled) {
             self.send(SidecarCommand::CancelFile { request_id: id.into() });
+            self.file.iter_mut().for_each(|file| file.cancelled = true);
         }
     }
 
     /// A meeting starts: nothing slows its transcription down.
     pub(super) fn leave_file(&mut self) {
-        if let Some((id, _)) = self.file.take() {
-            self.send(SidecarCommand::CancelFile { request_id: id });
+        self.next_file = None;
+        if let Some(file) = &mut self.file {
+            file.events = None;
+            let id = file.id.clone();
+            self.cancel_file(&id);
         }
     }
 
     pub(super) fn on_file(&mut self, ev: SidecarEvent) {
-        let over = matches!(ev, SidecarEvent::FileDone { .. } | SidecarEvent::Error { .. });
-        self.file_lacks_model |= matches!(&ev, SidecarEvent::Error { code, .. } if code == "file_no_model");
-        if let Some((_, events)) = &self.file {
+        let error = if let SidecarEvent::Error { code, .. } = &ev { Some(code.as_str()) } else { None };
+        self.file_lacks_model |= error == Some("file_no_model");
+        let Some(file) = &self.file else { return };
+        // One that was over as it was cancelled: the answer to that comes last.
+        if error == Some("file_cancelled") && !file.cancelled {
+            return;
+        }
+        let over = error.is_some() || matches!(ev, SidecarEvent::FileDone { .. });
+        if let Some(events) = &file.events {
             let _ = events.send(ev);
         }
         if over {
             self.file = None;
+            if let Some(next) = self.next_file.take() {
+                self.transcribe_file(next);
+            }
+        }
+    }
+
+    /// The live model is not there. The folder of the meeting says it too: Khairan may be killed before the meeting ends.
+    pub(super) fn model_is_late(&mut self) {
+        let Some(m) = &self.meeting else { return };
+        self.unwritten.model_missing();
+        if let Some(dir) = crate::paths::meeting_subdir(&crate::paths::cache_dir(), &m.id).filter(|_| !self.records_itself()) {
+            recording::mark_unwritten(&dir);
         }
     }
 }
@@ -109,6 +154,7 @@ pub(crate) async fn write_from_recording(inner: &Inner, meeting_id: &str, supers
     }
     let m = inner.db.get_meeting(meeting_id)?.context("réunion introuvable")?;
     let dir = crate::paths::meeting_subdir(&crate::paths::cache_dir(), meeting_id).context("identifiant de réunion invalide")?;
+    let before = inner.db.segments(meeting_id, true, true)?;
     let mut heard = vec![];
     let channels = [("them", dir.join("them.wav")), ("me", dir.join("me.wav"))];
     let channels: Vec<_> =
@@ -117,13 +163,20 @@ pub(crate) async fn write_from_recording(inner: &Inner, meeting_id: &str, supers
         bail!("pas d'audio conservé pour cette réunion");
     }
     for (channel, file) in channels {
-        heard.extend(transcribe(inner, &m, file, superseded).await?.into_iter().map(|said| (*channel, said)));
+        let there = before.iter().filter(|s| s.channel == *channel).filter_map(|s| s.t0.zip(s.t1)).collect();
+        heard.extend(transcribe(inner, &m, file, there, superseded).await?.into_iter().map(|said| (*channel, said)));
         if superseded.is_cancelled() {
             return Ok(());
         }
     }
-    let before = inner.db.segments(meeting_id, true, true)?;
-    let new = inner.db.insert_segments(meeting_id, &missing(&m, &dir, heard, &before))?;
+    let (new, echoes) = with_echoes(sentences(&m, &dir, heard), &before);
+    let new = inner.db.insert_segments(meeting_id, &new)?;
+    for id in echoes {
+        inner.db.mark_echo(id)?;
+        if let Some(echo) = inner.db.get_segment(id)? {
+            inner.emit(CoreEvent::Segment(echo));
+        }
+    }
     if !new.is_empty() {
         inner.emit(CoreEvent::Notify {
             title: inner.tr("Transcription prête", "Transcript ready"),
@@ -137,10 +190,17 @@ pub(crate) async fn write_from_recording(inner: &Inner, meeting_id: &str, supers
     Ok(())
 }
 
-/// The sentences of one channel: their start, their end and their words. None once `superseded`.
-async fn transcribe(inner: &Inner, m: &Meeting, file: &Path, superseded: &CancellationToken) -> Result<Vec<(f64, f64, String)>> {
+/// The sentences of one channel that are not `there`: their start, their end and their words. None once `superseded`.
+async fn transcribe(
+    inner: &Inner,
+    m: &Meeting,
+    file: &Path,
+    there: Vec<(f64, f64)>,
+    superseded: &CancellationToken,
+) -> Result<Vec<(f64, f64, String)>> {
     let id = format!("import-{}", uuid::Uuid::new_v4().simple());
     let folder = TempDir::new(&id)?;
+    let file = without(file, there, folder.path()).await?;
     let request = SidecarCommand::TranscribeFile {
         request_id: id.clone(),
         file: file.to_string_lossy().into_owned(),
@@ -153,7 +213,7 @@ async fn transcribe(inner: &Inner, m: &Meeting, file: &Path, superseded: &Cancel
         live: true,
     };
     let (events, mut answers) = mpsc::unbounded_channel();
-    if !inner.send_live(LiveCmd::TranscribeFile { id: id.clone(), request, events }) {
+    if !inner.send_live(LiveCmd::TranscribeFile(AskedFile { id: id.clone(), request, events })) {
         bail!("session en direct indisponible");
     }
     let cancel = || inner.send_live(LiveCmd::CancelFile { id: id.clone() });
@@ -173,12 +233,24 @@ async fn transcribe(inner: &Inner, m: &Meeting, file: &Path, superseded: &Cancel
     }
 }
 
-/// What the recording says and the sentences of the meeting do not, in the order it was said.
-fn missing(m: &Meeting, dir: &Path, heard: Vec<(&str, (f64, f64, String))>, before: &[Segment]) -> Vec<NewSegment> {
-    let (from, asides, openings) = (recording::recorded_from(dir), aside_spans(dir), recording::openings(dir));
-    let mut new: Vec<NewSegment> = heard
+/// The recording `file`, with silence in place of the sentences that are `there`: what was said just before or after one of them is
+/// then a sentence of its own, and what is written is not transcribed again.
+async fn without(file: &Path, there: Vec<(f64, f64)>, folder: &Path) -> Result<PathBuf> {
+    if there.is_empty() {
+        return Ok(file.into());
+    }
+    let (file, copy) = (file.to_path_buf(), folder.join(file.file_name().unwrap_or_default()));
+    let copied = tokio::task::spawn_blocking(move || {
+        std::fs::copy(file, &copy).map_err(anyhow::Error::from).and_then(|_| recording::silence(&copy, &there)).map(|()| copy)
+    });
+    copied.await?.context("dossier temporaire de l'import")
+}
+
+/// What was heard, as sentences of the meeting, in the order it was said.
+fn sentences(m: &Meeting, dir: &Path, heard: Vec<(&str, (f64, f64, String))>) -> Vec<NewSegment> {
+    let (asides, openings) = (aside_spans(dir), recording::openings(dir));
+    let mut said: Vec<NewSegment> = heard
         .into_iter()
-        .filter(|(channel, (t0, t1, _))| *t0 >= from && !written(before, channel, *t0, *t1))
         .map(|(channel, (t0, t1, text))| NewSegment {
             meeting_id: m.id.clone(),
             ts: hour(m, &openings, t0),
@@ -191,17 +263,8 @@ fn missing(m: &Meeting, dir: &Path, heard: Vec<(&str, (f64, f64, String))>, befo
             is_echo: false,
         })
         .collect();
-    let start = |t0: Option<f64>| t0.unwrap_or(0.0);
-    new.sort_by(|a, b| start(a.t0).total_cmp(&start(b.t0)));
-    mark_echoes(&mut new, before);
-    new
-}
-
-/// Whether sentences of that channel take half of the time between `t0` and `t1` already.
-fn written(before: &[Segment], channel: &str, t0: f64, t1: f64) -> bool {
-    let same = before.iter().filter(|s| s.channel == channel);
-    let common: f64 = same.filter_map(|s| Some((s.t1?.min(t1) - s.t0?.max(t0)).max(0.0))).sum();
-    common > 0.0 && common * 2.0 >= t1 - t0
+    said.sort_by(|a, b| a.t0.unwrap_or(0.0).total_cmp(&b.t0.unwrap_or(0.0)));
+    said
 }
 
 /// The time of day at the second `t` of the recording.
@@ -212,22 +275,23 @@ fn hour(m: &Meeting, openings: &[(f64, jiff::ZonedDateTime)], t: f64) -> String 
     day.map_or_else(|| m.started_at.clone(), |day| khairan_protocol::iso8601(&day))
 }
 
-/// Marks what the microphone took of the loudspeakers, whether the sentences of the others are new or were there.
-fn mark_echoes(new: &mut [NewSegment], before: &[Segment]) {
-    let times = |t0: Option<f64>, t1: Option<f64>| (t0.unwrap_or(0.0), t1.or(t0).unwrap_or(0.0));
-    let there = before.iter().filter(|s| s.channel == "them").map(|s| (times(s.t0, s.t1), None, s.text.clone()));
-    let said = (0_i64..).zip(new.iter()).map(|(n, s)| (times(s.t0, s.t1), (s.channel == "me").then_some(n), s.text.clone()));
-    let mut all: Vec<((f64, f64), Option<i64>, String)> = there.chain(said).collect();
-    all.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
-    let (mut echo, mut echoes) = (EchoFilter::new(), HashSet::new());
-    for ((t0, t1), me, text) in all {
-        match me {
-            Some(n) if echo.check_me(n, t0, t1, &text) => _ = echoes.insert(n),
-            Some(_) => {}
-            None => echoes.extend(echo.add_them(t0, t1, &text)),
+/// The new sentences, with those that the microphone took of the loudspeakers marked as such, and the ids of those that were there
+/// already and turn out to be so.
+fn with_echoes(mut new: Vec<NewSegment>, before: &[Segment]) -> (Vec<NewSegment>, Vec<i64>) {
+    // The new ones have no id yet: theirs are below 0.
+    let there = before.iter().filter(|s| !s.is_echo).map(|s| (s.id, s.t0, s.t1, s.channel.as_str(), s.text.as_str()));
+    let said = (1_i64..).zip(&new).map(|(n, s)| (-n, s.t0, s.t1, s.channel.as_str(), s.text.as_str()));
+    let start = |t0: Option<f64>| t0.unwrap_or(0.0);
+    let mut all: Vec<_> = there.chain(said).collect();
+    all.sort_by(|a, b| start(a.1).total_cmp(&start(b.1)));
+    let (mut filter, mut echoes) = (EchoFilter::new(), HashSet::new());
+    for (id, t0, t1, channel, text) in all {
+        let (t0, t1) = (start(t0), t1.unwrap_or(start(t0)));
+        match channel {
+            "me" => _ = filter.check_me(id, t0, t1, text) && echoes.insert(id),
+            _ => echoes.extend(filter.add_them(t0, t1, text)),
         }
     }
-    for (n, sentence) in (0_i64..).zip(new) {
-        sentence.is_echo = echoes.contains(&n);
-    }
+    (1_i64..).zip(&mut new).for_each(|(n, s)| s.is_echo = echoes.contains(&-n));
+    (new, echoes.into_iter().filter(|id| *id > 0).collect())
 }

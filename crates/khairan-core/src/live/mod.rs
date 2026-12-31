@@ -184,11 +184,7 @@ pub(crate) enum LiveCmd {
     },
     /// The recording of a meeting that is over, to transcribe. `events` hears what the sidecar says of it, and is dropped once
     /// nobody transcribes it: a meeting is listened to, or the sidecar is gone.
-    TranscribeFile {
-        id: String,
-        request: SidecarCommand,
-        events: mpsc::UnboundedSender<SidecarEvent>,
-    },
+    TranscribeFile(from_recording::AskedFile),
     /// The file asked for under this id is not wanted any more.
     CancelFile {
         id: String,
@@ -267,8 +263,9 @@ struct Session {
     unsaved: recorder::Unsaved,
     /// What is said in the meeting listened to and may be in its recording only.
     unwritten: from_recording::Unwritten,
-    /// The recording that the sidecar transcribes for a job, and who hears of it.
-    file: Option<(String, mpsc::UnboundedSender<SidecarEvent>)>,
+    /// The recording that the sidecar transcribes for a job, and the one it is asked for next.
+    file: Option<from_recording::ReadFile>,
+    next_file: Option<from_recording::AskedFile>,
     /// One was refused for lack of the transcription model, and nothing was written live since.
     file_lacks_model: bool,
     /// Appels en cours (app, titre), du plus ancien au plus récent.
@@ -389,6 +386,7 @@ impl Session {
             unsaved: Default::default(),
             unwritten: Default::default(),
             file: None,
+            next_file: None,
             file_lacks_model: false,
             calls: vec![],
             input_device: None,

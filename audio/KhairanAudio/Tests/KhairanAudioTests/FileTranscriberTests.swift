@@ -261,6 +261,25 @@ final class FileTranscriberTests: XCTestCase {
         let noise = try await sentences { _ in "" }
         XCTAssertEqual(noise, 0, "only noise")
     }
+
+    /// The last sentence is refused just as the file is cancelled: whoever cancelled it is not told that it has failed.
+    func testAFileCancelledDuringItsOnlySentenceIsNotAFailure() async throws {
+        struct Refusal: Error {}
+        let cancel = CancelFlag()
+        do {
+            _ = try await FileTranscriber.transcribe(
+                source: InMemoryClipSource(samples: bursts(1)), vad: EnergyVAD(), language: "fr",
+                corrector: VocabularyCorrector(vocabulary: []), cancel: cancel,
+                recognize: { _ in
+                    cancel.cancel()
+                    throw Refusal()
+                },
+                progress: { _ in }, emit: { _, _, _ in })
+            XCTFail("neither cancelled nor failed")
+        } catch let error as FileImportError {
+            XCTAssertEqual(error, .cancelled)
+        }
+    }
 }
 
 // MARK: - Controller

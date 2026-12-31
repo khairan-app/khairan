@@ -46,9 +46,9 @@ seul document, avec la transcription dans un panneau latéral.
   arrêter avant qu'il soit là : la réunion est enregistrée depuis le début, et Khairan écrit alors son
   texte à partir de l'enregistrement, puis le compte rendu demandé. La page de la réunion dit où il
   en est et une notification vous prévient. Si vous quittez Khairan entre-temps, il s'y remet quand
-  vous le rouvrez. Si le modèle ne peut pas être téléchargé, la page dit pourquoi, l'enregistrement
-  est gardé et Khairan réessaie tout seul pendant une semaine, ou tout de suite avec « Réessayer
-  maintenant ».
+  vous le rouvrez. Si le modèle ne peut pas être téléchargé, la page dit pourquoi et Khairan réessaie
+  tout seul pendant une semaine, ou tout de suite avec « Réessayer maintenant ». L'enregistrement est
+  gardé jusqu'à ce que son texte soit écrit ou la réunion supprimée.
 - **Île** (macOS) : pendant l'écoute, une petite île noire en haut au centre de l'écran, fondue dans
   l'encoche de la caméra (une pastille sous la barre de menus sur les écrans sans encoche), montre
   que Khairan écoute et depuis combien de temps. Au survol : les dernières phrases (un clic ouvre la

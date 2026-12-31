@@ -84,6 +84,7 @@ pub fn transcribe<S: ClipSource>(
     if let Some(u) = segmenter.flush() {
         handle(u, &mut sent)?;
     }
+    cancel.check()?;
     match refused {
         Some(e) if sent == 0 => Err(FileError::Failed(format!("{e:#}"))),
         _ => Ok(sent),
@@ -201,6 +202,7 @@ fn run_steps(
     };
 
     // 1. Decoding.
+    cancel.check()?;
     let ffmpeg = crate::media::ffmpeg_from_core();
     let mut throttle = Throttle::new();
     let duration = crate::media::decode_to_wav(
@@ -456,6 +458,26 @@ mod tests {
         };
         assert_eq!(ends(&mut |_| Err(anyhow::anyhow!("mémoire insuffisante"))), Err(FileError::Failed("mémoire insuffisante".into())));
         assert_eq!(ends(&mut |_| Ok(String::new())), Ok(0), "only noise");
+    }
+
+    /// The last sentence is refused just as the file is cancelled: whoever cancelled it is not told that it has failed.
+    #[test]
+    fn a_file_cancelled_during_its_only_sentence_is_not_a_failure() {
+        let cancel = Cancel::default();
+        let ends = transcribe(
+            &mut Memory(bursts(1, 2.0, 1.5, 16_000)),
+            &mut energy(),
+            "fr",
+            &crate::filters::VocabularyCorrector::new(&[]),
+            &cancel,
+            &mut |_| {
+                cancel.cancel();
+                Err(anyhow::anyhow!("mémoire insuffisante"))
+            },
+            &mut |_| {},
+            &mut |_, _, _| {},
+        );
+        assert_eq!(ends, Err(FileError::Cancelled));
     }
 
     /// A 3-hour file is read by 30 s excerpts only, and a sentence holds its own samples only.

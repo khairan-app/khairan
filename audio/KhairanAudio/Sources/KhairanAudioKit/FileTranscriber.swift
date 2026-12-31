@@ -328,6 +328,7 @@ enum FileTranscriber {
         if let utterance = segmenter.flush() {
             try await handle(utterance)
         }
+        try cancel.check()
         if sent == 0, let refused { throw FileImportError.failed("\(refused)") }
         return sent
     }

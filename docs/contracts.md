@@ -235,17 +235,22 @@ CREATE TABLE runtime (key TEXT PRIMARY KEY, value TEXT, updated_at TEXT);
   written once the meeting is over. Its `diarize` job then has `text: true` in its payload, whatever
   the speakers setting says. Queued at the end of a meeting whose recording can be read, when the
   model was missing as listening started and sentences still wait for it or were skipped
-  (`asr_skipped`), when the sidecar went away with them, or when a crash left the meeting live
-  without one sentence. Not when the computer is only slow: it would not read them any faster.
+  (`asr_skipped`), when the sidecar then went away, with what it had left, or when a crash left the
+  meeting live without one sentence, or with an empty file named `unwritten` in its audio folder. That
+  file is written when the model is said to be missing, and when a meeting is listened to again
+  before its text is there. Not when the computer is only slow: it would not read them any faster.
   - The live session's sidecar reads `them.wav`, then `me.wav` (in person: the microphone only),
-    with `transcribe_file` and `live: true` (§2), at most 4 hours each. A sentence is left out when
-    sentences of its channel already take half of its time, or before `recorded-from`. Asides stay
-    private, echoes are marked. All are inserted at once, each sent as a `steno://segment`, and a
-    notification says that the text is there, unless nothing was said. The job then goes on as any
-    `diarize`: end-of-meeting model, speakers, summary. A confidential meeting without the local AI
-    gets its text and nothing more.
-  - Never while a meeting is listened to: a start cancels it, and it is tried again every 30 s.
-    That is no failure. Without its model (`file_no_model`), it is tried again after a minute, then
+    with `transcribe_file` and `live: true` (§2), at most 4 hours each. When a channel has sentences
+    already, it is given a copy, in the request's `audio_dir`, that is silent in their place: what is
+    written is not transcribed twice, and a sentence said just before or after one ends there. Asides
+    stay private, echoes are marked, among the sentences that were there too. All are inserted at
+    once, each sent as a `steno://segment`, and a notification says that the text is there, unless
+    nothing was said. Their hour is that of the recording's journal (§2): what the computer slept
+    meanwhile is not counted. The job then goes on as any `diarize`: end-of-meeting model, speakers,
+    summary. A confidential meeting without the local AI gets its text and nothing more.
+  - Never while a meeting is listened to: a start cancels it, and it is tried again every 30 s, once
+    the sidecar has said that it left the file. That is no failure.
+    Without its model (`file_no_model`), it is tried again after a minute, then
     after half of the time already waited, 6 hours at most, for 7 days: each vain try may download
     hundreds of megabytes. Any other failure: again after 1 minute, then after 5; then the job ends
     in `error`, a notification says so, the meeting is `done` and no summary is written without its
@@ -962,7 +967,7 @@ downloading it: never during a meeting, and `cancel_file` as soon as one starts.
   instead of the end-of-meeting one (default `false`, left out then). What that model writes on noise
   is then left out, as while listening.
 - The file is read once the capture that may still write it has stopped. The live model, when it is not
-  there, is downloaded first, for as long as it takes: `cancel_file` does not wait for its end.
+  there, is downloaded first, for as long as it takes. `cancel_file` waits for neither.
 - Processing: the file's first audio track is decoded into `decoded.wav` (stage `decode`), then
   read 30 s at a time through voice detection and the segmenter, as live audio is, and each
   sentence is transcribed (stage `transcribe`): memory holds one excerpt and one sentence whatever

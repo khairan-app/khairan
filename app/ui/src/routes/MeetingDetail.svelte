@@ -104,9 +104,11 @@
       detail ? null : optional(() => Promise.all([api.listExtracts({ meetingId: id }), api.listExtractSuggestions(id)]))
         .then((x) => place(() => (hasExtracts = !!(x?.[0]?.length || x?.[1]?.length)))),
       optional(() => api.getMeetingContext(id)).then((c) => place(() => {
-        resumableUntil = c?.resumable_until ?? null;
-        recorded = c?.recorded_here ?? null;
-        series = c?.series ? { id: c.series, title: c.series_title ?? '', projectId: c.series_project_id ?? null } : null;
+        // Not read this time: what was known stays.
+        if (!c) return;
+        resumableUntil = c.resumable_until ?? null;
+        recorded = c.recorded_here ?? null;
+        series = c.series ? { id: c.series, title: c.series_title ?? '', projectId: c.series_project_id ?? null } : null;
       })),
     ]);
     try {

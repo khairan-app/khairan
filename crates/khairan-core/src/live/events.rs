@@ -183,9 +183,7 @@ impl Session {
                     return;
                 }
                 if code == "model_missing" {
-                    if self.meeting.is_some() {
-                        self.unwritten.model_missing();
-                    }
+                    self.model_is_late();
                     // The live model is being downloaded (first use): a notice, not an error, shown
                     // without its code until the first sentence (issue #327), or until the download fails.
                     // Without a meeting, a dictation waits for it: the notification is enough.
@@ -307,6 +305,7 @@ impl Session {
         }
         self.no_more_rest("le sidecar audio s'est arrêté");
         self.file = None;
+        self.next_file = None;
         self.unwritten.sidecar_gone();
         self.on_dictation_sidecar_exit();
         self.fail_calendar_requests("le sidecar audio s'est arrêté");
