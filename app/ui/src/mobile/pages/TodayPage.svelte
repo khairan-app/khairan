@@ -4,9 +4,9 @@
   import { flushSync, onMount, untrack } from 'svelte';
   import { api, onEvent } from '../../lib/api';
   import { isOwnLine } from '../../lib/dayNote.svelte';
-  import { isoDate } from '../../lib/format';
+  import { cap, inWords, isoDate } from '../../lib/format';
   import { overdueFirst } from '../../lib/group';
-  import { i18n, locale, t } from '../../lib/i18n.svelte';
+  import { i18n, t } from '../../lib/i18n.svelte';
   import { applyMemoChange, memoExcerpt, memoListLabel } from '../../lib/memos';
   import { MemoReads } from '../../lib/memoReads';
   import { buildDay, sameLocalDay } from '../../lib/today';
@@ -59,10 +59,7 @@
   let heard = $state('');
   // The note of the day is said once, in its card.
   const day = $derived(buildDay({ now, meetings, planned, events, memos: memos.filter((m) => m.id !== dayNote?.id) }));
-  const date = $derived.by(() => {
-    const d = new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long' }).format(now);
-    return d.charAt(0).toUpperCase() + d.slice(1);
-  });
+  const date = $derived(cap(inWords(now, { weekday: 'long', day: 'numeric', month: 'long' })));
 
   let seq = 0;
   async function loadMeetings() {

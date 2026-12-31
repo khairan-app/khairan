@@ -16,6 +16,7 @@ describe('due dates on the phone', () => {
     expect(dueWord('2027-02-12', today)).toMatch(/^12 févr\./);
     expect(dueWord('avant l’été', today)).toBe('avant l’été');
     expect(dueDay('2027-01-22')).toBe('Vendredi 22 janvier');
+    expect(dueDay('2027-02-01')).toBe('Lundi 1er février');
   });
   it('counts whole days, whatever the hour and the change of season', () => {
     expect(daysUntil('2027-01-20', new Date(2027, 0, 19, 23, 59))).toBe(1);

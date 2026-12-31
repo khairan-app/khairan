@@ -11,6 +11,9 @@ describe('memoLabel on a summary', () => {
     expect(memoLabel({ title: '', first_line: 'Point budget', created_at }, 'fr')).toBe('Point budget');
     expect(memoLabel({ title: '  ', first_line: '  ', created_at }, 'fr')).toBe('15 décembre 2026');
     expect(memoLabel({ title: '', first_line: '', created_at }, 'en')).toBe('15 December 2026');
+    const first = '2026-12-01T09:00:00Z';
+    expect(memoLabel({ title: '', first_line: '', created_at: first }, 'fr')).toBe('1er décembre 2026');
+    expect(memoLabel({ title: '', first_line: '', created_at: first }, 'en')).toBe('1 December 2026');
   });
 });
 

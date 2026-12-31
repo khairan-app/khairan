@@ -6,12 +6,20 @@ import type { Request } from './types';
 
 /** Formateurs `Intl` mis en cache par locale et par options. */
 const cache = new Map<string, Intl.DateTimeFormat>();
-const dtf = (o: Intl.DateTimeFormatOptions, lang?: Lang) => {
-  const k = locale(lang) + JSON.stringify(o);
+const dtf = (o: Intl.DateTimeFormatOptions, tag = locale()) => {
+  const k = tag + JSON.stringify(o);
   let f = cache.get(k);
-  if (!f) cache.set(k, (f = new Intl.DateTimeFormat(locale(lang), o)));
+  if (!f) cache.set(k, (f = new Intl.DateTimeFormat(tag, o)));
   return f;
 };
+/**
+ * A date in words. French says « 1er janvier », as the core writes the title of a note of the day, and `Intl` « 1 janvier »:
+ * a day is written with this function, never with `Intl` alone.
+ */
+export function inWords(d: Date, o: Intl.DateTimeFormatOptions, tag = locale()): string {
+  const words = dtf(o, tag).format(d);
+  return o.month && tag.startsWith('fr') ? words.replace(/\b1(?=\s\p{L})/u, '1er') : words;
+}
 const O_TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
 const O_TIME_S: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit', second: '2-digit' };
 const O_DAY: Intl.DateTimeFormatOptions = { weekday: 'long', day: 'numeric', month: 'long' };
@@ -38,7 +46,7 @@ export function calendarDate(s: string): Date {
 function safe(o: Intl.DateTimeFormatOptions, iso: string | null | undefined, lang?: Lang): string {
   if (!iso) return '';
   const d = calendarDate(iso);
-  return Number.isFinite(d.getTime()) ? dtf(o, lang).format(d) : String(iso);
+  return Number.isFinite(d.getTime()) ? inWords(d, o, locale(lang)) : String(iso);
 }
 
 export const time = (iso: string | null | undefined, lang?: Lang) => safe(O_TIME, iso, lang);
@@ -70,7 +78,7 @@ export function dayLabel(iso: string): string {
   const diff = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000);
   if (diff === 0) return t("Aujourd'hui");
   if (diff === 1) return t('Hier');
-  return cap(dtf(otherYear(d) ? O_DAY_Y : O_DAY).format(d));
+  return cap(inWords(d, otherYear(d) ? O_DAY_Y : O_DAY));
 }
 
 /** « Lun », « Mar »… */

@@ -4,6 +4,7 @@
 //
 // The days follow the visitor's: the daily meeting is today's, already over whatever the hour, and
 // the others were held on the last working days.
+import { inWords } from '../lib/format';
 import { defaultSettings, iso, nextIds, type MeetingStore, type MockWorld } from '../lib/mock-data';
 import type { Lang } from '../lib/i18n.svelte';
 import type { Action, ActionCheck, Decision, ItemSource, Meeting, Memo, Note, ReportRef, Request, Segment } from '../lib/types';
@@ -493,6 +494,6 @@ export function demoWorld(lang: Lang, now: Date): MockWorld {
 
 /** The title the app gives the note of a day. */
 function title(lang: Lang, d: Date): string {
-  const s = new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'fr-FR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(d).replace(',', '');
+  const s = inWords(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, lang === 'en' ? 'en-GB' : 'fr-FR').replace(',', '');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }

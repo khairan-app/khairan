@@ -1,7 +1,7 @@
 // The note of the day (#1178): which note the home screen's capture field fills and the lines it
 // sends, one after the other; then the days, for the « Notes » list and the bar above a note.
 import { locale } from './i18n.svelte';
-import { isoDate } from './format';
+import { inWords, isoDate } from './format';
 import { msUntilMidnight } from './today';
 import { api } from './api';
 import { restoreHomeDraft } from './homeDraft.svelte';
@@ -67,13 +67,13 @@ function dayDate(day: string): Date {
 /** « lundi 14 décembre », with the year when it is not `today`'s. */
 export function dayName(day: string, today: string): string {
   const year = day.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric';
-  return new Intl.DateTimeFormat(locale(), { weekday: 'long', day: 'numeric', month: 'long', year }).format(dayDate(day)).replace(',', '');
+  return inWords(dayDate(day), { weekday: 'long', day: 'numeric', month: 'long', year }).replace(',', '');
 }
 
 /** « 14 décembre », with the year when it is not `today`'s. */
 export function shortDayName(day: string, today: string): string {
   const year = day.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric';
-  return new Intl.DateTimeFormat(locale(), { day: 'numeric', month: 'long', year }).format(dayDate(day));
+  return inWords(dayDate(day), { day: 'numeric', month: 'long', year });
 }
 
 /** « décembre 2026 », the heading of a month of notes. */
