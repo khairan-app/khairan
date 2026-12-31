@@ -165,7 +165,6 @@ static TABLE: &[(&str, &str)] = &[
         "les points d'une réunion confidentielle ne se reportent que vers une réunion confidentielle",
         "the points of a confidential meeting can only be carried over to a confidential meeting",
     ),
-    ("une autre réunion a été démarrée ({})", "another meeting was started ({})"),
     ("aucune écoute en cours", "not listening"),
     ("une écoute est déjà en cours", "already listening"),
     ("cette réunion ne peut plus être reprise", "this meeting can no longer be resumed"),

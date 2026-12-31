@@ -85,10 +85,11 @@ pub(crate) enum LiveCmd {
         project_id: Option<i64>,
         reply: oneshot::Sender<Result<Meeting>>,
     },
-    /// Recorder inside the app: records the planned meeting `id`, and no other. There, `Start` never takes up a planned one:
-    /// the screen names the meeting it records.
+    /// Listens to the planned meeting `id`, whatever its time, and to no other. With the recorder inside the app, `Start` never
+    /// takes up a planned one: the screen names the meeting it records.
     StartPlanned {
         id: String,
+        in_person: bool,
         reply: oneshot::Sender<Result<Meeting>>,
     },
     /// The user asked to listen to the last stopped meeting again.

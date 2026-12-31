@@ -27,8 +27,8 @@ impl Session {
                 };
                 let _ = reply.send(r);
             }
-            LiveCmd::StartPlanned { id, reply } => {
-                let _ = reply.send(self.start_planned(&id).await);
+            LiveCmd::StartPlanned { id, in_person, reply } => {
+                let _ = reply.send(self.start_planned(&id, in_person).await);
             }
             LiveCmd::Resume { meeting_id, reply } => {
                 let _ = reply.send(self.resume_meeting(&meeting_id).await);

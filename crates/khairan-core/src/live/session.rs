@@ -400,17 +400,23 @@ impl Session {
         self.begin_created(m, call_title).await
     }
 
-    /// Records the planned meeting `id` (recorder inside the app).
-    pub(super) async fn start_planned(&mut self, id: &str) -> Result<Meeting> {
-        if self.meeting.is_some() {
-            bail!("une écoute est déjà en cours");
+    /// Listens to the planned meeting `id`, whatever its time, which only changes once nothing prevents it.
+    pub(super) async fn start_planned(&mut self, id: &str, in_person: bool) -> Result<Meeting> {
+        match &self.meeting {
+            // Asked for twice.
+            Some(m) if m.id == id => return Ok(m.clone()),
+            Some(_) => bail!("une écoute est déjà en cours"),
+            None => {}
         }
         let p = self.inner.db.get_meeting(id)?.context("réunion introuvable")?;
         if p.status != "planned" {
             bail!("cette réunion n'est pas une réunion prévue");
         }
         self.program_to_listen().await?;
-        self.take_up(&p, &jiff::ZonedDateTime::now(), Some(crate::model::ROOM.to_string()), None, None).await
+        let (app, call_title) = self.current_call().cloned().unzip();
+        // A phone hears the room, and nothing of a call.
+        let heard = if in_person || self.records_itself() { Some(crate::model::ROOM.to_string()) } else { app };
+        self.take_up(&p, &jiff::ZonedDateTime::now(), heard, None, call_title.flatten()).await
     }
 
     /// Starts a meeting created as the user asked. "Confidential", ticked before listening, is only

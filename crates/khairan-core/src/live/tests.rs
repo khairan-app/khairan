@@ -2382,7 +2382,7 @@ async fn nothing_starts_without_the_program_that_listens() {
         assert!(e.starts_with(said) && e.contains("khairan-audio"), "{what}: {e}");
         assert_eq!(e == first[0], lang == "fr", "{what}: {e}");
         let (reply, refused) = oneshot::channel();
-        session.on_cmd(LiveCmd::StartPlanned { id: planned.id.clone(), reply }).await;
+        session.on_cmd(LiveCmd::StartPlanned { id: planned.id.clone(), in_person: false, reply }).await;
         assert_eq!(refused.await.unwrap().unwrap_err().to_string(), e, "{what}: a planned meeting");
         let (reply, refused) = oneshot::channel();
         session.on_cmd(LiveCmd::DictateHere { hold: true, reply }).await;
@@ -2406,6 +2406,39 @@ async fn nothing_starts_without_the_program_that_listens() {
     let m = started.await.unwrap().unwrap();
     let live = core.live_state();
     assert_eq!((live.sidecar.as_str(), live.last_error, live.meeting.map(|m| m.id)), ("running", None, Some(m.id)));
+}
+
+/// The one that the user names, even early and next to another that is due now. Asked for twice, it is started once.
+#[tokio::test]
+async fn the_planned_meeting_listened_to_is_the_one_asked_for() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    let due = core.plan_meeting("Point Héron", &now_iso(), None).unwrap();
+    let early = core.plan_meeting("Revue Cygne", "2030-01-07T11:00:00Z", None).unwrap();
+    for _ in 0..2 {
+        let (reply, started) = oneshot::channel();
+        session.on_cmd(LiveCmd::StartPlanned { id: early.id.clone(), in_person: false, reply }).await;
+        let m = started.await.unwrap().unwrap();
+        assert_eq!((m.id.as_str(), m.status.as_str(), m.title.as_deref()), (early.id.as_str(), "live", Some("Revue Cygne")));
+        assert_ne!(m.started_at, early.started_at, "it starts now");
+        assert!(!m.in_person());
+    }
+    let (reply, refused) = oneshot::channel();
+    session.on_cmd(LiveCmd::StartPlanned { id: due.id.clone(), in_person: true, reply }).await;
+    assert_eq!(refused.await.unwrap().unwrap_err().to_string(), "une écoute est déjà en cours");
+    let kept = core.db().get_meeting(&due.id).unwrap().unwrap();
+    assert_eq!((kept.status.as_str(), kept.started_at), ("planned", due.started_at));
+}
+
+/// What was plugged in or out since is not known: the settings wait for the list of the program that takes over.
+#[tokio::test]
+async fn the_devices_are_forgotten_with_the_program_that_listed_them() {
+    let core = crate::core::Core::new(crate::db::Db::open_in_memory().unwrap(), Default::default()).unwrap();
+    let mut session = Session::new(core.inner.clone(), false);
+    session.on_event(plugged_in(&["desk"])).await;
+    assert_eq!(core.audio_devices().inputs.len(), 1);
+    session.on_sidecar_exit();
+    assert!(core.audio_devices().inputs.is_empty());
 }
 
 /// The menu by the clock offers no listening while the program is gone: Khairan finds it by itself once it is back.

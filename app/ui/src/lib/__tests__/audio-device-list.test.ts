@@ -9,14 +9,16 @@ import VoiceSection from '../../routes/settings/VoiceSection.svelte';
 // The program that lists the microphones and the loudspeakers may be away, then back, while the settings are open: it runs a
 // moment before it has its lists, and an empty one does not mean yet that nothing is plugged in.
 
-const answers = vi.hoisted(() => ({ devices: { inputs: [] as AudioDevice[], outputs: [] as AudioDevice[] }, asked: 0 }));
+type Lists = { inputs: AudioDevice[]; outputs: AudioDevice[] };
+const answers = vi.hoisted(() => ({ devices: { inputs: [], outputs: [] } as Lists, asked: 0, late: null as ((lists: Lists) => void)[] | null }));
 vi.mock('../api', () => ({
   isTauri: true,
   api: new Proxy({}, {
     get: (_, k) => async () => {
       if (k !== 'listAudioDevices') return null;
       answers.asked += 1;
-      return structuredClone(answers.devices);
+      const { late } = answers;
+      return late ? new Promise<Lists>((answer) => late.push(answer)) : structuredClone(answers.devices);
     },
   }),
   onEvent: () => () => {},
@@ -35,6 +37,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   answers.devices = { inputs: [], outputs: [] };
   answers.asked = 0;
+  answers.late = null;
   target = document.createElement('div');
   document.body.appendChild(target);
 });
@@ -88,12 +91,31 @@ describe('the lists of microphones and loudspeakers in the settings', () => {
     expect(said()).toContain(NONE);
   });
 
+  it('are those of the last answer asked for, whatever the order in which they come', async () => {
+    const late: ((lists: Lists) => void)[] = [];
+    answers.late = late;
+    program('missing');
+    component = mount(InputDevice, { target, props: { settings: defaultSettings() } });
+    await later(0);
+    answers.late = null;
+    answers.devices = { inputs: [desk], outputs: [speakers] };
+    program('running');
+    await later(0);
+    expect(said()).toContain('Micro de bureau');
+    expect(late).toHaveLength(1);
+    for (const answer of late) answer({ inputs: [], outputs: [] });
+    await later(0);
+    expect(said()).toContain('Micro de bureau');
+  });
+
   it('say that nothing is plugged in on a computer that has no sound at all, after a few seconds', async () => {
     program('running');
     component = mount(InputDevice, { target, props: { settings: defaultSettings() } });
     await later(0);
     expect(said()).toContain(AWAY);
-    await later(5000);
+    await later(4000);
+    expect(said()).toContain(AWAY);
+    await later(6000);
     expect(said()).toContain(NONE);
     const { asked } = answers;
     await later(10_000);
