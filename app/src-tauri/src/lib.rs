@@ -527,6 +527,9 @@ pub fn run() {
     khairan_core::logs::write_panics();
     #[cfg(target_os = "macos")]
     correction::turn_off();
+    // Before the plugin below, which ends this program at once when it sees another Khairan.
+    #[cfg(windows)]
+    let answered = notify::answered_for_another();
     let built = tauri::Builder::default()
         // Second lancement : ses arguments arrivent ici (`--toggle`, `--aside`, `--note`,
         // `--show`, ou rien : on montre la fenêtre). Il se termine ensuite tout seul.
@@ -557,7 +560,13 @@ pub fn run() {
         // Kept meeting audio, for the main window's player (D-004).
         .register_asynchronous_uri_scheme_protocol(audio_stream::SCHEME, audio_stream::handle)
         .register_asynchronous_uri_scheme_protocol(file_stream::SCHEME, file_stream::handle)
-        .setup(|app| {
+        .setup(move |app| {
+            // The plugin did not see the other one.
+            #[cfg(windows)]
+            if answered {
+                app.cleanup_before_exit();
+                std::process::exit(0);
+            }
             if let Err(e) = setup(app) {
                 startup_failed(app.handle(), &e);
             }
