@@ -14,6 +14,7 @@
   import Icon from '../lib/components/Icon.svelte';
   import Meter from '../lib/components/Meter.svelte';
   import LiveAnnouncer from '../lib/components/LiveAnnouncer.svelte';
+  import ListeningProblems from '../lib/components/ListeningProblems.svelte';
   import { t, tn } from '../lib/i18n.svelte';
   import { loadProjects, pickable, projects, suggestedProject } from '../lib/projects.svelte';
   import { copyConsent, dismissConsent, showConsentReminder } from '../lib/consentReminder.svelte';
@@ -23,6 +24,8 @@
   const active = $derived(isListening(s));
   const offer = $derived(callOffer(s, prefs.callApps));
   const themLabel = $derived(meetingCallChip(m?.call_app, prefs.callApps) ?? t('Visio'));
+  /** Something to tell about the listening of the meeting going on: the panel then needs more than its height. */
+  const troubled = $derived(!!m && s.state !== 'idle' && !!(s.capture_notice || s.last_error));
 
   let recent = $state<Request[]>([]);
   /** Read out by screen readers when one of the latest requests is answered or fails (#289). */
@@ -148,7 +151,7 @@
   }
 </script>
 
-<div class="tray">
+<div class="tray" class:troubled>
   <LiveAnnouncer />
   <header class="th">
     <span class="tlogo"><Logo size={16} /></span>
@@ -211,6 +214,7 @@
           </div>
           <p class="stophint tiny"><Icon name="info" size={12} />{stopHint()}</p>
         {/if}
+        <ListeningProblems />
       {:else}
         {#if offer}
           <div class="call-offer" role="status">
@@ -454,6 +458,13 @@
     .now, .ask, .recent { flex: none; }
     .recent { overflow-y: visible; }
   }
+  /* With something wrong to tell, long as it can be, the same goes at any height: nothing is pushed out of the panel. */
+  .troubled .middle { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; }
+  .troubled .now, .troubled .ask, .troubled .recent { flex: none; }
+  .troubled .recent { overflow-y: visible; }
+  /* A path in a system's error has no space to break at. */
+  .now :global(.told), .now :global(.err) { overflow-wrap: anywhere; line-height: 1.45; }
+  .now :global(.told .icon), .now :global(.err .icon) { flex: none; }
   /* Lower still (the largest text, on a small screen): what starts the listening, pauses it and stops it stays in sight too. */
   @media (max-height: 360px) {
     .now { padding: 10px 12px; gap: 8px; }
