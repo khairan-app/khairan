@@ -9,7 +9,7 @@ import { createMockTranscriptTranslations, createMockTranslations } from './mock
 import { checkShortcut, SHORTCUT_IDS, SHORTCUT_REFUSAL } from './shortcuts';
 import { canCarry, plannedPoints } from './points';
 import type { Backend, Unlisten } from './api';
-import type {
+import type { CalendarSource,
   MeetingNotesPage,
   CarriedPoint,
   NotePoint,
@@ -36,6 +36,7 @@ import { detectWake, fold } from './wake';
 import { MAX_TAG_CHARS, cleanTag, sortTags, tagKey } from './tags';
 import { effortLabel, normalizeAgentSettings } from './agents';
 import { isLinux, isWindows } from './platform';
+import { t } from './i18n.svelte';
 import { plainLine } from './plainLine';
 import { linkKey, linkScore } from './editor/linkMatch';
 import { LINK_KINDS, referenceText, scanFileReferences, scanReferences, withActionStatuses } from './references';
@@ -387,6 +388,7 @@ export function createMockBackend(world?: MockWorld): Backend {
   const unplugged = new Set<string>();
   let reqSeq = 100;
   let wakeTestCount = 0;
+  let calendarSources: CalendarSource[] = [];
   const permissions: Record<PermissionKind, PermissionValue> = { microphone: 'granted', system_audio: 'unknown', accessibility: 'denied', calendar: 'granted' };
 
   const liveStore = () => meetings.find((m) => m.meeting.status === 'live');
@@ -4876,6 +4878,33 @@ export function createMockBackend(world?: MockWorld): Backend {
       const p = findProject(a.id);
       return clone({ ...p, series: [...seriesLinks].filter(([, l]) => l.project === p.id).map(([series, l]) => ({ series, title: l.title })) });
     },
+    list_calendar_sources: () => clone(calendarSources),
+    add_calendar_source: (a) => {
+      const source = String(a.source ?? '').trim().replace(/^"(.*)"$/, '$1');
+      if (!source) throw t('Indiquez l’adresse ou le fichier d’un calendrier.');
+      if (/^http:\/\//i.test(source)) throw t('Les adresses en http:// sont refusées, le calendrier circulerait en clair : utilisez l’adresse en https://.');
+      const address = source.match(/^(?:https|webcal):\/\/([^/?#]+)/i);
+      if (address?.[1].includes('@')) throw t('Les adresses qui contiennent un identifiant ou un mot de passe sont refusées.');
+      if (!address && /^[a-z][a-z0-9+.-]+:/i.test(source)) throw t('Seules les adresses en https:// ou webcal:// sont lues.');
+      if (!address && !/^(?:[a-z]:[\\/]|~[\\/]|\/(?!\/))/i.test(source))
+        throw t('Choisissez un fichier .ics de cet ordinateur (pas un dossier du réseau), ou une adresse en https://.');
+      const id = `cal-${[...source].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7).toString(16)}`;
+      if (calendarSources.some((s) => s.id === id)) throw t('Ce calendrier est déjà dans la liste.');
+      const down = /injoignable|unreachable/i.test(source);
+      calendarSources.push({
+        id,
+        kind: address ? 'address' : 'file',
+        label: address ? address[1] : source.split(/[\\/]/).pop()!,
+        name: down ? null : address ? 'Équipe CYGNE' : 'Travail',
+        state: down ? 'unreachable' : 'ok',
+      });
+      return clone(calendarSources);
+    },
+    remove_calendar_source: (a) => {
+      calendarSources = calendarSources.filter((s) => s.id !== a.id);
+      return clone(calendarSources);
+    },
+    pick_calendar_file: () => 'C:\\Users\\camille\\Documents\\travail.ics',
     link_calendar_series: (a) => {
       const id = String(a.meetingId);
       const s = meetingSeries.get(id);
@@ -5422,8 +5451,8 @@ export function createMockBackend(world?: MockWorld): Backend {
     },
     get_permissions: () => {
       // Windows: the sidecar reports the microphone's privacy setting; an app's sound and window
-      // titles need no permission, and there is no calendar source yet.
-      if (isWindows) return { ...permissions, system_audio: 'granted', accessibility: 'granted', calendar: 'unknown', available: true, platform: 'windows' };
+      // titles need no permission; the calendar is there once a file or an address was added.
+      if (isWindows) return { ...permissions, system_audio: 'granted', accessibility: 'granted', calendar: calendarSources.length ? 'granted' : 'unknown', available: true, platform: 'windows' };
       if (!isLinux) return { ...permissions, available: true, platform: 'macos' };
       // `?session=x11`: an X11 session where the app registered its global shortcuts.
       const x11 = typeof location !== 'undefined' && new URLSearchParams(location.search).get('session') === 'x11';

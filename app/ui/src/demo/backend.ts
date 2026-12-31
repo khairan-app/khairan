@@ -93,7 +93,8 @@ export const REFUSALS: Readonly<Record<string, DemoText>> = {
     device_sync_set_direct device_sync_set_space device_sync_now`),
   ...about('computer', `
     request_permission open_permission_settings check_update install_update restart_app link_cli install_steno_skill
-    download_local_model delete_local_model delete_all_data`),
+    download_local_model delete_local_model delete_all_data
+    list_calendar_sources add_calendar_source remove_calendar_source pick_calendar_file`),
 };
 
 /** The addresses that exist: the project's own. */

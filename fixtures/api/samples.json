@@ -620,6 +620,22 @@
       "status": "accepted"
     }
   ],
+  "CalendarSource": [
+    {
+      "id": "0f3a9c1e5b7d2a46",
+      "kind": "address",
+      "label": "calendar.example.org",
+      "name": "Équipe CYGNE",
+      "state": "ok"
+    },
+    {
+      "id": "0f3a9c1e5b7d2a46",
+      "kind": "refused",
+      "label": null,
+      "name": null,
+      "state": null
+    }
+  ],
   "CallApp": [
     {
       "browser": false,

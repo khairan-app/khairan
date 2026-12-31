@@ -127,6 +127,7 @@ const PERMISSIONS: Entry[] = [
   { id: 'perm-audio-linux', name: tk('Audio des apps'), words: tk('son capture'), at: '.perms li:nth-child(3)', when: linux },
   { id: 'perm-accessibility', name: tk('Accessibilité'), words: tk('autorisation droit titre de l’appel'), at: '.perms li:nth-child(3)', when: mac },
   { id: 'perm-calendar', name: tk('Calendriers'), words: tk('autorisation droit agenda'), at: '.perms li:nth-child(4)', when: mac },
+  { id: 'calendars-windows', name: tk('Calendriers'), words: tk('agenda ics google outlook réunions adresse'), at: '[data-setting="calendars"]', when: windows },
   { id: 'desktop-shortcuts', name: tk('Son et raccourcis'), words: tk('raccourcis globaux clavier commandes wayland bureau'), at: '.dsc', when: linux },
 ];
 
