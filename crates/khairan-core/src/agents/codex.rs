@@ -30,7 +30,12 @@ const API_KEY_ENV: &[&str] = &["OPENAI_API_KEY", "CODEX_API_KEY"];
 /// the shell off the network in the MXC or elevated implementation; the unelevated one, which
 /// Codex falls back to, has weaker network isolation, so a shell command could reach the network
 /// with the user's credentials. Khairan has no tested way yet to require one of the strong ones.
-const UNAVAILABLE_ON_WINDOWS: &str = "Codex est désactivé sous Windows : son bac à sable sans élévation ne bloque pas l'accès au réseau, et Khairan ne sait pas encore vérifier que le bac à sable MXC ou élevé est utilisé ; choisissez un autre agent dans Réglages → Agent IA";
+///
+/// Said beside its name to someone who chooses an agent, at the first start too: what it means
+/// for them, without those details.
+const UNAVAILABLE_ON_WINDOWS: &str = "pas encore disponible sous Windows : Khairan ne peut pas y garantir que Codex ne fait que lire";
+/// The same for a question that is put to it anyway, with the settings of another computer.
+const REFUSED_ON_WINDOWS: &str = "Codex n'est pas encore disponible sous Windows, où Khairan ne peut pas garantir qu'il ne fait que lire : choisissez un autre agent dans Réglages → Agent IA";
 
 #[derive(Default)]
 pub(crate) struct Codex;
@@ -301,7 +306,7 @@ impl AgentAdapter for Codex {
     }
     async fn run(&self, req: RunRequest, events: mpsc::Sender<AgentEvent>, cancel: CancellationToken) -> Result<RunResult> {
         if cfg!(windows) {
-            anyhow::bail!(UNAVAILABLE_ON_WINDOWS);
+            anyhow::bail!(REFUSED_ON_WINDOWS);
         }
         if matches!(&req.tools, ToolAccess::ReadOnly { connectors } if !connectors.is_empty()) {
             anyhow::bail!("Codex ne sait pas bloquer les outils MCP en écriture : connecteurs refusés");
@@ -437,10 +442,16 @@ mod tests {
             let det = Codex.detect().await;
             assert!(!det.installed && det.error.as_deref() == Some(UNAVAILABLE_ON_WINDOWS), "{det:?}");
             let err = Codex.run(request(), mpsc::channel(1).0, CancellationToken::new()).await.unwrap_err();
-            assert_eq!(err.to_string(), UNAVAILABLE_ON_WINDOWS);
+            assert_eq!(err.to_string(), REFUSED_ON_WINDOWS);
         }
-        let en = crate::i18n_messages::localize("en", UNAVAILABLE_ON_WINDOWS);
-        assert!(en.starts_with("Codex is turned off on Windows"), "{en}");
+        // Read at the first start by someone who chooses an agent: what it means for them, and the
+        // details of the sandbox only in `docs/adapters.md`.
+        let en = |fr: &str| crate::i18n_messages::localize("en", fr);
+        assert_eq!(en(UNAVAILABLE_ON_WINDOWS), "not available on Windows yet: there, Khairan cannot make sure that Codex only reads");
+        assert_eq!(
+            en(REFUSED_ON_WINDOWS),
+            "Codex is not available on Windows yet, where Khairan cannot make sure that it only reads: choose another agent in Settings → AI agent"
+        );
     }
 
     #[test]
