@@ -854,8 +854,12 @@ static TABLE: &[(&str, &str)] = &[
         "the custom command is not available on Windows (it runs through sh -c): choose another agent in Settings → AI agent",
     ),
     (
-        "Codex est désactivé sous Windows : son bac à sable sans élévation ne bloque pas l'accès au réseau, et Khairan ne sait pas encore vérifier que le bac à sable MXC ou élevé est utilisé ; choisissez un autre agent dans Réglages → Agent IA",
-        "Codex is turned off on Windows: its unelevated sandbox does not block network access, and Khairan cannot check yet that the MXC or elevated sandbox is used; choose another agent in Settings → AI agent",
+        "pas encore disponible sous Windows : Khairan ne peut pas y garantir que Codex ne fait que lire",
+        "not available on Windows yet: there, Khairan cannot make sure that Codex only reads",
+    ),
+    (
+        "Codex n'est pas encore disponible sous Windows, où Khairan ne peut pas garantir qu'il ne fait que lire : choisissez un autre agent dans Réglages → Agent IA",
+        "Codex is not available on Windows yet, where Khairan cannot make sure that it only reads: choose another agent in Settings → AI agent",
     ),
     (
         "Claude Code {} est trop ancien pour appliquer la politique de Khairan sous Windows : installez la version {} ou plus récente",

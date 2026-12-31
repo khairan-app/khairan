@@ -127,5 +127,8 @@ describe('first-launch assistant with an agent CLI that does not start', () => {
     expect(row('claude-code').textContent).toContain(error);
     expect(row('claude-code').querySelector('input')!.disabled).toBe(true);
     expect(row('codex').querySelector('input')!.disabled).toBe(false);
+    // « Supporté » beside the reason why it cannot be chosen would say the contrary.
+    expect(row('claude-code').querySelector('.badge')).toBeNull();
+    expect(row('codex').querySelector('.badge')?.textContent).toBe('Supporté');
   });
 });

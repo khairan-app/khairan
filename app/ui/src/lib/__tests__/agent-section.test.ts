@@ -56,6 +56,30 @@ describe('Settings → AI agent with an agent CLI that does not start', () => {
   });
 });
 
+describe('Settings → AI agent with an agent that this system does not have', () => {
+  const reason = 'pas encore disponible sous Windows : Khairan ne peut pas y garantir que Codex ne fait que lire';
+  const row = (id: string) => target.querySelector(`label.agent[data-agent="${id}"]`)!;
+  beforeEach(() => mocks.detectAgents.mockResolvedValue(agents.map((a) => (a.id === 'codex' ? { ...a, installed: false, version: null, error: reason } : a))));
+
+  it('gives the reason alone, without calling it “Supporté” nor only “Non installé”', async () => {
+    component = mount(AgentSection, { target, props: { settings: structuredClone(settings) } });
+    await settle();
+
+    expect(row('codex').textContent).toContain(reason);
+    expect(row('codex').querySelectorAll('.badge')).toHaveLength(0);
+    expect(row('claude-code').textContent).toContain('Supporté');
+  });
+
+  it('does not ask to install it when the settings of another computer had chosen it', async () => {
+    const chosen = structuredClone(settings);
+    chosen.agent.provider = 'codex';
+    component = mount(AgentSection, { target, props: { settings: chosen } });
+    await settle();
+
+    expect(target.querySelector('.missing')?.textContent).toBe('Codex ne peut pas être utilisé sur cet ordinateur : choisissez un autre agent.');
+  });
+});
+
 describe('Settings → AI agent, installed from the .dmg (macOS)', () => {
   const bundled: SkillStatus = {
     targets: [],

@@ -159,6 +159,8 @@
   const others = $derived(sorted.filter((a) => !isFeaturedAgent(a.id)));
   /** La commande personnalisée et l'IA locale se choisissent même pas encore prêtes (elles se règlent ci-dessous). */
   const selectable = (a: AgentInfo) => a.installed || a.id === 'custom' || a.id === 'local';
+  /** Cannot be chosen, for a reason its line gives: « Supporté » or « Non installé » beside it would say something else. */
+  const ruledOut = (a: AgentInfo) => !selectable(a) && !!agentProblem(a);
   /** Questions and searches would go to the local AI, which only writes summaries. */
   const localOnly = $derived(
     [settings.agent.tiers.search, settings.agent.tiers.quick].some((x) => (x.agent.trim() || settings.agent.provider) === 'local'),
@@ -172,16 +174,18 @@
     <span class="grow">
       <span class="row nm">
         <strong>{agentName(a.id, agents)}</strong>
-        <span
-          class="badge {SUPPORT[a.support]?.[1] ?? ''}"
-          title={a.capabilities.may_write_files
-            ? t('Peut écrire des fichiers sur l’ordinateur : les réglages de lecture seule de Khairan ne l’en empêchent pas')
-            : a.support === 'experimental'
-              ? t('Pas encore vérifié de bout en bout avec une vraie installation de cet agent : sa lecture seule n’est pas garantie')
-              : undefined}
-          >{SUPPORT[a.support] ? t(SUPPORT[a.support][0]) : a.support}</span
-        >
-        {#if a.installed && a.error}<span class="badge err">{t('Erreur')}</span>{:else if a.installed}<span class="badge outline">{t('Installé')}</span>{:else}<span class="badge outline">{t('Non installé')}</span>{/if}
+        {#if !ruledOut(a)}
+          <span
+            class="badge {SUPPORT[a.support]?.[1] ?? ''}"
+            title={a.capabilities.may_write_files
+              ? t('Peut écrire des fichiers sur l’ordinateur : les réglages de lecture seule de Khairan ne l’en empêchent pas')
+              : a.support === 'experimental'
+                ? t('Pas encore vérifié de bout en bout avec une vraie installation de cet agent : sa lecture seule n’est pas garantie')
+                : undefined}
+            >{SUPPORT[a.support] ? t(SUPPORT[a.support][0]) : a.support}</span
+          >
+          {#if a.installed && a.error}<span class="badge err">{t('Erreur')}</span>{:else if a.installed}<span class="badge outline">{t('Installé')}</span>{:else}<span class="badge outline">{t('Non installé')}</span>{/if}
+        {/if}
       </span>
       <!-- Nothing under an agent that is only not installed: the badge says it. -->
       {#if a.installed || agentProblem(a)}
@@ -214,7 +218,9 @@
   </div>
   <DiskReadWarning agent={settings.agent.provider} {agents} />
   {#if missing}
-    <p class="small missing">{t('{agent} n’est pas installé sur cet ordinateur. Choisissez un agent installé, ou installez-le puis cliquez sur « Détecter à nouveau ».', { agent: agentName(missing.id, agents) })}</p>
+    <p class="small missing">
+      {#if ruledOut(missing)}{t('{agent} ne peut pas être utilisé sur cet ordinateur : choisissez un autre agent.', { agent: agentName(missing.id, agents) })}{:else}{t('{agent} n’est pas installé sur cet ordinateur. Choisissez un agent installé, ou installez-le puis cliquez sur « Détecter à nouveau ».', { agent: agentName(missing.id, agents) })}{/if}
+    </p>
   {/if}
   <!-- Without any agent there is nothing to test, and the explanation has its own detection. -->
   {#if !noAgent}
@@ -361,7 +367,8 @@
   .agent { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease); }
   .agent:hover:not(.off) { border-color: var(--line-strong); }
   .agent.sel { background: var(--accent-soft); border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); }
-  .agent.off { opacity: 0.6; }
+  /* Greyed, except for the reason why it cannot be used: that one is there to be read. */
+  .agent.off > :global(:not(.grow)), .agent.off .nm { opacity: 0.6; }
   .agent .nm { gap: 8px; flex-wrap: wrap; }
   .agent .faint { display: block; margin-top: 1px; }
   .others { display: flex; flex-direction: column; gap: 6px; }

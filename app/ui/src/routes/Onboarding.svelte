@@ -379,7 +379,8 @@
                   <input type="radio" name="ob-agent" value={a.id} bind:group={settings.agent.provider} disabled={!a.installed || !!a.error} />
                   <AgentLogo id={a.id} name={a.name} size={20} />
                   <span class="grow"><strong>{a.name}</strong> <span class="faint small">{agentProblem(a) ?? (a.installed ? (a.version ?? t('installé')) : t('non installé'))}</span></span>
-                  <span class="badge {a.support === 'supported' ? 'ok' : a.support === 'experimental' ? 'warn' : ''}">{a.support === 'supported' ? t('Supporté') : a.support === 'experimental' ? t('Expérimental') : t('Générique')}</span>
+                  <!-- « Supporté » beside the reason why it cannot be chosen would say the contrary. -->
+                  {#if !agentProblem(a)}<span class="badge {a.support === 'supported' ? 'ok' : a.support === 'experimental' ? 'warn' : ''}">{a.support === 'supported' ? t('Supporté') : a.support === 'experimental' ? t('Expérimental') : t('Générique')}</span>{/if}
                 </label>
               {/each}
             </div>
@@ -581,7 +582,8 @@
   .choice { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease); }
   .choice:hover:not(.off) { border-color: var(--line-strong); }
   .choice.sel { background: var(--accent-soft); border-color: var(--accent-line); box-shadow: 0 0 0 1px var(--accent-line); }
-  .choice.off { opacity: 0.55; }
+  /* Greyed, except for the reason why it cannot be chosen: that one is there to be read. */
+  .choice.off > :global(:not(.grow)), .choice.off strong { opacity: 0.55; }
   .block { display: block; margin-top: 2px; }
   .wake { width: 260px; font-weight: 600; }
   .name { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border-top: 1px solid var(--line); padding-top: 16px; }
