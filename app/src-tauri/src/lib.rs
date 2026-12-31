@@ -444,17 +444,6 @@ fn setup(app: &mut tauri::App) -> anyhow::Result<()> {
         app.cleanup_before_exit();
         std::process::exit(EXIT_NOT_RUNNING);
     }
-    // A click on a notification of a Khairan opened « as an administrator », that the plugin above does not see from here: it was
-    // told of the click, and this one would be a second Khairan beside it.
-    #[cfg(windows)]
-    if notify::started_for_a_click(&std::env::args().collect::<Vec<_>>())
-        && Db::open_read_only(&khairan_core::paths::db_path()).and_then(|db| db.app_is_running()).unwrap_or(false)
-    {
-        tracing::info!("started for a click on a notification of the Khairan that runs, exiting");
-        notify::answer_for_another();
-        app.cleanup_before_exit();
-        std::process::exit(0);
-    }
     #[cfg(target_os = "macos")]
     app.set_activation_policy(tauri::ActivationPolicy::Accessory);
     khairan_core::paths::ensure_dirs().context("création des dossiers de données")?;
@@ -538,6 +527,9 @@ pub fn run() {
     khairan_core::logs::write_panics();
     #[cfg(target_os = "macos")]
     correction::turn_off();
+    // Before the plugin below, which ends this program at once when it sees another Khairan.
+    #[cfg(windows)]
+    let answered = notify::answered_for_another();
     let built = tauri::Builder::default()
         // Second lancement : ses arguments arrivent ici (`--toggle`, `--aside`, `--note`,
         // `--show`, ou rien : on montre la fenêtre). Il se termine ensuite tout seul.
@@ -568,7 +560,13 @@ pub fn run() {
         // Kept meeting audio, for the main window's player (D-004).
         .register_asynchronous_uri_scheme_protocol(audio_stream::SCHEME, audio_stream::handle)
         .register_asynchronous_uri_scheme_protocol(file_stream::SCHEME, file_stream::handle)
-        .setup(|app| {
+        .setup(move |app| {
+            // The plugin did not see the other one.
+            #[cfg(windows)]
+            if answered {
+                app.cleanup_before_exit();
+                std::process::exit(0);
+            }
             if let Err(e) = setup(app) {
                 startup_failed(app.handle(), &e);
             }

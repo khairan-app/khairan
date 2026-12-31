@@ -11,7 +11,7 @@
 //!   screen, in the notification centre and once Khairan has quit. The plugin listens to a click only
 //!   while the notification is on the screen, which « Do not disturb » (a presentation, an app in full
 //!   screen) keeps it from. A Khairan opened « as an administrator » cannot be called: Windows starts another
-//!   one, which leaves ([`answer_for_another`]), and tells the first through the notification itself.
+//!   one, and tells the first, through the notification itself, once that one has answered ([`answered_for_another`]).
 //! - Linux: the plugin reports the click (`tap`) to the handler registered by [`init`]; the route
 //!   travels in `extra`.
 
@@ -176,14 +176,22 @@ fn clicked(app: &AppHandle, id: Option<&str>, on_button: bool) {
 
 /// Whether Windows started this program for a click on a notification (`installer-hooks.nsh`).
 #[cfg(any(windows, test))]
-pub(crate) fn started_for_a_click(args: &[String]) -> bool {
+fn started_for_a_click(args: &[String]) -> bool {
     args.iter().skip(1).any(|a| a == "-Embedding")
 }
 
-/// Takes the click that this program was started for, and does nothing of it: the Khairan that runs was told.
+/// Whether Windows started this program for a click while another Khairan is open, which it cannot call. The click is then answered,
+/// and there is nothing more to do here. `khairan daemon`, which shows no window, is not another Khairan.
 #[cfg(windows)]
-pub(crate) fn answer_for_another() {
-    win::answer();
+pub(crate) fn answered_for_another() -> bool {
+    // Asked at each start: the next Khairan sees this one from now on.
+    let another = win::another_has(::windows::core::h!("app.khairan.app-open"));
+    let answers = another && started_for_a_click(&std::env::args().collect::<Vec<_>>());
+    if answers {
+        tracing::info!("started for a click on a notification of the Khairan that is open");
+        win::answer();
+    }
+    answers
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -388,9 +396,14 @@ mod win {
         Data::Xml::Dom::{XmlDocument, XmlElement},
         Foundation::TypedEventHandler,
         UI::Notifications::{ToastActivatedEventArgs, ToastNotification, ToastNotificationManager},
+        Win32::{
+            Foundation::{ERROR_ACCESS_DENIED, ERROR_ALREADY_EXISTS, GetLastError},
+            System::Threading::CreateMutexW,
+        },
         core::{HSTRING, IInspectable, Interface, Ref, Result, h},
     };
     use tauri::AppHandle;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
 
     /// PowerShell's name, for a program that is not installed: Windows shows nothing under a name
     /// that no shortcut of the Start menu has.
@@ -412,10 +425,28 @@ mod win {
         super::clicked(app, Some(id), on_button);
     }
 
-    /// See [`super::answer_for_another`]. Without an answer, Windows would wait for one.
+    /// Whether another program of the user has this name. Taken for as long as this one runs.
+    #[expect(unsafe_code, reason = "a name that programs share")]
+    pub(super) fn another_has(name: &HSTRING) -> bool {
+        // SAFETY: `name` ends with a zero and is valid during this call. What Windows gives is never closed: it holds the name.
+        match unsafe { CreateMutexW(None, false, name) } {
+            Ok(_) => {
+                // SAFETY: it takes nothing.
+                let said = unsafe { GetLastError() };
+                said == ERROR_ALREADY_EXISTS
+            }
+            // One opened as an administrator shares nothing with the others.
+            Err(e) => e.code() == ERROR_ACCESS_DENIED.to_hresult(),
+        }
+    }
+
+    /// See [`super::answered_for_another`].
+    #[expect(unsafe_code, reason = "Windows brings to the front only the program that it calls, which has to let the other one come")]
     pub(super) fn answer() {
         let (tell, called) = std::sync::mpsc::channel();
         let registered = class::register(move |_| {
+            // SAFETY: it takes a number.
+            unsafe { AllowSetForegroundWindow(ASFW_ANY) };
             let _ = tell.send(());
         });
         if registered.is_ok() && called.recv_timeout(std::time::Duration::from_secs(5)).is_ok() {
@@ -620,6 +651,15 @@ mod tests {
         let started = |args: &[&str]| started_for_a_click(&args.iter().map(|a| a.to_string()).collect::<Vec<_>>());
         assert!(started(&[r"C:\Users\lea\AppData\Local\Programs\Khairan\khairan-app.exe", "-Embedding"]));
         assert!(!started(&["khairan-app.exe"]) && !started(&["khairan-app.exe", "--autostart"]));
+    }
+
+    /// The database knows that a core runs, and not whether it shows a window: `khairan daemon` would keep a click from opening Khairan.
+    #[cfg(windows)]
+    #[test]
+    fn a_khairan_sees_the_one_that_is_open() {
+        let name = ::windows::core::HSTRING::from(format!("khairan-test-{}", std::process::id()));
+        assert!(!super::win::another_has(&name));
+        assert!(super::win::another_has(&name));
     }
 
     fn opens(route: Option<&str>) -> Option<ClickAction> {
