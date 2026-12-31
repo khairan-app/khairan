@@ -63,10 +63,10 @@ seul document, avec la transcription dans un panneau latéral.
 - **Intervenants** : identification en fin de réunion (« Intervenant 1, 2… »), renommables. Si vous
   reprenez une réunion, vos noms restent sur leurs voix ; une voix que Khairan ne peut pas rattacher
   à une précédente reçoit un nouveau numéro, à vous de la nommer.
-- **Si l'ordinateur s'éteint ou redémarre en pleine réunion**, elle s'arrête là et garde son texte.
-  Quand Khairan est rouvert, son enregistrement est retranscrit et ses intervenants sont identifiés,
-  comme à la fin de toute réunion ; vous pouvez aussi en reprendre l'écoute. Jusqu'à la version 2.1.1,
-  sous Windows, l'enregistrement était supprimé avant.
+- **Si vous quittez Khairan ou si l'ordinateur s'éteint**, pendant une réunion ou juste après, elle
+  garde son texte. Quand Khairan est rouvert, son enregistrement est retranscrit et ses intervenants
+  sont identifiés, comme à la fin de toute réunion. Jusqu'à la version 2.1.1, l'enregistrement pouvait
+  être supprimé avant.
 - **Voix mémorisées** (désactivé par défaut) : activez « Retenir la voix des
   personnes » dans Réglages → Confidentialité. Quand vous nommez un intervenant après une réunion, cochez
   « Se souvenir de sa voix sur cet ordinateur » (jamais cochée d'avance). Dans une réunion suivante, une

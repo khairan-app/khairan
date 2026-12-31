@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 /// a recording of each channel says, one sentence a line: its start, its end, its words), `stuck` (a file is never done, until it is
 /// cancelled), `late` (a cancelled file is not left before this one has gone; what is then said of it, in this order), `broken` (why
 /// no file can be transcribed), `writing` (the capture is not all written: a file is read once this one has gone), `again` (what the
-/// first sentence says once it is read again; the two of [`Desk::talks`] are then of two people). It notes in `asked` the files it
-/// was asked for, and keeps a copy of the last one of each channel (`them.wav`, `me.wav`).
+/// first sentence says once it is read again; the two of [`Desk::talks`] are then of two people), `busy` (it is still reading a
+/// recording again, or dies of it when this one says so). It notes in `asked` what it was asked to read, and keeps a copy of the last
+/// file of each channel (`them.wav`, `me.wav`).
 const HELPER: &str = r#"
 dir=$1
 error() { printf '{"type":"error","code":"%s","message":"%s","recoverable":true}\n' "$1" "$2"; }
@@ -58,12 +59,14 @@ while IFS= read -r line; do
       else error file_cancelled ''; fi ;;
     *'"cmd":"diarize"'*)
       id=${line#*\"meeting_id\":\"}; id=${id%%\"*}
-      if [ ! -e "$dir/again" ]; then error diarize_failed 'une seule voix'
+      if [ -e "$dir/busy" ]; then echo voices >> "$dir/asked"; [ ! -s "$dir/busy" ] || exit 1
+      elif [ ! -e "$dir/again" ]; then error diarize_failed 'une seule voix'
       else printf '{"type":"diarization","meeting_id":"%s","turns":[{"t0":1,"t1":3,"speaker":"S1"},{"t0":6,"t1":8,"speaker":"S2"}]}\n' "$id"; fi ;;
     *'"cmd":"retranscribe"'*)
       id=${line#*\"meeting_id\":\"}; id=${id%%\"*}
       first=${line#*\"items\":\[\{\"id\":}; first=${first%%,*}
-      if [ ! -e "$dir/again" ]; then error retranscribe_failed 'rien'
+      if [ -e "$dir/busy" ]; then echo again >> "$dir/asked"; [ ! -s "$dir/busy" ] || exit 1
+      elif [ ! -e "$dir/again" ]; then error retranscribe_failed 'rien'
       else printf '{"type":"retranscription","meeting_id":"%s","items":[{"id":%s,"text":"%s"}]}\n' "$id" "$first" "$(cat "$dir/again")"; fi ;;
     *'"cmd":"shutdown"'*) exit 0 ;;
   esac
@@ -900,6 +903,35 @@ async fn a_meeting_cut_by_a_shutdown_is_read_again_at_the_next_start() {
     assert_eq!(desk.said(&m.id), said(&[("Eux-1", "On livre vendredi."), ("Eux-2", "et la recette")]));
     assert_eq!(desk.status(&m.id), "done");
     assert!(!folder(&m.id).exists(), "with no retention, the sound goes once it was read again");
+}
+
+/// Khairan is quit, or the computer turned off, right after a meeting: its recording is being read again, or its speakers told apart.
+/// That is not given up: it starts again at the next start. Windows may end the helper a moment before Khairan is told.
+#[tokio::test]
+async fn a_recording_being_read_again_as_khairan_ends_is_kept_for_the_next_start() {
+    for (reading, helper_first) in [("again", false), ("again", true), ("voices", false), ("voices", true)] {
+        let desk = Desk::new();
+        if reading == "voices" {
+            let mut s = desk.core.settings();
+            s.audio.final_transcription = "off".into();
+            desk.core.save_settings(s).unwrap();
+        }
+        let m = desk.talks().await;
+        soon(desk.core.stop_meeting()).await.unwrap();
+        desk.put("busy", if helper_first { "dies" } else { "" });
+        let jobs = tokio::spawn(crate::jobs::drain(desk.core.inner.clone()));
+        until(|| (desk.asked() == [reading]).then_some(())).await;
+        if helper_first {
+            until(|| (desk.core.live_state().sidecar != "running").then_some(())).await;
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        desk.core.shutdown_and_wait(Duration::from_millis(600)).await;
+        soon(jobs).await.unwrap().unwrap();
+        assert!(desk.has(JobKind::Diarize, &m.id), "{reading} {helper_first}: to do again");
+        assert_eq!(desk.status(&m.id), "ended", "{reading} {helper_first}");
+        assert!(folder(&m.id).join("them.wav").exists(), "{reading} {helper_first}: its recording is still needed");
+        std::fs::remove_dir_all(folder(&m.id)).unwrap();
+    }
 }
 
 /// The helper died as its meeting was being stopped: another one is started to read the recording again.

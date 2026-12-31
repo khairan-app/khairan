@@ -118,6 +118,18 @@ pub(super) fn assign_speakers_on(segments: &[Segment], turns: &[Turn], channel: 
     out
 }
 
+/// The sidecar left in the middle of what it was asked: it died, or Khairan is ending.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SidecarGone;
+
+impl std::fmt::Display for SidecarGone {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("le sidecar audio s'est arrêté")
+    }
+}
+
+impl std::error::Error for SidecarGone {}
+
 /// Diarisation hors ligne du canal `them` (via le sidecar), puis renommage des segments.
 /// Fichier audio à diariser : le son de l'appel, ou le micro pour une réunion en présentiel.
 pub(super) fn diarize_file(m: &Meeting) -> &'static str {
