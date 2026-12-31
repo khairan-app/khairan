@@ -262,17 +262,17 @@ Var KhairanAside
 !appendfile "${KHAIRAN_LAST}" "Khairan"
 
 ; Unpacks everything while the old programs are still there. NSIS unpacks as it goes, up to the file it is asked for: the last one
-; (NSIS_HOOK_POSTINSTALL) makes it unpack all the others, and its window says how far it is. The install stops at the first byte that
-; the disk refuses, as it may when it was just emptied, whatever Windows says of its room. Nothing was touched yet, nor when
-; the install is cut short during these seconds, nearly all that it takes. What comes next only copies.
+; (NSIS_HOOK_POSTINSTALL) makes it unpack all the others, and its window says how far it is. Called, and not jumped to: the bar of the
+; window would go to its end, then come back. The install stops at the first byte that the disk refuses, as it may when it was
+; just emptied, whatever Windows says of its room. Nothing was touched yet, nor when the install is cut short during these
+; seconds, nearly all that it takes. What comes next only copies.
 ; WriteUninstaller, whose data comes last too, would not do: it goes on after a first failure, with what is no longer right.
 !macro KHAIRAN_UNPACK
   InitPluginsDir
   SetDetailsPrint none
   SetOutPath $PLUGINSDIR
   SetDetailsPrint both
-  Goto khairanUnpacks
-  khairanUnpacked:
+  Call :khairanUnpacks
   SetDetailsPrint none
   SetOutPath $INSTDIR
   SetDetailsPrint both
@@ -325,11 +325,11 @@ Var KhairanAside
 ; mail address (`publisher` in tauri.conf.json), which also names its registry keys: that one stays as it is.
 !macro NSIS_HOOK_POSTINSTALL
   Goto khairanInstalled
-  ; KHAIRAN_UNPACK comes here, where every other file comes before this one, and goes back.
+  ; Called by KHAIRAN_UNPACK, from here since every other file comes before this one.
   khairanUnpacks:
   File "/oname=${PRODUCTNAME}" "${KHAIRAN_LAST}"
   !delfile "${KHAIRAN_LAST}"
-  Goto khairanUnpacked
+  Return
   khairanInstalled:
   ; The new version is whole: only a program that something still runs stays aside.
   Delete "$INSTDIR\khairan*.exe.*.old"
